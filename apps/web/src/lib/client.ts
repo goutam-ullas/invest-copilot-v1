@@ -61,6 +61,40 @@ async function fetchWithTimeout(input: RequestInfo | URL, init?: RequestInit): P
   }
 }
 
+function tryExtractDetail(raw: string): string | null {
+  const text = String(raw || "").trim();
+  if (!text) return null;
+  try {
+    const parsed = JSON.parse(text);
+    const detail = parsed?.detail;
+    if (typeof detail === "string" && detail.trim()) return detail.trim();
+  } catch {
+    // not json
+  }
+  return text;
+}
+
+function userFacingHttpError(status: number, statusText: string, bodyText: string): string {
+  const detail = tryExtractDetail(bodyText) || "";
+  const low = `${status} ${statusText} ${detail}`.toLowerCase();
+
+  if (status === 401 || low.includes("invalid token") || low.includes("unauthorized")) {
+    return "Session expired. Please sign out and sign back in.";
+  }
+  if (status === 403) {
+    return "You do not have access to this workspace.";
+  }
+  if (status === 404) {
+    return "Requested resource not found.";
+  }
+  if (status >= 500) {
+    return "Service temporarily unavailable. Please retry.";
+  }
+
+  if (detail) return `${status} ${statusText} - ${detail}`;
+  return `${status} ${statusText}`;
+}
+
 async function authHeaders(): Promise<Record<string, string>> {
   try {
     const session = await getSessionWithTimeout();
@@ -143,7 +177,7 @@ async function fetchJson<T>(path: string, init?: RequestInit): Promise<T> {
 
   if (!res.ok) {
     const text = await res.text().catch(() => "");
-    throw new Error(`${res.status} ${res.statusText} - ${text}`);
+    throw new Error(userFacingHttpError(res.status, res.statusText, text));
   }
 
   return (await res.json()) as T;
@@ -158,7 +192,7 @@ async function fetchJsonNoAuth<T>(path: string, init?: RequestInit): Promise<T> 
 
   if (!res.ok) {
     const text = await res.text().catch(() => "");
-    throw new Error(`${res.status} ${res.statusText} - ${text}`);
+    throw new Error(userFacingHttpError(res.status, res.statusText, text));
   }
 
   return (await res.json()) as T;

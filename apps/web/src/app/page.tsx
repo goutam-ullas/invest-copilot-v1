@@ -559,9 +559,10 @@ export default function Page() {
   const TOP_IDEA_COUNT = 8;
   const ANALYST_AGENT_SESSION_KEY = "onyx_analyst_agent_session_id";
   const LEFT_RAIL_WIDTH_KEY = "onyx_left_rail_width";
+  const ADVANCED_UI_KEY = "onyx_show_advanced_ui";
   const MIN_LEFT_RAIL = 300;
   const MAX_LEFT_RAIL = 620;
-  const DEFAULT_LEFT_RAIL = 390;
+  const DEFAULT_LEFT_RAIL = 360;
 
   // Screener
   const [rows, setRows] = useState<ScreenerRow[]>([]);
@@ -661,6 +662,7 @@ export default function Page() {
   const [quickLookupBusy, setQuickLookupBusy] = useState(false);
   const [authReady, setAuthReady] = useState(false);
   const [authUserEmail, setAuthUserEmail] = useState<string | null>(null);
+  const [showAdvancedUi, setShowAdvancedUi] = useState(false);
   const analystSessionStorageKey = useMemo(
     () => `${ANALYST_AGENT_SESSION_KEY}:${authUserEmail || "anon"}`,
     [ANALYST_AGENT_SESSION_KEY, authUserEmail]
@@ -1037,11 +1039,28 @@ export default function Page() {
 
   useEffect(() => {
     try {
+      const raw = window.localStorage.getItem(ADVANCED_UI_KEY);
+      setShowAdvancedUi(raw === "1");
+    } catch {
+      setShowAdvancedUi(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    try {
       window.localStorage.setItem(LEFT_RAIL_WIDTH_KEY, String(Math.round(leftRailWidth)));
     } catch {
       // ignore local storage access errors
     }
   }, [leftRailWidth]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(ADVANCED_UI_KEY, showAdvancedUi ? "1" : "0");
+    } catch {
+      // ignore local storage access errors
+    }
+  }, [showAdvancedUi]);
 
   useEffect(() => {
     if (!isResizingPanels) return;
@@ -2034,6 +2053,9 @@ export default function Page() {
           <button className="btn btnPrimary" onClick={onRunAnalyst} disabled={aRunning}>
             {aRunning ? "Refreshing Analysis..." : "Refresh Analysis"}
           </button>
+          <button className="btn btnTopSubtle" onClick={() => setShowAdvancedUi((prev) => !prev)}>
+            {showAdvancedUi ? "Hide Advanced" : "Show Advanced"}
+          </button>
           <div className="topAccount">
             <span className="accountEmail" title={authUserEmail || ""}>
               {authUserEmail || "Signed in"}
@@ -2077,7 +2099,7 @@ export default function Page() {
           <span className="statusSep">•</span>
           <span>Last analyst run {fmtTs(aMeta?.run_ts)}</span>
           <span className="statusSep">•</span>
-          <span>{agentApproachSummary(agentMethodology)}</span>
+          <span>{showAdvancedUi ? "Advanced controls on" : "Simple mode on"}</span>
         </div>
       </div>
 
@@ -2249,6 +2271,34 @@ export default function Page() {
           </section>
 
           <section className="card">
+            <div className="sectionKicker">Workflow</div>
+            <h3 className="sectionTitleMain">Simple mode</h3>
+            <div className="small" style={{ marginTop: 4 }}>
+              Use onboarding and recommendations as your default flow. Advanced controls are optional.
+            </div>
+            <div className="sourceRows" style={{ marginTop: 10 }}>
+              <div className="sourceRow">
+                <span className="small">Current shortlist style</span>
+                <span className="pillStatus">{screenerMethodologyLabel(agentMethodology.screenerMethodology)}</span>
+              </div>
+              <div className="sourceRow">
+                <span className="small">Fair value approach</span>
+                <span className="pillStatus">{valuationMethodologyShortLabel(agentMethodology.valuationMethodology)}</span>
+              </div>
+              <div className="sourceRow">
+                <span className="small">Explanation depth</span>
+                <span className="pillStatus">{visibilityMethodologyLabel(agentMethodology.methodologyVisibility)}</span>
+              </div>
+            </div>
+            <div className="row" style={{ marginTop: 10 }}>
+              <button className="btn" onClick={() => setShowAdvancedUi((prev) => !prev)}>
+                {showAdvancedUi ? "Hide Advanced Controls" : "Show Advanced Controls"}
+              </button>
+            </div>
+          </section>
+
+          {showAdvancedUi ? (
+          <section className="card">
             <div className="sectionKicker">Your Preferences</div>
             <h3 className="sectionTitleMain">How your analyst works</h3>
 
@@ -2406,7 +2456,9 @@ export default function Page() {
               {aCfgErr ? <div className="small" style={{ marginTop: 8, color: "#a1351d" }}>{aCfgErr}</div> : null}
             </div>
           </section>
+          ) : null}
 
+          {showAdvancedUi ? (
           <section className="card sourceCard">
             <div className="sectionKicker">Data Sources</div>
             <h3 className="sectionTitleMain">Source health</h3>
@@ -2458,6 +2510,7 @@ export default function Page() {
               Fallback chain: <span className="mono">{dataSourceSummary.fallbackChain}</span>
             </div>
           </section>
+          ) : null}
         </aside>
 
         <div
@@ -2702,6 +2755,7 @@ export default function Page() {
             </div>
           </section>
 
+          {showAdvancedUi ? (
           <section className="card">
             <div className="rowBetween">
               <div>
@@ -2806,7 +2860,9 @@ export default function Page() {
             {!bestIdeaCards.length && !ideasLoading ? <div className="small" style={{ marginTop: 8 }}>No ideas yet. Run analyst.</div> : null}
             {ideasDisclosure ? <div className="disclosureText" style={{ marginTop: 10 }}>{ideasDisclosure}</div> : null}
           </section>
+          ) : null}
 
+          {showAdvancedUi ? (
           <section className="card">
             <div className="rowBetween">
               <div>
@@ -2878,6 +2934,7 @@ export default function Page() {
             </div>
             {aErr ? <div className="small" style={{ marginTop: 8, color: "#a1351d" }}>{aErr}</div> : null}
           </section>
+          ) : null}
         </main>
       </div>
 
