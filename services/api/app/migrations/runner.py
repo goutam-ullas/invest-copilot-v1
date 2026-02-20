@@ -94,6 +94,16 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260220_0014",
         module="app.migrations.versions.v20260220_0015_phase1_sources_and_validation",
     ),
+    Migration(
+        revision="20260220_0016",
+        down_revision="20260220_0015",
+        module="app.migrations.versions.v20260220_0016_phase1_ingestion_tables",
+    ),
+    Migration(
+        revision="20260220_0017",
+        down_revision="20260220_0016",
+        module="app.migrations.versions.v20260220_0017_user_recommendation_feedback",
+    ),
 ]
 
 

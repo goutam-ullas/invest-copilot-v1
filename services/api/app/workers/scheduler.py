@@ -6,6 +6,10 @@ from ..core.config import settings
 from ..engines.screener import run_hybrid_screener_configurable
 from ..engines.docloader import run_doc_loader_latest, get_doc_ingestion_enabled
 from ..engines.analyst import run_analyst_latest
+from ..engines.phase1_sources import run_phase1_sources_refresh
+from ..engines.production_validation import run_production_validation
+from ..engines.eval_recommendation import run_recommendation_eval
+from ..engines.eval_calibration import run_calibration_eval
 from .durable_jobs import queue
 
 log = logging.getLogger(__name__)
@@ -36,6 +40,46 @@ def job_analyst():
 def job_reallocator():
     log.info("Reallocator scheduled job is currently disabled.")
     return {"ok": False, "skipped": True, "reason": "reallocator_not_configured"}
+
+
+def job_phase1_sources():
+    state = queue.submit(
+        job_name="phase1.sources.refresh",
+        payload={"region": "us", "allow_external": True, "strict": False},
+        fn=lambda: run_phase1_sources_refresh(region="us", allow_external=True, strict=False),
+        max_attempts=1,
+    )
+    return {"ok": True, "queued": True, "run_id": state.run_id, "status": state.status}
+
+
+def job_production_validation():
+    state = queue.submit(
+        job_name="validation.production.run",
+        payload={"region": "us", "strict": True, "run_scope": "ops"},
+        fn=lambda: run_production_validation(region="us", strict=True, run_scope="ops"),
+        max_attempts=1,
+    )
+    return {"ok": True, "queued": True, "run_id": state.run_id, "status": state.status}
+
+
+def job_eval_shadow_recommendation():
+    state = queue.submit(
+        job_name="eval.recommendation.backtest",
+        payload={"region": "us", "max_rows": 3000, "mode": "shadow"},
+        fn=lambda: run_recommendation_eval(region="us", max_rows=3000, mode="shadow"),
+        max_attempts=1,
+    )
+    return {"ok": True, "queued": True, "run_id": state.run_id, "status": state.status}
+
+
+def job_eval_shadow_calibration():
+    state = queue.submit(
+        job_name="eval.calibration.run",
+        payload={"region": "us", "max_rows": 3000, "mode": "shadow"},
+        fn=lambda: run_calibration_eval(region="us", max_rows=3000, mode="shadow"),
+        max_attempts=1,
+    )
+    return {"ok": True, "queued": True, "run_id": state.run_id, "status": state.status}
 
 
 def start_scheduler():
@@ -83,8 +127,46 @@ def start_scheduler():
         coalesce=True,
     )
 
+    # Keep external Phase-1 source caches warm for recommendation gating.
+    sched.add_job(
+        job_phase1_sources,
+        CronTrigger(hour=1, minute=15),
+        id="phase1_sources_refresh",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+
+    # Run strict production validation after ingestion has landed.
+    sched.add_job(
+        job_production_validation,
+        CronTrigger(hour=1, minute=45),
+        id="production_validation",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+
+    # Shadow evals run on live data but do not change user-facing recommendations.
+    sched.add_job(
+        job_eval_shadow_recommendation,
+        CronTrigger(hour=2, minute=15),
+        id="shadow_eval_recommendation",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+    sched.add_job(
+        job_eval_shadow_calibration,
+        CronTrigger(hour=2, minute=25),
+        id="shadow_eval_calibration",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+
     sched.start()
     _scheduler = sched
 
-    log.info("Weekly scheduler started (Sunday run).")
+    log.info("Scheduler started (weekly core jobs + daily phase1 ingestion/validation + shadow evals).")
     return sched

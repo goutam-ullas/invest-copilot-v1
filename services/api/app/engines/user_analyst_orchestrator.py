@@ -422,3 +422,63 @@ def get_latest_user_recommendations(
         "user_id": uid,
         "region": reg,
     }
+
+
+def get_latest_user_candidates(
+    *,
+    user_id: str | None,
+    region: str | None = None,
+    run_id: str | None = None,
+    limit: int = 60,
+) -> dict[str, Any]:
+    require_table("user_candidate_sets")
+    uid = normalize_user_id(user_id)
+    reg = normalize_region(region)
+    lim = max(1, min(int(limit), 200))
+    req_run = str(run_id or "").strip()
+
+    with get_engine().connect() as conn:
+        resolved_run_id = req_run
+        if not resolved_run_id:
+            latest = conn.execute(
+                text(
+                    """
+                    SELECT run_id
+                    FROM user_candidate_sets
+                    WHERE user_id=:user_id AND region=:region
+                    ORDER BY created_at DESC
+                    LIMIT 1
+                    """
+                ),
+                {"user_id": uid, "region": reg},
+            ).mappings().first()
+            if not latest:
+                return {"count": 0, "run_id": None, "results": [], "user_id": uid, "region": reg}
+            resolved_run_id = str(latest.get("run_id") or "")
+
+        rows = conn.execute(
+            text(
+                """
+                SELECT *
+                FROM user_candidate_sets
+                WHERE user_id=:user_id AND region=:region AND run_id=:run_id
+                ORDER BY fit_score DESC NULLS LAST, symbol ASC
+                LIMIT :lim
+                """
+            ),
+            {"user_id": uid, "region": reg, "run_id": resolved_run_id, "lim": lim},
+        ).mappings().all()
+
+    out: list[dict[str, Any]] = []
+    for r in rows:
+        rec = dict(r)
+        rec["fit_reasons_json"] = loads_json(rec.get("fit_reasons_json"), default=[])
+        rec["excluded_reasons_json"] = loads_json(rec.get("excluded_reasons_json"), default=[])
+        out.append(rec)
+    return {
+        "count": len(out),
+        "run_id": resolved_run_id,
+        "results": out,
+        "user_id": uid,
+        "region": reg,
+    }

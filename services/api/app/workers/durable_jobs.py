@@ -242,7 +242,9 @@ class DurableJobQueue:
             return False
         if state.status != "running":
             return False
-        ref = self._heartbeat_ref(state)
+        # Enforce wall-clock runtime, not heartbeat staleness.
+        # Heartbeat freshness is already covered by orphan/stale reconciliation.
+        ref = _parse_dt(state.started_at) or _parse_dt(state.created_at)
         if not ref:
             return False
         age_min = (_now_dt() - ref).total_seconds() / 60.0

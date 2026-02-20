@@ -32,7 +32,8 @@ def run_recommendation_gate(
             text(
                 """
                 SELECT recommendation_id, symbol, confidence, data_quality_score, freshness_score,
-                       evidence_refs_json, action, status
+                       evidence_refs_json, action, status,
+                       target_json, risk_json, industry_context_json, management_context_json, thesis
                 FROM user_recommendations
                 WHERE run_id=:run_id AND user_id=:user_id AND region=:region
                 ORDER BY confidence DESC NULLS LAST, symbol ASC
@@ -51,6 +52,11 @@ def run_recommendation_gate(
         confidence = safe_float(row.get("confidence"), 0.0) or 0.0
         freshness = safe_float(row.get("freshness_score"), 0.0) or 0.0
         quality = safe_float(row.get("data_quality_score"), 0.0) or 0.0
+        target = loads_json(row.get("target_json"), default={})
+        risk = loads_json(row.get("risk_json"), default={})
+        industry = loads_json(row.get("industry_context_json"), default={})
+        management = loads_json(row.get("management_context_json"), default={})
+        thesis = str(row.get("thesis") or "").strip()
 
         reasons: list[str] = []
         if confidence < float(min_confidence):
@@ -61,6 +67,16 @@ def run_recommendation_gate(
             reasons.append("low_data_quality")
         if evidence_count < int(min_evidence_refs):
             reasons.append("insufficient_evidence")
+        if not isinstance(target, dict) or not target:
+            reasons.append("missing_target_packet")
+        if not isinstance(risk, dict) or not risk:
+            reasons.append("missing_risk_packet")
+        if not isinstance(industry, dict) or not industry:
+            reasons.append("missing_industry_packet")
+        if not isinstance(management, dict) or not management:
+            reasons.append("missing_management_packet")
+        if not thesis:
+            reasons.append("missing_thesis")
 
         passed = len(reasons) == 0
         checks.append(

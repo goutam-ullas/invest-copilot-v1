@@ -99,10 +99,15 @@ from ..engines.user_analyst_orchestrator import (
     run_user_analyst,
     get_latest_user_analyst_meta,
     get_latest_user_recommendations,
+    get_latest_user_candidates,
 )
 from ..engines.recommendation_gate import (
     run_recommendation_gate,
     get_latest_gate_audit,
+)
+from ..engines.user_feedback import (
+    record_user_recommendation_feedback,
+    list_user_recommendation_feedback,
 )
 from ..engines.portfolio_constructor import (
     construct_portfolio,
@@ -223,6 +228,12 @@ def _ops_user_id() -> str:
 
 
 def _latest_running_run_for(job_name: str) -> dict[str, Any] | None:
+    # Reconcile stale/orphaned durable runs before admission checks so
+    # rolling deploys don't permanently block new ops jobs.
+    try:
+        queue.list_recent(limit=1)
+    except Exception:
+        pass
     with get_engine().connect() as conn:
         row = conn.execute(
             text(
@@ -494,6 +505,16 @@ class UserRecommendationGateReq(BaseModel):
     min_evidence_refs: int = 2
 
 
+class UserRecommendationFeedbackReq(BaseModel):
+    verdict: Literal["agree", "disagree", "not_sure"]
+    recommendation_id: str | None = None
+    run_id: str | None = None
+    symbol: str | None = None
+    reason_tags: list[str] | None = None
+    note: str | None = None
+    context_json: dict[str, Any] | None = None
+
+
 class UserPortfolioConstructReq(BaseModel):
     run_id: str | None = None
     max_positions: int | None = None
@@ -506,10 +527,47 @@ class UserRebalancePlanReq(BaseModel):
 
 class EvalRecommendationReq(BaseModel):
     max_rows: int = 2000
+    mode: str = "offline"
+    rolling_windows_days: list[int] | None = None
+    min_hit_rate: float = 0.52
+    max_calibration_error: float = 0.22
+    max_avg_buy_drawdown: float = 0.18
+    max_turnover_cost_bps: float = 35.0
+    min_gate_pass_rate: float = 0.35
+    min_outcomes: int = 30
+    min_segment_outcomes: int = 20
+    min_active_segments: int = 2
+    hold_band: float = 0.03
+    turnover_cost_bps: float = 10.0
+    train_window_days: int = 365
+    test_window_days: int = 90
+    enforce_time_split: bool = True
+    max_avg_decision_regret: float = 0.08
+    synthesize_shadow_segments: bool = True
+    calibration_bins: int = 10
+    min_segment_calibration_samples: int = 40
+    required_consecutive_passes: int = 5
+    drift_hit_rate_drop_limit: float = 0.05
+    drift_calibration_increase_limit: float = 0.03
 
 
 class EvalCalibrationReq(BaseModel):
     max_rows: int = 3000
+    mode: str = "offline"
+    rolling_windows_days: list[int] | None = None
+    max_calibration_error: float = 0.22
+    min_outcomes: int = 30
+    min_segment_outcomes: int = 20
+    min_active_segments: int = 2
+    hold_band: float = 0.03
+    train_window_days: int = 365
+    test_window_days: int = 90
+    enforce_time_split: bool = True
+    synthesize_shadow_segments: bool = True
+    calibration_bins: int = 10
+    min_segment_calibration_samples: int = 40
+    required_consecutive_passes: int = 5
+    drift_calibration_increase_limit: float = 0.03
 
 
 class AnalystConfig(BaseModel):
@@ -3434,6 +3492,56 @@ def user_recommendations_latest(
     return out
 
 
+@router.get("/user/candidates/latest")
+def user_candidates_latest(
+    region: str | None = None,
+    run_id: str | None = None,
+    limit: int = 60,
+    user_id: str = Depends(get_request_user_id),
+):
+    return get_latest_user_candidates(
+        user_id=user_id,
+        region=region,
+        run_id=run_id,
+        limit=limit,
+    )
+
+
+@router.post("/user/recommendations/feedback")
+def user_recommendation_feedback(
+    req: UserRecommendationFeedbackReq,
+    region: str | None = None,
+    user_id: str = Depends(get_request_user_id),
+):
+    reg = (region or "us").strip().lower() or "us"
+    return record_user_recommendation_feedback(
+        user_id=user_id,
+        region=reg,
+        verdict=req.verdict,
+        reason_tags=req.reason_tags,
+        note=req.note,
+        recommendation_id=req.recommendation_id,
+        run_id=req.run_id,
+        symbol=req.symbol,
+        context_json=req.context_json,
+    )
+
+
+@router.get("/user/recommendations/feedback/latest")
+def user_recommendation_feedback_latest(
+    region: str | None = None,
+    run_id: str | None = None,
+    limit: int = 100,
+    user_id: str = Depends(get_request_user_id),
+):
+    return list_user_recommendation_feedback(
+        user_id=user_id,
+        region=region,
+        run_id=run_id,
+        limit=limit,
+    )
+
+
 @router.post("/user/recommendation/gate")
 def user_recommendation_gate(
     req: UserRecommendationGateReq,
@@ -3574,9 +3682,59 @@ def ops_eval_recommendation_run(
     reg = (region or "us").strip().lower() or "us"
     state = queue.submit(
         job_name="eval.recommendation.backtest",
-        payload={"region": reg, "max_rows": int(req.max_rows or 2000)},
+        payload={
+            "region": reg,
+            "max_rows": int(req.max_rows or 2000),
+            "mode": str(req.mode or "offline"),
+            "rolling_windows_days": req.rolling_windows_days,
+            "min_hit_rate": float(req.min_hit_rate),
+            "max_calibration_error": float(req.max_calibration_error),
+            "max_avg_buy_drawdown": float(req.max_avg_buy_drawdown),
+            "max_turnover_cost_bps": float(req.max_turnover_cost_bps),
+            "min_gate_pass_rate": float(req.min_gate_pass_rate),
+            "min_outcomes": int(req.min_outcomes),
+            "min_segment_outcomes": int(req.min_segment_outcomes),
+            "min_active_segments": int(req.min_active_segments),
+            "hold_band": float(req.hold_band),
+            "turnover_cost_bps": float(req.turnover_cost_bps),
+            "train_window_days": int(req.train_window_days),
+            "test_window_days": int(req.test_window_days),
+            "enforce_time_split": bool(req.enforce_time_split),
+            "max_avg_decision_regret": float(req.max_avg_decision_regret),
+            "synthesize_shadow_segments": bool(req.synthesize_shadow_segments),
+            "calibration_bins": int(req.calibration_bins),
+            "min_segment_calibration_samples": int(req.min_segment_calibration_samples),
+            "required_consecutive_passes": int(req.required_consecutive_passes),
+            "drift_hit_rate_drop_limit": float(req.drift_hit_rate_drop_limit),
+            "drift_calibration_increase_limit": float(req.drift_calibration_increase_limit),
+        },
         max_attempts=1,
-        fn=lambda: run_recommendation_eval(region=reg, max_rows=int(req.max_rows or 2000)),
+        fn=lambda: run_recommendation_eval(
+            region=reg,
+            max_rows=int(req.max_rows or 2000),
+            mode=str(req.mode or "offline"),
+            rolling_windows_days=req.rolling_windows_days,
+            min_hit_rate=float(req.min_hit_rate),
+            max_calibration_error=float(req.max_calibration_error),
+            max_avg_buy_drawdown=float(req.max_avg_buy_drawdown),
+            max_turnover_cost_bps=float(req.max_turnover_cost_bps),
+            min_gate_pass_rate=float(req.min_gate_pass_rate),
+            min_outcomes=int(req.min_outcomes),
+            min_segment_outcomes=int(req.min_segment_outcomes),
+            min_active_segments=int(req.min_active_segments),
+            hold_band=float(req.hold_band),
+            turnover_cost_bps=float(req.turnover_cost_bps),
+            train_window_days=int(req.train_window_days),
+            test_window_days=int(req.test_window_days),
+            enforce_time_split=bool(req.enforce_time_split),
+            max_avg_decision_regret=float(req.max_avg_decision_regret),
+            synthesize_shadow_segments=bool(req.synthesize_shadow_segments),
+            calibration_bins=int(req.calibration_bins),
+            min_segment_calibration_samples=int(req.min_segment_calibration_samples),
+            required_consecutive_passes=int(req.required_consecutive_passes),
+            drift_hit_rate_drop_limit=float(req.drift_hit_rate_drop_limit),
+            drift_calibration_increase_limit=float(req.drift_calibration_increase_limit),
+        ),
     )
     return {
         "ok": True,
@@ -3589,8 +3747,8 @@ def ops_eval_recommendation_run(
 
 
 @router.get("/ops/eval/recommendation/latest")
-def ops_eval_recommendation_latest(region: str | None = None):
-    row = get_latest_recommendation_eval(region=region)
+def ops_eval_recommendation_latest(region: str | None = None, mode: str | None = None):
+    row = get_latest_recommendation_eval(region=region, mode=mode)
     return {"eval": serialize_row(row) if row else None, "scope": "service"}
 
 
@@ -3602,9 +3760,45 @@ def ops_eval_calibration_run(
     reg = (region or "us").strip().lower() or "us"
     state = queue.submit(
         job_name="eval.calibration.run",
-        payload={"region": reg, "max_rows": int(req.max_rows or 3000)},
+        payload={
+            "region": reg,
+            "max_rows": int(req.max_rows or 3000),
+            "mode": str(req.mode or "offline"),
+            "rolling_windows_days": req.rolling_windows_days,
+            "max_calibration_error": float(req.max_calibration_error),
+            "min_outcomes": int(req.min_outcomes),
+            "min_segment_outcomes": int(req.min_segment_outcomes),
+            "min_active_segments": int(req.min_active_segments),
+            "hold_band": float(req.hold_band),
+            "train_window_days": int(req.train_window_days),
+            "test_window_days": int(req.test_window_days),
+            "enforce_time_split": bool(req.enforce_time_split),
+            "synthesize_shadow_segments": bool(req.synthesize_shadow_segments),
+            "calibration_bins": int(req.calibration_bins),
+            "min_segment_calibration_samples": int(req.min_segment_calibration_samples),
+            "required_consecutive_passes": int(req.required_consecutive_passes),
+            "drift_calibration_increase_limit": float(req.drift_calibration_increase_limit),
+        },
         max_attempts=1,
-        fn=lambda: run_calibration_eval(region=reg, max_rows=int(req.max_rows or 3000)),
+        fn=lambda: run_calibration_eval(
+            region=reg,
+            max_rows=int(req.max_rows or 3000),
+            mode=str(req.mode or "offline"),
+            rolling_windows_days=req.rolling_windows_days,
+            max_calibration_error=float(req.max_calibration_error),
+            min_outcomes=int(req.min_outcomes),
+            min_segment_outcomes=int(req.min_segment_outcomes),
+            min_active_segments=int(req.min_active_segments),
+            hold_band=float(req.hold_band),
+            train_window_days=int(req.train_window_days),
+            test_window_days=int(req.test_window_days),
+            enforce_time_split=bool(req.enforce_time_split),
+            synthesize_shadow_segments=bool(req.synthesize_shadow_segments),
+            calibration_bins=int(req.calibration_bins),
+            min_segment_calibration_samples=int(req.min_segment_calibration_samples),
+            required_consecutive_passes=int(req.required_consecutive_passes),
+            drift_calibration_increase_limit=float(req.drift_calibration_increase_limit),
+        ),
     )
     return {
         "ok": True,
@@ -3617,6 +3811,6 @@ def ops_eval_calibration_run(
 
 
 @router.get("/ops/eval/calibration/latest")
-def ops_eval_calibration_latest(region: str | None = None):
-    row = get_latest_calibration_eval(region=region)
+def ops_eval_calibration_latest(region: str | None = None, mode: str | None = None):
+    row = get_latest_calibration_eval(region=region, mode=mode)
     return {"eval": serialize_row(row) if row else None, "scope": "service"}
