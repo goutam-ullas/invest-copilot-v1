@@ -54,11 +54,13 @@ def decode_access_token(token: str) -> dict:
             )
 
         # Default Supabase asymmetric mode (RS256 via JWKS)
+        if not alg:
+            raise HTTPException(status_code=401, detail="Invalid token: missing alg header")
         signing_key = _get_jwk_client().get_signing_key_from_jwt(token).key
         return jwt.decode(
             token,
             signing_key,
-            algorithms=["RS256"],
+            algorithms=[alg],
             audience=settings.SUPABASE_JWT_AUD,
             options={"verify_exp": True},
         )

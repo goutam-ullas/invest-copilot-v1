@@ -1,11 +1,19 @@
-## Methodology & Disclosures
+# Invest Copilot / Onyx
+
+Multi-tenant, evidence-first buy-side research factory for individual investors.
+
+## Documentation
+- User guide: `USER_GUIDE.md`
+- Ops guide: `OPS_GUIDE.md`
+- Deployment plan: `DEPLOYMENT_PLAN.md`
+- Architecture flow: `ARCHITECTURE_FLOW.md`
+- Architecture nomenclature: `ARCHITECTURE_NOMENCLATURE.md`
+
+## Methodology and Disclosures
 - This product provides investment ideas and research summaries, not personalized financial advice.
 - Signals combine deterministic fundamentals (SEC/XBRL facts) with narrative summaries grounded in primary filings.
-- Price-aware outputs use market data snapshots and simple valuation anchors; targets are conservative ranges, not guarantees.
-- Sell-side consensus and price targets are sourced from Finnhub (free tier, rate-limited).
-- Live price snapshots use a provider chain (env `MARKET_PRICE_PROVIDERS`, default `finnhub,alphavantage,stooq`) with short TTL caching.
-- Every claim in narrative output must be traceable to evidence excerpts; any unsupported claims should be labeled unknown.
+- Price-aware outputs use market snapshots and valuation anchors; targets are scenario ranges, not guarantees.
+- Live price snapshots use a provider policy with fallback chains and freshness checks.
+- Recommendations are gated by confidence, freshness, data-quality, and evidence thresholds before approval.
+- Every major recommendation claim should be evidence-linked and timestamped.
 - Disclosure: Not investment advice. For informational purposes only.
-- Architecture naming standard: `ARCHITECTURE_NOMENCLATURE.md`
-- Architecture flow diagram: `ARCHITECTURE_FLOW.md`
-- Deployment runbook: `DEPLOYMENT_PLAN.md`
