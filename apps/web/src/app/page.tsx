@@ -25,6 +25,14 @@ import {
   updateAnalystConfig,
   ideasToday,
   analystChanges,
+  getRunState,
+  userStrategyPlan,
+  userStrategyLatest,
+  userAnalystRun,
+  userRecommendationsLatest,
+  userCandidatesLatest,
+  submitRecommendationFeedback,
+  recommendationFeedbackLatest,
 
   // Doc loader + coverage + portfolio
   docLoaderLatestMeta,
@@ -42,6 +50,10 @@ import type {
   AnalystLatestMeta as AnalystMeta,
   AnalystConfig,
   AnalystIdea,
+  UserRecommendationRow,
+  UserCandidateRow,
+  RecommendationFeedbackRow,
+  UserStrategyResponse,
 
   DocLoaderLatestMeta,
   DocCoverageResponse,
@@ -491,12 +503,56 @@ function dataQualitySummary(v?: any) {
   return `Data quality: ${prettyLabel} · ${prettyFreshness}`;
 }
 
+function freshnessBadge(score?: number | null) {
+  const n = Number(score);
+  if (!Number.isFinite(n)) return { label: "Freshness unknown", cls: "pillStatus" };
+  if (n >= 75) return { label: "Fresh", cls: "pillStatus pillOk" };
+  if (n >= 50) return { label: "Aging", cls: "pillStatus pillWarn" };
+  return { label: "Stale", cls: "pillStatus pillBad" };
+}
+
+function qualityBadge(score?: number | null) {
+  const n = Number(score);
+  if (!Number.isFinite(n)) return { label: "Quality unknown", cls: "pillStatus" };
+  if (n >= 75) return { label: "Quality high", cls: "pillStatus pillOk" };
+  if (n >= 50) return { label: "Quality medium", cls: "pillStatus pillWarn" };
+  return { label: "Quality low", cls: "pillStatus pillBad" };
+}
+
+function humanizeReasonTag(tag: string) {
+  return String(tag || "")
+    .replace(/_/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function renderEvidenceRef(ref: any) {
+  if (typeof ref === "string") return ref;
+  if (!ref || typeof ref !== "object") return "source";
+  return (
+    ref.source_id ||
+    ref.source ||
+    ref.doc_id ||
+    ref.url ||
+    ref.ref ||
+    "source"
+  );
+}
+
 type RightTab = "analyst" | "coverage" | "screener";
 type CopilotMessage = {
   role: "user" | "assistant";
   text: string;
   methodChips?: string[];
 };
+const FEEDBACK_REASON_TAGS = [
+  "goal_fit",
+  "valuation",
+  "risk",
+  "timing",
+  "evidence_quality",
+  "portfolio_overlap",
+];
 
 export default function Page() {
   const router = useRouter();
@@ -530,6 +586,32 @@ export default function Page() {
   const [agentArtifactVersion, setAgentArtifactVersion] = useState<number | null>(null);
   const [agentMethodology, setAgentMethodology] = useState<AgentMethodology>(DEFAULT_AGENT_METHODOLOGY);
   const [agentMethodologyUpdatedAt, setAgentMethodologyUpdatedAt] = useState<string | null>(null);
+  const [strategy, setStrategy] = useState<UserStrategyResponse["strategy"] | null>(null);
+  const [strategyErr, setStrategyErr] = useState<string | null>(null);
+  const [strategySaving, setStrategySaving] = useState(false);
+  const [strategyRunBusy, setStrategyRunBusy] = useState(false);
+  const [ipsObjective, setIpsObjective] = useState("Long-term risk-adjusted equity growth");
+  const [ipsRiskProfile, setIpsRiskProfile] = useState("moderate");
+  const [ipsHorizonYears, setIpsHorizonYears] = useState(7);
+  const [ipsLiquidityNeed, setIpsLiquidityNeed] = useState("medium");
+  const [ipsTaxProfile, setIpsTaxProfile] = useState("taxable");
+  const [ipsMaxPosition, setIpsMaxPosition] = useState(0.12);
+  const [ipsMaxSectorWeight, setIpsMaxSectorWeight] = useState(0.3);
+  const [ipsMaxTurnoverMonthly, setIpsMaxTurnoverMonthly] = useState(0.2);
+  const [ipsMinHoldings, setIpsMinHoldings] = useState(12);
+  const [ipsTargetCashBuffer, setIpsTargetCashBuffer] = useState(0.04);
+  const [ipsEvidenceMinSources, setIpsEvidenceMinSources] = useState(2);
+
+  const [uRecs, setURecs] = useState<UserRecommendationRow[]>([]);
+  const [uRecRunId, setURecRunId] = useState<string | null>(null);
+  const [uRecErr, setURecErr] = useState<string | null>(null);
+  const [uRecLoading, setURecLoading] = useState(false);
+  const [uCandidates, setUCandidates] = useState<UserCandidateRow[]>([]);
+  const [uFeedback, setUFeedback] = useState<RecommendationFeedbackRow[]>([]);
+  const [feedbackBusyByRec, setFeedbackBusyByRec] = useState<Record<string, boolean>>({});
+  const [feedbackNoteByRec, setFeedbackNoteByRec] = useState<Record<string, string>>({});
+  const [feedbackTagsByRec, setFeedbackTagsByRec] = useState<Record<string, string[]>>({});
+  const [feedbackErr, setFeedbackErr] = useState<string | null>(null);
 
   // Analyst
   const [aRows, setARows] = useState<AnalystRankingRow[]>([]);
@@ -617,6 +699,197 @@ export default function Page() {
     } catch (e: any) {
       setCfg(null);
       setCfgErr(e?.message || "Failed to load config");
+    }
+  }
+
+  function applyStrategyToForm(row: UserStrategyResponse["strategy"] | null) {
+    if (!row) return;
+    const ips = (row.ips_json || {}) as any;
+    const ipsStmt = (ips.investment_policy_statement || {}) as any;
+    const constraints = (ips.portfolio_constraints || {}) as any;
+    const prefs = (ips.research_preferences || {}) as any;
+    const objective =
+      String(ipsStmt.objective || row.goals_json?.objective || "").trim() ||
+      "Long-term risk-adjusted equity growth";
+    setIpsObjective(objective);
+    setIpsRiskProfile(String(ipsStmt.risk_profile || row.risk_profile || "moderate"));
+    const hz = Number(ipsStmt.horizon_years ?? row.horizon_years ?? 7);
+    setIpsHorizonYears(Number.isFinite(hz) ? Math.max(1, Math.min(40, hz)) : 7);
+    setIpsLiquidityNeed(String(ipsStmt.liquidity_need || row.liquidity_need || "medium"));
+    setIpsTaxProfile(String(ipsStmt.tax_profile || row.tax_profile || "taxable"));
+
+    const maxPos = Number(constraints.max_position_size);
+    const maxSector = Number(constraints.max_sector_weight);
+    const maxTurn = Number(constraints.max_turnover_monthly);
+    const minHold = Number(constraints.min_holdings);
+    const cashBuf = Number(constraints.target_cash_buffer);
+    const evMin = Number(prefs.evidence_min_sources);
+
+    if (Number.isFinite(maxPos)) setIpsMaxPosition(maxPos);
+    if (Number.isFinite(maxSector)) setIpsMaxSectorWeight(maxSector);
+    if (Number.isFinite(maxTurn)) setIpsMaxTurnoverMonthly(maxTurn);
+    if (Number.isFinite(minHold)) setIpsMinHoldings(Math.max(5, Math.round(minHold)));
+    if (Number.isFinite(cashBuf)) setIpsTargetCashBuffer(cashBuf);
+    if (Number.isFinite(evMin)) setIpsEvidenceMinSources(Math.max(1, Math.round(evMin)));
+  }
+
+  async function refreshUserStrategy(region: string | null = null) {
+    setStrategyErr(null);
+    try {
+      const resp = await userStrategyLatest(region || undefined);
+      setStrategy(resp.strategy || null);
+      applyStrategyToForm(resp.strategy || null);
+    } catch (e: any) {
+      setStrategy(null);
+      setStrategyErr(e?.message || "Failed to load strategy");
+    }
+  }
+
+  async function waitForRunCompletion(runId: string, timeoutMs = 120000) {
+    const start = Date.now();
+    while (Date.now() - start < timeoutMs) {
+      await new Promise((r) => setTimeout(r, 1800));
+      try {
+        const state = await getRunState(runId);
+        const status = String(state?.status || "");
+        if (status === "success" || status === "completed") return true;
+        if (status === "failed" || status === "error") {
+          throw new Error(state?.last_error || `Run ${runId} failed`);
+        }
+      } catch (e) {
+        // keep polling until timeout unless explicit failure above
+      }
+    }
+    return false;
+  }
+
+  async function saveUserStrategy() {
+    setStrategySaving(true);
+    setStrategyErr(null);
+    try {
+      const run = await userStrategyPlan(
+        {
+          goalsText: ipsObjective,
+          goalsJson: {
+            objective: ipsObjective,
+            liquidity_need: ipsLiquidityNeed,
+            tax_profile: ipsTaxProfile,
+          },
+          constraintsJson: {
+            max_position_size: ipsMaxPosition,
+            max_sector_weight: ipsMaxSectorWeight,
+            max_turnover_monthly: ipsMaxTurnoverMonthly,
+            min_holdings: ipsMinHoldings,
+            target_cash_buffer: ipsTargetCashBuffer,
+            evidence_min_sources: ipsEvidenceMinSources,
+          },
+          riskProfile: ipsRiskProfile,
+          horizonYears: ipsHorizonYears,
+          liquidityNeed: ipsLiquidityNeed,
+          taxProfile: ipsTaxProfile,
+          useLlm: true,
+        },
+        workspaceRegion,
+      );
+      await waitForRunCompletion(run.run_id, 90000);
+      await refreshUserStrategy(workspaceRegion);
+    } catch (e: any) {
+      setStrategyErr(e?.message || "Failed to save strategy");
+    } finally {
+      setStrategySaving(false);
+    }
+  }
+
+  async function refreshUserRecommendations(region: string | null = null, runId?: string | null) {
+    setURecLoading(true);
+    setURecErr(null);
+    try {
+      const recsResp = await userRecommendationsLatest({
+        limit: 20,
+        region: region || undefined,
+      });
+      setURecRunId(recsResp.run_id || null);
+      setURecs(recsResp.results || []);
+
+      const resolvedRun = (runId || recsResp.run_id || null) as string | null;
+      const candResp = await userCandidatesLatest({
+        runId: resolvedRun || undefined,
+        limit: 80,
+        region: region || undefined,
+      });
+      setUCandidates(candResp.results || []);
+
+      if (resolvedRun) {
+        const fbResp = await recommendationFeedbackLatest({
+          runId: resolvedRun,
+          limit: 120,
+          region: region || undefined,
+        });
+        setUFeedback(fbResp.results || []);
+      } else {
+        setUFeedback([]);
+      }
+    } catch (e: any) {
+      setURecs([]);
+      setUCandidates([]);
+      setUFeedback([]);
+      setURecErr(e?.message || "Failed to load personalized recommendations");
+    } finally {
+      setURecLoading(false);
+    }
+  }
+
+  async function runUserRecommendationFactory() {
+    setStrategyRunBusy(true);
+    setURecErr(null);
+    try {
+      const run = await userAnalystRun(
+        {
+          candidateLimit: 140,
+          recommendationLimit: 12,
+          runGate: true,
+        },
+        workspaceRegion,
+      );
+      await waitForRunCompletion(run.run_id, 180000);
+      await refreshUserRecommendations(workspaceRegion);
+    } catch (e: any) {
+      setURecErr(e?.message || "Failed to run personalized recommendation pipeline");
+    } finally {
+      setStrategyRunBusy(false);
+    }
+  }
+
+  async function sendRecFeedback(
+    rec: UserRecommendationRow,
+    verdict: "agree" | "disagree" | "not_sure",
+  ) {
+    const recId = String(rec.recommendation_id || rec.symbol || "");
+    if (!recId) return;
+    setFeedbackErr(null);
+    setFeedbackBusyByRec((prev) => ({ ...prev, [recId]: true }));
+    try {
+      await submitRecommendationFeedback(
+        {
+          verdict,
+          recommendationId: rec.recommendation_id || null,
+          runId: rec.run_id || uRecRunId,
+          symbol: rec.symbol,
+          reasonTags: feedbackTagsByRec[recId] || [],
+          note: feedbackNoteByRec[recId] || null,
+          contextJson: {
+            confidence: rec.confidence ?? null,
+            action: rec.action ?? null,
+            source: "web_priority3",
+          },
+        },
+        workspaceRegion,
+      );
+      await refreshUserRecommendations(workspaceRegion, rec.run_id || uRecRunId);
+    } catch (e: any) {
+      setFeedbackErr(e?.message || "Failed to submit feedback");
+    } finally {
+      setFeedbackBusyByRec((prev) => ({ ...prev, [recId]: false }));
     }
   }
 
@@ -870,6 +1143,8 @@ export default function Page() {
     refreshRows(30, workspaceRegion);
     refreshMeta(workspaceRegion);
     refreshCfg();
+    refreshUserStrategy(workspaceRegion);
+    refreshUserRecommendations(workspaceRegion);
     refreshAnalyst(20, workspaceRegion);
     refreshAnalystConfig();
 
@@ -888,6 +1163,8 @@ export default function Page() {
     if (!authReady || !authUserEmail) return;
     refreshRows(30, workspaceRegion);
     refreshMeta(workspaceRegion);
+    refreshUserStrategy(workspaceRegion);
+    refreshUserRecommendations(workspaceRegion);
     refreshAnalyst(20, workspaceRegion);
     refreshCoverage(50, workspaceRegion);
     refreshIdeas(workspaceRegion);
@@ -1085,8 +1362,10 @@ export default function Page() {
     label: string,
     value: number | undefined,
     onChange: (next: number) => void,
-    step = 1
+    step = 1,
+    disabled?: boolean,
   ) {
+    const isDisabled = disabled ?? !aCfg;
     return (
       <div className="weightRow">
         <label className="small">{label}</label>
@@ -1096,7 +1375,7 @@ export default function Page() {
           step={step}
           value={Number.isFinite(Number(value)) ? Number(value) : 0}
           onChange={(e) => onChange(Number(e.target.value))}
-          disabled={!aCfg}
+          disabled={isDisabled}
         />
       </div>
     );
@@ -1495,6 +1774,28 @@ export default function Page() {
     return m;
   }, [aRows]);
 
+  const feedbackByRecommendation = useMemo(() => {
+    const byRec = new Map<string, RecommendationFeedbackRow>();
+    const bySymbol = new Map<string, RecommendationFeedbackRow>();
+    for (const row of uFeedback) {
+      const recId = String(row.recommendation_id || "").trim();
+      const sym = String(row.symbol || "").trim().toUpperCase();
+      if (recId && !byRec.has(recId)) byRec.set(recId, row);
+      if (sym && !bySymbol.has(sym)) bySymbol.set(sym, row);
+    }
+    return { byRec, bySymbol };
+  }, [uFeedback]);
+
+  const candidateBySymbol = useMemo(() => {
+    const m = new Map<string, UserCandidateRow>();
+    for (const c of uCandidates) {
+      const sym = String(c.symbol || "").toUpperCase();
+      if (!sym || m.has(sym)) continue;
+      m.set(sym, c);
+    }
+    return m;
+  }, [uCandidates]);
+
   const lookupCandidates = useMemo(() => {
     const bySymbol = new Map<string, { symbol: string; name: string }>();
     const upsert = (symbolRaw: unknown, nameRaw: unknown) => {
@@ -1644,6 +1945,30 @@ export default function Page() {
     () => sortedAnalystRows.slice(Math.min(TOP_IDEA_COUNT, sortedAnalystRows.length)),
     [sortedAnalystRows, TOP_IDEA_COUNT],
   );
+
+  const personalizedRecommendations = useMemo(() => {
+    return [...uRecs].sort((a, b) => {
+      const ac = Number(a.confidence ?? NaN);
+      const bc = Number(b.confidence ?? NaN);
+      if (Number.isFinite(ac) && Number.isFinite(bc) && ac !== bc) return bc - ac;
+      return String(a.symbol || "").localeCompare(String(b.symbol || ""));
+    });
+  }, [uRecs]);
+
+  const whyNotSelectedRows = useMemo(() => {
+    const selected = new Set(
+      personalizedRecommendations
+        .map((r) => String(r.symbol || "").toUpperCase())
+        .filter(Boolean),
+    );
+    return uCandidates
+      .filter((c) => {
+        const sym = String(c.symbol || "").toUpperCase();
+        return !!sym && !selected.has(sym);
+      })
+      .sort((a, b) => Number(b.fit_score || -1) - Number(a.fit_score || -1))
+      .slice(0, 12);
+  }, [uCandidates, personalizedRecommendations]);
 
   if (!authReady) {
     return (
@@ -1828,6 +2153,99 @@ export default function Page() {
               </div>
             </div>
             {advisorErr ? <div className="small" style={{ marginTop: 8, color: "#a1351d" }}>{advisorErr}</div> : null}
+          </section>
+
+          <section className="card">
+            <div className="sectionKicker">Onboarding</div>
+            <h3 className="sectionTitleMain">Investor policy (IPS) and constraints</h3>
+            <div className="small" style={{ marginTop: 4 }}>
+              Define your goals and constraints once. Recommendations are then generated and scored against this policy.
+            </div>
+            <div className="paramBlock">
+              <div className="paramBlockTitle">Goal and risk profile</div>
+              <div style={{ marginTop: 8 }}>
+                <label className="small">Objective</label>
+                <input
+                  className="input"
+                  value={ipsObjective}
+                  onChange={(e) => setIpsObjective(e.target.value)}
+                  placeholder="Long-term wealth compounding with downside discipline"
+                />
+              </div>
+              <div className="row" style={{ marginTop: 8, gap: 8 }}>
+                <div style={{ flex: 1 }}>
+                  <label className="small">Risk profile</label>
+                  <select
+                    className="input"
+                    value={ipsRiskProfile}
+                    onChange={(e) => setIpsRiskProfile(e.target.value)}
+                  >
+                    <option value="conservative">Conservative</option>
+                    <option value="moderate">Moderate</option>
+                    <option value="aggressive">Aggressive</option>
+                  </select>
+                </div>
+                <div style={{ width: 120 }}>
+                  <label className="small">Horizon (years)</label>
+                  <input
+                    className="input"
+                    type="number"
+                    min={1}
+                    max={40}
+                    value={ipsHorizonYears}
+                    onChange={(e) => setIpsHorizonYears(Math.max(1, Math.min(40, Number(e.target.value) || 1)))}
+                  />
+                </div>
+              </div>
+              <div className="row" style={{ marginTop: 8, gap: 8 }}>
+                <div style={{ flex: 1 }}>
+                  <label className="small">Liquidity need</label>
+                  <select
+                    className="input"
+                    value={ipsLiquidityNeed}
+                    onChange={(e) => setIpsLiquidityNeed(e.target.value)}
+                  >
+                    <option value="low">Low</option>
+                    <option value="medium">Medium</option>
+                    <option value="high">High</option>
+                  </select>
+                </div>
+                <div style={{ flex: 1 }}>
+                  <label className="small">Tax profile</label>
+                  <input
+                    className="input"
+                    value={ipsTaxProfile}
+                    onChange={(e) => setIpsTaxProfile(e.target.value)}
+                    placeholder="taxable / tax-advantaged"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="paramBlock">
+              <div className="paramBlockTitle">Portfolio constraints</div>
+              {numInput("Max position size", ipsMaxPosition, (v) => setIpsMaxPosition(Math.max(0.01, Math.min(0.4, v))), 0.01, false)}
+              {numInput("Max sector weight", ipsMaxSectorWeight, (v) => setIpsMaxSectorWeight(Math.max(0.05, Math.min(0.6, v))), 0.01, false)}
+              {numInput("Max turnover / month", ipsMaxTurnoverMonthly, (v) => setIpsMaxTurnoverMonthly(Math.max(0.01, Math.min(1, v))), 0.01, false)}
+              {numInput("Min holdings", ipsMinHoldings, (v) => setIpsMinHoldings(Math.max(5, Math.min(80, Math.round(v)))), 1, false)}
+              {numInput("Target cash buffer", ipsTargetCashBuffer, (v) => setIpsTargetCashBuffer(Math.max(0, Math.min(0.5, v))), 0.01, false)}
+              {numInput("Min evidence sources", ipsEvidenceMinSources, (v) => setIpsEvidenceMinSources(Math.max(1, Math.min(8, Math.round(v)))), 1, false)}
+              <div className="row" style={{ marginTop: 10 }}>
+                <button className="btn" onClick={() => refreshUserStrategy(workspaceRegion)} disabled={strategySaving || strategyRunBusy}>
+                  Reload IPS
+                </button>
+                <button className="btn btnPrimary" onClick={saveUserStrategy} disabled={strategySaving || strategyRunBusy}>
+                  {strategySaving ? "Saving IPS..." : "Save IPS"}
+                </button>
+                <button className="btn btnPrimary" onClick={runUserRecommendationFactory} disabled={strategySaving || strategyRunBusy}>
+                  {strategyRunBusy ? "Running..." : "Generate Recommendations"}
+                </button>
+              </div>
+              <div className="small mono" style={{ marginTop: 8 }}>
+                IPS last updated {fmtTs(strategy?.updated_at || strategy?.created_at || null)}
+              </div>
+              {strategyErr ? <div className="small" style={{ marginTop: 6, color: "#a1351d" }}>{strategyErr}</div> : null}
+            </div>
           </section>
 
           <section className="card">
@@ -2058,6 +2476,232 @@ export default function Page() {
         />
 
         <main className="mainStage">
+          <section className="card">
+            <div className="rowBetween">
+              <div>
+                <div className="sectionKicker">Personalized</div>
+                <h3 className="sectionTitleMain">Recommendations aligned to your IPS</h3>
+                <div className="small" style={{ marginTop: 4 }}>
+                  Every recommendation includes evidence, confidence, freshness, falsifiers, and monitoring triggers.
+                </div>
+              </div>
+              <div className="row" style={{ gap: 8 }}>
+                <button
+                  className="btn"
+                  onClick={() => refreshUserRecommendations(workspaceRegion)}
+                  disabled={uRecLoading || strategyRunBusy}
+                >
+                  Refresh
+                </button>
+                <button className="btn btnPrimary" onClick={runUserRecommendationFactory} disabled={strategyRunBusy}>
+                  {strategyRunBusy ? "Running..." : "Run Personalized Pipeline"}
+                </button>
+              </div>
+            </div>
+            <div className="small mono" style={{ marginTop: 8 }}>
+              Latest run: {uRecRunId || "—"}
+            </div>
+            {uRecErr ? <div className="small" style={{ marginTop: 8, color: "#a1351d" }}>{uRecErr}</div> : null}
+            {feedbackErr ? <div className="small" style={{ marginTop: 8, color: "#a1351d" }}>{feedbackErr}</div> : null}
+
+            <div className="actionGrid" style={{ marginTop: 12 }}>
+              {personalizedRecommendations.map((rec) => {
+                const recId = String(rec.recommendation_id || rec.symbol || "");
+                const sym = String(rec.symbol || "").toUpperCase();
+                const action = String(rec.action || "HOLD").toUpperCase();
+                const actionCls =
+                  action === "BUY"
+                    ? "pillStatus pillOk"
+                    : action === "SELL"
+                      ? "pillStatus pillBad"
+                      : "pillStatus pillWarn";
+                const cand = candidateBySymbol.get(sym);
+                const fresh = freshnessBadge(rec.freshness_score ?? null);
+                const qual = qualityBadge(rec.data_quality_score ?? null);
+                const evidence = Array.isArray(rec.evidence_refs_json) ? rec.evidence_refs_json : [];
+                const falsifiers = Array.isArray(rec.falsifiers_json) ? rec.falsifiers_json : [];
+                const triggers = Array.isArray(rec.triggers_json) ? rec.triggers_json : [];
+                const keyRisks = Array.isArray(rec.key_risks_json) ? rec.key_risks_json : [];
+                const existingFeedback =
+                  feedbackByRecommendation.byRec.get(String(rec.recommendation_id || "")) ||
+                  feedbackByRecommendation.bySymbol.get(sym);
+                const selectedTags = feedbackTagsByRec[recId] || [];
+                const busy = !!feedbackBusyByRec[recId];
+                const fitReasons = Array.isArray(cand?.fit_reasons_json) ? cand?.fit_reasons_json : [];
+                return (
+                  <article key={recId} className="actionCard">
+                    <div className="rowBetween">
+                      <div className="ideaSymbol">
+                        <span>{sym}</span>
+                        <span className="ideaName">{action}</span>
+                      </div>
+                      <span className={actionCls}>Action: {action}</span>
+                    </div>
+
+                    <div className="row" style={{ marginTop: 8, gap: 8, flexWrap: "wrap" }}>
+                      <span className="pillStatus">Confidence {fmtPct(rec.confidence, 0)}</span>
+                      <span className="pillStatus">Position {fmtPct(rec.position_size_pct, 1)}</span>
+                      <span className={fresh.cls}>{fresh.label}</span>
+                      <span className={qual.cls}>{qual.label}</span>
+                    </div>
+
+                    <div className="small" style={{ marginTop: 10 }}>
+                      <strong>Why this fits your goals:</strong>{" "}
+                      {fitReasons.length
+                        ? fitReasons.map((r) => humanizeReasonTag(String(r))).join(" · ")
+                        : (strategy?.ips_json as any)?.investment_policy_statement?.objective || ipsObjective}
+                    </div>
+                    <div className="small" style={{ marginTop: 6 }}>
+                      <strong>Why now:</strong> {rec.why_now || "—"}
+                    </div>
+                    <div className="small" style={{ marginTop: 6 }}>
+                      <strong>Industry context:</strong>{" "}
+                      {(rec.industry_context_json as any)?.summary ||
+                        (rec.industry_context_json as any)?.stance ||
+                        "—"}
+                    </div>
+                    <div className="small" style={{ marginTop: 6 }}>
+                      <strong>Management context:</strong>{" "}
+                      {(rec.management_context_json as any)?.capital_allocation_notes ||
+                        (rec.management_context_json as any)?.management_score ||
+                        "—"}
+                    </div>
+                    <div className="small" style={{ marginTop: 6 }}>
+                      <strong>Key risks:</strong>{" "}
+                      {keyRisks.length ? keyRisks.slice(0, 4).map((r) => String(r)).join(" · ") : "—"}
+                    </div>
+                    <div className="small" style={{ marginTop: 6 }}>
+                      <strong>Falsifiers:</strong>{" "}
+                      {falsifiers.length
+                        ? falsifiers
+                            .slice(0, 3)
+                            .map((f) => (typeof f === "string" ? f : String((f as any)?.condition || (f as any)?.type || "")))
+                            .join(" · ")
+                        : "—"}
+                    </div>
+                    <div className="small" style={{ marginTop: 6 }}>
+                      <strong>Monitoring triggers:</strong>{" "}
+                      {triggers.length
+                        ? triggers
+                            .slice(0, 3)
+                            .map((t) => (typeof t === "string" ? t : String((t as any)?.name || (t as any)?.type || "")))
+                            .join(" · ")
+                        : "—"}
+                    </div>
+
+                    <div className="small" style={{ marginTop: 8 }}>
+                      <strong>Citations:</strong> {evidence.length || 0} refs
+                    </div>
+                    <div className="row" style={{ marginTop: 6, gap: 6, flexWrap: "wrap" }}>
+                      {evidence.length
+                        ? evidence.slice(0, 4).map((ref: any, idx: number) => (
+                            <span key={`${recId}-ref-${idx}`} className="tag">
+                              {renderEvidenceRef(ref)}
+                            </span>
+                          ))
+                        : <span className="tag">No linked sources</span>}
+                    </div>
+
+                    <div className="feedbackPanel">
+                      <div className="small" style={{ marginBottom: 6 }}>
+                        <strong>Challenge this recommendation:</strong> Agree/disagree and tag why.
+                      </div>
+                      <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+                        {FEEDBACK_REASON_TAGS.map((tag) => {
+                          const active = selectedTags.includes(tag);
+                          return (
+                            <button
+                              key={`${recId}-tag-${tag}`}
+                              className={`pillStatus ${active ? "pillOk" : ""}`}
+                              style={{ cursor: "pointer" }}
+                              onClick={() =>
+                                setFeedbackTagsByRec((prev) => {
+                                  const curr = prev[recId] || [];
+                                  const next = curr.includes(tag) ? curr.filter((t) => t !== tag) : [...curr, tag];
+                                  return { ...prev, [recId]: next };
+                                })
+                              }
+                              type="button"
+                            >
+                              {humanizeReasonTag(tag)}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <input
+                        className="input"
+                        style={{ marginTop: 8 }}
+                        placeholder="Optional note"
+                        value={feedbackNoteByRec[recId] || ""}
+                        onChange={(e) => setFeedbackNoteByRec((prev) => ({ ...prev, [recId]: e.target.value }))}
+                      />
+                      <div className="row" style={{ marginTop: 8, gap: 8 }}>
+                        <button className="btn btnPrimary" disabled={busy} onClick={() => sendRecFeedback(rec, "agree")}>
+                          {busy ? "Saving..." : "Agree"}
+                        </button>
+                        <button className="btn" disabled={busy} onClick={() => sendRecFeedback(rec, "disagree")}>
+                          Disagree
+                        </button>
+                        <button className="btn" disabled={busy} onClick={() => sendRecFeedback(rec, "not_sure")}>
+                          Not sure
+                        </button>
+                      </div>
+                      {existingFeedback ? (
+                        <div className="small mono" style={{ marginTop: 6 }}>
+                          Last feedback: {existingFeedback.verdict} @ {fmtTs(existingFeedback.created_at || null)}
+                        </div>
+                      ) : null}
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+            {!personalizedRecommendations.length && !uRecLoading ? (
+              <div className="small" style={{ marginTop: 10 }}>
+                No personalized recommendations yet. Save IPS and run the personalized pipeline.
+              </div>
+            ) : null}
+          </section>
+
+          <section className="card">
+            <div className="sectionKicker">Decision Trace</div>
+            <h3 className="sectionTitleMain">Why other names were not selected</h3>
+            <div className="small" style={{ marginTop: 4 }}>
+              Top candidate names that did not make the final recommendation set for your policy.
+            </div>
+            <div className="ledgerWrap" style={{ marginTop: 10 }}>
+              <table className="table ledgerTable">
+                <thead>
+                  <tr>
+                    <th>Symbol</th>
+                    <th>Fit score</th>
+                    <th>Why not selected</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {whyNotSelectedRows.map((row) => (
+                    <tr key={`why-not-${row.symbol}`}>
+                      <td style={{ fontWeight: 700 }}>{row.symbol}</td>
+                      <td>{fmtNum(row.fit_score, 1)}</td>
+                      <td>
+                        {Array.isArray(row.excluded_reasons_json) && row.excluded_reasons_json.length
+                          ? row.excluded_reasons_json.map((r) => humanizeReasonTag(String(r))).join(" · ")
+                          : "Selected alternatives ranked higher for current IPS and risk gate."}
+                      </td>
+                    </tr>
+                  ))}
+                  {!whyNotSelectedRows.length ? (
+                    <tr>
+                      <td colSpan={3} className="small" style={{ padding: 14 }}>
+                        No exclusions available yet.
+                      </td>
+                    </tr>
+                  ) : null}
+                </tbody>
+              </table>
+            </div>
+          </section>
+
           <section className="card">
             <div className="rowBetween">
               <div>

@@ -20,6 +20,11 @@ import type {
   AnalystConfigResponse,
   AnalystConfig,
   IdeasTodayResponse,
+  UserStrategyResponse,
+  UserRecommendationsResponse,
+  UserCandidatesResponse,
+  RecommendationFeedbackResponse,
+  RecommendationFeedbackLatestResponse,
 } from "@/lib/types";
 import { supabase } from "@/lib/supabase";
 
@@ -353,6 +358,132 @@ export async function updateAnalystConfig(config: Partial<AnalystConfig>) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(config),
   });
+}
+
+export async function getRunState(runId: string) {
+  return fetchJson<any>(`/engines/runs/${encodeURIComponent(runId)}`);
+}
+
+/* User Research Factory */
+export async function userStrategyPlan(
+  payload: {
+    goalsText?: string | null;
+    goalsJson?: Record<string, any> | null;
+    constraintsJson?: Record<string, any> | null;
+    riskProfile?: string | null;
+    horizonYears?: number | null;
+    liquidityNeed?: string | null;
+    taxProfile?: string | null;
+    useLlm?: boolean;
+  },
+  region?: string | null
+) {
+  const qs = region ? `?region=${encodeURIComponent(region)}` : "";
+  return fetchJson<{ ok: boolean; message: string; run_id: string; run_status: string }>(
+    `/engines/user/strategy/plan${qs}`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        goals_text: payload.goalsText ?? null,
+        goals_json: payload.goalsJson ?? null,
+        constraints_json: payload.constraintsJson ?? null,
+        risk_profile: payload.riskProfile ?? null,
+        horizon_years: payload.horizonYears ?? null,
+        liquidity_need: payload.liquidityNeed ?? null,
+        tax_profile: payload.taxProfile ?? null,
+        use_llm: payload.useLlm !== false,
+      }),
+    }
+  );
+}
+
+export async function userStrategyLatest(region?: string | null) {
+  const qs = region ? `?region=${encodeURIComponent(region)}` : "";
+  return fetchJson<UserStrategyResponse>(`/engines/user/strategy/latest${qs}`);
+}
+
+export async function userAnalystRun(
+  payload: {
+    candidateLimit?: number | null;
+    recommendationLimit?: number | null;
+    runGate?: boolean;
+  } = {},
+  region?: string | null
+) {
+  const qs = region ? `?region=${encodeURIComponent(region)}` : "";
+  return fetchJson<{ ok: boolean; message: string; run_id: string; run_status: string }>(
+    `/engines/user/analyst/run${qs}`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        candidate_limit: payload.candidateLimit ?? 120,
+        recommendation_limit: payload.recommendationLimit ?? 12,
+        run_gate: payload.runGate !== false,
+      }),
+    }
+  );
+}
+
+export async function userRecommendationsLatest(
+  payload: { limit?: number; status?: string | null; region?: string | null } = {}
+) {
+  const qs = new URLSearchParams();
+  qs.set("limit", String(payload.limit ?? 20));
+  if (payload.status) qs.set("status", payload.status);
+  if (payload.region) qs.set("region", payload.region);
+  return fetchJson<UserRecommendationsResponse>(`/engines/user/recommendations/latest?${qs.toString()}`);
+}
+
+export async function userCandidatesLatest(
+  payload: { runId?: string | null; limit?: number; region?: string | null } = {}
+) {
+  const qs = new URLSearchParams();
+  qs.set("limit", String(payload.limit ?? 60));
+  if (payload.runId) qs.set("run_id", payload.runId);
+  if (payload.region) qs.set("region", payload.region);
+  return fetchJson<UserCandidatesResponse>(`/engines/user/candidates/latest?${qs.toString()}`);
+}
+
+export async function submitRecommendationFeedback(
+  payload: {
+    verdict: "agree" | "disagree" | "not_sure";
+    recommendationId?: string | null;
+    runId?: string | null;
+    symbol?: string | null;
+    reasonTags?: string[] | null;
+    note?: string | null;
+    contextJson?: Record<string, any> | null;
+  },
+  region?: string | null
+) {
+  const qs = region ? `?region=${encodeURIComponent(region)}` : "";
+  return fetchJson<RecommendationFeedbackResponse>(`/engines/user/recommendations/feedback${qs}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      verdict: payload.verdict,
+      recommendation_id: payload.recommendationId ?? null,
+      run_id: payload.runId ?? null,
+      symbol: payload.symbol ?? null,
+      reason_tags: payload.reasonTags ?? [],
+      note: payload.note ?? null,
+      context_json: payload.contextJson ?? {},
+    }),
+  });
+}
+
+export async function recommendationFeedbackLatest(
+  payload: { runId?: string | null; limit?: number; region?: string | null } = {}
+) {
+  const qs = new URLSearchParams();
+  qs.set("limit", String(payload.limit ?? 100));
+  if (payload.runId) qs.set("run_id", payload.runId);
+  if (payload.region) qs.set("region", payload.region);
+  return fetchJson<RecommendationFeedbackLatestResponse>(
+    `/engines/user/recommendations/feedback/latest?${qs.toString()}`
+  );
 }
 
 /* Advisor */
