@@ -30,7 +30,9 @@ import { supabase } from "@/lib/supabase";
 
 const API_BASE = "/api";
 const FETCH_TIMEOUT_MS = 20_000;
-const SESSION_TIMEOUT_MS = 4_000;
+const SESSION_TIMEOUT_MS = 12_000;
+let authCacheInitialized = false;
+let cachedAccessToken: string | null = null;
 
 async function getSessionWithTimeout(timeoutMs = SESSION_TIMEOUT_MS): Promise<any | null> {
   try {
@@ -44,6 +46,22 @@ async function getSessionWithTimeout(timeoutMs = SESSION_TIMEOUT_MS): Promise<an
   } catch {
     return null;
   }
+}
+
+function initAuthCache() {
+  if (authCacheInitialized) return;
+  if (typeof window === "undefined") return;
+  authCacheInitialized = true;
+  supabase.auth.getSession()
+    .then(({ data }) => {
+      cachedAccessToken = data?.session?.access_token ?? null;
+    })
+    .catch(() => {
+      cachedAccessToken = null;
+    });
+  supabase.auth.onAuthStateChange((_event, session) => {
+    cachedAccessToken = session?.access_token ?? null;
+  });
 }
 
 async function fetchWithTimeout(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
@@ -79,7 +97,7 @@ function userFacingHttpError(status: number, statusText: string, bodyText: strin
   const low = `${status} ${statusText} ${detail}`.toLowerCase();
 
   if (status === 401 || low.includes("invalid token") || low.includes("unauthorized")) {
-    return "Session expired. Please sign out and sign back in.";
+    return "We could not verify your sign-in session. Please refresh the page. If this keeps happening, sign out and sign in again.";
   }
   if (status === 403) {
     return "You do not have access to this workspace.";
@@ -96,10 +114,16 @@ function userFacingHttpError(status: number, statusText: string, bodyText: strin
 }
 
 async function authHeaders(): Promise<Record<string, string>> {
+  initAuthCache();
   try {
+    if (cachedAccessToken) return { Authorization: `Bearer ${cachedAccessToken}` };
     const session = await getSessionWithTimeout();
     const token = session?.access_token;
-    if (!token) return {};
+    if (!token) {
+      cachedAccessToken = null;
+      return {};
+    }
+    cachedAccessToken = token;
     return { Authorization: `Bearer ${token}` };
   } catch {
     return {};
