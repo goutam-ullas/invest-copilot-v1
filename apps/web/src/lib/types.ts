@@ -1,0 +1,425 @@
+// apps/web/src/lib/types.ts
+
+export type RiskBand = "low" | "medium" | "high" | string;
+export type ScreenerMode = "market_leaders" | "category_winners" | string;
+
+export type ScreenerConfig = {
+  [k: string]: any; // allow id, updated_at, etc.
+
+  region?: string | null;
+  mode: ScreenerMode;
+  mode_label?: string | null;
+
+  w_growth: number;
+  w_mom: number;
+  w_value: number;
+  w_quality: number;
+  w_risk: number;
+
+  rationale: string;
+};
+
+export type ScreenerConfigResponse = {
+  config: ScreenerConfig;
+};
+
+export type ScreenerLatestMeta = {
+  run_ts: string;
+  universe_run_ts?: string | null;
+  discovery_run_ts?: string | null;
+  mode: string;
+  mode_label?: string | null;
+  region?: string | null;
+  rationale?: string | null;
+
+  w_growth?: number | null;
+  w_mom?: number | null;
+  w_value?: number | null;
+  w_quality?: number | null;
+  w_risk?: number | null;
+
+  rows_written?: number | null;
+  top_symbol?: string | null;
+  top_name?: string | null;
+  top_score?: number | null;
+  top_risk_band?: string | null;
+};
+
+export type ScreenerLatestMetaResponse = {
+  meta: ScreenerLatestMeta | null;
+};
+
+export type ScreenerRow = {
+  symbol: string;
+  name?: string | null;
+  sector?: string | null;
+
+  risk_band?: RiskBand | null;
+  score_total?: number | null;
+
+  mode?: string | null;
+  mode_label?: string | null;
+  rationale?: string | null;
+
+  w_growth?: number | null;
+  w_mom?: number | null;
+  w_value?: number | null;
+  w_quality?: number | null;
+  w_risk?: number | null;
+};
+
+export type ScreenerLatestResponse = {
+  count: number;
+  results: ScreenerRow[];
+};
+
+export type AdvisorCandidate = {
+  symbol: string;
+  name?: string | null;
+  risk_band?: RiskBand | null;
+  score_total?: number | null;
+  rationale?: string | null;
+};
+
+export type AdvisorResponse = {
+  insight: string;
+  key_points?: string[];
+  candidates: AdvisorCandidate[];
+  mode?: "llm" | "rules";
+  style?: "conversational" | "structured" | string;
+  session_id?: string | null;
+};
+
+export type SetScreenerResponse = {
+  ok: boolean;
+  config: ScreenerConfig;
+  explanation: string;
+  next_step: string;
+  saved?: boolean;
+  confidence?: number;
+  followup?: string | null;
+};
+
+export type EngineRunResponse = {
+  ok: boolean;
+  message?: string;
+  mode?: string | null;
+  run_ts?: string;
+  rows?: number;
+  error?: string;
+};
+
+export type AnalystChecklist = {
+  min_evidence?: boolean;
+  evidence_chunk_count?: number;
+
+  revenue_trend?: boolean;
+  profitability_or_fcf?: boolean;
+  balance_sheet_risk?: boolean;
+  guidance_outlook?: boolean;
+
+  [k: string]: any;
+};
+
+export type PriceSnapshot = {
+  price?: number | null;
+  currency?: string | null;
+  asof_ts?: string | null;
+  source?: string | null;
+};
+
+export type TargetRange = {
+  available?: boolean;
+  target_low?: number | null;
+  target_base?: number | null;
+  target_high?: number | null;
+  method?: string | null;
+  confidence?: number | null;
+  notes?: string[] | null;
+};
+
+export type SellSideConsensus = {
+  source?: string | null;
+  rating?: "BUY" | "HOLD" | "SELL" | string | null;
+  counts?: {
+    strong_buy?: number | null;
+    buy?: number | null;
+    hold?: number | null;
+    sell?: number | null;
+    strong_sell?: number | null;
+  } | null;
+  target_mean?: number | null;
+  target_low?: number | null;
+  target_high?: number | null;
+  target_median?: number | null;
+  last_updated?: string | null;
+};
+
+export type ConsensusComparison = {
+  model_view?: string | null;
+  street_view?: string | null;
+  agreement?: "agree" | "disagree" | "unknown" | string | null;
+};
+
+export type AnalystRankingRow = {
+  run_ts?: string;
+  screener_run_ts?: string;
+
+  symbol: string;
+  name?: string | null;
+  sector?: string | null;
+
+  view?: "POSITIVE" | "NEUTRAL" | "NEGATIVE" | string;
+  conviction?: number | null;
+
+  score?: number | null;
+
+  rationale?: string | null;
+  explanation_short?: string | null;
+  rank?: number | null;
+
+  checklist_json?: AnalystChecklist | null;
+  price_snapshot?: PriceSnapshot | null;
+  target_range?: TargetRange | null;
+  upside_pct?: number | null;
+  why_now?: string | null;
+  what_changed?: {
+    status?: "new" | "changed" | "unchanged" | string;
+    summary?: string | null;
+    rank_delta?: number | null;
+    score_delta?: number | null;
+    upside_delta?: number | null;
+  } | null;
+  confidence?: {
+    overall?: number | null;
+    grade?: string | null;
+    target?: number | null;
+    signals?: number | null;
+  } | null;
+  scenario?: {
+    base?: number | null;
+    bull?: number | null;
+    bear?: number | null;
+    available?: boolean | null;
+    reason?: string | null;
+  } | null;
+  data_quality_v1?: {
+    score?: number | null;
+    label?: "high" | "medium" | "low" | string;
+    freshness?: "fresh" | "aging" | "stale" | "unknown" | string;
+    price_sanity?: string | null;
+    reason_codes?: string[];
+    provider_errors_count?: number | null;
+    evidence_count?: number | null;
+  } | null;
+  disclosure?: string | null;
+};
+
+export type AnalystLatestResponse = {
+  count: number;
+  results: AnalystRankingRow[];
+  disclosure?: string | null;
+};
+
+export type AnalystRunIdeasResponse = {
+  ok: boolean;
+  run?: EngineRunResponse | null;
+  ideas?: IdeasTodayResponse | null;
+  region?: string | null;
+  disclosure?: string | null;
+};
+
+export type AnalystPipelineResponse = {
+  ok: boolean;
+  message?: string | null;
+  region?: string | null;
+  doc_limit?: number | null;
+  top_n?: number | null;
+  ideas_limit?: number | null;
+};
+
+export type AnalystLatestBundleResponse = {
+  meta: AnalystLatestMeta | null;
+  rankings: AnalystLatestResponse;
+  ideas: IdeasTodayResponse;
+  region?: string | null;
+  disclosure?: string | null;
+};
+
+export type AnalystLatestMeta = {
+  run_ts: string;
+  screener_run_ts?: string | null;
+  rows_written?: number | null;
+  mode?: string | null;
+  mode_label?: string | null;
+
+  top_symbol?: string | null;
+  top_name?: string | null;
+  top_score?: number | null;
+  top_view?: string | null;
+  top_conviction?: number | null;
+};
+
+export type AnalystLatestMetaResponse = {
+  meta: AnalystLatestMeta | null;
+};
+
+export type AnalystConfig = {
+  min_evidence_docs: number;
+  evidence_max_docs: number;
+  evidence_excerpt_chars: number;
+  facts_enabled: boolean;
+  facts_max_periods: number;
+  facts_min_points: number;
+  facts_target_unit: string;
+  facts_require_unit: boolean;
+  llm_disabled: boolean;
+};
+
+export type AnalystConfigResponse = {
+  config: AnalystConfig;
+};
+
+export type AnalystResearch = {
+  run_ts?: string;
+  screener_run_ts?: string;
+
+  symbol: string;
+  name?: string | null;
+  sector?: string | null;
+
+  view?: string | null;
+  conviction?: number | null;
+
+  thesis?: string | null;
+  risks?: string | null;
+
+  checklist_json?: AnalystChecklist | null;
+  evidence_ids_json?: any[] | null;
+  price_snapshot?: PriceSnapshot | null;
+  target_range?: TargetRange | null;
+  upside_pct?: number | null;
+  why_now?: string | null;
+  disclosure?: string | null;
+
+  created_at?: string | null;
+
+  [k: string]: any;
+};
+
+export type AnalystResearchResponse = {
+  research: AnalystResearch | null;
+  disclosure?: string | null;
+};
+
+export type AnalystIdea = {
+  symbol: string;
+  name?: string | null;
+  sector?: string | null;
+  view?: string | null;
+  score?: number | null;
+  conviction?: number | null;
+  summary?: string | null;
+  why_now?: string | null;
+  key_risks?: string[] | null;
+  falsifier?: string | null;
+  evidence_ids?: number[] | null;
+  evidence_quotes?: Array<{
+    doc_id?: number | null;
+    quote?: string | null;
+    why_it_matters?: string | null;
+  }>;
+  signals?: Record<string, any> | null;
+  price_signals?: Record<string, any> | null;
+  price_sanity?: string | null;
+  valuation_gap?: Record<string, any> | null;
+  margin_of_safety?: number | null;
+  sell_side_consensus?: SellSideConsensus | null;
+  consensus_comparison?: ConsensusComparison | null;
+  price_snapshot?: PriceSnapshot | null;
+  target_range?: TargetRange | null;
+  upside_pct?: number | null;
+  model_version?: string | null;
+  last_updated?: string | null;
+  source_list?: string[] | null;
+  disclosure?: string | null;
+};
+
+export type IdeasTodayResponse = {
+  ok: boolean;
+  run_ts?: string | null;
+  ideas?: AnalystIdea[];
+  error?: string | null;
+  disclosure?: string | null;
+};
+
+// Doc Loader
+export type DocLoaderLatestMeta = {
+  run_ts?: string | null;
+  target_run_ts?: string | null;
+  ingestion_enabled?: boolean | null;
+
+  status: "running" | "complete" | "failed" | string;
+  symbols_processed?: number | null;
+  inserted_total?: number | null;
+  error?: string | null;
+
+  ingest_version?: string | null;
+
+  coverage?: {
+    symbols_with_docs?: number | null;
+    chunks_total?: number | null;
+  } | null;
+
+  coverage_all_versions?: {
+    symbols_with_docs?: number | null;
+    chunks_total?: number | null;
+  } | null;
+};
+
+export type DocLoaderLatestMetaResponse = {
+  meta: DocLoaderLatestMeta | null;
+};
+
+export type DocLoaderConfig = {
+  enabled: boolean;
+};
+
+export type DocCoverageRow = {
+  symbol: string;
+  name?: string | null;
+  chunks: number;
+  latest_published_at?: string | null;
+  doc_types?: string[];
+  has_docs: boolean;
+};
+
+export type DocCoverageResponse = {
+  ok: boolean;
+  target_run_ts: string;
+  limit: number;
+  rows: DocCoverageRow[];
+  summary: {
+    symbols: number;
+    with_docs: number;
+    pct: number;
+  };
+};
+
+// Portfolio
+export type PortfolioMetricsResponse = {
+  ok: boolean;
+  as_of: string;
+  window: "month" | "year" | "3y" | "5y" | "all";
+  account_id: string;
+
+  total_value: number;
+  total_cost: number;
+  total_pnl: number;
+  total_pnl_pct: number | null;
+
+  money_weighted_return: number | null;
+  time_weighted_return: number | null;
+
+  notes: string[];
+};

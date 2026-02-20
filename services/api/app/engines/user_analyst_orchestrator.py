@@ -1,0 +1,424 @@
+from __future__ import annotations
+
+import uuid
+from typing import Any
+
+from sqlalchemy import text
+
+from ..core.user_scope import normalize_user_id
+from ..db import get_engine
+from ..migrations import require_table
+from .recommendation_gate import run_recommendation_gate
+from .research_factory_store import (
+    dumps_json,
+    json_bind,
+    loads_json,
+    normalize_region,
+    now_iso,
+    safe_float,
+    ts_bind,
+)
+from .shared_symbol_packet import list_latest_shared_packets
+from .user_strategy_agent import get_user_strategy
+
+
+def _policy_defaults(policy: dict[str, Any] | None) -> dict[str, Any]:
+    p = dict(policy or {})
+    ips = p.get("ips_json") if isinstance(p.get("ips_json"), dict) else {}
+    ips_profile = ips.get("investment_policy_statement") if isinstance(ips.get("investment_policy_statement"), dict) else {}
+    constraints = ips.get("portfolio_constraints") if isinstance(ips.get("portfolio_constraints"), dict) else {}
+
+    risk_profile = str(p.get("risk_profile") or ips_profile.get("risk_profile") or "moderate").lower()
+    max_position = safe_float(constraints.get("max_position_size"), 0.12) or 0.12
+    min_holdings = int(constraints.get("min_holdings") or 10)
+    evidence_min = int(((ips.get("research_preferences") or {}).get("evidence_min_sources") if isinstance(ips.get("research_preferences"), dict) else 2) or 2)
+
+    return {
+        "risk_profile": risk_profile,
+        "max_position_size": max(0.02, min(0.25, max_position)),
+        "min_holdings": max(5, min(60, min_holdings)),
+        "evidence_min_sources": max(1, min(6, evidence_min)),
+        "objective": str(ips_profile.get("objective") or "Risk-adjusted long-term growth"),
+    }
+
+
+def _score_packet(packet: dict[str, Any], policy: dict[str, Any]) -> tuple[float, list[str], list[str]]:
+    valuation = packet.get("valuation_json") if isinstance(packet.get("valuation_json"), dict) else {}
+    risk = packet.get("risk_json") if isinstance(packet.get("risk_json"), dict) else {}
+    industry = packet.get("industry_json") if isinstance(packet.get("industry_json"), dict) else {}
+    management = packet.get("management_json") if isinstance(packet.get("management_json"), dict) else {}
+    news = packet.get("news_json") if isinstance(packet.get("news_json"), dict) else {}
+
+    quality = safe_float(packet.get("quality_score"), 50.0) or 50.0
+    freshness = safe_float(packet.get("freshness_score"), 40.0) or 40.0
+    upside = safe_float(valuation.get("upside_pct"), 0.0) or 0.0
+    fragility = str(risk.get("fragility") or "medium").lower()
+    mgmt = safe_float(management.get("management_score"), 50.0) or 50.0
+    event_score = safe_float(news.get("event_score"), 45.0) or 45.0
+
+    fit = 0.0
+    fit += quality * 0.30
+    fit += freshness * 0.15
+    fit += mgmt * 0.15
+    fit += event_score * 0.05
+    fit += max(-30.0, min(30.0, upside * 100.0)) * 0.25
+
+    if fragility == "low":
+        fit += 8.0
+    elif fragility == "high":
+        fit -= 10.0
+
+    stance = str(industry.get("stance") or "mixed").lower()
+    if stance == "positive":
+        fit += 4.0
+    elif stance == "negative":
+        fit -= 4.0
+
+    # Risk-profile overlays
+    rp = str(policy.get("risk_profile") or "moderate")
+    if rp == "conservative":
+        if fragility == "high":
+            fit -= 12.0
+        fit += min(6.0, (100.0 - (safe_float(risk.get("risk_score"), 50.0) or 50.0)) * 0.08)
+    elif rp == "aggressive":
+        fit += max(0.0, upside * 100.0 * 0.08)
+
+    fit = max(0.0, min(100.0, fit))
+
+    reasons: list[str] = []
+    excludes: list[str] = []
+    if upside > 0.15:
+        reasons.append("attractive_upside")
+    if quality >= 65:
+        reasons.append("strong_packet_quality")
+    if freshness >= 70:
+        reasons.append("fresh_research")
+    if mgmt >= 65:
+        reasons.append("strong_management_signal")
+    if fragility == "low":
+        reasons.append("low_fragility")
+
+    if fragility == "high" and rp == "conservative":
+        excludes.append("fragility_above_policy")
+    if freshness < 35:
+        excludes.append("stale_research_packet")
+    if quality < 40:
+        excludes.append("low_packet_quality")
+
+    return fit, reasons, excludes
+
+
+def _build_action(fit: float, upside_pct: float, fragility: str) -> str:
+    frag = (fragility or "medium").lower()
+    if fit >= 74 and upside_pct >= 0.10 and frag != "high":
+        return "BUY"
+    if fit <= 38 or frag == "high":
+        return "SELL"
+    return "HOLD"
+
+
+def run_user_analyst(
+    *,
+    user_id: str | None,
+    region: str | None = None,
+    candidate_limit: int = 120,
+    recommendation_limit: int = 12,
+    run_gate: bool = True,
+) -> dict[str, Any]:
+    require_table("user_candidate_sets")
+    require_table("user_recommendations")
+
+    uid = normalize_user_id(user_id)
+    reg = normalize_region(region)
+    run_id = uuid.uuid4().hex
+    now = now_iso()
+
+    policy_row = get_user_strategy(user_id=uid, region=reg)
+    policy = _policy_defaults(policy_row)
+
+    packets = list_latest_shared_packets(region=reg, limit=max(20, int(candidate_limit)))
+    if not packets:
+        return {
+            "ok": False,
+            "error": "no_shared_symbol_packets",
+            "run_id": run_id,
+            "user_id": uid,
+            "region": reg,
+        }
+
+    scored: list[dict[str, Any]] = []
+    for packet in packets:
+        sym = str(packet.get("symbol") or "").upper().strip()
+        if not sym:
+            continue
+
+        fit, reasons, excludes = _score_packet(packet, policy)
+        valuation = packet.get("valuation_json") if isinstance(packet.get("valuation_json"), dict) else {}
+        risk = packet.get("risk_json") if isinstance(packet.get("risk_json"), dict) else {}
+        industry = packet.get("industry_json") if isinstance(packet.get("industry_json"), dict) else {}
+        management = packet.get("management_json") if isinstance(packet.get("management_json"), dict) else {}
+        news = packet.get("news_json") if isinstance(packet.get("news_json"), dict) else {}
+
+        upside = safe_float(valuation.get("upside_pct"), 0.0) or 0.0
+        fragility = str(risk.get("fragility") or "medium")
+        action = _build_action(fit, upside, fragility)
+
+        quality = safe_float(packet.get("quality_score"), 50.0) or 50.0
+        freshness = safe_float(packet.get("freshness_score"), 40.0) or 40.0
+        confidence = max(0.05, min(0.95, (fit / 100.0) * 0.55 + (quality / 100.0) * 0.25 + (freshness / 100.0) * 0.20))
+
+        scored.append(
+            {
+                "symbol": sym,
+                "fit_score": fit,
+                "fit_reasons": reasons,
+                "excluded_reasons": excludes,
+                "action": action,
+                "confidence": confidence,
+                "position_size_pct": min(
+                    float(policy.get("max_position_size") or 0.12),
+                    max(0.01, round(((fit / 100.0) * float(policy.get("max_position_size") or 0.12)), 4)),
+                ),
+                "target_json": valuation.get("target_range") if isinstance(valuation.get("target_range"), dict) else valuation,
+                "risk_json": {
+                    "fragility": fragility,
+                    "risk_score": risk.get("risk_score"),
+                    "max_drawdown": risk.get("max_drawdown"),
+                    "liquidity_bucket": risk.get("liquidity_bucket"),
+                },
+                "thesis": str((packet.get("fundamentals_json") or {}).get("summary") or "")[:1200],
+                "why_now": str(news.get("why_now") or "")[:700] or None,
+                "industry_context_json": {
+                    "sector": industry.get("sector"),
+                    "industry": industry.get("industry"),
+                    "stance": industry.get("stance"),
+                    "summary": industry.get("summary"),
+                },
+                "management_context_json": {
+                    "management_score": management.get("management_score"),
+                    "governance_risks": management.get("governance_risks"),
+                    "capital_allocation_notes": management.get("capital_allocation_notes"),
+                },
+                "key_risks_json": risk.get("red_flags") if isinstance(risk.get("red_flags"), list) else [],
+                "falsifiers_json": (
+                    [{"type": "price_break", "condition": "thesis_invalidated_if_drawdown_gt_25pct"}]
+                    if str(action) == "BUY"
+                    else []
+                ),
+                "triggers_json": news.get("triggers") if isinstance(news.get("triggers"), list) else [],
+                "evidence_refs_json": packet.get("source_refs_json") if isinstance(packet.get("source_refs_json"), list) else [],
+                "data_quality_score": quality,
+                "freshness_score": freshness,
+                "status": "draft",
+            }
+        )
+
+    scored.sort(key=lambda x: (float(x.get("fit_score") or 0.0), float(x.get("confidence") or 0.0)), reverse=True)
+
+    rec_limit = max(1, min(int(recommendation_limit), len(scored)))
+    selected = scored[:rec_limit]
+
+    with get_engine().begin() as conn:
+        for row in scored:
+            conn.execute(
+                text(
+                    f"""
+                    INSERT INTO user_candidate_sets (
+                      candidate_id, run_id, user_id, region, symbol,
+                      fit_score, fit_reasons_json, excluded_reasons_json, created_at
+                    ) VALUES (
+                      :candidate_id, :run_id, :user_id, :region, :symbol,
+                      :fit_score, {json_bind('fit_reasons_json')}, {json_bind('excluded_reasons_json')}, {ts_bind('created_at')}
+                    )
+                    ON CONFLICT (run_id, user_id, region, symbol) DO UPDATE SET
+                      fit_score = EXCLUDED.fit_score,
+                      fit_reasons_json = EXCLUDED.fit_reasons_json,
+                      excluded_reasons_json = EXCLUDED.excluded_reasons_json,
+                      created_at = EXCLUDED.created_at
+                    """
+                ),
+                {
+                    "candidate_id": uuid.uuid4().hex,
+                    "run_id": run_id,
+                    "user_id": uid,
+                    "region": reg,
+                    "symbol": row["symbol"],
+                    "fit_score": row["fit_score"],
+                    "fit_reasons_json": dumps_json(row["fit_reasons"]),
+                    "excluded_reasons_json": dumps_json(row["excluded_reasons"]),
+                    "created_at": now,
+                },
+            )
+
+        for row in selected:
+            conn.execute(
+                text(
+                    f"""
+                    INSERT INTO user_recommendations (
+                      recommendation_id, run_id, user_id, region, symbol, action,
+                      confidence, position_size_pct, target_json, risk_json,
+                      thesis, why_now, industry_context_json, management_context_json,
+                      key_risks_json, falsifiers_json, triggers_json, evidence_refs_json,
+                      data_quality_score, freshness_score, status, created_at, updated_at
+                    ) VALUES (
+                      :recommendation_id, :run_id, :user_id, :region, :symbol, :action,
+                      :confidence, :position_size_pct, {json_bind('target_json')}, {json_bind('risk_json')},
+                      :thesis, :why_now, {json_bind('industry_context_json')}, {json_bind('management_context_json')},
+                      {json_bind('key_risks_json')}, {json_bind('falsifiers_json')}, {json_bind('triggers_json')}, {json_bind('evidence_refs_json')},
+                      :data_quality_score, :freshness_score, :status, {ts_bind('created_at')}, {ts_bind('updated_at')}
+                    )
+                    ON CONFLICT (run_id, user_id, region, symbol) DO UPDATE SET
+                      action = EXCLUDED.action,
+                      confidence = EXCLUDED.confidence,
+                      position_size_pct = EXCLUDED.position_size_pct,
+                      target_json = EXCLUDED.target_json,
+                      risk_json = EXCLUDED.risk_json,
+                      thesis = EXCLUDED.thesis,
+                      why_now = EXCLUDED.why_now,
+                      industry_context_json = EXCLUDED.industry_context_json,
+                      management_context_json = EXCLUDED.management_context_json,
+                      key_risks_json = EXCLUDED.key_risks_json,
+                      falsifiers_json = EXCLUDED.falsifiers_json,
+                      triggers_json = EXCLUDED.triggers_json,
+                      evidence_refs_json = EXCLUDED.evidence_refs_json,
+                      data_quality_score = EXCLUDED.data_quality_score,
+                      freshness_score = EXCLUDED.freshness_score,
+                      status = EXCLUDED.status,
+                      updated_at = EXCLUDED.updated_at
+                    """
+                ),
+                {
+                    "recommendation_id": uuid.uuid4().hex,
+                    "run_id": run_id,
+                    "user_id": uid,
+                    "region": reg,
+                    "symbol": row["symbol"],
+                    "action": row["action"],
+                    "confidence": row["confidence"],
+                    "position_size_pct": row["position_size_pct"],
+                    "target_json": dumps_json(row["target_json"]),
+                    "risk_json": dumps_json(row["risk_json"]),
+                    "thesis": row["thesis"],
+                    "why_now": row["why_now"],
+                    "industry_context_json": dumps_json(row["industry_context_json"]),
+                    "management_context_json": dumps_json(row["management_context_json"]),
+                    "key_risks_json": dumps_json(row["key_risks_json"]),
+                    "falsifiers_json": dumps_json(row["falsifiers_json"]),
+                    "triggers_json": dumps_json(row["triggers_json"]),
+                    "evidence_refs_json": dumps_json(row["evidence_refs_json"]),
+                    "data_quality_score": row["data_quality_score"],
+                    "freshness_score": row["freshness_score"],
+                    "status": row["status"],
+                    "created_at": now,
+                    "updated_at": now,
+                },
+            )
+
+    gate_out = None
+    if run_gate:
+        gate_out = run_recommendation_gate(
+            run_id=run_id,
+            user_id=uid,
+            region=reg,
+            min_evidence_refs=int(policy.get("evidence_min_sources") or 2),
+        )
+
+    return {
+        "ok": True,
+        "run_id": run_id,
+        "user_id": uid,
+        "region": reg,
+        "policy": policy,
+        "candidate_count": len(scored),
+        "recommendation_count": len(selected),
+        "gate": gate_out,
+    }
+
+
+def get_latest_user_analyst_meta(*, user_id: str | None, region: str | None = None) -> dict[str, Any] | None:
+    require_table("user_recommendations")
+    uid = normalize_user_id(user_id)
+    reg = normalize_region(region)
+
+    with get_engine().connect() as conn:
+        row = conn.execute(
+            text(
+                """
+                SELECT run_id, user_id, region,
+                       MAX(created_at) AS created_at,
+                       COUNT(*) AS recommendation_count,
+                       AVG(confidence) AS avg_confidence,
+                       AVG(freshness_score) AS avg_freshness
+                FROM user_recommendations
+                WHERE user_id=:user_id AND region=:region
+                GROUP BY run_id, user_id, region
+                ORDER BY MAX(created_at) DESC
+                LIMIT 1
+                """
+            ),
+            {"user_id": uid, "region": reg},
+        ).mappings().first()
+    return dict(row) if row else None
+
+
+def get_latest_user_recommendations(
+    *,
+    user_id: str | None,
+    region: str | None = None,
+    limit: int = 20,
+    status: str | None = None,
+) -> dict[str, Any]:
+    require_table("user_recommendations")
+    uid = normalize_user_id(user_id)
+    reg = normalize_region(region)
+    lim = max(1, min(int(limit), 100))
+
+    where = ["user_id=:user_id", "region=:region"]
+    params: dict[str, Any] = {"user_id": uid, "region": reg, "lim": lim}
+    if status:
+        where.append("status=:status")
+        params["status"] = str(status)
+
+    latest_run_sql = "SELECT run_id FROM user_recommendations WHERE " + " AND ".join(where) + " ORDER BY created_at DESC LIMIT 1"
+    with get_engine().connect() as conn:
+        latest = conn.execute(text(latest_run_sql), params).mappings().first()
+        if not latest:
+            return {"count": 0, "run_id": None, "results": [], "user_id": uid, "region": reg}
+
+        run_id = str(latest.get("run_id") or "")
+        rows = conn.execute(
+            text(
+                """
+                SELECT *
+                FROM user_recommendations
+                WHERE user_id=:user_id AND region=:region AND run_id=:run_id
+                ORDER BY confidence DESC NULLS LAST, symbol ASC
+                LIMIT :lim
+                """
+            ),
+            {"user_id": uid, "region": reg, "run_id": run_id, "lim": lim},
+        ).mappings().all()
+
+    out: list[dict[str, Any]] = []
+    for r in rows:
+        rec = dict(r)
+        for key, default in (
+            ("target_json", {}),
+            ("risk_json", {}),
+            ("industry_context_json", {}),
+            ("management_context_json", {}),
+            ("key_risks_json", []),
+            ("falsifiers_json", []),
+            ("triggers_json", []),
+            ("evidence_refs_json", []),
+        ):
+            rec[key] = loads_json(rec.get(key), default=default)
+        out.append(rec)
+
+    return {
+        "count": len(out),
+        "run_id": run_id,
+        "results": out,
+        "user_id": uid,
+        "region": reg,
+    }

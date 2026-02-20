@@ -1,0 +1,169 @@
+# app/integrations/finnhub.py
+from __future__ import annotations
+
+import time
+from typing import Any
+
+import requests
+from requests import RequestException
+
+from ..core.config import settings
+
+_BASE_URL = "https://finnhub.io/api/v1"
+
+_CACHE: dict[tuple[str, str], dict[str, Any]] = {}
+_CALLS_WINDOW: list[float] = []
+
+_TTL_SECONDS = int((__import__("os").getenv("FINNHUB_TTL_SECONDS", "900") or "900"))
+_MAX_CALLS_PER_MIN = int((__import__("os").getenv("FINNHUB_MAX_CALLS_PER_MIN", "30") or "30"))
+_MIN_INTERVAL_SECONDS = float((__import__("os").getenv("FINNHUB_MIN_INTERVAL_SECONDS", "0.5") or "0.5"))
+_MAX_WAIT_SECONDS = float((__import__("os").getenv("FINNHUB_MAX_WAIT_SECONDS", "65") or "65"))
+
+
+def _seconds_until_allowed() -> float:
+    now = time.time()
+    cutoff = now - 60.0
+    while _CALLS_WINDOW and _CALLS_WINDOW[0] < cutoff:
+        _CALLS_WINDOW.pop(0)
+
+    wait_seconds = 0.0
+    if len(_CALLS_WINDOW) >= _MAX_CALLS_PER_MIN:
+        wait_seconds = max(wait_seconds, max(0.0, 60.0 - (now - _CALLS_WINDOW[0])))
+    if _CALLS_WINDOW and (now - _CALLS_WINDOW[-1]) < _MIN_INTERVAL_SECONDS:
+        wait_seconds = max(wait_seconds, _MIN_INTERVAL_SECONDS - (now - _CALLS_WINDOW[-1]))
+    return max(0.0, wait_seconds)
+
+
+def _record_call() -> None:
+    _CALLS_WINDOW.append(time.time())
+
+
+def _get_cached(key: tuple[str, str]) -> dict[str, Any] | None:
+    item = _CACHE.get(key)
+    if not item:
+        return None
+    if (time.time() - float(item.get("ts") or 0)) > _TTL_SECONDS:
+        _CACHE.pop(key, None)
+        return None
+    return item.get("data")
+
+
+def _set_cached(key: tuple[str, str], data: dict[str, Any]) -> None:
+    _CACHE[key] = {"ts": time.time(), "data": data}
+
+
+def _fetch_json(path: str, params: dict[str, Any]) -> Any:
+    if not settings.FINNHUB_API_KEY:
+        return None
+    started = time.time()
+    while True:
+        wait_s = _seconds_until_allowed()
+        if wait_s <= 0:
+            break
+        if (time.time() - started + wait_s) > _MAX_WAIT_SECONDS:
+            return None
+        time.sleep(min(wait_s, 1.0))
+
+    url = f"{_BASE_URL}{path}"
+    params = {**params, "token": settings.FINNHUB_API_KEY}
+    _record_call()
+    try:
+        r = requests.get(url, params=params, timeout=10)
+    except RequestException:
+        return None
+    if r.status_code >= 400:
+        return None
+    try:
+        data = r.json()
+    except Exception:
+        return None
+    return data
+
+
+def get_quote(symbol: str) -> dict[str, Any] | None:
+    sym = (symbol or "").strip().upper()
+    if not sym:
+        return None
+    key = ("quote", sym)
+    cached = _get_cached(key)
+    if cached:
+        return cached
+    data = _fetch_json("/quote", {"symbol": sym})
+    if not isinstance(data, dict):
+        return None
+    _set_cached(key, data)
+    return data
+
+
+def get_price_target(symbol: str) -> dict[str, Any] | None:
+    sym = (symbol or "").strip().upper()
+    if not sym:
+        return None
+    key = ("price-target", sym)
+    cached = _get_cached(key)
+    if cached:
+        return cached
+    data = _fetch_json("/stock/price-target", {"symbol": sym})
+    if not isinstance(data, dict):
+        return None
+    _set_cached(key, data)
+    return data
+
+
+def get_recommendation(symbol: str) -> dict[str, Any] | None:
+    sym = (symbol or "").strip().upper()
+    if not sym:
+        return None
+    key = ("recommendation", sym)
+    cached = _get_cached(key)
+    if cached:
+        return cached
+    data = _fetch_json("/stock/recommendation", {"symbol": sym})
+    if not data:
+        return None
+    # Finnhub returns a list; pick latest if present.
+    if isinstance(data, list) and data:
+        data = data[0]
+    if not isinstance(data, dict):
+        return None
+    _set_cached(key, data)
+    return data
+
+
+def get_candles(symbol: str, *, resolution: str, from_ts: int, to_ts: int) -> dict[str, Any] | None:
+    sym = (symbol or "").strip().upper()
+    if not sym:
+        return None
+    res = (resolution or "").strip() or "D"
+    key = ("candles", f"{sym}:{res}:{from_ts}:{to_ts}")
+    cached = _get_cached(key)
+    if cached:
+        return cached
+    data = _fetch_json(
+        "/stock/candle",
+        {"symbol": sym, "resolution": res, "from": int(from_ts), "to": int(to_ts)},
+    )
+    if not data or not isinstance(data, dict):
+        return None
+    if data.get("s") != "ok":
+        return None
+    _set_cached(key, data)
+    return data
+
+
+def search_symbol(query: str, limit: int = 8) -> list[dict[str, Any]]:
+    q = (query or "").strip()
+    if not q:
+        return []
+    key = ("search", q.lower())
+    cached = _get_cached(key)
+    if isinstance(cached, dict) and isinstance(cached.get("result"), list):
+        return list(cached.get("result"))[: max(1, int(limit))]
+    data = _fetch_json("/search", {"q": q})
+    if not isinstance(data, dict):
+        return []
+    results = data.get("result")
+    if not isinstance(results, list):
+        return []
+    _set_cached(key, {"result": results})
+    return list(results)[: max(1, int(limit))]

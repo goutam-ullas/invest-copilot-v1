@@ -1,0 +1,81 @@
+import os
+import logging
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from .core.logging import setup_logging
+from .core.config import settings
+from .routes.health import router as health_router
+from .routes.engines import router as engines_router
+from .routes.advisor import router as advisor_router
+from .routes.portfolio import router as portfolio_router
+from .routes.auth import router as auth_router
+from .migrations import run_migrations
+from .workers.durable_jobs import reconcile_orphaned_running_jobs
+from .workers.runner import start_embedded_worker_if_enabled, stop_embedded_worker
+
+app = FastAPI(title="Invest Copilot API", version="0.1.0")
+log = logging.getLogger(__name__)
+
+
+def _cors_origins() -> list[str]:
+    raw = os.getenv("CORS_ALLOW_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000")
+    origins = [o.strip() for o in raw.split(",") if o.strip()]
+    return origins or ["http://localhost:3000"]
+
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=_cors_origins(),
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+setup_logging()
+
+# Routers already define their own prefixes
+app.include_router(health_router)
+app.include_router(engines_router)
+app.include_router(advisor_router)
+app.include_router(portfolio_router)
+app.include_router(auth_router)
+
+
+@app.on_event("startup")
+def _startup():
+    # Validate env at runtime (prevents import-time crash loops on Fly)
+    settings.validate()
+
+    # Keep schema ahead of runtime usage (Alembic-style lightweight runner)
+    run_migrations()
+
+    # Reconcile stale orphaned runs (heartbeat-aware) after process restart.
+    try:
+        reconciled = reconcile_orphaned_running_jobs()
+        if reconciled:
+            log.warning("Reconciled %s orphaned running durable job(s) after startup.", reconciled)
+    except Exception:
+        # Startup should continue even if reconciliation fails.
+        pass
+
+    # Optional embedded worker loop for non-inline queue execution.
+    try:
+        if start_embedded_worker_if_enabled():
+            log.info("Embedded durable worker enabled.")
+    except Exception:
+        pass
+
+    # Optional scheduler
+    if settings.ENABLE_SCHEDULER:
+        from .workers.scheduler import start_scheduler
+        start_scheduler()
+
+
+@app.on_event("shutdown")
+def _shutdown():
+    try:
+        stop_embedded_worker(timeout_seconds=2.0)
+    except Exception:
+        pass

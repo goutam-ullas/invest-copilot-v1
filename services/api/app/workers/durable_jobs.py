@@ -1,0 +1,800 @@
+from __future__ import annotations
+
+import json
+import os
+import threading
+import time
+import uuid
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+from typing import Any, Callable
+
+from sqlalchemy import text
+
+from ..core.ops_control import get_ops_control_config
+from ..db import get_engine
+from ..migrations import require_table
+
+
+def _now_dt() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _now_iso() -> str:
+    return _now_dt().isoformat()
+
+
+def _parse_dt(value: Any) -> datetime | None:
+    if not value:
+        return None
+    try:
+        return datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except Exception:
+        return None
+
+
+@dataclass
+class RunState:
+    run_id: str
+    job_name: str
+    status: str
+    attempt_count: int
+    max_attempts: int
+    retryable: bool
+    created_at: str
+    started_at: str | None
+    finished_at: str | None
+    updated_at: str
+    last_error: str | None
+    payload_json: dict[str, Any] | None
+    result_json: dict[str, Any] | None
+    worker_id: str | None
+    lease_expires_at: str | None
+    last_heartbeat_at: str | None
+    idempotency_key: str | None
+
+
+class DurableJobQueue:
+    _ops_cfg_cache: dict[str, Any] | None = None
+    _ops_cfg_cache_ts: datetime | None = None
+    _column_cache: dict[tuple[str, str], bool] = {}
+
+    @classmethod
+    def _ops_cfg(cls) -> dict[str, Any]:
+        now = _now_dt()
+        if cls._ops_cfg_cache is not None and cls._ops_cfg_cache_ts is not None:
+            age = (now - cls._ops_cfg_cache_ts).total_seconds()
+            if age <= 10:
+                return cls._ops_cfg_cache
+        try:
+            cfg = get_ops_control_config() or {}
+        except Exception:
+            cfg = {}
+        cls._ops_cfg_cache = cfg
+        cls._ops_cfg_cache_ts = now
+        return cfg
+
+    @staticmethod
+    def _is_sqlite() -> bool:
+        return get_engine().dialect.name == "sqlite"
+
+    @staticmethod
+    def _sql_now_expr() -> str:
+        return "CURRENT_TIMESTAMP" if DurableJobQueue._is_sqlite() else "now()"
+
+    @staticmethod
+    def _sql_fragments() -> tuple[str, str, str, str]:
+        # (json cast suffix, timestamptz cast suffix, bool true, bool false)
+        if DurableJobQueue._is_sqlite():
+            return (":{p}", ":{p}", "1", "0")
+        return ("CAST(:{p} AS jsonb)", "CAST(:{p} AS timestamptz)", "TRUE", "FALSE")
+
+    @classmethod
+    def _has_column(cls, table: str, column: str) -> bool:
+        key = (table.lower(), column.lower())
+        if key in cls._column_cache:
+            return cls._column_cache[key]
+
+        eng = get_engine()
+        with eng.connect() as conn:
+            if eng.dialect.name == "sqlite":
+                rows = conn.execute(text(f"PRAGMA table_info({table})")).mappings().all()
+                ok = any(str(r.get("name") or "").lower() == column.lower() for r in rows)
+            else:
+                row = conn.execute(
+                    text(
+                        """
+                        SELECT 1
+                        FROM information_schema.columns
+                        WHERE table_schema='public'
+                          AND table_name=:t
+                          AND column_name=:c
+                        LIMIT 1
+                        """
+                    ),
+                    {"t": table, "c": column},
+                ).first()
+                ok = bool(row)
+
+        cls._column_cache[key] = ok
+        return ok
+
+    @classmethod
+    def _supports_lease(cls) -> bool:
+        return cls._has_column("engine_run_state", "lease_expires_at") and cls._has_column(
+            "engine_run_state", "last_heartbeat_at"
+        )
+
+    @classmethod
+    def _supports_worker_id(cls) -> bool:
+        return cls._has_column("engine_run_state", "worker_id")
+
+    @classmethod
+    def _supports_idempotency(cls) -> bool:
+        return cls._has_column("engine_run_state", "idempotency_key")
+
+    @staticmethod
+    def _default_lease_seconds() -> int:
+        try:
+            v = int(os.getenv("DURABLE_LEASE_SECONDS", "180") or "180")
+            return max(30, v)
+        except Exception:
+            return 180
+
+    @staticmethod
+    def _default_heartbeat_seconds() -> int:
+        try:
+            v = int(os.getenv("DURABLE_HEARTBEAT_SECONDS", "30") or "30")
+            return max(5, v)
+        except Exception:
+            return 30
+
+    @classmethod
+    def _stale_running_seconds(cls) -> int:
+        default_secs = max(3 * cls._default_heartbeat_seconds(), 180)
+        try:
+            v = int(os.getenv("DURABLE_RUNNING_STALE_SECONDS", str(default_secs)) or str(default_secs))
+            return max(30, v)
+        except Exception:
+            return default_secs
+
+    @staticmethod
+    def _inline_enabled() -> bool:
+        raw = os.getenv("DURABLE_QUEUE_INLINE_EXECUTION", "1").strip().lower()
+        return raw in {"1", "true", "yes", "on"}
+
+    @staticmethod
+    def _timeout_minutes_for(job_name: str) -> int | None:
+        """
+        Timeout policy (minutes) for running jobs.
+
+        Resolution order:
+        1) Job-specific ops config for known jobs
+        2) Global ops config
+        3) Job-specific env by normalized name
+        4) Legacy env for docloader
+        5) Global env default
+
+        <= 0 means disabled.
+        """
+        cfg = DurableJobQueue._ops_cfg()
+
+        def _cfg_int(k: str) -> int | None:
+            v = cfg.get(k)
+            if v is None:
+                return None
+            try:
+                iv = int(v)
+                return None if iv <= 0 else iv
+            except Exception:
+                return None
+
+        jn = (job_name or "").strip()
+        if jn == "docloader.run_latest":
+            v = _cfg_int("durable_docloader_timeout_minutes")
+            if v is not None:
+                return v
+        if jn == "analyst.pipeline":
+            v = _cfg_int("durable_analyst_pipeline_timeout_minutes")
+            if v is not None:
+                return v
+
+        v_global = _cfg_int("durable_global_timeout_minutes")
+        if v_global is not None:
+            return v_global
+
+        normalized = jn.upper().replace(".", "_")
+        job_key = f"DURABLE_RUN_MAX_MINUTES_{normalized}"
+        raw_job = os.getenv(job_key)
+        if raw_job is not None:
+            try:
+                val = int(raw_job)
+                return None if val <= 0 else val
+            except Exception:
+                pass
+
+        if jn == "docloader.run_latest":
+            raw_doc = os.getenv("DURABLE_RUN_MAX_MINUTES_DOCLOADER")
+            if raw_doc is None:
+                return None
+            try:
+                val = int(raw_doc)
+                return None if val <= 0 else val
+            except Exception:
+                return None
+
+        try:
+            global_default = int(os.getenv("DURABLE_RUN_MAX_MINUTES", "30") or "30")
+        except Exception:
+            global_default = 30
+        return None if global_default <= 0 else global_default
+
+    def _heartbeat_ref(self, state: RunState) -> datetime | None:
+        return (
+            _parse_dt(state.last_heartbeat_at)
+            or _parse_dt(state.updated_at)
+            or _parse_dt(state.started_at)
+            or _parse_dt(state.created_at)
+        )
+
+    def _is_timeout_exceeded(self, state: RunState, max_minutes: int | None) -> bool:
+        if max_minutes is None or int(max_minutes) <= 0:
+            return False
+        if state.status != "running":
+            return False
+        ref = self._heartbeat_ref(state)
+        if not ref:
+            return False
+        age_min = (_now_dt() - ref).total_seconds() / 60.0
+        return age_min > max_minutes
+
+    def _reconcile_timeout_guards(self) -> int:
+        require_table("engine_run_state")
+        with get_engine().connect() as conn:
+            rows = conn.execute(
+                text(
+                    """
+                    SELECT run_id, job_name, status, attempt_count, max_attempts, retryable,
+                           created_at, started_at, finished_at, updated_at,
+                           last_error, payload_json, result_json,
+                           worker_id, lease_expires_at, last_heartbeat_at, idempotency_key
+                    FROM engine_run_state
+                    WHERE status='running'
+                    """
+                )
+            ).mappings().all()
+
+        stale_ids: list[tuple[str, int]] = []
+        for r in rows:
+            state = self._to_state(dict(r))
+            max_minutes = self._timeout_minutes_for(state.job_name)
+            if self._is_timeout_exceeded(state, max_minutes):
+                stale_ids.append((state.run_id, int(max_minutes or 0)))
+
+        if not stale_ids:
+            return 0
+
+        updated = 0
+        now_expr = self._sql_now_expr()
+        with get_engine().begin() as conn:
+            for run_id, max_minutes in stale_ids:
+                res = conn.execute(
+                    text(
+                        f"""
+                        UPDATE engine_run_state
+                        SET status='error', retryable=FALSE,
+                            finished_at={now_expr},
+                            updated_at={now_expr},
+                            last_error=:err
+                        WHERE run_id=:run_id AND status='running'
+                        """
+                    ),
+                    {
+                        "run_id": run_id,
+                        "err": f"timeout_guard_exceeded_{max_minutes}m",
+                    },
+                )
+                updated += int(getattr(res, "rowcount", 0) or 0)
+        return updated
+
+    def reconcile_orphaned_running_jobs(
+        self,
+        *,
+        reason: str = "orphaned_running_no_active_worker",
+        stale_seconds: int | None = None,
+    ) -> int:
+        """
+        Reconcile stale `running` rows only.
+
+        This avoids clobbering active work during rolling restarts where another
+        process is still heartbeating the same run.
+        """
+        require_table("engine_run_state")
+        stale_after = max(30, int(stale_seconds or self._stale_running_seconds()))
+        cutoff = (_now_dt() - timedelta(seconds=stale_after)).isoformat()
+        now_expr = self._sql_now_expr()
+        _, ts_tpl, _, _ = self._sql_fragments()
+
+        if self._supports_lease():
+            ref_expr = "COALESCE(last_heartbeat_at, updated_at, started_at, created_at)"
+        else:
+            ref_expr = "COALESCE(updated_at, started_at, created_at)"
+
+        sql = f"""
+            UPDATE engine_run_state
+            SET status='error',
+                retryable=FALSE,
+                finished_at={now_expr},
+                updated_at={now_expr},
+                last_error=:reason
+            WHERE status='running'
+              AND {ref_expr} <= {ts_tpl.format(p='cutoff')}
+        """
+        with get_engine().begin() as conn:
+            res = conn.execute(text(sql), {"reason": str(reason)[:500], "cutoff": cutoff})
+        return int(getattr(res, "rowcount", 0) or 0)
+
+    def _reconcile_runtime_guards(self) -> None:
+        self.reconcile_orphaned_running_jobs(reason="orphaned_running_no_active_worker")
+        self._reconcile_timeout_guards()
+
+    def enqueue(
+        self,
+        *,
+        job_name: str,
+        payload: dict[str, Any] | None = None,
+        max_attempts: int = 1,
+        idempotency_key: str | None = None,
+    ) -> RunState:
+        require_table("engine_run_state")
+        now_iso = _now_iso()
+        json_tpl, ts_tpl, bool_true, _ = self._sql_fragments()
+
+        supports_idempotency = self._supports_idempotency()
+        idem_key = (idempotency_key or "").strip() or None
+
+        if supports_idempotency and idem_key:
+            with get_engine().connect() as conn:
+                row = conn.execute(
+                    text(
+                        """
+                        SELECT *
+                        FROM engine_run_state
+                        WHERE job_name=:job_name
+                          AND idempotency_key=:idempotency_key
+                          AND status IN ('queued','running')
+                        ORDER BY created_at DESC
+                        LIMIT 1
+                        """
+                    ),
+                    {"job_name": job_name, "idempotency_key": idem_key},
+                ).mappings().first()
+            if row:
+                return self._to_state(dict(row))
+
+        run_id = str(uuid.uuid4())
+        cols = [
+            "run_id",
+            "job_name",
+            "status",
+            "attempt_count",
+            "max_attempts",
+            "retryable",
+            "payload_json",
+            "created_at",
+            "updated_at",
+        ]
+        vals = [
+            ":run_id",
+            ":job_name",
+            "'queued'",
+            "0",
+            ":max_attempts",
+            bool_true,
+            json_tpl.format(p="payload_json"),
+            ts_tpl.format(p="created_at"),
+            ts_tpl.format(p="updated_at"),
+        ]
+        params: dict[str, Any] = {
+            "run_id": run_id,
+            "job_name": job_name,
+            "max_attempts": max(1, int(max_attempts)),
+            "payload_json": json.dumps(payload or {}, ensure_ascii=True),
+            "created_at": now_iso,
+            "updated_at": now_iso,
+        }
+
+        if supports_idempotency:
+            cols.append("idempotency_key")
+            vals.append(":idempotency_key")
+            params["idempotency_key"] = idem_key
+
+        sql = f"INSERT INTO engine_run_state ({', '.join(cols)}) VALUES ({', '.join(vals)})"
+        with get_engine().begin() as conn:
+            conn.execute(text(sql), params)
+        state = self.get(run_id)
+        if not state:
+            raise RuntimeError("failed_to_enqueue_run")
+        return state
+
+    def get(self, run_id: str) -> RunState | None:
+        require_table("engine_run_state")
+        self._reconcile_runtime_guards()
+        with get_engine().connect() as conn:
+            row = conn.execute(text("SELECT * FROM engine_run_state WHERE run_id=:run_id"), {"run_id": run_id}).mappings().first()
+        return self._to_state(dict(row)) if row else None
+
+    def list_recent(self, *, limit: int = 25) -> list[RunState]:
+        require_table("engine_run_state")
+        self._reconcile_runtime_guards()
+        lim = max(1, min(int(limit), 200))
+        with get_engine().connect() as conn:
+            rows = conn.execute(
+                text(
+                    """
+                    SELECT *
+                    FROM engine_run_state
+                    ORDER BY COALESCE(updated_at, created_at) DESC
+                    LIMIT :lim
+                    """
+                ),
+                {"lim": lim},
+            ).mappings().all()
+        return [self._to_state(dict(r)) for r in rows]
+
+    def mark_running(self, run_id: str, *, worker_id: str | None = None, lease_seconds: int | None = None) -> None:
+        now_iso = _now_iso()
+        _, ts_tpl, _, _ = self._sql_fragments()
+        sets = [
+            "status='running'",
+            "attempt_count=attempt_count + 1",
+            f"started_at=COALESCE(started_at, {ts_tpl.format(p='now')})",
+            f"updated_at={ts_tpl.format(p='now')}",
+        ]
+        params: dict[str, Any] = {"run_id": run_id, "now": now_iso}
+
+        if self._supports_lease():
+            lease_sec = int(lease_seconds or self._default_lease_seconds())
+            lease_iso = (_now_dt() + timedelta(seconds=max(30, lease_sec))).isoformat()
+            sets.append(f"last_heartbeat_at={ts_tpl.format(p='now')}")
+            sets.append(f"lease_expires_at={ts_tpl.format(p='lease_expires_at')}")
+            params["lease_expires_at"] = lease_iso
+
+        if self._supports_worker_id():
+            sets.append("worker_id=:worker_id")
+            params["worker_id"] = worker_id
+
+        sql = f"UPDATE engine_run_state SET {', '.join(sets)} WHERE run_id=:run_id"
+        with get_engine().begin() as conn:
+            conn.execute(text(sql), params)
+
+    def mark_heartbeat(self, run_id: str, *, worker_id: str | None = None, lease_seconds: int | None = None) -> None:
+        """
+        Refresh liveness signals for a running job.
+        """
+        now_iso = _now_iso()
+        _, ts_tpl, _, _ = self._sql_fragments()
+        sets = [f"updated_at={ts_tpl.format(p='now')}"]
+        params: dict[str, Any] = {"run_id": run_id, "now": now_iso}
+
+        if self._supports_lease():
+            lease_sec = int(lease_seconds or self._default_lease_seconds())
+            lease_iso = (_now_dt() + timedelta(seconds=max(30, lease_sec))).isoformat()
+            sets.append(f"last_heartbeat_at={ts_tpl.format(p='now')}")
+            sets.append(f"lease_expires_at={ts_tpl.format(p='lease_expires_at')}")
+            params["lease_expires_at"] = lease_iso
+
+        where = ["run_id=:run_id", "status='running'"]
+        if self._supports_worker_id() and worker_id:
+            where.append("worker_id=:worker_id")
+            params["worker_id"] = worker_id
+
+        sql = f"UPDATE engine_run_state SET {', '.join(sets)} WHERE {' AND '.join(where)}"
+        with get_engine().begin() as conn:
+            conn.execute(text(sql), params)
+
+    def mark_success(self, run_id: str, result: Any, *, worker_id: str | None = None) -> None:
+        now_iso = _now_iso()
+        json_tpl, ts_tpl, _, bool_false = self._sql_fragments()
+        sets = [
+            "status='success'",
+            f"result_json={json_tpl.format(p='result_json')}",
+            f"retryable={bool_false}",
+            f"finished_at={ts_tpl.format(p='now')}",
+            f"updated_at={ts_tpl.format(p='now')}",
+        ]
+        params: dict[str, Any] = {
+            "run_id": run_id,
+            "result_json": json.dumps(result, default=str, ensure_ascii=True),
+            "now": now_iso,
+        }
+        where = ["run_id=:run_id"]
+        if self._supports_worker_id() and worker_id:
+            where.append("worker_id=:worker_id")
+            params["worker_id"] = worker_id
+
+        if self._supports_lease():
+            sets.append("lease_expires_at=NULL")
+            sets.append("last_heartbeat_at=NULL")
+        if self._supports_worker_id():
+            sets.append("worker_id=NULL")
+
+        sql = f"UPDATE engine_run_state SET {', '.join(sets)} WHERE {' AND '.join(where)}"
+        with get_engine().begin() as conn:
+            conn.execute(text(sql), params)
+
+    def mark_error(self, run_id: str, error: Exception | str, *, worker_id: str | None = None) -> None:
+        err = str(error)[:500]
+        now_iso = _now_iso()
+        _, ts_tpl, bool_true, bool_false = self._sql_fragments()
+
+        with get_engine().begin() as conn:
+            row = conn.execute(
+                text("SELECT attempt_count, max_attempts FROM engine_run_state WHERE run_id=:run_id"),
+                {"run_id": run_id},
+            ).mappings().first()
+            attempts = int((row or {}).get("attempt_count") or 0)
+            max_attempts = int((row or {}).get("max_attempts") or 1)
+            exhausted = attempts >= max_attempts
+
+            sets = [
+                "status=:status",
+                "last_error=:last_error",
+                "retryable=:retryable",
+                f"updated_at={ts_tpl.format(p='now')}",
+            ]
+            params: dict[str, Any] = {
+                "run_id": run_id,
+                "status": "error" if exhausted else "queued",
+                "last_error": err,
+                "retryable": False if exhausted else True,
+                "now": now_iso,
+            }
+            if exhausted:
+                sets.append(f"finished_at={ts_tpl.format(p='now')}")
+            else:
+                sets.append("finished_at=NULL")
+
+            if self._supports_lease():
+                sets.append("lease_expires_at=NULL")
+                sets.append("last_heartbeat_at=NULL")
+            if self._supports_worker_id():
+                sets.append("worker_id=NULL")
+
+            where = ["run_id=:run_id"]
+            if self._supports_worker_id() and worker_id:
+                where.append("worker_id=:worker_id")
+                params["worker_id"] = worker_id
+
+            sql = f"UPDATE engine_run_state SET {', '.join(sets)} WHERE {' AND '.join(where)}"
+            conn.execute(text(sql), params)
+
+    def claim_next(
+        self,
+        *,
+        worker_id: str,
+        job_names: list[str] | None = None,
+        lease_seconds: int | None = None,
+    ) -> RunState | None:
+        require_table("engine_run_state")
+        self._reconcile_runtime_guards()
+
+        jnames = [str(j or "").strip() for j in (job_names or []) if str(j or "").strip()]
+        params: dict[str, Any] = {}
+        where = ["status='queued'"]
+        if jnames:
+            ph = []
+            for i, name in enumerate(jnames):
+                key = f"j{i}"
+                params[key] = name
+                ph.append(f":{key}")
+            where.append(f"job_name IN ({', '.join(ph)})")
+
+        select_sql = f"""
+            SELECT run_id
+            FROM engine_run_state
+            WHERE {' AND '.join(where)}
+            ORDER BY created_at ASC
+            LIMIT 1
+        """
+
+        with get_engine().begin() as conn:
+            picked = conn.execute(text(select_sql), params).mappings().first()
+            if not picked:
+                return None
+            run_id = str(picked.get("run_id") or "")
+            if not run_id:
+                return None
+
+            now_iso = _now_iso()
+            _, ts_tpl, _, _ = self._sql_fragments()
+            sets = [
+                "status='running'",
+                "attempt_count=attempt_count + 1",
+                f"started_at=COALESCE(started_at, {ts_tpl.format(p='now')})",
+                f"updated_at={ts_tpl.format(p='now')}",
+            ]
+            upd_params: dict[str, Any] = {"run_id": run_id, "now": now_iso}
+
+            if self._supports_lease():
+                lease_sec = int(lease_seconds or self._default_lease_seconds())
+                lease_iso = (_now_dt() + timedelta(seconds=max(30, lease_sec))).isoformat()
+                sets.append(f"last_heartbeat_at={ts_tpl.format(p='now')}")
+                sets.append(f"lease_expires_at={ts_tpl.format(p='lease_expires_at')}")
+                upd_params["lease_expires_at"] = lease_iso
+            if self._supports_worker_id():
+                sets.append("worker_id=:worker_id")
+                upd_params["worker_id"] = worker_id
+
+            res = conn.execute(
+                text(f"UPDATE engine_run_state SET {', '.join(sets)} WHERE run_id=:run_id AND status='queued'"),
+                upd_params,
+            )
+            if int(getattr(res, "rowcount", 0) or 0) <= 0:
+                return None
+
+            row = conn.execute(text("SELECT * FROM engine_run_state WHERE run_id=:run_id"), {"run_id": run_id}).mappings().first()
+            return self._to_state(dict(row)) if row else None
+
+    def execute_claimed(
+        self,
+        *,
+        run_id: str,
+        worker_id: str,
+        fn: Callable[[], Any],
+        lease_seconds: int | None = None,
+        heartbeat_seconds: int | None = None,
+    ) -> RunState | None:
+        hb_interval = max(2, int(heartbeat_seconds or self._default_heartbeat_seconds()))
+        stop_heartbeat = threading.Event()
+
+        def _heartbeat() -> None:
+            while not stop_heartbeat.wait(timeout=float(hb_interval)):
+                try:
+                    self.mark_heartbeat(run_id, worker_id=worker_id, lease_seconds=lease_seconds)
+                except Exception:
+                    pass
+
+        hb_thread = threading.Thread(target=_heartbeat, daemon=True)
+        hb_thread.start()
+        try:
+            out = fn()
+            stop_heartbeat.set()
+            self.mark_success(run_id, out, worker_id=worker_id)
+        except Exception as e:
+            stop_heartbeat.set()
+            self.mark_error(run_id, e, worker_id=worker_id)
+        finally:
+            try:
+                hb_thread.join(timeout=0.2)
+            except Exception:
+                pass
+        return self.get(run_id)
+
+    def run_once(
+        self,
+        *,
+        job_handlers: dict[str, Callable[[dict[str, Any]], Any]],
+        worker_id: str | None = None,
+        lease_seconds: int | None = None,
+    ) -> RunState | None:
+        wid = worker_id or f"worker-{uuid.uuid4().hex[:10]}"
+        state = self.claim_next(worker_id=wid, job_names=list(job_handlers.keys()), lease_seconds=lease_seconds)
+        if not state:
+            return None
+
+        handler = job_handlers.get(state.job_name)
+        if handler is None:
+            self.mark_error(state.run_id, f"unsupported_job:{state.job_name}", worker_id=wid)
+            return self.get(state.run_id)
+
+        payload = state.payload_json or {}
+        return self.execute_claimed(
+            run_id=state.run_id,
+            worker_id=wid,
+            fn=lambda: handler(payload),
+            lease_seconds=lease_seconds,
+        )
+
+    def submit(
+        self,
+        *,
+        job_name: str,
+        fn: Callable[[], Any] | None,
+        payload: dict[str, Any] | None = None,
+        max_attempts: int = 1,
+        idempotency_key: str | None = None,
+    ) -> RunState:
+        state = self.enqueue(
+            job_name=job_name,
+            payload=payload,
+            max_attempts=max_attempts,
+            idempotency_key=idempotency_key,
+        )
+
+        if fn is None or not self._inline_enabled():
+            return state
+
+        def _target() -> None:
+            while True:
+                wid = f"inline-{uuid.uuid4().hex[:10]}"
+                self.mark_running(state.run_id, worker_id=wid)
+                stop_heartbeat = threading.Event()
+
+                def _heartbeat() -> None:
+                    while not stop_heartbeat.wait(timeout=float(self._default_heartbeat_seconds())):
+                        try:
+                            self.mark_heartbeat(state.run_id, worker_id=wid)
+                        except Exception:
+                            pass
+
+                hb_thread = threading.Thread(target=_heartbeat, daemon=True)
+                hb_thread.start()
+                try:
+                    out = fn()
+                    stop_heartbeat.set()
+                    self.mark_success(state.run_id, out, worker_id=wid)
+                    return
+                except Exception as e:
+                    stop_heartbeat.set()
+                    self.mark_error(state.run_id, e, worker_id=wid)
+                    cur = self.get(state.run_id)
+                    if not cur or cur.status != "queued" or not cur.retryable:
+                        return
+                    time.sleep(0.2)
+                finally:
+                    try:
+                        hb_thread.join(timeout=0.2)
+                    except Exception:
+                        pass
+
+        threading.Thread(target=_target, daemon=True).start()
+        return self.get(state.run_id) or state
+
+    @staticmethod
+    def _to_state(row: dict[str, Any]) -> RunState:
+        def _parse_json(v: Any) -> dict[str, Any] | None:
+            if v is None:
+                return None
+            if isinstance(v, dict):
+                return v
+            if isinstance(v, str):
+                try:
+                    obj = json.loads(v)
+                    return obj if isinstance(obj, dict) else {"value": obj}
+                except Exception:
+                    return {"raw": v}
+            return {"value": v}
+
+        return RunState(
+            run_id=str(row.get("run_id")),
+            job_name=str(row.get("job_name") or ""),
+            status=str(row.get("status") or "queued"),
+            attempt_count=int(row.get("attempt_count") or 0),
+            max_attempts=int(row.get("max_attempts") or 1),
+            retryable=bool(row.get("retryable")),
+            created_at=str(row.get("created_at")),
+            started_at=str(row.get("started_at")) if row.get("started_at") else None,
+            finished_at=str(row.get("finished_at")) if row.get("finished_at") else None,
+            updated_at=str(row.get("updated_at")),
+            last_error=str(row.get("last_error")) if row.get("last_error") else None,
+            payload_json=_parse_json(row.get("payload_json")),
+            result_json=_parse_json(row.get("result_json")),
+            worker_id=str(row.get("worker_id")) if row.get("worker_id") else None,
+            lease_expires_at=str(row.get("lease_expires_at")) if row.get("lease_expires_at") else None,
+            last_heartbeat_at=str(row.get("last_heartbeat_at")) if row.get("last_heartbeat_at") else None,
+            idempotency_key=str(row.get("idempotency_key")) if row.get("idempotency_key") else None,
+        )
+
+
+queue = DurableJobQueue()
+
+
+def reconcile_orphaned_running_jobs(
+    reason: str = "orphaned_running_no_active_worker",
+    stale_seconds: int | None = None,
+) -> int:
+    """
+    Mark stale running jobs as failed after process restart/worker loss.
+    """
+    return queue.reconcile_orphaned_running_jobs(reason=reason, stale_seconds=stale_seconds)

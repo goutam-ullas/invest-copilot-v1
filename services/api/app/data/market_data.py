@@ -1,0 +1,903 @@
+# app/data/market_data.py
+from __future__ import annotations
+
+import os
+import time
+import logging
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from typing import Any
+
+from sqlalchemy import text
+
+from ..db import get_engine
+from ..integrations import finnhub, alphavantage, polygon, stooq
+
+_HISTORY_CACHE: dict[str, dict[str, Any]] = {}
+_HISTORY_TTL_SECONDS = int((__import__("os").getenv("MARKET_HISTORY_TTL_SECONDS", "900") or "900"))
+_CONSENSUS_CACHE: dict[str, dict[str, Any]] = {}
+_CONSENSUS_TTL_SECONDS = int((__import__("os").getenv("MARKET_CONSENSUS_TTL_SECONDS", "900") or "900"))
+_QUOTE_CACHE: dict[str, dict[str, Any]] = {}
+_QUOTE_TTL_SECONDS = int((__import__("os").getenv("MARKET_QUOTE_TTL_SECONDS", "30") or "30"))
+_SEARCH_CACHE: dict[str, dict[str, Any]] = {}
+_SEARCH_TTL_SECONDS = int((__import__("os").getenv("MARKET_SEARCH_TTL_SECONDS", "900") or "900"))
+_PRICE_PROVIDERS = (os.getenv("MARKET_PRICE_PROVIDERS", "finnhub,alphavantage,stooq") or "")
+_MARKET_DATA_POLICY = (os.getenv("MARKET_DATA_POLICY", "primary_plus_thin_us") or "primary_plus_thin_us").strip().lower()
+_MARKET_DATA_THIN_VENDOR = (os.getenv("MARKET_DATA_THIN_VENDOR", "polygon") or "polygon").strip().lower()
+_MARKET_DATA_US_ONLY = (os.getenv("MARKET_DATA_US_ONLY", "1") or "1").strip().lower() in {"1", "true", "yes", "on"}
+_MARKET_DATA_ENABLE_DELAYED_FALLBACK = (
+    os.getenv("MARKET_DATA_ENABLE_DELAYED_FALLBACK", "0") or "0"
+).strip().lower() in {"1", "true", "yes", "on"}
+_MARKET_DATA_ENABLE_SELL_SIDE_CONSENSUS = (
+    os.getenv("MARKET_DATA_ENABLE_SELL_SIDE_CONSENSUS", "0") or "0"
+).strip().lower() in {"1", "true", "yes", "on"}
+_MARKET_DATA_DB_CACHE_ENABLED = (os.getenv("MARKET_DATA_DB_CACHE_ENABLED", "1") or "1").strip().lower() in {
+    "1",
+    "true",
+    "yes",
+    "on",
+}
+_MARKET_DATA_DB_MIN_ROWS = int((os.getenv("MARKET_DATA_DB_MIN_ROWS", "30") or "30"))
+logger = logging.getLogger(__name__)
+_PRICE_STORE_READY = False
+
+
+@dataclass
+class PriceSnapshot:
+    price: float
+    asof_ts: str
+    source: str
+    currency: str | None = None
+
+
+def _ensure_price_store() -> bool:
+    global _PRICE_STORE_READY
+    if not _MARKET_DATA_DB_CACHE_ENABLED:
+        return False
+    if _PRICE_STORE_READY:
+        return True
+    try:
+        engine = get_engine()
+        with engine.begin() as conn:
+            conn.execute(
+                text(
+                    """
+                    CREATE TABLE IF NOT EXISTS market_price_daily (
+                      symbol TEXT NOT NULL,
+                      region TEXT NOT NULL,
+                      ts TIMESTAMPTZ NOT NULL,
+                      close DOUBLE PRECISION NOT NULL,
+                      volume DOUBLE PRECISION,
+                      source TEXT,
+                      created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                      updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                      PRIMARY KEY (symbol, region, ts)
+                    )
+                    """
+                )
+            )
+            conn.execute(
+                text(
+                    """
+                    CREATE INDEX IF NOT EXISTS idx_market_price_daily_symbol_region_ts
+                    ON market_price_daily (symbol, region, ts DESC)
+                    """
+                )
+            )
+        _PRICE_STORE_READY = True
+        return True
+    except Exception as exc:
+        logger.warning("market_data failed to ensure market_price_daily store err=%s", exc)
+        return False
+
+
+def _history_from_store(sym: str, region_key: str, from_ts: int, to_ts: int) -> list[dict[str, Any]]:
+    if not _ensure_price_store():
+        return []
+    try:
+        engine = get_engine()
+        from_dt = datetime.fromtimestamp(int(from_ts), tz=timezone.utc)
+        to_dt = datetime.fromtimestamp(int(to_ts), tz=timezone.utc)
+        with engine.connect() as conn:
+            rows = conn.execute(
+                text(
+                    """
+                    SELECT ts, close, volume
+                    FROM market_price_daily
+                    WHERE symbol = :symbol
+                      AND region = :region
+                      AND ts >= :from_dt
+                      AND ts <= :to_dt
+                    ORDER BY ts ASC
+                    """
+                ),
+                {"symbol": sym, "region": region_key, "from_dt": from_dt, "to_dt": to_dt},
+            ).mappings().all()
+    except Exception as exc:
+        logger.warning("market_data store history read failed symbol=%s err=%s", sym, exc)
+        return []
+
+    out: list[dict[str, Any]] = []
+    for row in rows:
+        raw_ts = row.get("ts")
+        raw_close = row.get("close")
+        if raw_ts is None or raw_close is None:
+            continue
+        try:
+            if isinstance(raw_ts, datetime):
+                ts = raw_ts.astimezone(timezone.utc).isoformat()
+            else:
+                ts = datetime.fromisoformat(str(raw_ts).replace("Z", "+00:00")).astimezone(timezone.utc).isoformat()
+            rec: dict[str, Any] = {"ts": ts, "close": float(raw_close)}
+            raw_vol = row.get("volume")
+            if raw_vol is not None:
+                rec["volume"] = float(raw_vol)
+            out.append(rec)
+        except Exception:
+            continue
+    return out
+
+
+def _upsert_history_rows(sym: str, region_key: str, source: str, rows: list[dict[str, Any]]) -> None:
+    if not rows or not _ensure_price_store():
+        return
+    payload: list[dict[str, Any]] = []
+    for row in rows:
+        raw_ts = row.get("ts")
+        raw_close = row.get("close")
+        if raw_ts is None or raw_close is None:
+            continue
+        try:
+            ts_dt = datetime.fromisoformat(str(raw_ts).replace("Z", "+00:00")).astimezone(timezone.utc)
+            rec: dict[str, Any] = {
+                "symbol": sym,
+                "region": region_key,
+                "ts": ts_dt,
+                "close": float(raw_close),
+                "volume": None,
+                "source": source,
+            }
+            raw_vol = row.get("volume")
+            if raw_vol is not None:
+                rec["volume"] = float(raw_vol)
+            payload.append(rec)
+        except Exception:
+            continue
+    if not payload:
+        return
+    try:
+        engine = get_engine()
+        with engine.begin() as conn:
+            conn.execute(
+                text(
+                    """
+                    INSERT INTO market_price_daily
+                      (symbol, region, ts, close, volume, source)
+                    VALUES
+                      (:symbol, :region, :ts, :close, :volume, :source)
+                    ON CONFLICT(symbol, region, ts) DO UPDATE
+                    SET close = EXCLUDED.close,
+                        volume = COALESCE(EXCLUDED.volume, market_price_daily.volume),
+                        source = COALESCE(EXCLUDED.source, market_price_daily.source),
+                        updated_at = now()
+                    """
+                ),
+                payload,
+            )
+    except Exception as exc:
+        logger.warning("market_data store history upsert failed symbol=%s rows=%s err=%s", sym, len(payload), exc)
+
+
+def _snapshot_from_store(symbol: str, region_key: str, currency: str | None) -> PriceSnapshot | None:
+    if not _ensure_price_store():
+        return None
+    try:
+        engine = get_engine()
+        with engine.connect() as conn:
+            row = conn.execute(
+                text(
+                    """
+                    SELECT ts, close
+                    FROM market_price_daily
+                    WHERE symbol = :symbol
+                      AND region = :region
+                    ORDER BY ts DESC
+                    LIMIT 1
+                    """
+                ),
+                {"symbol": symbol, "region": region_key},
+            ).mappings().first()
+        if not row:
+            return None
+        raw_ts = row.get("ts")
+        raw_close = row.get("close")
+        if raw_ts is None or raw_close is None:
+            return None
+        if isinstance(raw_ts, datetime):
+            asof_dt = raw_ts.astimezone(timezone.utc)
+        else:
+            asof_dt = datetime.fromisoformat(str(raw_ts).replace("Z", "+00:00")).astimezone(timezone.utc)
+        return PriceSnapshot(
+            price=float(raw_close),
+            asof_ts=asof_dt.isoformat(),
+            source="market_price_daily",
+            currency=currency,
+        )
+    except Exception as exc:
+        logger.warning("market_data store snapshot read failed symbol=%s err=%s", symbol, exc)
+        return None
+
+
+def _now_ts() -> int:
+    return int(time.time())
+
+
+def _cache_get(key: str) -> dict[str, Any] | None:
+    item = _HISTORY_CACHE.get(key)
+    if not item:
+        return None
+    if (_now_ts() - int(item.get("ts") or 0)) > _HISTORY_TTL_SECONDS:
+        _HISTORY_CACHE.pop(key, None)
+        return None
+    return item.get("data")
+
+
+def _cache_set(key: str, data: dict[str, Any]) -> None:
+    _HISTORY_CACHE[key] = {"ts": _now_ts(), "data": data}
+
+
+def _consensus_cache_get(key: str) -> dict[str, Any] | None:
+    item = _CONSENSUS_CACHE.get(key)
+    if not item:
+        return None
+    if (_now_ts() - int(item.get("ts") or 0)) > _CONSENSUS_TTL_SECONDS:
+        _CONSENSUS_CACHE.pop(key, None)
+        return None
+    return item.get("data")
+
+
+def _consensus_cache_set(key: str, data: dict[str, Any]) -> None:
+    _CONSENSUS_CACHE[key] = {"ts": _now_ts(), "data": data}
+
+
+def _quote_cache_get(key: str) -> dict[str, Any] | None:
+    item = _QUOTE_CACHE.get(key)
+    if not item:
+        return None
+    if (_now_ts() - int(item.get("ts") or 0)) > _QUOTE_TTL_SECONDS:
+        _QUOTE_CACHE.pop(key, None)
+        return None
+    return item.get("data")
+
+
+def _quote_cache_set(key: str, data: dict[str, Any]) -> None:
+    _QUOTE_CACHE[key] = {"ts": _now_ts(), "data": data}
+
+
+def _search_cache_get(key: str) -> list[dict[str, Any]] | None:
+    item = _SEARCH_CACHE.get(key)
+    if not item:
+        return None
+    if (_now_ts() - int(item.get("ts") or 0)) > _SEARCH_TTL_SECONDS:
+        _SEARCH_CACHE.pop(key, None)
+        return None
+    rows = item.get("data")
+    return list(rows) if isinstance(rows, list) else None
+
+
+def _search_cache_set(key: str, rows: list[dict[str, Any]]) -> None:
+    _SEARCH_CACHE[key] = {"ts": _now_ts(), "data": list(rows)}
+
+
+def _normalize_region(region: str | None) -> str:
+    return (region or "us").strip().lower() or "us"
+
+
+def _is_us_region(region: str | None) -> bool:
+    return _normalize_region(region) in {"us", "usa", "united_states", "united-states"}
+
+
+def _region_allowed(region: str | None) -> bool:
+    if not _MARKET_DATA_US_ONLY:
+        return True
+    return _is_us_region(region)
+
+
+def _legacy_provider_list() -> list[str]:
+    raw = _PRICE_PROVIDERS
+    providers = [p.strip().lower() for p in raw.split(",") if p.strip()]
+    return providers or ["finnhub"]
+
+
+def _thin_vendor() -> str:
+    vendor = (_MARKET_DATA_THIN_VENDOR or "polygon").strip().lower()
+    return vendor if vendor in {"finnhub", "polygon", "alphavantage", "stooq"} else "polygon"
+
+
+def _provider_list(region: str | None = None) -> list[str]:
+    if not _region_allowed(region):
+        return []
+    if _MARKET_DATA_POLICY == "legacy":
+        return _legacy_provider_list()
+    providers: list[str] = [_thin_vendor()]
+    if _MARKET_DATA_ENABLE_DELAYED_FALLBACK and "stooq" not in providers:
+        providers.append("stooq")
+    return providers
+
+
+def active_source_config(region: str | None = None) -> dict[str, Any]:
+    providers = _provider_list(region=region)
+    consensus_enabled = (
+        _MARKET_DATA_ENABLE_SELL_SIDE_CONSENSUS
+        and _region_allowed(region)
+        and ("finnhub" in providers or _MARKET_DATA_POLICY == "legacy")
+    )
+    return {
+        "policy": _MARKET_DATA_POLICY,
+        "region_scope": "us_only" if _MARKET_DATA_US_ONLY else "multi_region",
+        "thin_vendor": _thin_vendor(),
+        "delayed_fallback_enabled": bool(_MARKET_DATA_ENABLE_DELAYED_FALLBACK),
+        "market_price": providers,
+        "consensus": ["finnhub"] if consensus_enabled else [],
+    }
+
+
+def _consensus_label(rec: dict[str, Any] | None) -> str | None:
+    if not rec:
+        return None
+    def n(key: str) -> int:
+        try:
+            return int(rec.get(key) or 0)
+        except Exception:
+            return 0
+    strong_buy = n("strongBuy")
+    buy = n("buy")
+    hold = n("hold")
+    sell = n("sell")
+    strong_sell = n("strongSell")
+    score = (2 * strong_buy + buy) - (2 * strong_sell + sell)
+    if score >= max(1, hold):
+        return "BUY"
+    if score <= -max(1, hold):
+        return "SELL"
+    return "HOLD"
+
+
+def fetch_sell_side_consensus(symbol: str, *, region: str | None = None) -> dict[str, Any] | None:
+    if not _region_allowed(region):
+        return None
+    if not _MARKET_DATA_ENABLE_SELL_SIDE_CONSENSUS:
+        return None
+    providers = _provider_list(region=region)
+    if "finnhub" not in providers and _MARKET_DATA_POLICY != "legacy":
+        return None
+    sym = (symbol or "").strip().upper()
+    if not sym:
+        return None
+    cache_key = f"{_normalize_region(region)}:{sym}"
+    cached = _consensus_cache_get(cache_key)
+    if cached:
+        return cached
+
+    try:
+        rec = finnhub.get_recommendation(sym) or {}
+    except Exception as exc:
+        logger.warning("market_data consensus recommendation fetch failed symbol=%s err=%s", sym, exc)
+        rec = {}
+    try:
+        target = finnhub.get_price_target(sym) or {}
+    except Exception as exc:
+        logger.warning("market_data consensus target fetch failed symbol=%s err=%s", sym, exc)
+        target = {}
+    if not rec and not target:
+        return None
+
+    last_updated = target.get("lastUpdated") if isinstance(target, dict) else None
+    if isinstance(last_updated, (int, float)):
+        try:
+            last_updated = datetime.fromtimestamp(int(last_updated), tz=timezone.utc).isoformat()
+        except Exception:
+            last_updated = None
+
+    consensus = {
+        "source": "finnhub",
+        "rating": _consensus_label(rec if isinstance(rec, dict) else None),
+        "counts": {
+            "strong_buy": rec.get("strongBuy") if isinstance(rec, dict) else None,
+            "buy": rec.get("buy") if isinstance(rec, dict) else None,
+            "hold": rec.get("hold") if isinstance(rec, dict) else None,
+            "sell": rec.get("sell") if isinstance(rec, dict) else None,
+            "strong_sell": rec.get("strongSell") if isinstance(rec, dict) else None,
+        },
+        "target_mean": target.get("targetMean") if isinstance(target, dict) else None,
+        "target_low": target.get("targetLow") if isinstance(target, dict) else None,
+        "target_high": target.get("targetHigh") if isinstance(target, dict) else None,
+        "target_median": target.get("targetMedian") if isinstance(target, dict) else None,
+        "last_updated": last_updated,
+    }
+
+    _consensus_cache_set(cache_key, consensus)
+    return consensus
+
+
+def search_symbols(query: str, *, limit: int = 8, region: str | None = None) -> list[dict[str, Any]]:
+    if not _region_allowed(region):
+        return []
+    q = (query or "").strip()
+    if not q:
+        return []
+    lim = max(1, int(limit))
+    cache_key = f"{_normalize_region(region)}:{q.lower()}:{lim}"
+    cached = _search_cache_get(cache_key)
+    if cached is not None:
+        return cached
+
+    providers = _provider_list(region=region)
+    rows: list[dict[str, Any]] = []
+    if "finnhub" in providers or _MARKET_DATA_POLICY == "legacy":
+        try:
+            raw = finnhub.search_symbol(q, limit=lim)
+        except Exception as exc:
+            logger.warning("market_data symbol search failed query=%s err=%s", q, exc)
+            raw = []
+        if isinstance(raw, list):
+            for item in raw:
+                if not isinstance(item, dict):
+                    continue
+                sym = str(item.get("symbol") or "").upper().strip()
+                if not sym:
+                    continue
+                if _is_us_region(region) and sym.endswith(".NS"):
+                    continue
+                rows.append(item)
+                if len(rows) >= lim:
+                    break
+    if len(rows) < lim and "polygon" in providers:
+        try:
+            raw_poly = polygon.search_tickers(q, limit=lim - len(rows))
+        except Exception as exc:
+            logger.warning("market_data polygon symbol search failed query=%s err=%s", q, exc)
+            raw_poly = []
+        if isinstance(raw_poly, list):
+            seen = {str(item.get("symbol") or "").upper().strip() for item in rows if isinstance(item, dict)}
+            for item in raw_poly:
+                if not isinstance(item, dict):
+                    continue
+                sym = str(item.get("symbol") or "").upper().strip()
+                if not sym or sym in seen:
+                    continue
+                if _is_us_region(region) and sym.endswith(".NS"):
+                    continue
+                rows.append(item)
+                seen.add(sym)
+                if len(rows) >= lim:
+                    break
+
+    _search_cache_set(cache_key, rows)
+    return rows
+
+
+def _snapshot_from_finnhub(symbol: str, currency: str | None) -> PriceSnapshot | None:
+    quote = finnhub.get_quote(symbol)
+    if not quote:
+        return None
+    last_px = quote.get("c")
+    if last_px is None:
+        return None
+    try:
+        price = float(last_px)
+    except Exception:
+        return None
+    ts = quote.get("t") or _now_ts()
+    asof_dt = datetime.fromtimestamp(int(ts), tz=timezone.utc)
+    return PriceSnapshot(
+        price=price,
+        asof_ts=asof_dt.isoformat(),
+        source="finnhub",
+        currency=currency,
+    )
+
+
+def _snapshot_from_polygon(symbol: str, currency: str | None) -> PriceSnapshot | None:
+    trade = polygon.get_last_trade(symbol)
+    if isinstance(trade, dict):
+        raw_price = trade.get("p")
+        raw_ts = trade.get("t")
+        if raw_price is not None:
+            try:
+                price = float(raw_price)
+                if raw_ts is not None:
+                    asof_dt = datetime.fromtimestamp(float(raw_ts) / 1_000_000_000.0, tz=timezone.utc)
+                else:
+                    asof_dt = datetime.fromtimestamp(_now_ts(), tz=timezone.utc)
+                return PriceSnapshot(
+                    price=price,
+                    asof_ts=asof_dt.isoformat(),
+                    source="polygon",
+                    currency=currency,
+                )
+            except Exception:
+                pass
+
+    prev = polygon.get_previous_close(symbol)
+    if not isinstance(prev, dict):
+        return None
+    raw_price = prev.get("c")
+    if raw_price is None:
+        return None
+    try:
+        price = float(raw_price)
+    except Exception:
+        return None
+    raw_ts = prev.get("t")
+    try:
+        asof_dt = datetime.fromtimestamp(float(raw_ts) / 1000.0, tz=timezone.utc)
+    except Exception:
+        asof_dt = datetime.fromtimestamp(_now_ts(), tz=timezone.utc)
+    return PriceSnapshot(
+        price=price,
+        asof_ts=asof_dt.isoformat(),
+        source="polygon_delayed",
+        currency=currency,
+    )
+
+
+def _snapshot_from_alphavantage(symbol: str, currency: str | None) -> PriceSnapshot | None:
+    quote = alphavantage.get_global_quote(symbol)
+    if not quote:
+        return None
+    last_px = quote.get("05. price")
+    if last_px is None:
+        return None
+    try:
+        price = float(last_px)
+    except Exception:
+        return None
+    day = quote.get("07. latest trading day")
+    if isinstance(day, str) and day:
+        try:
+            asof_dt = datetime.fromisoformat(day).replace(tzinfo=timezone.utc)
+        except Exception:
+            asof_dt = datetime.fromtimestamp(_now_ts(), tz=timezone.utc)
+    else:
+        asof_dt = datetime.fromtimestamp(_now_ts(), tz=timezone.utc)
+    return PriceSnapshot(
+        price=price,
+        asof_ts=asof_dt.isoformat(),
+        source="alphavantage",
+        currency=currency,
+    )
+
+
+def _snapshot_from_stooq(symbol: str, currency: str | None) -> PriceSnapshot | None:
+    row = stooq.get_latest_quote(symbol)
+    if not row:
+        return None
+    last_px = row.get("Close") or row.get("close")
+    if last_px is None:
+        return None
+    try:
+        price = float(last_px)
+    except Exception:
+        return None
+    date_val = row.get("Date") or row.get("date")
+    time_val = row.get("Time") or row.get("time") or "00:00:00"
+    dt_str = f"{date_val} {time_val}".strip()
+    try:
+        asof_dt = datetime.fromisoformat(dt_str).replace(tzinfo=timezone.utc)
+    except Exception:
+        asof_dt = datetime.fromtimestamp(_now_ts(), tz=timezone.utc)
+    return PriceSnapshot(
+        price=price,
+        asof_ts=asof_dt.isoformat(),
+        source="stooq_delayed",
+        currency=currency,
+    )
+
+
+def fetch_price_snapshot(symbol: str, *, currency: str | None = None, region: str | None = None) -> PriceSnapshot | None:
+    if not _region_allowed(region):
+        return None
+    sym = (symbol or "").strip().upper()
+    if not sym:
+        return None
+    region_key = _normalize_region(region)
+    cache_key = f"{region_key}:{sym}"
+    cached = _quote_cache_get(cache_key)
+    if cached:
+        return PriceSnapshot(
+            price=float(cached.get("price")),
+            asof_ts=str(cached.get("asof_ts")),
+            source=str(cached.get("source")),
+            currency=cached.get("currency"),
+        )
+
+    stored = _snapshot_from_store(sym, region_key, currency)
+    if stored and not price_is_stale(stored.asof_ts, stale_hours=96):
+        _quote_cache_set(
+            cache_key,
+            {
+                "price": stored.price,
+                "asof_ts": stored.asof_ts,
+                "source": stored.source,
+                "currency": stored.currency,
+            },
+        )
+        return stored
+
+    providers = _provider_list(region=region)
+    for provider in providers:
+        snapshot = None
+        try:
+            if provider == "finnhub":
+                snapshot = _snapshot_from_finnhub(sym, currency)
+            elif provider == "polygon":
+                snapshot = _snapshot_from_polygon(sym, currency)
+            elif provider == "alphavantage":
+                snapshot = _snapshot_from_alphavantage(sym, currency)
+            elif provider == "stooq":
+                snapshot = _snapshot_from_stooq(sym, currency)
+        except Exception as exc:
+            logger.warning("market_data provider failed symbol=%s provider=%s err=%s", sym, provider, exc)
+            snapshot = None
+        if snapshot:
+            _upsert_history_rows(
+                sym,
+                region_key,
+                snapshot.source,
+                [{"ts": snapshot.asof_ts, "close": snapshot.price}],
+            )
+            _quote_cache_set(
+                cache_key,
+                {
+                    "price": snapshot.price,
+                    "asof_ts": snapshot.asof_ts,
+                    "source": snapshot.source,
+                    "currency": snapshot.currency,
+                },
+            )
+            return snapshot
+    return None
+
+
+def _history_from_finnhub(sym: str, from_ts: int, to_ts: int) -> list[dict[str, Any]]:
+    def _rows_for_window(start_ts: int, end_ts: int) -> list[dict[str, Any]]:
+        data = finnhub.get_candles(sym, resolution="D", from_ts=start_ts, to_ts=end_ts)
+        if not data:
+            return []
+        closes = data.get("c") or []
+        times = data.get("t") or []
+        volumes = data.get("v") or []
+        rows: list[dict[str, Any]] = []
+        for i, (t, c) in enumerate(zip(times, closes)):
+            try:
+                ts = datetime.fromtimestamp(int(t), tz=timezone.utc).isoformat()
+                row = {"ts": ts, "close": float(c)}
+                if i < len(volumes):
+                    v = volumes[i]
+                    if v is not None:
+                        row["volume"] = float(v)
+                rows.append(row)
+            except Exception:
+                continue
+        return rows
+
+    # Primary requested window.
+    rows = _rows_for_window(int(from_ts), int(to_ts))
+    if rows:
+        return rows
+
+    # Fallback windows for thin-vendor tiers that can reject larger ranges.
+    for days in (365, 330, 300, 252):
+        alt_from = int(to_ts) - int(days) * 86400
+        if alt_from >= int(to_ts):
+            continue
+        rows = _rows_for_window(alt_from, int(to_ts))
+        if rows:
+            logger.info(
+                "market_data finnhub history fallback symbol=%s days=%s rows=%s",
+                sym,
+                days,
+                len(rows),
+            )
+            return rows
+    return []
+
+
+def _history_from_polygon(sym: str, from_ts: int, to_ts: int) -> list[dict[str, Any]]:
+    rows_raw = polygon.get_daily_aggs(sym, from_ts=from_ts, to_ts=to_ts, adjusted=True)
+    rows: list[dict[str, Any]] = []
+    for row in rows_raw:
+        try:
+            raw_ts = row.get("t")
+            raw_close = row.get("c")
+            if raw_ts is None or raw_close is None:
+                continue
+            ts = datetime.fromtimestamp(float(raw_ts) / 1000.0, tz=timezone.utc).isoformat()
+            out = {"ts": ts, "close": float(raw_close)}
+            raw_vol = row.get("v")
+            if raw_vol is not None:
+                out["volume"] = float(raw_vol)
+            rows.append(out)
+        except Exception:
+            continue
+    return rows
+
+
+def _history_from_stooq(sym: str, from_ts: int, to_ts: int) -> list[dict[str, Any]]:
+    rows_raw = stooq.get_daily_history(sym)
+    if not rows_raw:
+        return []
+    start = int(from_ts)
+    end = int(to_ts)
+    rows: list[dict[str, Any]] = []
+    for row in rows_raw:
+        try:
+            ts_str = str(row.get("ts") or "")
+            close = row.get("close")
+            if not ts_str or close is None:
+                continue
+            dt = datetime.fromisoformat(ts_str.replace("Z", "+00:00"))
+            ts = int(dt.timestamp())
+            if ts < start or ts > end:
+                continue
+            out: dict[str, Any] = {"ts": dt.isoformat(), "close": float(close)}
+            raw_vol = row.get("volume")
+            if raw_vol is not None:
+                out["volume"] = float(raw_vol)
+            rows.append(out)
+        except Exception:
+            continue
+    rows.sort(key=lambda x: str(x.get("ts") or ""))
+    return rows
+
+
+def fetch_daily_history_with_source(
+    symbol: str,
+    *,
+    lookback_days: int = 400,
+    region: str | None = None,
+) -> tuple[list[dict[str, Any]], str | None]:
+    if not _region_allowed(region):
+        return [], None
+    if lookback_days <= 0:
+        return [], None
+    sym = (symbol or "").strip().upper()
+    if not sym:
+        return [], None
+    region_key = _normalize_region(region)
+    providers = _provider_list(region=region)
+    providers_key = ",".join(providers) if providers else "none"
+    key = f"{region_key}:{sym}:D:{lookback_days}:{providers_key}"
+    cached = _cache_get(key)
+    if cached:
+        return cached.get("rows", []), cached.get("source")
+
+    to_ts = _now_ts()
+    from_ts = to_ts - int(lookback_days) * 86400
+    stored_rows = _history_from_store(sym, region_key, from_ts, to_ts)
+    if len(stored_rows) >= max(1, _MARKET_DATA_DB_MIN_ROWS):
+        _cache_set(key, {"rows": stored_rows, "source": "market_price_daily"})
+        return stored_rows, "market_price_daily"
+
+    for provider in providers:
+        try:
+            if provider == "finnhub":
+                rows = _history_from_finnhub(sym, from_ts, to_ts)
+            elif provider == "polygon":
+                rows = _history_from_polygon(sym, from_ts, to_ts)
+            elif provider == "stooq":
+                rows = _history_from_stooq(sym, from_ts, to_ts)
+            else:
+                rows = []
+        except Exception as exc:
+            logger.warning("market_data history fetch failed symbol=%s provider=%s err=%s", sym, provider, exc)
+            rows = []
+        if rows:
+            _upsert_history_rows(sym, region_key, provider, rows)
+            _cache_set(key, {"rows": rows, "source": provider})
+            return rows, provider
+    if stored_rows:
+        _cache_set(key, {"rows": stored_rows, "source": "market_price_daily"})
+        return stored_rows, "market_price_daily"
+    return [], None
+
+
+def fetch_daily_history(symbol: str, *, lookback_days: int = 400, region: str | None = None) -> list[dict[str, Any]]:
+    rows, _ = fetch_daily_history_with_source(symbol, lookback_days=lookback_days, region=region)
+    return rows
+
+
+def sync_daily_history(
+    symbol: str,
+    *,
+    lookback_days: int = 400,
+    region: str | None = None,
+    force_refresh: bool = False,
+) -> dict[str, Any]:
+    if not _region_allowed(region):
+        return {"ok": False, "reason": "region_not_allowed", "rows": 0, "source": None}
+    sym = (symbol or "").strip().upper()
+    if not sym:
+        return {"ok": False, "reason": "empty_symbol", "rows": 0, "source": None}
+    region_key = _normalize_region(region)
+    days = max(1, int(lookback_days or 400))
+    to_ts = _now_ts()
+    from_ts = to_ts - days * 86400
+
+    stored_rows = _history_from_store(sym, region_key, from_ts, to_ts)
+    if not force_refresh and len(stored_rows) >= max(1, _MARKET_DATA_DB_MIN_ROWS):
+        return {
+            "ok": True,
+            "rows": len(stored_rows),
+            "source": "market_price_daily",
+            "from_store": True,
+        }
+
+    providers = _provider_list(region=region)
+    for provider in providers:
+        try:
+            if provider == "finnhub":
+                rows = _history_from_finnhub(sym, from_ts, to_ts)
+            elif provider == "polygon":
+                rows = _history_from_polygon(sym, from_ts, to_ts)
+            elif provider == "stooq":
+                rows = _history_from_stooq(sym, from_ts, to_ts)
+            else:
+                rows = []
+        except Exception as exc:
+            logger.warning("market_data sync history fetch failed symbol=%s provider=%s err=%s", sym, provider, exc)
+            rows = []
+        if rows:
+            _upsert_history_rows(sym, region_key, provider, rows)
+            return {"ok": True, "rows": len(rows), "source": provider, "from_store": False}
+
+    if stored_rows:
+        return {
+            "ok": True,
+            "rows": len(stored_rows),
+            "source": "market_price_daily",
+            "from_store": True,
+        }
+    return {"ok": False, "reason": "no_history", "rows": 0, "source": None}
+
+
+def compute_price_signals(history: list[dict[str, Any]]) -> dict[str, Any]:
+    if not history:
+        return {"available": False}
+    closes = [r.get("close") for r in history if isinstance(r, dict) and r.get("close") is not None]
+    if len(closes) < 5:
+        return {"available": False}
+
+    latest = closes[-1]
+    one_month = closes[-21] if len(closes) >= 21 else None
+    three_month = closes[-63] if len(closes) >= 63 else None
+    high_52w = max(closes[-252:]) if len(closes) >= 252 else max(closes)
+
+    def pct(a: float | None, b: float | None) -> float | None:
+        if a is None or b is None or b == 0:
+            return None
+        return (a / b) - 1.0
+
+    mom_1m = pct(latest, one_month)
+    mom_3m = pct(latest, three_month)
+    drawdown_52w = pct(latest, high_52w)
+
+    return {
+        "available": True,
+        "price_momentum_1m": mom_1m,
+        "price_momentum_3m": mom_3m,
+        "drawdown_from_52w_high": drawdown_52w,
+        "high_52w": high_52w,
+    }
+
+
+def price_is_stale(asof_ts: str | None, *, stale_hours: int = 48) -> bool:
+    if not asof_ts:
+        return True
+    try:
+        asof = datetime.fromisoformat(asof_ts.replace("Z", "+00:00"))
+    except Exception:
+        return True
+    age = datetime.now(timezone.utc) - asof
+    return age.total_seconds() > float(stale_hours) * 3600.0
