@@ -423,3 +423,99 @@ export type PortfolioMetricsResponse = {
 
   notes: string[];
 };
+
+export type UserStrategyResponse = {
+  strategy: {
+    user_id?: string;
+    region?: string;
+    goals_json?: Record<string, any> | null;
+    constraints_json?: Record<string, any> | null;
+    risk_profile?: string | null;
+    horizon_years?: number | null;
+    liquidity_need?: string | null;
+    tax_profile?: string | null;
+    ips_json?: Record<string, any> | null;
+    updated_at?: string | null;
+    created_at?: string | null;
+    source?: string | null;
+  } | null;
+};
+
+export type UserRecommendationRow = {
+  recommendation_id?: string | null;
+  run_id?: string | null;
+  symbol: string;
+  action?: string | null;
+  confidence?: number | null;
+  position_size_pct?: number | null;
+  target_json?: Record<string, any> | null;
+  risk_json?: Record<string, any> | null;
+  thesis?: string | null;
+  why_now?: string | null;
+  industry_context_json?: Record<string, any> | null;
+  management_context_json?: Record<string, any> | null;
+  key_risks_json?: string[] | null;
+  falsifiers_json?: Array<Record<string, any>> | null;
+  triggers_json?: Array<Record<string, any> | string> | null;
+  evidence_refs_json?: Array<Record<string, any> | string> | null;
+  data_quality_score?: number | null;
+  freshness_score?: number | null;
+  status?: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+};
+
+export type UserRecommendationsResponse = {
+  count: number;
+  run_id: string | null;
+  results: UserRecommendationRow[];
+  user_id?: string | null;
+  region?: string | null;
+};
+
+export type UserCandidateRow = {
+  candidate_id?: string | null;
+  run_id?: string | null;
+  symbol: string;
+  fit_score?: number | null;
+  fit_reasons_json?: string[] | null;
+  excluded_reasons_json?: string[] | null;
+  created_at?: string | null;
+};
+
+export type UserCandidatesResponse = {
+  count: number;
+  run_id: string | null;
+  results: UserCandidateRow[];
+  user_id?: string | null;
+  region?: string | null;
+};
+
+export type RecommendationFeedbackRow = {
+  feedback_id: string;
+  run_id?: string | null;
+  recommendation_id?: string | null;
+  symbol?: string | null;
+  verdict: "agree" | "disagree" | "not_sure" | string;
+  reason_tags_json?: string[] | null;
+  note?: string | null;
+  context_json?: Record<string, any> | null;
+  created_at?: string | null;
+};
+
+export type RecommendationFeedbackResponse = {
+  ok: boolean;
+  feedback: RecommendationFeedbackRow;
+};
+
+export type RecommendationFeedbackLatestResponse = {
+  count: number;
+  results: RecommendationFeedbackRow[];
+  summary?: {
+    verdict_counts?: Record<string, number>;
+    top_reason_tags?: Array<{ tag: string; count: number }>;
+  };
+  user_id?: string | null;
+  region?: string | null;
+  run_id?: string | null;
+};
