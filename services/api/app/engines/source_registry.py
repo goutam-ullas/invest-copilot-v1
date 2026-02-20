@@ -670,7 +670,7 @@ def _collect_external_snapshot_stats(region: str) -> dict[str, dict[str, Any]]:
                 SELECT source_id, status, record_count, asof_ts
                 FROM external_source_snapshots
                 WHERE region = :region
-                ORDER BY source_id, asof_ts DESC, updated_at DESC
+                ORDER BY source_id, updated_at DESC, created_at DESC, asof_ts DESC
                 """
             ),
             {"region": region},

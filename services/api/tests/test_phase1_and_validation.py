@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 
 from app.engines import phase1_sources, production_validation
 from app.engines import research_factory_store
@@ -96,3 +96,122 @@ def test_production_validation_run_and_latest(monkeypatch, tmp_path):
     assert latest["validation_run_id"] == out["validation_run_id"]
     assert latest["summary_json"]["passed"] is True
     assert len(latest["findings"]) == 6
+
+
+def test_production_validation_uses_latest_snapshot_by_update_time(monkeypatch, tmp_path):
+    eng = _bootstrap_engine(monkeypatch, tmp_path)
+    monkeypatch.setattr(production_validation, "PHASE1_SOURCE_IDS", ("fred_api",))
+
+    with eng.begin() as conn:
+        conn.execute(
+            text(
+                """
+                INSERT INTO external_source_snapshots (
+                  snapshot_id, source_id, region, asof_ts, status, record_count,
+                  payload_json, source_refs_json, freshness_score, error, created_at, updated_at
+                ) VALUES (
+                  :snapshot_id, :source_id, :region, :asof_ts, :status, :record_count,
+                  :payload_json, :source_refs_json, :freshness_score, :error, :created_at, :updated_at
+                )
+                """
+            ),
+            {
+                "snapshot_id": "older_error",
+                "source_id": "fred_api",
+                "region": "us",
+                "asof_ts": "2026-02-20T00:00:00+00:00",
+                "status": "error",
+                "record_count": 0,
+                "payload_json": "{}",
+                "source_refs_json": "[]",
+                "freshness_score": 0.0,
+                "error": "old_error",
+                "created_at": "2026-02-20T00:00:00+00:00",
+                "updated_at": "2026-02-20T00:00:00+00:00",
+            },
+        )
+        conn.execute(
+            text(
+                """
+                INSERT INTO external_source_snapshots (
+                  snapshot_id, source_id, region, asof_ts, status, record_count,
+                  payload_json, source_refs_json, freshness_score, error, created_at, updated_at
+                ) VALUES (
+                  :snapshot_id, :source_id, :region, :asof_ts, :status, :record_count,
+                  :payload_json, :source_refs_json, :freshness_score, :error, :created_at, :updated_at
+                )
+                """
+            ),
+            {
+                "snapshot_id": "newer_ok",
+                "source_id": "fred_api",
+                "region": "us",
+                "asof_ts": "2026-02-01T00:00:00+00:00",
+                "status": "ok_internal",
+                "record_count": 10,
+                "payload_json": "{}",
+                "source_refs_json": "[]",
+                "freshness_score": 80.0,
+                "error": None,
+                "created_at": "2026-02-20T01:00:00+00:00",
+                "updated_at": "2026-02-20T01:00:00+00:00",
+            },
+        )
+
+    check = production_validation._check_phase1_source_freshness(region="us")
+    assert check["passed"] is True
+    assert check["details"]["errored_sources"] == []
+
+
+def test_production_validation_failed_run_sends_slack_alert(monkeypatch, tmp_path):
+    _bootstrap_engine(monkeypatch, tmp_path)
+    monkeypatch.setenv("SLACK_WEBHOOK_URL", "https://example.invalid/webhook")
+
+    calls: list[dict] = []
+
+    class _SlackResp:
+        status_code = 200
+
+        def raise_for_status(self):
+            return None
+
+    def fake_post(url, json=None, timeout=None):  # noqa: ANN001
+        calls.append({"url": url, "json": json, "timeout": timeout})
+        return _SlackResp()
+
+    monkeypatch.setattr(production_validation.requests, "post", fake_post)
+    monkeypatch.setattr(
+        production_validation,
+        "_check_tenant_columns",
+        lambda: {"check_name": "tenant_columns_present", "severity": "blocker", "passed": True, "details": {}},
+    )
+    monkeypatch.setattr(
+        production_validation,
+        "_check_tenant_value_integrity",
+        lambda: {"check_name": "tenant_values_valid", "severity": "blocker", "passed": True, "details": {}},
+    )
+    monkeypatch.setattr(
+        production_validation,
+        "_check_tenant_constraints_present",
+        lambda: {"check_name": "tenant_constraints_present", "severity": "blocker", "passed": True, "details": {}},
+    )
+    monkeypatch.setattr(
+        production_validation,
+        "_check_recommendation_gate_integrity",
+        lambda: {"check_name": "recommendation_gate_integrity", "severity": "blocker", "passed": True, "details": {}},
+    )
+    monkeypatch.setattr(
+        production_validation,
+        "_check_phase1_source_freshness",
+        lambda region: {"check_name": "phase1_source_freshness", "severity": "blocker", "passed": False, "details": {"region": region}},
+    )
+    monkeypatch.setattr(
+        production_validation,
+        "_check_running_job_staleness",
+        lambda: {"check_name": "running_job_staleness", "severity": "warning", "passed": True, "details": {}},
+    )
+
+    out = production_validation.run_production_validation(region="us", strict=True, run_scope="ops")
+    assert out["ok"] is False
+    assert len(calls) == 1
+    assert "Production Validation FAILED" in str((calls[0].get("json") or {}).get("text") or "")

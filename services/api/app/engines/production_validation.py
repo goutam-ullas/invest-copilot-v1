@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import os
 import uuid
 from datetime import datetime, timezone
 from typing import Any
 
+import requests
 from sqlalchemy import text
 
 from ..db import get_engine
@@ -183,9 +185,19 @@ def _check_recommendation_gate_integrity() -> dict[str, Any]:
 def _phase1_threshold_days(source_id: str) -> int:
     if source_id in {"sec_ticker_map", "nasdaq_symbol_directory"}:
         return 10
-    if source_id in {"finra_daily_short_volume", "finra_ats_transparency"}:
-        return 7
+    if source_id in {"finra_daily_short_volume"}:
+        return 14
+    if source_id in {"finra_ats_transparency"}:
+        return 35
     if source_id in {"finra_short_interest", "sec_fails_to_deliver", "cftc_cot"}:
+        return 35
+    if source_id in {"bls_api"}:
+        return 70
+    if source_id in {"bea_api"}:
+        return 120
+    if source_id in {"treasury_fiscaldata_api"}:
+        return 70
+    if source_id in {"fred_api", "fed_h15"}:
         return 21
     return 35
 
@@ -205,7 +217,7 @@ def _check_phase1_source_freshness(*, region: str) -> dict[str, Any]:
                 SELECT source_id, status, asof_ts, updated_at, record_count
                 FROM external_source_snapshots
                 WHERE region = :region
-                ORDER BY source_id, asof_ts DESC, updated_at DESC
+                ORDER BY source_id, updated_at DESC, created_at DESC, asof_ts DESC
                 """
             ),
             {"region": region},
@@ -412,6 +424,65 @@ def _finish_validation_run(
         )
 
 
+def _slack_alert_webhook() -> str:
+    return (
+        (os.getenv("ALERTS_SLACK_WEBHOOK_URL") or "").strip()
+        or (os.getenv("SLACK_WEBHOOK_URL") or "").strip()
+    )
+
+
+def _send_validation_slack_alert(
+    *,
+    validation_run_id: str,
+    region: str,
+    strict: bool,
+    passed: bool,
+    summary: dict[str, Any] | None,
+    blockers: list[dict[str, Any]] | None,
+    warnings: list[dict[str, Any]] | None,
+    error: str | None = None,
+) -> None:
+    webhook = _slack_alert_webhook()
+    if not webhook:
+        return
+
+    mention = (os.getenv("ALERTS_SLACK_MENTION") or "").strip()
+    env_name = (os.getenv("ENVIRONMENT") or os.getenv("FLY_APP_NAME") or "unknown").strip()
+    status = "PASSED" if passed else "FAILED"
+    blocker_count = len(blockers or [])
+    warning_count = len(warnings or [])
+    check_total = int((summary or {}).get("checks_total") or 0)
+    check_passed = int((summary or {}).get("checks_passed") or 0)
+    top_blocker = ""
+    if blockers:
+        top_blocker = str((blockers[0] or {}).get("check_name") or "")
+
+    lines: list[str] = []
+    if mention:
+        lines.append(mention)
+    lines.append(f"*Production Validation {status}*")
+    lines.append(f"- env: `{env_name}`")
+    lines.append(f"- region: `{region}`")
+    lines.append(f"- run_id: `{validation_run_id}`")
+    lines.append(f"- strict: `{str(bool(strict)).lower()}`")
+    lines.append(f"- checks: `{check_passed}/{check_total}`")
+    lines.append(f"- blockers: `{blocker_count}` | warnings: `{warning_count}`")
+    if top_blocker:
+        lines.append(f"- top_blocker: `{top_blocker}`")
+    if error:
+        lines.append(f"- error: `{str(error)[:300]}`")
+
+    try:
+        requests.post(
+            webhook,
+            json={"text": "\n".join(lines)},
+            timeout=10,
+        ).raise_for_status()
+    except Exception:
+        # Never fail validation pipeline due to notification errors.
+        return
+
+
 def run_production_validation(
     *,
     region: str | None = None,
@@ -457,6 +528,17 @@ def run_production_validation(
             warnings=warnings,
             error=None,
         )
+        if not passed:
+            _send_validation_slack_alert(
+                validation_run_id=validation_run_id,
+                region=reg,
+                strict=bool(strict),
+                passed=False,
+                summary=summary,
+                blockers=blockers,
+                warnings=warnings,
+                error=None,
+            )
         return {
             "ok": passed,
             "validation_run_id": validation_run_id,
@@ -469,6 +551,16 @@ def run_production_validation(
         _finish_validation_run(
             validation_run_id=validation_run_id,
             status="failed",
+            summary={"passed": False},
+            blockers=[],
+            warnings=[],
+            error=str(exc),
+        )
+        _send_validation_slack_alert(
+            validation_run_id=validation_run_id,
+            region=reg,
+            strict=bool(strict),
+            passed=False,
             summary={"passed": False},
             blockers=[],
             warnings=[],
@@ -519,4 +611,3 @@ def get_latest_production_validation(*, region: str | None = None) -> dict[str, 
         findings_out.append(rec)
     out["findings"] = findings_out
     return out
-

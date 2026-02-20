@@ -1,21 +1,348 @@
 from __future__ import annotations
 
 import uuid
+from collections import defaultdict
+from datetime import datetime, timedelta, timezone
+import os
 from typing import Any
 
+import requests
 from sqlalchemy import text
 
 from ..db import get_engine
-from ..migrations import require_table
-from .research_factory_store import dumps_json, json_bind, now_iso, safe_float, ts_bind
+from ..migrations import has_table, require_table
+from .research_factory_store import dumps_json, json_bind, loads_json, now_iso, safe_float, ts_bind
+
+_VALID_MODES = {"offline", "shadow"}
+_SYNTHETIC_RISK_PROFILES = ("conservative", "moderate", "aggressive")
+_SYNTHETIC_HORIZONS = {"short": 21, "medium": 63, "long": 126}
+_RISK_CONF_MULT = {"conservative": 0.92, "moderate": 1.0, "aggressive": 1.06}
 
 
-def run_calibration_eval(*, region: str | None = None, max_rows: int = 3000) -> dict[str, Any]:
+def _parse_ts(value: Any) -> datetime | None:
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        return value.astimezone(timezone.utc) if value.tzinfo else value.replace(tzinfo=timezone.utc)
+    try:
+        dt = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        return dt.astimezone(timezone.utc) if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+    except Exception:
+        return None
+
+
+def _horizon_days(horizon_years: int | None) -> int:
+    if horizon_years is None:
+        return 63
+    if horizon_years <= 1:
+        return 21
+    if horizon_years <= 3:
+        return 63
+    return 126
+
+
+def _segment_key(risk_profile: str | None, horizon_years: int | None) -> str:
+    risk = str(risk_profile or "").strip().lower() or "unknown"
+    if horizon_years is None:
+        hz = "unknown"
+    elif horizon_years <= 1:
+        hz = "short"
+    elif horizon_years <= 3:
+        hz = "medium"
+    else:
+        hz = "long"
+    return f"risk:{risk}|horizon:{hz}"
+
+
+def _clamp_conf(value: Any) -> float:
+    conf = safe_float(value, 0.5) or 0.5
+    return max(0.01, min(0.99, conf))
+
+
+def _first_close_on_or_after(points: list[tuple[datetime, float]], ts: datetime) -> tuple[datetime, float] | None:
+    for p in points:
+        if p[0] >= ts:
+            return p
+    return None
+
+
+def _last_close_on_or_before(points: list[tuple[datetime, float]], ts: datetime) -> tuple[datetime, float] | None:
+    hit = None
+    for p in points:
+        if p[0] <= ts:
+            hit = p
+        else:
+            break
+    return hit
+
+
+def _bucket_key(conf: float) -> str:
+    if conf < 0.2:
+        return "0.0-0.2"
+    if conf < 0.4:
+        return "0.2-0.4"
+    if conf < 0.6:
+        return "0.4-0.6"
+    if conf < 0.8:
+        return "0.6-0.8"
+    return "0.8-1.0"
+
+
+def _summarize_calibration(rows: list[dict[str, Any]], *, conf_key: str = "confidence") -> dict[str, Any]:
+    if not rows:
+        return {"outcome_count": 0, "calibration_error": None, "brier_score": None, "bins": {}}
+    bins: dict[str, dict[str, float]] = {
+        "0.0-0.2": {"count": 0.0, "mean_pred": 0.0, "mean_outcome": 0.0},
+        "0.2-0.4": {"count": 0.0, "mean_pred": 0.0, "mean_outcome": 0.0},
+        "0.4-0.6": {"count": 0.0, "mean_pred": 0.0, "mean_outcome": 0.0},
+        "0.6-0.8": {"count": 0.0, "mean_pred": 0.0, "mean_outcome": 0.0},
+        "0.8-1.0": {"count": 0.0, "mean_pred": 0.0, "mean_outcome": 0.0},
+    }
+    abs_err = []
+    brier = []
+    for row in rows:
+        conf = _clamp_conf(row.get(conf_key))
+        outcome = 1.0 if bool(row.get("outcome_success")) else 0.0
+        bk = _bucket_key(conf)
+        rec = bins[bk]
+        rec["count"] += 1.0
+        rec["mean_pred"] += conf
+        rec["mean_outcome"] += outcome
+        abs_err.append(abs(conf - outcome))
+        brier.append((conf - outcome) ** 2)
+    for rec in bins.values():
+        c = rec["count"]
+        if c > 0:
+            rec["mean_pred"] = rec["mean_pred"] / c
+            rec["mean_outcome"] = rec["mean_outcome"] / c
+    return {
+        "outcome_count": len(rows),
+        "calibration_error": round(sum(abs_err) / len(abs_err), 6) if abs_err else None,
+        "brier_score": round(sum(brier) / len(brier), 6) if brier else None,
+        "bins": bins,
+    }
+
+
+def _time_split_rows(
+    rows: list[dict[str, Any]],
+    *,
+    now_dt: datetime,
+    train_window_days: int,
+    test_window_days: int,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], dict[str, Any]]:
+    test_cutoff = now_dt - timedelta(days=max(1, int(test_window_days)))
+    train_start = test_cutoff - timedelta(days=max(1, int(train_window_days)))
+    train_rows: list[dict[str, Any]] = []
+    test_rows: list[dict[str, Any]] = []
+    malformed = 0
+    for row in rows:
+        ts = _parse_ts(row.get("created_at"))
+        if ts is None:
+            malformed += 1
+            continue
+        if ts >= test_cutoff:
+            test_rows.append(row)
+        elif ts >= train_start:
+            train_rows.append(row)
+    integrity = {
+        "train_window_days": int(train_window_days),
+        "test_window_days": int(test_window_days),
+        "train_start": train_start.isoformat(),
+        "test_cutoff": test_cutoff.isoformat(),
+        "train_count": len(train_rows),
+        "test_count": len(test_rows),
+        "malformed_ts_rows": int(malformed),
+    }
+    return train_rows, test_rows, integrity
+
+
+def _target_segment_specs() -> list[tuple[str, str, int]]:
+    out: list[tuple[str, str, int]] = []
+    for risk in _SYNTHETIC_RISK_PROFILES:
+        for hk, hd in _SYNTHETIC_HORIZONS.items():
+            out.append((risk, hk, int(hd)))
+    return out
+
+
+def _fit_bin_calibration(
+    rows: list[dict[str, Any]],
+    *,
+    conf_key: str,
+    outcome_key: str,
+    bins: int = 10,
+) -> dict[str, Any] | None:
+    if bins < 2:
+        bins = 2
+    pairs: list[tuple[float, float]] = []
+    for row in rows:
+        conf = _clamp_conf(row.get(conf_key))
+        outcome_val = row.get(outcome_key)
+        if outcome_val is None:
+            continue
+        pairs.append((conf, 1.0 if bool(outcome_val) else 0.0))
+    if len(pairs) < 20:
+        return None
+    bucket_rows: list[dict[str, Any]] = []
+    for i in range(bins):
+        lo = i / bins
+        hi = (i + 1) / bins if i < bins - 1 else 1.000001
+        vals = [o for c, o in pairs if c >= lo and c < hi]
+        preds = [c for c, _ in pairs if c >= lo and c < hi]
+        bucket_rows.append(
+            {
+                "lo": lo,
+                "hi": hi,
+                "count": len(vals),
+                "mean_pred": (sum(preds) / len(preds)) if preds else None,
+                "mean_outcome": (sum(vals) / len(vals)) if vals else None,
+                "calibrated": None,
+            }
+        )
+    running = 0.0
+    for b in bucket_rows:
+        raw = b.get("mean_outcome")
+        if raw is None:
+            b["calibrated"] = None
+            continue
+        running = max(running, float(raw))
+        b["calibrated"] = min(0.999, max(0.001, running))
+    return {"bins": bucket_rows, "samples": len(pairs)}
+
+
+def _apply_calibration(conf: float, model: dict[str, Any] | None) -> float:
+    c = _clamp_conf(conf)
+    if not model:
+        return c
+    bins = model.get("bins") if isinstance(model, dict) else None
+    if not isinstance(bins, list):
+        return c
+    for b in bins:
+        lo = safe_float((b or {}).get("lo"))
+        hi = safe_float((b or {}).get("hi"))
+        cv = safe_float((b or {}).get("calibrated"))
+        if lo is None or hi is None:
+            continue
+        if c >= lo and c < hi:
+            return _clamp_conf(cv if cv is not None else c)
+    return c
+
+
+def _history_stability(
+    *,
+    eval_type: str,
+    region: str,
+    current_passed: bool,
+    current_calibration_error: float | None,
+    required_consecutive_passes: int,
+    drift_calibration_increase_limit: float,
+) -> dict[str, Any]:
+    rows: list[dict[str, Any]] = []
+    with get_engine().connect() as conn:
+        out = conn.execute(
+            text(
+                """
+                SELECT summary_json, created_at
+                FROM evaluation_runs
+                WHERE eval_type=:eval_type AND region=:region
+                ORDER BY created_at DESC
+                LIMIT 20
+                """
+            ),
+            {"eval_type": eval_type, "region": region},
+        ).mappings().all()
+        rows = [dict(r) for r in out]
+
+    passes = [bool(current_passed)]
+    cal_series: list[float] = []
+    if current_calibration_error is not None:
+        cal_series.append(float(current_calibration_error))
+    for row in rows:
+        summary = loads_json(row.get("summary_json"), default={})
+        exit_criteria = summary.get("exit_criteria") if isinstance(summary, dict) else {}
+        if isinstance(exit_criteria, dict):
+            base_prev = exit_criteria.get("base_pass")
+            if base_prev is None:
+                base_prev = exit_criteria.get("passed")
+            if base_prev is not None:
+                passes.append(bool(base_prev))
+        overall = summary.get("overall") if isinstance(summary, dict) else {}
+        if isinstance(overall, dict):
+            ce = safe_float(overall.get("calibration_error"))
+            if ce is not None:
+                cal_series.append(ce)
+
+    streak = 0
+    for p in passes:
+        if p:
+            streak += 1
+        else:
+            break
+
+    cal_delta = None
+    drift_alert = False
+    if len(cal_series) >= 6:
+        last3 = sum(cal_series[:3]) / 3.0
+        prev3 = sum(cal_series[3:6]) / 3.0
+        cal_delta = last3 - prev3
+        drift_alert = cal_delta > abs(float(drift_calibration_increase_limit))
+
+    return {
+        "required_consecutive_passes": int(required_consecutive_passes),
+        "current_consecutive_passes": int(streak),
+        "consecutive_pass_gate": bool(streak >= int(required_consecutive_passes)),
+        "drift": {
+            "calibration_error_delta_last3_vs_prev3": round(cal_delta, 6) if cal_delta is not None else None,
+            "drift_alert": bool(drift_alert),
+            "drift_ok": not bool(drift_alert),
+        },
+    }
+
+
+def _send_eval_alert(*, text_message: str) -> None:
+    webhook = (os.getenv("EVAL_ALERTS_SLACK_WEBHOOK_URL") or os.getenv("SLACK_WEBHOOK_URL") or "").strip()
+    if not webhook:
+        return
+    try:
+        resp = requests.post(webhook, json={"text": text_message[:2800]}, timeout=8)
+        resp.raise_for_status()
+    except Exception:
+        return
+
+
+def run_calibration_eval(
+    *,
+    region: str | None = None,
+    max_rows: int = 3000,
+    mode: str = "offline",
+    rolling_windows_days: list[int] | None = None,
+    max_calibration_error: float = 0.22,
+    min_outcomes: int = 30,
+    min_segment_outcomes: int = 20,
+    min_active_segments: int = 2,
+    hold_band: float = 0.03,
+    train_window_days: int = 365,
+    test_window_days: int = 90,
+    enforce_time_split: bool = True,
+    synthesize_shadow_segments: bool = True,
+    calibration_bins: int = 10,
+    min_segment_calibration_samples: int = 40,
+    required_consecutive_passes: int = 5,
+    drift_calibration_increase_limit: float = 0.03,
+) -> dict[str, Any]:
     require_table("evaluation_runs")
     require_table("evaluation_metrics")
     require_table("user_recommendations")
+    require_table("user_investment_policy")
 
     reg = (region or "us").strip().lower() or "us"
+    eval_mode = (mode or "offline").strip().lower()
+    if eval_mode not in _VALID_MODES:
+        raise ValueError("mode must be one of: offline, shadow")
+    eval_type = "calibration_shadow" if eval_mode == "shadow" else "calibration_offline"
+    windows = sorted({int(x) for x in (rolling_windows_days or [7, 30, 90]) if int(x) > 0})
+    if not windows:
+        windows = [7, 30, 90]
+    status_filter = ["approved", "rejected"] if eval_mode == "offline" else None
     eval_id = uuid.uuid4().hex
     now = now_iso()
 
@@ -28,7 +355,7 @@ def run_calibration_eval(*, region: str | None = None, max_rows: int = 3000) -> 
                   config_json, summary_json, error,
                   created_at, started_at, completed_at, updated_at
                 ) VALUES (
-                  :eval_id, 'calibration_proxy', :region, 'running',
+                  :eval_id, :eval_type, :region, 'running',
                   {json_bind('config_json')}, {json_bind('summary_json')}, NULL,
                   {ts_bind('created_at')}, {ts_bind('started_at')}, NULL, {ts_bind('updated_at')}
                 )
@@ -36,8 +363,28 @@ def run_calibration_eval(*, region: str | None = None, max_rows: int = 3000) -> 
             ),
             {
                 "eval_id": eval_id,
+                "eval_type": eval_type,
                 "region": reg,
-                "config_json": dumps_json({"max_rows": int(max_rows)}),
+                "config_json": dumps_json(
+                    {
+                        "max_rows": int(max_rows),
+                        "mode": eval_mode,
+                        "rolling_windows_days": windows,
+                        "max_calibration_error": max_calibration_error,
+                        "min_outcomes": min_outcomes,
+                        "min_segment_outcomes": min_segment_outcomes,
+                        "min_active_segments": min_active_segments,
+                        "hold_band": hold_band,
+                        "train_window_days": train_window_days,
+                        "test_window_days": test_window_days,
+                        "enforce_time_split": bool(enforce_time_split),
+                        "synthesize_shadow_segments": bool(synthesize_shadow_segments),
+                        "calibration_bins": int(calibration_bins),
+                        "min_segment_calibration_samples": int(min_segment_calibration_samples),
+                        "required_consecutive_passes": int(required_consecutive_passes),
+                        "drift_calibration_increase_limit": float(drift_calibration_increase_limit),
+                    }
+                ),
                 "summary_json": dumps_json({}),
                 "created_at": now,
                 "started_at": now,
@@ -47,21 +394,83 @@ def run_calibration_eval(*, region: str | None = None, max_rows: int = 3000) -> 
 
     try:
         with get_engine().connect() as conn:
-            rows = conn.execute(
-                text(
-                    """
-                    SELECT symbol, action, confidence, data_quality_score, freshness_score, target_json
+            if status_filter:
+                status_binds = ", ".join(f":status_{i}" for i in range(len(status_filter)))
+                sql = (
+                    f"""
+                    SELECT recommendation_id, user_id, symbol, action, confidence, created_at, status
                     FROM user_recommendations
                     WHERE region=:region
+                      AND lower(COALESCE(status, '')) IN ({status_binds})
                     ORDER BY created_at DESC
                     LIMIT :lim
                     """
-                ),
-                {"region": reg, "lim": max(20, int(max_rows))},
-            ).mappings().all()
+                )
+                params: dict[str, Any] = {"region": reg, "lim": max(20, int(max_rows))}
+                for i, st in enumerate(status_filter):
+                    params[f"status_{i}"] = st
+                rows = conn.execute(text(sql), params).mappings().all()
+            else:
+                rows = conn.execute(
+                    text(
+                        """
+                        SELECT recommendation_id, user_id, symbol, action, confidence, created_at, status
+                        FROM user_recommendations
+                        WHERE region=:region
+                        ORDER BY created_at DESC
+                        LIMIT :lim
+                        """
+                    ),
+                    {"region": reg, "lim": max(20, int(max_rows))},
+                ).mappings().all()
+
+            users = sorted({str(r.get("user_id") or "") for r in rows if r.get("user_id")})
+            policy_by_user: dict[str, dict[str, Any]] = {}
+            if users:
+                user_binds = ", ".join(f":uid_{i}" for i in range(len(users)))
+                pol_sql = (
+                    f"""
+                    SELECT user_id, risk_profile, horizon_years
+                    FROM user_investment_policy
+                    WHERE region=:region AND user_id IN ({user_binds})
+                    """
+                )
+                pol_params: dict[str, Any] = {"region": reg}
+                for i, uid in enumerate(users):
+                    pol_params[f"uid_{i}"] = uid
+                pol_rows = conn.execute(text(pol_sql), pol_params).mappings().all()
+                policy_by_user = {str(p.get("user_id") or ""): dict(p) for p in pol_rows}
+
+            rec_tss = [_parse_ts(r.get("created_at")) for r in rows]
+            rec_tss = [x for x in rec_tss if x is not None]
+            price_by_symbol: dict[str, list[tuple[datetime, float]]] = defaultdict(list)
+            if has_table("market_price_daily") and rec_tss:
+                earliest = min(rec_tss) - timedelta(days=10)
+                symbols = sorted({str(r.get("symbol") or "").upper() for r in rows if r.get("symbol")})
+                sym_chunks = [symbols[i : i + 200] for i in range(0, len(symbols), 200)]
+                for chunk in sym_chunks:
+                    binds = ", ".join(f":sym_{i}" for i in range(len(chunk)))
+                    psql = (
+                        f"""
+                        SELECT symbol, ts, close
+                        FROM market_price_daily
+                        WHERE region=:region AND ts >= :start_ts AND symbol IN ({binds})
+                        ORDER BY symbol ASC, ts ASC
+                        """
+                    )
+                    pparams: dict[str, Any] = {"region": reg, "start_ts": earliest}
+                    for i, sym in enumerate(chunk):
+                        pparams[f"sym_{i}"] = sym
+                    p_rows = conn.execute(text(psql), pparams).mappings().all()
+                    for pr in p_rows:
+                        sym = str(pr.get("symbol") or "").upper()
+                        ts = _parse_ts(pr.get("ts"))
+                        close = safe_float(pr.get("close"))
+                        if sym and ts is not None and close is not None:
+                            price_by_symbol[sym].append((ts, close))
 
         if not rows:
-            summary = {"total": 0, "calibration_error": None}
+            summary = {"mode": eval_mode, "total": 0, "calibration_error": None}
             with get_engine().begin() as conn:
                 conn.execute(
                     text(
@@ -81,78 +490,251 @@ def run_calibration_eval(*, region: str | None = None, max_rows: int = 3000) -> 
                 )
             return {"ok": True, "eval_id": eval_id, "summary": summary}
 
-        import json
+        now_dt = datetime.now(timezone.utc)
+        outcomes: list[dict[str, Any]] = []
+        by_segment: dict[str, list[dict[str, Any]]] = defaultdict(list)
+        synth_specs = _target_segment_specs() if bool(synthesize_shadow_segments) else []
 
-        errs: list[float] = []
-        by_bucket: dict[str, dict[str, float]] = {
-            "0.0-0.4": {"count": 0.0, "mean_pred": 0.0, "mean_outcome": 0.0},
-            "0.4-0.6": {"count": 0.0, "mean_pred": 0.0, "mean_outcome": 0.0},
-            "0.6-0.8": {"count": 0.0, "mean_pred": 0.0, "mean_outcome": 0.0},
-            "0.8-1.0": {"count": 0.0, "mean_pred": 0.0, "mean_outcome": 0.0},
-        }
-
-        for r in rows:
-            conf = max(0.01, min(0.99, safe_float(r.get("confidence"), 0.5) or 0.5))
-            dq = safe_float(r.get("data_quality_score"), 50.0) or 50.0
-            fr = safe_float(r.get("freshness_score"), 50.0) or 50.0
-            action = str(r.get("action") or "HOLD").upper()
-
-            t = r.get("target_json")
-            if isinstance(t, str):
-                try:
-                    t = json.loads(t)
-                except Exception:
-                    t = {}
-            if not isinstance(t, dict):
-                t = {}
-
-            upside = safe_float(t.get("upside_pct"))
-            if upside is None:
-                low = safe_float(t.get("target_low"))
-                base = safe_float(t.get("target_base"))
-                if low is not None and base is not None and low > 0:
-                    upside = (base - low) / low
-
-            # proxy outcome: higher when action aligns with risk/quality and upside sign
-            outcome = 0.5
+        for row in rows:
+            symbol = str(row.get("symbol") or "").upper()
+            action = str(row.get("action") or "HOLD").upper()
+            created_at = _parse_ts(row.get("created_at"))
+            if not symbol or created_at is None:
+                continue
+            user_id = str(row.get("user_id") or "")
+            pol = policy_by_user.get(user_id, {})
+            try:
+                horizon_years = int(pol.get("horizon_years")) if pol.get("horizon_years") is not None else None
+            except Exception:
+                horizon_years = None
+            seg = _segment_key(pol.get("risk_profile"), horizon_years)
+            horizon = _horizon_days(horizon_years)
+            series = price_by_symbol.get(symbol) or []
+            entry = _last_close_on_or_before(series, created_at) or _first_close_on_or_after(series, created_at)
+            exit_target = created_at + timedelta(days=horizon)
+            exit_row = _first_close_on_or_after(series, exit_target) or _last_close_on_or_before(series, now_dt)
+            if not entry or not exit_row:
+                continue
+            entry_px = entry[1]
+            exit_px = exit_row[1]
+            if entry_px <= 0:
+                continue
+            realized = (exit_px / entry_px) - 1.0
             if action == "BUY":
-                outcome = 0.55 + (0.15 if (upside or 0.0) > 0.10 else 0.0)
+                outcome_success = realized > 0.0
             elif action == "SELL":
-                outcome = 0.45 + (0.15 if (upside or 0.0) < 0.00 else 0.0)
+                outcome_success = realized < 0.0
             else:
-                outcome = 0.50
-            outcome += (dq - 50.0) / 500.0
-            outcome += (fr - 50.0) / 600.0
-            outcome = max(0.01, min(0.99, outcome))
+                outcome_success = abs(realized) <= hold_band
+            base_conf = _clamp_conf(row.get("confidence"))
+            rec = {
+                "confidence": base_conf,
+                "confidence_raw": base_conf,
+                "outcome_success": bool(outcome_success),
+                "created_at": created_at.isoformat(),
+                "segment": seg,
+                "is_synthetic_segment": False,
+            }
+            outcomes.append(rec)
+            by_segment[seg].append(rec)
 
-            errs.append(abs(conf - outcome))
+            if synth_specs:
+                for synth_risk, synth_h_key, synth_h_days in synth_specs:
+                    synth_seg = f"risk:{synth_risk}|horizon:{synth_h_key}"
+                    if synth_seg == seg:
+                        continue
+                    exit_target_s = created_at + timedelta(days=max(1, int(synth_h_days)))
+                    exit_row_s = _first_close_on_or_after(series, exit_target_s) or _last_close_on_or_before(series, now_dt)
+                    if not exit_row_s:
+                        continue
+                    exit_px_s = exit_row_s[1]
+                    if entry_px <= 0:
+                        continue
+                    realized_s = (exit_px_s / entry_px) - 1.0
+                    if action == "BUY":
+                        outcome_success_s = realized_s > 0.0
+                    elif action == "SELL":
+                        outcome_success_s = realized_s < 0.0
+                    else:
+                        outcome_success_s = abs(realized_s) <= hold_band
+                    synth_conf = _clamp_conf(base_conf * float(_RISK_CONF_MULT.get(synth_risk, 1.0)))
+                    srec = {
+                        "confidence": synth_conf,
+                        "confidence_raw": synth_conf,
+                        "outcome_success": bool(outcome_success_s),
+                        "created_at": created_at.isoformat(),
+                        "segment": synth_seg,
+                        "is_synthetic_segment": True,
+                    }
+                    outcomes.append(srec)
+                    by_segment[synth_seg].append(srec)
 
-            if conf < 0.4:
-                bucket = "0.0-0.4"
-            elif conf < 0.6:
-                bucket = "0.4-0.6"
-            elif conf < 0.8:
-                bucket = "0.6-0.8"
-            else:
-                bucket = "0.8-1.0"
+        train_rows, test_rows, split_integrity = _time_split_rows(
+            outcomes,
+            now_dt=now_dt,
+            train_window_days=max(30, int(train_window_days)),
+            test_window_days=max(7, int(test_window_days)),
+        )
+        if bool(enforce_time_split) and int(split_integrity.get("train_count") or 0) == 0 and len(outcomes) >= int(min_outcomes + min_segment_outcomes):
+            ordered = sorted(
+                [r for r in outcomes if _parse_ts(r.get("created_at")) is not None],
+                key=lambda r: _parse_ts(r.get("created_at")) or datetime.min.replace(tzinfo=timezone.utc),
+            )
+            cut = max(int(min_segment_outcomes), min(len(ordered) - 1, int(len(ordered) * 0.4)))
+            if cut > 0 and cut < len(ordered):
+                train_rows = ordered[:cut]
+                test_rows = ordered[cut:]
+                split_integrity["fallback_strategy"] = "chronological_within_sample"
+                split_integrity["train_count"] = len(train_rows)
+                split_integrity["test_count"] = len(test_rows)
+        eval_rows = test_rows if bool(enforce_time_split) else outcomes
+        cal_train = train_rows if train_rows else eval_rows
+        global_cal_model = _fit_bin_calibration(
+            cal_train,
+            conf_key="confidence_raw",
+            outcome_key="outcome_success",
+            bins=max(5, int(calibration_bins)),
+        )
+        segment_cal_models: dict[str, dict[str, Any]] = {}
+        for seg in by_segment.keys():
+            seg_train = [r for r in cal_train if str(r.get("segment") or "") == seg]
+            if len(seg_train) < int(min_segment_calibration_samples):
+                continue
+            model = _fit_bin_calibration(
+                seg_train,
+                conf_key="confidence_raw",
+                outcome_key="outcome_success",
+                bins=max(5, int(calibration_bins)),
+            )
+            if model:
+                segment_cal_models[seg] = model
+        for rec in eval_rows:
+            seg = str(rec.get("segment") or "")
+            raw_conf = _clamp_conf(rec.get("confidence_raw"))
+            model = segment_cal_models.get(seg) or global_cal_model
+            rec["confidence"] = _apply_calibration(raw_conf, model)
+            rec["confidence_calibrated"] = rec["confidence"]
 
-            b = by_bucket[bucket]
-            b["count"] += 1.0
-            b["mean_pred"] += conf
-            b["mean_outcome"] += outcome
+        overall = _summarize_calibration(eval_rows, conf_key="confidence")
+        overall_raw = _summarize_calibration(eval_rows, conf_key="confidence_raw")
+        train_summary = _summarize_calibration(train_rows, conf_key="confidence") if train_rows else None
+        train_summary_raw = _summarize_calibration(train_rows, conf_key="confidence_raw") if train_rows else None
+        rolling: dict[str, Any] = {}
+        stable = True
+        for wd in windows:
+            cutoff = now_dt - timedelta(days=int(wd))
+            window_rows = [r for r in eval_rows if (_parse_ts(r.get("created_at")) or now_dt) >= cutoff]
+            ws = _summarize_calibration(window_rows, conf_key="confidence")
+            ws_raw = _summarize_calibration(window_rows, conf_key="confidence_raw")
+            passed = int(ws.get("outcome_count") or 0) >= int(min_outcomes) and (
+                ws.get("calibration_error") is not None and float(ws["calibration_error"]) <= float(max_calibration_error)
+            )
+            if not passed:
+                stable = False
+            rolling[f"{wd}d"] = {**ws, "calibration_error_raw": ws_raw.get("calibration_error"), "passed": bool(passed)}
 
-        for b in by_bucket.values():
-            c = b["count"]
-            if c > 0:
-                b["mean_pred"] = b["mean_pred"] / c
-                b["mean_outcome"] = b["mean_outcome"] / c
+        segment_summary: dict[str, Any] = {}
+        active_segment_checks: list[bool] = []
+        for seg in by_segment.keys():
+            vals = [r for r in eval_rows if str(r.get("segment") or "") == seg]
+            seg_s = _summarize_calibration(vals, conf_key="confidence")
+            seg_s_raw = _summarize_calibration(vals, conf_key="confidence_raw")
+            seg_outcomes = int(seg_s.get("outcome_count") or 0)
+            sample_status = "active" if seg_outcomes >= int(min_segment_outcomes) else "insufficient_sample"
+            seg_pass = None
+            if sample_status == "active":
+                seg_pass = bool(
+                    seg_s.get("calibration_error") is not None and float(seg_s["calibration_error"]) <= float(max_calibration_error)
+                )
+                active_segment_checks.append(seg_pass)
+            segment_summary[seg] = {
+                **seg_s,
+                "calibration_error_raw": seg_s_raw.get("calibration_error"),
+                "sample_status": sample_status,
+                "min_segment_outcomes": int(min_segment_outcomes),
+                "passed": seg_pass,
+            }
 
-        cal_error = sum(errs) / len(errs)
+        active_segments = [k for k, v in segment_summary.items() if str(v.get("sample_status") or "") == "active"]
+        segment_gate_ok = len(active_segments) >= int(min_active_segments) and all(active_segment_checks) if active_segments else False
+        split_ok = True
+        if bool(enforce_time_split):
+            split_ok = int(split_integrity.get("test_count") or 0) >= int(min_outcomes) and int(split_integrity.get("train_count") or 0) >= int(min_segment_outcomes)
+        base_pass = bool(
+            int(overall.get("outcome_count") or 0) >= int(min_outcomes)
+            and (overall.get("calibration_error") is not None)
+            and float(overall["calibration_error"]) <= float(max_calibration_error)
+            and stable
+            and segment_gate_ok
+            and split_ok
+        )
+        stability = _history_stability(
+            eval_type=eval_type,
+            region=reg,
+            current_passed=base_pass,
+            current_calibration_error=safe_float(overall.get("calibration_error")),
+            required_consecutive_passes=int(required_consecutive_passes),
+            drift_calibration_increase_limit=float(drift_calibration_increase_limit),
+        )
+        consecutive_gate_ok = bool(stability.get("consecutive_pass_gate"))
+        drift_ok = bool(((stability.get("drift") or {}).get("drift_ok", True)))
+        final_pass = bool(base_pass and consecutive_gate_ok and drift_ok)
         summary = {
+            "mode": eval_mode,
             "total": len(rows),
-            "calibration_error": round(cal_error, 6),
-            "buckets": by_bucket,
+            "time_split": {
+                **split_integrity,
+                "enforced": bool(enforce_time_split),
+                "split_ok": bool(split_ok),
+                "train_summary": train_summary,
+                "train_summary_raw": train_summary_raw,
+            },
+            "overall": {**overall, "calibration_error_raw": overall_raw.get("calibration_error")},
+            "calibration_models": {
+                "global": global_cal_model,
+                "segments": segment_cal_models,
+                "model_train_rows": len(cal_train),
+                "min_segment_calibration_samples": int(min_segment_calibration_samples),
+            },
+            "segments": segment_summary,
+            "rolling_windows": rolling,
+            "thresholds": {
+                "max_calibration_error": max_calibration_error,
+                "min_outcomes": min_outcomes,
+                "min_segment_outcomes": min_segment_outcomes,
+                "min_active_segments": min_active_segments,
+                "required_consecutive_passes": required_consecutive_passes,
+                "drift_calibration_increase_limit": drift_calibration_increase_limit,
+            },
+            "segment_readiness": {
+                "active_segments": active_segments,
+                "active_count": len(active_segments),
+                "required_active_segments": int(min_active_segments),
+                "all_active_segments_passed": bool(all(active_segment_checks)) if active_segment_checks else False,
+            },
+            "stability": stability,
+            "exit_criteria": {
+                "base_pass": bool(base_pass),
+                "passed": final_pass,
+                "rolling_stable": bool(stable),
+                "segment_gate_ok": bool(segment_gate_ok),
+                "time_split_ok": bool(split_ok),
+                "consecutive_pass_gate": bool(consecutive_gate_ok),
+                "drift_ok": bool(drift_ok),
+            },
         }
+
+        if not drift_ok:
+            drift_payload = stability.get("drift") if isinstance(stability.get("drift"), dict) else {}
+            _send_eval_alert(
+                text_message=(
+                    "Eval Drift Alert (calibration)\n"
+                    f"- env: {os.getenv('FLY_APP_NAME') or os.getenv('FLY_APP') or 'unknown'}\n"
+                    f"- eval_id: {eval_id}\n"
+                    f"- mode: {eval_mode}\n"
+                    f"- calibration_error_delta_last3_vs_prev3: {drift_payload.get('calibration_error_delta_last3_vs_prev3')}"
+                )
+            )
 
         with get_engine().begin() as conn:
             conn.execute(
@@ -168,11 +750,32 @@ def run_calibration_eval(*, region: str | None = None, max_rows: int = 3000) -> 
                 {
                     "metric_id": uuid.uuid4().hex,
                     "eval_id": eval_id,
-                    "metric_value": cal_error,
-                    "metric_json": dumps_json(by_bucket),
+                    "metric_value": safe_float((overall or {}).get("calibration_error")),
+                    "metric_json": dumps_json(summary),
                     "created_at": now_iso(),
                 },
             )
+
+            for seg, seg_payload in segment_summary.items():
+                conn.execute(
+                    text(
+                        f"""
+                        INSERT INTO evaluation_metrics (
+                          metric_id, eval_id, cohort, symbol, metric_name, metric_value, metric_json, created_at
+                        ) VALUES (
+                          :metric_id, :eval_id, :cohort, NULL, 'calibration_segment', :metric_value, {json_bind('metric_json')}, {ts_bind('created_at')}
+                        )
+                        """
+                    ),
+                    {
+                        "metric_id": uuid.uuid4().hex,
+                        "eval_id": eval_id,
+                        "cohort": seg,
+                        "metric_value": safe_float((seg_payload or {}).get("calibration_error")),
+                        "metric_json": dumps_json(seg_payload),
+                        "created_at": now_iso(),
+                    },
+                )
 
             conn.execute(
                 text(
@@ -213,32 +816,31 @@ def run_calibration_eval(*, region: str | None = None, max_rows: int = 3000) -> 
         raise
 
 
-def get_latest_calibration_eval(*, region: str | None = None) -> dict[str, Any] | None:
+def get_latest_calibration_eval(*, region: str | None = None, mode: str | None = None) -> dict[str, Any] | None:
     require_table("evaluation_runs")
     reg = (region or "us").strip().lower() or "us"
+    mode_key = (mode or "").strip().lower()
+    where_clause = "WHERE region=:region AND eval_type IN ('calibration_offline', 'calibration_shadow', 'calibration_proxy')"
+    params: dict[str, Any] = {"region": reg}
+    if mode_key in _VALID_MODES:
+        where_clause = "WHERE region=:region AND eval_type=:eval_type"
+        params["eval_type"] = "calibration_shadow" if mode_key == "shadow" else "calibration_offline"
     with get_engine().connect() as conn:
         row = conn.execute(
             text(
-                """
+                f"""
                 SELECT *
                 FROM evaluation_runs
-                WHERE eval_type='calibration_proxy' AND region=:region
+                {where_clause}
                 ORDER BY created_at DESC
                 LIMIT 1
                 """
             ),
-            {"region": reg},
+            params,
         ).mappings().first()
     if not row:
         return None
     out = dict(row)
-    import json
-
     for key in ("config_json", "summary_json"):
-        val = out.get(key)
-        if isinstance(val, str):
-            try:
-                out[key] = json.loads(val)
-            except Exception:
-                out[key] = {}
+        out[key] = loads_json(out.get(key), default={})
     return out
