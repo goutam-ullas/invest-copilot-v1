@@ -1,0 +1,3402 @@
+# app/engines/analyst.py
+from __future__ import annotations
+
+import json
+import logging
+import os
+import re
+import math
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from decimal import Decimal
+from typing import Any, Optional
+
+from openai import OpenAI
+from sqlalchemy import text
+
+from ..db import get_engine
+from ..integrations import object_store
+from ..migrations import has_table
+from ..core.config import settings
+from ..core.user_scope import normalize_user_id
+from ..data import market_data
+from .analyst_modules import config_store as analyst_config_store
+from .analyst_modules import prepare_symbol_inputs, finalize_symbol_decision, analyze_narrative_and_facts
+from .analyst_modules import classify_symbol_eligibility, assess_data_readiness
+from .analyst_modules import persistence as analyst_persistence
+
+log = logging.getLogger(__name__)
+_FACTS_CANONICAL_AVAILABLE: bool | None = None
+
+# -------------------------
+# Tunables
+# -------------------------
+DEFAULT_TOP_N = 100
+DEFAULT_PROCESS_LIMIT = None  # analyze all screened rows by default
+MAX_ANALYST_SYMBOLS = int(os.getenv("ANALYST_MAX_SYMBOLS", "500"))
+
+MIN_EVIDENCE_DOCS = int(os.getenv("ANALYST_MIN_EVIDENCE_DOCS", "1"))
+EVIDENCE_MAX_DOCS = int(os.getenv("ANALYST_EVIDENCE_MAX_DOCS", "8"))
+EVIDENCE_EXCERPT_CHARS = int(os.getenv("ANALYST_EVIDENCE_EXCERPT_CHARS", "12000"))
+ANALYST_EVIDENCE_DOC_TARGET_CHARS = int(os.getenv("ANALYST_EVIDENCE_DOC_TARGET_CHARS", str(max(12000, EVIDENCE_EXCERPT_CHARS))))
+ANALYST_EVIDENCE_DOC_MAX_CHARS = int(os.getenv("ANALYST_EVIDENCE_DOC_MAX_CHARS", "20000"))
+ANALYST_EVIDENCE_TOTAL_CHARS_BUDGET = int(os.getenv("ANALYST_EVIDENCE_TOTAL_CHARS_BUDGET", "100000"))
+ANALYST_EVIDENCE_USE_OBJECT_STORE = os.getenv("ANALYST_EVIDENCE_USE_OBJECT_STORE", "1").lower() in ("1", "true", "yes")
+
+# Facts channel (company_facts)
+ANALYST_FACTS_ENABLED = os.getenv("ANALYST_FACTS_ENABLED", "1").lower() in ("1", "true", "yes")
+ANALYST_FACTS_MAX_PERIODS = int(os.getenv("ANALYST_FACTS_MAX_PERIODS", "12"))  # last N periods per concept
+ANALYST_FACTS_MIN_POINTS = int(os.getenv("ANALYST_FACTS_MIN_POINTS", "3"))  # need >=3 points for trend
+ANALYST_FACTS_TARGET_UNIT = os.getenv("ANALYST_FACTS_TARGET_UNIT", "USD").strip() or "USD"
+ANALYST_FACTS_REQUIRE_UNIT = os.getenv("ANALYST_FACTS_REQUIRE_UNIT", "0").lower() in ("1", "true", "yes")
+
+# Optional concept allowlists (comma-separated). If empty, use defaults.
+# These are concept *names* in company_facts.concept (e.g., Revenues, NetIncomeLoss).
+_FACTS_REVENUE_CONCEPTS_ENV = (os.getenv("ANALYST_FACTS_REVENUE_CONCEPTS", "") or "").strip()
+_FACTS_PROFIT_CONCEPTS_ENV = (os.getenv("ANALYST_FACTS_PROFIT_CONCEPTS", "") or "").strip()
+_FACTS_FCF_CONCEPTS_ENV = (os.getenv("ANALYST_FACTS_FCF_CONCEPTS", "") or "").strip()
+
+# Model
+ANALYST_MODEL = os.getenv("ANALYST_MODEL", "") or getattr(settings, "CHAT_MODEL", None) or "gpt-5-mini"
+ANALYST_DISABLE_LLM = os.getenv("ANALYST_DISABLE_LLM", "0").lower() in ("1", "true", "yes")
+ANALYST_TIMEOUT_SECONDS = float(os.getenv("ANALYST_TIMEOUT_SECONDS", "40"))
+
+SOURCES_USED_DEFAULT = "company_docs+company_facts+llm+market_price"
+
+PRICE_STALE_HOURS = int(os.getenv("ANALYST_PRICE_STALE_HOURS", "48"))
+TARGET_RANGE_ENABLED = os.getenv("ANALYST_TARGET_RANGE_ENABLED", "1").lower() in ("1", "true", "yes")
+TARGET_GATE_MAX_DISPERSION = float(os.getenv("ANALYST_TARGET_GATE_MAX_DISPERSION", "0.9"))
+TARGET_GATE_MIN_ANCHORS = int(os.getenv("ANALYST_TARGET_GATE_MIN_ANCHORS", "2"))
+TARGET_GATE_MIN_SINGLE_ANCHOR_CONF = float(os.getenv("ANALYST_TARGET_GATE_MIN_SINGLE_ANCHOR_CONF", "0.6"))
+TARGET_UNCERTAINTY_REASONS = {"high_anchor_disagreement", "insufficient_anchors"}
+TARGET_DCF_YEARS = int(os.getenv("ANALYST_TARGET_DCF_YEARS", "5"))
+TARGET_DCF_MIN_GROWTH = float(os.getenv("ANALYST_TARGET_DCF_MIN_GROWTH", "-0.03"))
+TARGET_DCF_MAX_GROWTH = float(os.getenv("ANALYST_TARGET_DCF_MAX_GROWTH", "0.10"))
+TARGET_DCF_BASE_RF = float(os.getenv("ANALYST_TARGET_DCF_BASE_RF", "0.042"))
+TARGET_DCF_BASE_ERP = float(os.getenv("ANALYST_TARGET_DCF_BASE_ERP", "0.055"))
+TARGET_DCF_TG_MIN = float(os.getenv("ANALYST_TARGET_DCF_TG_MIN", "0.01"))
+TARGET_DCF_TG_MAX = float(os.getenv("ANALYST_TARGET_DCF_TG_MAX", "0.03"))
+DISCLOSURE_TEXT = "Not investment advice. For informational purposes only."
+COMPOSITE_W_QUALITY = float(os.getenv("ANALYST_COMPOSITE_W_QUALITY", "0.50"))
+COMPOSITE_W_VALUATION = float(os.getenv("ANALYST_COMPOSITE_W_VALUATION", "0.30"))
+COMPOSITE_W_RISK = float(os.getenv("ANALYST_COMPOSITE_W_RISK", "0.20"))
+ANALYST_ELIGIBILITY_MIN_MARKET_CAP = float(os.getenv("ANALYST_ELIGIBILITY_MIN_MARKET_CAP", "500000000"))
+ANALYST_ELIGIBILITY_MIN_PRICE = float(os.getenv("ANALYST_ELIGIBILITY_MIN_PRICE", "5"))
+ANALYST_ELIGIBILITY_MIN_DOLLAR_VOL_90D = float(os.getenv("ANALYST_ELIGIBILITY_MIN_DOLLAR_VOL_90D", "5000000"))
+ANALYST_READY_MIN_EVIDENCE_DOCS = int(os.getenv("ANALYST_READY_MIN_EVIDENCE_DOCS", "3"))
+ANALYST_READY_MIN_REVENUE_POINTS = int(os.getenv("ANALYST_READY_MIN_REVENUE_POINTS", "4"))
+ANALYST_READY_MIN_PROFIT_POINTS = int(os.getenv("ANALYST_READY_MIN_PROFIT_POINTS", "4"))
+ANALYST_READY_MIN_FCF_POINTS = int(os.getenv("ANALYST_READY_MIN_FCF_POINTS", "3"))
+ANALYST_READY_MIN_FUNDAMENTALS_POINTS = int(os.getenv("ANALYST_READY_MIN_FUNDAMENTALS_POINTS", "10"))
+ANALYST_READY_MIN_FACT_SERIES_PASS = int(os.getenv("ANALYST_READY_MIN_FACT_SERIES_PASS", "2"))
+ANALYST_READY_REQUIRE_ALL_FACT_SERIES = os.getenv("ANALYST_READY_REQUIRE_ALL_FACT_SERIES", "0").lower() in ("1", "true", "yes")
+ANALYST_READY_MIN_HISTORY_POINTS = int(os.getenv("ANALYST_READY_MIN_HISTORY_POINTS", "120"))
+ANALYST_READY_ALLOW_QUOTE_ONLY_PRICE = os.getenv("ANALYST_READY_ALLOW_QUOTE_ONLY_PRICE", "1").lower() in ("1", "true", "yes")
+ANALYST_READY_REQUIRE_PRICE_SANITY_OK = os.getenv("ANALYST_READY_REQUIRE_PRICE_SANITY_OK", "1").lower() in ("1", "true", "yes")
+ANALYST_READY_REQUIRE_TARGET_RANGE = os.getenv("ANALYST_READY_REQUIRE_TARGET_RANGE", "0").lower() in ("1", "true", "yes")
+
+
+def _facts_canonical_available() -> bool:
+    global _FACTS_CANONICAL_AVAILABLE
+    if _FACTS_CANONICAL_AVAILABLE is not None:
+        return _FACTS_CANONICAL_AVAILABLE
+    try:
+        _FACTS_CANONICAL_AVAILABLE = bool(has_table("company_facts_canonical"))
+    except Exception:
+        _FACTS_CANONICAL_AVAILABLE = False
+    return _FACTS_CANONICAL_AVAILABLE
+
+# Sector-aware method policy for valuation anchors.
+_ALL_VALUATION_METHODS = {
+    "sector_pe",
+    "sector_ps",
+    "sector_ev_ebitda_proxy",
+    "earnings_yield",
+    "fcf_yield",
+    "dcf_lite",
+}
+_ALLOWED_VALUATION_METHODOLOGIES = {"blended", "multiples", "cash_flow", "yield", "conservative"}
+
+# Evidence doc-type priority (annual > quarterly > other)
+DOC_TYPE_PRIORITY = {
+    "10-K": 1,
+    "20-F": 1,
+    "10-Q": 2,
+    "6-K": 3,
+    "8-K": 4,
+}
+
+# -------------------------
+# Config persistence (DB)
+# -------------------------
+def _ensure_analyst_config_table() -> None:
+    analyst_config_store.ensure_table()
+
+
+def _default_analyst_config() -> dict[str, Any]:
+    return {
+        "min_evidence_docs": int(MIN_EVIDENCE_DOCS),
+        "evidence_max_docs": int(EVIDENCE_MAX_DOCS),
+        "evidence_excerpt_chars": int(EVIDENCE_EXCERPT_CHARS),
+        "facts_enabled": bool(ANALYST_FACTS_ENABLED),
+        "facts_max_periods": int(ANALYST_FACTS_MAX_PERIODS),
+        "facts_min_points": int(ANALYST_FACTS_MIN_POINTS),
+        "facts_target_unit": ANALYST_FACTS_TARGET_UNIT,
+        "facts_require_unit": bool(ANALYST_FACTS_REQUIRE_UNIT),
+        "llm_disabled": bool(ANALYST_DISABLE_LLM),
+    }
+
+
+def get_analyst_config_db(user_id: str | None = None) -> dict[str, Any]:
+    _ensure_analyst_config_table()
+    uid = normalize_user_id(user_id)
+    row = _get_analyst_config_row(uid)
+    if not row:
+        defaults = _default_analyst_config()
+        _insert_analyst_config(defaults, uid)
+        return defaults
+    data = dict(row)
+    defaults = _default_analyst_config()
+    defaults.update({k: v for k, v in data.items() if v is not None})
+    return defaults
+
+
+def set_analyst_config_db(incoming: dict[str, Any], user_id: str | None = None) -> dict[str, Any]:
+    _ensure_analyst_config_table()
+    uid = normalize_user_id(user_id)
+    current_row = _get_analyst_config_row(uid)
+    current = _default_analyst_config()
+    if current_row:
+        current.update({k: v for k, v in dict(current_row).items() if v is not None})
+    merged = {**current, **{k: v for k, v in incoming.items() if v is not None}}
+    return analyst_config_store.upsert(merged, uid)
+
+
+def _get_analyst_config_row(user_id: str | None = None) -> Optional[dict[str, Any]]:
+    return analyst_config_store.get_row(user_id)
+
+
+def _insert_analyst_config(values: dict[str, Any], user_id: str | None = None) -> None:
+    analyst_config_store.insert_default(values, user_id)
+
+
+def _apply_runtime_config(cfg: dict[str, Any]) -> None:
+    global MIN_EVIDENCE_DOCS
+    global EVIDENCE_MAX_DOCS
+    global EVIDENCE_EXCERPT_CHARS
+    global ANALYST_FACTS_ENABLED
+    global ANALYST_FACTS_MAX_PERIODS
+    global ANALYST_FACTS_MIN_POINTS
+    global ANALYST_FACTS_TARGET_UNIT
+    global ANALYST_FACTS_REQUIRE_UNIT
+    global ANALYST_DISABLE_LLM
+
+    MIN_EVIDENCE_DOCS = int(cfg.get("min_evidence_docs", MIN_EVIDENCE_DOCS))
+    EVIDENCE_MAX_DOCS = int(cfg.get("evidence_max_docs", EVIDENCE_MAX_DOCS))
+    EVIDENCE_EXCERPT_CHARS = int(cfg.get("evidence_excerpt_chars", EVIDENCE_EXCERPT_CHARS))
+    ANALYST_FACTS_ENABLED = bool(cfg.get("facts_enabled", ANALYST_FACTS_ENABLED))
+    ANALYST_FACTS_MAX_PERIODS = int(cfg.get("facts_max_periods", ANALYST_FACTS_MAX_PERIODS))
+    ANALYST_FACTS_MIN_POINTS = int(cfg.get("facts_min_points", ANALYST_FACTS_MIN_POINTS))
+    ANALYST_FACTS_TARGET_UNIT = str(cfg.get("facts_target_unit", ANALYST_FACTS_TARGET_UNIT))
+    ANALYST_FACTS_REQUIRE_UNIT = bool(cfg.get("facts_require_unit", ANALYST_FACTS_REQUIRE_UNIT))
+    ANALYST_DISABLE_LLM = bool(cfg.get("llm_disabled", ANALYST_DISABLE_LLM))
+
+# -------------------------
+# Helpers
+# -------------------------
+def _now_utc() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _table_has_column(table: str, column: str) -> bool:
+    with get_engine().connect() as conn:
+        row = conn.execute(
+            text(
+                """
+                SELECT 1
+                FROM information_schema.columns
+                WHERE table_schema='public'
+                  AND table_name=:t
+                  AND column_name=:c
+                LIMIT 1
+                """
+            ),
+            {"t": table, "c": column},
+        ).first()
+    return bool(row)
+
+
+def _ensure_analyst_region_columns() -> None:
+    with get_engine().begin() as conn:
+        conn.execute(text("ALTER TABLE analyst_rankings ADD COLUMN IF NOT EXISTS region TEXT"))
+        conn.execute(text("ALTER TABLE analyst_research ADD COLUMN IF NOT EXISTS region TEXT"))
+        conn.execute(text("ALTER TABLE analyst_rankings ADD COLUMN IF NOT EXISTS user_id TEXT"))
+        conn.execute(text("ALTER TABLE analyst_research ADD COLUMN IF NOT EXISTS user_id TEXT"))
+        conn.execute(
+            text("UPDATE analyst_rankings SET region = :region WHERE region IS NULL OR region = ''"),
+            {"region": "us"},
+        )
+        conn.execute(
+            text("UPDATE analyst_research SET region = :region WHERE region IS NULL OR region = ''"),
+            {"region": "us"},
+        )
+        conn.execute(
+            text("UPDATE analyst_rankings SET user_id = :user_id WHERE user_id IS NULL OR user_id = ''"),
+            {"user_id": normalize_user_id(None)},
+        )
+        conn.execute(
+            text("UPDATE analyst_research SET user_id = :user_id WHERE user_id IS NULL OR user_id = ''"),
+            {"user_id": normalize_user_id(None)},
+        )
+
+
+def _ensure_analyst_output_columns() -> None:
+    with get_engine().begin() as conn:
+        conn.execute(text("ALTER TABLE analyst_research ADD COLUMN IF NOT EXISTS price_snapshot JSONB"))
+        conn.execute(text("ALTER TABLE analyst_research ADD COLUMN IF NOT EXISTS target_range JSONB"))
+        conn.execute(text("ALTER TABLE analyst_research ADD COLUMN IF NOT EXISTS upside_pct DOUBLE PRECISION"))
+        conn.execute(text("ALTER TABLE analyst_research ADD COLUMN IF NOT EXISTS why_now TEXT"))
+        conn.execute(text("ALTER TABLE analyst_rankings ADD COLUMN IF NOT EXISTS price_snapshot JSONB"))
+        conn.execute(text("ALTER TABLE analyst_rankings ADD COLUMN IF NOT EXISTS target_range JSONB"))
+        conn.execute(text("ALTER TABLE analyst_rankings ADD COLUMN IF NOT EXISTS upside_pct DOUBLE PRECISION"))
+        conn.execute(text("ALTER TABLE analyst_rankings ADD COLUMN IF NOT EXISTS why_now TEXT"))
+
+
+def _ensure_market_prices_table() -> None:
+    with get_engine().begin() as conn:
+        conn.execute(
+            text(
+                """
+                CREATE TABLE IF NOT EXISTS market_prices (
+                  symbol TEXT NOT NULL,
+                  asof_ts TIMESTAMPTZ NOT NULL,
+                  price DOUBLE PRECISION,
+                  currency TEXT,
+                  source TEXT,
+                  region TEXT,
+                  PRIMARY KEY (symbol, asof_ts)
+                )
+                """
+            )
+        )
+
+
+def _store_price_history(
+    *,
+    symbol: str,
+    history: list[dict[str, Any]],
+    currency: str | None,
+    source: str,
+    region: str | None,
+) -> None:
+    if not history:
+        return
+    _ensure_market_prices_table()
+    payload: list[dict[str, Any]] = []
+    for row in history:
+        ts = row.get("ts")
+        px = row.get("close")
+        if not ts or px is None:
+            continue
+        payload.append(
+            {
+                "symbol": symbol,
+                "asof_ts": ts,
+                "price": float(px),
+                "currency": currency,
+                "source": source,
+                "region": region,
+            }
+        )
+    if not payload:
+        return
+    with get_engine().begin() as conn:
+        for p in payload:
+            conn.execute(
+                text(
+                    """
+                    INSERT INTO market_prices (symbol, asof_ts, price, currency, source, region)
+                    VALUES (:symbol, CAST(:asof_ts AS timestamptz), :price, :currency, :source, :region)
+                    ON CONFLICT (symbol, asof_ts) DO UPDATE SET
+                      price = EXCLUDED.price,
+                      currency = EXCLUDED.currency,
+                      source = EXCLUDED.source,
+                      region = EXCLUDED.region
+                    """
+                ),
+                p,
+            )
+
+
+def _safe_float(x: Any) -> float | None:
+    try:
+        if x is None:
+            return None
+        if isinstance(x, Decimal):
+            return float(x)
+        return float(x)
+    except Exception:
+        return None
+
+
+def _median(vals: list[float]) -> float | None:
+    xs = sorted([float(x) for x in vals if x is not None])
+    if not xs:
+        return None
+    n = len(xs)
+    mid = n // 2
+    if n % 2 == 1:
+        return xs[mid]
+    return (xs[mid - 1] + xs[mid]) / 2.0
+
+
+def _winsorize(vals: list[float], lower_q: float = 0.1, upper_q: float = 0.9) -> list[float]:
+    xs = sorted([float(v) for v in vals if v is not None and not math.isnan(float(v)) and not math.isinf(float(v))])
+    if not xs:
+        return []
+    if len(xs) < 5:
+        return xs
+    lower_idx = int((len(xs) - 1) * lower_q)
+    upper_idx = int((len(xs) - 1) * upper_q)
+    lo = xs[max(0, min(lower_idx, len(xs) - 1))]
+    hi = xs[max(0, min(upper_idx, len(xs) - 1))]
+    return [_clamp(x, lo, hi) for x in xs]
+
+
+def _json_safe(obj: Any) -> Any:
+    if isinstance(obj, Decimal):
+        return float(obj)
+    if isinstance(obj, datetime):
+        return obj.isoformat()
+    if isinstance(obj, dict):
+        return {k: _json_safe(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_json_safe(v) for v in obj]
+    if isinstance(obj, tuple):
+        return [_json_safe(v) for v in obj]
+    return obj
+
+
+def _valid_quote(q: str) -> bool:
+    q = (q or "").strip()
+    if len(q) < 20:
+        return False
+    if q.count(" ") < 4:
+        return False
+    if ":" in q and q.count(" ") < 8:
+        return False
+    return True
+
+
+def _filter_quotes(quotes: Any) -> list[dict[str, Any]]:
+    if not isinstance(quotes, list):
+        return []
+    out: list[dict[str, Any]] = []
+    for x in quotes:
+        if not isinstance(x, dict):
+            continue
+        q = x.get("quote") or ""
+        if _valid_quote(q):
+            out.append(x)
+    return out
+
+
+def _sanitize_pg_text(s: str | None) -> str | None:
+    if s is None:
+        return None
+    return s.replace("\x00", "")
+
+
+def _sanitize_obj(obj: Any) -> Any:
+    if obj is None:
+        return None
+    if isinstance(obj, str):
+        return _sanitize_pg_text(obj)
+    if isinstance(obj, list):
+        return [_sanitize_obj(x) for x in obj]
+    if isinstance(obj, dict):
+        out: dict[Any, Any] = {}
+        for k, v in obj.items():
+            kk = _sanitize_pg_text(k) if isinstance(k, str) else k
+            out[kk] = _sanitize_obj(v)
+        return out
+    return obj
+
+
+def _latest_screener_run_ts(region: str | None = None, user_id: str | None = None) -> Optional[datetime]:
+    has_region = _table_has_column("screen_results", "region")
+    has_user = _table_has_column("screen_results", "user_id")
+    with get_engine().connect() as conn:
+        sql = "SELECT MAX(run_ts) FROM screen_results"
+        params: dict[str, Any] = {}
+        where: list[str] = []
+        if region and has_region:
+            where.append("region = :region")
+            params["region"] = region
+        if has_user:
+            where.append("user_id = :user_id")
+            params["user_id"] = normalize_user_id(user_id)
+        if where:
+            sql += " WHERE " + " AND ".join(where)
+        return conn.execute(text(sql), params).scalar()
+
+
+def _fetch_screen_universe(
+    screener_run_ts: datetime,
+    limit: int | None = None,
+    region: str | None = None,
+    user_id: str | None = None,
+) -> list[dict[str, Any]]:
+    optional_cols: list[str] = []
+    if _table_has_column("screen_results", "universe_run_ts"):
+        optional_cols.append("universe_run_ts")
+    if _table_has_column("screen_results", "country"):
+        optional_cols.append("country")
+    if _table_has_column("screen_results", "industry"):
+        optional_cols.append("industry")
+    if _table_has_column("screen_results", "price"):
+        optional_cols.append("price")
+    if _table_has_column("screen_results", "dollar_vol_90d"):
+        optional_cols.append("dollar_vol_90d")
+    if _table_has_column("screen_results", "mom_12m"):
+        optional_cols.append("mom_12m")
+    if _table_has_column("screen_results", "score_momentum"):
+        optional_cols.append("score_momentum")
+    if _table_has_column("screen_results", "score_sector_neutral_mom"):
+        optional_cols.append("score_sector_neutral_mom")
+    optional_sql = (", " + ", ".join(optional_cols)) if optional_cols else ""
+    sql = f"""
+      SELECT symbol, name, sector, risk_band, score_total,
+             market_cap, currency, pe_fwd, ps_fwd, ev_ebitda,
+             net_debt_ebitda, vol_1y{optional_sql}
+      FROM screen_results
+      WHERE symbol IS NOT NULL AND symbol <> ''
+      ORDER BY score_total DESC NULLS LAST
+    """
+    where: list[str] = ["run_ts = :rt"]
+    if region and _table_has_column("screen_results", "region"):
+        where.append("region = :region")
+    if _table_has_column("screen_results", "user_id"):
+        where.append("user_id = :user_id")
+    sql = sql.replace("WHERE symbol IS NOT NULL AND symbol <> ''", f"WHERE {' AND '.join(where)} AND symbol IS NOT NULL AND symbol <> ''")
+    params: dict[str, Any] = {
+        "rt": screener_run_ts,
+        "lim": int(limit) if limit else None,
+        "region": region,
+        "user_id": normalize_user_id(user_id),
+    }
+    if limit:
+        sql += " LIMIT :lim"
+    with get_engine().connect() as conn:
+        rows = conn.execute(
+            text(sql),
+            params,
+        ).mappings().all()
+    return [dict(r) for r in rows]
+
+
+def _compute_sector_medians(universe: list[dict[str, Any]]) -> dict[str, dict[str, float | None]]:
+    sector_groups: dict[str, list[dict[str, Any]]] = {}
+    for r in universe:
+        sector = (r.get("sector") or "Unknown").strip() or "Unknown"
+        sector_groups.setdefault(sector, []).append(r)
+
+    medians: dict[str, dict[str, float | None]] = {}
+    for sector, rows in sector_groups.items():
+        pe_vals = [v for v in (_safe_float(r.get("pe_fwd")) for r in rows) if v and v > 0]
+        ps_vals = [v for v in (_safe_float(r.get("ps_fwd")) for r in rows) if v and v > 0]
+        ev_vals = [v for v in (_safe_float(r.get("ev_ebitda")) for r in rows) if v and v > 0]
+        earnings_yields = [1.0 / v for v in pe_vals if v > 0]
+        medians[sector] = {
+            "pe_fwd": _median(_winsorize(pe_vals)),
+            "ps_fwd": _median(_winsorize(ps_vals)),
+            "ev_ebitda": _median(_winsorize(ev_vals)),
+            "earnings_yield": _median(_winsorize(earnings_yields)),
+            "fcf_yield": None,
+        }
+    return medians
+
+
+def _doc_priority(doc_type: str | None) -> int:
+    if not doc_type:
+        return 9
+    return DOC_TYPE_PRIORITY.get(str(doc_type).upper().strip(), 9)
+
+
+def _coerce_json_obj(value: Any) -> dict[str, Any]:
+    if isinstance(value, dict):
+        return value
+    if isinstance(value, str) and value.strip():
+        try:
+            obj = json.loads(value)
+            if isinstance(obj, dict):
+                return obj
+        except Exception:
+            return {}
+    return {}
+
+
+def _resolve_evidence_content(base_content: str, metadata_json: Any) -> str:
+    content = (base_content or "")
+    if not ANALYST_EVIDENCE_USE_OBJECT_STORE:
+        return content
+    if len(content) >= int(ANALYST_EVIDENCE_DOC_TARGET_CHARS):
+        return content
+
+    md = _coerce_json_obj(metadata_json)
+    os_md = md.get("object_store")
+    if not isinstance(os_md, dict):
+        return content
+    txt_ref = os_md.get("text")
+    if not isinstance(txt_ref, dict):
+        return content
+
+    try:
+        pulled = object_store.get_gzip_text(
+            key=txt_ref.get("key"),
+            uri=txt_ref.get("uri"),
+            bucket=txt_ref.get("bucket"),
+        )
+        return pulled or content
+    except Exception as e:
+        log.debug("Analyst evidence object-store fallback failed: %s", e)
+        return content
+
+
+def _fetch_evidence(symbol: str, screener_run_ts: datetime) -> list[dict[str, Any]]:
+    """
+    Narrative evidence from company_docs.
+    Prefer docs tied to the same target_run_ts as the screener run.
+    """
+    with get_engine().connect() as conn:
+        rows = conn.execute(
+            text(
+                """
+                SELECT id, doc_type, section, source, source_url, title, published_at, ingested_at, content, metadata_json
+                FROM company_docs
+                WHERE symbol = :sym
+                  AND (
+                    target_run_ts = :srt
+                    OR target_run_ts IS NULL
+                  )
+                ORDER BY published_at DESC NULLS LAST, ingested_at DESC NULLS LAST
+                LIMIT :lim
+                """
+            ),
+            {"sym": symbol, "srt": screener_run_ts, "lim": int(EVIDENCE_MAX_DOCS * 3)},
+        ).mappings().all()
+
+        # Backward-compatible fallback for legacy data where target_run_ts alignment differs.
+        if not rows:
+            rows = conn.execute(
+                text(
+                    """
+                    SELECT id, doc_type, section, source, source_url, title, published_at, ingested_at, content, metadata_json
+                    FROM company_docs
+                    WHERE symbol = :sym
+                    ORDER BY published_at DESC NULLS LAST, ingested_at DESC NULLS LAST
+                    LIMIT :lim
+                    """
+                ),
+                {"sym": symbol, "lim": int(EVIDENCE_MAX_DOCS * 3)},
+            ).mappings().all()
+
+    docs = [dict(r) for r in rows]
+
+    def _sort_key(d: dict[str, Any]):
+        pub = d.get("published_at") or d.get("ingested_at")
+        return (pub is None, -(pub.timestamp() if isinstance(pub, datetime) else 0), _doc_priority(d.get("doc_type")))
+
+    docs.sort(key=_sort_key)
+
+    selected: list[dict[str, Any]] = []
+
+    for d in docs:
+        dt = (d.get("doc_type") or "").upper().strip()
+        if dt in ("10-K", "20-F"):
+            selected.append(d)
+            break
+
+    for d in docs:
+        dt = (d.get("doc_type") or "").upper().strip()
+        if dt == "10-Q" and d not in selected:
+            selected.append(d)
+            break
+
+    for d in docs:
+        if len(selected) >= EVIDENCE_MAX_DOCS:
+            break
+        if d in selected:
+            continue
+        selected.append(d)
+
+    out: list[dict[str, Any]] = []
+    doc_max_chars = max(1000, int(ANALYST_EVIDENCE_DOC_MAX_CHARS))
+    excerpt_chars = max(1000, min(int(EVIDENCE_EXCERPT_CHARS), doc_max_chars))
+    remaining_budget = max(excerpt_chars, int(ANALYST_EVIDENCE_TOTAL_CHARS_BUDGET))
+    for r in selected[:EVIDENCE_MAX_DOCS]:
+        if remaining_budget <= 0:
+            break
+        raw_content = _resolve_evidence_content(r.get("content") or "", r.get("metadata_json"))
+        if len(raw_content) > doc_max_chars:
+            raw_content = raw_content[:doc_max_chars]
+        if len(raw_content) > excerpt_chars:
+            raw_content = raw_content[:excerpt_chars]
+        if len(raw_content) > remaining_budget:
+            raw_content = raw_content[:remaining_budget]
+        remaining_budget -= len(raw_content)
+        out.append(
+            {
+                "id": r.get("id"),
+                "doc_type": r.get("doc_type"),
+                "section": r.get("section"),
+                "source": r.get("source"),
+                "source_url": r.get("source_url"),
+                "title": r.get("title"),
+                "published_at": r.get("published_at"),
+                "content": raw_content,
+            }
+        )
+    return out
+
+
+# -------------------------
+# Facts channel: deterministic signals (company_facts)
+# -------------------------
+def _concepts_from_env(env: str, default: list[str]) -> list[str]:
+    if env:
+        return [x.strip() for x in env.split(",") if x.strip()]
+    return default
+
+
+REVENUE_CONCEPTS = _concepts_from_env(
+    _FACTS_REVENUE_CONCEPTS_ENV,
+    [
+        "Revenues",
+        "RevenueFromContractWithCustomerExcludingAssessedTax",
+        "SalesRevenueNet",
+    ],
+)
+
+PROFIT_CONCEPTS = _concepts_from_env(
+    _FACTS_PROFIT_CONCEPTS_ENV,
+    [
+        "NetIncomeLoss",
+        "ProfitLoss",
+        "IncomeLossFromContinuingOperations",
+    ],
+)
+
+FCF_CONCEPTS = _concepts_from_env(
+    _FACTS_FCF_CONCEPTS_ENV,
+    [
+        "NetCashProvidedByUsedInOperatingActivities",
+        "PaymentsToAcquirePropertyPlantAndEquipment",
+        "CapitalExpenditures",  # sometimes used
+    ],
+)
+
+
+def _fetch_facts_series(
+    symbol: str,
+    facts_ref_ts: datetime,
+    concepts: list[str],
+    *,
+    max_periods: int,
+    unit: str | None = None,
+) -> dict[str, list[dict[str, Any]]]:
+    """
+    Return {concept: [ {period_end, value, unit, form, filed, accn, fp, fy, label, frame}, ... ]} newest->oldest.
+
+    Canonicalizes duplicates per period (segment/dimension variants) by selecting one "best" row:
+      - prefer frame present
+      - then biggest absolute value (consolidated totals tend to dominate)
+      - then newest filed
+    """
+    if not ANALYST_FACTS_ENABLED or not concepts:
+        return {}
+
+    unit = (unit or "").strip() or None
+    lim = max(0, int(max_periods or 0))
+    facts_tables = ["company_facts_canonical", "company_facts"] if _facts_canonical_available() else ["company_facts"]
+
+    # If you want to restrict to us-gaap only, uncomment taxonomy predicate
+    # AND taxonomy = 'us-gaap'
+    def _select_rows_for_target(
+        conn,
+        table_name: str,
+        target_clause: str,
+        params: dict[str, Any],
+    ) -> list[dict[str, Any]]:
+        sql = f"""
+      WITH ranked AS (
+        SELECT
+          concept,
+          label,
+          unit,
+          value,
+          period_end,
+          fy,
+          fp,
+          form,
+          filed,
+          accn,
+          frame,
+          ROW_NUMBER() OVER (
+            PARTITION BY concept, unit, period_end, fy, fp, form
+            ORDER BY
+              CASE WHEN frame IS NOT NULL AND frame <> '' THEN 0 ELSE 1 END ASC,
+              ABS(COALESCE(value, 0)) DESC,
+              filed DESC NULLS LAST
+          ) AS rn
+        FROM {table_name}
+        WHERE symbol = :sym
+          AND {target_clause}
+          AND concept = ANY(:concepts)
+          AND value IS NOT NULL
+        """
+
+        if unit and ANALYST_FACTS_REQUIRE_UNIT:
+            sql += " AND unit = :unit"
+
+        sql += """
+      )
+      SELECT
+        concept, label, unit, value, period_end, fy, fp, form, filed, accn, frame
+      FROM ranked
+      WHERE rn = 1
+      ORDER BY period_end DESC NULLS LAST, filed DESC NULLS LAST
+    """
+        return conn.execute(text(sql), params).mappings().all()
+
+    base_params: dict[str, Any] = {"sym": symbol, "concepts": concepts}
+    if unit and ANALYST_FACTS_REQUIRE_UNIT:
+        base_params["unit"] = unit
+
+    def _fetch_with_table(conn, table_name: str) -> list[dict[str, Any]]:
+        rows_local: list[dict[str, Any]] = _select_rows_for_target(
+            conn,
+            table_name,
+            "target_run_ts = :target_ts",
+            {**base_params, "target_ts": facts_ref_ts},
+        )
+
+        if not rows_local:
+            nearest_ts = conn.execute(
+                text(
+                    f"""
+                    SELECT MAX(target_run_ts) AS ts
+                    FROM {table_name}
+                    WHERE symbol = :sym
+                      AND concept = ANY(:concepts)
+                      AND target_run_ts <= :target_ts
+                    """
+                ),
+                {**base_params, "target_ts": facts_ref_ts},
+            ).scalar()
+            if nearest_ts is not None:
+                rows_local = _select_rows_for_target(
+                    conn,
+                    table_name,
+                    "target_run_ts = :target_ts",
+                    {**base_params, "target_ts": nearest_ts},
+                )
+
+        if not rows_local:
+            latest_ts = conn.execute(
+                text(
+                    f"""
+                    SELECT MAX(target_run_ts) AS ts
+                    FROM {table_name}
+                    WHERE symbol = :sym
+                      AND concept = ANY(:concepts)
+                    """
+                ),
+                base_params,
+            ).scalar()
+            if latest_ts is not None:
+                rows_local = _select_rows_for_target(
+                    conn,
+                    table_name,
+                    "target_run_ts = :target_ts",
+                    {**base_params, "target_ts": latest_ts},
+                )
+
+        if not rows_local:
+            rows_local = _select_rows_for_target(conn, table_name, "target_run_ts IS NULL", base_params)
+
+        return rows_local
+
+    rows: list[dict[str, Any]] = []
+    with get_engine().connect() as conn:
+        for table_name in facts_tables:
+            rows = _fetch_with_table(conn, table_name)
+            if rows:
+                break
+
+    grouped: dict[str, list[dict[str, Any]]] = {c: [] for c in concepts}
+
+    for r in rows:
+        c = (r.get("concept") or "").strip()
+        if not c:
+            continue
+
+        v = _safe_float(r.get("value"))
+        if v is None:
+            continue
+
+        grouped.setdefault(c, []).append(
+            {
+                "concept": c,
+                "label": r.get("label"),
+                "unit": r.get("unit"),
+                "value": v,
+                "period_end": r.get("period_end"),
+                "fy": r.get("fy"),
+                "fp": r.get("fp"),
+                "form": r.get("form"),
+                "filed": r.get("filed"),
+                "accn": r.get("accn"),
+                "frame": r.get("frame"),
+            }
+        )
+
+    # cap per concept (already sorted newest->oldest by SQL order)
+    for c in list(grouped.keys()):
+        grouped[c] = grouped[c][:lim]
+
+    return {c: s for c, s in grouped.items() if s}
+
+
+def _pick_best_series(series_by_concept: dict[str, list[dict[str, Any]]]) -> tuple[str | None, list[dict[str, Any]]]:
+    """
+    Choose the "best" concept series: prefer more points, then newest period_end.
+    """
+    best_c = None
+    best = []
+    best_score = (-1, -1.0)
+    for c, s in series_by_concept.items():
+        if not s:
+            continue
+        n = len(s)
+        newest = s[0].get("period_end")
+        newest_ts = newest.timestamp() if isinstance(newest, datetime) else 0.0
+        score = (n, newest_ts)
+        if score > best_score:
+            best_score = score
+            best_c = c
+            best = s
+    return best_c, best
+
+
+def _trend_label_from_series(values_newest_first: list[float]) -> tuple[str, float]:
+    """
+    Determine trend label from values (newest first).
+    Returns (label, strength_0_1).
+    """
+    if len(values_newest_first) < ANALYST_FACTS_MIN_POINTS:
+        return ("unknown", 0.0)
+
+    # Use last 3 points (newest -> older) for a simple monotonicity check
+    v0, v1, v2 = values_newest_first[0], values_newest_first[1], values_newest_first[2]
+
+    # avoid division by ~0
+    def rel_change(a: float, b: float) -> float:
+        denom = abs(b) if abs(b) > 1e-9 else 1.0
+        return (a - b) / denom
+
+    c01 = rel_change(v0, v1)
+    c12 = rel_change(v1, v2)
+
+    # thresholds
+    up = 0.05
+    down = -0.05
+
+    if c01 > up and c12 > up:
+        return ("improving", min(1.0, 0.6 + abs(c01) + abs(c12)))
+    if c01 < down and c12 < down:
+        return ("deteriorating", min(1.0, 0.6 + abs(c01) + abs(c12)))
+
+    # flat / mixed
+    if abs(c01) <= up and abs(c12) <= up:
+        return ("flat", 0.6)
+
+    # mild direction based on net change vs v2
+    c02 = rel_change(v0, v2)
+    if c02 > up:
+        return ("improving", min(1.0, 0.45 + abs(c02)))
+    if c02 < down:
+        return ("deteriorating", min(1.0, 0.45 + abs(c02)))
+    return ("flat", 0.4)
+
+
+def _profit_trend_from_net_income(values_newest_first: list[float]) -> tuple[str, float]:
+    """
+    Profitability trend: if net income improving/deteriorating; handle sign flips.
+    """
+    if len(values_newest_first) < ANALYST_FACTS_MIN_POINTS:
+        return ("unknown", 0.0)
+
+    v0, v1, v2 = values_newest_first[0], values_newest_first[1], values_newest_first[2]
+
+    # if losses becoming less negative -> improving
+    # if profits shrinking or losses deepening -> deteriorating
+    if v0 > v1 and v1 > v2:
+        return ("improving", 0.7)
+    if v0 < v1 and v1 < v2:
+        return ("deteriorating", 0.7)
+
+    # sign flip heuristic
+    if v2 < 0 <= v0:
+        return ("improving", 0.75)
+    if v2 >= 0 > v0:
+        return ("deteriorating", 0.75)
+
+    # otherwise, use generic trend
+    return _trend_label_from_series(values_newest_first)
+
+
+def _compute_fcf_series(
+    cfo_series: list[dict[str, Any]],
+    capex_series: list[dict[str, Any]],
+) -> list[float]:
+    if not cfo_series or not capex_series:
+        return []
+
+    def keyrow(r: dict[str, Any]) -> str | None:
+        pe = r.get("period_end")
+        if not isinstance(pe, datetime):
+            return None
+        return f"{pe.date().isoformat()}|{r.get('fy')}|{r.get('fp')}|{r.get('form')}|{r.get('unit')}"
+
+    capex_by_key: dict[str, float] = {}
+    for r in capex_series:
+        k = keyrow(r)
+        if not k:
+            continue
+        capex_by_key[k] = float(r["value"])
+
+    out: list[float] = []
+    for r in cfo_series:
+        k = keyrow(r)
+        if not k or k not in capex_by_key:
+            continue
+
+        cfo = float(r["value"])
+        capex = float(capex_by_key[k])
+
+        # If capex is negative (cash outflow), FCF = CFO + capex
+        if capex < 0:
+            fcf = cfo + capex
+        else:
+            fcf = cfo - capex
+
+        out.append(fcf)
+
+    return out
+
+
+
+def _facts_signals(symbol: str, facts_ref_ts: datetime) -> dict[str, Any]:
+    """
+    Produce deterministic signals from company_facts.
+    Output schema matches the LLM 'signals' shape, plus supporting 'facts' payload.
+    """
+    if not ANALYST_FACTS_ENABLED:
+        return {"enabled": False}
+
+    revenue_series_by = _fetch_facts_series(
+        symbol,
+        facts_ref_ts,
+        REVENUE_CONCEPTS,
+        max_periods=ANALYST_FACTS_MAX_PERIODS,
+        unit=ANALYST_FACTS_TARGET_UNIT,
+    )
+    profit_series_by = _fetch_facts_series(
+        symbol,
+        facts_ref_ts,
+        PROFIT_CONCEPTS,
+        max_periods=ANALYST_FACTS_MAX_PERIODS,
+        unit=ANALYST_FACTS_TARGET_UNIT,
+    )
+    # For FCF we need CFO + CapEx concepts (two streams)
+    cfo_by = _fetch_facts_series(
+        symbol,
+        facts_ref_ts,
+        ["NetCashProvidedByUsedInOperatingActivities"],
+        max_periods=ANALYST_FACTS_MAX_PERIODS,
+        unit=ANALYST_FACTS_TARGET_UNIT,
+    )
+    capex_by = _fetch_facts_series(
+        symbol,
+        facts_ref_ts,
+        ["PaymentsToAcquirePropertyPlantAndEquipment", "CapitalExpenditures"],
+        max_periods=ANALYST_FACTS_MAX_PERIODS,
+        unit=ANALYST_FACTS_TARGET_UNIT,
+    )
+
+    rev_concept, rev_series = _pick_best_series(revenue_series_by)
+    prof_concept, prof_series = _pick_best_series(profit_series_by)
+
+    # FCF pick: best capex concept, but CFO concept fixed
+    _, cfo_series = _pick_best_series(cfo_by)
+    capex_concept, capex_series = _pick_best_series(capex_by)
+
+    rev_vals = [float(x["value"]) for x in rev_series if "value" in x]
+    prof_vals = [float(x["value"]) for x in prof_series if "value" in x]
+
+    rev_label, rev_strength = _trend_label_from_series(rev_vals)
+    prof_label, prof_strength = _profit_trend_from_net_income(prof_vals)
+
+    fcf_vals = _compute_fcf_series(cfo_series, capex_series)
+    fcf_label, fcf_strength = _trend_label_from_series(fcf_vals)
+
+    def conf(strength: float) -> float:
+        # keep deterministic conf conservative unless lots of points
+        # strength already 0..1; add small bump if >5 points
+        bump = 0.1 if (len(rev_vals) >= 5 or len(prof_vals) >= 5 or len(fcf_vals) >= 5) else 0.0
+        return max(0.35, min(0.85, 0.35 + 0.4 * float(strength) + bump))
+
+    signals = {
+        "revenue_trend": {"label": rev_label, "confidence": conf(rev_strength) if rev_label != "unknown" else 0.35},
+        "profitability_fcf": {
+            # prefer FCF if available; else net income trend
+            "label": fcf_label if fcf_label != "unknown" else prof_label,
+            "confidence": conf(fcf_strength) if fcf_label != "unknown" else (conf(prof_strength) if prof_label != "unknown" else 0.35),
+        },
+        # balance_sheet and guidance remain LLM/narrative-driven
+    }
+
+    facts_payload = {
+        "revenue": {"concept": rev_concept, "points": rev_series[:6]},
+        "profit": {"concept": prof_concept, "points": prof_series[:6]},
+        "fcf": {
+            "cfo_concept": "NetCashProvidedByUsedInOperatingActivities" if cfo_series else None,
+            "capex_concept": capex_concept,
+            "points_used": min(len(fcf_vals), 6),
+            "series_preview": [{"fcf": fcf_vals[i]} for i in range(min(len(fcf_vals), 6))],
+        },
+        "latest": {
+            "revenue": rev_vals[0] if rev_vals else None,
+            "profit": prof_vals[0] if prof_vals else None,
+            "fcf": fcf_vals[0] if fcf_vals else None,
+        },
+    }
+
+    return {
+        "enabled": True,
+        "signals": signals,
+        "facts": facts_payload,
+        "availability": {
+            "revenue_points": len(rev_vals),
+            "profit_points": len(prof_vals),
+            "fcf_points": len(fcf_vals),
+        },
+    }
+
+
+def _compute_price_bundle(
+    *,
+    symbol: str,
+    currency: str | None,
+    region: str | None,
+) -> dict[str, Any]:
+    fetch_errors: list[str] = []
+    try:
+        snapshot_obj = market_data.fetch_price_snapshot(symbol, currency=currency, region=region)
+    except Exception as e:
+        snapshot_obj = None
+        fetch_errors.append(f"price_snapshot:{e}")
+    try:
+        history, history_source = market_data.fetch_daily_history_with_source(
+            symbol,
+            lookback_days=400,
+            region=region,
+        )
+    except Exception as e:
+        history = []
+        history_source = None
+        fetch_errors.append(f"price_history:{e}")
+    try:
+        consensus = market_data.fetch_sell_side_consensus(symbol, region=region)
+    except Exception as e:
+        consensus = None
+        fetch_errors.append(f"sell_side_consensus:{e}")
+    if history:
+        _store_price_history(
+            symbol=symbol,
+            history=history,
+            currency=currency,
+            source=history_source or "unknown",
+            region=region,
+        )
+
+    price_snapshot = None
+    if snapshot_obj:
+        price_snapshot = {
+            "price": snapshot_obj.price,
+            "currency": snapshot_obj.currency,
+            "asof_ts": snapshot_obj.asof_ts,
+            "source": snapshot_obj.source,
+        }
+
+    price_signals = market_data.compute_price_signals(history)
+    stale = market_data.price_is_stale(
+        price_snapshot.get("asof_ts") if price_snapshot else None,
+        stale_hours=PRICE_STALE_HOURS,
+    )
+    if not price_snapshot:
+        price_sanity = "unknown"
+        price_sanity_detail = "missing"
+    elif (price_snapshot.get("source") or "").endswith("_delayed"):
+        price_sanity = "unknown"
+        price_sanity_detail = "delayed_source"
+    elif stale:
+        price_sanity = "unknown"
+        price_sanity_detail = "stale"
+    else:
+        price_sanity = "ok"
+        price_sanity_detail = "fresh"
+
+    return {
+        "price_snapshot": price_snapshot,
+        "price_signals": price_signals,
+        "price_sanity": price_sanity,
+        "price_sanity_detail": price_sanity_detail,
+        "sell_side_consensus": consensus,
+        "history_points": len(history),
+        "fetch_errors": fetch_errors,
+    }
+
+
+def _safe_pct(val: float | None) -> float | None:
+    if val is None or not isinstance(val, (int, float)):
+        return None
+    if math.isnan(val) or math.isinf(val):
+        return None
+    return float(val)
+
+
+def _compute_valuation_signals(
+    *,
+    screen_row: dict[str, Any],
+    facts_out: dict[str, Any],
+    price_snapshot: dict[str, Any] | None,
+) -> dict[str, Any]:
+    price = _safe_float((price_snapshot or {}).get("price"))
+    market_cap = _safe_float(screen_row.get("market_cap"))
+    pe_fwd = _safe_float(screen_row.get("pe_fwd"))
+    ev_ebitda = _safe_float(screen_row.get("ev_ebitda"))
+    ps_fwd = _safe_float(screen_row.get("ps_fwd"))
+
+    latest_fcf = None
+    latest_profit = None
+    facts_latest = (facts_out.get("facts") or {}).get("latest") if isinstance(facts_out, dict) else None
+    if isinstance(facts_latest, dict):
+        latest_fcf = _safe_float(facts_latest.get("fcf"))
+        latest_profit = _safe_float(facts_latest.get("profit"))
+
+    # Normalize earnings from recent profit series to reduce one-off quarter noise.
+    profit_points = ((facts_out.get("facts") or {}).get("profit") or {}).get("points") if isinstance(facts_out, dict) else []
+    profit_vals: list[float] = []
+    if isinstance(profit_points, list):
+        for row in profit_points:
+            if isinstance(row, dict):
+                val = _safe_float(row.get("value"))
+                if val is not None:
+                    profit_vals.append(val)
+    normalized_earnings = latest_profit
+    if profit_vals:
+        positive_vals = [v for v in profit_vals if v > 0]
+        if positive_vals:
+            med = _median(positive_vals)
+            if med is not None and latest_profit and latest_profit > 0:
+                normalized_earnings = 0.65 * med + 0.35 * latest_profit
+            elif med is not None:
+                normalized_earnings = med
+
+    fcf_yield = None
+    if market_cap and latest_fcf and market_cap > 0:
+        fcf_yield = latest_fcf / market_cap
+    earnings_yield = None
+    if market_cap and normalized_earnings and market_cap > 0:
+        earnings_yield = normalized_earnings / market_cap
+
+    valuation = {
+        "pe_fwd": pe_fwd,
+        "ps_fwd": ps_fwd,
+        "ev_ebitda": ev_ebitda,
+        "earnings_yield": earnings_yield,
+        "latest_profit": latest_profit,
+        "normalized_earnings": normalized_earnings,
+        "fcf_yield": fcf_yield,
+        "latest_fcf": latest_fcf,
+        "market_cap": market_cap,
+        "price": price,
+        "vol_1y": _safe_float(screen_row.get("vol_1y")),
+        "source": "screen_results+company_facts",
+    }
+
+    return valuation
+
+
+def _estimate_series_growth(values_newest_first: list[float]) -> float | None:
+    vals = [float(v) for v in values_newest_first if isinstance(v, (int, float))]
+    if len(vals) < 3:
+        return None
+    latest = vals[0]
+    oldest = vals[min(len(vals) - 1, 5)]
+    if latest <= 0 or oldest <= 0:
+        return None
+    periods = min(len(vals) - 1, 5)
+    if periods <= 0:
+        return None
+    try:
+        growth = (latest / oldest) ** (1.0 / periods) - 1.0
+    except Exception:
+        return None
+    return _clamp(growth, TARGET_DCF_MIN_GROWTH, TARGET_DCF_MAX_GROWTH)
+
+
+def _normalized_fcf_and_growth(valuation: dict[str, Any], facts_out: dict[str, Any] | None) -> tuple[float | None, float | None]:
+    latest_fcf = _safe_float(valuation.get("latest_fcf"))
+    facts = (facts_out or {}).get("facts") if isinstance(facts_out, dict) else {}
+    fcf_series_preview = ((facts or {}).get("fcf") or {}).get("series_preview") if isinstance(facts, dict) else []
+    fcf_vals = []
+    if isinstance(fcf_series_preview, list):
+        for row in fcf_series_preview:
+            if isinstance(row, dict):
+                val = _safe_float(row.get("fcf"))
+                if val is not None:
+                    fcf_vals.append(val)
+
+    normalized_fcf = latest_fcf
+    if fcf_vals:
+        positive_vals = [v for v in fcf_vals if v > 0]
+        if positive_vals:
+            med = _median(positive_vals)
+            if med is not None and latest_fcf and latest_fcf > 0:
+                # Stabilize noisy quarter-to-quarter FCF.
+                normalized_fcf = 0.65 * med + 0.35 * latest_fcf
+            elif med is not None:
+                normalized_fcf = med
+
+    growth = _estimate_series_growth(fcf_vals)
+    if growth is None:
+        rev_points = ((facts or {}).get("revenue") or {}).get("points") if isinstance(facts, dict) else []
+        rev_vals = []
+        if isinstance(rev_points, list):
+            for row in rev_points:
+                if isinstance(row, dict):
+                    val = _safe_float(row.get("value"))
+                    if val is not None:
+                        rev_vals.append(val)
+        growth = _estimate_series_growth(rev_vals)
+
+    return normalized_fcf, growth
+
+
+def _discount_rate_from_vol(vol_1y: float | None) -> float:
+    if vol_1y is None or vol_1y <= 0:
+        return 0.11
+    # Volatility-aware discount rate; deterministic and bounded.
+    return _clamp(TARGET_DCF_BASE_RF + TARGET_DCF_BASE_ERP + 0.35 * vol_1y, 0.09, 0.16)
+
+
+def _dcf_cap_two_stage(*, fcf0: float, growth_start: float, growth_end: float, discount_rate: float, years: int) -> float:
+    pv = 0.0
+    g0 = _clamp(growth_start, TARGET_DCF_MIN_GROWTH, TARGET_DCF_MAX_GROWTH)
+    g1 = _clamp(growth_end, TARGET_DCF_MIN_GROWTH, TARGET_DCF_MAX_GROWTH)
+    r = max(0.06, discount_rate)
+    fcf_t = fcf0
+
+    for t in range(1, max(2, years) + 1):
+        alpha = (t - 1) / max(1, years - 1)
+        g_t = g0 + (g1 - g0) * alpha
+        fcf_t *= (1.0 + g_t)
+        pv += fcf_t / ((1.0 + r) ** t)
+
+    tg = _clamp(0.018 + 0.2 * max(0.0, g1), TARGET_DCF_TG_MIN, TARGET_DCF_TG_MAX)
+    terminal = fcf_t * (1.0 + tg) / max(0.01, (r - tg))
+    pv += terminal / ((1.0 + r) ** max(2, years))
+    return max(0.0, pv)
+
+
+def _apply_valuation_methodology_overlay(policy: dict[str, Any], valuation_methodology: str | None) -> dict[str, Any]:
+    method = str(valuation_methodology or "blended").strip().lower()
+    if method not in _ALLOWED_VALUATION_METHODOLOGIES:
+        method = "blended"
+    policy["valuation_methodology"] = method
+
+    allowed = set(policy.get("allowed_methods") or set(_ALL_VALUATION_METHODS))
+    multipliers = dict(policy.get("weight_multipliers") or {})
+    min_anchors = int(policy.get("min_anchors") or TARGET_GATE_MIN_ANCHORS)
+
+    if method == "multiples":
+        allowed &= {"sector_pe", "sector_ps", "sector_ev_ebitda_proxy", "earnings_yield"}
+        multipliers.update({"sector_pe": 1.2, "sector_ps": 1.0, "sector_ev_ebitda_proxy": 1.1, "earnings_yield": 1.05})
+        min_anchors = max(2, min_anchors)
+    elif method == "cash_flow":
+        allowed &= {"dcf_lite", "fcf_yield", "sector_ev_ebitda_proxy"}
+        multipliers.update({"dcf_lite": 1.3, "fcf_yield": 1.1, "sector_ev_ebitda_proxy": 0.95})
+        min_anchors = max(1, min_anchors - 1)
+    elif method == "yield":
+        allowed &= {"earnings_yield", "fcf_yield", "dcf_lite"}
+        multipliers.update({"earnings_yield": 1.2, "fcf_yield": 1.2, "dcf_lite": 0.9})
+        min_anchors = max(2, min_anchors)
+    elif method == "conservative":
+        allowed &= {"earnings_yield", "fcf_yield", "sector_pe", "sector_ev_ebitda_proxy"}
+        multipliers.update({"earnings_yield": 1.2, "fcf_yield": 1.15, "sector_pe": 0.95, "dcf_lite": 0.75})
+        min_anchors = max(2, min_anchors)
+
+    if not allowed:
+        allowed = set(_ALL_VALUATION_METHODS)
+
+    policy["allowed_methods"] = allowed
+    policy["weight_multipliers"] = multipliers
+    policy["min_anchors"] = min_anchors
+    return policy
+
+
+def _valuation_policy_for_sector(sector: str | None, valuation_methodology: str | None = None) -> dict[str, Any]:
+    s = (sector or "").strip().lower()
+    policy = {
+        "sector": (sector or "Unknown"),
+        "allowed_methods": set(_ALL_VALUATION_METHODS),
+        "weight_multipliers": {},
+        "min_anchors": TARGET_GATE_MIN_ANCHORS,
+    }
+    if not s:
+        return _apply_valuation_methodology_overlay(policy, valuation_methodology)
+
+    if any(k in s for k in ("financial", "bank", "insurance", "capital markets", "asset management")):
+        policy["allowed_methods"] = {"sector_pe", "sector_ps", "earnings_yield"}
+        policy["weight_multipliers"] = {"sector_pe": 1.10, "sector_ps": 0.85, "earnings_yield": 1.20}
+        policy["min_anchors"] = 2
+        return _apply_valuation_methodology_overlay(policy, valuation_methodology)
+
+    if "real estate" in s or "reit" in s:
+        policy["allowed_methods"] = {"sector_ps", "sector_ev_ebitda_proxy", "fcf_yield"}
+        policy["weight_multipliers"] = {
+            "sector_ps": 0.85,
+            "sector_ev_ebitda_proxy": 1.10,
+            "fcf_yield": 1.05,
+        }
+        policy["min_anchors"] = 2
+        return _apply_valuation_methodology_overlay(policy, valuation_methodology)
+
+    if "utilities" in s:
+        policy["allowed_methods"] = {"sector_pe", "earnings_yield", "dcf_lite", "fcf_yield"}
+        policy["weight_multipliers"] = {"sector_pe": 0.90, "earnings_yield": 1.10, "dcf_lite": 1.15, "fcf_yield": 1.05}
+        policy["min_anchors"] = 2
+        return _apply_valuation_methodology_overlay(policy, valuation_methodology)
+
+    if any(k in s for k in ("energy", "materials")):
+        policy["allowed_methods"] = {"sector_ev_ebitda_proxy", "dcf_lite", "fcf_yield", "sector_pe", "earnings_yield"}
+        policy["weight_multipliers"] = {
+            "sector_ev_ebitda_proxy": 1.15,
+            "dcf_lite": 1.10,
+            "fcf_yield": 1.00,
+            "sector_pe": 0.80,
+            "earnings_yield": 0.85,
+        }
+        policy["min_anchors"] = 2
+        return _apply_valuation_methodology_overlay(policy, valuation_methodology)
+
+    return _apply_valuation_methodology_overlay(policy, valuation_methodology)
+
+
+def _compute_target_range(
+    *,
+    price_snapshot: dict[str, Any] | None,
+    valuation: dict[str, Any],
+    sector_medians: dict[str, float | None],
+    facts_out: dict[str, Any] | None = None,
+    sector: str | None = None,
+    valuation_methodology: str | None = None,
+) -> dict[str, Any]:
+    if not TARGET_RANGE_ENABLED:
+        return {"available": False, "reason": "disabled"}
+    price = _safe_float((price_snapshot or {}).get("price"))
+    market_cap = _safe_float(valuation.get("market_cap"))
+    if not price or not market_cap:
+        return {"available": False, "reason": "missing_price_or_market_cap"}
+
+    policy = _valuation_policy_for_sector(sector, valuation_methodology=valuation_methodology)
+    allowed_methods = set(policy.get("allowed_methods") or set(_ALL_VALUATION_METHODS))
+    method_weight_mul = policy.get("weight_multipliers") or {}
+    min_anchors_req = int(policy.get("min_anchors") or TARGET_GATE_MIN_ANCHORS)
+
+    anchors: list[tuple[str, float, float]] = []  # (method, target_price, weight)
+
+    # Multiples anchors with sanity guardrails.
+    pe_fwd = _safe_float(valuation.get("pe_fwd"))
+    sector_pe = _safe_float(sector_medians.get("pe_fwd"))
+    if pe_fwd and sector_pe and 2.0 <= pe_fwd <= 120.0 and 4.0 <= sector_pe <= 80.0:
+        ratio = sector_pe / pe_fwd
+        if 0.35 <= ratio <= 2.25:
+            if "sector_pe" in allowed_methods:
+                anchors.append(("sector_pe", price * ratio, 1.0 * float(method_weight_mul.get("sector_pe", 1.0))))
+
+    ps_fwd = _safe_float(valuation.get("ps_fwd"))
+    sector_ps = _safe_float(sector_medians.get("ps_fwd"))
+    if ps_fwd and sector_ps and 0.2 <= ps_fwd <= 30.0 and 0.2 <= sector_ps <= 30.0:
+        ratio = sector_ps / ps_fwd
+        if 0.40 <= ratio <= 2.10:
+            if "sector_ps" in allowed_methods:
+                anchors.append(("sector_ps", price * ratio, 0.8 * float(method_weight_mul.get("sector_ps", 1.0))))
+
+    ev_ebitda = _safe_float(valuation.get("ev_ebitda"))
+    sector_ev = _safe_float(sector_medians.get("ev_ebitda"))
+    if ev_ebitda and sector_ev and 2.0 <= ev_ebitda <= 40.0 and 2.0 <= sector_ev <= 40.0:
+        ratio = sector_ev / ev_ebitda
+        if 0.45 <= ratio <= 1.85:
+            # EV anchor is lower confidence because this is a per-share proxy.
+            if "sector_ev_ebitda_proxy" in allowed_methods:
+                anchors.append(
+                    (
+                        "sector_ev_ebitda_proxy",
+                        price * ratio,
+                        0.55 * float(method_weight_mul.get("sector_ev_ebitda_proxy", 1.0)),
+                    )
+                )
+
+    # Earnings yield anchor: fair value ratio = company_earnings_yield / sector_earnings_yield.
+    earnings_yield = _safe_float(valuation.get("earnings_yield"))
+    sector_earnings_yield = _safe_float(sector_medians.get("earnings_yield"))
+    if earnings_yield and sector_earnings_yield and 0.0 < sector_earnings_yield <= 0.5:
+        fair_cap_ratio = earnings_yield / sector_earnings_yield
+        if 0.40 <= fair_cap_ratio <= 2.20:
+            if "earnings_yield" in allowed_methods:
+                anchors.append(
+                    (
+                        "earnings_yield",
+                        price * fair_cap_ratio,
+                        0.95 * float(method_weight_mul.get("earnings_yield", 1.0)),
+                    )
+                )
+
+    # FCF yield anchor: fair value ratio = company_yield / sector_yield
+    fcf_yield = _safe_float(valuation.get("fcf_yield"))
+    sector_fcf_yield = _safe_float(sector_medians.get("fcf_yield"))
+    if fcf_yield and sector_fcf_yield and 0.0 < sector_fcf_yield <= 0.25:
+        fair_cap_ratio = fcf_yield / sector_fcf_yield
+        if 0.40 <= fair_cap_ratio <= 2.00:
+            if "fcf_yield" in allowed_methods:
+                anchors.append(("fcf_yield", price * fair_cap_ratio, 0.9 * float(method_weight_mul.get("fcf_yield", 1.0))))
+
+    # DCF-lite using normalized FCF and volatility-aware discounting.
+    normalized_fcf, dcf_growth_base = _normalized_fcf_and_growth(valuation, facts_out)
+    base_from_dcf = None
+    low_from_dcf = None
+    high_from_dcf = None
+    dcf_assumptions: dict[str, Any] | None = None
+    if normalized_fcf and normalized_fcf > 0 and market_cap and market_cap > 0:
+        growth_base = dcf_growth_base if dcf_growth_base is not None else 0.02
+        growth_low = _clamp(growth_base - 0.03, TARGET_DCF_MIN_GROWTH, TARGET_DCF_MAX_GROWTH)
+        growth_high = _clamp(growth_base + 0.03, TARGET_DCF_MIN_GROWTH, TARGET_DCF_MAX_GROWTH)
+        discount_rate = _discount_rate_from_vol(_safe_float(valuation.get("vol_1y")))
+        years = max(3, TARGET_DCF_YEARS)
+
+        base_cap = _dcf_cap_two_stage(
+            fcf0=normalized_fcf,
+            growth_start=growth_base,
+            growth_end=max(0.0, growth_base * 0.6),
+            discount_rate=discount_rate,
+            years=years,
+        )
+        low_cap = _dcf_cap_two_stage(
+            fcf0=normalized_fcf,
+            growth_start=growth_low,
+            growth_end=max(0.0, growth_low * 0.6),
+            discount_rate=discount_rate + 0.01,
+            years=years,
+        )
+        high_cap = _dcf_cap_two_stage(
+            fcf0=normalized_fcf,
+            growth_start=growth_high,
+            growth_end=max(0.0, growth_high * 0.6),
+            discount_rate=max(0.08, discount_rate - 0.01),
+            years=years,
+        )
+        base_from_dcf = price * (base_cap / market_cap)
+        low_from_dcf = price * (low_cap / market_cap)
+        high_from_dcf = price * (high_cap / market_cap)
+        dcf_assumptions = {
+            "normalized_earnings": _safe_float(valuation.get("normalized_earnings")),
+            "normalized_fcf": normalized_fcf,
+            "growth_base": growth_base,
+            "growth_low": growth_low,
+            "growth_high": growth_high,
+            "discount_rate": discount_rate,
+            "years": years,
+        }
+        # Keep DCF-lite bounded to avoid unstable blowups.
+        if 0.55 <= (base_cap / market_cap) <= 1.85:
+            if "dcf_lite" in allowed_methods:
+                anchors.append(("dcf_lite", base_from_dcf, 0.85 * float(method_weight_mul.get("dcf_lite", 1.0))))
+
+    if not anchors:
+        return {
+            "available": False,
+            "reason": "no_allowed_anchor_for_sector",
+            "sector_policy": {
+                "sector": policy.get("sector"),
+                "allowed_methods": sorted(allowed_methods),
+                "min_anchors": min_anchors_req,
+            },
+        }
+
+    weighted_sum = 0.0
+    total_w = 0.0
+    anchor_vals: list[float] = []
+    methods: list[str] = []
+    for method, val, w in anchors:
+        if val <= 0:
+            continue
+        weighted_sum += val * w
+        total_w += w
+        anchor_vals.append(val)
+        methods.append(method)
+    if not anchor_vals or total_w <= 0:
+        return {"available": False, "reason": "no_valid_anchor_values"}
+
+    raw_base = weighted_sum / total_w
+    base = raw_base
+    dispersion = (max(anchor_vals) / min(anchor_vals) - 1.0) if len(anchor_vals) > 1 and min(anchor_vals) > 0 else 0.0
+
+    # Volatility-aware cap on base/interval.
+    vol_1y = _safe_float(valuation.get("vol_1y"))
+    max_dev = 0.35
+    if vol_1y and vol_1y > 0:
+        max_dev = _clamp(1.25 * vol_1y, 0.20, 0.80)
+    cap_low = price * (1.0 - max_dev)
+    cap_high = price * (1.0 + max_dev)
+
+    cap_flag = False
+    if base < cap_low or base > cap_high:
+        base = _clamp(base, cap_low, cap_high)
+        cap_flag = True
+
+    band = max(0.12, min(0.30, 0.55 * max_dev))
+    low = base * (1.0 - band)
+    high = base * (1.0 + band)
+
+    if low_from_dcf and high_from_dcf:
+        low = min(low, low_from_dcf)
+        high = max(high, high_from_dcf)
+
+    low = _clamp(low, cap_low, cap_high)
+    high = _clamp(high, cap_low, cap_high)
+    if low > high:
+        low, high = high, low
+
+    if dispersion > 1.0:
+        cap_flag = True
+
+    conf = 0.45 + min(0.20, 0.05 * len(methods))
+    if dispersion > 1.0:
+        conf -= 0.12
+    elif dispersion > 0.6:
+        conf -= 0.06
+    if len(methods) == 1:
+        conf = min(conf, 0.45)
+    conf = _clamp(conf, 0.30, 0.75)
+
+    implied_upside_raw = (raw_base / price) - 1.0 if price and raw_base else None
+    implied_upside = (base / price) - 1.0 if price and base else None
+
+    gate_fail_reason: str | None = None
+    if dispersion > TARGET_GATE_MAX_DISPERSION:
+        gate_fail_reason = "high_anchor_disagreement"
+    elif len(methods) < min_anchors_req and conf < TARGET_GATE_MIN_SINGLE_ANCHOR_CONF:
+        gate_fail_reason = "insufficient_anchors"
+    elif implied_upside_raw is not None and abs(implied_upside_raw) > max_dev:
+        gate_fail_reason = "implied_move_exceeds_vol_cap"
+
+    if gate_fail_reason:
+        gate_class = "uncertainty" if gate_fail_reason in TARGET_UNCERTAINTY_REASONS else "hard_fail"
+        uncertainty_controls = None
+        if gate_class == "uncertainty":
+            uncertainty_controls = [
+                "Treat as watchlist until anchor dispersion narrows.",
+                "Use smaller sizing until valuation confidence improves.",
+                "Re-underwrite after the next catalyst or filing update.",
+            ]
+        return {
+            "available": False,
+            "reason": gate_fail_reason,
+            "gate_class": gate_class,
+            "methods": methods,
+            "confidence": conf,
+            "calibration": {
+                "anchor_count": len(methods),
+                "anchor_dispersion": dispersion,
+                "max_dev": max_dev,
+                "band": band,
+                "implied_upside_raw": implied_upside_raw,
+                "implied_upside_capped": implied_upside,
+            },
+            "sector_policy": {
+                "sector": policy.get("sector"),
+                "allowed_methods": sorted(allowed_methods),
+                "min_anchors": min_anchors_req,
+            },
+            "uncertainty_controls": uncertainty_controls,
+        }
+
+    return {
+        "available": True,
+        "target_low": low,
+        "target_base": base,
+        "target_high": high,
+        "methods": methods,
+        "confidence": conf,
+        "flags": ["capped_by_volatility"] if cap_flag else [],
+        "calibration": {
+            "anchor_count": len(methods),
+            "anchor_dispersion": dispersion,
+            "max_dev": max_dev,
+            "band": band,
+        },
+        "sector_policy": {
+            "sector": policy.get("sector"),
+            "allowed_methods": sorted(allowed_methods),
+            "min_anchors": min_anchors_req,
+        },
+        "drivers": [
+            "Sector-relative multiple anchors",
+            "Normalized-FCF DCF-lite with volatility-aware discounting",
+            "Volatility-capped target band",
+        ],
+        "breaks": [
+            "Earnings/FCF revisions vs assumptions",
+            "Sector multiple compression",
+        ],
+        "assumptions": dcf_assumptions,
+    }
+
+
+def _valuation_gap_label(upside_pct: float | None) -> tuple[str, float]:
+    if upside_pct is None:
+        return ("unknown", 0.3)
+    if upside_pct >= 0.15:
+        return ("undervalued", 0.6)
+    if upside_pct <= -0.15:
+        return ("overvalued", 0.6)
+    return ("fair", 0.5)
+
+
+def _apply_valuation_view_guard(view: str, upside_pct: float | None) -> tuple[str, str | None]:
+    """
+    Guardrail to keep analyst stance consistent with valuation signal.
+    """
+    if upside_pct is None:
+        return (view, None)
+    try:
+        up = float(upside_pct)
+    except Exception:
+        return (view, None)
+
+    current = (view or "").upper()
+    if up <= -0.15 and current != "NEGATIVE":
+        return ("NEGATIVE", "valuation_guard_overvalued")
+    if up < 0.0 and current == "POSITIVE":
+        return ("NEUTRAL", "valuation_guard_negative_upside")
+    if up >= 0.15 and current == "NEGATIVE":
+        return ("NEUTRAL", "valuation_guard_undervalued")
+    return (view, None)
+
+
+def _compute_penalties(
+    *,
+    merged_signals: dict[str, Any] | None,
+    evidence_count: int,
+    facts_out: dict[str, Any] | None,
+    price_sanity: str,
+    risk_band: str | None,
+    net_debt_ebitda: float | None,
+) -> dict[str, Any]:
+    penalties: dict[str, Any] = {}
+
+    conflicts = (merged_signals or {}).get("_conflicts") if isinstance(merged_signals, dict) else None
+    conflict_count = len(conflicts) if isinstance(conflicts, dict) else 0
+    penalties["model_disagreement"] = min(10.0, 3.0 * conflict_count)
+
+    facts_avail = (facts_out or {}).get("availability") if isinstance(facts_out, dict) else {}
+    points = 0
+    if isinstance(facts_avail, dict):
+        points = int(facts_avail.get("revenue_points") or 0) + int(facts_avail.get("profit_points") or 0)
+    data_penalty = 0.0
+    if evidence_count < MIN_EVIDENCE_DOCS + 1:
+        data_penalty += 6.0
+    if points < (ANALYST_FACTS_MIN_POINTS * 2):
+        data_penalty += 4.0
+    if price_sanity != "ok":
+        data_penalty += 6.0
+    penalties["data_sufficiency"] = data_penalty
+
+    risk_penalty = 0.0
+    if risk_band and str(risk_band).lower() in ("high", "very_high"):
+        risk_penalty = 6.0
+    if net_debt_ebitda and net_debt_ebitda >= 3.0:
+        risk_penalty += 4.0
+    penalties["risk_band"] = risk_penalty
+
+    penalties["total"] = penalties["model_disagreement"] + penalties["data_sufficiency"] + penalties["risk_band"]
+    return penalties
+
+
+def _build_why_now(
+    *,
+    price_snapshot: dict[str, Any] | None,
+    target_range: dict[str, Any] | None,
+    catalysts: list[str] | None,
+) -> str:
+    parts: list[str] = []
+    price = _safe_float((price_snapshot or {}).get("price"))
+    asof_ts = str((price_snapshot or {}).get("asof_ts") or "")
+    asof_day = asof_ts[:10] if len(asof_ts) >= 10 else asof_ts
+    if target_range and target_range.get("available") and target_range.get("target_base") and price:
+        base = _safe_float(target_range.get("target_base"))
+        if base is not None:
+            upside = ((base / price) - 1.0) if price > 0 else None
+            if upside is not None:
+                parts.append(f"Base-case valuation implies {upside * 100.0:.1f}% potential from current price.")
+            else:
+                parts.append("Base-case valuation signal is available.")
+    elif target_range and not target_range.get("available"):
+        reason = str(target_range.get("reason") or "").strip()
+        if reason:
+            parts.append(f"Valuation signal is gated ({reason.replace('_', ' ')}).")
+    if price is not None and asof_day:
+        parts.append(f"Latest observed price: {price:.2f} ({asof_day}).")
+    if catalysts:
+        clean = [c.strip() for c in catalysts if isinstance(c, str) and c.strip()]
+        if clean:
+            parts.append("Catalysts: " + "; ".join(clean[:2]) + ".")
+    return " ".join(parts).strip()
+
+
+def _consensus_comparison(view: str | None, consensus: dict[str, Any] | None) -> dict[str, Any] | None:
+    if not consensus or not isinstance(consensus, dict):
+        return None
+    model = (view or "").upper()
+    street = (consensus.get("rating") or "").upper()
+    if not model or not street:
+        return {"model_view": model or None, "street_view": street or None, "agreement": "unknown"}
+    if model == street:
+        agreement = "agree"
+    else:
+        agreement = "disagree"
+    return {"model_view": model, "street_view": street, "agreement": agreement}
+
+
+def _build_rank_reason(
+    merged_signals: dict[str, Any] | None,
+    valuation_gap_label: str,
+    penalties: dict[str, Any] | None,
+) -> str:
+    merged_signals = merged_signals or {}
+    positives: list[str] = []
+    for key, label in (
+        ("revenue_trend", "Revenue trend"),
+        ("profitability_fcf", "Profitability/FCF"),
+        ("balance_sheet", "Balance sheet"),
+        ("guidance_outlook", "Guidance"),
+    ):
+        sig = merged_signals.get(key) if isinstance(merged_signals.get(key), dict) else {}
+        if str(sig.get("label") or "").lower() in ("improving", "strong", "positive"):
+            positives.append(label)
+
+    if valuation_gap_label and valuation_gap_label != "unknown":
+        positives.append(f"Valuation: {valuation_gap_label}")
+
+    penalty_total = float((penalties or {}).get("total") or 0.0)
+    base = " | ".join(positives[:3]) if positives else "Mixed signals"
+    if penalty_total >= 8.0:
+        base += " (penalized for data/consistency)"
+    return base
+
+
+def _score_quality_component(merged_signals: dict[str, Any] | None) -> float:
+    score, _, _ = _score_from_signals(merged_signals or {}, red_flags=None)
+    return _clamp(score, 0.0, 100.0)
+
+
+def _score_valuation_component(
+    *,
+    upside_pct: float | None,
+    target_range: dict[str, Any] | None,
+    target_reason: str | None = None,
+) -> float:
+    if not (target_range or {}).get("available"):
+        if (target_reason or "") in TARGET_UNCERTAINTY_REASONS:
+            # Uncertain target is not automatically a bad valuation signal.
+            return 50.0
+        return 40.0
+    up = _safe_pct(upside_pct)
+    if up is None:
+        return 40.0
+    # Map upside to [0,100], centered around 0.
+    raw = 50.0 + 180.0 * up
+    return _clamp(raw, 0.0, 100.0)
+
+
+def _score_risk_component(
+    *,
+    risk_band: str | None,
+    net_debt_ebitda: float | None,
+    price_signals: dict[str, Any] | None,
+) -> float:
+    score = 65.0
+    rb = str(risk_band or "").lower()
+    if rb in ("high", "very_high"):
+        score -= 25.0
+    elif rb == "medium":
+        score -= 10.0
+
+    nde = _safe_float(net_debt_ebitda)
+    if nde is not None:
+        if nde >= 5.0:
+            score -= 25.0
+        elif nde >= 3.0:
+            score -= 15.0
+        elif nde >= 2.0:
+            score -= 8.0
+
+    vol = _safe_float((price_signals or {}).get("vol_1y"))
+    if vol is not None:
+        if vol >= 0.70:
+            score -= 18.0
+        elif vol >= 0.50:
+            score -= 12.0
+        elif vol >= 0.35:
+            score -= 6.0
+
+    return _clamp(score, 0.0, 100.0)
+
+
+def _score_data_quality(
+    *,
+    evidence_count: int,
+    evidence_quote_count: int = 0,
+    facts_out: dict[str, Any] | None,
+    price_sanity: str | None,
+    target_range: dict[str, Any] | None,
+    fetch_errors: list[str] | None,
+) -> dict[str, Any]:
+    reasons: list[str] = []
+    score = 100.0
+
+    if evidence_count < max(2, MIN_EVIDENCE_DOCS):
+        score -= 20.0
+        reasons.append("low_evidence_coverage")
+    if evidence_quote_count <= 0:
+        score -= 8.0
+        reasons.append("no_evidence_quotes")
+    elif evidence_quote_count == 1:
+        score -= 3.0
+        reasons.append("thin_evidence_quotes")
+
+    avail = (facts_out or {}).get("availability") if isinstance(facts_out, dict) else {}
+    rev_pts = int((avail or {}).get("revenue_points") or 0)
+    prof_pts = int((avail or {}).get("profit_points") or 0)
+    fcf_pts = int((avail or {}).get("fcf_points") or 0)
+    if rev_pts < ANALYST_FACTS_MIN_POINTS:
+        score -= 10.0
+        reasons.append("few_revenue_points")
+    if prof_pts < ANALYST_FACTS_MIN_POINTS:
+        score -= 10.0
+        reasons.append("few_profit_points")
+    if fcf_pts < max(1, ANALYST_FACTS_MIN_POINTS - 1):
+        score -= 8.0
+        reasons.append("few_fcf_points")
+
+    if (price_sanity or "unknown") != "ok":
+        score -= 20.0
+        reasons.append("price_not_fresh")
+
+    if not (target_range or {}).get("available"):
+        target_reason = (target_range or {}).get("reason")
+        if target_reason in TARGET_UNCERTAINTY_REASONS:
+            score -= 3.0
+            reasons.append("target_uncertain")
+        else:
+            score -= 8.0
+            reasons.append("target_unavailable")
+
+    if fetch_errors:
+        score -= min(20.0, 6.0 * len(fetch_errors))
+        reasons.append("provider_fetch_errors")
+
+    score = _clamp(score, 0.0, 100.0)
+    if score >= 80:
+        grade = "high"
+    elif score >= 60:
+        grade = "medium"
+    else:
+        grade = "low"
+    return {"score_0_100": score, "grade": grade, "reasons": reasons}
+
+
+def _compute_composite_score(
+    *,
+    quality_score: float,
+    valuation_score: float,
+    risk_score: float,
+    penalties: dict[str, Any] | None,
+    data_quality_score: float,
+) -> float:
+    score = (
+        COMPOSITE_W_QUALITY * float(quality_score)
+        + COMPOSITE_W_VALUATION * float(valuation_score)
+        + COMPOSITE_W_RISK * float(risk_score)
+    )
+    score -= float((penalties or {}).get("total") or 0.0)
+    if data_quality_score < 60.0:
+        score -= (60.0 - data_quality_score) * 0.25
+    return _clamp(score, 0.0, 100.0)
+
+
+def _final_action_from_components(
+    *,
+    composite_score: float,
+    upside_pct: float | None,
+    target_available: bool,
+    data_quality_grade: str,
+    target_reason: str | None = None,
+) -> tuple[str, str | None]:
+    # Conservative gates for credibility.
+    if data_quality_grade == "low":
+        return ("NEUTRAL", "data_quality_low")
+    if not target_available:
+        if (target_reason or "") in TARGET_UNCERTAINTY_REASONS:
+            if composite_score < 40.0:
+                return ("NEGATIVE", "uncertain_valuation_low_composite")
+            return ("NEUTRAL", "uncertain_valuation_watchlist")
+        if composite_score >= 68.0:
+            return ("NEUTRAL", "no_target_range")
+        if composite_score < 45.0:
+            return ("NEGATIVE", "no_target_range_low_score")
+        return ("NEUTRAL", "no_target_range")
+
+    up = _safe_pct(upside_pct)
+    if up is None:
+        return ("NEUTRAL", "missing_upside")
+    if up <= -0.10:
+        return ("NEGATIVE", "negative_upside_gate")
+    if up < 0.0:
+        return ("NEUTRAL", "slightly_negative_upside")
+    if up >= 0.15 and composite_score >= 60.0:
+        return ("POSITIVE", None)
+    if composite_score >= 70.0 and up >= 0.08:
+        return ("POSITIVE", None)
+    if composite_score < 45.0:
+        return ("NEGATIVE", "low_composite")
+    return ("NEUTRAL", None)
+
+
+def _merge_signals(
+    llm_signals: dict[str, Any] | None,
+    facts_signals: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """
+    Merge signals with priority tuned for your dual-channel setup:
+
+    Rules:
+      1) If LLM label is missing/unknown -> use facts (if present).
+      2) If both exist and AGREE -> keep label, confidence = max(llm, facts) (capped).
+      3) If both exist and CONFLICT:
+         - For quantitative keys (revenue_trend, profitability_fcf), prefer FACTS when facts_conf is strong.
+         - Otherwise keep LLM but downweight confidence and record conflict.
+    """
+    llm_signals = llm_signals if isinstance(llm_signals, dict) else {}
+    facts_signals = facts_signals if isinstance(facts_signals, dict) else {}
+
+    out: dict[str, Any] = {}
+    conflicts: dict[str, Any] = {}
+
+    QUANT_KEYS = {"revenue_trend", "profitability_fcf"}
+    # "Strong enough to override" threshold for deterministic facts
+    FACTS_OVERRIDE_CONF = 0.60
+    # If we keep LLM in a conflict, cap it a bit harder
+    LLM_CONFLICT_CAP = 0.80
+
+    def _norm_label(x: Any) -> str | None:
+        if not x:
+            return None
+        s = str(x).strip().lower()
+        return s or None
+
+    for k in ("revenue_trend", "profitability_fcf", "balance_sheet", "guidance_outlook"):
+        l = llm_signals.get(k) if isinstance(llm_signals.get(k), dict) else {}
+        f = facts_signals.get(k) if isinstance(facts_signals.get(k), dict) else {}
+
+        l_label_raw = l.get("label")
+        f_label_raw = f.get("label")
+
+        l_label = _norm_label(l_label_raw)
+        f_label = _norm_label(f_label_raw)
+
+        l_conf = _safe_float(l.get("confidence")) or 0.0
+        f_conf = _safe_float(f.get("confidence")) or 0.0
+
+        l_unknown = (not l_label) or (l_label == "unknown")
+        f_unknown = (not f_label) or (f_label == "unknown")
+
+        # 1) LLM missing/unknown -> use facts if available
+        if l_unknown:
+            if not f_unknown:
+                out[k] = {"label": f_label_raw, "confidence": min(0.9, max(f_conf, 0.4))}
+            elif not l_unknown:
+                out[k] = {"label": l_label_raw, "confidence": min(0.9, max(l_conf, 0.3))}
+            else:
+                # both unknown/missing -> omit or set unknown (your choice)
+                out[k] = {"label": "unknown", "confidence": 0.3}
+            continue
+
+        # LLM has a non-unknown label
+        if f_unknown:
+            out[k] = {"label": l_label_raw, "confidence": min(0.9, max(l_conf, 0.35))}
+            continue
+
+        # 2) Both present and non-unknown
+        if l_label == f_label:
+            out[k] = {"label": l_label_raw, "confidence": min(0.9, max(l_conf, f_conf, 0.35))}
+            continue
+
+        # 3) Conflict
+        conflicts[k] = {
+            "llm": {"label": l_label_raw, "confidence": l_conf},
+            "facts": {"label": f_label_raw, "confidence": f_conf},
+        }
+
+        # Prefer FACTS for quantitative keys when facts confidence is strong
+        if k in QUANT_KEYS and f_conf >= FACTS_OVERRIDE_CONF:
+            # Use facts label; confidence leans facts, but still bounded
+            out[k] = {"label": f_label_raw, "confidence": min(0.9, max(f_conf, 0.45))}
+        else:
+            # Keep LLM label but downweight confidence
+            out_conf = min(LLM_CONFLICT_CAP, max(0.25, l_conf - 0.15))
+            out[k] = {"label": l_label_raw, "confidence": out_conf}
+
+    if conflicts:
+        out["_conflicts"] = conflicts
+    return out
+
+
+
+def _make_checklist_base(evidence: list[dict[str, Any]], facts_meta: dict[str, Any] | None = None) -> dict[str, Any]:
+    return {
+        "min_evidence": len(evidence) >= MIN_EVIDENCE_DOCS,
+        "evidence_chunk_count": len(evidence),
+        "facts_enabled": bool(ANALYST_FACTS_ENABLED),
+        "facts_meta": _json_safe(facts_meta) if facts_meta else None,
+        "revenue_trend": None,
+        "profitability_or_fcf": None,
+        "balance_sheet_risk": None,
+        "guidance_outlook": None,
+    }
+
+
+def _extract_json_from_text(s: str) -> dict[str, Any] | None:
+    if not s:
+        return None
+    s = s.strip()
+
+    m = re.search(r"```json\s*(\{.*?\})\s*```", s, flags=re.DOTALL | re.IGNORECASE)
+    if m:
+        try:
+            return json.loads(m.group(1))
+        except Exception:
+            pass
+
+    m2 = re.search(r"(\{.*\})", s, flags=re.DOTALL)
+    if m2:
+        blob = m2.group(1)
+        try:
+            return json.loads(blob)
+        except Exception:
+            return None
+
+    return None
+
+
+def _signal_to_val(label: str | None, mapping: dict[str, int]) -> int:
+    if not label:
+        return 0
+    return mapping.get(str(label).strip().lower(), 0)
+
+
+def _clamp(x: float, lo: float, hi: float) -> float:
+    return max(lo, min(hi, x))
+
+
+def _score_from_signals(signals: dict[str, Any], red_flags: list[str] | None) -> tuple[float, float, str]:
+    rev_map = {"improving": 1, "flat": 0, "deteriorating": -1, "unknown": 0}
+    prof_map = {"improving": 1, "flat": 0, "deteriorating": -1, "unknown": 0}
+    bs_map = {"strong": 1, "ok": 0, "risky": -1, "unknown": 0}
+    g_map = {"positive": 1, "mixed": 0, "negative": -1, "unknown": 0}
+
+    def get_sig(k: str) -> dict[str, Any]:
+        v = signals.get(k) if isinstance(signals, dict) else None
+        return v if isinstance(v, dict) else {}
+
+    r = _signal_to_val(get_sig("revenue_trend").get("label"), rev_map)
+    p = _signal_to_val(get_sig("profitability_fcf").get("label"), prof_map)
+    b = _signal_to_val(get_sig("balance_sheet").get("label"), bs_map)
+    g = _signal_to_val(get_sig("guidance_outlook").get("label"), g_map)
+
+    rf = 0
+    if isinstance(red_flags, list):
+        rf = min(3, sum(1 for x in red_flags if isinstance(x, str) and x.strip()))
+
+    score = 50.0 + 12.0 * r + 12.0 * p + 10.0 * b + 10.0 * g - 8.0 * float(rf)
+    score = _clamp(score, 0.0, 100.0)
+
+    confs = []
+    for k in ("revenue_trend", "profitability_fcf", "balance_sheet", "guidance_outlook"):
+        c = get_sig(k).get("confidence")
+        try:
+            if c is not None:
+                confs.append(float(c))
+        except Exception:
+            pass
+    avg_conf = sum(confs) / len(confs) if confs else 0.35
+
+    pos = sum(1 for x in (r, p, b, g) if x > 0)
+    neg = sum(1 for x in (r, p, b, g) if x < 0)
+    consistency = 1.0
+    if pos > 0 and neg > 0:
+        consistency = 0.5
+    if neg >= 3:
+        consistency = 0.6
+    if pos >= 3:
+        consistency = 0.8
+
+    conviction = 20.0 + 40.0 * _clamp(avg_conf, 0.0, 1.0) + 20.0 * consistency
+    conviction = _clamp(conviction, 0.0, 100.0)
+
+    if score >= 62:
+        view = "POSITIVE"
+    elif score >= 45:
+        view = "NEUTRAL"
+    else:
+        view = "NEGATIVE"
+
+    return (score, conviction, view)
+
+
+# app/engines/analyst.py
+
+def _llm_analyze_symbol(
+    *,
+    symbol: str,
+    name: str | None,
+    sector: str | None,
+    screener_score: float | None,
+    risk_band: str | None,
+    evidence: list[dict[str, Any]],
+    facts_context: dict[str, Any] | None = None,
+    price_context: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """
+    LLM analyzes narrative evidence. Facts are provided as *context* (not quotes) to help avoid "unknown"
+    when tables are missing from excerpts. LLM MUST still not invent facts; we will also merge deterministically.
+    """
+    if ANALYST_DISABLE_LLM or not getattr(settings, "OPENAI_API_KEY", None):
+        return {"_disabled": True}
+
+    ev_blocks = []
+    for e in evidence:
+        ev_blocks.append(
+            {
+                "doc_id": e.get("id"),
+                "doc_type": e.get("doc_type"),
+                "published_at": _json_safe(e.get("published_at")),  # already safe
+                "title": e.get("title"),
+                "source_url": e.get("source_url"),
+                "excerpt": e.get("content") or "",
+            }
+        )
+
+    system = (
+        "You are a buy-side equity analyst. "
+        "Write for a finance-literate individual investor who is not a professional analyst. "
+        "Keep language clear and plain; avoid jargon where possible. "
+        "If you must use a technical term, explain it in a short phrase. "
+        "Be direct and decisive in your view while staying evidence-based. "
+        "Use ONLY the provided evidence excerpts for quotes and narrative claims. "
+        "You may use the provided 'facts_context' numbers to inform trend labels, "
+        "but do not fabricate any numbers not present in facts_context. "
+        "If evidence is insufficient, use label 'unknown' and keep confidence low. "
+        "Do not provide personalized investment advice or 'you should buy' language. "
+        "Return VALID JSON ONLY (no markdown). "
+        "The output MUST be a single JSON object matching the requested schema."
+    )
+
+    # ✅ FIX: make facts_context JSON-serializable (datetimes/decimals)
+    facts_context_safe = _json_safe(facts_context) if facts_context else None
+
+    user = {
+        "task": "Analyze the company and produce structured signals and a short investment view.",
+        "company": {
+            "symbol": symbol,
+            "name": name,
+            "sector": sector,
+            "screener_score_total": screener_score,
+            "risk_band": risk_band,
+        },
+        "facts_context": facts_context_safe,
+        "price_context": _json_safe(price_context) if price_context else None,
+        "format": "Return a single JSON object only. Do not wrap in markdown.",
+        "evidence": ev_blocks,
+        "output_schema": {
+            "summary": "string (1-2 sentences)",
+            "thesis_bullets": ["string", "string", "string"],
+            "risk_bullets": ["string", "string", "string"],
+            "signals": {
+                "revenue_trend": {"label": "improving|flat|deteriorating|unknown", "confidence": "0..1"},
+                "profitability_fcf": {"label": "improving|flat|deteriorating|unknown", "confidence": "0..1"},
+                "balance_sheet": {"label": "strong|ok|risky|unknown", "confidence": "0..1"},
+                "guidance_outlook": {"label": "positive|mixed|negative|unknown", "confidence": "0..1"},
+            },
+            "red_flags": ["string"],
+            "catalysts": ["string"],
+            "quotes": [{"doc_id": "int", "quote": "string <=25 words", "why_it_matters": "string"}],
+        },
+        "requirements": [
+            "Only use evidence excerpts for quotes; do not invent quotes.",
+            "If something is not supported, use label 'unknown' with confidence <= 0.4.",
+            "Provide at most 3 thesis bullets and 3 risk bullets.",
+            "Quotes must be <= 25 words and must appear in the excerpt.",
+            "Prefer plain-English wording over technical shorthand.",
+        ],
+    }
+
+    client = OpenAI(api_key=settings.OPENAI_API_KEY)
+
+    try:
+        resp = client.chat.completions.create(
+            model=ANALYST_MODEL,
+            messages=[
+                {"role": "system", "content": system},
+                {"role": "user", "content": json.dumps(user)},  # now safe
+            ],
+            max_completion_tokens=900,
+            response_format={"type": "json_object"},
+            timeout=ANALYST_TIMEOUT_SECONDS,
+        )
+        txt = resp.choices[0].message.content or ""
+        data = _extract_json_from_text(txt) or {}
+        return data
+    except Exception as e:
+        log.warning("LLM analyze failed symbol=%s err=%s", symbol, e)
+        return {"_error": str(e)}
+
+def _heuristic_fallback(
+    base_screener_score: float,
+    evidence_count: int,
+) -> tuple[float, float, str, str]:
+    evidence_bonus = min(0.25, 0.05 * evidence_count)
+    raw = float(base_screener_score) + float(evidence_bonus)
+
+    score = _clamp(50.0 + 20.0 * raw, 0.0, 100.0)
+    if score >= 62:
+        view = "POSITIVE"
+    elif score >= 45:
+        view = "NEUTRAL"
+    else:
+        view = "NEGATIVE"
+    conviction = _clamp(25.0 + 10.0 * evidence_count, 0.0, 100.0)
+    expl = f"{view}: fallback score from screener_score_total + evidence_bonus (docs={evidence_count})."
+    return (score, conviction, view, expl)
+
+
+@dataclass
+class AnalystRow:
+    symbol: str
+    name: str | None
+    sector: str | None
+    score: float  # 0..100
+    view: str
+    conviction: int  # 0..100 int
+    explanation_short: str
+    checklist: dict[str, Any]
+    evidence_ids: list[int]
+    sources_used: str
+
+
+# -------------------------
+# DB writers (LATEST SCHEMA ONLY)
+# -------------------------
+def _write_research(
+    *,
+    run_ts: datetime,
+    screener_run_ts: datetime,
+    symbol: str,
+    name: str | None,
+    sector: str | None,
+    region: str | None,
+    user_id: str | None = None,
+    view: str,
+    conviction: int,
+    score: float | None = None,
+    thesis: str,
+    risks: str,
+    checklist_json: dict[str, Any],
+    evidence_ids: list[int],
+    price_snapshot: dict[str, Any] | None,
+    target_range: dict[str, Any] | None,
+    upside_pct: float | None,
+    why_now: str | None,
+    sources_used: str = SOURCES_USED_DEFAULT,
+    model_version: str = "analyst.py:v5",
+    insight: str | None = None,
+):
+    analyst_persistence.write_research(
+        run_ts=run_ts,
+        screener_run_ts=screener_run_ts,
+        symbol=symbol,
+        region=region,
+        user_id=user_id,
+        view=view,
+        conviction=conviction,
+        score=score,
+        thesis=thesis,
+        risks=risks,
+        checklist_json=checklist_json,
+        evidence_ids=evidence_ids,
+        price_snapshot=price_snapshot,
+        target_range=target_range,
+        upside_pct=upside_pct,
+        why_now=why_now,
+        sources_used=sources_used,
+        model_version=model_version,
+        insight=insight,
+        sanitize_pg_text=_sanitize_pg_text,
+        sanitize_obj=_sanitize_obj,
+        json_safe=_json_safe,
+        safe_float=_safe_float,
+    )
+
+
+def _write_rankings(
+    *,
+    run_ts: datetime,
+    screener_run_ts: datetime,
+    region: str | None,
+    user_id: str | None = None,
+    rows: list[AnalystRow],
+    config_snapshot: dict[str, Any],
+    price_snapshot_map: dict[str, dict[str, Any] | None] | None = None,
+    target_range_map: dict[str, dict[str, Any] | None] | None = None,
+    upside_map: dict[str, float | None] | None = None,
+    why_now_map: dict[str, str | None] | None = None,
+):
+    analyst_persistence.write_rankings(
+        run_ts=run_ts,
+        screener_run_ts=screener_run_ts,
+        region=region,
+        user_id=user_id,
+        rows=rows,
+        config_snapshot=config_snapshot,
+        price_snapshot_map=price_snapshot_map,
+        target_range_map=target_range_map,
+        upside_map=upside_map,
+        why_now_map=why_now_map,
+        sources_used_default=SOURCES_USED_DEFAULT,
+        sanitize_pg_text=_sanitize_pg_text,
+        sanitize_obj=_sanitize_obj,
+        json_safe=_json_safe,
+        safe_float=_safe_float,
+    )
+
+
+# -------------------------
+# Public engine functions (called by routes)
+# -------------------------
+def run_analyst_latest(
+    top_n: int | None = None,
+    process_limit: int | None = None,
+    region: str | None = None,
+    user_id: str | None = None,
+    valuation_methodology: str | None = None,
+) -> dict[str, Any]:
+    """
+    Analyst v3 (dual-channel):
+    - uses latest screener run_ts
+    - narrative evidence from company_docs
+    - tabular facts from company_facts -> deterministic trend signals
+    - LLM reads narrative (and facts_context), then we MERGE signals (facts fill unknowns)
+    - scores independently (0..100)
+    - writes analyst_research + analyst_rankings
+    """
+    scope_user_id = normalize_user_id(user_id)
+    cfg = get_analyst_config_db(user_id=scope_user_id)
+    _apply_runtime_config(cfg)
+
+    _ensure_analyst_region_columns()
+    _ensure_analyst_output_columns()
+
+    screener_run_ts = _latest_screener_run_ts(region=region, user_id=scope_user_id)
+    if not screener_run_ts:
+        return {"ok": False, "error": "No screen_results found. Run screener first."}
+
+    run_ts = _now_utc()
+    requested_top_n = int(top_n or DEFAULT_TOP_N)
+    top_n = max(1, min(requested_top_n, MAX_ANALYST_SYMBOLS))
+    requested_process_limit = int(process_limit) if process_limit else None
+    process_limit = (
+        max(1, min(requested_process_limit, MAX_ANALYST_SYMBOLS))
+        if requested_process_limit is not None
+        else MAX_ANALYST_SYMBOLS
+    )
+
+    universe = _fetch_screen_universe(
+        screener_run_ts,
+        limit=process_limit,
+        region=region,
+        user_id=scope_user_id,
+    )
+    if not universe:
+        return {"ok": False, "error": "No symbols found in latest screener run."}
+
+    sector_medians = _compute_sector_medians(universe)
+
+    config_snapshot = {
+        "top_n": top_n,
+        "requested_top_n": requested_top_n,
+        "process_limit": process_limit,
+        "requested_process_limit": requested_process_limit,
+        "max_analyst_symbols": MAX_ANALYST_SYMBOLS,
+        "region": region,
+        "user_id": scope_user_id,
+        "min_evidence_docs": MIN_EVIDENCE_DOCS,
+        "evidence_max_docs": EVIDENCE_MAX_DOCS,
+        "evidence_excerpt_chars": EVIDENCE_EXCERPT_CHARS,
+        "facts_enabled": bool(ANALYST_FACTS_ENABLED),
+        "facts_max_periods": int(ANALYST_FACTS_MAX_PERIODS),
+        "facts_min_points": int(ANALYST_FACTS_MIN_POINTS),
+        "facts_target_unit": ANALYST_FACTS_TARGET_UNIT,
+        "facts_require_unit": bool(ANALYST_FACTS_REQUIRE_UNIT),
+        "facts_concepts": {
+            "revenue": REVENUE_CONCEPTS,
+            "profit": PROFIT_CONCEPTS,
+            "fcf": FCF_CONCEPTS,
+        },
+        "price_signals": {
+            "price_stale_hours": PRICE_STALE_HOURS,
+            "target_range_enabled": bool(TARGET_RANGE_ENABLED),
+        },
+        "composite_weights": {
+            "quality": COMPOSITE_W_QUALITY,
+            "valuation": COMPOSITE_W_VALUATION,
+            "risk": COMPOSITE_W_RISK,
+        },
+        "valuation_methodology": (
+            str(valuation_methodology or "blended").strip().lower()
+            if str(valuation_methodology or "").strip().lower() in _ALLOWED_VALUATION_METHODOLOGIES
+            else "blended"
+        ),
+        "llm_model": ANALYST_MODEL,
+        "llm_disabled": bool(ANALYST_DISABLE_LLM or not getattr(settings, "OPENAI_API_KEY", None)),
+        "scoring": "merged_signals(facts+narrative)->score_0_100; screener score used only as context",
+        "eligibility_gate": {
+            "min_market_cap": float(ANALYST_ELIGIBILITY_MIN_MARKET_CAP),
+            "min_price": float(ANALYST_ELIGIBILITY_MIN_PRICE),
+            "min_dollar_vol_90d": float(ANALYST_ELIGIBILITY_MIN_DOLLAR_VOL_90D),
+        },
+        "readiness_gate": {
+            "min_evidence_docs": max(int(ANALYST_READY_MIN_EVIDENCE_DOCS), int(MIN_EVIDENCE_DOCS)),
+            "min_revenue_points": int(ANALYST_READY_MIN_REVENUE_POINTS),
+            "min_profit_points": int(ANALYST_READY_MIN_PROFIT_POINTS),
+            "min_fcf_points": int(ANALYST_READY_MIN_FCF_POINTS),
+            "min_fundamentals_points": int(ANALYST_READY_MIN_FUNDAMENTALS_POINTS),
+            "min_fact_series_pass": int(ANALYST_READY_MIN_FACT_SERIES_PASS),
+            "require_all_fact_series": bool(ANALYST_READY_REQUIRE_ALL_FACT_SERIES),
+            "min_history_points": int(ANALYST_READY_MIN_HISTORY_POINTS),
+            "allow_quote_only_price": bool(ANALYST_READY_ALLOW_QUOTE_ONLY_PRICE),
+            "require_price_sanity_ok": bool(ANALYST_READY_REQUIRE_PRICE_SANITY_OK),
+            "require_target_range_available": bool(ANALYST_READY_REQUIRE_TARGET_RANGE),
+        },
+        "version": "analyst.py:v5",
+    }
+    valuation_methodology_norm = config_snapshot["valuation_methodology"]
+    readiness_cfg = config_snapshot["readiness_gate"]
+
+    ranked_rows: list[AnalystRow] = []
+    skipped_no_evidence: list[str] = []
+    excluded_non_operating_or_junk: list[dict[str, Any]] = []
+    skipped_not_ready: list[dict[str, Any]] = []
+    excluded_counts_by_reason: dict[str, int] = {}
+    skipped_not_ready_counts: dict[str, int] = {}
+    eligible_considered = 0
+    failures: list[dict[str, Any]] = []
+    price_snapshot_map: dict[str, dict[str, Any] | None] = {}
+    target_range_map: dict[str, dict[str, Any] | None] = {}
+    upside_map: dict[str, float | None] = {}
+    why_now_map: dict[str, str | None] = {}
+
+    for i, row in enumerate(universe, start=1):
+        sym = (row.get("symbol") or "").upper().strip()
+        if not sym:
+            continue
+
+        name = row.get("name")
+        sector = row.get("sector")
+        risk_band = row.get("risk_band")
+        screener_score = _safe_float(row.get("score_total"))
+        currency = row.get("currency")
+
+        elig = classify_symbol_eligibility(
+            row,
+            min_market_cap=ANALYST_ELIGIBILITY_MIN_MARKET_CAP,
+            min_price=ANALYST_ELIGIBILITY_MIN_PRICE,
+            min_dollar_vol_90d=ANALYST_ELIGIBILITY_MIN_DOLLAR_VOL_90D,
+        )
+        if not bool(elig.get("eligible")):
+            reason = str(elig.get("reason") or "ineligible").strip() or "ineligible"
+            excluded_counts_by_reason[reason] = int(excluded_counts_by_reason.get(reason) or 0) + 1
+            if len(excluded_non_operating_or_junk) < 200:
+                excluded_non_operating_or_junk.append({"symbol": sym, "reason": reason})
+            continue
+        eligible_considered += 1
+
+        try:
+            prepared = prepare_symbol_inputs(
+                symbol=sym,
+                row=row,
+                region=region,
+                screener_run_ts=screener_run_ts,
+                sector=sector,
+                sector_medians=sector_medians,
+                facts_enabled=ANALYST_FACTS_ENABLED,
+                compute_price_bundle=_compute_price_bundle,
+                fetch_evidence=_fetch_evidence,
+                facts_signals=_facts_signals,
+                compute_valuation_signals=_compute_valuation_signals,
+                compute_target_range=lambda **kwargs: _compute_target_range(
+                    **kwargs, valuation_methodology=valuation_methodology_norm
+                ),
+                valuation_gap_label=_valuation_gap_label,
+                make_checklist_base=_make_checklist_base,
+                safe_float=_safe_float,
+                safe_pct=_safe_pct,
+            )
+
+            price_snapshot = prepared["price_snapshot"]
+            price_signals = prepared["price_signals"]
+            price_sanity = prepared["price_sanity"]
+            price_sanity_detail = prepared["price_sanity_detail"]
+            sell_side_consensus = prepared["sell_side_consensus"]
+            price_fetch_errors = prepared["price_fetch_errors"]
+            valuation = prepared["valuation"]
+            price_for_targets = prepared["price_for_targets"]
+            evidence = prepared["evidence"]
+            evidence_ids = prepared["evidence_ids"]
+            facts_out = prepared["facts_out"]
+            facts_meta = prepared["facts_meta"]
+            target_range = prepared["target_range"]
+            upside_pct = prepared["upside_pct"]
+            margin_of_safety = prepared["margin_of_safety"]
+            valuation_gap_label = prepared["valuation_gap_label"]
+            valuation_gap_conf = prepared["valuation_gap_conf"]
+            checklist = prepared["checklist"]
+            history_points = int(prepared.get("history_points") or 0)
+
+            sources_used_base = "company_docs" + ("+company_facts" if ANALYST_FACTS_ENABLED else "")
+            if price_snapshot:
+                sources_used_base += "+market_price"
+            if sell_side_consensus:
+                sources_used_base += "+sell_side_consensus"
+
+            readiness = assess_data_readiness(
+                prepared,
+                min_evidence_docs=int(readiness_cfg["min_evidence_docs"]),
+                min_revenue_points=int(readiness_cfg["min_revenue_points"]),
+                min_profit_points=int(readiness_cfg["min_profit_points"]),
+                min_fcf_points=int(readiness_cfg["min_fcf_points"]),
+                min_fundamentals_points=int(readiness_cfg["min_fundamentals_points"]),
+                min_fact_series_pass=int(readiness_cfg["min_fact_series_pass"]),
+                require_all_fact_series=bool(readiness_cfg["require_all_fact_series"]),
+                min_history_points=int(readiness_cfg["min_history_points"]),
+                allow_quote_only_price=bool(readiness_cfg["allow_quote_only_price"]),
+                require_price_sanity_ok=bool(readiness_cfg["require_price_sanity_ok"]),
+                require_target_range_available=bool(readiness_cfg["require_target_range_available"]),
+            )
+            if "insufficient_evidence_docs" in (readiness.get("reasons") or []):
+                skipped_no_evidence.append(sym)
+
+            checklist["eligibility_gate"] = {"eligible": True, "reason": None}
+            checklist["readiness_gate"] = readiness
+            checklist["history_points"] = history_points
+
+            if not bool(readiness.get("ready")):
+                reasons = [str(r).strip() for r in (readiness.get("reasons") or []) if str(r).strip()]
+                for reason in reasons:
+                    skipped_not_ready_counts[reason] = int(skipped_not_ready_counts.get(reason) or 0) + 1
+                if len(skipped_not_ready) < 200:
+                    skipped_not_ready.append({"symbol": sym, "reasons": reasons})
+
+                reasons_txt = ", ".join(reasons) if reasons else "unknown_gap"
+                _write_research(
+                    run_ts=run_ts,
+                    screener_run_ts=screener_run_ts,
+                    symbol=sym,
+                    name=name,
+                    sector=sector,
+                    region=region,
+                    user_id=scope_user_id,
+                    view="NEUTRAL",
+                    conviction=15,
+                    score=_safe_float(screener_score),
+                    thesis=(
+                        "- Data-readiness gate failed for decision-grade analysis.\n"
+                        f"- Missing prerequisites: {reasons_txt}.\n"
+                        "- Symbol is kept as watchlist-only until gaps are resolved."
+                    ),
+                    risks="- Decision confidence is constrained by insufficient evidence/fundamentals coverage.",
+                    checklist_json=checklist,
+                    evidence_ids=evidence_ids,
+                    price_snapshot=price_snapshot,
+                    target_range=target_range,
+                    upside_pct=_safe_pct(upside_pct),
+                    why_now=None,
+                    sources_used=sources_used_base,
+                    model_version="analyst.py:v5",
+                    insight=f"Readiness gate blocked ranking ({reasons_txt}).",
+                )
+                continue
+
+            # LLM analysis (narrative) with facts_context (numbers preview)
+            facts_context = facts_out.get("facts") if isinstance(facts_out, dict) else None
+
+            merged_signals: dict[str, Any] = {}
+            catalysts: list[str] = []
+
+            llm_out = _llm_analyze_symbol(
+                symbol=sym,
+                name=name,
+                sector=sector,
+                screener_score=screener_score,
+                risk_band=risk_band,
+                evidence=evidence,
+                facts_context=facts_context,
+                price_context=price_snapshot,
+            )
+
+            analysis = analyze_narrative_and_facts(
+                llm_out=llm_out,
+                screener_score=screener_score,
+                evidence=evidence,
+                facts_out=facts_out,
+                sources_used_base=sources_used_base,
+                valuation_gap_label=valuation_gap_label,
+                checklist=checklist,
+                heuristic_fallback=_heuristic_fallback,
+                merge_signals=_merge_signals,
+                score_from_signals=_score_from_signals,
+                build_rank_reason=_build_rank_reason,
+                filter_quotes=_filter_quotes,
+                json_safe=_json_safe,
+            )
+            merged_signals = analysis["merged_signals"]
+            catalysts = analysis["catalysts"]
+            thesis = analysis["thesis"]
+            risks = analysis["risks"]
+            sources_used = analysis["sources_used"]
+            explanation_short = analysis["explanation_short"]
+
+            decision = finalize_symbol_decision(
+                row=row,
+                merged_signals=merged_signals,
+                facts_out=facts_out if isinstance(facts_out, dict) else None,
+                evidence_count=len(evidence),
+                price_sanity=price_sanity,
+                target_range=target_range,
+                upside_pct=upside_pct,
+                risk_band=risk_band,
+                price_signals=price_signals if isinstance(price_signals, dict) else None,
+                price_fetch_errors=price_fetch_errors if isinstance(price_fetch_errors, list) else None,
+                price_snapshot=price_snapshot,
+                price_sanity_detail=price_sanity_detail,
+                sell_side_consensus=sell_side_consensus,
+                valuation=valuation,
+                catalysts=catalysts if isinstance(catalysts, list) else [],
+                valuation_gap_label=valuation_gap_label,
+                valuation_gap_conf=valuation_gap_conf,
+                margin_of_safety=margin_of_safety,
+                checklist=checklist,
+                thesis=thesis,
+                risks=risks,
+                explanation_short=explanation_short,
+                disclosure_text=DISCLOSURE_TEXT,
+                compute_penalties=_compute_penalties,
+                score_quality_component=_score_quality_component,
+                score_valuation_component=_score_valuation_component,
+                score_risk_component=_score_risk_component,
+                score_data_quality=_score_data_quality,
+                compute_composite_score=_compute_composite_score,
+                clamp=_clamp,
+                final_action_from_components=_final_action_from_components,
+                apply_valuation_view_guard=_apply_valuation_view_guard,
+                build_why_now=_build_why_now,
+                consensus_comparison=_consensus_comparison,
+                build_rank_reason=_build_rank_reason,
+                safe_float=_safe_float,
+                safe_pct=_safe_pct,
+                json_safe=_json_safe,
+            )
+            score = float(decision["score"])
+            conviction = int(decision["conviction"])
+            view = str(decision["view"])
+            why_now = decision["why_now"]
+            explanation_short = str(decision["explanation_short"])
+            checklist = decision["checklist"]
+
+            _write_research(
+                run_ts=run_ts,
+                screener_run_ts=screener_run_ts,
+                symbol=sym,
+                name=name,
+                sector=sector,
+                region=region,
+                user_id=scope_user_id,
+                view=view,
+                conviction=conviction,
+                score=score,
+                thesis=thesis,
+                risks=risks,
+                checklist_json=checklist,
+                evidence_ids=evidence_ids,
+                price_snapshot=price_snapshot,
+                target_range=target_range,
+                upside_pct=_safe_pct(upside_pct),
+                why_now=why_now,
+                sources_used=sources_used,
+                model_version="analyst.py:v5",
+                insight=explanation_short,
+            )
+
+            ranked_rows.append(
+                AnalystRow(
+                    symbol=sym,
+                    name=name,
+                    sector=sector,
+                    score=float(score),
+                    view=view,
+                    conviction=int(conviction),
+                    explanation_short=explanation_short,
+                    checklist=checklist,
+                    evidence_ids=evidence_ids,
+                    sources_used=sources_used,
+                )
+            )
+
+            price_snapshot_map[sym] = price_snapshot
+            target_range_map[sym] = target_range
+            upside_map[sym] = _safe_pct(upside_pct)
+            why_now_map[sym] = why_now
+
+            if i % 10 == 0:
+                log.info("ANALYST progress %s/%s last=%s evidence=%s", i, len(universe), sym, len(evidence))
+
+        except Exception as e:
+            failures.append({"symbol": sym, "error": str(e)})
+
+    ranked_rows.sort(key=lambda r: (r.score, r.conviction), reverse=True)
+    top_rows = ranked_rows[:top_n]
+
+    try:
+        _write_rankings(
+            run_ts=run_ts,
+            screener_run_ts=screener_run_ts,
+            region=region,
+            user_id=scope_user_id,
+            rows=top_rows,
+            config_snapshot=config_snapshot,
+            price_snapshot_map=price_snapshot_map,
+            target_range_map=target_range_map,
+            upside_map=upside_map,
+            why_now_map=why_now_map,
+        )
+    except Exception as e:
+        failures.append({"symbol": "__rankings__", "error": str(e)})
+
+    log.info(
+        "ANALYST complete run_ts=%s screener_run_ts=%s eligible=%s ranked=%s excluded=%s not_ready=%s skipped_no_evidence=%s failures=%s",
+        run_ts.isoformat(),
+        str(screener_run_ts),
+        eligible_considered,
+        len(top_rows),
+        sum(excluded_counts_by_reason.values()),
+        sum(skipped_not_ready_counts.values()),
+        len(skipped_no_evidence),
+        len(failures),
+    )
+
+    return {
+        "ok": True,
+        "run_ts": run_ts.isoformat(),
+        "screener_run_ts": str(screener_run_ts),
+        "ranked": len(top_rows),
+        "top_n": top_n,
+        "user_id": scope_user_id,
+        "process_limit": process_limit,
+        "eligible_considered": int(eligible_considered),
+        "ready_rankable": int(len(ranked_rows)),
+        "excluded_non_operating_or_junk": excluded_non_operating_or_junk,
+        "excluded_counts_by_reason": excluded_counts_by_reason,
+        "skipped_not_ready": skipped_not_ready,
+        "skipped_not_ready_counts": skipped_not_ready_counts,
+        "skipped_no_evidence": skipped_no_evidence,
+        "failures": failures,
+    }
+
+
+def get_latest_rankings(
+    limit: int = 50,
+    region: str | None = None,
+    user_id: str | None = None,
+) -> list[dict[str, Any]]:
+    has_region = _table_has_column("analyst_rankings", "region")
+    has_user = _table_has_column("analyst_rankings", "user_id")
+    scope_user_id = normalize_user_id(user_id)
+    with get_engine().connect() as conn:
+        sql = "SELECT MAX(run_ts) AS run_ts FROM analyst_rankings"
+        params: dict[str, Any] = {}
+        where: list[str] = []
+        if region and has_region:
+            where.append("region = :region")
+            params["region"] = region
+        if has_user:
+            where.append("user_id = :user_id")
+            params["user_id"] = scope_user_id
+        if where:
+            sql += " WHERE " + " AND ".join(where)
+        latest = conn.execute(text(sql), params).mappings().first()
+        if not latest or not latest.get("run_ts"):
+            return []
+        rt = latest["run_ts"]
+
+        rows = conn.execute(
+            text(
+                """
+                SELECT
+                  r.run_ts,
+                  r.screener_run_ts,
+                  r.symbol,
+                  r.rank,
+                  r.analyst_view AS view,
+                  r.conviction,
+                  r.analyst_score AS score,
+                  r.explanation_short,
+                  r.evidence_ids,
+                  r.sources_used,
+                  r.config_snapshot,
+                  r.checklist_json,
+                  r.price_snapshot,
+                  r.target_range,
+                  r.upside_pct,
+                  r.why_now,
+                  r.created_at
+                FROM analyst_rankings r
+                WHERE r.run_ts = :rt
+                  {region_clause}
+                  {user_clause}
+                ORDER BY r.rank ASC
+                LIMIT :lim
+                """
+                .format(
+                    region_clause="AND r.region = :region" if (region and has_region) else "",
+                    user_clause="AND r.user_id = :user_id" if has_user else "",
+                )
+            ),
+            {"rt": rt, "lim": int(limit), "user_id": scope_user_id, "region": region},
+        ).mappings().all()
+
+    return [_json_safe(dict(r)) for r in rows]
+
+
+def get_latest_meta(region: str | None = None, user_id: str | None = None) -> dict[str, Any] | None:
+    has_region = _table_has_column("analyst_rankings", "region")
+    has_user = _table_has_column("analyst_rankings", "user_id")
+    scope_user_id = normalize_user_id(user_id)
+    with get_engine().connect() as conn:
+        sql = "SELECT MAX(run_ts) AS run_ts FROM analyst_rankings"
+        params: dict[str, Any] = {}
+        where: list[str] = []
+        if region and has_region:
+            where.append("region = :region")
+            params["region"] = region
+        if has_user:
+            where.append("user_id = :user_id")
+            params["user_id"] = scope_user_id
+        if where:
+            sql += " WHERE " + " AND ".join(where)
+        r = conn.execute(text(sql), params).mappings().first()
+        if not r or not r.get("run_ts"):
+            return None
+        run_ts = r["run_ts"]
+
+        meta = conn.execute(
+            text(
+                """
+                SELECT
+                  (SELECT MAX(screener_run_ts) FROM analyst_rankings WHERE run_ts = :rt {region_clause} {user_clause}) AS screener_run_ts,
+                  (SELECT COUNT(*) FROM analyst_rankings WHERE run_ts = :rt {region_clause} {user_clause}) AS rows_written
+                """
+                .format(
+                    region_clause="AND region = :region" if (region and has_region) else "",
+                    user_clause="AND user_id = :user_id" if has_user else "",
+                )
+            ),
+            {"rt": run_ts, "user_id": scope_user_id, "region": region},
+        ).mappings().first()
+
+        top = conn.execute(
+            text(
+                """
+                SELECT symbol, screener_run_ts, rank, analyst_score, analyst_view, conviction
+                FROM analyst_rankings
+                WHERE run_ts = :rt
+                  {region_clause}
+                  {user_clause}
+                ORDER BY rank ASC
+                LIMIT 1
+                """
+                .format(
+                    region_clause="AND region = :region" if (region and has_region) else "",
+                    user_clause="AND user_id = :user_id" if has_user else "",
+                )
+            ),
+            {"rt": run_ts, "user_id": scope_user_id, "region": region},
+        ).mappings().first()
+
+    out: dict[str, Any] = {
+        "run_ts": run_ts,
+        "screener_run_ts": (meta or {}).get("screener_run_ts"),
+        "rows_written": int((meta or {}).get("rows_written") or 0),
+    }
+    if top:
+        out.update(
+            {
+                "top_symbol": top.get("symbol"),
+                "top_rank": top.get("rank"),
+                "top_score": _safe_float(top.get("analyst_score")),
+                "top_view": top.get("analyst_view"),
+                "top_conviction": int(top.get("conviction") or 0),
+            }
+        )
+    return _json_safe(out)
+
+
+def get_research(
+    symbol: str,
+    run_ts: str | None = None,
+    region: str | None = None,
+    user_id: str | None = None,
+) -> dict[str, Any] | None:
+    sym = (symbol or "").upper().strip()
+    if not sym:
+        return None
+
+    def _coerce_list(value: Any) -> list[Any]:
+        if isinstance(value, list):
+            return value
+        if isinstance(value, str) and value.strip():
+            try:
+                obj = json.loads(value)
+                if isinstance(obj, list):
+                    return obj
+            except Exception:
+                return []
+        return []
+
+    def _load_packet_row(scope_user_id: str) -> dict[str, Any] | None:
+        # Fast-path: packet table already contains consumer-serving fields.
+        if not _table_has_column("analyst_analysis_packets", "packet_id"):
+            return None
+
+        is_sqlite = get_engine().dialect.name == "sqlite"
+        with get_engine().connect() as conn:
+            if run_ts:
+                sql = """
+                    SELECT *
+                    FROM analyst_analysis_packets
+                    WHERE symbol = :sym
+                      AND run_ts = {run_ts_expr}
+                """.format(
+                    run_ts_expr=":rt" if is_sqlite else "CAST(:rt AS timestamptz)"
+                )
+                params: dict[str, Any] = {"sym": sym, "rt": run_ts}
+            else:
+                sql = """
+                    SELECT *
+                    FROM analyst_analysis_packets
+                    WHERE symbol = :sym
+                """
+                params = {"sym": sym}
+
+            if region and _table_has_column("analyst_analysis_packets", "region"):
+                sql += " AND region = :region"
+                params["region"] = region
+            if _table_has_column("analyst_analysis_packets", "user_id"):
+                sql += " AND user_id = :user_id"
+                params["user_id"] = scope_user_id
+
+            if not run_ts:
+                sql += " ORDER BY run_ts DESC LIMIT 1"
+            else:
+                sql += " LIMIT 1"
+
+            row = conn.execute(text(sql), params).mappings().first()
+            if not row:
+                return None
+
+        pkt = dict(row)
+        checklist = _coerce_json_obj(pkt.get("checklist_json"))
+        evidence_ids = _coerce_list(pkt.get("evidence_ids"))
+        price_snapshot = _coerce_json_obj(pkt.get("price_snapshot"))
+        target_range = _coerce_json_obj(pkt.get("target_range"))
+
+        # Keep output shape compatible with existing consumer response shaping.
+        return _json_safe(
+            {
+                "run_ts": pkt.get("run_ts"),
+                "screener_run_ts": pkt.get("screener_run_ts"),
+                "symbol": pkt.get("symbol"),
+                "region": pkt.get("region"),
+                "user_id": pkt.get("user_id"),
+                "sources_used": "analysis_packet",
+                "thesis": pkt.get("thesis"),
+                "risks": pkt.get("risks"),
+                "view": pkt.get("view"),
+                "conviction": int(pkt.get("conviction") or 0),
+                "notes": None,
+                "thesis_json": {"checklist": checklist},
+                "evidence_ids": evidence_ids,
+                "confidence": None,
+                "confidence_reason": None,
+                "model_version": "analysis_packet_v1",
+                "insight": pkt.get("thesis"),
+                "checklist_json": checklist,
+                "price_snapshot": price_snapshot,
+                "target_range": target_range,
+                "upside_pct": _safe_float(pkt.get("upside_pct")),
+                "why_now": pkt.get("why_now"),
+            }
+        )
+
+    scope_user_id = normalize_user_id(user_id)
+    try:
+        packet_row = _load_packet_row(scope_user_id)
+        if packet_row:
+            return packet_row
+    except Exception:
+        # Packet read should never break the existing research path.
+        pass
+
+    with get_engine().connect() as conn:
+        has_user = _table_has_column("analyst_research", "user_id")
+        if run_ts:
+            has_region = _table_has_column("analyst_research", "region")
+            sql = """
+                SELECT *
+                FROM analyst_research
+                WHERE symbol = :sym
+                  AND run_ts = CAST(:rt AS timestamptz)
+            """
+            params: dict[str, Any] = {"sym": sym, "rt": run_ts}
+            if region and has_region:
+                sql += " AND region = :region"
+                params["region"] = region
+            if has_user:
+                sql += " AND user_id = :user_id"
+                params["user_id"] = scope_user_id
+            sql += " LIMIT 1"
+            row = conn.execute(text(sql), params).mappings().first()
+        else:
+            has_region = _table_has_column("analyst_research", "region")
+            sql = """
+                SELECT *
+                FROM analyst_research
+                WHERE symbol = :sym
+            """
+            params: dict[str, Any] = {"sym": sym}
+            if region and has_region:
+                sql += " AND region = :region"
+                params["region"] = region
+            if has_user:
+                sql += " AND user_id = :user_id"
+                params["user_id"] = scope_user_id
+            sql += " ORDER BY run_ts DESC LIMIT 1"
+            row = conn.execute(text(sql), params).mappings().first()
+
+        if not row:
+            return None
+
+    return _json_safe(dict(row))
+
+
+def get_latest_changes(
+    limit: int = 10,
+    region: str | None = None,
+    user_id: str | None = None,
+) -> dict[str, Any]:
+    has_region = _table_has_column("analyst_rankings", "region")
+    has_user = _table_has_column("analyst_rankings", "user_id")
+    scope_user_id = normalize_user_id(user_id)
+    with get_engine().connect() as conn:
+        sql = """
+            SELECT DISTINCT run_ts
+            FROM analyst_rankings
+        """
+        params: dict[str, Any] = {}
+        where: list[str] = []
+        if region and has_region:
+            where.append("region = :region")
+            params["region"] = region
+        if has_user:
+            where.append("user_id = :user_id")
+            params["user_id"] = scope_user_id
+        if where:
+            sql += " WHERE " + " AND ".join(where)
+        sql += " ORDER BY run_ts DESC LIMIT 2"
+        run_rows = conn.execute(text(sql), params).all()
+
+        if not run_rows:
+            return {"run_ts": None, "previous_run_ts": None, "changes": []}
+
+        latest = run_rows[0][0]
+        previous = run_rows[1][0] if len(run_rows) > 1 else None
+
+        latest_rows = conn.execute(
+            text(
+                """
+                SELECT symbol, rank, analyst_view, analyst_score
+                FROM analyst_rankings
+                WHERE run_ts = :rt
+                  {region_clause}
+                  {user_clause}
+                ORDER BY rank ASC
+                """
+                .format(
+                    region_clause="AND region = :region" if (region and has_region) else "",
+                    user_clause="AND user_id = :user_id" if has_user else "",
+                )
+            ),
+            {"rt": latest, "user_id": scope_user_id, "region": region},
+        ).mappings().all()
+
+        prev_rows = []
+        if previous is not None:
+            prev_rows = conn.execute(
+                text(
+                    """
+                    SELECT symbol, rank, analyst_view, analyst_score
+                    FROM analyst_rankings
+                    WHERE run_ts = :rt
+                      {region_clause}
+                      {user_clause}
+                    ORDER BY rank ASC
+                    """
+                    .format(
+                        region_clause="AND region = :region" if (region and has_region) else "",
+                        user_clause="AND user_id = :user_id" if has_user else "",
+                    )
+                ),
+                {"rt": previous, "user_id": scope_user_id, "region": region},
+            ).mappings().all()
+
+    now_map = {str(r["symbol"]): dict(r) for r in latest_rows}
+    prev_map = {str(r["symbol"]): dict(r) for r in prev_rows}
+
+    changes: list[dict[str, Any]] = []
+    for sym, cur in now_map.items():
+        old = prev_map.get(sym)
+        if not old:
+            changes.append({"symbol": sym, "type": "new", "rank": cur.get("rank"), "prev_rank": None})
+            continue
+        rank = int(cur.get("rank") or 0)
+        prev_rank = int(old.get("rank") or 0)
+        delta = prev_rank - rank
+        view_changed = (cur.get("analyst_view") or "") != (old.get("analyst_view") or "")
+        score_delta = (_safe_float(cur.get("analyst_score")) or 0.0) - (_safe_float(old.get("analyst_score")) or 0.0)
+        if delta != 0 or view_changed or abs(score_delta) >= 3.0:
+            changes.append(
+                {
+                    "symbol": sym,
+                    "type": "moved",
+                    "rank": rank,
+                    "prev_rank": prev_rank,
+                    "rank_delta": delta,
+                    "view": cur.get("analyst_view"),
+                    "prev_view": old.get("analyst_view"),
+                    "score_delta": round(score_delta, 2),
+                }
+            )
+
+    for sym, old in prev_map.items():
+        if sym not in now_map:
+            changes.append({"symbol": sym, "type": "dropped", "rank": None, "prev_rank": old.get("rank")})
+
+    changes.sort(key=lambda x: (0 if x.get("type") == "new" else 1, -abs(int(x.get("rank_delta") or 0))))
+    return {
+        "run_ts": latest,
+        "previous_run_ts": previous,
+        "changes": changes[: max(1, int(limit))],
+    }
+
+
+def _split_bullets(text: str | None, *, limit: int = 3) -> list[str]:
+    if not text:
+        return []
+    out: list[str] = []
+    for raw in text.splitlines():
+        s = raw.strip()
+        if not s:
+            continue
+        if s.startswith("-"):
+            s = s.lstrip("-").strip()
+        out.append(s)
+        if len(out) >= limit:
+            break
+    return out
+
+
+def _summary_from_thesis(thesis: str | None) -> str | None:
+    if not thesis:
+        return None
+    lines = [ln.strip().lstrip("-").strip() for ln in thesis.strip().splitlines() if ln.strip()]
+    if not lines:
+        return None
+    first = lines[0]
+    lowered = first.lower()
+    if lowered in ("(no thesis produced)", "no thesis produced", "(no risks produced)", "no risks produced"):
+        return None
+    return first
+
+
+def _build_idea_payload(row: dict[str, Any]) -> dict[str, Any]:
+    checklist = row.get("checklist_json") or {}
+    if not isinstance(checklist, dict):
+        checklist = {}
+
+    signals = checklist.get("signals_merged") or checklist.get("signals_facts") or checklist.get("signals_llm")
+    quotes = _filter_quotes(checklist.get("quotes") or [])
+    price_snapshot = row.get("price_snapshot") or checklist.get("price_snapshot")
+    target_range = row.get("target_range") or checklist.get("target_range")
+    why_now = row.get("why_now") or checklist.get("why_now")
+    price_signals = checklist.get("price_signals")
+    valuation_gap = checklist.get("valuation_gap")
+    price_sanity = checklist.get("price_sanity")
+    margin_of_safety = checklist.get("margin_of_safety")
+    sell_side_consensus = checklist.get("sell_side_consensus")
+    consensus_comparison = checklist.get("consensus_comparison")
+    monitoring_triggers = checklist.get("monitoring_triggers")
+    falsifier = row.get("falsifier") or checklist.get("falsifier")
+    uncertainty_flags = checklist.get("uncertainty_flags")
+    decision_card = checklist.get("decision_card")
+    data_quality = checklist.get("data_quality")
+
+    thesis = row.get("thesis")
+    risks = row.get("risks")
+    summary = _summary_from_thesis(thesis) or row.get("insight") or row.get("explanation_short")
+
+    idea = {
+        "symbol": row.get("symbol"),
+        "name": row.get("name"),
+        "sector": row.get("sector"),
+        "view": row.get("view"),
+        "conviction": row.get("conviction"),
+        "summary": summary,
+        "why_now": why_now,
+        "key_risks": _split_bullets(risks, limit=3),
+        "falsifier": falsifier or (_split_bullets(risks, limit=1)[0] if risks else None),
+        "monitoring_triggers": monitoring_triggers if isinstance(monitoring_triggers, list) else [],
+        "uncertainty_flags": uncertainty_flags if isinstance(uncertainty_flags, list) else [],
+        "decision_card": decision_card if isinstance(decision_card, dict) else None,
+        "data_quality": data_quality if isinstance(data_quality, dict) else None,
+        "evidence_ids": row.get("evidence_ids") or [],
+        "evidence_quotes": quotes,
+        "signals": signals,
+        "price_signals": price_signals,
+        "price_sanity": price_sanity,
+        "valuation_gap": valuation_gap,
+        "margin_of_safety": margin_of_safety,
+        "sell_side_consensus": sell_side_consensus,
+        "consensus_comparison": consensus_comparison,
+        "price_snapshot": price_snapshot,
+        "target_range": target_range,
+        "upside_pct": row.get("upside_pct"),
+        "model_version": row.get("model_version"),
+        "last_updated": row.get("run_ts") or row.get("created_at"),
+        "source_list": [s for s in str(row.get("sources_used") or "").split("+") if s],
+        "disclosure": DISCLOSURE_TEXT,
+    }
+    return _json_safe(idea)
+
+
+def get_ideas_today(
+    limit: int = 10,
+    region: str | None = None,
+    user_id: str | None = None,
+) -> dict[str, Any]:
+    has_region = _table_has_column("analyst_rankings", "region")
+    has_user = _table_has_column("analyst_rankings", "user_id")
+    scope_user_id = normalize_user_id(user_id)
+    with get_engine().connect() as conn:
+        sql = "SELECT MAX(run_ts) AS run_ts FROM analyst_rankings"
+        params: dict[str, Any] = {}
+        where: list[str] = []
+        if region and has_region:
+            where.append("region = :region")
+            params["region"] = region
+        if has_user:
+            where.append("user_id = :user_id")
+            params["user_id"] = scope_user_id
+        if where:
+            sql += " WHERE " + " AND ".join(where)
+        latest = conn.execute(text(sql), params).mappings().first()
+        if not latest or not latest.get("run_ts"):
+            return {"ok": False, "error": "No analyst_rankings available."}
+        rt = latest["run_ts"]
+
+        has_region_research = _table_has_column("analyst_research", "region")
+        has_user_research = _table_has_column("analyst_research", "user_id")
+        sql = """
+            SELECT r.*, a.rank
+            FROM analyst_research r
+            JOIN analyst_rankings a
+              ON a.run_ts = r.run_ts
+             AND a.symbol = r.symbol
+            WHERE r.run_ts = :rt
+        """
+        params = {"rt": rt}
+        if region and has_region_research:
+            sql += " AND r.region = :region"
+            params["region"] = region
+        if region and has_region:
+            sql += " AND a.region = :region"
+            params["region"] = region
+        if has_user_research:
+            sql += " AND r.user_id = :user_id"
+            params["user_id"] = scope_user_id
+        if has_user:
+            sql += " AND a.user_id = :user_id"
+            params["user_id"] = scope_user_id
+        sql += " ORDER BY a.rank ASC LIMIT :lim"
+        params["lim"] = int(limit)
+
+        rows = conn.execute(text(sql), params).mappings().all()
+
+    ideas = [_build_idea_payload(dict(r)) for r in rows]
+    return {
+        "ok": True,
+        "run_ts": _json_safe(rt),
+        "ideas": ideas,
+        "disclosure": DISCLOSURE_TEXT,
+    }

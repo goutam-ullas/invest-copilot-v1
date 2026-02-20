@@ -1,0 +1,311 @@
+from __future__ import annotations
+
+import json
+import uuid
+from datetime import datetime
+from typing import Any, Callable
+
+from sqlalchemy import text
+
+from ...db import get_engine
+
+
+def write_research(
+    *,
+    run_ts: datetime,
+    screener_run_ts: datetime,
+    symbol: str,
+    region: str | None,
+    user_id: str | None,
+    view: str,
+    conviction: int,
+    score: float | None,
+    thesis: str,
+    risks: str,
+    checklist_json: dict[str, Any],
+    evidence_ids: list[int],
+    price_snapshot: dict[str, Any] | None,
+    target_range: dict[str, Any] | None,
+    upside_pct: float | None,
+    why_now: str | None,
+    sources_used: str,
+    model_version: str,
+    insight: str | None,
+    sanitize_pg_text: Callable[[str | None], str | None],
+    sanitize_obj: Callable[[Any], Any],
+    json_safe: Callable[[Any], Any],
+    safe_float: Callable[[Any], float | None],
+) -> None:
+    thesis_s = sanitize_pg_text(thesis) or ""
+    risks_s = sanitize_pg_text(risks) or ""
+    insight_s = sanitize_pg_text(insight)
+
+    checklist_obj = sanitize_obj(json_safe(checklist_json)) or {}
+    thesis_json_obj = sanitize_obj(json_safe({"checklist": checklist_json})) or {"checklist": {}}
+    eids_obj = sanitize_obj(json_safe(evidence_ids)) or []
+
+    payload: dict[str, Any] = {
+        "run_ts": run_ts,
+        "srt": screener_run_ts,
+        "sym": symbol,
+        "region": region,
+        "user_id": user_id,
+        "sources_used": sources_used,
+        "thesis": thesis_s,
+        "risks": risks_s,
+        "view": view,
+        "conviction": int(conviction),
+        "notes": None,
+        "thesis_json": json.dumps(thesis_json_obj, ensure_ascii=True),
+        "eids": json.dumps(eids_obj, ensure_ascii=True),
+        "confidence": None,
+        "confidence_reason": None,
+        "model_version": model_version,
+        "insight": insight_s,
+        "checklist": json.dumps(checklist_obj, ensure_ascii=True),
+        "price_snapshot": json.dumps(json_safe(price_snapshot), ensure_ascii=True),
+        "target_range": json.dumps(json_safe(target_range or {}), ensure_ascii=True),
+        "upside_pct": safe_float(upside_pct),
+        "why_now": sanitize_pg_text(why_now) if why_now else None,
+    }
+
+    sql = """
+      INSERT INTO analyst_research (
+        run_ts,
+        screener_run_ts,
+        symbol,
+        region,
+        user_id,
+        sources_used,
+        thesis,
+        risks,
+        view,
+        conviction,
+        notes,
+        thesis_json,
+        evidence_ids,
+        confidence,
+        confidence_reason,
+        model_version,
+        insight,
+        checklist_json,
+        price_snapshot,
+        target_range,
+        upside_pct,
+        why_now
+      )
+      VALUES (
+        :run_ts,
+        :srt,
+        :sym,
+        :region,
+        :user_id,
+        :sources_used,
+        :thesis,
+        :risks,
+        :view,
+        :conviction,
+        :notes,
+        CAST(:thesis_json AS jsonb),
+        CAST(:eids AS jsonb),
+        :confidence,
+        :confidence_reason,
+        :model_version,
+        :insight,
+        CAST(:checklist AS jsonb),
+        CAST(:price_snapshot AS jsonb),
+        CAST(:target_range AS jsonb),
+        :upside_pct,
+        :why_now
+      )
+      ON CONFLICT (run_ts, symbol) DO UPDATE SET
+        screener_run_ts = EXCLUDED.screener_run_ts,
+        region = EXCLUDED.region,
+        user_id = EXCLUDED.user_id,
+        sources_used = EXCLUDED.sources_used,
+        thesis = EXCLUDED.thesis,
+        risks = EXCLUDED.risks,
+        view = EXCLUDED.view,
+        conviction = EXCLUDED.conviction,
+        notes = EXCLUDED.notes,
+        thesis_json = EXCLUDED.thesis_json,
+        evidence_ids = EXCLUDED.evidence_ids,
+        confidence = EXCLUDED.confidence,
+        confidence_reason = EXCLUDED.confidence_reason,
+        model_version = EXCLUDED.model_version,
+        insight = EXCLUDED.insight,
+        checklist_json = EXCLUDED.checklist_json,
+        price_snapshot = EXCLUDED.price_snapshot,
+        target_range = EXCLUDED.target_range,
+        upside_pct = EXCLUDED.upside_pct,
+        why_now = EXCLUDED.why_now
+    """
+
+    with get_engine().begin() as conn:
+        conn.execute(text(sql), payload)
+        # Analysis packet is a precomputed serving row for fast consumer retrieval.
+        # Keep this best-effort and non-blocking to preserve core research writes.
+        try:
+            conn.execute(
+                text(
+                    """
+                    INSERT INTO analyst_analysis_packets (
+                      packet_id, run_ts, screener_run_ts, symbol, user_id, region,
+                      view, conviction, score, thesis, risks, why_now,
+                      checklist_json, evidence_ids, price_snapshot, target_range, upside_pct, updated_at
+                    )
+                    VALUES (
+                      :packet_id, :run_ts, :srt, :sym, :user_id, :region,
+                      :view, :conviction, :score, :thesis, :risks, :why_now,
+                      CAST(:checklist AS jsonb), CAST(:eids AS jsonb), CAST(:price_snapshot AS jsonb),
+                      CAST(:target_range AS jsonb), :upside_pct, now()
+                    )
+                    ON CONFLICT (run_ts, symbol, user_id, region) DO UPDATE SET
+                      screener_run_ts = EXCLUDED.screener_run_ts,
+                      view = EXCLUDED.view,
+                      conviction = EXCLUDED.conviction,
+                      score = EXCLUDED.score,
+                      thesis = EXCLUDED.thesis,
+                      risks = EXCLUDED.risks,
+                      why_now = EXCLUDED.why_now,
+                      checklist_json = EXCLUDED.checklist_json,
+                      evidence_ids = EXCLUDED.evidence_ids,
+                      price_snapshot = EXCLUDED.price_snapshot,
+                      target_range = EXCLUDED.target_range,
+                      upside_pct = EXCLUDED.upside_pct,
+                      updated_at = now()
+                    """
+                ),
+                {
+                    "packet_id": uuid.uuid4().hex,
+                    "run_ts": run_ts,
+                    "srt": screener_run_ts,
+                    "sym": symbol,
+                    "user_id": user_id,
+                    "region": region or "us",
+                    "view": view,
+                    "conviction": int(conviction),
+                    "score": safe_float(score),
+                    "thesis": thesis_s,
+                    "risks": risks_s,
+                    "why_now": sanitize_pg_text(why_now) if why_now else None,
+                    "checklist": json.dumps(checklist_obj, ensure_ascii=True),
+                    "eids": json.dumps(eids_obj, ensure_ascii=True),
+                    "price_snapshot": json.dumps(json_safe(price_snapshot), ensure_ascii=True),
+                    "target_range": json.dumps(json_safe(target_range or {}), ensure_ascii=True),
+                    "upside_pct": safe_float(upside_pct),
+                },
+            )
+        except Exception:
+            pass
+
+
+def write_rankings(
+    *,
+    run_ts: datetime,
+    screener_run_ts: datetime,
+    region: str | None,
+    user_id: str | None,
+    rows: list[Any],
+    config_snapshot: dict[str, Any],
+    price_snapshot_map: dict[str, dict[str, Any] | None] | None,
+    target_range_map: dict[str, dict[str, Any] | None] | None,
+    upside_map: dict[str, float | None] | None,
+    why_now_map: dict[str, str | None] | None,
+    sources_used_default: str,
+    sanitize_pg_text: Callable[[str | None], str | None],
+    sanitize_obj: Callable[[Any], Any],
+    json_safe: Callable[[Any], Any],
+    safe_float: Callable[[Any], float | None],
+) -> None:
+    cfg_obj = sanitize_obj(json_safe(config_snapshot)) or {}
+    cfg_json = json.dumps(cfg_obj, ensure_ascii=True)
+
+    with get_engine().begin() as conn:
+        for idx, r in enumerate(rows, start=1):
+            checklist_obj = sanitize_obj(json_safe(r.checklist)) or {}
+            eids_obj = sanitize_obj(json_safe(r.evidence_ids)) or []
+
+            explanation_short = sanitize_pg_text((r.explanation_short or "")[:400]) or ""
+
+            payload: dict[str, Any] = {
+                "run_ts": run_ts,
+                "srt": screener_run_ts,
+                "sym": r.symbol,
+                "region": region,
+                "user_id": user_id,
+                "rank": int(idx),
+                "analyst_view": sanitize_pg_text(r.view) or r.view,
+                "conviction": int(r.conviction),
+                "analyst_score": float(r.score),
+                "explanation_short": explanation_short,
+                "eids": json.dumps(eids_obj, ensure_ascii=True),
+                "sources_used": sanitize_pg_text(r.sources_used or sources_used_default) or sources_used_default,
+                "cfg": cfg_json,
+                "checklist": json.dumps(checklist_obj, ensure_ascii=True),
+                "price_snapshot": json.dumps(json_safe((price_snapshot_map or {}).get(r.symbol)), ensure_ascii=True),
+                "target_range": json.dumps(json_safe((target_range_map or {}).get(r.symbol) or {}), ensure_ascii=True),
+                "upside_pct": safe_float((upside_map or {}).get(r.symbol)),
+                "why_now": sanitize_pg_text((why_now_map or {}).get(r.symbol)) if (why_now_map or {}).get(r.symbol) else None,
+            }
+
+            sql = """
+              INSERT INTO analyst_rankings (
+                run_ts,
+                screener_run_ts,
+                symbol,
+                region,
+                user_id,
+                rank,
+                analyst_view,
+                conviction,
+                analyst_score,
+                explanation_short,
+                evidence_ids,
+                sources_used,
+                config_snapshot,
+                checklist_json,
+                price_snapshot,
+                target_range,
+                upside_pct,
+                why_now
+              )
+              VALUES (
+                :run_ts,
+                :srt,
+                :sym,
+                :region,
+                :user_id,
+                :rank,
+                :analyst_view,
+                :conviction,
+                :analyst_score,
+                :explanation_short,
+                CAST(:eids AS jsonb),
+                :sources_used,
+                CAST(:cfg AS jsonb),
+                CAST(:checklist AS jsonb),
+                CAST(:price_snapshot AS jsonb),
+                CAST(:target_range AS jsonb),
+                :upside_pct,
+                :why_now
+              )
+              ON CONFLICT (run_ts, symbol) DO UPDATE SET
+                screener_run_ts = EXCLUDED.screener_run_ts,
+                region = EXCLUDED.region,
+                user_id = EXCLUDED.user_id,
+                rank = EXCLUDED.rank,
+                analyst_view = EXCLUDED.analyst_view,
+                conviction = EXCLUDED.conviction,
+                analyst_score = EXCLUDED.analyst_score,
+                explanation_short = EXCLUDED.explanation_short,
+                evidence_ids = EXCLUDED.evidence_ids,
+                sources_used = EXCLUDED.sources_used,
+                config_snapshot = EXCLUDED.config_snapshot,
+                checklist_json = EXCLUDED.checklist_json,
+                price_snapshot = EXCLUDED.price_snapshot,
+                target_range = EXCLUDED.target_range,
+                upside_pct = EXCLUDED.upside_pct,
+                why_now = EXCLUDED.why_now
+            """
+            conn.execute(text(sql), payload)

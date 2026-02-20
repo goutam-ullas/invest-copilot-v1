@@ -1,0 +1,42 @@
+# OS / Editor
+.DS_Store
+.idea/
+.vscode/
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.venv/
+venv/
+
+# Node / Next
+node_modules/
+apps/web/node_modules/
+apps/web/.next/
+apps/web/.turbo/
+apps/web/tsconfig.tsbuildinfo
+
+# Env / Secrets
+.env
+.env.*
+**/.env
+**/.env.*
+!.env.example
+!.env.sample
+
+# Logs / Temp
+*.log
+tmp/
+.tmp/
+
+# Local artifacts
+services/api/predeploy_*.json
+services/api/postdeploy_*.json
+
+# Local backups
+copies/

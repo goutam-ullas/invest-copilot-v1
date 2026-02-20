@@ -1,0 +1,173 @@
+from __future__ import annotations
+
+import re
+from typing import Any, Callable
+
+
+def _normalize_excerpt_sentence_chunks(text: str) -> list[str]:
+    if not text:
+        return []
+    flat = re.sub(r"\s+", " ", str(text)).strip()
+    if not flat:
+        return []
+    chunks = re.split(r"(?<=[.!?])\s+", flat)
+    out: list[str] = []
+    for raw in chunks:
+        s = raw.strip(" \t\r\n-")
+        if not s:
+            continue
+        words = s.split()
+        if len(words) < 8:
+            continue
+        if len(words) > 25:
+            s = " ".join(words[:25]).rstrip(",;:") + "..."
+        out.append(s)
+        if len(out) >= 12:
+            break
+    return out
+
+
+def _fallback_quotes_from_evidence(
+    evidence: list[dict[str, Any]],
+    *,
+    max_quotes: int = 2,
+) -> list[dict[str, Any]]:
+    quotes: list[dict[str, Any]] = []
+    for doc in evidence:
+        doc_id = doc.get("id")
+        excerpt = str(doc.get("content") or "")
+        doc_type = str(doc.get("doc_type") or "").strip() or "filing"
+        for sentence in _normalize_excerpt_sentence_chunks(excerpt):
+            quotes.append(
+                {
+                    "doc_id": doc_id,
+                    "quote": sentence,
+                    "why_it_matters": f"Direct excerpt from {doc_type} supporting the current thesis/risk framing.",
+                }
+            )
+            break
+        if len(quotes) >= max_quotes:
+            break
+    return quotes
+
+
+def analyze_narrative_and_facts(
+    *,
+    llm_out: dict[str, Any] | Any,
+    screener_score: float | None,
+    evidence: list[dict[str, Any]],
+    facts_out: dict[str, Any] | Any,
+    sources_used_base: str,
+    valuation_gap_label: str,
+    checklist: dict[str, Any],
+    heuristic_fallback: Callable[[float, int], tuple[float, int, str, str]],
+    merge_signals: Callable[[dict[str, Any], dict[str, Any]], dict[str, Any]],
+    score_from_signals: Callable[..., tuple[float, float, str]],
+    build_rank_reason: Callable[..., str],
+    filter_quotes: Callable[[list[Any]], list[Any]],
+    json_safe: Callable[[Any], Any],
+) -> dict[str, Any]:
+    merged_signals: dict[str, Any] = {}
+    catalysts: list[str] = []
+
+    if not isinstance(llm_out, dict) or llm_out.get("_disabled") or llm_out.get("_error"):
+        base = screener_score or 0.0
+        score, conviction, view, explanation_short = heuristic_fallback(base, len(evidence))
+        thesis = "- Fallback analysis (LLM unavailable).\n- Use filings evidence list to manually review."
+        risks = "- LLM unavailable; thesis is not evidence-grounded."
+        fallback_quotes = _fallback_quotes_from_evidence(evidence, max_quotes=2)
+        checklist.update(
+            {
+                "llm_used": False,
+                "llm_error": llm_out.get("_error") if isinstance(llm_out, dict) else None,
+                "facts": json_safe(facts_out.get("facts")) if isinstance(facts_out, dict) else None,
+                "facts_availability": json_safe(facts_out.get("availability")) if isinstance(facts_out, dict) else None,
+                "quotes": json_safe(filter_quotes(fallback_quotes)),
+            }
+        )
+
+        f_signals = (facts_out.get("signals") or {}) if isinstance(facts_out, dict) else {}
+        merged = merge_signals({}, f_signals)
+        merged_signals = merged
+        if isinstance(merged.get("revenue_trend"), dict) or isinstance(merged.get("profitability_fcf"), dict):
+            score2, conviction2_f, view2 = score_from_signals(merged, red_flags=None)
+            score = score2
+            conviction = int(round(max(float(conviction), float(conviction2_f))))
+            view = view2
+            explanation_short = f"{view}: deterministic signals from company_facts (LLM unavailable)."
+
+        sources_used = sources_used_base
+    else:
+        llm_signals = llm_out.get("signals") or {}
+        red_flags = llm_out.get("red_flags") or []
+        quotes = filter_quotes(llm_out.get("quotes") or [])
+        if not quotes:
+            quotes = filter_quotes(_fallback_quotes_from_evidence(evidence, max_quotes=2))
+
+        facts_signals = (facts_out.get("signals") or {}) if isinstance(facts_out, dict) else {}
+        merged_signals = merge_signals(llm_signals, facts_signals)
+
+        score, conviction_f, view = score_from_signals(merged_signals, red_flags)
+        conviction = int(round(conviction_f))
+
+        summary = (llm_out.get("summary") or "").strip()
+        thesis_bullets = llm_out.get("thesis_bullets") or []
+        risk_bullets = llm_out.get("risk_bullets") or []
+
+        thesis_lines = []
+        if summary:
+            thesis_lines.append(summary)
+        if isinstance(thesis_bullets, list):
+            for b in thesis_bullets[:3]:
+                if isinstance(b, str) and b.strip():
+                    thesis_lines.append(f"- {b.strip()}")
+
+        risks_lines = []
+        if isinstance(risk_bullets, list):
+            for b in risk_bullets[:3]:
+                if isinstance(b, str) and b.strip():
+                    risks_lines.append(f"- {b.strip()}")
+        if isinstance(red_flags, list) and red_flags:
+            rf_clean = []
+            for x in red_flags:
+                if isinstance(x, str) and x.strip():
+                    rf_clean.append(x.strip())
+            rf_clean = list(dict.fromkeys(rf_clean))[:3]
+            if rf_clean:
+                risks_lines.append("- Red flags: " + "; ".join(rf_clean))
+
+        if not summary:
+            summary = f"{view}: {build_rank_reason(merged_signals, valuation_gap_label, None)}."
+        thesis = "\n".join(thesis_lines).strip() or f"- {summary}"
+        risks = "\n".join(risks_lines).strip() or "- Key thesis risks were not explicitly extracted; treat conviction as provisional."
+
+        checklist.update(
+            {
+                "llm_used": True,
+                "signals_llm": json_safe(llm_signals),
+                "signals_facts": json_safe(facts_signals),
+                "signals_merged": json_safe(merged_signals),
+                "facts": json_safe(facts_out.get("facts")) if isinstance(facts_out, dict) else None,
+                "facts_availability": json_safe(facts_out.get("availability")) if isinstance(facts_out, dict) else None,
+                "red_flags": json_safe(red_flags),
+                "catalysts": json_safe(llm_out.get("catalysts") or []),
+                "quotes": json_safe(quotes),
+            }
+        )
+
+        catalysts = llm_out.get("catalysts") or []
+
+        explanation_short = (summary or f"{view} based on narrative evidence + facts.").strip()
+        if len(explanation_short) > 380:
+            explanation_short = explanation_short[:380] + "…"
+
+        sources_used = sources_used_base + "+llm"
+
+    return {
+        "merged_signals": merged_signals,
+        "catalysts": catalysts,
+        "thesis": thesis,
+        "risks": risks,
+        "sources_used": sources_used,
+        "explanation_short": explanation_short,
+    }

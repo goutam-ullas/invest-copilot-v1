@@ -1,0 +1,656 @@
+// apps/web/src/lib/client.ts
+import type {
+  AdvisorResponse,
+  ScreenerLatestResponse,
+  EngineRunResponse,
+  PortfolioMetricsResponse,
+  ScreenerConfigResponse,
+  ScreenerConfig,
+  ScreenerLatestMetaResponse,
+  SetScreenerResponse,
+  DocLoaderLatestMetaResponse,
+  DocLoaderConfig,
+  DocCoverageResponse,
+  AnalystLatestResponse,
+  AnalystLatestMetaResponse,
+  AnalystLatestBundleResponse,
+  AnalystRunIdeasResponse,
+  AnalystPipelineResponse,
+  AnalystResearchResponse,
+  AnalystConfigResponse,
+  AnalystConfig,
+  IdeasTodayResponse,
+} from "@/lib/types";
+import { supabase } from "@/lib/supabase";
+
+const API_BASE = "/api";
+const FETCH_TIMEOUT_MS = 20_000;
+const SESSION_TIMEOUT_MS = 4_000;
+
+async function getSessionWithTimeout(timeoutMs = SESSION_TIMEOUT_MS): Promise<any | null> {
+  try {
+    const result = await Promise.race([
+      supabase.auth.getSession(),
+      new Promise<any>((resolve) => {
+        setTimeout(() => resolve({ data: { session: null } }), timeoutMs);
+      }),
+    ]);
+    return result?.data?.session ?? null;
+  } catch {
+    return null;
+  }
+}
+
+async function fetchWithTimeout(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+  try {
+    return await fetch(input, { ...init, signal: controller.signal });
+  } catch (e: any) {
+    if (e?.name === "AbortError") {
+      throw new Error(`Request timeout after ${Math.round(FETCH_TIMEOUT_MS / 1000)}s`);
+    }
+    throw e;
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
+async function authHeaders(): Promise<Record<string, string>> {
+  try {
+    const session = await getSessionWithTimeout();
+    const token = session?.access_token;
+    if (!token) return {};
+    return { Authorization: `Bearer ${token}` };
+  } catch {
+    return {};
+  }
+}
+
+function normalizeHeaders(headers?: HeadersInit): Record<string, string> {
+  if (!headers) return {};
+  if (headers instanceof Headers) {
+    const out: Record<string, string> = {};
+    headers.forEach((v, k) => {
+      out[k] = v;
+    });
+    return out;
+  }
+  if (Array.isArray(headers)) {
+    const out: Record<string, string> = {};
+    for (const [k, v] of headers) out[k] = String(v);
+    return out;
+  }
+  return Object.fromEntries(
+    Object.entries(headers).map(([k, v]) => [k, String(v)])
+  );
+}
+
+export const apiJson = {
+  baseUrl: API_BASE,
+};
+
+export type SymbolLookupResponse = {
+  count: number;
+  results: Array<{ symbol: string; name?: string | null; source?: string | null }>;
+};
+
+export type AnalystAgentSession = {
+  session_id: string;
+  user_id?: string;
+  region?: string;
+  status?: string;
+  objective?: string;
+  strategy_note?: string | null;
+  risk_profile?: string | null;
+  latest_artifact_id?: string | null;
+  conversation?: Array<{ role?: string; content?: string; ts?: string }>;
+  created_at?: string;
+  updated_at?: string;
+};
+
+export type AnalystAgentArtifact = {
+  artifact_id: string;
+  session_id: string;
+  user_id?: string;
+  region?: string;
+  version?: number;
+  status?: string;
+  summary?: string | null;
+  plan?: Record<string, any>;
+  validation?: Record<string, any>;
+  code_text?: string;
+  created_at?: string;
+  updated_at?: string;
+};
+
+async function fetchJson<T>(path: string, init?: RequestInit): Promise<T> {
+  const auth = await authHeaders();
+  const mergedHeaders: HeadersInit = {
+    ...normalizeHeaders(init?.headers),
+    ...auth,
+  };
+  const res = await fetchWithTimeout(`${API_BASE}${path}`, {
+    ...init,
+    headers: mergedHeaders,
+    cache: "no-store",
+  });
+
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(`${res.status} ${res.statusText} - ${text}`);
+  }
+
+  return (await res.json()) as T;
+}
+
+async function fetchJsonNoAuth<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetchWithTimeout(`${API_BASE}${path}`, {
+    ...init,
+    headers: normalizeHeaders(init?.headers),
+    cache: "no-store",
+  });
+
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(`${res.status} ${res.statusText} - ${text}`);
+  }
+
+  return (await res.json()) as T;
+}
+
+export async function health() {
+  return fetchJson<{ ok: boolean }>("/health");
+}
+
+/* Screener */
+export async function screenerLatest(limit = 20, region?: string | null) {
+  const qs = region ? `&region=${encodeURIComponent(region)}` : "";
+  return fetchJson<ScreenerLatestResponse>(`/engines/screener/latest?limit=${limit}${qs}`);
+}
+
+export async function symbolLookup(q: string, region?: string | null, limit = 8) {
+  const qs = new URLSearchParams();
+  qs.set("q", q);
+  qs.set("limit", String(limit));
+  if (region) qs.set("region", region);
+  return fetchJson<SymbolLookupResponse>(`/engines/symbol-lookup?${qs.toString()}`);
+}
+
+export async function screenerLatestMeta(region?: string | null) {
+  const qs = region ? `?region=${encodeURIComponent(region)}` : "";
+  return fetchJson<ScreenerLatestMetaResponse>(`/engines/screener/latest-meta${qs}`);
+}
+
+export async function getScreenerConfig() {
+  return fetchJson<ScreenerConfigResponse>("/engines/screener/config");
+}
+
+export async function updateScreenerConfig(config: ScreenerConfig) {
+  return fetchJson<{ ok: boolean; message?: string; config: ScreenerConfig }>(
+    "/engines/screener/config",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(config),
+    }
+  );
+}
+
+export async function runScreener(
+  mode?: string | null,
+  region?: string | null
+): Promise<EngineRunResponse> {
+  const qs = new URLSearchParams();
+  if (mode) qs.set("mode", mode);
+  if (region) qs.set("region", region);
+  const suffix = qs.toString() ? `?${qs.toString()}` : "";
+  return fetchJson<EngineRunResponse>(`/engines/screener/run${suffix}`, { method: "POST" });
+}
+
+export async function runDiscovery(region?: string | null): Promise<EngineRunResponse> {
+  const qs = region ? `?region=${encodeURIComponent(region)}` : "";
+  return fetchJson<EngineRunResponse>(`/engines/discovery/run${qs}`, { method: "POST" });
+}
+
+/* Doc Loader */
+export async function runDocLoader(
+  limit?: number | null,
+  region?: string | null,
+  targetRunTs?: string | null,
+  mode: "all" | "missing_only" | "as_is" = "all"
+): Promise<EngineRunResponse> {
+  const qs = region ? `?region=${encodeURIComponent(region)}` : "";
+  return fetchJson<EngineRunResponse>(`/engines/doc-loader/run${qs}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ limit: limit ?? null, target_run_ts: targetRunTs ?? null, mode }),
+  });
+}
+
+export async function docLoaderLatestMeta() {
+  return fetchJson<DocLoaderLatestMetaResponse>("/engines/doc-loader/latest-meta");
+}
+
+export async function getDocLoaderConfig() {
+  return fetchJson<DocLoaderConfig>("/engines/doc-loader/config");
+}
+
+export async function updateDocLoaderConfig(enabled: boolean) {
+  return fetchJson<{ ok: boolean; config: DocLoaderConfig }>("/engines/doc-loader/config", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ enabled }),
+  });
+}
+
+export async function docLoaderCoverage(limit = 50, region?: string | null) {
+  const qs = region ? `&region=${encodeURIComponent(region)}` : "";
+  return fetchJson<DocCoverageResponse>(`/engines/doc-loader/coverage?limit=${limit}${qs}`);
+}
+
+/* Analyst */
+export async function runAnalyst(topN: number | null = null, region?: string | null) {
+  const qs = region ? `?region=${encodeURIComponent(region)}` : "";
+  return fetchJson<{ ok: boolean; run_ts?: string; ranked?: number; [k: string]: any }>(
+    `/engines/analyst/run${qs}`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ top_n: topN }),
+    }
+  );
+}
+
+export async function runAnalystWithIdeas(
+  topN: number | null = null,
+  ideasLimit: number | null = 10,
+  region?: string | null
+) {
+  const qs = region ? `?region=${encodeURIComponent(region)}` : "";
+  return fetchJson<AnalystRunIdeasResponse>(`/engines/analyst/run-with-ideas${qs}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ top_n: topN, ideas_limit: ideasLimit }),
+  });
+}
+
+export async function runAnalystPipeline(
+  payload: {
+    topN?: number | null;
+    ideasLimit?: number | null;
+    docLimit?: number | null;
+    targetRunTs?: string | null;
+  } = {},
+  region?: string | null
+) {
+  const qs = region ? `?region=${encodeURIComponent(region)}` : "";
+  return fetchJson<AnalystPipelineResponse>(`/engines/analyst/run-pipeline${qs}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      top_n: payload.topN ?? null,
+      ideas_limit: payload.ideasLimit ?? null,
+      doc_limit: payload.docLimit ?? null,
+      target_run_ts: payload.targetRunTs ?? null,
+    }),
+  });
+}
+
+export async function analystLatest(limit = 20, region?: string | null) {
+  const qs = region ? `&region=${encodeURIComponent(region)}` : "";
+  return fetchJson<AnalystLatestResponse>(`/engines/analyst/latest?limit=${limit}${qs}`);
+}
+
+export async function analystLatestMeta(region?: string | null) {
+  const qs = region ? `?region=${encodeURIComponent(region)}` : "";
+  return fetchJson<AnalystLatestMetaResponse>(`/engines/analyst/latest-meta${qs}`);
+}
+
+export async function analystLatestBundle(
+  limit = 20,
+  ideasLimit = 10,
+  region?: string | null
+) {
+  const qs = new URLSearchParams();
+  qs.set("limit", String(limit));
+  qs.set("ideas_limit", String(ideasLimit));
+  if (region) qs.set("region", region);
+  const suffix = qs.toString() ? `?${qs.toString()}` : "";
+  return fetchJson<AnalystLatestBundleResponse>(`/engines/analyst/latest-bundle${suffix}`);
+}
+
+export async function analystResearch(symbol: string, region?: string | null) {
+  const qs = region ? `&region=${encodeURIComponent(region)}` : "";
+  return fetchJson<AnalystResearchResponse>(
+    `/engines/analyst/research?symbol=${encodeURIComponent(symbol)}${qs}`
+  );
+}
+
+export async function ideasToday(limit = 10, region?: string | null) {
+  const qs = new URLSearchParams();
+  qs.set("limit", String(limit));
+  if (region) qs.set("region", region);
+  const suffix = qs.toString() ? `?${qs.toString()}` : "";
+  return fetchJson<IdeasTodayResponse>(`/engines/ideas/today${suffix}`);
+}
+
+export async function analystChanges(limit = 10, region?: string | null) {
+  const qs = new URLSearchParams();
+  qs.set("limit", String(limit));
+  if (region) qs.set("region", region);
+  const suffix = qs.toString() ? `?${qs.toString()}` : "";
+  return fetchJson<{ run_ts: string | null; previous_run_ts: string | null; changes: any[] }>(`/engines/analyst/changes${suffix}`);
+}
+
+export async function getAnalystConfig() {
+  return fetchJson<AnalystConfigResponse>("/engines/analyst/config");
+}
+
+export async function updateAnalystConfig(config: Partial<AnalystConfig>) {
+  return fetchJson<{ ok: boolean; config: AnalystConfig }>("/engines/analyst/config", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(config),
+  });
+}
+
+/* Advisor */
+export async function advisorAsk(question: string, sessionId?: string | null) {
+  return fetchJson<AdvisorResponse>("/advisor/ask", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ question, session_id: sessionId ?? null }),
+  });
+}
+
+// Advisor sets screener config (stateful)
+export async function advisorSetScreener(prompt: string) {
+  return fetchJson<SetScreenerResponse>("/advisor/set-screener", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ prompt }),
+  });
+}
+
+/* Consumer Analyst Agent (user-scoped) */
+export async function createAnalystAgentSession(payload: {
+  objective: string;
+  strategyNote?: string | null;
+  riskProfile?: string | null;
+  region?: string | null;
+}) {
+  return fetchJson<{ ok: boolean; session: AnalystAgentSession; artifact: AnalystAgentArtifact }>(
+    "/engines/analyst-agent/session",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        objective: payload.objective,
+        strategy_note: payload.strategyNote ?? null,
+        risk_profile: payload.riskProfile ?? null,
+        region: payload.region ?? null,
+      }),
+    }
+  );
+}
+
+export async function postAnalystAgentMessage(sessionId: string, message: string) {
+  return fetchJson<{ ok: boolean; session: AnalystAgentSession }>(
+    `/engines/analyst-agent/session/${encodeURIComponent(sessionId)}/message`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message }),
+    }
+  );
+}
+
+export async function generateAnalystAgentArtifact(
+  sessionId: string,
+  payload: { forceNewVersion?: boolean; useLlm?: boolean } = {}
+) {
+  return fetchJson<{ ok: boolean; artifact: AnalystAgentArtifact }>(
+    `/engines/analyst-agent/session/${encodeURIComponent(sessionId)}/artifact`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        force_new_version: !!payload.forceNewVersion,
+        use_llm: payload.useLlm !== false,
+      }),
+    }
+  );
+}
+
+export async function runAnalystAgent(
+  sessionId: string,
+  payload: { artifactId?: string | null; region?: string | null } = {}
+) {
+  return fetchJson<{ ok: boolean; message: string; run_id: string; run_status: string; session_id: string; artifact_id?: string | null }>(
+    `/engines/analyst-agent/session/${encodeURIComponent(sessionId)}/run`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        artifact_id: payload.artifactId ?? null,
+        region: payload.region ?? null,
+      }),
+    }
+  );
+}
+
+/* Portfolio */
+export async function portfolioMetrics(window: PortfolioMetricsResponse["window"] = "year") {
+  return fetchJson<PortfolioMetricsResponse>(`/portfolio/metrics?window=${window}`);
+}
+
+export async function listRuns(limit = 25) {
+  return fetchJson<{ count: number; results: any[] }>(`/engines/runs?limit=${limit}`);
+}
+
+export async function opsSummary(region?: string | null) {
+  const qs = region ? `?region=${encodeURIComponent(region)}` : "";
+  return fetchJson<any>(`/engines/ops/summary${qs}`);
+}
+
+// Ops-only service-scope APIs (no Supabase bearer token)
+export async function opsHealth() {
+  return fetchJsonNoAuth<{ ok: boolean }>("/health");
+}
+
+export async function opsListRuns(limit = 25) {
+  return fetchJsonNoAuth<{ count: number; results: any[] }>(`/engines/runs?limit=${limit}`);
+}
+
+export async function opsSummaryService(region?: string | null) {
+  const qs = region ? `?region=${encodeURIComponent(region)}` : "";
+  return fetchJsonNoAuth<any>(`/engines/ops/summary${qs}`);
+}
+
+export async function opsRunDiscovery(region?: string | null): Promise<EngineRunResponse> {
+  const qs = region ? `?region=${encodeURIComponent(region)}` : "";
+  return fetchJsonNoAuth<EngineRunResponse>(`/engines/discovery/run${qs}`, { method: "POST" });
+}
+
+export async function opsRunScreener(
+  mode?: string | null,
+  region?: string | null
+): Promise<EngineRunResponse> {
+  const qs = new URLSearchParams();
+  if (mode) qs.set("mode", mode);
+  if (region) qs.set("region", region);
+  const suffix = qs.toString() ? `?${qs.toString()}` : "";
+  return fetchJsonNoAuth<EngineRunResponse>(`/engines/ops/screener/run${suffix}`, { method: "POST" });
+}
+
+export async function opsScreenerLatestMeta(region?: string | null) {
+  const qs = region ? `?region=${encodeURIComponent(region)}` : "";
+  return fetchJsonNoAuth<ScreenerLatestMetaResponse>(`/engines/ops/screener/latest-meta${qs}`);
+}
+
+export async function opsRunDocLoader(
+  limit?: number | null,
+  region?: string | null,
+  targetRunTs?: string | null,
+  mode: "all" | "missing_only" | "as_is" = "all"
+): Promise<EngineRunResponse> {
+  const qs = region ? `?region=${encodeURIComponent(region)}` : "";
+  return fetchJsonNoAuth<EngineRunResponse>(`/engines/doc-loader/run${qs}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ limit: limit ?? null, target_run_ts: targetRunTs ?? null, mode }),
+  });
+}
+
+export async function opsBackfillEmbeddings(
+  batch?: number | null,
+  targetRunTs?: string | null
+) {
+  return fetchJsonNoAuth<{ ok: boolean; message?: string; batch?: number | null; target_run_ts?: string | null }>(
+    "/engines/doc-loader/backfill-embeddings",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ batch: batch ?? null, target_run_ts: targetRunTs ?? null }),
+    }
+  );
+}
+
+export async function opsGetDocLoaderConfig() {
+  return fetchJsonNoAuth<DocLoaderConfig>("/engines/doc-loader/config");
+}
+
+export async function opsUpdateDocLoaderConfig(enabled: boolean) {
+  return fetchJsonNoAuth<{ ok: boolean; config: DocLoaderConfig }>("/engines/doc-loader/config", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ enabled }),
+  });
+}
+
+export async function opsRunAnalystPipeline(
+  payload: {
+    topN?: number | null;
+    ideasLimit?: number | null;
+    docLimit?: number | null;
+    targetRunTs?: string | null;
+  } = {},
+  region?: string | null
+) {
+  const qs = region ? `?region=${encodeURIComponent(region)}` : "";
+  return fetchJsonNoAuth<AnalystPipelineResponse>(`/engines/ops/analyst/run-pipeline${qs}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      top_n: payload.topN ?? null,
+      ideas_limit: payload.ideasLimit ?? null,
+      doc_limit: payload.docLimit ?? null,
+      target_run_ts: payload.targetRunTs ?? null,
+    }),
+  });
+}
+
+export async function opsGetConfig() {
+  return fetchJsonNoAuth<{ config: any }>("/engines/ops/config");
+}
+
+export async function opsUpdateConfig(patch: Record<string, number | null>) {
+  return fetchJsonNoAuth<{ ok: boolean; config: any }>("/engines/ops/config", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(patch),
+  });
+}
+
+export async function opsRetryRun(runId: string) {
+  return fetchJsonNoAuth<{ ok: boolean; message: string; retry_of: string; run_id: string; run_status: string; job_name: string }>(
+    `/engines/ops/runs/${encodeURIComponent(runId)}/retry`,
+    { method: "POST" }
+  );
+}
+
+/* Ops Analyst Agent */
+export async function opsCreateAnalystAgentSession(payload: {
+  objective: string;
+  strategyNote?: string | null;
+  riskProfile?: string | null;
+  region?: string | null;
+}) {
+  return fetchJsonNoAuth<{ ok: boolean; session: AnalystAgentSession; artifact: AnalystAgentArtifact }>(
+    "/engines/ops/analyst-agent/session",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        objective: payload.objective,
+        strategy_note: payload.strategyNote ?? null,
+        risk_profile: payload.riskProfile ?? null,
+        region: payload.region ?? null,
+      }),
+    }
+  );
+}
+
+export async function opsGetAnalystAgentSession(sessionId: string) {
+  return fetchJsonNoAuth<{ session: AnalystAgentSession }>(
+    `/engines/ops/analyst-agent/session/${encodeURIComponent(sessionId)}`
+  );
+}
+
+export async function opsPostAnalystAgentMessage(sessionId: string, message: string) {
+  return fetchJsonNoAuth<{ ok: boolean; session: AnalystAgentSession }>(
+    `/engines/ops/analyst-agent/session/${encodeURIComponent(sessionId)}/message`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message }),
+    }
+  );
+}
+
+export async function opsGenerateAnalystAgentArtifact(
+  sessionId: string,
+  payload: { forceNewVersion?: boolean; useLlm?: boolean } = {}
+) {
+  return fetchJsonNoAuth<{ ok: boolean; artifact: AnalystAgentArtifact }>(
+    `/engines/ops/analyst-agent/session/${encodeURIComponent(sessionId)}/artifact`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        force_new_version: !!payload.forceNewVersion,
+        use_llm: payload.useLlm !== false,
+      }),
+    }
+  );
+}
+
+export async function opsListAnalystAgentArtifacts(sessionId: string, limit = 20) {
+  return fetchJsonNoAuth<{ count: number; results: AnalystAgentArtifact[] }>(
+    `/engines/ops/analyst-agent/session/${encodeURIComponent(sessionId)}/artifacts?limit=${limit}`
+  );
+}
+
+export async function opsGetAnalystAgentArtifact(artifactId: string) {
+  return fetchJsonNoAuth<{ artifact: AnalystAgentArtifact }>(
+    `/engines/ops/analyst-agent/artifacts/${encodeURIComponent(artifactId)}`
+  );
+}
+
+export async function opsRunAnalystAgent(
+  sessionId: string,
+  payload: { artifactId?: string | null; region?: string | null } = {}
+) {
+  return fetchJsonNoAuth<{ ok: boolean; message: string; run_id: string; run_status: string; session_id: string; artifact_id?: string | null }>(
+    `/engines/ops/analyst-agent/session/${encodeURIComponent(sessionId)}/run`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        artifact_id: payload.artifactId ?? null,
+        region: payload.region ?? null,
+      }),
+    }
+  );
+}

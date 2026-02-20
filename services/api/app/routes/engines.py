@@ -1,0 +1,3622 @@
+# app/routes/engines.py
+import os
+
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Depends, Query
+from pydantic import BaseModel, Field
+from sqlalchemy import text
+from typing import Optional, Any, Literal
+from datetime import datetime, timezone
+
+from ..core.auth import require_api_key
+from ..core.config import settings
+from ..core.ops_control import get_ops_control_config, set_ops_control_config
+from ..core.user_scope import get_request_user_id, normalize_user_id
+from ..db import get_engine
+from ..utils.serialize import serialize_row
+from ..data import market_data
+
+from ..engines.screener import (
+    discovery_task,
+    run_hybrid_screener_configurable,
+    set_active_config_db,
+    get_active_config_db,
+)
+
+from ..engines.docloader import (
+    run_doc_loader_latest,
+    run_doc_loader_bulk_facts_baseline,
+    get_docloader_latest_meta,
+    get_docloader_bulk_facts_latest_meta,
+    get_doc_coverage_top_screener,
+    backfill_doc_embeddings,
+    get_doc_ingestion_enabled,
+    set_doc_ingestion_enabled,
+)
+from ..engines.backfill import (
+    capture_ops_baseline,
+    get_latest_ops_baseline,
+    compute_doc_ingestion_status,
+    run_doc_object_store_backfill,
+    get_doc_object_store_backfill_latest_meta,
+    run_analysis_packets_backfill,
+    get_packets_backfill_latest_meta,
+    run_market_price_sync,
+    get_market_price_sync_latest_meta,
+)
+
+from ..workers.durable_jobs import queue
+
+from ..engines.analyst import (
+    run_analyst_latest,
+    get_latest_rankings,
+    get_latest_meta as get_analyst_latest_meta,
+    get_research as get_analyst_research,
+    get_ideas_today,
+    get_latest_changes as get_analyst_changes,
+    DISCLOSURE_TEXT,
+    get_analyst_config_db,
+    set_analyst_config_db,
+)
+from ..engines.analyst_deep_dive import (
+    run_analyst_deep_dive,
+    get_latest_deep_insight,
+    list_latest_deep_insights,
+)
+from ..engines.shared_analyst_agents import (
+    run_shared_analyst_refresh,
+    run_shared_deep_dive_tool,
+    run_shared_quality_eval_tool,
+)
+from ..engines.industry_analyst import (
+    run_industry_analyst_latest,
+    get_latest_industry_analyst_meta,
+    list_latest_industry_insights,
+)
+from ..engines.shared_data_agent import run_shared_data_refresh
+from ..engines.quality_eval import (
+    run_quality_eval,
+    get_latest_quality_eval,
+)
+from ..engines.analyst_agent import (
+    append_agent_message,
+    create_agent_session,
+    generate_agent_artifact,
+    get_agent_artifact,
+    get_agent_session,
+    list_agent_artifacts,
+    run_agent_artifact,
+)
+from ..engines.analyst_modules import profile_store as analyst_profile_store
+from ..engines.shared_research_orchestrator import (
+    run_shared_research_refresh,
+    get_latest_shared_research_meta,
+)
+from ..engines.user_strategy_agent import (
+    plan_user_strategy,
+    get_user_strategy,
+)
+from ..engines.user_analyst_orchestrator import (
+    run_user_analyst,
+    get_latest_user_analyst_meta,
+    get_latest_user_recommendations,
+)
+from ..engines.recommendation_gate import (
+    run_recommendation_gate,
+    get_latest_gate_audit,
+)
+from ..engines.portfolio_constructor import (
+    construct_portfolio,
+    get_latest_portfolio_proposal,
+)
+from ..engines.rebalance_worker import (
+    plan_rebalance,
+    get_latest_rebalance_plan,
+)
+from ..engines.eval_recommendation import (
+    run_recommendation_eval,
+    get_latest_recommendation_eval,
+)
+from ..engines.eval_calibration import (
+    run_calibration_eval,
+    get_latest_calibration_eval,
+)
+from ..engines.source_registry import (
+    get_external_data_sources_report,
+    sync_source_quality_registry,
+)
+from ..engines.phase1_sources import (
+    run_phase1_sources_refresh,
+    list_latest_phase1_snapshots,
+)
+from ..engines.production_validation import (
+    run_production_validation,
+    get_latest_production_validation,
+)
+
+
+def _table_has_column(table: str, column: str) -> bool:
+    engine = get_engine()
+    with engine.connect() as conn:
+        row = conn.execute(
+            text(
+                """
+                SELECT 1
+                FROM information_schema.columns
+                WHERE table_schema='public'
+                  AND table_name=:t
+                  AND column_name=:c
+                LIMIT 1
+                """
+            ),
+            {"t": table, "c": column},
+        ).first()
+    return bool(row)
+
+
+def _discovery_region_filter_sql(region: str | None) -> str:
+    has_country = _table_has_column("screen_universe", "country")
+    r = (region or "us").strip().lower()
+    if r == "india":
+        if has_country:
+            return "AND (UPPER(COALESCE(country, '')) = 'INDIA' OR UPPER(symbol) LIKE '%.NS')"
+        return "AND UPPER(symbol) LIKE '%.NS'"
+    if has_country:
+        return (
+            "AND (UPPER(COALESCE(country, '')) = 'UNITED STATES' "
+            "OR ((country IS NULL OR country = '') AND UPPER(symbol) NOT LIKE '%.NS'))"
+        )
+    return "AND UPPER(symbol) NOT LIKE '%.NS'"
+
+
+def _latest_discovery_meta(region: str | None = None) -> dict[str, Any]:
+    has_run_ts = _table_has_column("screen_universe", "run_ts")
+    if not has_run_ts:
+        return {"run_ts": None, "status": "missing", "symbols": 0, "region": region or "us"}
+
+    region_filter = _discovery_region_filter_sql(region)
+    with get_engine().connect() as conn:
+        row = conn.execute(
+            text(
+                f"""
+                SELECT MAX(run_ts) AS run_ts
+                FROM screen_universe
+                WHERE symbol IS NOT NULL AND symbol <> ''
+                {region_filter}
+                """
+            )
+        ).mappings().first()
+
+        run_ts = row.get("run_ts") if row else None
+        if not run_ts:
+            return {"run_ts": None, "status": "missing", "symbols": 0, "region": region or "us"}
+
+        c_row = conn.execute(
+            text(
+                f"""
+                SELECT COUNT(DISTINCT symbol) AS symbols
+                FROM screen_universe
+                WHERE run_ts = :rt
+                  AND symbol IS NOT NULL AND symbol <> ''
+                  {region_filter}
+                """
+            ),
+            {"rt": run_ts},
+        ).mappings().first()
+
+    symbols = int((c_row or {}).get("symbols") or 0)
+    return {"run_ts": run_ts, "status": "complete", "symbols": symbols, "region": region or "us"}
+
+
+router = APIRouter(prefix="/engines", tags=["engines"], dependencies=[Depends(require_api_key)])
+
+
+def _universe_table_for_region(region: str | None) -> str:
+    r = (region or "us").strip().lower()
+    if r == "india":
+        return settings.UNIVERSE_INDIA_TABLE
+    return settings.UNIVERSE_US_TABLE
+
+
+def _ops_user_id() -> str:
+    # Ops panel controls shared/service scope only (API key protected).
+    return normalize_user_id(settings.DEFAULT_USER_ID)
+
+
+def _latest_running_run_for(job_name: str) -> dict[str, Any] | None:
+    with get_engine().connect() as conn:
+        row = conn.execute(
+            text(
+                """
+                SELECT run_id, job_name, status, started_at, updated_at, payload_json, last_error
+                FROM engine_run_state
+                WHERE job_name = :job_name
+                  AND status = 'running'
+                ORDER BY COALESCE(started_at, updated_at) DESC
+                LIMIT 1
+                """
+            ),
+            {"job_name": job_name},
+        ).mappings().first()
+    return dict(row) if row else None
+
+
+def _latest_running_screener_run(*, region: str | None, user_id: str | None) -> dict[str, Any] | None:
+    has_region = _table_has_column("screener_runs", "region")
+    has_user = _table_has_column("screener_runs", "user_id")
+    where = ["status = 'running'"]
+    params: dict[str, Any] = {}
+    if has_region and region:
+        where.append("region = :region")
+        params["region"] = (region or "us").strip().lower()
+    if has_user and user_id:
+        where.append("user_id = :user_id")
+        params["user_id"] = normalize_user_id(user_id)
+
+    sql = (
+        "SELECT run_ts, status, error, started_at, completed_at, rows_written, top_symbol"
+        " FROM screener_runs"
+        f" WHERE {' AND '.join(where)}"
+        " ORDER BY started_at DESC NULLS LAST, run_ts DESC"
+        " LIMIT 1"
+    )
+    try:
+        with get_engine().connect() as conn:
+            row = conn.execute(text(sql), params).mappings().first()
+    except Exception:
+        return None
+    return dict(row) if row else None
+
+
+def _parse_ts(ts: Any) -> datetime | None:
+    if not ts:
+        return None
+    if isinstance(ts, datetime):
+        return ts if ts.tzinfo else ts.replace(tzinfo=timezone.utc)
+    try:
+        parsed = datetime.fromisoformat(str(ts).replace("Z", "+00:00"))
+        return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+    except Exception:
+        return None
+
+
+def _derive_stage_status(meta: Any, *, stale_after_minutes: int) -> str:
+    if not isinstance(meta, dict):
+        return "missing"
+    raw = str(meta.get("status") or "").strip().lower()
+    run_ts = _parse_ts(meta.get("run_ts"))
+    started_at = _parse_ts(meta.get("started_at")) or run_ts
+    completed_at = _parse_ts(meta.get("completed_at"))
+
+    if raw in {"failed", "error"}:
+        return "failed"
+    if raw in {"running", "started", "in_progress"}:
+        if started_at:
+            age_min = (datetime.now(timezone.utc) - started_at).total_seconds() / 60.0
+            if age_min > float(stale_after_minutes):
+                return "stalled"
+        return "running"
+    if raw in {"complete", "completed", "success", "succeeded", "ready", "ok"}:
+        return "complete"
+    if completed_at:
+        return "complete"
+    if run_ts:
+        return "complete"
+    return "missing"
+
+
+def _derive_stage_status_from_run_row(run_row: Any, *, stale_after_minutes: int) -> str:
+    if not isinstance(run_row, dict):
+        return "missing"
+
+    raw = str(run_row.get("status") or "").strip().lower()
+    started_at = _parse_ts(run_row.get("started_at")) or _parse_ts(run_row.get("updated_at")) or _parse_ts(run_row.get("created_at"))
+
+    if raw == "error":
+        return "failed"
+    if raw == "success":
+        return "complete"
+    if raw in {"running", "queued"}:
+        if raw == "running" and started_at:
+            age_min = (datetime.now(timezone.utc) - started_at).total_seconds() / 60.0
+            if age_min > float(stale_after_minutes):
+                return "stalled"
+        return "running"
+    return "missing"
+
+
+# -------------------------
+# Request models
+# -------------------------
+class RunReq(BaseModel):
+    top_n: int | None = None
+    process_limit: int | None = None
+
+
+class AnalystRunIdeasReq(BaseModel):
+    top_n: int | None = None
+    process_limit: int | None = None
+    ideas_limit: int | None = 10
+
+
+class AnalystPipelineReq(BaseModel):
+    top_n: int | None = None
+    process_limit: int | None = None
+    ideas_limit: int | None = 10
+    doc_limit: int | None = None
+    deep_dive_top_n: int | None = None
+    target_run_ts: str | None = None
+
+
+class AnalystDeepDiveReq(BaseModel):
+    symbols: list[str] | None = None
+    top_n: int | None = None
+    run_ref: str | None = None
+    changed_only: bool | None = None
+    max_symbols: int | None = None
+    runtime_budget_seconds: int | None = None
+
+
+class AnalystQualityEvalReq(BaseModel):
+    sample_size: int | None = 25
+    data_ready_only: bool = True
+
+
+class AnalystAgentSessionReq(BaseModel):
+    objective: str = Field(..., min_length=3, max_length=3000)
+    strategy_note: str | None = Field(default=None, max_length=3000)
+    risk_profile: str | None = Field(default=None, max_length=300)
+    region: str | None = Field(default="us")
+
+
+class AnalystAgentMessageReq(BaseModel):
+    message: str = Field(..., min_length=1, max_length=5000)
+
+
+class AnalystAgentArtifactReq(BaseModel):
+    force_new_version: bool = False
+    use_llm: bool = True
+
+
+class AnalystAgentRunReq(BaseModel):
+    artifact_id: str | None = None
+    region: str | None = None
+
+
+class DocLoaderRunReq(BaseModel):
+    limit: int | None = None
+    target_run_ts: str | None = None
+    # Keep "as_is" as a backwards-compatible alias.
+    mode: Literal["all", "missing_only", "as_is"] = "all"
+
+
+class DocLoaderBulkFactsReq(BaseModel):
+    limit_symbols: int | None = None
+    target_run_ts: str | None = None
+
+
+class DocLoaderBackfillReq(BaseModel):
+    batch: int | None = None
+    target_run_ts: str | None = None
+
+
+class OpsBaselineCaptureReq(BaseModel):
+    region: str | None = "us"
+    notes: str | None = None
+    top_n: int | None = None
+    sample_missing: int = 25
+
+
+class DocObjectStoreBackfillReq(BaseModel):
+    limit: int | None = None
+    batch_size: int = 200
+    trim_db_content: bool | None = None
+
+
+class AnalystPacketsBackfillReq(BaseModel):
+    limit: int | None = None
+    batch_size: int = 500
+    filter_user_id: str | None = None
+    filter_region: str | None = None
+
+
+class MarketDataSyncReq(BaseModel):
+    limit_symbols: int | None = None
+    batch_size: int = 100
+    lookback_days: int = 400
+    force_refresh: bool = False
+
+
+class SharedDataRefreshReq(BaseModel):
+    discovery: bool = True
+    docloader_bulk_facts: bool = False
+    docloader: bool = True
+    market_data_sync: bool = False
+    doc_limit: int | None = None
+    target_run_ts: str | None = None
+    doc_mode: str | None = "missing_only"
+    bulk_limit_symbols: int | None = None
+    market_limit_symbols: int | None = None
+    market_batch_size: int = 100
+    market_lookback_days: int = 400
+    market_force_refresh: bool = False
+
+
+class SharedAnalystRefreshReq(BaseModel):
+    top_n: int | None = None
+    process_limit: int | None = None
+    ideas_limit: int | None = 10
+    valuation_methodology: str | None = None
+    run_industry_step: bool = True
+    industry_top_n: int | None = None
+    industry_min_symbols: int = 3
+    run_quality_eval_step: bool = False
+    quality_eval_sample_size: int | None = 25
+    quality_eval_data_ready_only: bool = True
+
+
+class IndustryAnalystReq(BaseModel):
+    top_n: int | None = 500
+    min_symbols_per_industry: int = 3
+
+
+class DocIngestionToggleReq(BaseModel):
+    enabled: bool
+
+
+class SharedResearchRefreshReq(BaseModel):
+    top_n: int = 250
+    symbols: list[str] | None = None
+    user_id: str | None = None
+
+
+class UserStrategyPlanReq(BaseModel):
+    goals_text: str | None = None
+    goals_json: dict[str, Any] | None = None
+    constraints_json: dict[str, Any] | None = None
+    risk_profile: str | None = None
+    horizon_years: int | None = None
+    liquidity_need: str | None = None
+    tax_profile: str | None = None
+    use_llm: bool = True
+
+
+class UserAnalystRunReq(BaseModel):
+    candidate_limit: int = 120
+    recommendation_limit: int = 12
+    run_gate: bool = True
+
+
+class UserRecommendationGateReq(BaseModel):
+    run_id: str
+    min_confidence: float = 0.55
+    min_freshness_score: float = 45.0
+    min_data_quality_score: float = 50.0
+    min_evidence_refs: int = 2
+
+
+class UserPortfolioConstructReq(BaseModel):
+    run_id: str | None = None
+    max_positions: int | None = None
+
+
+class UserRebalancePlanReq(BaseModel):
+    trigger_type: str = "scheduled"
+    drift_threshold: float = 0.03
+
+
+class EvalRecommendationReq(BaseModel):
+    max_rows: int = 2000
+
+
+class EvalCalibrationReq(BaseModel):
+    max_rows: int = 3000
+
+
+class AnalystConfig(BaseModel):
+    min_evidence_docs: int | None = None
+    evidence_max_docs: int | None = None
+    evidence_excerpt_chars: int | None = None
+    facts_enabled: bool | None = None
+    facts_max_periods: int | None = None
+    facts_min_points: int | None = None
+    facts_target_unit: str | None = None
+    facts_require_unit: bool | None = None
+    llm_disabled: bool | None = None
+
+
+class AnalystProfileReq(BaseModel):
+    screener_methodology: str | None = None
+    valuation_methodology: str | None = None
+    methodology_visibility: str | None = None
+    risk_profile: str | None = None
+
+
+class OpsControlConfigReq(BaseModel):
+    stale_screener_minutes: int | None = None
+    stale_docloader_minutes: int | None = None
+    durable_global_timeout_minutes: int | None = None
+    durable_docloader_timeout_minutes: int | None = None
+    durable_analyst_pipeline_timeout_minutes: int | None = None
+
+
+class SourceRegistrySyncReq(BaseModel):
+    region: str | None = Field(default=None)
+
+
+class Phase1SourcesRefreshReq(BaseModel):
+    region: str | None = Field(default=None)
+    source_ids: list[str] | None = Field(default=None)
+    allow_external: bool = False
+    strict: bool = False
+
+
+class ProductionValidationRunReq(BaseModel):
+    region: str | None = Field(default=None)
+    strict: bool = True
+
+
+# --- SCREENER CONFIG ---
+class ScreenerConfig(BaseModel):
+    region: str | None = Field("us")
+    mode: str = Field("category_winners")
+    w_growth: float = Field(0.2, ge=0, le=1)
+    w_mom: float = Field(0.2, ge=0, le=1)
+    w_value: float = Field(0.2, ge=0, le=1)
+    w_quality: float = Field(0.2, ge=0, le=1)
+    w_risk: float = Field(0.2, ge=0, le=1)
+    rationale: str = "Default balanced strategy"
+
+
+class SymbolLookupRow(BaseModel):
+    symbol: str
+    name: str | None = None
+    source: str | None = None
+
+
+def _run_state_row(state: Any) -> dict[str, Any]:
+    return {
+        "run_id": state.run_id,
+        "job_name": state.job_name,
+        "status": state.status,
+        "attempt_count": state.attempt_count,
+        "max_attempts": state.max_attempts,
+        "retryable": state.retryable,
+        "last_error": state.last_error,
+        "payload": state.payload_json,
+        "result": state.result_json,
+        "created_at": state.created_at,
+        "started_at": state.started_at,
+        "finished_at": state.finished_at,
+        "updated_at": state.updated_at,
+        "worker_id": getattr(state, "worker_id", None),
+        "last_heartbeat_at": getattr(state, "last_heartbeat_at", None),
+        "lease_expires_at": getattr(state, "lease_expires_at", None),
+        "idempotency_key": getattr(state, "idempotency_key", None),
+    }
+
+
+@router.get("/runs")
+def run_state_list(limit: int = 25):
+    rows = queue.list_recent(limit=limit)
+    return {"count": len(rows), "results": [_run_state_row(s) for s in rows]}
+
+
+@router.get("/runs/{run_id}")
+def run_state_get(run_id: str):
+    state = queue.get(run_id)
+    if not state:
+        raise HTTPException(status_code=404, detail="run_id not found")
+    return _run_state_row(state)
+
+
+# -------------------------
+# Analyst response shaping (dual-channel)
+# -------------------------
+def _as_dict(x: Any) -> dict[str, Any]:
+    if isinstance(x, dict):
+        return x
+    return {}
+
+
+def _as_list(x: Any) -> list[Any]:
+    if isinstance(x, list):
+        return x
+    return []
+
+
+def _build_data_quality_v1(checklist: dict[str, Any], out: dict[str, Any]) -> dict[str, Any]:
+    data_quality = checklist.get("data_quality") if isinstance(checklist.get("data_quality"), dict) else {}
+    evidence_count = int(checklist.get("evidence_count") or 0)
+    facts_av = checklist.get("facts_availability") if isinstance(checklist.get("facts_availability"), dict) else {}
+    price_sanity = str(checklist.get("price_sanity") or "unknown")
+    provider_errors = checklist.get("provider_errors") if isinstance(checklist.get("provider_errors"), list) else []
+
+    score = _to_num(data_quality.get("score_0_100"))
+    if score is None:
+        score = 35.0 if price_sanity != "ok" else 55.0
+
+    reasons: list[str] = []
+    if evidence_count < 2:
+        reasons.append("low_evidence")
+    if facts_av and not any(bool(v) for v in facts_av.values() if isinstance(v, bool)):
+        reasons.append("limited_facts")
+    if price_sanity != "ok":
+        reasons.append("price_sanity")
+    if provider_errors:
+        reasons.append("provider_errors")
+
+    freshness = "fresh"
+    ps = out.get("price_snapshot") if isinstance(out.get("price_snapshot"), dict) else None
+    asof = ps.get("asof_ts") if isinstance(ps, dict) else None
+    if not asof:
+        freshness = "unknown"
+    else:
+        try:
+            dt = datetime.fromisoformat(str(asof).replace("Z", "+00:00"))
+            age_h = (datetime.now(timezone.utc) - dt).total_seconds() / 3600.0
+            freshness = "stale" if age_h > 48 else ("aging" if age_h > 24 else "fresh")
+        except Exception:
+            freshness = "unknown"
+
+    label = "high" if score >= 75 else ("medium" if score >= 50 else "low")
+    return {
+        "score": round(float(score), 1),
+        "label": label,
+        "freshness": freshness,
+        "price_sanity": price_sanity,
+        "reason_codes": reasons,
+        "provider_errors_count": len(provider_errors),
+        "evidence_count": evidence_count,
+    }
+
+
+def _shape_analyst_row_dual_channel(row: dict[str, Any]) -> dict[str, Any]:
+    """
+    Keeps backward compatibility but adds:
+      - facts: { availability, signals_facts, signals_merged, series }
+      - narrative: { summary, quotes, catalysts, red_flags }
+      - signals: best merged signals for UI convenience
+      - confidence/scenario metadata for retail UX
+      - what_changed placeholder (backfilled in latest-bundle)
+    """
+    out = dict(row or {})
+    checklist = _as_dict(out.get("checklist_json"))
+
+    facts_series = checklist.get("facts") if isinstance(checklist.get("facts"), dict) else None
+    facts_availability = checklist.get("facts_availability") if isinstance(checklist.get("facts_availability"), dict) else None
+
+    signals_facts = checklist.get("signals_facts") if isinstance(checklist.get("signals_facts"), dict) else None
+    signals_merged = checklist.get("signals_merged") if isinstance(checklist.get("signals_merged"), dict) else None
+
+    # LLM signals might live under "signals" in v2, and "signals_llm" in v3
+    signals_llm = None
+    if isinstance(checklist.get("signals_llm"), dict):
+        signals_llm = checklist.get("signals_llm")
+    elif isinstance(checklist.get("signals"), dict):
+        signals_llm = checklist.get("signals")
+
+    quotes = _as_list(checklist.get("quotes"))
+    catalysts = _as_list(checklist.get("catalysts"))
+    red_flags = _as_list(checklist.get("red_flags"))
+
+    # Best signals: merged > facts > llm
+    signals_best = signals_merged or signals_facts or signals_llm
+
+    target_range = out.get("target_range")
+    data_quality = checklist.get("data_quality") if isinstance(checklist.get("data_quality"), dict) else None
+    target_conf = target_range.get("confidence") if isinstance(target_range, dict) else None
+    signal_conf = None
+    if isinstance(signals_best, dict):
+        vals = [v.get("confidence") for v in signals_best.values() if isinstance(v, dict) and v.get("confidence") is not None]
+        if vals:
+            signal_conf = sum(float(v) for v in vals) / len(vals)
+
+    out["facts"] = {
+        "availability": facts_availability,
+        "signals_facts": signals_facts,
+        "signals_merged": signals_merged,
+        "series": facts_series,
+    }
+
+    # For rankings we don’t have full thesis/risks; keep it tight
+    out["narrative"] = {
+        "summary": out.get("explanation_short") or None,
+        "quotes": quotes,
+        "catalysts": catalysts,
+        "red_flags": red_flags,
+    }
+
+    out["confidence"] = {
+        "overall": data_quality.get("score_0_100") if isinstance(data_quality, dict) else None,
+        "grade": data_quality.get("grade") if isinstance(data_quality, dict) else None,
+        "target": target_conf,
+        "signals": signal_conf,
+    }
+
+    out["scenario"] = {
+        "base": target_range.get("target_base") if isinstance(target_range, dict) else None,
+        "bull": target_range.get("target_high") if isinstance(target_range, dict) else None,
+        "bear": target_range.get("target_low") if isinstance(target_range, dict) else None,
+        "available": target_range.get("available") if isinstance(target_range, dict) else False,
+        "reason": target_range.get("reason") if isinstance(target_range, dict) else None,
+    }
+
+    out["what_changed"] = None
+    out["data_quality_v1"] = _build_data_quality_v1(checklist, out)
+
+    # Convenience
+    out["signals"] = signals_best
+    out["price_snapshot"] = out.get("price_snapshot")
+    out["target_range"] = target_range
+    out["upside_pct"] = out.get("upside_pct")
+    out["why_now"] = out.get("why_now")
+
+    return out
+
+
+def _fetch_previous_rankings_by_symbol(
+    run_ts: Any,
+    region: str | None = None,
+    user_id: str | None = None,
+) -> dict[str, dict[str, Any]]:
+    if not run_ts:
+        return {}
+    has_region = _table_has_column("analyst_rankings", "region")
+    has_user = _table_has_column("analyst_rankings", "user_id")
+    with get_engine().connect() as conn:
+        sql = "SELECT MAX(run_ts) AS run_ts FROM analyst_rankings WHERE run_ts < :run_ts"
+        params: dict[str, Any] = {"run_ts": run_ts}
+        if region and has_region:
+            sql += " AND region = :region"
+            params["region"] = region
+        if user_id and has_user:
+            sql += " AND user_id = :user_id"
+            params["user_id"] = user_id
+        prev = conn.execute(text(sql), params).mappings().first()
+        prev_ts = prev.get("run_ts") if prev else None
+        if not prev_ts:
+            return {}
+
+        rows_sql = """
+            SELECT symbol, rank, analyst_view, analyst_score, upside_pct, target_range, why_now
+            FROM analyst_rankings
+            WHERE run_ts = :run_ts
+        """
+        rows_params: dict[str, Any] = {"run_ts": prev_ts}
+        if region and has_region:
+            rows_sql += " AND region = :region"
+            rows_params["region"] = region
+        if user_id and has_user:
+            rows_sql += " AND user_id = :user_id"
+            rows_params["user_id"] = user_id
+
+        rows = conn.execute(text(rows_sql), rows_params).mappings().all()
+    return {str(r.get("symbol") or "").upper(): dict(r) for r in rows if r.get("symbol")}
+
+
+def _to_num(v: Any) -> float | None:
+    try:
+        return float(v)
+    except Exception:
+        return None
+
+
+def _build_what_changed(curr: dict[str, Any], prev: dict[str, Any] | None) -> dict[str, Any] | None:
+    if not prev:
+        return {"status": "new", "summary": "New in latest run"}
+
+    rank_now = _to_num(curr.get("rank"))
+    rank_prev = _to_num(prev.get("rank"))
+    score_now = _to_num(curr.get("score"))
+    score_prev = _to_num(prev.get("analyst_score"))
+    upside_now = _to_num(curr.get("upside_pct"))
+    upside_prev = _to_num(prev.get("upside_pct"))
+    view_now = str(curr.get("view") or "")
+    view_prev = str(prev.get("analyst_view") or "")
+
+    rank_delta = int(rank_prev - rank_now) if rank_now is not None and rank_prev is not None else None
+    score_delta = round(score_now - score_prev, 2) if score_now is not None and score_prev is not None else None
+    upside_delta = round(upside_now - upside_prev, 4) if upside_now is not None and upside_prev is not None else None
+
+    parts: list[str] = []
+    if rank_delta:
+        parts.append(f"Rank {'up' if rank_delta > 0 else 'down'} {abs(rank_delta)}")
+    if score_delta is not None and abs(score_delta) >= 0.1:
+        parts.append(f"Score {'+' if score_delta >= 0 else ''}{score_delta}")
+    if upside_delta is not None and abs(upside_delta) >= 0.01:
+        pct = round(upside_delta * 100.0, 1)
+        parts.append(f"Upside {'+' if pct >= 0 else ''}{pct}pp")
+    if view_now and view_prev and view_now != view_prev:
+        parts.append(f"View {view_prev}→{view_now}")
+
+    return {
+        "status": "changed" if parts else "unchanged",
+        "rank_delta": rank_delta,
+        "score_delta": score_delta,
+        "upside_delta": upside_delta,
+        "view_prev": view_prev or None,
+        "view_now": view_now or None,
+        "summary": "; ".join(parts) if parts else "No material change",
+    }
+
+
+def _shape_research_dual_channel(row: dict[str, Any]) -> dict[str, Any]:
+    """
+    Research endpoint is richer: includes thesis/risks plus the same facts panel.
+    """
+    out = dict(row or {})
+    checklist = _as_dict(out.get("checklist_json"))
+
+    facts_series = checklist.get("facts") if isinstance(checklist.get("facts"), dict) else None
+    facts_availability = checklist.get("facts_availability") if isinstance(checklist.get("facts_availability"), dict) else None
+    signals_facts = checklist.get("signals_facts") if isinstance(checklist.get("signals_facts"), dict) else None
+    signals_merged = checklist.get("signals_merged") if isinstance(checklist.get("signals_merged"), dict) else None
+
+    signals_llm = None
+    if isinstance(checklist.get("signals_llm"), dict):
+        signals_llm = checklist.get("signals_llm")
+    elif isinstance(checklist.get("signals"), dict):
+        signals_llm = checklist.get("signals")
+
+    quotes = _as_list(checklist.get("quotes"))
+    catalysts = _as_list(checklist.get("catalysts"))
+    red_flags = _as_list(checklist.get("red_flags"))
+
+    signals_best = signals_merged or signals_facts or signals_llm
+
+    # Return the same dual channel blocks, plus preserve raw checklist_json
+    return {
+        "research": out,  # keep your existing shape expectation compatible
+        "facts": {
+            "availability": facts_availability,
+            "signals_facts": signals_facts,
+            "signals_merged": signals_merged,
+            "series": facts_series,
+        },
+        "narrative": {
+            "summary": out.get("insight") or out.get("explanation_short") or out.get("thesis"),
+            "thesis": out.get("thesis"),
+            "risks": out.get("risks"),
+            "quotes": quotes,
+            "catalysts": catalysts,
+            "red_flags": red_flags,
+        },
+        "signals": signals_best,
+        "price_snapshot": out.get("price_snapshot"),
+        "target_range": out.get("target_range"),
+        "upside_pct": out.get("upside_pct"),
+        "why_now": out.get("why_now"),
+    }
+
+
+# -------------------------
+# Screener routes
+# -------------------------
+def _build_screener_config_for_region(region: str | None, user_id: str | None = None) -> dict[str, Any] | None:
+    if not region:
+        return None
+    config = get_active_config_db(user_id=user_id, region=region)
+    config["region"] = region
+    return config
+
+
+@router.get("/screener/config")
+def get_screener_config(user_id: str = Depends(get_request_user_id)):
+    config = get_active_config_db(user_id=user_id)
+    return {"config": config}
+
+
+@router.post("/screener/config")
+def update_screener_config(config: ScreenerConfig, user_id: str = Depends(get_request_user_id)):
+    row = set_active_config_db(config.model_dump(), user_id=user_id)
+    return {"ok": True, "message": "Strategy updated.", "config": row}
+
+
+@router.post("/screener/discovery")
+async def trigger_discovery(background_tasks: BackgroundTasks, region: str | None = None):
+    # Backward-compatible alias. Prefer /engines/discovery/run.
+    background_tasks.add_task(discovery_task, region=region)
+    return {
+        "ok": True,
+        "message": "Discovery started (refreshing candidates).",
+        "region": region or "us",
+        "alias_of": "/engines/discovery/run",
+    }
+
+
+@router.post("/screener/hybrid-run")
+async def trigger_hybrid_run(
+    background_tasks: BackgroundTasks,
+    mode: str | None = None,
+    region: str | None = None,
+    user_id: str = Depends(get_request_user_id),
+):
+    # Backward-compatible alias. Prefer /engines/screener/run.
+    existing = _latest_running_screener_run(region=region, user_id=user_id)
+    if existing:
+        return {
+            "ok": True,
+            "message": "Screener already running.",
+            "mode": mode,
+            "region": region or "us",
+            "alias_of": "/engines/screener/run",
+            "run": serialize_row(existing),
+        }
+    config = _build_screener_config_for_region(region, user_id=user_id)
+    background_tasks.add_task(run_hybrid_screener_configurable, config=config, mode=mode, user_id=user_id)
+    return {
+        "ok": True,
+        "message": "Hybrid screening started.",
+        "mode": mode,
+        "region": region or "us",
+        "alias_of": "/engines/screener/run",
+    }
+
+
+@router.post("/discovery/run")
+async def discovery_run(background_tasks: BackgroundTasks, region: str | None = None):
+    """
+    Step 1: refresh/prepare discovery candidates for the selected region.
+    """
+    background_tasks.add_task(discovery_task, region=region)
+    return {
+        "ok": True,
+        "step": "discovery",
+        "message": "Discovery step started.",
+        "region": region or "us",
+    }
+
+
+@router.get("/discovery/latest-meta")
+def discovery_latest_meta(region: str | None = None):
+    return {"meta": serialize_row(_latest_discovery_meta(region=region))}
+
+
+@router.post("/screener/run")
+async def screener_run(
+    background_tasks: BackgroundTasks,
+    mode: str | None = None,
+    region: str | None = None,
+    user_id: str = Depends(get_request_user_id),
+):
+    """
+    Step 2: run hybrid screening and ranking.
+    """
+    existing = _latest_running_screener_run(region=region, user_id=user_id)
+    if existing:
+        return {
+            "ok": True,
+            "step": "screener",
+            "message": "Screener already running.",
+            "mode": mode,
+            "region": region or "us",
+            "run": serialize_row(existing),
+        }
+    config = _build_screener_config_for_region(region, user_id=user_id)
+    background_tasks.add_task(run_hybrid_screener_configurable, config=config, mode=mode, user_id=user_id)
+    return {
+        "ok": True,
+        "step": "screener",
+        "message": "Screener step started.",
+        "mode": mode,
+        "region": region or "us",
+    }
+
+
+@router.post("/ops/screener/run")
+async def ops_screener_run(
+    background_tasks: BackgroundTasks,
+    mode: str | None = None,
+    region: str | None = None,
+):
+    user_id = _ops_user_id()
+    existing = _latest_running_screener_run(region=region, user_id=user_id)
+    if existing:
+        return {
+            "ok": True,
+            "step": "screener",
+            "message": "Screener already running.",
+            "mode": mode,
+            "region": region or "us",
+            "scope": "service",
+            "run": serialize_row(existing),
+        }
+    config = _build_screener_config_for_region(region, user_id=user_id)
+    background_tasks.add_task(run_hybrid_screener_configurable, config=config, mode=mode, user_id=user_id)
+    return {
+        "ok": True,
+        "step": "screener",
+        "message": "Screener step started.",
+        "mode": mode,
+        "region": region or "us",
+        "scope": "service",
+    }
+
+
+@router.get("/screener/latest-meta")
+def screener_latest_meta(region: str | None = None, user_id: str = Depends(get_request_user_id)):
+    engine = get_engine()
+    has_region = _table_has_column("screener_runs", "region")
+    has_user = _table_has_column("screener_runs", "user_id")
+    with engine.connect() as conn:
+        select_cols = [
+            "run_ts",
+            "mode",
+            "mode_label",
+            "status",
+            "started_at",
+            "completed_at",
+            "rows_written",
+            "universe_run_ts",
+            "data_cutoff",
+            "w_growth", "w_mom", "w_value", "w_quality", "w_risk",
+            "rationale",
+            "top_symbol", "top_name", "top_score", "top_risk_band",
+            "error",
+        ]
+        optional_cols = [
+            "symbols_total",
+            "symbols_processed",
+            "enrich_failures",
+            "last_symbol",
+            "heartbeat_at",
+            "updated_at",
+        ]
+        for c in optional_cols:
+            if _table_has_column("screener_runs", c):
+                select_cols.append(c)
+        if has_region:
+            select_cols.insert(3, "region")
+        sql = f"SELECT {', '.join(select_cols)} FROM screener_runs"
+        params: dict[str, Any] = {}
+        where: list[str] = []
+        if region and has_region:
+            where.append("region = :region")
+            params["region"] = region
+        if has_user:
+            where.append("user_id = :user_id")
+            params["user_id"] = user_id
+        if where:
+            sql += " WHERE " + " AND ".join(where)
+        sql += " ORDER BY started_at DESC LIMIT 1"
+
+        meta = conn.execute(text(sql), params).mappings().first()
+
+    shaped = serialize_row(dict(meta)) if meta else None
+    if isinstance(shaped, dict):
+        total = shaped.get("symbols_total")
+        done = shaped.get("symbols_processed")
+        try:
+            total_i = int(total) if total is not None else 0
+            done_i = int(done) if done is not None else 0
+            if total_i > 0:
+                shaped["progress_pct"] = round((max(0, min(done_i, total_i)) / float(total_i)) * 100.0, 2)
+        except Exception:
+            pass
+
+    return {"meta": shaped}
+
+
+@router.get("/ops/screener/latest-meta")
+def ops_screener_latest_meta(region: str | None = None):
+    return screener_latest_meta(region=region, user_id=_ops_user_id())
+
+
+@router.get("/screener/status")
+async def get_screener_status(region: str | None = None):
+    engine = get_engine()
+    region_filter = _discovery_region_filter_sql(region) if region else ""
+    with engine.connect() as conn:
+        count = conn.execute(
+            text(
+                f"""
+                SELECT COUNT(*)
+                FROM screen_universe
+                WHERE symbol IS NOT NULL AND symbol <> ''
+                {region_filter}
+                """
+            )
+        ).scalar()
+    return {"region": region or "all", "universe_count": count or 0}
+
+
+@router.get("/screener/latest")
+def screener_latest(limit: int = 50, region: str | None = None, user_id: str = Depends(get_request_user_id)):
+    engine = get_engine()
+    has_run_region = _table_has_column("screener_runs", "region")
+    has_res_region = _table_has_column("screen_results", "region")
+    has_run_user = _table_has_column("screener_runs", "user_id")
+    has_res_user = _table_has_column("screen_results", "user_id")
+    with engine.connect() as conn:
+        sql = """
+            SELECT run_ts
+            FROM screener_runs
+            WHERE status='complete'
+        """
+        params: dict[str, Any] = {}
+        if region and has_run_region:
+            sql += " AND region = :region"
+            params["region"] = region
+        if has_run_user:
+            sql += " AND user_id = :user_id"
+            params["user_id"] = user_id
+        sql += " ORDER BY started_at DESC LIMIT 1"
+
+        meta = conn.execute(text(sql), params).mappings().first()
+
+        run_ts = meta["run_ts"] if meta and meta.get("run_ts") else None
+        if not run_ts:
+            fsql = "SELECT MAX(run_ts) AS run_ts FROM screen_results"
+            fparams: dict[str, Any] = {}
+            where: list[str] = []
+            if region and has_res_region:
+                where.append("region = :region")
+                fparams["region"] = region
+            if has_res_user:
+                where.append("user_id = :user_id")
+                fparams["user_id"] = user_id
+            if where:
+                fsql += " WHERE " + " AND ".join(where)
+            fallback = conn.execute(text(fsql), fparams).mappings().first()
+            run_ts = fallback["run_ts"] if fallback and fallback.get("run_ts") else None
+
+        if not run_ts:
+            return {"count": 0, "results": []}
+
+        rsql = """
+            SELECT *
+            FROM screen_results
+            WHERE run_ts = :run_ts
+        """
+        rparams: dict[str, Any] = {"run_ts": run_ts, "limit": int(limit)}
+        if region and has_res_region:
+            rsql += " AND region = :region"
+            rparams["region"] = region
+        if has_res_user:
+            rsql += " AND user_id = :user_id"
+            rparams["user_id"] = user_id
+        rsql += " ORDER BY score_total DESC LIMIT :limit"
+
+        rows = conn.execute(text(rsql), rparams).mappings().all()
+
+    return {"count": len(rows), "results": [serialize_row(dict(r)) for r in rows]}
+
+
+@router.get("/symbol-lookup")
+def symbol_lookup(
+    q: str = Query(..., min_length=1, description="Ticker or company name"),
+    region: str | None = None,
+    limit: int = Query(8, ge=1, le=25),
+):
+    """
+    Region-aware symbol lookup over configured universe tables.
+    Used by UI quick lookup so symbols outside the current shortlist (e.g., NFLX)
+    can still open detailed research.
+    """
+    query = q.strip()
+    if not query:
+        return {"count": 0, "results": []}
+
+    table = _universe_table_for_region(region)
+    params = {
+        "q_upper": query.upper(),
+        "q_like": f"%{query}%",
+        "q_prefix": f"{query}%",
+        "limit": int(limit),
+    }
+    sql = text(
+        f"""
+        WITH ranked AS (
+            SELECT
+                symbol,
+                name,
+                CASE
+                    WHEN UPPER(symbol) = :q_upper THEN 0
+                    WHEN UPPER(symbol) LIKE UPPER(:q_prefix) THEN 1
+                    WHEN UPPER(COALESCE(name, '')) = :q_upper THEN 2
+                    WHEN UPPER(COALESCE(name, '')) LIKE UPPER(:q_prefix) THEN 3
+                    WHEN UPPER(COALESCE(name, '')) LIKE UPPER(:q_like) THEN 4
+                    ELSE 5
+                END AS rank_bucket
+            FROM {table}
+            WHERE UPPER(symbol) = :q_upper
+               OR UPPER(symbol) LIKE UPPER(:q_prefix)
+               OR UPPER(COALESCE(name, '')) LIKE UPPER(:q_like)
+        )
+        SELECT symbol, name
+        FROM ranked
+        ORDER BY rank_bucket ASC, symbol ASC
+        LIMIT :limit
+        """
+    )
+    with get_engine().connect() as conn:
+        rows = conn.execute(sql, params).mappings().all()
+
+    out = [
+        {"symbol": str(r.get("symbol") or "").upper(), "name": r.get("name"), "source": table}
+        for r in rows
+        if r.get("symbol")
+    ]
+    return {"count": len(out), "results": out}
+
+
+# -------------------------
+# Doc Loader routes
+# -------------------------
+@router.post("/doc-loader/run")
+async def doc_loader_run(background_tasks: BackgroundTasks, req: DocLoaderRunReq, region: str | None = None):
+    if not get_doc_ingestion_enabled():
+        return {
+            "ok": False,
+            "message": "Doc ingestion is disabled by toggle.",
+            "ingestion_enabled": False,
+            "limit": req.limit,
+            "target_run_ts": req.target_run_ts,
+            "mode": req.mode,
+            "region": region or "us",
+        }
+
+    running = _latest_running_run_for("docloader.run_latest")
+    if running:
+        return {
+            "ok": False,
+            "message": "Doc loader already running.",
+            "region": region or "us",
+            "limit": req.limit,
+            "target_run_ts": req.target_run_ts,
+            "mode": req.mode,
+            "run_id": running.get("run_id"),
+            "run_status": running.get("status"),
+            "started_at": running.get("started_at"),
+            "updated_at": running.get("updated_at"),
+        }
+
+    state = queue.submit(
+        job_name="docloader.run_latest",
+        payload={"limit": req.limit, "target_run_ts": req.target_run_ts, "mode": req.mode, "region": region},
+        max_attempts=2,
+        fn=lambda: run_doc_loader_latest(req.limit, req.target_run_ts, region, req.mode),
+    )
+    return {
+        "ok": True,
+        "message": "Doc loader started.",
+        "limit": req.limit,
+        "target_run_ts": req.target_run_ts,
+        "mode": req.mode,
+        "region": region or "us",
+        "run_id": state.run_id,
+        "run_status": state.status,
+    }
+
+
+@router.get("/doc-loader/config")
+def doc_loader_config():
+    return {"enabled": bool(get_doc_ingestion_enabled())}
+
+
+@router.post("/doc-loader/config")
+def doc_loader_set_config(req: DocIngestionToggleReq):
+    row = set_doc_ingestion_enabled(req.enabled)
+    return {"ok": True, "config": serialize_row(row)}
+
+
+@router.get("/doc-loader/latest-meta")
+def doc_loader_latest_meta():
+    meta = get_docloader_latest_meta()
+    return {"meta": serialize_row(meta) if meta else None}
+
+
+@router.post("/ops/doc-loader/bulk-facts/run")
+def ops_doc_loader_bulk_facts_run(req: DocLoaderBulkFactsReq, region: str | None = None):
+    running = _latest_running_run_for("docloader.bulk_facts_baseline")
+    if running:
+        return {
+            "ok": False,
+            "message": "Doc loader bulk-facts baseline already running.",
+            "region": region or "us",
+            "run_id": running.get("run_id"),
+            "run_status": running.get("status"),
+            "started_at": running.get("started_at"),
+            "updated_at": running.get("updated_at"),
+        }
+
+    reg = (region or "us").strip().lower() or "us"
+    payload = {"region": reg, "limit_symbols": req.limit_symbols, "target_run_ts": req.target_run_ts}
+    state = queue.submit(
+        job_name="docloader.bulk_facts_baseline",
+        payload=payload,
+        max_attempts=2,
+        fn=lambda: run_doc_loader_bulk_facts_baseline(
+            region=reg,
+            limit_symbols=req.limit_symbols,
+            target_run_ts=req.target_run_ts,
+        ),
+    )
+    return {
+        "ok": True,
+        "message": "Doc loader bulk-facts baseline started.",
+        "run_id": state.run_id,
+        "run_status": state.status,
+        **payload,
+    }
+
+
+@router.get("/ops/doc-loader/bulk-facts/latest-meta")
+def ops_doc_loader_bulk_facts_latest_meta():
+    meta = get_docloader_bulk_facts_latest_meta()
+    return {"meta": serialize_row(meta) if meta else None}
+
+
+@router.get("/doc-loader/coverage")
+def doc_loader_coverage(limit: int = 50, region: str | None = None):
+    resp = get_doc_coverage_top_screener(limit=int(limit), region=region)
+    if not resp.get("ok"):
+        raise HTTPException(status_code=400, detail=resp.get("error") or "coverage failed")
+    return serialize_row(resp)
+
+
+@router.post("/doc-loader/backfill-embeddings")
+async def doc_loader_backfill_embeddings(
+    background_tasks: BackgroundTasks,
+    req: DocLoaderBackfillReq,
+):
+    background_tasks.add_task(
+        backfill_doc_embeddings,
+        target_run_ts=req.target_run_ts,
+        batch=req.batch,
+    )
+    return {
+        "ok": True,
+        "message": "Embedding backfill started.",
+        "batch": req.batch,
+        "target_run_ts": req.target_run_ts,
+    }
+
+
+# -------------------------
+# Ops migration/backfill routes
+# -------------------------
+@router.post("/ops/baseline/capture")
+def ops_baseline_capture(req: OpsBaselineCaptureReq):
+    region = (req.region or "us").strip().lower() or "us"
+    summary = ops_summary(region=region)
+    ingestion_status = compute_doc_ingestion_status(
+        region=region,
+        top_n=req.top_n,
+        sample_missing=req.sample_missing,
+    )
+    if isinstance(summary, dict):
+        summary["doc_ingestion_status"] = ingestion_status
+    doc_meta = summary.get("docloader_meta") if isinstance(summary, dict) else {}
+    doc_tunables = doc_meta.get("tunables") if isinstance(doc_meta, dict) else {}
+    tunables = {
+        "docloader_tunables": doc_tunables if isinstance(doc_tunables, dict) else {},
+        "ops_config": summary.get("ops_config") if isinstance(summary, dict) else {},
+        "capture": {
+            "top_n": req.top_n,
+            "sample_missing": int(req.sample_missing or 25),
+        },
+    }
+    baseline = capture_ops_baseline(
+        user_id=_ops_user_id(),
+        region=region,
+        summary=summary if isinstance(summary, dict) else {},
+        tunables=tunables,
+        notes=req.notes,
+    )
+    return {"ok": True, "baseline": serialize_row(baseline)}
+
+
+@router.get("/ops/baseline/latest")
+def ops_baseline_latest(region: str | None = None):
+    baseline = get_latest_ops_baseline(user_id=_ops_user_id(), region=region)
+    return {"baseline": serialize_row(baseline) if baseline else None}
+
+
+@router.get("/ops/doc-loader/ingestion-status")
+def ops_doc_loader_ingestion_status(
+    region: str | None = None,
+    top_n: int | None = None,
+    sample_missing: int = 25,
+):
+    status = compute_doc_ingestion_status(
+        region=region,
+        top_n=top_n,
+        sample_missing=sample_missing,
+    )
+    return {"status": serialize_row(status)}
+
+
+@router.post("/ops/doc-loader/object-store-backfill/run")
+def ops_doc_loader_object_store_backfill_run(req: DocObjectStoreBackfillReq):
+    running = _latest_running_run_for("docloader.object_store_backfill")
+    if running:
+        return {
+            "ok": False,
+            "message": "Doc object-store backfill already running.",
+            "run_id": running.get("run_id"),
+            "run_status": running.get("status"),
+            "started_at": running.get("started_at"),
+            "updated_at": running.get("updated_at"),
+        }
+
+    payload = {
+        "limit": req.limit,
+        "batch_size": req.batch_size,
+        "trim_db_content": req.trim_db_content,
+    }
+    state = queue.submit(
+        job_name="docloader.object_store_backfill",
+        payload=payload,
+        max_attempts=2,
+        fn=lambda: run_doc_object_store_backfill(
+            limit=req.limit,
+            batch_size=req.batch_size,
+            trim_db_content=req.trim_db_content,
+        ),
+    )
+    return {
+        "ok": True,
+        "message": "Doc object-store backfill started.",
+        "run_id": state.run_id,
+        "run_status": state.status,
+        **payload,
+    }
+
+
+@router.get("/ops/doc-loader/object-store-backfill/latest-meta")
+def ops_doc_loader_object_store_backfill_latest_meta():
+    meta = get_doc_object_store_backfill_latest_meta()
+    return {"meta": serialize_row(meta) if meta else None}
+
+
+@router.post("/ops/analyst/packets-backfill/run")
+def ops_analyst_packets_backfill_run(req: AnalystPacketsBackfillReq):
+    running = _latest_running_run_for("analyst.packets_backfill")
+    if running:
+        return {
+            "ok": False,
+            "message": "Analyst packets backfill already running.",
+            "run_id": running.get("run_id"),
+            "run_status": running.get("status"),
+            "started_at": running.get("started_at"),
+            "updated_at": running.get("updated_at"),
+        }
+
+    payload = {
+        "limit": req.limit,
+        "batch_size": req.batch_size,
+        "filter_user_id": req.filter_user_id,
+        "filter_region": req.filter_region,
+    }
+    state = queue.submit(
+        job_name="analyst.packets_backfill",
+        payload=payload,
+        max_attempts=2,
+        fn=lambda: run_analysis_packets_backfill(
+            limit=req.limit,
+            batch_size=req.batch_size,
+            filter_user_id=req.filter_user_id,
+            filter_region=req.filter_region,
+        ),
+    )
+    return {
+        "ok": True,
+        "message": "Analyst packets backfill started.",
+        "run_id": state.run_id,
+        "run_status": state.status,
+        **payload,
+    }
+
+
+@router.get("/ops/analyst/packets-backfill/latest-meta")
+def ops_analyst_packets_backfill_latest_meta():
+    meta = get_packets_backfill_latest_meta()
+    return {"meta": serialize_row(meta) if meta else None}
+
+
+@router.post("/ops/market-data/sync/run")
+def ops_market_data_sync_run(req: MarketDataSyncReq, region: str | None = None):
+    running = _latest_running_run_for("market_data.sync_prices")
+    if running:
+        return {
+            "ok": False,
+            "message": "Market-data sync already running.",
+            "run_id": running.get("run_id"),
+            "run_status": running.get("status"),
+            "started_at": running.get("started_at"),
+            "updated_at": running.get("updated_at"),
+        }
+
+    reg = (region or "us").strip().lower() or "us"
+    payload = {
+        "region": reg,
+        "limit_symbols": req.limit_symbols,
+        "batch_size": req.batch_size,
+        "lookback_days": req.lookback_days,
+        "force_refresh": req.force_refresh,
+    }
+    state = queue.submit(
+        job_name="market_data.sync_prices",
+        payload=payload,
+        max_attempts=2,
+        fn=lambda: run_market_price_sync(
+            region=reg,
+            limit_symbols=req.limit_symbols,
+            batch_size=req.batch_size,
+            lookback_days=req.lookback_days,
+            force_refresh=req.force_refresh,
+        ),
+    )
+    return {
+        "ok": True,
+        "message": "Market-data sync started.",
+        "run_id": state.run_id,
+        "run_status": state.status,
+        "scope": "service",
+        **payload,
+    }
+
+
+@router.get("/ops/market-data/sync/latest-meta")
+def ops_market_data_sync_latest_meta():
+    meta = get_market_price_sync_latest_meta()
+    return {"meta": serialize_row(meta) if meta else None}
+
+
+@router.post("/ops/shared-data/refresh")
+def ops_shared_data_refresh(
+    req: SharedDataRefreshReq,
+    region: str | None = None,
+):
+    running = _latest_running_run_for("shared_data.refresh")
+    if running:
+        return {
+            "ok": False,
+            "message": "Shared-data refresh already running.",
+            "run_id": running.get("run_id"),
+            "run_status": running.get("status"),
+            "started_at": running.get("started_at"),
+            "updated_at": running.get("updated_at"),
+            "scope": "service",
+        }
+
+    reg = (region or "us").strip().lower() or "us"
+    payload = {
+        "region": reg,
+        "discovery": bool(req.discovery),
+        "docloader_bulk_facts": bool(req.docloader_bulk_facts),
+        "docloader": bool(req.docloader),
+        "market_data_sync": bool(req.market_data_sync),
+        "doc_limit": req.doc_limit,
+        "target_run_ts": req.target_run_ts,
+        "doc_mode": req.doc_mode,
+        "bulk_limit_symbols": req.bulk_limit_symbols,
+        "market_limit_symbols": req.market_limit_symbols,
+        "market_batch_size": req.market_batch_size,
+        "market_lookback_days": req.market_lookback_days,
+        "market_force_refresh": bool(req.market_force_refresh),
+    }
+    state = queue.submit(
+        job_name="shared_data.refresh",
+        payload=payload,
+        max_attempts=2,
+        fn=lambda: run_shared_data_refresh(
+            region=reg,
+            discovery=bool(req.discovery),
+            docloader_bulk_facts=bool(req.docloader_bulk_facts),
+            docloader=bool(req.docloader),
+            market_data_sync=bool(req.market_data_sync),
+            doc_limit=req.doc_limit,
+            target_run_ts=req.target_run_ts,
+            doc_mode=req.doc_mode,
+            bulk_limit_symbols=req.bulk_limit_symbols,
+            market_limit_symbols=req.market_limit_symbols,
+            market_batch_size=req.market_batch_size,
+            market_lookback_days=req.market_lookback_days,
+            market_force_refresh=bool(req.market_force_refresh),
+        ),
+    )
+    return {
+        "ok": True,
+        "message": "Shared-data refresh started.",
+        "run_id": state.run_id,
+        "run_status": state.status,
+        "scope": "service",
+        **payload,
+    }
+
+
+@router.post("/ops/shared-analyst/refresh")
+def ops_shared_analyst_refresh(
+    req: SharedAnalystRefreshReq,
+    region: str | None = None,
+):
+    running = _latest_running_run_for("shared_analyst.refresh")
+    if running:
+        return {
+            "ok": False,
+            "message": "Shared-analyst refresh already running.",
+            "run_id": running.get("run_id"),
+            "run_status": running.get("status"),
+            "started_at": running.get("started_at"),
+            "updated_at": running.get("updated_at"),
+            "scope": "service",
+        }
+
+    user_id = _ops_user_id()
+    reg = (region or "us").strip().lower() or "us"
+    effective_limit = req.process_limit if req.process_limit is not None else req.top_n
+    payload = {
+        "region": reg,
+        "user_id": user_id,
+        "top_n": req.top_n,
+        "process_limit": effective_limit,
+        "ideas_limit": req.ideas_limit,
+        "valuation_methodology": req.valuation_methodology,
+        "run_industry_step": bool(req.run_industry_step),
+        "industry_top_n": req.industry_top_n,
+        "industry_min_symbols": int(req.industry_min_symbols or 3),
+        "run_quality_eval_step": bool(req.run_quality_eval_step),
+        "quality_eval_sample_size": req.quality_eval_sample_size,
+        "quality_eval_data_ready_only": bool(req.quality_eval_data_ready_only),
+    }
+    state = queue.submit(
+        job_name="shared_analyst.refresh",
+        payload=payload,
+        max_attempts=2,
+        fn=lambda: run_shared_analyst_refresh(
+            region=reg,
+            user_id=user_id,
+            top_n=req.top_n,
+            process_limit=effective_limit,
+            ideas_limit=int(req.ideas_limit or 10),
+            valuation_methodology=req.valuation_methodology,
+            run_industry_step=bool(req.run_industry_step),
+            industry_top_n=req.industry_top_n,
+            industry_min_symbols=int(req.industry_min_symbols or 3),
+            run_quality_eval_step=bool(req.run_quality_eval_step),
+            quality_eval_sample_size=int(req.quality_eval_sample_size or 25),
+            quality_eval_data_ready_only=bool(req.quality_eval_data_ready_only),
+        ),
+    )
+    return {
+        "ok": True,
+        "message": "Shared-analyst refresh started.",
+        "run_id": state.run_id,
+        "run_status": state.status,
+        "scope": "service",
+        **payload,
+    }
+
+
+# -------------------------
+# Analyst routes
+# -------------------------
+@router.post("/analyst/run")
+def analyst_run(req: RunReq, region: str | None = None, user_id: str = Depends(get_request_user_id)):
+    # Default behavior: if caller sets top_n but not process_limit, keep processing bounded.
+    effective_limit = req.process_limit if req.process_limit is not None else req.top_n
+    return run_analyst_latest(top_n=req.top_n, process_limit=effective_limit, region=region, user_id=user_id)
+
+
+@router.post("/analyst/run-with-ideas")
+def analyst_run_with_ideas(req: AnalystRunIdeasReq, region: str | None = None, user_id: str = Depends(get_request_user_id)):
+    return _analyst_run_with_ideas_task(req, region, user_id)
+
+
+@router.post("/analyst/deep-dive/run")
+def analyst_deep_dive_run(
+    req: AnalystDeepDiveReq,
+    region: str | None = None,
+    user_id: str = Depends(get_request_user_id),
+):
+    symbols = [str(s or "").upper().strip() for s in (req.symbols or []) if str(s or "").strip()]
+    symbols = list(dict.fromkeys(symbols))
+    state = queue.submit(
+        job_name="analyst.deep_dive",
+        payload={
+            "region": region,
+            "user_id": user_id,
+            "symbols": symbols if symbols else None,
+            "top_n": req.top_n,
+            "run_ref": req.run_ref,
+            "changed_only": req.changed_only,
+            "max_symbols": req.max_symbols,
+            "runtime_budget_seconds": req.runtime_budget_seconds,
+        },
+        max_attempts=2,
+        fn=lambda: run_analyst_deep_dive(
+            user_id=user_id,
+            region=region,
+            symbols=symbols if symbols else None,
+            top_n=req.top_n,
+            run_ref=req.run_ref,
+            changed_only=req.changed_only,
+            max_symbols=req.max_symbols,
+            runtime_budget_seconds=req.runtime_budget_seconds,
+        ),
+    )
+    return {
+        "ok": True,
+        "message": "Analyst deep-dive started.",
+        "region": region or "us",
+        "symbols": symbols if symbols else None,
+        "top_n": req.top_n,
+        "run_ref": req.run_ref,
+        "changed_only": req.changed_only,
+        "max_symbols": req.max_symbols,
+        "runtime_budget_seconds": req.runtime_budget_seconds,
+        "run_id": state.run_id,
+        "run_status": state.status,
+    }
+
+
+@router.get("/analyst/deep-dive/latest")
+def analyst_deep_dive_latest(
+    symbol: str,
+    region: str | None = None,
+    user_id: str = Depends(get_request_user_id),
+):
+    row = get_latest_deep_insight(symbol=symbol, user_id=user_id, region=region)
+    return {"insight": serialize_row(row) if row else None}
+
+
+@router.get("/analyst/deep-dive/list")
+def analyst_deep_dive_list(
+    limit: int = 20,
+    region: str | None = None,
+    user_id: str = Depends(get_request_user_id),
+):
+    rows = list_latest_deep_insights(user_id=user_id, region=region, limit=limit)
+    shaped = [serialize_row(r) for r in rows]
+    return {"count": len(shaped), "results": shaped}
+
+
+@router.post("/analyst/industry/run")
+def analyst_industry_run(
+    req: IndustryAnalystReq,
+    region: str | None = None,
+    user_id: str = Depends(get_request_user_id),
+):
+    reg = (region or "us").strip().lower() or "us"
+    payload = {
+        "region": reg,
+        "user_id": normalize_user_id(user_id),
+        "top_n": req.top_n,
+        "min_symbols_per_industry": int(req.min_symbols_per_industry or 3),
+    }
+    state = queue.submit(
+        job_name="analyst.industry",
+        payload=payload,
+        max_attempts=2,
+        fn=lambda: run_industry_analyst_latest(
+            region=reg,
+            user_id=normalize_user_id(user_id),
+            top_n=req.top_n,
+            min_symbols_per_industry=int(req.min_symbols_per_industry or 3),
+        ),
+    )
+    return {
+        "ok": True,
+        "message": "Industry analyst started.",
+        "run_id": state.run_id,
+        "run_status": state.status,
+        **payload,
+    }
+
+
+@router.get("/analyst/industry/latest")
+def analyst_industry_latest(
+    region: str | None = None,
+    user_id: str = Depends(get_request_user_id),
+):
+    row = get_latest_industry_analyst_meta(region=region, user_id=user_id)
+    return {"meta": serialize_row(row) if row else None}
+
+
+@router.get("/analyst/industry/list")
+def analyst_industry_list(
+    limit: int = 25,
+    region: str | None = None,
+    user_id: str = Depends(get_request_user_id),
+):
+    rows = list_latest_industry_insights(region=region, user_id=user_id, limit=limit)
+    return {"count": len(rows), "results": [serialize_row(r) for r in rows]}
+
+
+@router.post("/ops/analyst/industry/run")
+def ops_analyst_industry_run(
+    req: IndustryAnalystReq,
+    region: str | None = None,
+):
+    running = _latest_running_run_for("analyst.industry")
+    if running:
+        return {
+            "ok": False,
+            "message": "Industry analyst already running.",
+            "run_id": running.get("run_id"),
+            "run_status": running.get("status"),
+            "started_at": running.get("started_at"),
+            "updated_at": running.get("updated_at"),
+            "scope": "service",
+        }
+    user_id = _ops_user_id()
+    reg = (region or "us").strip().lower() or "us"
+    payload = {
+        "region": reg,
+        "user_id": user_id,
+        "top_n": req.top_n,
+        "min_symbols_per_industry": int(req.min_symbols_per_industry or 3),
+    }
+    state = queue.submit(
+        job_name="analyst.industry",
+        payload=payload,
+        max_attempts=2,
+        fn=lambda: run_industry_analyst_latest(
+            region=reg,
+            user_id=user_id,
+            top_n=req.top_n,
+            min_symbols_per_industry=int(req.min_symbols_per_industry or 3),
+        ),
+    )
+    return {
+        "ok": True,
+        "message": "Industry analyst started.",
+        "run_id": state.run_id,
+        "run_status": state.status,
+        "scope": "service",
+        **payload,
+    }
+
+
+@router.get("/ops/analyst/industry/latest")
+def ops_analyst_industry_latest(region: str | None = None):
+    row = get_latest_industry_analyst_meta(region=region, user_id=_ops_user_id())
+    return {"meta": serialize_row(row) if row else None}
+
+
+@router.get("/ops/analyst/industry/list")
+def ops_analyst_industry_list(limit: int = 25, region: str | None = None):
+    rows = list_latest_industry_insights(region=region, user_id=_ops_user_id(), limit=limit)
+    return {"count": len(rows), "results": [serialize_row(r) for r in rows], "scope": "service"}
+
+
+@router.post("/analyst/quality-eval/run")
+def analyst_quality_eval_run(
+    req: AnalystQualityEvalReq,
+    region: str | None = None,
+    user_id: str = Depends(get_request_user_id),
+):
+    sample_size = int(req.sample_size or 25)
+    data_ready_only = bool(req.data_ready_only)
+    state = queue.submit(
+        job_name="analyst.quality_eval",
+        payload={"region": region, "user_id": user_id, "sample_size": sample_size, "data_ready_only": data_ready_only},
+        max_attempts=2,
+        fn=lambda: run_quality_eval(
+            user_id=user_id,
+            region=region,
+            sample_size=sample_size,
+            data_ready_only=data_ready_only,
+        ),
+    )
+    return {
+        "ok": True,
+        "message": "Analyst quality evaluation started.",
+        "region": region or "us",
+        "sample_size": sample_size,
+        "data_ready_only": data_ready_only,
+        "run_id": state.run_id,
+        "run_status": state.status,
+    }
+
+
+@router.get("/analyst/quality-eval/latest")
+def analyst_quality_eval_latest(
+    region: str | None = None,
+    user_id: str = Depends(get_request_user_id),
+):
+    row = get_latest_quality_eval(user_id=user_id, region=region)
+    return {"eval": serialize_row(row) if row else None}
+
+
+@router.get("/ops/analyst/quality-eval/latest")
+def ops_analyst_quality_eval_latest(region: str | None = None):
+    row = get_latest_quality_eval(user_id=_ops_user_id(), region=region)
+    return {"eval": serialize_row(row) if row else None}
+
+
+@router.post("/ops/analyst/quality-eval/run")
+def ops_analyst_quality_eval_run(
+    req: AnalystQualityEvalReq,
+    region: str | None = None,
+):
+    user_id = _ops_user_id()
+    sample_size = int(req.sample_size or 25)
+    data_ready_only = bool(req.data_ready_only)
+    state = queue.submit(
+        job_name="analyst.quality_eval",
+        payload={"region": region, "user_id": user_id, "sample_size": sample_size, "data_ready_only": data_ready_only},
+        max_attempts=2,
+        fn=lambda: run_quality_eval(
+            user_id=user_id,
+            region=region,
+            sample_size=sample_size,
+            data_ready_only=data_ready_only,
+        ),
+    )
+    return {
+        "ok": True,
+        "message": "Analyst quality evaluation started.",
+        "region": region or "us",
+        "sample_size": sample_size,
+        "data_ready_only": data_ready_only,
+        "run_id": state.run_id,
+        "run_status": state.status,
+        "scope": "service",
+    }
+
+
+def _analyst_pipeline_task(req: AnalystPipelineReq, region: str | None, user_id: str) -> dict[str, Any]:
+    def _pick_step(agent_out: dict[str, Any], tool_name: str) -> dict[str, Any] | None:
+        steps = agent_out.get("steps") if isinstance(agent_out, dict) else None
+        if not isinstance(steps, list):
+            return None
+        for s in steps:
+            if not isinstance(s, dict):
+                continue
+            if str(s.get("tool") or "").strip() == tool_name:
+                return s
+        return None
+
+    effective_limit = req.process_limit if req.process_limit is not None else req.top_n
+    data_out = run_shared_data_refresh(
+        region=region,
+        discovery=True,
+        docloader=True,
+        market_data_sync=False,
+        doc_limit=req.doc_limit,
+        target_run_ts=req.target_run_ts,
+        doc_mode="missing_only",
+    )
+    analyst_out = run_shared_analyst_refresh(
+        region=region,
+        user_id=user_id,
+        top_n=req.top_n,
+        process_limit=effective_limit,
+        ideas_limit=int(req.ideas_limit or 10),
+        run_industry_step=True,
+        industry_top_n=req.top_n,
+        industry_min_symbols=3,
+        run_quality_eval_step=False,
+    )
+    run_step = _pick_step(analyst_out, "shared_core_analyst")
+    industry_step = _pick_step(analyst_out, "shared_industry_analyst")
+    ideas_step = _pick_step(analyst_out, "shared_ideas")
+    run_out = (run_step or {}).get("result") if isinstance(run_step, dict) else None
+    industry_out = (industry_step or {}).get("result") if isinstance(industry_step, dict) else None
+    ideas_out = (ideas_step or {}).get("result") if isinstance(ideas_step, dict) else None
+    doc_step = _pick_step(data_out, "docloader")
+    doc_out = (doc_step or {}).get("result") if isinstance(doc_step, dict) else None
+
+    deep_top_n = int(req.deep_dive_top_n or 0)
+    deep_out = None
+    if deep_top_n > 0:
+        deep_out = run_shared_deep_dive_tool(
+            user_id=user_id,
+            region=region,
+            top_n=deep_top_n,
+            run_ref=str((run_out or {}).get("run_ts") or ""),
+        )
+    auto_eval_enabled = os.getenv("ANALYST_AUTO_QUALITY_EVAL", "1").strip().lower() in {"1", "true", "yes", "on"}
+    quality_eval = None
+    if auto_eval_enabled:
+        sample_size = int(os.getenv("ANALYST_AUTO_QUALITY_EVAL_SAMPLE_SIZE", str(int(req.ideas_limit or 25))) or int(req.ideas_limit or 25))
+        sample_size = max(5, min(sample_size, 200))
+        try:
+            quality_eval = run_shared_quality_eval_tool(
+                user_id=user_id,
+                region=region,
+                sample_size=sample_size,
+                data_ready_only=True,
+            )
+            if isinstance(quality_eval, dict):
+                quality_eval = quality_eval.get("result")
+        except Exception:
+            # Keep pipeline success independent from scorecard write failures.
+            pass
+    return {
+        "ok": bool((analyst_out or {}).get("ok")),
+        "shared_data_agent": data_out,
+        "shared_analyst_agents": analyst_out,
+        "doc": doc_out,
+        "run": run_out,
+        "industry": industry_out,
+        "ideas": ideas_out,
+        "deep_dive": (deep_out or {}).get("result") if isinstance(deep_out, dict) else deep_out,
+        "quality_eval": quality_eval,
+        "region": region or "us",
+        "doc_limit": req.doc_limit,
+        "target_run_ts": req.target_run_ts,
+        "user_id": user_id,
+    }
+
+
+def _analyst_run_with_ideas_task(req: AnalystRunIdeasReq, region: str | None, user_id: str) -> dict[str, Any]:
+    effective_limit = req.process_limit if req.process_limit is not None else req.top_n
+    shared_out = run_shared_analyst_refresh(
+        region=region,
+        user_id=user_id,
+        top_n=req.top_n,
+        process_limit=effective_limit,
+        ideas_limit=int(req.ideas_limit or 10),
+        run_industry_step=True,
+        industry_top_n=req.top_n,
+        industry_min_symbols=3,
+        run_quality_eval_step=False,
+    )
+    run_out = None
+    industry_out = None
+    ideas_out = None
+    for step in (shared_out.get("steps") if isinstance(shared_out, dict) else []) or []:
+        if not isinstance(step, dict):
+            continue
+        tool = str(step.get("tool") or "").strip()
+        if tool == "shared_core_analyst":
+            run_out = step.get("result")
+        elif tool == "shared_industry_analyst":
+            industry_out = step.get("result")
+        elif tool == "shared_ideas":
+            ideas_out = step.get("result")
+    return {
+        "ok": bool((shared_out or {}).get("ok")),
+        "shared_analyst_agents": shared_out,
+        "run": run_out,
+        "industry": industry_out,
+        "ideas": ideas_out,
+        "region": region or "us",
+        "disclosure": DISCLOSURE_TEXT,
+        "scope": "service" if user_id == _ops_user_id() else "user",
+    }
+
+
+@router.post("/analyst/run-pipeline")
+def analyst_run_pipeline(
+    background_tasks: BackgroundTasks,
+    req: AnalystPipelineReq,
+    region: str | None = None,
+    user_id: str = Depends(get_request_user_id),
+):
+    state = queue.submit(
+        job_name="analyst.pipeline",
+        payload={
+            "top_n": req.top_n,
+            "process_limit": req.process_limit,
+            "ideas_limit": req.ideas_limit,
+            "doc_limit": req.doc_limit,
+            "deep_dive_top_n": req.deep_dive_top_n,
+            "target_run_ts": req.target_run_ts,
+            "region": region,
+            "user_id": user_id,
+        },
+        max_attempts=2,
+        fn=lambda: _analyst_pipeline_task(req, region, user_id),
+    )
+    effective_limit = req.process_limit if req.process_limit is not None else req.top_n
+    return {
+        "ok": True,
+        "message": "Doc loader + analyst pipeline started.",
+        "region": region or "us",
+        "doc_limit": req.doc_limit,
+        "deep_dive_top_n": req.deep_dive_top_n,
+        "top_n": req.top_n,
+        "process_limit": effective_limit,
+        "ideas_limit": req.ideas_limit,
+        "run_id": state.run_id,
+        "run_status": state.status,
+    }
+
+
+@router.post("/ops/analyst/run-pipeline")
+def ops_analyst_run_pipeline(
+    background_tasks: BackgroundTasks,
+    req: AnalystPipelineReq,
+    region: str | None = None,
+):
+    user_id = _ops_user_id()
+    state = queue.submit(
+        job_name="analyst.pipeline",
+        payload={
+            "top_n": req.top_n,
+            "process_limit": req.process_limit,
+            "ideas_limit": req.ideas_limit,
+            "doc_limit": req.doc_limit,
+            "deep_dive_top_n": req.deep_dive_top_n,
+            "target_run_ts": req.target_run_ts,
+            "region": region,
+            "user_id": user_id,
+        },
+        max_attempts=2,
+        fn=lambda: _analyst_pipeline_task(req, region, user_id),
+    )
+    effective_limit = req.process_limit if req.process_limit is not None else req.top_n
+    return {
+        "ok": True,
+        "message": "Doc loader + analyst pipeline started.",
+        "region": region or "us",
+        "doc_limit": req.doc_limit,
+        "deep_dive_top_n": req.deep_dive_top_n,
+        "top_n": req.top_n,
+        "process_limit": effective_limit,
+        "ideas_limit": req.ideas_limit,
+        "run_id": state.run_id,
+        "run_status": state.status,
+        "scope": "service",
+    }
+
+
+@router.post("/ops/analyst/run-with-ideas")
+def ops_analyst_run_with_ideas(
+    req: AnalystRunIdeasReq,
+    region: str | None = None,
+):
+    user_id = _ops_user_id()
+    out = _analyst_run_with_ideas_task(req, region, user_id)
+    out["scope"] = "service"
+    return out
+
+
+@router.post("/ops/analyst/run-with-ideas/start")
+def ops_analyst_run_with_ideas_start(
+    req: AnalystRunIdeasReq,
+    region: str | None = None,
+):
+    user_id = _ops_user_id()
+    running = _latest_running_run_for("analyst.run_with_ideas")
+    if running:
+        payload_json = running.get("payload_json") if isinstance(running, dict) else {}
+        payload = payload_json if isinstance(payload_json, dict) else {}
+        return {
+            "ok": True,
+            "message": "Analyst run-with-ideas already running.",
+            "run_id": running.get("run_id"),
+            "run_status": running.get("status"),
+            "payload": payload,
+            "scope": "service",
+            "started_at": running.get("started_at"),
+            "updated_at": running.get("updated_at"),
+        }
+
+    effective_limit = req.process_limit if req.process_limit is not None else req.top_n
+    payload = {
+        "top_n": req.top_n,
+        "process_limit": effective_limit,
+        "ideas_limit": req.ideas_limit,
+        "region": region,
+        "user_id": user_id,
+    }
+    state = queue.submit(
+        job_name="analyst.run_with_ideas",
+        payload=payload,
+        max_attempts=2,
+        fn=lambda: _analyst_run_with_ideas_task(req, region, user_id),
+    )
+    return {
+        "ok": True,
+        "message": "Analyst run-with-ideas started.",
+        "region": region or "us",
+        "top_n": req.top_n,
+        "process_limit": effective_limit,
+        "ideas_limit": req.ideas_limit,
+        "run_id": state.run_id,
+        "run_status": state.status,
+        "scope": "service",
+    }
+
+
+@router.post("/ops/analyst/deep-dive/run")
+def ops_analyst_deep_dive_run(
+    req: AnalystDeepDiveReq,
+    region: str | None = None,
+):
+    user_id = _ops_user_id()
+    symbols = [str(s or "").upper().strip() for s in (req.symbols or []) if str(s or "").strip()]
+    symbols = list(dict.fromkeys(symbols))
+    state = queue.submit(
+        job_name="analyst.deep_dive",
+        payload={
+            "region": region,
+            "user_id": user_id,
+            "symbols": symbols if symbols else None,
+            "top_n": req.top_n,
+            "run_ref": req.run_ref,
+            "changed_only": req.changed_only,
+            "max_symbols": req.max_symbols,
+            "runtime_budget_seconds": req.runtime_budget_seconds,
+        },
+        max_attempts=2,
+        fn=lambda: run_analyst_deep_dive(
+            user_id=user_id,
+            region=region,
+            symbols=symbols if symbols else None,
+            top_n=req.top_n,
+            run_ref=req.run_ref,
+            changed_only=req.changed_only,
+            max_symbols=req.max_symbols,
+            runtime_budget_seconds=req.runtime_budget_seconds,
+        ),
+    )
+    return {
+        "ok": True,
+        "message": "Analyst deep-dive started.",
+        "region": region or "us",
+        "symbols": symbols if symbols else None,
+        "top_n": req.top_n,
+        "run_ref": req.run_ref,
+        "changed_only": req.changed_only,
+        "max_symbols": req.max_symbols,
+        "runtime_budget_seconds": req.runtime_budget_seconds,
+        "run_id": state.run_id,
+        "run_status": state.status,
+        "scope": "service",
+    }
+
+
+@router.get("/analyst/latest")
+def analyst_latest(limit: int = 50, region: str | None = None, user_id: str = Depends(get_request_user_id)):
+    rows = get_latest_rankings(limit=int(limit), region=region, user_id=user_id)
+    # rows are already json-safe dicts; serialize_row handles datetimes/decimals
+    shaped = [_shape_analyst_row_dual_channel(serialize_row(r)) for r in rows]
+    return {"count": len(shaped), "results": shaped, "disclosure": DISCLOSURE_TEXT}
+
+
+@router.get("/analyst/latest-meta")
+def analyst_latest_meta(region: str | None = None, user_id: str = Depends(get_request_user_id)):
+    meta = get_analyst_latest_meta(region=region, user_id=user_id)
+    return {"meta": serialize_row(meta) if meta else None}
+
+
+@router.get("/analyst/latest-bundle")
+def analyst_latest_bundle(
+    limit: int = 20,
+    ideas_limit: int = 10,
+    region: str | None = None,
+    user_id: str = Depends(get_request_user_id),
+):
+    meta = get_analyst_latest_meta(region=region, user_id=user_id)
+    rows = get_latest_rankings(limit=int(limit), region=region, user_id=user_id)
+    shaped = [_shape_analyst_row_dual_channel(serialize_row(r)) for r in rows]
+
+    prev_by_symbol = _fetch_previous_rankings_by_symbol(
+        (meta or {}).get("run_ts") if isinstance(meta, dict) else None,
+        region=region,
+        user_id=user_id,
+    )
+    for row in shaped:
+        sym = str(row.get("symbol") or "").upper()
+        row["what_changed"] = _build_what_changed(row, prev_by_symbol.get(sym))
+
+    deep_rows = list_latest_deep_insights(user_id=user_id, region=region, limit=max(int(limit) * 3, 60))
+    deep_by_symbol = {
+        str(r.get("symbol") or "").upper(): serialize_row(r)
+        for r in deep_rows
+        if str(r.get("symbol") or "").strip()
+    }
+    for row in shaped:
+        sym = str(row.get("symbol") or "").upper()
+        row["deep_dive"] = deep_by_symbol.get(sym)
+
+    ideas = get_ideas_today(limit=int(ideas_limit), region=region, user_id=user_id)
+    return {
+        "meta": serialize_row(meta) if meta else None,
+        "rankings": {"count": len(shaped), "results": shaped},
+        "ideas": ideas,
+        "region": region or "us",
+        "disclosure": DISCLOSURE_TEXT,
+    }
+
+
+@router.get("/ideas/today")
+def ideas_today(limit: int = 10, region: str | None = None, user_id: str = Depends(get_request_user_id)):
+    return get_ideas_today(limit=limit, region=region, user_id=user_id)
+
+
+@router.get("/analyst/changes")
+def analyst_changes(limit: int = 10, region: str | None = None, user_id: str = Depends(get_request_user_id)):
+    return get_analyst_changes(limit=limit, region=region, user_id=user_id)
+
+
+@router.get("/ops/summary")
+def ops_summary(region: str | None = None):
+    user_id = _ops_user_id()
+    ops_cfg = get_ops_control_config()
+    runs = queue.list_recent(limit=50)
+    screener_meta = screener_latest_meta(region=region, user_id=user_id).get("meta")
+    discovery_meta = _latest_discovery_meta(region=region)
+    doc_meta = get_docloader_latest_meta() or {}
+    analyst_meta = get_analyst_latest_meta(region=region, user_id=user_id)
+    industry_meta = get_latest_industry_analyst_meta(region=region, user_id=user_id)
+    analyst_changes = get_analyst_changes(limit=5, region=region, user_id=user_id)
+    quality_eval = get_latest_quality_eval(user_id=user_id, region=region)
+
+    latest_rows = get_latest_rankings(limit=1, region=region, user_id=user_id)
+    latest_shaped = _shape_analyst_row_dual_channel(serialize_row(latest_rows[0])) if latest_rows else None
+    dq = (latest_shaped or {}).get("data_quality_v1") if isinstance(latest_shaped, dict) else None
+    market_source_cfg = market_data.active_source_config(region=region)
+    market_price_sources = list(market_source_cfg.get("market_price") or [])
+    consensus_sources = list(market_source_cfg.get("consensus") or [])
+    region_norm = (region or "us").strip().lower()
+    if region_norm == "us":
+        discovery_source_list = ["universe tables", "SEC ticker map", "market-data history", "SEC company facts"]
+        discovery_source_policy: dict[str, Any] = {
+            "universe_seed": ["universe_us"],
+            "identity_mapping": ["SEC ticker map"],
+            "market_history": market_price_sources,
+            "fundamentals_enrichment": ["SEC company facts"],
+            "metadata_fallbacks": ["existing screen_universe rows"],
+        }
+        docloader_sources = ["SEC EDGAR", "SEC XBRL companyfacts"]
+    else:
+        discovery_source_list = ["universe tables", "market-data history"]
+        discovery_source_policy = {
+            "universe_seed": ["universe_india"],
+            "market_history": market_price_sources,
+            "fundamentals_enrichment": [],
+            "metadata_fallbacks": ["existing screen_universe rows"],
+        }
+        docloader_sources = ["NSE (India)"]
+
+    runs_rows = [_run_state_row(s) for s in runs]
+    failed_runs = [r for r in runs_rows if r.get("status") == "error"]
+    discovery_ts = discovery_meta.get("run_ts") if isinstance(discovery_meta, dict) else None
+    if isinstance(doc_meta, dict) and "ingestion_enabled" in doc_meta:
+        doc_enabled = bool(doc_meta.get("ingestion_enabled"))
+    else:
+        doc_enabled = bool(get_doc_ingestion_enabled())
+    stale_screener_minutes = int(ops_cfg.get("stale_screener_minutes") or 90)
+    stale_docloader_minutes = int(ops_cfg.get("stale_docloader_minutes") or 180)
+    screener_stage_status = _derive_stage_status(screener_meta, stale_after_minutes=stale_screener_minutes)
+    filings_stage_status = _derive_stage_status(doc_meta, stale_after_minutes=stale_docloader_minutes)
+    latest_docloader_run = next((r for r in runs_rows if str(r.get("job_name") or "") == "docloader.run_latest"), None)
+    latest_deep_dive_run = next((r for r in runs_rows if str(r.get("job_name") or "") == "analyst.deep_dive"), None)
+    latest_industry_run = next((r for r in runs_rows if str(r.get("job_name") or "") == "analyst.industry"), None)
+    latest_quality_eval_run = next((r for r in runs_rows if str(r.get("job_name") or "") == "analyst.quality_eval"), None)
+    if latest_docloader_run:
+        doc_meta_ts = _parse_ts((doc_meta or {}).get("run_ts"))
+        latest_docloader_ts = _parse_ts(latest_docloader_run.get("updated_at")) or _parse_ts(latest_docloader_run.get("created_at"))
+        # Prefer durable run-state when it is at least as recent as docloader metadata.
+        if not doc_meta_ts or (latest_docloader_ts and latest_docloader_ts >= doc_meta_ts):
+            run_stage_status = _derive_stage_status_from_run_row(
+                latest_docloader_run,
+                stale_after_minutes=stale_docloader_minutes,
+            )
+            if run_stage_status != "missing":
+                filings_stage_status = run_stage_status
+    deep_dive_stage_status = (
+        _derive_stage_status_from_run_row(latest_deep_dive_run, stale_after_minutes=stale_screener_minutes)
+        if latest_deep_dive_run
+        else "missing"
+    )
+    quality_eval_stage_status = (
+        _derive_stage_status_from_run_row(latest_quality_eval_run, stale_after_minutes=stale_screener_minutes)
+        if latest_quality_eval_run
+        else ("complete" if quality_eval else "missing")
+    )
+    industry_stage_status = (
+        _derive_stage_status_from_run_row(latest_industry_run, stale_after_minutes=stale_screener_minutes)
+        if latest_industry_run
+        else ("complete" if industry_meta and industry_meta.get("run_ts") else "missing")
+    )
+    analyst_stage_status = "complete" if analyst_meta and analyst_meta.get("run_ts") else "missing"
+    external_sources = get_external_data_sources_report(region=region, sync_registry=False)
+    phase1_snapshots = list_latest_phase1_snapshots(region=region)
+    production_validation = get_latest_production_validation(region=region)
+    prod_summary = production_validation.get("summary_json") if isinstance(production_validation, dict) else {}
+    prod_passed = bool((prod_summary or {}).get("passed")) if isinstance(prod_summary, dict) else False
+    prod_status = "missing"
+    if production_validation:
+        prod_status = "complete" if prod_passed else "failed"
+
+    return {
+        "region": region or "us",
+        "screener_meta": screener_meta,
+        "discovery_meta": serialize_row(discovery_meta),
+        "docloader_meta": doc_meta,
+        "analyst_meta": analyst_meta,
+        "industry_analyst_meta": serialize_row(industry_meta) if industry_meta else None,
+        "analyst_changes": analyst_changes,
+        "runs": {"count": len(runs_rows), "results": runs_rows},
+        "data_sources": {
+            "discovery_screener": discovery_source_list,
+            "discovery_screener_policy": discovery_source_policy,
+            "docloader": docloader_sources,
+            "market_price": market_price_sources,
+            "consensus": consensus_sources,
+            "news": ["marketaux"],
+            "market_data_policy": market_source_cfg,
+            "external_map": external_sources.get("map"),
+            "source_registry_rows": len(external_sources.get("registry_rows") or []),
+            "phase1_latest_snapshots": len(phase1_snapshots),
+        },
+        "pipeline": {
+            "discovery": "ready" if discovery_ts else "missing",
+            "screener": screener_stage_status,
+            "docloader": filings_stage_status,
+            "filings_ingestion": "enabled" if doc_enabled else "disabled",
+            "filings_status": filings_stage_status,
+            "analyst": analyst_stage_status,
+            "industry_analyst": industry_stage_status,
+            "deep_dive": deep_dive_stage_status,
+            "quality_eval": quality_eval_stage_status,
+            "production_validation": prod_status,
+        },
+        "quality_checks": {
+            "analyst_data_quality": dq,
+            "analyst_changes_count": len((analyst_changes or {}).get("changes") or []),
+            "latest_quality_eval": serialize_row(quality_eval) if quality_eval else None,
+            "latest_production_validation": serialize_row(production_validation) if production_validation else None,
+            "failed_runs_recent": len(failed_runs),
+            "latest_failure": failed_runs[0] if failed_runs else None,
+        },
+        "ops_config": serialize_row(ops_cfg),
+    }
+
+
+@router.get("/ops/data-sources/map")
+def ops_data_sources_map(region: str | None = None, sync_registry: bool = False):
+    return get_external_data_sources_report(region=region, sync_registry=bool(sync_registry))
+
+
+@router.post("/ops/data-sources/sync")
+def ops_data_sources_sync(req: SourceRegistrySyncReq):
+    return sync_source_quality_registry(region=req.region)
+
+
+@router.post("/ops/phase1/sources/refresh")
+def ops_phase1_sources_refresh(req: Phase1SourcesRefreshReq):
+    reg = (req.region or "us").strip().lower() or "us"
+    running = _latest_running_run_for("phase1.sources.refresh")
+    if running:
+        return {
+            "ok": False,
+            "message": "Phase-1 source refresh already running.",
+            "run_id": running.get("run_id"),
+            "run_status": running.get("status"),
+            "scope": "service",
+            "region": reg,
+        }
+    payload = {
+        "region": reg,
+        "source_ids": req.source_ids,
+        "allow_external": bool(req.allow_external),
+        "strict": bool(req.strict),
+    }
+    state = queue.submit(
+        job_name="phase1.sources.refresh",
+        payload=payload,
+        max_attempts=1,
+        fn=lambda: run_phase1_sources_refresh(
+            region=reg,
+            source_ids=req.source_ids,
+            allow_external=bool(req.allow_external),
+            strict=bool(req.strict),
+        ),
+    )
+    return {
+        "ok": True,
+        "message": "Phase-1 source refresh started.",
+        "run_id": state.run_id,
+        "run_status": state.status,
+        "scope": "service",
+        **payload,
+    }
+
+
+@router.get("/ops/phase1/sources/latest")
+def ops_phase1_sources_latest(region: str | None = None):
+    reg = (region or "us").strip().lower() or "us"
+    rows = list_latest_phase1_snapshots(region=reg)
+    return {
+        "region": reg,
+        "count": len(rows),
+        "snapshots": [serialize_row(r) for r in rows],
+        "scope": "service",
+    }
+
+
+@router.post("/ops/validation/production/run")
+def ops_validation_production_run(req: ProductionValidationRunReq):
+    reg = (req.region or "us").strip().lower() or "us"
+    running = _latest_running_run_for("validation.production.run")
+    if running:
+        return {
+            "ok": False,
+            "message": "Production validation already running.",
+            "run_id": running.get("run_id"),
+            "run_status": running.get("status"),
+            "scope": "service",
+            "region": reg,
+        }
+    payload = {
+        "region": reg,
+        "strict": bool(req.strict),
+        "run_scope": "ops",
+    }
+    state = queue.submit(
+        job_name="validation.production.run",
+        payload=payload,
+        max_attempts=1,
+        fn=lambda: run_production_validation(
+            region=reg,
+            strict=bool(req.strict),
+            run_scope="ops",
+        ),
+    )
+    return {
+        "ok": True,
+        "message": "Production validation started.",
+        "run_id": state.run_id,
+        "run_status": state.status,
+        "scope": "service",
+        **payload,
+    }
+
+
+@router.get("/ops/validation/production/latest")
+def ops_validation_production_latest(region: str | None = None):
+    row = get_latest_production_validation(region=region)
+    return {"validation": serialize_row(row) if row else None, "scope": "service"}
+
+
+@router.get("/ops/config")
+def ops_config_get():
+    return {"config": serialize_row(get_ops_control_config())}
+
+
+@router.post("/ops/config")
+def ops_config_set(req: OpsControlConfigReq):
+    patch = req.model_dump(exclude_unset=True)
+    cfg = set_ops_control_config(patch)
+    return {"ok": True, "config": serialize_row(cfg)}
+
+
+def _retry_run_by_state(state: Any) -> dict[str, Any]:
+    payload = state.payload_json or {}
+    job_name = str(state.job_name or "")
+    if job_name == "docloader.bulk_facts_baseline":
+        running = _latest_running_run_for("docloader.bulk_facts_baseline")
+        if running:
+            return {
+                "run_id": running.get("run_id"),
+                "run_status": running.get("status"),
+                "job_name": "docloader.bulk_facts_baseline",
+                "message": "Doc loader bulk-facts baseline already running.",
+            }
+        region = payload.get("region")
+        limit_symbols = payload.get("limit_symbols")
+        target_run_ts = payload.get("target_run_ts")
+        next_state = queue.submit(
+            job_name="docloader.bulk_facts_baseline",
+            payload={"region": region, "limit_symbols": limit_symbols, "target_run_ts": target_run_ts},
+            max_attempts=2,
+            fn=lambda: run_doc_loader_bulk_facts_baseline(
+                region=region,
+                limit_symbols=limit_symbols,
+                target_run_ts=target_run_ts,
+            ),
+        )
+        return {
+            "run_id": next_state.run_id,
+            "run_status": next_state.status,
+            "job_name": "docloader.bulk_facts_baseline",
+        }
+
+    if job_name == "docloader.run_latest":
+        running = _latest_running_run_for("docloader.run_latest")
+        if running:
+            return {
+                "run_id": running.get("run_id"),
+                "run_status": running.get("status"),
+                "job_name": "docloader.run_latest",
+                "message": "Doc loader already running.",
+            }
+        region = payload.get("region")
+        limit = payload.get("limit")
+        target_run_ts = payload.get("target_run_ts")
+        mode = payload.get("mode")
+        next_state = queue.submit(
+            job_name="docloader.run_latest",
+            payload={"limit": limit, "target_run_ts": target_run_ts, "mode": mode, "region": region},
+            max_attempts=2,
+            fn=lambda: run_doc_loader_latest(limit, target_run_ts, region, mode),
+        )
+        return {"run_id": next_state.run_id, "run_status": next_state.status, "job_name": "docloader.run_latest"}
+
+    if job_name == "analyst.pipeline":
+        region = payload.get("region")
+        req = AnalystPipelineReq(
+            top_n=payload.get("top_n"),
+            process_limit=payload.get("process_limit"),
+            ideas_limit=payload.get("ideas_limit"),
+            doc_limit=payload.get("doc_limit"),
+            deep_dive_top_n=payload.get("deep_dive_top_n"),
+            target_run_ts=payload.get("target_run_ts"),
+        )
+        user_id = str(payload.get("user_id") or _ops_user_id())
+        next_state = queue.submit(
+            job_name="analyst.pipeline",
+            payload={
+                "top_n": req.top_n,
+                "process_limit": req.process_limit,
+                "ideas_limit": req.ideas_limit,
+                "doc_limit": req.doc_limit,
+                "deep_dive_top_n": req.deep_dive_top_n,
+                "target_run_ts": req.target_run_ts,
+                "region": region,
+                "user_id": user_id,
+            },
+            max_attempts=2,
+            fn=lambda: _analyst_pipeline_task(req, region, user_id),
+        )
+        return {"run_id": next_state.run_id, "run_status": next_state.status, "job_name": "analyst.pipeline"}
+
+    if job_name == "analyst.deep_dive":
+        region = payload.get("region")
+        user_id = str(payload.get("user_id") or _ops_user_id())
+        symbols_raw = payload.get("symbols")
+        symbols = symbols_raw if isinstance(symbols_raw, list) else None
+        top_n = payload.get("top_n")
+        run_ref = payload.get("run_ref")
+        changed_only = payload.get("changed_only")
+        max_symbols = payload.get("max_symbols")
+        runtime_budget_seconds = payload.get("runtime_budget_seconds")
+        next_state = queue.submit(
+            job_name="analyst.deep_dive",
+            payload={
+                "region": region,
+                "user_id": user_id,
+                "symbols": symbols,
+                "top_n": top_n,
+                "run_ref": run_ref,
+                "changed_only": changed_only,
+                "max_symbols": max_symbols,
+                "runtime_budget_seconds": runtime_budget_seconds,
+            },
+            max_attempts=2,
+            fn=lambda: run_analyst_deep_dive(
+                user_id=user_id,
+                region=region,
+                symbols=symbols,
+                top_n=top_n,
+                run_ref=run_ref,
+                changed_only=changed_only,
+                max_symbols=max_symbols,
+                runtime_budget_seconds=runtime_budget_seconds,
+            ),
+        )
+        return {"run_id": next_state.run_id, "run_status": next_state.status, "job_name": "analyst.deep_dive"}
+
+    if job_name == "analyst.quality_eval":
+        region = payload.get("region")
+        user_id = str(payload.get("user_id") or _ops_user_id())
+        sample_size = int(payload.get("sample_size") or 25)
+        data_ready_only = bool(payload.get("data_ready_only"))
+        next_state = queue.submit(
+            job_name="analyst.quality_eval",
+            payload={"region": region, "user_id": user_id, "sample_size": sample_size, "data_ready_only": data_ready_only},
+            max_attempts=2,
+            fn=lambda: run_quality_eval(
+                user_id=user_id,
+                region=region,
+                sample_size=sample_size,
+                data_ready_only=data_ready_only,
+            ),
+        )
+        return {"run_id": next_state.run_id, "run_status": next_state.status, "job_name": "analyst.quality_eval"}
+
+    if job_name == "docloader.object_store_backfill":
+        running = _latest_running_run_for("docloader.object_store_backfill")
+        if running:
+            return {
+                "run_id": running.get("run_id"),
+                "run_status": running.get("status"),
+                "job_name": "docloader.object_store_backfill",
+                "message": "Doc object-store backfill already running.",
+            }
+        limit = payload.get("limit")
+        batch_size = payload.get("batch_size")
+        trim_db_content = payload.get("trim_db_content")
+        next_state = queue.submit(
+            job_name="docloader.object_store_backfill",
+            payload={
+                "limit": limit,
+                "batch_size": batch_size,
+                "trim_db_content": trim_db_content,
+            },
+            max_attempts=2,
+            fn=lambda: run_doc_object_store_backfill(
+                limit=limit,
+                batch_size=batch_size,
+                trim_db_content=trim_db_content,
+            ),
+        )
+        return {
+            "run_id": next_state.run_id,
+            "run_status": next_state.status,
+            "job_name": "docloader.object_store_backfill",
+        }
+
+    if job_name == "analyst.packets_backfill":
+        running = _latest_running_run_for("analyst.packets_backfill")
+        if running:
+            return {
+                "run_id": running.get("run_id"),
+                "run_status": running.get("status"),
+                "job_name": "analyst.packets_backfill",
+                "message": "Analyst packets backfill already running.",
+            }
+        limit = payload.get("limit")
+        batch_size = payload.get("batch_size")
+        filter_user_id = payload.get("filter_user_id")
+        filter_region = payload.get("filter_region")
+        next_state = queue.submit(
+            job_name="analyst.packets_backfill",
+            payload={
+                "limit": limit,
+                "batch_size": batch_size,
+                "filter_user_id": filter_user_id,
+                "filter_region": filter_region,
+            },
+            max_attempts=2,
+            fn=lambda: run_analysis_packets_backfill(
+                limit=limit,
+                batch_size=batch_size,
+                filter_user_id=filter_user_id,
+                filter_region=filter_region,
+            ),
+        )
+        return {
+            "run_id": next_state.run_id,
+            "run_status": next_state.status,
+            "job_name": "analyst.packets_backfill",
+        }
+
+    if job_name == "market_data.sync_prices":
+        running = _latest_running_run_for("market_data.sync_prices")
+        if running:
+            return {
+                "run_id": running.get("run_id"),
+                "run_status": running.get("status"),
+                "job_name": "market_data.sync_prices",
+                "message": "Market-data sync already running.",
+            }
+        region = payload.get("region")
+        limit_symbols = payload.get("limit_symbols")
+        batch_size = payload.get("batch_size")
+        lookback_days = payload.get("lookback_days")
+        force_refresh = payload.get("force_refresh")
+        next_state = queue.submit(
+            job_name="market_data.sync_prices",
+            payload={
+                "region": region,
+                "limit_symbols": limit_symbols,
+                "batch_size": batch_size,
+                "lookback_days": lookback_days,
+                "force_refresh": force_refresh,
+            },
+            max_attempts=2,
+            fn=lambda: run_market_price_sync(
+                region=region,
+                limit_symbols=limit_symbols,
+                batch_size=batch_size,
+                lookback_days=lookback_days,
+                force_refresh=bool(force_refresh),
+            ),
+        )
+        return {
+            "run_id": next_state.run_id,
+            "run_status": next_state.status,
+            "job_name": "market_data.sync_prices",
+        }
+
+    if job_name == "shared_data.refresh":
+        running = _latest_running_run_for("shared_data.refresh")
+        if running:
+            return {
+                "run_id": running.get("run_id"),
+                "run_status": running.get("status"),
+                "job_name": "shared_data.refresh",
+                "message": "Shared-data refresh already running.",
+            }
+        next_state = queue.submit(
+            job_name="shared_data.refresh",
+            payload=payload,
+            max_attempts=2,
+            fn=lambda: run_shared_data_refresh(
+                region=payload.get("region"),
+                discovery=bool(payload.get("discovery", True)),
+                docloader_bulk_facts=bool(payload.get("docloader_bulk_facts", False)),
+                docloader=bool(payload.get("docloader", True)),
+                market_data_sync=bool(payload.get("market_data_sync", False)),
+                doc_limit=payload.get("doc_limit"),
+                target_run_ts=payload.get("target_run_ts"),
+                doc_mode=payload.get("doc_mode"),
+                bulk_limit_symbols=payload.get("bulk_limit_symbols"),
+                market_limit_symbols=payload.get("market_limit_symbols"),
+                market_batch_size=int(payload.get("market_batch_size") or 100),
+                market_lookback_days=int(payload.get("market_lookback_days") or 400),
+                market_force_refresh=bool(payload.get("market_force_refresh", False)),
+            ),
+        )
+        return {
+            "run_id": next_state.run_id,
+            "run_status": next_state.status,
+            "job_name": "shared_data.refresh",
+        }
+
+    if job_name == "shared_analyst.refresh":
+        running = _latest_running_run_for("shared_analyst.refresh")
+        if running:
+            return {
+                "run_id": running.get("run_id"),
+                "run_status": running.get("status"),
+                "job_name": "shared_analyst.refresh",
+                "message": "Shared-analyst refresh already running.",
+            }
+        next_state = queue.submit(
+            job_name="shared_analyst.refresh",
+            payload=payload,
+            max_attempts=2,
+            fn=lambda: run_shared_analyst_refresh(
+                region=payload.get("region"),
+                user_id=str(payload.get("user_id") or _ops_user_id()),
+                top_n=payload.get("top_n"),
+                process_limit=payload.get("process_limit"),
+                ideas_limit=int(payload.get("ideas_limit") or 10),
+                valuation_methodology=payload.get("valuation_methodology"),
+                run_industry_step=bool(payload.get("run_industry_step", True)),
+                industry_top_n=payload.get("industry_top_n"),
+                industry_min_symbols=int(payload.get("industry_min_symbols") or 3),
+                run_quality_eval_step=bool(payload.get("run_quality_eval_step", False)),
+                quality_eval_sample_size=int(payload.get("quality_eval_sample_size") or 25),
+                quality_eval_data_ready_only=bool(payload.get("quality_eval_data_ready_only", True)),
+            ),
+        )
+        return {
+            "run_id": next_state.run_id,
+            "run_status": next_state.status,
+            "job_name": "shared_analyst.refresh",
+        }
+
+    if job_name == "analyst.industry":
+        running = _latest_running_run_for("analyst.industry")
+        if running:
+            return {
+                "run_id": running.get("run_id"),
+                "run_status": running.get("status"),
+                "job_name": "analyst.industry",
+                "message": "Industry analyst already running.",
+            }
+        region = payload.get("region")
+        user_id = str(payload.get("user_id") or _ops_user_id())
+        top_n = payload.get("top_n")
+        min_symbols_per_industry = int(payload.get("min_symbols_per_industry") or 3)
+        next_state = queue.submit(
+            job_name="analyst.industry",
+            payload={
+                "region": region,
+                "user_id": user_id,
+                "top_n": top_n,
+                "min_symbols_per_industry": min_symbols_per_industry,
+            },
+            max_attempts=2,
+            fn=lambda: run_industry_analyst_latest(
+                region=region,
+                user_id=user_id,
+                top_n=top_n,
+                min_symbols_per_industry=min_symbols_per_industry,
+            ),
+        )
+        return {
+            "run_id": next_state.run_id,
+            "run_status": next_state.status,
+            "job_name": "analyst.industry",
+        }
+
+    if job_name == "analyst.agent.pipeline":
+        session_id = str(payload.get("session_id") or "")
+        if not session_id:
+            raise HTTPException(status_code=400, detail="Missing session_id in payload for analyst.agent.pipeline")
+        artifact_id = payload.get("artifact_id")
+        region = payload.get("region")
+        user_id = str(payload.get("user_id") or _ops_user_id())
+        next_state = queue.submit(
+            job_name="analyst.agent.pipeline",
+            payload={
+                "session_id": session_id,
+                "artifact_id": artifact_id,
+                "region": region,
+                "user_id": user_id,
+            },
+            max_attempts=1,
+            fn=lambda: run_agent_artifact(
+                session_id=session_id,
+                artifact_id=artifact_id,
+                region_override=region,
+                user_id=user_id,
+            ),
+        )
+        return {
+            "run_id": next_state.run_id,
+            "run_status": next_state.status,
+            "job_name": "analyst.agent.pipeline",
+        }
+
+    raise HTTPException(status_code=400, detail=f"Retry not supported for job: {job_name}")
+
+
+@router.post("/ops/runs/{run_id}/retry")
+def ops_retry_run(run_id: str):
+    state = queue.get(run_id)
+    if not state:
+        raise HTTPException(status_code=404, detail="run_id not found")
+    out = _retry_run_by_state(state)
+    return {"ok": True, "message": "Retry submitted.", "retry_of": run_id, **out}
+
+
+@router.get("/analyst/config")
+def analyst_config(user_id: str = Depends(get_request_user_id)):
+    config = get_analyst_config_db(user_id=user_id)
+    return {"config": config}
+
+
+@router.post("/analyst/config")
+def analyst_config_update(config: AnalystConfig, user_id: str = Depends(get_request_user_id)):
+    row = set_analyst_config_db(config.model_dump(), user_id=user_id)
+    return {"ok": True, "config": row}
+
+
+@router.get("/analyst/profile")
+def analyst_profile(region: str | None = None, user_id: str = Depends(get_request_user_id)):
+    row = analyst_profile_store.get_profile(user_id=user_id, region=region)
+    return {"profile": serialize_row(row)}
+
+
+@router.post("/analyst/profile")
+def analyst_profile_update(
+    req: AnalystProfileReq,
+    region: str | None = None,
+    user_id: str = Depends(get_request_user_id),
+):
+    row = analyst_profile_store.upsert_profile(
+        user_id=user_id,
+        region=region,
+        screener_methodology=req.screener_methodology,
+        valuation_methodology=req.valuation_methodology,
+        methodology_visibility=req.methodology_visibility,
+        risk_profile=req.risk_profile,
+        source="manual",
+    )
+    return {"ok": True, "profile": serialize_row(row)}
+
+
+@router.get("/analyst/research")
+def analyst_research(
+    symbol: str,
+    run_ts: str | None = None,
+    region: str | None = None,
+    user_id: str = Depends(get_request_user_id),
+):
+    row = get_analyst_research(symbol=symbol, run_ts=run_ts, region=region, user_id=user_id)
+    deep = get_latest_deep_insight(symbol=symbol, user_id=user_id, region=region)
+    if not row:
+        return {
+            "research": None,
+            "facts": None,
+            "narrative": None,
+            "signals": None,
+            "deep_dive": serialize_row(deep) if deep else None,
+            "disclosure": DISCLOSURE_TEXT,
+        }
+
+    shaped = _shape_research_dual_channel(serialize_row(row))
+    shaped["deep_dive"] = serialize_row(deep) if deep else None
+    shaped["disclosure"] = DISCLOSURE_TEXT
+    return shaped
+
+
+@router.post("/analyst-agent/session")
+def analyst_agent_create(
+    req: AnalystAgentSessionReq,
+    user_id: str = Depends(get_request_user_id),
+):
+    session = create_agent_session(
+        objective=req.objective,
+        strategy_note=req.strategy_note,
+        risk_profile=req.risk_profile,
+        region=req.region,
+        user_id=user_id,
+    )
+    artifact = generate_agent_artifact(
+        session_id=str(session.get("session_id")),
+        user_id=user_id,
+        force_new_version=True,
+        use_llm=True,
+    )
+    return {
+        "ok": True,
+        "session": serialize_row(session),
+        "artifact": serialize_row(artifact),
+    }
+
+
+@router.get("/analyst-agent/session/{session_id}")
+def analyst_agent_session_get(
+    session_id: str,
+    user_id: str = Depends(get_request_user_id),
+):
+    row = get_agent_session(session_id, user_id)
+    if not row:
+        raise HTTPException(status_code=404, detail="session not found")
+    return {"session": serialize_row(row)}
+
+
+@router.post("/analyst-agent/session/{session_id}/message")
+def analyst_agent_message(
+    session_id: str,
+    req: AnalystAgentMessageReq,
+    user_id: str = Depends(get_request_user_id),
+):
+    try:
+        row = append_agent_message(session_id, message=req.message, user_id=user_id, role="user")
+    except ValueError as e:
+        if str(e) == "session_not_found":
+            raise HTTPException(status_code=404, detail="session not found") from e
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    return {"ok": True, "session": serialize_row(row)}
+
+
+@router.post("/analyst-agent/session/{session_id}/artifact")
+def analyst_agent_artifact_generate(
+    session_id: str,
+    req: AnalystAgentArtifactReq,
+    user_id: str = Depends(get_request_user_id),
+):
+    try:
+        artifact = generate_agent_artifact(
+            session_id=session_id,
+            user_id=user_id,
+            force_new_version=req.force_new_version,
+            use_llm=req.use_llm,
+        )
+    except ValueError as e:
+        if str(e) == "session_not_found":
+            raise HTTPException(status_code=404, detail="session not found") from e
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    return {"ok": True, "artifact": serialize_row(artifact)}
+
+
+@router.get("/analyst-agent/session/{session_id}/artifacts")
+def analyst_agent_artifacts(
+    session_id: str,
+    limit: int = 20,
+    user_id: str = Depends(get_request_user_id),
+):
+    rows = list_agent_artifacts(session_id, user_id, limit=limit)
+    shaped = [serialize_row(r) for r in rows]
+    return {"count": len(shaped), "results": shaped}
+
+
+@router.get("/analyst-agent/artifacts/{artifact_id}")
+def analyst_agent_artifact_get(
+    artifact_id: str,
+    user_id: str = Depends(get_request_user_id),
+):
+    row = get_agent_artifact(artifact_id, user_id)
+    if not row:
+        raise HTTPException(status_code=404, detail="artifact not found")
+    return {"artifact": serialize_row(row)}
+
+
+@router.post("/analyst-agent/session/{session_id}/run")
+def analyst_agent_run(
+    session_id: str,
+    req: AnalystAgentRunReq,
+    user_id: str = Depends(get_request_user_id),
+):
+    state = queue.submit(
+        job_name="analyst.agent.pipeline",
+        payload={
+            "session_id": session_id,
+            "artifact_id": req.artifact_id,
+            "region": req.region,
+            "user_id": user_id,
+        },
+        max_attempts=1,
+        fn=lambda: run_agent_artifact(
+            session_id=session_id,
+            artifact_id=req.artifact_id,
+            region_override=req.region,
+            user_id=user_id,
+        ),
+    )
+    return {
+        "ok": True,
+        "message": "Analyst agent pipeline started.",
+        "session_id": session_id,
+        "artifact_id": req.artifact_id,
+        "region": req.region or "us",
+        "run_id": state.run_id,
+        "run_status": state.status,
+    }
+
+
+@router.post("/ops/analyst-agent/session")
+def ops_analyst_agent_create(req: AnalystAgentSessionReq):
+    user_id = _ops_user_id()
+    session = create_agent_session(
+        objective=req.objective,
+        strategy_note=req.strategy_note,
+        risk_profile=req.risk_profile,
+        region=req.region,
+        user_id=user_id,
+    )
+    artifact = generate_agent_artifact(
+        session_id=str(session.get("session_id")),
+        user_id=user_id,
+        force_new_version=True,
+        use_llm=True,
+    )
+    return {
+        "ok": True,
+        "session": serialize_row(session),
+        "artifact": serialize_row(artifact),
+        "scope": "service",
+    }
+
+
+@router.get("/ops/analyst-agent/session/{session_id}")
+def ops_analyst_agent_session_get(session_id: str):
+    row = get_agent_session(session_id, _ops_user_id())
+    if not row:
+        raise HTTPException(status_code=404, detail="session not found")
+    return {"session": serialize_row(row), "scope": "service"}
+
+
+@router.post("/ops/analyst-agent/session/{session_id}/message")
+def ops_analyst_agent_message(
+    session_id: str,
+    req: AnalystAgentMessageReq,
+):
+    try:
+        row = append_agent_message(session_id, message=req.message, user_id=_ops_user_id(), role="user")
+    except ValueError as e:
+        if str(e) == "session_not_found":
+            raise HTTPException(status_code=404, detail="session not found") from e
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    return {"ok": True, "session": serialize_row(row), "scope": "service"}
+
+
+@router.post("/ops/analyst-agent/session/{session_id}/artifact")
+def ops_analyst_agent_artifact_generate(
+    session_id: str,
+    req: AnalystAgentArtifactReq,
+):
+    try:
+        artifact = generate_agent_artifact(
+            session_id=session_id,
+            user_id=_ops_user_id(),
+            force_new_version=req.force_new_version,
+            use_llm=req.use_llm,
+        )
+    except ValueError as e:
+        if str(e) == "session_not_found":
+            raise HTTPException(status_code=404, detail="session not found") from e
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    return {"ok": True, "artifact": serialize_row(artifact), "scope": "service"}
+
+
+@router.get("/ops/analyst-agent/session/{session_id}/artifacts")
+def ops_analyst_agent_artifacts(session_id: str, limit: int = 20):
+    rows = list_agent_artifacts(session_id, _ops_user_id(), limit=limit)
+    shaped = [serialize_row(r) for r in rows]
+    return {"count": len(shaped), "results": shaped, "scope": "service"}
+
+
+@router.get("/ops/analyst-agent/artifacts/{artifact_id}")
+def ops_analyst_agent_artifact_get(artifact_id: str):
+    row = get_agent_artifact(artifact_id, _ops_user_id())
+    if not row:
+        raise HTTPException(status_code=404, detail="artifact not found")
+    return {"artifact": serialize_row(row), "scope": "service"}
+
+
+@router.post("/ops/analyst-agent/session/{session_id}/run")
+def ops_analyst_agent_run(
+    session_id: str,
+    req: AnalystAgentRunReq,
+):
+    user_id = _ops_user_id()
+    state = queue.submit(
+        job_name="analyst.agent.pipeline",
+        payload={
+            "session_id": session_id,
+            "artifact_id": req.artifact_id,
+            "region": req.region,
+            "user_id": user_id,
+        },
+        max_attempts=1,
+        fn=lambda: run_agent_artifact(
+            session_id=session_id,
+            artifact_id=req.artifact_id,
+            region_override=req.region,
+            user_id=user_id,
+        ),
+    )
+    return {
+        "ok": True,
+        "message": "Analyst agent pipeline started.",
+        "session_id": session_id,
+        "artifact_id": req.artifact_id,
+        "region": req.region or "us",
+        "run_id": state.run_id,
+        "run_status": state.status,
+        "scope": "service",
+    }
+
+
+@router.post("/ops/shared-research/refresh")
+def ops_shared_research_refresh(
+    req: SharedResearchRefreshReq,
+    region: str | None = None,
+):
+    running = _latest_running_run_for("shared.research.refresh")
+    if running:
+        return {
+            "ok": False,
+            "message": "Shared research refresh already running.",
+            "run_id": running.get("run_id"),
+            "run_status": running.get("status"),
+            "started_at": running.get("started_at"),
+            "updated_at": running.get("updated_at"),
+            "scope": "service",
+        }
+
+    reg = (region or "us").strip().lower() or "us"
+    payload = {
+        "region": reg,
+        "top_n": int(req.top_n or 250),
+        "symbols": req.symbols,
+        "user_id": req.user_id or _ops_user_id(),
+    }
+    state = queue.submit(
+        job_name="shared.research.refresh",
+        payload=payload,
+        max_attempts=2,
+        fn=lambda: run_shared_research_refresh(
+            region=reg,
+            symbols=req.symbols,
+            top_n=int(req.top_n or 250),
+            user_id=req.user_id or _ops_user_id(),
+        ),
+    )
+    return {
+        "ok": True,
+        "message": "Shared research refresh started.",
+        "run_id": state.run_id,
+        "run_status": state.status,
+        "scope": "service",
+        **payload,
+    }
+
+
+@router.get("/ops/shared-research/latest-meta")
+def ops_shared_research_latest_meta(region: str | None = None):
+    meta = get_latest_shared_research_meta(region=region)
+    return {"meta": serialize_row(meta) if meta else None}
+
+
+@router.post("/user/strategy/plan")
+def user_strategy_plan(
+    req: UserStrategyPlanReq,
+    region: str | None = None,
+    user_id: str = Depends(get_request_user_id),
+):
+    reg = (region or "us").strip().lower() or "us"
+    payload = {
+        "region": reg,
+        "user_id": normalize_user_id(user_id),
+        "goals_text": req.goals_text,
+        "goals_json": req.goals_json,
+        "constraints_json": req.constraints_json,
+        "risk_profile": req.risk_profile,
+        "horizon_years": req.horizon_years,
+        "liquidity_need": req.liquidity_need,
+        "tax_profile": req.tax_profile,
+        "use_llm": bool(req.use_llm),
+        "source": "user_strategy_endpoint",
+    }
+    state = queue.submit(
+        job_name="user.strategy.plan",
+        payload=payload,
+        max_attempts=1,
+        fn=lambda: plan_user_strategy(
+            user_id=user_id,
+            region=reg,
+            goals_text=req.goals_text,
+            goals_json=req.goals_json,
+            constraints_json=req.constraints_json,
+            risk_profile=req.risk_profile,
+            horizon_years=req.horizon_years,
+            liquidity_need=req.liquidity_need,
+            tax_profile=req.tax_profile,
+            use_llm=bool(req.use_llm),
+            source="user_strategy_endpoint",
+        ),
+    )
+    return {
+        "ok": True,
+        "message": "User strategy planning started.",
+        "run_id": state.run_id,
+        "run_status": state.status,
+        "region": reg,
+        "user_id": normalize_user_id(user_id),
+    }
+
+
+@router.get("/user/strategy/latest")
+def user_strategy_latest(
+    region: str | None = None,
+    user_id: str = Depends(get_request_user_id),
+):
+    row = get_user_strategy(user_id=user_id, region=region)
+    return {"strategy": serialize_row(row) if row else None}
+
+
+@router.post("/user/analyst/run")
+def user_analyst_run(
+    req: UserAnalystRunReq,
+    region: str | None = None,
+    user_id: str = Depends(get_request_user_id),
+):
+    reg = (region or "us").strip().lower() or "us"
+    payload = {
+        "region": reg,
+        "user_id": normalize_user_id(user_id),
+        "candidate_limit": int(req.candidate_limit or 120),
+        "recommendation_limit": int(req.recommendation_limit or 12),
+        "run_gate": bool(req.run_gate),
+    }
+    state = queue.submit(
+        job_name="user.analyst.run",
+        payload=payload,
+        max_attempts=2,
+        fn=lambda: run_user_analyst(
+            user_id=user_id,
+            region=reg,
+            candidate_limit=int(req.candidate_limit or 120),
+            recommendation_limit=int(req.recommendation_limit or 12),
+            run_gate=bool(req.run_gate),
+        ),
+    )
+    return {
+        "ok": True,
+        "message": "User analyst pipeline started.",
+        "run_id": state.run_id,
+        "run_status": state.status,
+        **payload,
+    }
+
+
+@router.get("/user/analyst/latest-meta")
+def user_analyst_latest_meta(
+    region: str | None = None,
+    user_id: str = Depends(get_request_user_id),
+):
+    meta = get_latest_user_analyst_meta(user_id=user_id, region=region)
+    return {"meta": serialize_row(meta) if meta else None}
+
+
+@router.get("/user/recommendations/latest")
+def user_recommendations_latest(
+    region: str | None = None,
+    limit: int = 20,
+    status: str | None = None,
+    user_id: str = Depends(get_request_user_id),
+):
+    out = get_latest_user_recommendations(
+        user_id=user_id,
+        region=region,
+        limit=limit,
+        status=status,
+    )
+    return out
+
+
+@router.post("/user/recommendation/gate")
+def user_recommendation_gate(
+    req: UserRecommendationGateReq,
+    region: str | None = None,
+    user_id: str = Depends(get_request_user_id),
+):
+    reg = (region or "us").strip().lower() or "us"
+    state = queue.submit(
+        job_name="user.recommendation.gate",
+        payload={
+            "run_id": req.run_id,
+            "region": reg,
+            "user_id": normalize_user_id(user_id),
+            "min_confidence": req.min_confidence,
+            "min_freshness_score": req.min_freshness_score,
+            "min_data_quality_score": req.min_data_quality_score,
+            "min_evidence_refs": req.min_evidence_refs,
+        },
+        max_attempts=1,
+        fn=lambda: run_recommendation_gate(
+            run_id=req.run_id,
+            user_id=user_id,
+            region=reg,
+            min_confidence=req.min_confidence,
+            min_freshness_score=req.min_freshness_score,
+            min_data_quality_score=req.min_data_quality_score,
+            min_evidence_refs=req.min_evidence_refs,
+        ),
+    )
+    return {
+        "ok": True,
+        "message": "Recommendation gate run started.",
+        "run_id": state.run_id,
+        "run_status": state.status,
+        "region": reg,
+        "user_id": normalize_user_id(user_id),
+    }
+
+
+@router.get("/user/recommendation/gate/latest")
+def user_recommendation_gate_latest(
+    region: str | None = None,
+    user_id: str = Depends(get_request_user_id),
+):
+    row = get_latest_gate_audit(user_id=user_id, region=region)
+    return {"audit": serialize_row(row) if row else None}
+
+
+@router.post("/user/portfolio/construct")
+def user_portfolio_construct(
+    req: UserPortfolioConstructReq,
+    region: str | None = None,
+    user_id: str = Depends(get_request_user_id),
+):
+    reg = (region or "us").strip().lower() or "us"
+    state = queue.submit(
+        job_name="user.portfolio.construct",
+        payload={
+            "run_id": req.run_id,
+            "region": reg,
+            "user_id": normalize_user_id(user_id),
+            "max_positions": req.max_positions,
+        },
+        max_attempts=1,
+        fn=lambda: construct_portfolio(
+            user_id=user_id,
+            region=reg,
+            run_id=req.run_id,
+            max_positions=req.max_positions,
+        ),
+    )
+    return {
+        "ok": True,
+        "message": "Portfolio constructor started.",
+        "run_id": state.run_id,
+        "run_status": state.status,
+        "region": reg,
+        "user_id": normalize_user_id(user_id),
+    }
+
+
+@router.get("/user/portfolio/latest-proposal")
+def user_portfolio_latest_proposal(
+    region: str | None = None,
+    user_id: str = Depends(get_request_user_id),
+):
+    row = get_latest_portfolio_proposal(user_id=user_id, region=region)
+    return {"proposal": serialize_row(row) if row else None}
+
+
+@router.post("/user/rebalance/plan")
+def user_rebalance_plan(
+    req: UserRebalancePlanReq,
+    region: str | None = None,
+    user_id: str = Depends(get_request_user_id),
+):
+    reg = (region or "us").strip().lower() or "us"
+    state = queue.submit(
+        job_name="user.rebalance.plan",
+        payload={
+            "region": reg,
+            "user_id": normalize_user_id(user_id),
+            "trigger_type": req.trigger_type,
+            "drift_threshold": req.drift_threshold,
+        },
+        max_attempts=1,
+        fn=lambda: plan_rebalance(
+            user_id=user_id,
+            region=reg,
+            trigger_type=req.trigger_type,
+            drift_threshold=float(req.drift_threshold),
+        ),
+    )
+    return {
+        "ok": True,
+        "message": "Rebalance planning started.",
+        "run_id": state.run_id,
+        "run_status": state.status,
+        "region": reg,
+        "user_id": normalize_user_id(user_id),
+    }
+
+
+@router.get("/user/rebalance/latest")
+def user_rebalance_latest(
+    region: str | None = None,
+    user_id: str = Depends(get_request_user_id),
+):
+    row = get_latest_rebalance_plan(user_id=user_id, region=region)
+    return {"rebalance": serialize_row(row) if row else None}
+
+
+@router.post("/ops/eval/recommendation/run")
+def ops_eval_recommendation_run(
+    req: EvalRecommendationReq,
+    region: str | None = None,
+):
+    reg = (region or "us").strip().lower() or "us"
+    state = queue.submit(
+        job_name="eval.recommendation.backtest",
+        payload={"region": reg, "max_rows": int(req.max_rows or 2000)},
+        max_attempts=1,
+        fn=lambda: run_recommendation_eval(region=reg, max_rows=int(req.max_rows or 2000)),
+    )
+    return {
+        "ok": True,
+        "message": "Recommendation evaluation started.",
+        "run_id": state.run_id,
+        "run_status": state.status,
+        "scope": "service",
+        "region": reg,
+    }
+
+
+@router.get("/ops/eval/recommendation/latest")
+def ops_eval_recommendation_latest(region: str | None = None):
+    row = get_latest_recommendation_eval(region=region)
+    return {"eval": serialize_row(row) if row else None, "scope": "service"}
+
+
+@router.post("/ops/eval/calibration/run")
+def ops_eval_calibration_run(
+    req: EvalCalibrationReq,
+    region: str | None = None,
+):
+    reg = (region or "us").strip().lower() or "us"
+    state = queue.submit(
+        job_name="eval.calibration.run",
+        payload={"region": reg, "max_rows": int(req.max_rows or 3000)},
+        max_attempts=1,
+        fn=lambda: run_calibration_eval(region=reg, max_rows=int(req.max_rows or 3000)),
+    )
+    return {
+        "ok": True,
+        "message": "Calibration evaluation started.",
+        "run_id": state.run_id,
+        "run_status": state.status,
+        "scope": "service",
+        "region": reg,
+    }
+
+
+@router.get("/ops/eval/calibration/latest")
+def ops_eval_calibration_latest(region: str | None = None):
+    row = get_latest_calibration_eval(region=region)
+    return {"eval": serialize_row(row) if row else None, "scope": "service"}

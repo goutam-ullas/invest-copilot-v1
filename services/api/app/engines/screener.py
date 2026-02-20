@@ -1,0 +1,1800 @@
+import logging
+import time
+import json
+import math
+import os
+import requests
+import pandas as pd
+import numpy as np
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from typing import Any, Optional, Dict, List, Tuple
+from sqlalchemy import text
+
+from ..db import get_engine
+from ..core.config import settings
+from ..core.user_scope import normalize_user_id
+from ..data import market_data
+from .screener_modules import math_utils as screener_math
+
+log = logging.getLogger(__name__)
+
+# ----------------------------
+# Constants
+# ----------------------------
+
+SEC_TICKERS_URL = "https://www.sec.gov/files/company_tickers.json"
+SEC_COMPANYFACTS_URL = "https://data.sec.gov/api/xbrl/companyfacts/CIK{cik}.json"
+SEC_REVENUE_KEYS = [
+    "Revenues",
+    "RevenueFromContractWithCustomerExcludingAssessedTax",
+    "SalesRevenueNet",
+]
+SEC_NET_INCOME_KEYS = ["NetIncomeLoss", "ProfitLoss"]
+SEC_EQUITY_KEYS = [
+    "StockholdersEquity",
+    "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest",
+]
+SEC_SHARES_KEYS = ["CommonStockSharesOutstanding", "EntityCommonStockSharesOutstanding"]
+
+# Universe gates (Discovery)
+MIN_PRICE = 5.0
+MIN_MARKET_CAP = 500_000_000
+MIN_DOLLAR_VOL_90D = 5_000_000
+MIN_HISTORY_DAYS = 252  # ~1y trading days
+DISCOVERY_HISTORY_LOOKBACK_DAYS = 550
+
+# Universe size cap (Hybrid)
+MAX_UNIVERSE_ROWS = int(os.getenv("SCREENER_MAX_UNIVERSE_ROWS", "2500") or "2500")
+TOP_K_RESULTS = int(os.getenv("SCREENER_TOP_K_RESULTS", "500"))
+TOP_K_SCORE_ROWS = MAX_UNIVERSE_ROWS
+
+# Winsorization
+WINSOR_P_LO = 0.05
+WINSOR_P_HI = 0.95
+
+# Momentum / trend
+DMA_WINDOW = 200
+
+# Risk blend
+RISK_ALPHA_VOL = 0.5
+RISK_ALPHA_DD = 0.5
+
+# Rate limiting
+SEC_MIN_INTERVAL_S = 0.25
+
+# Screener modes
+MODE_MARKET_LEADERS = "market_leaders"
+MODE_CATEGORY_WINNERS = "category_winners"
+
+MODE_LABELS = {
+    MODE_MARKET_LEADERS: "Market Leaders",
+    MODE_CATEGORY_WINNERS: "Category Winners",
+}
+
+DEFAULT_CONFIG = {
+    "mode": MODE_CATEGORY_WINNERS,
+    "mode_label": MODE_LABELS[MODE_CATEGORY_WINNERS],
+    "region": "us",
+    "w_growth": 0.2857,
+    "w_mom": 0.1429,
+    "w_value": 0.2857,
+    "w_quality": 0.1429,
+    "w_risk": 0.1429,
+    "rationale": "Default configuration.",
+    "only_sec_filings": False,  # kept for compatibility with your config table
+}
+
+
+# ----------------------------
+# Utility: rate limiter
+# ----------------------------
+
+class _RateLimiter:
+    def __init__(self, min_interval_s: float):
+        self.min_interval_s = float(min_interval_s)
+        self._last = 0.0
+
+    def wait(self):
+        now = time.time()
+        dt = now - self._last
+        if dt < self.min_interval_s:
+            time.sleep(self.min_interval_s - dt)
+        self._last = time.time()
+
+
+sec_limiter = _RateLimiter(SEC_MIN_INTERVAL_S)
+
+
+def _now_utc() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _to_float(x: Any) -> Optional[float]:
+    return screener_math.to_float(x)
+
+
+def _safe_div(a: Optional[float], b: Optional[float]) -> Optional[float]:
+    return screener_math.safe_div(a, b)
+
+
+def _safe_zscore(s: pd.Series) -> pd.Series:
+    return screener_math.safe_zscore(s)
+
+
+def _winsorize(s: pd.Series, p_lo=WINSOR_P_LO, p_hi=WINSOR_P_HI) -> pd.Series:
+    return screener_math.winsorize(s, p_lo=p_lo, p_hi=p_hi)
+
+
+def normalize_mode(mode: Optional[str]) -> str:
+    m = (mode or "").strip().lower()
+    if m in (MODE_MARKET_LEADERS, MODE_CATEGORY_WINNERS):
+        return m
+    return MODE_CATEGORY_WINNERS
+
+
+def normalize_region(region: Optional[str]) -> str:
+    r = (region or "").strip().lower()
+    if r in ("us", "india"):
+        return r
+    return "us"
+
+
+def _risk_band(vol_1y: Any) -> str:
+    return screener_math.risk_band(vol_1y)
+
+
+def _table_columns(table: str) -> set[str]:
+    with get_engine().connect() as conn:
+        rows = conn.execute(
+            text(
+                """
+                SELECT column_name
+                FROM information_schema.columns
+                WHERE table_schema='public' AND table_name=:t
+                """
+            ),
+            {"t": table},
+        ).fetchall()
+    return {r[0] for r in rows}
+
+
+def _has_unique_index_for_columns(table: str, columns: list[str]) -> bool:
+    """
+    True when a unique/primary-key index exists for the exact ordered column list.
+    Needed before using ON CONFLICT(column_list), which requires an inferable index.
+    """
+    target = [str(c).lower() for c in columns]
+    engine = get_engine()
+    with engine.connect() as conn:
+        if engine.dialect.name == "sqlite":
+            try:
+                idx_rows = conn.execute(text(f"PRAGMA index_list({table})")).mappings().all()
+            except Exception:
+                return False
+            for idx in idx_rows:
+                if not bool(idx.get("unique")):
+                    continue
+                idx_name = str(idx.get("name") or "").strip()
+                if not idx_name:
+                    continue
+                try:
+                    info_rows = conn.execute(text(f"PRAGMA index_info({idx_name})")).mappings().all()
+                except Exception:
+                    continue
+                cols = [str(r.get("name") or "").lower() for r in info_rows]
+                if cols == target:
+                    return True
+            return False
+
+        try:
+            rows = conn.execute(
+                text(
+                    """
+                    SELECT
+                      ix.indisunique AS is_unique,
+                      array_agg(a.attname ORDER BY k.n) AS cols
+                    FROM pg_class t
+                    JOIN pg_namespace ns
+                      ON ns.oid = t.relnamespace
+                    JOIN pg_index ix
+                      ON ix.indrelid = t.oid
+                    JOIN LATERAL unnest(ix.indkey) WITH ORDINALITY AS k(attnum, n)
+                      ON TRUE
+                    JOIN pg_attribute a
+                      ON a.attrelid = t.oid AND a.attnum = k.attnum
+                    WHERE ns.nspname = 'public'
+                      AND t.relname = :t
+                    GROUP BY ix.indexrelid, ix.indisunique
+                    """
+                ),
+                {"t": table},
+            ).mappings().all()
+        except Exception:
+            return False
+
+        for r in rows:
+            if not bool(r.get("is_unique")):
+                continue
+            cols = [str(c).lower() for c in (r.get("cols") or [])]
+            if cols == target:
+                return True
+        return False
+
+
+def _ensure_screener_config_region_column() -> None:
+    with get_engine().begin() as conn:
+        conn.execute(
+            text("ALTER TABLE screener_config ADD COLUMN IF NOT EXISTS region TEXT")
+        )
+        conn.execute(
+            text("ALTER TABLE screener_config ADD COLUMN IF NOT EXISTS user_id TEXT")
+        )
+        conn.execute(
+            text("UPDATE screener_config SET region = :region WHERE region IS NULL OR region = ''"),
+            {"region": "us"},
+        )
+        conn.execute(
+            text("UPDATE screener_config SET user_id = :user_id WHERE user_id IS NULL OR user_id = ''"),
+            {"user_id": normalize_user_id(None)},
+        )
+
+
+def _ensure_screener_runs_region_column() -> None:
+    with get_engine().begin() as conn:
+        conn.execute(
+            text("ALTER TABLE screener_runs ADD COLUMN IF NOT EXISTS region TEXT")
+        )
+        conn.execute(
+            text("ALTER TABLE screener_runs ADD COLUMN IF NOT EXISTS user_id TEXT")
+        )
+        conn.execute(
+            text("UPDATE screener_runs SET region = :region WHERE region IS NULL OR region = ''"),
+            {"region": "us"},
+        )
+        conn.execute(
+            text("UPDATE screener_runs SET user_id = :user_id WHERE user_id IS NULL OR user_id = ''"),
+            {"user_id": normalize_user_id(None)},
+        )
+        conn.execute(text("ALTER TABLE screener_runs ADD COLUMN IF NOT EXISTS symbols_total INTEGER"))
+        conn.execute(text("ALTER TABLE screener_runs ADD COLUMN IF NOT EXISTS symbols_processed INTEGER"))
+        conn.execute(text("ALTER TABLE screener_runs ADD COLUMN IF NOT EXISTS enrich_failures INTEGER"))
+        conn.execute(text("ALTER TABLE screener_runs ADD COLUMN IF NOT EXISTS last_symbol TEXT"))
+        conn.execute(text("ALTER TABLE screener_runs ADD COLUMN IF NOT EXISTS heartbeat_at TIMESTAMPTZ"))
+        conn.execute(text("ALTER TABLE screener_runs ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ"))
+
+
+def _ensure_screen_results_region_column() -> None:
+    with get_engine().begin() as conn:
+        conn.execute(
+            text("ALTER TABLE screen_results ADD COLUMN IF NOT EXISTS region TEXT")
+        )
+        conn.execute(
+            text("ALTER TABLE screen_results ADD COLUMN IF NOT EXISTS user_id TEXT")
+        )
+        conn.execute(
+            text("UPDATE screen_results SET region = :region WHERE region IS NULL OR region = ''"),
+            {"region": "us"},
+        )
+        conn.execute(
+            text("UPDATE screen_results SET user_id = :user_id WHERE user_id IS NULL OR user_id = ''"),
+            {"user_id": normalize_user_id(None)},
+        )
+
+
+def _ensure_screen_scores_table() -> None:
+    """
+    Persist broader hybrid rankings so advisor can ground ticker questions even when
+    symbols are outside the top-K shortlist written to screen_results.
+    """
+    with get_engine().begin() as conn:
+        conn.execute(
+            text(
+                """
+                CREATE TABLE IF NOT EXISTS screen_scores (
+                    run_ts TIMESTAMPTZ NOT NULL,
+                    user_id TEXT NOT NULL,
+                    region TEXT NOT NULL,
+                    symbol TEXT NOT NULL,
+                    name TEXT,
+                    sector TEXT,
+                    industry TEXT,
+                    country TEXT,
+                    currency TEXT,
+                    market_cap DOUBLE PRECISION,
+                    pe_fwd DOUBLE PRECISION,
+                    ps_fwd DOUBLE PRECISION,
+                    ev_ebitda DOUBLE PRECISION,
+                    rev_cagr_3y DOUBLE PRECISION,
+                    eps_cagr_3y DOUBLE PRECISION,
+                    ebitda_margin DOUBLE PRECISION,
+                    roe DOUBLE PRECISION,
+                    net_debt_ebitda DOUBLE PRECISION,
+                    vol_1y DOUBLE PRECISION,
+                    drawdown_1y DOUBLE PRECISION,
+                    div_yield DOUBLE PRECISION,
+                    mom_12m DOUBLE PRECISION,
+                    score_value DOUBLE PRECISION,
+                    score_growth DOUBLE PRECISION,
+                    score_quality DOUBLE PRECISION,
+                    score_risk DOUBLE PRECISION,
+                    score_momentum DOUBLE PRECISION,
+                    score_total DOUBLE PRECISION,
+                    risk_band TEXT,
+                    style_value DOUBLE PRECISION,
+                    style_growth DOUBLE PRECISION,
+                    style_quality DOUBLE PRECISION,
+                    style_momentum DOUBLE PRECISION,
+                    notes TEXT,
+                    net_income DOUBLE PRECISION,
+                    cik TEXT,
+                    score_sector_neutral_value DOUBLE PRECISION,
+                    score_sector_neutral_mom DOUBLE PRECISION,
+                    mode TEXT,
+                    mode_label TEXT,
+                    w_growth DOUBLE PRECISION,
+                    w_mom DOUBLE PRECISION,
+                    w_value DOUBLE PRECISION,
+                    w_quality DOUBLE PRECISION,
+                    w_risk DOUBLE PRECISION,
+                    rationale TEXT,
+                    rank INTEGER,
+                    universe_run_ts TIMESTAMPTZ,
+                    data_cutoff TIMESTAMPTZ,
+                    PRIMARY KEY (run_ts, user_id, region, symbol)
+                )
+                """
+            )
+        )
+        conn.execute(text("ALTER TABLE screen_scores ADD COLUMN IF NOT EXISTS user_id TEXT"))
+        conn.execute(
+            text("UPDATE screen_scores SET user_id = :user_id WHERE user_id IS NULL OR user_id = ''"),
+            {"user_id": normalize_user_id(None)},
+        )
+        conn.execute(text("CREATE INDEX IF NOT EXISTS idx_screen_scores_region_run ON screen_scores(region, run_ts DESC)"))
+        conn.execute(text("CREATE INDEX IF NOT EXISTS idx_screen_scores_user_region_run ON screen_scores(user_id, region, run_ts DESC)"))
+        conn.execute(text("CREATE INDEX IF NOT EXISTS idx_screen_scores_symbol_run ON screen_scores(symbol, run_ts DESC)"))
+
+
+def _load_universe_from_table(table: str, symbol_col: str) -> list[dict[str, Any]]:
+    cols = _table_columns(table)
+    selectable = [f"{symbol_col} AS symbol"]
+    optional = ["name", "sector", "industry", "country", "currency", "market_cap"]
+    selectable.extend([c for c in optional if c in cols])
+    select_sql = ",\n                  ".join(selectable)
+    with get_engine().connect() as conn:
+        rows = conn.execute(
+            text(
+                f"""
+                SELECT
+                  {select_sql}
+                FROM {table}
+                WHERE {symbol_col} IS NOT NULL AND {symbol_col} <> ''
+                """
+            )
+        ).mappings().all()
+    return [dict(r) for r in rows]
+
+
+def _region_universe_filter_sql(region: str, universe_cols: set[str]) -> tuple[str, dict[str, Any]]:
+    """
+    Build a defensive region filter for shared screen_universe reads.
+    US runs must not ingest India (.NS) symbols; India runs should include them.
+    """
+    has_country = "country" in universe_cols
+    has_symbol = "symbol" in universe_cols
+    r = normalize_region(region)
+
+    clauses: list[str] = []
+    params: dict[str, Any] = {}
+
+    if r == "india":
+        if has_country and has_symbol:
+            clauses.append(
+                "(UPPER(COALESCE(country, '')) = 'INDIA' OR UPPER(symbol) LIKE :india_suffix)"
+            )
+            params["india_suffix"] = "%.NS"
+        elif has_country:
+            clauses.append("UPPER(COALESCE(country, '')) = 'INDIA'")
+        elif has_symbol:
+            clauses.append("UPPER(symbol) LIKE :india_suffix")
+            params["india_suffix"] = "%.NS"
+    else:
+        if has_country:
+            clauses.append("UPPER(COALESCE(country, '')) <> 'INDIA'")
+        if has_symbol:
+            clauses.append("UPPER(symbol) NOT LIKE :india_suffix")
+            params["india_suffix"] = "%.NS"
+
+    if not clauses:
+        return "", {}
+    return " WHERE " + " AND ".join(clauses), params
+
+
+def _normalize_india_symbol(symbol: str) -> str:
+    s = (symbol or "").strip().upper()
+    if not s:
+        return s
+    if "." in s:
+        return s
+    return f"{s}.NS"
+
+
+def _row_matches_region(symbol: str, country: str | None, region: str) -> bool:
+    sym = str(symbol or "").upper().strip()
+    ctry = str(country or "").upper().strip()
+    if normalize_region(region) == "india":
+        return ctry == "INDIA" or sym.endswith(".NS")
+    return (ctry != "INDIA") and (not sym.endswith(".NS"))
+
+
+# ----------------------------
+# DB config helpers
+# ----------------------------
+
+def _insert_screener_run_start(
+    run_ts: datetime,
+    mode: str,
+    mode_label: str,
+    region: str,
+    user_id: str,
+    universe_run_ts: datetime | None,
+    data_cutoff: datetime,
+    w_growth: float,
+    w_mom: float,
+    w_value: float,
+    w_quality: float,
+    w_risk: float,
+    rationale: str,
+    symbols_total: int | None = None,
+):
+    engine = get_engine()
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                """
+                INSERT INTO screener_runs
+                  (run_ts, mode, mode_label, region, user_id, status, started_at, universe_run_ts, data_cutoff,
+                   w_growth, w_mom, w_value, w_quality, w_risk, rationale,
+                   symbols_total, symbols_processed, enrich_failures, last_symbol, heartbeat_at, updated_at)
+                VALUES
+                  (:run_ts, :mode, :mode_label, :region, :user_id, 'running', now(), :universe_run_ts, :data_cutoff,
+                   :w_growth, :w_mom, :w_value, :w_quality, :w_risk, :rationale,
+                   :symbols_total, 0, 0, NULL, now(), now())
+                ON CONFLICT (run_ts) DO NOTHING
+                """
+            ),
+            {
+                "run_ts": run_ts,
+                "mode": mode,
+                "mode_label": mode_label,
+                "region": region,
+                "user_id": normalize_user_id(user_id),
+                "universe_run_ts": universe_run_ts,
+                "data_cutoff": data_cutoff,
+                "w_growth": w_growth,
+                "w_mom": w_mom,
+                "w_value": w_value,
+                "w_quality": w_quality,
+                "w_risk": w_risk,
+                "rationale": rationale,
+                "symbols_total": int(symbols_total) if symbols_total is not None else None,
+            },
+        )
+
+
+def _update_screener_run_complete(
+    run_ts: datetime,
+    user_id: str,
+    rows_written: int,
+    top_symbol: str | None,
+    top_name: str | None,
+    top_score: float | None,
+    top_risk_band: str | None,
+    symbols_processed: int | None = None,
+    symbols_total: int | None = None,
+    enrich_failures: int | None = None,
+    last_symbol: str | None = None,
+):
+    engine = get_engine()
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                """
+                UPDATE screener_runs
+                SET status='complete',
+                    completed_at=now(),
+                    rows_written=:rows_written,
+                    top_symbol=:top_symbol,
+                    top_name=:top_name,
+                    top_score=:top_score,
+                    top_risk_band=:top_risk_band,
+                    symbols_processed=COALESCE(:symbols_processed, symbols_processed),
+                    symbols_total=COALESCE(:symbols_total, symbols_total),
+                    enrich_failures=COALESCE(:enrich_failures, enrich_failures),
+                    last_symbol=COALESCE(:last_symbol, last_symbol),
+                    heartbeat_at=now(),
+                    updated_at=now()
+                WHERE run_ts=:run_ts
+                  AND user_id=:user_id
+                """
+            ),
+            {
+                "run_ts": run_ts,
+                "user_id": normalize_user_id(user_id),
+                "rows_written": rows_written,
+                "top_symbol": top_symbol,
+                "top_name": top_name,
+                "top_score": top_score,
+                "top_risk_band": top_risk_band,
+                "symbols_processed": symbols_processed,
+                "symbols_total": symbols_total,
+                "enrich_failures": enrich_failures,
+                "last_symbol": last_symbol,
+            },
+        )
+
+
+def _update_screener_run_failed(
+    run_ts: datetime,
+    user_id: str,
+    err: str,
+    *,
+    symbols_processed: int | None = None,
+    symbols_total: int | None = None,
+    enrich_failures: int | None = None,
+    last_symbol: str | None = None,
+):
+    engine = get_engine()
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                """
+                UPDATE screener_runs
+                SET status='failed',
+                    completed_at=now(),
+                    error=:error,
+                    symbols_processed=COALESCE(:symbols_processed, symbols_processed),
+                    symbols_total=COALESCE(:symbols_total, symbols_total),
+                    enrich_failures=COALESCE(:enrich_failures, enrich_failures),
+                    last_symbol=COALESCE(:last_symbol, last_symbol),
+                    heartbeat_at=now(),
+                    updated_at=now()
+                WHERE run_ts=:run_ts
+                  AND user_id=:user_id
+                """
+            ),
+            {
+                "run_ts": run_ts,
+                "user_id": normalize_user_id(user_id),
+                "error": err[:2000],
+                "symbols_processed": symbols_processed,
+                "symbols_total": symbols_total,
+                "enrich_failures": enrich_failures,
+                "last_symbol": last_symbol,
+            },
+        )
+
+
+def _heartbeat_screener_run(
+    run_ts: datetime,
+    user_id: str,
+    *,
+    symbols_processed: int,
+    symbols_total: int | None = None,
+    enrich_failures: int | None = None,
+    last_symbol: str | None = None,
+) -> None:
+    engine = get_engine()
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                """
+                UPDATE screener_runs
+                SET symbols_processed=:symbols_processed,
+                    symbols_total=COALESCE(:symbols_total, symbols_total),
+                    enrich_failures=COALESCE(:enrich_failures, enrich_failures),
+                    last_symbol=COALESCE(:last_symbol, last_symbol),
+                    heartbeat_at=now(),
+                    updated_at=now()
+                WHERE run_ts=:run_ts
+                  AND user_id=:user_id
+                  AND status='running'
+                """
+            ),
+            {
+                "run_ts": run_ts,
+                "user_id": normalize_user_id(user_id),
+                "symbols_processed": int(max(0, symbols_processed)),
+                "symbols_total": int(symbols_total) if symbols_total is not None else None,
+                "enrich_failures": int(max(0, enrich_failures)) if enrich_failures is not None else None,
+                "last_symbol": last_symbol,
+            },
+        )
+
+
+def get_screener_latest_meta(region: str | None = None, user_id: str | None = None):
+    """Return latest screener run meta (running/complete/failed)."""
+    engine = get_engine()
+    with engine.connect() as conn:
+        params: dict[str, Any] = {"user_id": normalize_user_id(user_id), "region": normalize_region(region) if region else None}
+        where = ["user_id = :user_id"]
+        if region:
+            where.append("region = :region")
+        where_sql = f"WHERE {' AND '.join(where)}"
+        row = conn.execute(
+            text(
+                """
+                SELECT *
+                FROM screener_runs
+                """
+                + where_sql
+                + """
+                ORDER BY started_at DESC
+                LIMIT 1
+                """
+            ),
+            params,
+        ).mappings().first()
+    return dict(row) if row else None
+
+
+def get_active_config_db(user_id: str | None = None, region: str | None = None) -> dict:
+    _ensure_screener_config_region_column()
+    cols = _table_columns("screener_config")
+    if not cols:
+        return dict(DEFAULT_CONFIG)
+
+    uid = normalize_user_id(user_id)
+    reg = normalize_region(region) if region else None
+
+    with get_engine().connect() as conn:
+        row = None
+        if "user_id" in cols:
+            if reg and "region" in cols:
+                row = conn.execute(
+                    text(
+                        """
+                        SELECT *
+                        FROM screener_config
+                        WHERE user_id = :user_id
+                          AND region = :region
+                        ORDER BY updated_at DESC NULLS LAST, id DESC
+                        LIMIT 1
+                        """
+                    ),
+                    {"user_id": uid, "region": reg},
+                ).mappings().first()
+            if not row:
+                row = conn.execute(
+                    text(
+                        """
+                        SELECT *
+                        FROM screener_config
+                        WHERE user_id = :user_id
+                        ORDER BY updated_at DESC NULLS LAST, id DESC
+                        LIMIT 1
+                        """
+                    ),
+                    {"user_id": uid},
+                ).mappings().first()
+        if not row and "id" in cols:
+            row = conn.execute(text("SELECT * FROM screener_config WHERE id=1")).mappings().first()
+        if not row:
+            row = conn.execute(text("SELECT * FROM screener_config ORDER BY updated_at DESC NULLS LAST, id DESC LIMIT 1")).mappings().first()
+        if not row:
+            return dict(DEFAULT_CONFIG)
+        out = dict(row)
+
+    # Merge defaults + normalize
+    cfg = dict(DEFAULT_CONFIG)
+    cfg.update({k: out.get(k) for k in cfg.keys() if k in out})
+    cfg["mode"] = normalize_mode(cfg.get("mode"))
+    cfg["mode_label"] = MODE_LABELS.get(cfg["mode"], "Market Leaders")
+    cfg["region"] = normalize_region(cfg.get("region"))
+    return cfg
+
+
+def set_active_config_db(config: dict, user_id: str | None = None) -> dict:
+    _ensure_screener_config_region_column()
+    cols = _table_columns("screener_config")
+    if not cols:
+        return dict(DEFAULT_CONFIG)
+
+    cfg = dict(DEFAULT_CONFIG)
+    cfg.update(config or {})
+    cfg["mode"] = normalize_mode(cfg.get("mode"))
+    cfg["mode_label"] = MODE_LABELS.get(cfg["mode"], "Market Leaders")
+    cfg["region"] = normalize_region(cfg.get("region"))
+    cfg["user_id"] = normalize_user_id(user_id)
+    cfg["updated_at"] = _now_utc()
+
+    with get_engine().begin() as conn:
+        existing = None
+        if "user_id" in cols and "region" in cols:
+            existing = conn.execute(
+                text(
+                    """
+                    SELECT *
+                    FROM screener_config
+                    WHERE user_id = :user_id
+                      AND region = :region
+                    ORDER BY updated_at DESC NULLS LAST, id DESC
+                    LIMIT 1
+                    """
+                ),
+                {"user_id": cfg["user_id"], "region": cfg["region"]},
+            ).mappings().first()
+
+        write_keys = [k for k in cfg.keys() if k in cols]
+        if existing:
+            row_id = existing.get("id")
+            update_keys = [k for k in write_keys if k != "id"]
+            set_sql = ", ".join([f"{k}=:{k}" for k in update_keys])
+            sql = f"UPDATE screener_config SET {set_sql} WHERE id = :id"
+            payload = {k: cfg[k] for k in update_keys}
+            payload["id"] = row_id
+            conn.execute(text(sql), payload)
+            row = conn.execute(text("SELECT * FROM screener_config WHERE id = :id"), {"id": row_id}).mappings().first()
+        else:
+            payload = {k: cfg[k] for k in write_keys}
+            if "id" in cols:
+                next_id = conn.execute(text("SELECT COALESCE(MAX(id), 0) + 1 AS id FROM screener_config")).mappings().first()
+                payload["id"] = int((next_id or {}).get("id") or 1)
+                if "id" not in write_keys:
+                    write_keys.append("id")
+            insert_cols = ", ".join(write_keys)
+            insert_vals = ", ".join([f":{k}" for k in write_keys])
+            conn.execute(text(f"INSERT INTO screener_config ({insert_cols}) VALUES ({insert_vals})"), payload)
+            if "id" in payload:
+                row = conn.execute(text("SELECT * FROM screener_config WHERE id = :id"), {"id": payload["id"]}).mappings().first()
+            else:
+                row = conn.execute(
+                    text(
+                        """
+                        SELECT *
+                        FROM screener_config
+                        WHERE user_id = :user_id AND region = :region
+                        ORDER BY updated_at DESC NULLS LAST, id DESC
+                        LIMIT 1
+                        """
+                    ),
+                    {"user_id": cfg["user_id"], "region": cfg["region"]},
+                ).mappings().first()
+
+    return dict(row) if row else dict(cfg)
+
+
+# ----------------------------
+# SEC helpers
+# ----------------------------
+
+def _sec_headers() -> dict:
+    # SEC strongly prefers an identifiable UA; set one in env if you want.
+    # Keeping a conservative default that usually passes.
+    return {"User-Agent": "stock-screener/1.0 (contact: goutam.ullas.2023@gmail.com)"}
+
+
+def _load_sec_tickers() -> dict:
+    sec_limiter.wait()
+    r = requests.get(SEC_TICKERS_URL, headers=_sec_headers(), timeout=30)
+    r.raise_for_status()
+    data = r.json()
+    # data is dict of { "0": {cik_str, ticker, title}, ... }
+    tick_to_cik = {str(v["ticker"]).upper(): str(v["cik_str"]).zfill(10) for v in data.values()}
+    tick_to_name = {str(v["ticker"]).upper(): str(v.get("title") or "").strip() for v in data.values()}
+    return {"tick_to_cik": tick_to_cik, "tick_to_name": tick_to_name}
+
+
+def _fetch_company_facts(cik10: str) -> Optional[dict]:
+    try:
+        sec_limiter.wait()
+        url = SEC_COMPANYFACTS_URL.format(cik=cik10)
+        r = requests.get(url, headers=_sec_headers(), timeout=30)
+        if r.status_code != 200:
+            return None
+        return r.json()
+    except Exception:
+        return None
+
+
+def _sec_last_annual_series_value(facts: dict, us_gaap_key: str) -> Optional[float]:
+    """Get most recent annual (FY) value from companyfacts for a given us-gaap key."""
+    try:
+        units = facts["facts"]["us-gaap"][us_gaap_key]["units"]
+        # pick a unit (USD preferred, otherwise first available)
+        unit = "USD" if "USD" in units else next(iter(units.keys()))
+        arr = units[unit]
+        # annual values often have "fy" and "fp"=="FY"
+        annual = [x for x in arr if str(x.get("fp")).upper() == "FY" and x.get("val") is not None]
+        if not annual:
+            return None
+        annual.sort(key=lambda x: x.get("end") or "")
+        return _to_float(annual[-1].get("val"))
+    except Exception:
+        return None
+
+
+def _sec_last_annual_series_value_any(facts: dict, keys: list[str]) -> Optional[float]:
+    for key in keys:
+        v = _sec_last_annual_series_value(facts, key)
+        if v is not None and np.isfinite(v):
+            return v
+    return None
+
+
+def _sec_rev_cagr_3y(facts: dict) -> Optional[float]:
+    """
+    Compute revenue CAGR over ~3 years using annual us-gaap revenue series.
+    CAGR = (rev_t / rev_{t-3})^(1/3) - 1
+    """
+    for key in SEC_REVENUE_KEYS:
+        try:
+            units = facts["facts"]["us-gaap"][key]["units"]
+            unit = "USD" if "USD" in units else next(iter(units.keys()))
+            arr = units[unit]
+            annual = [x for x in arr if str(x.get("fp")).upper() == "FY" and x.get("val") is not None]
+            if len(annual) < 4:
+                continue
+            annual.sort(key=lambda x: x.get("end") or "")
+            v0 = _to_float(annual[-4].get("val"))
+            v1 = _to_float(annual[-1].get("val"))
+            if v0 is None or v1 is None or v0 <= 0 or v1 <= 0:
+                continue
+            return (v1 / v0) ** (1.0 / 3.0) - 1.0
+        except Exception:
+            continue
+    return None
+
+
+# ----------------------------
+# Enrichment failure persistence
+# ----------------------------
+
+def ensure_enrich_errors_table():
+    cols = _table_columns("screen_enrich_errors")
+    if cols:
+        return
+    # create table if missing
+    with get_engine().begin() as conn:
+        conn.execute(
+            text(
+                """
+                CREATE TABLE IF NOT EXISTS screen_enrich_errors (
+                  id BIGSERIAL PRIMARY KEY,
+                  run_ts TIMESTAMPTZ NOT NULL,
+                  symbol TEXT NOT NULL,
+                  stage TEXT NOT NULL DEFAULT 'market_history',
+                  error_type TEXT NOT NULL,
+                  error_message TEXT NOT NULL,
+                  context_json JSONB,
+                  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+                );
+                CREATE INDEX IF NOT EXISTS idx_screen_enrich_errors_run_ts ON screen_enrich_errors (run_ts DESC);
+                CREATE INDEX IF NOT EXISTS idx_screen_enrich_errors_symbol ON screen_enrich_errors (symbol);
+                """
+            )
+        )
+
+
+def _persist_enrich_errors(run_ts: datetime, errors: list[dict]):
+    if not errors:
+        return
+    ensure_enrich_errors_table()
+    with get_engine().begin() as conn:
+        conn.execute(
+            text(
+                """
+                INSERT INTO screen_enrich_errors
+                  (run_ts, symbol, stage, error_type, error_message, context_json)
+                VALUES
+                  (:run_ts, :symbol, :stage, :error_type, :error_message, CAST(:context_json AS jsonb))
+                """
+            ),
+            errors,
+        )
+
+
+# ----------------------------
+# Step 1: Discovery (build/refresh screen_universe)
+# ----------------------------
+
+def discovery_task(limit: int = 10_000, region: str | None = None) -> dict:
+    """
+    Builds/updates screen_universe with investable symbols and price-derived features.
+    Uses universe tables + SEC tickers list for metadata and CIK mapping.
+    Uses unified market-data providers for history/liquidity features.
+    """
+    run_ts = _now_utc()
+
+    region = normalize_region(region)
+    market_cfg = market_data.active_source_config(region=region)
+    if not (market_cfg.get("market_price") or []):
+        return {
+            "ok": False,
+            "error": f"market_data not enabled for region={region}",
+            "market_data_policy": market_cfg,
+        }
+
+    tick_to_cik: dict[str, str] = {}
+    tick_to_name: dict[str, str] = {}
+    universe_rows: list[dict[str, Any]] = []
+    universe_map: dict[str, dict[str, Any]] = {}
+    universe_table = settings.UNIVERSE_INDIA_TABLE if region == "india" else settings.UNIVERSE_US_TABLE
+    symbol_col = settings.UNIVERSE_SYMBOL_COL
+
+    try:
+        universe_rows = _load_universe_from_table(universe_table, symbol_col)
+    except Exception:
+        universe_rows = []
+
+    if region != "india":
+        # SEC mapping is the source of truth for US CIK linkage.
+        sec_map = _load_sec_tickers()
+        tick_to_cik = sec_map["tick_to_cik"]
+        tick_to_name = sec_map["tick_to_name"]
+    filtered_rows: list[dict[str, Any]] = []
+    for r in universe_rows:
+        raw_sym = str(r.get("symbol") or "").strip()
+        if not raw_sym:
+            continue
+        sym = _normalize_india_symbol(raw_sym) if region == "india" else raw_sym.upper()
+        if not _row_matches_region(sym, r.get("country"), region):
+            continue
+        row = dict(r)
+        row["symbol"] = sym
+        filtered_rows.append(row)
+    universe_rows = filtered_rows
+    universe_map = {
+        str(r.get("symbol")).upper().strip(): r
+        for r in universe_rows if r.get("symbol")
+    }
+
+    universe_cols = _table_columns("screen_universe")
+    if not universe_cols:
+        return {"ok": False, "error": "screen_universe table not found"}
+
+    existing_map: dict[str, dict[str, Any]] = {}
+    if "symbol" in universe_cols:
+        read_cols = [c for c in ["symbol", "name", "sector", "industry", "country", "currency", "market_cap", "cik"] if c in universe_cols]
+        if read_cols:
+            where_sql, where_params = _region_universe_filter_sql(region, universe_cols)
+            sql = f"SELECT {', '.join(read_cols)} FROM screen_universe{where_sql}"
+            with get_engine().connect() as conn:
+                rows = conn.execute(text(sql), where_params).mappings().all()
+            for r in rows:
+                sym = str(r.get("symbol") or "").upper().strip()
+                if sym:
+                    existing_map[sym] = dict(r)
+
+    inserted = 0
+    skipped = 0
+    failures = 0
+
+    # Prefer curated universe table per region. Fallback to SEC tickers for US.
+    if universe_rows:
+        symbols = [str(r.get("symbol")).upper().strip() for r in universe_rows if r.get("symbol")][: int(limit)]
+    elif region == "india":
+        symbols = []
+    else:
+        symbols = list(tick_to_cik.keys())[: int(limit)]
+
+    payload = []
+    for sym in symbols:
+        try:
+            history_rows, history_source = market_data.fetch_daily_history_with_source(
+                sym,
+                lookback_days=DISCOVERY_HISTORY_LOOKBACK_DAYS,
+                region=region,
+            )
+            if not history_rows or len(history_rows) < MIN_HISTORY_DAYS:
+                skipped += 1
+                continue
+
+            hist = pd.DataFrame(history_rows)
+            if hist.empty or "close" not in hist.columns:
+                skipped += 1
+                continue
+            hist["close"] = pd.to_numeric(hist["close"], errors="coerce")
+            if "volume" in hist.columns:
+                hist["volume"] = pd.to_numeric(hist["volume"], errors="coerce").fillna(0.0).clip(lower=0.0)
+            else:
+                hist["volume"] = 0.0
+            hist = hist.dropna(subset=["close"])
+            if hist.empty or len(hist) < MIN_HISTORY_DAYS:
+                skipped += 1
+                continue
+
+            close = hist["close"].reset_index(drop=True)
+
+            last_price = float(close.iloc[-1])
+            if last_price < MIN_PRICE:
+                skipped += 1
+                continue
+
+            # Dollar volume 90d median
+            dv = (hist["close"] * hist["volume"]).dropna()
+            dv = dv[dv > 0]
+            if dv.empty:
+                skipped += 1
+                continue
+            dv90 = float(dv.tail(90).median()) if len(dv) >= 20 else float(dv.median())
+            if dv90 < MIN_DOLLAR_VOL_90D:
+                skipped += 1
+                continue
+
+            # vol_1y and drawdown_1y
+            rets = np.log(close).diff().dropna()
+            vol_1y = float(rets.std() * np.sqrt(252)) if len(rets) > 30 else None
+
+            running_max = close.cummax()
+            dd = ((running_max - close) / running_max).max()
+            drawdown_1y = float(dd) if dd is not None and np.isfinite(dd) else None
+
+            # mom_12m (12-1 style): approx 252d back to 21d back
+            if len(close) >= 260:
+                p12 = float(close.iloc[-252])
+                p1 = float(close.iloc[-21])
+                mom_12m = (p1 / p12) - 1.0 if p12 > 0 else None
+            else:
+                mom_12m = None
+
+            row_meta = universe_map.get(sym, {}) if universe_map else {}
+            existing_meta = existing_map.get(sym, {}) if existing_map else {}
+            market_cap = _to_float(row_meta.get("market_cap"))
+            if market_cap is None:
+                market_cap = _to_float(existing_meta.get("market_cap"))
+            if market_cap is not None and market_cap < MIN_MARKET_CAP:
+                skipped += 1
+                continue
+
+            # Minimal metadata
+            name = row_meta.get("name") or existing_meta.get("name") or tick_to_name.get(sym) or sym
+            cik = tick_to_cik.get(sym) or existing_meta.get("cik")
+            sector = row_meta.get("sector") or existing_meta.get("sector")
+            industry = row_meta.get("industry") or existing_meta.get("industry")
+            country = row_meta.get("country") or existing_meta.get("country") or ("India" if region == "india" else "United States")
+            currency = row_meta.get("currency") or existing_meta.get("currency") or ("INR" if region == "india" else "USD")
+
+            row = {
+                "symbol": sym,
+                "name": name,
+                "sector": sector,
+                "industry": industry,
+                "country": country,
+                "currency": currency,
+                "market_cap": market_cap,
+                "vol_1y": vol_1y,
+                "drawdown_1y": drawdown_1y,
+                "mom_12m": mom_12m,
+                "price": last_price,
+                "dollar_vol_90d": dv90,
+                "cik": cik,
+                "run_ts": run_ts,  # store universe refresh timestamp if column exists
+                "updated_at": run_ts,
+                "price_source": history_source,
+            }
+
+            payload.append(row)
+            inserted += 1
+
+        except Exception as e:
+            failures += 1
+            if failures <= 25 or failures % 50 == 0:
+                log.warning("Discovery failed sym=%s err=%r", sym, e)
+
+    # Upsert into screen_universe, writing only existing cols
+    if payload:
+        cols = universe_cols
+        write_cols = [c for c in payload[0].keys() if c in cols]
+        if not write_cols:
+            return {"ok": False, "error": "screen_universe has no expected columns"}
+
+        insert_cols = ", ".join(write_cols)
+        insert_vals = ", ".join([f":{c}" for c in write_cols])
+        # conflict key: symbol is typical; if missing, fallback to plain insert
+        on_conflict = ""
+        if "symbol" in cols:
+            updates = ", ".join([f"{c}=EXCLUDED.{c}" for c in write_cols if c != "symbol"])
+            on_conflict = f" ON CONFLICT (symbol) DO UPDATE SET {updates}"
+
+        sql = f"INSERT INTO screen_universe ({insert_cols}) VALUES ({insert_vals}){on_conflict}"
+
+        with get_engine().begin() as conn:
+            conn.execute(text(sql), payload)
+
+    log.info("Discovery complete run_ts=%s inserted=%s skipped=%s failures=%s",
+             run_ts.isoformat(), inserted, skipped, failures)
+
+    return {
+        "ok": True,
+        "run_ts": run_ts.isoformat(),
+        "inserted": inserted,
+        "skipped": skipped,
+        "failures": failures,
+    }
+
+
+# ----------------------------
+# Step 2: Hybrid Run (rank -> screen_results)
+# ----------------------------
+
+def run_hybrid_screener_configurable(
+    config: dict | None = None,
+    mode: str | None = None,
+    user_id: str | None = None,
+) -> pd.DataFrame:
+    """
+    Hybrid screener:
+    - reads top liquid symbols from screen_universe
+    - enriches from SEC companyfacts + unified market-data providers
+    - computes factor scores with winsorization + safe z-scoring
+    - risk uses both vol + drawdown
+    - momentum includes trend consistency
+    - writes top 300 into screen_results (your current schema)
+    - persists enrich errors into screen_enrich_errors
+    - writes meta to screener_runs (running/complete/failed)
+    """
+    engine = get_engine()
+    run_ts = _now_utc()
+    data_cutoff = run_ts
+
+    _ensure_screener_runs_region_column()
+    _ensure_screen_results_region_column()
+    _ensure_screen_scores_table()
+
+    # Track run status: if we crash after inserting "running", mark failed.
+    try:
+        scope_user_id = normalize_user_id((config or {}).get("user_id") if isinstance(config, dict) else user_id)
+        active = dict(config) if config else get_active_config_db(user_id=scope_user_id)
+        active_mode = normalize_mode(mode or active.get("mode"))
+        active["mode"] = active_mode
+        active["mode_label"] = MODE_LABELS.get(active_mode, "Market Leaders")
+        region = normalize_region(active.get("region"))
+        active["user_id"] = scope_user_id
+
+        w_growth = float(active.get("w_growth", DEFAULT_CONFIG["w_growth"]))
+        w_mom = float(active.get("w_mom", DEFAULT_CONFIG["w_mom"]))
+        w_value = float(active.get("w_value", DEFAULT_CONFIG["w_value"]))
+        w_quality = float(active.get("w_quality", DEFAULT_CONFIG["w_quality"]))
+        w_risk = float(active.get("w_risk", DEFAULT_CONFIG["w_risk"]))
+        rationale = active.get("rationale") or ""
+
+        universe_cols = _table_columns("screen_universe")
+        if not universe_cols:
+            log.warning("Hybrid run aborted: screen_universe missing.")
+            # record failure in meta table (best-effort)
+            try:
+                _insert_screener_run_start(
+                    run_ts=run_ts,
+                    mode=active_mode,
+                    mode_label=active["mode_label"],
+                    region=region,
+                    user_id=scope_user_id,
+                    universe_run_ts=None,
+                    data_cutoff=data_cutoff,
+                    w_growth=w_growth,
+                    w_mom=w_mom,
+                    w_value=w_value,
+                    w_quality=w_quality,
+                    w_risk=w_risk,
+                    rationale=rationale,
+                )
+                _update_screener_run_failed(run_ts, scope_user_id, "screen_universe missing")
+            except Exception:
+                pass
+            return pd.DataFrame()
+
+        # Load universe, capped by liquidity if available
+        order_col = "dollar_vol_90d" if "dollar_vol_90d" in universe_cols else "market_cap"
+        where_sql, where_params = _region_universe_filter_sql(region, universe_cols)
+        sql = f"SELECT * FROM screen_universe{where_sql}"
+        sql += f" ORDER BY {order_col} DESC NULLS LAST LIMIT :lim"
+        q_params: dict[str, Any] = {"lim": MAX_UNIVERSE_ROWS}
+        q_params.update(where_params)
+        with engine.connect() as conn:
+            df = pd.read_sql(
+                text(sql),
+                conn,
+                params=q_params,
+            )
+
+        if df.empty:
+            log.warning("Hybrid run aborted: no eligible symbols in screen_universe.")
+            # record failure in meta table (best-effort)
+            try:
+                _insert_screener_run_start(
+                    run_ts=run_ts,
+                    mode=active_mode,
+                    mode_label=active["mode_label"],
+                    region=region,
+                    user_id=scope_user_id,
+                    universe_run_ts=None,
+                    data_cutoff=data_cutoff,
+                    w_growth=w_growth,
+                    w_mom=w_mom,
+                    w_value=w_value,
+                    w_quality=w_quality,
+                    w_risk=w_risk,
+                    rationale=rationale,
+                )
+                _update_screener_run_failed(run_ts, scope_user_id, "screen_universe empty")
+            except Exception:
+                pass
+            return pd.DataFrame()
+
+        # Determine universe_run_ts (for meta + screen_results)
+        universe_run_ts = None
+        if "run_ts" in universe_cols:
+            try:
+                run_ts_sql = f"SELECT MAX(run_ts) FROM screen_universe{where_sql}"
+                with engine.connect() as conn:
+                    universe_run_ts = conn.execute(text(run_ts_sql), where_params).scalar()
+            except Exception:
+                universe_run_ts = None
+
+        # Insert run start meta (best-effort)
+        total_symbols = int(len(df))
+        try:
+            _insert_screener_run_start(
+                run_ts=run_ts,
+                mode=active_mode,
+                mode_label=active["mode_label"],
+                region=region,
+                user_id=scope_user_id,
+                universe_run_ts=universe_run_ts,
+                data_cutoff=data_cutoff,
+                w_growth=w_growth,
+                w_mom=w_mom,
+                w_value=w_value,
+                w_quality=w_quality,
+                w_risk=w_risk,
+                rationale=rationale,
+                symbols_total=total_symbols,
+            )
+        except Exception as e:
+            log.warning("Failed to insert screener_runs start row: %r", e)
+
+        ensure_enrich_errors_table()
+        enrich_errors: list[dict] = []
+        processed_symbols = 0
+        last_symbol: str | None = None
+        heartbeat_every = 25
+        history_cfg = market_data.active_source_config(region=region)
+
+        # Enrich each symbol; NEVER drop, missing fundamentals => NaN (neutral after z-scoring)
+        rows: list[dict] = []
+        for _, r in df.iterrows():
+            sym = str(r.get("symbol") or "").upper().strip()
+            if not sym:
+                continue
+            last_symbol = sym
+
+            cik = str(r.get("cik") or "").strip()
+            if cik and len(cik) < 10:
+                cik = cik.zfill(10)
+
+            # Defaults
+            market_cap = _to_float(r.get("market_cap"))
+            name = r.get("name")
+            sector = r.get("sector") or "Unknown"
+            industry = r.get("industry")
+            country = r.get("country")
+            currency = r.get("currency")
+
+            vol_1y = _to_float(r.get("vol_1y"))
+            drawdown_1y = _to_float(r.get("drawdown_1y"))
+            mom_12m = _to_float(r.get("mom_12m"))
+
+            # Fundamentals (raw)
+            pe_fwd = np.nan
+            ps_fwd = np.nan
+            ev_ebitda = np.nan
+            rev_cagr_3y = np.nan
+            eps_cagr_3y = np.nan
+            ebitda_margin = np.nan
+            roe = np.nan
+            net_debt_ebitda = np.nan
+            div_yield = np.nan
+            net_income = np.nan
+
+            # Momentum trend consistency (% days above 200DMA)
+            trend_pct = np.nan
+
+            # --- SEC facts (best-effort) ---
+            facts = None
+            revenue_last = None
+            equity_last = None
+            shares_outstanding = None
+            if cik:
+                facts = _fetch_company_facts(cik)
+            if facts:
+                rev_cagr = _sec_rev_cagr_3y(facts)
+                if rev_cagr is not None and np.isfinite(rev_cagr):
+                    rev_cagr_3y = rev_cagr
+
+                revenue_last = _sec_last_annual_series_value_any(facts, SEC_REVENUE_KEYS)
+                equity_last = _sec_last_annual_series_value_any(facts, SEC_EQUITY_KEYS)
+                shares_outstanding = _sec_last_annual_series_value_any(facts, SEC_SHARES_KEYS)
+
+                ni = _sec_last_annual_series_value_any(facts, SEC_NET_INCOME_KEYS)
+                if ni is not None and np.isfinite(ni):
+                    net_income = ni
+
+                if equity_last is not None and equity_last > 0 and np.isfinite(net_income):
+                    roe_v = _safe_div(net_income, equity_last)
+                    if roe_v is not None:
+                        roe = roe_v
+
+                # No EBITDA in thin provider path: use net margin proxy as quality signal.
+                if revenue_last is not None and revenue_last > 0 and np.isfinite(net_income):
+                    margin_v = _safe_div(net_income, revenue_last)
+                    if margin_v is not None:
+                        ebitda_margin = margin_v
+
+            # --- Market-data enrichment (primary + thin vendor) ---
+            try:
+                history_rows, history_source = market_data.fetch_daily_history_with_source(
+                    sym,
+                    lookback_days=400,
+                    region=region,
+                )
+                if history_rows:
+                    closes = pd.Series(
+                        [float(x.get("close")) for x in history_rows if x.get("close") is not None]
+                    ).dropna()
+                    if not closes.empty:
+                        last_price = float(closes.iloc[-1])
+                        if (mom_12m is None) and len(closes) >= 260:
+                            p12 = float(closes.iloc[-252])
+                            p1 = float(closes.iloc[-21])
+                            if p12 > 0:
+                                mom_12m = (p1 / p12) - 1.0
+                        if (vol_1y is None) and len(closes) > 30:
+                            rets = np.log(closes).diff().dropna()
+                            if len(rets) > 30:
+                                vol_1y = float(rets.std() * np.sqrt(252))
+                        if drawdown_1y is None:
+                            running_max = closes.cummax()
+                            dd = ((running_max - closes) / running_max).max()
+                            if dd is not None and np.isfinite(dd):
+                                drawdown_1y = float(dd)
+                        if len(closes) >= DMA_WINDOW + 10:
+                            sma200 = closes.rolling(DMA_WINDOW).mean()
+                            above = (closes > sma200).dropna()
+                            if len(above) > 0:
+                                trend_pct = float(above.mean())
+                    if not name:
+                        name = sym
+                    if not sector:
+                        sector = "Unknown"
+                else:
+                    enrich_errors.append(
+                        {
+                            "run_ts": run_ts,
+                            "symbol": sym,
+                            "stage": "market_history",
+                            "error_type": "NoHistory",
+                            "error_message": "No market history from configured providers",
+                            "context_json": json.dumps(
+                                {
+                                    "cik": cik,
+                                    "region": region,
+                                    "market_data_policy": history_cfg.get("policy"),
+                                    "providers_attempted": history_cfg.get("market_price"),
+                                }
+                            ),
+                        }
+                    )
+            except Exception as e:
+                enrich_errors.append(
+                    {
+                        "run_ts": run_ts,
+                        "symbol": sym,
+                        "stage": "market_history",
+                        "error_type": type(e).__name__,
+                        "error_message": str(e)[:900],
+                        "context_json": json.dumps({"cik": cik, "region": region}),
+                    }
+                )
+            finally:
+                processed_symbols += 1
+                if processed_symbols % heartbeat_every == 0 or processed_symbols == total_symbols:
+                    try:
+                        _heartbeat_screener_run(
+                            run_ts=run_ts,
+                            user_id=scope_user_id,
+                            symbols_processed=processed_symbols,
+                            symbols_total=total_symbols,
+                            enrich_failures=len(enrich_errors),
+                            last_symbol=last_symbol,
+                        )
+                    except Exception:
+                        pass
+                    if processed_symbols % (heartbeat_every * 2) == 0 or processed_symbols == total_symbols:
+                        log.info(
+                            "SCREENER progress %s/%s last=%s enrich_failures=%s",
+                            processed_symbols,
+                            total_symbols,
+                            last_symbol,
+                            len(enrich_errors),
+                        )
+
+            # SEC-derived valuation proxies (thin-vendor compatible).
+            if market_cap is None and shares_outstanding is not None and shares_outstanding > 0:
+                px = _to_float(r.get("price"))
+                if px is not None and px > 0:
+                    market_cap = shares_outstanding * px
+            if market_cap is not None and market_cap > 0:
+                if (pe_fwd is None or np.isnan(pe_fwd)) and np.isfinite(net_income) and net_income > 0:
+                    pe_fwd = market_cap / net_income
+                if (ps_fwd is None or np.isnan(ps_fwd)) and revenue_last is not None and revenue_last > 0:
+                    ps_fwd = market_cap / revenue_last
+
+            # Ensure label fields are never null-ish.
+            name = name or sym
+            sector = sector or "Unknown"
+
+            rows.append(
+                {
+                    "symbol": sym,
+                    "name": name,
+                    "sector": sector,
+                    "industry": industry,
+                    "country": country,
+                    "currency": currency,
+                    "market_cap": market_cap,
+                    "pe_fwd": pe_fwd,
+                    "ps_fwd": ps_fwd,
+                    "ev_ebitda": ev_ebitda,
+                    "rev_cagr_3y": rev_cagr_3y,
+                    "eps_cagr_3y": eps_cagr_3y,
+                    "ebitda_margin": ebitda_margin,
+                    "roe": roe,
+                    "net_debt_ebitda": net_debt_ebitda,
+                    "vol_1y": vol_1y,
+                    "drawdown_1y": drawdown_1y,
+                    "div_yield": div_yield,
+                    "mom_12m": mom_12m,
+                    "trend_pct": trend_pct,
+                    "net_income": net_income,
+                    "cik": cik,
+                }
+            )
+
+        res = pd.DataFrame(rows)
+        if res.empty:
+            log.warning("Hybrid run produced no rows.")
+            try:
+                _update_screener_run_failed(run_ts, scope_user_id, "Hybrid run produced no rows")
+            except Exception:
+                pass
+            return pd.DataFrame()
+
+        # ----------------------------
+        # Factor construction
+        # ----------------------------
+
+        # VALUE: higher is better (cheaper). Use inverse multiples where possible.
+        # earnings_yield ~= 1/forwardPE; sales_yield ~= 1/PS; ev_yield ~= 1/EV/EBITDA
+        res["earnings_yield"] = res["pe_fwd"].apply(lambda x: (1.0 / x) if pd.notna(x) and x and x > 0 else np.nan)
+        res["sales_yield"] = res["ps_fwd"].apply(lambda x: (1.0 / x) if pd.notna(x) and x and x > 0 else np.nan)
+        res["ev_ebitda_yield"] = res["ev_ebitda"].apply(lambda x: (1.0 / x) if pd.notna(x) and x and x > 0 else np.nan)
+
+        # GROWTH: prefer rev CAGR if SEC present; else neutral.
+        res["growth_raw"] = res["rev_cagr_3y"]
+
+        # QUALITY: ROE + EBITDA margin (both higher better), mild penalty for high net debt/ebitda
+        res["quality_raw"] = (
+            0.6 * pd.to_numeric(res["roe"], errors="coerce")
+            + 0.4 * pd.to_numeric(res["ebitda_margin"], errors="coerce")
+            - 0.2 * pd.to_numeric(res["net_debt_ebitda"], errors="coerce")
+        )
+
+        # MOMENTUM: 12m momentum + trend consistency (light)
+        res["momentum_raw"] = (
+            0.85 * pd.to_numeric(res["mom_12m"], errors="coerce")
+            + 0.15 * pd.to_numeric(res["trend_pct"], errors="coerce")
+        )
+
+        # RISK: blend vol + drawdown (both "higher worse")
+        vol = pd.to_numeric(res["vol_1y"], errors="coerce")
+        dd = pd.to_numeric(res["drawdown_1y"], errors="coerce")
+        z_vol = _safe_zscore(_winsorize(vol))
+        z_dd = _safe_zscore(_winsorize(dd))
+        res["risk_raw"] = (RISK_ALPHA_VOL * z_vol) + (RISK_ALPHA_DD * z_dd)
+
+        # ----------------------------
+        # Winsorize then z-score per policy
+        # ----------------------------
+
+        # Winsorize raw factor inputs
+        for col in ["earnings_yield", "sales_yield", "ev_ebitda_yield", "growth_raw", "quality_raw", "momentum_raw"]:
+            res[col] = _winsorize(res[col])
+
+        # Sector-neutral Value and Quality (always sector-relative)
+        res["score_sector_neutral_value"] = res.groupby("sector")["earnings_yield"].transform(_safe_zscore).fillna(0.0)
+        # Blend in sales_yield and ev yield by averaging their sector-z where present
+        z_sales = res.groupby("sector")["sales_yield"].transform(_safe_zscore)
+        z_ev = res.groupby("sector")["ev_ebitda_yield"].transform(_safe_zscore)
+        res["score_sector_neutral_value"] = (
+            0.5 * res["score_sector_neutral_value"]
+            + 0.25 * z_sales.fillna(0.0)
+            + 0.25 * z_ev.fillna(0.0)
+        )
+
+        res["score_quality"] = res.groupby("sector")["quality_raw"].transform(_safe_zscore).fillna(0.0)
+
+        # Growth and Momentum: sector-relative for category_winners; global otherwise
+        if active_mode == MODE_CATEGORY_WINNERS:
+            res["score_growth"] = res.groupby("sector")["growth_raw"].transform(_safe_zscore).fillna(0.0)
+            res["score_sector_neutral_mom"] = res.groupby("sector")["momentum_raw"].transform(_safe_zscore).fillna(0.0)
+            res["score_momentum"] = res["score_sector_neutral_mom"].fillna(0.0)
+            res["style_growth"] = res["score_growth"]
+            res["style_momentum"] = res["score_momentum"]
+        else:
+            res["score_growth"] = _safe_zscore(res["growth_raw"]).fillna(0.0)
+            res["score_momentum"] = _safe_zscore(res["momentum_raw"]).fillna(0.0)
+            # still store sector-neutral mom for debugging/analysis
+            res["score_sector_neutral_mom"] = res.groupby("sector")["momentum_raw"].transform(_safe_zscore).fillna(0.0)
+            res["style_growth"] = res["score_growth"]
+            res["style_momentum"] = res["score_momentum"]
+
+        # Value uses the blended sector-neutral score above
+        res["score_value"] = res["score_sector_neutral_value"].fillna(0.0)
+        res["style_value"] = res["score_value"]
+
+        # Risk score (higher = riskier). We zscore risk_raw again for stability.
+        res["score_risk"] = _safe_zscore(_winsorize(res["risk_raw"])).fillna(0.0)
+
+        # Total score (your core formula preserved)
+        res["score_total"] = (
+            (w_growth * res["score_growth"])
+            + (w_mom * res["score_momentum"])
+            + (w_value * res["score_value"])
+            + (w_quality * res["score_quality"])
+            - (w_risk * res["score_risk"])
+        )
+
+        # Risk band
+        res["risk_band"] = res["vol_1y"].apply(_risk_band)
+
+        # Mode fields
+        res["mode"] = active_mode
+        res["mode_label"] = active["mode_label"]
+
+        # Rank and sort
+        res = res.sort_values("score_total", ascending=False).reset_index(drop=True)
+        res["rank"] = np.arange(1, len(res) + 1)
+
+        # Notes: include small debug summary
+        res["notes"] = res.apply(
+            lambda x: f"trend_pct={x.get('trend_pct'):.2f}" if pd.notna(x.get("trend_pct")) else None,
+            axis=1,
+        )
+
+        # Persist enrich errors (best-effort)
+        try:
+            _persist_enrich_errors(run_ts, enrich_errors)
+        except Exception as e:
+            log.warning("Failed to persist enrich errors: %r", e)
+
+        # ----------------------------
+        # Persist broader ranked scores (top 2500) for advisor grounding
+        # ----------------------------
+        score_rows = res.head(TOP_K_SCORE_ROWS).copy()
+        score_payload: list[dict] = []
+        for _, r in score_rows.iterrows():
+            score_payload.append(
+                {
+                    "run_ts": run_ts,
+                    "user_id": scope_user_id,
+                    "region": region,
+                    "symbol": r.get("symbol"),
+                    "name": r.get("name"),
+                    "sector": r.get("sector"),
+                    "industry": r.get("industry"),
+                    "country": r.get("country"),
+                    "currency": r.get("currency"),
+                    "market_cap": _to_float(r.get("market_cap")),
+                    "pe_fwd": _to_float(r.get("pe_fwd")),
+                    "ps_fwd": _to_float(r.get("ps_fwd")),
+                    "ev_ebitda": _to_float(r.get("ev_ebitda")),
+                    "rev_cagr_3y": _to_float(r.get("rev_cagr_3y")),
+                    "eps_cagr_3y": _to_float(r.get("eps_cagr_3y")),
+                    "ebitda_margin": _to_float(r.get("ebitda_margin")),
+                    "roe": _to_float(r.get("roe")),
+                    "net_debt_ebitda": _to_float(r.get("net_debt_ebitda")),
+                    "vol_1y": _to_float(r.get("vol_1y")),
+                    "drawdown_1y": _to_float(r.get("drawdown_1y")),
+                    "div_yield": _to_float(r.get("div_yield")),
+                    "mom_12m": _to_float(r.get("mom_12m")),
+                    "score_value": _to_float(r.get("score_value")),
+                    "score_growth": _to_float(r.get("score_growth")),
+                    "score_quality": _to_float(r.get("score_quality")),
+                    "score_risk": _to_float(r.get("score_risk")),
+                    "score_momentum": _to_float(r.get("score_momentum")),
+                    "score_total": _to_float(r.get("score_total")),
+                    "risk_band": r.get("risk_band"),
+                    "style_value": _to_float(r.get("style_value")),
+                    "style_growth": _to_float(r.get("style_growth")),
+                    "style_quality": _to_float(r.get("score_quality")),
+                    "style_momentum": _to_float(r.get("style_momentum")),
+                    "notes": r.get("notes"),
+                    "net_income": _to_float(r.get("net_income")),
+                    "cik": r.get("cik"),
+                    "score_sector_neutral_value": _to_float(r.get("score_sector_neutral_value")),
+                    "score_sector_neutral_mom": _to_float(r.get("score_sector_neutral_mom")),
+                    "mode": active_mode,
+                    "mode_label": active["mode_label"],
+                    "w_growth": w_growth,
+                    "w_mom": w_mom,
+                    "w_value": w_value,
+                    "w_quality": w_quality,
+                    "w_risk": w_risk,
+                    "rationale": rationale,
+                    "rank": int(r.get("rank")),
+                    "universe_run_ts": universe_run_ts,
+                    "data_cutoff": data_cutoff,
+                }
+            )
+        if score_payload:
+            score_table_cols = _table_columns("screen_scores")
+            score_payload = [{k: v for k, v in row.items() if k in score_table_cols} for row in score_payload]
+            score_cols = list(score_payload[0].keys())
+            score_insert_cols = ", ".join(score_cols)
+            score_insert_vals = ", ".join([f":{c}" for c in score_cols])
+            has_score_user = "user_id" in score_table_cols
+            conflict_clause = ""
+            if has_score_user and _has_unique_index_for_columns(
+                "screen_scores", ["run_ts", "user_id", "region", "symbol"]
+            ):
+                conflict_clause = "ON CONFLICT (run_ts, user_id, region, symbol) DO NOTHING"
+            elif _has_unique_index_for_columns("screen_scores", ["run_ts", "region", "symbol"]):
+                conflict_clause = "ON CONFLICT (run_ts, region, symbol) DO NOTHING"
+            else:
+                # Legacy environments may have drifted schema/indexes; avoid hard failure.
+                log.warning(
+                    "screen_scores has no matching unique index for ON CONFLICT target; inserting without conflict clause."
+                )
+            score_sql = (
+                f"INSERT INTO screen_scores ({score_insert_cols}) VALUES ({score_insert_vals}) "
+                + conflict_clause
+            )
+            with engine.begin() as conn:
+                conn.execute(text(score_sql), score_payload)
+
+        # ----------------------------
+        # Write top 300 to screen_results
+        # ----------------------------
+
+        results_cols = _table_columns("screen_results")
+        if not results_cols:
+            log.warning("screen_results table missing.")
+            try:
+                _update_screener_run_failed(run_ts, scope_user_id, "screen_results table missing")
+            except Exception:
+                pass
+            return res.head(TOP_K_RESULTS)
+
+        top = res.head(TOP_K_RESULTS).copy()
+
+        # Prepare payload rows with only columns present in screen_results schema
+        payload: list[dict] = []
+        for _, r in top.iterrows():
+            row = {
+                "run_ts": run_ts,
+                "user_id": scope_user_id,
+                "region": region,
+                "symbol": r.get("symbol"),
+                "name": r.get("name"),
+                "sector": r.get("sector"),
+                "industry": r.get("industry"),
+                "country": r.get("country"),
+                "currency": r.get("currency"),
+                "market_cap": _to_float(r.get("market_cap")),
+                "pe_fwd": _to_float(r.get("pe_fwd")),
+                "ps_fwd": _to_float(r.get("ps_fwd")),
+                "ev_ebitda": _to_float(r.get("ev_ebitda")),
+                "rev_cagr_3y": _to_float(r.get("rev_cagr_3y")),
+                "eps_cagr_3y": _to_float(r.get("eps_cagr_3y")),
+                "ebitda_margin": _to_float(r.get("ebitda_margin")),
+                "roe": _to_float(r.get("roe")),
+                "net_debt_ebitda": _to_float(r.get("net_debt_ebitda")),
+                "vol_1y": _to_float(r.get("vol_1y")),
+                "drawdown_1y": _to_float(r.get("drawdown_1y")),
+                "div_yield": _to_float(r.get("div_yield")),
+                "mom_12m": _to_float(r.get("mom_12m")),
+                "score_value": _to_float(r.get("score_value")),
+                "score_growth": _to_float(r.get("score_growth")),
+                "score_quality": _to_float(r.get("score_quality")),
+                "score_risk": _to_float(r.get("score_risk")),
+                "score_momentum": _to_float(r.get("score_momentum")),
+                "score_total": _to_float(r.get("score_total")),
+                "risk_band": r.get("risk_band"),
+                "style_value": _to_float(r.get("style_value")),
+                "style_growth": _to_float(r.get("style_growth")),
+                "style_quality": _to_float(r.get("score_quality")),
+                "style_momentum": _to_float(r.get("style_momentum")),
+                "notes": r.get("notes"),
+                "net_income": _to_float(r.get("net_income")),
+                "cik": r.get("cik"),
+                "score_sector_neutral_value": _to_float(r.get("score_sector_neutral_value")),
+                "score_sector_neutral_mom": _to_float(r.get("score_sector_neutral_mom")),
+                "mode": active_mode,
+                "mode_label": active["mode_label"],
+                "w_growth": w_growth,
+                "w_mom": w_mom,
+                "w_value": w_value,
+                "w_quality": w_quality,
+                "w_risk": w_risk,
+                "rationale": rationale,
+                "rank": int(r.get("rank")),
+                "universe_run_ts": universe_run_ts,
+                "data_cutoff": data_cutoff,
+            }
+
+            payload.append({k: v for k, v in row.items() if k in results_cols})
+
+        if payload:
+            cols = list(payload[0].keys())
+            insert_cols = ", ".join(cols)
+            insert_vals = ", ".join([f":{c}" for c in cols])
+
+            sql = f"INSERT INTO screen_results ({insert_cols}) VALUES ({insert_vals})"
+            with engine.begin() as conn:
+                conn.execute(text(sql), payload)
+
+        # Mark run complete (best-effort)
+        try:
+            top_symbol = payload[0].get("symbol") if payload else None
+            top_name = payload[0].get("name") if payload else None
+            top_score = payload[0].get("score_total") if payload else None
+            top_risk = payload[0].get("risk_band") if payload else None
+            _update_screener_run_complete(
+                run_ts=run_ts,
+                user_id=scope_user_id,
+                rows_written=len(payload),
+                top_symbol=top_symbol,
+                top_name=top_name,
+                top_score=float(top_score) if top_score is not None else None,
+                top_risk_band=top_risk,
+                symbols_processed=processed_symbols,
+                symbols_total=total_symbols,
+                enrich_failures=len(enrich_errors),
+                last_symbol=last_symbol,
+            )
+        except Exception as e:
+            log.warning("Failed to update screener_runs complete row: %r", e)
+
+        log.info(
+            "Hybrid run complete: wrote %s rows to screen_results (run_ts=%s). enrich_failures=%s",
+            len(payload),
+            run_ts.isoformat(),
+            len(enrich_errors),
+        )
+
+        return top
+
+    except Exception as e:
+        # Record failure meta (best-effort) and re-raise so logs show full traceback
+        try:
+            _update_screener_run_failed(
+                run_ts,
+                scope_user_id,
+                repr(e),
+                symbols_processed=locals().get("processed_symbols"),
+                symbols_total=locals().get("total_symbols"),
+                enrich_failures=len(locals().get("enrich_errors") or []),
+                last_symbol=locals().get("last_symbol"),
+            )
+        except Exception:
+            pass
+        raise
+
+# Convenience wrapper (some routes call hybrid-run)
+def hybrid_run(mode: str | None = None, user_id: str | None = None) -> dict:
+    df = run_hybrid_screener_configurable(mode=mode, user_id=user_id)
+    if df is None or df.empty:
+        return {"ok": False, "error": "Hybrid run produced no results."}
+    return {"ok": True, "run_ts": _now_utc().isoformat(), "rows": int(len(df))}

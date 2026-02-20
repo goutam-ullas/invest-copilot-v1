@@ -1,0 +1,217 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from importlib import import_module
+from typing import Any
+
+from sqlalchemy import text
+from sqlalchemy.engine import Engine
+
+from ..db import get_engine
+
+
+@dataclass(frozen=True)
+class Migration:
+    revision: str
+    down_revision: str | None
+    module: str
+
+
+# Alembic-style linear history for now.
+MIGRATIONS: list[Migration] = [
+    Migration(
+        revision="20260213_0001",
+        down_revision=None,
+        module="app.migrations.versions.v20260213_0001_initial_reliability",
+    ),
+    Migration(
+        revision="20260213_0002",
+        down_revision="20260213_0001",
+        module="app.migrations.versions.v20260213_0002_user_scoping",
+    ),
+    Migration(
+        revision="20260213_0003",
+        down_revision="20260213_0002",
+        module="app.migrations.versions.v20260213_0003_auth_users",
+    ),
+    Migration(
+        revision="20260214_0004",
+        down_revision="20260213_0003",
+        module="app.migrations.versions.v20260214_0004_ops_control_config",
+    ),
+    Migration(
+        revision="20260215_0005",
+        down_revision="20260214_0004",
+        module="app.migrations.versions.v20260215_0005_doc_ingestion_state",
+    ),
+    Migration(
+        revision="20260215_0006",
+        down_revision="20260215_0005",
+        module="app.migrations.versions.v20260215_0006_analyst_agent",
+    ),
+    Migration(
+        revision="20260216_0007",
+        down_revision="20260215_0006",
+        module="app.migrations.versions.v20260216_0007_doc_non_filer_state",
+    ),
+    Migration(
+        revision="20260216_0008",
+        down_revision="20260216_0007",
+        module="app.migrations.versions.v20260216_0008_company_facts_canonical",
+    ),
+    Migration(
+        revision="20260217_0009",
+        down_revision="20260216_0008",
+        module="app.migrations.versions.v20260217_0009_analyst_deep_insights",
+    ),
+    Migration(
+        revision="20260217_0010",
+        down_revision="20260217_0009",
+        module="app.migrations.versions.v20260217_0010_durable_queue_v2",
+    ),
+    Migration(
+        revision="20260217_0011",
+        down_revision="20260217_0010",
+        module="app.migrations.versions.v20260217_0011_analyst_packets_and_profiles",
+    ),
+    Migration(
+        revision="20260217_0012",
+        down_revision="20260217_0011",
+        module="app.migrations.versions.v20260217_0012_analyst_quality_eval",
+    ),
+    Migration(
+        revision="20260217_0013",
+        down_revision="20260217_0012",
+        module="app.migrations.versions.v20260217_0013_ops_baseline_and_backfills",
+    ),
+    Migration(
+        revision="20260220_0014",
+        down_revision="20260217_0013",
+        module="app.migrations.versions.v20260220_0014_research_factory",
+    ),
+    Migration(
+        revision="20260220_0015",
+        down_revision="20260220_0014",
+        module="app.migrations.versions.v20260220_0015_phase1_sources_and_validation",
+    ),
+]
+
+
+def _ensure_migration_table(engine: Engine) -> None:
+    ts_type = "TEXT" if engine.dialect.name == "sqlite" else "TIMESTAMPTZ"
+    now_expr = "CURRENT_TIMESTAMP" if engine.dialect.name == "sqlite" else "now()"
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                f"""
+                CREATE TABLE IF NOT EXISTS schema_migrations (
+                    revision TEXT PRIMARY KEY,
+                    applied_at {ts_type} NOT NULL DEFAULT {now_expr}
+                )
+                """
+            )
+        )
+
+
+def _applied_revisions(engine: Engine) -> set[str]:
+    _ensure_migration_table(engine)
+    with engine.connect() as conn:
+        if engine.dialect.name == "sqlite":
+            col_rows = conn.execute(text("PRAGMA table_info(schema_migrations)")).all()
+            cols = {str(r[1]) for r in col_rows}
+        else:
+            col_rows = conn.execute(
+                text(
+                    """
+                    SELECT column_name
+                    FROM information_schema.columns
+                    WHERE table_schema='public' AND table_name='schema_migrations'
+                    """
+                )
+            ).all()
+            cols = {str(r[0]) for r in col_rows}
+        col = "revision" if "revision" in cols else ("version" if "version" in cols else "revision")
+        rows = conn.execute(text(f"SELECT {col} FROM schema_migrations")).all()
+    return {str(r[0]) for r in rows}
+
+
+def _migration_revision_col(engine: Engine) -> str:
+    _ensure_migration_table(engine)
+    with engine.connect() as conn:
+        if engine.dialect.name == "sqlite":
+            col_rows = conn.execute(text("PRAGMA table_info(schema_migrations)")).all()
+            cols = {str(r[1]) for r in col_rows}
+        else:
+            col_rows = conn.execute(
+                text(
+                    """
+                    SELECT column_name
+                    FROM information_schema.columns
+                    WHERE table_schema='public' AND table_name='schema_migrations'
+                    """
+                )
+            ).all()
+            cols = {str(r[0]) for r in col_rows}
+    return "revision" if "revision" in cols else "version"
+
+
+def run_migrations(engine: Engine | None = None) -> list[str]:
+    eng = engine or get_engine()
+    applied = _applied_revisions(eng)
+    revision_col = _migration_revision_col(eng)
+    ran: list[str] = []
+
+    for migration in MIGRATIONS:
+        if migration.revision in applied:
+            continue
+
+        mod = import_module(migration.module)
+        upgrade = getattr(mod, "upgrade", None)
+        if not callable(upgrade):
+            raise RuntimeError(f"Migration {migration.revision} has no callable upgrade()")
+
+        with eng.begin() as conn:
+            try:
+                upgrade(conn)
+            except Exception as exc:  # noqa: BLE001
+                raise RuntimeError(f"Migration {migration.revision} upgrade() failed") from exc
+            conn.execute(
+                text(f"INSERT INTO schema_migrations ({revision_col}) VALUES (:revision)"),
+                {"revision": migration.revision},
+            )
+        ran.append(migration.revision)
+
+    return ran
+
+
+def has_table(table_name: str, engine: Engine | None = None) -> bool:
+    eng = engine or get_engine()
+    if eng.dialect.name == "sqlite":
+        with eng.connect() as conn:
+            row = conn.execute(
+                text("SELECT name FROM sqlite_master WHERE type='table' AND name=:table_name"),
+                {"table_name": table_name},
+            ).first()
+        return bool(row)
+
+    with eng.connect() as conn:
+        row = conn.execute(
+            text(
+                """
+                SELECT 1
+                FROM information_schema.tables
+                WHERE table_schema='public' AND table_name=:table_name
+                LIMIT 1
+                """
+            ),
+            {"table_name": table_name},
+        ).first()
+    return bool(row)
+
+
+def require_table(table_name: str, engine: Engine | None = None) -> None:
+    if has_table(table_name, engine=engine):
+        return
+    raise RuntimeError(
+        f"Required table '{table_name}' not found. Run migrations before using this feature."
+    )

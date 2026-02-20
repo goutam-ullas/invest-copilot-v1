@@ -1,0 +1,11 @@
+## Methodology & Disclosures
+- This product provides investment ideas and research summaries, not personalized financial advice.
+- Signals combine deterministic fundamentals (SEC/XBRL facts) with narrative summaries grounded in primary filings.
+- Price-aware outputs use market data snapshots and simple valuation anchors; targets are conservative ranges, not guarantees.
+- Sell-side consensus and price targets are sourced from Finnhub (free tier, rate-limited).
+- Live price snapshots use a provider chain (env `MARKET_PRICE_PROVIDERS`, default `finnhub,alphavantage,stooq`) with short TTL caching.
+- Every claim in narrative output must be traceable to evidence excerpts; any unsupported claims should be labeled unknown.
+- Disclosure: Not investment advice. For informational purposes only.
+- Architecture naming standard: `ARCHITECTURE_NOMENCLATURE.md`
+- Architecture flow diagram: `ARCHITECTURE_FLOW.md`
+- Deployment runbook: `DEPLOYMENT_PLAN.md`
