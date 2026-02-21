@@ -5,6 +5,8 @@ from typing import Any
 
 from sqlalchemy import text
 
+from ..core.config import settings
+from ..core.user_scope import normalize_user_id
 from ..db import get_engine
 from ..migrations import has_table
 from .research_factory_store import loads_json, normalize_region, normalize_symbol, safe_float, table_has_column
@@ -47,9 +49,11 @@ def run_shared_management_analyst(
     *,
     symbol: str,
     region: str | None = None,
+    user_id: str | None = None,
 ) -> dict[str, Any]:
     sym = normalize_symbol(symbol)
     reg = normalize_region(region)
+    uid = normalize_user_id(user_id or settings.DEFAULT_USER_ID)
 
     if not has_table("analyst_deep_insights"):
         return {
@@ -65,6 +69,7 @@ def run_shared_management_analyst(
         }
 
     has_region = table_has_column("analyst_deep_insights", "region")
+    has_user = table_has_column("analyst_deep_insights", "user_id")
     sql = """
         SELECT updated_at, summary_text, insight_json, evidence_json
         FROM analyst_deep_insights
@@ -74,6 +79,9 @@ def run_shared_management_analyst(
     if has_region:
         sql += " AND region = :region"
         params["region"] = reg
+    if has_user:
+        sql += " AND user_id = :user_id"
+        params["user_id"] = uid
     sql += " ORDER BY updated_at DESC LIMIT 1"
 
     with get_engine().connect() as conn:

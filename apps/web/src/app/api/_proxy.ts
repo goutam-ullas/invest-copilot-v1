@@ -21,13 +21,18 @@ export async function forwardJson(
   url: string,
   apiKey: string,
   method: "GET" | "POST",
-  body?: any
+  body?: any,
+  incomingHeaders?: Headers
 ) {
+  const auth = incomingHeaders?.get("authorization") || incomingHeaders?.get("Authorization");
+  const xUserId = incomingHeaders?.get("x-user-id") || incomingHeaders?.get("X-User-Id");
   const res = await fetch(url, {
     method,
     headers: {
       "Content-Type": "application/json",
       "X-API-Key": apiKey,
+      ...(auth ? { Authorization: auth } : {}),
+      ...(xUserId ? { "X-User-Id": xUserId } : {}),
     },
     body: body ? JSON.stringify(body) : undefined,
     cache: "no-store",

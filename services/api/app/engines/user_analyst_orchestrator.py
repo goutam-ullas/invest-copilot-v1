@@ -22,23 +22,62 @@ from .shared_symbol_packet import list_latest_shared_packets
 from .user_strategy_agent import get_user_strategy
 
 
+def _infer_objective_tags(text_blob: str | None) -> list[str]:
+    txt = str(text_blob or "").lower()
+    tags: list[str] = []
+    rules: list[tuple[str, tuple[str, ...]]] = [
+        ("income", ("income", "dividend", "yield", "cash flow income", "monthly income")),
+        ("growth", ("growth", "compound", "compounding", "outperform", "expansion", "high return")),
+        ("value", ("value", "undervalued", "cheap", "margin of safety", "discount")),
+        ("quality", ("quality", "durable", "moat", "profitability", "cash flow durability")),
+        ("momentum", ("momentum", "trend", "breakout", "catalyst", "near term")),
+        ("defensive", ("capital preservation", "downside", "low volatility", "stability", "preserve capital")),
+    ]
+    for tag, keys in rules:
+        if any(k in txt for k in keys):
+            tags.append(tag)
+    if not tags:
+        tags.append("balanced")
+    return tags[:4]
+
+
 def _policy_defaults(policy: dict[str, Any] | None) -> dict[str, Any]:
     p = dict(policy or {})
     ips = p.get("ips_json") if isinstance(p.get("ips_json"), dict) else {}
     ips_profile = ips.get("investment_policy_statement") if isinstance(ips.get("investment_policy_statement"), dict) else {}
     constraints = ips.get("portfolio_constraints") if isinstance(ips.get("portfolio_constraints"), dict) else {}
+    prefs = ips.get("research_preferences") if isinstance(ips.get("research_preferences"), dict) else {}
+    goals_json = p.get("goals_json") if isinstance(p.get("goals_json"), dict) else {}
 
     risk_profile = str(p.get("risk_profile") or ips_profile.get("risk_profile") or "moderate").lower()
     max_position = safe_float(constraints.get("max_position_size"), 0.12) or 0.12
     min_holdings = int(constraints.get("min_holdings") or 10)
-    evidence_min = int(((ips.get("research_preferences") or {}).get("evidence_min_sources") if isinstance(ips.get("research_preferences"), dict) else 2) or 2)
+    evidence_min = int((prefs.get("evidence_min_sources") if isinstance(prefs, dict) else 2) or 2)
+    valuation_margin = safe_float(prefs.get("valuation_margin_of_safety"), 0.12) or 0.12
+    objective = str(ips_profile.get("objective") or goals_json.get("objective") or "Risk-adjusted long-term growth")
+    goals_blob = " ".join(
+        [
+            objective,
+            str(goals_json.get("objective") or ""),
+            str(goals_json.get("text") or ""),
+        ]
+    )
+    objective_tags = [str(x).strip().lower() for x in (prefs.get("objective_tags") or []) if str(x).strip()] if isinstance(prefs, dict) else []
+    if not objective_tags:
+        objective_tags = _infer_objective_tags(goals_blob)
+    horizon_years = int(p.get("horizon_years") or ips_profile.get("horizon_years") or 7)
+    liquidity_need = str(p.get("liquidity_need") or ips_profile.get("liquidity_need") or "medium").lower()
 
     return {
         "risk_profile": risk_profile,
         "max_position_size": max(0.02, min(0.25, max_position)),
         "min_holdings": max(5, min(60, min_holdings)),
         "evidence_min_sources": max(1, min(6, evidence_min)),
-        "objective": str(ips_profile.get("objective") or "Risk-adjusted long-term growth"),
+        "objective": objective,
+        "objective_tags": objective_tags,
+        "horizon_years": max(1, min(40, horizon_years)),
+        "liquidity_need": liquidity_need,
+        "valuation_margin_of_safety": max(0.02, min(0.4, valuation_margin)),
     }
 
 
@@ -53,6 +92,8 @@ def _score_packet(packet: dict[str, Any], policy: dict[str, Any]) -> tuple[float
     freshness = safe_float(packet.get("freshness_score"), 40.0) or 40.0
     upside = safe_float(valuation.get("upside_pct"), 0.0) or 0.0
     fragility = str(risk.get("fragility") or "medium").lower()
+    risk_score = safe_float(risk.get("risk_score"), 50.0) or 50.0
+    liquidity_bucket = str(risk.get("liquidity_bucket") or "unknown").lower()
     mgmt = safe_float(management.get("management_score"), 50.0) or 50.0
     event_score = safe_float(news.get("event_score"), 45.0) or 45.0
 
@@ -83,8 +124,6 @@ def _score_packet(packet: dict[str, Any], policy: dict[str, Any]) -> tuple[float
     elif rp == "aggressive":
         fit += max(0.0, upside * 100.0 * 0.08)
 
-    fit = max(0.0, min(100.0, fit))
-
     reasons: list[str] = []
     excludes: list[str] = []
     if upside > 0.15:
@@ -104,6 +143,76 @@ def _score_packet(packet: dict[str, Any], policy: dict[str, Any]) -> tuple[float
         excludes.append("stale_research_packet")
     if quality < 40:
         excludes.append("low_packet_quality")
+
+    # Objective overlays
+    objective_tags = {str(x).strip().lower() for x in (policy.get("objective_tags") or []) if str(x).strip()}
+    if not objective_tags:
+        objective_tags = {"balanced"}
+    margin = float(policy.get("valuation_margin_of_safety") or 0.12)
+
+    if "growth" in objective_tags:
+        growth_bonus = max(0.0, min(10.0, upside * 100.0 * 0.22))
+        fit += growth_bonus
+        fit += max(0.0, event_score - 50.0) * 0.10
+        if growth_bonus >= 2.0:
+            reasons.append("goal_growth_alignment")
+
+    if "value" in objective_tags:
+        valuation_gap = (upside - margin) * 100.0
+        fit += max(-8.0, min(12.0, valuation_gap * 0.25))
+        if upside >= margin:
+            reasons.append("goal_value_alignment")
+        elif upside < 0:
+            excludes.append("insufficient_margin_of_safety")
+
+    if "quality" in objective_tags:
+        fit += max(-6.0, min(10.0, (quality - 55.0) * 0.14))
+        fit += max(-4.0, min(8.0, (mgmt - 55.0) * 0.10))
+        if quality >= 70 and mgmt >= 65:
+            reasons.append("goal_quality_alignment")
+
+    if "momentum" in objective_tags:
+        fit += max(-5.0, min(10.0, (event_score - 50.0) * 0.16))
+        if freshness < 50:
+            fit -= 3.0
+            excludes.append("momentum_signal_not_fresh")
+        elif event_score >= 60:
+            reasons.append("goal_momentum_alignment")
+
+    if "defensive" in objective_tags or rp == "conservative":
+        fit += max(-8.0, min(10.0, (60.0 - risk_score) * 0.18))
+        if fragility == "high":
+            fit -= 10.0
+        if risk_score <= 45:
+            reasons.append("goal_capital_preservation_alignment")
+
+    if "income" in objective_tags:
+        fit += max(-6.0, min(8.0, (58.0 - risk_score) * 0.14))
+        if fragility == "low":
+            reasons.append("goal_income_stability_alignment")
+        elif fragility == "high":
+            excludes.append("income_stability_risk")
+
+    horizon_years = int(policy.get("horizon_years") or 7)
+    if horizon_years <= 3:
+        fit += max(-5.0, min(7.0, (event_score - 48.0) * 0.14))
+        if freshness < 45:
+            excludes.append("short_horizon_requires_fresher_signals")
+    elif horizon_years >= 10:
+        fit += max(-5.0, min(7.0, (quality - 55.0) * 0.10))
+        fit += max(-4.0, min(6.0, (mgmt - 55.0) * 0.08))
+
+    liquidity_need = str(policy.get("liquidity_need") or "medium").lower()
+    if liquidity_need == "high" and liquidity_bucket == "low":
+        fit -= 8.0
+        excludes.append("liquidity_below_goal")
+    elif liquidity_need in {"high", "medium"} and liquidity_bucket == "high":
+        reasons.append("liquidity_matches_goal")
+
+    # De-duplicate while preserving order.
+    reasons = list(dict.fromkeys([r for r in reasons if r]))
+    excludes = list(dict.fromkeys([r for r in excludes if r]))
+    fit = max(0.0, min(100.0, fit))
 
     return fit, reasons, excludes
 

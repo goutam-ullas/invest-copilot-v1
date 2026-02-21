@@ -4,22 +4,28 @@ from typing import Any
 
 from sqlalchemy import text
 
+from ..core.config import settings
+from ..core.user_scope import normalize_user_id
 from ..db import get_engine
 from ..migrations import has_table
 from .research_factory_store import loads_json, normalize_region, normalize_symbol, table_has_column
 
 
-def _latest_symbol_sector_industry(symbol: str, region: str) -> tuple[str | None, str | None]:
+def _latest_symbol_sector_industry(symbol: str, region: str, user_id: str) -> tuple[str | None, str | None]:
     if not has_table("screen_results"):
         return None, None
     has_region = table_has_column("screen_results", "region")
     has_industry = table_has_column("screen_results", "industry")
+    has_user = table_has_column("screen_results", "user_id")
 
     sql = "SELECT sector, " + ("industry" if has_industry else "NULL AS industry") + " FROM screen_results WHERE symbol=:symbol"
     params: dict[str, Any] = {"symbol": symbol}
     if has_region:
         sql += " AND region=:region"
         params["region"] = region
+    if has_user:
+        sql += " AND user_id=:user_id"
+        params["user_id"] = user_id
     sql += " ORDER BY run_ts DESC LIMIT 1"
 
     with get_engine().connect() as conn:
@@ -35,11 +41,13 @@ def run_shared_industry_context(
     *,
     symbol: str,
     region: str | None = None,
+    user_id: str | None = None,
 ) -> dict[str, Any]:
     sym = normalize_symbol(symbol)
     reg = normalize_region(region)
+    uid = normalize_user_id(user_id or settings.DEFAULT_USER_ID)
 
-    sector, industry = _latest_symbol_sector_industry(sym, reg)
+    sector, industry = _latest_symbol_sector_industry(sym, reg, uid)
 
     if not has_table("industry_analyst_insights"):
         return {
@@ -62,6 +70,9 @@ def run_shared_industry_context(
         WHERE region=:region
     """
     params: dict[str, Any] = {"region": reg}
+    if table_has_column("industry_analyst_insights", "user_id"):
+        sql += " AND user_id=:user_id"
+        params["user_id"] = uid
     if industry:
         sql += " AND LOWER(COALESCE(industry, '')) = :industry"
         params["industry"] = industry.lower()
