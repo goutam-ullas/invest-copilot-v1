@@ -2525,3 +2525,392 @@ select.input,
     margin-left: 0;
   }
 }
+
+/* --- Ops dashboard redesign pass --- */
+.opsRoot {
+  max-width: 1460px;
+  margin: 12px auto 24px;
+  padding: 10px 4px 20px;
+  color: var(--text);
+}
+
+.opsHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.opsHeaderTitleWrap {
+  min-width: 260px;
+}
+
+.opsTitle {
+  margin: 0;
+  font-size: 1.3rem;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  font-weight: 620;
+}
+
+.opsSubtitle {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.opsToolbar {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.opsToolbarLabel {
+  font-size: 0.76rem;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.opsMeta {
+  margin-top: 8px;
+  font-size: 0.76rem;
+  color: var(--muted);
+}
+
+.opsPillRow {
+  margin-top: 10px;
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.opsPill {
+  font-size: 0.72rem;
+  line-height: 1;
+  font-weight: 600;
+  border-radius: 999px;
+  padding: 7px 10px;
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--border-soft);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text);
+}
+
+.opsPill-ok {
+  border-color: color-mix(in srgb, #30c274 50%, var(--border-soft));
+  color: #9fe3bc;
+}
+
+.opsPill-warn {
+  border-color: color-mix(in srgb, #f2b74f 44%, var(--border-soft));
+  color: #f4d796;
+}
+
+.opsPill-bad {
+  border-color: color-mix(in srgb, #ff6b6b 46%, var(--border-soft));
+  color: #f9adad;
+}
+
+.opsPill-neutral {
+  color: var(--muted);
+}
+
+.opsBanner {
+  margin-top: 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border-soft);
+  padding: 8px 10px;
+  font-size: 0.84rem;
+}
+
+.opsBannerError {
+  color: #ffadad;
+  border-color: color-mix(in srgb, #ff6b6b 48%, var(--border-soft));
+  background: color-mix(in srgb, #ff6b6b 12%, transparent);
+}
+
+.opsBannerInfo {
+  color: #b7d4ff;
+  border-color: color-mix(in srgb, var(--accent) 50%, var(--border-soft));
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+.opsPanel {
+  border: 1px solid var(--border-soft) !important;
+  border-radius: 12px !important;
+  background: var(--card) !important;
+  padding: 14px !important;
+}
+
+.opsGrid2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(320px, 1fr));
+  gap: 12px;
+}
+
+.opsGrid4 {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(220px, 1fr));
+  gap: 10px;
+}
+
+.opsGrid5 {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(140px, 1fr));
+  gap: 10px;
+}
+
+.opsSplit {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr;
+  gap: 12px;
+}
+
+.opsSplitWide {
+  display: grid;
+  grid-template-columns: 1.3fr 1fr;
+  gap: 10px;
+}
+
+.opsMetricCard {
+  border: 1px solid var(--border-soft) !important;
+  border-radius: 10px !important;
+  background: rgba(255, 255, 255, 0.02) !important;
+  padding: 12px !important;
+}
+
+.opsField {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.opsFieldLabel {
+  font-size: 0.72rem;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.opsInput,
+.opsRoot input:not([type="checkbox"]):not([type="radio"]),
+.opsRoot select,
+.opsRoot textarea {
+  background: rgba(255, 255, 255, 0.04) !important;
+  border: 1px solid var(--border-soft) !important;
+  border-radius: 10px !important;
+  color: var(--text) !important;
+  padding: 8px 10px !important;
+  font-size: 0.9rem !important;
+}
+
+.opsRoot textarea {
+  line-height: 1.4;
+}
+
+.opsRoot input[type="checkbox"] {
+  accent-color: var(--accent);
+}
+
+.opsSelectCompact {
+  width: 98px;
+}
+
+.opsRoot button,
+.opsBtn {
+  border-radius: 10px !important;
+  border: 1px solid var(--border-soft) !important;
+  background: rgba(255, 255, 255, 0.04) !important;
+  color: var(--text) !important;
+  cursor: pointer;
+  padding: 8px 11px !important;
+  font-size: 0.86rem !important;
+}
+
+.opsRoot button:hover,
+.opsBtn:hover {
+  background: rgba(255, 255, 255, 0.08) !important;
+  border-color: var(--border) !important;
+}
+
+.opsRoot button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.opsStageCard {
+  border: 1px solid var(--border-soft);
+  border-radius: 12px;
+  padding: 14px;
+  background: var(--card);
+  min-height: 176px;
+}
+
+.opsStageTop {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.opsStageTitle {
+  font-size: 1rem;
+  line-height: 1.25;
+  font-weight: 610;
+}
+
+.opsStageSubtitle {
+  margin-top: 3px;
+  font-size: 0.76rem;
+  color: var(--muted);
+}
+
+.opsStageMeta {
+  margin-top: 8px;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.opsStageDetails {
+  margin-top: 8px;
+  font-size: 0.8rem;
+}
+
+.opsStageActions {
+  margin-top: 10px;
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.opsSparkline {
+  border: 1px solid var(--border-soft);
+  border-radius: 10px;
+  padding: 10px;
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.opsSparklineHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.opsSparklineTitle {
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.opsSparklineValue {
+  font-size: 0.76rem;
+  color: var(--muted);
+}
+
+.opsSparklineChartWrap {
+  margin-top: 6px;
+}
+
+.opsSparklineMeta {
+  margin-top: 3px;
+  font-size: 0.7rem;
+  color: var(--muted);
+}
+
+.opsRoot table {
+  color: var(--text) !important;
+}
+
+.opsRoot th {
+  color: var(--muted) !important;
+  border-bottom-color: var(--border-soft) !important;
+}
+
+.opsRoot td {
+  border-bottom-color: color-mix(in srgb, var(--border-soft) 75%, transparent) !important;
+}
+
+@media (max-width: 1200px) {
+  .opsGrid4,
+  .opsGrid5 {
+    grid-template-columns: repeat(2, minmax(220px, 1fr));
+  }
+
+  .opsSplit,
+  .opsSplitWide {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 900px) {
+  .opsGrid2,
+  .opsGrid4,
+  .opsGrid5 {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* --- Advanced controls switch --- */
+.advancedToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--border-soft);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--text);
+  border-radius: 999px;
+  padding: 6px 10px;
+  min-height: 38px;
+  cursor: pointer;
+}
+
+.advancedToggle:hover {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: var(--border);
+}
+
+.advancedToggle:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent);
+}
+
+.advancedToggleLabel {
+  font-size: var(--fs-label);
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.advancedToggleTrack {
+  position: relative;
+  width: 34px;
+  height: 20px;
+  border-radius: 999px;
+  border: 1px solid var(--border-soft);
+  background: rgba(255, 255, 255, 0.08);
+  transition: background 0.18s ease, border-color 0.18s ease;
+}
+
+.advancedToggleThumb {
+  position: absolute;
+  top: 1px;
+  left: 1px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #d4deea;
+  transition: transform 0.18s ease, background 0.18s ease;
+}
+
+.advancedToggleOn .advancedToggleTrack {
+  background: color-mix(in srgb, var(--accent) 54%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 66%, var(--border-soft));
+}
+
+.advancedToggleOn .advancedToggleThumb {
+  transform: translateX(14px);
+  background: #f5f8ff;
+}
