@@ -26,9 +26,9 @@ import {
 } from "@/lib/client";
 
 type Tone = "ok" | "warn" | "bad" | "neutral";
-const OPS_TEXT = "#dbe7f3";
-const OPS_MUTED = "#9fb0c2";
-const OPS_SUBTLE = "#90a0b2";
+const OPS_TEXT = "var(--text)";
+const OPS_MUTED = "var(--muted)";
+const OPS_SUBTLE = "color-mix(in srgb, var(--muted) 90%, #b9c8db)";
 
 type RunRow = {
   run_id: string;
@@ -102,6 +102,85 @@ function StageCard(props: {
       {props.actions ? <div className="opsStageActions">{props.actions}</div> : null}
     </div>
   );
+}
+
+function buildFallbackFactoryMetrics(summary: any) {
+  const screener = summary?.screener_meta || {};
+  const doc = summary?.docloader_meta || {};
+  const quality = summary?.quality_checks || {};
+  const pipeline = summary?.pipeline || {};
+  const latestQualityEval = quality?.latest_quality_eval || {};
+  const prod = quality?.latest_production_validation || {};
+  const prodSummary = prod?.summary_json || {};
+  const prodPassed = typeof prodSummary?.passed === "boolean" ? prodSummary.passed : String(pipeline?.production_validation || "") === "complete";
+  const screened = Number(screener?.rows_written);
+  const docsSymbols = Number(doc?.coverage_docs?.symbols_with_docs);
+  const factsSymbols = Number(doc?.coverage_facts?.symbols_with_facts);
+  return {
+    health: {
+      status: prodPassed ? "healthy" : "warning",
+      production_validation_passed: prodPassed,
+      validation_blockers: prodSummary?.blockers ?? null,
+      validation_warnings: prodSummary?.warnings ?? null,
+      recent_failed_runs: quality?.failed_runs_recent ?? null,
+      phase1_source_freshness: {
+        missing_sources: null,
+        stale_sources: null,
+        errored_sources: null,
+      },
+      sources_latest_count: null,
+      source_freshness_score_avg: null,
+      source_status_counts: {},
+      sources_older_than_7d: null,
+    },
+    coverage: {
+      screening: {
+        screened_total: Number.isFinite(screened) ? screened : null,
+        eligible_total: null,
+        eligible_pct: null,
+      },
+      analysis: {
+        research_total: null,
+        ready_total: null,
+        ready_pct: null,
+        ranked_total: null,
+        ranked_pct_of_research: null,
+        not_ready_reasons_top: [],
+      },
+    },
+    quality: {
+      availability: {
+        price_available_pct: null,
+        target_range_available_pct: null,
+        revenue_points_pct: null,
+        profit_points_pct: null,
+        fcf_points_pct: null,
+        provider_error_rows_pct: null,
+        stale_price_rows_48h_pct: null,
+      },
+      data_quality: {
+        score_avg: quality?.analyst_data_quality?.score ?? null,
+        score_p50: null,
+      },
+      fallback_doc_symbols: Number.isFinite(docsSymbols) ? docsSymbols : null,
+      fallback_fact_symbols: Number.isFinite(factsSymbols) ? factsSymbols : null,
+    },
+    evals: {
+      cards_total: latestQualityEval ? 1 : 0,
+      cards_passed: latestQualityEval ? 1 : 0,
+      overall_pass_pct: latestQualityEval ? 100 : null,
+      recommendation_offline: null,
+      recommendation_shadow: null,
+      calibration_offline: null,
+      calibration_shadow: null,
+      detailed_runs: [],
+    },
+    trends: {
+      screening_eligible_pct: [],
+      analysis_readiness_pct: [],
+      eval_pass_rate: { recommendation: [], calibration: [] },
+    },
+  };
 }
 
 function Sparkline(props: {
@@ -490,13 +569,32 @@ export default function OpsPage() {
   const discoveryMeta = summary?.discovery_meta || {};
   const discoveryTs = discoveryMeta?.run_ts || screenerMeta?.universe_run_ts || screenerMeta?.discovery_run_ts || null;
   const pipeline = summary?.pipeline || {};
-  const factoryMetrics = summary?.factory_metrics || {};
+  const factoryMetrics = useMemo(() => {
+    const fm = summary?.factory_metrics;
+    if (fm && typeof fm === "object" && Object.keys(fm).length > 0) return fm;
+    return buildFallbackFactoryMetrics(summary);
+  }, [summary]);
   const healthMetrics = factoryMetrics?.health || {};
   const coverageMetrics = factoryMetrics?.coverage || {};
   const qualityMetrics = factoryMetrics?.quality || {};
   const evalMetrics = factoryMetrics?.evals || {};
   const screeningCoverage = coverageMetrics?.screening || {};
   const analysisCoverage = coverageMetrics?.analysis || {};
+  const funnelMetrics = coverageMetrics?.funnel || {};
+  const funnelScope = coverageMetrics?.scope || {};
+  const funnelRowsRaw = Array.isArray(funnelMetrics?.rows) ? funnelMetrics.rows : [];
+  const fallbackUniverse = Number(discoveryMeta?.symbols);
+  const inferredUniverse = Number.isFinite(fallbackUniverse) && fallbackUniverse > 0 ? fallbackUniverse : Number(screeningCoverage?.screened_total);
+  const funnelRows = funnelRowsRaw.length
+    ? funnelRowsRaw
+    : [
+        { label: "Universe size", symbols: Number.isFinite(inferredUniverse) && inferredUniverse > 0 ? inferredUniverse : null, pct_universe: Number.isFinite(inferredUniverse) && inferredUniverse > 0 ? 100 : null },
+        { label: "Eligible stocks", symbols: screeningCoverage?.eligible_total ?? null, pct_universe: Number.isFinite(inferredUniverse) && inferredUniverse > 0 ? (100 * Number(screeningCoverage?.eligible_total || 0)) / Number(inferredUniverse) : null },
+        { label: "Screened stocks", symbols: screeningCoverage?.screened_total ?? null, pct_universe: Number.isFinite(inferredUniverse) && inferredUniverse > 0 ? (100 * Number(screeningCoverage?.screened_total || 0)) / Number(inferredUniverse) : null },
+        { label: "Analysed stocks", symbols: analysisCoverage?.research_total ?? null, pct_universe: Number.isFinite(inferredUniverse) && inferredUniverse > 0 ? (100 * Number(analysisCoverage?.research_total || 0)) / Number(inferredUniverse) : null },
+        { label: "Ready", symbols: analysisCoverage?.ready_total ?? null, pct_universe: Number.isFinite(inferredUniverse) && inferredUniverse > 0 ? (100 * Number(analysisCoverage?.ready_total || 0)) / Number(inferredUniverse) : null },
+        { label: "Ranked", symbols: analysisCoverage?.ranked_total ?? null, pct_universe: Number.isFinite(inferredUniverse) && inferredUniverse > 0 ? (100 * Number(analysisCoverage?.ranked_total || 0)) / Number(inferredUniverse) : null },
+      ];
   const availabilityMetrics = qualityMetrics?.availability || {};
   const dqMetrics = qualityMetrics?.data_quality || {};
   const trendMetrics = factoryMetrics?.trends || {};
@@ -504,6 +602,10 @@ export default function OpsPage() {
   const readinessTrend = trendMetrics?.analysis_readiness_pct || [];
   const evalTrendRec = trendMetrics?.eval_pass_rate?.recommendation || [];
   const evalTrendCal = trendMetrics?.eval_pass_rate?.calibration || [];
+  const evalDetailedRuns = Array.isArray(evalMetrics?.detailed_runs) ? evalMetrics.detailed_runs : [];
+  const sourceStatusCounts = healthMetrics?.source_status_counts || {};
+  const sourceStatusRows = Object.entries(sourceStatusCounts || {}).sort((a: any, b: any) => Number(b?.[1] || 0) - Number(a?.[1] || 0));
+  const dqGradeRows = Object.entries(dqMetrics?.grade_distribution || {}).sort((a: any, b: any) => Number(b?.[1] || 0) - Number(a?.[1] || 0));
   const evalCards = [
     { key: "rec_offline", label: "Recommendation (offline)", payload: evalMetrics?.recommendation_offline || null },
     { key: "rec_shadow", label: "Recommendation (shadow)", payload: evalMetrics?.recommendation_shadow || null },
@@ -520,6 +622,17 @@ export default function OpsPage() {
     const n = Number(v);
     if (!Number.isFinite(n)) return "-";
     return n.toFixed(digits);
+  }
+  function fmtRate(v: any, digits = 2) {
+    const n = Number(v);
+    if (!Number.isFinite(n)) return "-";
+    const pct = n <= 1 ? n * 100 : n;
+    return `${pct.toFixed(digits)}%`;
+  }
+  function evalTypeLabel(v: any) {
+    const s = String(v || "").trim();
+    if (!s) return "-";
+    return s.replaceAll("_", " ");
   }
 
   const stage = useMemo(() => {
@@ -642,23 +755,101 @@ export default function OpsPage() {
                 }
               />
             </div>
-            <div style={{ marginTop: 8, fontSize: 12, lineHeight: 1.7, color: OPS_TEXT }}>
-              <div><strong>Validation:</strong> {healthMetrics?.production_validation_passed ? "pass" : "fail"} · blockers {healthMetrics?.validation_blockers ?? "-"}</div>
-              <div><strong>Recent failed runs:</strong> {healthMetrics?.recent_failed_runs ?? "-"}</div>
-              <div><strong>Phase-1 freshness:</strong> missing {healthMetrics?.phase1_source_freshness?.missing_sources ?? "-"}, stale {healthMetrics?.phase1_source_freshness?.stale_sources ?? "-"}, error {healthMetrics?.phase1_source_freshness?.errored_sources ?? "-"}</div>
-              <div><strong>Latest sources tracked:</strong> {healthMetrics?.sources_latest_count ?? "-"}</div>
-              <div><strong>Avg source freshness score:</strong> {fmtNum(healthMetrics?.source_freshness_score_avg)}</div>
+            <div style={{ marginTop: 8, overflowX: "auto" }}>
+              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
+                <thead>
+                  <tr style={{ textAlign: "left", borderBottom: "1px solid #e4e4e7", color: OPS_SUBTLE }}>
+                    <th style={{ padding: "6px 4px" }}>Metric</th>
+                    <th style={{ padding: "6px 4px" }}>Value</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr style={{ borderBottom: "1px solid #f4f4f5" }}>
+                    <td style={{ padding: "6px 4px" }}>Production validation</td>
+                    <td style={{ padding: "6px 4px" }}>{healthMetrics?.production_validation_passed ? "pass" : "fail"} · blockers {healthMetrics?.validation_blockers ?? "-"}</td>
+                  </tr>
+                  <tr style={{ borderBottom: "1px solid #f4f4f5" }}>
+                    <td style={{ padding: "6px 4px" }}>Recent failed runs</td>
+                    <td style={{ padding: "6px 4px" }}>{healthMetrics?.recent_failed_runs ?? "-"}</td>
+                  </tr>
+                  <tr style={{ borderBottom: "1px solid #f4f4f5" }}>
+                    <td style={{ padding: "6px 4px" }}>Phase-1 freshness</td>
+                    <td style={{ padding: "6px 4px" }}>
+                      missing {healthMetrics?.phase1_source_freshness?.missing_sources ?? "-"}, stale {healthMetrics?.phase1_source_freshness?.stale_sources ?? "-"}, error {healthMetrics?.phase1_source_freshness?.errored_sources ?? "-"}
+                    </td>
+                  </tr>
+                  <tr style={{ borderBottom: "1px solid #f4f4f5" }}>
+                    <td style={{ padding: "6px 4px" }}>Latest sources tracked</td>
+                    <td style={{ padding: "6px 4px" }}>{healthMetrics?.sources_latest_count ?? "-"}</td>
+                  </tr>
+                  <tr style={{ borderBottom: "1px solid #f4f4f5" }}>
+                    <td style={{ padding: "6px 4px" }}>Avg source freshness score</td>
+                    <td style={{ padding: "6px 4px" }}>{fmtNum(healthMetrics?.source_freshness_score_avg)}</td>
+                  </tr>
+                  <tr>
+                    <td style={{ padding: "6px 4px" }}>Sources older than 7d</td>
+                    <td style={{ padding: "6px 4px" }}>{healthMetrics?.sources_older_than_7d ?? "-"}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <div style={{ marginTop: 8, overflowX: "auto" }}>
+              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
+                <thead>
+                  <tr style={{ textAlign: "left", borderBottom: "1px solid #e4e4e7", color: OPS_SUBTLE }}>
+                    <th style={{ padding: "6px 4px" }}>Source status</th>
+                    <th style={{ padding: "6px 4px" }}>Count</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {sourceStatusRows.length ? (
+                    sourceStatusRows.map((row: any) => (
+                      <tr key={String(row?.[0] || "status")} style={{ borderBottom: "1px solid #f4f4f5" }}>
+                        <td style={{ padding: "6px 4px" }}>{String(row?.[0] || "unknown")}</td>
+                        <td style={{ padding: "6px 4px" }}>{Number(row?.[1] || 0)}</td>
+                      </tr>
+                    ))
+                  ) : (
+                    <tr>
+                      <td style={{ padding: "8px 4px", color: OPS_MUTED }} colSpan={2}>No source status rows.</td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
             </div>
           </div>
 
           <div className="opsMetricCard">
             <div style={{ fontSize: 14, fontWeight: 800 }}>Coverage Funnel</div>
-            <div style={{ marginTop: 8, fontSize: 12, lineHeight: 1.7, color: OPS_TEXT }}>
-              <div><strong>Screened:</strong> {screeningCoverage?.screened_total ?? "-"}</div>
-              <div><strong>Eligible:</strong> {screeningCoverage?.eligible_total ?? "-"} ({fmtPct(screeningCoverage?.eligible_pct)})</div>
-              <div><strong>Analysed:</strong> {analysisCoverage?.research_total ?? "-"}</div>
-              <div><strong>Ready:</strong> {analysisCoverage?.ready_total ?? "-"} ({fmtPct(analysisCoverage?.ready_pct)})</div>
-              <div><strong>Ranked:</strong> {analysisCoverage?.ranked_total ?? "-"} ({fmtPct(analysisCoverage?.ranked_pct_of_research)})</div>
+            <div style={{ marginTop: 6, fontSize: 12, color: OPS_MUTED }}>
+              Scope: {funnelScope?.mode === "service_backend" ? "Service/backend baseline run" : "Unknown"}
+              {funnelScope?.region ? ` · region ${String(funnelScope.region).toUpperCase()}` : ""}
+            </div>
+            <div style={{ marginTop: 8, overflowX: "auto" }}>
+              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
+                <thead>
+                  <tr style={{ textAlign: "left", borderBottom: "1px solid #e4e4e7", color: OPS_SUBTLE }}>
+                    <th style={{ padding: "6px 4px" }}>Stage</th>
+                    <th style={{ padding: "6px 4px" }}>Symbols</th>
+                    <th style={{ padding: "6px 4px" }}>% universe</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {funnelRows.length ? (
+                    funnelRows.map((row: any, idx: number) => (
+                      <tr key={`${row?.stage || row?.label || "stage"}-${idx}`} style={{ borderBottom: "1px solid #f4f4f5" }}>
+                        <td style={{ padding: "6px 4px" }}>{row?.label || row?.stage || "-"}</td>
+                        <td style={{ padding: "6px 4px" }}>{row?.symbols ?? "-"}</td>
+                        <td style={{ padding: "6px 4px" }}>{fmtPct(row?.pct_universe)}</td>
+                      </tr>
+                    ))
+                  ) : (
+                    <tr>
+                      <td style={{ padding: "8px 4px", color: OPS_MUTED }} colSpan={3}>No funnel data yet.</td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
             </div>
             <div style={{ marginTop: 6, fontSize: 12, color: OPS_MUTED }}>
               Top readiness blockers: {(analysisCoverage?.not_ready_reasons_top || []).slice(0, 3).map((r: any) => `${r?.key || "unknown"} (${r?.count ?? 0})`).join(", ") || "-"}
@@ -667,13 +858,75 @@ export default function OpsPage() {
 
           <div className="opsMetricCard">
             <div style={{ fontSize: 14, fontWeight: 800 }}>Data Availability &amp; Quality</div>
-            <div style={{ marginTop: 8, fontSize: 12, lineHeight: 1.7, color: OPS_TEXT }}>
-              <div><strong>Price available:</strong> {fmtPct(availabilityMetrics?.price_available_pct)}</div>
-              <div><strong>Target range available:</strong> {fmtPct(availabilityMetrics?.target_range_available_pct)}</div>
-              <div><strong>Revenue/Profit/FCF facts:</strong> {fmtPct(availabilityMetrics?.revenue_points_pct)} / {fmtPct(availabilityMetrics?.profit_points_pct)} / {fmtPct(availabilityMetrics?.fcf_points_pct)}</div>
-              <div><strong>Provider errors:</strong> {fmtPct(availabilityMetrics?.provider_error_rows_pct)}</div>
-              <div><strong>Price stale &gt;48h:</strong> {fmtPct(availabilityMetrics?.stale_price_rows_48h_pct)}</div>
-              <div><strong>DQ score avg (p50):</strong> {fmtNum(dqMetrics?.score_avg)} ({fmtNum(dqMetrics?.score_p50)})</div>
+            <div style={{ marginTop: 8, overflowX: "auto" }}>
+              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
+                <thead>
+                  <tr style={{ textAlign: "left", borderBottom: "1px solid #e4e4e7", color: OPS_SUBTLE }}>
+                    <th style={{ padding: "6px 4px" }}>Metric</th>
+                    <th style={{ padding: "6px 4px" }}>Value</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr style={{ borderBottom: "1px solid #f4f4f5" }}>
+                    <td style={{ padding: "6px 4px" }}>Price available</td>
+                    <td style={{ padding: "6px 4px" }}>{fmtPct(availabilityMetrics?.price_available_pct)}</td>
+                  </tr>
+                  <tr style={{ borderBottom: "1px solid #f4f4f5" }}>
+                    <td style={{ padding: "6px 4px" }}>Target range available</td>
+                    <td style={{ padding: "6px 4px" }}>{fmtPct(availabilityMetrics?.target_range_available_pct)}</td>
+                  </tr>
+                  <tr style={{ borderBottom: "1px solid #f4f4f5" }}>
+                    <td style={{ padding: "6px 4px" }}>Revenue/Profit/FCF facts</td>
+                    <td style={{ padding: "6px 4px" }}>{fmtPct(availabilityMetrics?.revenue_points_pct)} / {fmtPct(availabilityMetrics?.profit_points_pct)} / {fmtPct(availabilityMetrics?.fcf_points_pct)}</td>
+                  </tr>
+                  <tr style={{ borderBottom: "1px solid #f4f4f5" }}>
+                    <td style={{ padding: "6px 4px" }}>Provider errors</td>
+                    <td style={{ padding: "6px 4px" }}>{fmtPct(availabilityMetrics?.provider_error_rows_pct)}</td>
+                  </tr>
+                  <tr style={{ borderBottom: "1px solid #f4f4f5" }}>
+                    <td style={{ padding: "6px 4px" }}>Price stale &gt;48h</td>
+                    <td style={{ padding: "6px 4px" }}>{fmtPct(availabilityMetrics?.stale_price_rows_48h_pct)}</td>
+                  </tr>
+                  <tr style={{ borderBottom: "1px solid #f4f4f5" }}>
+                    <td style={{ padding: "6px 4px" }}>Evidence docs avg</td>
+                    <td style={{ padding: "6px 4px" }}>{fmtNum(availabilityMetrics?.evidence_docs_avg)}</td>
+                  </tr>
+                  <tr style={{ borderBottom: "1px solid #f4f4f5" }}>
+                    <td style={{ padding: "6px 4px" }}>DQ score avg (p50)</td>
+                    <td style={{ padding: "6px 4px" }}>{fmtNum(dqMetrics?.score_avg)} ({fmtNum(dqMetrics?.score_p50)})</td>
+                  </tr>
+                  {(qualityMetrics as any)?.fallback_doc_symbols != null || (qualityMetrics as any)?.fallback_fact_symbols != null ? (
+                    <tr>
+                      <td style={{ padding: "6px 4px" }}>Docs/Facts symbols</td>
+                      <td style={{ padding: "6px 4px" }}>{(qualityMetrics as any)?.fallback_doc_symbols ?? "-"} / {(qualityMetrics as any)?.fallback_fact_symbols ?? "-"}</td>
+                    </tr>
+                  ) : null}
+                </tbody>
+              </table>
+            </div>
+            <div style={{ marginTop: 8, overflowX: "auto" }}>
+              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
+                <thead>
+                  <tr style={{ textAlign: "left", borderBottom: "1px solid #e4e4e7", color: OPS_SUBTLE }}>
+                    <th style={{ padding: "6px 4px" }}>DQ grade</th>
+                    <th style={{ padding: "6px 4px" }}>Count</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {dqGradeRows.length ? (
+                    dqGradeRows.map((row: any) => (
+                      <tr key={String(row?.[0] || "grade")} style={{ borderBottom: "1px solid #f4f4f5" }}>
+                        <td style={{ padding: "6px 4px" }}>{String(row?.[0] || "unknown")}</td>
+                        <td style={{ padding: "6px 4px" }}>{Number(row?.[1] || 0)}</td>
+                      </tr>
+                    ))
+                  ) : (
+                    <tr>
+                      <td style={{ padding: "8px 4px", color: OPS_MUTED }} colSpan={2}>No DQ grade rows.</td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
             </div>
           </div>
 
@@ -702,13 +955,62 @@ export default function OpsPage() {
                           <Pill label={card.payload?.passed ? "pass" : "fail"} tone={card.payload?.passed ? "ok" : "bad"} />
                         </td>
                         <td style={{ padding: "6px 4px" }}>{card.payload?.outcome_count ?? "-"}</td>
-                        <td style={{ padding: "6px 4px" }}>{fmtPct((card.payload?.hit_rate ?? 0) * 100, 2)}</td>
+                        <td style={{ padding: "6px 4px" }}>{fmtRate(card.payload?.hit_rate, 2)}</td>
                         <td style={{ padding: "6px 4px" }}>{fmtNum(card.payload?.calibration_error, 4)}</td>
                       </tr>
                     ))
                   ) : (
                     <tr>
                       <td style={{ padding: "8px 4px", color: OPS_MUTED }} colSpan={5}>No evaluation runs found.</td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+            <div style={{ marginTop: 8, fontSize: 12, color: OPS_SUBTLE }}>Detailed runs (latest 60)</div>
+            <div style={{ marginTop: 6, overflowX: "auto" }}>
+              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
+                <thead>
+                  <tr style={{ textAlign: "left", borderBottom: "1px solid #e4e4e7", color: OPS_SUBTLE }}>
+                    <th style={{ padding: "6px 4px" }}>Created</th>
+                    <th style={{ padding: "6px 4px" }}>Eval type</th>
+                    <th style={{ padding: "6px 4px" }}>Pass</th>
+                    <th style={{ padding: "6px 4px" }}>Outcomes</th>
+                    <th style={{ padding: "6px 4px" }}>Hit</th>
+                    <th style={{ padding: "6px 4px" }}>Gate pass</th>
+                    <th style={{ padding: "6px 4px" }}>Cal err</th>
+                    <th style={{ padding: "6px 4px" }}>Drawdown</th>
+                    <th style={{ padding: "6px 4px" }}>Turnover bps</th>
+                    <th style={{ padding: "6px 4px" }}>Regret</th>
+                    <th style={{ padding: "6px 4px" }}>Segments</th>
+                    <th style={{ padding: "6px 4px" }}>Windows</th>
+                    <th style={{ padding: "6px 4px" }}>Feedback agree</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {evalDetailedRuns.length ? (
+                    evalDetailedRuns.map((r: any) => (
+                      <tr key={String(r?.eval_id || `${r?.eval_type || "eval"}-${r?.created_at || ""}`)} style={{ borderBottom: "1px solid #f4f4f5" }}>
+                        <td style={{ padding: "6px 4px" }}>{fmtTs(r?.created_at)}</td>
+                        <td style={{ padding: "6px 4px" }}>{evalTypeLabel(r?.eval_type)}</td>
+                        <td style={{ padding: "6px 4px" }}>
+                          <Pill label={r?.passed ? "pass" : "fail"} tone={r?.passed ? "ok" : "bad"} />
+                        </td>
+                        <td style={{ padding: "6px 4px" }}>{r?.outcome_count ?? "-"}</td>
+                        <td style={{ padding: "6px 4px" }}>{fmtRate(r?.hit_rate, 2)}</td>
+                        <td style={{ padding: "6px 4px" }}>{fmtRate(r?.gate_pass_rate, 2)}</td>
+                        <td style={{ padding: "6px 4px" }}>{fmtNum(r?.calibration_error, 4)}</td>
+                        <td style={{ padding: "6px 4px" }}>{fmtNum(r?.avg_buy_drawdown, 4)}</td>
+                        <td style={{ padding: "6px 4px" }}>{fmtNum(r?.avg_turnover_cost_bps, 2)}</td>
+                        <td style={{ padding: "6px 4px" }}>{fmtNum(r?.avg_decision_regret_vs_benchmark, 4)}</td>
+                        <td style={{ padding: "6px 4px" }}>{r?.segment_passed_count ?? 0}/{r?.segment_count ?? 0}</td>
+                        <td style={{ padding: "6px 4px" }}>{r?.window_passed_count ?? 0}/{r?.window_count ?? 0}</td>
+                        <td style={{ padding: "6px 4px" }}>{fmtRate(r?.feedback_agreement_rate, 2)}</td>
+                      </tr>
+                    ))
+                  ) : (
+                    <tr>
+                      <td style={{ padding: "8px 4px", color: OPS_MUTED }} colSpan={13}>No detailed evaluation runs found.</td>
                     </tr>
                   )}
                 </tbody>

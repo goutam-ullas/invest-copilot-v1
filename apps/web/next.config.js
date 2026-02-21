@@ -5,7 +5,10 @@ const nextConfig = {
     // Keep CI/build unblocked while lint is run separately.
     ignoreDuringBuilds: true,
   },
+  experimental: {
+    // Work around a Next.js dev bundler bug causing SegmentViewNode manifest errors.
+    devtoolSegmentExplorer: false,
+  },
 };
 
 module.exports = nextConfig;
-
