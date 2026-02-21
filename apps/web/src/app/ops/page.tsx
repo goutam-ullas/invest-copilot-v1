@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { CSSProperties, ReactNode } from "react";
+import type { ReactNode } from "react";
 import {
   opsListRuns,
   opsSummaryService,
@@ -26,11 +26,9 @@ import {
 } from "@/lib/client";
 
 type Tone = "ok" | "warn" | "bad" | "neutral";
-
-const OPS_FONT = '"Manrope","IBM Plex Sans","Segoe UI",sans-serif';
-const OPS_TEXT = "#111827";
-const OPS_MUTED = "#4b5563";
-const OPS_SUBTLE = "#6b7280";
+const OPS_TEXT = "#dbe7f3";
+const OPS_MUTED = "#9fb0c2";
+const OPS_SUBTLE = "#90a0b2";
 
 type RunRow = {
   run_id: string;
@@ -52,31 +50,8 @@ function fmtTs(ts?: string | null) {
   }
 }
 
-function toneStyle(t: Tone): CSSProperties {
-  if (t === "ok") return { background: "#e7f8ef", color: "#0f7a42", border: "1px solid #b7ebcc" };
-  if (t === "warn") return { background: "#fff7e6", color: "#9a6700", border: "1px solid #ffe0a3" };
-  if (t === "bad") return { background: "#fff1f0", color: "#b42318", border: "1px solid #ffccc7" };
-  return { background: "#f4f4f5", color: "#3f3f46", border: "1px solid #e4e4e7" };
-}
-
 function Pill({ label, tone = "neutral" }: { label: string; tone?: Tone }) {
-  return (
-    <span
-      style={{
-        ...toneStyle(tone),
-        fontSize: 12,
-        lineHeight: 1,
-        fontWeight: 700,
-        borderRadius: 999,
-        padding: "6px 10px",
-        display: "inline-flex",
-        alignItems: "center",
-        gap: 6,
-      }}
-    >
-      {label}
-    </span>
-  );
+  return <span className={`opsPill opsPill-${tone}`}>{label}</span>;
 }
 
 function LabeledInput(props: {
@@ -87,18 +62,15 @@ function LabeledInput(props: {
   width?: number | string;
 }) {
   return (
-    <label style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: 0 }}>
-      <span style={{ fontSize: 12, color: OPS_SUBTLE, fontWeight: 700 }}>{props.label}</span>
+    <label className="opsField">
+      <span className="opsFieldLabel">{props.label}</span>
       <input
+        className="opsInput"
         value={props.value}
         onChange={(e) => props.onChange(e.target.value)}
         placeholder={props.placeholder}
         style={{
           width: props.width,
-          padding: "8px 10px",
-          borderRadius: 8,
-          border: "1px solid #d4d4d8",
-          color: OPS_TEXT,
         }}
       />
     </label>
@@ -115,29 +87,19 @@ function StageCard(props: {
   details?: ReactNode;
 }) {
   return (
-    <div
-      style={{
-        border: "1px solid #e4e4e7",
-        borderRadius: 12,
-        padding: 14,
-        background: "#fff",
-        minHeight: 176,
-        color: OPS_TEXT,
-        fontFamily: OPS_FONT,
-      }}
-    >
-      <div style={{ display: "flex", justifyContent: "space-between", gap: 10, alignItems: "flex-start" }}>
+    <div className="opsStageCard">
+      <div className="opsStageTop">
         <div>
-          <div style={{ fontSize: 15, fontWeight: 800, color: OPS_TEXT }}>{props.title}</div>
-          <div style={{ fontSize: 12, color: OPS_MUTED, marginTop: 4 }}>{props.subtitle}</div>
+          <div className="opsStageTitle">{props.title}</div>
+          <div className="opsStageSubtitle">{props.subtitle}</div>
         </div>
         <Pill label={props.statusLabel} tone={props.tone} />
       </div>
-      <div style={{ marginTop: 10, fontSize: 12, color: OPS_MUTED }}>
-        Last run: <span style={{ fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace" }}>{fmtTs(props.lastRun)}</span>
+      <div className="opsStageMeta">
+        Last run: <span className="mono">{fmtTs(props.lastRun)}</span>
       </div>
-      {props.details ? <div style={{ marginTop: 10, fontSize: 12, color: OPS_TEXT }}>{props.details}</div> : null}
-      {props.actions ? <div style={{ marginTop: 12, display: "flex", gap: 8, flexWrap: "wrap" }}>{props.actions}</div> : null}
+      {props.details ? <div className="opsStageDetails">{props.details}</div> : null}
+      {props.actions ? <div className="opsStageActions">{props.actions}</div> : null}
     </div>
   );
 }
@@ -168,14 +130,14 @@ function Sparkline(props: {
   const latestLabel = latest == null ? "-" : `${latest.toFixed(1)}${props.suffix || ""}`;
 
   return (
-    <div style={{ border: "1px solid #e4e4e7", borderRadius: 10, padding: 10 }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-        <div style={{ fontSize: 12, fontWeight: 700, color: OPS_TEXT }}>{props.title}</div>
-        <div style={{ fontSize: 12, color: OPS_SUBTLE }}>{latestLabel}</div>
+    <div className="opsSparkline">
+      <div className="opsSparklineHead">
+        <div className="opsSparklineTitle">{props.title}</div>
+        <div className="opsSparklineValue">{latestLabel}</div>
       </div>
-      <div style={{ marginTop: 6 }}>
+      <div className="opsSparklineChartWrap">
         <svg width={width} height={height} role="img" aria-label={props.title}>
-          <rect x={0} y={0} width={width} height={height} fill="#fafafa" rx={8} ry={8} />
+          <rect x={0} y={0} width={width} height={height} fill="rgba(255,255,255,0.04)" rx={8} ry={8} />
           {pts ? (
             <polyline
               fill="none"
@@ -188,7 +150,7 @@ function Sparkline(props: {
           ) : null}
         </svg>
       </div>
-      <div style={{ fontSize: 11, color: OPS_SUBTLE }}>
+      <div className="opsSparklineMeta">
         {values.length ? `${values.length} points · min ${min.toFixed(1)} · max ${max.toFixed(1)}` : "No trend points yet"}
       </div>
     </div>
@@ -615,53 +577,37 @@ export default function OpsPage() {
   }, [analystMeta?.run_ts, discoveryTs, docIngestEnabled, docMeta?.run_ts, pipeline?.analyst, pipeline?.docloader, pipeline?.filings_status, pipeline?.screener, screenerMeta?.run_ts]);
 
   return (
-    <main
-      style={{
-        maxWidth: 1400,
-        margin: "24px auto",
-        padding: "20px 16px 24px",
-        fontFamily: OPS_FONT,
-        color: OPS_TEXT,
-        background: "#f8fafc",
-        border: "1px solid #e5e7eb",
-        borderRadius: 16,
-        boxShadow: "0 8px 30px rgba(15, 23, 42, 0.12)",
-      }}
-    >
-      <div style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "flex-start", flexWrap: "wrap" }}>
-        <div>
-          <h1 style={{ margin: 0, fontFamily: '"Space Grotesk","Manrope","Segoe UI",sans-serif', letterSpacing: "0.01em", color: OPS_TEXT }}>
-            Ops Monitoring &amp; Control Panel
-          </h1>
-          <p style={{ opacity: 0.95, marginTop: 8, marginBottom: 0, color: OPS_MUTED, fontSize: 15 }}>
-            Internal shared-services controls. Discovery and Filings are intentionally managed here, not in the end-user workspace.
-          </p>
+    <main className="opsRoot">
+      <div className="opsHeader">
+        <div className="opsHeaderTitleWrap">
+          <h1 className="opsTitle">Ops dashboard</h1>
+          <p className="opsSubtitle">Run, monitor, and recover the research pipeline.</p>
         </div>
-        <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-          <label style={{ fontSize: 12, color: OPS_SUBTLE, fontWeight: 600 }}>Region</label>
+        <div className="opsToolbar">
+          <label className="opsToolbarLabel">Region</label>
           <select
+            className="opsInput opsSelectCompact"
             value={region}
             onChange={(e) => setRegion((e.target.value as "us" | "india") || "us")}
-            style={{ padding: "8px 10px", borderRadius: 8, border: "1px solid #d4d4d8", background: "#fff" }}
           >
             <option value="us">US</option>
             <option value="india">India</option>
           </select>
           <button
+            className="btn opsBtn"
             onClick={() => void refresh(true)}
             disabled={!!busy}
-            style={{ padding: "8px 12px", borderRadius: 8, border: "1px solid #d4d4d8", background: "#fff", cursor: "pointer" }}
           >
-            {refreshing ? "Refreshing..." : "Refresh Status"}
+            {refreshing ? "Refreshing..." : "Refresh status"}
           </button>
         </div>
       </div>
 
-      <div style={{ marginTop: 6, fontSize: 12, color: OPS_SUBTLE }}>
+      <div className="opsMeta">
         Last refreshed: {lastRefreshedAt ? fmtTs(lastRefreshedAt) : "-"}
       </div>
 
-      <div style={{ marginTop: 14, display: "flex", gap: 8, flexWrap: "wrap" }}>
+      <div className="opsPillRow">
         <Pill label={`API ${apiHealth === "ok" ? "Healthy" : apiHealth === "down" ? "Down" : "Unknown"}`} tone={apiHealth === "ok" ? "ok" : apiHealth === "down" ? "bad" : "warn"} />
         <Pill label={`Running: ${running}`} tone={running > 0 ? "warn" : "neutral"} />
         <Pill label={`Failed: ${failed}`} tone={failed > 0 ? "bad" : "neutral"} />
@@ -670,19 +616,19 @@ export default function OpsPage() {
       </div>
 
       {err ? (
-        <div style={{ color: "#b42318", marginTop: 12, background: "#fff1f0", border: "1px solid #ffccc7", borderRadius: 8, padding: "8px 10px" }}>
+        <div className="opsBanner opsBannerError">
           {err}
         </div>
       ) : null}
-      {opMsg ? <div style={{ marginTop: 12, color: "#1d4ed8" }}>{opMsg}</div> : null}
+      {opMsg ? <div className="opsBanner opsBannerInfo">{opMsg}</div> : null}
 
-      <section style={{ marginTop: 16, border: "1px solid #e4e4e7", borderRadius: 12, padding: 14, background: "#fff" }}>
+      <section className="opsPanel" style={{ marginTop: 16 }}>
         <div style={{ fontSize: 16, fontWeight: 800, color: OPS_TEXT }}>Research Factory Metrics</div>
         <div style={{ marginTop: 6, color: OPS_MUTED, fontSize: 13 }}>
           Tenant-safe operational view for health, coverage, quality, and evaluation gates.
         </div>
-        <div style={{ marginTop: 12, display: "grid", gridTemplateColumns: "repeat(2, minmax(320px, 1fr))", gap: 12 }}>
-          <div style={{ border: "1px solid #e4e4e7", borderRadius: 10, padding: 12 }}>
+        <div className="opsGrid2" style={{ marginTop: 12 }}>
+          <div className="opsMetricCard">
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
               <div style={{ fontSize: 14, fontWeight: 800 }}>Health &amp; Freshness</div>
               <Pill
@@ -705,7 +651,7 @@ export default function OpsPage() {
             </div>
           </div>
 
-          <div style={{ border: "1px solid #e4e4e7", borderRadius: 10, padding: 12 }}>
+          <div className="opsMetricCard">
             <div style={{ fontSize: 14, fontWeight: 800 }}>Coverage Funnel</div>
             <div style={{ marginTop: 8, fontSize: 12, lineHeight: 1.7, color: OPS_TEXT }}>
               <div><strong>Screened:</strong> {screeningCoverage?.screened_total ?? "-"}</div>
@@ -719,7 +665,7 @@ export default function OpsPage() {
             </div>
           </div>
 
-          <div style={{ border: "1px solid #e4e4e7", borderRadius: 10, padding: 12 }}>
+          <div className="opsMetricCard">
             <div style={{ fontSize: 14, fontWeight: 800 }}>Data Availability &amp; Quality</div>
             <div style={{ marginTop: 8, fontSize: 12, lineHeight: 1.7, color: OPS_TEXT }}>
               <div><strong>Price available:</strong> {fmtPct(availabilityMetrics?.price_available_pct)}</div>
@@ -731,7 +677,7 @@ export default function OpsPage() {
             </div>
           </div>
 
-          <div style={{ border: "1px solid #e4e4e7", borderRadius: 10, padding: 12 }}>
+          <div className="opsMetricCard">
             <div style={{ fontSize: 14, fontWeight: 800 }}>Evaluation Gates</div>
             <div style={{ marginTop: 6, fontSize: 12, color: OPS_TEXT }}>
               Passed cards: {evalMetrics?.cards_passed ?? "-"} / {evalMetrics?.cards_total ?? "-"} ({fmtPct(evalMetrics?.overall_pass_pct)})
@@ -770,7 +716,7 @@ export default function OpsPage() {
             </div>
           </div>
         </div>
-        <div style={{ marginTop: 12, display: "grid", gridTemplateColumns: "repeat(4, minmax(220px, 1fr))", gap: 10 }}>
+        <div className="opsGrid4" style={{ marginTop: 12 }}>
           <Sparkline
             title="Screening eligible %"
             points={screeningTrend}
@@ -803,7 +749,7 @@ export default function OpsPage() {
       </section>
 
       <section style={{ marginTop: 16 }}>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(320px, 1fr))", gap: 12 }}>
+        <div className="opsGrid2">
           <StageCard
             title="Discovery"
             subtitle="Shared universe refresh for the selected region"
@@ -941,12 +887,12 @@ export default function OpsPage() {
         </div>
       </section>
 
-      <section style={{ border: "1px solid #e4e4e7", borderRadius: 12, padding: 14, marginTop: 12, background: "#fff" }}>
+      <section className="opsPanel" style={{ marginTop: 12 }}>
         <div style={{ fontSize: 16, fontWeight: 800, color: OPS_TEXT }}>Runtime controls</div>
         <div style={{ marginTop: 8, color: OPS_MUTED, fontSize: 13 }}>
           Owner controls for stale-state detection and durable timeout policy (minutes). Blank means unset.
         </div>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(5, minmax(140px, 1fr))", gap: 10, marginTop: 10 }}>
+        <div className="opsGrid5" style={{ marginTop: 10 }}>
           <LabeledInput label="Screener stale (mins)" value={staleScreenerMins} onChange={setStaleScreenerMins} placeholder="90" />
           <LabeledInput label="Filings stale (mins)" value={staleDocloaderMins} onChange={setStaleDocloaderMins} placeholder="180" />
           <LabeledInput label="Global timeout (mins)" value={globalTimeoutMins} onChange={setGlobalTimeoutMins} placeholder="unset" />
@@ -964,7 +910,7 @@ export default function OpsPage() {
         </div>
       </section>
 
-      <section style={{ border: "1px solid #e4e4e7", borderRadius: 12, padding: 14, marginTop: 12, background: "#fff" }}>
+      <section className="opsPanel" style={{ marginTop: 12 }}>
         <div style={{ fontSize: 16, fontWeight: 800, color: OPS_TEXT }}>Orchestrated run</div>
         <div style={{ fontSize: 13, color: OPS_MUTED, marginTop: 6 }}>
           Recommended sequence: Discovery -&gt; Screen -&gt; Filings -&gt; Analyse (500).
@@ -980,13 +926,13 @@ export default function OpsPage() {
         </div>
       </section>
 
-      <section style={{ border: "1px solid #e4e4e7", borderRadius: 12, padding: 14, marginTop: 12, background: "#fff" }}>
+      <section className="opsPanel" style={{ marginTop: 12 }}>
         <div style={{ fontSize: 16, fontWeight: 800, color: OPS_TEXT }}>Analyst Agent (Service Scope)</div>
         <div style={{ marginTop: 6, color: OPS_MUTED, fontSize: 13 }}>
           Create a session, iteratively refine objective, generate versioned artifacts, and run the agent pipeline.
         </div>
 
-        <div style={{ marginTop: 10, display: "grid", gridTemplateColumns: "1.3fr 1fr", gap: 10 }}>
+        <div className="opsSplitWide" style={{ marginTop: 10 }}>
           <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
             <label style={{ display: "flex", flexDirection: "column", gap: 6 }}>
               <span style={{ fontSize: 12, color: OPS_SUBTLE, fontWeight: 700 }}>Objective</span>
@@ -1052,7 +998,7 @@ export default function OpsPage() {
           </div>
         </div>
 
-        <div style={{ marginTop: 10, display: "grid", gridTemplateColumns: "1.3fr 1fr", gap: 10 }}>
+        <div className="opsSplitWide" style={{ marginTop: 10 }}>
           <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
             <label style={{ display: "flex", flexDirection: "column", gap: 6 }}>
               <span style={{ fontSize: 12, color: OPS_SUBTLE, fontWeight: 700 }}>Message to session</span>
@@ -1129,8 +1075,8 @@ export default function OpsPage() {
         </div>
       </section>
 
-      <section style={{ marginTop: 12, display: "grid", gridTemplateColumns: "1.2fr 1fr", gap: 12 }}>
-        <div style={{ border: "1px solid #e4e4e7", borderRadius: 12, padding: 14, background: "#fff" }}>
+      <section className="opsSplit" style={{ marginTop: 12 }}>
+        <div className="opsPanel">
           <div style={{ fontSize: 16, fontWeight: 800, color: OPS_TEXT }}>Run queue and incidents</div>
           {latestFailure ? (
             <div style={{ marginTop: 8, padding: 10, borderRadius: 8, border: "1px solid #fecaca", background: "#fff1f2", color: "#9f1239", fontSize: 13 }}>
@@ -1183,7 +1129,7 @@ export default function OpsPage() {
           </div>
         </div>
 
-        <div style={{ border: "1px solid #e4e4e7", borderRadius: 12, padding: 14, background: "#fff" }}>
+        <div className="opsPanel">
           <div style={{ fontSize: 16, fontWeight: 800, color: OPS_TEXT }}>Data quality and readiness</div>
           <div style={{ marginTop: 10, fontSize: 13, lineHeight: 1.6, color: OPS_TEXT }}>
             <div><strong>Pipeline:</strong> discovery={summary?.pipeline?.discovery || "-"}, screen={summary?.pipeline?.screener || "-"}, filings={summary?.pipeline?.docloader || "-"}, analyst={summary?.pipeline?.analyst || "-"}</div>

@@ -2040,7 +2040,7 @@ export default function Page() {
   const leadRecommendation = personalizedRecommendations.length ? personalizedRecommendations[0] : null;
   const uiMode: "simple" | "advanced" = showAdvancedUi ? "advanced" : "simple";
   const isSimpleMode = uiMode === "simple";
-  const stepOneActionLabel = planReady ? "Refresh your investment plan" : "Make an investment plan";
+  const stepOneActionLabel = planReady ? "Refresh plan" : "Make plan";
   const startStepHeading =
     startStep === 1 ? `Step 1: ${stepOneActionLabel}` : startStep === 2 ? "Step 2: Generate ideas" : "Step 3: Review one idea";
 
@@ -2096,14 +2096,17 @@ export default function Page() {
             </button>
           </div>
 
-          <button className="btn btnTopSecondary" onClick={onRunScreener} disabled={running}>
-            {running ? "Refreshing stock list..." : "Refresh stock list"}
-          </button>
-          <button className="btn btnPrimary" onClick={onRunAnalyst} disabled={aRunning}>
-            {aRunning ? "Refreshing research..." : "Refresh research"}
-          </button>
-          <button className="btn btnTopSubtle" onClick={() => setShowAdvancedUi((prev) => !prev)}>
-            {showAdvancedUi ? "Hide Advanced" : "Show Advanced"}
+          <button
+            type="button"
+            className={`advancedToggle ${showAdvancedUi ? "advancedToggleOn" : ""}`}
+            role="switch"
+            aria-checked={showAdvancedUi}
+            onClick={() => setShowAdvancedUi((prev) => !prev)}
+          >
+            <span className="advancedToggleLabel">Advanced controls</span>
+            <span className="advancedToggleTrack" aria-hidden="true">
+              <span className="advancedToggleThumb" />
+            </span>
           </button>
           <div className="topAccount">
             <span className="accountEmail" title={authUserEmail || ""}>
@@ -2714,8 +2717,17 @@ export default function Page() {
               <div>
                 <h3 className="sectionTitleMain panelTitle">Controls and diagnostics</h3>
               </div>
-              <button className="btn" onClick={() => setShowAdvancedUi((prev) => !prev)}>
-                {showAdvancedUi ? "Hide advanced tools" : "Enable advanced tools"}
+              <button
+                type="button"
+                className={`advancedToggle ${showAdvancedUi ? "advancedToggleOn" : ""}`}
+                role="switch"
+                aria-checked={showAdvancedUi}
+                onClick={() => setShowAdvancedUi((prev) => !prev)}
+              >
+                <span className="advancedToggleLabel">Advanced controls</span>
+                <span className="advancedToggleTrack" aria-hidden="true">
+                  <span className="advancedToggleThumb" />
+                </span>
               </button>
             </div>
             {!showAdvancedUi ? (
