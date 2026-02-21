@@ -4,7 +4,7 @@ from typing import List, Dict, Any, Optional
 import logging
 
 from ..core.auth import require_api_key
-from ..core.user_scope import get_request_user_id
+from ..core.user_scope import get_authenticated_user_id
 from ..engines.advisor import answer_question, set_screener_from_prompt
 
 router = APIRouter(prefix="/advisor", tags=["advisor"])
@@ -32,7 +32,7 @@ class AdvisorResponse(BaseModel):
     execution_verified: Optional[Dict[str, Any]] = None
 
 @router.post("/ask", response_model=AdvisorResponse, dependencies=[Depends(require_api_key)])
-def ask_advisor(req: AskReq, user_id: str = Depends(get_request_user_id)):
+def ask_advisor(req: AskReq, user_id: str = Depends(get_authenticated_user_id)):
     try:
         return answer_question(req.question, top_n=req.top_n, session_id=req.session_id, user_id=user_id)
     except Exception:
@@ -66,5 +66,5 @@ class SetScreenerResp(BaseModel):
     next_step: str = "Config saved. Run Screener to apply."
 
 @router.post("/set-screener", response_model=SetScreenerResp, dependencies=[Depends(require_api_key)])
-def set_screener(req: SetScreenerReq, user_id: str = Depends(get_request_user_id)):
+def set_screener(req: SetScreenerReq, user_id: str = Depends(get_authenticated_user_id)):
     return set_screener_from_prompt(req.prompt, user_id=user_id)

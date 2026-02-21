@@ -246,7 +246,6 @@ def _payload_handlers() -> dict[str, Callable[[dict[str, Any]], Any]]:
             region=payload.get("region"),
             symbols=payload.get("symbols") if isinstance(payload.get("symbols"), list) else None,
             top_n=_to_int(payload.get("top_n"), 250),
-            user_id=payload.get("user_id"),
         )
 
     def _shared_fundamentals(payload: dict[str, Any]) -> Any:

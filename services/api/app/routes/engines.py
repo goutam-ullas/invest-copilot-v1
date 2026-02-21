@@ -1,16 +1,18 @@
 # app/routes/engines.py
 import os
+import json
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Depends, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 from typing import Optional, Any, Literal
 from datetime import datetime, timezone
+from functools import lru_cache
 
 from ..core.auth import require_api_key
 from ..core.config import settings
 from ..core.ops_control import get_ops_control_config, set_ops_control_config
-from ..core.user_scope import get_request_user_id, normalize_user_id
+from ..core.user_scope import get_authenticated_user_id, get_request_user_id, normalize_user_id
 from ..db import get_engine
 from ..utils.serialize import serialize_row
 from ..data import market_data
@@ -139,9 +141,16 @@ from ..engines.production_validation import (
 )
 
 
+@lru_cache(maxsize=1024)
 def _table_has_column(table: str, column: str) -> bool:
     engine = get_engine()
     with engine.connect() as conn:
+        if engine.dialect.name == "sqlite":
+            try:
+                rows = conn.execute(text(f"PRAGMA table_info({table})")).mappings().all()
+            except Exception:
+                return False
+            return any(str(r.get("name") or "").lower() == column.lower() for r in rows)
         row = conn.execute(
             text(
                 """
@@ -154,6 +163,41 @@ def _table_has_column(table: str, column: str) -> bool:
                 """
             ),
             {"t": table, "c": column},
+        ).first()
+    return bool(row)
+
+
+@lru_cache(maxsize=512)
+def _table_exists(table: str) -> bool:
+    engine = get_engine()
+    with engine.connect() as conn:
+        if engine.dialect.name == "sqlite":
+            try:
+                row = conn.execute(
+                    text(
+                        """
+                        SELECT 1
+                        FROM sqlite_master
+                        WHERE type='table' AND name=:t
+                        LIMIT 1
+                        """
+                    ),
+                    {"t": table},
+                ).first()
+            except Exception:
+                return False
+            return bool(row)
+        row = conn.execute(
+            text(
+                """
+                SELECT 1
+                FROM information_schema.tables
+                WHERE table_schema='public'
+                  AND table_name=:t
+                LIMIT 1
+                """
+            ),
+            {"t": table},
         ).first()
     return bool(row)
 
@@ -477,7 +521,6 @@ class DocIngestionToggleReq(BaseModel):
 class SharedResearchRefreshReq(BaseModel):
     top_n: int = 250
     symbols: list[str] | None = None
-    user_id: str | None = None
 
 
 class UserStrategyPlanReq(BaseModel):
@@ -959,13 +1002,13 @@ def _build_screener_config_for_region(region: str | None, user_id: str | None = 
 
 
 @router.get("/screener/config")
-def get_screener_config(user_id: str = Depends(get_request_user_id)):
+def get_screener_config(user_id: str = Depends(get_authenticated_user_id)):
     config = get_active_config_db(user_id=user_id)
     return {"config": config}
 
 
 @router.post("/screener/config")
-def update_screener_config(config: ScreenerConfig, user_id: str = Depends(get_request_user_id)):
+def update_screener_config(config: ScreenerConfig, user_id: str = Depends(get_authenticated_user_id)):
     row = set_active_config_db(config.model_dump(), user_id=user_id)
     return {"ok": True, "message": "Strategy updated.", "config": row}
 
@@ -987,7 +1030,7 @@ async def trigger_hybrid_run(
     background_tasks: BackgroundTasks,
     mode: str | None = None,
     region: str | None = None,
-    user_id: str = Depends(get_request_user_id),
+    user_id: str = Depends(get_authenticated_user_id),
 ):
     # Backward-compatible alias. Prefer /engines/screener/run.
     existing = _latest_running_screener_run(region=region, user_id=user_id)
@@ -1035,7 +1078,7 @@ async def screener_run(
     background_tasks: BackgroundTasks,
     mode: str | None = None,
     region: str | None = None,
-    user_id: str = Depends(get_request_user_id),
+    user_id: str = Depends(get_authenticated_user_id),
 ):
     """
     Step 2: run hybrid screening and ranking.
@@ -1092,7 +1135,7 @@ async def ops_screener_run(
 
 
 @router.get("/screener/latest-meta")
-def screener_latest_meta(region: str | None = None, user_id: str = Depends(get_request_user_id)):
+def screener_latest_meta(region: str | None = None, user_id: str = Depends(get_authenticated_user_id)):
     engine = get_engine()
     has_region = _table_has_column("screener_runs", "region")
     has_user = _table_has_column("screener_runs", "user_id")
@@ -1179,7 +1222,7 @@ async def get_screener_status(region: str | None = None):
 
 
 @router.get("/screener/latest")
-def screener_latest(limit: int = 50, region: str | None = None, user_id: str = Depends(get_request_user_id)):
+def screener_latest(limit: int = 50, region: str | None = None, user_id: str = Depends(get_authenticated_user_id)):
     engine = get_engine()
     has_run_region = _table_has_column("screener_runs", "region")
     has_res_region = _table_has_column("screen_results", "region")
@@ -1752,14 +1795,14 @@ def ops_shared_analyst_refresh(
 # Analyst routes
 # -------------------------
 @router.post("/analyst/run")
-def analyst_run(req: RunReq, region: str | None = None, user_id: str = Depends(get_request_user_id)):
+def analyst_run(req: RunReq, region: str | None = None, user_id: str = Depends(get_authenticated_user_id)):
     # Default behavior: if caller sets top_n but not process_limit, keep processing bounded.
     effective_limit = req.process_limit if req.process_limit is not None else req.top_n
     return run_analyst_latest(top_n=req.top_n, process_limit=effective_limit, region=region, user_id=user_id)
 
 
 @router.post("/analyst/run-with-ideas")
-def analyst_run_with_ideas(req: AnalystRunIdeasReq, region: str | None = None, user_id: str = Depends(get_request_user_id)):
+def analyst_run_with_ideas(req: AnalystRunIdeasReq, region: str | None = None, user_id: str = Depends(get_authenticated_user_id)):
     return _analyst_run_with_ideas_task(req, region, user_id)
 
 
@@ -1767,7 +1810,7 @@ def analyst_run_with_ideas(req: AnalystRunIdeasReq, region: str | None = None, u
 def analyst_deep_dive_run(
     req: AnalystDeepDiveReq,
     region: str | None = None,
-    user_id: str = Depends(get_request_user_id),
+    user_id: str = Depends(get_authenticated_user_id),
 ):
     symbols = [str(s or "").upper().strip() for s in (req.symbols or []) if str(s or "").strip()]
     symbols = list(dict.fromkeys(symbols))
@@ -1814,7 +1857,7 @@ def analyst_deep_dive_run(
 def analyst_deep_dive_latest(
     symbol: str,
     region: str | None = None,
-    user_id: str = Depends(get_request_user_id),
+    user_id: str = Depends(get_authenticated_user_id),
 ):
     row = get_latest_deep_insight(symbol=symbol, user_id=user_id, region=region)
     return {"insight": serialize_row(row) if row else None}
@@ -1824,7 +1867,7 @@ def analyst_deep_dive_latest(
 def analyst_deep_dive_list(
     limit: int = 20,
     region: str | None = None,
-    user_id: str = Depends(get_request_user_id),
+    user_id: str = Depends(get_authenticated_user_id),
 ):
     rows = list_latest_deep_insights(user_id=user_id, region=region, limit=limit)
     shaped = [serialize_row(r) for r in rows]
@@ -1835,7 +1878,7 @@ def analyst_deep_dive_list(
 def analyst_industry_run(
     req: IndustryAnalystReq,
     region: str | None = None,
-    user_id: str = Depends(get_request_user_id),
+    user_id: str = Depends(get_authenticated_user_id),
 ):
     reg = (region or "us").strip().lower() or "us"
     payload = {
@@ -1867,7 +1910,7 @@ def analyst_industry_run(
 @router.get("/analyst/industry/latest")
 def analyst_industry_latest(
     region: str | None = None,
-    user_id: str = Depends(get_request_user_id),
+    user_id: str = Depends(get_authenticated_user_id),
 ):
     row = get_latest_industry_analyst_meta(region=region, user_id=user_id)
     return {"meta": serialize_row(row) if row else None}
@@ -1877,7 +1920,7 @@ def analyst_industry_latest(
 def analyst_industry_list(
     limit: int = 25,
     region: str | None = None,
-    user_id: str = Depends(get_request_user_id),
+    user_id: str = Depends(get_authenticated_user_id),
 ):
     rows = list_latest_industry_insights(region=region, user_id=user_id, limit=limit)
     return {"count": len(rows), "results": [serialize_row(r) for r in rows]}
@@ -1944,7 +1987,7 @@ def ops_analyst_industry_list(limit: int = 25, region: str | None = None):
 def analyst_quality_eval_run(
     req: AnalystQualityEvalReq,
     region: str | None = None,
-    user_id: str = Depends(get_request_user_id),
+    user_id: str = Depends(get_authenticated_user_id),
 ):
     sample_size = int(req.sample_size or 25)
     data_ready_only = bool(req.data_ready_only)
@@ -1973,7 +2016,7 @@ def analyst_quality_eval_run(
 @router.get("/analyst/quality-eval/latest")
 def analyst_quality_eval_latest(
     region: str | None = None,
-    user_id: str = Depends(get_request_user_id),
+    user_id: str = Depends(get_authenticated_user_id),
 ):
     row = get_latest_quality_eval(user_id=user_id, region=region)
     return {"eval": serialize_row(row) if row else None}
@@ -2144,7 +2187,7 @@ def analyst_run_pipeline(
     background_tasks: BackgroundTasks,
     req: AnalystPipelineReq,
     region: str | None = None,
-    user_id: str = Depends(get_request_user_id),
+    user_id: str = Depends(get_authenticated_user_id),
 ):
     state = queue.submit(
         job_name="analyst.pipeline",
@@ -2322,7 +2365,7 @@ def ops_analyst_deep_dive_run(
 
 
 @router.get("/analyst/latest")
-def analyst_latest(limit: int = 50, region: str | None = None, user_id: str = Depends(get_request_user_id)):
+def analyst_latest(limit: int = 50, region: str | None = None, user_id: str = Depends(get_authenticated_user_id)):
     rows = get_latest_rankings(limit=int(limit), region=region, user_id=user_id)
     # rows are already json-safe dicts; serialize_row handles datetimes/decimals
     shaped = [_shape_analyst_row_dual_channel(serialize_row(r)) for r in rows]
@@ -2330,7 +2373,7 @@ def analyst_latest(limit: int = 50, region: str | None = None, user_id: str = De
 
 
 @router.get("/analyst/latest-meta")
-def analyst_latest_meta(region: str | None = None, user_id: str = Depends(get_request_user_id)):
+def analyst_latest_meta(region: str | None = None, user_id: str = Depends(get_authenticated_user_id)):
     meta = get_analyst_latest_meta(region=region, user_id=user_id)
     return {"meta": serialize_row(meta) if meta else None}
 
@@ -2383,6 +2426,641 @@ def ideas_today(limit: int = 10, region: str | None = None, user_id: str = Depen
 @router.get("/analyst/changes")
 def analyst_changes(limit: int = 10, region: str | None = None, user_id: str = Depends(get_request_user_id)):
     return get_analyst_changes(limit=limit, region=region, user_id=user_id)
+
+
+def _json_obj(value: Any, default: Any) -> Any:
+    if isinstance(value, type(default)):
+        return value
+    if isinstance(value, str):
+        try:
+            loaded = json.loads(value)
+        except Exception:
+            return default
+        return loaded if isinstance(loaded, type(default)) else default
+    return default
+
+
+def _to_float(value: Any) -> float | None:
+    try:
+        if value is None:
+            return None
+        return float(value)
+    except Exception:
+        return None
+
+
+def _pct(numerator: int | float, denominator: int | float) -> float | None:
+    den = float(denominator or 0.0)
+    if den <= 0.0:
+        return None
+    return round((float(numerator or 0.0) / den) * 100.0, 2)
+
+
+def _quantile(values: list[float], q: float) -> float | None:
+    if not values:
+        return None
+    xs = sorted(float(v) for v in values)
+    if len(xs) == 1:
+        return round(xs[0], 2)
+    qv = min(1.0, max(0.0, float(q)))
+    pos = (len(xs) - 1) * qv
+    lo = int(pos)
+    hi = min(lo + 1, len(xs) - 1)
+    frac = pos - lo
+    val = xs[lo] * (1.0 - frac) + xs[hi] * frac
+    return round(val, 2)
+
+
+def _top_counts(counter: dict[str, int], *, limit: int = 8) -> list[dict[str, Any]]:
+    ranked = sorted(counter.items(), key=lambda kv: (-int(kv[1] or 0), kv[0]))
+    return [{"key": k, "count": int(v)} for k, v in ranked[: max(1, int(limit))]]
+
+
+def _extract_eval_snapshot(row: dict[str, Any] | None) -> dict[str, Any] | None:
+    if not isinstance(row, dict):
+        return None
+    summary = _json_obj(row.get("summary_json"), {})
+    overall = _json_obj(summary.get("overall"), {})
+    exit_criteria = _json_obj(summary.get("exit_criteria"), {})
+    stability = _json_obj(summary.get("stability"), {})
+    drift = _json_obj(stability.get("drift"), {})
+    split = _json_obj(summary.get("time_split"), {})
+    segment_readiness = _json_obj(summary.get("segment_readiness"), {})
+    checks = _json_obj(_json_obj(exit_criteria.get("overall_thresholds"), {}).get("checks"), {})
+    return {
+        "eval_id": row.get("eval_id"),
+        "eval_type": row.get("eval_type"),
+        "status": row.get("status"),
+        "created_at": row.get("created_at"),
+        "passed": bool(exit_criteria.get("passed")),
+        "base_pass": bool(exit_criteria.get("base_pass")),
+        "time_split_ok": bool(exit_criteria.get("time_split_ok")),
+        "segment_gate_ok": bool(exit_criteria.get("segment_gate_ok")),
+        "consecutive_pass_gate": bool(exit_criteria.get("consecutive_pass_gate")),
+        "drift_ok": bool(exit_criteria.get("drift_ok", True)),
+        "rolling_stable": bool(exit_criteria.get("rolling_stable", True)),
+        "threshold_checks": checks,
+        "outcome_count": int(overall.get("outcome_count") or overall.get("count") or 0),
+        "hit_rate": _to_float(overall.get("hit_rate")),
+        "gate_pass_rate": _to_float(overall.get("gate_pass_rate")),
+        "calibration_error": _to_float(overall.get("calibration_error")),
+        "calibration_error_raw": _to_float(overall.get("calibration_error_raw")),
+        "avg_buy_drawdown": _to_float(overall.get("avg_buy_drawdown")),
+        "avg_turnover_cost_bps": _to_float(overall.get("avg_turnover_cost_bps")),
+        "avg_decision_regret_vs_benchmark": _to_float(overall.get("avg_decision_regret_vs_benchmark")),
+        "active_segments": int(segment_readiness.get("active_count") or 0),
+        "required_active_segments": int(segment_readiness.get("required_active_segments") or 0),
+        "train_count": int(split.get("train_count") or 0),
+        "test_count": int(split.get("test_count") or 0),
+        "drift_payload": drift,
+    }
+
+
+def _build_factory_metrics(
+    *,
+    region: str | None,
+    user_id: str,
+    screener_meta: dict[str, Any] | None,
+    analyst_meta: dict[str, Any] | None,
+    runs_rows: list[dict[str, Any]],
+    production_validation: dict[str, Any] | None,
+) -> dict[str, Any]:
+    reg = (region or "us").strip().lower() or "us"
+    now = datetime.now(timezone.utc)
+
+    screen_run_ts = (screener_meta or {}).get("run_ts")
+    analyst_run_ts = (analyst_meta or {}).get("run_ts")
+    # Guard against malformed metadata in tests and ops fallbacks.
+    if screen_run_ts is not None and _parse_ts(screen_run_ts) is None:
+        screen_run_ts = None
+    if analyst_run_ts is not None and _parse_ts(analyst_run_ts) is None:
+        analyst_run_ts = None
+
+    eligibility_reason_counts: dict[str, int] = {}
+    readiness_reason_counts: dict[str, int] = {}
+    dq_grade_counts: dict[str, int] = {}
+    price_sanity_counts: dict[str, int] = {}
+
+    screened_total = 0
+    eligible_total: int | None = None
+    ineligible_total: int | None = None
+    research_total = 0
+    ready_total = 0
+    ranked_total = 0
+    price_available = 0
+    target_available = 0
+    revenue_points_rows = 0
+    profit_points_rows = 0
+    fcf_points_rows = 0
+    provider_error_rows = 0
+    stale_price_rows_48h = 0
+    dq_scores: list[float] = []
+    evidence_docs_vals: list[float] = []
+
+    source_latest: list[dict[str, Any]] = []
+    findings_by_name: dict[str, dict[str, Any]] = {}
+    screening_trend: list[dict[str, Any]] = []
+    readiness_trend: list[dict[str, Any]] = []
+    eval_pass_trend_recommendation: list[dict[str, Any]] = []
+    eval_pass_trend_calibration: list[dict[str, Any]] = []
+
+    with get_engine().connect() as conn:
+        if _table_exists("screen_results") and _table_has_column("screen_results", "run_ts"):
+            has_screen_region = _table_has_column("screen_results", "region")
+            has_screen_user = _table_has_column("screen_results", "user_id")
+            has_screen_status = _table_has_column("screen_results", "eligibility_status")
+            if not screen_run_ts:
+                sql = "SELECT MAX(run_ts) AS run_ts FROM screen_results WHERE 1=1"
+                params: dict[str, Any] = {}
+                if has_screen_region:
+                    sql += " AND region=:region"
+                    params["region"] = reg
+                if has_screen_user:
+                    sql += " AND user_id=:user_id"
+                    params["user_id"] = user_id
+                row = conn.execute(text(sql), params).mappings().first()
+                screen_run_ts = (row or {}).get("run_ts")
+
+            trend_run_sql = "SELECT DISTINCT run_ts FROM screen_results WHERE 1=1"
+            trend_run_params: dict[str, Any] = {}
+            if has_screen_region:
+                trend_run_sql += " AND region=:region"
+                trend_run_params["region"] = reg
+            if has_screen_user:
+                trend_run_sql += " AND user_id=:user_id"
+                trend_run_params["user_id"] = user_id
+            trend_run_sql += " ORDER BY run_ts DESC LIMIT 14"
+            trend_runs = conn.execute(text(trend_run_sql), trend_run_params).mappings().all()
+            trend_run_tss = [r.get("run_ts") for r in trend_runs if r.get("run_ts") is not None]
+            if trend_run_tss:
+                in_binds = ", ".join(f":rt_{i}" for i in range(len(trend_run_tss)))
+                trend_sql = f"SELECT run_ts, COUNT(*) AS screened_total FROM screen_results WHERE run_ts IN ({in_binds})"
+                trend_params: dict[str, Any] = {f"rt_{i}": rt for i, rt in enumerate(trend_run_tss)}
+                if has_screen_region:
+                    trend_sql += " AND region=:region"
+                    trend_params["region"] = reg
+                if has_screen_user:
+                    trend_sql += " AND user_id=:user_id"
+                    trend_params["user_id"] = user_id
+                if has_screen_status:
+                    trend_sql = (
+                        f"SELECT run_ts, COUNT(*) AS screened_total, "
+                        f"SUM(CASE WHEN lower(COALESCE(eligibility_status,''))='eligible' THEN 1 ELSE 0 END) AS eligible_total "
+                        f"FROM screen_results WHERE run_ts IN ({in_binds})"
+                    )
+                    if has_screen_region:
+                        trend_sql += " AND region=:region"
+                    if has_screen_user:
+                        trend_sql += " AND user_id=:user_id"
+                trend_sql += " GROUP BY run_ts ORDER BY run_ts ASC"
+                trend_rows = conn.execute(text(trend_sql), trend_params).mappings().all()
+                for tr in trend_rows:
+                    screened = int(tr.get("screened_total") or 0)
+                    eligible_val = int(tr.get("eligible_total") or 0) if has_screen_status else None
+                    screening_trend.append(
+                        {
+                            "ts": tr.get("run_ts"),
+                            "screened_total": screened,
+                            "eligible_total": eligible_val,
+                            "eligible_pct": _pct(eligible_val or 0, screened) if eligible_val is not None else None,
+                        }
+                    )
+
+            if screen_run_ts:
+                sql = "SELECT COUNT(*) AS screened_total FROM screen_results WHERE run_ts=:run_ts"
+                params = {"run_ts": screen_run_ts}
+                if has_screen_region:
+                    sql += " AND region=:region"
+                    params["region"] = reg
+                if has_screen_user:
+                    sql += " AND user_id=:user_id"
+                    params["user_id"] = user_id
+                row = conn.execute(text(sql), params).mappings().first()
+                screened_total = int((row or {}).get("screened_total") or 0)
+
+                has_status = has_screen_status
+                has_reason = _table_has_column("screen_results", "eligibility_reason")
+                if has_status:
+                    q = (
+                        "SELECT "
+                        "SUM(CASE WHEN lower(COALESCE(eligibility_status,''))='eligible' THEN 1 ELSE 0 END) AS eligible_total, "
+                        "SUM(CASE WHEN lower(COALESCE(eligibility_status,''))<>'eligible' THEN 1 ELSE 0 END) AS ineligible_total "
+                        "FROM screen_results WHERE run_ts=:run_ts"
+                    )
+                    p = {"run_ts": screen_run_ts}
+                    if has_screen_region:
+                        q += " AND region=:region"
+                        p["region"] = reg
+                    if has_screen_user:
+                        q += " AND user_id=:user_id"
+                        p["user_id"] = user_id
+                    qrow = conn.execute(text(q), p).mappings().first()
+                    eligible_total = int((qrow or {}).get("eligible_total") or 0)
+                    ineligible_total = int((qrow or {}).get("ineligible_total") or 0)
+                    if has_reason:
+                        rq = (
+                            "SELECT COALESCE(NULLIF(btrim(eligibility_reason), ''), 'unknown') AS reason, COUNT(*) AS cnt "
+                            "FROM screen_results WHERE run_ts=:run_ts "
+                            "AND lower(COALESCE(eligibility_status,''))<>'eligible'"
+                        )
+                        rp = {"run_ts": screen_run_ts}
+                        if has_screen_region:
+                            rq += " AND region=:region"
+                            rp["region"] = reg
+                        if has_screen_user:
+                            rq += " AND user_id=:user_id"
+                            rp["user_id"] = user_id
+                        rq += " GROUP BY 1 ORDER BY cnt DESC"
+                        for r in conn.execute(text(rq), rp).mappings().all():
+                            eligibility_reason_counts[str(r.get("reason") or "unknown")] = int(r.get("cnt") or 0)
+
+        if _table_exists("analyst_research") and _table_has_column("analyst_research", "run_ts"):
+            has_research_region = _table_has_column("analyst_research", "region")
+            has_research_user = _table_has_column("analyst_research", "user_id")
+            if not analyst_run_ts:
+                sql = "SELECT MAX(run_ts) AS run_ts FROM analyst_research WHERE 1=1"
+                params = {}
+                if has_research_region:
+                    sql += " AND region=:region"
+                    params["region"] = reg
+                if has_research_user:
+                    sql += " AND user_id=:user_id"
+                    params["user_id"] = user_id
+                row = conn.execute(text(sql), params).mappings().first()
+                analyst_run_ts = (row or {}).get("run_ts")
+
+            trend_sql = "SELECT DISTINCT run_ts FROM analyst_research WHERE 1=1"
+            trend_params: dict[str, Any] = {}
+            if has_research_region:
+                trend_sql += " AND region=:region"
+                trend_params["region"] = reg
+            if has_research_user:
+                trend_sql += " AND user_id=:user_id"
+                trend_params["user_id"] = user_id
+            trend_sql += " ORDER BY run_ts DESC LIMIT 14"
+            trend_runs = conn.execute(text(trend_sql), trend_params).mappings().all()
+            trend_run_tss = [r.get("run_ts") for r in trend_runs if r.get("run_ts") is not None]
+            rank_counts: dict[Any, int] = {}
+            if trend_run_tss:
+                in_binds = ", ".join(f":ar_rt_{i}" for i in range(len(trend_run_tss)))
+                rows_sql = f"SELECT run_ts, checklist_json FROM analyst_research WHERE run_ts IN ({in_binds})"
+                rows_params = {f"ar_rt_{i}": rt for i, rt in enumerate(trend_run_tss)}
+                if has_research_region:
+                    rows_sql += " AND region=:region"
+                    rows_params["region"] = reg
+                if has_research_user:
+                    rows_sql += " AND user_id=:user_id"
+                    rows_params["user_id"] = user_id
+                rows_sql += " ORDER BY run_ts ASC"
+                trend_rows = conn.execute(text(rows_sql), rows_params).mappings().all()
+                totals_by_run: dict[Any, int] = {}
+                ready_by_run: dict[Any, int] = {}
+                for tr in trend_rows:
+                    rt = tr.get("run_ts")
+                    if rt is None:
+                        continue
+                    totals_by_run[rt] = int(totals_by_run.get(rt) or 0) + 1
+                    checklist = _json_obj(tr.get("checklist_json"), {})
+                    readiness = _json_obj(checklist.get("readiness_gate"), {})
+                    if bool(readiness.get("ready")):
+                        ready_by_run[rt] = int(ready_by_run.get(rt) or 0) + 1
+
+                if _table_exists("analyst_rankings"):
+                    has_rank_region = _table_has_column("analyst_rankings", "region")
+                    has_rank_user = _table_has_column("analyst_rankings", "user_id")
+                    rank_sql = f"SELECT run_ts, COUNT(*) AS cnt FROM analyst_rankings WHERE run_ts IN ({in_binds})"
+                    rank_params = {f"ar_rt_{i}": rt for i, rt in enumerate(trend_run_tss)}
+                    if has_rank_region:
+                        rank_sql += " AND region=:region"
+                        rank_params["region"] = reg
+                    if has_rank_user:
+                        rank_sql += " AND user_id=:user_id"
+                        rank_params["user_id"] = user_id
+                    rank_sql += " GROUP BY run_ts"
+                    rank_rows = conn.execute(text(rank_sql), rank_params).mappings().all()
+                    rank_counts = {rr.get("run_ts"): int(rr.get("cnt") or 0) for rr in rank_rows}
+
+                for rt in sorted(totals_by_run.keys()):
+                    total_v = int(totals_by_run.get(rt) or 0)
+                    ready_v = int(ready_by_run.get(rt) or 0)
+                    ranked_v = int(rank_counts.get(rt) or 0)
+                    readiness_trend.append(
+                        {
+                            "ts": rt,
+                            "research_total": total_v,
+                            "ready_total": ready_v,
+                            "ranked_total": ranked_v,
+                            "ready_pct": _pct(ready_v, total_v),
+                            "ranked_pct_of_research": _pct(ranked_v, total_v),
+                        }
+                    )
+
+            if analyst_run_ts:
+                sql = (
+                    "SELECT symbol, checklist_json, target_range, price_snapshot "
+                    "FROM analyst_research WHERE run_ts=:run_ts"
+                )
+                params = {"run_ts": analyst_run_ts}
+                if has_research_region:
+                    sql += " AND region=:region"
+                    params["region"] = reg
+                if has_research_user:
+                    sql += " AND user_id=:user_id"
+                    params["user_id"] = user_id
+                rows = conn.execute(text(sql), params).mappings().all()
+                research_total = len(rows)
+
+                if _table_exists("analyst_rankings"):
+                    rq = "SELECT COUNT(*) AS ranked_total FROM analyst_rankings WHERE run_ts=:run_ts"
+                    rp = {"run_ts": analyst_run_ts}
+                    if _table_has_column("analyst_rankings", "region"):
+                        rq += " AND region=:region"
+                        rp["region"] = reg
+                    if _table_has_column("analyst_rankings", "user_id"):
+                        rq += " AND user_id=:user_id"
+                        rp["user_id"] = user_id
+                    rrow = conn.execute(text(rq), rp).mappings().first()
+                    ranked_total = int((rrow or {}).get("ranked_total") or 0)
+
+                for row in rows:
+                    checklist = _json_obj(row.get("checklist_json"), {})
+                    readiness = _json_obj(checklist.get("readiness_gate"), {})
+                    metrics = _json_obj(readiness.get("metrics"), {})
+                    reasons = _json_obj(readiness.get("reasons"), [])
+                    if bool(readiness.get("ready")):
+                        ready_total += 1
+                    for reason in reasons:
+                        key = str(reason or "").strip() or "unknown"
+                        readiness_reason_counts[key] = int(readiness_reason_counts.get(key) or 0) + 1
+
+                    evidence_docs = _to_float(metrics.get("evidence_docs"))
+                    if evidence_docs is not None:
+                        evidence_docs_vals.append(evidence_docs)
+
+                    facts_av = _json_obj(checklist.get("facts_availability"), {})
+                    if int(facts_av.get("revenue_points") or 0) > 0:
+                        revenue_points_rows += 1
+                    if int(facts_av.get("profit_points") or 0) > 0:
+                        profit_points_rows += 1
+                    if int(facts_av.get("fcf_points") or 0) > 0:
+                        fcf_points_rows += 1
+
+                    dqq = _json_obj(checklist.get("data_quality"), {})
+                    dq_score = _to_float(dqq.get("score_0_100"))
+                    if dq_score is not None:
+                        dq_scores.append(dq_score)
+                    dq_grade = str(dqq.get("grade") or "unknown").strip().lower() or "unknown"
+                    dq_grade_counts[dq_grade] = int(dq_grade_counts.get(dq_grade) or 0) + 1
+
+                    price_sanity = str(checklist.get("price_sanity") or "unknown").strip().lower() or "unknown"
+                    price_sanity_counts[price_sanity] = int(price_sanity_counts.get(price_sanity) or 0) + 1
+
+                    provider_errors = _json_obj(checklist.get("provider_errors"), [])
+                    if provider_errors:
+                        provider_error_rows += 1
+
+                    target_range = _json_obj(row.get("target_range"), {})
+                    if bool(target_range.get("available")):
+                        target_available += 1
+
+                    price_snapshot = _json_obj(row.get("price_snapshot"), {})
+                    if _to_float(price_snapshot.get("price")) is not None:
+                        price_available += 1
+                    asof = _parse_ts(price_snapshot.get("asof_ts"))
+                    if asof is not None:
+                        age_h = (now - asof).total_seconds() / 3600.0
+                        if age_h > 48.0:
+                            stale_price_rows_48h += 1
+
+        if _table_exists("external_source_snapshots"):
+            rows = conn.execute(
+                text(
+                    """
+                    SELECT source_id, status, asof_ts, updated_at, freshness_score, record_count
+                    FROM (
+                      SELECT source_id, status, asof_ts, updated_at, freshness_score, record_count,
+                             ROW_NUMBER() OVER (
+                               PARTITION BY source_id
+                               ORDER BY COALESCE(asof_ts, updated_at) DESC, updated_at DESC
+                             ) AS rn
+                      FROM external_source_snapshots
+                      WHERE region = :region
+                    ) t
+                    WHERE rn = 1
+                    ORDER BY source_id
+                    """
+                ),
+                {"region": reg},
+            ).mappings().all()
+            source_latest = [dict(r) for r in rows]
+
+        validation_run_id = (production_validation or {}).get("validation_run_id")
+        if validation_run_id and _table_exists("production_validation_findings"):
+            rows = conn.execute(
+                text(
+                    """
+                    SELECT check_name, severity, passed, details_json
+                    FROM production_validation_findings
+                    WHERE validation_run_id=:validation_run_id
+                    ORDER BY check_name
+                    """
+                ),
+                {"validation_run_id": validation_run_id},
+            ).mappings().all()
+            findings_by_name = {str(r.get("check_name") or ""): dict(r) for r in rows}
+
+        if _table_exists("evaluation_runs"):
+            eval_rows = conn.execute(
+                text(
+                    """
+                    SELECT eval_type, created_at, summary_json
+                    FROM evaluation_runs
+                    WHERE region=:region
+                      AND eval_type IN (
+                        'recommendation_backtest_offline',
+                        'recommendation_backtest_shadow',
+                        'calibration_offline',
+                        'calibration_shadow',
+                        'calibration_proxy'
+                      )
+                    ORDER BY created_at DESC
+                    LIMIT 180
+                    """
+                ),
+                {"region": reg},
+            ).mappings().all()
+            eval_day_stats: dict[tuple[str, str], dict[str, int]] = {}
+            for row in eval_rows:
+                created = _parse_ts(row.get("created_at"))
+                if created is None:
+                    continue
+                day_key = created.date().isoformat()
+                eval_type = str(row.get("eval_type") or "")
+                category = "recommendation" if eval_type.startswith("recommendation_backtest_") else "calibration"
+                summary = _json_obj(row.get("summary_json"), {})
+                exit_criteria = _json_obj(summary.get("exit_criteria"), {})
+                passed = bool(exit_criteria.get("passed"))
+                key = (category, day_key)
+                stat = eval_day_stats.get(key) or {"passed": 0, "total": 0}
+                stat["total"] = int(stat["total"]) + 1
+                if passed:
+                    stat["passed"] = int(stat["passed"]) + 1
+                eval_day_stats[key] = stat
+
+            rec_days = sorted([k[1] for k in eval_day_stats.keys() if k[0] == "recommendation"])
+            cal_days = sorted([k[1] for k in eval_day_stats.keys() if k[0] == "calibration"])
+            for day_key in rec_days[-14:]:
+                stat = eval_day_stats.get(("recommendation", day_key), {"passed": 0, "total": 0})
+                total_v = int(stat.get("total") or 0)
+                pass_v = int(stat.get("passed") or 0)
+                eval_pass_trend_recommendation.append(
+                    {
+                        "ts": day_key,
+                        "passed": pass_v,
+                        "total": total_v,
+                        "pass_pct": _pct(pass_v, total_v),
+                    }
+                )
+            for day_key in cal_days[-14:]:
+                stat = eval_day_stats.get(("calibration", day_key), {"passed": 0, "total": 0})
+                total_v = int(stat.get("total") or 0)
+                pass_v = int(stat.get("passed") or 0)
+                eval_pass_trend_calibration.append(
+                    {
+                        "ts": day_key,
+                        "passed": pass_v,
+                        "total": total_v,
+                        "pass_pct": _pct(pass_v, total_v),
+                    }
+                )
+
+    dq_scores_sorted = sorted(dq_scores)
+    dq_avg = round(sum(dq_scores_sorted) / len(dq_scores_sorted), 2) if dq_scores_sorted else None
+    evidence_docs_avg = round(sum(evidence_docs_vals) / len(evidence_docs_vals), 2) if evidence_docs_vals else None
+
+    source_status_counts: dict[str, int] = {}
+    source_freshness_scores: list[float] = []
+    stale_sources_7d = 0
+    for src in source_latest:
+        status = str(src.get("status") or "unknown").strip().lower() or "unknown"
+        source_status_counts[status] = int(source_status_counts.get(status) or 0) + 1
+        fs = _to_float(src.get("freshness_score"))
+        if fs is not None:
+            source_freshness_scores.append(fs)
+        asof = _parse_ts(src.get("asof_ts")) or _parse_ts(src.get("updated_at"))
+        if asof is not None and (now - asof).total_seconds() > 7 * 86400:
+            stale_sources_7d += 1
+
+    phase1_finding = findings_by_name.get("phase1_source_freshness") or {}
+    phase1_details = _json_obj(phase1_finding.get("details_json"), {})
+    phase1_missing = len(_json_obj(phase1_details.get("missing_sources"), []))
+    phase1_stale = len(_json_obj(phase1_details.get("stale_sources"), []))
+    phase1_errored = len(_json_obj(phase1_details.get("errored_sources"), []))
+
+    rec_eval_offline = _extract_eval_snapshot(get_latest_recommendation_eval(region=reg, mode="offline"))
+    rec_eval_shadow = _extract_eval_snapshot(get_latest_recommendation_eval(region=reg, mode="shadow"))
+    cal_eval_offline = _extract_eval_snapshot(get_latest_calibration_eval(region=reg, mode="offline"))
+    cal_eval_shadow = _extract_eval_snapshot(get_latest_calibration_eval(region=reg, mode="shadow"))
+
+    eval_cards = [x for x in [rec_eval_offline, rec_eval_shadow, cal_eval_offline, cal_eval_shadow] if isinstance(x, dict)]
+    eval_passed_count = sum(1 for x in eval_cards if bool(x.get("passed")))
+
+    prod_summary = _json_obj((production_validation or {}).get("summary_json"), {})
+    prod_passed = bool(prod_summary.get("passed"))
+    recent_failures = len([r for r in runs_rows if str(r.get("status") or "") == "error"])
+    blocker_checks = [
+        str((v or {}).get("check_name") or "")
+        for v in findings_by_name.values()
+        if isinstance(v, dict) and str(v.get("severity") or "").lower() == "blocker" and not bool(v.get("passed"))
+    ]
+    health_status = "healthy"
+    if (not prod_passed) or recent_failures > 0:
+        health_status = "degraded"
+    if phase1_missing > 0 or phase1_stale > 0 or phase1_errored > 0:
+        health_status = "warning" if health_status == "healthy" else health_status
+
+    return {
+        "health": {
+            "status": health_status,
+            "production_validation_passed": prod_passed,
+            "validation_blockers": int(prod_summary.get("blockers") or 0),
+            "validation_warnings": int(prod_summary.get("warnings") or 0),
+            "recent_failed_runs": recent_failures,
+            "blocker_checks": blocker_checks,
+            "phase1_source_freshness": {
+                "passed": bool(phase1_finding.get("passed", True)),
+                "missing_sources": phase1_missing,
+                "stale_sources": phase1_stale,
+                "errored_sources": phase1_errored,
+            },
+            "sources_latest_count": len(source_latest),
+            "source_status_counts": source_status_counts,
+            "source_freshness_score_avg": round(sum(source_freshness_scores) / len(source_freshness_scores), 2)
+            if source_freshness_scores
+            else None,
+            "sources_older_than_7d": stale_sources_7d,
+        },
+        "coverage": {
+            "screening": {
+                "run_ts": screen_run_ts,
+                "screened_total": screened_total,
+                "eligible_total": eligible_total,
+                "ineligible_total": ineligible_total,
+                "eligible_pct": _pct(eligible_total or 0, screened_total) if eligible_total is not None else None,
+                "ineligible_reasons_top": _top_counts(eligibility_reason_counts, limit=8),
+            },
+            "analysis": {
+                "run_ts": analyst_run_ts,
+                "research_total": research_total,
+                "ready_total": ready_total,
+                "not_ready_total": max(0, research_total - ready_total),
+                "ranked_total": ranked_total,
+                "ready_pct": _pct(ready_total, research_total),
+                "ranked_pct_of_research": _pct(ranked_total, research_total),
+                "ranked_pct_of_ready": _pct(ranked_total, ready_total),
+                "not_ready_reasons_top": _top_counts(readiness_reason_counts, limit=10),
+            },
+        },
+        "quality": {
+            "availability": {
+                "price_available_pct": _pct(price_available, research_total),
+                "target_range_available_pct": _pct(target_available, research_total),
+                "revenue_points_pct": _pct(revenue_points_rows, research_total),
+                "profit_points_pct": _pct(profit_points_rows, research_total),
+                "fcf_points_pct": _pct(fcf_points_rows, research_total),
+                "provider_error_rows_pct": _pct(provider_error_rows, research_total),
+                "stale_price_rows_48h_pct": _pct(stale_price_rows_48h, research_total),
+                "evidence_docs_avg": evidence_docs_avg,
+            },
+            "data_quality": {
+                "score_count": len(dq_scores_sorted),
+                "score_avg": dq_avg,
+                "score_p25": _quantile(dq_scores_sorted, 0.25),
+                "score_p50": _quantile(dq_scores_sorted, 0.50),
+                "score_p75": _quantile(dq_scores_sorted, 0.75),
+                "grade_distribution": dq_grade_counts,
+                "price_sanity_distribution": price_sanity_counts,
+            },
+        },
+        "evals": {
+            "cards_total": len(eval_cards),
+            "cards_passed": eval_passed_count,
+            "overall_pass_pct": _pct(eval_passed_count, len(eval_cards)) if eval_cards else None,
+            "recommendation_offline": rec_eval_offline,
+            "recommendation_shadow": rec_eval_shadow,
+            "calibration_offline": cal_eval_offline,
+            "calibration_shadow": cal_eval_shadow,
+        },
+        "trends": {
+            "window_points": 14,
+            "screening_eligible_pct": screening_trend,
+            "analysis_readiness_pct": readiness_trend,
+            "eval_pass_rate": {
+                "recommendation": eval_pass_trend_recommendation,
+                "calibration": eval_pass_trend_calibration,
+            },
+        },
+    }
 
 
 @router.get("/ops/summary")
@@ -2475,6 +3153,14 @@ def ops_summary(region: str | None = None):
     prod_status = "missing"
     if production_validation:
         prod_status = "complete" if prod_passed else "failed"
+    factory_metrics = _build_factory_metrics(
+        region=region,
+        user_id=user_id,
+        screener_meta=screener_meta if isinstance(screener_meta, dict) else None,
+        analyst_meta=analyst_meta if isinstance(analyst_meta, dict) else None,
+        runs_rows=runs_rows,
+        production_validation=production_validation if isinstance(production_validation, dict) else None,
+    )
 
     return {
         "region": region or "us",
@@ -2517,6 +3203,7 @@ def ops_summary(region: str | None = None):
             "failed_runs_recent": len(failed_runs),
             "latest_failure": failed_runs[0] if failed_runs else None,
         },
+        "factory_metrics": factory_metrics,
         "ops_config": serialize_row(ops_cfg),
     }
 
@@ -3024,19 +3711,19 @@ def ops_retry_run(run_id: str):
 
 
 @router.get("/analyst/config")
-def analyst_config(user_id: str = Depends(get_request_user_id)):
+def analyst_config(user_id: str = Depends(get_authenticated_user_id)):
     config = get_analyst_config_db(user_id=user_id)
     return {"config": config}
 
 
 @router.post("/analyst/config")
-def analyst_config_update(config: AnalystConfig, user_id: str = Depends(get_request_user_id)):
+def analyst_config_update(config: AnalystConfig, user_id: str = Depends(get_authenticated_user_id)):
     row = set_analyst_config_db(config.model_dump(), user_id=user_id)
     return {"ok": True, "config": row}
 
 
 @router.get("/analyst/profile")
-def analyst_profile(region: str | None = None, user_id: str = Depends(get_request_user_id)):
+def analyst_profile(region: str | None = None, user_id: str = Depends(get_authenticated_user_id)):
     row = analyst_profile_store.get_profile(user_id=user_id, region=region)
     return {"profile": serialize_row(row)}
 
@@ -3045,7 +3732,7 @@ def analyst_profile(region: str | None = None, user_id: str = Depends(get_reques
 def analyst_profile_update(
     req: AnalystProfileReq,
     region: str | None = None,
-    user_id: str = Depends(get_request_user_id),
+    user_id: str = Depends(get_authenticated_user_id),
 ):
     row = analyst_profile_store.upsert_profile(
         user_id=user_id,
@@ -3064,7 +3751,7 @@ def analyst_research(
     symbol: str,
     run_ts: str | None = None,
     region: str | None = None,
-    user_id: str = Depends(get_request_user_id),
+    user_id: str = Depends(get_authenticated_user_id),
 ):
     row = get_analyst_research(symbol=symbol, run_ts=run_ts, region=region, user_id=user_id)
     deep = get_latest_deep_insight(symbol=symbol, user_id=user_id, region=region)
@@ -3087,7 +3774,7 @@ def analyst_research(
 @router.post("/analyst-agent/session")
 def analyst_agent_create(
     req: AnalystAgentSessionReq,
-    user_id: str = Depends(get_request_user_id),
+    user_id: str = Depends(get_authenticated_user_id),
 ):
     session = create_agent_session(
         objective=req.objective,
@@ -3112,7 +3799,7 @@ def analyst_agent_create(
 @router.get("/analyst-agent/session/{session_id}")
 def analyst_agent_session_get(
     session_id: str,
-    user_id: str = Depends(get_request_user_id),
+    user_id: str = Depends(get_authenticated_user_id),
 ):
     row = get_agent_session(session_id, user_id)
     if not row:
@@ -3124,7 +3811,7 @@ def analyst_agent_session_get(
 def analyst_agent_message(
     session_id: str,
     req: AnalystAgentMessageReq,
-    user_id: str = Depends(get_request_user_id),
+    user_id: str = Depends(get_authenticated_user_id),
 ):
     try:
         row = append_agent_message(session_id, message=req.message, user_id=user_id, role="user")
@@ -3139,7 +3826,7 @@ def analyst_agent_message(
 def analyst_agent_artifact_generate(
     session_id: str,
     req: AnalystAgentArtifactReq,
-    user_id: str = Depends(get_request_user_id),
+    user_id: str = Depends(get_authenticated_user_id),
 ):
     try:
         artifact = generate_agent_artifact(
@@ -3159,7 +3846,7 @@ def analyst_agent_artifact_generate(
 def analyst_agent_artifacts(
     session_id: str,
     limit: int = 20,
-    user_id: str = Depends(get_request_user_id),
+    user_id: str = Depends(get_authenticated_user_id),
 ):
     rows = list_agent_artifacts(session_id, user_id, limit=limit)
     shaped = [serialize_row(r) for r in rows]
@@ -3169,7 +3856,7 @@ def analyst_agent_artifacts(
 @router.get("/analyst-agent/artifacts/{artifact_id}")
 def analyst_agent_artifact_get(
     artifact_id: str,
-    user_id: str = Depends(get_request_user_id),
+    user_id: str = Depends(get_authenticated_user_id),
 ):
     row = get_agent_artifact(artifact_id, user_id)
     if not row:
@@ -3181,7 +3868,7 @@ def analyst_agent_artifact_get(
 def analyst_agent_run(
     session_id: str,
     req: AnalystAgentRunReq,
-    user_id: str = Depends(get_request_user_id),
+    user_id: str = Depends(get_authenticated_user_id),
 ):
     state = queue.submit(
         job_name="analyst.agent.pipeline",
@@ -3346,7 +4033,6 @@ def ops_shared_research_refresh(
         "region": reg,
         "top_n": int(req.top_n or 250),
         "symbols": req.symbols,
-        "user_id": req.user_id or _ops_user_id(),
     }
     state = queue.submit(
         job_name="shared.research.refresh",
@@ -3356,7 +4042,6 @@ def ops_shared_research_refresh(
             region=reg,
             symbols=req.symbols,
             top_n=int(req.top_n or 250),
-            user_id=req.user_id or _ops_user_id(),
         ),
     )
     return {
@@ -3379,7 +4064,7 @@ def ops_shared_research_latest_meta(region: str | None = None):
 def user_strategy_plan(
     req: UserStrategyPlanReq,
     region: str | None = None,
-    user_id: str = Depends(get_request_user_id),
+    user_id: str = Depends(get_authenticated_user_id),
 ):
     reg = (region or "us").strip().lower() or "us"
     payload = {
@@ -3426,7 +4111,7 @@ def user_strategy_plan(
 @router.get("/user/strategy/latest")
 def user_strategy_latest(
     region: str | None = None,
-    user_id: str = Depends(get_request_user_id),
+    user_id: str = Depends(get_authenticated_user_id),
 ):
     row = get_user_strategy(user_id=user_id, region=region)
     return {"strategy": serialize_row(row) if row else None}
@@ -3436,7 +4121,7 @@ def user_strategy_latest(
 def user_analyst_run(
     req: UserAnalystRunReq,
     region: str | None = None,
-    user_id: str = Depends(get_request_user_id),
+    user_id: str = Depends(get_authenticated_user_id),
 ):
     reg = (region or "us").strip().lower() or "us"
     payload = {
@@ -3470,7 +4155,7 @@ def user_analyst_run(
 @router.get("/user/analyst/latest-meta")
 def user_analyst_latest_meta(
     region: str | None = None,
-    user_id: str = Depends(get_request_user_id),
+    user_id: str = Depends(get_authenticated_user_id),
 ):
     meta = get_latest_user_analyst_meta(user_id=user_id, region=region)
     return {"meta": serialize_row(meta) if meta else None}
@@ -3481,7 +4166,7 @@ def user_recommendations_latest(
     region: str | None = None,
     limit: int = 20,
     status: str | None = None,
-    user_id: str = Depends(get_request_user_id),
+    user_id: str = Depends(get_authenticated_user_id),
 ):
     out = get_latest_user_recommendations(
         user_id=user_id,
@@ -3497,7 +4182,7 @@ def user_candidates_latest(
     region: str | None = None,
     run_id: str | None = None,
     limit: int = 60,
-    user_id: str = Depends(get_request_user_id),
+    user_id: str = Depends(get_authenticated_user_id),
 ):
     return get_latest_user_candidates(
         user_id=user_id,
@@ -3511,7 +4196,7 @@ def user_candidates_latest(
 def user_recommendation_feedback(
     req: UserRecommendationFeedbackReq,
     region: str | None = None,
-    user_id: str = Depends(get_request_user_id),
+    user_id: str = Depends(get_authenticated_user_id),
 ):
     reg = (region or "us").strip().lower() or "us"
     return record_user_recommendation_feedback(
@@ -3532,7 +4217,7 @@ def user_recommendation_feedback_latest(
     region: str | None = None,
     run_id: str | None = None,
     limit: int = 100,
-    user_id: str = Depends(get_request_user_id),
+    user_id: str = Depends(get_authenticated_user_id),
 ):
     return list_user_recommendation_feedback(
         user_id=user_id,
@@ -3546,7 +4231,7 @@ def user_recommendation_feedback_latest(
 def user_recommendation_gate(
     req: UserRecommendationGateReq,
     region: str | None = None,
-    user_id: str = Depends(get_request_user_id),
+    user_id: str = Depends(get_authenticated_user_id),
 ):
     reg = (region or "us").strip().lower() or "us"
     state = queue.submit(
@@ -3584,7 +4269,7 @@ def user_recommendation_gate(
 @router.get("/user/recommendation/gate/latest")
 def user_recommendation_gate_latest(
     region: str | None = None,
-    user_id: str = Depends(get_request_user_id),
+    user_id: str = Depends(get_authenticated_user_id),
 ):
     row = get_latest_gate_audit(user_id=user_id, region=region)
     return {"audit": serialize_row(row) if row else None}
@@ -3594,7 +4279,7 @@ def user_recommendation_gate_latest(
 def user_portfolio_construct(
     req: UserPortfolioConstructReq,
     region: str | None = None,
-    user_id: str = Depends(get_request_user_id),
+    user_id: str = Depends(get_authenticated_user_id),
 ):
     reg = (region or "us").strip().lower() or "us"
     state = queue.submit(
@@ -3626,7 +4311,7 @@ def user_portfolio_construct(
 @router.get("/user/portfolio/latest-proposal")
 def user_portfolio_latest_proposal(
     region: str | None = None,
-    user_id: str = Depends(get_request_user_id),
+    user_id: str = Depends(get_authenticated_user_id),
 ):
     row = get_latest_portfolio_proposal(user_id=user_id, region=region)
     return {"proposal": serialize_row(row) if row else None}
@@ -3636,7 +4321,7 @@ def user_portfolio_latest_proposal(
 def user_rebalance_plan(
     req: UserRebalancePlanReq,
     region: str | None = None,
-    user_id: str = Depends(get_request_user_id),
+    user_id: str = Depends(get_authenticated_user_id),
 ):
     reg = (region or "us").strip().lower() or "us"
     state = queue.submit(
@@ -3668,7 +4353,7 @@ def user_rebalance_plan(
 @router.get("/user/rebalance/latest")
 def user_rebalance_latest(
     region: str | None = None,
-    user_id: str = Depends(get_request_user_id),
+    user_id: str = Depends(get_authenticated_user_id),
 ):
     row = get_latest_rebalance_plan(user_id=user_id, region=region)
     return {"rebalance": serialize_row(row) if row else None}

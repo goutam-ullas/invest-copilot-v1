@@ -41,6 +41,27 @@ def _infer_horizon(text_blob: str, fallback: int | None = None) -> int:
     return max(1, min(40, int(fallback or 7)))
 
 
+def _infer_objective_tags(text_blob: str) -> list[str]:
+    txt = (text_blob or "").lower()
+    tags: list[str] = []
+
+    rules: list[tuple[str, tuple[str, ...]]] = [
+        ("income", ("income", "dividend", "yield", "cash flow income", "monthly income")),
+        ("growth", ("growth", "compound", "compounding", "outperform", "expansion", "high return")),
+        ("value", ("value", "undervalued", "cheap", "margin of safety", "discount")),
+        ("quality", ("quality", "durable", "moat", "cash flow durability", "profitability")),
+        ("momentum", ("momentum", "trend", "breakout", "catalyst", "near term")),
+        ("defensive", ("capital preservation", "downside", "low volatility", "stability", "preserve capital")),
+    ]
+    for tag, keys in rules:
+        if any(k in txt for k in keys):
+            tags.append(tag)
+
+    if not tags:
+        tags.append("balanced")
+    return tags[:4]
+
+
 def _deterministic_policy(
     *,
     goals_text: str | None,
@@ -64,6 +85,8 @@ def _deterministic_policy(
 
     inferred_risk = _infer_risk_profile(text_blob, fallback=risk_profile)
     inferred_horizon = _infer_horizon(text_blob, fallback=horizon_years)
+    objective_seed = goals_obj.get("objective") or goals_text or ""
+    objective_tags = _infer_objective_tags(f"{objective_seed}\n{text_blob}")
 
     max_position = 0.08 if inferred_risk == "conservative" else (0.18 if inferred_risk == "aggressive" else 0.12)
     target_cash = 0.12 if inferred_risk == "conservative" else 0.04
@@ -88,6 +111,7 @@ def _deterministic_policy(
             "valuation_margin_of_safety": constraints_obj.get("valuation_margin_of_safety") or (0.2 if inferred_risk == "conservative" else 0.1),
             "evidence_min_sources": int(constraints_obj.get("evidence_min_sources") or 2),
             "rebalance_style": constraints_obj.get("rebalance_style") or "drift_and_trigger",
+            "objective_tags": objective_tags,
         },
     }
     return policy
@@ -231,6 +255,33 @@ def plan_user_strategy(
     )
 
     ips_obj = llm_obj if llm_obj is not None else deterministic
+    if not isinstance(ips_obj, dict):
+        ips_obj = deterministic
+
+    # Keep the user-declared objective as source of truth even when LLM output is used.
+    explicit_objective = str((goals_json or {}).get("objective") or goals_text or "").strip()
+    if explicit_objective:
+        ips_stmt = ips_obj.get("investment_policy_statement")
+        if not isinstance(ips_stmt, dict):
+            ips_stmt = {}
+            ips_obj["investment_policy_statement"] = ips_stmt
+        ips_stmt["objective"] = explicit_objective
+
+    # Persist deterministic objective tags for downstream scoring overlays.
+    prefs = ips_obj.get("research_preferences")
+    if not isinstance(prefs, dict):
+        prefs = {}
+        ips_obj["research_preferences"] = prefs
+    if not isinstance(prefs.get("objective_tags"), list) or not prefs.get("objective_tags"):
+        seed = "\n".join(
+            [
+                str((ips_obj.get("investment_policy_statement") or {}).get("objective") or ""),
+                str((goals_json or {}).get("objective") or ""),
+                str(goals_text or ""),
+            ]
+        )
+        prefs["objective_tags"] = _infer_objective_tags(seed)
+
     now = now_iso()
 
     with get_engine().begin() as conn:

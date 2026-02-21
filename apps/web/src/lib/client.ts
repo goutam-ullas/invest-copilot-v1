@@ -30,6 +30,7 @@ import { supabase } from "@/lib/supabase";
 
 const API_BASE = "/api";
 const FETCH_TIMEOUT_MS = 20_000;
+const ADVISOR_FETCH_TIMEOUT_MS = 120_000;
 const SESSION_TIMEOUT_MS = 12_000;
 let authCacheInitialized = false;
 let cachedAccessToken: string | null = null;
@@ -64,14 +65,18 @@ function initAuthCache() {
   });
 }
 
-async function fetchWithTimeout(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+async function fetchWithTimeout(
+  input: RequestInfo | URL,
+  init?: RequestInit,
+  timeoutMs: number = FETCH_TIMEOUT_MS
+): Promise<Response> {
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
   try {
     return await fetch(input, { ...init, signal: controller.signal });
   } catch (e: any) {
     if (e?.name === "AbortError") {
-      throw new Error(`Request timeout after ${Math.round(FETCH_TIMEOUT_MS / 1000)}s`);
+      throw new Error(`Request timeout after ${Math.round(timeoutMs / 1000)}s`);
     }
     throw e;
   } finally {
@@ -113,19 +118,26 @@ function userFacingHttpError(status: number, statusText: string, bodyText: strin
   return `${status} ${statusText}`;
 }
 
-async function authHeaders(): Promise<Record<string, string>> {
+async function authHeadersWithOptions(opts?: { required?: boolean; forceRefresh?: boolean }): Promise<Record<string, string>> {
   initAuthCache();
+  const required = opts?.required !== false;
   try {
-    if (cachedAccessToken) return { Authorization: `Bearer ${cachedAccessToken}` };
+    if (!opts?.forceRefresh && cachedAccessToken) return { Authorization: `Bearer ${cachedAccessToken}` };
     const session = await getSessionWithTimeout();
     const token = session?.access_token;
     if (!token) {
       cachedAccessToken = null;
+      if (required) {
+        throw new Error("Please sign in to continue.");
+      }
       return {};
     }
     cachedAccessToken = token;
     return { Authorization: `Bearer ${token}` };
   } catch {
+    if (required) {
+      throw new Error("Please sign in to continue.");
+    }
     return {};
   }
 }
@@ -187,17 +199,38 @@ export type AnalystAgentArtifact = {
   updated_at?: string;
 };
 
-async function fetchJson<T>(path: string, init?: RequestInit): Promise<T> {
-  const auth = await authHeaders();
-  const mergedHeaders: HeadersInit = {
+async function fetchJson<T>(
+  path: string,
+  init?: RequestInit,
+  opts?: { requireAuth?: boolean; timeoutMs?: number; _retry?: boolean }
+): Promise<T> {
+  const requireAuth = opts?.requireAuth !== false;
+  const timeoutMs = Number.isFinite(opts?.timeoutMs) ? Number(opts?.timeoutMs) : FETCH_TIMEOUT_MS;
+  const auth = await authHeadersWithOptions({ required: requireAuth });
+  const mergedHeaders: Record<string, string> = {
     ...normalizeHeaders(init?.headers),
     ...auth,
   };
-  const res = await fetchWithTimeout(`${API_BASE}${path}`, {
+  let res = await fetchWithTimeout(`${API_BASE}${path}`, {
     ...init,
     headers: mergedHeaders,
     cache: "no-store",
-  });
+  }, timeoutMs);
+
+  // Retry once with a fresh session token to absorb stale-cache auth races after sign-in/out.
+  if (res.status === 401 && !opts?._retry && requireAuth) {
+    cachedAccessToken = null;
+    const retryAuth = await authHeadersWithOptions({ required: requireAuth, forceRefresh: true });
+    const retryHeaders: Record<string, string> = {
+      ...normalizeHeaders(init?.headers),
+      ...retryAuth,
+    };
+    res = await fetchWithTimeout(`${API_BASE}${path}`, {
+      ...init,
+      headers: retryHeaders,
+      cache: "no-store",
+    }, timeoutMs);
+  }
 
   if (!res.ok) {
     const text = await res.text().catch(() => "");
@@ -223,7 +256,7 @@ async function fetchJsonNoAuth<T>(path: string, init?: RequestInit): Promise<T> 
 }
 
 export async function health() {
-  return fetchJson<{ ok: boolean }>("/health");
+  return fetchJsonNoAuth<{ ok: boolean }>("/health");
 }
 
 /* Screener */
@@ -550,7 +583,7 @@ export async function advisorAsk(question: string, sessionId?: string | null) {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ question, session_id: sessionId ?? null }),
-  });
+  }, { timeoutMs: ADVISOR_FETCH_TIMEOUT_MS });
 }
 
 // Advisor sets screener config (stateful)

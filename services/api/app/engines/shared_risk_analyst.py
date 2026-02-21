@@ -6,6 +6,8 @@ from typing import Any
 
 from sqlalchemy import text
 
+from ..core.config import settings
+from ..core.user_scope import normalize_user_id
 from ..db import get_engine
 from ..migrations import has_table
 from .research_factory_store import loads_json, normalize_region, normalize_symbol, safe_float, table_has_column
@@ -61,13 +63,16 @@ def run_shared_risk_analyst(
     *,
     symbol: str,
     region: str | None = None,
+    user_id: str | None = None,
 ) -> dict[str, Any]:
     sym = normalize_symbol(symbol)
     reg = normalize_region(region)
+    uid = normalize_user_id(user_id or settings.DEFAULT_USER_ID)
 
     analyst_row: dict[str, Any] | None = None
     if has_table("analyst_rankings"):
         has_region = table_has_column("analyst_rankings", "region")
+        has_user = table_has_column("analyst_rankings", "user_id")
         sql = """
             SELECT run_ts, analyst_view, conviction, checklist_json, price_snapshot
             FROM analyst_rankings
@@ -77,6 +82,9 @@ def run_shared_risk_analyst(
         if has_region:
             sql += " AND region = :region"
             params["region"] = reg
+        if has_user:
+            sql += " AND user_id = :user_id"
+            params["user_id"] = uid
         sql += " ORDER BY run_ts DESC, rank ASC LIMIT 1"
         with get_engine().connect() as conn:
             row = conn.execute(text(sql), params).mappings().first()

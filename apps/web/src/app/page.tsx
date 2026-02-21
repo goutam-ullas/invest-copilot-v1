@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   screenerLatest,
@@ -519,6 +519,29 @@ function qualityBadge(score?: number | null) {
   return { label: "Quality low", cls: "pillStatus pillBad" };
 }
 
+function simpleFreshnessLabel(label: string) {
+  const key = String(label || "").toLowerCase();
+  if (key.includes("fresh")) return "Updated recently";
+  if (key.includes("aging")) return "Needs a fresh update soon";
+  if (key.includes("stale")) return "Update is old";
+  return "Update timing unclear";
+}
+
+function simpleQualityLabel(label: string) {
+  const key = String(label || "").toLowerCase();
+  if (key.includes("high")) return "Source quality looks strong";
+  if (key.includes("medium")) return "Source quality is acceptable";
+  if (key.includes("low")) return "Source quality looks weak";
+  return "Source quality unclear";
+}
+
+function simpleActionMeaning(actionRaw: string) {
+  const action = String(actionRaw || "").toUpperCase();
+  if (action === "BUY") return "Consider starting or adding gradually.";
+  if (action === "SELL") return "Consider reducing exposure to lower risk.";
+  return "No urgent change. Keep watching this position.";
+}
+
 function humanizeReasonTag(tag: string) {
   return String(tag || "")
     .replace(/_/g, " ")
@@ -546,7 +569,18 @@ function plainActionLabel(actionRaw: string) {
   return "Hold";
 }
 
+function SignalChip(props: { tone: "ok" | "warn"; icon: "sync" | "universe" | "advice" | "time"; label: string }) {
+  const toneCls = props.tone === "ok" ? "signalChip signalChipOk" : "signalChip signalChipWarn";
+  return (
+    <span className={toneCls}>
+      <span className={`signalGlyph signalGlyph${props.icon}`} aria-hidden />
+      <span>{props.label}</span>
+    </span>
+  );
+}
+
 type RightTab = "analyst" | "coverage" | "screener";
+type UseCaseTab = "start" | "ideas" | "plan" | "advanced";
 type CopilotMessage = {
   role: "user" | "assistant";
   text: string;
@@ -670,6 +704,8 @@ export default function Page() {
   const [authReady, setAuthReady] = useState(false);
   const [authUserEmail, setAuthUserEmail] = useState<string | null>(null);
   const [showAdvancedUi, setShowAdvancedUi] = useState(false);
+  const [useCaseTab, setUseCaseTab] = useState<UseCaseTab>("start");
+  const [startStep, setStartStep] = useState<1 | 2 | 3>(1);
   const onboardingSectionRef = useRef<HTMLElement | null>(null);
   const recommendationsSectionRef = useRef<HTMLElement | null>(null);
   const analystSessionStorageKey = useMemo(
@@ -2001,6 +2037,9 @@ export default function Page() {
   const planReady = !!(strategy?.updated_at || strategy?.created_at);
   const recommendationsReady = personalizedRecommendations.length > 0;
   const feedbackReady = uFeedback.length > 0;
+  const leadRecommendation = personalizedRecommendations.length ? personalizedRecommendations[0] : null;
+  const uiMode: "simple" | "advanced" = showAdvancedUi ? "advanced" : "simple";
+  const isSimpleMode = uiMode === "simple";
 
   if (!authReady) {
     return (
@@ -2084,448 +2123,97 @@ export default function Page() {
           {quickLookupErr}
         </div>
       ) : null}
-
-      <div className="statusRail">
-        <span className="statusContext">
-          <span className="statusContextLabel">Workspace</span>
-          <select
-            className="input statusRegionSelect"
-            value={workspaceRegion}
-            onChange={(e) => {
-              const nextRegion = e.target.value;
-              setRegionTouched(true);
-              setWorkspaceRegion(nextRegion);
-              setCfg((prev) => (prev ? { ...prev, region: nextRegion } : prev));
-            }}
-          >
-            <option value="us">US</option>
-            <option value="india">India</option>
-          </select>
-        </span>
-        <div className="statusSummary" role="status" aria-live="polite">
-          <span className={`statusDot ${upToDate ? "statusDotOk" : "statusDotWarn"}`} />
-          <span>{upToDate ? "Plan is in sync" : "Refresh needed"}</span>
-          <span className="statusSep">•</span>
-          <span>Stock list {screenerOk ? "ready" : "not ready"}</span>
-          <span className="statusSep">•</span>
-          <span>Research update {analystOk ? "ready" : "not ready"}</span>
-          <span className="statusSep">•</span>
-          <span>Last update {fmtTs(aMeta?.run_ts)}</span>
-          <span className="statusSep">•</span>
-          <span>{showAdvancedUi ? "Expert tools on" : "Simple mode on"}</span>
-        </div>
-      </div>
-
       <div
         ref={studioGridRef}
-        className={`studioGrid${isResizingPanels ? " isResizing" : ""}`}
-        style={{ ["--rail-width" as any]: `${Math.round(leftRailWidth)}px` }}
+        className={`studioGrid ${isResizingPanels ? "isResizing" : ""}`}
+        style={{ "--rail-width": `${leftRailWidth}px` } as CSSProperties}
       >
         <aside className="advisorRail">
-          <section className="card advisorCard">
-            <div className="sectionKicker">Ask Onyx</div>
-            <h3 className="sectionTitleMain">Talk to your research assistant</h3>
-            <div className="small deskHint">
-              Ask plain questions in your own words. Your conversation is private to your account.
-            </div>
+      <section className="card chatMainCard">
+        <div className="rowBetween chatMainTop">
+          <div className="inlineSignalRow">
+            <span className="sectionKicker">Chat</span>
+            <SignalChip tone={screenerOk ? "ok" : "warn"} icon="universe" label={screenerOk ? "Universe ready" : "Universe missing"} />
+            <SignalChip tone={analystOk ? "ok" : "warn"} icon="advice" label={analystOk ? "Advice ready" : "Advice pending"} />
+          </div>
+          <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+            <select
+              className="input inlineRegionSelect"
+              value={workspaceRegion}
+              onChange={(e) => {
+                const nextRegion = e.target.value;
+                setRegionTouched(true);
+                setWorkspaceRegion(nextRegion);
+                setCfg((prev) => (prev ? { ...prev, region: nextRegion } : prev));
+              }}
+            >
+              <option value="us">US</option>
+              <option value="india">India</option>
+            </select>
+            <button className="btn" onClick={onRunScreener} disabled={running}>
+              {running ? "Refreshing..." : "Refresh universe"}
+            </button>
+            <button className="btn btnPrimary" onClick={onRunAnalyst} disabled={aRunning}>
+              {aRunning ? "Refreshing..." : "Refresh advice"}
+            </button>
+            <button className="btn btnTopSubtle" onClick={resetAnalystAgentSession} disabled={advisorBusy}>
+              New chat
+            </button>
+          </div>
+        </div>
 
-            <div className="chatShell">
-              <div className="chatPanel compactChat">
-              {!copilotLog.length ? (
-                <div className="chatBubble">
-                  Try this: "I want steady long-term growth and lower risk. Where should I start?"
-                </div>
-              ) : null}
-              {copilotLog.map((m, i) => (
-                <div key={`${m.role}-${i}`} className={`chatBubble ${m.role === "user" ? "chatBubbleUser" : ""}`}>
-                  <strong>{m.role === "user" ? "You" : "Onyx"}:</strong> {m.text}
-                  {m.role === "assistant" && m.methodChips?.length ? (
-                    <div className="chatMethodChipRow">
-                      {m.methodChips.map((chip, idx) => (
-                        <span key={`${chip}-${idx}`} className="chatMethodChip">
-                          {chip}
-                        </span>
-                      ))}
-                    </div>
-                  ) : null}
-                </div>
-              ))}
-                <div ref={chatEndRef} />
+        <div className="chatShell chatMainShell">
+          <div className="chatPanel compactChat">
+            {!copilotLog.length ? (
+              <div className="chatBubble">
+                {isSimpleMode
+                  ? 'Try: "I want long-term growth with lower risk. What should I do first?"'
+                  : 'Try: "Show high-conviction ideas with valuation upside and downside controls."'}
               </div>
-              <div className="chatComposer chatComposerDock">
-                <div className="chatInputRow">
-                  <input
-                    className="input chatInput"
-                    value={advisorPrompt}
-                    onChange={(e) => setAdvisorPrompt(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" && !e.shiftKey) {
-                        e.preventDefault();
-                        submitAdvisorPrompt();
-                      }
-                    }}
-                    placeholder='Ask a question (e.g. "Why is this stock a good fit for me?")'
-                  />
-                  <button
-                    className="btn btnPrimary chatSendBtn"
-                    onClick={() => submitAdvisorPrompt()}
-                    disabled={advisorBusy}
-                  >
-                    {advisorBusy ? "Planning..." : "Send"}
-                  </button>
-                </div>
+            ) : null}
+            {copilotLog.map((m, i) => (
+              <div key={`${m.role}-${i}`} className={`chatBubble ${m.role === "user" ? "chatBubbleUser" : ""}`}>
+                <strong>{m.role === "user" ? "You" : "Onyx"}:</strong> {m.text}
+                {m.role === "assistant" && m.methodChips?.length ? (
+                  <div className="chatMethodChipRow">
+                    {m.methodChips.map((chip, idx) => (
+                      <span key={`${chip}-${idx}`} className="chatMethodChip">
+                        {chip}
+                      </span>
+                    ))}
+                  </div>
+                ) : null}
               </div>
-            </div>
-            <div className="rowBetween" style={{ marginTop: 8, gap: 8, flexWrap: "wrap" }}>
-              <div className="small">
-                Private chat: <span className="mono">{advisorSessionId ? "active" : "not started"}</span>
-              </div>
-              <div className="row" style={{ gap: 8 }}>
-                <button className="btn" onClick={refreshCfg} disabled={savingCfg}>Reload setup</button>
-                <button className="btn btnTopSubtle" onClick={resetAnalystAgentSession} disabled={advisorBusy}>
-                  New Session
-                </button>
-              </div>
-            </div>
-            {advisorErr ? <div className="small" style={{ marginTop: 8, color: "#a1351d" }}>{advisorErr}</div> : null}
-          </section>
-
-          <section ref={onboardingSectionRef} className="card">
-            <div className="sectionKicker">Step 1</div>
-            <h3 className="sectionTitleMain">Set your investment plan</h3>
-            <div className="small" style={{ marginTop: 4 }}>
-              Tell Onyx your goal, comfort with risk, and limits. This is the foundation for every stock idea.
-            </div>
-            <div className="paramBlock">
-              <div className="paramBlockTitle">Your goal and risk comfort</div>
-              <div style={{ marginTop: 8 }}>
-                <label className="small">Goal</label>
-                <input
-                  className="input"
-                  value={ipsObjective}
-                  onChange={(e) => setIpsObjective(e.target.value)}
-                  placeholder="Grow my money steadily over the long term"
-                />
-              </div>
-              <div className="row" style={{ marginTop: 8, gap: 8 }}>
-                <div style={{ flex: 1 }}>
-                  <label className="small">Risk profile</label>
-                  <select
-                    className="input"
-                    value={ipsRiskProfile}
-                    onChange={(e) => setIpsRiskProfile(e.target.value)}
-                  >
-                    <option value="conservative">Conservative</option>
-                    <option value="moderate">Moderate</option>
-                    <option value="aggressive">Aggressive</option>
-                  </select>
-                </div>
-                <div style={{ width: 120 }}>
-                  <label className="small">Time horizon (years)</label>
-                  <input
-                    className="input"
-                    type="number"
-                    min={1}
-                    max={40}
-                    value={ipsHorizonYears}
-                    onChange={(e) => setIpsHorizonYears(Math.max(1, Math.min(40, Number(e.target.value) || 1)))}
-                  />
-                </div>
-              </div>
-              <div className="row" style={{ marginTop: 8, gap: 8 }}>
-                <div style={{ flex: 1 }}>
-                  <label className="small">How soon you may need cash</label>
-                  <select
-                    className="input"
-                    value={ipsLiquidityNeed}
-                    onChange={(e) => setIpsLiquidityNeed(e.target.value)}
-                  >
-                    <option value="low">Low</option>
-                    <option value="medium">Medium</option>
-                    <option value="high">High</option>
-                  </select>
-                </div>
-                <div style={{ flex: 1 }}>
-                  <label className="small">Tax setup</label>
-                  <input
-                    className="input"
-                    value={ipsTaxProfile}
-                    onChange={(e) => setIpsTaxProfile(e.target.value)}
-                    placeholder="taxable or tax-advantaged"
-                  />
-                </div>
-              </div>
-            </div>
-
-            <div className="paramBlock">
-              <div className="paramBlockTitle">Safety limits</div>
-              {numInput("Max amount in one stock", ipsMaxPosition, (v) => setIpsMaxPosition(Math.max(0.01, Math.min(0.4, v))), 0.01, false)}
-              {numInput("Max amount in one sector", ipsMaxSectorWeight, (v) => setIpsMaxSectorWeight(Math.max(0.05, Math.min(0.6, v))), 0.01, false)}
-              {numInput("Max monthly trading", ipsMaxTurnoverMonthly, (v) => setIpsMaxTurnoverMonthly(Math.max(0.01, Math.min(1, v))), 0.01, false)}
-              {numInput("Minimum number of stocks", ipsMinHoldings, (v) => setIpsMinHoldings(Math.max(5, Math.min(80, Math.round(v)))), 1, false)}
-              {numInput("Cash buffer target", ipsTargetCashBuffer, (v) => setIpsTargetCashBuffer(Math.max(0, Math.min(0.5, v))), 0.01, false)}
-              {numInput("Minimum source count", ipsEvidenceMinSources, (v) => setIpsEvidenceMinSources(Math.max(1, Math.min(8, Math.round(v)))), 1, false)}
-              <div className="row" style={{ marginTop: 10 }}>
-                <button className="btn" onClick={() => refreshUserStrategy(workspaceRegion)} disabled={strategySaving || strategyRunBusy}>
-                  Reload plan
-                </button>
-                <button className="btn btnPrimary" onClick={saveUserStrategy} disabled={strategySaving || strategyRunBusy}>
-                  {strategySaving ? "Saving plan..." : "Save plan"}
-                </button>
-                <button className="btn btnPrimary" onClick={runUserRecommendationFactory} disabled={strategySaving || strategyRunBusy}>
-                  {strategyRunBusy ? "Running..." : "Create stock ideas"}
-                </button>
-              </div>
-              <div className="small mono" style={{ marginTop: 8 }}>
-                Plan last updated {fmtTs(strategy?.updated_at || strategy?.created_at || null)}
-              </div>
-              {strategyErr ? <div className="small" style={{ marginTop: 6, color: "#a1351d" }}>{strategyErr}</div> : null}
-            </div>
-          </section>
-
-          <section className="card">
-            <div className="sectionKicker">How To Use This Page</div>
-            <h3 className="sectionTitleMain">Simple mode</h3>
-            <div className="small" style={{ marginTop: 4 }}>
-              Start with your plan, then create ideas. Expert tools are optional.
-            </div>
-            <div className="sourceRows" style={{ marginTop: 10 }}>
-              <div className="sourceRow">
-                <span className="small">Current stock-picking style</span>
-                <span className="pillStatus">{screenerMethodologyLabel(agentMethodology.screenerMethodology)}</span>
-              </div>
-              <div className="sourceRow">
-                <span className="small">Price check style</span>
-                <span className="pillStatus">{valuationMethodologyShortLabel(agentMethodology.valuationMethodology)}</span>
-              </div>
-              <div className="sourceRow">
-                <span className="small">Explanation level</span>
-                <span className="pillStatus">{visibilityMethodologyLabel(agentMethodology.methodologyVisibility)}</span>
-              </div>
-            </div>
-            <div className="row" style={{ marginTop: 10 }}>
-              <button className="btn" onClick={() => setShowAdvancedUi((prev) => !prev)}>
-                {showAdvancedUi ? "Hide expert tools" : "Show expert tools"}
+            ))}
+            <div ref={chatEndRef} />
+          </div>
+          <div className="chatComposer chatComposerDock">
+            <div className="chatInputRow">
+              <input
+                className="input chatInput"
+                value={advisorPrompt}
+                onChange={(e) => setAdvisorPrompt(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey) {
+                    e.preventDefault();
+                    submitAdvisorPrompt();
+                  }
+                }}
+                placeholder={
+                  isSimpleMode
+                    ? 'Ask in plain language (e.g. "Is this too risky for me?")'
+                    : 'Ask with metrics (e.g. "Compare upside, conviction, and risk")'
+                }
+              />
+              <button className="btn btnPrimary chatSendBtn" onClick={() => submitAdvisorPrompt()} disabled={advisorBusy}>
+                {advisorBusy ? "Planning..." : "Send"}
               </button>
             </div>
-          </section>
-
-          {showAdvancedUi ? (
-          <section ref={recommendationsSectionRef} className="card">
-            <div className="sectionKicker">Your Preferences</div>
-            <h3 className="sectionTitleMain">How your analyst works</h3>
-
-            <div className="paramBlock">
-              <div className="paramBlockTitle">Current analysis approach</div>
-              <div className="small" style={{ marginTop: 4 }}>
-                This updates from your chat instructions to your analyst.
-              </div>
-              <div className="sourceRows" style={{ marginTop: 10 }}>
-                <div className="sourceRow">
-                  <span className="small">Shortlist style</span>
-                  <span className="pillStatus">{screenerMethodologyLabel(agentMethodology.screenerMethodology)}</span>
-                </div>
-                <div className="sourceRow">
-                  <span className="small">Fair value approach</span>
-                  <span className="pillStatus">{valuationMethodologyShortLabel(agentMethodology.valuationMethodology)}</span>
-                </div>
-                <div className="sourceRow">
-                  <span className="small">Method detail level</span>
-                  <span className="pillStatus">{visibilityMethodologyLabel(agentMethodology.methodologyVisibility)}</span>
-                </div>
-              </div>
-              <div className="small" style={{ marginTop: 8 }}>
-                Try: “Use a quality-first shortlist, conservative fair value, and explain your method in detail.”
-              </div>
-              <div className="small mono" style={{ marginTop: 8 }}>
-                Last updated {fmtTs(agentMethodologyUpdatedAt)}
-              </div>
-            </div>
-
-            <div className="paramBlock">
-              <div className="paramBlockTitle">Stock shortlist settings</div>
-              <div className="small" style={{ marginTop: 4 }}>
-                Choose how stocks are ranked before deeper research starts.
-              </div>
-              <div style={{ marginTop: 10 }}>
-                <label className="small">Region</label>
-                <select
-                  className="input"
-                  value={cfg?.region || "us"}
-                  onChange={(e) => setCfg((prev) => (prev ? { ...prev, region: e.target.value } : prev))}
-                  disabled={!cfg}
-                >
-                  <option value="us">US</option>
-                  <option value="india">India</option>
-                </select>
-              </div>
-              <div style={{ marginTop: 10 }}>
-                <label className="small">Mode</label>
-                <select
-                  className="input"
-                  value={cfg?.mode || "category_winners"}
-                  onChange={(e) => setCfg((prev) => (prev ? { ...prev, mode: e.target.value } : prev))}
-                  disabled={!cfg}
-                >
-                  <option value="category_winners">Category Winners</option>
-                  <option value="market_leaders">Market Leaders</option>
-                </select>
-              </div>
-
-              {weightInput("Growth weight", "w_growth", cfg?.w_growth)}
-              {weightInput("Momentum weight", "w_mom", cfg?.w_mom)}
-              {weightInput("Value weight", "w_value", cfg?.w_value)}
-              {weightInput("Quality weight", "w_quality", cfg?.w_quality)}
-              {weightInput("Risk weight", "w_risk", cfg?.w_risk)}
-
-              <div className="row" style={{ marginTop: 10 }}>
-                <button className="btn" onClick={refreshCfg} disabled={savingCfg}>
-                  Reset Screener Inputs
-                </button>
-                <button className="btn btnPrimary" onClick={() => cfg && saveConfig(cfg)} disabled={savingCfg || !cfg}>
-                  {savingCfg ? "Saving..." : "Save Screener Inputs"}
-                </button>
-              </div>
-              {cfgErr ? <div className="small" style={{ marginTop: 8, color: "#a1351d" }}>{cfgErr}</div> : null}
-            </div>
-
-            <div className="paramBlock">
-              <div className="paramBlockTitle">Research depth settings</div>
-              <div className="small" style={{ marginTop: 4 }}>
-                Choose how much evidence the analyst uses and how strict the checks should be.
-              </div>
-
-              {numInput("Min evidence docs", aCfg?.min_evidence_docs, (v) =>
-                setACfg((prev) => (prev ? { ...prev, min_evidence_docs: v } : prev))
-              )}
-              {numInput("Max evidence docs", aCfg?.evidence_max_docs, (v) =>
-                setACfg((prev) => (prev ? { ...prev, evidence_max_docs: v } : prev))
-              )}
-              {numInput("Evidence excerpt chars", aCfg?.evidence_excerpt_chars, (v) =>
-                setACfg((prev) => (prev ? { ...prev, evidence_excerpt_chars: v } : prev))
-              )}
-              {numInput("Facts min points", aCfg?.facts_min_points, (v) =>
-                setACfg((prev) => (prev ? { ...prev, facts_min_points: v } : prev))
-              )}
-              {numInput("Facts max periods", aCfg?.facts_max_periods, (v) =>
-                setACfg((prev) => (prev ? { ...prev, facts_max_periods: v } : prev))
-              )}
-
-              <div style={{ marginTop: 10 }}>
-                <label className="small">Facts target unit</label>
-                <input
-                  className="input"
-                  value={aCfg?.facts_target_unit || ""}
-                  onChange={(e) => setACfg((prev) => (prev ? { ...prev, facts_target_unit: e.target.value } : prev))}
-                  disabled={!aCfg}
-                />
-              </div>
-
-              <div className="rowBetween" style={{ marginTop: 10 }}>
-                <div className="small">Facts enabled</div>
-                <input
-                  type="checkbox"
-                  className="checkbox"
-                  checked={!!aCfg?.facts_enabled}
-                  onChange={(e) => setACfg((prev) => (prev ? { ...prev, facts_enabled: e.target.checked } : prev))}
-                  disabled={!aCfg}
-                />
-              </div>
-              <div className="rowBetween" style={{ marginTop: 8 }}>
-                <div className="small">Require facts unit match</div>
-                <input
-                  type="checkbox"
-                  className="checkbox"
-                  checked={!!aCfg?.facts_require_unit}
-                  onChange={(e) =>
-                    setACfg((prev) => (prev ? { ...prev, facts_require_unit: e.target.checked } : prev))
-                  }
-                  disabled={!aCfg}
-                />
-              </div>
-              <div className="rowBetween" style={{ marginTop: 8 }}>
-                <div className="small">LLM disabled</div>
-                <input
-                  type="checkbox"
-                  className="checkbox"
-                  checked={!!aCfg?.llm_disabled}
-                  onChange={(e) => setACfg((prev) => (prev ? { ...prev, llm_disabled: e.target.checked } : prev))}
-                  disabled={!aCfg}
-                />
-              </div>
-
-              <div className="row" style={{ marginTop: 10 }}>
-                <button className="btn" onClick={refreshAnalystConfig} disabled={savingACfg}>
-                  Reset Analyst Inputs
-                </button>
-                <button
-                  className="btn btnPrimary"
-                  onClick={() => aCfg && saveAnalystConfig(aCfg)}
-                  disabled={savingACfg || !aCfg}
-                >
-                  {savingACfg ? "Saving..." : "Save Analyst Inputs"}
-                </button>
-              </div>
-              {aCfgErr ? <div className="small" style={{ marginTop: 8, color: "#a1351d" }}>{aCfgErr}</div> : null}
-            </div>
-          </section>
-          ) : null}
-
-          {showAdvancedUi ? (
-          <section className="card sourceCard">
-            <div className="sectionKicker">Data Sources</div>
-            <h3 className="sectionTitleMain">Source health</h3>
-            <div className="small" style={{ marginTop: 4 }}>
-              Provider reliability and coverage for current analyst outputs.
-            </div>
-
-            <div className="sourceRows">
-              <div className="sourceRow">
-                <span className="small">Price feed</span>
-                <span className={dataSourceSummary.priceState === "ok" ? "pillStatus pillOk" : dataSourceSummary.priceState === "warn" ? "pillStatus pillWarn" : "pillStatus pillBad"}>
-                  {dataSourceSummary.priceLabel}
-                </span>
-              </div>
-              <div className="sourceRow">
-                <span className="small">Fundamentals/docs</span>
-                <span className={dataSourceSummary.factsState === "ok" ? "pillStatus pillOk" : dataSourceSummary.factsState === "warn" ? "pillStatus pillWarn" : "pillStatus pillBad"}>
-                  {dataSourceSummary.factsLabel}
-                </span>
-              </div>
-            </div>
-
-            <div className="sourceMetrics">
-              <div className="small">Price coverage</div>
-              <div className="mono">{fmtNum(dataSourceSummary.priceCoverage * 100, 0)}%</div>
-              <div className="small">Target coverage</div>
-              <div className="mono">{fmtNum(dataSourceSummary.targetCoverage * 100, 0)}%</div>
-              <div className="small">Latest price tick</div>
-              <div className="mono">
-                {dataSourceSummary.freshHours == null ? "—" : `${fmtNum(dataSourceSummary.freshHours, 1)}h ago`}
-              </div>
-            </div>
-
-            <div className="small" style={{ marginTop: 8 }}>Market data providers</div>
-            <div className="row" style={{ marginTop: 6, gap: 6, flexWrap: "wrap" }}>
-              {dataSourceSummary.marketProviders.length ? dataSourceSummary.marketProviders.map((s) => (
-                <span key={s.name} className="pillStatus">{s.name} {s.count}</span>
-              )) : <span className="pillStatus">—</span>}
-            </div>
-
-            <div className="small" style={{ marginTop: 10 }}>Filings &amp; fundamentals sources</div>
-            <div className="row" style={{ marginTop: 6, gap: 6, flexWrap: "wrap" }}>
-              {dataSourceSummary.fundamentalSources.length ? dataSourceSummary.fundamentalSources.map((s) => (
-                <span key={s.name} className="pillStatus">{s.name} {s.count}</span>
-              )) : <span className="pillStatus">—</span>}
-            </div>
-
-            <div className="small" style={{ marginTop: 10 }}>
-              Fallback chain: <span className="mono">{dataSourceSummary.fallbackChain}</span>
-            </div>
-          </section>
-          ) : null}
+          </div>
+        </div>
+        {advisorErr ? <div className="small" style={{ marginTop: 8, color: "#a1351d" }}>{advisorErr}</div> : null}
+      </section>
         </aside>
-
         <div
           className="studioDivider"
           role="separator"
@@ -2540,110 +2228,189 @@ export default function Page() {
             setIsResizingPanels(true);
           }}
         />
-
         <main className="mainStage">
-          <section className="card">
-            <div className="sectionKicker">Start Here</div>
-            <h3 className="sectionTitleMain">A simple 3-step path</h3>
-            <div className="small" style={{ marginTop: 4 }}>
-              If you are new to investing, follow these steps in order.
+
+      <div className="useCaseTabs">
+        <button className={`useCaseTabButton ${useCaseTab === "start" ? "useCaseTabButtonActive" : ""}`} onClick={() => setUseCaseTab("start")}>
+          Start Here
+        </button>
+        <button className={`useCaseTabButton ${useCaseTab === "ideas" ? "useCaseTabButtonActive" : ""}`} onClick={() => setUseCaseTab("ideas")}>
+          Ideas
+        </button>
+        <button className={`useCaseTabButton ${useCaseTab === "plan" ? "useCaseTabButtonActive" : ""}`} onClick={() => setUseCaseTab("plan")}>
+          Plan
+        </button>
+        <button className={`useCaseTabButton ${useCaseTab === "advanced" ? "useCaseTabButtonActive" : ""}`} onClick={() => setUseCaseTab("advanced")}>
+          Advanced
+        </button>
+      </div>
+
+      {useCaseTab === "start" ? (
+        <section className="card">
+          <div className="rowBetween">
+            <div>
+              <div className="sectionKicker">Guided Flow</div>
+              <h3 className="sectionTitleMain">Do one step at a time</h3>
             </div>
-            <div className="actionGrid" style={{ marginTop: 12 }}>
-              <article className="actionCard">
-                <div className="rowBetween">
-                  <div className="ideaSymbol">
-                    <span>1</span>
-                    <span className="ideaName">Set your plan</span>
+            <div className="row" style={{ gap: 6 }}>
+              {[1, 2, 3].map((n) => (
+                <button
+                  key={`start-step-${n}`}
+                  type="button"
+                  className={`stepChip ${startStep === n ? "stepChipActive" : ""} ${n === 1 && planReady ? "stepChipDone" : ""} ${n === 2 && recommendationsReady ? "stepChipDone" : ""} ${n === 3 && feedbackReady ? "stepChipDone" : ""}`}
+                  onClick={() => setStartStep(n as 1 | 2 | 3)}
+                >
+                  {n}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="startFlowBody">
+            {startStep === 1 ? (
+              <div className="paramBlock">
+                <div className="paramBlockTitle">Step 1: Save your plan</div>
+                <div className="small" style={{ marginTop: 6 }}>
+                  Set your objective and risk comfort. This becomes the baseline for all recommendations.
+                </div>
+                <div style={{ marginTop: 10 }}>
+                  <label className="small">Goal</label>
+                  <input
+                    className="input"
+                    value={ipsObjective}
+                    onChange={(e) => setIpsObjective(e.target.value)}
+                    placeholder="Grow steadily over time with controlled risk"
+                  />
+                </div>
+                <div className="row" style={{ marginTop: 8, gap: 8 }}>
+                  <div style={{ flex: 1 }}>
+                    <label className="small">Risk profile</label>
+                    <select className="input" value={ipsRiskProfile} onChange={(e) => setIpsRiskProfile(e.target.value)}>
+                      <option value="conservative">Conservative</option>
+                      <option value="moderate">Moderate</option>
+                      <option value="aggressive">Aggressive</option>
+                    </select>
                   </div>
-                  <span className={planReady ? "pillStatus pillOk" : "pillStatus pillWarn"}>
-                    {planReady ? "Done" : "Start"}
-                  </span>
+                  <div style={{ width: 140 }}>
+                    <label className="small">Horizon (years)</label>
+                    <input
+                      className="input"
+                      type="number"
+                      min={1}
+                      max={40}
+                      value={ipsHorizonYears}
+                      onChange={(e) => setIpsHorizonYears(Math.max(1, Math.min(40, Number(e.target.value) || 1)))}
+                    />
+                  </div>
                 </div>
-                <div className="small" style={{ marginTop: 8 }}>
-                  Tell us your goal, risk comfort, and limits.
-                </div>
-                <div className="row" style={{ marginTop: 10 }}>
-                  <button
-                    className="btn"
-                    onClick={() => onboardingSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })}
-                  >
-                    Go to plan
+                <div className="row" style={{ marginTop: 12 }}>
+                  <button className="btn btnPrimary" onClick={saveUserStrategy} disabled={strategySaving || strategyRunBusy}>
+                    {strategySaving ? "Saving..." : planReady ? "Update plan" : "Save plan"}
                   </button>
                 </div>
-              </article>
+                {strategyErr ? <div className="small" style={{ marginTop: 8, color: "#a1351d" }}>{strategyErr}</div> : null}
+              </div>
+            ) : null}
 
-              <article className="actionCard">
-                <div className="rowBetween">
-                  <div className="ideaSymbol">
-                    <span>2</span>
-                    <span className="ideaName">Create stock ideas</span>
-                  </div>
-                  <span className={recommendationsReady ? "pillStatus pillOk" : "pillStatus pillWarn"}>
-                    {recommendationsReady ? "Done" : "Run"}
-                  </span>
+            {startStep === 2 ? (
+              <div className="paramBlock">
+                <div className="paramBlockTitle">Step 2: Generate ideas</div>
+                <div className="small" style={{ marginTop: 6 }}>
+                  Run the recommendation engine using your saved plan.
                 </div>
-                <div className="small" style={{ marginTop: 8 }}>
-                  Run the personalized pipeline to get ideas matched to your plan.
+                <div className="inlineSignalRow" style={{ marginTop: 10 }}>
+                  <SignalChip tone={upToDate ? "ok" : "warn"} icon="sync" label={upToDate ? "Settings synced" : "Settings changed"} />
+                  <SignalChip tone={screenerOk ? "ok" : "warn"} icon="universe" label={screenerOk ? "Universe ready" : "Universe missing"} />
+                  <SignalChip tone={analystOk ? "ok" : "warn"} icon="advice" label={analystOk ? "Advice ready" : "Advice pending"} />
                 </div>
-                <div className="row" style={{ marginTop: 10 }}>
+                <div className="row" style={{ marginTop: 12, gap: 8 }}>
                   <button className="btn btnPrimary" onClick={runUserRecommendationFactory} disabled={strategyRunBusy}>
-                    {strategyRunBusy ? "Running..." : "Run now"}
+                    {strategyRunBusy ? "Running..." : "Generate ideas"}
+                  </button>
+                  <button className="btn" onClick={() => refreshUserRecommendations(workspaceRegion)} disabled={uRecLoading || strategyRunBusy}>
+                    Refresh results
                   </button>
                 </div>
-              </article>
+                {uRecErr ? <div className="small" style={{ marginTop: 8, color: "#a1351d" }}>{uRecErr}</div> : null}
+              </div>
+            ) : null}
 
-              <article className="actionCard">
-                <div className="rowBetween">
-                  <div className="ideaSymbol">
-                    <span>3</span>
-                    <span className="ideaName">Review and respond</span>
+            {startStep === 3 ? (
+              <div className="paramBlock">
+                <div className="paramBlockTitle">Step 3: Review one idea</div>
+                {!leadRecommendation ? (
+                  <div className="small" style={{ marginTop: 8 }}>
+                    No recommendation yet. Run Step 2 first.
                   </div>
-                  <span className={feedbackReady ? "pillStatus pillOk" : "pillStatus pillWarn"}>
-                    {feedbackReady ? "Done" : "Next"}
-                  </span>
-                </div>
-                <div className="small" style={{ marginTop: 8 }}>
-                  Read each idea, check sources, and tell us if you agree.
-                </div>
-                <div className="row" style={{ marginTop: 10 }}>
-                  <button
-                    className="btn"
-                    onClick={() => recommendationsSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })}
-                  >
-                    Go to ideas
-                  </button>
-                </div>
-              </article>
-            </div>
-          </section>
+                ) : (
+                  <>
+                    <div className="rowBetween" style={{ marginTop: 8 }}>
+                      <div className="ideaSymbol">
+                        <span>{String(leadRecommendation.symbol || "").toUpperCase()}</span>
+                        <span className="ideaName">{plainActionLabel(String(leadRecommendation.action || "HOLD"))}</span>
+                      </div>
+                      <span className="pillStatus">Confidence {fmtPct(leadRecommendation.confidence, 0)}</span>
+                    </div>
+                    <div className="small" style={{ marginTop: 8 }}>
+                      {leadRecommendation.why_now || "No timing rationale yet."}
+                    </div>
+                    <div className="row" style={{ marginTop: 10, gap: 8 }}>
+                      <button
+                        className="btn btnPrimary"
+                        onClick={() => sendRecFeedback(leadRecommendation, "agree")}
+                        disabled={!!feedbackBusyByRec[String(leadRecommendation.recommendation_id || leadRecommendation.symbol || "")]}
+                      >
+                        Agree
+                      </button>
+                      <button
+                        className="btn"
+                        onClick={() => sendRecFeedback(leadRecommendation, "disagree")}
+                        disabled={!!feedbackBusyByRec[String(leadRecommendation.recommendation_id || leadRecommendation.symbol || "")]}
+                      >
+                        Disagree
+                      </button>
+                      <button className="btn" onClick={() => setUseCaseTab("ideas")}>Open all ideas</button>
+                    </div>
+                  </>
+                )}
+              </div>
+            ) : null}
+          </div>
 
-          <section className="card">
+          <div className="rowBetween" style={{ marginTop: 10 }}>
+            <button className="btn" disabled={startStep === 1} onClick={() => setStartStep((s) => (s > 1 ? ((s - 1) as 1 | 2 | 3) : s))}>
+              Back
+            </button>
+            <button className="btn" disabled={startStep === 3} onClick={() => setStartStep((s) => (s < 3 ? ((s + 1) as 1 | 2 | 3) : s))}>
+              Next
+            </button>
+          </div>
+        </section>
+      ) : null}
+
+      {useCaseTab === "ideas" ? (
+        <>
+          <section ref={recommendationsSectionRef} className="card">
             <div className="rowBetween">
               <div>
-                <div className="sectionKicker">Step 2</div>
-                <h3 className="sectionTitleMain">Stock ideas matched to your investment plan</h3>
-                <div className="small" style={{ marginTop: 4 }}>
-                  Each idea includes sources, confidence, data freshness, what could go wrong, and what to watch next.
-                </div>
-                <div className="small" style={{ marginTop: 4 }}>
-                  Guide: Buy = add, Hold = keep, Sell = reduce.
-                </div>
+                <div className="sectionKicker">Ideas</div>
+                <h3 className="sectionTitleMain">
+                  {isSimpleMode ? "Stock ideas that match your plan" : "Personalized recommendation set"}
+                </h3>
               </div>
               <div className="row" style={{ gap: 8 }}>
-                <button
-                  className="btn"
-                  onClick={() => refreshUserRecommendations(workspaceRegion)}
-                  disabled={uRecLoading || strategyRunBusy}
-                >
+                <button className="btn" onClick={() => refreshUserRecommendations(workspaceRegion)} disabled={uRecLoading || strategyRunBusy}>
                   Refresh
                 </button>
                 <button className="btn btnPrimary" onClick={runUserRecommendationFactory} disabled={strategyRunBusy}>
-                  {strategyRunBusy ? "Running..." : "Create ideas"}
+                  {strategyRunBusy ? "Running..." : "Generate ideas"}
                 </button>
               </div>
             </div>
-            <div className="small mono" style={{ marginTop: 8 }}>
-              Latest run ID: {uRecRunId || "—"}
+            <div className="inlineSignalRow" style={{ marginTop: 8 }}>
+              <SignalChip tone={screenerOk ? "ok" : "warn"} icon="universe" label={screenerOk ? "Universe ready" : "Universe missing"} />
+              <SignalChip tone={analystOk ? "ok" : "warn"} icon="advice" label={analystOk ? "Advice ready" : "Advice pending"} />
+              <SignalChip tone={aMeta?.run_ts ? "ok" : "warn"} icon="time" label={aMeta?.run_ts ? fmtTs(aMeta.run_ts) : "No recent run"} />
             </div>
             {uRecErr ? <div className="small" style={{ marginTop: 8, color: "#a1351d" }}>{uRecErr}</div> : null}
             {feedbackErr ? <div className="small" style={{ marginTop: 8, color: "#a1351d" }}>{feedbackErr}</div> : null}
@@ -2672,6 +2439,8 @@ export default function Page() {
                 const selectedTags = feedbackTagsByRec[recId] || [];
                 const busy = !!feedbackBusyByRec[recId];
                 const fitReasons = Array.isArray(cand?.fit_reasons_json) ? cand?.fit_reasons_json : [];
+                const freshnessText = isSimpleMode ? simpleFreshnessLabel(fresh.label) : fresh.label;
+                const qualityText = isSimpleMode ? simpleQualityLabel(qual.label) : qual.label;
                 return (
                   <article key={recId} className="actionCard">
                     <div className="rowBetween">
@@ -2683,39 +2452,51 @@ export default function Page() {
                     </div>
 
                     <div className="row" style={{ marginTop: 8, gap: 8, flexWrap: "wrap" }}>
-                      <span className="pillStatus">Confidence {fmtPct(rec.confidence, 0)}</span>
-                      <span className="pillStatus">Suggested amount {fmtPct(rec.position_size_pct, 1)}</span>
-                      <span className={fresh.cls}>{fresh.label}</span>
-                      <span className={qual.cls}>{qual.label}</span>
+                      <span className="pillStatus">
+                        {isSimpleMode ? "How sure" : "Confidence"} {fmtPct(rec.confidence, 0)}
+                      </span>
+                      <span className="pillStatus">
+                        {isSimpleMode ? "Starting amount" : "Suggested amount"} {fmtPct(rec.position_size_pct, 1)}
+                      </span>
+                      <span className={fresh.cls}>{freshnessText}</span>
+                      <span className={qual.cls}>{qualityText}</span>
+                      {!isSimpleMode ? <span className="pillStatus">Fit score {fmtNum(cand?.fit_score ?? null, 1)}</span> : null}
                     </div>
+                    {isSimpleMode ? (
+                      <div className="small" style={{ marginTop: 6 }}>
+                        <strong>What this means:</strong> {simpleActionMeaning(action)}
+                      </div>
+                    ) : null}
 
                     <div className="small" style={{ marginTop: 10 }}>
-                      <strong>Why this matches your goal:</strong>{" "}
+                      <strong>{isSimpleMode ? "Why this may fit you:" : "Why this matches your goal:"}</strong>{" "}
                       {fitReasons.length
                         ? fitReasons.map((r) => humanizeReasonTag(String(r))).join(" · ")
                         : (strategy?.ips_json as any)?.investment_policy_statement?.objective || ipsObjective}
                     </div>
                     <div className="small" style={{ marginTop: 6 }}>
-                      <strong>Why now:</strong> {rec.why_now || "—"}
+                      <strong>{isSimpleMode ? "Why now:" : "Timing rationale:"}</strong> {rec.why_now || "—"}
                     </div>
+                    {!isSimpleMode ? (
+                      <>
+                        <div className="small" style={{ marginTop: 6 }}>
+                          <strong>Business environment:</strong>{" "}
+                          {(rec.industry_context_json as any)?.summary || (rec.industry_context_json as any)?.stance || "—"}
+                        </div>
+                        <div className="small" style={{ marginTop: 6 }}>
+                          <strong>Leadership quality:</strong>{" "}
+                          {(rec.management_context_json as any)?.capital_allocation_notes ||
+                            (rec.management_context_json as any)?.management_score ||
+                            "—"}
+                        </div>
+                      </>
+                    ) : null}
                     <div className="small" style={{ marginTop: 6 }}>
-                      <strong>Business environment:</strong>{" "}
-                      {(rec.industry_context_json as any)?.summary ||
-                        (rec.industry_context_json as any)?.stance ||
-                        "—"}
-                    </div>
-                    <div className="small" style={{ marginTop: 6 }}>
-                      <strong>Leadership quality:</strong>{" "}
-                      {(rec.management_context_json as any)?.capital_allocation_notes ||
-                        (rec.management_context_json as any)?.management_score ||
-                        "—"}
-                    </div>
-                    <div className="small" style={{ marginTop: 6 }}>
-                      <strong>Main risks:</strong>{" "}
+                      <strong>{isSimpleMode ? "Biggest risk:" : "Main risks:"}</strong>{" "}
                       {keyRisks.length ? keyRisks.slice(0, 4).map((r) => String(r)).join(" · ") : "—"}
                     </div>
                     <div className="small" style={{ marginTop: 6 }}>
-                      <strong>What could prove this wrong:</strong>{" "}
+                      <strong>{isSimpleMode ? "What would change our mind:" : "What could prove this wrong:"}</strong>{" "}
                       {falsifiers.length
                         ? falsifiers
                             .slice(0, 3)
@@ -2724,7 +2505,7 @@ export default function Page() {
                         : "—"}
                     </div>
                     <div className="small" style={{ marginTop: 6 }}>
-                      <strong>What to watch next:</strong>{" "}
+                      <strong>{isSimpleMode ? "What to watch next:" : "Monitoring triggers:"}</strong>{" "}
                       {triggers.length
                         ? triggers
                             .slice(0, 3)
@@ -2732,15 +2513,15 @@ export default function Page() {
                             .join(" · ")
                         : "—"}
                     </div>
-
                     <div className="small" style={{ marginTop: 8 }}>
-                      <strong>Sources:</strong> {evidence.length || 0} references
+                      <strong>{isSimpleMode ? "Sources checked:" : "Evidence references:"}</strong>{" "}
+                      {isSimpleMode ? `${evidence.length || 0} sources` : evidence.length || 0}
                     </div>
                     <div className="row" style={{ marginTop: 6, gap: 6, flexWrap: "wrap" }}>
                       {evidence.length
                         ? evidence.slice(0, 4).map((ref: any, idx: number) => (
                             <span key={`${recId}-ref-${idx}`} className="tag">
-                              {renderEvidenceRef(ref)}
+                              {isSimpleMode ? `Source ${idx + 1}` : renderEvidenceRef(ref)}
                             </span>
                           ))
                         : <span className="tag">No linked sources</span>}
@@ -2748,51 +2529,54 @@ export default function Page() {
 
                     <div className="feedbackPanel">
                       <div className="small" style={{ marginBottom: 6 }}>
-                        <strong>Do you agree with this idea?</strong> Share your view and tell us why.
+                        <strong>{isSimpleMode ? "Do you agree with this idea?" : "Feedback loop"}</strong>{" "}
+                        {isSimpleMode ? "Share your view so Onyx can improve future recommendations." : "Tag your reasons so the recommender can recalibrate."}
                       </div>
-                      <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
-                        {FEEDBACK_REASON_TAGS.map((tag) => {
-                          const active = selectedTags.includes(tag);
-                          return (
-                            <button
-                              key={`${recId}-tag-${tag}`}
-                              className={`pillStatus ${active ? "pillOk" : ""}`}
-                              style={{ cursor: "pointer" }}
-                              onClick={() =>
-                                setFeedbackTagsByRec((prev) => {
-                                  const curr = prev[recId] || [];
-                                  const next = curr.includes(tag) ? curr.filter((t) => t !== tag) : [...curr, tag];
-                                  return { ...prev, [recId]: next };
-                                })
-                              }
-                              type="button"
-                            >
-                              {humanizeReasonTag(tag)}
-                            </button>
-                          );
-                        })}
-                      </div>
+                      {!isSimpleMode ? (
+                        <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+                          {FEEDBACK_REASON_TAGS.map((tag) => {
+                            const active = selectedTags.includes(tag);
+                            return (
+                              <button
+                                key={`${recId}-tag-${tag}`}
+                                className={`pillStatus ${active ? "pillOk" : ""}`}
+                                style={{ cursor: "pointer" }}
+                                onClick={() =>
+                                  setFeedbackTagsByRec((prev) => {
+                                    const curr = prev[recId] || [];
+                                    const next = curr.includes(tag) ? curr.filter((t) => t !== tag) : [...curr, tag];
+                                    return { ...prev, [recId]: next };
+                                  })
+                                }
+                                type="button"
+                              >
+                                {humanizeReasonTag(tag)}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      ) : null}
                       <input
                         className="input"
                         style={{ marginTop: 8 }}
-                        placeholder="Optional note"
+                        placeholder={isSimpleMode ? "Optional note in plain words" : "Optional analyst note"}
                         value={feedbackNoteByRec[recId] || ""}
                         onChange={(e) => setFeedbackNoteByRec((prev) => ({ ...prev, [recId]: e.target.value }))}
                       />
                       <div className="row" style={{ marginTop: 8, gap: 8 }}>
                         <button className="btn btnPrimary" disabled={busy} onClick={() => sendRecFeedback(rec, "agree")}>
-                          {busy ? "Saving..." : "I agree"}
+                          {busy ? "Saving..." : isSimpleMode ? "Agree" : "I agree"}
                         </button>
                         <button className="btn" disabled={busy} onClick={() => sendRecFeedback(rec, "disagree")}>
-                          I disagree
+                          {isSimpleMode ? "Disagree" : "I disagree"}
                         </button>
                         <button className="btn" disabled={busy} onClick={() => sendRecFeedback(rec, "not_sure")}>
-                          I am not sure
+                          {isSimpleMode ? "Not sure" : "I am not sure"}
                         </button>
                       </div>
                       {existingFeedback ? (
                         <div className="small mono" style={{ marginTop: 6 }}>
-                          Last feedback: {existingFeedback.verdict} @ {fmtTs(existingFeedback.created_at || null)}
+                          {isSimpleMode ? "You last responded" : "Last feedback"}: {existingFeedback.verdict} @ {fmtTs(existingFeedback.created_at || null)}
                         </div>
                       ) : null}
                     </div>
@@ -2802,230 +2586,184 @@ export default function Page() {
             </div>
             {!personalizedRecommendations.length && !uRecLoading ? (
               <div className="small" style={{ marginTop: 10 }}>
-                No stock ideas yet. Save your plan, then click "Create ideas".
+                {isSimpleMode
+                  ? 'No ideas yet. Save your plan, then click "Generate ideas".'
+                  : "No recommendation rows yet. Save strategy and run the personalization pipeline."}
               </div>
             ) : null}
           </section>
 
           <section className="card">
-            <div className="sectionKicker">Step 3</div>
-            <h3 className="sectionTitleMain">Why some stocks were not chosen</h3>
-            <div className="small" style={{ marginTop: 4 }}>
-              These were considered, but ranked lower after risk, fit, and evidence checks.
-            </div>
-            <div className="ledgerWrap" style={{ marginTop: 10 }}>
-              <table className="table ledgerTable">
-                <thead>
-                  <tr>
-                    <th>Symbol</th>
-                    <th>Fit score</th>
-                    <th>Why not selected</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {whyNotSelectedRows.map((row) => (
-                    <tr key={`why-not-${row.symbol}`}>
-                      <td style={{ fontWeight: 700 }}>{row.symbol}</td>
-                      <td>{fmtNum(row.fit_score, 1)}</td>
-                      <td>
-                        {Array.isArray(row.excluded_reasons_json) && row.excluded_reasons_json.length
-                          ? row.excluded_reasons_json.map((r) => humanizeReasonTag(String(r))).join(" · ")
-                          : "Other choices scored higher for your plan and safety checks."}
-                      </td>
-                    </tr>
-                  ))}
-                  {!whyNotSelectedRows.length ? (
-                    <tr>
-                      <td colSpan={3} className="small" style={{ padding: 14 }}>
-                        No exclusions available yet.
-                      </td>
-                    </tr>
-                  ) : null}
-                </tbody>
-              </table>
-            </div>
-          </section>
-
-          {showAdvancedUi ? (
-          <section className="card">
-            <div className="rowBetween">
-              <div>
-                <div className="sectionKicker">Ideas</div>
-                <h3 className="sectionTitleMain">Best current ideas</h3>
-                <div className="small" style={{ marginTop: 4 }}>
-                  Ranked by stock quality first, price attractiveness second (consumer quality-gated).
-                </div>
+            <div className="sectionKicker">Why Not Selected</div>
+            <h3 className="sectionTitleMain">{isSimpleMode ? "What was skipped for now" : "Why some stocks were not chosen"}</h3>
+            {isSimpleMode ? (
+              <div className="sourceRows" style={{ marginTop: 10 }}>
+                {whyNotSelectedRows.slice(0, 6).map((row) => (
+                  <div key={`why-not-simple-${row.symbol}`} className="sourceRow">
+                    <span className="mono">{row.symbol}</span>
+                    <span className="small" style={{ textAlign: "right" }}>
+                      {Array.isArray(row.excluded_reasons_json) && row.excluded_reasons_json.length
+                        ? humanizeReasonTag(String(row.excluded_reasons_json[0]))
+                        : "Lower fit score for your current plan"}
+                    </span>
+                  </div>
+                ))}
+                {!whyNotSelectedRows.length ? <div className="small">No exclusions available yet.</div> : null}
               </div>
-              <button className="btn" onClick={() => refreshIdeas(workspaceRegion)} disabled={ideasLoading}>
-                Refresh Ideas
+            ) : (
+              <div className="ledgerWrap" style={{ marginTop: 10 }}>
+                <table className="table ledgerTable">
+                  <thead>
+                    <tr>
+                      <th>Symbol</th>
+                      <th>Fit score</th>
+                      <th>Why not selected</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {whyNotSelectedRows.map((row) => (
+                      <tr key={`why-not-${row.symbol}`}>
+                        <td style={{ fontWeight: 700 }}>{row.symbol}</td>
+                        <td>{fmtNum(row.fit_score, 1)}</td>
+                        <td>
+                          {Array.isArray(row.excluded_reasons_json) && row.excluded_reasons_json.length
+                            ? row.excluded_reasons_json.map((r) => humanizeReasonTag(String(r))).join(" · ")
+                            : "Other choices scored higher for your plan and safety checks."}
+                        </td>
+                      </tr>
+                    ))}
+                    {!whyNotSelectedRows.length ? (
+                      <tr>
+                        <td colSpan={3} className="small" style={{ padding: 14 }}>
+                          No exclusions available yet.
+                        </td>
+                      </tr>
+                    ) : null}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        </>
+      ) : null}
+
+      {useCaseTab === "plan" ? (
+        <section ref={onboardingSectionRef} className="card">
+          <div className="sectionKicker">Plan</div>
+          <h3 className="sectionTitleMain">Investment plan and limits</h3>
+          <div className="inlineSignalRow" style={{ marginTop: 10 }}>
+            <SignalChip tone={upToDate ? "ok" : "warn"} icon="sync" label={upToDate ? "Settings synced" : "Settings changed"} />
+            <select
+              className="input inlineRegionSelect"
+              value={workspaceRegion}
+              onChange={(e) => {
+                const nextRegion = e.target.value;
+                setRegionTouched(true);
+                setWorkspaceRegion(nextRegion);
+                setCfg((prev) => (prev ? { ...prev, region: nextRegion } : prev));
+              }}
+            >
+              <option value="us">US</option>
+              <option value="india">India</option>
+            </select>
+          </div>
+          <div className="paramBlock">
+            <div className="paramBlockTitle">Goal and risk</div>
+            <div style={{ marginTop: 8 }}>
+              <label className="small">Goal</label>
+              <input className="input" value={ipsObjective} onChange={(e) => setIpsObjective(e.target.value)} />
+            </div>
+            <div className="row" style={{ marginTop: 8, gap: 8 }}>
+              <div style={{ flex: 1 }}>
+                <label className="small">Risk profile</label>
+                <select className="input" value={ipsRiskProfile} onChange={(e) => setIpsRiskProfile(e.target.value)}>
+                  <option value="conservative">Conservative</option>
+                  <option value="moderate">Moderate</option>
+                  <option value="aggressive">Aggressive</option>
+                </select>
+              </div>
+              <div style={{ width: 140 }}>
+                <label className="small">Horizon</label>
+                <input
+                  className="input"
+                  type="number"
+                  min={1}
+                  max={40}
+                  value={ipsHorizonYears}
+                  onChange={(e) => setIpsHorizonYears(Math.max(1, Math.min(40, Number(e.target.value) || 1)))}
+                />
+              </div>
+            </div>
+          </div>
+          <div className="paramBlock">
+            <div className="paramBlockTitle">Portfolio limits</div>
+            {numInput("Max amount in one stock", ipsMaxPosition, (v) => setIpsMaxPosition(Math.max(0.01, Math.min(0.4, v))), 0.01, false)}
+            {numInput("Max amount in one sector", ipsMaxSectorWeight, (v) => setIpsMaxSectorWeight(Math.max(0.05, Math.min(0.6, v))), 0.01, false)}
+            {numInput("Max monthly trading", ipsMaxTurnoverMonthly, (v) => setIpsMaxTurnoverMonthly(Math.max(0.01, Math.min(1, v))), 0.01, false)}
+            {numInput("Minimum number of stocks", ipsMinHoldings, (v) => setIpsMinHoldings(Math.max(5, Math.min(80, Math.round(v)))), 1, false)}
+            <div className="row" style={{ marginTop: 10, gap: 8 }}>
+              <button className="btn" onClick={() => refreshUserStrategy(workspaceRegion)} disabled={strategySaving || strategyRunBusy}>
+                Reload
+              </button>
+              <button className="btn btnPrimary" onClick={saveUserStrategy} disabled={strategySaving || strategyRunBusy}>
+                {strategySaving ? "Saving..." : "Save plan"}
               </button>
             </div>
-            {ideasErr ? <div className="small ideasNotice">{ideasErr}</div> : null}
-            {analystDelta.length ? (
-              <div className="small" style={{ marginTop: 10 }}>
-                <strong>What changed:</strong>{" "}
-                {analystDelta.slice(0, 5).map((c, i) => (
-                  <span key={`${c.symbol}-${i}`} style={{ marginRight: 10 }}>
-                    {c.symbol} {c.type === "moved" ? `(${c.prev_rank}→${c.rank})` : c.type}
-                  </span>
-                ))}
-              </div>
-            ) : null}
-            <div className="actionGrid">
-              {bestIdeaCards.slice(0, TOP_IDEA_COUNT).map((idea) => {
-                const action = recommendationBadge({
-                  view: idea.view,
-                  upsidePct: idea.upside_pct ?? null,
-                  targetAvailable: idea.target_range?.available ?? null,
-                });
-                const quality = viewBadge(idea.view as AnalystView);
-                const valuation = valuationBadge({
-                  upsidePct: idea.upside_pct ?? null,
-                  targetAvailable: idea.target_range?.available ?? null,
-                });
-                const linked = analystRowBySymbol.get(String(idea.symbol || "").toUpperCase());
-                const linkedChecklist = (linked as any)?.checklist_json || {};
-                const linkedConfidence = (linked as any)?.confidence || {};
-                const linkedScenario = (linked as any)?.scenario || {};
-                const linkedChanged = (linked as any)?.what_changed || null;
-                const linkedDQ = (linked as any)?.data_quality_v1 || null;
-                const scores = extractScores(linkedChecklist);
-                const overallBand = scoreBand(scores.composite);
-                const riskBand = riskProfile(scores.risk);
-                const relPct = percentileOf(scores.composite, shortlistCompositeSeries);
-                return (
-                  <article key={idea.symbol} className="actionCard" onDoubleClick={() => openResearch(idea.symbol)}>
-                    <div className="rowBetween">
-                      <div className="ideaSymbol">
-                        <span>{idea.symbol}</span>
-                        <span className="ideaName">{idea.name || ""}</span>
-                      </div>
-                      <span className={action.cls}>{action.label}</span>
-                    </div>
-                    <div className="row" style={{ marginTop: 8, gap: 8, flexWrap: "wrap" }}>
-                      <span className={quality.cls}>Stock Quality: {quality.label}</span>
-                      <span className={valuation.cls}>{valuation.label}</span>
-                    </div>
-                    <div className="actionNumbers">
-                      <div>
-                        <div className="metricLabel">Price</div>
-                        <div className="metricValue">{idea.price_snapshot?.price != null ? fmtNum(idea.price_snapshot.price, 2) : "-"}</div>
-                      </div>
-                      <div>
-                        <div className="metricLabel">Target</div>
-                        <div className="metricValue">{idea.target_range?.available ? fmtNum(idea.target_range.target_base, 2) : "-"}</div>
-                      </div>
-                      <div>
-                        <div className="metricLabel">Upside</div>
-                        <div className="metricValue">{fmtPct(idea.upside_pct, 1)}</div>
-                      </div>
-                    </div>
-                    <div className="small clamp2" style={{ marginTop: 10 }}>
-                      {insightFirstText(idea.why_now || (idea as any).summary || "-", 2)}
-                    </div>
-                    <div className="small" style={{ marginTop: 8, opacity: 0.9 }}>
-                      <strong>What changed:</strong> {whatChangedSummary(linkedChanged)}
-                    </div>
-                    <div className="small" style={{ marginTop: 4, opacity: 0.9 }}>
-                      <strong>Confidence:</strong> {confidenceGradeText(linkedConfidence?.grade)}
-                      {Number.isFinite(Number(linkedConfidence?.target)) ? ` · Target ${Math.round(Number(linkedConfidence.target) * 100)}%` : ""}
-                      {linkedScenario?.available
-                        ? ` · Scenarios ${fmtNum(linkedScenario?.bear, 0)} / ${fmtNum(linkedScenario?.base, 0)} / ${fmtNum(linkedScenario?.bull, 0)}`
-                        : ""}
-                    </div>
-                    <div className="small" style={{ marginTop: 4, opacity: 0.9 }}>
-                      {dataQualitySummary(linkedDQ)}
-                    </div>
-                    <div className="row" style={{ marginTop: 10, gap: 6, flexWrap: "wrap" }}>
-                      <span className={overallBand.cls}>Overall: {overallBand.label}</span>
-                      <span className={riskBand.cls}>Risk: {riskBand.label}</span>
-                      <span className="pillStatus">{percentileText(relPct)}</span>
-                    </div>
-                    <div className="small" style={{ marginTop: 8 }}>
-                      Quality {fmtNum(scores.quality, 0)} · Valuation {fmtNum(scores.valuation, 0)} · Risk {fmtNum(scores.risk, 0)}
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
-            {!bestIdeaCards.length && !ideasLoading ? <div className="small" style={{ marginTop: 8 }}>No ideas yet. Run analyst.</div> : null}
-            {ideasDisclosure ? <div className="disclosureText" style={{ marginTop: 10 }}>{ideasDisclosure}</div> : null}
-          </section>
-          ) : null}
+            {strategyErr ? <div className="small" style={{ marginTop: 8, color: "#a1351d" }}>{strategyErr}</div> : null}
+          </div>
+        </section>
+      ) : null}
 
-          {showAdvancedUi ? (
+      {useCaseTab === "advanced" ? (
+        <>
           <section className="card">
             <div className="rowBetween">
               <div>
-                <div className="sectionKicker">Decision Ledger</div>
-                <h3 className="sectionTitleMain">Other shortlisted ideas to consider</h3>
-                <div className="small" style={{ marginTop: 4 }}>
-                  Ranked by stock quality first, price attractiveness second.
+                <div className="sectionKicker">Advanced</div>
+                <h3 className="sectionTitleMain">Controls and diagnostics</h3>
+              </div>
+              <button className="btn" onClick={() => setShowAdvancedUi((prev) => !prev)}>
+                {showAdvancedUi ? "Hide advanced tools" : "Enable advanced tools"}
+              </button>
+            </div>
+            {!showAdvancedUi ? (
+              <div className="small" style={{ marginTop: 8 }}>
+                Enable advanced mode to edit screener and analyst controls.
+              </div>
+            ) : null}
+          </section>
+
+          {showAdvancedUi ? (
+            <section className="card sourceCard">
+              <div className="sectionKicker">Data Sources</div>
+              <h3 className="sectionTitleMain">Source health</h3>
+              <div className="sourceRows">
+                <div className="sourceRow">
+                  <span className="small">Price feed</span>
+                  <span className={dataSourceSummary.priceState === "ok" ? "pillStatus pillOk" : dataSourceSummary.priceState === "warn" ? "pillStatus pillWarn" : "pillStatus pillBad"}>
+                    {dataSourceSummary.priceLabel}
+                  </span>
+                </div>
+                <div className="sourceRow">
+                  <span className="small">Fundamentals/docs</span>
+                  <span className={dataSourceSummary.factsState === "ok" ? "pillStatus pillOk" : dataSourceSummary.factsState === "warn" ? "pillStatus pillWarn" : "pillStatus pillBad"}>
+                    {dataSourceSummary.factsLabel}
+                  </span>
                 </div>
               </div>
-              <div className="row ledgerActions">
-                <button className="btn" onClick={() => refreshAnalyst(30, workspaceRegion)} disabled={aLoading}>
-                  Refresh
+              <div className="row" style={{ marginTop: 10, gap: 8 }}>
+                <button className="btn" onClick={onRunScreener} disabled={running}>
+                  {running ? "Running..." : "Run Screener"}
                 </button>
                 <button className="btn btnPrimary" onClick={onRunAnalystPipeline} disabled={aPipelineRunning}>
-                  {aPipelineRunning ? "Running Pipeline..." : "Run Pipeline"}
+                  {aPipelineRunning ? "Running..." : "Run Pipeline"}
                 </button>
               </div>
-            </div>
-
-            <div className="ledgerWrap">
-              <table className="table ledgerTable">
-                <thead>
-                  <tr>
-                    <th>Symbol</th>
-                    <th>Price Attractiveness</th>
-                    <th>Stock Quality</th>
-                    <th>Price</th>
-                    <th>Target</th>
-                    <th>Upside</th>
-                    <th>Overall</th>
-                    <th>Risk Profile</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {ledgerRows.map((r) => {
-                    const action = recommendationBadge({
-                      view: (r as any).view,
-                      upsidePct: (r as any).upside_pct ?? null,
-                      targetAvailable: (r as any).target_range?.available ?? null,
-                    });
-                    const quality = viewBadge(((r as any).view || "NEUTRAL") as AnalystView);
-                    const tr = (r as any).target_range;
-                    const checklist = (r as any).checklist_json || {};
-                    const scores = extractScores(checklist);
-                    const overallBand = scoreBand(scores.composite);
-                    const riskBand = riskProfile(scores.risk);
-                    return (
-                      <tr key={`${r.symbol}-${r.run_ts}`} style={{ cursor: "pointer" }} onDoubleClick={() => openResearch(r.symbol)}>
-                        <td style={{ fontWeight: 700 }}>{r.symbol}</td>
-                        <td><span className={action.cls}>{action.label}</span></td>
-                        <td><span className={quality.cls}>{quality.label}</span></td>
-                        <td>{(r as any).price_snapshot?.price != null ? fmtNum((r as any).price_snapshot.price, 2) : "-"}</td>
-                        <td>{tr?.available ? fmtNum(tr?.target_base, 2) : "-"}</td>
-                        <td>{fmtPct((r as any).upside_pct, 1)}</td>
-                        <td><span className={overallBand.cls}>{overallBand.label}</span></td>
-                        <td><span className={riskBand.cls}>{riskBand.label}</span></td>
-                      </tr>
-                    );
-                  })}
-                  {!ledgerRows.length ? (
-                    <tr>
-                      <td colSpan={8} className="small" style={{ padding: 14 }}>
-                        No additional ideas beyond the top cards.
-                      </td>
-                    </tr>
-                  ) : null}
-                </tbody>
-              </table>
-            </div>
-            {aErr ? <div className="small" style={{ marginTop: 8, color: "#a1351d" }}>{aErr}</div> : null}
-          </section>
+              {aErr ? <div className="small" style={{ marginTop: 8, color: "#a1351d" }}>{aErr}</div> : null}
+            </section>
           ) : null}
+        </>
+      ) : null}
         </main>
       </div>
 

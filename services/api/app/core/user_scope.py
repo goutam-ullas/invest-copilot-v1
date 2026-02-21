@@ -61,3 +61,26 @@ def get_request_user_id(
 
     # If strict login is disabled and no header fallback is allowed, use the service default scope.
     return normalize_user_id(settings.DEFAULT_USER_ID)
+
+
+def get_authenticated_user_id(
+    x_user_id: str | None = Header(default=None, alias="X-User-Id"),
+    authorization: str | None = Header(default=None, alias="Authorization"),
+) -> str:
+    """
+    Strict user identity resolution for user-scoped API endpoints.
+    Requires a valid Bearer token and never falls back to service/default scope.
+    """
+    auth_user_id = user_id_from_authorization(
+        authorization,
+        required=True,
+    )
+    normalized_auth = normalize_user_id(auth_user_id)
+    if x_user_id:
+        normalized_header = normalize_user_id(x_user_id)
+        if normalized_header != normalized_auth:
+            raise HTTPException(
+                status_code=403,
+                detail="X-User-Id does not match authenticated user",
+            )
+    return normalized_auth

@@ -142,6 +142,59 @@ function StageCard(props: {
   );
 }
 
+function Sparkline(props: {
+  title: string;
+  points: any[];
+  valueKey: string;
+  lineColor?: string;
+  suffix?: string;
+}) {
+  const rawValues = (props.points || []).map((p) => Number((p || {})[props.valueKey])).filter((v) => Number.isFinite(v));
+  const values = rawValues.length ? rawValues : [];
+  const width = 220;
+  const height = 56;
+  const pad = 6;
+  const min = values.length ? Math.min(...values) : 0;
+  const max = values.length ? Math.max(...values) : 0;
+  const span = max - min || 1;
+  const pts = values
+    .map((v, idx) => {
+      const x = pad + ((width - pad * 2) * idx) / Math.max(1, values.length - 1);
+      const y = height - pad - ((v - min) / span) * (height - pad * 2);
+      return `${x},${y}`;
+    })
+    .join(" ");
+  const latest = values.length ? values[values.length - 1] : null;
+  const latestLabel = latest == null ? "-" : `${latest.toFixed(1)}${props.suffix || ""}`;
+
+  return (
+    <div style={{ border: "1px solid #e4e4e7", borderRadius: 10, padding: 10 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+        <div style={{ fontSize: 12, fontWeight: 700, color: OPS_TEXT }}>{props.title}</div>
+        <div style={{ fontSize: 12, color: OPS_SUBTLE }}>{latestLabel}</div>
+      </div>
+      <div style={{ marginTop: 6 }}>
+        <svg width={width} height={height} role="img" aria-label={props.title}>
+          <rect x={0} y={0} width={width} height={height} fill="#fafafa" rx={8} ry={8} />
+          {pts ? (
+            <polyline
+              fill="none"
+              stroke={props.lineColor || "#2563eb"}
+              strokeWidth={2}
+              points={pts}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          ) : null}
+        </svg>
+      </div>
+      <div style={{ fontSize: 11, color: OPS_SUBTLE }}>
+        {values.length ? `${values.length} points · min ${min.toFixed(1)} · max ${max.toFixed(1)}` : "No trend points yet"}
+      </div>
+    </div>
+  );
+}
+
 export default function OpsPage() {
   const [summary, setSummary] = useState<any>(null);
   const [runs, setRuns] = useState<RunRow[]>([]);
@@ -475,6 +528,37 @@ export default function OpsPage() {
   const discoveryMeta = summary?.discovery_meta || {};
   const discoveryTs = discoveryMeta?.run_ts || screenerMeta?.universe_run_ts || screenerMeta?.discovery_run_ts || null;
   const pipeline = summary?.pipeline || {};
+  const factoryMetrics = summary?.factory_metrics || {};
+  const healthMetrics = factoryMetrics?.health || {};
+  const coverageMetrics = factoryMetrics?.coverage || {};
+  const qualityMetrics = factoryMetrics?.quality || {};
+  const evalMetrics = factoryMetrics?.evals || {};
+  const screeningCoverage = coverageMetrics?.screening || {};
+  const analysisCoverage = coverageMetrics?.analysis || {};
+  const availabilityMetrics = qualityMetrics?.availability || {};
+  const dqMetrics = qualityMetrics?.data_quality || {};
+  const trendMetrics = factoryMetrics?.trends || {};
+  const screeningTrend = trendMetrics?.screening_eligible_pct || [];
+  const readinessTrend = trendMetrics?.analysis_readiness_pct || [];
+  const evalTrendRec = trendMetrics?.eval_pass_rate?.recommendation || [];
+  const evalTrendCal = trendMetrics?.eval_pass_rate?.calibration || [];
+  const evalCards = [
+    { key: "rec_offline", label: "Recommendation (offline)", payload: evalMetrics?.recommendation_offline || null },
+    { key: "rec_shadow", label: "Recommendation (shadow)", payload: evalMetrics?.recommendation_shadow || null },
+    { key: "cal_offline", label: "Calibration (offline)", payload: evalMetrics?.calibration_offline || null },
+    { key: "cal_shadow", label: "Calibration (shadow)", payload: evalMetrics?.calibration_shadow || null },
+  ].filter((x) => x.payload);
+
+  function fmtPct(v: any, digits = 1) {
+    const n = Number(v);
+    if (!Number.isFinite(n)) return "-";
+    return `${n.toFixed(digits)}%`;
+  }
+  function fmtNum(v: any, digits = 2) {
+    const n = Number(v);
+    if (!Number.isFinite(n)) return "-";
+    return n.toFixed(digits);
+  }
 
   const stage = useMemo(() => {
     const discoveryReady = !!discoveryTs;
@@ -591,6 +675,132 @@ export default function OpsPage() {
         </div>
       ) : null}
       {opMsg ? <div style={{ marginTop: 12, color: "#1d4ed8" }}>{opMsg}</div> : null}
+
+      <section style={{ marginTop: 16, border: "1px solid #e4e4e7", borderRadius: 12, padding: 14, background: "#fff" }}>
+        <div style={{ fontSize: 16, fontWeight: 800, color: OPS_TEXT }}>Research Factory Metrics</div>
+        <div style={{ marginTop: 6, color: OPS_MUTED, fontSize: 13 }}>
+          Tenant-safe operational view for health, coverage, quality, and evaluation gates.
+        </div>
+        <div style={{ marginTop: 12, display: "grid", gridTemplateColumns: "repeat(2, minmax(320px, 1fr))", gap: 12 }}>
+          <div style={{ border: "1px solid #e4e4e7", borderRadius: 10, padding: 12 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+              <div style={{ fontSize: 14, fontWeight: 800 }}>Health &amp; Freshness</div>
+              <Pill
+                label={String(healthMetrics?.status || "unknown")}
+                tone={
+                  String(healthMetrics?.status || "").toLowerCase() === "healthy"
+                    ? "ok"
+                    : String(healthMetrics?.status || "").toLowerCase() === "degraded"
+                    ? "bad"
+                    : "warn"
+                }
+              />
+            </div>
+            <div style={{ marginTop: 8, fontSize: 12, lineHeight: 1.7, color: OPS_TEXT }}>
+              <div><strong>Validation:</strong> {healthMetrics?.production_validation_passed ? "pass" : "fail"} · blockers {healthMetrics?.validation_blockers ?? "-"}</div>
+              <div><strong>Recent failed runs:</strong> {healthMetrics?.recent_failed_runs ?? "-"}</div>
+              <div><strong>Phase-1 freshness:</strong> missing {healthMetrics?.phase1_source_freshness?.missing_sources ?? "-"}, stale {healthMetrics?.phase1_source_freshness?.stale_sources ?? "-"}, error {healthMetrics?.phase1_source_freshness?.errored_sources ?? "-"}</div>
+              <div><strong>Latest sources tracked:</strong> {healthMetrics?.sources_latest_count ?? "-"}</div>
+              <div><strong>Avg source freshness score:</strong> {fmtNum(healthMetrics?.source_freshness_score_avg)}</div>
+            </div>
+          </div>
+
+          <div style={{ border: "1px solid #e4e4e7", borderRadius: 10, padding: 12 }}>
+            <div style={{ fontSize: 14, fontWeight: 800 }}>Coverage Funnel</div>
+            <div style={{ marginTop: 8, fontSize: 12, lineHeight: 1.7, color: OPS_TEXT }}>
+              <div><strong>Screened:</strong> {screeningCoverage?.screened_total ?? "-"}</div>
+              <div><strong>Eligible:</strong> {screeningCoverage?.eligible_total ?? "-"} ({fmtPct(screeningCoverage?.eligible_pct)})</div>
+              <div><strong>Analysed:</strong> {analysisCoverage?.research_total ?? "-"}</div>
+              <div><strong>Ready:</strong> {analysisCoverage?.ready_total ?? "-"} ({fmtPct(analysisCoverage?.ready_pct)})</div>
+              <div><strong>Ranked:</strong> {analysisCoverage?.ranked_total ?? "-"} ({fmtPct(analysisCoverage?.ranked_pct_of_research)})</div>
+            </div>
+            <div style={{ marginTop: 6, fontSize: 12, color: OPS_MUTED }}>
+              Top readiness blockers: {(analysisCoverage?.not_ready_reasons_top || []).slice(0, 3).map((r: any) => `${r?.key || "unknown"} (${r?.count ?? 0})`).join(", ") || "-"}
+            </div>
+          </div>
+
+          <div style={{ border: "1px solid #e4e4e7", borderRadius: 10, padding: 12 }}>
+            <div style={{ fontSize: 14, fontWeight: 800 }}>Data Availability &amp; Quality</div>
+            <div style={{ marginTop: 8, fontSize: 12, lineHeight: 1.7, color: OPS_TEXT }}>
+              <div><strong>Price available:</strong> {fmtPct(availabilityMetrics?.price_available_pct)}</div>
+              <div><strong>Target range available:</strong> {fmtPct(availabilityMetrics?.target_range_available_pct)}</div>
+              <div><strong>Revenue/Profit/FCF facts:</strong> {fmtPct(availabilityMetrics?.revenue_points_pct)} / {fmtPct(availabilityMetrics?.profit_points_pct)} / {fmtPct(availabilityMetrics?.fcf_points_pct)}</div>
+              <div><strong>Provider errors:</strong> {fmtPct(availabilityMetrics?.provider_error_rows_pct)}</div>
+              <div><strong>Price stale &gt;48h:</strong> {fmtPct(availabilityMetrics?.stale_price_rows_48h_pct)}</div>
+              <div><strong>DQ score avg (p50):</strong> {fmtNum(dqMetrics?.score_avg)} ({fmtNum(dqMetrics?.score_p50)})</div>
+            </div>
+          </div>
+
+          <div style={{ border: "1px solid #e4e4e7", borderRadius: 10, padding: 12 }}>
+            <div style={{ fontSize: 14, fontWeight: 800 }}>Evaluation Gates</div>
+            <div style={{ marginTop: 6, fontSize: 12, color: OPS_TEXT }}>
+              Passed cards: {evalMetrics?.cards_passed ?? "-"} / {evalMetrics?.cards_total ?? "-"} ({fmtPct(evalMetrics?.overall_pass_pct)})
+            </div>
+            <div style={{ marginTop: 8, overflowX: "auto" }}>
+              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
+                <thead>
+                  <tr style={{ textAlign: "left", borderBottom: "1px solid #e4e4e7", color: OPS_SUBTLE }}>
+                    <th style={{ padding: "6px 4px" }}>Eval</th>
+                    <th style={{ padding: "6px 4px" }}>Pass</th>
+                    <th style={{ padding: "6px 4px" }}>Outcomes</th>
+                    <th style={{ padding: "6px 4px" }}>Hit</th>
+                    <th style={{ padding: "6px 4px" }}>Cal Err</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {evalCards.length ? (
+                    evalCards.map((card: any) => (
+                      <tr key={card.key} style={{ borderBottom: "1px solid #f4f4f5" }}>
+                        <td style={{ padding: "6px 4px" }}>{card.label}</td>
+                        <td style={{ padding: "6px 4px" }}>
+                          <Pill label={card.payload?.passed ? "pass" : "fail"} tone={card.payload?.passed ? "ok" : "bad"} />
+                        </td>
+                        <td style={{ padding: "6px 4px" }}>{card.payload?.outcome_count ?? "-"}</td>
+                        <td style={{ padding: "6px 4px" }}>{fmtPct((card.payload?.hit_rate ?? 0) * 100, 2)}</td>
+                        <td style={{ padding: "6px 4px" }}>{fmtNum(card.payload?.calibration_error, 4)}</td>
+                      </tr>
+                    ))
+                  ) : (
+                    <tr>
+                      <td style={{ padding: "8px 4px", color: OPS_MUTED }} colSpan={5}>No evaluation runs found.</td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+        <div style={{ marginTop: 12, display: "grid", gridTemplateColumns: "repeat(4, minmax(220px, 1fr))", gap: 10 }}>
+          <Sparkline
+            title="Screening eligible %"
+            points={screeningTrend}
+            valueKey="eligible_pct"
+            lineColor="#0284c7"
+            suffix="%"
+          />
+          <Sparkline
+            title="Analysis ready %"
+            points={readinessTrend}
+            valueKey="ready_pct"
+            lineColor="#0f766e"
+            suffix="%"
+          />
+          <Sparkline
+            title="Recommendation eval pass %"
+            points={evalTrendRec}
+            valueKey="pass_pct"
+            lineColor="#7c3aed"
+            suffix="%"
+          />
+          <Sparkline
+            title="Calibration eval pass %"
+            points={evalTrendCal}
+            valueKey="pass_pct"
+            lineColor="#b45309"
+            suffix="%"
+          />
+        </div>
+      </section>
 
       <section style={{ marginTop: 16 }}>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(320px, 1fr))", gap: 12 }}>

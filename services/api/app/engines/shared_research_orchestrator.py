@@ -81,8 +81,9 @@ def _score_quality(domain_packets: list[dict[str, Any]]) -> float:
     return round(sum(vals) / len(vals), 2)
 
 
-def _candidate_symbols(*, region: str, user_id: str, top_n: int) -> list[str]:
+def _candidate_symbols(*, region: str, top_n: int) -> list[str]:
     symbols: list[str] = []
+    service_uid = normalize_user_id(settings.DEFAULT_USER_ID)
     eng = get_engine()
     with eng.connect() as conn:
         if has_table("analyst_rankings"):
@@ -95,7 +96,7 @@ def _candidate_symbols(*, region: str, user_id: str, top_n: int) -> list[str]:
                 params["region"] = region
             if has_user:
                 sql += " AND user_id=:user_id"
-                params["user_id"] = user_id
+                params["user_id"] = service_uid
             if table_has_column("analyst_rankings", "rank"):
                 sql += " ORDER BY rank ASC, run_ts DESC"
             else:
@@ -117,7 +118,7 @@ def _candidate_symbols(*, region: str, user_id: str, top_n: int) -> list[str]:
                 params2["region"] = region
             if has_user:
                 sql2 += " AND user_id=:user_id"
-                params2["user_id"] = user_id
+                params2["user_id"] = service_uid
             if table_has_column("screen_results", "score_total"):
                 sql2 += " ORDER BY score_total DESC, run_ts DESC"
             else:
@@ -187,18 +188,25 @@ def run_shared_research_refresh(
     require_table("shared_symbol_packet_runs")
 
     reg = normalize_region(region)
-    uid = normalize_user_id(user_id or settings.DEFAULT_USER_ID)
+    # Shared refresh is intentionally service-scoped. Keep `user_id` arg only for
+    # backward compatibility with older queue payloads.
+    _ = user_id
+    service_uid = normalize_user_id(settings.DEFAULT_USER_ID)
 
     seed_symbols = [normalize_symbol(s) for s in (symbols or []) if normalize_symbol(s)]
     if not seed_symbols:
-        seed_symbols = _candidate_symbols(region=reg, user_id=uid, top_n=max(10, int(top_n)))
+        seed_symbols = _candidate_symbols(region=reg, top_n=max(10, int(top_n)))
 
     run_id = uuid.uuid4().hex
     start_shared_packet_run(
         run_id=run_id,
         region=reg,
         symbols_total=len(seed_symbols),
-        breakdown={"source": "manual_symbols" if symbols else "candidate_pipeline", "top_n": int(top_n), "user_id": uid},
+        breakdown={
+            "source": "manual_symbols" if symbols else "candidate_pipeline",
+            "top_n": int(top_n),
+            "scope_user_id": service_uid,
+        },
     )
 
     written = 0
@@ -208,12 +216,12 @@ def run_shared_research_refresh(
     try:
         for sym in seed_symbols:
             try:
-                fundamentals = run_shared_fundamentals_analyst(symbol=sym, region=reg)
-                valuation = run_shared_valuation_analyst(symbol=sym, region=reg)
-                industry = run_shared_industry_context(symbol=sym, region=reg)
-                management = run_shared_management_analyst(symbol=sym, region=reg)
-                news = run_shared_news_event_analyst(symbol=sym, region=reg)
-                risk = run_shared_risk_analyst(symbol=sym, region=reg)
+                fundamentals = run_shared_fundamentals_analyst(symbol=sym, region=reg, user_id=service_uid)
+                valuation = run_shared_valuation_analyst(symbol=sym, region=reg, user_id=service_uid)
+                industry = run_shared_industry_context(symbol=sym, region=reg, user_id=service_uid)
+                management = run_shared_management_analyst(symbol=sym, region=reg, user_id=service_uid)
+                news = run_shared_news_event_analyst(symbol=sym, region=reg, user_id=service_uid)
+                risk = run_shared_risk_analyst(symbol=sym, region=reg, user_id=service_uid)
 
                 domains = [fundamentals, valuation, industry, management, news, risk]
                 quality_score = _score_quality(domains)
