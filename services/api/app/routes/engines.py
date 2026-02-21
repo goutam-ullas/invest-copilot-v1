@@ -11,7 +11,7 @@ from functools import lru_cache
 
 from ..core.auth import require_api_key
 from ..core.config import settings
-from ..core.ops_control import get_ops_control_config, set_ops_control_config
+from ..core.ops_control import DEFAULT_OPS_CONFIG, get_ops_control_config, set_ops_control_config
 from ..core.user_scope import get_authenticated_user_id, get_request_user_id, normalize_user_id
 from ..db import get_engine
 from ..utils.serialize import serialize_row
@@ -254,6 +254,68 @@ def _latest_discovery_meta(region: str | None = None) -> dict[str, Any]:
 
     symbols = int((c_row or {}).get("symbols") or 0)
     return {"run_ts": run_ts, "status": "complete", "symbols": symbols, "region": region or "us"}
+
+
+def _latest_screener_meta_fast(region: str | None, user_id: str) -> dict[str, Any]:
+    sql_with_scope = (
+        "SELECT run_ts, status, rows_written, error, started_at, completed_at, "
+        "universe_run_ts, data_cutoff, top_symbol, top_score, symbols_total, symbols_processed "
+        "FROM screener_runs "
+        "WHERE region = :region AND user_id = :user_id "
+        "ORDER BY run_ts DESC "
+        "LIMIT 1"
+    )
+    sql_fallback = (
+        "SELECT run_ts, status, rows_written, error, started_at, completed_at, "
+        "universe_run_ts, data_cutoff, top_symbol, top_score, symbols_total, symbols_processed "
+        "FROM screener_runs "
+        "ORDER BY run_ts DESC "
+        "LIMIT 1"
+    )
+    with get_engine().connect() as conn:
+        try:
+            row = conn.execute(
+                text(sql_with_scope),
+                {
+                    "region": (region or "us").strip().lower() or "us",
+                    "user_id": normalize_user_id(user_id),
+                },
+            ).mappings().first()
+        except Exception:
+            row = None
+        if not row:
+            try:
+                row = conn.execute(text(sql_fallback)).mappings().first()
+            except Exception:
+                row = None
+    return dict(row) if row else {}
+
+
+def _latest_docloader_meta_fast() -> dict[str, Any]:
+    with get_engine().connect() as conn:
+        try:
+            row = conn.execute(
+                text(
+                    """
+                    SELECT run_ts, status, error, created_at, symbols_processed, inserted_total, target_run_ts, breakdown_json
+                    FROM docloader_runs
+                    ORDER BY run_ts DESC
+                    LIMIT 1
+                    """
+                )
+            ).mappings().first()
+        except Exception:
+            row = None
+    if not row:
+        return {}
+    out = dict(row)
+    breakdown = _json_obj(out.get("breakdown_json"), {})
+    if isinstance(breakdown, dict):
+        out["coverage_docs"] = _json_obj(breakdown.get("coverage_docs"), {})
+        out["coverage_facts"] = _json_obj(breakdown.get("coverage_facts"), {})
+        out["tunables"] = _json_obj(breakdown.get("tunables"), {})
+    out.pop("breakdown_json", None)
+    return out
 
 
 router = APIRouter(prefix="/engines", tags=["engines"], dependencies=[Depends(require_api_key)])
@@ -694,6 +756,92 @@ def _run_state_row(state: Any) -> dict[str, Any]:
         "lease_expires_at": getattr(state, "lease_expires_at", None),
         "idempotency_key": getattr(state, "idempotency_key", None),
     }
+
+
+def _list_recent_runs_fast(limit: int = 50) -> list[dict[str, Any]]:
+    lim = max(1, min(int(limit or 50), 200))
+    sql_full = """
+        SELECT run_id, job_name, status, attempt_count, max_attempts, retryable,
+               last_error, payload_json, result_json, created_at, started_at,
+               finished_at, updated_at, worker_id, last_heartbeat_at, lease_expires_at, idempotency_key
+        FROM engine_run_state
+        ORDER BY COALESCE(updated_at, created_at) DESC
+        LIMIT :lim
+    """
+    sql_min = """
+        SELECT run_id, job_name, status, attempt_count, max_attempts, retryable,
+               last_error, payload_json, result_json, created_at, started_at,
+               finished_at, updated_at
+        FROM engine_run_state
+        ORDER BY COALESCE(updated_at, created_at) DESC
+        LIMIT :lim
+    """
+    with get_engine().connect() as conn:
+        try:
+            rows = conn.execute(text(sql_full), {"lim": lim}).mappings().all()
+        except Exception:
+            try:
+                rows = conn.execute(text(sql_min), {"lim": lim}).mappings().all()
+            except Exception:
+                rows = []
+    out: list[dict[str, Any]] = []
+    for r in rows:
+        row = dict(r)
+        out.append(
+            {
+                "run_id": row.get("run_id"),
+                "job_name": row.get("job_name"),
+                "status": row.get("status"),
+                "attempt_count": row.get("attempt_count"),
+                "max_attempts": row.get("max_attempts"),
+                "retryable": bool(row.get("retryable")),
+                "last_error": row.get("last_error"),
+                "payload": _json_obj(row.get("payload_json"), {}),
+                "result": _json_obj(row.get("result_json"), {}),
+                "created_at": row.get("created_at"),
+                "started_at": row.get("started_at"),
+                "finished_at": row.get("finished_at"),
+                "updated_at": row.get("updated_at"),
+                "worker_id": row.get("worker_id"),
+                "last_heartbeat_at": row.get("last_heartbeat_at"),
+                "lease_expires_at": row.get("lease_expires_at"),
+                "idempotency_key": row.get("idempotency_key"),
+            }
+        )
+    return out
+
+
+def _ops_control_config_fast() -> dict[str, Any]:
+    out = dict(DEFAULT_OPS_CONFIG or {})
+    with get_engine().connect() as conn:
+        try:
+            row = conn.execute(
+                text(
+                    """
+                    SELECT stale_screener_minutes, stale_docloader_minutes,
+                           durable_global_timeout_minutes, durable_docloader_timeout_minutes,
+                           durable_analyst_pipeline_timeout_minutes, updated_at
+                    FROM ops_control_config
+                    WHERE id = 1
+                    """
+                )
+            ).mappings().first()
+        except Exception:
+            row = None
+    if not row:
+        return out
+    rowd = dict(row)
+    out.update(
+        {
+            "stale_screener_minutes": int(rowd.get("stale_screener_minutes") or out.get("stale_screener_minutes") or 90),
+            "stale_docloader_minutes": int(rowd.get("stale_docloader_minutes") or out.get("stale_docloader_minutes") or 180),
+            "durable_global_timeout_minutes": rowd.get("durable_global_timeout_minutes"),
+            "durable_docloader_timeout_minutes": rowd.get("durable_docloader_timeout_minutes"),
+            "durable_analyst_pipeline_timeout_minutes": rowd.get("durable_analyst_pipeline_timeout_minutes"),
+            "updated_at": rowd.get("updated_at"),
+        }
+    )
+    return out
 
 
 @router.get("/runs")
@@ -2485,13 +2633,31 @@ def _extract_eval_snapshot(row: dict[str, Any] | None) -> dict[str, Any] | None:
     stability = _json_obj(summary.get("stability"), {})
     drift = _json_obj(stability.get("drift"), {})
     split = _json_obj(summary.get("time_split"), {})
+    thresholds = _json_obj(summary.get("thresholds"), {})
+    segments = _json_obj(summary.get("segments"), {})
+    rolling_windows = _json_obj(summary.get("rolling_windows"), {})
+    outcome_coverage = _json_obj(summary.get("outcome_coverage"), {})
+    feedback_signal = _json_obj(summary.get("feedback_signal"), {})
+    quality_cohorts = _json_obj(summary.get("quality_cohorts"), {})
+    gate_reasons = _json_obj(summary.get("gate_reasons"), [])
     segment_readiness = _json_obj(summary.get("segment_readiness"), {})
     checks = _json_obj(_json_obj(exit_criteria.get("overall_thresholds"), {}).get("checks"), {})
+    segment_passed = 0
+    for seg_payload in segments.values():
+        seg_eval = _json_obj(_json_obj(seg_payload, {}).get("threshold_eval"), {})
+        if bool(seg_eval.get("passed")):
+            segment_passed += 1
+    window_passed = 0
+    for win_payload in rolling_windows.values():
+        win_eval = _json_obj(_json_obj(win_payload, {}).get("threshold_eval"), {})
+        if bool(win_eval.get("passed")):
+            window_passed += 1
     return {
         "eval_id": row.get("eval_id"),
         "eval_type": row.get("eval_type"),
         "status": row.get("status"),
         "created_at": row.get("created_at"),
+        "mode": summary.get("mode"),
         "passed": bool(exit_criteria.get("passed")),
         "base_pass": bool(exit_criteria.get("base_pass")),
         "time_split_ok": bool(exit_criteria.get("time_split_ok")),
@@ -2505,13 +2671,27 @@ def _extract_eval_snapshot(row: dict[str, Any] | None) -> dict[str, Any] | None:
         "gate_pass_rate": _to_float(overall.get("gate_pass_rate")),
         "calibration_error": _to_float(overall.get("calibration_error")),
         "calibration_error_raw": _to_float(overall.get("calibration_error_raw")),
+        "brier_score": _to_float(overall.get("brier_score")),
+        "avg_return": _to_float(overall.get("avg_return")),
+        "weighted_realized_return": _to_float(overall.get("weighted_realized_return")),
         "avg_buy_drawdown": _to_float(overall.get("avg_buy_drawdown")),
         "avg_turnover_cost_bps": _to_float(overall.get("avg_turnover_cost_bps")),
         "avg_decision_regret_vs_benchmark": _to_float(overall.get("avg_decision_regret_vs_benchmark")),
+        "outcome_coverage_pct": _to_float(outcome_coverage.get("pct")),
+        "outcome_coverage_count": int(outcome_coverage.get("count") or 0),
+        "feedback_count": int(feedback_signal.get("count") or 0),
+        "feedback_agreement_rate": _to_float(feedback_signal.get("agreement_rate")),
+        "quality_cohort_count": int(len(quality_cohorts)),
+        "gate_reason_count": int(len(gate_reasons)),
         "active_segments": int(segment_readiness.get("active_count") or 0),
         "required_active_segments": int(segment_readiness.get("required_active_segments") or 0),
+        "segment_count": int(len(segments)),
+        "segment_passed_count": int(segment_passed),
+        "window_count": int(len(rolling_windows)),
+        "window_passed_count": int(window_passed),
         "train_count": int(split.get("train_count") or 0),
         "test_count": int(split.get("test_count") or 0),
+        "thresholds": thresholds,
         "drift_payload": drift,
     }
 
@@ -2520,6 +2700,7 @@ def _build_factory_metrics(
     *,
     region: str | None,
     user_id: str,
+    discovery_meta: dict[str, Any] | None,
     screener_meta: dict[str, Any] | None,
     analyst_meta: dict[str, Any] | None,
     runs_rows: list[dict[str, Any]],
@@ -2530,6 +2711,7 @@ def _build_factory_metrics(
 
     screen_run_ts = (screener_meta or {}).get("run_ts")
     analyst_run_ts = (analyst_meta or {}).get("run_ts")
+    universe_size = int((discovery_meta or {}).get("symbols") or 0)
     # Guard against malformed metadata in tests and ops fallbacks.
     if screen_run_ts is not None and _parse_ts(screen_run_ts) is None:
         screen_run_ts = None
@@ -2563,8 +2745,87 @@ def _build_factory_metrics(
     readiness_trend: list[dict[str, Any]] = []
     eval_pass_trend_recommendation: list[dict[str, Any]] = []
     eval_pass_trend_calibration: list[dict[str, Any]] = []
+    latest_eval_rows: list[dict[str, Any]] = []
+    detailed_eval_rows: list[dict[str, Any]] = []
 
     with get_engine().connect() as conn:
+        dialect = conn.engine.dialect.name
+        table_exists_cache: dict[str, bool] = {}
+        col_exists_cache: dict[tuple[str, str], bool] = {}
+
+        def _table_exists(table_name: str) -> bool:
+            cached = table_exists_cache.get(table_name)
+            if cached is not None:
+                return cached
+            if dialect == "sqlite":
+                try:
+                    row = conn.execute(
+                        text(
+                            """
+                            SELECT 1
+                            FROM sqlite_master
+                            WHERE type='table' AND name=:t
+                            LIMIT 1
+                            """
+                        ),
+                        {"t": table_name},
+                    ).first()
+                except Exception:
+                    table_exists_cache[table_name] = False
+                    return False
+                val = bool(row)
+                table_exists_cache[table_name] = val
+                return val
+            row = conn.execute(
+                text(
+                    """
+                    SELECT 1
+                    FROM information_schema.tables
+                    WHERE table_schema='public'
+                      AND table_name=:t
+                    LIMIT 1
+                    """
+                ),
+                {"t": table_name},
+            ).first()
+            val = bool(row)
+            table_exists_cache[table_name] = val
+            return val
+
+        def _table_has_column(table_name: str, col_name: str) -> bool:
+            key = (table_name, col_name)
+            cached = col_exists_cache.get(key)
+            if cached is not None:
+                return cached
+            if not _table_exists(table_name):
+                col_exists_cache[key] = False
+                return False
+            if dialect == "sqlite":
+                try:
+                    rows = conn.execute(text(f"PRAGMA table_info({table_name})")).mappings().all()
+                except Exception:
+                    col_exists_cache[key] = False
+                    return False
+                val = any(str(r.get("name") or "").lower() == col_name.lower() for r in rows)
+                col_exists_cache[key] = val
+                return val
+            row = conn.execute(
+                text(
+                    """
+                    SELECT 1
+                    FROM information_schema.columns
+                    WHERE table_schema='public'
+                      AND table_name=:t
+                      AND column_name=:c
+                    LIMIT 1
+                    """
+                ),
+                {"t": table_name, "c": col_name},
+            ).first()
+            val = bool(row)
+            col_exists_cache[key] = val
+            return val
+
         if _table_exists("screen_results") and _table_has_column("screen_results", "run_ts"):
             has_screen_region = _table_has_column("screen_results", "region")
             has_screen_user = _table_has_column("screen_results", "user_id")
@@ -2637,6 +2898,8 @@ def _build_factory_metrics(
                     params["user_id"] = user_id
                 row = conn.execute(text(sql), params).mappings().first()
                 screened_total = int((row or {}).get("screened_total") or 0)
+                if universe_size <= 0:
+                    universe_size = screened_total
 
                 has_status = has_screen_status
                 has_reason = _table_has_column("screen_results", "eligibility_reason")
@@ -2870,6 +3133,49 @@ def _build_factory_metrics(
             findings_by_name = {str(r.get("check_name") or ""): dict(r) for r in rows}
 
         if _table_exists("evaluation_runs"):
+            latest_eval_rows = [
+                dict(r)
+                for r in conn.execute(
+                    text(
+                        """
+                        SELECT eval_id, eval_type, status, created_at, summary_json
+                        FROM (
+                          SELECT eval_id, eval_type, status, created_at, summary_json,
+                                 ROW_NUMBER() OVER (PARTITION BY eval_type ORDER BY created_at DESC) AS rn
+                          FROM evaluation_runs
+                          WHERE region=:region
+                            AND eval_type IN (
+                              'recommendation_backtest_offline',
+                              'recommendation_backtest_shadow',
+                              'calibration_offline',
+                              'calibration_shadow'
+                            )
+                        ) t
+                        WHERE rn=1
+                        """
+                    ),
+                    {"region": reg},
+                ).mappings().all()
+            ]
+            detailed_eval_rows = [
+                dict(r)
+                for r in conn.execute(
+                    text(
+                        """
+                        SELECT eval_id, eval_type, status, created_at, summary_json
+                        FROM evaluation_runs
+                        WHERE region=:region
+                          AND (
+                            eval_type LIKE 'recommendation_%'
+                            OR eval_type LIKE 'calibration_%'
+                          )
+                        ORDER BY created_at DESC
+                        LIMIT 60
+                        """
+                    ),
+                    {"region": reg},
+                ).mappings().all()
+            ]
             eval_rows = conn.execute(
                 text(
                     """
@@ -2957,13 +3263,20 @@ def _build_factory_metrics(
     phase1_stale = len(_json_obj(phase1_details.get("stale_sources"), []))
     phase1_errored = len(_json_obj(phase1_details.get("errored_sources"), []))
 
-    rec_eval_offline = _extract_eval_snapshot(get_latest_recommendation_eval(region=reg, mode="offline"))
-    rec_eval_shadow = _extract_eval_snapshot(get_latest_recommendation_eval(region=reg, mode="shadow"))
-    cal_eval_offline = _extract_eval_snapshot(get_latest_calibration_eval(region=reg, mode="offline"))
-    cal_eval_shadow = _extract_eval_snapshot(get_latest_calibration_eval(region=reg, mode="shadow"))
+    rec_eval_offline = None
+    rec_eval_shadow = None
+    cal_eval_offline = None
+    cal_eval_shadow = None
+    if latest_eval_rows:
+        eval_by_type = {str(r.get("eval_type") or ""): dict(r) for r in latest_eval_rows}
+        rec_eval_offline = _extract_eval_snapshot(eval_by_type.get("recommendation_backtest_offline"))
+        rec_eval_shadow = _extract_eval_snapshot(eval_by_type.get("recommendation_backtest_shadow"))
+        cal_eval_offline = _extract_eval_snapshot(eval_by_type.get("calibration_offline"))
+        cal_eval_shadow = _extract_eval_snapshot(eval_by_type.get("calibration_shadow"))
 
     eval_cards = [x for x in [rec_eval_offline, rec_eval_shadow, cal_eval_offline, cal_eval_shadow] if isinstance(x, dict)]
     eval_passed_count = sum(1 for x in eval_cards if bool(x.get("passed")))
+    eval_detailed_runs = [snap for snap in (_extract_eval_snapshot(r) for r in detailed_eval_rows) if isinstance(snap, dict)]
 
     prod_summary = _json_obj((production_validation or {}).get("summary_json"), {})
     prod_passed = bool(prod_summary.get("passed"))
@@ -2978,6 +3291,29 @@ def _build_factory_metrics(
         health_status = "degraded"
     if phase1_missing > 0 or phase1_stale > 0 or phase1_errored > 0:
         health_status = "warning" if health_status == "healthy" else health_status
+
+    funnel_rows: list[dict[str, Any]] = []
+    funnel_steps: list[tuple[str, str, int | None]] = [
+        ("universe_size", "Universe size", universe_size if universe_size > 0 else None),
+        ("eligible_stocks", "Eligible stocks", eligible_total if eligible_total is not None else None),
+        ("screened_stocks", "Screened stocks", screened_total if screened_total > 0 else None),
+        ("analysed_stocks", "Analysed stocks", research_total if research_total > 0 else None),
+        ("ready_stocks", "Ready", ready_total if ready_total > 0 else None),
+        ("ranked_stocks", "Ranked", ranked_total if ranked_total > 0 else None),
+    ]
+    for key, label, symbols in funnel_steps:
+        symbols_int = int(symbols) if symbols is not None else None
+        pct_universe = _pct(symbols_int or 0, universe_size) if symbols_int is not None and universe_size > 0 else None
+        if key == "universe_size" and universe_size > 0:
+            pct_universe = 100.0
+        funnel_rows.append(
+            {
+                "stage": key,
+                "label": label,
+                "symbols": symbols_int,
+                "pct_universe": pct_universe,
+            }
+        )
 
     return {
         "health": {
@@ -3001,6 +3337,16 @@ def _build_factory_metrics(
             "sources_older_than_7d": stale_sources_7d,
         },
         "coverage": {
+            "scope": {
+                "mode": "service_backend",
+                "user_id": user_id,
+                "region": reg,
+                "description": "Shared service-scope run used for ops monitoring.",
+            },
+            "funnel": {
+                "universe_size": universe_size if universe_size > 0 else None,
+                "rows": funnel_rows,
+            },
             "screening": {
                 "run_ts": screen_run_ts,
                 "screened_total": screened_total,
@@ -3050,6 +3396,7 @@ def _build_factory_metrics(
             "recommendation_shadow": rec_eval_shadow,
             "calibration_offline": cal_eval_offline,
             "calibration_shadow": cal_eval_shadow,
+            "detailed_runs": eval_detailed_runs,
         },
         "trends": {
             "window_points": 14,
@@ -3066,15 +3413,36 @@ def _build_factory_metrics(
 @router.get("/ops/summary")
 def ops_summary(region: str | None = None):
     user_id = _ops_user_id()
-    ops_cfg = get_ops_control_config()
-    runs = queue.list_recent(limit=50)
-    screener_meta = screener_latest_meta(region=region, user_id=user_id).get("meta")
+    ops_cfg = _ops_control_config_fast()
+    runs_rows = _list_recent_runs_fast(limit=50)
+    if not runs_rows:
+        runs_rows = [_run_state_row(s) for s in queue.list_recent(limit=50)]
+    screener_meta = _latest_screener_meta_fast(region=region, user_id=user_id)
+    if not screener_meta:
+        screener_meta = screener_latest_meta(region=region, user_id=user_id).get("meta")
+    # Universe size for ops should come from discovery coverage, not screener batch size.
     discovery_meta = _latest_discovery_meta(region=region)
-    doc_meta = get_docloader_latest_meta() or {}
+    if (not isinstance(discovery_meta, dict) or not discovery_meta.get("run_ts")) and isinstance(screener_meta, dict):
+        if screener_meta.get("universe_run_ts") or screener_meta.get("run_ts"):
+            discovery_meta = {
+                "run_ts": screener_meta.get("universe_run_ts") or screener_meta.get("run_ts"),
+                "status": "complete",
+                "symbols": int(screener_meta.get("symbols_total") or screener_meta.get("symbols_processed") or 0),
+                "region": region or "us",
+            }
+    doc_meta = _latest_docloader_meta_fast() or {}
+    if not doc_meta:
+        doc_meta = get_docloader_latest_meta() or {}
     analyst_meta = get_analyst_latest_meta(region=region, user_id=user_id)
-    industry_meta = get_latest_industry_analyst_meta(region=region, user_id=user_id)
-    analyst_changes = get_analyst_changes(limit=5, region=region, user_id=user_id)
-    quality_eval = get_latest_quality_eval(user_id=user_id, region=region)
+    include_heavy = os.getenv("OPS_SUMMARY_INCLUDE_HEAVY", "0").strip().lower() in {"1", "true", "yes", "on"}
+    industry_meta = get_latest_industry_analyst_meta(region=region, user_id=user_id) if include_heavy else None
+    analyst_changes = {"changes": []}
+    if include_heavy:
+        try:
+            analyst_changes = get_analyst_changes(limit=5, region=region, user_id=user_id)
+        except Exception:
+            analyst_changes = {"changes": []}
+    quality_eval = get_latest_quality_eval(user_id=user_id, region=region) if include_heavy else None
 
     latest_rows = get_latest_rankings(limit=1, region=region, user_id=user_id)
     latest_shaped = _shape_analyst_row_dual_channel(serialize_row(latest_rows[0])) if latest_rows else None
@@ -3103,7 +3471,6 @@ def ops_summary(region: str | None = None):
         }
         docloader_sources = ["NSE (India)"]
 
-    runs_rows = [_run_state_row(s) for s in runs]
     failed_runs = [r for r in runs_rows if r.get("status") == "error"]
     discovery_ts = discovery_meta.get("run_ts") if isinstance(discovery_meta, dict) else None
     if isinstance(doc_meta, dict) and "ingestion_enabled" in doc_meta:
@@ -3145,7 +3512,12 @@ def ops_summary(region: str | None = None):
         else ("complete" if industry_meta and industry_meta.get("run_ts") else "missing")
     )
     analyst_stage_status = "complete" if analyst_meta and analyst_meta.get("run_ts") else "missing"
-    external_sources = get_external_data_sources_report(region=region, sync_registry=False)
+    external_sources = {"map": {"sources": [], "by_domain": {}}, "registry_rows": []}
+    if include_heavy:
+        try:
+            external_sources = get_external_data_sources_report(region=region, sync_registry=False)
+        except Exception:
+            external_sources = {"map": {"sources": [], "by_domain": {}}, "registry_rows": []}
     phase1_snapshots = list_latest_phase1_snapshots(region=region)
     production_validation = get_latest_production_validation(region=region)
     prod_summary = production_validation.get("summary_json") if isinstance(production_validation, dict) else {}
@@ -3156,6 +3528,7 @@ def ops_summary(region: str | None = None):
     factory_metrics = _build_factory_metrics(
         region=region,
         user_id=user_id,
+        discovery_meta=discovery_meta if isinstance(discovery_meta, dict) else None,
         screener_meta=screener_meta if isinstance(screener_meta, dict) else None,
         analyst_meta=analyst_meta if isinstance(analyst_meta, dict) else None,
         runs_rows=runs_rows,

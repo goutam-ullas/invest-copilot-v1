@@ -30,6 +30,7 @@ import { supabase } from "@/lib/supabase";
 
 const API_BASE = "/api";
 const FETCH_TIMEOUT_MS = 20_000;
+const OPS_SUMMARY_TIMEOUT_MS = 180_000;
 const ADVISOR_FETCH_TIMEOUT_MS = 120_000;
 const SESSION_TIMEOUT_MS = 12_000;
 let authCacheInitialized = false;
@@ -240,12 +241,17 @@ async function fetchJson<T>(
   return (await res.json()) as T;
 }
 
-async function fetchJsonNoAuth<T>(path: string, init?: RequestInit): Promise<T> {
+async function fetchJsonNoAuth<T>(
+  path: string,
+  init?: RequestInit,
+  opts?: { timeoutMs?: number }
+): Promise<T> {
+  const timeoutMs = Number.isFinite(opts?.timeoutMs) ? Number(opts?.timeoutMs) : FETCH_TIMEOUT_MS;
   const res = await fetchWithTimeout(`${API_BASE}${path}`, {
     ...init,
     headers: normalizeHeaders(init?.headers),
     cache: "no-store",
-  });
+  }, timeoutMs);
 
   if (!res.ok) {
     const text = await res.text().catch(() => "");
@@ -673,7 +679,7 @@ export async function listRuns(limit = 25) {
 
 export async function opsSummary(region?: string | null) {
   const qs = region ? `?region=${encodeURIComponent(region)}` : "";
-  return fetchJson<any>(`/engines/ops/summary${qs}`);
+  return fetchJson<any>(`/engines/ops/summary${qs}`, undefined, { timeoutMs: OPS_SUMMARY_TIMEOUT_MS });
 }
 
 // Ops-only service-scope APIs (no Supabase bearer token)
@@ -687,7 +693,7 @@ export async function opsListRuns(limit = 25) {
 
 export async function opsSummaryService(region?: string | null) {
   const qs = region ? `?region=${encodeURIComponent(region)}` : "";
-  return fetchJsonNoAuth<any>(`/engines/ops/summary${qs}`);
+  return fetchJsonNoAuth<any>(`/engines/ops/summary${qs}`, undefined, { timeoutMs: OPS_SUMMARY_TIMEOUT_MS });
 }
 
 export async function opsRunDiscovery(region?: string | null): Promise<EngineRunResponse> {

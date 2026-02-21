@@ -2531,6 +2531,7 @@ select.input,
   max-width: 1460px;
   margin: 12px auto 24px;
   padding: 10px 4px 20px;
+  font-family: var(--sans);
   color: var(--text);
 }
 
@@ -2548,15 +2549,18 @@ select.input,
 
 .opsTitle {
   margin: 0;
-  font-size: 1.3rem;
+  font-family: var(--title);
+  font-size: clamp(1.42rem, 1.85vw, 1.85rem);
   line-height: 1.2;
   letter-spacing: -0.01em;
   font-weight: 620;
+  color: var(--text);
+  text-shadow: 0 0 24px color-mix(in srgb, var(--accent) 24%, transparent);
 }
 
 .opsSubtitle {
   margin: 4px 0 0;
-  color: var(--muted);
+  color: color-mix(in srgb, var(--muted) 92%, #c8d6e7);
   font-size: 0.9rem;
 }
 
@@ -2595,7 +2599,7 @@ select.input,
   display: inline-flex;
   align-items: center;
   border: 1px solid var(--border-soft);
-  background: rgba(255, 255, 255, 0.04);
+  background: color-mix(in srgb, var(--accent) 9%, rgba(255, 255, 255, 0.04));
   color: var(--text);
 }
 
@@ -2615,7 +2619,7 @@ select.input,
 }
 
 .opsPill-neutral {
-  color: var(--muted);
+  color: color-mix(in srgb, var(--accent) 30%, var(--muted));
 }
 
 .opsBanner {
@@ -2639,9 +2643,14 @@ select.input,
 }
 
 .opsPanel {
-  border: 1px solid var(--border-soft) !important;
+  border: 1px solid color-mix(in srgb, var(--accent) 26%, var(--border-soft)) !important;
   border-radius: 12px !important;
-  background: var(--card) !important;
+  background:
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--accent) 8%, var(--card)),
+      color-mix(in srgb, var(--accent) 2%, var(--card2))
+    ) !important;
   padding: 14px !important;
 }
 
@@ -2676,9 +2685,14 @@ select.input,
 }
 
 .opsMetricCard {
-  border: 1px solid var(--border-soft) !important;
+  border: 1px solid color-mix(in srgb, var(--accent) 24%, var(--border-soft)) !important;
   border-radius: 10px !important;
-  background: rgba(255, 255, 255, 0.02) !important;
+  background:
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--accent) 10%, rgba(255, 255, 255, 0.03)),
+      rgba(255, 255, 255, 0.02)
+    ) !important;
   padding: 12px !important;
 }
 
@@ -2699,12 +2713,21 @@ select.input,
 .opsRoot input:not([type="checkbox"]):not([type="radio"]),
 .opsRoot select,
 .opsRoot textarea {
-  background: rgba(255, 255, 255, 0.04) !important;
-  border: 1px solid var(--border-soft) !important;
+  background: color-mix(in srgb, var(--accent) 8%, rgba(255, 255, 255, 0.04)) !important;
+  border: 1px solid color-mix(in srgb, var(--accent) 20%, var(--border-soft)) !important;
   border-radius: 10px !important;
   color: var(--text) !important;
   padding: 8px 10px !important;
   font-size: 0.9rem !important;
+}
+
+.opsInput:focus,
+.opsRoot input:not([type="checkbox"]):not([type="radio"]):focus,
+.opsRoot select:focus,
+.opsRoot textarea:focus {
+  outline: none;
+  border-color: color-mix(in srgb, var(--accent) 58%, var(--border-soft)) !important;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 24%, transparent) !important;
 }
 
 .opsRoot textarea {
@@ -2722,8 +2745,8 @@ select.input,
 .opsRoot button,
 .opsBtn {
   border-radius: 10px !important;
-  border: 1px solid var(--border-soft) !important;
-  background: rgba(255, 255, 255, 0.04) !important;
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--border-soft)) !important;
+  background: color-mix(in srgb, var(--accent) 16%, rgba(255, 255, 255, 0.04)) !important;
   color: var(--text) !important;
   cursor: pointer;
   padding: 8px 11px !important;
@@ -2732,8 +2755,8 @@ select.input,
 
 .opsRoot button:hover,
 .opsBtn:hover {
-  background: rgba(255, 255, 255, 0.08) !important;
-  border-color: var(--border) !important;
+  background: color-mix(in srgb, var(--accent) 24%, rgba(255, 255, 255, 0.08)) !important;
+  border-color: color-mix(in srgb, var(--accent) 58%, var(--border)) !important;
 }
 
 .opsRoot button:disabled {
@@ -2742,10 +2765,15 @@ select.input,
 }
 
 .opsStageCard {
-  border: 1px solid var(--border-soft);
+  border: 1px solid color-mix(in srgb, var(--accent) 24%, var(--border-soft));
   border-radius: 12px;
   padding: 14px;
-  background: var(--card);
+  background:
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--accent) 8%, var(--card)),
+      color-mix(in srgb, var(--accent) 2%, var(--card2))
+    );
   min-height: 176px;
 }
 
@@ -2787,10 +2815,15 @@ select.input,
 }
 
 .opsSparkline {
-  border: 1px solid var(--border-soft);
+  border: 1px solid color-mix(in srgb, var(--accent) 24%, var(--border-soft));
   border-radius: 10px;
   padding: 10px;
-  background: rgba(255, 255, 255, 0.02);
+  background:
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--accent) 10%, rgba(255, 255, 255, 0.03)),
+      rgba(255, 255, 255, 0.02)
+    );
 }
 
 .opsSparklineHead {
@@ -2825,12 +2858,20 @@ select.input,
 }
 
 .opsRoot th {
-  color: var(--muted) !important;
-  border-bottom-color: var(--border-soft) !important;
+  color: color-mix(in srgb, var(--accent) 38%, var(--muted)) !important;
+  border-bottom-color: color-mix(in srgb, var(--accent) 24%, var(--border-soft)) !important;
 }
 
 .opsRoot td {
-  border-bottom-color: color-mix(in srgb, var(--border-soft) 75%, transparent) !important;
+  border-bottom-color: color-mix(in srgb, var(--accent) 16%, transparent) !important;
+}
+
+.opsRoot tr {
+  border-bottom-color: color-mix(in srgb, var(--accent) 24%, var(--border-soft)) !important;
+}
+
+.opsRoot tbody tr:hover {
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
 }
 
 @media (max-width: 1200px) {
