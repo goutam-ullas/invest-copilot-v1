@@ -2040,6 +2040,9 @@ export default function Page() {
   const leadRecommendation = personalizedRecommendations.length ? personalizedRecommendations[0] : null;
   const uiMode: "simple" | "advanced" = showAdvancedUi ? "advanced" : "simple";
   const isSimpleMode = uiMode === "simple";
+  const stepOneActionLabel = planReady ? "Refresh your investment plan" : "Make an investment plan";
+  const startStepHeading =
+    startStep === 1 ? `Step 1: ${stepOneActionLabel}` : startStep === 2 ? "Step 2: Generate ideas" : "Step 3: Review one idea";
 
   if (!authReady) {
     return (
@@ -2060,14 +2063,8 @@ export default function Page() {
   return (
     <div className="container studio">
       <div className="topBar">
-        <div>
+        <div className="topBrand">
           <h1 className="brandTitle">Onyx</h1>
-          <div className="brandSub">Clear stock research for everyday investors.</div>
-          <div className="brandSignals">
-            <span className="brandSignal">Source-backed</span>
-            <span className="brandSignal">Price-aware</span>
-            <span className="brandSignal">Risk-aware</span>
-          </div>
         </div>
         <div className="topControls">
           <div className="quickLookupGroup">
@@ -2130,13 +2127,17 @@ export default function Page() {
       >
         <aside className="advisorRail">
       <section className="card chatMainCard">
-        <div className="rowBetween chatMainTop">
-          <div className="inlineSignalRow">
-            <span className="sectionKicker">Chat</span>
-            <SignalChip tone={screenerOk ? "ok" : "warn"} icon="universe" label={screenerOk ? "Universe ready" : "Universe missing"} />
-            <SignalChip tone={analystOk ? "ok" : "warn"} icon="advice" label={analystOk ? "Advice ready" : "Advice pending"} />
+        <div className="chatMainTop">
+          <div className="rowBetween chatTitleRow">
+            <div className="inlineSignalRow">
+              <span className="panelTitle chatTitle">Talk to your analyst</span>
+            </div>
+            <div className="inlineSignalRow chatStatusRow">
+              <SignalChip tone={screenerOk ? "ok" : "warn"} icon="universe" label={screenerOk ? "Universe ready" : "Universe missing"} />
+              <SignalChip tone={analystOk ? "ok" : "warn"} icon="advice" label={analystOk ? "Advice ready" : "Advice pending"} />
+            </div>
           </div>
-          <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+          <div className="row chatTopActions" style={{ gap: 8 }}>
             <select
               className="input inlineRegionSelect"
               value={workspaceRegion}
@@ -2249,8 +2250,7 @@ export default function Page() {
         <section className="card">
           <div className="rowBetween">
             <div>
-              <div className="sectionKicker">Guided Flow</div>
-              <h3 className="sectionTitleMain">Do one step at a time</h3>
+              <h3 className="sectionTitleMain panelTitle">{startStepHeading}</h3>
             </div>
             <div className="row" style={{ gap: 6 }}>
               {[1, 2, 3].map((n) => (
@@ -2269,7 +2269,6 @@ export default function Page() {
           <div className="startFlowBody">
             {startStep === 1 ? (
               <div className="paramBlock">
-                <div className="paramBlockTitle">Step 1: Save your plan</div>
                 <div className="small" style={{ marginTop: 6 }}>
                   Set your objective and risk comfort. This becomes the baseline for all recommendations.
                 </div>
@@ -2305,7 +2304,7 @@ export default function Page() {
                 </div>
                 <div className="row" style={{ marginTop: 12 }}>
                   <button className="btn btnPrimary" onClick={saveUserStrategy} disabled={strategySaving || strategyRunBusy}>
-                    {strategySaving ? "Saving..." : planReady ? "Update plan" : "Save plan"}
+                    {strategySaving ? "Saving..." : stepOneActionLabel}
                   </button>
                 </div>
                 {strategyErr ? <div className="small" style={{ marginTop: 8, color: "#a1351d" }}>{strategyErr}</div> : null}
@@ -2314,7 +2313,6 @@ export default function Page() {
 
             {startStep === 2 ? (
               <div className="paramBlock">
-                <div className="paramBlockTitle">Step 2: Generate ideas</div>
                 <div className="small" style={{ marginTop: 6 }}>
                   Run the recommendation engine using your saved plan.
                 </div>
@@ -2337,7 +2335,6 @@ export default function Page() {
 
             {startStep === 3 ? (
               <div className="paramBlock">
-                <div className="paramBlockTitle">Step 3: Review one idea</div>
                 {!leadRecommendation ? (
                   <div className="small" style={{ marginTop: 8 }}>
                     No recommendation yet. Run Step 2 first.
@@ -2393,8 +2390,7 @@ export default function Page() {
           <section ref={recommendationsSectionRef} className="card">
             <div className="rowBetween">
               <div>
-                <div className="sectionKicker">Ideas</div>
-                <h3 className="sectionTitleMain">
+                <h3 className="sectionTitleMain panelTitle">
                   {isSimpleMode ? "Stock ideas that match your plan" : "Personalized recommendation set"}
                 </h3>
               </div>
@@ -2587,15 +2583,14 @@ export default function Page() {
             {!personalizedRecommendations.length && !uRecLoading ? (
               <div className="small" style={{ marginTop: 10 }}>
                 {isSimpleMode
-                  ? 'No ideas yet. Save your plan, then click "Generate ideas".'
+                  ? `No ideas yet. ${stepOneActionLabel}, then click "Generate ideas".`
                   : "No recommendation rows yet. Save strategy and run the personalization pipeline."}
               </div>
             ) : null}
           </section>
 
           <section className="card">
-            <div className="sectionKicker">Why Not Selected</div>
-            <h3 className="sectionTitleMain">{isSimpleMode ? "What was skipped for now" : "Why some stocks were not chosen"}</h3>
+            <h3 className="sectionTitleMain panelTitle">{isSimpleMode ? "What was skipped for now" : "Why some stocks were not chosen"}</h3>
             {isSimpleMode ? (
               <div className="sourceRows" style={{ marginTop: 10 }}>
                 {whyNotSelectedRows.slice(0, 6).map((row) => (
@@ -2649,8 +2644,7 @@ export default function Page() {
 
       {useCaseTab === "plan" ? (
         <section ref={onboardingSectionRef} className="card">
-          <div className="sectionKicker">Plan</div>
-          <h3 className="sectionTitleMain">Investment plan and limits</h3>
+          <h3 className="sectionTitleMain panelTitle">Investment plan and limits</h3>
           <div className="inlineSignalRow" style={{ marginTop: 10 }}>
             <SignalChip tone={upToDate ? "ok" : "warn"} icon="sync" label={upToDate ? "Settings synced" : "Settings changed"} />
             <select
@@ -2668,7 +2662,6 @@ export default function Page() {
             </select>
           </div>
           <div className="paramBlock">
-            <div className="paramBlockTitle">Goal and risk</div>
             <div style={{ marginTop: 8 }}>
               <label className="small">Goal</label>
               <input className="input" value={ipsObjective} onChange={(e) => setIpsObjective(e.target.value)} />
@@ -2706,7 +2699,7 @@ export default function Page() {
                 Reload
               </button>
               <button className="btn btnPrimary" onClick={saveUserStrategy} disabled={strategySaving || strategyRunBusy}>
-                {strategySaving ? "Saving..." : "Save plan"}
+                {strategySaving ? "Saving..." : stepOneActionLabel}
               </button>
             </div>
             {strategyErr ? <div className="small" style={{ marginTop: 8, color: "#a1351d" }}>{strategyErr}</div> : null}
@@ -2719,8 +2712,7 @@ export default function Page() {
           <section className="card">
             <div className="rowBetween">
               <div>
-                <div className="sectionKicker">Advanced</div>
-                <h3 className="sectionTitleMain">Controls and diagnostics</h3>
+                <h3 className="sectionTitleMain panelTitle">Controls and diagnostics</h3>
               </div>
               <button className="btn" onClick={() => setShowAdvancedUi((prev) => !prev)}>
                 {showAdvancedUi ? "Hide advanced tools" : "Enable advanced tools"}
@@ -2735,8 +2727,7 @@ export default function Page() {
 
           {showAdvancedUi ? (
             <section className="card sourceCard">
-              <div className="sectionKicker">Data Sources</div>
-              <h3 className="sectionTitleMain">Source health</h3>
+              <h3 className="sectionTitleMain panelTitle">Source health</h3>
               <div className="sourceRows">
                 <div className="sourceRow">
                   <span className="small">Price feed</span>
