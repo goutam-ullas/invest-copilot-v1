@@ -50,6 +50,47 @@ function fmtTs(ts?: string | null) {
   }
 }
 
+function friendlyCheckName(raw?: string | null) {
+  const key = String(raw || "").trim();
+  if (!key) return "-";
+  const map: Record<string, string> = {
+    phase1_source_freshness: "Phase-1 source freshness",
+    tenant_columns_present: "Tenant isolation columns",
+    recommendation_gate_integrity: "Recommendation gate integrity",
+    eval_gate_thresholds: "Evaluation gate thresholds",
+  };
+  if (map[key]) return map[key];
+  return key.replaceAll("_", " ");
+}
+
+function friendlySourceStatus(raw?: string | null) {
+  const key = String(raw || "").trim().toLowerCase();
+  if (!key) return "Unknown";
+  if (key === "ok_internal") return "Healthy (internal data available)";
+  if (key === "error") return "Error (refresh failed)";
+  if (key === "no_internal_data") return "No internal data yet";
+  return key.replaceAll("_", " ");
+}
+
+function formatSourceList(items: any, maxItems = 6) {
+  const arr = Array.isArray(items) ? items : [];
+  if (!arr.length) return "-";
+  const ids = arr
+    .map((x) => {
+      if (typeof x === "string") return x.trim();
+      if (x && typeof x === "object") {
+        return String(x.source_id || x.id || x.source || "").trim();
+      }
+      return "";
+    })
+    .filter((x) => x.length > 0);
+  const uniq = Array.from(new Set(ids));
+  if (!uniq.length) return "-";
+  const head = uniq.slice(0, maxItems);
+  const more = uniq.length - head.length;
+  return more > 0 ? `${head.join(", ")} (+${more} more)` : head.join(", ");
+}
+
 function Pill({ label, tone = "neutral" }: { label: string; tone?: Tone }) {
   return <span className={`opsPill opsPill-${tone}`}>{label}</span>;
 }
@@ -273,7 +314,24 @@ export default function OpsPage() {
   const [agentSession, setAgentSession] = useState<any>(null);
   const [agentArtifact, setAgentArtifact] = useState<any>(null);
   const [agentArtifacts, setAgentArtifacts] = useState<any[]>([]);
+  const [focusedRunId, setFocusedRunId] = useState<string | null>(null);
   const refreshInFlight = useRef(false);
+  const runQueueRef = useRef<HTMLDivElement | null>(null);
+
+  function jumpToRun(runId?: string | null) {
+    const id = String(runId || "").trim();
+    if (!id) return;
+    setFocusedRunId(id);
+    const rowEl = document.getElementById(`ops-run-${id}`);
+    if (rowEl) {
+      rowEl.scrollIntoView({ behavior: "smooth", block: "center" });
+    } else if (runQueueRef.current) {
+      runQueueRef.current.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+    window.setTimeout(() => {
+      setFocusedRunId((prev) => (prev === id ? null : prev));
+    }, 5000);
+  }
 
   async function refresh(force = false) {
     if (refreshInFlight.current && !force) return;
@@ -603,6 +661,30 @@ export default function OpsPage() {
   const evalTrendRec = trendMetrics?.eval_pass_rate?.recommendation || [];
   const evalTrendCal = trendMetrics?.eval_pass_rate?.calibration || [];
   const evalDetailedRuns = Array.isArray(evalMetrics?.detailed_runs) ? evalMetrics.detailed_runs : [];
+  const qualityChecks = summary?.quality_checks || {};
+  const latestProdValidation = qualityChecks?.latest_production_validation || {};
+  const blockerChecks = Array.isArray(healthMetrics?.blocker_checks) ? healthMetrics.blocker_checks : [];
+  const blockerChecksLabel = blockerChecks.length ? blockerChecks.map((x: any) => friendlyCheckName(String(x || ""))).join(", ") : "None";
+  const blockerRows = Array.isArray(latestProdValidation?.blockers_json) ? latestProdValidation.blockers_json : [];
+  const phase1Blocker = blockerRows.find((x: any) => String(x?.check_name || "") === "phase1_source_freshness") || null;
+  const phase1Details = phase1Blocker?.details || {};
+  const phase1ErroredSourcesLabel = formatSourceList(phase1Details?.errored_sources);
+  const phase1MissingSourcesLabel = formatSourceList(phase1Details?.missing_sources);
+  const phase1StaleSourcesLabel = formatSourceList(phase1Details?.stale_sources);
+  const failedRunsSorted = [...runs]
+    .filter((r) => String(r?.status || "").toLowerCase() === "error")
+    .sort((a: any, b: any) => {
+      const ta = new Date(a?.updated_at || 0).getTime();
+      const tb = new Date(b?.updated_at || 0).getTime();
+      return tb - ta;
+    });
+  const latestFailedRun = failedRunsSorted[0] || null;
+  const failedRunsLabel = failedRunsSorted.length
+    ? failedRunsSorted
+        .slice(0, 3)
+        .map((r: any) => `${String(r?.job_name || "unknown")} (${fmtTs(r?.updated_at)})`)
+        .join("; ")
+    : "None";
   const sourceStatusCounts = healthMetrics?.source_status_counts || {};
   const sourceStatusRows = Object.entries(sourceStatusCounts || {}).sort((a: any, b: any) => Number(b?.[1] || 0) - Number(a?.[1] || 0));
   const dqGradeRows = Object.entries(dqMetrics?.grade_distribution || {}).sort((a: any, b: any) => Number(b?.[1] || 0) - Number(a?.[1] || 0));
@@ -760,35 +842,98 @@ export default function OpsPage() {
                 <thead>
                   <tr style={{ textAlign: "left", borderBottom: "1px solid #e4e4e7", color: OPS_SUBTLE }}>
                     <th style={{ padding: "6px 4px" }}>Metric</th>
-                    <th style={{ padding: "6px 4px" }}>Value</th>
+                    <th style={{ padding: "6px 4px" }}>Current value</th>
+                    <th style={{ padding: "6px 4px" }}>Why / details</th>
                   </tr>
                 </thead>
                 <tbody>
                   <tr style={{ borderBottom: "1px solid #f4f4f5" }}>
-                    <td style={{ padding: "6px 4px" }}>Production validation</td>
-                    <td style={{ padding: "6px 4px" }}>{healthMetrics?.production_validation_passed ? "pass" : "fail"} · blockers {healthMetrics?.validation_blockers ?? "-"}</td>
+                    <td style={{ padding: "6px 4px" }}>Overall system health</td>
+                    <td style={{ padding: "6px 4px" }}>{String(healthMetrics?.status || "unknown")}</td>
+                    <td style={{ padding: "6px 4px" }}>
+                      {String(healthMetrics?.status || "").toLowerCase() === "healthy"
+                        ? "No active blockers and no recent failed runs."
+                        : "Attention needed: one or more hard checks failed or recent jobs failed."}
+                    </td>
+                  </tr>
+                  <tr style={{ borderBottom: "1px solid #f4f4f5" }}>
+                    <td style={{ padding: "6px 4px" }}>Production validation gate</td>
+                    <td style={{ padding: "6px 4px" }}>
+                      {healthMetrics?.production_validation_passed ? "pass" : "fail"} · blockers {healthMetrics?.validation_blockers ?? "-"}
+                    </td>
+                    <td style={{ padding: "6px 4px" }}>
+                      {blockerChecks.length
+                        ? `Open blocker checks: ${blockerChecksLabel}`
+                        : "All blocker checks passed."}
+                    </td>
+                  </tr>
+                  <tr style={{ borderBottom: "1px solid #f4f4f5" }}>
+                    <td style={{ padding: "6px 4px" }}>
+                      Blocker drill-down
+                    </td>
+                    <td style={{ padding: "6px 4px" }}>{blockerChecksLabel}</td>
+                    <td style={{ padding: "6px 4px" }}>
+                      Phase-1 error sources: {phase1ErroredSourcesLabel} · stale: {phase1StaleSourcesLabel} · missing: {phase1MissingSourcesLabel}
+                    </td>
                   </tr>
                   <tr style={{ borderBottom: "1px solid #f4f4f5" }}>
                     <td style={{ padding: "6px 4px" }}>Recent failed runs</td>
                     <td style={{ padding: "6px 4px" }}>{healthMetrics?.recent_failed_runs ?? "-"}</td>
-                  </tr>
-                  <tr style={{ borderBottom: "1px solid #f4f4f5" }}>
-                    <td style={{ padding: "6px 4px" }}>Phase-1 freshness</td>
                     <td style={{ padding: "6px 4px" }}>
-                      missing {healthMetrics?.phase1_source_freshness?.missing_sources ?? "-"}, stale {healthMetrics?.phase1_source_freshness?.stale_sources ?? "-"}, error {healthMetrics?.phase1_source_freshness?.errored_sources ?? "-"}
+                      {failedRunsSorted.length ? (
+                        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                          <span>
+                            {`Latest: ${String(latestFailedRun?.job_name || "unknown")} at ${fmtTs(latestFailedRun?.updated_at)} · ${String(latestFailedRun?.last_error || "no error text")}`}
+                          </span>
+                          {latestFailedRun?.run_id ? (
+                            <button
+                              onClick={() => jumpToRun(latestFailedRun.run_id)}
+                              style={{
+                                padding: "4px 8px",
+                                borderRadius: 8,
+                                border: "1px solid #d4d4d8",
+                                background: "#fff",
+                                cursor: "pointer",
+                                whiteSpace: "nowrap",
+                              }}
+                            >
+                              Open run
+                            </button>
+                          ) : null}
+                        </div>
+                      ) : (
+                        "No recent failed jobs."
+                      )}
                     </td>
                   </tr>
                   <tr style={{ borderBottom: "1px solid #f4f4f5" }}>
-                    <td style={{ padding: "6px 4px" }}>Latest sources tracked</td>
-                    <td style={{ padding: "6px 4px" }}>{healthMetrics?.sources_latest_count ?? "-"}</td>
+                    <td style={{ padding: "6px 4px" }}>Failed runs (latest 3)</td>
+                    <td style={{ padding: "6px 4px" }}>{failedRunsSorted.length ? Math.min(3, failedRunsSorted.length) : 0}</td>
+                    <td style={{ padding: "6px 4px" }}>{failedRunsLabel}</td>
                   </tr>
                   <tr style={{ borderBottom: "1px solid #f4f4f5" }}>
-                    <td style={{ padding: "6px 4px" }}>Avg source freshness score</td>
+                    <td style={{ padding: "6px 4px" }}>Phase-1 freshness summary</td>
+                    <td style={{ padding: "6px 4px" }}>
+                      missing {healthMetrics?.phase1_source_freshness?.missing_sources ?? "-"}, stale {healthMetrics?.phase1_source_freshness?.stale_sources ?? "-"}, error {healthMetrics?.phase1_source_freshness?.errored_sources ?? "-"}
+                    </td>
+                    <td style={{ padding: "6px 4px" }}>
+                      Freshness gate for must-have sources. Any error here can block production validation.
+                    </td>
+                  </tr>
+                  <tr style={{ borderBottom: "1px solid #f4f4f5" }}>
+                    <td style={{ padding: "6px 4px" }}>Tracked sources</td>
+                    <td style={{ padding: "6px 4px" }}>{healthMetrics?.sources_latest_count ?? "-"}</td>
+                    <td style={{ padding: "6px 4px" }}>Number of data sources with latest status snapshots.</td>
+                  </tr>
+                  <tr style={{ borderBottom: "1px solid #f4f4f5" }}>
+                    <td style={{ padding: "6px 4px" }}>Average freshness score</td>
                     <td style={{ padding: "6px 4px" }}>{fmtNum(healthMetrics?.source_freshness_score_avg)}</td>
+                    <td style={{ padding: "6px 4px" }}>Higher is fresher overall. This can look good even when one critical source is failing.</td>
                   </tr>
                   <tr>
-                    <td style={{ padding: "6px 4px" }}>Sources older than 7d</td>
+                    <td style={{ padding: "6px 4px" }}>Sources older than 7 days</td>
                     <td style={{ padding: "6px 4px" }}>{healthMetrics?.sources_older_than_7d ?? "-"}</td>
+                    <td style={{ padding: "6px 4px" }}>Count of sources with stale latest snapshot (&gt;7 days).</td>
                   </tr>
                 </tbody>
               </table>
@@ -805,7 +950,7 @@ export default function OpsPage() {
                   {sourceStatusRows.length ? (
                     sourceStatusRows.map((row: any) => (
                       <tr key={String(row?.[0] || "status")} style={{ borderBottom: "1px solid #f4f4f5" }}>
-                        <td style={{ padding: "6px 4px" }}>{String(row?.[0] || "unknown")}</td>
+                        <td style={{ padding: "6px 4px" }}>{friendlySourceStatus(String(row?.[0] || "unknown"))}</td>
                         <td style={{ padding: "6px 4px" }}>{Number(row?.[1] || 0)}</td>
                       </tr>
                     ))
@@ -1378,7 +1523,7 @@ export default function OpsPage() {
       </section>
 
       <section className="opsSplit" style={{ marginTop: 12 }}>
-        <div className="opsPanel">
+        <div className="opsPanel" ref={runQueueRef}>
           <div style={{ fontSize: 16, fontWeight: 800, color: OPS_TEXT }}>Run queue and incidents</div>
           {latestFailure ? (
             <div style={{ marginTop: 8, padding: 10, borderRadius: 8, border: "1px solid #fecaca", background: "#fff1f2", color: "#9f1239", fontSize: 13 }}>
@@ -1400,7 +1545,15 @@ export default function OpsPage() {
               </thead>
               <tbody>
                 {runs.slice(0, 25).map((r) => (
-                  <tr key={r.run_id} style={{ borderBottom: "1px solid #f4f4f5" }}>
+                  <tr
+                    id={`ops-run-${r.run_id}`}
+                    key={r.run_id}
+                    style={{
+                      borderBottom: "1px solid #f4f4f5",
+                      background: focusedRunId === r.run_id ? "rgba(37,99,235,0.12)" : "transparent",
+                      transition: "background-color 240ms ease",
+                    }}
+                  >
                     <td style={{ padding: "7px 4px", fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace" }}>
                       {String(r.run_id || "").slice(0, 8)}...
                     </td>
