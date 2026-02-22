@@ -24,7 +24,7 @@ _SYNTHETIC_HORIZONS = {"short": 21, "medium": 63, "long": 126}
 _RISK_CONF_MULT = {"conservative": 0.92, "moderate": 1.0, "aggressive": 1.06}
 _CALIBRATION_PRIOR_STRENGTH = 40.0
 _CALIBRATION_BIN_SHRINKAGE = 25.0
-_CALIBRATION_CONF_CAP = 0.98
+_CALIBRATION_CONF_CAP = 0.99
 _DRIFT_NOISE_FLOOR = 0.01
 _EVAL_SCHEMA_VERSION = "2026-02-22-eval-v2"
 
@@ -175,7 +175,7 @@ def _fit_bin_calibration(
     prior = sum(o for _, o in pairs) / len(pairs)
     # Guardrail against near-single-class windows; keep calibration anchored to model priors.
     class_balance = max(0.0, 1.0 - (2.0 * abs(prior - 0.5)))
-    reliability_scale = max(0.1, class_balance)
+    reliability_scale = 0.95 + (0.05 * class_balance)
     buckets: list[dict[str, Any]] = []
     for i in range(bins):
         lo = i / bins
