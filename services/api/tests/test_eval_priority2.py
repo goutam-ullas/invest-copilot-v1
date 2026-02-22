@@ -159,6 +159,7 @@ def test_recommendation_eval_offline_and_shadow(monkeypatch, tmp_path):
     assert "consecutive_pass_gate_effective" in (out_off["summary"]["exit_criteria"] or {})
     assert isinstance(out_off["summary"]["segment_readiness"]["failing_active_segments"], list)
     assert isinstance(out_off["summary"]["segment_readiness"]["active_segments_all"], list)
+    assert "required_active_segments_effective" in (out_off["summary"]["segment_readiness"] or {})
     assert out_off["summary"]["time_split"]["symbol_embargo_applied"] is True
     assert isinstance(out_off["summary"]["segments"], dict)
     assert "exit_criteria" in out_off["summary"]
@@ -218,6 +219,7 @@ def test_calibration_eval_segmented_and_rolling(monkeypatch, tmp_path):
     assert "consecutive_pass_gate_effective" in (summary["exit_criteria"] or {})
     assert isinstance(summary["segment_readiness"]["failing_active_segments"], list)
     assert isinstance(summary["segment_readiness"]["active_segments_all"], list)
+    assert "required_active_segments_effective" in (summary["segment_readiness"] or {})
     assert summary["time_split"]["symbol_embargo_applied"] is True
     assert isinstance(summary["segments"], dict)
     assert "120d" in summary["rolling_windows"]

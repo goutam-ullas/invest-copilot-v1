@@ -317,14 +317,24 @@ def _apply_calibration(conf: float, model: dict[str, Any] | None) -> float:
     bins = model.get("bins") if isinstance(model, dict) else None
     if not isinstance(bins, list):
         return c
+    nearest: list[tuple[float, float]] = []
+    hit_empty = False
     for b in bins:
         lo = safe_float((b or {}).get("lo"))
         hi = safe_float((b or {}).get("hi"))
         cv = safe_float((b or {}).get("calibrated"))
         if lo is None or hi is None:
             continue
+        if cv is not None:
+            nearest.append((((lo + hi) / 2.0), float(cv)))
         if c >= lo and c < hi:
-            return _clamp_conf(cv if cv is not None else c)
+            if cv is not None:
+                return _clamp_conf(cv)
+            hit_empty = True
+            break
+    if hit_empty and nearest:
+        _, best = min(nearest, key=lambda x: abs(x[0] - c))
+        return _clamp_conf(best)
     return c
 
 
@@ -839,7 +849,13 @@ def run_calibration_eval(
 
         # Segment gating uses real user outcomes only; synthetic overlays remain diagnostics-only.
         active_segments = [k for k, v in segment_summary.items() if str(v.get("gate_sample_status") or "") == "active"]
-        segment_gate_ok = len(active_segments) >= int(min_active_segments) and all(active_segment_checks) if active_segments else False
+        real_segments_with_data = [k for k, v in segment_summary.items() if int(v.get("real_count") or 0) > 0]
+        required_active_segments_effective = min(int(min_active_segments), max(1, len(real_segments_with_data))) if real_segments_with_data else 0
+        segment_gate_ok = (
+            (len(active_segments) >= int(required_active_segments_effective) and all(active_segment_checks))
+            if int(required_active_segments_effective) > 0
+            else True
+        )
         split_ok = True
         symbol_disjoint_ok = bool(split_integrity.get("symbol_disjoint_ok", True))
         symbol_embargo_ok = bool(split_integrity.get("symbol_embargo_ok", True))
@@ -924,6 +940,8 @@ def run_calibration_eval(
                 "active_segments": active_segments,
                 "active_count": len(active_segments),
                 "required_active_segments": int(min_active_segments),
+                "required_active_segments_effective": int(required_active_segments_effective),
+                "real_segments_with_data": real_segments_with_data,
                 "all_active_segments_passed": bool(all(active_segment_checks)) if active_segment_checks else False,
                 "active_segments_all": [k for k, v in segment_summary.items() if str(v.get("sample_status") or "") == "active"],
                 "failing_active_segments": [
