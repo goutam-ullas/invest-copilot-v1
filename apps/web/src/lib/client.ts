@@ -524,12 +524,13 @@ export async function userAnalystRun(
 }
 
 export async function userRecommendationsLatest(
-  payload: { limit?: number; status?: string | null; region?: string | null } = {}
+  payload: { limit?: number; status?: string | null; region?: string | null; runId?: string | null } = {}
 ) {
   const qs = new URLSearchParams();
   qs.set("limit", String(payload.limit ?? 20));
   if (payload.status) qs.set("status", payload.status);
   if (payload.region) qs.set("region", payload.region);
+  if (payload.runId) qs.set("run_id", payload.runId);
   return fetchJson<UserRecommendationsResponse>(`/engines/user/recommendations/latest?${qs.toString()}`);
 }
 

@@ -636,6 +636,8 @@ export default function Page() {
   const [strategyErr, setStrategyErr] = useState<string | null>(null);
   const [strategySaving, setStrategySaving] = useState(false);
   const [strategyRunBusy, setStrategyRunBusy] = useState(false);
+  const [guidedRunBusy, setGuidedRunBusy] = useState(false);
+  const [guidedRunErr, setGuidedRunErr] = useState<string | null>(null);
   const [ipsObjective, setIpsObjective] = useState("Long-term risk-adjusted equity growth");
   const [ipsRiskProfile, setIpsRiskProfile] = useState("moderate");
   const [ipsHorizonYears, setIpsHorizonYears] = useState(7);
@@ -812,20 +814,24 @@ export default function Page() {
 
   async function waitForRunCompletion(runId: string, timeoutMs = 120000) {
     const start = Date.now();
+    let lastStatus = "queued";
     while (Date.now() - start < timeoutMs) {
       await new Promise((r) => setTimeout(r, 1800));
+      let state: any = null;
       try {
-        const state = await getRunState(runId);
-        const status = String(state?.status || "");
-        if (status === "success" || status === "completed") return true;
-        if (status === "failed" || status === "error") {
-          throw new Error(state?.last_error || `Run ${runId} failed`);
-        }
-      } catch (e) {
-        // keep polling until timeout unless explicit failure above
+        state = await getRunState(runId);
+      } catch {
+        // transient read failure, retry until timeout
+        continue;
+      }
+      const status = String(state?.status || "");
+      lastStatus = status || lastStatus;
+      if (status === "success" || status === "completed") return state;
+      if (status === "failed" || status === "error") {
+        throw new Error(state?.last_error || `Run ${runId} failed`);
       }
     }
-    return false;
+    throw new Error(`Run ${runId} timed out after ${Math.round(timeoutMs / 1000)}s (last status: ${lastStatus}).`);
   }
 
   async function saveUserStrategy() {
@@ -856,10 +862,15 @@ export default function Page() {
         },
         workspaceRegion,
       );
-      await waitForRunCompletion(run.run_id, 90000);
+      const state = await waitForRunCompletion(run.run_id, 90000);
+      if (state?.result?.ok === false) {
+        throw new Error(state?.result?.error || "Strategy run failed.");
+      }
       await refreshUserStrategy(workspaceRegion);
+      return true;
     } catch (e: any) {
       setStrategyErr(e?.message || "Failed to save strategy");
+      return false;
     } finally {
       setStrategySaving(false);
     }
@@ -872,6 +883,7 @@ export default function Page() {
       const recsResp = await userRecommendationsLatest({
         limit: 20,
         region: region || undefined,
+        runId: runId || undefined,
       });
       setURecRunId(recsResp.run_id || null);
       setURecs(recsResp.results || []);
@@ -894,11 +906,21 @@ export default function Page() {
       } else {
         setUFeedback([]);
       }
+      return {
+        ok: true,
+        count: Number(recsResp.results?.length || 0),
+        runId: recsResp.run_id || null,
+      };
     } catch (e: any) {
       setURecs([]);
       setUCandidates([]);
       setUFeedback([]);
       setURecErr(e?.message || "Failed to load personalized recommendations");
+      return {
+        ok: false,
+        count: 0,
+        runId: null,
+      };
     } finally {
       setURecLoading(false);
     }
@@ -916,12 +938,46 @@ export default function Page() {
         },
         workspaceRegion,
       );
-      await waitForRunCompletion(run.run_id, 180000);
-      await refreshUserRecommendations(workspaceRegion);
+      const state = await waitForRunCompletion(run.run_id, 180000);
+      if (state?.result?.ok === false) {
+        throw new Error(state?.result?.error || "Recommendation run failed.");
+      }
+      const resultRunId = String(state?.result?.run_id || "").trim() || null;
+      if (!resultRunId) {
+        throw new Error("Recommendation run completed without a result run id.");
+      }
+      const snapshot = await refreshUserRecommendations(workspaceRegion, resultRunId);
+      if (!snapshot.ok) {
+        throw new Error("Could not load recommendations for completed run.");
+      }
+      if (snapshot.count <= 0) {
+        throw new Error(
+          "The run completed but produced no recommendations for this goal. Try refreshing market research or widening constraints."
+        );
+      }
+      return true;
     } catch (e: any) {
       setURecErr(e?.message || "Failed to run personalized recommendation pipeline");
+      return false;
     } finally {
       setStrategyRunBusy(false);
+    }
+  }
+
+  async function runGuidedGoalToIdeas() {
+    setGuidedRunBusy(true);
+    setGuidedRunErr(null);
+    try {
+      const planOk = await saveUserStrategy();
+      if (!planOk) throw new Error("Could not save your plan.");
+      const recOk = await runUserRecommendationFactory();
+      if (!recOk) throw new Error("Could not generate personalized ideas.");
+      setStartStep(3);
+      setUseCaseTab("ideas");
+    } catch (e: any) {
+      setGuidedRunErr(e?.message || "Could not complete guided run.");
+    } finally {
+      setGuidedRunBusy(false);
     }
   }
 
@@ -1124,6 +1180,12 @@ export default function Page() {
       // ignore local storage access errors
     }
   }, [showAdvancedUi]);
+
+  useEffect(() => {
+    if (!showAdvancedUi && (useCaseTab === "plan" || useCaseTab === "advanced")) {
+      setUseCaseTab("start");
+    }
+  }, [showAdvancedUi, useCaseTab]);
 
   useEffect(() => {
     if (!isResizingPanels) return;
@@ -2209,12 +2271,20 @@ export default function Page() {
               <option value="us">US</option>
               <option value="india">India</option>
             </select>
-            <button className="btn" onClick={onRunScreener} disabled={running}>
-              {running ? "Refreshing..." : "Refresh universe"}
-            </button>
-            <button className="btn btnPrimary" onClick={onRunAnalyst} disabled={aRunning}>
-              {aRunning ? "Refreshing..." : "Refresh advice"}
-            </button>
+            {showAdvancedUi ? (
+              <>
+                <button className="btn" onClick={onRunScreener} disabled={running}>
+                  {running ? "Refreshing..." : "Refresh universe"}
+                </button>
+                <button className="btn btnPrimary" onClick={onRunAnalyst} disabled={aRunning}>
+                  {aRunning ? "Refreshing..." : "Refresh advice"}
+                </button>
+              </>
+            ) : (
+              <button className="btn" onClick={onRunAnalystPipeline} disabled={aPipelineRunning}>
+                {aPipelineRunning ? "Refreshing..." : "Refresh market research"}
+              </button>
+            )}
             <button className="btn btnTopSubtle" onClick={resetAnalystAgentSession} disabled={advisorBusy}>
               New chat
             </button>
@@ -2296,12 +2366,16 @@ export default function Page() {
         <button className={`useCaseTabButton ${useCaseTab === "ideas" ? "useCaseTabButtonActive" : ""}`} onClick={() => setUseCaseTab("ideas")}>
           Ideas
         </button>
-        <button className={`useCaseTabButton ${useCaseTab === "plan" ? "useCaseTabButtonActive" : ""}`} onClick={() => setUseCaseTab("plan")}>
-          Plan
-        </button>
-        <button className={`useCaseTabButton ${useCaseTab === "advanced" ? "useCaseTabButtonActive" : ""}`} onClick={() => setUseCaseTab("advanced")}>
-          Advanced
-        </button>
+        {showAdvancedUi ? (
+          <>
+            <button className={`useCaseTabButton ${useCaseTab === "plan" ? "useCaseTabButtonActive" : ""}`} onClick={() => setUseCaseTab("plan")}>
+              Plan
+            </button>
+            <button className={`useCaseTabButton ${useCaseTab === "advanced" ? "useCaseTabButtonActive" : ""}`} onClick={() => setUseCaseTab("advanced")}>
+              Advanced
+            </button>
+          </>
+        ) : null}
       </div>
 
       {useCaseTab === "start" ? (
@@ -2330,6 +2404,15 @@ export default function Page() {
                 <div className="small" style={{ marginTop: 6 }}>
                   Set your objective and risk comfort. This becomes the baseline for all recommendations.
                 </div>
+                <div className="row" style={{ marginTop: 10, gap: 8, flexWrap: "wrap" }}>
+                  <button className="btn btnPrimary" onClick={runGuidedGoalToIdeas} disabled={guidedRunBusy || strategySaving || strategyRunBusy}>
+                    {guidedRunBusy ? "Running full update..." : "Get my tailored picks now"}
+                  </button>
+                  <button className="btn" onClick={() => setStartStep(2)} disabled={guidedRunBusy}>
+                    Do this step-by-step
+                  </button>
+                </div>
+                {guidedRunErr ? <div className="small" style={{ marginTop: 8, color: "#a1351d" }}>{guidedRunErr}</div> : null}
                 <div style={{ marginTop: 10 }}>
                   <label className="small">Goal</label>
                   <input
@@ -2372,7 +2455,7 @@ export default function Page() {
             {startStep === 2 ? (
               <div className="paramBlock">
                 <div className="small" style={{ marginTop: 6 }}>
-                  Run the recommendation engine using your saved plan.
+                  Run the recommendation engine using your saved plan. Results shown here are tied to the latest completed run.
                 </div>
                 <div className="inlineSignalRow" style={{ marginTop: 10 }}>
                   <SignalChip tone={upToDate ? "ok" : "warn"} icon="sync" label={upToDate ? "Settings synced" : "Settings changed"} />
@@ -2451,6 +2534,14 @@ export default function Page() {
                 <h3 className="sectionTitleMain panelTitle">
                   {isSimpleMode ? "Stock ideas that match your plan" : "Personalized recommendation set"}
                 </h3>
+                <div className="small" style={{ marginTop: 6 }}>
+                  Plan goal:{" "}
+                  <span className="mono">
+                    {String(((strategy?.ips_json as any)?.investment_policy_statement?.objective || ipsObjective || "Not set")).slice(0, 120)}
+                  </span>
+                  {" · "}
+                  Run: <span className="mono">{uRecRunId ? `${String(uRecRunId).slice(0, 8)}...` : "none"}</span>
+                </div>
               </div>
               <div className="row" style={{ gap: 8 }}>
                 <button className="btn" onClick={() => refreshUserRecommendations(workspaceRegion)} disabled={uRecLoading || strategyRunBusy}>

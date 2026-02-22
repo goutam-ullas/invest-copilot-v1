@@ -4543,6 +4543,7 @@ def user_recommendations_latest(
     region: str | None = None,
     limit: int = 20,
     status: str | None = None,
+    run_id: str | None = None,
     user_id: str = Depends(get_authenticated_user_id),
 ):
     out = get_latest_user_recommendations(
@@ -4550,6 +4551,7 @@ def user_recommendations_latest(
         region=region,
         limit=limit,
         status=status,
+        run_id=run_id,
     )
     return out
 
