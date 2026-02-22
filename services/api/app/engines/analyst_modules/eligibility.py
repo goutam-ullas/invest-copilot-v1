@@ -122,8 +122,8 @@ def assess_data_readiness(
         if not fcf_ok:
             reasons.append("insufficient_fcf_points")
     else:
-        needed = max(1, int(min_fact_series_pass))
-        if fact_series_pass < needed:
+        needed = max(0, int(min_fact_series_pass))
+        if needed > 0 and fact_series_pass < needed:
             reasons.append("insufficient_fundamentals_coverage")
             if not rev_ok:
                 reasons.append("insufficient_revenue_points")

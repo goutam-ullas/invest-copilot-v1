@@ -46,8 +46,11 @@ DISCOVERY_HISTORY_LOOKBACK_DAYS = 550
 
 # Universe size cap (Hybrid)
 MAX_UNIVERSE_ROWS = int(os.getenv("SCREENER_MAX_UNIVERSE_ROWS", "2500") or "2500")
-TOP_K_RESULTS = int(os.getenv("SCREENER_TOP_K_RESULTS", "500"))
+TOP_K_RESULTS = int(os.getenv("SCREENER_TOP_K_RESULTS", str(MAX_UNIVERSE_ROWS)) or str(MAX_UNIVERSE_ROWS))
 TOP_K_SCORE_ROWS = MAX_UNIVERSE_ROWS
+SCREENER_SKIP_HISTORY_ENRICH = os.getenv("SCREENER_SKIP_HISTORY_ENRICH", "1").lower() in {"1", "true", "yes"}
+SCREENER_SKIP_SEC_FACTS = os.getenv("SCREENER_SKIP_SEC_FACTS", "1").lower() in {"1", "true", "yes"}
+SCREENER_DB_INSERT_CHUNK_SIZE = max(50, min(int(os.getenv("SCREENER_DB_INSERT_CHUNK_SIZE", "200") or "200"), 1000))
 
 # Winsorization
 WINSOR_P_LO = 0.05
@@ -142,6 +145,13 @@ def normalize_region(region: Optional[str]) -> str:
 
 def _risk_band(vol_1y: Any) -> str:
     return screener_math.risk_band(vol_1y)
+
+
+def _chunked_rows(rows: list[dict], chunk_size: int) -> list[list[dict]]:
+    if not rows:
+        return []
+    n = max(1, int(chunk_size or 1))
+    return [rows[i : i + n] for i in range(0, len(rows), n)]
 
 
 def _table_columns(table: str) -> set[str]:
@@ -280,6 +290,10 @@ def _ensure_screen_results_region_column() -> None:
             text("UPDATE screen_results SET user_id = :user_id WHERE user_id IS NULL OR user_id = ''"),
             {"user_id": normalize_user_id(None)},
         )
+        conn.execute(text("ALTER TABLE screen_results ADD COLUMN IF NOT EXISTS price DOUBLE PRECISION"))
+        conn.execute(text("ALTER TABLE screen_results ADD COLUMN IF NOT EXISTS dollar_vol_90d DOUBLE PRECISION"))
+        conn.execute(text("ALTER TABLE screen_results ADD COLUMN IF NOT EXISTS eligibility_status TEXT"))
+        conn.execute(text("ALTER TABLE screen_results ADD COLUMN IF NOT EXISTS eligibility_reason TEXT"))
 
 
 def _ensure_screen_scores_table() -> None:
@@ -1285,6 +1299,8 @@ def run_hybrid_screener_configurable(
             vol_1y = _to_float(r.get("vol_1y"))
             drawdown_1y = _to_float(r.get("drawdown_1y"))
             mom_12m = _to_float(r.get("mom_12m"))
+            price_last = _to_float(r.get("price"))
+            dollar_vol_90d = _to_float(r.get("dollar_vol_90d"))
 
             # Fundamentals (raw)
             pe_fwd = np.nan
@@ -1306,7 +1322,7 @@ def run_hybrid_screener_configurable(
             revenue_last = None
             equity_last = None
             shares_outstanding = None
-            if cik:
+            if cik and not SCREENER_SKIP_SEC_FACTS:
                 facts = _fetch_company_facts(cik)
             if facts:
                 rev_cagr = _sec_rev_cagr_3y(facts)
@@ -1333,92 +1349,93 @@ def run_hybrid_screener_configurable(
                         ebitda_margin = margin_v
 
             # --- Market-data enrichment (primary + thin vendor) ---
-            try:
-                history_rows, history_source = market_data.fetch_daily_history_with_source(
-                    sym,
-                    lookback_days=400,
-                    region=region,
-                )
-                if history_rows:
-                    closes = pd.Series(
-                        [float(x.get("close")) for x in history_rows if x.get("close") is not None]
-                    ).dropna()
-                    if not closes.empty:
-                        last_price = float(closes.iloc[-1])
-                        if (mom_12m is None) and len(closes) >= 260:
-                            p12 = float(closes.iloc[-252])
-                            p1 = float(closes.iloc[-21])
-                            if p12 > 0:
-                                mom_12m = (p1 / p12) - 1.0
-                        if (vol_1y is None) and len(closes) > 30:
-                            rets = np.log(closes).diff().dropna()
-                            if len(rets) > 30:
-                                vol_1y = float(rets.std() * np.sqrt(252))
-                        if drawdown_1y is None:
-                            running_max = closes.cummax()
-                            dd = ((running_max - closes) / running_max).max()
-                            if dd is not None and np.isfinite(dd):
-                                drawdown_1y = float(dd)
-                        if len(closes) >= DMA_WINDOW + 10:
-                            sma200 = closes.rolling(DMA_WINDOW).mean()
-                            above = (closes > sma200).dropna()
-                            if len(above) > 0:
-                                trend_pct = float(above.mean())
-                    if not name:
-                        name = sym
-                    if not sector:
-                        sector = "Unknown"
-                else:
+            if not SCREENER_SKIP_HISTORY_ENRICH:
+                try:
+                    history_rows, history_source = market_data.fetch_daily_history_with_source(
+                        sym,
+                        lookback_days=400,
+                        region=region,
+                    )
+                    if history_rows:
+                        closes = pd.Series(
+                            [float(x.get("close")) for x in history_rows if x.get("close") is not None]
+                        ).dropna()
+                        if not closes.empty:
+                            last_price = float(closes.iloc[-1])
+                            price_last = last_price
+                            if (mom_12m is None) and len(closes) >= 260:
+                                p12 = float(closes.iloc[-252])
+                                p1 = float(closes.iloc[-21])
+                                if p12 > 0:
+                                    mom_12m = (p1 / p12) - 1.0
+                            if (vol_1y is None) and len(closes) > 30:
+                                rets = np.log(closes).diff().dropna()
+                                if len(rets) > 30:
+                                    vol_1y = float(rets.std() * np.sqrt(252))
+                            if drawdown_1y is None:
+                                running_max = closes.cummax()
+                                dd = ((running_max - closes) / running_max).max()
+                                if dd is not None and np.isfinite(dd):
+                                    drawdown_1y = float(dd)
+                            if len(closes) >= DMA_WINDOW + 10:
+                                sma200 = closes.rolling(DMA_WINDOW).mean()
+                                above = (closes > sma200).dropna()
+                                if len(above) > 0:
+                                    trend_pct = float(above.mean())
+                        if not name:
+                            name = sym
+                        if not sector:
+                            sector = "Unknown"
+                    else:
+                        enrich_errors.append(
+                            {
+                                "run_ts": run_ts,
+                                "symbol": sym,
+                                "stage": "market_history",
+                                "error_type": "NoHistory",
+                                "error_message": "No market history from configured providers",
+                                "context_json": json.dumps(
+                                    {
+                                        "cik": cik,
+                                        "region": region,
+                                        "market_data_policy": history_cfg.get("policy"),
+                                        "providers_attempted": history_cfg.get("market_price"),
+                                    }
+                                ),
+                            }
+                        )
+                except Exception as e:
                     enrich_errors.append(
                         {
                             "run_ts": run_ts,
                             "symbol": sym,
                             "stage": "market_history",
-                            "error_type": "NoHistory",
-                            "error_message": "No market history from configured providers",
-                            "context_json": json.dumps(
-                                {
-                                    "cik": cik,
-                                    "region": region,
-                                    "market_data_policy": history_cfg.get("policy"),
-                                    "providers_attempted": history_cfg.get("market_price"),
-                                }
-                            ),
+                            "error_type": type(e).__name__,
+                            "error_message": str(e)[:900],
+                            "context_json": json.dumps({"cik": cik, "region": region}),
                         }
                     )
-            except Exception as e:
-                enrich_errors.append(
-                    {
-                        "run_ts": run_ts,
-                        "symbol": sym,
-                        "stage": "market_history",
-                        "error_type": type(e).__name__,
-                        "error_message": str(e)[:900],
-                        "context_json": json.dumps({"cik": cik, "region": region}),
-                    }
-                )
-            finally:
-                processed_symbols += 1
-                if processed_symbols % heartbeat_every == 0 or processed_symbols == total_symbols:
-                    try:
-                        _heartbeat_screener_run(
-                            run_ts=run_ts,
-                            user_id=scope_user_id,
-                            symbols_processed=processed_symbols,
-                            symbols_total=total_symbols,
-                            enrich_failures=len(enrich_errors),
-                            last_symbol=last_symbol,
-                        )
-                    except Exception:
-                        pass
-                    if processed_symbols % (heartbeat_every * 2) == 0 or processed_symbols == total_symbols:
-                        log.info(
-                            "SCREENER progress %s/%s last=%s enrich_failures=%s",
-                            processed_symbols,
-                            total_symbols,
-                            last_symbol,
-                            len(enrich_errors),
-                        )
+            processed_symbols += 1
+            if processed_symbols % heartbeat_every == 0 or processed_symbols == total_symbols:
+                try:
+                    _heartbeat_screener_run(
+                        run_ts=run_ts,
+                        user_id=scope_user_id,
+                        symbols_processed=processed_symbols,
+                        symbols_total=total_symbols,
+                        enrich_failures=len(enrich_errors),
+                        last_symbol=last_symbol,
+                    )
+                except Exception:
+                    pass
+                if processed_symbols % (heartbeat_every * 2) == 0 or processed_symbols == total_symbols:
+                    log.info(
+                        "SCREENER progress %s/%s last=%s enrich_failures=%s",
+                        processed_symbols,
+                        total_symbols,
+                        last_symbol,
+                        len(enrich_errors),
+                    )
 
             # SEC-derived valuation proxies (thin-vendor compatible).
             if market_cap is None and shares_outstanding is not None and shares_outstanding > 0:
@@ -1456,6 +1473,8 @@ def run_hybrid_screener_configurable(
                     "drawdown_1y": drawdown_1y,
                     "div_yield": div_yield,
                     "mom_12m": mom_12m,
+                    "price": price_last,
+                    "dollar_vol_90d": dollar_vol_90d,
                     "trend_pct": trend_pct,
                     "net_income": net_income,
                     "cik": cik,
@@ -1609,6 +1628,8 @@ def run_hybrid_screener_configurable(
                     "drawdown_1y": _to_float(r.get("drawdown_1y")),
                     "div_yield": _to_float(r.get("div_yield")),
                     "mom_12m": _to_float(r.get("mom_12m")),
+                    "price": _to_float(r.get("price")),
+                    "dollar_vol_90d": _to_float(r.get("dollar_vol_90d")),
                     "score_value": _to_float(r.get("score_value")),
                     "score_growth": _to_float(r.get("score_growth")),
                     "score_quality": _to_float(r.get("score_quality")),
@@ -1662,7 +1683,8 @@ def run_hybrid_screener_configurable(
                 + conflict_clause
             )
             with engine.begin() as conn:
-                conn.execute(text(score_sql), score_payload)
+                for chunk in _chunked_rows(score_payload, SCREENER_DB_INSERT_CHUNK_SIZE):
+                    conn.execute(text(score_sql), chunk)
 
         # ----------------------------
         # Write top 300 to screen_results
@@ -1705,6 +1727,8 @@ def run_hybrid_screener_configurable(
                 "drawdown_1y": _to_float(r.get("drawdown_1y")),
                 "div_yield": _to_float(r.get("div_yield")),
                 "mom_12m": _to_float(r.get("mom_12m")),
+                "price": _to_float(r.get("price")),
+                "dollar_vol_90d": _to_float(r.get("dollar_vol_90d")),
                 "score_value": _to_float(r.get("score_value")),
                 "score_growth": _to_float(r.get("score_growth")),
                 "score_quality": _to_float(r.get("score_quality")),
@@ -1732,6 +1756,8 @@ def run_hybrid_screener_configurable(
                 "rank": int(r.get("rank")),
                 "universe_run_ts": universe_run_ts,
                 "data_cutoff": data_cutoff,
+                "eligibility_status": "eligible",
+                "eligibility_reason": None,
             }
 
             payload.append({k: v for k, v in row.items() if k in results_cols})
@@ -1743,7 +1769,8 @@ def run_hybrid_screener_configurable(
 
             sql = f"INSERT INTO screen_results ({insert_cols}) VALUES ({insert_vals})"
             with engine.begin() as conn:
-                conn.execute(text(sql), payload)
+                for chunk in _chunked_rows(payload, SCREENER_DB_INSERT_CHUNK_SIZE):
+                    conn.execute(text(sql), chunk)
 
         # Mark run complete (best-effort)
         try:

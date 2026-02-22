@@ -107,6 +107,7 @@ import requests
 import xml.etree.ElementTree as ET
 from openai import OpenAI
 from sqlalchemy import bindparam, text
+from sqlalchemy.exc import OperationalError
 
 from ..core.config import settings
 from ..db import get_engine
@@ -181,6 +182,8 @@ FACTS_ENABLED = os.getenv("DOCLOADER_FACTS_ENABLED", "1").lower() in ("1", "true
 FACTS_YEARS_BACK = int(os.getenv("DOCLOADER_FACTS_YEARS_BACK", "6"))
 FACTS_MAX_ROWS_PER_SYMBOL = int(os.getenv("DOCLOADER_FACTS_MAX_ROWS_PER_SYMBOL", "4000"))
 FACTS_REQUIRE_ACCN = os.getenv("DOCLOADER_FACTS_REQUIRE_ACCN", "1").lower() in ("1", "true", "yes")
+FACTS_INSERT_CHUNK_SIZE = int(os.getenv("DOCLOADER_FACTS_INSERT_CHUNK_SIZE", "120") or "120")
+FACTS_CANONICAL_UPSERT_CHUNK_SIZE = int(os.getenv("DOCLOADER_FACTS_CANONICAL_UPSERT_CHUNK_SIZE", "80") or "80")
 
 FACTS_FORMS_ENV = (os.getenv("DOCLOADER_FACTS_FORMS", "") or "").strip()
 FACTS_FORMS = {x.strip().upper() for x in FACTS_FORMS_ENV.split(",") if x.strip()} if FACTS_FORMS_ENV else set()
@@ -1627,8 +1630,8 @@ def insert_company_facts(
     inserted = 0
     dup = 0
 
-    # Chunk inserts to avoid huge SQL payloads
-    chunk_size = 400
+    # Chunk inserts to avoid huge SQL payloads / oversized transactions.
+    chunk_size = max(25, min(int(FACTS_INSERT_CHUNK_SIZE or 120), 1000))
     for i in range(0, len(facts), chunk_size):
         batch = facts[i : i + chunk_size]
         params_list = []
@@ -1745,107 +1748,120 @@ def _upsert_company_facts_canonical(batch: list[FactRow]) -> None:
             }
         )
 
-    with get_engine().begin() as conn:
-        conn.execute(
-            text(
-                """
-                INSERT INTO company_facts_canonical (
-                  canonical_hash,
-                  symbol,
-                  target_run_ts,
-                  concept,
-                  label,
-                  unit,
-                  value,
-                  period_end,
-                  fy,
-                  fp,
-                  form,
-                  filed,
-                  accn,
-                  frame,
-                  source,
-                  source_url,
-                  ingest_version,
-                  metadata_json,
-                  updated_at
-                )
-                VALUES (
-                  :canonical_hash,
-                  :symbol,
-                  :target_run_ts,
-                  :concept,
-                  :label,
-                  :unit,
-                  :value,
-                  :period_end,
-                  :fy,
-                  :fp,
-                  :form,
-                  :filed,
-                  :accn,
-                  :frame,
-                  :source,
-                  :source_url,
-                  :ingest_version,
-                  :metadata_json,
-                  :updated_at
-                )
-                ON CONFLICT (canonical_hash) DO UPDATE SET
-                  label = EXCLUDED.label,
-                  value = CASE
-                    WHEN company_facts_canonical.filed IS NULL THEN EXCLUDED.value
-                    WHEN EXCLUDED.filed IS NULL THEN company_facts_canonical.value
-                    WHEN EXCLUDED.filed >= company_facts_canonical.filed THEN EXCLUDED.value
-                    ELSE company_facts_canonical.value
-                  END,
-                  filed = CASE
-                    WHEN company_facts_canonical.filed IS NULL THEN EXCLUDED.filed
-                    WHEN EXCLUDED.filed IS NULL THEN company_facts_canonical.filed
-                    WHEN EXCLUDED.filed >= company_facts_canonical.filed THEN EXCLUDED.filed
-                    ELSE company_facts_canonical.filed
-                  END,
-                  accn = CASE
-                    WHEN company_facts_canonical.filed IS NULL THEN EXCLUDED.accn
-                    WHEN EXCLUDED.filed IS NULL THEN company_facts_canonical.accn
-                    WHEN EXCLUDED.filed >= company_facts_canonical.filed THEN EXCLUDED.accn
-                    ELSE company_facts_canonical.accn
-                  END,
-                  frame = CASE
-                    WHEN company_facts_canonical.filed IS NULL THEN EXCLUDED.frame
-                    WHEN EXCLUDED.filed IS NULL THEN company_facts_canonical.frame
-                    WHEN EXCLUDED.filed >= company_facts_canonical.filed THEN EXCLUDED.frame
-                    ELSE company_facts_canonical.frame
-                  END,
-                  source = CASE
-                    WHEN company_facts_canonical.filed IS NULL THEN EXCLUDED.source
-                    WHEN EXCLUDED.filed IS NULL THEN company_facts_canonical.source
-                    WHEN EXCLUDED.filed >= company_facts_canonical.filed THEN EXCLUDED.source
-                    ELSE company_facts_canonical.source
-                  END,
-                  source_url = CASE
-                    WHEN company_facts_canonical.filed IS NULL THEN EXCLUDED.source_url
-                    WHEN EXCLUDED.filed IS NULL THEN company_facts_canonical.source_url
-                    WHEN EXCLUDED.filed >= company_facts_canonical.filed THEN EXCLUDED.source_url
-                    ELSE company_facts_canonical.source_url
-                  END,
-                  ingest_version = CASE
-                    WHEN company_facts_canonical.filed IS NULL THEN EXCLUDED.ingest_version
-                    WHEN EXCLUDED.filed IS NULL THEN company_facts_canonical.ingest_version
-                    WHEN EXCLUDED.filed >= company_facts_canonical.filed THEN EXCLUDED.ingest_version
-                    ELSE company_facts_canonical.ingest_version
-                  END,
-                  metadata_json = CASE
-                    WHEN company_facts_canonical.filed IS NULL THEN EXCLUDED.metadata_json
-                    WHEN EXCLUDED.filed IS NULL THEN company_facts_canonical.metadata_json
-                    WHEN EXCLUDED.filed >= company_facts_canonical.filed THEN EXCLUDED.metadata_json
-                    ELSE company_facts_canonical.metadata_json
-                  END,
-                  updated_at = EXCLUDED.updated_at
-                """
-            ),
-            params_list,
+    stmt = text(
+        """
+        INSERT INTO company_facts_canonical (
+          canonical_hash,
+          symbol,
+          target_run_ts,
+          concept,
+          label,
+          unit,
+          value,
+          period_end,
+          fy,
+          fp,
+          form,
+          filed,
+          accn,
+          frame,
+          source,
+          source_url,
+          ingest_version,
+          metadata_json,
+          updated_at
         )
+        VALUES (
+          :canonical_hash,
+          :symbol,
+          :target_run_ts,
+          :concept,
+          :label,
+          :unit,
+          :value,
+          :period_end,
+          :fy,
+          :fp,
+          :form,
+          :filed,
+          :accn,
+          :frame,
+          :source,
+          :source_url,
+          :ingest_version,
+          :metadata_json,
+          :updated_at
+        )
+        ON CONFLICT (canonical_hash) DO UPDATE SET
+          label = EXCLUDED.label,
+          value = CASE
+            WHEN company_facts_canonical.filed IS NULL THEN EXCLUDED.value
+            WHEN EXCLUDED.filed IS NULL THEN company_facts_canonical.value
+            WHEN EXCLUDED.filed >= company_facts_canonical.filed THEN EXCLUDED.value
+            ELSE company_facts_canonical.value
+          END,
+          filed = CASE
+            WHEN company_facts_canonical.filed IS NULL THEN EXCLUDED.filed
+            WHEN EXCLUDED.filed IS NULL THEN company_facts_canonical.filed
+            WHEN EXCLUDED.filed >= company_facts_canonical.filed THEN EXCLUDED.filed
+            ELSE company_facts_canonical.filed
+          END,
+          accn = CASE
+            WHEN company_facts_canonical.filed IS NULL THEN EXCLUDED.accn
+            WHEN EXCLUDED.filed IS NULL THEN company_facts_canonical.accn
+            WHEN EXCLUDED.filed >= company_facts_canonical.filed THEN EXCLUDED.accn
+            ELSE company_facts_canonical.accn
+          END,
+          frame = CASE
+            WHEN company_facts_canonical.filed IS NULL THEN EXCLUDED.frame
+            WHEN EXCLUDED.filed IS NULL THEN company_facts_canonical.frame
+            WHEN EXCLUDED.filed >= company_facts_canonical.filed THEN EXCLUDED.frame
+            ELSE company_facts_canonical.frame
+          END,
+          source = CASE
+            WHEN company_facts_canonical.filed IS NULL THEN EXCLUDED.source
+            WHEN EXCLUDED.filed IS NULL THEN company_facts_canonical.source
+            WHEN EXCLUDED.filed >= company_facts_canonical.filed THEN EXCLUDED.source
+            ELSE company_facts_canonical.source
+          END,
+          source_url = CASE
+            WHEN company_facts_canonical.filed IS NULL THEN EXCLUDED.source_url
+            WHEN EXCLUDED.filed IS NULL THEN company_facts_canonical.source_url
+            WHEN EXCLUDED.filed >= company_facts_canonical.filed THEN EXCLUDED.source_url
+            ELSE company_facts_canonical.source_url
+          END,
+          ingest_version = CASE
+            WHEN company_facts_canonical.filed IS NULL THEN EXCLUDED.ingest_version
+            WHEN EXCLUDED.filed IS NULL THEN company_facts_canonical.ingest_version
+            WHEN EXCLUDED.filed >= company_facts_canonical.filed THEN EXCLUDED.ingest_version
+            ELSE company_facts_canonical.ingest_version
+          END,
+          metadata_json = CASE
+            WHEN company_facts_canonical.filed IS NULL THEN EXCLUDED.metadata_json
+            WHEN EXCLUDED.filed IS NULL THEN company_facts_canonical.metadata_json
+            WHEN EXCLUDED.filed >= company_facts_canonical.filed THEN EXCLUDED.metadata_json
+            ELSE company_facts_canonical.metadata_json
+          END,
+          updated_at = EXCLUDED.updated_at
+        """
+    )
+
+    def _exec_rows(rows: list[dict[str, Any]]) -> None:
+        with get_engine().begin() as conn:
+            conn.execute(stmt, rows)
+
+    base_chunk = max(20, min(int(FACTS_CANONICAL_UPSERT_CHUNK_SIZE or 80), 500))
+    for i in range(0, len(params_list), base_chunk):
+        chunk = params_list[i : i + base_chunk]
+        try:
+            _exec_rows(chunk)
+        except OperationalError:
+            # Retry once by splitting to smaller chunks to reduce transaction pressure.
+            if len(chunk) <= 20:
+                raise
+            mid = len(chunk) // 2
+            _exec_rows(chunk[:mid])
+            _exec_rows(chunk[mid:])
 
 
 # -------------------------

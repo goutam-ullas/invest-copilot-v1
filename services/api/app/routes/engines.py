@@ -2936,6 +2936,10 @@ def _build_factory_metrics(
                         rq += " GROUP BY 1 ORDER BY cnt DESC"
                         for r in conn.execute(text(rq), rp).mappings().all():
                             eligibility_reason_counts[str(r.get("reason") or "unknown")] = int(r.get("cnt") or 0)
+                else:
+                    # Legacy schema: screen_results rows represent the screened-eligible shortlist.
+                    eligible_total = screened_total
+                    ineligible_total = 0
 
         if _table_exists("analyst_research") and _table_has_column("analyst_research", "run_ts"):
             has_research_region = _table_has_column("analyst_research", "region")
