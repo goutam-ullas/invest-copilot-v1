@@ -362,7 +362,7 @@ def list_latest_shared_packets(
     params: dict[str, Any] = {"region": reg, "lim": lim}
     if syms:
         sql += " AND symbol IN :symbols"
-    sql += " ORDER BY asof_ts DESC LIMIT :lim"
+    sql += " ORDER BY asof_ts DESC, quality_score DESC NULLS LAST, symbol ASC LIMIT :lim"
 
     stmt = text(sql)
     if syms:

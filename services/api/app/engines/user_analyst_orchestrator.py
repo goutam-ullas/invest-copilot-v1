@@ -81,6 +81,64 @@ def _policy_defaults(policy: dict[str, Any] | None) -> dict[str, Any]:
     }
 
 
+def _component_weights(policy: dict[str, Any]) -> dict[str, float]:
+    rp = str(policy.get("risk_profile") or "moderate").lower()
+    tags = {str(x).strip().lower() for x in (policy.get("objective_tags") or []) if str(x).strip()}
+    if not tags:
+        tags = {"balanced"}
+
+    # Base weights before normalization.
+    w = {
+        "quality": 0.30,
+        "freshness": 0.12,
+        "management": 0.16,
+        "event": 0.08,
+        "upside": 0.24,
+        "risk": 0.10,
+    }
+
+    if "growth" in tags:
+        w["upside"] += 0.12
+        w["event"] += 0.06
+        w["risk"] -= 0.06
+    if "value" in tags:
+        w["upside"] += 0.10
+        w["quality"] -= 0.04
+    if "quality" in tags:
+        w["quality"] += 0.10
+        w["management"] += 0.05
+    if "defensive" in tags:
+        w["risk"] += 0.14
+        w["quality"] += 0.04
+        w["upside"] -= 0.10
+        w["event"] -= 0.04
+    if "momentum" in tags:
+        w["event"] += 0.16
+        w["freshness"] += 0.08
+        w["upside"] += 0.04
+        w["quality"] -= 0.06
+    if "income" in tags:
+        w["risk"] += 0.08
+        w["management"] += 0.04
+        w["event"] -= 0.04
+
+    if rp == "conservative":
+        w["risk"] += 0.12
+        w["quality"] += 0.06
+        w["upside"] -= 0.10
+        w["event"] -= 0.04
+    elif rp == "aggressive":
+        w["upside"] += 0.12
+        w["event"] += 0.06
+        w["risk"] -= 0.08
+
+    # Clamp and normalize.
+    for k in w:
+        w[k] = max(0.02, min(0.55, float(w[k])))
+    total = sum(w.values()) or 1.0
+    return {k: float(v) / total for k, v in w.items()}
+
+
 def _score_packet(packet: dict[str, Any], policy: dict[str, Any]) -> tuple[float, list[str], list[str]]:
     valuation = packet.get("valuation_json") if isinstance(packet.get("valuation_json"), dict) else {}
     risk = packet.get("risk_json") if isinstance(packet.get("risk_json"), dict) else {}
@@ -97,12 +155,17 @@ def _score_packet(packet: dict[str, Any], policy: dict[str, Any]) -> tuple[float
     mgmt = safe_float(management.get("management_score"), 50.0) or 50.0
     event_score = safe_float(news.get("event_score"), 45.0) or 45.0
 
+    upside_score = max(0.0, min(100.0, 50.0 + max(-40.0, min(40.0, upside * 100.0))))
+    risk_safety_score = max(0.0, min(100.0, 100.0 - risk_score))
+    w = _component_weights(policy)
+
     fit = 0.0
-    fit += quality * 0.30
-    fit += freshness * 0.15
-    fit += mgmt * 0.15
-    fit += event_score * 0.05
-    fit += max(-30.0, min(30.0, upside * 100.0)) * 0.25
+    fit += quality * w["quality"]
+    fit += freshness * w["freshness"]
+    fit += mgmt * w["management"]
+    fit += event_score * w["event"]
+    fit += upside_score * w["upside"]
+    fit += risk_safety_score * w["risk"]
 
     if fragility == "low":
         fit += 8.0
@@ -120,9 +183,9 @@ def _score_packet(packet: dict[str, Any], policy: dict[str, Any]) -> tuple[float
     if rp == "conservative":
         if fragility == "high":
             fit -= 12.0
-        fit += min(6.0, (100.0 - (safe_float(risk.get("risk_score"), 50.0) or 50.0)) * 0.08)
+        fit += min(7.0, (100.0 - (safe_float(risk.get("risk_score"), 50.0) or 50.0)) * 0.12)
     elif rp == "aggressive":
-        fit += max(0.0, upside * 100.0 * 0.08)
+        fit += max(0.0, upside * 100.0 * 0.12)
 
     reasons: list[str] = []
     excludes: list[str] = []
@@ -151,15 +214,15 @@ def _score_packet(packet: dict[str, Any], policy: dict[str, Any]) -> tuple[float
     margin = float(policy.get("valuation_margin_of_safety") or 0.12)
 
     if "growth" in objective_tags:
-        growth_bonus = max(0.0, min(10.0, upside * 100.0 * 0.22))
+        growth_bonus = max(0.0, min(14.0, upside * 100.0 * 0.30))
         fit += growth_bonus
-        fit += max(0.0, event_score - 50.0) * 0.10
+        fit += max(0.0, event_score - 50.0) * 0.14
         if growth_bonus >= 2.0:
             reasons.append("goal_growth_alignment")
 
     if "value" in objective_tags:
         valuation_gap = (upside - margin) * 100.0
-        fit += max(-8.0, min(12.0, valuation_gap * 0.25))
+        fit += max(-12.0, min(16.0, valuation_gap * 0.35))
         if upside >= margin:
             reasons.append("goal_value_alignment")
         elif upside < 0:
@@ -172,7 +235,7 @@ def _score_packet(packet: dict[str, Any], policy: dict[str, Any]) -> tuple[float
             reasons.append("goal_quality_alignment")
 
     if "momentum" in objective_tags:
-        fit += max(-5.0, min(10.0, (event_score - 50.0) * 0.16))
+        fit += max(-6.0, min(14.0, (event_score - 50.0) * 0.22))
         if freshness < 50:
             fit -= 3.0
             excludes.append("momentum_signal_not_fresh")
@@ -180,7 +243,7 @@ def _score_packet(packet: dict[str, Any], policy: dict[str, Any]) -> tuple[float
             reasons.append("goal_momentum_alignment")
 
     if "defensive" in objective_tags or rp == "conservative":
-        fit += max(-8.0, min(10.0, (60.0 - risk_score) * 0.18))
+        fit += max(-10.0, min(14.0, (60.0 - risk_score) * 0.24))
         if fragility == "high":
             fit -= 10.0
         if risk_score <= 45:
@@ -204,7 +267,7 @@ def _score_packet(packet: dict[str, Any], policy: dict[str, Any]) -> tuple[float
 
     liquidity_need = str(policy.get("liquidity_need") or "medium").lower()
     if liquidity_need == "high" and liquidity_bucket == "low":
-        fit -= 8.0
+        fit -= 12.0
         excludes.append("liquidity_below_goal")
     elif liquidity_need in {"high", "medium"} and liquidity_bucket == "high":
         reasons.append("liquidity_matches_goal")
@@ -245,7 +308,11 @@ def run_user_analyst(
     policy_row = get_user_strategy(user_id=uid, region=reg)
     policy = _policy_defaults(policy_row)
 
-    packets = list_latest_shared_packets(region=reg, limit=max(20, int(candidate_limit)))
+    # Load a broader packet universe than the final candidate list so policy changes
+    # can materially reshape rankings for the same user.
+    candidate_target = max(20, int(candidate_limit))
+    packet_limit = max(600, min(5000, candidate_target * 10))
+    packets = list_latest_shared_packets(region=reg, limit=packet_limit)
     if not packets:
         return {
             "ok": False,
@@ -319,13 +386,22 @@ def run_user_analyst(
                 "data_quality_score": quality,
                 "freshness_score": freshness,
                 "status": "draft",
+                "blocked": any(
+                    x in {"fragility_above_policy", "liquidity_below_goal", "insufficient_margin_of_safety"}
+                    for x in excludes
+                ),
             }
         )
 
     scored.sort(key=lambda x: (float(x.get("fit_score") or 0.0), float(x.get("confidence") or 0.0)), reverse=True)
 
-    rec_limit = max(1, min(int(recommendation_limit), len(scored)))
-    selected = scored[:rec_limit]
+    # Keep candidate set bounded while preserving policy-ranked ordering.
+    scored = scored[:candidate_target]
+
+    eligible = [row for row in scored if not bool(row.get("blocked"))]
+    rec_pool = eligible if eligible else scored
+    rec_limit = max(1, min(int(recommendation_limit), len(rec_pool)))
+    selected = rec_pool[:rec_limit]
 
     with get_engine().begin() as conn:
         for row in scored:
@@ -476,6 +552,7 @@ def get_latest_user_recommendations(
     region: str | None = None,
     limit: int = 20,
     status: str | None = None,
+    run_id: str | None = None,
 ) -> dict[str, Any]:
     require_table("user_recommendations")
     uid = normalize_user_id(user_id)
@@ -488,13 +565,17 @@ def get_latest_user_recommendations(
         where.append("status=:status")
         params["status"] = str(status)
 
+    requested_run_id = str(run_id or "").strip()
     latest_run_sql = "SELECT run_id FROM user_recommendations WHERE " + " AND ".join(where) + " ORDER BY created_at DESC LIMIT 1"
     with get_engine().connect() as conn:
-        latest = conn.execute(text(latest_run_sql), params).mappings().first()
-        if not latest:
+        resolved_run_id = requested_run_id
+        if not resolved_run_id:
+            latest = conn.execute(text(latest_run_sql), params).mappings().first()
+            if latest:
+                resolved_run_id = str(latest.get("run_id") or "")
+        if not resolved_run_id:
             return {"count": 0, "run_id": None, "results": [], "user_id": uid, "region": reg}
 
-        run_id = str(latest.get("run_id") or "")
         rows = conn.execute(
             text(
                 """
@@ -505,7 +586,7 @@ def get_latest_user_recommendations(
                 LIMIT :lim
                 """
             ),
-            {"user_id": uid, "region": reg, "run_id": run_id, "lim": lim},
+            {"user_id": uid, "region": reg, "run_id": resolved_run_id, "lim": lim},
         ).mappings().all()
 
     out: list[dict[str, Any]] = []
@@ -526,7 +607,8 @@ def get_latest_user_recommendations(
 
     return {
         "count": len(out),
-        "run_id": run_id,
+        "run_id": resolved_run_id,
+        "requested_run_id": requested_run_id or None,
         "results": out,
         "user_id": uid,
         "region": reg,

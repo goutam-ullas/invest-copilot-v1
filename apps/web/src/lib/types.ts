@@ -468,6 +468,7 @@ export type UserRecommendationRow = {
 export type UserRecommendationsResponse = {
   count: number;
   run_id: string | null;
+  requested_run_id?: string | null;
   results: UserRecommendationRow[];
   user_id?: string | null;
   region?: string | null;
