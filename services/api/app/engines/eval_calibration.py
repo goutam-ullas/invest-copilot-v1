@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import hashlib
+import json
 import uuid
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
@@ -22,6 +24,7 @@ _CALIBRATION_PRIOR_STRENGTH = 40.0
 _CALIBRATION_BIN_SHRINKAGE = 25.0
 _CALIBRATION_CONF_CAP = 0.98
 _DRIFT_NOISE_FLOOR = 0.01
+_EVAL_SCHEMA_VERSION = "2026-02-22-eval-v2"
 
 
 def _parse_ts(value: Any) -> datetime | None:
@@ -264,6 +267,9 @@ def _fit_bin_calibration(
     if len(pairs) < 20:
         return None
     prior = sum(o for _, o in pairs) / len(pairs)
+    # Guardrail against near-single-class windows; keep calibration anchored to model priors.
+    class_balance = max(0.0, 1.0 - (2.0 * abs(prior - 0.5)))
+    reliability_scale = max(0.1, class_balance)
     bucket_rows: list[dict[str, Any]] = []
     for i in range(bins):
         lo = i / bins
@@ -275,7 +281,7 @@ def _fit_bin_calibration(
         smoothed_outcome = ((successes + (_CALIBRATION_PRIOR_STRENGTH * prior)) / (count + _CALIBRATION_PRIOR_STRENGTH)) if count > 0 else None
         mean_pred = (sum(preds) / len(preds)) if preds else None
         base_pred = mean_pred if mean_pred is not None else prior
-        reliability = (count / (count + _CALIBRATION_BIN_SHRINKAGE)) if count > 0 else 0.0
+        reliability = ((count / (count + _CALIBRATION_BIN_SHRINKAGE)) * reliability_scale) if count > 0 else 0.0
         blended_target = (
             (reliability * float(smoothed_outcome)) + ((1.0 - reliability) * float(base_pred))
             if smoothed_outcome is not None
@@ -322,6 +328,18 @@ def _apply_calibration(conf: float, model: dict[str, Any] | None) -> float:
     return c
 
 
+def _stability_key(*, eval_type: str, mode: str, thresholds: dict[str, Any], split: dict[str, Any]) -> str:
+    payload = {
+        "schema": _EVAL_SCHEMA_VERSION,
+        "eval_type": eval_type,
+        "mode": mode,
+        "thresholds": thresholds,
+        "split": split,
+    }
+    raw = json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str)
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
+
+
 def _history_stability(
     *,
     eval_type: str,
@@ -330,6 +348,7 @@ def _history_stability(
     current_calibration_error: float | None,
     required_consecutive_passes: int,
     drift_calibration_increase_limit: float,
+    stability_key: str | None = None,
 ) -> dict[str, Any]:
     rows: list[dict[str, Any]] = []
     with get_engine().connect() as conn:
@@ -351,8 +370,15 @@ def _history_stability(
     cal_series: list[float] = []
     if current_calibration_error is not None:
         cal_series.append(float(current_calibration_error))
+    matched_history = 0
     for row in rows:
         summary = loads_json(row.get("summary_json"), default={})
+        if not isinstance(summary, dict):
+            continue
+        row_key = str(summary.get("stability_key") or "").strip()
+        if stability_key and row_key != stability_key:
+            continue
+        matched_history += 1
         exit_criteria = summary.get("exit_criteria") if isinstance(summary, dict) else {}
         if isinstance(exit_criteria, dict):
             base_prev = exit_criteria.get("base_pass")
@@ -399,6 +425,8 @@ def _history_stability(
 
     return {
         "required_consecutive_passes": int(required_streak),
+        "stability_key": stability_key,
+        "history_matched_runs": int(matched_history),
         "history_points": int(history_points),
         "warmup_remaining": int(warmup_remaining),
         "current_consecutive_passes": int(streak),
@@ -778,15 +806,19 @@ def run_calibration_eval(
         active_segment_checks: list[bool] = []
         for seg in by_segment.keys():
             vals = [r for r in eval_rows if str(r.get("segment") or "") == seg]
+            vals_real = [r for r in vals if not bool(r.get("is_synthetic_segment"))]
             seg_s = _summarize_calibration(vals, conf_key="confidence")
             seg_s_raw = _summarize_calibration(vals, conf_key="confidence_raw")
+            seg_s_gate = _summarize_calibration(vals_real, conf_key="confidence")
             seg_outcomes = int(seg_s.get("outcome_count") or 0)
+            seg_real_outcomes = int(seg_s_gate.get("outcome_count") or 0)
             sample_status = "active" if seg_outcomes >= int(min_segment_outcomes) else "insufficient_sample"
+            gate_sample_status = "active" if seg_real_outcomes >= int(min_segment_outcomes) else "insufficient_sample"
             seg_pass = None
-            if sample_status == "active":
-                seg_gate = seg_s.get("calibration_error_ci_high")
+            if gate_sample_status == "active":
+                seg_gate = seg_s_gate.get("calibration_error_ci_high")
                 if seg_gate is None:
-                    seg_gate = seg_s.get("calibration_error")
+                    seg_gate = seg_s_gate.get("calibration_error")
                 seg_pass = bool(
                     seg_gate is not None and float(seg_gate) <= float(max_calibration_error)
                 )
@@ -795,11 +827,18 @@ def run_calibration_eval(
                 **seg_s,
                 "calibration_error_raw": seg_s_raw.get("calibration_error"),
                 "sample_status": sample_status,
+                "gate_sample_status": gate_sample_status,
+                "real_count": len(vals_real),
+                "synthetic_count": max(0, len(vals) - len(vals_real)),
+                "outcome_count_real": seg_real_outcomes,
+                "calibration_error_real": seg_s_gate.get("calibration_error"),
+                "calibration_error_ci_high_real": seg_s_gate.get("calibration_error_ci_high"),
                 "min_segment_outcomes": int(min_segment_outcomes),
                 "passed": seg_pass,
             }
 
-        active_segments = [k for k, v in segment_summary.items() if str(v.get("sample_status") or "") == "active"]
+        # Segment gating uses real user outcomes only; synthetic overlays remain diagnostics-only.
+        active_segments = [k for k, v in segment_summary.items() if str(v.get("gate_sample_status") or "") == "active"]
         segment_gate_ok = len(active_segments) >= int(min_active_segments) and all(active_segment_checks) if active_segments else False
         split_ok = True
         symbol_disjoint_ok = bool(split_integrity.get("symbol_disjoint_ok", True))
@@ -814,6 +853,31 @@ def run_calibration_eval(
                 and symbol_embargo_ok
                 and (not bool(require_symbol_disjoint_split) or symbol_disjoint_ok)
             )
+        thresholds_payload = {
+            "max_calibration_error": float(max_calibration_error),
+            "min_outcomes": int(min_outcomes),
+            "min_segment_outcomes": int(min_segment_outcomes),
+            "min_active_segments": int(min_active_segments),
+            "required_consecutive_passes": int(required_consecutive_passes),
+            "drift_calibration_increase_limit": float(drift_calibration_increase_limit),
+            "symbol_embargo_days": int(symbol_embargo_days),
+            "require_symbol_disjoint_split": bool(require_symbol_disjoint_split),
+        }
+        split_payload = {
+            "train_window_days": int(train_window_days),
+            "test_window_days": int(test_window_days),
+            "enforce_time_split": bool(enforce_time_split),
+            "hold_band": float(hold_band),
+            "calibration_bins": int(calibration_bins),
+            "min_segment_calibration_samples": int(min_segment_calibration_samples),
+            "synthesize_shadow_segments": bool(synthesize_shadow_segments),
+        }
+        stability_key = _stability_key(
+            eval_type=eval_type,
+            mode=eval_mode,
+            thresholds=thresholds_payload,
+            split=split_payload,
+        )
         base_pass = bool(
             int(overall.get("outcome_count") or 0) >= int(min_outcomes)
             and (overall_gate is not None)
@@ -829,6 +893,7 @@ def run_calibration_eval(
             current_calibration_error=safe_float(overall.get("calibration_error")),
             required_consecutive_passes=int(required_consecutive_passes),
             drift_calibration_increase_limit=float(drift_calibration_increase_limit),
+            stability_key=stability_key,
         )
         consecutive_gate_ok = bool(stability.get("consecutive_pass_gate_effective", stability.get("consecutive_pass_gate")))
         drift_ok = bool(((stability.get("drift") or {}).get("drift_ok", True)))
@@ -852,21 +917,15 @@ def run_calibration_eval(
             },
             "segments": segment_summary,
             "rolling_windows": rolling,
-            "thresholds": {
-                "max_calibration_error": max_calibration_error,
-                "min_outcomes": min_outcomes,
-                "min_segment_outcomes": min_segment_outcomes,
-                "min_active_segments": min_active_segments,
-                "required_consecutive_passes": required_consecutive_passes,
-                "drift_calibration_increase_limit": drift_calibration_increase_limit,
-                "symbol_embargo_days": int(symbol_embargo_days),
-                "require_symbol_disjoint_split": bool(require_symbol_disjoint_split),
-            },
+            "thresholds": thresholds_payload,
+            "stability_key": stability_key,
+            "eval_schema_version": _EVAL_SCHEMA_VERSION,
             "segment_readiness": {
                 "active_segments": active_segments,
                 "active_count": len(active_segments),
                 "required_active_segments": int(min_active_segments),
                 "all_active_segments_passed": bool(all(active_segment_checks)) if active_segment_checks else False,
+                "active_segments_all": [k for k, v in segment_summary.items() if str(v.get("sample_status") or "") == "active"],
                 "failing_active_segments": [
                     seg
                     for seg in active_segments
