@@ -3,6 +3,7 @@ from __future__ import annotations
 import uuid
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
+import math
 import os
 from typing import Any
 
@@ -371,6 +372,32 @@ def _feedback_signal(*, region: str, recommendation_ids: list[str]) -> dict[str,
     }
 
 
+def _mean_ci(values: list[float], *, z: float = 1.96) -> tuple[float | None, float | None]:
+    xs = [float(v) for v in values if v is not None]
+    n = len(xs)
+    if n == 0:
+        return None, None
+    mean = sum(xs) / n
+    if n == 1:
+        return mean, mean
+    var = sum((x - mean) ** 2 for x in xs) / (n - 1)
+    sem = math.sqrt(max(0.0, var)) / math.sqrt(n)
+    lo = max(0.0, mean - z * sem)
+    hi = min(1.0, mean + z * sem)
+    return lo, hi
+
+
+def _wilson_ci(successes: int, n: int, *, z: float = 1.96) -> tuple[float | None, float | None]:
+    if n <= 0:
+        return None, None
+    s = max(0, min(int(successes), int(n)))
+    p = s / n
+    denom = 1.0 + (z**2) / n
+    center = (p + (z**2) / (2.0 * n)) / denom
+    margin = (z / denom) * math.sqrt((p * (1.0 - p) / n) + ((z**2) / (4.0 * (n**2))))
+    return max(0.0, center - margin), min(1.0, center + margin)
+
+
 def _window_metrics(
     rows: list[dict[str, Any]],
     *,
@@ -426,12 +453,19 @@ def _window_metrics(
         if rg is not None:
             sell_regret.append(rg)
 
+    hit_lo, hit_hi = _wilson_ci(hits, outcomes)
+    cal_lo, cal_hi = _mean_ci(cal_errs)
     return {
         "count": total,
         "outcome_count": outcomes,
+        "hit_success_count": hits,
         "hit_rate": round(hits / outcomes, 6) if outcomes > 0 else None,
+        "hit_rate_ci_low": round(hit_lo, 6) if hit_lo is not None else None,
+        "hit_rate_ci_high": round(hit_hi, 6) if hit_hi is not None else None,
         "avg_return": round(ret_sum / ret_n, 6) if ret_n > 0 else None,
         "calibration_error": round(sum(cal_errs) / len(cal_errs), 6) if cal_errs else None,
+        "calibration_error_ci_low": round(cal_lo, 6) if cal_lo is not None else None,
+        "calibration_error_ci_high": round(cal_hi, 6) if cal_hi is not None else None,
         "avg_buy_drawdown": round(sum(buy_dd) / len(buy_dd), 6) if buy_dd else None,
         "avg_sell_regret": round(sum(sell_regret) / len(sell_regret), 6) if sell_regret else None,
     }
@@ -448,6 +482,48 @@ def _decision_return(action: str, realized_return: float | None, hold_band: floa
     if abs(realized_return) <= hold_band:
         return 0.0
     return -abs(realized_return)
+
+
+def _decision_skill_metrics(rows: list[dict[str, Any]], *, hold_band: float) -> dict[str, Any]:
+    model_returns: list[float] = []
+    hold_returns: list[float] = []
+    buy_returns: list[float] = []
+    benchmark_returns: list[float] = []
+
+    for row in rows:
+        realized = safe_float(row.get("realized_return"))
+        if realized is None:
+            continue
+        action = str(row.get("action") or "HOLD")
+        model_ret = _decision_return(action, realized, hold_band)
+        hold_ret = _decision_return("HOLD", realized, hold_band)
+        buy_ret = _decision_return("BUY", realized, hold_band)
+        if model_ret is not None:
+            model_returns.append(float(model_ret))
+        if hold_ret is not None:
+            hold_returns.append(float(hold_ret))
+        if buy_ret is not None:
+            buy_returns.append(float(buy_ret))
+        bret = safe_float(row.get("benchmark_return"))
+        if bret is not None:
+            benchmark_returns.append(float(bret))
+
+    def _avg(xs: list[float]) -> float | None:
+        return (sum(xs) / len(xs)) if xs else None
+
+    avg_model = _avg(model_returns)
+    avg_hold = _avg(hold_returns)
+    avg_buy = _avg(buy_returns)
+    avg_bench = _avg(benchmark_returns)
+    return {
+        "avg_decision_return": round(avg_model, 6) if avg_model is not None else None,
+        "avg_baseline_hold_return": round(avg_hold, 6) if avg_hold is not None else None,
+        "avg_baseline_buy_return": round(avg_buy, 6) if avg_buy is not None else None,
+        "avg_baseline_benchmark_return": round(avg_bench, 6) if avg_bench is not None else None,
+        "alpha_vs_hold": round(avg_model - avg_hold, 6) if avg_model is not None and avg_hold is not None else None,
+        "alpha_vs_buy": round(avg_model - avg_buy, 6) if avg_model is not None and avg_buy is not None else None,
+        "alpha_vs_benchmark": round(avg_model - avg_bench, 6) if avg_model is not None and avg_bench is not None else None,
+    }
 
 
 def _time_split_rows(
@@ -483,6 +559,68 @@ def _time_split_rows(
     return train_rows, test_rows, integrity
 
 
+def _apply_symbol_embargo(
+    *,
+    train_rows: list[dict[str, Any]],
+    test_rows: list[dict[str, Any]],
+    test_cutoff: datetime,
+    symbol_embargo_days: int,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    embargo_days = max(0, int(symbol_embargo_days))
+    if embargo_days <= 0:
+        train_symbols = {str(r.get("symbol") or "").upper() for r in train_rows if str(r.get("symbol") or "").strip()}
+        test_symbols = {str(r.get("symbol") or "").upper() for r in test_rows if str(r.get("symbol") or "").strip()}
+        overlap = sorted(train_symbols.intersection(test_symbols))
+        return test_rows, {
+            "symbol_embargo_days": 0,
+            "symbol_embargo_purged_test_rows": 0,
+            "symbol_embargo_boundary_symbols": 0,
+            "symbol_overlap_after_purge": len(overlap),
+            "symbol_disjoint_ok": len(overlap) == 0,
+            "symbol_embargo_ok": True,
+        }
+
+    boundary_start = test_cutoff - timedelta(days=embargo_days)
+    boundary_end = test_cutoff + timedelta(days=embargo_days)
+
+    train_last_ts: dict[str, datetime] = {}
+    for row in train_rows:
+        sym = str(row.get("symbol") or "").upper().strip()
+        ts = _parse_ts(row.get("created_at"))
+        if not sym or ts is None:
+            continue
+        prev = train_last_ts.get(sym)
+        if prev is None or ts > prev:
+            train_last_ts[sym] = ts
+
+    boundary_symbols = {
+        sym
+        for sym, ts in train_last_ts.items()
+        if ts >= boundary_start
+    }
+    kept: list[dict[str, Any]] = []
+    purged = 0
+    for row in test_rows:
+        sym = str(row.get("symbol") or "").upper().strip()
+        ts = _parse_ts(row.get("created_at"))
+        if sym and ts is not None and sym in boundary_symbols and ts <= boundary_end:
+            purged += 1
+            continue
+        kept.append(row)
+
+    train_symbols = set(train_last_ts.keys())
+    kept_symbols = {str(r.get("symbol") or "").upper() for r in kept if str(r.get("symbol") or "").strip()}
+    overlap = sorted(train_symbols.intersection(kept_symbols))
+    return kept, {
+        "symbol_embargo_days": embargo_days,
+        "symbol_embargo_purged_test_rows": int(purged),
+        "symbol_embargo_boundary_symbols": int(len(boundary_symbols)),
+        "symbol_overlap_after_purge": int(len(overlap)),
+        "symbol_disjoint_ok": len(overlap) == 0,
+        "symbol_embargo_ok": True,
+    }
+
+
 def _metrics_with_thresholds(
     *,
     metrics: dict[str, Any],
@@ -496,12 +634,21 @@ def _metrics_with_thresholds(
     min_outcomes: int,
     avg_decision_regret: float | None = None,
     max_avg_decision_regret: float | None = None,
+    avg_alpha_vs_hold: float | None = None,
+    min_alpha_vs_hold: float | None = None,
+    avg_alpha_vs_benchmark: float | None = None,
+    min_alpha_vs_benchmark: float | None = None,
 ) -> dict[str, Any]:
+    hit_for_gate = metrics.get("hit_rate_ci_low")
+    if hit_for_gate is None:
+        hit_for_gate = metrics.get("hit_rate")
+    cal_for_gate = metrics.get("calibration_error_ci_high")
+    if cal_for_gate is None:
+        cal_for_gate = metrics.get("calibration_error")
     checks = {
         "min_outcomes": int(metrics.get("outcome_count") or 0) >= int(min_outcomes),
-        "hit_rate": (metrics.get("hit_rate") is not None) and float(metrics["hit_rate"]) >= float(min_hit_rate),
-        "calibration_error": (metrics.get("calibration_error") is not None)
-        and float(metrics["calibration_error"]) <= float(max_calibration_error),
+        "hit_rate": (hit_for_gate is not None) and float(hit_for_gate) >= float(min_hit_rate),
+        "calibration_error": (cal_for_gate is not None) and float(cal_for_gate) <= float(max_calibration_error),
         "avg_buy_drawdown": (metrics.get("avg_buy_drawdown") is None)
         or abs(float(metrics["avg_buy_drawdown"])) <= float(max_avg_buy_drawdown),
         "gate_pass_rate": (gate_pass_rate is None) or float(gate_pass_rate) >= float(min_gate_pass_rate),
@@ -509,6 +656,10 @@ def _metrics_with_thresholds(
     }
     if max_avg_decision_regret is not None:
         checks["avg_decision_regret"] = (avg_decision_regret is not None) and float(avg_decision_regret) <= float(max_avg_decision_regret)
+    if min_alpha_vs_hold is not None:
+        checks["alpha_vs_hold"] = (avg_alpha_vs_hold is not None) and float(avg_alpha_vs_hold) >= float(min_alpha_vs_hold)
+    if min_alpha_vs_benchmark is not None:
+        checks["alpha_vs_benchmark"] = (avg_alpha_vs_benchmark is None) or float(avg_alpha_vs_benchmark) >= float(min_alpha_vs_benchmark)
     return {"passed": all(checks.values()), "checks": checks}
 
 
@@ -538,6 +689,10 @@ def run_recommendation_eval(
     required_consecutive_passes: int = 5,
     drift_hit_rate_drop_limit: float = 0.05,
     drift_calibration_increase_limit: float = 0.03,
+    symbol_embargo_days: int = 14,
+    require_symbol_disjoint_split: bool = False,
+    min_alpha_vs_hold: float = 0.0,
+    min_alpha_vs_benchmark: float = 0.0,
 ) -> dict[str, Any]:
     require_table("evaluation_runs")
     require_table("evaluation_metrics")
@@ -602,6 +757,10 @@ def run_recommendation_eval(
                             "required_consecutive_passes": int(required_consecutive_passes),
                             "drift_hit_rate_drop_limit": float(drift_hit_rate_drop_limit),
                             "drift_calibration_increase_limit": float(drift_calibration_increase_limit),
+                            "symbol_embargo_days": int(symbol_embargo_days),
+                            "require_symbol_disjoint_split": bool(require_symbol_disjoint_split),
+                            "min_alpha_vs_hold": float(min_alpha_vs_hold),
+                            "min_alpha_vs_benchmark": float(min_alpha_vs_benchmark),
                         },
                     }
                 ),
@@ -849,6 +1008,23 @@ def run_recommendation_eval(
                 split_integrity["fallback_strategy"] = "chronological_within_sample"
                 split_integrity["train_count"] = len(train_rows)
                 split_integrity["test_count"] = len(test_rows)
+        split_integrity["symbol_embargo_applied"] = False
+        split_integrity["symbol_embargo_days"] = int(max(0, int(symbol_embargo_days)))
+        split_integrity["symbol_embargo_purged_test_rows"] = 0
+        split_integrity["symbol_overlap_after_purge"] = None
+        split_integrity["symbol_disjoint_ok"] = True
+        split_integrity["symbol_embargo_ok"] = True
+        test_cutoff_dt = _parse_ts(split_integrity.get("test_cutoff")) or now_dt
+        if bool(enforce_time_split):
+            test_rows, leakage = _apply_symbol_embargo(
+                train_rows=train_rows,
+                test_rows=test_rows,
+                test_cutoff=test_cutoff_dt,
+                symbol_embargo_days=int(symbol_embargo_days),
+            )
+            split_integrity["symbol_embargo_applied"] = True
+            split_integrity.update(leakage)
+            split_integrity["test_count"] = len(test_rows)
         eval_rows = test_rows if bool(enforce_time_split) else enriched_rows
         eval_train_rows = train_rows if bool(enforce_time_split) else []
 
@@ -980,6 +1156,7 @@ def run_recommendation_eval(
         avg_decision_regret = (sum(decision_regrets) / len(decision_regrets)) if decision_regrets else None
         avg_benchmark_return = (sum(benchmark_returns) / len(benchmark_returns)) if benchmark_returns else None
         avg_excess_return = (sum(excess_returns) / len(excess_returns)) if excess_returns else None
+        overall_skill = _decision_skill_metrics(eval_rows, hold_band=hold_band)
 
         segment_summary: dict[str, Any] = {}
         active_segment_checks: list[bool] = []
@@ -987,6 +1164,7 @@ def run_recommendation_eval(
             seg_rows = [r for r in eval_rows if str(r.get("segment") or "") == seg]
             sm = _window_metrics(seg_rows, hold_band=hold_band, conf_key="confidence")
             sm_raw = _window_metrics(seg_rows, hold_band=hold_band, conf_key="confidence_raw")
+            seg_skill = _decision_skill_metrics(seg_rows, hold_band=hold_band)
             seg_gate = gate_by_segment.get(seg, {"total": 0, "passed": 0, "reason_counts": {}})
             seg_gate_rate = (seg_gate["passed"] / seg_gate["total"]) if seg_gate["total"] > 0 else None
             seg_outcomes = int(sm.get("outcome_count") or 0)
@@ -1008,10 +1186,15 @@ def run_recommendation_eval(
                     min_outcomes=min_segment_outcomes,
                     avg_decision_regret=seg_avg_regret,
                     max_avg_decision_regret=max_avg_decision_regret,
+                    avg_alpha_vs_hold=safe_float(seg_skill.get("alpha_vs_hold")),
+                    min_alpha_vs_hold=min_alpha_vs_hold,
+                    avg_alpha_vs_benchmark=safe_float(seg_skill.get("alpha_vs_benchmark")),
+                    min_alpha_vs_benchmark=min_alpha_vs_benchmark,
                 )
                 active_segment_checks.append(bool(seg_threshold_eval.get("passed")))
             segment_summary[seg] = {
                 **sm,
+                **seg_skill,
                 "gate_pass_rate": round(seg_gate_rate, 6) if seg_gate_rate is not None else None,
                 "gate_total": int(seg_gate.get("total") or 0),
                 "sample_status": sample_status,
@@ -1035,6 +1218,10 @@ def run_recommendation_eval(
             w_rows = [r for r in eval_rows if (_parse_ts(r.get("created_at")) or datetime.min.replace(tzinfo=timezone.utc)) >= cutoff]
             wm = _window_metrics(w_rows, hold_band=hold_band, conf_key="confidence")
             wm_raw = _window_metrics(w_rows, hold_band=hold_band, conf_key="confidence_raw")
+            w_skill = _decision_skill_metrics(w_rows, hold_band=hold_band)
+            w_regrets = [safe_float(r.get("decision_regret_vs_benchmark")) for r in w_rows]
+            w_regrets = [x for x in w_regrets if x is not None]
+            w_avg_regret = (sum(w_regrets) / len(w_regrets)) if w_regrets else None
             wr = _metrics_with_thresholds(
                 metrics=wm,
                 gate_pass_rate=gate_pass_rate,
@@ -1045,13 +1232,17 @@ def run_recommendation_eval(
                 max_turnover_cost_bps=max_turnover_cost_bps,
                 min_gate_pass_rate=min_gate_pass_rate,
                 min_outcomes=min_outcomes,
-                avg_decision_regret=avg_decision_regret,
+                avg_decision_regret=w_avg_regret,
                 max_avg_decision_regret=max_avg_decision_regret,
+                avg_alpha_vs_hold=safe_float(w_skill.get("alpha_vs_hold")),
+                min_alpha_vs_hold=min_alpha_vs_hold,
+                avg_alpha_vs_benchmark=safe_float(w_skill.get("alpha_vs_benchmark")),
+                min_alpha_vs_benchmark=min_alpha_vs_benchmark,
             )
             any_window_with_data = any_window_with_data or int(wm.get("outcome_count") or 0) > 0
             if not wr["passed"]:
                 stable = False
-            window_summary[f"{wd}d"] = {**wm, "calibration_error_raw": wm_raw.get("calibration_error"), "threshold_eval": wr}
+            window_summary[f"{wd}d"] = {**wm, **w_skill, "calibration_error_raw": wm_raw.get("calibration_error"), "threshold_eval": wr}
 
         threshold_eval = _metrics_with_thresholds(
             metrics=overall_metrics,
@@ -1065,13 +1256,24 @@ def run_recommendation_eval(
             min_outcomes=min_outcomes,
             avg_decision_regret=avg_decision_regret,
             max_avg_decision_regret=max_avg_decision_regret,
+            avg_alpha_vs_hold=safe_float(overall_skill.get("alpha_vs_hold")),
+            min_alpha_vs_hold=min_alpha_vs_hold,
+            avg_alpha_vs_benchmark=safe_float(overall_skill.get("alpha_vs_benchmark")),
+            min_alpha_vs_benchmark=min_alpha_vs_benchmark,
         )
 
         active_segments = [k for k, v in segment_summary.items() if str(v.get("sample_status") or "") == "active"]
         segment_gate_ok = len(active_segments) >= int(min_active_segments) and all(active_segment_checks) if active_segments else False
         split_ok = True
+        symbol_disjoint_ok = bool(split_integrity.get("symbol_disjoint_ok", True))
+        symbol_embargo_ok = bool(split_integrity.get("symbol_embargo_ok", True))
         if bool(enforce_time_split):
-            split_ok = int(split_integrity.get("test_count") or 0) >= int(min_outcomes) and int(split_integrity.get("train_count") or 0) >= int(min_segment_outcomes)
+            split_ok = (
+                int(split_integrity.get("test_count") or 0) >= int(min_outcomes)
+                and int(split_integrity.get("train_count") or 0) >= int(min_segment_outcomes)
+                and symbol_embargo_ok
+                and (not bool(require_symbol_disjoint_split) or symbol_disjoint_ok)
+            )
         base_pass = bool(threshold_eval["passed"] and stable and any_window_with_data and segment_gate_ok and split_ok)
         stability = _history_stability(
             eval_type=eval_type,
@@ -1106,6 +1308,7 @@ def run_recommendation_eval(
             },
             "overall": {
                 **overall_metrics,
+                **overall_skill,
                 "calibration_error_raw": overall_metrics_raw.get("calibration_error"),
                 "weighted_realized_return": round(weighted_ret / weight_den, 6) if weight_den > 0 else None,
                 "avg_turnover": round(avg_turnover, 6) if avg_turnover is not None else None,
@@ -1151,6 +1354,10 @@ def run_recommendation_eval(
                 "required_consecutive_passes": required_consecutive_passes,
                 "drift_hit_rate_drop_limit": drift_hit_rate_drop_limit,
                 "drift_calibration_increase_limit": drift_calibration_increase_limit,
+                "symbol_embargo_days": int(symbol_embargo_days),
+                "require_symbol_disjoint_split": bool(require_symbol_disjoint_split),
+                "min_alpha_vs_hold": float(min_alpha_vs_hold),
+                "min_alpha_vs_benchmark": float(min_alpha_vs_benchmark),
             },
             "segment_readiness": {
                 "active_segments": active_segments,
@@ -1167,6 +1374,8 @@ def run_recommendation_eval(
                 "rolling_windows_with_outcomes": bool(any_window_with_data),
                 "segment_gate_ok": bool(segment_gate_ok),
                 "time_split_ok": bool(split_ok),
+                "symbol_embargo_ok": bool(symbol_embargo_ok),
+                "symbol_disjoint_ok": bool(symbol_disjoint_ok),
                 "consecutive_pass_gate": bool(consecutive_gate_ok),
                 "drift_ok": bool(drift_ok),
             },

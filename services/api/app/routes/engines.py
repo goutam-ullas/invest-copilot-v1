@@ -654,6 +654,10 @@ class EvalRecommendationReq(BaseModel):
     required_consecutive_passes: int = 5
     drift_hit_rate_drop_limit: float = 0.05
     drift_calibration_increase_limit: float = 0.03
+    symbol_embargo_days: int = 14
+    require_symbol_disjoint_split: bool = False
+    min_alpha_vs_hold: float = 0.0
+    min_alpha_vs_benchmark: float = 0.0
 
 
 class EvalCalibrationReq(BaseModel):
@@ -673,6 +677,8 @@ class EvalCalibrationReq(BaseModel):
     min_segment_calibration_samples: int = 40
     required_consecutive_passes: int = 5
     drift_calibration_increase_limit: float = 0.03
+    symbol_embargo_days: int = 14
+    require_symbol_disjoint_split: bool = False
 
 
 class AnalystConfig(BaseModel):
@@ -4771,6 +4777,10 @@ def ops_eval_recommendation_run(
             "required_consecutive_passes": int(req.required_consecutive_passes),
             "drift_hit_rate_drop_limit": float(req.drift_hit_rate_drop_limit),
             "drift_calibration_increase_limit": float(req.drift_calibration_increase_limit),
+            "symbol_embargo_days": int(req.symbol_embargo_days),
+            "require_symbol_disjoint_split": bool(req.require_symbol_disjoint_split),
+            "min_alpha_vs_hold": float(req.min_alpha_vs_hold),
+            "min_alpha_vs_benchmark": float(req.min_alpha_vs_benchmark),
         },
         max_attempts=1,
         fn=lambda: run_recommendation_eval(
@@ -4798,6 +4808,10 @@ def ops_eval_recommendation_run(
             required_consecutive_passes=int(req.required_consecutive_passes),
             drift_hit_rate_drop_limit=float(req.drift_hit_rate_drop_limit),
             drift_calibration_increase_limit=float(req.drift_calibration_increase_limit),
+            symbol_embargo_days=int(req.symbol_embargo_days),
+            require_symbol_disjoint_split=bool(req.require_symbol_disjoint_split),
+            min_alpha_vs_hold=float(req.min_alpha_vs_hold),
+            min_alpha_vs_benchmark=float(req.min_alpha_vs_benchmark),
         ),
     )
     return {
@@ -4842,6 +4856,8 @@ def ops_eval_calibration_run(
             "min_segment_calibration_samples": int(req.min_segment_calibration_samples),
             "required_consecutive_passes": int(req.required_consecutive_passes),
             "drift_calibration_increase_limit": float(req.drift_calibration_increase_limit),
+            "symbol_embargo_days": int(req.symbol_embargo_days),
+            "require_symbol_disjoint_split": bool(req.require_symbol_disjoint_split),
         },
         max_attempts=1,
         fn=lambda: run_calibration_eval(
@@ -4862,6 +4878,8 @@ def ops_eval_calibration_run(
             min_segment_calibration_samples=int(req.min_segment_calibration_samples),
             required_consecutive_passes=int(req.required_consecutive_passes),
             drift_calibration_increase_limit=float(req.drift_calibration_increase_limit),
+            symbol_embargo_days=int(req.symbol_embargo_days),
+            require_symbol_disjoint_split=bool(req.require_symbol_disjoint_split),
         ),
     )
     return {

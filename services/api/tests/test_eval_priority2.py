@@ -150,8 +150,14 @@ def test_recommendation_eval_offline_and_shadow(monkeypatch, tmp_path):
     assert out_off["ok"] is True
     assert out_off["summary"]["mode"] == "offline"
     assert out_off["summary"]["overall"]["hit_rate"] is not None
+    assert out_off["summary"]["overall"]["hit_rate_ci_low"] is not None
+    assert out_off["summary"]["overall"]["calibration_error_ci_high"] is not None
+    assert out_off["summary"]["overall"]["alpha_vs_hold"] is not None
+    assert out_off["summary"]["time_split"]["symbol_embargo_applied"] is True
     assert isinstance(out_off["summary"]["segments"], dict)
     assert "exit_criteria" in out_off["summary"]
+    assert "alpha_vs_hold" in (out_off["summary"]["exit_criteria"]["overall_thresholds"]["checks"] or {})
+    assert "alpha_vs_benchmark" in (out_off["summary"]["exit_criteria"]["overall_thresholds"]["checks"] or {})
 
     out_shadow = eval_recommendation.run_recommendation_eval(
         region="us",
@@ -193,9 +199,12 @@ def test_calibration_eval_segmented_and_rolling(monkeypatch, tmp_path):
     assert summary["mode"] == "shadow"
     assert summary["overall"]["outcome_count"] >= 1
     assert summary["overall"]["calibration_error"] is not None
+    assert summary["overall"]["calibration_error_ci_high"] is not None
+    assert summary["time_split"]["symbol_embargo_applied"] is True
     assert isinstance(summary["segments"], dict)
     assert "120d" in summary["rolling_windows"]
     assert "exit_criteria" in summary
+    assert isinstance(summary["exit_criteria"]["symbol_embargo_ok"], bool)
 
     latest = eval_calibration.get_latest_calibration_eval(region="us", mode="shadow")
     assert latest is not None
