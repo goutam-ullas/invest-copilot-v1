@@ -153,11 +153,20 @@ def test_recommendation_eval_offline_and_shadow(monkeypatch, tmp_path):
     assert out_off["summary"]["overall"]["hit_rate_ci_low"] is not None
     assert out_off["summary"]["overall"]["calibration_error_ci_high"] is not None
     assert out_off["summary"]["overall"]["alpha_vs_hold"] is not None
+    assert "warmup_remaining" in (out_off["summary"]["stability"] or {})
+    assert "consecutive_pass_gate_effective" in (out_off["summary"]["exit_criteria"] or {})
+    assert isinstance(out_off["summary"]["segment_readiness"]["failing_active_segments"], list)
     assert out_off["summary"]["time_split"]["symbol_embargo_applied"] is True
     assert isinstance(out_off["summary"]["segments"], dict)
     assert "exit_criteria" in out_off["summary"]
     assert "alpha_vs_hold" in (out_off["summary"]["exit_criteria"]["overall_thresholds"]["checks"] or {})
     assert "alpha_vs_benchmark" in (out_off["summary"]["exit_criteria"]["overall_thresholds"]["checks"] or {})
+    assert "failed_checks" in (out_off["summary"]["exit_criteria"]["overall_thresholds"] or {})
+    global_bins = ((out_off["summary"]["calibration_models"] or {}).get("global") or {}).get("bins") or []
+    assert isinstance(global_bins, list)
+    if global_bins:
+        assert "mean_outcome_smoothed" in (global_bins[0] or {})
+        assert "target" in (global_bins[0] or {})
 
     out_shadow = eval_recommendation.run_recommendation_eval(
         region="us",
@@ -200,6 +209,9 @@ def test_calibration_eval_segmented_and_rolling(monkeypatch, tmp_path):
     assert summary["overall"]["outcome_count"] >= 1
     assert summary["overall"]["calibration_error"] is not None
     assert summary["overall"]["calibration_error_ci_high"] is not None
+    assert "warmup_remaining" in (summary["stability"] or {})
+    assert "consecutive_pass_gate_effective" in (summary["exit_criteria"] or {})
+    assert isinstance(summary["segment_readiness"]["failing_active_segments"], list)
     assert summary["time_split"]["symbol_embargo_applied"] is True
     assert isinstance(summary["segments"], dict)
     assert "120d" in summary["rolling_windows"]

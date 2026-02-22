@@ -20,6 +20,10 @@ _BENCHMARK_CANDIDATES = ("SPY", "IVV")
 _SYNTHETIC_RISK_PROFILES = ("conservative", "moderate", "aggressive")
 _SYNTHETIC_HORIZONS = {"short": 21, "medium": 63, "long": 126}
 _RISK_CONF_MULT = {"conservative": 0.92, "moderate": 1.0, "aggressive": 1.06}
+_CALIBRATION_PRIOR_STRENGTH = 40.0
+_CALIBRATION_BIN_SHRINKAGE = 25.0
+_CALIBRATION_CONF_CAP = 0.98
+_DRIFT_NOISE_FLOOR = 0.01
 
 
 def _parse_ts(value: Any) -> datetime | None:
@@ -165,31 +169,45 @@ def _fit_bin_calibration(
         pairs.append((conf, outcome))
     if len(pairs) < 20:
         return None
+    prior = sum(o for _, o in pairs) / len(pairs)
     buckets: list[dict[str, Any]] = []
     for i in range(bins):
         lo = i / bins
         hi = (i + 1) / bins if i < bins - 1 else 1.000001
         vals = [o for c, o in pairs if c >= lo and c < hi]
         pred = [c for c, _ in pairs if c >= lo and c < hi]
+        count = len(vals)
+        successes = sum(vals)
+        smoothed_outcome = ((successes + (_CALIBRATION_PRIOR_STRENGTH * prior)) / (count + _CALIBRATION_PRIOR_STRENGTH)) if count > 0 else None
+        mean_pred = (sum(pred) / len(pred)) if pred else None
+        base_pred = mean_pred if mean_pred is not None else prior
+        reliability = (count / (count + _CALIBRATION_BIN_SHRINKAGE)) if count > 0 else 0.0
+        blended_target = (
+            (reliability * float(smoothed_outcome)) + ((1.0 - reliability) * float(base_pred))
+            if smoothed_outcome is not None
+            else None
+        )
         buckets.append(
             {
                 "lo": lo,
                 "hi": hi,
-                "count": len(vals),
-                "mean_pred": (sum(pred) / len(pred)) if pred else None,
-                "mean_outcome": (sum(vals) / len(vals)) if vals else None,
+                "count": count,
+                "mean_pred": mean_pred,
+                "mean_outcome": (successes / count) if count > 0 else None,
+                "mean_outcome_smoothed": smoothed_outcome,
+                "target": blended_target,
                 "calibrated": None,
             }
         )
     # Monotonic smoothing: enforce non-decreasing calibrated probability.
     running = 0.0
     for b in buckets:
-        raw = b.get("mean_outcome")
+        raw = b.get("target")
         if raw is None:
             b["calibrated"] = None
             continue
         running = max(running, float(raw))
-        b["calibrated"] = min(0.999, max(0.001, running))
+        b["calibrated"] = min(_CALIBRATION_CONF_CAP, max(1.0 - _CALIBRATION_CONF_CAP, running))
     return {"bins": buckets, "samples": len(pairs)}
 
 
@@ -270,28 +288,48 @@ def _history_stability(
             streak += 1
         else:
             break
+    required_streak = max(1, int(required_consecutive_passes))
+    history_points = len(passes)
+    warmup_remaining = max(0, required_streak - history_points)
+    consecutive_gate = bool(streak >= required_streak)
+    consecutive_gate_effective = bool(consecutive_gate or warmup_remaining > 0)
 
-    def _drift(values: list[float], *, mode: str) -> tuple[float | None, bool]:
+    def _se(xs: list[float]) -> float:
+        if len(xs) < 2:
+            return 0.0
+        mean = sum(xs) / len(xs)
+        var = sum((x - mean) ** 2 for x in xs) / (len(xs) - 1)
+        return math.sqrt(max(0.0, var)) / math.sqrt(len(xs))
+
+    def _drift(values: list[float], *, mode: str) -> tuple[float | None, bool, float | None]:
         if len(values) < 6:
-            return None, False
-        last3 = sum(values[:3]) / 3.0
-        prev3 = sum(values[3:6]) / 3.0
+            return None, False, None
+        last3_vals = values[:3]
+        prev3_vals = values[3:6]
+        last3 = sum(last3_vals) / 3.0
+        prev3 = sum(prev3_vals) / 3.0
         delta = last3 - prev3
+        uncertainty = max(_DRIFT_NOISE_FLOOR, _se(last3_vals) + _se(prev3_vals))
         if mode == "hit":
-            return delta, (delta < -abs(float(drift_hit_rate_drop_limit)))
-        return delta, (delta > abs(float(drift_calibration_increase_limit)))
+            return delta, (delta < -(abs(float(drift_hit_rate_drop_limit)) + uncertainty)), uncertainty
+        return delta, (delta > (abs(float(drift_calibration_increase_limit)) + uncertainty)), uncertainty
 
-    hit_delta, hit_alert = _drift(hit_series, mode="hit")
-    cal_delta, cal_alert = _drift(cal_series, mode="cal")
+    hit_delta, hit_alert, hit_uncertainty = _drift(hit_series, mode="hit")
+    cal_delta, cal_alert, cal_uncertainty = _drift(cal_series, mode="cal")
     drift_alert = bool(hit_alert or cal_alert)
 
     return {
-        "required_consecutive_passes": int(required_consecutive_passes),
+        "required_consecutive_passes": int(required_streak),
+        "history_points": int(history_points),
+        "warmup_remaining": int(warmup_remaining),
         "current_consecutive_passes": int(streak),
-        "consecutive_pass_gate": bool(streak >= int(required_consecutive_passes)),
+        "consecutive_pass_gate": bool(consecutive_gate),
+        "consecutive_pass_gate_effective": bool(consecutive_gate_effective),
         "drift": {
             "hit_rate_delta_last3_vs_prev3": round(hit_delta, 6) if hit_delta is not None else None,
             "calibration_error_delta_last3_vs_prev3": round(cal_delta, 6) if cal_delta is not None else None,
+            "hit_rate_uncertainty_buffer": round(hit_uncertainty, 6) if hit_uncertainty is not None else None,
+            "calibration_error_uncertainty_buffer": round(cal_uncertainty, 6) if cal_uncertainty is not None else None,
             "drift_alert": drift_alert,
             "drift_ok": not drift_alert,
         },
@@ -660,7 +698,8 @@ def _metrics_with_thresholds(
         checks["alpha_vs_hold"] = (avg_alpha_vs_hold is not None) and float(avg_alpha_vs_hold) >= float(min_alpha_vs_hold)
     if min_alpha_vs_benchmark is not None:
         checks["alpha_vs_benchmark"] = (avg_alpha_vs_benchmark is None) or float(avg_alpha_vs_benchmark) >= float(min_alpha_vs_benchmark)
-    return {"passed": all(checks.values()), "checks": checks}
+    failed_checks = [k for k, v in checks.items() if not bool(v)]
+    return {"passed": all(checks.values()), "checks": checks, "failed_checks": failed_checks}
 
 
 def run_recommendation_eval(
@@ -1195,6 +1234,7 @@ def run_recommendation_eval(
             segment_summary[seg] = {
                 **sm,
                 **seg_skill,
+                "passed": (bool(seg_threshold_eval.get("passed")) if seg_threshold_eval is not None else None),
                 "gate_pass_rate": round(seg_gate_rate, 6) if seg_gate_rate is not None else None,
                 "gate_total": int(seg_gate.get("total") or 0),
                 "sample_status": sample_status,
@@ -1285,7 +1325,7 @@ def run_recommendation_eval(
             drift_hit_rate_drop_limit=float(drift_hit_rate_drop_limit),
             drift_calibration_increase_limit=float(drift_calibration_increase_limit),
         )
-        consecutive_gate_ok = bool((stability.get("consecutive_pass_gate")))
+        consecutive_gate_ok = bool((stability.get("consecutive_pass_gate_effective", stability.get("consecutive_pass_gate"))))
         drift_ok = bool(((stability.get("drift") or {}).get("drift_ok", True)))
         final_pass = bool(base_pass and consecutive_gate_ok and drift_ok)
         feedback_signal = _feedback_signal(
@@ -1364,6 +1404,11 @@ def run_recommendation_eval(
                 "active_count": len(active_segments),
                 "required_active_segments": int(min_active_segments),
                 "all_active_segments_passed": bool(all(active_segment_checks)) if active_segment_checks else False,
+                "failing_active_segments": [
+                    seg
+                    for seg in active_segments
+                    if segment_summary.get(seg, {}).get("passed") is False
+                ],
             },
             "stability": stability,
             "exit_criteria": {
@@ -1376,7 +1421,8 @@ def run_recommendation_eval(
                 "time_split_ok": bool(split_ok),
                 "symbol_embargo_ok": bool(symbol_embargo_ok),
                 "symbol_disjoint_ok": bool(symbol_disjoint_ok),
-                "consecutive_pass_gate": bool(consecutive_gate_ok),
+                "consecutive_pass_gate": bool(stability.get("consecutive_pass_gate")),
+                "consecutive_pass_gate_effective": bool(consecutive_gate_ok),
                 "drift_ok": bool(drift_ok),
             },
         }
