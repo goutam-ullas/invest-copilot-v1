@@ -24,7 +24,9 @@ _CALIBRATION_PRIOR_STRENGTH = 40.0
 _CALIBRATION_BIN_SHRINKAGE = 25.0
 _CALIBRATION_CONF_CAP = 0.99
 _DRIFT_NOISE_FLOOR = 0.01
-_EVAL_SCHEMA_VERSION = "2026-02-22-eval-v2"
+_EVAL_SCHEMA_VERSION = "2026-02-22-eval-v4"
+_FEATURE_MODEL_VERSION = "deterministic_action_v1"
+_ACTION_CALIBRATION_MIN_SAMPLES = 40
 
 
 def _parse_ts(value: Any) -> datetime | None:
@@ -65,6 +67,107 @@ def _segment_key(risk_profile: str | None, horizon_years: int | None) -> str:
 def _clamp_conf(value: Any) -> float:
     conf = safe_float(value, 0.5) or 0.5
     return max(0.01, min(0.99, conf))
+
+
+def _unit_interval(value: Any, default: float = 0.5) -> float:
+    v = safe_float(value, default)
+    if v is None:
+        v = default
+    return max(0.0, min(1.0, float(v)))
+
+
+def _pct_or_unit(value: Any, default: float = 0.5) -> float:
+    v = safe_float(value)
+    if v is None:
+        return _unit_interval(default, default)
+    fv = abs(float(v))
+    if fv > 1.0:
+        fv = fv / 100.0
+    return max(0.0, min(1.0, fv))
+
+
+def _action_bucket(action: Any) -> str:
+    a = str(action or "HOLD").strip().upper()
+    if a in {"BUY", "SELL", "HOLD"}:
+        return a
+    return "HOLD"
+
+
+def _json_obj(value: Any) -> dict[str, Any]:
+    if isinstance(value, dict):
+        return value
+    parsed = loads_json(value, default={})
+    return parsed if isinstance(parsed, dict) else {}
+
+
+def _target_mid(target_json: Any) -> float | None:
+    obj = _json_obj(target_json)
+    for key in ("mid", "target", "target_price", "fair_value", "base", "base_case", "price", "value"):
+        val = safe_float(obj.get(key))
+        if val is not None and val > 0:
+            return float(val)
+    low = safe_float(obj.get("low"))
+    high = safe_float(obj.get("high"))
+    if low is not None and high is not None and low > 0 and high > 0:
+        return float((low + high) / 2.0)
+    return None
+
+
+def _risk_penalty(risk_json: Any) -> float:
+    obj = _json_obj(risk_json)
+    for key in ("downside_case", "downside", "max_drawdown", "drawdown", "risk_score", "volatility"):
+        v = safe_float(obj.get(key))
+        if v is not None:
+            return _pct_or_unit(v, default=0.35)
+    vals = [_pct_or_unit(v, default=0.0) for v in obj.values() if safe_float(v) is not None]
+    if vals:
+        return max(0.0, min(1.0, sum(vals) / len(vals)))
+    return 0.35
+
+
+def _target_support(*, action: str, entry_price: float | None, target_json: Any) -> float:
+    target_mid = _target_mid(target_json)
+    if target_mid is None or entry_price is None or entry_price <= 0:
+        return 0.5
+    gap = (target_mid / entry_price) - 1.0
+    g = max(-0.35, min(0.35, gap))
+    a = _action_bucket(action)
+    if a == "BUY":
+        return _unit_interval(0.5 + (g / 0.7), default=0.5)
+    if a == "SELL":
+        return _unit_interval(0.5 - (g / 0.7), default=0.5)
+    return _unit_interval(1.0 - (abs(g) / 0.35), default=0.5)
+
+
+def _status_score(status: Any) -> float:
+    s = str(status or "").strip().lower()
+    if s == "approved":
+        return 0.85
+    if s == "draft":
+        return 0.6
+    if s == "rejected":
+        return 0.35
+    return 0.55
+
+
+def _feature_confidence(*, row: dict[str, Any], action: str, base_conf: float, entry_price: float | None) -> float:
+    dq = _unit_interval((safe_float(row.get("data_quality_score"), 50.0) or 50.0) / 100.0, default=0.5)
+    fr = _unit_interval((safe_float(row.get("freshness_score"), 50.0) or 50.0) / 100.0, default=0.5)
+    pos = _unit_interval(safe_float(row.get("position_size_pct"), 0.0) or 0.0, default=0.0)
+    pos_penalty = _unit_interval(max(0.0, pos - 0.18) / 0.22, default=0.0)
+    tgt = _target_support(action=action, entry_price=entry_price, target_json=row.get("target_json"))
+    risk_conf = 1.0 - _risk_penalty(row.get("risk_json"))
+    status = _status_score(row.get("status"))
+    score = (
+        0.44 * _clamp_conf(base_conf)
+        + 0.16 * dq
+        + 0.14 * fr
+        + 0.12 * tgt
+        + 0.09 * risk_conf
+        + 0.05 * status
+        - 0.08 * pos_penalty
+    )
+    return _clamp_conf(score)
 
 
 def _first_close_on_or_after(points: list[tuple[datetime, float]], ts: datetime) -> tuple[datetime, float] | None:
@@ -561,7 +664,8 @@ def run_calibration_eval(
                 status_binds = ", ".join(f":status_{i}" for i in range(len(status_filter)))
                 sql = (
                     f"""
-                    SELECT recommendation_id, user_id, symbol, action, confidence, created_at, status
+                    SELECT recommendation_id, user_id, symbol, action, confidence, created_at, status,
+                           position_size_pct, target_json, risk_json, data_quality_score, freshness_score
                     FROM user_recommendations
                     WHERE region=:region
                       AND lower(COALESCE(status, '')) IN ({status_binds})
@@ -577,7 +681,8 @@ def run_calibration_eval(
                 rows = conn.execute(
                     text(
                         """
-                        SELECT recommendation_id, user_id, symbol, action, confidence, created_at, status
+                        SELECT recommendation_id, user_id, symbol, action, confidence, created_at, status,
+                               position_size_pct, target_json, risk_json, data_quality_score, freshness_score
                         FROM user_recommendations
                         WHERE region=:region
                         ORDER BY created_at DESC
@@ -660,7 +765,7 @@ def run_calibration_eval(
 
         for row in rows:
             symbol = str(row.get("symbol") or "").upper()
-            action = str(row.get("action") or "HOLD").upper()
+            action = _action_bucket(row.get("action"))
             created_at = _parse_ts(row.get("created_at"))
             if not symbol or created_at is None:
                 continue
@@ -690,14 +795,23 @@ def run_calibration_eval(
             else:
                 outcome_success = abs(realized) <= hold_band
             base_conf = _clamp_conf(row.get("confidence"))
+            row_map = dict(row)
             rec = {
                 "symbol": symbol,
                 "confidence": base_conf,
                 "confidence_raw": base_conf,
+                "confidence_feature_raw": _feature_confidence(
+                    row=row_map,
+                    action=action,
+                    base_conf=base_conf,
+                    entry_price=entry_px,
+                ),
                 "outcome_success": bool(outcome_success),
                 "created_at": created_at.isoformat(),
                 "segment": seg,
                 "is_synthetic_segment": False,
+                "action": action,
+                "entry_price": entry_px,
             }
             outcomes.append(rec)
             by_segment[seg].append(rec)
@@ -726,10 +840,18 @@ def run_calibration_eval(
                         "symbol": symbol,
                         "confidence": synth_conf,
                         "confidence_raw": synth_conf,
+                        "confidence_feature_raw": _feature_confidence(
+                            row=row_map,
+                            action=action,
+                            base_conf=synth_conf,
+                            entry_price=entry_px,
+                        ),
                         "outcome_success": bool(outcome_success_s),
                         "created_at": created_at.isoformat(),
                         "segment": synth_seg,
                         "is_synthetic_segment": True,
+                        "action": action,
+                        "entry_price": entry_px,
                     }
                     outcomes.append(srec)
                     by_segment[synth_seg].append(srec)
@@ -773,10 +895,23 @@ def run_calibration_eval(
         cal_train = train_rows if train_rows else eval_rows
         global_cal_model = _fit_bin_calibration(
             cal_train,
-            conf_key="confidence_raw",
+            conf_key="confidence_feature_raw",
             outcome_key="outcome_success",
             bins=max(5, int(calibration_bins)),
         )
+        action_cal_models: dict[str, dict[str, Any]] = {}
+        for action_key in ("BUY", "SELL", "HOLD"):
+            a_train = [r for r in cal_train if _action_bucket(r.get("action")) == action_key]
+            if len(a_train) < int(_ACTION_CALIBRATION_MIN_SAMPLES):
+                continue
+            a_model = _fit_bin_calibration(
+                a_train,
+                conf_key="confidence_feature_raw",
+                outcome_key="outcome_success",
+                bins=max(5, int(calibration_bins)),
+            )
+            if a_model:
+                action_cal_models[action_key] = a_model
         segment_cal_models: dict[str, dict[str, Any]] = {}
         for seg in by_segment.keys():
             seg_train = [r for r in cal_train if str(r.get("segment") or "") == seg]
@@ -784,7 +919,7 @@ def run_calibration_eval(
                 continue
             model = _fit_bin_calibration(
                 seg_train,
-                conf_key="confidence_raw",
+                conf_key="confidence_feature_raw",
                 outcome_key="outcome_success",
                 bins=max(5, int(calibration_bins)),
             )
@@ -792,8 +927,9 @@ def run_calibration_eval(
                 segment_cal_models[seg] = model
         for rec in eval_rows:
             seg = str(rec.get("segment") or "")
-            raw_conf = _clamp_conf(rec.get("confidence_raw"))
-            model = segment_cal_models.get(seg) or global_cal_model
+            act = _action_bucket(rec.get("action"))
+            raw_conf = _clamp_conf(rec.get("confidence_feature_raw"))
+            model = action_cal_models.get(act) or segment_cal_models.get(seg) or global_cal_model
             rec["confidence"] = _apply_calibration(raw_conf, model)
             rec["confidence_calibrated"] = rec["confidence"]
 
@@ -894,6 +1030,8 @@ def run_calibration_eval(
             "calibration_bins": int(calibration_bins),
             "min_segment_calibration_samples": int(min_segment_calibration_samples),
             "synthesize_shadow_segments": bool(synthesize_shadow_segments),
+            "feature_model_version": _FEATURE_MODEL_VERSION,
+            "action_calibration_min_samples": int(_ACTION_CALIBRATION_MIN_SAMPLES),
         }
         stability_key = _stability_key(
             eval_type=eval_type,
@@ -934,9 +1072,12 @@ def run_calibration_eval(
             "overall": {**overall, "calibration_error_raw": overall_raw.get("calibration_error")},
             "calibration_models": {
                 "global": global_cal_model,
+                "actions": action_cal_models,
                 "segments": segment_cal_models,
                 "model_train_rows": len(cal_train),
                 "min_segment_calibration_samples": int(min_segment_calibration_samples),
+                "input_confidence_key": "confidence_feature_raw",
+                "feature_model_version": _FEATURE_MODEL_VERSION,
             },
             "segments": segment_summary,
             "rolling_windows": rolling,
