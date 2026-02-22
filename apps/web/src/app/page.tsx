@@ -569,27 +569,30 @@ function plainActionLabel(actionRaw: string) {
   return "Hold";
 }
 
-function SignalChip(props: { tone: "ready" | "missing" | "warning"; label: string }) {
+function SignalChip(props: { tone: "ready" | "missing" | "warning"; name: string; detail?: string }) {
   const color =
     props.tone === "ready"
       ? "#22c55e"
       : props.tone === "missing"
         ? "#ef4444"
         : "#f59e0b";
+  const toneLabel = props.tone === "ready" ? "Ready" : props.tone === "missing" ? "Missing" : "Stale/Error";
+  const tooltip = props.detail || `${props.name}: ${toneLabel}`;
   return (
-    <span
-      title={props.label}
-      aria-label={props.label}
-      role="img"
-      style={{
-        width: 10,
-        height: 10,
-        borderRadius: "50%",
-        background: color,
-        display: "inline-block",
-        boxShadow: `0 0 0 2px color-mix(in srgb, ${color} 22%, transparent)`,
-      }}
-    />
+    <span title={tooltip} aria-label={tooltip} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+      <span
+        role="img"
+        style={{
+          width: 10,
+          height: 10,
+          borderRadius: "50%",
+          background: color,
+          display: "inline-block",
+          boxShadow: `0 0 0 2px color-mix(in srgb, ${color} 22%, transparent)`,
+        }}
+      />
+      <span className="small" style={{ fontWeight: 600 }}>{props.name}: {toneLabel}</span>
+    </span>
   );
 }
 
@@ -2201,6 +2204,19 @@ export default function Page() {
               {quickLookupBusy ? "Searching..." : "Open"}
             </button>
           </div>
+          <select
+            className="input inlineRegionSelect"
+            value={workspaceRegion}
+            onChange={(e) => {
+              const nextRegion = e.target.value;
+              setRegionTouched(true);
+              setWorkspaceRegion(nextRegion);
+              setCfg((prev) => (prev ? { ...prev, region: nextRegion } : prev));
+            }}
+          >
+            <option value="us">US</option>
+            <option value="india">India</option>
+          </select>
 
           <button
             type="button"
@@ -2209,7 +2225,7 @@ export default function Page() {
             aria-checked={showAdvancedUi}
             onClick={() => setShowAdvancedUi((prev) => !prev)}
           >
-            <span className="advancedToggleLabel">Advanced controls</span>
+            <span className="advancedToggleLabel">Advanced</span>
             <span className="advancedToggleTrack" aria-hidden="true">
               <span className="advancedToggleThumb" />
             </span>
@@ -2242,8 +2258,8 @@ export default function Page() {
               <span className="panelTitle chatTitle">Talk to your analyst</span>
             </div>
             <div className="inlineSignalRow chatStatusRow">
-              <SignalChip tone={universeTone} label={universeLabel} />
-              <SignalChip tone={adviceTone} label={adviceLabel} />
+              <SignalChip tone={universeTone} name="Universe" detail={universeLabel} />
+              <SignalChip tone={adviceTone} name="Advice" detail={adviceLabel} />
             </div>
           </div>
           <div className="row chatTopActions" style={{ gap: 8 }}>
@@ -2324,28 +2340,15 @@ export default function Page() {
       <div className="rowBetween" style={{ alignItems: "center", gap: 10 }}>
         <div className="useCaseTabs">
           <button className={`useCaseTabButton ${useCaseTab === "goal" ? "useCaseTabButtonActive" : ""}`} onClick={() => setUseCaseTab("goal")}>
-            Set goal
+            Set goals
           </button>
           <button className={`useCaseTabButton ${useCaseTab === "ideas" ? "useCaseTabButtonActive" : ""}`} onClick={() => setUseCaseTab("ideas")}>
             Ideas
           </button>
           <button className={`useCaseTabButton ${useCaseTab === "advanced" ? "useCaseTabButtonActive" : ""}`} onClick={() => setUseCaseTab("advanced")}>
-            Advanced controls
+            Advanced
           </button>
         </div>
-        <select
-          className="input inlineRegionSelect"
-          value={workspaceRegion}
-          onChange={(e) => {
-            const nextRegion = e.target.value;
-            setRegionTouched(true);
-            setWorkspaceRegion(nextRegion);
-            setCfg((prev) => (prev ? { ...prev, region: nextRegion } : prev));
-          }}
-        >
-          <option value="us">US</option>
-          <option value="india">India</option>
-        </select>
       </div>
 
       {useCaseTab === "ideas" ? (
@@ -2375,9 +2378,9 @@ export default function Page() {
               </div>
             </div>
             <div className="inlineSignalRow" style={{ marginTop: 8 }}>
-              <SignalChip tone={universeTone} label={universeLabel} />
-              <SignalChip tone={adviceTone} label={adviceLabel} />
-              <SignalChip tone={runFreshTone} label={runFreshLabel} />
+              <SignalChip tone={universeTone} name="Universe" detail={universeLabel} />
+              <SignalChip tone={adviceTone} name="Advice" detail={adviceLabel} />
+              <SignalChip tone={runFreshTone} name="Freshness" detail={runFreshLabel} />
             </div>
             {uRecErr ? <div className="small" style={{ marginTop: 8, color: "#a1351d" }}>{uRecErr}</div> : null}
             {feedbackErr ? <div className="small" style={{ marginTop: 8, color: "#a1351d" }}>{feedbackErr}</div> : null}
@@ -2615,9 +2618,9 @@ export default function Page() {
 
       {useCaseTab === "goal" ? (
         <section ref={onboardingSectionRef} className="card">
-          <h3 className="sectionTitleMain panelTitle">Set goal</h3>
+          <h3 className="sectionTitleMain panelTitle">Set goals</h3>
           <div className="inlineSignalRow" style={{ marginTop: 10 }}>
-            <SignalChip tone={upToDate ? "ready" : "warning"} label={upToDate ? "Settings synced" : "Settings changed"} />
+            <SignalChip tone={upToDate ? "ready" : "warning"} name="Plan" detail={upToDate ? "Settings synced" : "Settings changed"} />
           </div>
           <div className="row" style={{ marginTop: 10, gap: 8, flexWrap: "wrap" }}>
             <button className="btn btnPrimary" onClick={runGuidedGoalToIdeas} disabled={guidedRunBusy || strategySaving || strategyRunBusy}>
@@ -2685,7 +2688,7 @@ export default function Page() {
                 aria-checked={showAdvancedUi}
                 onClick={() => setShowAdvancedUi((prev) => !prev)}
               >
-                <span className="advancedToggleLabel">Advanced controls</span>
+                <span className="advancedToggleLabel">Advanced</span>
                 <span className="advancedToggleTrack" aria-hidden="true">
                   <span className="advancedToggleThumb" />
                 </span>
