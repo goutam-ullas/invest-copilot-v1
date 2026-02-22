@@ -16,10 +16,8 @@ import {
   runAnalystAgent,
 
   // Analyst
-  analystLatestMeta,
   analystLatestBundle,
   analystResearch,
-  runAnalystWithIdeas,
   runAnalystPipeline,
   getAnalystConfig,
   updateAnalystConfig,
@@ -571,18 +569,32 @@ function plainActionLabel(actionRaw: string) {
   return "Hold";
 }
 
-function SignalChip(props: { tone: "ok" | "warn"; icon: "sync" | "universe" | "advice" | "time"; label: string }) {
-  const toneCls = props.tone === "ok" ? "signalChip signalChipOk" : "signalChip signalChipWarn";
+function SignalChip(props: { tone: "ready" | "missing" | "warning"; label: string }) {
+  const color =
+    props.tone === "ready"
+      ? "#22c55e"
+      : props.tone === "missing"
+        ? "#ef4444"
+        : "#f59e0b";
   return (
-    <span className={toneCls}>
-      <span className={`signalGlyph signalGlyph${props.icon}`} aria-hidden />
-      <span>{props.label}</span>
-    </span>
+    <span
+      title={props.label}
+      aria-label={props.label}
+      role="img"
+      style={{
+        width: 10,
+        height: 10,
+        borderRadius: "50%",
+        background: color,
+        display: "inline-block",
+        boxShadow: `0 0 0 2px color-mix(in srgb, ${color} 22%, transparent)`,
+      }}
+    />
   );
 }
 
 type RightTab = "analyst" | "coverage" | "screener";
-type UseCaseTab = "start" | "ideas" | "plan" | "advanced";
+type UseCaseTab = "goal" | "ideas" | "advanced";
 type CopilotMessage = {
   role: "user" | "assistant";
   text: string;
@@ -666,7 +678,6 @@ export default function Page() {
   const [aMeta, setAMeta] = useState<AnalystMeta | null>(null);
   const [aErr, setAErr] = useState<string | null>(null);
   const [aLoading, setALoading] = useState(false);
-  const [aRunning, setARunning] = useState(false);
   const [aPipelineRunning, setAPipelineRunning] = useState(false);
 
   const [ideas, setIdeas] = useState<AnalystIdea[]>([]);
@@ -710,8 +721,7 @@ export default function Page() {
   const [authReady, setAuthReady] = useState(false);
   const [authUserEmail, setAuthUserEmail] = useState<string | null>(null);
   const [showAdvancedUi, setShowAdvancedUi] = useState(false);
-  const [useCaseTab, setUseCaseTab] = useState<UseCaseTab>("start");
-  const [startStep, setStartStep] = useState<1 | 2 | 3>(1);
+  const [useCaseTab, setUseCaseTab] = useState<UseCaseTab>("goal");
   const onboardingSectionRef = useRef<HTMLElement | null>(null);
   const recommendationsSectionRef = useRef<HTMLElement | null>(null);
   const analystSessionStorageKey = useMemo(
@@ -972,7 +982,6 @@ export default function Page() {
       if (!planOk) throw new Error("Could not save your plan.");
       const recOk = await runUserRecommendationFactory();
       if (!recOk) throw new Error("Could not generate personalized ideas.");
-      setStartStep(3);
       setUseCaseTab("ideas");
     } catch (e: any) {
       setGuidedRunErr(e?.message || "Could not complete guided run.");
@@ -1182,12 +1191,6 @@ export default function Page() {
   }, [showAdvancedUi]);
 
   useEffect(() => {
-    if (!showAdvancedUi && (useCaseTab === "plan" || useCaseTab === "advanced")) {
-      setUseCaseTab("start");
-    }
-  }, [showAdvancedUi, useCaseTab]);
-
-  useEffect(() => {
     if (!isResizingPanels) return;
 
     const getClientX = (evt: MouseEvent | TouchEvent) => {
@@ -1395,38 +1398,6 @@ export default function Page() {
     }
   }
 
-  async function onRunAnalyst() {
-    setARunning(true);
-    setAErr(null);
-    try {
-      const before = aMeta?.run_ts || null;
-      await runAnalystWithIdeas(30, 10, workspaceRegion);
-
-      const start = Date.now();
-      const timeoutMs = 10 * 60 * 1000;
-      const intervalMs = 4000;
-
-      while (Date.now() - start < timeoutMs) {
-        await new Promise((r) => setTimeout(r, intervalMs));
-        try {
-          const now = await analystLatestMeta(workspaceRegion);
-          if (now?.meta?.run_ts && now.meta.run_ts !== before) {
-            setAMeta(now.meta);
-            break;
-          }
-        } catch {}
-      }
-
-      await refreshAnalyst(20, workspaceRegion);
-    } catch (e: any) {
-      const regionQs = workspaceRegion ? `?region=${encodeURIComponent(workspaceRegion)}` : "";
-      const url = `/api/engines/analyst/run-with-ideas${regionQs}`;
-      setAErr(`Analyst run failed: ${e?.message || "Failed to fetch"} | ${url}`);
-    } finally {
-      setARunning(false);
-    }
-  }
-
   async function onRunAnalystPipeline() {
     setAPipelineRunning(true);
     setAErr(null);
@@ -1470,15 +1441,38 @@ export default function Page() {
   // Minimal pipeline status
   const hasUserUniverse = !!meta?.run_ts || rows.length > 0;
   const hasSharedUniverse = !!sharedScreenerMeta?.run_ts;
-  const screenerOk = hasUserUniverse || hasSharedUniverse;
-  const universeLabel = hasUserUniverse
-    ? "Universe ready"
-    : hasSharedUniverse
-    ? "Universe ready (shared)"
-    : metaErr || screenErr
-    ? "Universe status unavailable"
-    : "Universe missing";
-  const analystOk = !!aMeta?.run_ts;
+  const universeTs = meta?.run_ts || sharedScreenerMeta?.run_ts || null;
+  const universeAgeHours =
+    universeTs && parseTs(universeTs) != null
+      ? Math.max(0, (Date.now() - Number(parseTs(universeTs))) / (1000 * 60 * 60))
+      : null;
+  const universeTone: "ready" | "missing" | "warning" =
+    !hasUserUniverse && !hasSharedUniverse
+      ? "missing"
+      : metaErr || screenErr || (universeAgeHours != null && universeAgeHours > 48)
+        ? "warning"
+        : "ready";
+  const universeLabel =
+    universeTone === "missing"
+      ? "Universe missing"
+      : universeTone === "warning"
+        ? `Universe stale or errored${universeTs ? ` (${fmtTs(universeTs)})` : ""}`
+        : `Universe ready${universeTs ? ` (${fmtTs(universeTs)})` : ""}`;
+  const adviceAgeHours =
+    aMeta?.run_ts && parseTs(aMeta.run_ts) != null
+      ? Math.max(0, (Date.now() - Number(parseTs(aMeta.run_ts))) / (1000 * 60 * 60))
+      : null;
+  const adviceTone: "ready" | "missing" | "warning" =
+    !aMeta?.run_ts ? "missing" : aErr || ideasErr || (adviceAgeHours != null && adviceAgeHours > 48) ? "warning" : "ready";
+  const adviceLabel =
+    adviceTone === "missing"
+      ? "Advice missing"
+      : adviceTone === "warning"
+        ? `Advice stale or errored${aMeta?.run_ts ? ` (${fmtTs(aMeta.run_ts)})` : ""}`
+        : `Advice ready${aMeta?.run_ts ? ` (${fmtTs(aMeta.run_ts)})` : ""}`;
+  const runFreshTone: "ready" | "missing" | "warning" =
+    !aMeta?.run_ts ? "missing" : adviceAgeHours != null && adviceAgeHours > 48 ? "warning" : "ready";
+  const runFreshLabel = aMeta?.run_ts ? `Latest run ${fmtTs(aMeta.run_ts)}` : "No recent run";
 
   function TabButton({ id, label }: { id: RightTab; label: string }) {
     const active = tab === id;
@@ -2152,14 +2146,9 @@ export default function Page() {
   }, [uCandidates, personalizedRecommendations]);
 
   const planReady = !!(strategy?.updated_at || strategy?.created_at);
-  const recommendationsReady = personalizedRecommendations.length > 0;
-  const feedbackReady = uFeedback.length > 0;
-  const leadRecommendation = personalizedRecommendations.length ? personalizedRecommendations[0] : null;
   const uiMode: "simple" | "advanced" = showAdvancedUi ? "advanced" : "simple";
   const isSimpleMode = uiMode === "simple";
-  const stepOneActionLabel = planReady ? "Refresh plan" : "Make plan";
-  const startStepHeading =
-    startStep === 1 ? `Step 1: ${stepOneActionLabel}` : startStep === 2 ? "Step 2: Generate ideas" : "Step 3: Review one idea";
+  const goalActionLabel = planReady ? "Refresh goal" : "Save goal";
 
   if (!authReady) {
     return (
@@ -2253,38 +2242,11 @@ export default function Page() {
               <span className="panelTitle chatTitle">Talk to your analyst</span>
             </div>
             <div className="inlineSignalRow chatStatusRow">
-              <SignalChip tone={screenerOk ? "ok" : "warn"} icon="universe" label={universeLabel} />
-              <SignalChip tone={analystOk ? "ok" : "warn"} icon="advice" label={analystOk ? "Advice ready" : "Advice pending"} />
+              <SignalChip tone={universeTone} label={universeLabel} />
+              <SignalChip tone={adviceTone} label={adviceLabel} />
             </div>
           </div>
           <div className="row chatTopActions" style={{ gap: 8 }}>
-            <select
-              className="input inlineRegionSelect"
-              value={workspaceRegion}
-              onChange={(e) => {
-                const nextRegion = e.target.value;
-                setRegionTouched(true);
-                setWorkspaceRegion(nextRegion);
-                setCfg((prev) => (prev ? { ...prev, region: nextRegion } : prev));
-              }}
-            >
-              <option value="us">US</option>
-              <option value="india">India</option>
-            </select>
-            {showAdvancedUi ? (
-              <>
-                <button className="btn" onClick={onRunScreener} disabled={running}>
-                  {running ? "Refreshing..." : "Refresh universe"}
-                </button>
-                <button className="btn btnPrimary" onClick={onRunAnalyst} disabled={aRunning}>
-                  {aRunning ? "Refreshing..." : "Refresh advice"}
-                </button>
-              </>
-            ) : (
-              <button className="btn" onClick={onRunAnalystPipeline} disabled={aPipelineRunning}>
-                {aPipelineRunning ? "Refreshing..." : "Refresh market research"}
-              </button>
-            )}
             <button className="btn btnTopSubtle" onClick={resetAnalystAgentSession} disabled={advisorBusy}>
               New chat
             </button>
@@ -2359,172 +2321,32 @@ export default function Page() {
         />
         <main className="mainStage">
 
-      <div className="useCaseTabs">
-        <button className={`useCaseTabButton ${useCaseTab === "start" ? "useCaseTabButtonActive" : ""}`} onClick={() => setUseCaseTab("start")}>
-          Start Here
-        </button>
-        <button className={`useCaseTabButton ${useCaseTab === "ideas" ? "useCaseTabButtonActive" : ""}`} onClick={() => setUseCaseTab("ideas")}>
-          Ideas
-        </button>
-        {showAdvancedUi ? (
-          <>
-            <button className={`useCaseTabButton ${useCaseTab === "plan" ? "useCaseTabButtonActive" : ""}`} onClick={() => setUseCaseTab("plan")}>
-              Plan
-            </button>
-            <button className={`useCaseTabButton ${useCaseTab === "advanced" ? "useCaseTabButtonActive" : ""}`} onClick={() => setUseCaseTab("advanced")}>
-              Advanced
-            </button>
-          </>
-        ) : null}
+      <div className="rowBetween" style={{ alignItems: "center", gap: 10 }}>
+        <div className="useCaseTabs">
+          <button className={`useCaseTabButton ${useCaseTab === "goal" ? "useCaseTabButtonActive" : ""}`} onClick={() => setUseCaseTab("goal")}>
+            Set goal
+          </button>
+          <button className={`useCaseTabButton ${useCaseTab === "ideas" ? "useCaseTabButtonActive" : ""}`} onClick={() => setUseCaseTab("ideas")}>
+            Ideas
+          </button>
+          <button className={`useCaseTabButton ${useCaseTab === "advanced" ? "useCaseTabButtonActive" : ""}`} onClick={() => setUseCaseTab("advanced")}>
+            Advanced controls
+          </button>
+        </div>
+        <select
+          className="input inlineRegionSelect"
+          value={workspaceRegion}
+          onChange={(e) => {
+            const nextRegion = e.target.value;
+            setRegionTouched(true);
+            setWorkspaceRegion(nextRegion);
+            setCfg((prev) => (prev ? { ...prev, region: nextRegion } : prev));
+          }}
+        >
+          <option value="us">US</option>
+          <option value="india">India</option>
+        </select>
       </div>
-
-      {useCaseTab === "start" ? (
-        <section className="card">
-          <div className="rowBetween">
-            <div>
-              <h3 className="sectionTitleMain panelTitle">{startStepHeading}</h3>
-            </div>
-            <div className="row" style={{ gap: 6 }}>
-              {[1, 2, 3].map((n) => (
-                <button
-                  key={`start-step-${n}`}
-                  type="button"
-                  className={`stepChip ${startStep === n ? "stepChipActive" : ""} ${n === 1 && planReady ? "stepChipDone" : ""} ${n === 2 && recommendationsReady ? "stepChipDone" : ""} ${n === 3 && feedbackReady ? "stepChipDone" : ""}`}
-                  onClick={() => setStartStep(n as 1 | 2 | 3)}
-                >
-                  {n}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="startFlowBody">
-            {startStep === 1 ? (
-              <div className="paramBlock">
-                <div className="small" style={{ marginTop: 6 }}>
-                  Set your objective and risk comfort. This becomes the baseline for all recommendations.
-                </div>
-                <div className="row" style={{ marginTop: 10, gap: 8, flexWrap: "wrap" }}>
-                  <button className="btn btnPrimary" onClick={runGuidedGoalToIdeas} disabled={guidedRunBusy || strategySaving || strategyRunBusy}>
-                    {guidedRunBusy ? "Running full update..." : "Get my tailored picks now"}
-                  </button>
-                  <button className="btn" onClick={() => setStartStep(2)} disabled={guidedRunBusy}>
-                    Do this step-by-step
-                  </button>
-                </div>
-                {guidedRunErr ? <div className="small" style={{ marginTop: 8, color: "#a1351d" }}>{guidedRunErr}</div> : null}
-                <div style={{ marginTop: 10 }}>
-                  <label className="small">Goal</label>
-                  <input
-                    className="input"
-                    value={ipsObjective}
-                    onChange={(e) => setIpsObjective(e.target.value)}
-                    placeholder="Grow steadily over time with controlled risk"
-                  />
-                </div>
-                <div className="row" style={{ marginTop: 8, gap: 8 }}>
-                  <div style={{ flex: 1 }}>
-                    <label className="small">Risk profile</label>
-                    <select className="input" value={ipsRiskProfile} onChange={(e) => setIpsRiskProfile(e.target.value)}>
-                      <option value="conservative">Conservative</option>
-                      <option value="moderate">Moderate</option>
-                      <option value="aggressive">Aggressive</option>
-                    </select>
-                  </div>
-                  <div style={{ width: 140 }}>
-                    <label className="small">Horizon (years)</label>
-                    <input
-                      className="input"
-                      type="number"
-                      min={1}
-                      max={40}
-                      value={ipsHorizonYears}
-                      onChange={(e) => setIpsHorizonYears(Math.max(1, Math.min(40, Number(e.target.value) || 1)))}
-                    />
-                  </div>
-                </div>
-                <div className="row" style={{ marginTop: 12 }}>
-                  <button className="btn btnPrimary" onClick={saveUserStrategy} disabled={strategySaving || strategyRunBusy}>
-                    {strategySaving ? "Saving..." : stepOneActionLabel}
-                  </button>
-                </div>
-                {strategyErr ? <div className="small" style={{ marginTop: 8, color: "#a1351d" }}>{strategyErr}</div> : null}
-              </div>
-            ) : null}
-
-            {startStep === 2 ? (
-              <div className="paramBlock">
-                <div className="small" style={{ marginTop: 6 }}>
-                  Run the recommendation engine using your saved plan. Results shown here are tied to the latest completed run.
-                </div>
-                <div className="inlineSignalRow" style={{ marginTop: 10 }}>
-                  <SignalChip tone={upToDate ? "ok" : "warn"} icon="sync" label={upToDate ? "Settings synced" : "Settings changed"} />
-                  <SignalChip tone={screenerOk ? "ok" : "warn"} icon="universe" label={universeLabel} />
-                  <SignalChip tone={analystOk ? "ok" : "warn"} icon="advice" label={analystOk ? "Advice ready" : "Advice pending"} />
-                </div>
-                <div className="row" style={{ marginTop: 12, gap: 8 }}>
-                  <button className="btn btnPrimary" onClick={runUserRecommendationFactory} disabled={strategyRunBusy}>
-                    {strategyRunBusy ? "Running..." : "Generate ideas"}
-                  </button>
-                  <button className="btn" onClick={() => refreshUserRecommendations(workspaceRegion)} disabled={uRecLoading || strategyRunBusy}>
-                    Refresh results
-                  </button>
-                </div>
-                {uRecErr ? <div className="small" style={{ marginTop: 8, color: "#a1351d" }}>{uRecErr}</div> : null}
-              </div>
-            ) : null}
-
-            {startStep === 3 ? (
-              <div className="paramBlock">
-                {!leadRecommendation ? (
-                  <div className="small" style={{ marginTop: 8 }}>
-                    No recommendation yet. Run Step 2 first.
-                  </div>
-                ) : (
-                  <>
-                    <div className="rowBetween" style={{ marginTop: 8 }}>
-                      <div className="ideaSymbol">
-                        <span>{String(leadRecommendation.symbol || "").toUpperCase()}</span>
-                        <span className="ideaName">{plainActionLabel(String(leadRecommendation.action || "HOLD"))}</span>
-                      </div>
-                      <span className="pillStatus">Confidence {fmtPct(leadRecommendation.confidence, 0)}</span>
-                    </div>
-                    <div className="small" style={{ marginTop: 8 }}>
-                      {leadRecommendation.why_now || "No timing rationale yet."}
-                    </div>
-                    <div className="row" style={{ marginTop: 10, gap: 8 }}>
-                      <button
-                        className="btn btnPrimary"
-                        onClick={() => sendRecFeedback(leadRecommendation, "agree")}
-                        disabled={!!feedbackBusyByRec[String(leadRecommendation.recommendation_id || leadRecommendation.symbol || "")]}
-                      >
-                        Agree
-                      </button>
-                      <button
-                        className="btn"
-                        onClick={() => sendRecFeedback(leadRecommendation, "disagree")}
-                        disabled={!!feedbackBusyByRec[String(leadRecommendation.recommendation_id || leadRecommendation.symbol || "")]}
-                      >
-                        Disagree
-                      </button>
-                      <button className="btn" onClick={() => setUseCaseTab("ideas")}>Open all ideas</button>
-                    </div>
-                  </>
-                )}
-              </div>
-            ) : null}
-          </div>
-
-          <div className="rowBetween" style={{ marginTop: 10 }}>
-            <button className="btn" disabled={startStep === 1} onClick={() => setStartStep((s) => (s > 1 ? ((s - 1) as 1 | 2 | 3) : s))}>
-              Back
-            </button>
-            <button className="btn" disabled={startStep === 3} onClick={() => setStartStep((s) => (s < 3 ? ((s + 1) as 1 | 2 | 3) : s))}>
-              Next
-            </button>
-          </div>
-        </section>
-      ) : null}
 
       {useCaseTab === "ideas" ? (
         <>
@@ -2553,9 +2375,9 @@ export default function Page() {
               </div>
             </div>
             <div className="inlineSignalRow" style={{ marginTop: 8 }}>
-              <SignalChip tone={screenerOk ? "ok" : "warn"} icon="universe" label={universeLabel} />
-              <SignalChip tone={analystOk ? "ok" : "warn"} icon="advice" label={analystOk ? "Advice ready" : "Advice pending"} />
-              <SignalChip tone={aMeta?.run_ts ? "ok" : "warn"} icon="time" label={aMeta?.run_ts ? fmtTs(aMeta.run_ts) : "No recent run"} />
+              <SignalChip tone={universeTone} label={universeLabel} />
+              <SignalChip tone={adviceTone} label={adviceLabel} />
+              <SignalChip tone={runFreshTone} label={runFreshLabel} />
             </div>
             {uRecErr ? <div className="small" style={{ marginTop: 8, color: "#a1351d" }}>{uRecErr}</div> : null}
             {feedbackErr ? <div className="small" style={{ marginTop: 8, color: "#a1351d" }}>{feedbackErr}</div> : null}
@@ -2732,7 +2554,7 @@ export default function Page() {
             {!personalizedRecommendations.length && !uRecLoading ? (
               <div className="small" style={{ marginTop: 10 }}>
                 {isSimpleMode
-                  ? `No ideas yet. ${stepOneActionLabel}, then click "Generate ideas".`
+                  ? `No ideas yet. ${goalActionLabel}, then click "Generate ideas".`
                   : "No recommendation rows yet. Save strategy and run the personalization pipeline."}
               </div>
             ) : null}
@@ -2791,25 +2613,18 @@ export default function Page() {
         </>
       ) : null}
 
-      {useCaseTab === "plan" ? (
+      {useCaseTab === "goal" ? (
         <section ref={onboardingSectionRef} className="card">
-          <h3 className="sectionTitleMain panelTitle">Investment plan and limits</h3>
+          <h3 className="sectionTitleMain panelTitle">Set goal</h3>
           <div className="inlineSignalRow" style={{ marginTop: 10 }}>
-            <SignalChip tone={upToDate ? "ok" : "warn"} icon="sync" label={upToDate ? "Settings synced" : "Settings changed"} />
-            <select
-              className="input inlineRegionSelect"
-              value={workspaceRegion}
-              onChange={(e) => {
-                const nextRegion = e.target.value;
-                setRegionTouched(true);
-                setWorkspaceRegion(nextRegion);
-                setCfg((prev) => (prev ? { ...prev, region: nextRegion } : prev));
-              }}
-            >
-              <option value="us">US</option>
-              <option value="india">India</option>
-            </select>
+            <SignalChip tone={upToDate ? "ready" : "warning"} label={upToDate ? "Settings synced" : "Settings changed"} />
           </div>
+          <div className="row" style={{ marginTop: 10, gap: 8, flexWrap: "wrap" }}>
+            <button className="btn btnPrimary" onClick={runGuidedGoalToIdeas} disabled={guidedRunBusy || strategySaving || strategyRunBusy}>
+              {guidedRunBusy ? "Running full update..." : "Get my tailored picks now"}
+            </button>
+          </div>
+          {guidedRunErr ? <div className="small" style={{ marginTop: 8, color: "#a1351d" }}>{guidedRunErr}</div> : null}
           <div className="paramBlock">
             <div style={{ marginTop: 8 }}>
               <label className="small">Goal</label>
@@ -2848,7 +2663,7 @@ export default function Page() {
                 Reload
               </button>
               <button className="btn btnPrimary" onClick={saveUserStrategy} disabled={strategySaving || strategyRunBusy}>
-                {strategySaving ? "Saving..." : stepOneActionLabel}
+                {strategySaving ? "Saving..." : goalActionLabel}
               </button>
             </div>
             {strategyErr ? <div className="small" style={{ marginTop: 8, color: "#a1351d" }}>{strategyErr}</div> : null}
