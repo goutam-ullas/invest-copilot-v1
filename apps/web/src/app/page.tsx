@@ -33,6 +33,8 @@ import {
   userCandidatesLatest,
   submitRecommendationFeedback,
   recommendationFeedbackLatest,
+  opsScreenerLatestMeta,
+  opsSummaryService,
 
   // Doc loader + coverage + portfolio
   docLoaderLatestMeta,
@@ -616,6 +618,8 @@ export default function Page() {
 
   const [meta, setMeta] = useState<ScreenerLatestMeta | null>(null);
   const [metaErr, setMetaErr] = useState<string | null>(null);
+  const [sharedScreenerMeta, setSharedScreenerMeta] = useState<ScreenerLatestMeta | null>(null);
+  const [sharedSummary, setSharedSummary] = useState<any | null>(null);
 
   const [running, setRunning] = useState(false);
 
@@ -735,6 +739,20 @@ export default function Page() {
     } catch (e: any) {
       setMeta(null);
       setMetaErr(e?.message || "Failed to load latest run metadata");
+    }
+  }
+
+  async function refreshSharedBaseline(region: string | null = null) {
+    try {
+      const [sharedMetaResp, sharedSummaryResp] = await Promise.all([
+        opsScreenerLatestMeta(region),
+        opsSummaryService(region),
+      ]);
+      setSharedScreenerMeta(sharedMetaResp?.meta || null);
+      setSharedSummary(sharedSummaryResp || null);
+    } catch {
+      setSharedScreenerMeta(null);
+      setSharedSummary(null);
     }
   }
 
@@ -1206,6 +1224,7 @@ export default function Page() {
     if (!authReady || !authUserEmail) return;
     refreshRows(30, workspaceRegion);
     refreshMeta(workspaceRegion);
+    refreshSharedBaseline(workspaceRegion);
     refreshCfg();
     refreshUserStrategy(workspaceRegion);
     refreshUserRecommendations(workspaceRegion);
@@ -1227,6 +1246,7 @@ export default function Page() {
     if (!authReady || !authUserEmail) return;
     refreshRows(30, workspaceRegion);
     refreshMeta(workspaceRegion);
+    refreshSharedBaseline(workspaceRegion);
     refreshUserStrategy(workspaceRegion);
     refreshUserRecommendations(workspaceRegion);
     refreshAnalyst(20, workspaceRegion);
@@ -1386,7 +1406,16 @@ export default function Page() {
   }
 
   // Minimal pipeline status
-  const screenerOk = !!meta?.run_ts || rows.length > 0;
+  const hasUserUniverse = !!meta?.run_ts || rows.length > 0;
+  const hasSharedUniverse = !!sharedScreenerMeta?.run_ts;
+  const screenerOk = hasUserUniverse || hasSharedUniverse;
+  const universeLabel = hasUserUniverse
+    ? "Universe ready"
+    : hasSharedUniverse
+    ? "Universe ready (shared)"
+    : metaErr || screenErr
+    ? "Universe status unavailable"
+    : "Universe missing";
   const analystOk = !!aMeta?.run_ts;
 
   function TabButton({ id, label }: { id: RightTab; label: string }) {
@@ -1489,6 +1518,14 @@ export default function Page() {
     const total = aRows.length;
     const withPrice = aRows.filter((r: any) => Number.isFinite(Number(r?.price_snapshot?.price))).length;
     const withTarget = aRows.filter((r: any) => r?.target_range?.available === true).length;
+    const sharedAvailability = sharedSummary?.factory_metrics?.quality?.availability || {};
+    const sharedPriceCoverage = Number(sharedAvailability?.price_available_pct);
+    const sharedTargetCoverage = Number(sharedAvailability?.target_range_available_pct);
+    const sharedFactsCoverage = Math.max(
+      Number(sharedAvailability?.revenue_points_pct || 0),
+      Number(sharedAvailability?.profit_points_pct || 0),
+      Number(sharedAvailability?.fcf_points_pct || 0),
+    );
 
     const sourceCounts = new Map<string, number>();
     let latestPriceTs: number | null = null;
@@ -1572,20 +1609,38 @@ export default function Page() {
 
     let priceState: "ok" | "warn" | "bad" = "ok";
     let priceLabel = "Healthy";
-    if (!withPrice) {
+    if (withPrice > 0) {
+      if ((freshHours != null && freshHours > 24) || priceCoverage < 0.7) {
+        priceState = "warn";
+        priceLabel = "Degraded";
+      }
+    } else if (Number.isFinite(sharedPriceCoverage)) {
+      if (sharedPriceCoverage >= 70) {
+        priceState = "ok";
+        priceLabel = "Healthy (shared)";
+      } else if (sharedPriceCoverage > 0) {
+        priceState = "warn";
+        priceLabel = "Degraded (shared)";
+      } else {
+        priceState = "bad";
+        priceLabel = "Missing";
+      }
+    } else {
       priceState = "bad";
       priceLabel = "Missing";
-    } else if ((freshHours != null && freshHours > 24) || priceCoverage < 0.7) {
-      priceState = "warn";
-      priceLabel = "Degraded";
     }
 
     const docStatus = safeLower(dMeta?.status);
     let factsState: "ok" | "warn" | "bad" = "ok";
     let factsLabel = "Healthy";
     if (!dMeta?.run_ts) {
-      factsState = "bad";
-      factsLabel = "Missing";
+      if (Number.isFinite(sharedFactsCoverage) && sharedFactsCoverage > 0) {
+        factsState = "ok";
+        factsLabel = "Healthy (shared)";
+      } else {
+        factsState = "bad";
+        factsLabel = "Missing";
+      }
     } else if (docStatus === "failed") {
       factsState = "bad";
       factsLabel = "Failed";
@@ -1598,8 +1653,8 @@ export default function Page() {
       total,
       withPrice,
       withTarget,
-      priceCoverage,
-      targetCoverage,
+      priceCoverage: total > 0 ? priceCoverage : Number.isFinite(sharedPriceCoverage) ? sharedPriceCoverage / 100 : 0,
+      targetCoverage: total > 0 ? targetCoverage : Number.isFinite(sharedTargetCoverage) ? sharedTargetCoverage / 100 : 0,
       marketProviders,
       fundamentalSources,
       freshHours,
@@ -1609,7 +1664,7 @@ export default function Page() {
       factsLabel,
       fallbackChain: "Finnhub -> Alpha Vantage -> Stooq",
     };
-  }, [aRows, dMeta?.run_ts, dMeta?.status, ideas, workspaceRegion]);
+  }, [aRows, dMeta?.run_ts, dMeta?.status, ideas, workspaceRegion, sharedSummary]);
 
   function isStrategyCommand(prompt: string) {
     const p = prompt.trim().toLowerCase();
@@ -2136,7 +2191,7 @@ export default function Page() {
               <span className="panelTitle chatTitle">Talk to your analyst</span>
             </div>
             <div className="inlineSignalRow chatStatusRow">
-              <SignalChip tone={screenerOk ? "ok" : "warn"} icon="universe" label={screenerOk ? "Universe ready" : "Universe missing"} />
+              <SignalChip tone={screenerOk ? "ok" : "warn"} icon="universe" label={universeLabel} />
               <SignalChip tone={analystOk ? "ok" : "warn"} icon="advice" label={analystOk ? "Advice ready" : "Advice pending"} />
             </div>
           </div>
@@ -2321,7 +2376,7 @@ export default function Page() {
                 </div>
                 <div className="inlineSignalRow" style={{ marginTop: 10 }}>
                   <SignalChip tone={upToDate ? "ok" : "warn"} icon="sync" label={upToDate ? "Settings synced" : "Settings changed"} />
-                  <SignalChip tone={screenerOk ? "ok" : "warn"} icon="universe" label={screenerOk ? "Universe ready" : "Universe missing"} />
+                  <SignalChip tone={screenerOk ? "ok" : "warn"} icon="universe" label={universeLabel} />
                   <SignalChip tone={analystOk ? "ok" : "warn"} icon="advice" label={analystOk ? "Advice ready" : "Advice pending"} />
                 </div>
                 <div className="row" style={{ marginTop: 12, gap: 8 }}>
@@ -2407,7 +2462,7 @@ export default function Page() {
               </div>
             </div>
             <div className="inlineSignalRow" style={{ marginTop: 8 }}>
-              <SignalChip tone={screenerOk ? "ok" : "warn"} icon="universe" label={screenerOk ? "Universe ready" : "Universe missing"} />
+              <SignalChip tone={screenerOk ? "ok" : "warn"} icon="universe" label={universeLabel} />
               <SignalChip tone={analystOk ? "ok" : "warn"} icon="advice" label={analystOk ? "Advice ready" : "Advice pending"} />
               <SignalChip tone={aMeta?.run_ts ? "ok" : "warn"} icon="time" label={aMeta?.run_ts ? fmtTs(aMeta.run_ts) : "No recent run"} />
             </div>
