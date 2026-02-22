@@ -154,8 +154,11 @@ def test_recommendation_eval_offline_and_shadow(monkeypatch, tmp_path):
     assert out_off["summary"]["overall"]["calibration_error_ci_high"] is not None
     assert out_off["summary"]["overall"]["alpha_vs_hold"] is not None
     assert "warmup_remaining" in (out_off["summary"]["stability"] or {})
+    assert out_off["summary"].get("stability_key")
+    assert out_off["summary"].get("eval_schema_version")
     assert "consecutive_pass_gate_effective" in (out_off["summary"]["exit_criteria"] or {})
     assert isinstance(out_off["summary"]["segment_readiness"]["failing_active_segments"], list)
+    assert isinstance(out_off["summary"]["segment_readiness"]["active_segments_all"], list)
     assert out_off["summary"]["time_split"]["symbol_embargo_applied"] is True
     assert isinstance(out_off["summary"]["segments"], dict)
     assert "exit_criteria" in out_off["summary"]
@@ -210,8 +213,11 @@ def test_calibration_eval_segmented_and_rolling(monkeypatch, tmp_path):
     assert summary["overall"]["calibration_error"] is not None
     assert summary["overall"]["calibration_error_ci_high"] is not None
     assert "warmup_remaining" in (summary["stability"] or {})
+    assert summary.get("stability_key")
+    assert summary.get("eval_schema_version")
     assert "consecutive_pass_gate_effective" in (summary["exit_criteria"] or {})
     assert isinstance(summary["segment_readiness"]["failing_active_segments"], list)
+    assert isinstance(summary["segment_readiness"]["active_segments_all"], list)
     assert summary["time_split"]["symbol_embargo_applied"] is True
     assert isinstance(summary["segments"], dict)
     assert "120d" in summary["rolling_windows"]
