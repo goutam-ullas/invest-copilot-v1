@@ -307,7 +307,10 @@ def _fit_bin_calibration(
             continue
         running = max(running, float(raw))
         b["calibrated"] = min(_CALIBRATION_CONF_CAP, max(1.0 - _CALIBRATION_CONF_CAP, running))
-    return {"bins": bucket_rows, "samples": len(pairs)}
+    min_calibrated_conf = None
+    if prior >= 0.8:
+        min_calibrated_conf = min(_CALIBRATION_CONF_CAP, max(1.0 - _CALIBRATION_CONF_CAP, prior - 0.02))
+    return {"bins": bucket_rows, "samples": len(pairs), "prior": prior, "min_calibrated_conf": min_calibrated_conf}
 
 
 def _apply_calibration(conf: float, model: dict[str, Any] | None) -> float:
@@ -334,7 +337,10 @@ def _apply_calibration(conf: float, model: dict[str, Any] | None) -> float:
             break
     if hit_empty and nearest:
         _, best = min(nearest, key=lambda x: abs(x[0] - c))
-        return _clamp_conf(best)
+        c = _clamp_conf(best)
+    floor_conf = safe_float((model or {}).get("min_calibrated_conf"))
+    if floor_conf is not None:
+        c = max(c, _clamp_conf(floor_conf))
     return c
 
 
@@ -850,7 +856,8 @@ def run_calibration_eval(
         # Segment gating uses real user outcomes only; synthetic overlays remain diagnostics-only.
         active_segments = [k for k, v in segment_summary.items() if str(v.get("gate_sample_status") or "") == "active"]
         real_segments_with_data = [k for k, v in segment_summary.items() if int(v.get("real_count") or 0) > 0]
-        required_active_segments_effective = min(int(min_active_segments), max(1, len(real_segments_with_data))) if real_segments_with_data else 0
+        real_segments_eligible = [k for k, v in segment_summary.items() if int(v.get("outcome_count_real") or 0) >= int(min_segment_outcomes)]
+        required_active_segments_effective = min(int(min_active_segments), max(1, len(real_segments_eligible))) if real_segments_eligible else 0
         segment_gate_ok = (
             (len(active_segments) >= int(required_active_segments_effective) and all(active_segment_checks))
             if int(required_active_segments_effective) > 0
@@ -942,6 +949,7 @@ def run_calibration_eval(
                 "required_active_segments": int(min_active_segments),
                 "required_active_segments_effective": int(required_active_segments_effective),
                 "real_segments_with_data": real_segments_with_data,
+                "real_segments_eligible": real_segments_eligible,
                 "all_active_segments_passed": bool(all(active_segment_checks)) if active_segment_checks else False,
                 "active_segments_all": [k for k, v in segment_summary.items() if str(v.get("sample_status") or "") == "active"],
                 "failing_active_segments": [
