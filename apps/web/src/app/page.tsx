@@ -31,8 +31,6 @@ import {
   userCandidatesLatest,
   submitRecommendationFeedback,
   recommendationFeedbackLatest,
-  opsScreenerLatestMeta,
-  opsSummaryService,
 
   // Doc loader + coverage + portfolio
   docLoaderLatestMeta,
@@ -569,29 +567,37 @@ function plainActionLabel(actionRaw: string) {
   return "Hold";
 }
 
-function SignalChip(props: { tone: "ready" | "missing" | "warning"; name: string; detail?: string }) {
+function StatusRadio(props: { tone: "ready" | "missing" | "warning"; label: string; detail: string }) {
   const color =
     props.tone === "ready"
       ? "#22c55e"
       : props.tone === "missing"
         ? "#ef4444"
         : "#f59e0b";
-  const toneLabel = props.tone === "ready" ? "Ready" : props.tone === "missing" ? "Missing" : "Stale/Error";
-  const tooltip = props.detail || `${props.name}: ${toneLabel}`;
+  const toneLabel = props.tone === "ready" ? "Ready" : props.tone === "missing" ? "Missing" : "Needs attention";
+  const tooltip = `${props.label}: ${toneLabel}. ${props.detail}`;
   return (
-    <span title={tooltip} aria-label={tooltip} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+    <span title={tooltip} aria-label={tooltip} style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
       <span
         role="img"
         style={{
-          width: 10,
-          height: 10,
+          width: 12,
+          height: 12,
           borderRadius: "50%",
-          background: color,
+          border: `2px solid ${color}`,
+          background: "transparent",
           display: "inline-block",
-          boxShadow: `0 0 0 2px color-mix(in srgb, ${color} 22%, transparent)`,
+          boxShadow: `0 0 0 2px color-mix(in srgb, ${color} 20%, transparent)`,
         }}
       />
-      <span className="small" style={{ fontWeight: 600 }}>{props.name}: {toneLabel}</span>
+      <span style={{ display: "inline-flex", flexDirection: "column", lineHeight: 1.15, gap: 2 }}>
+        <span className="small" style={{ fontWeight: 600 }}>
+          {props.label}: {toneLabel}
+        </span>
+        <span className="small" style={{ opacity: 0.75 }}>
+          {props.detail}
+        </span>
+      </span>
     </span>
   );
 }
@@ -633,8 +639,6 @@ export default function Page() {
 
   const [meta, setMeta] = useState<ScreenerLatestMeta | null>(null);
   const [metaErr, setMetaErr] = useState<string | null>(null);
-  const [sharedScreenerMeta, setSharedScreenerMeta] = useState<ScreenerLatestMeta | null>(null);
-  const [sharedSummary, setSharedSummary] = useState<any | null>(null);
 
   const [running, setRunning] = useState(false);
 
@@ -651,8 +655,6 @@ export default function Page() {
   const [strategyErr, setStrategyErr] = useState<string | null>(null);
   const [strategySaving, setStrategySaving] = useState(false);
   const [strategyRunBusy, setStrategyRunBusy] = useState(false);
-  const [guidedRunBusy, setGuidedRunBusy] = useState(false);
-  const [guidedRunErr, setGuidedRunErr] = useState<string | null>(null);
   const [ipsObjective, setIpsObjective] = useState("Long-term risk-adjusted equity growth");
   const [ipsRiskProfile, setIpsRiskProfile] = useState("moderate");
   const [ipsHorizonYears, setIpsHorizonYears] = useState(7);
@@ -754,20 +756,6 @@ export default function Page() {
     } catch (e: any) {
       setMeta(null);
       setMetaErr(e?.message || "Failed to load latest run metadata");
-    }
-  }
-
-  async function refreshSharedBaseline(region: string | null = null) {
-    try {
-      const [sharedMetaResp, sharedSummaryResp] = await Promise.all([
-        opsScreenerLatestMeta(region),
-        opsSummaryService(region),
-      ]);
-      setSharedScreenerMeta(sharedMetaResp?.meta || null);
-      setSharedSummary(sharedSummaryResp || null);
-    } catch {
-      setSharedScreenerMeta(null);
-      setSharedSummary(null);
     }
   }
 
@@ -974,22 +962,6 @@ export default function Page() {
       return false;
     } finally {
       setStrategyRunBusy(false);
-    }
-  }
-
-  async function runGuidedGoalToIdeas() {
-    setGuidedRunBusy(true);
-    setGuidedRunErr(null);
-    try {
-      const planOk = await saveUserStrategy();
-      if (!planOk) throw new Error("Could not save your plan.");
-      const recOk = await runUserRecommendationFactory();
-      if (!recOk) throw new Error("Could not generate personalized ideas.");
-      setUseCaseTab("ideas");
-    } catch (e: any) {
-      setGuidedRunErr(e?.message || "Could not complete guided run.");
-    } finally {
-      setGuidedRunBusy(false);
     }
   }
 
@@ -1292,7 +1264,6 @@ export default function Page() {
     if (!authReady || !authUserEmail) return;
     refreshRows(30, workspaceRegion);
     refreshMeta(workspaceRegion);
-    refreshSharedBaseline(workspaceRegion);
     refreshCfg();
     refreshUserStrategy(workspaceRegion);
     refreshUserRecommendations(workspaceRegion);
@@ -1314,15 +1285,12 @@ export default function Page() {
     if (!authReady || !authUserEmail) return;
     refreshRows(30, workspaceRegion);
     refreshMeta(workspaceRegion);
-    refreshSharedBaseline(workspaceRegion);
     refreshUserStrategy(workspaceRegion);
     refreshUserRecommendations(workspaceRegion);
     refreshAnalyst(20, workspaceRegion);
     refreshCoverage(50, workspaceRegion);
     refreshIdeas(workspaceRegion);
   }, [workspaceRegion, authReady, authUserEmail]);
-
-  const upToDate = useMemo(() => sameConfigVsMeta(cfg, meta), [cfg, meta]);
 
   const screenerRunTs = useMemo(() => {
     if (meta?.run_ts) return meta.run_ts;
@@ -1441,41 +1409,54 @@ export default function Page() {
     }
   }
 
-  // Minimal pipeline status
-  const hasUserUniverse = !!meta?.run_ts || rows.length > 0;
-  const hasSharedUniverse = !!sharedScreenerMeta?.run_ts;
-  const universeTs = meta?.run_ts || sharedScreenerMeta?.run_ts || null;
-  const universeAgeHours =
-    universeTs && parseTs(universeTs) != null
-      ? Math.max(0, (Date.now() - Number(parseTs(universeTs))) / (1000 * 60 * 60))
-      : null;
-  const universeTone: "ready" | "missing" | "warning" =
-    !hasUserUniverse && !hasSharedUniverse
+  // Consumer-specific status signals
+  const planReady = !!(strategy?.updated_at || strategy?.created_at);
+  const planSavedAt = strategy?.updated_at || strategy?.created_at || null;
+  const planSavedAtMs = parseTs(planSavedAt);
+  const latestRecTs = useMemo(() => {
+    let latest: number | null = null;
+    for (const rec of uRecs) {
+      const ts = parseTs(rec?.updated_at || rec?.created_at || null);
+      if (ts != null && (latest == null || ts > latest)) latest = ts;
+    }
+    return latest;
+  }, [uRecs]);
+  const ideasAgeHours =
+    latestRecTs != null ? Math.max(0, (Date.now() - Number(latestRecTs)) / (1000 * 60 * 60)) : null;
+  const goalsSavedTone: "ready" | "missing" | "warning" =
+    !planReady ? "missing" : strategyErr ? "warning" : "ready";
+  const goalsSavedDetail = !planReady
+    ? "No goals saved yet"
+    : strategyErr
+      ? "Goal save check has an error"
+      : `Saved ${fmtTs(planSavedAt)}`;
+  const ideasFreshTone: "ready" | "missing" | "warning" =
+    !planReady
       ? "missing"
-      : metaErr || screenErr || (universeAgeHours != null && universeAgeHours > 48)
+      : strategyRunBusy
         ? "warning"
-        : "ready";
-  const universeLabel =
-    universeTone === "missing"
-      ? "Universe missing"
-      : universeTone === "warning"
-        ? `Universe stale or errored${universeTs ? ` (${fmtTs(universeTs)})` : ""}`
-        : `Universe ready${universeTs ? ` (${fmtTs(universeTs)})` : ""}`;
-  const adviceAgeHours =
-    aMeta?.run_ts && parseTs(aMeta.run_ts) != null
-      ? Math.max(0, (Date.now() - Number(parseTs(aMeta.run_ts))) / (1000 * 60 * 60))
-      : null;
-  const adviceTone: "ready" | "missing" | "warning" =
-    !aMeta?.run_ts ? "missing" : aErr || ideasErr || (adviceAgeHours != null && adviceAgeHours > 48) ? "warning" : "ready";
-  const adviceLabel =
-    adviceTone === "missing"
-      ? "Advice missing"
-      : adviceTone === "warning"
-        ? `Advice stale or errored${aMeta?.run_ts ? ` (${fmtTs(aMeta.run_ts)})` : ""}`
-        : `Advice ready${aMeta?.run_ts ? ` (${fmtTs(aMeta.run_ts)})` : ""}`;
-  const runFreshTone: "ready" | "missing" | "warning" =
-    !aMeta?.run_ts ? "missing" : adviceAgeHours != null && adviceAgeHours > 48 ? "warning" : "ready";
-  const runFreshLabel = aMeta?.run_ts ? `Latest run ${fmtTs(aMeta.run_ts)}` : "No recent run";
+        : uRecErr
+          ? "warning"
+          : !uRecRunId || uRecs.length === 0 || latestRecTs == null
+            ? "missing"
+            : planSavedAtMs != null && latestRecTs < planSavedAtMs
+              ? "warning"
+              : ideasAgeHours != null && ideasAgeHours > 48
+                ? "warning"
+                : "ready";
+  const ideasFreshDetail = !planReady
+    ? "Save goals first"
+    : strategyRunBusy
+      ? "Generating fresh ideas"
+      : uRecErr
+        ? "Idea pipeline has an error"
+        : !uRecRunId || uRecs.length === 0 || latestRecTs == null
+          ? "No ideas generated yet"
+          : planSavedAtMs != null && latestRecTs < planSavedAtMs
+            ? "Ideas are older than your latest saved goals"
+            : ideasAgeHours != null && ideasAgeHours > 48
+              ? `Ideas are stale (${fmtTs(new Date(latestRecTs).toISOString())})`
+              : `Fresh as of ${fmtTs(new Date(latestRecTs).toISOString())}`;
 
   function TabButton({ id, label }: { id: RightTab; label: string }) {
     const active = tab === id;
@@ -1577,15 +1558,6 @@ export default function Page() {
     const total = aRows.length;
     const withPrice = aRows.filter((r: any) => Number.isFinite(Number(r?.price_snapshot?.price))).length;
     const withTarget = aRows.filter((r: any) => r?.target_range?.available === true).length;
-    const sharedAvailability = sharedSummary?.factory_metrics?.quality?.availability || {};
-    const sharedPriceCoverage = Number(sharedAvailability?.price_available_pct);
-    const sharedTargetCoverage = Number(sharedAvailability?.target_range_available_pct);
-    const sharedFactsCoverage = Math.max(
-      Number(sharedAvailability?.revenue_points_pct || 0),
-      Number(sharedAvailability?.profit_points_pct || 0),
-      Number(sharedAvailability?.fcf_points_pct || 0),
-    );
-
     const sourceCounts = new Map<string, number>();
     let latestPriceTs: number | null = null;
     for (const row of aRows as any[]) {
@@ -1673,17 +1645,6 @@ export default function Page() {
         priceState = "warn";
         priceLabel = "Degraded";
       }
-    } else if (Number.isFinite(sharedPriceCoverage)) {
-      if (sharedPriceCoverage >= 70) {
-        priceState = "ok";
-        priceLabel = "Healthy (shared)";
-      } else if (sharedPriceCoverage > 0) {
-        priceState = "warn";
-        priceLabel = "Degraded (shared)";
-      } else {
-        priceState = "bad";
-        priceLabel = "Missing";
-      }
     } else {
       priceState = "bad";
       priceLabel = "Missing";
@@ -1693,13 +1654,8 @@ export default function Page() {
     let factsState: "ok" | "warn" | "bad" = "ok";
     let factsLabel = "Healthy";
     if (!dMeta?.run_ts) {
-      if (Number.isFinite(sharedFactsCoverage) && sharedFactsCoverage > 0) {
-        factsState = "ok";
-        factsLabel = "Healthy (shared)";
-      } else {
-        factsState = "bad";
-        factsLabel = "Missing";
-      }
+      factsState = "bad";
+      factsLabel = "Missing";
     } else if (docStatus === "failed") {
       factsState = "bad";
       factsLabel = "Failed";
@@ -1712,8 +1668,8 @@ export default function Page() {
       total,
       withPrice,
       withTarget,
-      priceCoverage: total > 0 ? priceCoverage : Number.isFinite(sharedPriceCoverage) ? sharedPriceCoverage / 100 : 0,
-      targetCoverage: total > 0 ? targetCoverage : Number.isFinite(sharedTargetCoverage) ? sharedTargetCoverage / 100 : 0,
+      priceCoverage: total > 0 ? priceCoverage : 0,
+      targetCoverage: total > 0 ? targetCoverage : 0,
       marketProviders,
       fundamentalSources,
       freshHours,
@@ -1723,7 +1679,7 @@ export default function Page() {
       factsLabel,
       fallbackChain: "Finnhub -> Alpha Vantage -> Stooq",
     };
-  }, [aRows, dMeta?.run_ts, dMeta?.status, ideas, workspaceRegion, sharedSummary]);
+  }, [aRows, dMeta?.run_ts, dMeta?.status, ideas, workspaceRegion]);
 
   function isStrategyCommand(prompt: string) {
     const p = prompt.trim().toLowerCase();
@@ -2148,10 +2104,8 @@ export default function Page() {
       .slice(0, 12);
   }, [uCandidates, personalizedRecommendations]);
 
-  const planReady = !!(strategy?.updated_at || strategy?.created_at);
   const uiMode: "simple" | "advanced" = showAdvancedUi ? "advanced" : "simple";
   const isSimpleMode = uiMode === "simple";
-  const goalActionLabel = planReady ? "Refresh goal" : "Save goal";
 
   if (!authReady) {
     return (
@@ -2257,10 +2211,6 @@ export default function Page() {
             <div className="inlineSignalRow">
               <span className="panelTitle chatTitle">Talk to your analyst</span>
             </div>
-            <div className="inlineSignalRow chatStatusRow">
-              <SignalChip tone={universeTone} name="Universe" detail={universeLabel} />
-              <SignalChip tone={adviceTone} name="Advice" detail={adviceLabel} />
-            </div>
           </div>
           <div className="row chatTopActions" style={{ gap: 8 }}>
             <button className="btn btnTopSubtle" onClick={resetAnalystAgentSession} disabled={advisorBusy}>
@@ -2336,6 +2286,19 @@ export default function Page() {
           }}
         />
         <main className="mainStage">
+      <div
+        className="row"
+        style={{
+          alignItems: "center",
+          justifyContent: "flex-end",
+          gap: 14,
+          marginBottom: 10,
+          flexWrap: "wrap",
+        }}
+      >
+        <StatusRadio tone={goalsSavedTone} label="Goals saved" detail={goalsSavedDetail} />
+        <StatusRadio tone={ideasFreshTone} label="Ideas fresh for goals" detail={ideasFreshDetail} />
+      </div>
 
       <div className="rowBetween" style={{ alignItems: "center", gap: 10 }}>
         <div className="useCaseTabs">
@@ -2372,15 +2335,7 @@ export default function Page() {
                 <button className="btn" onClick={() => refreshUserRecommendations(workspaceRegion)} disabled={uRecLoading || strategyRunBusy}>
                   Refresh
                 </button>
-                <button className="btn btnPrimary" onClick={runUserRecommendationFactory} disabled={strategyRunBusy}>
-                  {strategyRunBusy ? "Running..." : "Generate ideas"}
-                </button>
               </div>
-            </div>
-            <div className="inlineSignalRow" style={{ marginTop: 8 }}>
-              <SignalChip tone={universeTone} name="Universe" detail={universeLabel} />
-              <SignalChip tone={adviceTone} name="Advice" detail={adviceLabel} />
-              <SignalChip tone={runFreshTone} name="Freshness" detail={runFreshLabel} />
             </div>
             {uRecErr ? <div className="small" style={{ marginTop: 8, color: "#a1351d" }}>{uRecErr}</div> : null}
             {feedbackErr ? <div className="small" style={{ marginTop: 8, color: "#a1351d" }}>{feedbackErr}</div> : null}
@@ -2557,7 +2512,7 @@ export default function Page() {
             {!personalizedRecommendations.length && !uRecLoading ? (
               <div className="small" style={{ marginTop: 10 }}>
                 {isSimpleMode
-                  ? `No ideas yet. ${goalActionLabel}, then click "Generate ideas".`
+                  ? 'No ideas yet. Go to "Set goals", then click "Generate ideas".'
                   : "No recommendation rows yet. Save strategy and run the personalization pipeline."}
               </div>
             ) : null}
@@ -2618,16 +2573,22 @@ export default function Page() {
 
       {useCaseTab === "goal" ? (
         <section ref={onboardingSectionRef} className="card">
-          <h3 className="sectionTitleMain panelTitle">Set goals</h3>
-          <div className="inlineSignalRow" style={{ marginTop: 10 }}>
-            <SignalChip tone={upToDate ? "ready" : "warning"} name="Plan" detail={upToDate ? "Settings synced" : "Settings changed"} />
+          <div className="rowBetween">
+            <h3 className="sectionTitleMain panelTitle">Set goals</h3>
+            <div className="row" style={{ gap: 8 }}>
+              <button className="btn" onClick={() => refreshUserStrategy(workspaceRegion)} disabled={strategySaving || strategyRunBusy}>
+                Reload
+              </button>
+              <button className="btn" onClick={saveUserStrategy} disabled={strategySaving || strategyRunBusy}>
+                {strategySaving ? "Saving..." : "Save"}
+              </button>
+              <button className="btn btnPrimary" onClick={runUserRecommendationFactory} disabled={strategyRunBusy || strategySaving}>
+                {strategyRunBusy ? "Generating..." : "Generate ideas"}
+              </button>
+            </div>
           </div>
-          <div className="row" style={{ marginTop: 10, gap: 8, flexWrap: "wrap" }}>
-            <button className="btn btnPrimary" onClick={runGuidedGoalToIdeas} disabled={guidedRunBusy || strategySaving || strategyRunBusy}>
-              {guidedRunBusy ? "Running full update..." : "Get my tailored picks now"}
-            </button>
-          </div>
-          {guidedRunErr ? <div className="small" style={{ marginTop: 8, color: "#a1351d" }}>{guidedRunErr}</div> : null}
+          {strategyErr ? <div className="small" style={{ marginTop: 8, color: "#a1351d" }}>{strategyErr}</div> : null}
+          {uRecErr ? <div className="small" style={{ marginTop: 8, color: "#a1351d" }}>{uRecErr}</div> : null}
           <div className="paramBlock">
             <div style={{ marginTop: 8 }}>
               <label className="small">Goal</label>
@@ -2661,15 +2622,6 @@ export default function Page() {
             {numInput("Max amount in one sector", ipsMaxSectorWeight, (v) => setIpsMaxSectorWeight(Math.max(0.05, Math.min(0.6, v))), 0.01, false)}
             {numInput("Max monthly trading", ipsMaxTurnoverMonthly, (v) => setIpsMaxTurnoverMonthly(Math.max(0.01, Math.min(1, v))), 0.01, false)}
             {numInput("Minimum number of stocks", ipsMinHoldings, (v) => setIpsMinHoldings(Math.max(5, Math.min(80, Math.round(v)))), 1, false)}
-            <div className="row" style={{ marginTop: 10, gap: 8 }}>
-              <button className="btn" onClick={() => refreshUserStrategy(workspaceRegion)} disabled={strategySaving || strategyRunBusy}>
-                Reload
-              </button>
-              <button className="btn btnPrimary" onClick={saveUserStrategy} disabled={strategySaving || strategyRunBusy}>
-                {strategySaving ? "Saving..." : goalActionLabel}
-              </button>
-            </div>
-            {strategyErr ? <div className="small" style={{ marginTop: 8, color: "#a1351d" }}>{strategyErr}</div> : null}
           </div>
         </section>
       ) : null}
