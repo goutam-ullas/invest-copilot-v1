@@ -3,6 +3,7 @@ from __future__ import annotations
 import uuid
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
+import math
 import os
 from typing import Any
 
@@ -88,6 +89,21 @@ def _bucket_key(conf: float) -> str:
     return "0.8-1.0"
 
 
+def _mean_ci(values: list[float], *, z: float = 1.96) -> tuple[float | None, float | None]:
+    xs = [float(v) for v in values if v is not None]
+    n = len(xs)
+    if n == 0:
+        return None, None
+    mean = sum(xs) / n
+    if n == 1:
+        return mean, mean
+    var = sum((x - mean) ** 2 for x in xs) / (n - 1)
+    sem = math.sqrt(max(0.0, var)) / math.sqrt(n)
+    lo = max(0.0, mean - z * sem)
+    hi = min(1.0, mean + z * sem)
+    return lo, hi
+
+
 def _summarize_calibration(rows: list[dict[str, Any]], *, conf_key: str = "confidence") -> dict[str, Any]:
     if not rows:
         return {"outcome_count": 0, "calibration_error": None, "brier_score": None, "bins": {}}
@@ -115,9 +131,13 @@ def _summarize_calibration(rows: list[dict[str, Any]], *, conf_key: str = "confi
         if c > 0:
             rec["mean_pred"] = rec["mean_pred"] / c
             rec["mean_outcome"] = rec["mean_outcome"] / c
+    cal = (sum(abs_err) / len(abs_err)) if abs_err else None
+    cal_lo, cal_hi = _mean_ci(abs_err)
     return {
         "outcome_count": len(rows),
-        "calibration_error": round(sum(abs_err) / len(abs_err), 6) if abs_err else None,
+        "calibration_error": round(cal, 6) if cal is not None else None,
+        "calibration_error_ci_low": round(cal_lo, 6) if cal_lo is not None else None,
+        "calibration_error_ci_high": round(cal_hi, 6) if cal_hi is not None else None,
         "brier_score": round(sum(brier) / len(brier), 6) if brier else None,
         "bins": bins,
     }
@@ -154,6 +174,63 @@ def _time_split_rows(
         "malformed_ts_rows": int(malformed),
     }
     return train_rows, test_rows, integrity
+
+
+def _apply_symbol_embargo(
+    *,
+    train_rows: list[dict[str, Any]],
+    test_rows: list[dict[str, Any]],
+    test_cutoff: datetime,
+    symbol_embargo_days: int,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    embargo_days = max(0, int(symbol_embargo_days))
+    if embargo_days <= 0:
+        train_symbols = {str(r.get("symbol") or "").upper() for r in train_rows if str(r.get("symbol") or "").strip()}
+        test_symbols = {str(r.get("symbol") or "").upper() for r in test_rows if str(r.get("symbol") or "").strip()}
+        overlap = sorted(train_symbols.intersection(test_symbols))
+        return test_rows, {
+            "symbol_embargo_days": 0,
+            "symbol_embargo_purged_test_rows": 0,
+            "symbol_embargo_boundary_symbols": 0,
+            "symbol_overlap_after_purge": len(overlap),
+            "symbol_disjoint_ok": len(overlap) == 0,
+            "symbol_embargo_ok": True,
+        }
+
+    boundary_start = test_cutoff - timedelta(days=embargo_days)
+    boundary_end = test_cutoff + timedelta(days=embargo_days)
+    train_last_ts: dict[str, datetime] = {}
+    for row in train_rows:
+        sym = str(row.get("symbol") or "").upper().strip()
+        ts = _parse_ts(row.get("created_at"))
+        if not sym or ts is None:
+            continue
+        prev = train_last_ts.get(sym)
+        if prev is None or ts > prev:
+            train_last_ts[sym] = ts
+
+    boundary_symbols = {sym for sym, ts in train_last_ts.items() if ts >= boundary_start}
+    kept: list[dict[str, Any]] = []
+    purged = 0
+    for row in test_rows:
+        sym = str(row.get("symbol") or "").upper().strip()
+        ts = _parse_ts(row.get("created_at"))
+        if sym and ts is not None and sym in boundary_symbols and ts <= boundary_end:
+            purged += 1
+            continue
+        kept.append(row)
+
+    train_symbols = set(train_last_ts.keys())
+    kept_symbols = {str(r.get("symbol") or "").upper() for r in kept if str(r.get("symbol") or "").strip()}
+    overlap = sorted(train_symbols.intersection(kept_symbols))
+    return kept, {
+        "symbol_embargo_days": embargo_days,
+        "symbol_embargo_purged_test_rows": int(purged),
+        "symbol_embargo_boundary_symbols": int(len(boundary_symbols)),
+        "symbol_overlap_after_purge": int(len(overlap)),
+        "symbol_disjoint_ok": len(overlap) == 0,
+        "symbol_embargo_ok": True,
+    }
 
 
 def _target_segment_specs() -> list[tuple[str, str, int]]:
@@ -328,6 +405,8 @@ def run_calibration_eval(
     min_segment_calibration_samples: int = 40,
     required_consecutive_passes: int = 5,
     drift_calibration_increase_limit: float = 0.03,
+    symbol_embargo_days: int = 14,
+    require_symbol_disjoint_split: bool = False,
 ) -> dict[str, Any]:
     require_table("evaluation_runs")
     require_table("evaluation_metrics")
@@ -383,6 +462,8 @@ def run_calibration_eval(
                         "min_segment_calibration_samples": int(min_segment_calibration_samples),
                         "required_consecutive_passes": int(required_consecutive_passes),
                         "drift_calibration_increase_limit": float(drift_calibration_increase_limit),
+                        "symbol_embargo_days": int(symbol_embargo_days),
+                        "require_symbol_disjoint_split": bool(require_symbol_disjoint_split),
                     }
                 ),
                 "summary_json": dumps_json({}),
@@ -528,6 +609,7 @@ def run_calibration_eval(
                 outcome_success = abs(realized) <= hold_band
             base_conf = _clamp_conf(row.get("confidence"))
             rec = {
+                "symbol": symbol,
                 "confidence": base_conf,
                 "confidence_raw": base_conf,
                 "outcome_success": bool(outcome_success),
@@ -559,6 +641,7 @@ def run_calibration_eval(
                         outcome_success_s = abs(realized_s) <= hold_band
                     synth_conf = _clamp_conf(base_conf * float(_RISK_CONF_MULT.get(synth_risk, 1.0)))
                     srec = {
+                        "symbol": symbol,
                         "confidence": synth_conf,
                         "confidence_raw": synth_conf,
                         "outcome_success": bool(outcome_success_s),
@@ -587,6 +670,23 @@ def run_calibration_eval(
                 split_integrity["fallback_strategy"] = "chronological_within_sample"
                 split_integrity["train_count"] = len(train_rows)
                 split_integrity["test_count"] = len(test_rows)
+        split_integrity["symbol_embargo_applied"] = False
+        split_integrity["symbol_embargo_days"] = int(max(0, int(symbol_embargo_days)))
+        split_integrity["symbol_embargo_purged_test_rows"] = 0
+        split_integrity["symbol_overlap_after_purge"] = None
+        split_integrity["symbol_disjoint_ok"] = True
+        split_integrity["symbol_embargo_ok"] = True
+        test_cutoff_dt = _parse_ts(split_integrity.get("test_cutoff")) or now_dt
+        if bool(enforce_time_split):
+            test_rows, leakage = _apply_symbol_embargo(
+                train_rows=train_rows,
+                test_rows=test_rows,
+                test_cutoff=test_cutoff_dt,
+                symbol_embargo_days=int(symbol_embargo_days),
+            )
+            split_integrity["symbol_embargo_applied"] = True
+            split_integrity.update(leakage)
+            split_integrity["test_count"] = len(test_rows)
         eval_rows = test_rows if bool(enforce_time_split) else outcomes
         cal_train = train_rows if train_rows else eval_rows
         global_cal_model = _fit_bin_calibration(
@@ -626,8 +726,11 @@ def run_calibration_eval(
             window_rows = [r for r in eval_rows if (_parse_ts(r.get("created_at")) or now_dt) >= cutoff]
             ws = _summarize_calibration(window_rows, conf_key="confidence")
             ws_raw = _summarize_calibration(window_rows, conf_key="confidence_raw")
+            ws_gate = ws.get("calibration_error_ci_high")
+            if ws_gate is None:
+                ws_gate = ws.get("calibration_error")
             passed = int(ws.get("outcome_count") or 0) >= int(min_outcomes) and (
-                ws.get("calibration_error") is not None and float(ws["calibration_error"]) <= float(max_calibration_error)
+                ws_gate is not None and float(ws_gate) <= float(max_calibration_error)
             )
             if not passed:
                 stable = False
@@ -643,8 +746,11 @@ def run_calibration_eval(
             sample_status = "active" if seg_outcomes >= int(min_segment_outcomes) else "insufficient_sample"
             seg_pass = None
             if sample_status == "active":
+                seg_gate = seg_s.get("calibration_error_ci_high")
+                if seg_gate is None:
+                    seg_gate = seg_s.get("calibration_error")
                 seg_pass = bool(
-                    seg_s.get("calibration_error") is not None and float(seg_s["calibration_error"]) <= float(max_calibration_error)
+                    seg_gate is not None and float(seg_gate) <= float(max_calibration_error)
                 )
                 active_segment_checks.append(seg_pass)
             segment_summary[seg] = {
@@ -658,12 +764,22 @@ def run_calibration_eval(
         active_segments = [k for k, v in segment_summary.items() if str(v.get("sample_status") or "") == "active"]
         segment_gate_ok = len(active_segments) >= int(min_active_segments) and all(active_segment_checks) if active_segments else False
         split_ok = True
+        symbol_disjoint_ok = bool(split_integrity.get("symbol_disjoint_ok", True))
+        symbol_embargo_ok = bool(split_integrity.get("symbol_embargo_ok", True))
+        overall_gate = overall.get("calibration_error_ci_high")
+        if overall_gate is None:
+            overall_gate = overall.get("calibration_error")
         if bool(enforce_time_split):
-            split_ok = int(split_integrity.get("test_count") or 0) >= int(min_outcomes) and int(split_integrity.get("train_count") or 0) >= int(min_segment_outcomes)
+            split_ok = (
+                int(split_integrity.get("test_count") or 0) >= int(min_outcomes)
+                and int(split_integrity.get("train_count") or 0) >= int(min_segment_outcomes)
+                and symbol_embargo_ok
+                and (not bool(require_symbol_disjoint_split) or symbol_disjoint_ok)
+            )
         base_pass = bool(
             int(overall.get("outcome_count") or 0) >= int(min_outcomes)
-            and (overall.get("calibration_error") is not None)
-            and float(overall["calibration_error"]) <= float(max_calibration_error)
+            and (overall_gate is not None)
+            and float(overall_gate) <= float(max_calibration_error)
             and stable
             and segment_gate_ok
             and split_ok
@@ -705,6 +821,8 @@ def run_calibration_eval(
                 "min_active_segments": min_active_segments,
                 "required_consecutive_passes": required_consecutive_passes,
                 "drift_calibration_increase_limit": drift_calibration_increase_limit,
+                "symbol_embargo_days": int(symbol_embargo_days),
+                "require_symbol_disjoint_split": bool(require_symbol_disjoint_split),
             },
             "segment_readiness": {
                 "active_segments": active_segments,
@@ -719,6 +837,8 @@ def run_calibration_eval(
                 "rolling_stable": bool(stable),
                 "segment_gate_ok": bool(segment_gate_ok),
                 "time_split_ok": bool(split_ok),
+                "symbol_embargo_ok": bool(symbol_embargo_ok),
+                "symbol_disjoint_ok": bool(symbol_disjoint_ok),
                 "consecutive_pass_gate": bool(consecutive_gate_ok),
                 "drift_ok": bool(drift_ok),
             },
