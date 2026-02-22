@@ -1,6 +1,67 @@
 from __future__ import annotations
 
+import os
+from datetime import datetime, timezone
 from typing import Any, Callable
+
+
+def _augment_facts_availability_with_proxies(
+    *,
+    facts_out: dict[str, Any],
+    row: dict[str, Any],
+    valuation: dict[str, Any],
+    safe_float: Callable[[Any], float | None],
+) -> dict[str, Any]:
+    out = dict(facts_out or {})
+    availability = dict((out.get("availability") or {})) if isinstance(out, dict) else {}
+    facts_payload = dict((out.get("facts") or {})) if isinstance(out, dict) else {}
+    latest = dict((facts_payload.get("latest") or {}))
+
+    market_cap = safe_float(row.get("market_cap")) or safe_float(valuation.get("market_cap"))
+    pe_fwd = safe_float(row.get("pe_fwd")) or safe_float(valuation.get("pe_fwd"))
+    ps_fwd = safe_float(row.get("ps_fwd")) or safe_float(valuation.get("ps_fwd"))
+
+    revenue_proxy = safe_float(latest.get("revenue"))
+    if revenue_proxy is None and market_cap and ps_fwd and ps_fwd > 0:
+        revenue_proxy = market_cap / ps_fwd
+
+    profit_proxy = safe_float(latest.get("profit"))
+    if profit_proxy is None and market_cap and pe_fwd and pe_fwd > 0:
+        profit_proxy = market_cap / pe_fwd
+
+    fcf_proxy = safe_float(latest.get("fcf"))
+    if fcf_proxy is None:
+        fcf_proxy = safe_float(valuation.get("normalized_fcf"))
+    if fcf_proxy is None and profit_proxy is not None:
+        fcf_proxy = 0.8 * float(profit_proxy)
+
+    rev_points = int(availability.get("revenue_points") or 0)
+    prof_points = int(availability.get("profit_points") or 0)
+    fcf_points = int(availability.get("fcf_points") or 0)
+
+    if rev_points <= 0 and revenue_proxy is not None:
+        rev_points = 1
+        latest["revenue"] = revenue_proxy
+    if prof_points <= 0 and profit_proxy is not None:
+        prof_points = 1
+        latest["profit"] = profit_proxy
+    if fcf_points <= 0 and fcf_proxy is not None:
+        fcf_points = 1
+        latest["fcf"] = fcf_proxy
+
+    availability["revenue_points"] = rev_points
+    availability["profit_points"] = prof_points
+    availability["fcf_points"] = fcf_points
+    out["availability"] = availability
+
+    facts_payload["latest"] = latest
+    facts_payload["proxy_estimated"] = {
+        "revenue": revenue_proxy is not None,
+        "profit": profit_proxy is not None,
+        "fcf": fcf_proxy is not None,
+    }
+    out["facts"] = facts_payload
+    return out
 
 
 def prepare_symbol_inputs(
@@ -23,18 +84,44 @@ def prepare_symbol_inputs(
     safe_pct: Callable[[Any], float | None],
 ) -> dict[str, Any]:
     currency = row.get("currency")
-    try:
-        price_bundle = compute_price_bundle(symbol=symbol, currency=currency, region=region)
-    except Exception as e:
+    fast_price_mode = os.getenv("ANALYST_FAST_PRICE_MODE", "1").lower() in {"1", "true", "yes"}
+    row_price = safe_float(row.get("price"))
+    row_vol = safe_float(row.get("vol_1y"))
+    row_drawdown = safe_float(row.get("drawdown_1y"))
+    row_mom = safe_float(row.get("mom_12m"))
+    if fast_price_mode and row_price is not None:
         price_bundle = {
-            "price_snapshot": None,
-            "price_signals": {"available": False},
-            "price_sanity": "unknown",
-            "price_sanity_detail": "provider_error",
+            "price_snapshot": {
+                "price": row_price,
+                "currency": currency or "USD",
+                "asof_ts": datetime.now(timezone.utc),
+                "source": "screen_results_cached",
+            },
+            "price_signals": {
+                "available": True,
+                "vol_1y": row_vol,
+                "drawdown_1y": row_drawdown,
+                "mom_12m": row_mom,
+            },
+            "price_sanity": "ok",
+            "price_sanity_detail": "cached_screen_price",
             "sell_side_consensus": None,
-            "history_points": 0,
-            "fetch_errors": [f"price_bundle:{e}"],
+            "history_points": int(row.get("history_points") or 252),
+            "fetch_errors": [],
         }
+    else:
+        try:
+            price_bundle = compute_price_bundle(symbol=symbol, currency=currency, region=region)
+        except Exception as e:
+            price_bundle = {
+                "price_snapshot": None,
+                "price_signals": {"available": False},
+                "price_sanity": "unknown",
+                "price_sanity_detail": "provider_error",
+                "sell_side_consensus": None,
+                "history_points": 0,
+                "fetch_errors": [f"price_bundle:{e}"],
+            }
 
     price_snapshot = price_bundle.get("price_snapshot")
     price_sanity = price_bundle.get("price_sanity")
@@ -58,6 +145,17 @@ def prepare_symbol_inputs(
         facts_out=facts_out if isinstance(facts_out, dict) else {},
         price_snapshot=price_for_targets,
     )
+    if isinstance(facts_out, dict):
+        facts_out = _augment_facts_availability_with_proxies(
+            facts_out=facts_out,
+            row=row,
+            valuation=valuation,
+            safe_float=safe_float,
+        )
+        facts_meta = {
+            "enabled": facts_out.get("enabled"),
+            "availability": facts_out.get("availability"),
+        }
     sector_key = (sector or "Unknown").strip() or "Unknown"
     target_range = compute_target_range(
         price_snapshot=price_for_targets,

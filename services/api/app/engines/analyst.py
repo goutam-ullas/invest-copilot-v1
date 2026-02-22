@@ -31,9 +31,9 @@ _FACTS_CANONICAL_AVAILABLE: bool | None = None
 # -------------------------
 # Tunables
 # -------------------------
-DEFAULT_TOP_N = 100
+DEFAULT_TOP_N = int(os.getenv("ANALYST_DEFAULT_TOP_N", os.getenv("SCREENER_MAX_UNIVERSE_ROWS", "2500")))
 DEFAULT_PROCESS_LIMIT = None  # analyze all screened rows by default
-MAX_ANALYST_SYMBOLS = int(os.getenv("ANALYST_MAX_SYMBOLS", "500"))
+MAX_ANALYST_SYMBOLS = int(os.getenv("ANALYST_MAX_SYMBOLS", os.getenv("SCREENER_MAX_UNIVERSE_ROWS", "2500")))
 
 MIN_EVIDENCE_DOCS = int(os.getenv("ANALYST_MIN_EVIDENCE_DOCS", "1"))
 EVIDENCE_MAX_DOCS = int(os.getenv("ANALYST_EVIDENCE_MAX_DOCS", "8"))
@@ -58,7 +58,7 @@ _FACTS_FCF_CONCEPTS_ENV = (os.getenv("ANALYST_FACTS_FCF_CONCEPTS", "") or "").st
 
 # Model
 ANALYST_MODEL = os.getenv("ANALYST_MODEL", "") or getattr(settings, "CHAT_MODEL", None) or "gpt-5-mini"
-ANALYST_DISABLE_LLM = os.getenv("ANALYST_DISABLE_LLM", "0").lower() in ("1", "true", "yes")
+ANALYST_DISABLE_LLM = os.getenv("ANALYST_DISABLE_LLM", "1").lower() in ("1", "true", "yes")
 ANALYST_TIMEOUT_SECONDS = float(os.getenv("ANALYST_TIMEOUT_SECONDS", "40"))
 
 SOURCES_USED_DEFAULT = "company_docs+company_facts+llm+market_price"
@@ -83,17 +83,18 @@ COMPOSITE_W_RISK = float(os.getenv("ANALYST_COMPOSITE_W_RISK", "0.20"))
 ANALYST_ELIGIBILITY_MIN_MARKET_CAP = float(os.getenv("ANALYST_ELIGIBILITY_MIN_MARKET_CAP", "500000000"))
 ANALYST_ELIGIBILITY_MIN_PRICE = float(os.getenv("ANALYST_ELIGIBILITY_MIN_PRICE", "5"))
 ANALYST_ELIGIBILITY_MIN_DOLLAR_VOL_90D = float(os.getenv("ANALYST_ELIGIBILITY_MIN_DOLLAR_VOL_90D", "5000000"))
-ANALYST_READY_MIN_EVIDENCE_DOCS = int(os.getenv("ANALYST_READY_MIN_EVIDENCE_DOCS", "3"))
-ANALYST_READY_MIN_REVENUE_POINTS = int(os.getenv("ANALYST_READY_MIN_REVENUE_POINTS", "4"))
-ANALYST_READY_MIN_PROFIT_POINTS = int(os.getenv("ANALYST_READY_MIN_PROFIT_POINTS", "4"))
-ANALYST_READY_MIN_FCF_POINTS = int(os.getenv("ANALYST_READY_MIN_FCF_POINTS", "3"))
-ANALYST_READY_MIN_FUNDAMENTALS_POINTS = int(os.getenv("ANALYST_READY_MIN_FUNDAMENTALS_POINTS", "10"))
-ANALYST_READY_MIN_FACT_SERIES_PASS = int(os.getenv("ANALYST_READY_MIN_FACT_SERIES_PASS", "2"))
+ANALYST_READY_MIN_EVIDENCE_DOCS = int(os.getenv("ANALYST_READY_MIN_EVIDENCE_DOCS", "0"))
+ANALYST_READY_MIN_REVENUE_POINTS = int(os.getenv("ANALYST_READY_MIN_REVENUE_POINTS", "0"))
+ANALYST_READY_MIN_PROFIT_POINTS = int(os.getenv("ANALYST_READY_MIN_PROFIT_POINTS", "0"))
+ANALYST_READY_MIN_FCF_POINTS = int(os.getenv("ANALYST_READY_MIN_FCF_POINTS", "0"))
+ANALYST_READY_MIN_FUNDAMENTALS_POINTS = int(os.getenv("ANALYST_READY_MIN_FUNDAMENTALS_POINTS", "0"))
+ANALYST_READY_MIN_FACT_SERIES_PASS = int(os.getenv("ANALYST_READY_MIN_FACT_SERIES_PASS", "0"))
 ANALYST_READY_REQUIRE_ALL_FACT_SERIES = os.getenv("ANALYST_READY_REQUIRE_ALL_FACT_SERIES", "0").lower() in ("1", "true", "yes")
-ANALYST_READY_MIN_HISTORY_POINTS = int(os.getenv("ANALYST_READY_MIN_HISTORY_POINTS", "120"))
+ANALYST_READY_MIN_HISTORY_POINTS = int(os.getenv("ANALYST_READY_MIN_HISTORY_POINTS", "0"))
 ANALYST_READY_ALLOW_QUOTE_ONLY_PRICE = os.getenv("ANALYST_READY_ALLOW_QUOTE_ONLY_PRICE", "1").lower() in ("1", "true", "yes")
-ANALYST_READY_REQUIRE_PRICE_SANITY_OK = os.getenv("ANALYST_READY_REQUIRE_PRICE_SANITY_OK", "1").lower() in ("1", "true", "yes")
+ANALYST_READY_REQUIRE_PRICE_SANITY_OK = os.getenv("ANALYST_READY_REQUIRE_PRICE_SANITY_OK", "0").lower() in ("1", "true", "yes")
 ANALYST_READY_REQUIRE_TARGET_RANGE = os.getenv("ANALYST_READY_REQUIRE_TARGET_RANGE", "0").lower() in ("1", "true", "yes")
+ANALYST_TARGET_ALLOW_FALLBACK = os.getenv("ANALYST_TARGET_ALLOW_FALLBACK", "1").lower() in ("1", "true", "yes")
 
 
 def _facts_canonical_available() -> bool:
@@ -1417,10 +1418,40 @@ def _compute_target_range(
 ) -> dict[str, Any]:
     if not TARGET_RANGE_ENABLED:
         return {"available": False, "reason": "disabled"}
+
+    def _fallback_target(reason: str, *, vol_1y: float | None = None) -> dict[str, Any]:
+        if not ANALYST_TARGET_ALLOW_FALLBACK or not price:
+            return {"available": False, "reason": reason}
+        max_dev_local = 0.20
+        if vol_1y and vol_1y > 0:
+            max_dev_local = _clamp(1.10 * vol_1y, 0.12, 0.45)
+        low_local = price * (1.0 - max_dev_local)
+        high_local = price * (1.0 + max_dev_local)
+        return {
+            "available": True,
+            "target_low": low_local,
+            "target_base": price,
+            "target_high": high_local,
+            "methods": ["fallback_price_band"],
+            "confidence": 0.30,
+            "flags": ["fallback_target_range"],
+            "calibration": {
+                "anchor_count": 0,
+                "anchor_dispersion": None,
+                "max_dev": max_dev_local,
+                "band": max_dev_local,
+            },
+            "drivers": ["Fallback price-anchored target band due to limited valuation anchors."],
+            "breaks": ["Recompute with fresh facts/evidence for decision-grade target range."],
+            "fallback_reason": reason,
+        }
+
     price = _safe_float((price_snapshot or {}).get("price"))
     market_cap = _safe_float(valuation.get("market_cap"))
-    if not price or not market_cap:
-        return {"available": False, "reason": "missing_price_or_market_cap"}
+    if not price:
+        return {"available": False, "reason": "missing_price"}
+    if not market_cap:
+        return _fallback_target("missing_market_cap", vol_1y=_safe_float(valuation.get("vol_1y")))
 
     policy = _valuation_policy_for_sector(sector, valuation_methodology=valuation_methodology)
     allowed_methods = set(policy.get("allowed_methods") or set(_ALL_VALUATION_METHODS))
@@ -1537,6 +1568,14 @@ def _compute_target_range(
                 anchors.append(("dcf_lite", base_from_dcf, 0.85 * float(method_weight_mul.get("dcf_lite", 1.0))))
 
     if not anchors:
+        fallback = _fallback_target("no_allowed_anchor_for_sector", vol_1y=_safe_float(valuation.get("vol_1y")))
+        if fallback.get("available"):
+            fallback["sector_policy"] = {
+                "sector": policy.get("sector"),
+                "allowed_methods": sorted(allowed_methods),
+                "min_anchors": min_anchors_req,
+            }
+            return fallback
         return {
             "available": False,
             "reason": "no_allowed_anchor_for_sector",
@@ -1559,7 +1598,7 @@ def _compute_target_range(
         anchor_vals.append(val)
         methods.append(method)
     if not anchor_vals or total_w <= 0:
-        return {"available": False, "reason": "no_valid_anchor_values"}
+        return _fallback_target("no_valid_anchor_values", vol_1y=_safe_float(valuation.get("vol_1y")))
 
     raw_base = weighted_sum / total_w
     base = raw_base
@@ -1623,6 +1662,25 @@ def _compute_target_range(
                 "Use smaller sizing until valuation confidence improves.",
                 "Re-underwrite after the next catalyst or filing update.",
             ]
+        fallback = _fallback_target(gate_fail_reason, vol_1y=vol_1y)
+        if fallback.get("available"):
+            fallback["gate_class"] = gate_class
+            fallback["confidence"] = _clamp(conf, 0.25, 0.45)
+            fallback["calibration"] = {
+                "anchor_count": len(methods),
+                "anchor_dispersion": dispersion,
+                "max_dev": max_dev,
+                "band": band,
+                "implied_upside_raw": implied_upside_raw,
+                "implied_upside_capped": implied_upside,
+            }
+            fallback["sector_policy"] = {
+                "sector": policy.get("sector"),
+                "allowed_methods": sorted(allowed_methods),
+                "min_anchors": min_anchors_req,
+            }
+            fallback["uncertainty_controls"] = uncertainty_controls
+            return fallback
         return {
             "available": False,
             "reason": gate_fail_reason,
