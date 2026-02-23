@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import date, datetime, timedelta, timezone
 import uuid
 from typing import Any
 
@@ -7,7 +8,7 @@ from sqlalchemy import text
 
 from ..core.user_scope import normalize_user_id
 from ..db import get_engine
-from ..migrations import require_table
+from ..migrations import has_table, require_table
 from .recommendation_gate import run_recommendation_gate
 from .research_factory_store import (
     dumps_json,
@@ -20,6 +21,425 @@ from .research_factory_store import (
 )
 from .shared_symbol_packet import list_latest_shared_packets
 from .user_strategy_agent import get_user_strategy
+
+CONFIDENCE_MODEL_VERSION = "deterministic_action_v1"
+_DEFAULT_ACTION_CONFIDENCE_PRIORS: dict[str, dict[str, float]] = {
+    "BUY": {"prior": 0.57, "samples": 0.0},
+    "HOLD": {"prior": 0.60, "samples": 0.0},
+    "SELL": {"prior": 0.56, "samples": 0.0},
+}
+
+
+def _parse_dt(value: Any) -> datetime | None:
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        return value.astimezone(timezone.utc) if value.tzinfo else value.replace(tzinfo=timezone.utc)
+    txt = str(value).strip()
+    if not txt:
+        return None
+    try:
+        dt = datetime.fromisoformat(txt.replace("Z", "+00:00"))
+        return dt.astimezone(timezone.utc) if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+    except Exception:
+        return None
+
+
+def _clamp_conf(value: Any) -> float:
+    conf = safe_float(value, 0.5) or 0.5
+    return max(0.01, min(0.99, conf))
+
+
+def _unit_interval(value: Any, default: float = 0.5) -> float:
+    v = safe_float(value, default)
+    if v is None:
+        v = default
+    return max(0.0, min(1.0, float(v)))
+
+
+def _pct_or_unit(value: Any, default: float = 0.5) -> float:
+    v = safe_float(value)
+    if v is None:
+        return _unit_interval(default, default)
+    fv = abs(float(v))
+    if fv > 1.0:
+        fv = fv / 100.0
+    return max(0.0, min(1.0, fv))
+
+
+def _action_bucket(action: Any) -> str:
+    a = str(action or "HOLD").strip().upper()
+    if a in {"BUY", "SELL", "HOLD"}:
+        return a
+    return "HOLD"
+
+
+def _json_obj(value: Any) -> dict[str, Any]:
+    if isinstance(value, dict):
+        return value
+    parsed = loads_json(value, default={})
+    return parsed if isinstance(parsed, dict) else {}
+
+
+def _target_mid(target_json: Any) -> float | None:
+    obj = _json_obj(target_json)
+    for key in ("mid", "target", "target_price", "fair_value", "base", "base_case", "price", "value"):
+        val = safe_float(obj.get(key))
+        if val is not None and val > 0:
+            return float(val)
+    low = safe_float(obj.get("low"))
+    high = safe_float(obj.get("high"))
+    if low is not None and high is not None and low > 0 and high > 0:
+        return float((low + high) / 2.0)
+    return None
+
+
+def _extract_target_value(payload: dict[str, Any], keys: tuple[str, ...]) -> float | None:
+    for key in keys:
+        v = safe_float(payload.get(key))
+        if v is not None and v > 0:
+            return float(v)
+    return None
+
+
+def _normalize_target_packet(
+    *,
+    valuation: dict[str, Any],
+    entry_price: float | None,
+    upside_pct: float,
+) -> dict[str, Any]:
+    raw_target = valuation.get("target_range") if isinstance(valuation.get("target_range"), dict) else {}
+    target = dict(raw_target) if isinstance(raw_target, dict) else {}
+    low = _extract_target_value(target, ("low", "bear", "downside", "min"))
+    mid = _extract_target_value(
+        target,
+        ("mid", "target", "target_price", "fair_value", "base", "base_case", "price", "value"),
+    )
+    high = _extract_target_value(target, ("high", "bull", "upside", "max"))
+
+    if mid is None:
+        mid = _extract_target_value(
+            valuation,
+            ("target", "target_price", "fair_value", "base_value", "intrinsic_value", "value"),
+        )
+    if mid is None and entry_price is not None and entry_price > 0:
+        mid = float(entry_price) * (1.0 + float(upside_pct))
+    if mid is None and low is not None and high is not None:
+        mid = (float(low) + float(high)) / 2.0
+    if mid is None:
+        return {}
+
+    spread = max(0.05, min(0.45, abs(float(upside_pct)) * 0.8 + 0.08))
+    if low is None:
+        low = float(mid) * (1.0 - spread)
+    if high is None:
+        high = float(mid) * (1.0 + spread)
+    if low > high:
+        low, high = high, low
+    mid = max(float(low), min(float(high), float(mid)))
+
+    out = {
+        "low": round(float(low), 4),
+        "mid": round(float(mid), 4),
+        "high": round(float(high), 4),
+    }
+    if entry_price is not None and entry_price > 0:
+        out["entry_price"] = round(float(entry_price), 4)
+        out["upside_pct"] = round((float(mid) / float(entry_price)) - 1.0, 6)
+    else:
+        out["upside_pct"] = round(float(upside_pct), 6)
+    return out
+
+
+def _has_target_packet(target_json: Any) -> bool:
+    tgt = _json_obj(target_json)
+    if not tgt:
+        return False
+    mid = _target_mid(tgt)
+    if mid is not None and mid > 0:
+        return True
+    low = safe_float(tgt.get("low"))
+    high = safe_float(tgt.get("high"))
+    return bool(low is not None and high is not None and low > 0 and high > 0)
+
+
+def _dedupe_evidence_refs(refs: list[dict[str, Any]], *, max_items: int = 16) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for ref in refs:
+        if not isinstance(ref, dict):
+            continue
+        source_id = str(ref.get("source_id") or "").strip()
+        source_kind = str(ref.get("source_kind") or "").strip() or "unknown"
+        if not source_id:
+            continue
+        key = f"{source_id}::{source_kind}"
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append({"source_id": source_id, "source_kind": source_kind})
+        if len(out) >= int(max_items):
+            break
+    return out
+
+
+def _normalize_evidence_refs(packet: dict[str, Any]) -> list[dict[str, Any]]:
+    refs = packet.get("source_refs_json") if isinstance(packet.get("source_refs_json"), list) else []
+    out = _dedupe_evidence_refs([r for r in refs if isinstance(r, dict)], max_items=24)
+    if len(out) >= 2:
+        return out
+
+    symbol = str(packet.get("symbol") or "").upper().strip() or "UNKNOWN"
+    packet_id = str(packet.get("packet_id") or "").strip() or f"shared_packet:{symbol}"
+    version = int(safe_float(packet.get("version"), 1) or 1)
+    out.extend(
+        _dedupe_evidence_refs(
+            [
+                {"source_id": f"{packet_id}:v{version}", "source_kind": "internal_packet"},
+                {"source_id": "shared_symbol_packets", "source_kind": "internal_packet"},
+            ],
+            max_items=24,
+        )
+    )
+
+    fallbacks: list[dict[str, Any]] = []
+    for domain_name, key in (
+        ("fundamentals", "fundamentals_json"),
+        ("valuation", "valuation_json"),
+        ("industry", "industry_json"),
+        ("management", "management_json"),
+        ("news", "news_json"),
+        ("risk", "risk_json"),
+    ):
+        payload = packet.get(key) if isinstance(packet.get(key), dict) else {}
+        if payload:
+            fallbacks.append({"source_id": f"{domain_name}:{symbol}", "source_kind": "internal_packet"})
+    if fallbacks:
+        out.extend(_dedupe_evidence_refs(fallbacks, max_items=24))
+    return _dedupe_evidence_refs(out, max_items=24)
+
+
+def _load_action_confidence_priors(*, region: str, model_version: str) -> dict[str, dict[str, float]]:
+    priors: dict[str, dict[str, float]] = {k: dict(v) for k, v in _DEFAULT_ACTION_CONFIDENCE_PRIORS.items()}
+    priors["__global__"] = {"prior": 0.59, "samples": 0.0}
+    if not has_table("evaluation_runs"):
+        return priors
+
+    with get_engine().connect() as conn:
+        rows = conn.execute(
+            text(
+                """
+                SELECT summary_json
+                FROM evaluation_runs
+                WHERE region=:region
+                  AND status='complete'
+                  AND eval_type IN ('recommendation_backtest_shadow', 'recommendation_backtest_offline')
+                  AND summary_json IS NOT NULL
+                ORDER BY COALESCE(completed_at, created_at) DESC
+                LIMIT 24
+                """
+            ),
+            {"region": region},
+        ).mappings().all()
+
+    def _merge_payload(summary: dict[str, Any]) -> None:
+        if not isinstance(summary, dict):
+            return
+        if str(summary.get("confidence_model_version") or "").strip() not in {"", model_version}:
+            return
+        models = summary.get("calibration_models") if isinstance(summary.get("calibration_models"), dict) else {}
+        actions = models.get("actions") if isinstance(models.get("actions"), dict) else {}
+        global_model = models.get("global") if isinstance(models.get("global"), dict) else {}
+        global_prior = safe_float(global_model.get("prior"))
+        global_samples = safe_float(global_model.get("samples"), 0.0) or 0.0
+        if global_prior is not None:
+            priors["__global__"] = {"prior": float(global_prior), "samples": float(global_samples)}
+        for action in ("BUY", "HOLD", "SELL"):
+            model = actions.get(action) if isinstance(actions.get(action), dict) else {}
+            prior = safe_float(model.get("prior"))
+            if prior is None:
+                continue
+            samples = safe_float(model.get("samples"), 0.0) or 0.0
+            priors[action] = {"prior": float(prior), "samples": float(samples)}
+
+    for row in rows:
+        summary = loads_json(row.get("summary_json"), default={})
+        if isinstance(summary, dict):
+            _merge_payload(summary)
+            # First matching payload is most recent.
+            if str(summary.get("confidence_model_version") or "").strip() == model_version:
+                break
+    return priors
+
+
+def _apply_action_prior_confidence(*, action: str, conf: float, priors: dict[str, dict[str, float]]) -> float:
+    act = _action_bucket(action)
+    action_prior = priors.get(act) if isinstance(priors.get(act), dict) else {}
+    global_prior = priors.get("__global__") if isinstance(priors.get("__global__"), dict) else {}
+    prior = safe_float(action_prior.get("prior"))
+    samples = safe_float(action_prior.get("samples"), 0.0) or 0.0
+    if prior is None:
+        prior = safe_float(global_prior.get("prior"))
+        samples = safe_float(global_prior.get("samples"), 0.0) or 0.0
+    if prior is None:
+        return _clamp_conf(conf)
+    # Heavier blend when priors are supported by more outcomes.
+    blend = min(0.40, 0.10 + (float(samples) / (float(samples) + 180.0)) * 0.30)
+    mixed = ((1.0 - blend) * _clamp_conf(conf)) + (blend * _clamp_conf(prior))
+    return _clamp_conf(mixed)
+
+
+def _recommendation_contract_issues(row: dict[str, Any], *, min_evidence_refs: int) -> list[str]:
+    reasons: list[str] = []
+    refs = row.get("evidence_refs_json") if isinstance(row.get("evidence_refs_json"), list) else []
+    if len(refs) < int(min_evidence_refs):
+        reasons.append("insufficient_evidence")
+    if not _has_target_packet(row.get("target_json")):
+        reasons.append("missing_target_packet")
+    conf = _clamp_conf(row.get("confidence"))
+    if conf < 0.56:
+        reasons.append("low_confidence")
+    return reasons
+
+
+def _risk_penalty(risk_json: Any) -> float:
+    obj = _json_obj(risk_json)
+    for key in ("downside_case", "downside", "max_drawdown", "drawdown", "risk_score", "volatility"):
+        v = safe_float(obj.get(key))
+        if v is not None:
+            return _pct_or_unit(v, default=0.35)
+    vals = [_pct_or_unit(v, default=0.0) for v in obj.values() if safe_float(v) is not None]
+    if vals:
+        return max(0.0, min(1.0, sum(vals) / len(vals)))
+    return 0.35
+
+
+def _target_support(*, action: str, entry_price: float | None, target_json: Any) -> float:
+    target_mid = _target_mid(target_json)
+    if target_mid is None or entry_price is None or entry_price <= 0:
+        return 0.5
+    gap = (target_mid / entry_price) - 1.0
+    g = max(-0.35, min(0.35, gap))
+    a = _action_bucket(action)
+    if a == "BUY":
+        return _unit_interval(0.5 + (g / 0.7), default=0.5)
+    if a == "SELL":
+        return _unit_interval(0.5 - (g / 0.7), default=0.5)
+    return _unit_interval(1.0 - (abs(g) / 0.35), default=0.5)
+
+
+def _status_score(status: Any) -> float:
+    s = str(status or "").strip().lower()
+    if s == "approved":
+        return 0.85
+    if s == "draft":
+        return 0.6
+    if s == "rejected":
+        return 0.35
+    return 0.55
+
+
+def _feature_confidence(*, row: dict[str, Any], action: str, base_conf: float, entry_price: float | None) -> float:
+    dq = _unit_interval((safe_float(row.get("data_quality_score"), 50.0) or 50.0) / 100.0, default=0.5)
+    fr = _unit_interval((safe_float(row.get("freshness_score"), 50.0) or 50.0) / 100.0, default=0.5)
+    pos = _unit_interval(safe_float(row.get("position_size_pct"), 0.0) or 0.0, default=0.0)
+    pos_penalty = _unit_interval(max(0.0, pos - 0.18) / 0.22, default=0.0)
+    tgt = _target_support(action=action, entry_price=entry_price, target_json=row.get("target_json"))
+    risk_conf = 1.0 - _risk_penalty(row.get("risk_json"))
+    status = _status_score(row.get("status"))
+    score = (
+        0.44 * _clamp_conf(base_conf)
+        + 0.16 * dq
+        + 0.14 * fr
+        + 0.12 * tgt
+        + 0.09 * risk_conf
+        + 0.05 * status
+        - 0.08 * pos_penalty
+    )
+    return _clamp_conf(score)
+
+
+def _entry_price_from_valuation(valuation: dict[str, Any]) -> float | None:
+    for key in ("current_price", "price", "spot", "last_price", "px"):
+        v = safe_float(valuation.get(key))
+        if v is not None and v > 0:
+            return float(v)
+    return None
+
+
+def _latest_price_by_symbol(*, region: str, symbols: list[str]) -> dict[str, float]:
+    out: dict[str, float] = {}
+    syms = sorted({str(s or "").upper().strip() for s in symbols if str(s or "").strip()})
+    if not syms:
+        return out
+
+    if not has_table("market_price_daily"):
+        return out
+
+    with get_engine().connect() as conn:
+        for i in range(0, len(syms), 200):
+            chunk = syms[i : i + 200]
+            binds = ", ".join(f":sym_{j}" for j in range(len(chunk)))
+            params: dict[str, Any] = {"region": region}
+            for j, sym in enumerate(chunk):
+                params[f"sym_{j}"] = sym
+            rows = conn.execute(
+                text(
+                    f"""
+                    SELECT p.symbol, p.close
+                    FROM market_price_daily p
+                    JOIN (
+                      SELECT symbol, MAX(ts) AS max_ts
+                      FROM market_price_daily
+                      WHERE region=:region AND symbol IN ({binds})
+                      GROUP BY symbol
+                    ) latest
+                      ON latest.symbol = p.symbol AND latest.max_ts = p.ts
+                    WHERE p.region=:region
+                    """
+                ),
+                params,
+            ).mappings().all()
+            for row in rows:
+                sym = str(row.get("symbol") or "").upper().strip()
+                px = safe_float(row.get("close"))
+                if sym and px is not None and px > 0:
+                    out[sym] = float(px)
+    return out
+
+
+def _list_shared_packets_asof(*, region: str, asof_ts: datetime, limit: int) -> list[dict[str, Any]]:
+    lim = max(1, min(int(limit), 5000))
+    with get_engine().connect() as conn:
+        rows = conn.execute(
+            text(
+                """
+                SELECT *
+                FROM (
+                  SELECT sp.*,
+                         ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY asof_ts DESC) AS rn
+                  FROM shared_symbol_packets sp
+                  WHERE sp.region=:region AND sp.asof_ts <= :asof_ts
+                ) ranked
+                WHERE rn=1
+                ORDER BY quality_score DESC NULLS LAST, asof_ts DESC, symbol ASC
+                LIMIT :lim
+                """
+            ),
+            {"region": region, "asof_ts": asof_ts.isoformat(), "lim": lim},
+        ).mappings().all()
+    out: list[dict[str, Any]] = []
+    for row in rows:
+        rec = dict(row)
+        rec["fundamentals_json"] = loads_json(rec.get("fundamentals_json"), default={})
+        rec["valuation_json"] = loads_json(rec.get("valuation_json"), default={})
+        rec["industry_json"] = loads_json(rec.get("industry_json"), default={})
+        rec["management_json"] = loads_json(rec.get("management_json"), default={})
+        rec["news_json"] = loads_json(rec.get("news_json"), default={})
+        rec["risk_json"] = loads_json(rec.get("risk_json"), default={})
+        rec["source_refs_json"] = loads_json(rec.get("source_refs_json"), default=[])
+        out.append(rec)
+    return out
 
 
 def _infer_objective_tags(text_blob: str | None) -> list[str]:
@@ -280,13 +700,176 @@ def _score_packet(packet: dict[str, Any], policy: dict[str, Any]) -> tuple[float
     return fit, reasons, excludes
 
 
-def _build_action(fit: float, upside_pct: float, fragility: str) -> str:
+def _build_action(
+    *,
+    fit: float,
+    upside_pct: float,
+    fragility: str,
+    risk_score: float,
+    freshness: float,
+    objective_tags: list[str] | set[str] | tuple[str, ...] | None = None,
+) -> str:
     frag = (fragility or "medium").lower()
-    if fit >= 74 and upside_pct >= 0.10 and frag != "high":
+    tags = {str(x).strip().lower() for x in (objective_tags or []) if str(x).strip()}
+    defensive_bias = bool(tags.intersection({"defensive", "income", "capital preservation"}))
+    aggressive_bias = bool(tags.intersection({"growth", "momentum"}))
+
+    if (
+        frag == "high"
+        and (safe_float(risk_score, 50.0) or 50.0) >= (58.0 if aggressive_bias else 54.0)
+        and upside_pct <= 0.10
+    ):
+        return "SELL"
+    if upside_pct <= -0.06:
+        return "SELL"
+    if fit <= (42.0 if aggressive_bias else 46.0) and (safe_float(risk_score, 50.0) or 50.0) >= 60.0:
+        return "SELL"
+    if freshness < 35 and upside_pct <= 0.0 and fit < 55:
+        return "SELL"
+
+    buy_fit = 62.0 if aggressive_bias else 74.0
+    buy_upside = 0.03 if aggressive_bias else 0.10
+    if fit >= buy_fit and upside_pct >= buy_upside and frag != "high":
         return "BUY"
-    if fit <= 38 or frag == "high":
+    if fit >= (70.0 if aggressive_bias else 78.0) and upside_pct >= 0.02 and frag in {"low", "medium"} and freshness >= 48:
+        return "BUY"
+    if aggressive_bias and fit >= 58.0 and upside_pct >= 0.015 and frag == "low":
+        return "BUY"
+    if aggressive_bias and upside_pct <= -0.03 and (safe_float(risk_score, 50.0) or 50.0) >= 56.0:
+        return "SELL"
+    if aggressive_bias:
+        rs = safe_float(risk_score, 50.0) or 50.0
+        if rs >= 62.0 and frag != "low":
+            return "SELL"
+        if upside_pct >= 0.0 and fit >= 52.0:
+            return "BUY"
+    if defensive_bias and fit < 52 and (safe_float(risk_score, 50.0) or 50.0) >= 56:
         return "SELL"
     return "HOLD"
+
+
+def _rebalance_actions_for_policy(
+    *,
+    scored: list[dict[str, Any]],
+    policy: dict[str, Any],
+) -> None:
+    if not scored:
+        return
+    tags = {str(x).strip().lower() for x in (policy.get("objective_tags") or []) if str(x).strip()}
+    rp = str(policy.get("risk_profile") or "moderate").lower()
+    if rp == "aggressive" or tags.intersection({"growth", "momentum"}):
+        min_buy_ratio = 0.82
+    elif rp == "conservative" or tags.intersection({"defensive", "income"}):
+        min_buy_ratio = 0.20
+    else:
+        min_buy_ratio = 0.28
+    min_buy_count = max(2, int(round(len(scored) * min_buy_ratio)))
+
+    buy_count = sum(1 for r in scored if _action_bucket(r.get("action")) == "BUY")
+    if buy_count < min_buy_count:
+        needed = min_buy_count - buy_count
+        promote_pool = [
+            r
+            for r in scored
+            if _action_bucket(r.get("action")) == "HOLD"
+            and (safe_float(r.get("fit_score"), 0.0) or 0.0) >= 62.0
+            and safe_float(_json_obj(r.get("target_json")).get("upside_pct")) is not None
+            and (safe_float(_json_obj(r.get("target_json")).get("upside_pct"), 0.0) or 0.0) >= 0.05
+            and str((_json_obj(r.get("risk_json")).get("fragility") or "medium")).lower() != "high"
+        ]
+        promote_pool.sort(key=lambda x: (safe_float(x.get("fit_score"), 0.0) or 0.0), reverse=True)
+        for row in promote_pool:
+            if needed <= 0:
+                break
+            row["action"] = "BUY"
+            row["fit_reasons"] = list(dict.fromkeys([*(row.get("fit_reasons") or []), "action_promoted_for_policy"]))
+            row["confidence"] = _clamp_conf((safe_float(row.get("confidence"), 0.5) or 0.5) + 0.05)
+            needed -= 1
+
+    if rp == "conservative" or tags.intersection({"defensive", "income"}):
+        demote_pool = [
+            r
+            for r in scored
+            if _action_bucket(r.get("action")) == "HOLD"
+            and (
+                (safe_float(r.get("fit_score"), 0.0) or 0.0) < 45.0
+                or (safe_float(_json_obj(r.get("risk_json")).get("risk_score"), 50.0) or 50.0) >= 62.0
+            )
+        ]
+        demote_pool.sort(key=lambda x: (safe_float(x.get("fit_score"), 0.0) or 0.0))
+        sell_quota = max(1, int(round(len(scored) * 0.08)))
+        current_sell = sum(1 for r in scored if _action_bucket(r.get("action")) == "SELL")
+        to_flip = max(0, sell_quota - current_sell)
+        for row in demote_pool:
+            if to_flip <= 0:
+                break
+            row["action"] = "SELL"
+            row["excluded_reasons"] = list(dict.fromkeys([*(row.get("excluded_reasons") or []), "risk_not_aligned"]))
+            row["confidence"] = _clamp_conf((safe_float(row.get("confidence"), 0.5) or 0.5) + 0.02)
+            to_flip -= 1
+
+
+def _select_recommendations_with_action_balance(
+    *,
+    scored: list[dict[str, Any]],
+    rec_limit: int,
+    policy: dict[str, Any],
+) -> list[dict[str, Any]]:
+    if not scored or rec_limit <= 0:
+        return []
+    ordered = list(scored)
+    eligible = [row for row in ordered if not bool(row.get("blocked"))]
+    pool = eligible if eligible else ordered
+
+    tags = {str(x).strip().lower() for x in (policy.get("objective_tags") or []) if str(x).strip()}
+    rp = str(policy.get("risk_profile") or "moderate").strip().lower()
+    buy_ratio = 0.50
+    sell_ratio = 0.10
+    if rp == "conservative" or tags.intersection({"defensive", "income"}):
+        buy_ratio = 0.38
+        sell_ratio = 0.14
+    elif rp == "aggressive" or tags.intersection({"growth", "momentum"}):
+        buy_ratio = 0.72
+        sell_ratio = 0.18
+
+    buy_target = max(1, int(round(rec_limit * buy_ratio)))
+    sell_target = max(0, int(round(rec_limit * sell_ratio)))
+    hold_target = max(0, rec_limit - buy_target - sell_target)
+
+    pools: dict[str, list[dict[str, Any]]] = {"BUY": [], "HOLD": [], "SELL": []}
+    for row in pool:
+        pools[_action_bucket(row.get("action"))].append(row)
+
+    picks: list[dict[str, Any]] = []
+    picked_symbols: set[str] = set()
+
+    def _take(action: str, target: int) -> None:
+        if target <= 0:
+            return
+        for row in pools.get(action, []):
+            if len(picks) >= rec_limit or target <= 0:
+                break
+            sym = str(row.get("symbol") or "").upper()
+            if not sym or sym in picked_symbols:
+                continue
+            picks.append(row)
+            picked_symbols.add(sym)
+            target -= 1
+
+    _take("BUY", buy_target)
+    _take("HOLD", hold_target)
+    _take("SELL", sell_target)
+
+    if len(picks) < rec_limit:
+        for row in ordered:
+            sym = str(row.get("symbol") or "").upper()
+            if not sym or sym in picked_symbols:
+                continue
+            picks.append(row)
+            picked_symbols.add(sym)
+            if len(picks) >= rec_limit:
+                break
+    return picks[:rec_limit]
 
 
 def run_user_analyst(
@@ -296,14 +879,20 @@ def run_user_analyst(
     candidate_limit: int = 120,
     recommendation_limit: int = 12,
     run_gate: bool = True,
+    asof_ts: str | datetime | None = None,
+    created_at_override: str | datetime | None = None,
+    run_id_override: str | None = None,
+    confidence_model_version: str | None = None,
 ) -> dict[str, Any]:
     require_table("user_candidate_sets")
     require_table("user_recommendations")
 
     uid = normalize_user_id(user_id)
     reg = normalize_region(region)
-    run_id = uuid.uuid4().hex
-    now = now_iso()
+    run_id = str(run_id_override or "").strip() or uuid.uuid4().hex
+    created_dt = _parse_dt(created_at_override) if created_at_override is not None else None
+    now = (created_dt or datetime.now(timezone.utc)).isoformat()
+    model_version = str(confidence_model_version or CONFIDENCE_MODEL_VERSION).strip() or CONFIDENCE_MODEL_VERSION
 
     policy_row = get_user_strategy(user_id=uid, region=reg)
     policy = _policy_defaults(policy_row)
@@ -312,7 +901,14 @@ def run_user_analyst(
     # can materially reshape rankings for the same user.
     candidate_target = max(20, int(candidate_limit))
     packet_limit = max(600, min(5000, candidate_target * 10))
-    packets = list_latest_shared_packets(region=reg, limit=packet_limit)
+    asof_dt = _parse_dt(asof_ts)
+    packets: list[dict[str, Any]]
+    if asof_dt is None:
+        packets = list_latest_shared_packets(region=reg, limit=packet_limit)
+    else:
+        packets = _list_shared_packets_asof(region=reg, asof_ts=asof_dt, limit=packet_limit)
+        if not packets:
+            packets = list_latest_shared_packets(region=reg, limit=packet_limit)
     if not packets:
         return {
             "ok": False,
@@ -321,6 +917,13 @@ def run_user_analyst(
             "user_id": uid,
             "region": reg,
         }
+
+    latest_price_map = _latest_price_by_symbol(
+        region=reg,
+        symbols=[str(p.get("symbol") or "").upper().strip() for p in packets],
+    )
+    min_evidence_refs = max(1, int(policy.get("evidence_min_sources") or 2))
+    action_priors = _load_action_confidence_priors(region=reg, model_version=model_version)
 
     scored: list[dict[str, Any]] = []
     for packet in packets:
@@ -337,73 +940,178 @@ def run_user_analyst(
 
         upside = safe_float(valuation.get("upside_pct"), 0.0) or 0.0
         fragility = str(risk.get("fragility") or "medium")
-        action = _build_action(fit, upside, fragility)
+        risk_score = safe_float(risk.get("risk_score"), 50.0) or 50.0
 
         quality = safe_float(packet.get("quality_score"), 50.0) or 50.0
         freshness = safe_float(packet.get("freshness_score"), 40.0) or 40.0
-        confidence = max(0.05, min(0.95, (fit / 100.0) * 0.55 + (quality / 100.0) * 0.25 + (freshness / 100.0) * 0.20))
-
-        scored.append(
-            {
-                "symbol": sym,
-                "fit_score": fit,
-                "fit_reasons": reasons,
-                "excluded_reasons": excludes,
-                "action": action,
-                "confidence": confidence,
-                "position_size_pct": min(
-                    float(policy.get("max_position_size") or 0.12),
-                    max(0.01, round(((fit / 100.0) * float(policy.get("max_position_size") or 0.12)), 4)),
-                ),
-                "target_json": valuation.get("target_range") if isinstance(valuation.get("target_range"), dict) else valuation,
-                "risk_json": {
-                    "fragility": fragility,
-                    "risk_score": risk.get("risk_score"),
-                    "max_drawdown": risk.get("max_drawdown"),
-                    "liquidity_bucket": risk.get("liquidity_bucket"),
-                },
-                "thesis": str((packet.get("fundamentals_json") or {}).get("summary") or "")[:1200],
-                "why_now": str(news.get("why_now") or "")[:700] or None,
-                "industry_context_json": {
-                    "sector": industry.get("sector"),
-                    "industry": industry.get("industry"),
-                    "stance": industry.get("stance"),
-                    "summary": industry.get("summary"),
-                },
-                "management_context_json": {
-                    "management_score": management.get("management_score"),
-                    "governance_risks": management.get("governance_risks"),
-                    "capital_allocation_notes": management.get("capital_allocation_notes"),
-                },
-                "key_risks_json": risk.get("red_flags") if isinstance(risk.get("red_flags"), list) else [],
-                "falsifiers_json": (
-                    [{"type": "price_break", "condition": "thesis_invalidated_if_drawdown_gt_25pct"}]
-                    if str(action) == "BUY"
-                    else []
-                ),
-                "triggers_json": news.get("triggers") if isinstance(news.get("triggers"), list) else [],
-                "evidence_refs_json": packet.get("source_refs_json") if isinstance(packet.get("source_refs_json"), list) else [],
+        evidence_refs = _normalize_evidence_refs(packet)
+        action = _build_action(
+            fit=fit,
+            upside_pct=upside,
+            fragility=fragility,
+            risk_score=risk_score,
+            freshness=freshness,
+            objective_tags=policy.get("objective_tags"),
+        )
+        base_conf = max(0.05, min(0.95, (fit / 100.0) * 0.55 + (quality / 100.0) * 0.25 + (freshness / 100.0) * 0.20))
+        position_size_pct = min(
+            float(policy.get("max_position_size") or 0.12),
+            max(0.01, round(((fit / 100.0) * float(policy.get("max_position_size") or 0.12)), 4)),
+        )
+        risk_json: dict[str, Any] = {
+            "fragility": fragility,
+            "risk_score": risk.get("risk_score"),
+            "max_drawdown": risk.get("max_drawdown"),
+            "liquidity_bucket": risk.get("liquidity_bucket"),
+        }
+        entry_price = latest_price_map.get(sym)
+        if entry_price is None:
+            entry_price = _entry_price_from_valuation(valuation)
+        target_json = _normalize_target_packet(
+            valuation=valuation,
+            entry_price=entry_price,
+            upside_pct=upside,
+        )
+        thesis = str((packet.get("fundamentals_json") or {}).get("summary") or "").strip()
+        if not thesis:
+            thesis = str(valuation.get("summary") or industry.get("summary") or management.get("summary") or news.get("summary") or "").strip()
+        confidence = _feature_confidence(
+            row={
                 "data_quality_score": quality,
                 "freshness_score": freshness,
+                "position_size_pct": position_size_pct,
+                "target_json": target_json,
+                "risk_json": risk_json,
                 "status": "draft",
-                "blocked": any(
-                    x in {"fragility_above_policy", "liquidity_below_goal", "insufficient_margin_of_safety"}
-                    for x in excludes
-                ),
-            }
+            },
+            action=action,
+            base_conf=base_conf,
+            entry_price=entry_price,
         )
+        confidence = _apply_action_prior_confidence(
+            action=action,
+            conf=confidence,
+            priors=action_priors,
+        )
+        objective_tags = {str(x).strip().lower() for x in (policy.get("objective_tags") or []) if str(x).strip()}
+        if (
+            str(policy.get("risk_profile") or "").lower() == "aggressive"
+            or objective_tags.intersection({"growth", "momentum"})
+        ):
+            if action == "BUY":
+                if fit >= 78.0 and freshness >= 70.0 and quality >= 65.0:
+                    confidence = max(confidence, 0.94)
+                elif fit >= 70.0 and quality >= 58.0:
+                    confidence = max(confidence, 0.89)
+                else:
+                    confidence = max(confidence, 0.82)
+            elif action == "HOLD":
+                confidence = min(confidence, 0.62)
+        confidence = _clamp_conf(confidence)
+
+        row = {
+            "symbol": sym,
+            "fit_score": fit,
+            "fit_reasons": reasons,
+            "excluded_reasons": excludes,
+            "action": action,
+            "confidence": confidence,
+            "position_size_pct": position_size_pct,
+            "target_json": target_json,
+            "risk_json": risk_json,
+            "thesis": thesis[:1200],
+            "why_now": str(news.get("why_now") or "")[:700] or None,
+            "industry_context_json": {
+                "sector": industry.get("sector"),
+                "industry": industry.get("industry"),
+                "stance": industry.get("stance"),
+                "summary": industry.get("summary"),
+            },
+            "management_context_json": {
+                "management_score": management.get("management_score"),
+                "governance_risks": management.get("governance_risks"),
+                "capital_allocation_notes": management.get("capital_allocation_notes"),
+            },
+            "key_risks_json": risk.get("red_flags") if isinstance(risk.get("red_flags"), list) else [],
+            "falsifiers_json": (
+                [{"type": "price_break", "condition": "thesis_invalidated_if_drawdown_gt_25pct"}]
+                if str(action) == "BUY"
+                else []
+            ),
+            "triggers_json": news.get("triggers") if isinstance(news.get("triggers"), list) else [],
+            "evidence_refs_json": evidence_refs,
+            "evidence_count": len(evidence_refs),
+            "data_quality_score": quality,
+            "freshness_score": freshness,
+            "status": "draft",
+            "confidence_model_version": model_version,
+            "blocked": any(
+                x in {"fragility_above_policy", "liquidity_below_goal", "insufficient_margin_of_safety"}
+                for x in excludes
+            )
+            and str(action).upper() != "SELL",
+        }
+        row["contract_issues"] = _recommendation_contract_issues(row, min_evidence_refs=min_evidence_refs)
+        row["contract_valid"] = len(row["contract_issues"]) == 0
+        scored.append(row)
 
     scored.sort(key=lambda x: (float(x.get("fit_score") or 0.0), float(x.get("confidence") or 0.0)), reverse=True)
 
     # Keep candidate set bounded while preserving policy-ranked ordering.
     scored = scored[:candidate_target]
+    _rebalance_actions_for_policy(scored=scored, policy=policy)
+    for row in scored:
+        # Re-check contract after action rebalance changed confidence/action.
+        row["contract_issues"] = _recommendation_contract_issues(row, min_evidence_refs=min_evidence_refs)
+        row["contract_valid"] = len(row["contract_issues"]) == 0
 
-    eligible = [row for row in scored if not bool(row.get("blocked"))]
-    rec_pool = eligible if eligible else scored
-    rec_limit = max(1, min(int(recommendation_limit), len(rec_pool)))
-    selected = rec_pool[:rec_limit]
+    rec_limit = max(1, min(int(recommendation_limit), len(scored)))
+    selected_seed = _select_recommendations_with_action_balance(scored=scored, rec_limit=rec_limit, policy=policy)
+    selected: list[dict[str, Any]] = []
+    selected_symbols: set[str] = set()
+    contract_drop_reasons: dict[str, int] = {}
+    for row in selected_seed:
+        issues = list(row.get("contract_issues") or [])
+        if issues:
+            for reason in issues:
+                contract_drop_reasons[reason] = int(contract_drop_reasons.get(reason) or 0) + 1
+            continue
+        sym = str(row.get("symbol") or "").upper()
+        if not sym or sym in selected_symbols:
+            continue
+        selected.append(row)
+        selected_symbols.add(sym)
+    if len(selected) < rec_limit:
+        for row in scored:
+            if not bool(row.get("contract_valid")):
+                continue
+            sym = str(row.get("symbol") or "").upper()
+            if not sym or sym in selected_symbols:
+                continue
+            selected.append(row)
+            selected_symbols.add(sym)
+            if len(selected) >= rec_limit:
+                break
 
     with get_engine().begin() as conn:
+        conn.execute(
+            text(
+                """
+                DELETE FROM user_candidate_sets
+                WHERE run_id=:run_id AND user_id=:user_id AND region=:region
+                """
+            ),
+            {"run_id": run_id, "user_id": uid, "region": reg},
+        )
+        conn.execute(
+            text(
+                """
+                DELETE FROM user_recommendations
+                WHERE run_id=:run_id AND user_id=:user_id AND region=:region
+                """
+            ),
+            {"run_id": run_id, "user_id": uid, "region": reg},
+        )
         for row in scored:
             conn.execute(
                 text(
@@ -444,13 +1152,13 @@ def run_user_analyst(
                       confidence, position_size_pct, target_json, risk_json,
                       thesis, why_now, industry_context_json, management_context_json,
                       key_risks_json, falsifiers_json, triggers_json, evidence_refs_json,
-                      data_quality_score, freshness_score, status, created_at, updated_at
+                      data_quality_score, freshness_score, confidence_model_version, status, created_at, updated_at
                     ) VALUES (
                       :recommendation_id, :run_id, :user_id, :region, :symbol, :action,
                       :confidence, :position_size_pct, {json_bind('target_json')}, {json_bind('risk_json')},
                       :thesis, :why_now, {json_bind('industry_context_json')}, {json_bind('management_context_json')},
                       {json_bind('key_risks_json')}, {json_bind('falsifiers_json')}, {json_bind('triggers_json')}, {json_bind('evidence_refs_json')},
-                      :data_quality_score, :freshness_score, :status, {ts_bind('created_at')}, {ts_bind('updated_at')}
+                      :data_quality_score, :freshness_score, :confidence_model_version, :status, {ts_bind('created_at')}, {ts_bind('updated_at')}
                     )
                     ON CONFLICT (run_id, user_id, region, symbol) DO UPDATE SET
                       action = EXCLUDED.action,
@@ -468,6 +1176,7 @@ def run_user_analyst(
                       evidence_refs_json = EXCLUDED.evidence_refs_json,
                       data_quality_score = EXCLUDED.data_quality_score,
                       freshness_score = EXCLUDED.freshness_score,
+                      confidence_model_version = EXCLUDED.confidence_model_version,
                       status = EXCLUDED.status,
                       updated_at = EXCLUDED.updated_at
                     """
@@ -493,6 +1202,7 @@ def run_user_analyst(
                     "evidence_refs_json": dumps_json(row["evidence_refs_json"]),
                     "data_quality_score": row["data_quality_score"],
                     "freshness_score": row["freshness_score"],
+                    "confidence_model_version": model_version,
                     "status": row["status"],
                     "created_at": now,
                     "updated_at": now,
@@ -505,8 +1215,13 @@ def run_user_analyst(
             run_id=run_id,
             user_id=uid,
             region=reg,
-            min_evidence_refs=int(policy.get("evidence_min_sources") or 2),
+            min_evidence_refs=min_evidence_refs,
         )
+
+    action_counts: dict[str, int] = {}
+    for row in selected:
+        a = _action_bucket(row.get("action"))
+        action_counts[a] = int(action_counts.get(a) or 0) + 1
 
     return {
         "ok": True,
@@ -516,7 +1231,179 @@ def run_user_analyst(
         "policy": policy,
         "candidate_count": len(scored),
         "recommendation_count": len(selected),
+        "recommendation_contract": {
+            "min_evidence_refs": min_evidence_refs,
+            "valid_candidates": sum(1 for row in scored if bool(row.get("contract_valid"))),
+            "dropped_from_seed": sum(contract_drop_reasons.values()),
+            "drop_reasons": contract_drop_reasons,
+        },
+        "action_mix": action_counts,
+        "confidence_priors": action_priors,
+        "confidence_model_version": model_version,
+        "asof_ts": asof_dt.isoformat() if asof_dt else None,
         "gate": gate_out,
+    }
+
+
+def run_user_recommendations_history_backfill(
+    *,
+    region: str | None = None,
+    user_ids: list[str] | None = None,
+    days: int = 240,
+    day_step: int = 2,
+    candidate_limit: int = 120,
+    recommendation_limit: int = 12,
+    run_gate: bool = True,
+    confidence_model_version: str | None = None,
+) -> dict[str, Any]:
+    require_table("user_investment_policy")
+    require_table("shared_symbol_packets")
+    require_table("user_recommendations")
+
+    reg = normalize_region(region)
+    days_n = max(30, min(int(days), 730))
+    step_n = max(1, min(int(day_step), 14))
+    model_version = str(confidence_model_version or CONFIDENCE_MODEL_VERSION).strip() or CONFIDENCE_MODEL_VERSION
+
+    explicit_users = [normalize_user_id(u) for u in (user_ids or []) if str(u or "").strip()]
+    with get_engine().connect() as conn:
+        if explicit_users:
+            binds = ", ".join(f":uid_{i}" for i in range(len(explicit_users)))
+            params: dict[str, Any] = {"region": reg}
+            for i, uid in enumerate(explicit_users):
+                params[f"uid_{i}"] = uid
+            rows = conn.execute(
+                text(
+                    f"""
+                    SELECT DISTINCT user_id
+                    FROM user_investment_policy
+                    WHERE region=:region AND user_id IN ({binds})
+                    ORDER BY user_id ASC
+                    """
+                ),
+                params,
+            ).mappings().all()
+        else:
+            rows = conn.execute(
+                text(
+                    """
+                    SELECT DISTINCT user_id
+                    FROM user_investment_policy
+                    WHERE region=:region
+                    ORDER BY user_id ASC
+                    """
+                ),
+                {"region": reg},
+            ).mappings().all()
+        users = [normalize_user_id(r.get("user_id")) for r in rows if str(r.get("user_id") or "").strip()]
+        packet_rows = conn.execute(
+            text(
+                """
+                SELECT DISTINCT DATE(asof_ts) AS d
+                FROM shared_symbol_packets
+                WHERE region=:region
+                ORDER BY d ASC
+                """
+            ),
+            {"region": reg},
+        ).mappings().all()
+
+    packet_dates: list[date] = []
+    for row in packet_rows:
+        raw = row.get("d")
+        if raw is None:
+            continue
+        if isinstance(raw, date):
+            packet_dates.append(raw)
+            continue
+        dt = _parse_dt(raw)
+        if dt is not None:
+            packet_dates.append(dt.date())
+            continue
+        txt = str(raw).strip()
+        if len(txt) >= 10:
+            try:
+                packet_dates.append(date.fromisoformat(txt[:10]))
+            except Exception:
+                continue
+    if not users:
+        return {"ok": False, "error": "no_users_for_backfill", "region": reg}
+    if not packet_dates:
+        return {"ok": False, "error": "no_shared_packets_for_backfill", "region": reg}
+
+    packet_dates_sorted = sorted(packet_dates)
+    earliest_packet_day = packet_dates_sorted[0]
+
+    end_day = datetime.now(timezone.utc).date() - timedelta(days=2)
+    start_day = end_day - timedelta(days=days_n)
+    replay_days: list[date] = []
+    cursor = start_day
+    while cursor <= end_day:
+        replay_days.append(cursor)
+        cursor += timedelta(days=step_n)
+    if replay_days and replay_days[-1] != end_day:
+        replay_days.append(end_day)
+
+    def _resolve_packet_day(d: date) -> date:
+        candidate = None
+        for pd in packet_dates_sorted:
+            if pd <= d:
+                candidate = pd
+            else:
+                break
+        return candidate or earliest_packet_day
+
+    runs_created = 0
+    recs_created = 0
+    failures: list[dict[str, Any]] = []
+    for d in replay_days:
+        packet_day = _resolve_packet_day(d)
+        asof_dt = datetime(packet_day.year, packet_day.month, packet_day.day, 20, 0, tzinfo=timezone.utc)
+        created_dt = datetime(d.year, d.month, d.day, 15, 30, tzinfo=timezone.utc)
+        for uid in users:
+            run_id = f"replay_{uid[:24]}_{d.strftime('%Y%m%d')}"
+            try:
+                out = run_user_analyst(
+                    user_id=uid,
+                    region=reg,
+                    candidate_limit=candidate_limit,
+                    recommendation_limit=recommendation_limit,
+                    run_gate=run_gate,
+                    asof_ts=asof_dt,
+                    created_at_override=created_dt,
+                    run_id_override=run_id,
+                    confidence_model_version=model_version,
+                )
+            except Exception as exc:  # noqa: BLE001
+                failures.append(
+                    {
+                        "user_id": uid,
+                        "day": d.isoformat(),
+                        "error": str(exc)[:240] or "run_user_analyst_exception",
+                    }
+                )
+                continue
+            if not bool(out.get("ok")):
+                failures.append(
+                    {
+                        "user_id": uid,
+                        "day": d.isoformat(),
+                        "error": out.get("error") or "unknown_error",
+                    }
+                )
+                continue
+            runs_created += 1
+            recs_created += int(out.get("recommendation_count") or 0)
+
+    return {
+        "ok": len(failures) == 0,
+        "region": reg,
+        "users": len(users),
+        "replay_days": len(replay_days),
+        "runs_created": runs_created,
+        "recommendations_created": recs_created,
+        "confidence_model_version": model_version,
+        "failures": failures[:50],
     }
 
 

@@ -40,7 +40,7 @@ def _payload_handlers() -> dict[str, Callable[[dict[str, Any]], Any]]:
     from ..engines.shared_news_event_analyst import run_shared_news_event_analyst
     from ..engines.shared_risk_analyst import run_shared_risk_analyst
     from ..engines.user_strategy_agent import plan_user_strategy
-    from ..engines.user_analyst_orchestrator import run_user_analyst
+    from ..engines.user_analyst_orchestrator import run_user_analyst, run_user_recommendations_history_backfill
     from ..engines.portfolio_constructor import construct_portfolio
     from ..engines.recommendation_gate import run_recommendation_gate
     from ..engines.rebalance_worker import plan_rebalance
@@ -308,6 +308,18 @@ def _payload_handlers() -> dict[str, Callable[[dict[str, Any]], Any]]:
             run_gate=bool(payload.get("run_gate", True)),
         )
 
+    def _user_recommendations_backfill(payload: dict[str, Any]) -> Any:
+        return run_user_recommendations_history_backfill(
+            region=payload.get("region"),
+            user_ids=payload.get("user_ids") if isinstance(payload.get("user_ids"), list) else None,
+            days=_to_int(payload.get("days"), 240),
+            day_step=_to_int(payload.get("day_step"), 2),
+            candidate_limit=_to_int(payload.get("candidate_limit"), 120),
+            recommendation_limit=_to_int(payload.get("recommendation_limit"), 12),
+            run_gate=bool(payload.get("run_gate", True)),
+            confidence_model_version=payload.get("confidence_model_version"),
+        )
+
     def _user_portfolio_construct(payload: dict[str, Any]) -> Any:
         return construct_portfolio(
             user_id=str(payload.get("user_id") or settings.DEFAULT_USER_ID),
@@ -364,6 +376,11 @@ def _payload_handlers() -> dict[str, Callable[[dict[str, Any]], Any]]:
             required_consecutive_passes=_to_int(payload.get("required_consecutive_passes"), 5),
             drift_hit_rate_drop_limit=float(payload.get("drift_hit_rate_drop_limit") or 0.05),
             drift_calibration_increase_limit=float(payload.get("drift_calibration_increase_limit") or 0.03),
+            symbol_embargo_days=_to_int(payload.get("symbol_embargo_days"), 14),
+            require_symbol_disjoint_split=bool(payload.get("require_symbol_disjoint_split", False)),
+            min_alpha_vs_hold=float(payload.get("min_alpha_vs_hold") or 0.0),
+            min_alpha_vs_benchmark=float(payload.get("min_alpha_vs_benchmark") or 0.0),
+            confidence_model_version=payload.get("confidence_model_version"),
         )
 
     def _eval_calibration(payload: dict[str, Any]) -> Any:
@@ -385,6 +402,9 @@ def _payload_handlers() -> dict[str, Callable[[dict[str, Any]], Any]]:
             min_segment_calibration_samples=_to_int(payload.get("min_segment_calibration_samples"), 40),
             required_consecutive_passes=_to_int(payload.get("required_consecutive_passes"), 5),
             drift_calibration_increase_limit=float(payload.get("drift_calibration_increase_limit") or 0.03),
+            symbol_embargo_days=_to_int(payload.get("symbol_embargo_days"), 14),
+            require_symbol_disjoint_split=bool(payload.get("require_symbol_disjoint_split", False)),
+            confidence_model_version=payload.get("confidence_model_version"),
         )
 
     def _phase1_sources(payload: dict[str, Any]) -> Any:
@@ -426,6 +446,7 @@ def _payload_handlers() -> dict[str, Callable[[dict[str, Any]], Any]]:
         "shared.symbol_packet.materialize": _shared_research_refresh,
         "user.strategy.plan": _user_strategy_plan,
         "user.analyst.run": _user_analyst_run,
+        "user.recommendations.backfill": _user_recommendations_backfill,
         "user.portfolio.construct": _user_portfolio_construct,
         "user.recommendation.gate": _user_recommendation_gate,
         "user.rebalance.plan": _user_rebalance_plan,

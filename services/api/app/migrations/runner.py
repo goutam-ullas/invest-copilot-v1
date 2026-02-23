@@ -104,6 +104,11 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260220_0016",
         module="app.migrations.versions.v20260220_0017_user_recommendation_feedback",
     ),
+    Migration(
+        revision="20260222_0018",
+        down_revision="20260220_0017",
+        module="app.migrations.versions.v20260222_0018_confidence_model_version",
+    ),
 ]
 
 
