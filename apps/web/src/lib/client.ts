@@ -4,6 +4,7 @@ import type {
   ScreenerLatestResponse,
   EngineRunResponse,
   PortfolioMetricsResponse,
+  PortfolioPositionsResponse,
   ScreenerConfigResponse,
   ScreenerConfig,
   ScreenerLatestMetaResponse,
@@ -670,8 +671,32 @@ export async function runAnalystAgent(
 }
 
 /* Portfolio */
-export async function portfolioMetrics(window: PortfolioMetricsResponse["window"] = "year") {
-  return fetchJson<PortfolioMetricsResponse>(`/portfolio/metrics?window=${window}`);
+export async function portfolioMetrics(
+  window: PortfolioMetricsResponse["window"] = "year",
+  accountId?: string | null
+) {
+  const qs = new URLSearchParams();
+  qs.set("window", window);
+  if (accountId) qs.set("account_id", accountId);
+  return fetchJson<PortfolioMetricsResponse>(`/portfolio/metrics?${qs.toString()}`);
+}
+
+export async function portfolioPositions(accountId?: string | null) {
+  const qs = accountId ? `?account_id=${encodeURIComponent(accountId)}` : "";
+  return fetchJson<PortfolioPositionsResponse>(`/portfolio/positions${qs}`);
+}
+
+export async function portfolioImportCsv(file: File, accountId?: string | null) {
+  const qs = accountId ? `?account_id=${encodeURIComponent(accountId)}` : "";
+  const form = new FormData();
+  form.append("file", file);
+  return fetchJson<{ ok: boolean; rows_upserted?: number; error?: string }>(
+    `/portfolio/import/csv${qs}`,
+    {
+      method: "POST",
+      body: form,
+    }
+  );
 }
 
 export async function listRuns(limit = 25) {

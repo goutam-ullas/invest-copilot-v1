@@ -2450,9 +2450,118 @@ select.input,
   flex: 0 0 auto;
 }
 
+.portfolioActionsRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+
+.portfolioAccountGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: min(320px, 100%);
+}
+
+.portfolioAccountGroup .input {
+  width: 140px;
+}
+
+.portfolioActionButtons {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.portfolioStatsGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.portfolioStatCard {
+  border: 1px solid var(--border-soft);
+  border-radius: 11px;
+  padding: 10px 12px;
+  background: rgba(16, 21, 27, 0.42);
+}
+
+.portfolioStatValue {
+  margin-top: 4px;
+  font-size: 1.15rem;
+  font-weight: 600;
+  letter-spacing: -0.006em;
+}
+
+.portfolioPositive {
+  color: var(--tone-good);
+}
+
+.portfolioNegative {
+  color: var(--tone-bad);
+}
+
+.portfolioNarrative {
+  margin-top: 12px;
+  border: 1px solid rgba(10, 132, 255, 0.32);
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: color-mix(in srgb, var(--brand-blue) 10%, transparent);
+  line-height: 1.5;
+}
+
+.portfolioBars {
+  display: grid;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.portfolioBarRow {
+  display: grid;
+  gap: 6px;
+}
+
+.portfolioBarMeta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.portfolioTicker {
+  font-weight: 650;
+  letter-spacing: 0.01em;
+}
+
+.portfolioBarTrack {
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.portfolioBarFill {
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--brand-blue) 80%, #9ec4ff), #7db7ff);
+}
+
+.portfolioBarDetails {
+  opacity: 0.9;
+}
+
 @media (max-width: 980px) {
   .topBar {
     grid-template-columns: 1fr;
+  }
+
+  .portfolioStatsGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 

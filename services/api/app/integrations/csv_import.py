@@ -8,7 +8,7 @@ from ..core.config import settings
 
 REQUIRED_COLS = {"symbol", "qty"}
 
-def import_positions_csv(content_bytes: bytes, filename: str) -> dict:
+def import_positions_csv(content_bytes: bytes, filename: str, account_id: str | None = None) -> dict:
     """
     Supports a simple CSV with columns like:
     symbol,qty,avg_cost,mkt_price,mkt_value,currency
@@ -32,7 +32,7 @@ def import_positions_csv(content_bytes: bytes, filename: str) -> dict:
     if "mkt_value" not in df.columns: df["mkt_value"] = df["qty"] * df["mkt_price"]
     if "currency" not in df.columns: df["currency"] = "USD"
 
-    df["account_id"] = settings.DEFAULT_ACCOUNT_ID
+    df["account_id"] = account_id or settings.DEFAULT_ACCOUNT_ID
     now = datetime.now(timezone.utc)
 
     with engine.begin() as conn:

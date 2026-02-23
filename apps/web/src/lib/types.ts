@@ -424,6 +424,23 @@ export type PortfolioMetricsResponse = {
   notes: string[];
 };
 
+export type PortfolioPositionRow = {
+  symbol: string;
+  qty: number;
+  avg_cost: number;
+  mkt_price: number;
+  mkt_value: number;
+  currency?: string | null;
+  updated_at?: string | null;
+};
+
+export type PortfolioPositionsResponse = {
+  ok: boolean;
+  account_id: string;
+  count: number;
+  positions: PortfolioPositionRow[];
+};
+
 export type UserStrategyResponse = {
   strategy: {
     user_id?: string;
