@@ -9,6 +9,7 @@ def upgrade(conn) -> None:
     now_expr = "CURRENT_TIMESTAMP" if is_sqlite else "now()"
     json_type = "TEXT" if is_sqlite else "JSONB"
     bool_type = "INTEGER" if is_sqlite else "BOOLEAN"
+    bool_default_false = "0" if is_sqlite else "FALSE"
 
     conn.execute(
         text(
@@ -31,8 +32,8 @@ def upgrade(conn) -> None:
               exit_px DOUBLE PRECISION NULL,
               realized_return DOUBLE PRECISION NULL,
               outcome_success {bool_type} NULL,
-              outcome_matured {bool_type} NOT NULL DEFAULT 0,
-              outcome_proxy {bool_type} NOT NULL DEFAULT 0,
+              outcome_matured {bool_type} NOT NULL DEFAULT {bool_default_false},
+              outcome_proxy {bool_type} NOT NULL DEFAULT {bool_default_false},
               confidence DOUBLE PRECISION NULL,
               confidence_model_version TEXT NULL,
               source TEXT NOT NULL DEFAULT 'materializer_v1',
@@ -92,4 +93,3 @@ def upgrade(conn) -> None:
             """
         )
     )
-
