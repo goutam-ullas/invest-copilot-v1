@@ -1157,7 +1157,14 @@ export default function Page() {
         throw new Error(resp?.error || "Portfolio import failed");
       }
       const rows = Number(resp?.rows_upserted ?? 0);
-      setPortfolioUploadMsg(rows > 0 ? `Imported ${rows} holdings from ${file.name}.` : `Imported ${file.name}.`);
+      const missingCostRows = Number(resp?.cost_basis_missing_rows ?? 0);
+      if (missingCostRows > 0) {
+        setPortfolioUploadMsg(
+          `Imported ${rows} holdings from ${file.name}. Cost basis missing for ${missingCostRows} holding${missingCostRows === 1 ? "" : "s"}; returns are hidden until avg_cost is provided.`
+        );
+      } else {
+        setPortfolioUploadMsg(rows > 0 ? `Imported ${rows} holdings from ${file.name}.` : `Imported ${file.name}.`);
+      }
       await refreshPortfolioData(portfolioWindow, portfolioAccountId);
     } catch (e: any) {
       setPortfolioUploadMsg(null);
@@ -1169,10 +1176,10 @@ export default function Page() {
 
   function downloadPortfolioTemplate() {
     const sample = [
-      "symbol,qty,avg_cost,mkt_price,mkt_value,currency",
-      "AAPL,12,180,193.5,2322,USD",
-      "MSFT,6,340,403.1,2418.6,USD",
-      "NVDA,5,780,860.2,4301,USD",
+      "symbol,qty,avg_cost,currency",
+      "AAPL,12,180,USD",
+      "MSFT,6,340,USD",
+      "NVDA,5,780,USD",
     ].join("\n");
     const blob = new Blob([sample], { type: "text/csv;charset=utf-8" });
     const href = URL.createObjectURL(blob);
@@ -1634,8 +1641,10 @@ export default function Page() {
     if (!aMeta?.run_ts && (dMeta?.run_ts || meta?.run_ts)) {
       out.push("Analyse to generate ranked, evidence-linked summaries.");
     }
-    if (p?.total_pnl_pct != null) {
+    if (p?.cost_basis_complete && p?.total_pnl_pct != null) {
       out.push(`Portfolio PnL ${fmtNum(p.total_pnl_pct * 100, 2)}% for the selected window.`);
+    } else if (p && p?.cost_basis_complete === false) {
+      out.push("Cost basis missing for one or more holdings; returns are hidden until avg_cost is provided.");
     }
     return out;
   }, [
@@ -1645,6 +1654,7 @@ export default function Page() {
     coverage?.summary?.pct,
     aMeta?.run_ts,
     dMeta?.run_ts,
+    p?.cost_basis_complete,
     p?.total_pnl_pct,
   ]);
 
@@ -2283,16 +2293,18 @@ export default function Page() {
       .map((row) => {
         const qty = Number(row.qty || 0);
         const avgCost = Number(row.avg_cost || 0);
+        const hasCostBasis = (row.cost_basis_known ?? (avgCost > 0)) === true;
         const price = Number(row.mkt_price || 0);
         const markedValueRaw = Number(row.mkt_value || 0);
         const currentValue = Number.isFinite(markedValueRaw) && markedValueRaw !== 0 ? markedValueRaw : qty * price;
-        const costValue = qty * avgCost;
-        const pnl = currentValue - costValue;
-        const pnlPct = costValue > 0 ? pnl / costValue : null;
+        const costValue = hasCostBasis ? qty * avgCost : null;
+        const pnl = costValue != null ? currentValue - costValue : null;
+        const pnlPct = costValue != null && costValue > 0 && pnl != null ? pnl / costValue : null;
         return {
           ...row,
           qty,
           avgCost,
+          hasCostBasis,
           price,
           currentValue,
           costValue,
@@ -2303,25 +2315,54 @@ export default function Page() {
       .filter((row) => !!String(row.symbol || "").trim());
   }, [portfolioRows]);
 
+  const portfolioCostBasisKnownCount = useMemo(
+    () => portfolioRowsWithMetrics.filter((row) => row.hasCostBasis).length,
+    [portfolioRowsWithMetrics]
+  );
+
+  const portfolioCostBasisTotalCount = portfolioRowsWithMetrics.length;
+
+  const portfolioCostBasisComplete = useMemo(() => {
+    if (typeof p?.cost_basis_complete === "boolean") return p.cost_basis_complete;
+    if (!portfolioCostBasisTotalCount) return false;
+    return portfolioCostBasisKnownCount === portfolioCostBasisTotalCount;
+  }, [p?.cost_basis_complete, portfolioCostBasisKnownCount, portfolioCostBasisTotalCount]);
+
+  const portfolioMissingCostSymbols = useMemo(() => {
+    if (Array.isArray(p?.cost_basis_missing_symbols) && p.cost_basis_missing_symbols.length) {
+      return p.cost_basis_missing_symbols.slice(0, 8);
+    }
+    return portfolioRowsWithMetrics
+      .filter((row) => !row.hasCostBasis)
+      .map((row) => String(row.symbol || "").toUpperCase())
+      .filter(Boolean)
+      .slice(0, 8);
+  }, [p?.cost_basis_missing_symbols, portfolioRowsWithMetrics]);
+
   const portfolioValue = useMemo(() => {
     if (Number.isFinite(Number(p?.total_value))) return Number(p?.total_value);
     return portfolioRowsWithMetrics.reduce((acc, row) => acc + Number(row.currentValue || 0), 0);
   }, [p?.total_value, portfolioRowsWithMetrics]);
 
   const portfolioCost = useMemo(() => {
+    if (!portfolioCostBasisComplete) return null;
     if (Number.isFinite(Number(p?.total_cost))) return Number(p?.total_cost);
     return portfolioRowsWithMetrics.reduce((acc, row) => acc + Number(row.costValue || 0), 0);
-  }, [p?.total_cost, portfolioRowsWithMetrics]);
+  }, [p?.total_cost, portfolioRowsWithMetrics, portfolioCostBasisComplete]);
 
   const portfolioPnL = useMemo(() => {
+    if (!portfolioCostBasisComplete) return null;
     if (Number.isFinite(Number(p?.total_pnl))) return Number(p?.total_pnl);
     return portfolioRowsWithMetrics.reduce((acc, row) => acc + Number(row.pnl || 0), 0);
-  }, [p?.total_pnl, portfolioRowsWithMetrics]);
+  }, [p?.total_pnl, portfolioRowsWithMetrics, portfolioCostBasisComplete]);
 
   const portfolioPnLPct = useMemo(() => {
+    if (!portfolioCostBasisComplete) return null;
     if (p?.total_pnl_pct != null && Number.isFinite(Number(p.total_pnl_pct))) return Number(p.total_pnl_pct);
-    return portfolioCost > 0 ? portfolioPnL / portfolioCost : null;
-  }, [p?.total_pnl_pct, portfolioCost, portfolioPnL]);
+    return typeof portfolioCost === "number" && portfolioCost > 0 && typeof portfolioPnL === "number"
+      ? portfolioPnL / portfolioCost
+      : null;
+  }, [p?.total_pnl_pct, portfolioCost, portfolioPnL, portfolioCostBasisComplete]);
 
   const portfolioRowsRanked = useMemo(() => {
     const rows = [...portfolioRowsWithMetrics];
@@ -2357,7 +2398,12 @@ export default function Page() {
     if (!portfolioRowsWithMetrics.length) {
       return "Upload a CSV to start. Once uploaded, Onyx will explain performance in plain language and highlight concentration risk.";
     }
-    const direction = portfolioPnL > 0 ? "up" : portfolioPnL < 0 ? "down" : "flat";
+    if (!portfolioCostBasisComplete) {
+      const missingCount = Math.max(0, portfolioCostBasisTotalCount - portfolioCostBasisKnownCount);
+      const sample = portfolioMissingCostSymbols.length ? ` Missing cost basis symbols: ${portfolioMissingCostSymbols.join(", ")}.` : "";
+      return `Cost basis is missing for ${missingCount} holding${missingCount === 1 ? "" : "s"}, so gain/loss and return are hidden for now.${sample} Upload avg_cost to unlock performance returns.`;
+    }
+    const direction = Number(portfolioPnL || 0) > 0 ? "up" : Number(portfolioPnL || 0) < 0 ? "down" : "flat";
     const topName = String(portfolioRowsRanked[0]?.symbol || "your largest position");
     const topWeightText = portfolioTopWeight != null ? fmtPct(portfolioTopWeight, 1) : "—";
     const top3Text = portfolioTopThreeWeight != null ? fmtPct(portfolioTopThreeWeight, 1) : "—";
@@ -2367,6 +2413,10 @@ export default function Page() {
     return `Your portfolio is ${direction} by ${fmtPct(portfolioPnLPct, 1)} so far. Biggest position is ${topName} (${topWeightText} of portfolio). Top 3 holdings are ${top3Text} combined, so check concentration risk.`;
   }, [
     portfolioRowsWithMetrics.length,
+    portfolioCostBasisComplete,
+    portfolioCostBasisKnownCount,
+    portfolioCostBasisTotalCount,
+    portfolioMissingCostSymbols,
     portfolioPnL,
     portfolioPnLPct,
     portfolioRowsRanked,
@@ -2657,21 +2707,40 @@ export default function Page() {
                   </div>
                   <div className="portfolioStatCard">
                     <div className="small">Cost basis</div>
-                    <div className="portfolioStatValue">${fmtMoney(portfolioCost, 0)}</div>
+                    <div className="portfolioStatValue">
+                      {portfolioCostBasisComplete ? `$${fmtMoney(portfolioCost, 0)}` : "Missing"}
+                    </div>
                   </div>
                   <div className="portfolioStatCard">
                     <div className="small">Gain/loss</div>
-                    <div className={`portfolioStatValue ${portfolioPnL >= 0 ? "portfolioPositive" : "portfolioNegative"}`}>
-                      {portfolioPnL >= 0 ? "+" : ""}${fmtMoney(portfolioPnL, 0)}
+                    <div
+                      className={`portfolioStatValue ${
+                        typeof portfolioPnL === "number" ? (portfolioPnL >= 0 ? "portfolioPositive" : "portfolioNegative") : ""
+                      }`}
+                    >
+                      {typeof portfolioPnL === "number"
+                        ? `${portfolioPnL >= 0 ? "+" : ""}$${fmtMoney(portfolioPnL, 0)}`
+                        : "Unavailable"}
                     </div>
                   </div>
                   <div className="portfolioStatCard">
                     <div className="small">Return</div>
-                    <div className={`portfolioStatValue ${portfolioPnL >= 0 ? "portfolioPositive" : "portfolioNegative"}`}>
-                      {fmtPct(portfolioPnLPct, 1)}
+                    <div
+                      className={`portfolioStatValue ${
+                        typeof portfolioPnL === "number" ? (portfolioPnL >= 0 ? "portfolioPositive" : "portfolioNegative") : ""
+                      }`}
+                    >
+                      {portfolioPnLPct != null ? fmtPct(portfolioPnLPct, 1) : "Unavailable"}
                     </div>
                   </div>
                 </div>
+
+                {!portfolioCostBasisComplete && portfolioCostBasisTotalCount > 0 ? (
+                  <div className="small" style={{ marginTop: 8, color: "#f6c874" }}>
+                    Cost basis known for {portfolioCostBasisKnownCount}/{portfolioCostBasisTotalCount} holdings.
+                    Add `avg_cost` for missing symbols to unlock return analytics.
+                  </div>
+                ) : null}
 
                 <div className="portfolioNarrative">{portfolioNarrative}</div>
                 <div className="small" style={{ marginTop: 8 }}>
@@ -2743,8 +2812,9 @@ export default function Page() {
                           <div className="portfolioBarFill" style={{ width: `${barWidth}%` }} />
                         </div>
                         <div className="small portfolioBarDetails">
-                          Qty {fmtNum(row.qty, 2)} · Cost {fmtMoney(row.costValue, 0)} · P/L {row.pnl >= 0 ? "+" : ""}
-                          {fmtMoney(row.pnl, 0)} ({fmtPct(row.pnlPct, 1)})
+                          Qty {fmtNum(row.qty, 2)} · Cost{" "}
+                          {row.hasCostBasis ? fmtMoney(row.costValue, 0) : "missing"} · P/L{" "}
+                          {row.hasCostBasis ? `${row.pnl != null && row.pnl >= 0 ? "+" : ""}${fmtMoney(row.pnl, 0)} (${fmtPct(row.pnlPct, 1)})` : "unavailable"}
                         </div>
                       </div>
                     );

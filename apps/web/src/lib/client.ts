@@ -690,7 +690,13 @@ export async function portfolioImportCsv(file: File, accountId?: string | null) 
   const qs = accountId ? `?account_id=${encodeURIComponent(accountId)}` : "";
   const form = new FormData();
   form.append("file", file);
-  return fetchJson<{ ok: boolean; rows_upserted?: number; error?: string }>(
+  return fetchJson<{
+    ok: boolean;
+    rows_upserted?: number;
+    error?: string;
+    cost_basis_missing_rows?: number;
+    cost_basis_missing_symbols?: string[];
+  }>(
     `/portfolio/import/csv${qs}`,
     {
       method: "POST",

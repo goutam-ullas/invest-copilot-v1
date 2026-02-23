@@ -50,6 +50,7 @@ def portfolio_positions(
             symbol,
             qty,
             avg_cost,
+            CASE WHEN COALESCE(avg_cost, 0.0) > 0 THEN TRUE ELSE FALSE END AS cost_basis_known,
             mkt_price,
             mkt_value,
             currency,
