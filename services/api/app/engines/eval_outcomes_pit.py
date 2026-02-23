@@ -133,6 +133,11 @@ def fetch_pit_outcomes(
     if not ids:
         return {}
     out: dict[str, dict[str, Any]] = {}
+    mature_true = True
+    proxy_false = False
+    if conn.engine.dialect.name == "sqlite":
+        mature_true = 1
+        proxy_false = 0
     for i in range(0, len(ids), 500):
         chunk = ids[i : i + 500]
         binds = ", ".join(f":rid_{j}" for j in range(len(chunk)))
@@ -151,8 +156,10 @@ def fetch_pit_outcomes(
         for j, rid in enumerate(chunk):
             params[f"rid_{j}"] = rid
         if matured_only:
-            sql += " AND outcome_matured = 1"
-            sql += " AND COALESCE(outcome_proxy, 0) = 0"
+            sql += " AND outcome_matured = :mature_true"
+            sql += " AND COALESCE(outcome_proxy, :proxy_false) = :proxy_false"
+            params["mature_true"] = mature_true
+            params["proxy_false"] = proxy_false
         rows = conn.execute(text(sql), params).mappings().all()
         for r in rows:
             out[str(r.get("recommendation_id") or "")] = dict(r)
@@ -468,4 +475,3 @@ def run_outcomes_pit_materialization(
                 {"run_id": run_id, "error": err, "updated_at": now_iso()},
             )
         raise
-
