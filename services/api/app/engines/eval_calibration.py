@@ -41,6 +41,58 @@ def _parse_ts(value: Any) -> datetime | None:
         return None
 
 
+def _column_exists(conn: Any, table_name: str, column_name: str) -> bool:
+    dialect = getattr(getattr(conn, "engine", None), "dialect", None)
+    is_sqlite = bool(getattr(dialect, "name", "") == "sqlite")
+    try:
+        if is_sqlite:
+            rows = conn.execute(text(f"PRAGMA table_info({table_name})")).all()
+            return any(str(r[1]) == column_name for r in rows)
+        row = conn.execute(
+            text(
+                """
+                SELECT 1
+                FROM information_schema.columns
+                WHERE table_schema='public' AND table_name=:t AND column_name=:c
+                LIMIT 1
+                """
+            ),
+            {"t": table_name, "c": column_name},
+        ).first()
+        return bool(row)
+    except Exception:
+        return False
+
+
+def _resolve_confidence_model_version(
+    *,
+    conn: Any,
+    region: str,
+    requested: str | None,
+) -> str | None:
+    requested_norm = str(requested or "").strip() or None
+    if not _column_exists(conn, "user_recommendations", "confidence_model_version"):
+        return requested_norm
+    if requested_norm:
+        return requested_norm
+    row = conn.execute(
+        text(
+            """
+            SELECT COALESCE(NULLIF(TRIM(confidence_model_version), ''), 'legacy_v0') AS model_version
+            FROM user_recommendations
+            WHERE region=:region
+            ORDER BY created_at DESC
+            LIMIT 1
+            """
+        ),
+        {"region": region},
+    ).first()
+    if not row:
+        return None
+    value = str(row[0] or "").strip()
+    return value or None
+
+
 def _horizon_days(horizon_years: int | None) -> int:
     if horizon_years is None:
         return 63
@@ -592,6 +644,7 @@ def run_calibration_eval(
     drift_calibration_increase_limit: float = 0.03,
     symbol_embargo_days: int = 14,
     require_symbol_disjoint_split: bool = False,
+    confidence_model_version: str | None = None,
 ) -> dict[str, Any]:
     require_table("evaluation_runs")
     require_table("evaluation_metrics")
@@ -611,6 +664,11 @@ def run_calibration_eval(
     now = now_iso()
 
     with get_engine().begin() as conn:
+        resolved_model_version = _resolve_confidence_model_version(
+            conn=conn,
+            region=reg,
+            requested=confidence_model_version,
+        )
         conn.execute(
             text(
                 f"""
@@ -633,6 +691,7 @@ def run_calibration_eval(
                     {
                         "max_rows": int(max_rows),
                         "mode": eval_mode,
+                        "confidence_model_version": resolved_model_version,
                         "rolling_windows_days": windows,
                         "max_calibration_error": max_calibration_error,
                         "min_outcomes": min_outcomes,
@@ -676,21 +735,27 @@ def run_calibration_eval(
                 params: dict[str, Any] = {"region": reg, "lim": max(20, int(max_rows))}
                 for i, st in enumerate(status_filter):
                     params[f"status_{i}"] = st
+                if _column_exists(conn, "user_recommendations", "confidence_model_version") and resolved_model_version:
+                    sql = sql.replace(
+                        "ORDER BY created_at DESC",
+                        "  AND COALESCE(NULLIF(TRIM(confidence_model_version), ''), 'legacy_v0') = :confidence_model_version\n"
+                        "                    ORDER BY created_at DESC",
+                    )
+                    params["confidence_model_version"] = resolved_model_version
                 rows = conn.execute(text(sql), params).mappings().all()
             else:
-                rows = conn.execute(
-                    text(
-                        """
-                        SELECT recommendation_id, user_id, symbol, action, confidence, created_at, status,
-                               position_size_pct, target_json, risk_json, data_quality_score, freshness_score
-                        FROM user_recommendations
-                        WHERE region=:region
-                        ORDER BY created_at DESC
-                        LIMIT :lim
-                        """
-                    ),
-                    {"region": reg, "lim": max(20, int(max_rows))},
-                ).mappings().all()
+                sql = """
+                    SELECT recommendation_id, user_id, symbol, action, confidence, created_at, status,
+                           position_size_pct, target_json, risk_json, data_quality_score, freshness_score
+                    FROM user_recommendations
+                    WHERE region=:region
+                """
+                params = {"region": reg, "lim": max(20, int(max_rows))}
+                if _column_exists(conn, "user_recommendations", "confidence_model_version") and resolved_model_version:
+                    sql += "\n  AND COALESCE(NULLIF(TRIM(confidence_model_version), ''), 'legacy_v0') = :confidence_model_version"
+                    params["confidence_model_version"] = resolved_model_version
+                sql += "\nORDER BY created_at DESC\nLIMIT :lim"
+                rows = conn.execute(text(sql), params).mappings().all()
 
             users = sorted({str(r.get("user_id") or "") for r in rows if r.get("user_id")})
             policy_by_user: dict[str, dict[str, Any]] = {}
@@ -738,7 +803,12 @@ def run_calibration_eval(
                             price_by_symbol[sym].append((ts, close))
 
         if not rows:
-            summary = {"mode": eval_mode, "total": 0, "calibration_error": None}
+            summary = {
+                "mode": eval_mode,
+                "total": 0,
+                "calibration_error": None,
+                "confidence_model_version": resolved_model_version,
+            }
             with get_engine().begin() as conn:
                 conn.execute(
                     text(
@@ -760,6 +830,7 @@ def run_calibration_eval(
 
         now_dt = datetime.now(timezone.utc)
         outcomes: list[dict[str, Any]] = []
+        outcomes_real: list[dict[str, Any]] = []
         by_segment: dict[str, list[dict[str, Any]]] = defaultdict(list)
         synth_specs = _target_segment_specs() if bool(synthesize_shadow_segments) else []
 
@@ -780,7 +851,13 @@ def run_calibration_eval(
             series = price_by_symbol.get(symbol) or []
             entry = _last_close_on_or_before(series, created_at) or _first_close_on_or_after(series, created_at)
             exit_target = created_at + timedelta(days=horizon)
-            exit_row = _first_close_on_or_after(series, exit_target) or _last_close_on_or_before(series, now_dt)
+            exit_row = _first_close_on_or_after(series, exit_target)
+            proxy_outcome = False
+            if not exit_row:
+                exit_row = _last_close_on_or_before(series, now_dt)
+                proxy_outcome = True
+            if now_dt < exit_target:
+                proxy_outcome = True
             if not entry or not exit_row:
                 continue
             entry_px = entry[1]
@@ -812,8 +889,10 @@ def run_calibration_eval(
                 "is_synthetic_segment": False,
                 "action": action,
                 "entry_price": entry_px,
+                "outcome_proxy": bool(proxy_outcome),
             }
             outcomes.append(rec)
+            outcomes_real.append(rec)
             by_segment[seg].append(rec)
 
             if synth_specs:
@@ -822,7 +901,13 @@ def run_calibration_eval(
                     if synth_seg == seg:
                         continue
                     exit_target_s = created_at + timedelta(days=max(1, int(synth_h_days)))
-                    exit_row_s = _first_close_on_or_after(series, exit_target_s) or _last_close_on_or_before(series, now_dt)
+                    exit_row_s = _first_close_on_or_after(series, exit_target_s)
+                    synth_proxy = False
+                    if not exit_row_s:
+                        exit_row_s = _last_close_on_or_before(series, now_dt)
+                        synth_proxy = True
+                    if now_dt < exit_target_s:
+                        synth_proxy = True
                     if not exit_row_s:
                         continue
                     exit_px_s = exit_row_s[1]
@@ -852,19 +937,20 @@ def run_calibration_eval(
                         "is_synthetic_segment": True,
                         "action": action,
                         "entry_price": entry_px,
+                        "outcome_proxy": bool(synth_proxy),
                     }
                     outcomes.append(srec)
                     by_segment[synth_seg].append(srec)
 
         train_rows, test_rows, split_integrity = _time_split_rows(
-            outcomes,
+            outcomes_real,
             now_dt=now_dt,
             train_window_days=max(30, int(train_window_days)),
             test_window_days=max(7, int(test_window_days)),
         )
-        if bool(enforce_time_split) and int(split_integrity.get("train_count") or 0) == 0 and len(outcomes) >= int(min_outcomes + min_segment_outcomes):
+        if bool(enforce_time_split) and int(split_integrity.get("train_count") or 0) == 0 and len(outcomes_real) >= int(min_outcomes + min_segment_outcomes):
             ordered = sorted(
-                [r for r in outcomes if _parse_ts(r.get("created_at")) is not None],
+                [r for r in outcomes_real if _parse_ts(r.get("created_at")) is not None],
                 key=lambda r: _parse_ts(r.get("created_at")) or datetime.min.replace(tzinfo=timezone.utc),
             )
             cut = max(int(min_segment_outcomes), min(len(ordered) - 1, int(len(ordered) * 0.4)))
@@ -891,7 +977,7 @@ def run_calibration_eval(
             split_integrity["symbol_embargo_applied"] = True
             split_integrity.update(leakage)
             split_integrity["test_count"] = len(test_rows)
-        eval_rows = test_rows if bool(enforce_time_split) else outcomes
+        eval_rows = test_rows if bool(enforce_time_split) else outcomes_real
         cal_train = train_rows if train_rows else eval_rows
         global_cal_model = _fit_bin_calibration(
             cal_train,
@@ -912,8 +998,9 @@ def run_calibration_eval(
             )
             if a_model:
                 action_cal_models[action_key] = a_model
+        segment_keys = sorted({str(r.get("segment") or "") for r in (eval_rows + cal_train) if str(r.get("segment") or "")})
         segment_cal_models: dict[str, dict[str, Any]] = {}
-        for seg in by_segment.keys():
+        for seg in segment_keys:
             seg_train = [r for r in cal_train if str(r.get("segment") or "") == seg]
             if len(seg_train) < int(min_segment_calibration_samples):
                 continue
@@ -944,19 +1031,26 @@ def run_calibration_eval(
             window_rows = [r for r in eval_rows if (_parse_ts(r.get("created_at")) or now_dt) >= cutoff]
             ws = _summarize_calibration(window_rows, conf_key="confidence")
             ws_raw = _summarize_calibration(window_rows, conf_key="confidence_raw")
+            outcome_n = int(ws.get("outcome_count") or 0)
+            sample_status = "active" if outcome_n >= int(min_outcomes) else "insufficient_sample"
             ws_gate = ws.get("calibration_error_ci_high")
             if ws_gate is None:
                 ws_gate = ws.get("calibration_error")
-            passed = int(ws.get("outcome_count") or 0) >= int(min_outcomes) and (
+            passed = outcome_n >= int(min_outcomes) and (
                 ws_gate is not None and float(ws_gate) <= float(max_calibration_error)
             )
-            if not passed:
+            if sample_status == "active" and not passed:
                 stable = False
-            rolling[f"{wd}d"] = {**ws, "calibration_error_raw": ws_raw.get("calibration_error"), "passed": bool(passed)}
+            rolling[f"{wd}d"] = {
+                **ws,
+                "calibration_error_raw": ws_raw.get("calibration_error"),
+                "sample_status": sample_status,
+                "passed": (bool(passed) if sample_status == "active" else None),
+            }
 
         segment_summary: dict[str, Any] = {}
         active_segment_checks: list[bool] = []
-        for seg in by_segment.keys():
+        for seg in segment_keys:
             vals = [r for r in eval_rows if str(r.get("segment") or "") == seg]
             vals_real = [r for r in vals if not bool(r.get("is_synthetic_segment"))]
             seg_s = _summarize_calibration(vals, conf_key="confidence")
@@ -1032,6 +1126,7 @@ def run_calibration_eval(
             "synthesize_shadow_segments": bool(synthesize_shadow_segments),
             "feature_model_version": _FEATURE_MODEL_VERSION,
             "action_calibration_min_samples": int(_ACTION_CALIBRATION_MIN_SAMPLES),
+            "confidence_model_version": resolved_model_version,
         }
         stability_key = _stability_key(
             eval_type=eval_type,
@@ -1059,15 +1154,24 @@ def run_calibration_eval(
         consecutive_gate_ok = bool(stability.get("consecutive_pass_gate_effective", stability.get("consecutive_pass_gate")))
         drift_ok = bool(((stability.get("drift") or {}).get("drift_ok", True)))
         final_pass = bool(base_pass and consecutive_gate_ok and drift_ok)
+        matured_outcomes_count = sum(1 for r in eval_rows if not bool(r.get("outcome_proxy")))
+        proxy_outcomes_count = sum(1 for r in eval_rows if bool(r.get("outcome_proxy")))
         summary = {
             "mode": eval_mode,
             "total": len(rows),
+            "confidence_model_version": resolved_model_version,
             "time_split": {
                 **split_integrity,
                 "enforced": bool(enforce_time_split),
                 "split_ok": bool(split_ok),
                 "train_summary": train_summary,
                 "train_summary_raw": train_summary_raw,
+            },
+            "outcome_coverage": {
+                "count": int(overall.get("outcome_count") or 0),
+                "matured_count": int(matured_outcomes_count),
+                "proxy_count": int(proxy_outcomes_count),
+                "proxy_used": bool(proxy_outcomes_count > 0),
             },
             "overall": {**overall, "calibration_error_raw": overall_raw.get("calibration_error")},
             "calibration_models": {

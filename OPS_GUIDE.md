@@ -129,6 +129,9 @@ If blocked by `phase1_source_freshness`, refresh missing/stale sources and rerun
 
 ## 8. Priority-2 Eval Runbook
 
+For production-like expansion from curated cohorts to broad realistic cohorts, use:
+- `EVAL_PROGRESSION_RUNBOOK.md`
+
 ### Recommendation eval
 ```bash
 curl -X POST "$API_BASE_URL/engines/ops/eval/recommendation/run" \

@@ -99,6 +99,7 @@ from ..engines.user_strategy_agent import (
 )
 from ..engines.user_analyst_orchestrator import (
     run_user_analyst,
+    run_user_recommendations_history_backfill,
     get_latest_user_analyst_meta,
     get_latest_user_recommendations,
     get_latest_user_candidates,
@@ -602,6 +603,16 @@ class UserAnalystRunReq(BaseModel):
     run_gate: bool = True
 
 
+class UserRecommendationsBackfillReq(BaseModel):
+    user_ids: list[str] | None = None
+    days: int = 240
+    day_step: int = 2
+    candidate_limit: int = 120
+    recommendation_limit: int = 12
+    run_gate: bool = True
+    confidence_model_version: str | None = None
+
+
 class UserRecommendationGateReq(BaseModel):
     run_id: str
     min_confidence: float = 0.55
@@ -658,6 +669,7 @@ class EvalRecommendationReq(BaseModel):
     require_symbol_disjoint_split: bool = False
     min_alpha_vs_hold: float = 0.0
     min_alpha_vs_benchmark: float = 0.0
+    confidence_model_version: str | None = None
 
 
 class EvalCalibrationReq(BaseModel):
@@ -679,6 +691,7 @@ class EvalCalibrationReq(BaseModel):
     drift_calibration_increase_limit: float = 0.03
     symbol_embargo_days: int = 14
     require_symbol_disjoint_split: bool = False
+    confidence_model_version: str | None = None
 
 
 class AnalystConfig(BaseModel):
@@ -1768,6 +1781,56 @@ def ops_analyst_packets_backfill_run(req: AnalystPacketsBackfillReq):
 def ops_analyst_packets_backfill_latest_meta():
     meta = get_packets_backfill_latest_meta()
     return {"meta": serialize_row(meta) if meta else None}
+
+
+@router.post("/ops/user/recommendations/history-backfill/run")
+def ops_user_recommendations_history_backfill_run(
+    req: UserRecommendationsBackfillReq,
+    region: str | None = None,
+):
+    running = _latest_running_run_for("user.recommendations.backfill")
+    if running:
+        return {
+            "ok": False,
+            "message": "User recommendations history backfill already running.",
+            "run_id": running.get("run_id"),
+            "run_status": running.get("status"),
+            "started_at": running.get("started_at"),
+            "updated_at": running.get("updated_at"),
+        }
+    reg = (region or "us").strip().lower() or "us"
+    payload = {
+        "region": reg,
+        "user_ids": req.user_ids,
+        "days": int(req.days or 240),
+        "day_step": int(req.day_step or 2),
+        "candidate_limit": int(req.candidate_limit or 120),
+        "recommendation_limit": int(req.recommendation_limit or 12),
+        "run_gate": bool(req.run_gate),
+        "confidence_model_version": req.confidence_model_version,
+    }
+    state = queue.submit(
+        job_name="user.recommendations.backfill",
+        payload=payload,
+        max_attempts=1,
+        fn=lambda: run_user_recommendations_history_backfill(
+            region=reg,
+            user_ids=req.user_ids,
+            days=int(req.days or 240),
+            day_step=int(req.day_step or 2),
+            candidate_limit=int(req.candidate_limit or 120),
+            recommendation_limit=int(req.recommendation_limit or 12),
+            run_gate=bool(req.run_gate),
+            confidence_model_version=req.confidence_model_version,
+        ),
+    )
+    return {
+        "ok": True,
+        "message": "User recommendations history backfill started.",
+        "run_id": state.run_id,
+        "run_status": state.status,
+        **payload,
+    }
 
 
 @router.post("/ops/market-data/sync/run")
@@ -3910,6 +3973,53 @@ def _retry_run_by_state(state: Any) -> dict[str, Any]:
             "job_name": "analyst.packets_backfill",
         }
 
+    if job_name == "user.recommendations.backfill":
+        running = _latest_running_run_for("user.recommendations.backfill")
+        if running:
+            return {
+                "run_id": running.get("run_id"),
+                "run_status": running.get("status"),
+                "job_name": "user.recommendations.backfill",
+                "message": "User recommendations history backfill already running.",
+            }
+        region = payload.get("region")
+        user_ids = payload.get("user_ids") if isinstance(payload.get("user_ids"), list) else None
+        days = int(payload.get("days") or 240)
+        day_step = int(payload.get("day_step") or 2)
+        candidate_limit = int(payload.get("candidate_limit") or 120)
+        recommendation_limit = int(payload.get("recommendation_limit") or 12)
+        run_gate = bool(payload.get("run_gate", True))
+        confidence_model_version = payload.get("confidence_model_version")
+        next_state = queue.submit(
+            job_name="user.recommendations.backfill",
+            payload={
+                "region": region,
+                "user_ids": user_ids,
+                "days": days,
+                "day_step": day_step,
+                "candidate_limit": candidate_limit,
+                "recommendation_limit": recommendation_limit,
+                "run_gate": run_gate,
+                "confidence_model_version": confidence_model_version,
+            },
+            max_attempts=1,
+            fn=lambda: run_user_recommendations_history_backfill(
+                region=region,
+                user_ids=user_ids,
+                days=days,
+                day_step=day_step,
+                candidate_limit=candidate_limit,
+                recommendation_limit=recommendation_limit,
+                run_gate=run_gate,
+                confidence_model_version=confidence_model_version,
+            ),
+        )
+        return {
+            "run_id": next_state.run_id,
+            "run_status": next_state.status,
+            "job_name": "user.recommendations.backfill",
+        }
+
     if job_name == "market_data.sync_prices":
         running = _latest_running_run_for("market_data.sync_prices")
         if running:
@@ -4781,6 +4891,7 @@ def ops_eval_recommendation_run(
             "require_symbol_disjoint_split": bool(req.require_symbol_disjoint_split),
             "min_alpha_vs_hold": float(req.min_alpha_vs_hold),
             "min_alpha_vs_benchmark": float(req.min_alpha_vs_benchmark),
+            "confidence_model_version": req.confidence_model_version,
         },
         max_attempts=1,
         fn=lambda: run_recommendation_eval(
@@ -4812,6 +4923,7 @@ def ops_eval_recommendation_run(
             require_symbol_disjoint_split=bool(req.require_symbol_disjoint_split),
             min_alpha_vs_hold=float(req.min_alpha_vs_hold),
             min_alpha_vs_benchmark=float(req.min_alpha_vs_benchmark),
+            confidence_model_version=req.confidence_model_version,
         ),
     )
     return {
@@ -4858,6 +4970,7 @@ def ops_eval_calibration_run(
             "drift_calibration_increase_limit": float(req.drift_calibration_increase_limit),
             "symbol_embargo_days": int(req.symbol_embargo_days),
             "require_symbol_disjoint_split": bool(req.require_symbol_disjoint_split),
+            "confidence_model_version": req.confidence_model_version,
         },
         max_attempts=1,
         fn=lambda: run_calibration_eval(
@@ -4880,6 +4993,7 @@ def ops_eval_calibration_run(
             drift_calibration_increase_limit=float(req.drift_calibration_increase_limit),
             symbol_embargo_days=int(req.symbol_embargo_days),
             require_symbol_disjoint_split=bool(req.require_symbol_disjoint_split),
+            confidence_model_version=req.confidence_model_version,
         ),
     )
     return {

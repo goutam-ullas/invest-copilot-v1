@@ -43,6 +43,58 @@ def _parse_ts(value: Any) -> datetime | None:
         return None
 
 
+def _column_exists(conn: Any, table_name: str, column_name: str) -> bool:
+    dialect = getattr(getattr(conn, "engine", None), "dialect", None)
+    is_sqlite = bool(getattr(dialect, "name", "") == "sqlite")
+    try:
+        if is_sqlite:
+            rows = conn.execute(text(f"PRAGMA table_info({table_name})")).all()
+            return any(str(r[1]) == column_name for r in rows)
+        row = conn.execute(
+            text(
+                """
+                SELECT 1
+                FROM information_schema.columns
+                WHERE table_schema='public' AND table_name=:t AND column_name=:c
+                LIMIT 1
+                """
+            ),
+            {"t": table_name, "c": column_name},
+        ).first()
+        return bool(row)
+    except Exception:
+        return False
+
+
+def _resolve_confidence_model_version(
+    *,
+    conn: Any,
+    region: str,
+    requested: str | None,
+) -> str | None:
+    requested_norm = str(requested or "").strip() or None
+    if not _column_exists(conn, "user_recommendations", "confidence_model_version"):
+        return requested_norm
+    if requested_norm:
+        return requested_norm
+    row = conn.execute(
+        text(
+            """
+            SELECT COALESCE(NULLIF(TRIM(confidence_model_version), ''), 'legacy_v0') AS model_version
+            FROM user_recommendations
+            WHERE region=:region
+            ORDER BY created_at DESC
+            LIMIT 1
+            """
+        ),
+        {"region": region},
+    ).first()
+    if not row:
+        return None
+    value = str(row[0] or "").strip()
+    return value or None
+
+
 def _horizon_bucket(horizon_years: int | None) -> str:
     if horizon_years is None:
         return "unknown"
@@ -200,10 +252,24 @@ def _compute_outcome_snapshot(
     horizon_days: int,
     now_dt: datetime,
     hold_band: float,
+    require_matured: bool = False,
 ) -> dict[str, Any]:
     entry_pair = _last_close_on_or_before(series, created_at) or _first_close_on_or_after(series, created_at)
     exit_target = created_at + timedelta(days=max(1, int(horizon_days)))
-    exit_pair = _first_close_on_or_after(series, exit_target) or _last_close_on_or_before(series, now_dt)
+    if require_matured and now_dt < exit_target:
+        return {
+            "realized_return": None,
+            "buy_drawdown": None,
+            "sell_regret": None,
+            "outcome_success": None,
+            "entry_ts": None,
+            "exit_ts": None,
+            "entry_px": None,
+            "exit_px": None,
+        }
+    exit_pair = _first_close_on_or_after(series, exit_target)
+    if not exit_pair and not require_matured:
+        exit_pair = _last_close_on_or_before(series, now_dt)
     out = {
         "realized_return": None,
         "buy_drawdown": None,
@@ -562,6 +628,41 @@ def _feedback_signal(*, region: str, recommendation_ids: list[str]) -> dict[str,
     }
 
 
+def _gate_audits_for_cohort(
+    *,
+    region: str,
+    cohort_pairs: set[tuple[str, str]],
+) -> list[dict[str, Any]]:
+    if not cohort_pairs:
+        return []
+    out: list[dict[str, Any]] = []
+    items = sorted({(str(rid or "").strip(), str(uid or "").strip()) for rid, uid in cohort_pairs if str(rid or "").strip() and str(uid or "").strip()})
+    if not items:
+        return []
+    with get_engine().connect() as conn:
+        for i in range(0, len(items), 150):
+            chunk = items[i : i + 150]
+            where_parts: list[str] = []
+            params: dict[str, Any] = {"region": region}
+            for j, (rid, uid) in enumerate(chunk):
+                where_parts.append(f"(run_id=:rid_{j} AND user_id=:uid_{j})")
+                params[f"rid_{j}"] = rid
+                params[f"uid_{j}"] = uid
+            rows = conn.execute(
+                text(
+                    f"""
+                    SELECT run_id, user_id, passed, reasons_json, metrics_json, created_at
+                    FROM recommendation_gate_audit
+                    WHERE region=:region
+                      AND ({' OR '.join(where_parts)})
+                    """
+                ),
+                params,
+            ).mappings().all()
+            out.extend(dict(r) for r in rows)
+    return out
+
+
 def _mean_ci(values: list[float], *, z: float = 1.96) -> tuple[float | None, float | None]:
     xs = [float(v) for v in values if v is not None]
     n = len(xs)
@@ -884,6 +985,7 @@ def run_recommendation_eval(
     require_symbol_disjoint_split: bool = False,
     min_alpha_vs_hold: float = 0.0,
     min_alpha_vs_benchmark: float = 0.0,
+    confidence_model_version: str | None = None,
 ) -> dict[str, Any]:
     require_table("evaluation_runs")
     require_table("evaluation_metrics")
@@ -904,6 +1006,11 @@ def run_recommendation_eval(
     now = now_iso()
 
     with get_engine().begin() as conn:
+        resolved_model_version = _resolve_confidence_model_version(
+            conn=conn,
+            region=reg,
+            requested=confidence_model_version,
+        )
         conn.execute(
             text(
                 f"""
@@ -926,6 +1033,7 @@ def run_recommendation_eval(
                     {
                         "max_rows": int(max_rows),
                         "mode": eval_mode,
+                        "confidence_model_version": resolved_model_version,
                         "rolling_windows_days": windows,
                         "thresholds": {
                             "min_hit_rate": min_hit_rate,
@@ -980,21 +1088,27 @@ def run_recommendation_eval(
                 params: dict[str, Any] = {"region": reg, "lim": max(10, int(max_rows))}
                 for i, st in enumerate(status_filter):
                     params[f"status_{i}"] = st
+                if _column_exists(conn, "user_recommendations", "confidence_model_version") and resolved_model_version:
+                    sql = sql.replace(
+                        "ORDER BY created_at DESC",
+                        "  AND COALESCE(NULLIF(TRIM(confidence_model_version), ''), 'legacy_v0') = :confidence_model_version\n"
+                        "                    ORDER BY created_at DESC",
+                    )
+                    params["confidence_model_version"] = resolved_model_version
                 rows = conn.execute(text(sql), params).mappings().all()
             else:
-                rows = conn.execute(
-                    text(
-                        """
-                        SELECT recommendation_id, run_id, user_id, symbol, action, confidence, position_size_pct, status,
-                               target_json, risk_json, data_quality_score, freshness_score, created_at
-                        FROM user_recommendations
-                        WHERE region=:region
-                        ORDER BY created_at DESC
-                        LIMIT :lim
-                        """
-                    ),
-                    {"region": reg, "lim": max(10, int(max_rows))},
-                ).mappings().all()
+                sql = """
+                    SELECT recommendation_id, run_id, user_id, symbol, action, confidence, position_size_pct, status,
+                           target_json, risk_json, data_quality_score, freshness_score, created_at
+                    FROM user_recommendations
+                    WHERE region=:region
+                """
+                params = {"region": reg, "lim": max(10, int(max_rows))}
+                if _column_exists(conn, "user_recommendations", "confidence_model_version") and resolved_model_version:
+                    sql += "\n  AND COALESCE(NULLIF(TRIM(confidence_model_version), ''), 'legacy_v0') = :confidence_model_version"
+                    params["confidence_model_version"] = resolved_model_version
+                sql += "\nORDER BY created_at DESC\nLIMIT :lim"
+                rows = conn.execute(text(sql), params).mappings().all()
 
             users = sorted({str(r.get("user_id") or "") for r in rows if r.get("user_id")})
             policy_by_user: dict[str, dict[str, Any]] = {}
@@ -1053,22 +1167,14 @@ def run_recommendation_eval(
             else:
                 price_by_symbol = defaultdict(list)
 
-            audit_rows = conn.execute(
-                text(
-                    """
-                    SELECT user_id, passed, reasons_json, metrics_json, created_at
-                    FROM recommendation_gate_audit
-                    WHERE region=:region
-                    ORDER BY created_at DESC
-                    LIMIT :lim
-                    """
-                ),
-                {"region": reg, "lim": max(100, int(max_rows))},
-            ).mappings().all()
-
         total = len(rows)
         if total == 0:
-            summary = {"mode": eval_mode, "total": 0, "message": "no_recommendations"}
+            summary = {
+                "mode": eval_mode,
+                "total": 0,
+                "message": "no_recommendations",
+                "confidence_model_version": resolved_model_version,
+            }
             with get_engine().begin() as conn:
                 conn.execute(
                     text(
@@ -1118,6 +1224,7 @@ def run_recommendation_eval(
                 horizon_days=horizon_days,
                 now_dt=now_dt,
                 hold_band=hold_band,
+                require_matured=True,
             )
 
             dq = safe_float(rec.get("data_quality_score"), 50.0) or 50.0
@@ -1173,6 +1280,7 @@ def run_recommendation_eval(
                         horizon_days=synth_h_days,
                         now_dt=now_dt,
                         hold_band=hold_band,
+                        require_matured=True,
                     )
                     synth_rec = dict(rec)
                     synth_rec["segment"] = synth_seg
@@ -1195,15 +1303,72 @@ def run_recommendation_eval(
                     enriched_rows.append(synth_rec)
                     segment_rows[synth_seg].append(synth_rec)
 
+        # Prefer matured outcomes; when too sparse for meaningful evaluation, fall back
+        # to proxy outcomes (last known close) so ops can still monitor regressions.
+        for rec in enriched_rows:
+            rec["outcome_proxy"] = False
+        matured_real_count = sum(
+            1
+            for rec in enriched_rows
+            if not bool(rec.get("is_synthetic_segment")) and rec.get("outcome_success") is not None
+        )
+        proxy_outcomes_used = False
+        if matured_real_count < max(1, int(min_outcomes)):
+            for rec in enriched_rows:
+                if rec.get("outcome_success") is not None:
+                    continue
+                symbol = str(rec.get("symbol") or "").upper()
+                action = _action_bucket(rec.get("action"))
+                created_at = _parse_ts(rec.get("created_at"))
+                horizon_days = int(rec.get("horizon_days") or 63)
+                if not symbol or created_at is None:
+                    continue
+                series = price_by_symbol.get(symbol) or []
+                snapshot = _compute_outcome_snapshot(
+                    series=series,
+                    created_at=created_at,
+                    action=action,
+                    horizon_days=horizon_days,
+                    now_dt=now_dt,
+                    hold_band=hold_band,
+                    require_matured=False,
+                )
+                if snapshot.get("outcome_success") is None:
+                    continue
+                rec["realized_return"] = snapshot.get("realized_return")
+                rec["buy_drawdown"] = snapshot.get("buy_drawdown")
+                rec["sell_regret"] = snapshot.get("sell_regret")
+                rec["outcome_success"] = snapshot.get("outcome_success")
+                rec["entry_price"] = safe_float(snapshot.get("entry_px"))
+                rec["confidence_feature_raw"] = _feature_confidence(
+                    row=rec,
+                    action=action,
+                    base_conf=_clamp_conf(rec.get("confidence")),
+                    entry_price=safe_float(snapshot.get("entry_px")),
+                )
+                rec["outcome_proxy"] = True
+                proxy_outcomes_used = True
+
+        real_enriched_rows = [r for r in enriched_rows if not bool(r.get("is_synthetic_segment"))]
+        matured_real_outcomes_all = sum(
+            1
+            for r in real_enriched_rows
+            if r.get("outcome_success") is not None and not bool(r.get("outcome_proxy"))
+        )
+        proxy_real_outcomes_all = sum(
+            1
+            for r in real_enriched_rows
+            if r.get("outcome_success") is not None and bool(r.get("outcome_proxy"))
+        )
         train_rows, test_rows, split_integrity = _time_split_rows(
-            enriched_rows,
+            real_enriched_rows,
             now_dt=now_dt,
             train_window_days=max(30, int(train_window_days)),
             test_window_days=max(7, int(test_window_days)),
         )
-        if bool(enforce_time_split) and int(split_integrity.get("train_count") or 0) == 0 and len(enriched_rows) >= int(min_outcomes + min_segment_outcomes):
+        if bool(enforce_time_split) and int(split_integrity.get("train_count") or 0) == 0 and len(real_enriched_rows) >= int(min_outcomes + min_segment_outcomes):
             ordered = sorted(
-                [r for r in enriched_rows if _parse_ts(r.get("created_at")) is not None],
+                [r for r in real_enriched_rows if _parse_ts(r.get("created_at")) is not None],
                 key=lambda r: _parse_ts(r.get("created_at")) or datetime.min.replace(tzinfo=timezone.utc),
             )
             cut = max(int(min_segment_outcomes), min(len(ordered) - 1, int(len(ordered) * 0.4)))
@@ -1230,7 +1395,7 @@ def run_recommendation_eval(
             split_integrity["symbol_embargo_applied"] = True
             split_integrity.update(leakage)
             split_integrity["test_count"] = len(test_rows)
-        eval_rows = test_rows if bool(enforce_time_split) else enriched_rows
+        eval_rows = test_rows if bool(enforce_time_split) else real_enriched_rows
         eval_train_rows = train_rows if bool(enforce_time_split) else []
 
         cal_train = eval_train_rows if eval_train_rows else eval_rows
@@ -1253,8 +1418,9 @@ def run_recommendation_eval(
             )
             if a_model:
                 action_cal_models[action_key] = a_model
+        segment_keys = sorted({str(r.get("segment") or "") for r in (eval_rows + eval_train_rows) if str(r.get("segment") or "")})
         segment_cal_models: dict[str, dict[str, Any]] = {}
-        for seg in segment_rows.keys():
+        for seg in segment_keys:
             seg_train_rows = [r for r in cal_train if str(r.get("segment") or "") == seg]
             if len(seg_train_rows) < int(min_segment_calibration_samples):
                 continue
@@ -1298,6 +1464,13 @@ def run_recommendation_eval(
 
         avg_turnover = (sum(turnover_vals) / len(turnover_vals)) if turnover_vals else None
         avg_turnover_cost_bps = (sum(turnover_cost_vals_bps) / len(turnover_cost_vals_bps)) if turnover_cost_vals_bps else None
+
+        cohort_pairs = {
+            (str(r.get("run_id") or "").strip(), str(r.get("user_id") or "").strip())
+            for r in eval_rows
+            if str(r.get("run_id") or "").strip() and str(r.get("user_id") or "").strip()
+        }
+        audit_rows = _gate_audits_for_cohort(region=reg, cohort_pairs=cohort_pairs)
 
         # Gate pass/fail reason distribution.
         gate_reason_counts: dict[str, int] = defaultdict(int)
@@ -1347,7 +1520,7 @@ def run_recommendation_eval(
                 continue
             b_entry = _last_close_on_or_before(benchmark_series, created_at) or _first_close_on_or_after(benchmark_series, created_at)
             b_exit_target = created_at + timedelta(days=horizon_days)
-            b_exit = _first_close_on_or_after(benchmark_series, b_exit_target) or _last_close_on_or_before(benchmark_series, now_dt)
+            b_exit = _first_close_on_or_after(benchmark_series, b_exit_target)
             if not b_entry or not b_exit or b_entry[1] <= 0:
                 rec["benchmark_return"] = None
                 rec["excess_return"] = None
@@ -1379,7 +1552,7 @@ def run_recommendation_eval(
 
         segment_summary: dict[str, Any] = {}
         active_segment_checks: list[bool] = []
-        for seg in segment_rows.keys():
+        for seg in segment_keys:
             seg_rows = [r for r in eval_rows if str(r.get("segment") or "") == seg]
             seg_real_rows = [r for r in seg_rows if not bool(r.get("is_synthetic_segment"))]
             sm = _window_metrics(seg_rows, hold_band=hold_band, conf_key="confidence")
@@ -1454,6 +1627,8 @@ def run_recommendation_eval(
             w_regrets = [safe_float(r.get("decision_regret_vs_benchmark")) for r in w_rows]
             w_regrets = [x for x in w_regrets if x is not None]
             w_avg_regret = (sum(w_regrets) / len(w_regrets)) if w_regrets else None
+            outcome_n = int(wm.get("outcome_count") or 0)
+            sample_status = "active" if outcome_n >= int(min_outcomes) else "insufficient_sample"
             wr = _metrics_with_thresholds(
                 metrics=wm,
                 gate_pass_rate=gate_pass_rate,
@@ -1471,10 +1646,17 @@ def run_recommendation_eval(
                 avg_alpha_vs_benchmark=safe_float(w_skill.get("alpha_vs_benchmark")),
                 min_alpha_vs_benchmark=min_alpha_vs_benchmark,
             )
-            any_window_with_data = any_window_with_data or int(wm.get("outcome_count") or 0) > 0
-            if not wr["passed"]:
+            any_window_with_data = any_window_with_data or outcome_n > 0
+            if sample_status == "active" and not wr["passed"]:
                 stable = False
-            window_summary[f"{wd}d"] = {**wm, **w_skill, "calibration_error_raw": wm_raw.get("calibration_error"), "threshold_eval": wr}
+            window_summary[f"{wd}d"] = {
+                **wm,
+                **w_skill,
+                "calibration_error_raw": wm_raw.get("calibration_error"),
+                "threshold_eval": wr,
+                "sample_status": sample_status,
+                "passed": (bool(wr["passed"]) if sample_status == "active" else None),
+            }
 
         threshold_eval = _metrics_with_thresholds(
             metrics=overall_metrics,
@@ -1543,6 +1725,7 @@ def run_recommendation_eval(
             "synthesize_shadow_segments": bool(synthesize_shadow_segments),
             "feature_model_version": _FEATURE_MODEL_VERSION,
             "action_calibration_min_samples": int(_ACTION_CALIBRATION_MIN_SAMPLES),
+            "confidence_model_version": resolved_model_version,
         }
         stability_key = _stability_key(
             eval_type=eval_type,
@@ -1569,10 +1752,17 @@ def run_recommendation_eval(
             region=reg,
             recommendation_ids=[str(r.get("recommendation_id") or "") for r in rows],
         )
+        matured_eval_outcomes = sum(
+            1 for r in eval_rows if r.get("outcome_success") is not None and not bool(r.get("outcome_proxy"))
+        )
+        proxy_eval_outcomes = sum(
+            1 for r in eval_rows if r.get("outcome_success") is not None and bool(r.get("outcome_proxy"))
+        )
 
         summary = {
             "mode": eval_mode,
             "total": total,
+            "confidence_model_version": resolved_model_version,
             "time_split": {
                 **split_integrity,
                 "enforced": bool(enforce_time_split),
@@ -1582,6 +1772,11 @@ def run_recommendation_eval(
             "outcome_coverage": {
                 "count": int(overall_metrics.get("outcome_count") or 0),
                 "pct": round((overall_metrics.get("outcome_count") or 0) / max(1, len(eval_rows)), 6),
+                "matured_count": int(matured_eval_outcomes),
+                "proxy_count": int(proxy_eval_outcomes),
+                "proxy_used": bool(proxy_outcomes_used),
+                "matured_total_rows": int(matured_real_outcomes_all),
+                "proxy_total_rows": int(proxy_real_outcomes_all),
             },
             "overall": {
                 **overall_metrics,

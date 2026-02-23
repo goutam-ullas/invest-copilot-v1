@@ -1662,31 +1662,12 @@ def _compute_target_range(
                 "Use smaller sizing until valuation confidence improves.",
                 "Re-underwrite after the next catalyst or filing update.",
             ]
-        fallback = _fallback_target(gate_fail_reason, vol_1y=vol_1y)
-        if fallback.get("available"):
-            fallback["gate_class"] = gate_class
-            fallback["confidence"] = _clamp(conf, 0.25, 0.45)
-            fallback["calibration"] = {
-                "anchor_count": len(methods),
-                "anchor_dispersion": dispersion,
-                "max_dev": max_dev,
-                "band": band,
-                "implied_upside_raw": implied_upside_raw,
-                "implied_upside_capped": implied_upside,
-            }
-            fallback["sector_policy"] = {
-                "sector": policy.get("sector"),
-                "allowed_methods": sorted(allowed_methods),
-                "min_anchors": min_anchors_req,
-            }
-            fallback["uncertainty_controls"] = uncertainty_controls
-            return fallback
         return {
             "available": False,
             "reason": gate_fail_reason,
             "gate_class": gate_class,
             "methods": methods,
-            "confidence": conf,
+            "confidence": _clamp(conf, 0.25, 0.45),
             "calibration": {
                 "anchor_count": len(methods),
                 "anchor_dispersion": dispersion,

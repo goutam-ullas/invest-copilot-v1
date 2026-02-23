@@ -239,7 +239,9 @@ def _check_phase1_source_freshness(*, region: str) -> dict[str, Any]:
             missing.append(source_id)
             continue
         status = str(rec.get("status") or "").lower()
-        asof = _parse_dt(rec.get("asof_ts")) or _parse_dt(rec.get("updated_at"))
+        # Freshness for source monitoring uses the latest successful snapshot update time.
+        # Some sources can legitimately have older as-of dates while still being recently refreshed.
+        asof = _parse_dt(rec.get("updated_at")) or _parse_dt(rec.get("asof_ts"))
         age_days = None
         if asof:
             age_days = (now - asof).total_seconds() / 86400.0
