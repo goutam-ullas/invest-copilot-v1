@@ -1027,6 +1027,8 @@ def run_recommendation_eval(
     min_alpha_vs_hold: float = 0.0,
     min_alpha_vs_benchmark: float = 0.0,
     confidence_model_version: str | None = None,
+    offline_pool_multiplier: int = 8,
+    offline_segment_balancing: bool = True,
 ) -> dict[str, Any]:
     require_table("evaluation_runs")
     require_table("evaluation_metrics")
@@ -1039,6 +1041,10 @@ def run_recommendation_eval(
     if eval_mode not in _VALID_MODES:
         raise ValueError("mode must be one of: offline, shadow")
     eval_type = "recommendation_backtest_shadow" if eval_mode == "shadow" else "recommendation_backtest_offline"
+    offline_pool_multiplier_eff = max(1, int(offline_pool_multiplier))
+    pool_limit = max(10, int(max_rows))
+    if eval_mode == "offline":
+        pool_limit = max(pool_limit, pool_limit * offline_pool_multiplier_eff)
     windows = sorted({int(x) for x in (rolling_windows_days or list(_HORIZON_WINDOWS_DAYS)) if int(x) > 0})
     if not windows:
         windows = list(_HORIZON_WINDOWS_DAYS)
@@ -1073,6 +1079,7 @@ def run_recommendation_eval(
                 "config_json": dumps_json(
                     {
                         "max_rows": int(max_rows),
+                        "pool_limit": int(pool_limit),
                         "mode": eval_mode,
                         "confidence_model_version": resolved_model_version,
                         "rolling_windows_days": windows,
@@ -1101,6 +1108,8 @@ def run_recommendation_eval(
                             "require_symbol_disjoint_split": bool(require_symbol_disjoint_split),
                             "min_alpha_vs_hold": float(min_alpha_vs_hold),
                             "min_alpha_vs_benchmark": float(min_alpha_vs_benchmark),
+                            "offline_pool_multiplier": int(offline_pool_multiplier_eff),
+                            "offline_segment_balancing": bool(offline_segment_balancing),
                         },
                     }
                 ),
@@ -1126,7 +1135,7 @@ def run_recommendation_eval(
                     LIMIT :lim
                     """
                 )
-                params: dict[str, Any] = {"region": reg, "lim": max(10, int(max_rows))}
+                params: dict[str, Any] = {"region": reg, "lim": int(pool_limit)}
                 for i, st in enumerate(status_filter):
                     params[f"status_{i}"] = st
                 if _column_exists(conn, "user_recommendations", "confidence_model_version") and resolved_model_version:
@@ -1144,7 +1153,7 @@ def run_recommendation_eval(
                     FROM user_recommendations
                     WHERE region=:region
                 """
-                params = {"region": reg, "lim": max(10, int(max_rows))}
+                params = {"region": reg, "lim": int(pool_limit)}
                 if _column_exists(conn, "user_recommendations", "confidence_model_version") and resolved_model_version:
                     sql += "\n  AND COALESCE(NULLIF(TRIM(confidence_model_version), ''), 'legacy_v0') = :confidence_model_version"
                     params["confidence_model_version"] = resolved_model_version
@@ -1168,7 +1177,75 @@ def run_recommendation_eval(
                 pol_rows = conn.execute(text(pol_sql), pol_params).mappings().all()
                 policy_by_user = {str(p.get("user_id") or ""): dict(p) for p in pol_rows}
 
-            recs = [dict(r) for r in rows]
+            fetched_rows = [dict(r) for r in rows]
+            now_dt = datetime.now(timezone.utc)
+            offline_selection: dict[str, Any] = {
+                "enabled": bool(eval_mode == "offline"),
+                "pool_limit": int(pool_limit),
+                "pool_fetched": int(len(fetched_rows)),
+                "segment_balancing": bool(offline_segment_balancing),
+                "matured_candidates": None,
+                "selected_rows": None,
+                "segment_counts_selected_top": [],
+            }
+            recs = fetched_rows
+            if eval_mode == "offline":
+                matured_candidates: list[dict[str, Any]] = []
+                for rec in fetched_rows:
+                    created_at = _parse_ts(rec.get("created_at"))
+                    if created_at is None:
+                        continue
+                    user_id = str(rec.get("user_id") or "")
+                    policy = policy_by_user.get(user_id, {})
+                    risk_profile = str(policy.get("risk_profile") or "").strip().lower() or "unknown"
+                    hz_years = None
+                    try:
+                        hz_years = int(policy.get("horizon_years")) if policy.get("horizon_years") is not None else None
+                    except Exception:
+                        hz_years = None
+                    horizon_days = _horizon_days(hz_years)
+                    if now_dt < (created_at + timedelta(days=max(1, int(horizon_days)))):
+                        continue
+                    item = dict(rec)
+                    item["_eval_segment"] = _segment_key(risk_profile, hz_years)
+                    matured_candidates.append(item)
+
+                selected_rows: list[dict[str, Any]] = []
+                if bool(offline_segment_balancing):
+                    by_segment: dict[str, list[dict[str, Any]]] = defaultdict(list)
+                    for item in matured_candidates:
+                        by_segment[str(item.get("_eval_segment") or "unknown")].append(item)
+                    segment_order = sorted(by_segment.keys(), key=lambda s: (-len(by_segment[s]), s))
+                    seg_idx = {seg: 0 for seg in segment_order}
+                    while len(selected_rows) < int(max_rows):
+                        progressed = False
+                        for seg in segment_order:
+                            i = int(seg_idx.get(seg) or 0)
+                            seg_rows = by_segment.get(seg, [])
+                            if i >= len(seg_rows):
+                                continue
+                            selected_rows.append(seg_rows[i])
+                            seg_idx[seg] = i + 1
+                            progressed = True
+                            if len(selected_rows) >= int(max_rows):
+                                break
+                        if not progressed:
+                            break
+                else:
+                    selected_rows = matured_candidates[: max(0, int(max_rows))]
+
+                seg_counts: dict[str, int] = defaultdict(int)
+                for item in selected_rows:
+                    seg_counts[str(item.get("_eval_segment") or "unknown")] += 1
+                seg_counts_top = sorted(seg_counts.items(), key=lambda kv: (-int(kv[1]), kv[0]))[:10]
+                recs = selected_rows
+                offline_selection["matured_candidates"] = int(len(matured_candidates))
+                offline_selection["selected_rows"] = int(len(selected_rows))
+                offline_selection["segment_counts_selected_top"] = [
+                    {"segment": seg, "count": int(cnt)}
+                    for seg, cnt in seg_counts_top
+                ]
+
             rec_tss = [_parse_ts(r.get("created_at")) for r in recs]
             rec_tss = [x for x in rec_tss if x is not None]
             if rec_tss and recs and has_table("market_price_daily"):
@@ -1208,13 +1285,14 @@ def run_recommendation_eval(
             else:
                 price_by_symbol = defaultdict(list)
 
-        total = len(rows)
+        total = len(recs)
         if total == 0:
             summary = {
                 "mode": eval_mode,
                 "total": 0,
-                "message": "no_recommendations",
+                "message": "no_recommendations" if eval_mode != "offline" else "no_matured_recommendations",
                 "confidence_model_version": resolved_model_version,
+                "offline_cohort_selection": offline_selection,
             }
             with get_engine().begin() as conn:
                 conn.execute(
@@ -1237,10 +1315,9 @@ def run_recommendation_eval(
         segment_rows: dict[str, list[dict[str, Any]]] = defaultdict(list)
         run_weights_by_user: dict[str, dict[str, dict[str, float]]] = defaultdict(dict)
         run_created_by_user: dict[str, dict[str, datetime]] = defaultdict(dict)
-        now_dt = datetime.now(timezone.utc)
-        synth_specs = _target_segment_specs() if bool(synthesize_shadow_segments) else []
+        synth_specs = _target_segment_specs() if bool(synthesize_shadow_segments) and eval_mode == "shadow" else []
 
-        for r in rows:
+        for r in recs:
             symbol = str(r.get("symbol") or "").upper()
             action = _action_bucket(r.get("action"))
             created_at = _parse_ts(r.get("created_at"))
@@ -1344,8 +1421,8 @@ def run_recommendation_eval(
                     enriched_rows.append(synth_rec)
                     segment_rows[synth_seg].append(synth_rec)
 
-        # Prefer matured outcomes; when too sparse for meaningful evaluation, fall back
-        # to proxy outcomes (last known close) so ops can still monitor regressions.
+        # In shadow mode, prefer matured outcomes but allow proxy fallback to keep
+        # monitoring continuity when fresh labels are sparse.
         for rec in enriched_rows:
             rec["outcome_proxy"] = False
         matured_real_count = sum(
@@ -1354,7 +1431,7 @@ def run_recommendation_eval(
             if not bool(rec.get("is_synthetic_segment")) and rec.get("outcome_success") is not None
         )
         proxy_outcomes_used = False
-        if matured_real_count < max(1, int(min_outcomes)):
+        if eval_mode != "offline" and matured_real_count < max(1, int(min_outcomes)):
             for rec in enriched_rows:
                 if rec.get("outcome_success") is not None:
                     continue
@@ -1791,7 +1868,7 @@ def run_recommendation_eval(
         final_pass = bool(base_pass and consecutive_gate_ok and drift_ok)
         feedback_signal = _feedback_signal(
             region=reg,
-            recommendation_ids=[str(r.get("recommendation_id") or "") for r in rows],
+            recommendation_ids=[str(r.get("recommendation_id") or "") for r in recs],
         )
         matured_eval_outcomes = sum(
             1 for r in eval_rows if r.get("outcome_success") is not None and not bool(r.get("outcome_proxy"))
@@ -1803,7 +1880,9 @@ def run_recommendation_eval(
         summary = {
             "mode": eval_mode,
             "total": total,
+            "pool_fetched_total": int(len(rows)),
             "confidence_model_version": resolved_model_version,
+            "offline_cohort_selection": offline_selection,
             "time_split": {
                 **split_integrity,
                 "enforced": bool(enforce_time_split),

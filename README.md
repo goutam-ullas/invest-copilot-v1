@@ -3,6 +3,7 @@
 Multi-tenant, evidence-first buy-side research factory for individual investors.
 
 ## Documentation
+- Goals and workplan: `GOALS_WORKPLAN.md`
 - User guide: `USER_GUIDE.md`
 - Ops guide: `OPS_GUIDE.md`
 - Eval progression runbook: `EVAL_PROGRESSION_RUNBOOK.md`

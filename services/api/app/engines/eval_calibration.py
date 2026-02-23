@@ -684,6 +684,8 @@ def run_calibration_eval(
     symbol_embargo_days: int = 14,
     require_symbol_disjoint_split: bool = False,
     confidence_model_version: str | None = None,
+    offline_pool_multiplier: int = 8,
+    offline_segment_balancing: bool = True,
 ) -> dict[str, Any]:
     require_table("evaluation_runs")
     require_table("evaluation_metrics")
@@ -695,6 +697,10 @@ def run_calibration_eval(
     if eval_mode not in _VALID_MODES:
         raise ValueError("mode must be one of: offline, shadow")
     eval_type = "calibration_shadow" if eval_mode == "shadow" else "calibration_offline"
+    offline_pool_multiplier_eff = max(1, int(offline_pool_multiplier))
+    pool_limit = max(20, int(max_rows))
+    if eval_mode == "offline":
+        pool_limit = max(pool_limit, pool_limit * offline_pool_multiplier_eff)
     windows = sorted({int(x) for x in (rolling_windows_days or [7, 30, 90]) if int(x) > 0})
     if not windows:
         windows = [7, 30, 90]
@@ -729,6 +735,7 @@ def run_calibration_eval(
                 "config_json": dumps_json(
                     {
                         "max_rows": int(max_rows),
+                        "pool_limit": int(pool_limit),
                         "mode": eval_mode,
                         "confidence_model_version": resolved_model_version,
                         "rolling_windows_days": windows,
@@ -747,6 +754,8 @@ def run_calibration_eval(
                         "drift_calibration_increase_limit": float(drift_calibration_increase_limit),
                         "symbol_embargo_days": int(symbol_embargo_days),
                         "require_symbol_disjoint_split": bool(require_symbol_disjoint_split),
+                        "offline_pool_multiplier": int(offline_pool_multiplier_eff),
+                        "offline_segment_balancing": bool(offline_segment_balancing),
                     }
                 ),
                 "summary_json": dumps_json({}),
@@ -771,7 +780,7 @@ def run_calibration_eval(
                     LIMIT :lim
                     """
                 )
-                params: dict[str, Any] = {"region": reg, "lim": max(20, int(max_rows))}
+                params: dict[str, Any] = {"region": reg, "lim": int(pool_limit)}
                 for i, st in enumerate(status_filter):
                     params[f"status_{i}"] = st
                 if _column_exists(conn, "user_recommendations", "confidence_model_version") and resolved_model_version:
@@ -789,7 +798,7 @@ def run_calibration_eval(
                     FROM user_recommendations
                     WHERE region=:region
                 """
-                params = {"region": reg, "lim": max(20, int(max_rows))}
+                params = {"region": reg, "lim": int(pool_limit)}
                 if _column_exists(conn, "user_recommendations", "confidence_model_version") and resolved_model_version:
                     sql += "\n  AND COALESCE(NULLIF(TRIM(confidence_model_version), ''), 'legacy_v0') = :confidence_model_version"
                     params["confidence_model_version"] = resolved_model_version
@@ -813,6 +822,75 @@ def run_calibration_eval(
                 pol_rows = conn.execute(text(pol_sql), pol_params).mappings().all()
                 policy_by_user = {str(p.get("user_id") or ""): dict(p) for p in pol_rows}
 
+            fetched_rows = [dict(r) for r in rows]
+            now_dt = datetime.now(timezone.utc)
+            offline_selection: dict[str, Any] = {
+                "enabled": bool(eval_mode == "offline"),
+                "pool_limit": int(pool_limit),
+                "pool_fetched": int(len(fetched_rows)),
+                "segment_balancing": bool(offline_segment_balancing),
+                "matured_candidates": None,
+                "selected_rows": None,
+                "segment_counts_selected_top": [],
+            }
+            selected_rows = fetched_rows
+            if eval_mode == "offline":
+                matured_candidates: list[dict[str, Any]] = []
+                for rec in fetched_rows:
+                    created_at = _parse_ts(rec.get("created_at"))
+                    if created_at is None:
+                        continue
+                    user_id = str(rec.get("user_id") or "")
+                    pol = policy_by_user.get(user_id, {})
+                    try:
+                        horizon_years = int(pol.get("horizon_years")) if pol.get("horizon_years") is not None else None
+                    except Exception:
+                        horizon_years = None
+                    seg = _segment_key(pol.get("risk_profile"), horizon_years)
+                    horizon_days = _horizon_days(horizon_years)
+                    if now_dt < (created_at + timedelta(days=max(1, int(horizon_days)))):
+                        continue
+                    item = dict(rec)
+                    item["_eval_segment"] = seg
+                    matured_candidates.append(item)
+
+                balanced_rows: list[dict[str, Any]] = []
+                if bool(offline_segment_balancing):
+                    by_segment: dict[str, list[dict[str, Any]]] = defaultdict(list)
+                    for item in matured_candidates:
+                        by_segment[str(item.get("_eval_segment") or "unknown")].append(item)
+                    segment_order = sorted(by_segment.keys(), key=lambda s: (-len(by_segment[s]), s))
+                    seg_idx = {seg: 0 for seg in segment_order}
+                    while len(balanced_rows) < int(max_rows):
+                        progressed = False
+                        for seg in segment_order:
+                            i = int(seg_idx.get(seg) or 0)
+                            seg_rows = by_segment.get(seg, [])
+                            if i >= len(seg_rows):
+                                continue
+                            balanced_rows.append(seg_rows[i])
+                            seg_idx[seg] = i + 1
+                            progressed = True
+                            if len(balanced_rows) >= int(max_rows):
+                                break
+                        if not progressed:
+                            break
+                else:
+                    balanced_rows = matured_candidates[: max(0, int(max_rows))]
+
+                seg_counts: dict[str, int] = defaultdict(int)
+                for item in balanced_rows:
+                    seg_counts[str(item.get("_eval_segment") or "unknown")] += 1
+                seg_counts_top = sorted(seg_counts.items(), key=lambda kv: (-int(kv[1]), kv[0]))[:10]
+                selected_rows = balanced_rows
+                offline_selection["matured_candidates"] = int(len(matured_candidates))
+                offline_selection["selected_rows"] = int(len(balanced_rows))
+                offline_selection["segment_counts_selected_top"] = [
+                    {"segment": seg, "count": int(cnt)}
+                    for seg, cnt in seg_counts_top
+                ]
+
+            rows = selected_rows
             rec_tss = [_parse_ts(r.get("created_at")) for r in rows]
             rec_tss = [x for x in rec_tss if x is not None]
             price_by_symbol: dict[str, list[tuple[datetime, float]]] = defaultdict(list)
@@ -847,6 +925,8 @@ def run_calibration_eval(
                 "total": 0,
                 "calibration_error": None,
                 "confidence_model_version": resolved_model_version,
+                "offline_cohort_selection": offline_selection,
+                "message": "no_recommendations" if eval_mode != "offline" else "no_matured_recommendations",
             }
             with get_engine().begin() as conn:
                 conn.execute(
@@ -871,7 +951,7 @@ def run_calibration_eval(
         outcomes: list[dict[str, Any]] = []
         outcomes_real: list[dict[str, Any]] = []
         by_segment: dict[str, list[dict[str, Any]]] = defaultdict(list)
-        synth_specs = _target_segment_specs() if bool(synthesize_shadow_segments) else []
+        synth_specs = _target_segment_specs() if bool(synthesize_shadow_segments) and eval_mode == "shadow" else []
 
         for row in rows:
             symbol = str(row.get("symbol") or "").upper()
@@ -897,6 +977,8 @@ def run_calibration_eval(
                 proxy_outcome = True
             if now_dt < exit_target:
                 proxy_outcome = True
+            if eval_mode == "offline" and proxy_outcome:
+                continue
             if not entry or not exit_row:
                 continue
             entry_px = entry[1]
@@ -947,6 +1029,8 @@ def run_calibration_eval(
                         synth_proxy = True
                     if now_dt < exit_target_s:
                         synth_proxy = True
+                    if eval_mode == "offline" and synth_proxy:
+                        continue
                     if not exit_row_s:
                         continue
                     exit_px_s = exit_row_s[1]
@@ -1198,7 +1282,9 @@ def run_calibration_eval(
         summary = {
             "mode": eval_mode,
             "total": len(rows),
+            "pool_fetched_total": int(len(fetched_rows)),
             "confidence_model_version": resolved_model_version,
+            "offline_cohort_selection": offline_selection,
             "time_split": {
                 **split_integrity,
                 "enforced": bool(enforce_time_split),

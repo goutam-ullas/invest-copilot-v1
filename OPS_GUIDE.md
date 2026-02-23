@@ -2,6 +2,8 @@
 
 This guide is for operators running Onyx in production.
 
+Primary planning tracker: `GOALS_WORKPLAN.md`
+
 ## 1. Runtime Topology
 - Web: `apps/web` (Vercel).
 - API: `services/api` (Fly app `api-morning-silence-6501`).
