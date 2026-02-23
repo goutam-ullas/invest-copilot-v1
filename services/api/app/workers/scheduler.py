@@ -1,4 +1,5 @@
 import logging
+import os
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
 
@@ -14,6 +15,7 @@ from .durable_jobs import queue
 
 log = logging.getLogger(__name__)
 _scheduler: BackgroundScheduler | None = None
+_DEFAULT_EVAL_MODEL_VERSION = str(os.getenv("EVAL_CONFIDENCE_MODEL_VERSION", "deterministic_action_v1") or "").strip() or "deterministic_action_v1"
 
 
 def job_screener():
@@ -65,8 +67,13 @@ def job_production_validation():
 def job_eval_shadow_recommendation():
     state = queue.submit(
         job_name="eval.recommendation.backtest",
-        payload={"region": "us", "max_rows": 3000, "mode": "shadow"},
-        fn=lambda: run_recommendation_eval(region="us", max_rows=3000, mode="shadow"),
+        payload={"region": "us", "max_rows": 3000, "mode": "shadow", "confidence_model_version": _DEFAULT_EVAL_MODEL_VERSION},
+        fn=lambda: run_recommendation_eval(
+            region="us",
+            max_rows=3000,
+            mode="shadow",
+            confidence_model_version=_DEFAULT_EVAL_MODEL_VERSION,
+        ),
         max_attempts=1,
     )
     return {"ok": True, "queued": True, "run_id": state.run_id, "status": state.status}
@@ -75,8 +82,13 @@ def job_eval_shadow_recommendation():
 def job_eval_shadow_calibration():
     state = queue.submit(
         job_name="eval.calibration.run",
-        payload={"region": "us", "max_rows": 3000, "mode": "shadow"},
-        fn=lambda: run_calibration_eval(region="us", max_rows=3000, mode="shadow"),
+        payload={"region": "us", "max_rows": 3000, "mode": "shadow", "confidence_model_version": _DEFAULT_EVAL_MODEL_VERSION},
+        fn=lambda: run_calibration_eval(
+            region="us",
+            max_rows=3000,
+            mode="shadow",
+            confidence_model_version=_DEFAULT_EVAL_MODEL_VERSION,
+        ),
         max_attempts=1,
     )
     return {"ok": True, "queued": True, "run_id": state.run_id, "status": state.status}

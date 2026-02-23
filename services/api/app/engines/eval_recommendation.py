@@ -29,6 +29,9 @@ _DRIFT_NOISE_FLOOR = 0.01
 _EVAL_SCHEMA_VERSION = "2026-02-22-eval-v4"
 _FEATURE_MODEL_VERSION = "deterministic_action_v1"
 _ACTION_CALIBRATION_MIN_SAMPLES = 40
+_DEFAULT_EVAL_CONFIDENCE_MODEL_VERSION = (
+    str(os.getenv("EVAL_CONFIDENCE_MODEL_VERSION", _FEATURE_MODEL_VERSION) or "").strip() or _FEATURE_MODEL_VERSION
+)
 
 
 def _parse_ts(value: Any) -> datetime | None:
@@ -73,10 +76,48 @@ def _resolve_confidence_model_version(
     requested: str | None,
 ) -> str | None:
     requested_norm = str(requested or "").strip() or None
-    if not _column_exists(conn, "user_recommendations", "confidence_model_version"):
-        return requested_norm
     if requested_norm:
         return requested_norm
+    if not _column_exists(conn, "user_recommendations", "confidence_model_version"):
+        return _DEFAULT_EVAL_CONFIDENCE_MODEL_VERSION
+
+    default_model = str(_DEFAULT_EVAL_CONFIDENCE_MODEL_VERSION or "").strip() or None
+    if default_model:
+        has_default = conn.execute(
+            text(
+                """
+                SELECT 1
+                FROM user_recommendations
+                WHERE region=:region
+                  AND COALESCE(NULLIF(TRIM(confidence_model_version), ''), 'legacy_v0') = :model_version
+                LIMIT 1
+                """
+            ),
+            {"region": region, "model_version": default_model},
+        ).first()
+        if has_default:
+            return default_model
+
+    # Fallback to the latest non-legacy model if available.
+    row_non_legacy = conn.execute(
+        text(
+            """
+            SELECT COALESCE(NULLIF(TRIM(confidence_model_version), ''), 'legacy_v0') AS model_version
+            FROM user_recommendations
+            WHERE region=:region
+              AND COALESCE(NULLIF(TRIM(confidence_model_version), ''), 'legacy_v0') <> 'legacy_v0'
+            ORDER BY created_at DESC
+            LIMIT 1
+            """
+        ),
+        {"region": region},
+    ).first()
+    if row_non_legacy:
+        value = str(row_non_legacy[0] or "").strip()
+        if value:
+            return value
+
+    # Last resort: latest row for backward compatibility.
     row = conn.execute(
         text(
             """
