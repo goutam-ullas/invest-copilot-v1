@@ -46,6 +46,7 @@ def _payload_handlers() -> dict[str, Callable[[dict[str, Any]], Any]]:
     from ..engines.rebalance_worker import plan_rebalance
     from ..engines.eval_recommendation import run_recommendation_eval
     from ..engines.eval_calibration import run_calibration_eval
+    from ..engines.eval_outcomes_pit import run_outcomes_pit_materialization
     from ..engines.phase1_sources import run_phase1_sources_refresh
     from ..engines.production_validation import run_production_validation
 
@@ -381,6 +382,7 @@ def _payload_handlers() -> dict[str, Callable[[dict[str, Any]], Any]]:
             min_alpha_vs_hold=float(payload.get("min_alpha_vs_hold") or 0.0),
             min_alpha_vs_benchmark=float(payload.get("min_alpha_vs_benchmark") or 0.0),
             confidence_model_version=payload.get("confidence_model_version"),
+            strict_offline_active_segment_requirement=bool(payload.get("strict_offline_active_segment_requirement", True)),
         )
 
     def _eval_calibration(payload: dict[str, Any]) -> Any:
@@ -405,6 +407,15 @@ def _payload_handlers() -> dict[str, Callable[[dict[str, Any]], Any]]:
             symbol_embargo_days=_to_int(payload.get("symbol_embargo_days"), 14),
             require_symbol_disjoint_split=bool(payload.get("require_symbol_disjoint_split", False)),
             confidence_model_version=payload.get("confidence_model_version"),
+            strict_offline_active_segment_requirement=bool(payload.get("strict_offline_active_segment_requirement", True)),
+        )
+
+    def _eval_outcomes_materialize(payload: dict[str, Any]) -> Any:
+        return run_outcomes_pit_materialization(
+            region=payload.get("region"),
+            max_rows=_to_int(payload.get("max_rows"), 50000),
+            lookback_days=_to_int(payload.get("lookback_days"), 730),
+            mature_only=bool(payload.get("mature_only", False)),
         )
 
     def _phase1_sources(payload: dict[str, Any]) -> Any:
@@ -452,6 +463,7 @@ def _payload_handlers() -> dict[str, Callable[[dict[str, Any]], Any]]:
         "user.rebalance.plan": _user_rebalance_plan,
         "eval.recommendation.backtest": _eval_recommendation,
         "eval.calibration.run": _eval_calibration,
+        "eval.outcomes.materialize": _eval_outcomes_materialize,
         "phase1.sources.refresh": _phase1_sources,
         "validation.production.run": _production_validation,
     }

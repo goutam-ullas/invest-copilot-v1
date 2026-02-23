@@ -82,9 +82,9 @@ Use this section as the day-to-day checklist.
 1. [ ] Expand mature offline cohort breadth beyond one dominant segment (risk/horizon diversification).
 
 ### Next Up
-1. [ ] Implement persistent point-in-time outcomes table/materialization worker (beyond in-engine filtering).
-2. [ ] Add hard minimum active-segment requirement in offline mode (no effective fallback to 1 when diversity target is higher).
-3. [ ] Implement calibration-v2 retraining over the new offline cohort and compare against baseline.
+1. [ ] Increase active offline segments to >= 3 with >= 40 matured outcomes each through targeted backfills.
+2. [ ] Tune hard-vs-soft gate split using PIT cohort diagnostics (without relaxing thresholds).
+3. [ ] Add leakage integrity checks to fail fast on any time-traveled label joins.
 
 ### Done
 1. [x] Eval model default pinned to `deterministic_action_v1`.
@@ -93,6 +93,9 @@ Use this section as the day-to-day checklist.
 4. [x] Offline eval cohort now uses matured-only candidate selection with configurable larger pool fetch.
 5. [x] Offline eval cohort now applies segment-balanced sampling before scoring.
 6. [x] Offline eval proxy/synthetic fallback disabled (shadow-only), to keep offline labels strict.
+7. [x] Added persistent PIT outcomes schema + materialization engine and wired API/scheduler/worker hooks.
+8. [x] Offline eval engines now consume PIT outcomes when available and enforce strict active-segment requirement (no fallback-to-1 behavior).
+9. [x] Added baseline-vs-current comparison block to recommendation and calibration eval summaries.
 
 ## 7. Decision Log
 | Date (UTC) | Decision | Why | Owner |
@@ -108,3 +111,4 @@ Add one entry each time this plan changes.
 | 2026-02-23 | Initial running goals/workplan created | Shared source of truth for execution and readiness |
 | 2026-02-23 | Implemented matured-only + segment-balanced offline cohort selection in eval engines | Improves offline label integrity and reduces recent-recency bias in backtests |
 | 2026-02-23 | Deployed cohort-selection changes and re-ran offline evals (recommendation + calibration passed) | Priority-2 eval exit criteria reached on current data, with remaining concentration risk flagged |
+| 2026-02-23 | Added PIT outcomes materialization and integrated PIT-first offline labels + strict segment gating + baseline comparison | Tightens time integrity, removes silent segment fallback, and makes regressions visible run-over-run |

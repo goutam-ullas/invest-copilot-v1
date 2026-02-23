@@ -11,6 +11,7 @@ from ..engines.phase1_sources import run_phase1_sources_refresh
 from ..engines.production_validation import run_production_validation
 from ..engines.eval_recommendation import run_recommendation_eval
 from ..engines.eval_calibration import run_calibration_eval
+from ..engines.eval_outcomes_pit import run_outcomes_pit_materialization
 from .durable_jobs import queue
 
 log = logging.getLogger(__name__)
@@ -73,6 +74,21 @@ def job_eval_shadow_recommendation():
             max_rows=3000,
             mode="shadow",
             confidence_model_version=_DEFAULT_EVAL_MODEL_VERSION,
+        ),
+        max_attempts=1,
+    )
+    return {"ok": True, "queued": True, "run_id": state.run_id, "status": state.status}
+
+
+def job_eval_outcomes_materialize():
+    state = queue.submit(
+        job_name="eval.outcomes.materialize",
+        payload={"region": "us", "max_rows": 50000, "lookback_days": 730, "mature_only": False},
+        fn=lambda: run_outcomes_pit_materialization(
+            region="us",
+            max_rows=50000,
+            lookback_days=730,
+            mature_only=False,
         ),
         max_attempts=1,
     )
@@ -160,6 +176,15 @@ def start_scheduler():
     )
 
     # Shadow evals run on live data but do not change user-facing recommendations.
+    sched.add_job(
+        job_eval_outcomes_materialize,
+        CronTrigger(hour=2, minute=5),
+        id="eval_outcomes_materialize",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+
     sched.add_job(
         job_eval_shadow_recommendation,
         CronTrigger(hour=2, minute=15),

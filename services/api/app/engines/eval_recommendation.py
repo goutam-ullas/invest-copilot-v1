@@ -14,6 +14,7 @@ from sqlalchemy import text
 
 from ..db import get_engine
 from ..migrations import has_table, require_table
+from .eval_outcomes_pit import fetch_pit_outcomes
 from .research_factory_store import dumps_json, json_bind, loads_json, now_iso, safe_float, ts_bind
 
 _VALID_MODES = {"offline", "shadow"}
@@ -595,6 +596,76 @@ def _history_stability(
     }
 
 
+def _baseline_eval_comparison(
+    *,
+    eval_type: str,
+    region: str,
+    current_eval_id: str,
+    current_overall: dict[str, Any],
+    current_exit: dict[str, Any],
+) -> dict[str, Any]:
+    with get_engine().connect() as conn:
+        row = conn.execute(
+            text(
+                """
+                SELECT eval_id, summary_json, created_at
+                FROM evaluation_runs
+                WHERE eval_type=:eval_type
+                  AND region=:region
+                  AND status='complete'
+                  AND eval_id<>:current_eval_id
+                ORDER BY created_at DESC
+                LIMIT 1
+                """
+            ),
+            {"eval_type": eval_type, "region": region, "current_eval_id": current_eval_id},
+        ).mappings().first()
+    if not row:
+        return {"available": False, "reason": "no_previous_completed_run"}
+
+    prev_summary = loads_json(row.get("summary_json"), default={})
+    prev_overall = prev_summary.get("overall") if isinstance(prev_summary, dict) else {}
+    prev_exit = prev_summary.get("exit_criteria") if isinstance(prev_summary, dict) else {}
+    if not isinstance(prev_overall, dict):
+        prev_overall = {}
+    if not isinstance(prev_exit, dict):
+        prev_exit = {}
+
+    def _delta(cur: Any, prev: Any) -> float | None:
+        cur_f = safe_float(cur)
+        prev_f = safe_float(prev)
+        if cur_f is None or prev_f is None:
+            return None
+        return round(float(cur_f - prev_f), 6)
+
+    current_passed = bool(current_exit.get("passed")) if current_exit else None
+    previous_passed = bool(prev_exit.get("passed")) if prev_exit else None
+    hit_delta = _delta(current_overall.get("hit_rate"), prev_overall.get("hit_rate"))
+    cal_delta = _delta(current_overall.get("calibration_error"), prev_overall.get("calibration_error"))
+    gate_delta = _delta(current_overall.get("gate_pass_rate"), prev_overall.get("gate_pass_rate"))
+    outcome_delta = _delta(current_overall.get("outcome_count"), prev_overall.get("outcome_count"))
+
+    return {
+        "available": True,
+        "previous_eval_id": str(row.get("eval_id") or ""),
+        "previous_created_at": str(row.get("created_at") or ""),
+        "previous_passed": previous_passed,
+        "current_passed": current_passed,
+        "deltas": {
+            "hit_rate": hit_delta,
+            "calibration_error": cal_delta,
+            "gate_pass_rate": gate_delta,
+            "outcome_count": outcome_delta,
+        },
+        "directional": {
+            "hit_rate_improved": (hit_delta is not None and hit_delta > 0.0),
+            "calibration_error_improved": (cal_delta is not None and cal_delta < 0.0),
+            "gate_pass_rate_improved": (gate_delta is not None and gate_delta > 0.0),
+            "outcome_count_improved": (outcome_delta is not None and outcome_delta > 0.0),
+        },
+    }
+
+
 def _send_eval_alert(*, text_message: str) -> None:
     webhook = (os.getenv("EVAL_ALERTS_SLACK_WEBHOOK_URL") or os.getenv("SLACK_WEBHOOK_URL") or "").strip()
     if not webhook:
@@ -1029,6 +1100,7 @@ def run_recommendation_eval(
     confidence_model_version: str | None = None,
     offline_pool_multiplier: int = 8,
     offline_segment_balancing: bool = True,
+    strict_offline_active_segment_requirement: bool = True,
 ) -> dict[str, Any]:
     require_table("evaluation_runs")
     require_table("evaluation_metrics")
@@ -1110,6 +1182,7 @@ def run_recommendation_eval(
                             "min_alpha_vs_benchmark": float(min_alpha_vs_benchmark),
                             "offline_pool_multiplier": int(offline_pool_multiplier_eff),
                             "offline_segment_balancing": bool(offline_segment_balancing),
+                            "strict_offline_active_segment_requirement": bool(strict_offline_active_segment_requirement),
                         },
                     }
                 ),
@@ -1178,6 +1251,21 @@ def run_recommendation_eval(
                 policy_by_user = {str(p.get("user_id") or ""): dict(p) for p in pol_rows}
 
             fetched_rows = [dict(r) for r in rows]
+            rec_ids_fetched = [
+                str(r.get("recommendation_id") or "").strip()
+                for r in fetched_rows
+                if str(r.get("recommendation_id") or "").strip()
+            ]
+            pit_available = bool(has_table("evaluation_outcomes_pit"))
+            pit_outcomes_by_rec: dict[str, dict[str, Any]] = {}
+            if pit_available and rec_ids_fetched:
+                pit_outcomes_by_rec = fetch_pit_outcomes(
+                    conn=conn,
+                    region=reg,
+                    recommendation_ids=rec_ids_fetched,
+                    matured_only=bool(eval_mode == "offline"),
+                )
+            pit_enforced = bool(pit_available and pit_outcomes_by_rec)
             now_dt = datetime.now(timezone.utc)
             offline_selection: dict[str, Any] = {
                 "enabled": bool(eval_mode == "offline"),
@@ -1187,11 +1275,24 @@ def run_recommendation_eval(
                 "matured_candidates": None,
                 "selected_rows": None,
                 "segment_counts_selected_top": [],
+                "pit_enabled": bool(pit_available),
+                "pit_matches": int(len(pit_outcomes_by_rec)),
+                "pit_enforced": bool(pit_enforced),
             }
             recs = fetched_rows
             if eval_mode == "offline":
                 matured_candidates: list[dict[str, Any]] = []
                 for rec in fetched_rows:
+                    rec_id = str(rec.get("recommendation_id") or "").strip()
+                    pit_row = pit_outcomes_by_rec.get(rec_id) if rec_id else None
+                    if pit_enforced:
+                        if pit_row is None:
+                            continue
+                        item = dict(rec)
+                        item["_pit_outcome"] = pit_row
+                        item["_eval_segment"] = str(pit_row.get("segment") or "").strip() or "unknown"
+                        matured_candidates.append(item)
+                        continue
                     created_at = _parse_ts(rec.get("created_at"))
                     if created_at is None:
                         continue
@@ -1207,6 +1308,8 @@ def run_recommendation_eval(
                     if now_dt < (created_at + timedelta(days=max(1, int(horizon_days)))):
                         continue
                     item = dict(rec)
+                    if pit_row is not None:
+                        item["_pit_outcome"] = pit_row
                     item["_eval_segment"] = _segment_key(risk_profile, hz_years)
                     matured_candidates.append(item)
 
@@ -1324,6 +1427,14 @@ def run_recommendation_eval(
             if not symbol or created_at is None:
                 continue
             rec = dict(r)
+            recommendation_id = str(rec.get("recommendation_id") or "").strip()
+            pit_outcome = None
+            if recommendation_id:
+                pit_outcome = rec.get("_pit_outcome")
+                if not isinstance(pit_outcome, dict):
+                    pit_outcome = pit_outcomes_by_rec.get(recommendation_id)
+            if eval_mode == "offline" and pit_enforced and not isinstance(pit_outcome, dict):
+                continue
             user_id = str(rec.get("user_id") or "")
             policy = policy_by_user.get(user_id, {})
             risk_profile = str(policy.get("risk_profile") or "").strip().lower() or "unknown"
@@ -1335,27 +1446,49 @@ def run_recommendation_eval(
 
             horizon_days = _horizon_days(hz_years)
             series = price_by_symbol.get(symbol) or []
-            snapshot = _compute_outcome_snapshot(
-                series=series,
-                created_at=created_at,
-                action=action,
-                horizon_days=horizon_days,
-                now_dt=now_dt,
-                hold_band=hold_band,
-                require_matured=True,
-            )
+            if isinstance(pit_outcome, dict):
+                horizon_days = int(safe_float(pit_outcome.get("horizon_days"), horizon_days) or horizon_days)
+                snapshot = {
+                    "realized_return": safe_float(pit_outcome.get("realized_return")),
+                    "buy_drawdown": None,
+                    "sell_regret": None,
+                    "outcome_success": (
+                        bool(pit_outcome.get("outcome_success"))
+                        if pit_outcome.get("outcome_success") is not None
+                        else None
+                    ),
+                    "entry_ts": pit_outcome.get("entry_ts"),
+                    "exit_ts": pit_outcome.get("exit_ts"),
+                    "entry_px": safe_float(pit_outcome.get("entry_px")),
+                    "exit_px": safe_float(pit_outcome.get("exit_px")),
+                    "outcome_proxy": bool(pit_outcome.get("outcome_proxy")),
+                }
+            else:
+                snapshot = _compute_outcome_snapshot(
+                    series=series,
+                    created_at=created_at,
+                    action=action,
+                    horizon_days=horizon_days,
+                    now_dt=now_dt,
+                    hold_band=hold_band,
+                    require_matured=True,
+                )
+                snapshot["outcome_proxy"] = False
 
             dq = safe_float(rec.get("data_quality_score"), 50.0) or 50.0
             fr = safe_float(rec.get("freshness_score"), 50.0) or 50.0
             q_bucket = "high_quality" if dq >= 70 and fr >= 70 else ("medium_quality" if dq >= 50 else "low_quality")
             conf = _clamp_conf(rec.get("confidence"))
-            seg = _segment_key(risk_profile, hz_years)
+            seg = str((pit_outcome or {}).get("segment") or "").strip() if isinstance(pit_outcome, dict) else ""
+            if not seg:
+                seg = _segment_key(risk_profile, hz_years)
             rec["segment"] = seg
             rec["horizon_days"] = horizon_days
             rec["realized_return"] = snapshot.get("realized_return")
             rec["buy_drawdown"] = snapshot.get("buy_drawdown")
             rec["sell_regret"] = snapshot.get("sell_regret")
             rec["outcome_success"] = snapshot.get("outcome_success")
+            rec["outcome_proxy"] = bool(snapshot.get("outcome_proxy"))
             rec["is_synthetic_segment"] = False
             rec["confidence_raw"] = conf
             rec["entry_price"] = safe_float(snapshot.get("entry_px"))
@@ -1424,7 +1557,8 @@ def run_recommendation_eval(
         # In shadow mode, prefer matured outcomes but allow proxy fallback to keep
         # monitoring continuity when fresh labels are sparse.
         for rec in enriched_rows:
-            rec["outcome_proxy"] = False
+            if rec.get("outcome_proxy") is None:
+                rec["outcome_proxy"] = False
         matured_real_count = sum(
             1
             for rec in enriched_rows
@@ -1798,7 +1932,10 @@ def run_recommendation_eval(
         active_segments = [k for k, v in segment_summary.items() if str(v.get("gate_sample_status") or "") == "active"]
         real_segments_with_data = [k for k, v in segment_summary.items() if int(v.get("real_count") or 0) > 0]
         real_segments_eligible = [k for k, v in segment_summary.items() if int(v.get("outcome_count_real") or 0) >= int(min_segment_outcomes)]
-        required_active_segments_effective = min(int(min_active_segments), max(1, len(real_segments_eligible))) if real_segments_eligible else 0
+        if eval_mode == "offline" and bool(strict_offline_active_segment_requirement):
+            required_active_segments_effective = int(min_active_segments)
+        else:
+            required_active_segments_effective = min(int(min_active_segments), max(1, len(real_segments_eligible))) if real_segments_eligible else 0
         segment_gate_ok = (
             (len(active_segments) >= int(required_active_segments_effective) and all(active_segment_checks))
             if int(required_active_segments_effective) > 0
@@ -1831,6 +1968,7 @@ def run_recommendation_eval(
             "require_symbol_disjoint_split": bool(require_symbol_disjoint_split),
             "min_alpha_vs_hold": float(min_alpha_vs_hold),
             "min_alpha_vs_benchmark": float(min_alpha_vs_benchmark),
+            "strict_offline_active_segment_requirement": bool(strict_offline_active_segment_requirement),
         }
         split_payload = {
             "train_window_days": int(train_window_days),
@@ -1944,6 +2082,7 @@ def run_recommendation_eval(
                 "active_count": len(active_segments),
                 "required_active_segments": int(min_active_segments),
                 "required_active_segments_effective": int(required_active_segments_effective),
+                "strict_offline_active_segment_requirement": bool(strict_offline_active_segment_requirement),
                 "real_segments_with_data": real_segments_with_data,
                 "real_segments_eligible": real_segments_eligible,
                 "all_active_segments_passed": bool(all(active_segment_checks)) if active_segment_checks else False,
@@ -1970,6 +2109,13 @@ def run_recommendation_eval(
                 "drift_ok": bool(drift_ok),
             },
         }
+        summary["baseline_comparison"] = _baseline_eval_comparison(
+            eval_type=eval_type,
+            region=reg,
+            current_eval_id=eval_id,
+            current_overall=(summary.get("overall") if isinstance(summary.get("overall"), dict) else {}),
+            current_exit=(summary.get("exit_criteria") if isinstance(summary.get("exit_criteria"), dict) else {}),
+        )
 
         if not drift_ok:
             drift_payload = stability.get("drift") if isinstance(stability.get("drift"), dict) else {}
