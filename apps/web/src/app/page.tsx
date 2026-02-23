@@ -36,6 +36,8 @@ import {
   docLoaderLatestMeta,
   docLoaderCoverage,
   portfolioMetrics,
+  portfolioPositions,
+  portfolioImportCsv,
 } from "@/lib/client";
 import { supabase } from "@/lib/supabase";
 
@@ -56,6 +58,7 @@ import type {
   DocLoaderLatestMeta,
   DocCoverageResponse,
   PortfolioMetricsResponse,
+  PortfolioPositionRow,
 } from "@/lib/types";
 
 type AnalystView = "POSITIVE" | "NEUTRAL" | "NEGATIVE" | "BUY" | "SELL" | "BULLISH" | "BEARISH";
@@ -92,6 +95,12 @@ function fmtTs(ts?: string | null) {
   } catch {
     return ts;
   }
+}
+
+function safeCsvCell(v: unknown) {
+  const raw = String(v ?? "");
+  if (/[",\n]/.test(raw)) return `"${raw.replace(/"/g, '""')}"`;
+  return raw;
 }
 
 function prettyModeLabel(mode?: string | null) {
@@ -602,8 +611,7 @@ function StatusRadio(props: { tone: "ready" | "missing" | "warning"; label: stri
   );
 }
 
-type RightTab = "analyst" | "coverage" | "screener";
-type UseCaseTab = "goal" | "ideas" | "advanced";
+type UseCaseTab = "portfolio" | "ideas";
 type CopilotMessage = {
   role: "user" | "assistant";
   text: string;
@@ -712,23 +720,32 @@ export default function Page() {
   const [p, setP] = useState<PortfolioMetricsResponse | null>(null);
   const [pErr, setPErr] = useState<string | null>(null);
   const [pLoading, setPLoading] = useState(false);
+  const [portfolioRows, setPortfolioRows] = useState<PortfolioPositionRow[]>([]);
+  const [portfolioRowsLoading, setPortfolioRowsLoading] = useState(false);
+  const [portfolioRowsErr, setPortfolioRowsErr] = useState<string | null>(null);
+  const [portfolioAccountId, setPortfolioAccountId] = useState("MAIN");
+  const [portfolioWindow, setPortfolioWindow] = useState<PortfolioMetricsResponse["window"]>("year");
+  const [portfolioFocus, setPortfolioFocus] = useState<"allocation" | "gainers" | "losers" | "risk">("allocation");
+  const [portfolioTopN, setPortfolioTopN] = useState(8);
+  const [portfolioExplainMode, setPortfolioExplainMode] = useState<"simple" | "advanced">("simple");
+  const [portfolioUploadBusy, setPortfolioUploadBusy] = useState(false);
+  const [portfolioUploadMsg, setPortfolioUploadMsg] = useState<string | null>(null);
+  const [portfolioDownloadErr, setPortfolioDownloadErr] = useState<string | null>(null);
 
   // Tabs
-  const [tab, setTab] = useState<RightTab>("analyst");
   const [workspaceRegion, setWorkspaceRegion] = useState("us");
   const [regionTouched, setRegionTouched] = useState(false);
   const [leftRailWidth, setLeftRailWidth] = useState(DEFAULT_LEFT_RAIL);
   const [isResizingPanels, setIsResizingPanels] = useState(false);
   const studioGridRef = useRef<HTMLDivElement | null>(null);
+  const portfolioFileInputRef = useRef<HTMLInputElement | null>(null);
   const [quickLookup, setQuickLookup] = useState("");
   const [quickLookupErr, setQuickLookupErr] = useState<string | null>(null);
   const [quickLookupBusy, setQuickLookupBusy] = useState(false);
   const [authReady, setAuthReady] = useState(false);
   const [authUserEmail, setAuthUserEmail] = useState<string | null>(null);
   const [showAdvancedUi, setShowAdvancedUi] = useState(false);
-  const [useCaseTab, setUseCaseTab] = useState<UseCaseTab>("goal");
-  const onboardingSectionRef = useRef<HTMLElement | null>(null);
-  const recommendationsSectionRef = useRef<HTMLElement | null>(null);
+  const [useCaseTab, setUseCaseTab] = useState<UseCaseTab>("portfolio");
   const analystSessionStorageKey = useMemo(
     () => `${ANALYST_AGENT_SESSION_KEY}:${authUserEmail || "anon"}`,
     [ANALYST_AGENT_SESSION_KEY, authUserEmail]
@@ -1089,11 +1106,14 @@ export default function Page() {
     }
   }
 
-  async function refreshPortfolio(window: PortfolioMetricsResponse["window"] = "year") {
+  async function refreshPortfolio(
+    window: PortfolioMetricsResponse["window"] = "year",
+    accountId: string | null = null
+  ) {
     setPLoading(true);
     setPErr(null);
     try {
-      const pm = await portfolioMetrics(window);
+      const pm = await portfolioMetrics(window, accountId || portfolioAccountId);
       setP(pm);
     } catch (e: any) {
       setP(null);
@@ -1101,6 +1121,93 @@ export default function Page() {
     } finally {
       setPLoading(false);
     }
+  }
+
+  async function refreshPortfolioPositions(accountId: string | null = null) {
+    setPortfolioRowsLoading(true);
+    setPortfolioRowsErr(null);
+    try {
+      const data = await portfolioPositions(accountId || portfolioAccountId);
+      setPortfolioRows(Array.isArray(data.positions) ? data.positions : []);
+      setPortfolioDownloadErr(null);
+    } catch (e: any) {
+      setPortfolioRows([]);
+      setPortfolioRowsErr(e?.message || "Failed to load portfolio positions");
+    } finally {
+      setPortfolioRowsLoading(false);
+    }
+  }
+
+  async function refreshPortfolioData(
+    window: PortfolioMetricsResponse["window"] = portfolioWindow,
+    accountId: string | null = null
+  ) {
+    const acct = accountId || portfolioAccountId;
+    await Promise.all([refreshPortfolio(window, acct), refreshPortfolioPositions(acct)]);
+  }
+
+  async function uploadPortfolioFile(file: File) {
+    setPortfolioUploadBusy(true);
+    setPortfolioUploadMsg(null);
+    setPortfolioRowsErr(null);
+    setPErr(null);
+    try {
+      const resp = await portfolioImportCsv(file, portfolioAccountId);
+      if (!resp?.ok) {
+        throw new Error(resp?.error || "Portfolio import failed");
+      }
+      const rows = Number(resp?.rows_upserted ?? 0);
+      setPortfolioUploadMsg(rows > 0 ? `Imported ${rows} holdings from ${file.name}.` : `Imported ${file.name}.`);
+      await refreshPortfolioData(portfolioWindow, portfolioAccountId);
+    } catch (e: any) {
+      setPortfolioUploadMsg(null);
+      setPortfolioRowsErr(e?.message || "Portfolio import failed");
+    } finally {
+      setPortfolioUploadBusy(false);
+    }
+  }
+
+  function downloadPortfolioTemplate() {
+    const sample = [
+      "symbol,qty,avg_cost,mkt_price,mkt_value,currency",
+      "AAPL,12,180,193.5,2322,USD",
+      "MSFT,6,340,403.1,2418.6,USD",
+      "NVDA,5,780,860.2,4301,USD",
+    ].join("\n");
+    const blob = new Blob([sample], { type: "text/csv;charset=utf-8" });
+    const href = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = href;
+    a.download = "portfolio_template.csv";
+    a.click();
+    URL.revokeObjectURL(href);
+  }
+
+  function downloadCurrentPortfolioCsv() {
+    if (!portfolioRows.length) {
+      setPortfolioDownloadErr("No portfolio rows available to download yet.");
+      return;
+    }
+    const header = ["symbol", "qty", "avg_cost", "mkt_price", "mkt_value", "currency"];
+    const lines = portfolioRows.map((row) =>
+      [
+        safeCsvCell(row.symbol),
+        safeCsvCell(row.qty),
+        safeCsvCell(row.avg_cost),
+        safeCsvCell(row.mkt_price),
+        safeCsvCell(row.mkt_value),
+        safeCsvCell(row.currency || "USD"),
+      ].join(",")
+    );
+    const content = [header.join(","), ...lines].join("\n");
+    const blob = new Blob([content], { type: "text/csv;charset=utf-8" });
+    const href = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = href;
+    a.download = `portfolio_${(portfolioAccountId || "main").toLowerCase()}.csv`;
+    a.click();
+    URL.revokeObjectURL(href);
+    setPortfolioDownloadErr(null);
   }
 
   useEffect(() => {
@@ -1272,7 +1379,7 @@ export default function Page() {
 
     refreshDocMeta();
     refreshCoverage(50, workspaceRegion);
-    refreshPortfolio("year");
+    refreshPortfolioData("year", portfolioAccountId);
   }, [authReady, authUserEmail]);
 
   useEffect(() => {
@@ -1457,19 +1564,6 @@ export default function Page() {
             : ideasAgeHours != null && ideasAgeHours > 48
               ? `Ideas are stale (${fmtTs(new Date(latestRecTs).toISOString())})`
               : `Fresh as of ${fmtTs(new Date(latestRecTs).toISOString())}`;
-
-  function TabButton({ id, label }: { id: RightTab; label: string }) {
-    const active = tab === id;
-    return (
-      <button
-        className={`btn tabButton ${active ? "btnPrimary" : ""}`}
-        onClick={() => setTab(id)}
-        style={{ whiteSpace: "nowrap" }}
-      >
-        {label}
-      </button>
-    );
-  }
 
   function weightInput(label: string, key: keyof ScreenerConfig, value: number | undefined) {
     return (
@@ -1700,6 +1794,82 @@ export default function Page() {
     return false;
   }
 
+  async function applyPortfolioViewFromPrompt(prompt: string) {
+    const p = String(prompt || "").trim().toLowerCase();
+    if (!p) return false;
+    const portfolioCues = [
+      "portfolio",
+      "holdings",
+      "allocation",
+      "weight",
+      "performance",
+      "return",
+      "gainers",
+      "losers",
+      "risk",
+      "concentration",
+      "drawdown",
+    ];
+    if (!portfolioCues.some((cue) => p.includes(cue))) return false;
+
+    let nextFocus = portfolioFocus;
+    if (p.includes("loser") || p.includes("worst performer") || p.includes("down the most")) nextFocus = "losers";
+    else if (p.includes("gainer") || p.includes("winner") || p.includes("up the most")) nextFocus = "gainers";
+    else if (p.includes("risk") || p.includes("concentration")) nextFocus = "risk";
+    else if (p.includes("allocation") || p.includes("weight")) nextFocus = "allocation";
+
+    let nextWindow: PortfolioMetricsResponse["window"] = portfolioWindow;
+    if (p.includes("3 year") || p.includes("3y")) nextWindow = "3y";
+    else if (p.includes("5 year") || p.includes("5y")) nextWindow = "5y";
+    else if (p.includes("all time") || p.includes("since inception") || p.includes("all")) nextWindow = "all";
+    else if (p.includes("month") || p.includes("30 day")) nextWindow = "month";
+    else if (p.includes("year") || p.includes("12 month")) nextWindow = "year";
+
+    const topMatch = p.match(/\btop\s+(\d{1,2})\b/);
+    const nextTop = topMatch ? Math.max(3, Math.min(20, Number(topMatch[1]) || portfolioTopN)) : portfolioTopN;
+
+    let nextExplain = portfolioExplainMode;
+    if (p.includes("plain english") || p.includes("simple words") || p.includes("easy to understand")) {
+      nextExplain = "simple";
+    } else if (p.includes("technical") || p.includes("detailed") || p.includes("more metrics")) {
+      nextExplain = "advanced";
+    }
+
+    const changed =
+      nextFocus !== portfolioFocus ||
+      nextWindow !== portfolioWindow ||
+      nextTop !== portfolioTopN ||
+      nextExplain !== portfolioExplainMode;
+    if (!changed) return false;
+
+    setUseCaseTab("portfolio");
+    setPortfolioFocus(nextFocus);
+    setPortfolioTopN(nextTop);
+    setPortfolioExplainMode(nextExplain);
+    if (nextWindow !== portfolioWindow) {
+      setPortfolioWindow(nextWindow);
+      await refreshPortfolio(nextWindow, portfolioAccountId);
+    }
+
+    const focusLabel =
+      nextFocus === "gainers"
+        ? "top gainers"
+        : nextFocus === "losers"
+          ? "top losers"
+          : nextFocus === "risk"
+            ? "risk and concentration"
+            : "allocation";
+    const modeLabel = nextExplain === "simple" ? "plain-language" : "technical";
+    setCopilotLog((prev) => [
+      ...prev,
+      {
+        role: "assistant",
+        text: `Updated your portfolio view: ${focusLabel}, ${nextWindow} window, top ${nextTop}, ${modeLabel} explanation.`,
+      },
+    ]);
+    return true;
+  }
+
   function formatAdvisorAnswer(resp: {
     insight?: string;
     key_points?: string[];
@@ -1797,6 +1967,8 @@ export default function Page() {
     setCopilotLog((prev) => [...prev, { role: "user", text: p }]);
     setAdvisorPrompt("");
     try {
+      const handledPortfolioView = await applyPortfolioViewFromPrompt(p);
+      if (handledPortfolioView) return;
       if (isStrategyCommand(p)) {
         const resp = await advisorSetScreener(p);
         setCfg(resp.config);
@@ -2106,6 +2278,102 @@ export default function Page() {
 
   const uiMode: "simple" | "advanced" = showAdvancedUi ? "advanced" : "simple";
   const isSimpleMode = uiMode === "simple";
+  const portfolioRowsWithMetrics = useMemo(() => {
+    return portfolioRows
+      .map((row) => {
+        const qty = Number(row.qty || 0);
+        const avgCost = Number(row.avg_cost || 0);
+        const price = Number(row.mkt_price || 0);
+        const markedValueRaw = Number(row.mkt_value || 0);
+        const currentValue = Number.isFinite(markedValueRaw) && markedValueRaw !== 0 ? markedValueRaw : qty * price;
+        const costValue = qty * avgCost;
+        const pnl = currentValue - costValue;
+        const pnlPct = costValue > 0 ? pnl / costValue : null;
+        return {
+          ...row,
+          qty,
+          avgCost,
+          price,
+          currentValue,
+          costValue,
+          pnl,
+          pnlPct,
+        };
+      })
+      .filter((row) => !!String(row.symbol || "").trim());
+  }, [portfolioRows]);
+
+  const portfolioValue = useMemo(() => {
+    if (Number.isFinite(Number(p?.total_value))) return Number(p?.total_value);
+    return portfolioRowsWithMetrics.reduce((acc, row) => acc + Number(row.currentValue || 0), 0);
+  }, [p?.total_value, portfolioRowsWithMetrics]);
+
+  const portfolioCost = useMemo(() => {
+    if (Number.isFinite(Number(p?.total_cost))) return Number(p?.total_cost);
+    return portfolioRowsWithMetrics.reduce((acc, row) => acc + Number(row.costValue || 0), 0);
+  }, [p?.total_cost, portfolioRowsWithMetrics]);
+
+  const portfolioPnL = useMemo(() => {
+    if (Number.isFinite(Number(p?.total_pnl))) return Number(p?.total_pnl);
+    return portfolioRowsWithMetrics.reduce((acc, row) => acc + Number(row.pnl || 0), 0);
+  }, [p?.total_pnl, portfolioRowsWithMetrics]);
+
+  const portfolioPnLPct = useMemo(() => {
+    if (p?.total_pnl_pct != null && Number.isFinite(Number(p.total_pnl_pct))) return Number(p.total_pnl_pct);
+    return portfolioCost > 0 ? portfolioPnL / portfolioCost : null;
+  }, [p?.total_pnl_pct, portfolioCost, portfolioPnL]);
+
+  const portfolioRowsRanked = useMemo(() => {
+    const rows = [...portfolioRowsWithMetrics];
+    if (portfolioFocus === "gainers") {
+      rows.sort((a, b) => Number(b.pnlPct ?? -Infinity) - Number(a.pnlPct ?? -Infinity));
+    } else if (portfolioFocus === "losers") {
+      rows.sort((a, b) => Number(a.pnlPct ?? Infinity) - Number(b.pnlPct ?? Infinity));
+    } else if (portfolioFocus === "risk") {
+      rows.sort((a, b) => Number(b.currentValue || 0) - Number(a.currentValue || 0));
+    } else {
+      rows.sort((a, b) => Number(b.currentValue || 0) - Number(a.currentValue || 0));
+    }
+    return rows;
+  }, [portfolioRowsWithMetrics, portfolioFocus]);
+
+  const portfolioVisibleRows = useMemo(
+    () => portfolioRowsRanked.slice(0, Math.max(3, Math.min(20, portfolioTopN))),
+    [portfolioRowsRanked, portfolioTopN]
+  );
+
+  const portfolioTopWeight = useMemo(() => {
+    if (!portfolioValue || portfolioValue <= 0 || !portfolioRowsRanked.length) return null;
+    return Number(portfolioRowsRanked[0].currentValue || 0) / portfolioValue;
+  }, [portfolioRowsRanked, portfolioValue]);
+
+  const portfolioTopThreeWeight = useMemo(() => {
+    if (!portfolioValue || portfolioValue <= 0) return null;
+    const sum = portfolioRowsRanked.slice(0, 3).reduce((acc, row) => acc + Number(row.currentValue || 0), 0);
+    return sum / portfolioValue;
+  }, [portfolioRowsRanked, portfolioValue]);
+
+  const portfolioNarrative = useMemo(() => {
+    if (!portfolioRowsWithMetrics.length) {
+      return "Upload a CSV to start. Once uploaded, Onyx will explain performance in plain language and highlight concentration risk.";
+    }
+    const direction = portfolioPnL > 0 ? "up" : portfolioPnL < 0 ? "down" : "flat";
+    const topName = String(portfolioRowsRanked[0]?.symbol || "your largest position");
+    const topWeightText = portfolioTopWeight != null ? fmtPct(portfolioTopWeight, 1) : "—";
+    const top3Text = portfolioTopThreeWeight != null ? fmtPct(portfolioTopThreeWeight, 1) : "—";
+    if (portfolioExplainMode === "advanced") {
+      return `Portfolio is ${direction} ${fmtPct(portfolioPnLPct, 1)} with PnL ${fmtMoney(portfolioPnL, 0)}. Largest position ${topName} at ${topWeightText}; top-3 concentration ${top3Text}.`;
+    }
+    return `Your portfolio is ${direction} by ${fmtPct(portfolioPnLPct, 1)} so far. Biggest position is ${topName} (${topWeightText} of portfolio). Top 3 holdings are ${top3Text} combined, so check concentration risk.`;
+  }, [
+    portfolioRowsWithMetrics.length,
+    portfolioPnL,
+    portfolioPnLPct,
+    portfolioRowsRanked,
+    portfolioTopWeight,
+    portfolioTopThreeWeight,
+    portfolioExplainMode,
+  ]);
 
   if (!authReady) {
     return (
@@ -2286,403 +2554,329 @@ export default function Page() {
           }}
         />
         <main className="mainStage">
-      <div
-        className="row"
-        style={{
-          alignItems: "center",
-          justifyContent: "flex-end",
-          gap: 14,
-          marginBottom: 10,
-          flexWrap: "wrap",
-        }}
-      >
-        <StatusRadio tone={goalsSavedTone} label="Goals saved" detail={goalsSavedDetail} />
-        <StatusRadio tone={ideasFreshTone} label="Ideas fresh for goals" detail={ideasFreshDetail} />
-      </div>
-
-      <div className="rowBetween" style={{ alignItems: "center", gap: 10 }}>
-        <div className="useCaseTabs">
-          <button className={`useCaseTabButton ${useCaseTab === "goal" ? "useCaseTabButtonActive" : ""}`} onClick={() => setUseCaseTab("goal")}>
-            Set goals
-          </button>
-          <button className={`useCaseTabButton ${useCaseTab === "ideas" ? "useCaseTabButtonActive" : ""}`} onClick={() => setUseCaseTab("ideas")}>
-            Ideas
-          </button>
-          <button className={`useCaseTabButton ${useCaseTab === "advanced" ? "useCaseTabButtonActive" : ""}`} onClick={() => setUseCaseTab("advanced")}>
-            Advanced
-          </button>
-        </div>
-      </div>
-
-      {useCaseTab === "ideas" ? (
-        <>
-          <section ref={recommendationsSectionRef} className="card">
-            <div className="rowBetween">
-              <div>
-                <h3 className="sectionTitleMain panelTitle">
-                  {isSimpleMode ? "Stock ideas that match your plan" : "Personalized recommendation set"}
-                </h3>
-                <div className="small" style={{ marginTop: 6 }}>
-                  Plan goal:{" "}
-                  <span className="mono">
-                    {String(((strategy?.ips_json as any)?.investment_policy_statement?.objective || ipsObjective || "Not set")).slice(0, 120)}
-                  </span>
-                  {" · "}
-                  Run: <span className="mono">{uRecRunId ? `${String(uRecRunId).slice(0, 8)}...` : "none"}</span>
-                </div>
-              </div>
-              <div className="row" style={{ gap: 8 }}>
-                <button className="btn" onClick={() => refreshUserRecommendations(workspaceRegion)} disabled={uRecLoading || strategyRunBusy}>
-                  Refresh
-                </button>
-              </div>
+          <div className="rowBetween" style={{ alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+            <div className="useCaseTabs">
+              <button
+                className={`useCaseTabButton ${useCaseTab === "portfolio" ? "useCaseTabButtonActive" : ""}`}
+                onClick={() => setUseCaseTab("portfolio")}
+              >
+                Portfolio
+              </button>
+              <button
+                className={`useCaseTabButton ${useCaseTab === "ideas" ? "useCaseTabButtonActive" : ""}`}
+                onClick={() => setUseCaseTab("ideas")}
+              >
+                Ideas
+              </button>
             </div>
-            {uRecErr ? <div className="small" style={{ marginTop: 8, color: "#a1351d" }}>{uRecErr}</div> : null}
-            {feedbackErr ? <div className="small" style={{ marginTop: 8, color: "#a1351d" }}>{feedbackErr}</div> : null}
-
-            <div className="actionGrid" style={{ marginTop: 12 }}>
-              {personalizedRecommendations.map((rec) => {
-                const recId = String(rec.recommendation_id || rec.symbol || "");
-                const sym = String(rec.symbol || "").toUpperCase();
-                const action = String(rec.action || "HOLD").toUpperCase();
-                const actionCls =
-                  action === "BUY"
-                    ? "pillStatus pillOk"
-                    : action === "SELL"
-                      ? "pillStatus pillBad"
-                      : "pillStatus pillWarn";
-                const cand = candidateBySymbol.get(sym);
-                const fresh = freshnessBadge(rec.freshness_score ?? null);
-                const qual = qualityBadge(rec.data_quality_score ?? null);
-                const evidence = Array.isArray(rec.evidence_refs_json) ? rec.evidence_refs_json : [];
-                const falsifiers = Array.isArray(rec.falsifiers_json) ? rec.falsifiers_json : [];
-                const triggers = Array.isArray(rec.triggers_json) ? rec.triggers_json : [];
-                const keyRisks = Array.isArray(rec.key_risks_json) ? rec.key_risks_json : [];
-                const existingFeedback =
-                  feedbackByRecommendation.byRec.get(String(rec.recommendation_id || "")) ||
-                  feedbackByRecommendation.bySymbol.get(sym);
-                const selectedTags = feedbackTagsByRec[recId] || [];
-                const busy = !!feedbackBusyByRec[recId];
-                const fitReasons = Array.isArray(cand?.fit_reasons_json) ? cand?.fit_reasons_json : [];
-                const freshnessText = isSimpleMode ? simpleFreshnessLabel(fresh.label) : fresh.label;
-                const qualityText = isSimpleMode ? simpleQualityLabel(qual.label) : qual.label;
-                return (
-                  <article key={recId} className="actionCard">
-                    <div className="rowBetween">
-                      <div className="ideaSymbol">
-                        <span>{sym}</span>
-                        <span className="ideaName">{plainActionLabel(action)}</span>
-                      </div>
-                      <span className={actionCls}>Suggested move: {plainActionLabel(action)}</span>
-                    </div>
-
-                    <div className="row" style={{ marginTop: 8, gap: 8, flexWrap: "wrap" }}>
-                      <span className="pillStatus">
-                        {isSimpleMode ? "How sure" : "Confidence"} {fmtPct(rec.confidence, 0)}
-                      </span>
-                      <span className="pillStatus">
-                        {isSimpleMode ? "Starting amount" : "Suggested amount"} {fmtPct(rec.position_size_pct, 1)}
-                      </span>
-                      <span className={fresh.cls}>{freshnessText}</span>
-                      <span className={qual.cls}>{qualityText}</span>
-                      {!isSimpleMode ? <span className="pillStatus">Fit score {fmtNum(cand?.fit_score ?? null, 1)}</span> : null}
-                    </div>
-                    {isSimpleMode ? (
-                      <div className="small" style={{ marginTop: 6 }}>
-                        <strong>What this means:</strong> {simpleActionMeaning(action)}
-                      </div>
-                    ) : null}
-
-                    <div className="small" style={{ marginTop: 10 }}>
-                      <strong>{isSimpleMode ? "Why this may fit you:" : "Why this matches your goal:"}</strong>{" "}
-                      {fitReasons.length
-                        ? fitReasons.map((r) => humanizeReasonTag(String(r))).join(" · ")
-                        : (strategy?.ips_json as any)?.investment_policy_statement?.objective || ipsObjective}
-                    </div>
-                    <div className="small" style={{ marginTop: 6 }}>
-                      <strong>{isSimpleMode ? "Why now:" : "Timing rationale:"}</strong> {rec.why_now || "—"}
-                    </div>
-                    {!isSimpleMode ? (
-                      <>
-                        <div className="small" style={{ marginTop: 6 }}>
-                          <strong>Business environment:</strong>{" "}
-                          {(rec.industry_context_json as any)?.summary || (rec.industry_context_json as any)?.stance || "—"}
-                        </div>
-                        <div className="small" style={{ marginTop: 6 }}>
-                          <strong>Leadership quality:</strong>{" "}
-                          {(rec.management_context_json as any)?.capital_allocation_notes ||
-                            (rec.management_context_json as any)?.management_score ||
-                            "—"}
-                        </div>
-                      </>
-                    ) : null}
-                    <div className="small" style={{ marginTop: 6 }}>
-                      <strong>{isSimpleMode ? "Biggest risk:" : "Main risks:"}</strong>{" "}
-                      {keyRisks.length ? keyRisks.slice(0, 4).map((r) => String(r)).join(" · ") : "—"}
-                    </div>
-                    <div className="small" style={{ marginTop: 6 }}>
-                      <strong>{isSimpleMode ? "What would change our mind:" : "What could prove this wrong:"}</strong>{" "}
-                      {falsifiers.length
-                        ? falsifiers
-                            .slice(0, 3)
-                            .map((f) => (typeof f === "string" ? f : String((f as any)?.condition || (f as any)?.type || "")))
-                            .join(" · ")
-                        : "—"}
-                    </div>
-                    <div className="small" style={{ marginTop: 6 }}>
-                      <strong>{isSimpleMode ? "What to watch next:" : "Monitoring triggers:"}</strong>{" "}
-                      {triggers.length
-                        ? triggers
-                            .slice(0, 3)
-                            .map((t) => (typeof t === "string" ? t : String((t as any)?.name || (t as any)?.type || "")))
-                            .join(" · ")
-                        : "—"}
-                    </div>
-                    <div className="small" style={{ marginTop: 8 }}>
-                      <strong>{isSimpleMode ? "Sources checked:" : "Evidence references:"}</strong>{" "}
-                      {isSimpleMode ? `${evidence.length || 0} sources` : evidence.length || 0}
-                    </div>
-                    <div className="row" style={{ marginTop: 6, gap: 6, flexWrap: "wrap" }}>
-                      {evidence.length
-                        ? evidence.slice(0, 4).map((ref: any, idx: number) => (
-                            <span key={`${recId}-ref-${idx}`} className="tag">
-                              {isSimpleMode ? `Source ${idx + 1}` : renderEvidenceRef(ref)}
-                            </span>
-                          ))
-                        : <span className="tag">No linked sources</span>}
-                    </div>
-
-                    <div className="feedbackPanel">
-                      <div className="small" style={{ marginBottom: 6 }}>
-                        <strong>{isSimpleMode ? "Do you agree with this idea?" : "Feedback loop"}</strong>{" "}
-                        {isSimpleMode ? "Share your view so Onyx can improve future recommendations." : "Tag your reasons so the recommender can recalibrate."}
-                      </div>
-                      {!isSimpleMode ? (
-                        <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
-                          {FEEDBACK_REASON_TAGS.map((tag) => {
-                            const active = selectedTags.includes(tag);
-                            return (
-                              <button
-                                key={`${recId}-tag-${tag}`}
-                                className={`pillStatus ${active ? "pillOk" : ""}`}
-                                style={{ cursor: "pointer" }}
-                                onClick={() =>
-                                  setFeedbackTagsByRec((prev) => {
-                                    const curr = prev[recId] || [];
-                                    const next = curr.includes(tag) ? curr.filter((t) => t !== tag) : [...curr, tag];
-                                    return { ...prev, [recId]: next };
-                                  })
-                                }
-                                type="button"
-                              >
-                                {humanizeReasonTag(tag)}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      ) : null}
-                      <input
-                        className="input"
-                        style={{ marginTop: 8 }}
-                        placeholder={isSimpleMode ? "Optional note in plain words" : "Optional analyst note"}
-                        value={feedbackNoteByRec[recId] || ""}
-                        onChange={(e) => setFeedbackNoteByRec((prev) => ({ ...prev, [recId]: e.target.value }))}
-                      />
-                      <div className="row" style={{ marginTop: 8, gap: 8 }}>
-                        <button className="btn btnPrimary" disabled={busy} onClick={() => sendRecFeedback(rec, "agree")}>
-                          {busy ? "Saving..." : isSimpleMode ? "Agree" : "I agree"}
-                        </button>
-                        <button className="btn" disabled={busy} onClick={() => sendRecFeedback(rec, "disagree")}>
-                          {isSimpleMode ? "Disagree" : "I disagree"}
-                        </button>
-                        <button className="btn" disabled={busy} onClick={() => sendRecFeedback(rec, "not_sure")}>
-                          {isSimpleMode ? "Not sure" : "I am not sure"}
-                        </button>
-                      </div>
-                      {existingFeedback ? (
-                        <div className="small mono" style={{ marginTop: 6 }}>
-                          {isSimpleMode ? "You last responded" : "Last feedback"}: {existingFeedback.verdict} @ {fmtTs(existingFeedback.created_at || null)}
-                        </div>
-                      ) : null}
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
-            {!personalizedRecommendations.length && !uRecLoading ? (
-              <div className="small" style={{ marginTop: 10 }}>
-                {isSimpleMode
-                  ? 'No ideas yet. Go to "Set goals", then click "Generate ideas".'
-                  : "No recommendation rows yet. Save strategy and run the personalization pipeline."}
-              </div>
-            ) : null}
-          </section>
-
-          <section className="card">
-            <h3 className="sectionTitleMain panelTitle">{isSimpleMode ? "What was skipped for now" : "Why some stocks were not chosen"}</h3>
-            {isSimpleMode ? (
-              <div className="sourceRows" style={{ marginTop: 10 }}>
-                {whyNotSelectedRows.slice(0, 6).map((row) => (
-                  <div key={`why-not-simple-${row.symbol}`} className="sourceRow">
-                    <span className="mono">{row.symbol}</span>
-                    <span className="small" style={{ textAlign: "right" }}>
-                      {Array.isArray(row.excluded_reasons_json) && row.excluded_reasons_json.length
-                        ? humanizeReasonTag(String(row.excluded_reasons_json[0]))
-                        : "Lower fit score for your current plan"}
-                    </span>
-                  </div>
-                ))}
-                {!whyNotSelectedRows.length ? <div className="small">No exclusions available yet.</div> : null}
+            {useCaseTab === "ideas" ? (
+              <div className="row" style={{ alignItems: "center", justifyContent: "flex-end", gap: 14, flexWrap: "wrap" }}>
+                <StatusRadio tone={goalsSavedTone} label="Goals saved" detail={goalsSavedDetail} />
+                <StatusRadio tone={ideasFreshTone} label="Ideas fresh" detail={ideasFreshDetail} />
               </div>
             ) : (
-              <div className="ledgerWrap" style={{ marginTop: 10 }}>
-                <table className="table ledgerTable">
-                  <thead>
-                    <tr>
-                      <th>Symbol</th>
-                      <th>Fit score</th>
-                      <th>Why not selected</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {whyNotSelectedRows.map((row) => (
-                      <tr key={`why-not-${row.symbol}`}>
-                        <td style={{ fontWeight: 700 }}>{row.symbol}</td>
-                        <td>{fmtNum(row.fit_score, 1)}</td>
-                        <td>
-                          {Array.isArray(row.excluded_reasons_json) && row.excluded_reasons_json.length
-                            ? row.excluded_reasons_json.map((r) => humanizeReasonTag(String(r))).join(" · ")
-                            : "Other choices scored higher for your plan and safety checks."}
-                        </td>
-                      </tr>
-                    ))}
-                    {!whyNotSelectedRows.length ? (
-                      <tr>
-                        <td colSpan={3} className="small" style={{ padding: 14 }}>
-                          No exclusions available yet.
-                        </td>
-                      </tr>
-                    ) : null}
-                  </tbody>
-                </table>
+              <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+                <span className="pillStatus">Account {portfolioAccountId}</span>
+                <span className="pillStatus">Window {portfolioWindow}</span>
+                <span className="pillStatus">
+                  {portfolioRows.length} {portfolioRows.length === 1 ? "holding" : "holdings"}
+                </span>
               </div>
             )}
-          </section>
-        </>
-      ) : null}
-
-      {useCaseTab === "goal" ? (
-        <section ref={onboardingSectionRef} className="card">
-          <div className="rowBetween">
-            <h3 className="sectionTitleMain panelTitle">Set goals</h3>
-            <div className="row" style={{ gap: 8 }}>
-              <button className="btn" onClick={() => refreshUserStrategy(workspaceRegion)} disabled={strategySaving || strategyRunBusy}>
-                Reload
-              </button>
-              <button className="btn" onClick={saveUserStrategy} disabled={strategySaving || strategyRunBusy}>
-                {strategySaving ? "Saving..." : "Save"}
-              </button>
-              <button className="btn btnPrimary" onClick={runUserRecommendationFactory} disabled={strategyRunBusy || strategySaving}>
-                {strategyRunBusy ? "Generating..." : "Generate ideas"}
-              </button>
-            </div>
           </div>
-          {strategyErr ? <div className="small" style={{ marginTop: 8, color: "#a1351d" }}>{strategyErr}</div> : null}
-          {uRecErr ? <div className="small" style={{ marginTop: 8, color: "#a1351d" }}>{uRecErr}</div> : null}
-          <div className="paramBlock">
-            <div style={{ marginTop: 8 }}>
-              <label className="small">Goal</label>
-              <input className="input" value={ipsObjective} onChange={(e) => setIpsObjective(e.target.value)} />
-            </div>
-            <div className="row" style={{ marginTop: 8, gap: 8 }}>
-              <div style={{ flex: 1 }}>
-                <label className="small">Risk profile</label>
-                <select className="input" value={ipsRiskProfile} onChange={(e) => setIpsRiskProfile(e.target.value)}>
-                  <option value="conservative">Conservative</option>
-                  <option value="moderate">Moderate</option>
-                  <option value="aggressive">Aggressive</option>
-                </select>
-              </div>
-              <div style={{ width: 140 }}>
-                <label className="small">Horizon</label>
-                <input
-                  className="input"
-                  type="number"
-                  min={1}
-                  max={40}
-                  value={ipsHorizonYears}
-                  onChange={(e) => setIpsHorizonYears(Math.max(1, Math.min(40, Number(e.target.value) || 1)))}
-                />
-              </div>
-            </div>
-          </div>
-          <div className="paramBlock">
-            <div className="paramBlockTitle">Portfolio limits</div>
-            {numInput("Max amount in one stock", ipsMaxPosition, (v) => setIpsMaxPosition(Math.max(0.01, Math.min(0.4, v))), 0.01, false)}
-            {numInput("Max amount in one sector", ipsMaxSectorWeight, (v) => setIpsMaxSectorWeight(Math.max(0.05, Math.min(0.6, v))), 0.01, false)}
-            {numInput("Max monthly trading", ipsMaxTurnoverMonthly, (v) => setIpsMaxTurnoverMonthly(Math.max(0.01, Math.min(1, v))), 0.01, false)}
-            {numInput("Minimum number of stocks", ipsMinHoldings, (v) => setIpsMinHoldings(Math.max(5, Math.min(80, Math.round(v)))), 1, false)}
-          </div>
-        </section>
-      ) : null}
 
-      {useCaseTab === "advanced" ? (
-        <>
-          <section className="card">
-            <div className="rowBetween">
-              <div>
-                <h3 className="sectionTitleMain panelTitle">Controls and diagnostics</h3>
-              </div>
-              <button
-                type="button"
-                className={`advancedToggle ${showAdvancedUi ? "advancedToggleOn" : ""}`}
-                role="switch"
-                aria-checked={showAdvancedUi}
-                onClick={() => setShowAdvancedUi((prev) => !prev)}
-              >
-                <span className="advancedToggleLabel">Advanced</span>
-                <span className="advancedToggleTrack" aria-hidden="true">
-                  <span className="advancedToggleThumb" />
-                </span>
-              </button>
-            </div>
-            {!showAdvancedUi ? (
-              <div className="small" style={{ marginTop: 8 }}>
-                Enable advanced mode to edit screener and analyst controls.
-              </div>
-            ) : null}
-          </section>
-
-          {showAdvancedUi ? (
-            <section className="card sourceCard">
-              <h3 className="sectionTitleMain panelTitle">Source health</h3>
-              <div className="sourceRows">
-                <div className="sourceRow">
-                  <span className="small">Price feed</span>
-                  <span className={dataSourceSummary.priceState === "ok" ? "pillStatus pillOk" : dataSourceSummary.priceState === "warn" ? "pillStatus pillWarn" : "pillStatus pillBad"}>
-                    {dataSourceSummary.priceLabel}
-                  </span>
+          {useCaseTab === "portfolio" ? (
+            <>
+              <section className="card">
+                <div className="rowBetween" style={{ gap: 10, flexWrap: "wrap" }}>
+                  <h3 className="sectionTitleMain panelTitle">Portfolio performance</h3>
+                  <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+                    <select
+                      className="input"
+                      style={{ width: 130 }}
+                      value={portfolioWindow}
+                      onChange={(e) => {
+                        const next = e.target.value as PortfolioMetricsResponse["window"];
+                        setPortfolioWindow(next);
+                        void refreshPortfolio(next, portfolioAccountId);
+                      }}
+                    >
+                      <option value="month">1m</option>
+                      <option value="year">1y</option>
+                      <option value="3y">3y</option>
+                      <option value="5y">5y</option>
+                      <option value="all">All</option>
+                    </select>
+                    <button className="btn" onClick={() => void refreshPortfolioData(portfolioWindow, portfolioAccountId)} disabled={pLoading || portfolioRowsLoading}>
+                      {pLoading || portfolioRowsLoading ? "Refreshing..." : "Refresh"}
+                    </button>
+                  </div>
                 </div>
-                <div className="sourceRow">
-                  <span className="small">Fundamentals/docs</span>
-                  <span className={dataSourceSummary.factsState === "ok" ? "pillStatus pillOk" : dataSourceSummary.factsState === "warn" ? "pillStatus pillWarn" : "pillStatus pillBad"}>
-                    {dataSourceSummary.factsLabel}
-                  </span>
+
+                <div className="portfolioActionsRow">
+                  <div className="portfolioAccountGroup">
+                    <input
+                      className="input"
+                      value={portfolioAccountId}
+                      onChange={(e) => setPortfolioAccountId(e.target.value.toUpperCase())}
+                      placeholder="Account"
+                    />
+                    <button className="btn" onClick={() => void refreshPortfolioData(portfolioWindow, portfolioAccountId)}>
+                      Load
+                    </button>
+                  </div>
+                  <div className="portfolioActionButtons">
+                    <input
+                      ref={portfolioFileInputRef}
+                      type="file"
+                      accept=".csv,text/csv"
+                      style={{ display: "none" }}
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (f) void uploadPortfolioFile(f);
+                        e.currentTarget.value = "";
+                      }}
+                    />
+                    <button className="btn btnPrimary" onClick={() => portfolioFileInputRef.current?.click()} disabled={portfolioUploadBusy}>
+                      {portfolioUploadBusy ? "Uploading..." : "Upload CSV"}
+                    </button>
+                    <button className="btn" onClick={downloadCurrentPortfolioCsv}>Download CSV</button>
+                    <button className="btn" onClick={downloadPortfolioTemplate}>Template</button>
+                  </div>
                 </div>
-              </div>
-              <div className="row" style={{ marginTop: 10, gap: 8 }}>
-                <button className="btn" onClick={onRunScreener} disabled={running}>
-                  {running ? "Running..." : "Run Screener"}
-                </button>
-                <button className="btn btnPrimary" onClick={onRunAnalystPipeline} disabled={aPipelineRunning}>
-                  {aPipelineRunning ? "Running..." : "Run Pipeline"}
-                </button>
-              </div>
-              {aErr ? <div className="small" style={{ marginTop: 8, color: "#a1351d" }}>{aErr}</div> : null}
-            </section>
+
+                {portfolioUploadMsg ? <div className="small" style={{ marginTop: 8, color: "#6ac68e" }}>{portfolioUploadMsg}</div> : null}
+                {pErr ? <div className="small" style={{ marginTop: 8, color: "#a1351d" }}>{pErr}</div> : null}
+                {portfolioRowsErr ? <div className="small" style={{ marginTop: 8, color: "#a1351d" }}>{portfolioRowsErr}</div> : null}
+                {portfolioDownloadErr ? <div className="small" style={{ marginTop: 8, color: "#a1351d" }}>{portfolioDownloadErr}</div> : null}
+
+                <div className="portfolioStatsGrid">
+                  <div className="portfolioStatCard">
+                    <div className="small">Total value</div>
+                    <div className="portfolioStatValue">${fmtMoney(portfolioValue, 0)}</div>
+                  </div>
+                  <div className="portfolioStatCard">
+                    <div className="small">Cost basis</div>
+                    <div className="portfolioStatValue">${fmtMoney(portfolioCost, 0)}</div>
+                  </div>
+                  <div className="portfolioStatCard">
+                    <div className="small">Gain/loss</div>
+                    <div className={`portfolioStatValue ${portfolioPnL >= 0 ? "portfolioPositive" : "portfolioNegative"}`}>
+                      {portfolioPnL >= 0 ? "+" : ""}${fmtMoney(portfolioPnL, 0)}
+                    </div>
+                  </div>
+                  <div className="portfolioStatCard">
+                    <div className="small">Return</div>
+                    <div className={`portfolioStatValue ${portfolioPnL >= 0 ? "portfolioPositive" : "portfolioNegative"}`}>
+                      {fmtPct(portfolioPnLPct, 1)}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="portfolioNarrative">{portfolioNarrative}</div>
+                <div className="small" style={{ marginTop: 8 }}>
+                  Ask in chat: "Show top 5 losers", "switch to 3y", "focus on concentration risk", or "explain in plain English".
+                </div>
+              </section>
+
+              <section className="card">
+                <div className="rowBetween" style={{ gap: 10, flexWrap: "wrap" }}>
+                  <h3 className="sectionTitleMain panelTitle">Portfolio breakdown</h3>
+                  <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+                    <select
+                      className="input"
+                      style={{ width: 170 }}
+                      value={portfolioFocus}
+                      onChange={(e) => setPortfolioFocus(e.target.value as "allocation" | "gainers" | "losers" | "risk")}
+                    >
+                      <option value="allocation">Allocation</option>
+                      <option value="gainers">Top gainers</option>
+                      <option value="losers">Top losers</option>
+                      <option value="risk">Risk view</option>
+                    </select>
+                    <select
+                      className="input"
+                      style={{ width: 120 }}
+                      value={String(portfolioTopN)}
+                      onChange={(e) => setPortfolioTopN(Math.max(3, Math.min(20, Number(e.target.value) || 8)))}
+                    >
+                      {[5, 8, 10, 12, 15].map((n) => (
+                        <option key={`topn-${n}`} value={n}>
+                          Top {n}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      className={`btn ${portfolioExplainMode === "simple" ? "btnPrimary" : ""}`}
+                      onClick={() => setPortfolioExplainMode("simple")}
+                    >
+                      Simple
+                    </button>
+                    <button
+                      className={`btn ${portfolioExplainMode === "advanced" ? "btnPrimary" : ""}`}
+                      onClick={() => setPortfolioExplainMode("advanced")}
+                    >
+                      Advanced
+                    </button>
+                  </div>
+                </div>
+
+                {portfolioRowsLoading ? <div className="small" style={{ marginTop: 10 }}>Loading holdings...</div> : null}
+                {!portfolioRowsLoading && !portfolioVisibleRows.length ? (
+                  <div className="small" style={{ marginTop: 10 }}>
+                    No holdings yet. Upload a CSV to view portfolio analysis.
+                  </div>
+                ) : null}
+                <div className="portfolioBars">
+                  {portfolioVisibleRows.map((row) => {
+                    const weight = portfolioValue > 0 ? Number(row.currentValue || 0) / portfolioValue : 0;
+                    const barWidth = Math.max(4, Math.min(100, Math.round(weight * 100)));
+                    return (
+                      <div key={`portfolio-row-${row.symbol}`} className="portfolioBarRow">
+                        <div className="portfolioBarMeta">
+                          <span className="portfolioTicker">{row.symbol}</span>
+                          <span className="small">
+                            {fmtPct(weight, 1)} · {portfolioFocus === "allocation" || portfolioFocus === "risk" ? `${fmtMoney(row.currentValue, 0)}` : fmtPct(row.pnlPct, 1)}
+                          </span>
+                        </div>
+                        <div className="portfolioBarTrack">
+                          <div className="portfolioBarFill" style={{ width: `${barWidth}%` }} />
+                        </div>
+                        <div className="small portfolioBarDetails">
+                          Qty {fmtNum(row.qty, 2)} · Cost {fmtMoney(row.costValue, 0)} · P/L {row.pnl >= 0 ? "+" : ""}
+                          {fmtMoney(row.pnl, 0)} ({fmtPct(row.pnlPct, 1)})
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            </>
           ) : null}
-        </>
-      ) : null}
+
+          {useCaseTab === "ideas" ? (
+            <>
+              <section className="card">
+                <div className="rowBetween">
+                  <h3 className="sectionTitleMain panelTitle">Set your goals</h3>
+                  <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+                    <button className="btn" onClick={() => refreshUserStrategy(workspaceRegion)} disabled={strategySaving || strategyRunBusy}>
+                      Refresh
+                    </button>
+                    <button className="btn" onClick={saveUserStrategy} disabled={strategySaving || strategyRunBusy}>
+                      {strategySaving ? "Saving..." : "Save plan"}
+                    </button>
+                    <button className="btn btnPrimary" onClick={runUserRecommendationFactory} disabled={strategyRunBusy || strategySaving}>
+                      {strategyRunBusy ? "Generating..." : "Generate ideas"}
+                    </button>
+                  </div>
+                </div>
+                {strategyErr ? <div className="small" style={{ marginTop: 8, color: "#a1351d" }}>{strategyErr}</div> : null}
+                <div className="paramBlock">
+                  <div style={{ marginTop: 8 }}>
+                    <label className="small">Goal</label>
+                    <input className="input" value={ipsObjective} onChange={(e) => setIpsObjective(e.target.value)} />
+                  </div>
+                  <div className="row" style={{ marginTop: 8, gap: 8 }}>
+                    <div style={{ flex: 1 }}>
+                      <label className="small">Risk profile</label>
+                      <select className="input" value={ipsRiskProfile} onChange={(e) => setIpsRiskProfile(e.target.value)}>
+                        <option value="conservative">Conservative</option>
+                        <option value="moderate">Moderate</option>
+                        <option value="aggressive">Aggressive</option>
+                      </select>
+                    </div>
+                    <div style={{ width: 140 }}>
+                      <label className="small">Horizon (years)</label>
+                      <input
+                        className="input"
+                        type="number"
+                        min={1}
+                        max={40}
+                        value={ipsHorizonYears}
+                        onChange={(e) => setIpsHorizonYears(Math.max(1, Math.min(40, Number(e.target.value) || 1)))}
+                      />
+                    </div>
+                  </div>
+                </div>
+              </section>
+
+              <section className="card">
+                <div className="rowBetween">
+                  <h3 className="sectionTitleMain panelTitle">Top picks for your plan</h3>
+                  <button className="btn" onClick={() => refreshUserRecommendations(workspaceRegion)} disabled={uRecLoading || strategyRunBusy}>
+                    {uRecLoading ? "Refreshing..." : "Refresh ideas"}
+                  </button>
+                </div>
+                {uRecErr ? <div className="small" style={{ marginTop: 8, color: "#a1351d" }}>{uRecErr}</div> : null}
+                <div className="actionGrid" style={{ marginTop: 12 }}>
+                  {personalizedRecommendations.slice(0, 12).map((rec) => {
+                    const sym = String(rec.symbol || "").toUpperCase();
+                    const action = String(rec.action || "HOLD").toUpperCase();
+                    const actionCls =
+                      action === "BUY" ? "pillStatus pillOk" : action === "SELL" ? "pillStatus pillBad" : "pillStatus pillWarn";
+                    const cand = candidateBySymbol.get(sym);
+                    const evidence = Array.isArray(rec.evidence_refs_json) ? rec.evidence_refs_json : [];
+                    const keyRisks = Array.isArray(rec.key_risks_json) ? rec.key_risks_json : [];
+                    return (
+                      <article key={`idea-card-${rec.recommendation_id || rec.symbol}`} className="actionCard">
+                        <div className="rowBetween">
+                          <div className="ideaSymbol">
+                            <span>{sym}</span>
+                            <span className="ideaName">{plainActionLabel(action)}</span>
+                          </div>
+                          <span className={actionCls}>{plainActionLabel(action)}</span>
+                        </div>
+                        <div className="row" style={{ marginTop: 8, gap: 8, flexWrap: "wrap" }}>
+                          <span className="pillStatus">Confidence {fmtPct(rec.confidence, 0)}</span>
+                          <span className="pillStatus">Position {fmtPct(rec.position_size_pct, 1)}</span>
+                          {!isSimpleMode ? <span className="pillStatus">Fit {fmtNum(cand?.fit_score ?? null, 1)}</span> : null}
+                        </div>
+                        <div className="small" style={{ marginTop: 8 }}>
+                          <strong>Why now:</strong> {rec.why_now || "—"}
+                        </div>
+                        <div className="small" style={{ marginTop: 6 }}>
+                          <strong>Risk first:</strong>{" "}
+                          {keyRisks.length ? keyRisks.slice(0, 3).map((r) => String(r)).join(" · ") : "No major risk details yet"}
+                        </div>
+                        <div className="small" style={{ marginTop: 6 }}>
+                          <strong>Evidence:</strong> {evidence.length ? `${evidence.length} linked sources` : "No linked sources yet"}
+                        </div>
+                        <div className="row" style={{ marginTop: 8, gap: 8 }}>
+                          <button className="btn" onClick={() => openResearch(sym)}>Open research</button>
+                          <button className="btn btnPrimary" onClick={() => sendRecFeedback(rec, "agree")}>Agree</button>
+                          <button className="btn" onClick={() => sendRecFeedback(rec, "disagree")}>Disagree</button>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+                {!personalizedRecommendations.length && !uRecLoading ? (
+                  <div className="small" style={{ marginTop: 10 }}>
+                    Save your plan and run ideas to generate personalized picks.
+                  </div>
+                ) : null}
+              </section>
+
+              {whyNotSelectedRows.length ? (
+                <section className="card">
+                  <h3 className="sectionTitleMain panelTitle">What was not selected</h3>
+                  <div className="sourceRows" style={{ marginTop: 10 }}>
+                    {whyNotSelectedRows.slice(0, 8).map((row) => (
+                      <div key={`why-not-${row.symbol}`} className="sourceRow">
+                        <span className="mono">{row.symbol}</span>
+                        <span className="small" style={{ textAlign: "right" }}>
+                          {Array.isArray(row.excluded_reasons_json) && row.excluded_reasons_json.length
+                            ? humanizeReasonTag(String(row.excluded_reasons_json[0]))
+                            : "Lower fit score for your plan"}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              ) : null}
+            </>
+          ) : null}
         </main>
       </div>
 
