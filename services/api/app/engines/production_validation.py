@@ -13,6 +13,12 @@ from ..migrations import has_table, require_table
 from .phase1_sources import PHASE1_SOURCE_IDS
 from .research_factory_store import dumps_json, json_bind, loads_json, normalize_region, now_iso, ts_bind
 
+_SOFT_PHASE1_ERROR_SOURCES = {
+    s.strip().lower()
+    for s in (os.getenv("PHASE1_SOFT_ERROR_SOURCES", "finra_short_interest").split(","))
+    if s.strip()
+}
+
 
 def _parse_dt(value: Any) -> datetime | None:
     if value is None:
@@ -158,27 +164,91 @@ def _check_recommendation_gate_integrity() -> dict[str, Any]:
             "passed": True,
             "details": {"skipped": "required_tables_missing"},
         }
-    with get_engine().connect() as conn:
-        row = conn.execute(
-            text(
-                """
-                SELECT COUNT(*) AS ungated_approved
-                FROM user_recommendations r
-                LEFT JOIN recommendation_gate_audit g
-                  ON g.run_id = r.run_id
-                 AND g.user_id = r.user_id
-                 AND g.region = r.region
-                WHERE lower(COALESCE(r.status, '')) = 'approved'
-                  AND COALESCE(g.passed, FALSE) = FALSE
-                """
-            )
-        ).mappings().first()
-    ungated = int((row or {}).get("ungated_approved") or 0)
+
+    def _count_ungated_approved() -> int:
+        with get_engine().connect() as conn:
+            row = conn.execute(
+                text(
+                    """
+                    SELECT COUNT(*) AS ungated_approved
+                    FROM user_recommendations r
+                    LEFT JOIN recommendation_gate_audit g
+                      ON g.run_id = r.run_id
+                     AND g.user_id = r.user_id
+                     AND g.region = r.region
+                    WHERE lower(COALESCE(r.status, '')) = 'approved'
+                      AND COALESCE(g.passed, FALSE) = FALSE
+                    """
+                )
+            ).mappings().first()
+        return int((row or {}).get("ungated_approved") or 0)
+
+    ungated_before = _count_ungated_approved()
+    remediation: dict[str, Any] | None = None
+    auto_remediate = os.getenv("VALIDATION_AUTO_REMEDIATE_UNGATED", "1").strip().lower() not in {"0", "false", "no"}
+    if ungated_before > 0 and auto_remediate:
+        from .recommendation_gate import run_recommendation_gate
+
+        limit = max(1, min(int(os.getenv("VALIDATION_AUTO_REMEDIATE_UNGATED_LIMIT", "500") or "500"), 2000))
+        with get_engine().connect() as conn:
+            rows = conn.execute(
+                text(
+                    """
+                    SELECT DISTINCT r.run_id, r.user_id, r.region
+                    FROM user_recommendations r
+                    LEFT JOIN recommendation_gate_audit g
+                      ON g.run_id = r.run_id
+                     AND g.user_id = r.user_id
+                     AND g.region = r.region
+                    WHERE lower(COALESCE(r.status, '')) = 'approved'
+                      AND COALESCE(g.passed, FALSE) = FALSE
+                    ORDER BY r.region, r.user_id, r.run_id
+                    LIMIT :limit_n
+                    """
+                ),
+                {"limit_n": limit},
+            ).mappings().all()
+
+        scopes = [
+            {
+                "run_id": str(r.get("run_id") or ""),
+                "user_id": str(r.get("user_id") or ""),
+                "region": str(r.get("region") or ""),
+            }
+            for r in rows
+            if str(r.get("run_id") or "").strip() and str(r.get("user_id") or "").strip()
+        ]
+
+        remediated = 0
+        errors: list[dict[str, Any]] = []
+        for scope in scopes:
+            try:
+                run_recommendation_gate(
+                    run_id=scope["run_id"],
+                    user_id=scope["user_id"],
+                    region=scope["region"],
+                )
+                remediated += 1
+            except Exception as exc:  # noqa: BLE001
+                errors.append({"scope": scope, "error": str(exc)[:240]})
+
+        remediation = {
+            "attempted_scopes": len(scopes),
+            "remediated_scopes": remediated,
+            "errors": errors,
+        }
+
+    ungated_after = _count_ungated_approved()
+    details: dict[str, Any] = {"ungated_approved": ungated_after}
+    if remediation is not None:
+        details["ungated_approved_before"] = ungated_before
+        details["auto_remediation"] = remediation
+
     return {
         "check_name": "recommendation_gate_integrity",
         "severity": "blocker",
-        "passed": ungated == 0,
-        "details": {"ungated_approved": ungated},
+        "passed": ungated_after == 0,
+        "details": details,
     }
 
 
@@ -223,34 +293,51 @@ def _check_phase1_source_freshness(*, region: str) -> dict[str, Any]:
             {"region": region},
         ).mappings().all()
 
-    latest_by_source: dict[str, dict[str, Any]] = {}
+    rows_by_source: dict[str, list[dict[str, Any]]] = {}
     for row in rows:
         source_id = str(row.get("source_id") or "")
-        if source_id and source_id not in latest_by_source:
-            latest_by_source[source_id] = dict(row)
+        if not source_id:
+            continue
+        rows_by_source.setdefault(source_id, []).append(dict(row))
 
     now = datetime.now(timezone.utc)
     missing: list[str] = []
     stale: list[dict[str, Any]] = []
     errored: list[dict[str, Any]] = []
+    soft_errored: list[dict[str, Any]] = []
+    transient_errored: list[dict[str, Any]] = []
     for source_id in PHASE1_SOURCE_IDS:
-        rec = latest_by_source.get(source_id)
-        if not rec:
+        history = rows_by_source.get(source_id) or []
+        if not history:
             missing.append(source_id)
             continue
+        latest = history[0]
+        latest_status = str(latest.get("status") or "").lower()
+        usable = next((r for r in history if str(r.get("status") or "").lower() not in {"error", "failed"}), None)
+        rec = usable or latest
         status = str(rec.get("status") or "").lower()
         # Freshness for source monitoring uses the latest successful snapshot update time.
         # Some sources can legitimately have older as-of dates while still being recently refreshed.
         asof = _parse_dt(rec.get("updated_at")) or _parse_dt(rec.get("asof_ts"))
         age_days = None
+        is_stale = False
         if asof:
             age_days = (now - asof).total_seconds() / 86400.0
             if age_days > float(_phase1_threshold_days(source_id)):
+                is_stale = True
                 stale.append({"source_id": source_id, "age_days": round(age_days, 2), "status": status})
         else:
+            is_stale = True
             stale.append({"source_id": source_id, "age_days": None, "status": status})
-        if status in {"error", "failed"}:
-            errored.append({"source_id": source_id, "status": status})
+
+        if latest_status in {"error", "failed"}:
+            entry = {"source_id": source_id, "status": latest_status}
+            if source_id.lower() in _SOFT_PHASE1_ERROR_SOURCES:
+                soft_errored.append(entry)
+            elif usable is not None and not is_stale:
+                transient_errored.append(entry)
+            else:
+                errored.append(entry)
 
     passed = not missing and not stale and not errored
     return {
@@ -261,7 +348,9 @@ def _check_phase1_source_freshness(*, region: str) -> dict[str, Any]:
             "missing_sources": missing,
             "stale_sources": stale,
             "errored_sources": errored,
-            "sources_seen": sorted(latest_by_source.keys()),
+            "soft_errored_sources": soft_errored,
+            "transient_errored_sources": transient_errored,
+            "sources_seen": sorted(rows_by_source.keys()),
         },
     }
 

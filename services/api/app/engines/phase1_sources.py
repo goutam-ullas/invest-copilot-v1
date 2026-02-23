@@ -184,9 +184,16 @@ def _parse_finra_rows(resp: requests.Response) -> list[dict[str, Any]]:
 def _persist_rows(sql: str, rows: list[dict[str, Any]]) -> int:
     if not rows:
         return 0
+    chunk_size = max(100, min(int(os.getenv("PHASE1_INSERT_CHUNK_SIZE", "1000") or "1000"), 5000))
+    inserted = 0
     with get_engine().begin() as conn:
-        conn.execute(text(sql), rows)
-    return len(rows)
+        for i in range(0, len(rows), chunk_size):
+            batch = rows[i : i + chunk_size]
+            if not batch:
+                continue
+            conn.execute(text(sql), batch)
+            inserted += len(batch)
+    return inserted
 
 
 def _replace_rows_for_region(
@@ -196,11 +203,17 @@ def _replace_rows_for_region(
     rows: list[dict[str, Any]],
     insert_sql: str,
 ) -> int:
+    chunk_size = max(100, min(int(os.getenv("PHASE1_INSERT_CHUNK_SIZE", "1000") or "1000"), 5000))
+    inserted = 0
     with get_engine().begin() as conn:
         conn.execute(text(f"DELETE FROM {table_name} WHERE region = :region"), {"region": region})
-        if rows:
-            conn.execute(text(insert_sql), rows)
-    return len(rows)
+        for i in range(0, len(rows), chunk_size):
+            batch = rows[i : i + chunk_size]
+            if not batch:
+                continue
+            conn.execute(text(insert_sql), batch)
+            inserted += len(batch)
+    return inserted
 
 
 def _dedupe_rows(rows: list[dict[str, Any]], key_fields: tuple[str, ...]) -> list[dict[str, Any]]:
@@ -617,6 +630,18 @@ def _apply_finra_rows_cap(rows: list[dict[str, Any]], *, source_id: str) -> list
     return rows[:cap]
 
 
+def _cap_rows(rows: list[dict[str, Any]], *, env_key: str, default_cap: int) -> list[dict[str, Any]]:
+    raw = (os.getenv(env_key, "") or "").strip()
+    try:
+        cap = int(raw) if raw else int(default_cap)
+    except Exception:
+        cap = int(default_cap)
+    cap = max(0, cap)
+    if cap <= 0 or len(rows) <= cap:
+        return rows
+    return rows[:cap]
+
+
 def _collect_finra_short_interest_external(*, region: str) -> dict[str, Any]:
     require_table("finra_short_interest")
     partition_filters = _fetch_finra_partition_filters("consolidatedShortInterest")
@@ -870,6 +895,15 @@ def _collect_sec_fails_to_deliver_external(*, region: str) -> dict[str, Any]:
             )
     if max_settle:
         normalized = [r for r in normalized if str(r.get("settlement_date")) == max_settle]
+    # Keep write volume bounded for reliable scheduled refreshes.
+    normalized.sort(
+        key=lambda r: (
+            -float(r.get("quantity") or 0.0),
+            str(r.get("symbol") or ""),
+            str(r.get("cusip") or ""),
+        )
+    )
+    normalized = _cap_rows(normalized, env_key="SEC_FTD_MAX_ROWS", default_cap=15000)
     normalized = _dedupe_rows(normalized, ("region", "settlement_date", "cusip", "symbol"))
     inserted = _replace_rows_for_region(
         table_name="sec_fails_to_deliver",
@@ -929,6 +963,7 @@ def _collect_fred_external(*, region: str) -> dict[str, Any]:
                 }
             )
     rows = _dedupe_rows(rows, ("region", "series_id", "date"))
+    rows = _cap_rows(rows, env_key="FRED_MAX_ROWS", default_cap=20000)
     inserted = _replace_rows_for_region(
         table_name="macro_fred_series",
         region=region,

@@ -161,7 +161,9 @@ def run_recommendation_gate(
                 ),
                 {
                     "recommendation_id": row.get("recommendation_id"),
-                    "status": "approved" if row.get("passed") else "rejected",
+                    # Recommendation publishing is run-gated: if any row fails, the run is blocked.
+                    # Keep row-level pass detail in metrics_json, but avoid partially-approved runs.
+                    "status": "approved" if (overall_pass and row.get("passed")) else "rejected",
                     "updated_at": now,
                 },
             )
