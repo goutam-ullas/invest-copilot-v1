@@ -215,6 +215,22 @@ function buildFallbackFactoryMetrics(summary: any) {
       calibration_offline: null,
       calibration_shadow: null,
       detailed_runs: [],
+      diagnostics: {
+        confidence_model_mix_30d: [],
+        confidence_model_mix_30d_rows_total: null,
+        confidence_model_mix_latest_run: [],
+        confidence_model_mix_latest_run_rows_total: null,
+        latest_recommendation_run_id: null,
+        dominant_model_30d: null,
+        dominant_model_30d_pct: null,
+        legacy_model_30d_pct: null,
+        dominant_model_latest_run: null,
+        dominant_model_latest_run_pct: null,
+        segment_balance: {
+          recommendation_shadow: null,
+          calibration_shadow: null,
+        },
+      },
     },
     trends: {
       screening_eligible_pct: [],
@@ -636,6 +652,7 @@ export default function OpsPage() {
   const coverageMetrics = factoryMetrics?.coverage || {};
   const qualityMetrics = factoryMetrics?.quality || {};
   const evalMetrics = factoryMetrics?.evals || {};
+  const evalDiagnostics = evalMetrics?.diagnostics || {};
   const screeningCoverage = coverageMetrics?.screening || {};
   const analysisCoverage = coverageMetrics?.analysis || {};
   const funnelMetrics = coverageMetrics?.funnel || {};
@@ -661,6 +678,13 @@ export default function OpsPage() {
   const evalTrendRec = trendMetrics?.eval_pass_rate?.recommendation || [];
   const evalTrendCal = trendMetrics?.eval_pass_rate?.calibration || [];
   const evalDetailedRuns = Array.isArray(evalMetrics?.detailed_runs) ? evalMetrics.detailed_runs : [];
+  const modelMix30d = Array.isArray(evalDiagnostics?.confidence_model_mix_30d) ? evalDiagnostics.confidence_model_mix_30d : [];
+  const modelMixLatestRun = Array.isArray(evalDiagnostics?.confidence_model_mix_latest_run) ? evalDiagnostics.confidence_model_mix_latest_run : [];
+  const segmentBalance = evalDiagnostics?.segment_balance || {};
+  const recSegmentDiag = segmentBalance?.recommendation_shadow || null;
+  const calSegmentDiag = segmentBalance?.calibration_shadow || null;
+  const recFailingSegments = Array.isArray(recSegmentDiag?.failing_active_segments) ? recSegmentDiag.failing_active_segments : [];
+  const calFailingSegments = Array.isArray(calSegmentDiag?.failing_active_segments) ? calSegmentDiag.failing_active_segments : [];
   const qualityChecks = summary?.quality_checks || {};
   const latestProdValidation = qualityChecks?.latest_production_validation || {};
   const blockerChecks = Array.isArray(healthMetrics?.blocker_checks) ? healthMetrics.blocker_checks : [];
@@ -1119,6 +1143,7 @@ export default function OpsPage() {
                   <tr style={{ textAlign: "left", borderBottom: "1px solid #e4e4e7", color: OPS_SUBTLE }}>
                     <th style={{ padding: "6px 4px" }}>Created</th>
                     <th style={{ padding: "6px 4px" }}>Eval type</th>
+                    <th style={{ padding: "6px 4px" }}>Model</th>
                     <th style={{ padding: "6px 4px" }}>Pass</th>
                     <th style={{ padding: "6px 4px" }}>Outcomes</th>
                     <th style={{ padding: "6px 4px" }}>Hit</th>
@@ -1128,6 +1153,7 @@ export default function OpsPage() {
                     <th style={{ padding: "6px 4px" }}>Turnover bps</th>
                     <th style={{ padding: "6px 4px" }}>Regret</th>
                     <th style={{ padding: "6px 4px" }}>Segments</th>
+                    <th style={{ padding: "6px 4px" }}>Largest segment</th>
                     <th style={{ padding: "6px 4px" }}>Windows</th>
                     <th style={{ padding: "6px 4px" }}>Feedback agree</th>
                   </tr>
@@ -1138,6 +1164,7 @@ export default function OpsPage() {
                       <tr key={String(r?.eval_id || `${r?.eval_type || "eval"}-${r?.created_at || ""}`)} style={{ borderBottom: "1px solid #f4f4f5" }}>
                         <td style={{ padding: "6px 4px" }}>{fmtTs(r?.created_at)}</td>
                         <td style={{ padding: "6px 4px" }}>{evalTypeLabel(r?.eval_type)}</td>
+                        <td style={{ padding: "6px 4px" }}>{String(r?.confidence_model_version || "-")}</td>
                         <td style={{ padding: "6px 4px" }}>
                           <Pill label={r?.passed ? "pass" : "fail"} tone={r?.passed ? "ok" : "bad"} />
                         </td>
@@ -1149,13 +1176,147 @@ export default function OpsPage() {
                         <td style={{ padding: "6px 4px" }}>{fmtNum(r?.avg_turnover_cost_bps, 2)}</td>
                         <td style={{ padding: "6px 4px" }}>{fmtNum(r?.avg_decision_regret_vs_benchmark, 4)}</td>
                         <td style={{ padding: "6px 4px" }}>{r?.segment_passed_count ?? 0}/{r?.segment_count ?? 0}</td>
+                        <td style={{ padding: "6px 4px" }}>
+                          {r?.largest_segment_name
+                            ? `${String(r?.largest_segment_name)} (${fmtPct(r?.largest_segment_share_real)})`
+                            : "-"}
+                        </td>
                         <td style={{ padding: "6px 4px" }}>{r?.window_passed_count ?? 0}/{r?.window_count ?? 0}</td>
                         <td style={{ padding: "6px 4px" }}>{fmtRate(r?.feedback_agreement_rate, 2)}</td>
                       </tr>
                     ))
                   ) : (
                     <tr>
-                      <td style={{ padding: "8px 4px", color: OPS_MUTED }} colSpan={13}>No detailed evaluation runs found.</td>
+                      <td style={{ padding: "8px 4px", color: OPS_MUTED }} colSpan={15}>No detailed evaluation runs found.</td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+            <div style={{ marginTop: 10, fontSize: 12, color: OPS_SUBTLE }}>Model &amp; segment diagnostics</div>
+            <div style={{ marginTop: 6, overflowX: "auto" }}>
+              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
+                <thead>
+                  <tr style={{ textAlign: "left", borderBottom: "1px solid #e4e4e7", color: OPS_SUBTLE }}>
+                    <th style={{ padding: "6px 4px" }}>Metric</th>
+                    <th style={{ padding: "6px 4px" }}>Value</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr style={{ borderBottom: "1px solid #f4f4f5" }}>
+                    <td style={{ padding: "6px 4px" }}>Dominant model (30d)</td>
+                    <td style={{ padding: "6px 4px" }}>
+                      {evalDiagnostics?.dominant_model_30d
+                        ? `${String(evalDiagnostics.dominant_model_30d)} (${fmtPct(evalDiagnostics?.dominant_model_30d_pct)})`
+                        : "-"}
+                    </td>
+                  </tr>
+                  <tr style={{ borderBottom: "1px solid #f4f4f5" }}>
+                    <td style={{ padding: "6px 4px" }}>Legacy model share (30d)</td>
+                    <td style={{ padding: "6px 4px" }}>{fmtPct(evalDiagnostics?.legacy_model_30d_pct)}</td>
+                  </tr>
+                  <tr style={{ borderBottom: "1px solid #f4f4f5" }}>
+                    <td style={{ padding: "6px 4px" }}>Dominant model (latest recommendation run)</td>
+                    <td style={{ padding: "6px 4px" }}>
+                      {evalDiagnostics?.dominant_model_latest_run
+                        ? `${String(evalDiagnostics.dominant_model_latest_run)} (${fmtPct(evalDiagnostics?.dominant_model_latest_run_pct)})`
+                        : "-"}
+                    </td>
+                  </tr>
+                  <tr style={{ borderBottom: "1px solid #f4f4f5" }}>
+                    <td style={{ padding: "6px 4px" }}>Latest recommendation run ID</td>
+                    <td style={{ padding: "6px 4px" }}>{String(evalDiagnostics?.latest_recommendation_run_id || "-")}</td>
+                  </tr>
+                  <tr style={{ borderBottom: "1px solid #f4f4f5" }}>
+                    <td style={{ padding: "6px 4px" }}>Recommendation shadow segments</td>
+                    <td style={{ padding: "6px 4px" }}>
+                      {recSegmentDiag
+                        ? `${recSegmentDiag?.segment_passed_count ?? 0}/${recSegmentDiag?.segment_count ?? 0} passed · active ${recSegmentDiag?.active_segments ?? 0}/${recSegmentDiag?.required_active_segments ?? 0}`
+                        : "-"}
+                    </td>
+                  </tr>
+                  <tr style={{ borderBottom: "1px solid #f4f4f5" }}>
+                    <td style={{ padding: "6px 4px" }}>Recommendation shadow concentration</td>
+                    <td style={{ padding: "6px 4px" }}>
+                      {recSegmentDiag?.largest_segment_name
+                        ? `${String(recSegmentDiag.largest_segment_name)} (${fmtPct(recSegmentDiag?.largest_segment_share_real)})`
+                        : "-"}
+                    </td>
+                  </tr>
+                  <tr style={{ borderBottom: "1px solid #f4f4f5" }}>
+                    <td style={{ padding: "6px 4px" }}>Recommendation failing segments</td>
+                    <td style={{ padding: "6px 4px" }}>{recFailingSegments.length ? recFailingSegments.join(", ") : "None"}</td>
+                  </tr>
+                  <tr style={{ borderBottom: "1px solid #f4f4f5" }}>
+                    <td style={{ padding: "6px 4px" }}>Calibration shadow segments</td>
+                    <td style={{ padding: "6px 4px" }}>
+                      {calSegmentDiag
+                        ? `${calSegmentDiag?.segment_passed_count ?? 0}/${calSegmentDiag?.segment_count ?? 0} passed · active ${calSegmentDiag?.active_segments ?? 0}/${calSegmentDiag?.required_active_segments ?? 0}`
+                        : "-"}
+                    </td>
+                  </tr>
+                  <tr style={{ borderBottom: "1px solid #f4f4f5" }}>
+                    <td style={{ padding: "6px 4px" }}>Calibration shadow concentration</td>
+                    <td style={{ padding: "6px 4px" }}>
+                      {calSegmentDiag?.largest_segment_name
+                        ? `${String(calSegmentDiag.largest_segment_name)} (${fmtPct(calSegmentDiag?.largest_segment_share_real)})`
+                        : "-"}
+                    </td>
+                  </tr>
+                  <tr>
+                    <td style={{ padding: "6px 4px" }}>Calibration failing segments</td>
+                    <td style={{ padding: "6px 4px" }}>{calFailingSegments.length ? calFailingSegments.join(", ") : "None"}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <div style={{ marginTop: 8, overflowX: "auto" }}>
+              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
+                <thead>
+                  <tr style={{ textAlign: "left", borderBottom: "1px solid #e4e4e7", color: OPS_SUBTLE }}>
+                    <th style={{ padding: "6px 4px" }}>Model mix (30d)</th>
+                    <th style={{ padding: "6px 4px" }}>Rows</th>
+                    <th style={{ padding: "6px 4px" }}>%</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {modelMix30d.length ? (
+                    modelMix30d.map((row: any) => (
+                      <tr key={`mix30-${String(row?.model_version || "legacy_v0")}`} style={{ borderBottom: "1px solid #f4f4f5" }}>
+                        <td style={{ padding: "6px 4px" }}>{String(row?.model_version || "legacy_v0")}</td>
+                        <td style={{ padding: "6px 4px" }}>{Number(row?.rows || 0)}</td>
+                        <td style={{ padding: "6px 4px" }}>{fmtPct(row?.pct)}</td>
+                      </tr>
+                    ))
+                  ) : (
+                    <tr>
+                      <td style={{ padding: "8px 4px", color: OPS_MUTED }} colSpan={3}>No model-mix rows for last 30 days.</td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+            <div style={{ marginTop: 8, overflowX: "auto" }}>
+              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
+                <thead>
+                  <tr style={{ textAlign: "left", borderBottom: "1px solid #e4e4e7", color: OPS_SUBTLE }}>
+                    <th style={{ padding: "6px 4px" }}>Model mix (latest recommendation run)</th>
+                    <th style={{ padding: "6px 4px" }}>Rows</th>
+                    <th style={{ padding: "6px 4px" }}>%</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {modelMixLatestRun.length ? (
+                    modelMixLatestRun.map((row: any) => (
+                      <tr key={`mixLatest-${String(row?.model_version || "legacy_v0")}`} style={{ borderBottom: "1px solid #f4f4f5" }}>
+                        <td style={{ padding: "6px 4px" }}>{String(row?.model_version || "legacy_v0")}</td>
+                        <td style={{ padding: "6px 4px" }}>{Number(row?.rows || 0)}</td>
+                        <td style={{ padding: "6px 4px" }}>{fmtPct(row?.pct)}</td>
+                      </tr>
+                    ))
+                  ) : (
+                    <tr>
+                      <td style={{ padding: "8px 4px", color: OPS_MUTED }} colSpan={3}>No model-mix rows for latest recommendation run.</td>
                     </tr>
                   )}
                 </tbody>
