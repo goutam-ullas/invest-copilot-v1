@@ -20,15 +20,15 @@ Definition of success:
 
 ## 2. Current Snapshot (as of 2026-02-23)
 1. Live shadow evals are passing.
-2. Offline historical evals are failing.
-3. Current key gap: historical robustness is not yet proven across broad cohorts/segments.
+2. Offline historical evals are now passing on the latest build after matured-only cohort selection.
+3. Current key gap: robustness is still concentrated in a single dominant segment and needs broader cohort coverage.
 
 Latest evaluation posture:
-1. Eval cards pass rate: 2/4 (50%).
+1. Eval cards pass rate: 4/4 (100%).
 2. Shadow recommendation: pass.
 3. Shadow calibration: pass.
-4. Offline recommendation: fail.
-5. Offline calibration: fail.
+4. Offline recommendation: pass.
+5. Offline calibration: pass.
 
 ## 3. Root Causes We Are Solving
 1. Too few matured historical outcomes in offline cohorts (low label coverage).
@@ -79,11 +79,11 @@ Hard exit criteria:
 Use this section as the day-to-day checklist.
 
 ### In Progress
-1. [ ] Re-run offline recommendation and calibration evals; publish metric deltas after deploying latest cohort-selection logic.
+1. [ ] Expand mature offline cohort breadth beyond one dominant segment (risk/horizon diversification).
 
 ### Next Up
 1. [ ] Implement persistent point-in-time outcomes table/materialization worker (beyond in-engine filtering).
-2. [ ] Add per-segment minimum sample enforcement diagnostics to ops eval panel.
+2. [ ] Add hard minimum active-segment requirement in offline mode (no effective fallback to 1 when diversity target is higher).
 3. [ ] Implement calibration-v2 retraining over the new offline cohort and compare against baseline.
 
 ### Done
@@ -107,3 +107,4 @@ Add one entry each time this plan changes.
 |---|---|---|
 | 2026-02-23 | Initial running goals/workplan created | Shared source of truth for execution and readiness |
 | 2026-02-23 | Implemented matured-only + segment-balanced offline cohort selection in eval engines | Improves offline label integrity and reduces recent-recency bias in backtests |
+| 2026-02-23 | Deployed cohort-selection changes and re-ran offline evals (recommendation + calibration passed) | Priority-2 eval exit criteria reached on current data, with remaining concentration risk flagged |
