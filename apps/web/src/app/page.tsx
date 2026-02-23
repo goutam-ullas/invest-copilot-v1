@@ -1113,7 +1113,7 @@ export default function Page() {
     setPLoading(true);
     setPErr(null);
     try {
-      const pm = await portfolioMetrics(window, accountId || portfolioAccountId);
+      const pm = await portfolioMetrics(window, accountId || portfolioAccountId, workspaceRegion);
       setP(pm);
     } catch (e: any) {
       setP(null);
@@ -1127,7 +1127,7 @@ export default function Page() {
     setPortfolioRowsLoading(true);
     setPortfolioRowsErr(null);
     try {
-      const data = await portfolioPositions(accountId || portfolioAccountId);
+      const data = await portfolioPositions(accountId || portfolioAccountId, workspaceRegion);
       setPortfolioRows(Array.isArray(data.positions) ? data.positions : []);
       setPortfolioDownloadErr(null);
     } catch (e: any) {
@@ -1404,6 +1404,7 @@ export default function Page() {
     refreshAnalyst(20, workspaceRegion);
     refreshCoverage(50, workspaceRegion);
     refreshIdeas(workspaceRegion);
+    refreshPortfolioData(portfolioWindow, portfolioAccountId);
   }, [workspaceRegion, authReady, authUserEmail]);
 
   const screenerRunTs = useMemo(() => {
