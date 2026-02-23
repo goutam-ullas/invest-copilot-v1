@@ -8,6 +8,7 @@ from sqlalchemy import text
 
 from ..db import get_engine
 from ..core.config import settings
+from ..migrations import has_table
 
 
 Window = Literal["month", "year", "3y", "5y", "all"]
@@ -31,36 +32,114 @@ class PortfolioMetrics(TypedDict):
     notes: list[str]
 
 
-def compute_portfolio_metrics(window: Window = "year", account_id: str | None = None) -> PortfolioMetrics:
+def _latest_price_by_symbol(region: str, symbols: list[str]) -> dict[str, float]:
+    out: dict[str, float] = {}
+    syms = sorted({str(s or "").upper().strip() for s in symbols if str(s or "").strip()})
+    if not syms:
+        return out
+    if not has_table("market_price_daily"):
+        return out
+
+    engine = get_engine()
+    with engine.connect() as conn:
+        for i in range(0, len(syms), 200):
+            chunk = syms[i : i + 200]
+            binds = ", ".join(f":sym_{j}" for j in range(len(chunk)))
+            params = {"region": region}
+            for j, sym in enumerate(chunk):
+                params[f"sym_{j}"] = sym
+            rows = conn.execute(
+                text(
+                    f"""
+                    SELECT p.symbol, p.close
+                    FROM market_price_daily p
+                    JOIN (
+                      SELECT symbol, MAX(ts) AS max_ts
+                      FROM market_price_daily
+                      WHERE region=:region AND symbol IN ({binds})
+                      GROUP BY symbol
+                    ) latest
+                      ON latest.symbol = p.symbol AND latest.max_ts = p.ts
+                    WHERE p.region=:region
+                    """
+                ),
+                params,
+            ).mappings().all()
+            for row in rows:
+                sym = str(row.get("symbol") or "").upper().strip()
+                close = row.get("close")
+                try:
+                    px = float(close)
+                except Exception:
+                    px = 0.0
+                if sym and px > 0:
+                    out[sym] = px
+    return out
+
+
+def compute_portfolio_metrics(
+    window: Window = "year",
+    account_id: str | None = None,
+    region: str | None = None,
+) -> PortfolioMetrics:
     """
     v1 metrics based on current positions table.
     If you later add time-series NAV / transactions, we’ll compute true MWR/TWR by window.
     """
     acct = account_id or settings.DEFAULT_ACCOUNT_ID
+    reg = str(region or "us").strip().lower() or "us"
     engine = get_engine()
     now = datetime.now(timezone.utc)
 
-    # NOTE:
-    # - mkt_price/mkt_value may be 0 until you add pricing.
-    # - total_value falls back to qty * mkt_price; if that's 0, it will be 0.
-    sql = text("""
+    rows_sql = text(
+        """
         SELECT
-            COALESCE(SUM(qty * COALESCE(mkt_price, 0.0)), 0.0) AS total_value,
-            COALESCE(SUM(CASE WHEN COALESCE(avg_cost, 0.0) > 0 THEN qty * avg_cost ELSE 0.0 END), 0.0) AS total_cost_known,
-            COALESCE(SUM(CASE WHEN COALESCE(qty, 0) <> 0 THEN 1 ELSE 0 END), 0) AS positions_total,
-            COALESCE(SUM(CASE WHEN COALESCE(qty, 0) <> 0 AND COALESCE(avg_cost, 0.0) > 0 THEN 1 ELSE 0 END), 0) AS positions_known
+            symbol,
+            qty,
+            avg_cost,
+            mkt_price
         FROM portfolio_positions
         WHERE account_id = :acct
           AND COALESCE(qty, 0) <> 0
-    """)
+        """
+    )
 
     with engine.connect() as conn:
-        row = conn.execute(sql, {"acct": acct}).mappings().first() or {}
+        rows = conn.execute(rows_sql, {"acct": acct}).mappings().all()
 
-    total_value = float(row.get("total_value") or 0.0)
-    total_cost_known = float(row.get("total_cost_known") or 0.0)
-    positions_total = int(row.get("positions_total") or 0)
-    positions_known = int(row.get("positions_known") or 0)
+    symbols = [str(r.get("symbol") or "").upper().strip() for r in rows if str(r.get("symbol") or "").strip()]
+    price_fallback = _latest_price_by_symbol(reg, symbols)
+
+    total_value = 0.0
+    total_cost_known = 0.0
+    positions_total = 0
+    positions_known = 0
+    priced_positions = 0
+    for row in rows:
+        sym = str(row.get("symbol") or "").upper().strip()
+        try:
+            qty = float(row.get("qty") or 0.0)
+        except Exception:
+            qty = 0.0
+        try:
+            avg_cost = float(row.get("avg_cost") or 0.0)
+        except Exception:
+            avg_cost = 0.0
+        try:
+            mkt_price = float(row.get("mkt_price") or 0.0)
+        except Exception:
+            mkt_price = 0.0
+
+        positions_total += 1
+        if avg_cost > 0:
+            positions_known += 1
+            total_cost_known += qty * avg_cost
+
+        effective_price = mkt_price if mkt_price > 0 else float(price_fallback.get(sym, 0.0))
+        if effective_price > 0:
+            priced_positions += 1
+        total_value += qty * effective_price
+
     cost_basis_complete = positions_total > 0 and positions_known == positions_total
     total_cost = total_cost_known if cost_basis_complete else None
     total_pnl = (total_value - total_cost_known) if cost_basis_complete else None
@@ -81,8 +160,11 @@ def compute_portfolio_metrics(window: Window = "year", account_id: str | None = 
 
     notes: list[str] = []
     notes.append("v1 uses current positions only (no historical NAV yet).")
+    notes.append(f"Valuation uses latest {reg.upper()} market prices when upload prices are missing.")
     if total_value == 0:
-        notes.append("Market prices are 0 for some/all positions; add pricing to get real portfolio value.")
+        notes.append("Market prices are unavailable for current holdings in this region; run market-data sync or use a region with coverage.")
+    elif priced_positions < positions_total:
+        notes.append(f"Priced {priced_positions}/{positions_total} holdings from latest market data.")
     if not cost_basis_complete:
         notes.append("Cost basis is missing for some holdings. P&L and return are hidden until avg_cost is provided.")
 
