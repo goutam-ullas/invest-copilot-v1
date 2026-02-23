@@ -6,7 +6,7 @@ from fastapi import APIRouter, BackgroundTasks, HTTPException, Depends, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 from typing import Optional, Any, Literal
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from functools import lru_cache
 
 from ..core.auth import require_api_key
@@ -2699,6 +2699,7 @@ def _extract_eval_snapshot(row: dict[str, Any] | None) -> dict[str, Any] | None:
     summary = _json_obj(row.get("summary_json"), {})
     overall = _json_obj(summary.get("overall"), {})
     exit_criteria = _json_obj(summary.get("exit_criteria"), {})
+    metadata = _json_obj(summary.get("metadata"), {})
     stability = _json_obj(summary.get("stability"), {})
     drift = _json_obj(stability.get("drift"), {})
     split = _json_obj(summary.get("time_split"), {})
@@ -2712,10 +2713,32 @@ def _extract_eval_snapshot(row: dict[str, Any] | None) -> dict[str, Any] | None:
     segment_readiness = _json_obj(summary.get("segment_readiness"), {})
     checks = _json_obj(_json_obj(exit_criteria.get("overall_thresholds"), {}).get("checks"), {})
     segment_passed = 0
+    segment_rows: list[dict[str, Any]] = []
+    segment_real_total = 0
+    segment_largest_real_name = None
+    segment_largest_real_count = 0
     for seg_payload in segments.values():
         seg_eval = _json_obj(_json_obj(seg_payload, {}).get("threshold_eval"), {})
         if bool(seg_eval.get("passed")):
             segment_passed += 1
+    for seg_name, seg_payload in segments.items():
+        payload = _json_obj(seg_payload, {})
+        real_count = int(payload.get("real_count") or 0)
+        segment_real_total += real_count
+        if real_count > segment_largest_real_count:
+            segment_largest_real_count = real_count
+            segment_largest_real_name = str(seg_name or "")
+        segment_rows.append(
+            {
+                "segment": str(seg_name or ""),
+                "real_count": real_count,
+                "outcome_count_real": int(payload.get("outcome_count_real") or 0),
+                "gate_sample_status": str(payload.get("gate_sample_status") or ""),
+                "sample_status": str(payload.get("sample_status") or ""),
+                "passed": bool(_json_obj(payload.get("threshold_eval"), {}).get("passed")),
+            }
+        )
+    segment_rows = sorted(segment_rows, key=lambda x: (-int(x.get("real_count") or 0), str(x.get("segment") or "")))
     window_passed = 0
     for win_payload in rolling_windows.values():
         win_eval = _json_obj(_json_obj(win_payload, {}).get("threshold_eval"), {})
@@ -2727,6 +2750,11 @@ def _extract_eval_snapshot(row: dict[str, Any] | None) -> dict[str, Any] | None:
         "status": row.get("status"),
         "created_at": row.get("created_at"),
         "mode": summary.get("mode"),
+        "confidence_model_version": str(
+            summary.get("confidence_model_version")
+            or metadata.get("confidence_model_version")
+            or "legacy_v0"
+        ),
         "passed": bool(exit_criteria.get("passed")),
         "base_pass": bool(exit_criteria.get("base_pass")),
         "time_split_ok": bool(exit_criteria.get("time_split_ok")),
@@ -2756,6 +2784,11 @@ def _extract_eval_snapshot(row: dict[str, Any] | None) -> dict[str, Any] | None:
         "required_active_segments": int(segment_readiness.get("required_active_segments") or 0),
         "segment_count": int(len(segments)),
         "segment_passed_count": int(segment_passed),
+        "failing_active_segments": _json_obj(segment_readiness.get("failing_active_segments"), []),
+        "largest_segment_name": segment_largest_real_name,
+        "largest_segment_real_count": int(segment_largest_real_count),
+        "largest_segment_share_real": _pct(segment_largest_real_count, segment_real_total),
+        "segment_rows_top": segment_rows[:8],
         "window_count": int(len(rolling_windows)),
         "window_passed_count": int(window_passed),
         "train_count": int(split.get("train_count") or 0),
@@ -2816,6 +2849,9 @@ def _build_factory_metrics(
     eval_pass_trend_calibration: list[dict[str, Any]] = []
     latest_eval_rows: list[dict[str, Any]] = []
     detailed_eval_rows: list[dict[str, Any]] = []
+    confidence_model_mix_30d: list[dict[str, Any]] = []
+    confidence_model_mix_latest_run: list[dict[str, Any]] = []
+    latest_recommendation_run_id: str | None = None
 
     with get_engine().connect() as conn:
         dialect = conn.engine.dialect.name
@@ -3313,6 +3349,67 @@ def _build_factory_metrics(
                     }
                 )
 
+        if _table_exists("user_recommendations"):
+            has_rec_region = _table_has_column("user_recommendations", "region")
+            has_rec_created = _table_has_column("user_recommendations", "created_at")
+            has_rec_model = _table_has_column("user_recommendations", "confidence_model_version")
+            has_rec_run_id = _table_has_column("user_recommendations", "run_id")
+            if has_rec_model:
+                mix_sql = (
+                    "SELECT COALESCE(NULLIF(TRIM(confidence_model_version), ''), 'legacy_v0') AS model_version, "
+                    "COUNT(*) AS rows_count "
+                    "FROM user_recommendations WHERE 1=1"
+                )
+                mix_params: dict[str, Any] = {}
+                if has_rec_region:
+                    mix_sql += " AND region=:region"
+                    mix_params["region"] = reg
+                if has_rec_created:
+                    mix_sql += " AND created_at >= :since_30d"
+                    mix_params["since_30d"] = now - timedelta(days=30)
+                mix_sql += " GROUP BY 1 ORDER BY rows_count DESC, model_version ASC"
+                mix_rows = conn.execute(text(mix_sql), mix_params).mappings().all()
+                mix_total = sum(int(r.get("rows_count") or 0) for r in mix_rows)
+                confidence_model_mix_30d = [
+                    {
+                        "model_version": str(r.get("model_version") or "legacy_v0"),
+                        "rows": int(r.get("rows_count") or 0),
+                        "pct": _pct(int(r.get("rows_count") or 0), mix_total),
+                    }
+                    for r in mix_rows
+                ]
+
+                if has_rec_run_id and has_rec_created:
+                    latest_run_sql = "SELECT run_id FROM user_recommendations WHERE 1=1"
+                    latest_run_params: dict[str, Any] = {}
+                    if has_rec_region:
+                        latest_run_sql += " AND region=:region"
+                        latest_run_params["region"] = reg
+                    latest_run_sql += " ORDER BY created_at DESC LIMIT 1"
+                    latest_row = conn.execute(text(latest_run_sql), latest_run_params).mappings().first()
+                    latest_recommendation_run_id = str((latest_row or {}).get("run_id") or "").strip() or None
+                    if latest_recommendation_run_id:
+                        latest_mix_sql = (
+                            "SELECT COALESCE(NULLIF(TRIM(confidence_model_version), ''), 'legacy_v0') AS model_version, "
+                            "COUNT(*) AS rows_count "
+                            "FROM user_recommendations WHERE run_id=:run_id"
+                        )
+                        latest_mix_params: dict[str, Any] = {"run_id": latest_recommendation_run_id}
+                        if has_rec_region:
+                            latest_mix_sql += " AND region=:region"
+                            latest_mix_params["region"] = reg
+                        latest_mix_sql += " GROUP BY 1 ORDER BY rows_count DESC, model_version ASC"
+                        latest_mix_rows = conn.execute(text(latest_mix_sql), latest_mix_params).mappings().all()
+                        latest_mix_total = sum(int(r.get("rows_count") or 0) for r in latest_mix_rows)
+                        confidence_model_mix_latest_run = [
+                            {
+                                "model_version": str(r.get("model_version") or "legacy_v0"),
+                                "rows": int(r.get("rows_count") or 0),
+                                "pct": _pct(int(r.get("rows_count") or 0), latest_mix_total),
+                            }
+                            for r in latest_mix_rows
+                        ]
+
     dq_scores_sorted = sorted(dq_scores)
     dq_avg = round(sum(dq_scores_sorted) / len(dq_scores_sorted), 2) if dq_scores_sorted else None
     evidence_docs_avg = round(sum(evidence_docs_vals) / len(evidence_docs_vals), 2) if evidence_docs_vals else None
@@ -3350,6 +3447,26 @@ def _build_factory_metrics(
     eval_cards = [x for x in [rec_eval_offline, rec_eval_shadow, cal_eval_offline, cal_eval_shadow] if isinstance(x, dict)]
     eval_passed_count = sum(1 for x in eval_cards if bool(x.get("passed")))
     eval_detailed_runs = [snap for snap in (_extract_eval_snapshot(r) for r in detailed_eval_rows) if isinstance(snap, dict)]
+    mix_30d_total = sum(int(r.get("rows") or 0) for r in confidence_model_mix_30d)
+    mix_latest_total = sum(int(r.get("rows") or 0) for r in confidence_model_mix_latest_run)
+    model_mix_30d_top = confidence_model_mix_30d[0] if confidence_model_mix_30d else {}
+    model_mix_latest_top = confidence_model_mix_latest_run[0] if confidence_model_mix_latest_run else {}
+
+    def _segment_diag(snapshot: dict[str, Any] | None) -> dict[str, Any] | None:
+        if not isinstance(snapshot, dict):
+            return None
+        return {
+            "active_segments": int(snapshot.get("active_segments") or 0),
+            "required_active_segments": int(snapshot.get("required_active_segments") or 0),
+            "segment_count": int(snapshot.get("segment_count") or 0),
+            "segment_passed_count": int(snapshot.get("segment_passed_count") or 0),
+            "segment_gate_ok": bool(snapshot.get("segment_gate_ok")),
+            "largest_segment_name": snapshot.get("largest_segment_name"),
+            "largest_segment_share_real": _to_float(snapshot.get("largest_segment_share_real")),
+            "failing_active_segments": _json_obj(snapshot.get("failing_active_segments"), []),
+            "segment_rows_top": _json_obj(snapshot.get("segment_rows_top"), []),
+            "confidence_model_version": str(snapshot.get("confidence_model_version") or ""),
+        }
 
     prod_summary = _json_obj((production_validation or {}).get("summary_json"), {})
     prod_passed = bool(prod_summary.get("passed"))
@@ -3470,6 +3587,29 @@ def _build_factory_metrics(
             "calibration_offline": cal_eval_offline,
             "calibration_shadow": cal_eval_shadow,
             "detailed_runs": eval_detailed_runs,
+            "diagnostics": {
+                "confidence_model_mix_30d": confidence_model_mix_30d,
+                "confidence_model_mix_30d_rows_total": mix_30d_total,
+                "confidence_model_mix_latest_run": confidence_model_mix_latest_run,
+                "confidence_model_mix_latest_run_rows_total": mix_latest_total,
+                "latest_recommendation_run_id": latest_recommendation_run_id,
+                "dominant_model_30d": model_mix_30d_top.get("model_version"),
+                "dominant_model_30d_pct": _to_float(model_mix_30d_top.get("pct")),
+                "legacy_model_30d_pct": next(
+                    (
+                        _to_float(r.get("pct"))
+                        for r in confidence_model_mix_30d
+                        if str(r.get("model_version") or "") == "legacy_v0"
+                    ),
+                    None,
+                ),
+                "dominant_model_latest_run": model_mix_latest_top.get("model_version"),
+                "dominant_model_latest_run_pct": _to_float(model_mix_latest_top.get("pct")),
+                "segment_balance": {
+                    "recommendation_shadow": _segment_diag(rec_eval_shadow),
+                    "calibration_shadow": _segment_diag(cal_eval_shadow),
+                },
+            },
         },
         "trends": {
             "window_points": 14,
