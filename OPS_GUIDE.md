@@ -173,6 +173,14 @@ Key scheduled jobs in `services/api/app/workers/scheduler.py`:
 - Eval alerts use:
   - `EVAL_ALERTS_SLACK_WEBHOOK_URL` (preferred), fallback `SLACK_WEBHOOK_URL`.
 
+## 13. Eval Model Pinning
+- By default, eval engines now prefer `deterministic_action_v1` via `EVAL_CONFIDENCE_MODEL_VERSION`.
+- Set on API runtime if you need override:
+  - `EVAL_CONFIDENCE_MODEL_VERSION=deterministic_action_v1`
+- You can still override per run using request body:
+  - `confidence_model_version` on `/engines/ops/eval/recommendation/run`
+  - `confidence_model_version` on `/engines/ops/eval/calibration/run`
+
 ## 11. Common Incidents
 
 ### `401 Unauthorized` / `Invalid token: The specified alg value is not allowed`

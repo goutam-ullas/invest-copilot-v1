@@ -6,6 +6,7 @@ Multi-tenant, evidence-first buy-side research factory for individual investors.
 - User guide: `USER_GUIDE.md`
 - Ops guide: `OPS_GUIDE.md`
 - Eval progression runbook: `EVAL_PROGRESSION_RUNBOOK.md`
+- Eval remediation plan: `EVAL_REMEDIATION_PLAN.md`
 - Deployment plan: `DEPLOYMENT_PLAN.md`
 - Architecture flow: `ARCHITECTURE_FLOW.md`
 - Architecture nomenclature: `ARCHITECTURE_NOMENCLATURE.md`
