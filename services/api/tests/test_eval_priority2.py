@@ -69,7 +69,7 @@ def _seed_eval_data(eng):
             ("rec3", "run2", "u1", "AAA", "BUY", 0.72, 0.35, "approved", d10),
             ("rec4", "run2", "u1", "BBB", "SELL", 0.70, 0.15, "rejected", d10),
             ("rec5", "run3", "u2", "AAA", "HOLD", 0.55, 0.10, "draft", d20),
-            ("rec6", "run3", "u2", "BBB", "BUY", 0.61, 0.12, "approved", d20),
+            ("rec6", "run3", "u2", "BBB", "BUY", 0.61, 0.12, "approved", d40),
             ("rec7", "run4", "u2", "AAA", "HOLD", 0.58, 0.11, "draft", d60),
         ]
         for rec_id, run_id, user_id, symbol, action, conf, pos, status, created_at in rec_rows:

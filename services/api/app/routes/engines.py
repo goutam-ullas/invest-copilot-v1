@@ -128,6 +128,10 @@ from ..engines.eval_calibration import (
     run_calibration_eval,
     get_latest_calibration_eval,
 )
+from ..engines.eval_outcomes_pit import (
+    get_latest_outcomes_pit_run,
+    run_outcomes_pit_materialization,
+)
 from ..engines.source_registry import (
     get_external_data_sources_report,
     sync_source_quality_registry,
@@ -670,6 +674,7 @@ class EvalRecommendationReq(BaseModel):
     min_alpha_vs_hold: float = 0.0
     min_alpha_vs_benchmark: float = 0.0
     confidence_model_version: str | None = None
+    strict_offline_active_segment_requirement: bool = True
 
 
 class EvalCalibrationReq(BaseModel):
@@ -692,6 +697,13 @@ class EvalCalibrationReq(BaseModel):
     symbol_embargo_days: int = 14
     require_symbol_disjoint_split: bool = False
     confidence_model_version: str | None = None
+    strict_offline_active_segment_requirement: bool = True
+
+
+class EvalOutcomesPitReq(BaseModel):
+    max_rows: int = 50000
+    lookback_days: int = 730
+    mature_only: bool = False
 
 
 class AnalystConfig(BaseModel):
@@ -4331,6 +4343,33 @@ def _retry_run_by_state(state: Any) -> dict[str, Any]:
             "job_name": "analyst.agent.pipeline",
         }
 
+    if job_name == "eval.outcomes.materialize":
+        region = payload.get("region")
+        max_rows = int(payload.get("max_rows") or 50000)
+        lookback_days = int(payload.get("lookback_days") or 730)
+        mature_only = bool(payload.get("mature_only", False))
+        next_state = queue.submit(
+            job_name="eval.outcomes.materialize",
+            payload={
+                "region": region,
+                "max_rows": max_rows,
+                "lookback_days": lookback_days,
+                "mature_only": mature_only,
+            },
+            max_attempts=1,
+            fn=lambda: run_outcomes_pit_materialization(
+                region=region,
+                max_rows=max_rows,
+                lookback_days=lookback_days,
+                mature_only=mature_only,
+            ),
+        )
+        return {
+            "run_id": next_state.run_id,
+            "run_status": next_state.status,
+            "job_name": "eval.outcomes.materialize",
+        }
+
     raise HTTPException(status_code=400, detail=f"Retry not supported for job: {job_name}")
 
 
@@ -5032,6 +5071,7 @@ def ops_eval_recommendation_run(
             "min_alpha_vs_hold": float(req.min_alpha_vs_hold),
             "min_alpha_vs_benchmark": float(req.min_alpha_vs_benchmark),
             "confidence_model_version": req.confidence_model_version,
+            "strict_offline_active_segment_requirement": bool(req.strict_offline_active_segment_requirement),
         },
         max_attempts=1,
         fn=lambda: run_recommendation_eval(
@@ -5064,6 +5104,7 @@ def ops_eval_recommendation_run(
             min_alpha_vs_hold=float(req.min_alpha_vs_hold),
             min_alpha_vs_benchmark=float(req.min_alpha_vs_benchmark),
             confidence_model_version=req.confidence_model_version,
+            strict_offline_active_segment_requirement=bool(req.strict_offline_active_segment_requirement),
         ),
     )
     return {
@@ -5111,6 +5152,7 @@ def ops_eval_calibration_run(
             "symbol_embargo_days": int(req.symbol_embargo_days),
             "require_symbol_disjoint_split": bool(req.require_symbol_disjoint_split),
             "confidence_model_version": req.confidence_model_version,
+            "strict_offline_active_segment_requirement": bool(req.strict_offline_active_segment_requirement),
         },
         max_attempts=1,
         fn=lambda: run_calibration_eval(
@@ -5134,6 +5176,7 @@ def ops_eval_calibration_run(
             symbol_embargo_days=int(req.symbol_embargo_days),
             require_symbol_disjoint_split=bool(req.require_symbol_disjoint_split),
             confidence_model_version=req.confidence_model_version,
+            strict_offline_active_segment_requirement=bool(req.strict_offline_active_segment_requirement),
         ),
     )
     return {
@@ -5150,3 +5193,41 @@ def ops_eval_calibration_run(
 def ops_eval_calibration_latest(region: str | None = None, mode: str | None = None):
     row = get_latest_calibration_eval(region=region, mode=mode)
     return {"eval": serialize_row(row) if row else None, "scope": "service"}
+
+
+@router.post("/ops/eval/outcomes/materialize")
+def ops_eval_outcomes_materialize(
+    req: EvalOutcomesPitReq,
+    region: str | None = None,
+):
+    reg = (region or "us").strip().lower() or "us"
+    state = queue.submit(
+        job_name="eval.outcomes.materialize",
+        payload={
+            "region": reg,
+            "max_rows": int(req.max_rows),
+            "lookback_days": int(req.lookback_days),
+            "mature_only": bool(req.mature_only),
+        },
+        max_attempts=1,
+        fn=lambda: run_outcomes_pit_materialization(
+            region=reg,
+            max_rows=int(req.max_rows),
+            lookback_days=int(req.lookback_days),
+            mature_only=bool(req.mature_only),
+        ),
+    )
+    return {
+        "ok": True,
+        "message": "Evaluation outcomes PIT materialization started.",
+        "run_id": state.run_id,
+        "run_status": state.status,
+        "scope": "service",
+        "region": reg,
+    }
+
+
+@router.get("/ops/eval/outcomes/latest")
+def ops_eval_outcomes_latest(region: str | None = None):
+    row = get_latest_outcomes_pit_run(region=region)
+    return {"run": serialize_row(row) if row else None, "scope": "service"}
