@@ -1027,7 +1027,7 @@ input[type="range"].input {
   display: grid;
   grid-template-columns: minmax(300px, var(--rail-width, 390px)) 10px minmax(0, 1fr);
   gap: 14px;
-  align-items: stretch;
+  align-items: start;
 }
 
 @media (max-width: 1100px) {
@@ -2579,12 +2579,10 @@ select.input,
 .topControls {
   align-items: center;
   justify-content: flex-end;
-  margin-left: auto;
 }
 
 .useCaseTabs {
-  justify-content: flex-end;
-  margin-left: auto;
+  justify-content: flex-start;
 }
 
 .chatMainTop {
