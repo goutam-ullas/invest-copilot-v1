@@ -25,7 +25,11 @@ def _to_int(value: Any, default: int) -> int:
 def _payload_handlers() -> dict[str, Callable[[dict[str, Any]], Any]]:
     # Lazy imports keep startup lightweight and avoid unnecessary import cycles.
     from ..engines.docloader import run_doc_loader_latest, run_doc_loader_bulk_facts_baseline
-    from ..engines.backfill import run_doc_object_store_backfill, run_analysis_packets_backfill
+    from ..engines.backfill import (
+        run_doc_object_store_backfill,
+        run_analysis_packets_backfill,
+        run_shared_symbol_packets_history_backfill,
+    )
     from ..engines.analyst_deep_dive import run_analyst_deep_dive
     from ..engines.industry_analyst import run_industry_analyst_latest
     from ..engines.shared_data_agent import run_shared_data_refresh
@@ -242,6 +246,16 @@ def _payload_handlers() -> dict[str, Callable[[dict[str, Any]], Any]]:
             filter_region=payload.get("filter_region"),
         )
 
+    def _shared_packets_history_backfill(payload: dict[str, Any]) -> Any:
+        return run_shared_symbol_packets_history_backfill(
+            limit=payload.get("limit"),
+            batch_size=_to_int(payload.get("batch_size"), 500),
+            filter_region=payload.get("filter_region"),
+            start_run_ts=payload.get("start_run_ts"),
+            end_run_ts=payload.get("end_run_ts"),
+            include_user_recommendations=bool(payload.get("include_user_recommendations", True)),
+        )
+
     def _shared_research_refresh(payload: dict[str, Any]) -> Any:
         return run_shared_research_refresh(
             region=payload.get("region"),
@@ -358,7 +372,7 @@ def _payload_handlers() -> dict[str, Callable[[dict[str, Any]], Any]]:
             mode=str(payload.get("mode") or "offline"),
             rolling_windows_days=payload.get("rolling_windows_days") if isinstance(payload.get("rolling_windows_days"), list) else None,
             min_hit_rate=float(payload.get("min_hit_rate") or 0.52),
-            max_calibration_error=float(payload.get("max_calibration_error") or 0.22),
+            max_calibration_error=float(payload.get("max_calibration_error") or 0.12),
             max_avg_buy_drawdown=float(payload.get("max_avg_buy_drawdown") or 0.18),
             max_turnover_cost_bps=float(payload.get("max_turnover_cost_bps") or 35.0),
             min_gate_pass_rate=float(payload.get("min_gate_pass_rate") or 0.35),
@@ -383,6 +397,7 @@ def _payload_handlers() -> dict[str, Callable[[dict[str, Any]], Any]]:
             min_alpha_vs_benchmark=float(payload.get("min_alpha_vs_benchmark") or 0.0),
             confidence_model_version=payload.get("confidence_model_version"),
             strict_offline_active_segment_requirement=bool(payload.get("strict_offline_active_segment_requirement", True)),
+            allow_proxy_offline=bool(payload.get("allow_proxy_offline", False)),
         )
 
     def _eval_calibration(payload: dict[str, Any]) -> Any:
@@ -391,7 +406,7 @@ def _payload_handlers() -> dict[str, Callable[[dict[str, Any]], Any]]:
             max_rows=_to_int(payload.get("max_rows"), 3000),
             mode=str(payload.get("mode") or "offline"),
             rolling_windows_days=payload.get("rolling_windows_days") if isinstance(payload.get("rolling_windows_days"), list) else None,
-            max_calibration_error=float(payload.get("max_calibration_error") or 0.22),
+            max_calibration_error=float(payload.get("max_calibration_error") or 0.12),
             min_outcomes=_to_int(payload.get("min_outcomes"), 30),
             min_segment_outcomes=_to_int(payload.get("min_segment_outcomes"), 20),
             min_active_segments=_to_int(payload.get("min_active_segments"), 2),
@@ -408,6 +423,7 @@ def _payload_handlers() -> dict[str, Callable[[dict[str, Any]], Any]]:
             require_symbol_disjoint_split=bool(payload.get("require_symbol_disjoint_split", False)),
             confidence_model_version=payload.get("confidence_model_version"),
             strict_offline_active_segment_requirement=bool(payload.get("strict_offline_active_segment_requirement", True)),
+            allow_proxy_offline=bool(payload.get("allow_proxy_offline", False)),
         )
 
     def _eval_outcomes_materialize(payload: dict[str, Any]) -> Any:
@@ -443,6 +459,7 @@ def _payload_handlers() -> dict[str, Callable[[dict[str, Any]], Any]]:
         "analyst.deep_dive": _deep_dive,
         "analyst.industry": _industry_analyst,
         "analyst.packets_backfill": _analyst_packets_backfill,
+        "shared.symbol_packets.history_backfill": _shared_packets_history_backfill,
         "analyst.agent.pipeline": _agent_pipeline,
         "analyst.quality_eval": _quality_eval,
         "shared_data.refresh": _shared_data_refresh,

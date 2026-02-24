@@ -414,14 +414,36 @@ export type PortfolioMetricsResponse = {
   account_id: string;
 
   total_value: number;
-  total_cost: number;
-  total_pnl: number;
+  total_cost: number | null;
+  total_pnl: number | null;
   total_pnl_pct: number | null;
 
   money_weighted_return: number | null;
   time_weighted_return: number | null;
+  cost_basis_complete: boolean;
+  cost_basis_positions_total: number;
+  cost_basis_positions_known: number;
+  cost_basis_missing_symbols: string[];
 
   notes: string[];
+};
+
+export type PortfolioPositionRow = {
+  symbol: string;
+  qty: number;
+  avg_cost: number;
+  cost_basis_known?: boolean;
+  mkt_price: number;
+  mkt_value: number;
+  currency?: string | null;
+  updated_at?: string | null;
+};
+
+export type PortfolioPositionsResponse = {
+  ok: boolean;
+  account_id: string;
+  count: number;
+  positions: PortfolioPositionRow[];
 };
 
 export type UserStrategyResponse = {
