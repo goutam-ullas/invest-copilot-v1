@@ -583,30 +583,23 @@ function StatusRadio(props: { tone: "ready" | "missing" | "warning"; label: stri
       : props.tone === "missing"
         ? "#ef4444"
         : "#f59e0b";
-  const toneLabel = props.tone === "ready" ? "Ready" : props.tone === "missing" ? "Missing" : "Needs attention";
+  const toneLabel = props.tone === "ready" ? "Ready" : props.tone === "missing" ? "Missing" : "Attention";
   const tooltip = `${props.label}: ${toneLabel}. ${props.detail}`;
   return (
-    <span title={tooltip} aria-label={tooltip} style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+    <span title={tooltip} aria-label={tooltip} style={{ display: "inline-flex", alignItems: "center", gap: 5, whiteSpace: "nowrap" }}>
       <span
         role="img"
-        style={{
-          width: 12,
-          height: 12,
-          borderRadius: "50%",
-          border: `2px solid ${color}`,
-          background: "transparent",
-          display: "inline-block",
-          boxShadow: `0 0 0 2px color-mix(in srgb, ${color} 20%, transparent)`,
-        }}
+        style={{ width: 7, height: 7, borderRadius: "50%", background: color, display: "inline-block", flexShrink: 0 }}
       />
-      <span style={{ display: "inline-flex", flexDirection: "column", lineHeight: 1.15, gap: 2 }}>
-        <span className="small" style={{ fontWeight: 600 }}>
-          {props.label}: {toneLabel}
-        </span>
-        <span className="small" style={{ opacity: 0.75 }}>
-          {props.detail}
-        </span>
-      </span>
+      <span className="small" style={{ fontWeight: 600, opacity: 0.9 }}>{props.label}</span>
+      <span className="small" style={{ opacity: 0.35 }}>·</span>
+      <span className="small" style={{ opacity: 0.7 }}>{toneLabel}</span>
+      {props.detail ? (
+        <>
+          <span className="small" style={{ opacity: 0.3 }}>·</span>
+          <span className="small" style={{ opacity: 0.5 }}>{props.detail}</span>
+        </>
+      ) : null}
     </span>
   );
 }
@@ -2622,8 +2615,8 @@ export default function Page() {
             </div>
             {useCaseTab === "ideas" ? (
               <div className="row" style={{ alignItems: "center", justifyContent: "flex-end", gap: 14, flexWrap: "wrap" }}>
-                <StatusRadio tone={goalsSavedTone} label="Goals saved" detail={goalsSavedDetail} />
-                <StatusRadio tone={ideasFreshTone} label="Ideas fresh" detail={ideasFreshDetail} />
+                <StatusRadio tone={goalsSavedTone} label="Goals" detail={goalsSavedDetail} />
+                <StatusRadio tone={ideasFreshTone} label="Ideas" detail={ideasFreshDetail} />
               </div>
             ) : (
               <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
