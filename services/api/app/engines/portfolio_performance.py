@@ -74,7 +74,7 @@ def _fetch_price_series(conn, symbols: list[str], region: str, since_date: str) 
                 FROM market_price_daily
                 WHERE region = :region
                   AND symbol IN ({binds})
-                  AND ts >= :since::DATE
+                  AND ts >= CAST(:since AS DATE)
                 ORDER BY symbol, ts ASC
             """),
             params,
