@@ -697,7 +697,9 @@ export async function portfolioImportCsv(file: File, accountId?: string | null) 
   form.append("file", file);
   return fetchJson<{
     ok: boolean;
+    format?: string;
     rows_upserted?: number;
+    rows_inserted?: number;
     error?: string;
     cost_basis_missing_rows?: number;
     cost_basis_missing_symbols?: string[];
@@ -707,6 +709,60 @@ export async function portfolioImportCsv(file: File, accountId?: string | null) 
       method: "POST",
       body: form,
     }
+  );
+}
+
+export async function portfolioPerformance(
+  window: string = "year",
+  accountId?: string | null,
+  region?: string | null,
+  spy: boolean = true,
+) {
+  const q = new URLSearchParams();
+  q.set("window", window);
+  if (accountId) q.set("account_id", accountId);
+  if (region) q.set("region", region);
+  q.set("spy", spy ? "true" : "false");
+  return fetchJson<import("./types").PortfolioPerfResponse>(`/portfolio/performance?${q.toString()}`);
+}
+
+export async function portfolioListLots(accountId?: string | null) {
+  const qs = accountId ? `?account_id=${encodeURIComponent(accountId)}` : "";
+  return fetchJson<import("./types").PortfolioLotsResponse>(`/portfolio/lots${qs}`);
+}
+
+export async function portfolioAddLot(
+  lot: { symbol: string; action: string; qty: number; price: number; trade_date: string; notes?: string },
+  accountId?: string | null,
+) {
+  const qs = accountId ? `?account_id=${encodeURIComponent(accountId)}` : "";
+  return fetchJson<{ ok: boolean; lot_id: string; symbol: string; net_qty: number }>(
+    `/portfolio/lots${qs}`,
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(lot) },
+  );
+}
+
+export async function portfolioDeleteLot(lotId: string, accountId?: string | null) {
+  const qs = accountId ? `?account_id=${encodeURIComponent(accountId)}` : "";
+  return fetchJson<{ ok: boolean; lot_id: string; deleted: boolean }>(
+    `/portfolio/lots/${encodeURIComponent(lotId)}${qs}`,
+    { method: "DELETE" },
+  );
+}
+
+export async function portfolioChat(
+  query: string,
+  accountId?: string | null,
+  window: string = "year",
+  region?: string | null,
+) {
+  return fetchJson<import("./types").PortfolioChatResponse>(
+    "/portfolio/chat",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ query, account_id: accountId, window, region }),
+    },
   );
 }
 

@@ -1,12 +1,14 @@
 import io
+import uuid
 import pandas as pd
-from datetime import datetime, timezone
+from datetime import datetime, timezone, date
 from sqlalchemy import text
 
 from ..db import get_engine
 from ..core.config import settings
 
-REQUIRED_COLS = {"symbol", "qty"}
+REQUIRED_POSITIONS_COLS = {"symbol", "qty"}
+REQUIRED_LOTS_COLS = {"symbol", "action", "qty", "price"}
 
 
 def _to_float_or_default(value, default: float = 0.0) -> float:
@@ -17,25 +19,25 @@ def _to_float_or_default(value, default: float = 0.0) -> float:
     except Exception:
         return default
 
-def import_positions_csv(content_bytes: bytes, filename: str, account_id: str | None = None) -> dict:
-    """
-    Supports a simple CSV with columns like:
-    symbol,qty,avg_cost,mkt_price,mkt_value,currency
 
-    Any missing optional columns are defaulted.
+def _detect_format(columns: list[str]) -> str:
     """
-    engine = get_engine()
-    buf = io.BytesIO(content_bytes)
-    df = pd.read_csv(buf)
+    Return 'lots' if the CSV looks like a transaction feed, else 'positions'.
+    Transaction CSVs have an 'action' column (buy/sell) plus a date column.
+    """
+    cols = {c.strip().lower() for c in columns}
+    has_action = "action" in cols
+    has_date = bool(cols & {"date", "trade_date", "transaction_date"})
+    if has_action and has_date:
+        return "lots"
+    return "positions"
 
-    missing = REQUIRED_COLS - set(df.columns.str.lower())
-    # normalize cols to lower
-    df.columns = [c.strip().lower() for c in df.columns]
-    missing = REQUIRED_COLS - set(df.columns)
+
+def _import_positions(df: pd.DataFrame, account_id: str, user_id: str, engine) -> dict:
+    missing = REQUIRED_POSITIONS_COLS - set(df.columns)
     if missing:
         return {"ok": False, "error": f"CSV missing columns: {sorted(list(missing))}"}
 
-    # Numeric coercion (preserve unknown avg_cost before fallback)
     df["qty"] = pd.to_numeric(df["qty"], errors="coerce").fillna(0.0)
     if "avg_cost" not in df.columns:
         df["avg_cost"] = pd.NA
@@ -56,24 +58,22 @@ def import_positions_csv(content_bytes: bytes, filename: str, account_id: str | 
     missing_avg_mask = df["avg_cost"].isna() | (pd.to_numeric(df["avg_cost"], errors="coerce").fillna(0.0) <= 0)
     missing_avg_symbols = sorted(set(symbols[missing_avg_mask].tolist()))
 
-    # Storage fallback defaults
     df["avg_cost"] = pd.to_numeric(df["avg_cost"], errors="coerce").fillna(0.0)
     df["mkt_price"] = pd.to_numeric(df["mkt_price"], errors="coerce").fillna(0.0)
     df["mkt_value"] = pd.to_numeric(df["mkt_value"], errors="coerce")
     df["mkt_value"] = df["mkt_value"].where(df["mkt_value"].notna(), df["qty"] * df["mkt_price"])
 
-    df["account_id"] = account_id or settings.DEFAULT_ACCOUNT_ID
     now = datetime.now(timezone.utc)
-
     with engine.begin() as conn:
         for _, r in df.iterrows():
             conn.execute(text("""
                 INSERT INTO portfolio_positions (
-                    account_id, symbol, qty, avg_cost, mkt_price, mkt_value, currency, updated_at
+                    account_id, symbol, user_id, qty, avg_cost, mkt_price, mkt_value, currency, updated_at
                 ) VALUES (
-                    :account_id, :symbol, :qty, :avg_cost, :mkt_price, :mkt_value, :currency, :updated_at
+                    :account_id, :symbol, :user_id, :qty, :avg_cost, :mkt_price, :mkt_value, :currency, :updated_at
                 )
                 ON CONFLICT (account_id, symbol) DO UPDATE SET
+                    user_id    = EXCLUDED.user_id,
                     qty        = EXCLUDED.qty,
                     avg_cost   = EXCLUDED.avg_cost,
                     mkt_price  = EXCLUDED.mkt_price,
@@ -81,19 +81,157 @@ def import_positions_csv(content_bytes: bytes, filename: str, account_id: str | 
                     currency   = EXCLUDED.currency,
                     updated_at = EXCLUDED.updated_at;
             """), {
-                "account_id": r["account_id"],
+                "account_id": account_id,
                 "symbol": str(r["symbol"]).strip().upper(),
+                "user_id": user_id,
                 "qty": _to_float_or_default(r["qty"], 0.0),
                 "avg_cost": _to_float_or_default(r["avg_cost"], 0.0),
                 "mkt_price": _to_float_or_default(r["mkt_price"], 0.0),
                 "mkt_value": _to_float_or_default(r["mkt_value"], 0.0),
                 "currency": str(r["currency"]),
-                "updated_at": now
+                "updated_at": now,
             })
 
     return {
         "ok": True,
+        "format": "positions",
         "rows_upserted": int(df.shape[0]),
         "cost_basis_missing_rows": int(missing_avg_mask.sum()),
         "cost_basis_missing_symbols": missing_avg_symbols[:25],
     }
+
+
+def _import_lots(df: pd.DataFrame, account_id: str, user_id: str, engine) -> dict:
+    missing = REQUIRED_LOTS_COLS - set(df.columns)
+    if missing:
+        return {"ok": False, "error": f"Lots CSV missing columns: {sorted(list(missing))}"}
+
+    # Normalise date column name
+    date_col = next((c for c in df.columns if c in {"date", "trade_date", "transaction_date"}), None)
+    if date_col:
+        df = df.rename(columns={date_col: "trade_date"})
+
+    df["qty"] = pd.to_numeric(df["qty"], errors="coerce").fillna(0.0)
+    df["price"] = pd.to_numeric(df["price"], errors="coerce").fillna(0.0)
+    df["action"] = df["action"].astype(str).str.strip().str.lower()
+    df["symbol"] = df["symbol"].astype(str).str.strip().str.upper()
+
+    if "notes" not in df.columns:
+        df["notes"] = None
+
+    now = datetime.now(timezone.utc)
+    rows_inserted = 0
+
+    with engine.begin() as conn:
+        for _, r in df.iterrows():
+            action = str(r["action"]).lower()
+            if action not in ("buy", "sell"):
+                continue
+            qty = _to_float_or_default(r["qty"], 0.0)
+            price = _to_float_or_default(r["price"], 0.0)
+            if qty <= 0 or price <= 0:
+                continue
+
+            # Parse trade_date
+            try:
+                td = pd.to_datetime(r["trade_date"]).date().isoformat()
+            except Exception:
+                td = date.today().isoformat()
+
+            lot_id = str(uuid.uuid4())
+            conn.execute(text("""
+                INSERT INTO portfolio_lots (lot_id, user_id, account_id, symbol, action, qty, price, trade_date, notes, source, created_at)
+                VALUES (:lot_id, :user_id, :account_id, :symbol, :action, :qty, :price, :trade_date, :notes, :source, :created_at)
+            """), {
+                "lot_id": lot_id,
+                "user_id": user_id,
+                "account_id": account_id,
+                "symbol": str(r["symbol"]),
+                "action": action,
+                "qty": qty,
+                "price": price,
+                "trade_date": td,
+                "notes": r.get("notes") if pd.notna(r.get("notes", None)) else None,
+                "source": "csv",
+                "created_at": now,
+            })
+            rows_inserted += 1
+
+        # Recompute portfolio_positions from lots
+        _recompute_positions_from_lots(conn, user_id=user_id, account_id=account_id, now=now)
+
+    return {
+        "ok": True,
+        "format": "lots",
+        "rows_inserted": rows_inserted,
+        "cost_basis_missing_rows": 0,
+        "cost_basis_missing_symbols": [],
+    }
+
+
+def _recompute_positions_from_lots(conn, user_id: str, account_id: str, now) -> None:
+    """
+    Aggregate portfolio_lots into portfolio_positions:
+      net_qty = SUM(buy_qty) - SUM(sell_qty)
+      avg_cost = weighted average cost of remaining buy lots (FIFO approximation)
+    """
+    rows = conn.execute(text("""
+        SELECT symbol,
+               SUM(CASE WHEN action='buy' THEN qty ELSE 0 END)  AS total_buy_qty,
+               SUM(CASE WHEN action='sell' THEN qty ELSE 0 END) AS total_sell_qty,
+               SUM(CASE WHEN action='buy' THEN qty * price ELSE 0 END) AS total_buy_cost
+        FROM portfolio_lots
+        WHERE user_id = :user_id AND account_id = :account_id
+        GROUP BY symbol
+    """), {"user_id": user_id, "account_id": account_id}).mappings().all()
+
+    for row in rows:
+        sym = str(row["symbol"]).upper().strip()
+        buy_qty = float(row["total_buy_qty"] or 0.0)
+        sell_qty = float(row["total_sell_qty"] or 0.0)
+        net_qty = buy_qty - sell_qty
+        buy_cost = float(row["total_buy_cost"] or 0.0)
+        avg_cost = (buy_cost / buy_qty) if buy_qty > 0 else 0.0
+
+        conn.execute(text("""
+            INSERT INTO portfolio_positions (account_id, symbol, user_id, qty, avg_cost, updated_at)
+            VALUES (:account_id, :symbol, :user_id, :qty, :avg_cost, :updated_at)
+            ON CONFLICT (account_id, symbol) DO UPDATE SET
+                user_id    = EXCLUDED.user_id,
+                qty        = EXCLUDED.qty,
+                avg_cost   = EXCLUDED.avg_cost,
+                updated_at = EXCLUDED.updated_at
+        """), {
+            "account_id": account_id,
+            "symbol": sym,
+            "user_id": user_id,
+            "qty": round(net_qty, 6),
+            "avg_cost": round(avg_cost, 6),
+            "updated_at": now,
+        })
+
+
+def import_positions_csv(
+    content_bytes: bytes,
+    filename: str,
+    account_id: str | None = None,
+    user_id: str | None = None,
+) -> dict:
+    """
+    Accepts two CSV formats:
+    - Positions snapshot: symbol, qty, [avg_cost, mkt_price, mkt_value, currency]
+    - Transaction lots:   symbol, action, qty, price, date/trade_date, [notes]
+    Format is auto-detected from column names.
+    """
+    engine = get_engine()
+    buf = io.BytesIO(content_bytes)
+    df = pd.read_csv(buf)
+    df.columns = [c.strip().lower() for c in df.columns]
+
+    acct = account_id or settings.DEFAULT_ACCOUNT_ID
+    uid = user_id or "default"
+    fmt = _detect_format(df.columns.tolist())
+
+    if fmt == "lots":
+        return _import_lots(df, account_id=acct, user_id=uid, engine=engine)
+    return _import_positions(df, account_id=acct, user_id=uid, engine=engine)

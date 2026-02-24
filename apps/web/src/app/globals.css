@@ -2479,7 +2479,7 @@ select.input,
 
 .portfolioStatsGrid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 10px;
   margin-top: 12px;
 }
@@ -2562,6 +2562,67 @@ select.input,
 
   .portfolioStatsGrid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* --- Portfolio v2: stat card highlight, lot form, lot table --- */
+.portfolioStatCardHighlight {
+  border-color: rgba(10, 132, 255, 0.55);
+  box-shadow: 0 0 0 1px rgba(10, 132, 255, 0.18);
+}
+
+.portfolioLotForm {
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid var(--border-soft);
+  border-radius: 10px;
+  background: rgba(255,255,255,0.025);
+}
+
+.portfolioLotFormRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.portfolioLotTable {
+  margin-top: 12px;
+  font-size: var(--fs-small);
+}
+
+.portfolioLotTableHeader {
+  display: grid;
+  grid-template-columns: 90px 60px 52px 52px 70px 70px 1fr 32px;
+  gap: 8px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border-soft);
+  opacity: 0.55;
+  font-weight: 600;
+  font-size: var(--fs-small);
+}
+
+.portfolioLotTableRow {
+  display: grid;
+  grid-template-columns: 90px 60px 52px 52px 70px 70px 1fr 32px;
+  gap: 8px;
+  padding: 6px 0;
+  border-bottom: 1px solid rgba(255,255,255,0.04);
+  align-items: center;
+}
+
+.portfolioLotTableRow:last-child {
+  border-bottom: none;
+}
+
+@media (max-width: 980px) {
+  .portfolioStatsGrid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .portfolioLotTableHeader,
+  .portfolioLotTableRow {
+    grid-template-columns: 80px 55px 48px 48px 60px 60px 1fr 28px;
+    gap: 6px;
   }
 }
 

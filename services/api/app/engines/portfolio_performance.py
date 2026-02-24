@@ -1,0 +1,512 @@
+"""
+portfolio_performance.py
+Computes historical NAV series, benchmark comparison, and institutional-grade risk metrics
+for a user's portfolio using market_price_daily price history.
+"""
+from __future__ import annotations
+
+import math
+import logging
+from datetime import datetime, timedelta, timezone
+from typing import Literal
+
+from sqlalchemy import text
+
+from ..db import get_engine
+from ..core.config import settings
+from ..migrations import has_table
+from ..integrations.openai_llm import call_openai_json, LLMError
+
+logger = logging.getLogger(__name__)
+
+Window = Literal["month", "year", "3y", "5y", "all"]
+
+WINDOW_DAYS: dict[str, int] = {
+    "month": 30,
+    "year": 365,
+    "3y": 1095,
+    "5y": 1825,
+    "all": 3650,
+}
+
+BENCHMARK_SYMBOLS = ["SPY"]
+
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+def _window_days(window: str) -> int:
+    return WINDOW_DAYS.get(window, 365)
+
+
+def _fetch_positions(conn, account_id: str, user_id: str) -> list[dict]:
+    rows = conn.execute(text("""
+        SELECT symbol, qty
+        FROM portfolio_positions
+        WHERE account_id = :acct
+          AND (user_id = :uid OR user_id IS NULL)
+          AND COALESCE(qty, 0) <> 0
+    """), {"acct": account_id, "uid": user_id}).mappings().all()
+    return [{"symbol": str(r["symbol"]).upper().strip(), "qty": float(r["qty"] or 0.0)} for r in rows]
+
+
+def _fetch_price_series(conn, symbols: list[str], region: str, since_date: str) -> dict[str, dict[str, float]]:
+    """
+    Returns {symbol: {date_str: close_price}} for each symbol.
+    """
+    if not symbols or not has_table("market_price_daily"):
+        return {}
+
+    out: dict[str, dict[str, float]] = {s: {} for s in symbols}
+    chunk_size = 50
+
+    for i in range(0, len(symbols), chunk_size):
+        chunk = symbols[i : i + chunk_size]
+        binds = ", ".join(f":sym_{j}" for j in range(len(chunk)))
+        params: dict = {"region": region, "since": since_date}
+        for j, sym in enumerate(chunk):
+            params[f"sym_{j}"] = sym
+
+        rows = conn.execute(
+            text(f"""
+                SELECT symbol, ts::DATE AS day, close
+                FROM market_price_daily
+                WHERE region = :region
+                  AND symbol IN ({binds})
+                  AND ts >= :since::DATE
+                ORDER BY symbol, ts ASC
+            """),
+            params,
+        ).mappings().all()
+
+        for row in rows:
+            sym = str(row["symbol"]).upper().strip()
+            day = str(row["day"])[:10]
+            try:
+                px = float(row["close"])
+            except Exception:
+                px = 0.0
+            if sym in out and px > 0:
+                out[sym][day] = px
+
+    return out
+
+
+def _build_nav_series(
+    positions: list[dict],
+    price_series: dict[str, dict[str, float]],
+) -> tuple[list[str], list[float]]:
+    """
+    Build sorted list of (date, nav) pairs using forward-filled prices.
+    Returns (dates, nav_values).
+    """
+    # Collect all dates across all position symbols
+    all_dates: set[str] = set()
+    for pos in positions:
+        sym = pos["symbol"]
+        if sym in price_series:
+            all_dates |= set(price_series[sym].keys())
+
+    sorted_dates = sorted(all_dates)
+    if not sorted_dates:
+        return [], []
+
+    # Forward-fill price for each symbol
+    nav_values: list[float] = []
+    last_prices: dict[str, float] = {}
+
+    for d in sorted_dates:
+        nav = 0.0
+        for pos in positions:
+            sym = pos["symbol"]
+            qty = pos["qty"]
+            px_map = price_series.get(sym, {})
+            if d in px_map:
+                last_prices[sym] = px_map[d]
+            px = last_prices.get(sym, 0.0)
+            nav += qty * px
+        nav_values.append(round(nav, 2))
+
+    return sorted_dates, nav_values
+
+
+def _return_series(nav_values: list[float]) -> list[float]:
+    if not nav_values or nav_values[0] == 0:
+        return [0.0] * len(nav_values)
+    base = nav_values[0]
+    return [round((v - base) / base, 6) for v in nav_values]
+
+
+def _benchmark_return_series(
+    price_series: dict[str, dict[str, float]],
+    symbol: str,
+    portfolio_dates: list[str],
+) -> list[float]:
+    """
+    Given the portfolio date list, return the cumulative return series for a benchmark symbol.
+    """
+    px_map = price_series.get(symbol, {})
+    if not px_map:
+        return []
+
+    prices: list[float] = []
+    last_px = 0.0
+    for d in portfolio_dates:
+        if d in px_map:
+            last_px = px_map[d]
+        prices.append(last_px)
+
+    if not prices or prices[0] == 0:
+        return [0.0] * len(prices)
+    base = prices[0]
+    return [round((p - base) / base, 6) for p in prices]
+
+
+# ---------------------------------------------------------------------------
+# Risk metric computations
+# ---------------------------------------------------------------------------
+
+def _safe_div(a: float, b: float) -> float | None:
+    return (a / b) if b != 0 else None
+
+
+def _mean(xs: list[float]) -> float:
+    return sum(xs) / len(xs) if xs else 0.0
+
+
+def _std(xs: list[float]) -> float:
+    if len(xs) < 2:
+        return 0.0
+    m = _mean(xs)
+    return math.sqrt(sum((x - m) ** 2 for x in xs) / (len(xs) - 1))
+
+
+def _compute_metrics(
+    nav_values: list[float],
+    return_series: list[float],
+    bench_series: list[float],
+    n_days: int,
+) -> dict:
+    if len(return_series) < 2:
+        return {k: None for k in [
+            "total_return", "annualized_return", "sharpe_ratio", "sortino_ratio",
+            "max_drawdown", "volatility", "beta", "alpha", "mwr", "twr",
+        ]}
+
+    # Daily returns
+    daily_rets = [return_series[i] - return_series[i - 1] for i in range(1, len(return_series))]
+    bench_daily = [bench_series[i] - bench_series[i - 1] for i in range(1, len(bench_series))] if len(bench_series) > 1 else []
+
+    total_return = return_series[-1]
+    ann_factor = 365.0 / max(n_days, 1)
+    annualized_return = (1 + total_return) ** ann_factor - 1 if total_return > -1 else None
+
+    # Sharpe (annualized, excess over benchmark daily mean)
+    rf_daily = _mean(bench_daily) if bench_daily else 0.0
+    excess = [r - rf_daily for r in daily_rets]
+    excess_std = _std(excess)
+    sharpe = _safe_div(_mean(excess) * math.sqrt(252), excess_std)
+
+    # Sortino (downside deviation only)
+    downside = [min(r, 0.0) for r in excess]
+    downside_std = _std(downside) if any(d < 0 for d in downside) else None
+    sortino = (
+        _safe_div(_mean(excess) * math.sqrt(252), downside_std)
+        if downside_std and downside_std > 0
+        else None
+    )
+
+    # Volatility (annualized)
+    daily_std = _std(daily_rets)
+    volatility = daily_std * math.sqrt(252) if daily_std > 0 else None
+
+    # Max drawdown
+    peak = nav_values[0]
+    max_dd = 0.0
+    for v in nav_values:
+        if v > peak:
+            peak = v
+        dd = (v - peak) / peak if peak > 0 else 0.0
+        if dd < max_dd:
+            max_dd = dd
+
+    # Beta and Alpha vs benchmark
+    beta: float | None = None
+    alpha: float | None = None
+    if bench_daily and len(bench_daily) == len(daily_rets) and len(daily_rets) >= 20:
+        bench_mean = _mean(bench_daily)
+        bench_var = _std(bench_daily) ** 2
+        if bench_var > 0:
+            n = len(daily_rets)
+            port_mean = _mean(daily_rets)
+            cov = sum((daily_rets[i] - port_mean) * (bench_daily[i] - bench_mean) for i in range(n)) / (n - 1)
+            beta = cov / bench_var
+            if annualized_return is not None and bench_daily:
+                bench_ann = (1 + bench_series[-1]) ** ann_factor - 1 if bench_series and bench_series[-1] > -1 else None
+                if bench_ann is not None and beta is not None:
+                    alpha = annualized_return - beta * bench_ann
+
+    def _r(v: float | None, decimals: int = 4) -> float | None:
+        return round(v, decimals) if v is not None else None
+
+    return {
+        "total_return": _r(total_return),
+        "annualized_return": _r(annualized_return),
+        "sharpe_ratio": _r(sharpe, 2),
+        "sortino_ratio": _r(sortino, 2),
+        "max_drawdown": _r(max_dd),
+        "volatility": _r(volatility),
+        "beta": _r(beta, 2),
+        "alpha": _r(alpha),
+        "mwr": None,
+        "twr": None,
+    }
+
+
+# ---------------------------------------------------------------------------
+# LLM plain-English summary
+# ---------------------------------------------------------------------------
+
+def _plain_english_summary(
+    metrics: dict,
+    positions: list[dict],
+    window: str,
+    bench_found: list[str],
+) -> str:
+    try:
+        n_holdings = len(positions)
+        symbols_preview = ", ".join(p["symbol"] for p in positions[:5])
+        if len(positions) > 5:
+            symbols_preview += f" and {len(positions) - 5} more"
+
+        bench_text = f" vs {bench_found[0]}" if bench_found else ""
+        tr = metrics.get("total_return")
+        ar = metrics.get("annualized_return")
+        sh = metrics.get("sharpe_ratio")
+        dd = metrics.get("max_drawdown")
+
+        metric_summary = (
+            f"total_return={tr:.1%}" if tr is not None else "total_return=unknown"
+        )
+        if ar is not None:
+            metric_summary += f", annualized_return={ar:.1%}"
+        if sh is not None:
+            metric_summary += f", sharpe_ratio={sh:.2f}"
+        if dd is not None:
+            metric_summary += f", max_drawdown={dd:.1%}"
+
+        result = call_openai_json(
+            system=(
+                "You are a clear, concise investment analyst. "
+                "Explain portfolio performance in plain English for a non-expert investor. "
+                "Be specific about the numbers but avoid jargon. "
+                "Highlight what is good and what to watch out for. "
+                "Use 3-4 sentences maximum."
+            ),
+            user=(
+                f"Portfolio with {n_holdings} holdings ({symbols_preview}). "
+                f"Window: {window}{bench_text}. "
+                f"Metrics: {metric_summary}. "
+                "Summarize performance and explain the most important metric."
+            ),
+            schema_hint={"plain_english": "string (3-4 sentences)"},
+        )
+        return str(result.get("plain_english", ""))
+    except (LLMError, Exception) as e:
+        logger.warning("Portfolio LLM summary failed: %s", e)
+        tr = metrics.get("total_return")
+        sh = metrics.get("sharpe_ratio")
+        dd = metrics.get("max_drawdown")
+        parts = []
+        if tr is not None:
+            direction = "gained" if tr >= 0 else "lost"
+            parts.append(f"Your portfolio {direction} {abs(tr):.1%} over the {window} period.")
+        if sh is not None:
+            quality = "strong" if sh > 1 else ("moderate" if sh > 0.5 else "below average")
+            parts.append(f"Sharpe ratio of {sh:.2f} indicates {quality} risk-adjusted returns.")
+        if dd is not None and dd < -0.05:
+            parts.append(f"The largest drawdown was {dd:.1%}.")
+        return " ".join(parts) if parts else "Performance data computed from historical prices."
+
+
+# ---------------------------------------------------------------------------
+# Main entry point
+# ---------------------------------------------------------------------------
+
+def compute_portfolio_performance(
+    account_id: str | None = None,
+    user_id: str | None = None,
+    window: str = "year",
+    region: str | None = None,
+    include_spy: bool = True,
+) -> dict:
+    acct = account_id or settings.DEFAULT_ACCOUNT_ID
+    uid = user_id or "default"
+    reg = str(region or "us").strip().lower() or "us"
+    n_days = _window_days(window)
+    since_date = (datetime.now(timezone.utc) - timedelta(days=n_days)).strftime("%Y-%m-%d")
+
+    engine = get_engine()
+
+    with engine.connect() as conn:
+        positions = _fetch_positions(conn, account_id=acct, user_id=uid)
+
+        if not positions:
+            return {
+                "ok": True,
+                "window": window,
+                "account_id": acct,
+                "dates": [],
+                "portfolio_nav": [],
+                "portfolio_return_series": [],
+                "benchmarks": {},
+                "metrics": {k: None for k in [
+                    "total_return", "annualized_return", "sharpe_ratio", "sortino_ratio",
+                    "max_drawdown", "volatility", "beta", "alpha", "mwr", "twr",
+                ]},
+                "benchmark_symbols_found": [],
+                "plain_english": "No positions found. Upload a portfolio CSV to see performance analytics.",
+            }
+
+        port_symbols = [p["symbol"] for p in positions]
+        bench_symbols = BENCHMARK_SYMBOLS if include_spy else []
+        all_symbols = list({*port_symbols, *bench_symbols})
+
+        price_series = _fetch_price_series(conn, symbols=all_symbols, region=reg, since_date=since_date)
+
+    # Build portfolio NAV series
+    port_prices = {sym: price_series.get(sym, {}) for sym in port_symbols}
+    dates, nav_values = _build_nav_series(positions, port_prices)
+
+    if not dates:
+        return {
+            "ok": True,
+            "window": window,
+            "account_id": acct,
+            "dates": [],
+            "portfolio_nav": [],
+            "portfolio_return_series": [],
+            "benchmarks": {},
+            "metrics": {k: None for k in [
+                "total_return", "annualized_return", "sharpe_ratio", "sortino_ratio",
+                "max_drawdown", "volatility", "beta", "alpha", "mwr", "twr",
+            ]},
+            "benchmark_symbols_found": [],
+            "plain_english": (
+                "No historical price data found for your holdings in this region. "
+                "Run a market-data sync or switch to a region with coverage."
+            ),
+        }
+
+    port_return_series = _return_series(nav_values)
+
+    # Benchmark series
+    benchmarks: dict[str, list[float]] = {}
+    bench_found: list[str] = []
+    for bsym in bench_symbols:
+        series = _benchmark_return_series(price_series, bsym, dates)
+        if series:
+            benchmarks[bsym] = series
+            bench_found.append(bsym)
+
+    # Primary benchmark for risk metrics
+    primary_bench = benchmarks.get("SPY", [])
+
+    metrics = _compute_metrics(
+        nav_values=nav_values,
+        return_series=port_return_series,
+        bench_series=primary_bench,
+        n_days=max(len(dates), 1),
+    )
+
+    plain_english = _plain_english_summary(metrics, positions, window, bench_found)
+
+    return {
+        "ok": True,
+        "window": window,
+        "account_id": acct,
+        "dates": dates,
+        "portfolio_nav": nav_values,
+        "portfolio_return_series": port_return_series,
+        "benchmarks": benchmarks,
+        "metrics": metrics,
+        "benchmark_symbols_found": bench_found,
+        "plain_english": plain_english,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Portfolio chat analytics
+# ---------------------------------------------------------------------------
+
+def portfolio_chat_response(
+    query: str,
+    account_id: str | None = None,
+    user_id: str | None = None,
+    window: str = "year",
+    region: str | None = None,
+) -> dict:
+    """
+    LLM-driven analytics: interpret a plain-English query about the portfolio
+    and return the relevant metric, chart focus, and explanation.
+    """
+    acct = account_id or settings.DEFAULT_ACCOUNT_ID
+    uid = user_id or "default"
+    reg = str(region or "us").strip().lower() or "us"
+
+    engine = get_engine()
+    with engine.connect() as conn:
+        positions = _fetch_positions(conn, account_id=acct, user_id=uid)
+
+    # Build a brief context summary
+    n_holdings = len(positions)
+    symbols_preview = ", ".join(p["symbol"] for p in positions[:8])
+    if len(positions) > 8:
+        symbols_preview += f" + {len(positions) - 8} more"
+
+    context = (
+        f"Portfolio: {n_holdings} holdings ({symbols_preview}). "
+        f"Performance window: {window}. Region: {reg}."
+    )
+
+    try:
+        result = call_openai_json(
+            system=(
+                "You are a portfolio analytics assistant. "
+                "Given a user's portfolio context and question, determine: "
+                "1) Which metric or chart they want to understand. "
+                "2) A plain-English explanation of that metric specific to their portfolio. "
+                "Be concise (2-3 sentences). Explain what the metric means and why it matters. "
+                "Do not give investment advice — only explain the metric."
+            ),
+            user=(
+                f"Portfolio context: {context}\n"
+                f"User question: {query}\n"
+                "Respond with the metric_focus (one of: sharpe_ratio, max_drawdown, volatility, "
+                "beta, alpha, total_return, annualized_return, allocation, gainers, losers, "
+                "sortino_ratio, mwr, twr, general), and a plain-English explanation."
+            ),
+            schema_hint={
+                "metric_focus": "string (one of the metrics listed)",
+                "explanation": "string (2-3 sentences plain English)",
+                "data_note": "string (optional: what data is needed to answer fully)",
+            },
+        )
+        return {
+            "ok": True,
+            "metric_focus": result.get("metric_focus", "general"),
+            "explanation": result.get("explanation", ""),
+            "data_note": result.get("data_note", ""),
+        }
+    except (LLMError, Exception) as e:
+        logger.warning("Portfolio chat LLM failed: %s", e)
+        return {
+            "ok": True,
+            "metric_focus": "general",
+            "explanation": (
+                "I couldn't generate a specific response right now. "
+                "Try asking about your Sharpe ratio, max drawdown, returns, or top holdings."
+            ),
+            "data_note": "",
+        }

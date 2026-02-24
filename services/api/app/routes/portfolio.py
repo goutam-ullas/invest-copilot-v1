@@ -1,5 +1,8 @@
 # app/routes/portfolio.py
-from fastapi import APIRouter, UploadFile, File, Depends
+import uuid
+from datetime import datetime, timezone
+
+from fastapi import APIRouter, UploadFile, File, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy import text
 
@@ -10,6 +13,7 @@ from ..db import get_engine
 from ..migrations import has_table
 from ..integrations.csv_import import import_positions_csv
 from ..engines.portfolio_metrics import compute_portfolio_metrics
+from ..engines.portfolio_performance import compute_portfolio_performance, portfolio_chat_response
 
 router = APIRouter(prefix="/portfolio", tags=["portfolio"])
 
@@ -18,34 +22,72 @@ class SyncReq(BaseModel):
     account_id: str | None = None
 
 
+class LotReq(BaseModel):
+    symbol: str
+    action: str          # 'buy' | 'sell'
+    qty: float
+    price: float
+    trade_date: str      # ISO date string YYYY-MM-DD
+    notes: str | None = None
+
+
+class PortfolioChatReq(BaseModel):
+    query: str
+    account_id: str | None = None
+    window: str = "year"
+    region: str | None = None
+
+
 @router.get("/metrics", dependencies=[Depends(require_api_key)])
 def portfolio_metrics(
     window: str = "year",
     account_id: str | None = None,
     region: str | None = None,
-    _user_id: str = Depends(get_authenticated_user_id),
+    user_id: str = Depends(get_authenticated_user_id),
 ):
-    # window is validated inside compute_portfolio_metrics (or keep it permissive for v1)
-    return compute_portfolio_metrics(window=window, account_id=account_id, region=region)
+    return compute_portfolio_metrics(window=window, account_id=account_id, region=region, user_id=user_id)
+
+
+@router.get("/performance", dependencies=[Depends(require_api_key)])
+def portfolio_performance(
+    window: str = "year",
+    account_id: str | None = None,
+    region: str | None = None,
+    spy: bool = True,
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    return compute_portfolio_performance(
+        account_id=account_id,
+        user_id=user_id,
+        window=window,
+        region=region,
+        include_spy=spy,
+    )
 
 
 @router.post("/import/csv", dependencies=[Depends(require_api_key)])
 async def import_csv(
     file: UploadFile = File(...),
     account_id: str | None = None,
-    _user_id: str = Depends(get_authenticated_user_id),
+    user_id: str = Depends(get_authenticated_user_id),
 ):
     content = await file.read()
-    return import_positions_csv(content, filename=file.filename or "positions.csv", account_id=account_id)
+    return import_positions_csv(
+        content,
+        filename=file.filename or "positions.csv",
+        account_id=account_id,
+        user_id=user_id,
+    )
 
 
 @router.get("/positions", dependencies=[Depends(require_api_key)])
 def portfolio_positions(
     account_id: str | None = None,
     region: str | None = None,
-    _user_id: str = Depends(get_authenticated_user_id),
+    user_id: str = Depends(get_authenticated_user_id),
 ):
     acct = account_id or settings.DEFAULT_ACCOUNT_ID
+    uid = user_id or "default"
     reg = str(region or "us").strip().lower() or "us"
     engine = get_engine()
     if has_table("market_price_daily"):
@@ -80,6 +122,7 @@ def portfolio_positions(
             LEFT JOIN latest_price lp
               ON UPPER(lp.symbol) = UPPER(pp.symbol)
             WHERE pp.account_id = :acct
+              AND (pp.user_id = :uid OR pp.user_id IS NULL)
               AND COALESCE(pp.qty, 0) <> 0
             ORDER BY COALESCE(
               NULLIF(pp.mkt_value, 0.0),
@@ -88,7 +131,7 @@ def portfolio_positions(
             ) DESC, pp.symbol ASC
             """
         )
-        params = {"acct": acct, "region": reg}
+        params = {"acct": acct, "uid": uid, "region": reg}
     else:
         sql = text(
             """
@@ -103,19 +146,201 @@ def portfolio_positions(
                 updated_at
             FROM portfolio_positions
             WHERE account_id = :acct
+              AND (user_id = :uid OR user_id IS NULL)
               AND COALESCE(qty, 0) <> 0
             ORDER BY COALESCE(mkt_value, qty * COALESCE(mkt_price, 0.0)) DESC, symbol ASC
             """
         )
-        params = {"acct": acct}
+        params = {"acct": acct, "uid": uid}
     with engine.connect() as conn:
         rows = [dict(r) for r in conn.execute(sql, params).mappings().all()]
     return {"ok": True, "account_id": acct, "count": len(rows), "positions": rows}
 
 
+# ---------------------------------------------------------------------------
+# Portfolio lots (transaction history)
+# ---------------------------------------------------------------------------
+
+@router.get("/lots", dependencies=[Depends(require_api_key)])
+def list_lots(
+    account_id: str | None = None,
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    acct = account_id or settings.DEFAULT_ACCOUNT_ID
+    uid = user_id or "default"
+    engine = get_engine()
+    if not has_table("portfolio_lots"):
+        return {"ok": True, "account_id": acct, "count": 0, "lots": []}
+    with engine.connect() as conn:
+        rows = conn.execute(text("""
+            SELECT lot_id, user_id, account_id, symbol, action, qty, price,
+                   trade_date::TEXT AS trade_date, notes, source, created_at
+            FROM portfolio_lots
+            WHERE account_id = :acct AND user_id = :uid
+            ORDER BY trade_date DESC, created_at DESC
+            LIMIT 500
+        """), {"acct": acct, "uid": uid}).mappings().all()
+    return {"ok": True, "account_id": acct, "count": len(rows), "lots": [dict(r) for r in rows]}
+
+
+@router.post("/lots", dependencies=[Depends(require_api_key)])
+def add_lot(
+    req: LotReq,
+    account_id: str | None = None,
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    acct = account_id or settings.DEFAULT_ACCOUNT_ID
+    uid = user_id or "default"
+    action = req.action.strip().lower()
+    if action not in ("buy", "sell"):
+        raise HTTPException(status_code=400, detail="action must be 'buy' or 'sell'")
+    if req.qty <= 0:
+        raise HTTPException(status_code=400, detail="qty must be > 0")
+    if req.price <= 0:
+        raise HTTPException(status_code=400, detail="price must be > 0")
+
+    engine = get_engine()
+    lot_id = str(uuid.uuid4())
+    now = datetime.now(timezone.utc)
+
+    with engine.begin() as conn:
+        conn.execute(text("""
+            INSERT INTO portfolio_lots (lot_id, user_id, account_id, symbol, action, qty, price, trade_date, notes, source, created_at)
+            VALUES (:lot_id, :user_id, :account_id, :symbol, :action, :qty, :price, :trade_date::DATE, :notes, :source, :created_at)
+        """), {
+            "lot_id": lot_id,
+            "user_id": uid,
+            "account_id": acct,
+            "symbol": req.symbol.strip().upper(),
+            "action": action,
+            "qty": req.qty,
+            "price": req.price,
+            "trade_date": req.trade_date,
+            "notes": req.notes,
+            "source": "manual",
+            "created_at": now,
+        })
+
+        # Recompute position from all lots for this symbol
+        sym = req.symbol.strip().upper()
+        agg = conn.execute(text("""
+            SELECT
+              SUM(CASE WHEN action='buy' THEN qty ELSE 0 END)        AS buy_qty,
+              SUM(CASE WHEN action='sell' THEN qty ELSE 0 END)       AS sell_qty,
+              SUM(CASE WHEN action='buy' THEN qty * price ELSE 0 END) AS buy_cost
+            FROM portfolio_lots
+            WHERE user_id = :uid AND account_id = :acct AND symbol = :sym
+        """), {"uid": uid, "acct": acct, "sym": sym}).mappings().first()
+
+        buy_qty = float(agg["buy_qty"] or 0.0)
+        sell_qty = float(agg["sell_qty"] or 0.0)
+        net_qty = buy_qty - sell_qty
+        buy_cost = float(agg["buy_cost"] or 0.0)
+        avg_cost = (buy_cost / buy_qty) if buy_qty > 0 else 0.0
+
+        conn.execute(text("""
+            INSERT INTO portfolio_positions (account_id, symbol, user_id, qty, avg_cost, updated_at)
+            VALUES (:account_id, :symbol, :user_id, :qty, :avg_cost, :updated_at)
+            ON CONFLICT (account_id, symbol) DO UPDATE SET
+                user_id    = EXCLUDED.user_id,
+                qty        = EXCLUDED.qty,
+                avg_cost   = EXCLUDED.avg_cost,
+                updated_at = EXCLUDED.updated_at
+        """), {
+            "account_id": acct,
+            "symbol": sym,
+            "user_id": uid,
+            "qty": round(net_qty, 6),
+            "avg_cost": round(avg_cost, 6),
+            "updated_at": now,
+        })
+
+    return {"ok": True, "lot_id": lot_id, "symbol": sym, "net_qty": round(net_qty, 6)}
+
+
+@router.delete("/lots/{lot_id}", dependencies=[Depends(require_api_key)])
+def delete_lot(
+    lot_id: str,
+    account_id: str | None = None,
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    acct = account_id or settings.DEFAULT_ACCOUNT_ID
+    uid = user_id or "default"
+    engine = get_engine()
+
+    with engine.begin() as conn:
+        # Verify ownership before deleting
+        existing = conn.execute(text("""
+            SELECT symbol FROM portfolio_lots
+            WHERE lot_id = :lot_id AND user_id = :uid AND account_id = :acct
+        """), {"lot_id": lot_id, "uid": uid, "acct": acct}).first()
+
+        if not existing:
+            raise HTTPException(status_code=404, detail="Lot not found")
+
+        sym = str(existing[0]).upper().strip()
+        conn.execute(text("DELETE FROM portfolio_lots WHERE lot_id = :lot_id"), {"lot_id": lot_id})
+
+        # Recompute position for this symbol
+        agg = conn.execute(text("""
+            SELECT
+              SUM(CASE WHEN action='buy' THEN qty ELSE 0 END)        AS buy_qty,
+              SUM(CASE WHEN action='sell' THEN qty ELSE 0 END)       AS sell_qty,
+              SUM(CASE WHEN action='buy' THEN qty * price ELSE 0 END) AS buy_cost
+            FROM portfolio_lots
+            WHERE user_id = :uid AND account_id = :acct AND symbol = :sym
+        """), {"uid": uid, "acct": acct, "sym": sym}).mappings().first()
+
+        buy_qty = float(agg["buy_qty"] or 0.0) if agg else 0.0
+        sell_qty = float(agg["sell_qty"] or 0.0) if agg else 0.0
+        net_qty = buy_qty - sell_qty
+        buy_cost = float(agg["buy_cost"] or 0.0) if agg else 0.0
+        avg_cost = (buy_cost / buy_qty) if buy_qty > 0 else 0.0
+
+        now = datetime.now(timezone.utc)
+        conn.execute(text("""
+            INSERT INTO portfolio_positions (account_id, symbol, user_id, qty, avg_cost, updated_at)
+            VALUES (:account_id, :symbol, :user_id, :qty, :avg_cost, :updated_at)
+            ON CONFLICT (account_id, symbol) DO UPDATE SET
+                user_id    = EXCLUDED.user_id,
+                qty        = EXCLUDED.qty,
+                avg_cost   = EXCLUDED.avg_cost,
+                updated_at = EXCLUDED.updated_at
+        """), {
+            "account_id": acct,
+            "symbol": sym,
+            "user_id": uid,
+            "qty": round(net_qty, 6),
+            "avg_cost": round(avg_cost, 6),
+            "updated_at": now,
+        })
+
+    return {"ok": True, "lot_id": lot_id, "deleted": True}
+
+
+# ---------------------------------------------------------------------------
+# Portfolio analytics chat
+# ---------------------------------------------------------------------------
+
+@router.post("/chat", dependencies=[Depends(require_api_key)])
+def portfolio_chat(
+    req: PortfolioChatReq,
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    return portfolio_chat_response(
+        query=req.query,
+        account_id=req.account_id,
+        user_id=user_id,
+        window=req.window,
+        region=req.region,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Legacy: IBKR sync
+# ---------------------------------------------------------------------------
+
 @router.post("/sync/ibkr", dependencies=[Depends(require_api_key)])
 def sync_ibkr(req: SyncReq, _user_id: str = Depends(get_authenticated_user_id)):
-    # Lazy import to avoid ib_insync/event-loop import-time crashes on Python 3.14+
     from ..integrations.ibkr.sync import sync_ibkr_positions
-
     return sync_ibkr_positions(account_id=req.account_id)
