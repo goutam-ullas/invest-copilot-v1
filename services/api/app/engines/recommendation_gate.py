@@ -96,6 +96,8 @@ def run_recommendation_gate(
         else:
             failed_symbols.append(str(row.get("symbol") or ""))
 
+    # Run-level gate pass is kept for ops audit, but publication is row-level.
+    # This avoids all-or-nothing collapse where one failing row blocks all others.
     overall_pass = bool(rows) and len(failed_symbols) == 0
     now = now_iso()
 
@@ -161,9 +163,9 @@ def run_recommendation_gate(
                 ),
                 {
                     "recommendation_id": row.get("recommendation_id"),
-                    # Recommendation publishing is run-gated: if any row fails, the run is blocked.
-                    # Keep row-level pass detail in metrics_json, but avoid partially-approved runs.
-                    "status": "approved" if (overall_pass and row.get("passed")) else "rejected",
+                    # Publish recommendations per-row based on row checks.
+                    # Run-level pass/fail is still tracked in recommendation_gate_audit.passed.
+                    "status": "approved" if bool(row.get("passed")) else "rejected",
                     "updated_at": now,
                 },
             )

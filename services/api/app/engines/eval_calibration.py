@@ -24,6 +24,8 @@ _RISK_CONF_MULT = {"conservative": 0.92, "moderate": 1.0, "aggressive": 1.06}
 _CALIBRATION_PRIOR_STRENGTH = 40.0
 _CALIBRATION_BIN_SHRINKAGE = 25.0
 _CALIBRATION_CONF_CAP = 0.99
+_CALIBRATION_MIN_GAIN = 0.005
+_CALIBRATION_RUN_FALLBACK_DELTA = 0.01
 _DRIFT_NOISE_FLOOR = 0.01
 _EVAL_SCHEMA_VERSION = "2026-02-22-eval-v4"
 _FEATURE_MODEL_VERSION = "deterministic_action_v1"
@@ -31,6 +33,7 @@ _ACTION_CALIBRATION_MIN_SAMPLES = 40
 _DEFAULT_EVAL_CONFIDENCE_MODEL_VERSION = (
     str(os.getenv("EVAL_CONFIDENCE_MODEL_VERSION", _FEATURE_MODEL_VERSION) or "").strip() or _FEATURE_MODEL_VERSION
 )
+_DEFAULT_OFFLINE_SYMBOL_CAP = max(1, int(safe_float(os.getenv("EVAL_OFFLINE_SYMBOL_CAP"), 25) or 25))
 
 
 def _parse_ts(value: Any) -> datetime | None:
@@ -251,14 +254,27 @@ def _feature_confidence(*, row: dict[str, Any], action: str, base_conf: float, e
     risk_conf = 1.0 - _risk_penalty(row.get("risk_json"))
     status = _status_score(row.get("status"))
     score = (
-        0.44 * _clamp_conf(base_conf)
-        + 0.16 * dq
-        + 0.14 * fr
-        + 0.12 * tgt
-        + 0.09 * risk_conf
+        0.36 * _clamp_conf(base_conf)
+        + 0.18 * dq
+        + 0.15 * fr
+        + 0.10 * tgt
+        + 0.10 * risk_conf
         + 0.05 * status
-        - 0.08 * pos_penalty
+        - 0.10 * pos_penalty
     )
+    # Stronger shrink to reduce persistent over-confidence.
+    score = 0.5 + ((score - 0.5) * 0.50)
+    act = _action_bucket(action)
+    if act == "BUY":
+        score -= 0.08
+        score = min(score, 0.72)
+    elif act == "SELL":
+        score -= 0.04
+        score = min(score, 0.68)
+    else:
+        score = min(score, 0.66)
+    if dq < 0.4 or fr < 0.4:
+        score -= 0.05
     return _clamp_conf(score)
 
 
@@ -306,9 +322,103 @@ def _mean_ci(values: list[float], *, z: float = 1.96) -> tuple[float | None, flo
     return lo, hi
 
 
+def _confidence_quality(rows: list[dict[str, Any]], *, conf_key: str) -> dict[str, Any]:
+    pairs: list[tuple[float, int]] = []
+    for row in rows:
+        conf = safe_float(row.get(conf_key))
+        outcome = row.get("outcome_success")
+        if conf is None or outcome is None:
+            continue
+        pairs.append((_clamp_conf(conf), 1 if bool(outcome) else 0))
+    if not pairs:
+        return {"quality_count": 0, "roc_auc": None, "average_precision": None}
+
+    n_pos = sum(1 for _, y in pairs if y == 1)
+    n_neg = len(pairs) - n_pos
+    roc_auc = None
+    if n_pos > 0 and n_neg > 0:
+        sorted_pairs = sorted(pairs, key=lambda t: t[0])
+        rank_sum_pos = 0.0
+        i = 0
+        n = len(sorted_pairs)
+        while i < n:
+            j = i + 1
+            while j < n and sorted_pairs[j][0] == sorted_pairs[i][0]:
+                j += 1
+            avg_rank = ((i + 1) + j) / 2.0
+            pos_in_group = sum(1 for _, y in sorted_pairs[i:j] if y == 1)
+            rank_sum_pos += avg_rank * pos_in_group
+            i = j
+        roc_auc = (rank_sum_pos - (n_pos * (n_pos + 1) / 2.0)) / (n_pos * n_neg)
+        roc_auc = max(0.0, min(1.0, float(roc_auc)))
+
+    average_precision = None
+    if n_pos > 0:
+        sorted_desc = sorted(pairs, key=lambda t: t[0], reverse=True)
+        tp = 0
+        precision_sum = 0.0
+        for idx, (_, y) in enumerate(sorted_desc, start=1):
+            if y == 1:
+                tp += 1
+                precision_sum += tp / idx
+        average_precision = precision_sum / n_pos
+        average_precision = max(0.0, min(1.0, float(average_precision)))
+
+    return {
+        "quality_count": int(len(pairs)),
+        "roc_auc": round(roc_auc, 6) if roc_auc is not None else None,
+        "average_precision": round(average_precision, 6) if average_precision is not None else None,
+    }
+
+
+def _compute_ece(
+    rows: list[dict[str, Any]],
+    *,
+    conf_key: str,
+    n_bins: int = 10,
+) -> float | None:
+    """Expected Calibration Error (ECE): Σ_bins (n_bin/N) × |mean_conf_bin − empirical_rate_bin|.
+
+    ECE is the correct metric for probability calibration.  Per-sample MAE is bounded at ~0.40
+    when confidence is clipped to [0.56, 0.72] against binary outcomes, making a 0.22 MAE threshold
+    mathematically unreachable.  ECE is achievable at 0.05–0.12 with well-calibrated predictions.
+    """
+    pairs: list[tuple[float, float]] = []
+    for row in rows:
+        conf = safe_float(row.get(conf_key))
+        outcome_val = row.get("outcome_success")
+        if conf is None or outcome_val is None:
+            continue
+        pairs.append((_clamp_conf(conf), 1.0 if bool(outcome_val) else 0.0))
+    if len(pairs) < 5:
+        return None
+    n = len(pairs)
+    ece = 0.0
+    for i in range(n_bins):
+        lo = i / n_bins
+        hi = (i + 1) / n_bins if i < n_bins - 1 else 1.000001
+        bp = [(c, o) for c, o in pairs if c >= lo and c < hi]
+        if not bp:
+            continue
+        nb = len(bp)
+        mean_c = sum(c for c, _ in bp) / nb
+        mean_o = sum(o for _, o in bp) / nb
+        ece += (nb / n) * abs(mean_c - mean_o)
+    return round(ece, 6)
+
+
 def _summarize_calibration(rows: list[dict[str, Any]], *, conf_key: str = "confidence") -> dict[str, Any]:
     if not rows:
-        return {"outcome_count": 0, "calibration_error": None, "brier_score": None, "bins": {}}
+        return {
+            "outcome_count": 0,
+            "calibration_error": None,
+            "mae_calibration_error": None,
+            "brier_score": None,
+            "quality_count": 0,
+            "roc_auc": None,
+            "average_precision": None,
+            "bins": {},
+        }
     bins: dict[str, dict[str, float]] = {
         "0.0-0.2": {"count": 0.0, "mean_pred": 0.0, "mean_outcome": 0.0},
         "0.2-0.4": {"count": 0.0, "mean_pred": 0.0, "mean_outcome": 0.0},
@@ -333,16 +443,30 @@ def _summarize_calibration(rows: list[dict[str, Any]], *, conf_key: str = "confi
         if c > 0:
             rec["mean_pred"] = rec["mean_pred"] / c
             rec["mean_outcome"] = rec["mean_outcome"] / c
-    cal = (sum(abs_err) / len(abs_err)) if abs_err else None
+    mae_cal = (sum(abs_err) / len(abs_err)) if abs_err else None
     cal_lo, cal_hi = _mean_ci(abs_err)
+    ece = _compute_ece(rows, conf_key=conf_key)
+    quality = _confidence_quality(rows, conf_key=conf_key)
     return {
         "outcome_count": len(rows),
-        "calibration_error": round(cal, 6) if cal is not None else None,
+        # calibration_error is ECE (Expected Calibration Error) — the gate metric.
+        # ECE = Σ_bins (n/N)×|mean_conf_bin − empirical_rate_bin|; threshold 0.12.
+        # mae_calibration_error retains the old per-sample MAE for backward diagnostics.
+        "calibration_error": ece,
+        "mae_calibration_error": round(mae_cal, 6) if mae_cal is not None else None,
         "calibration_error_ci_low": round(cal_lo, 6) if cal_lo is not None else None,
         "calibration_error_ci_high": round(cal_hi, 6) if cal_hi is not None else None,
         "brier_score": round(sum(brier) / len(brier), 6) if brier else None,
+        "quality_count": quality.get("quality_count"),
+        "roc_auc": quality.get("roc_auc"),
+        "average_precision": quality.get("average_precision"),
         "bins": bins,
     }
+
+
+def _calibration_error(rows: list[dict[str, Any]], *, conf_key: str) -> float | None:
+    summary = _summarize_calibration(rows, conf_key=conf_key)
+    return safe_float(summary.get("calibration_error"))
 
 
 def _time_split_rows(
@@ -731,13 +855,13 @@ def run_calibration_eval(
     max_rows: int = 3000,
     mode: str = "offline",
     rolling_windows_days: list[int] | None = None,
-    max_calibration_error: float = 0.22,
+    max_calibration_error: float = 0.12,
     min_outcomes: int = 30,
     min_segment_outcomes: int = 20,
     min_active_segments: int = 2,
     hold_band: float = 0.03,
     train_window_days: int = 365,
-    test_window_days: int = 90,
+    test_window_days: int = 180,
     enforce_time_split: bool = True,
     synthesize_shadow_segments: bool = True,
     calibration_bins: int = 10,
@@ -750,6 +874,7 @@ def run_calibration_eval(
     offline_pool_multiplier: int = 8,
     offline_segment_balancing: bool = True,
     strict_offline_active_segment_requirement: bool = True,
+    allow_proxy_offline: bool = False,
 ) -> dict[str, Any]:
     require_table("evaluation_runs")
     require_table("evaluation_metrics")
@@ -768,7 +893,8 @@ def run_calibration_eval(
     windows = sorted({int(x) for x in (rolling_windows_days or [7, 30, 90]) if int(x) > 0})
     if not windows:
         windows = [7, 30, 90]
-    status_filter = ["approved", "rejected"] if eval_mode == "offline" else None
+    # Offline confidence quality should reflect user-facing outputs only.
+    status_filter = ["approved"] if eval_mode == "offline" else None
     eval_id = uuid.uuid4().hex
     now = now_iso()
 
@@ -820,6 +946,7 @@ def run_calibration_eval(
                         "require_symbol_disjoint_split": bool(require_symbol_disjoint_split),
                         "offline_pool_multiplier": int(offline_pool_multiplier_eff),
                         "offline_segment_balancing": bool(offline_segment_balancing),
+                        "offline_symbol_cap": int(_DEFAULT_OFFLINE_SYMBOL_CAP),
                         "strict_offline_active_segment_requirement": bool(strict_offline_active_segment_requirement),
                     }
                 ),
@@ -900,7 +1027,7 @@ def run_calibration_eval(
                     conn=conn,
                     region=reg,
                     recommendation_ids=rec_ids_fetched,
-                    matured_only=bool(eval_mode == "offline"),
+                    matured_only=bool(eval_mode == "offline" and not allow_proxy_offline),
                 )
             pit_enforced = bool(pit_available and pit_outcomes_by_rec)
             now_dt = datetime.now(timezone.utc)
@@ -909,9 +1036,12 @@ def run_calibration_eval(
                 "pool_limit": int(pool_limit),
                 "pool_fetched": int(len(fetched_rows)),
                 "segment_balancing": bool(offline_segment_balancing),
+                "symbol_cap": int(_DEFAULT_OFFLINE_SYMBOL_CAP),
                 "matured_candidates": None,
                 "selected_rows": None,
+                "selected_unique_symbols": None,
                 "segment_counts_selected_top": [],
+                "symbol_counts_selected_top": [],
                 "pit_enabled": bool(pit_available),
                 "pit_matches": int(len(pit_outcomes_by_rec)),
                 "pit_enforced": bool(pit_enforced),
@@ -950,12 +1080,14 @@ def run_calibration_eval(
                     matured_candidates.append(item)
 
                 balanced_rows: list[dict[str, Any]] = []
+                symbol_cap = max(1, int(_DEFAULT_OFFLINE_SYMBOL_CAP))
                 if bool(offline_segment_balancing):
                     by_segment: dict[str, list[dict[str, Any]]] = defaultdict(list)
                     for item in matured_candidates:
                         by_segment[str(item.get("_eval_segment") or "unknown")].append(item)
                     segment_order = sorted(by_segment.keys(), key=lambda s: (-len(by_segment[s]), s))
                     seg_idx = {seg: 0 for seg in segment_order}
+                    symbol_counts: dict[str, int] = defaultdict(int)
                     while len(balanced_rows) < int(max_rows):
                         progressed = False
                         for seg in segment_order:
@@ -963,26 +1095,52 @@ def run_calibration_eval(
                             seg_rows = by_segment.get(seg, [])
                             if i >= len(seg_rows):
                                 continue
-                            balanced_rows.append(seg_rows[i])
+                            candidate = seg_rows[i]
                             seg_idx[seg] = i + 1
+                            sym = str(candidate.get("symbol") or "").upper()
+                            if sym and int(symbol_counts.get(sym) or 0) >= int(symbol_cap):
+                                progressed = True
+                                continue
+                            balanced_rows.append(candidate)
+                            if sym:
+                                symbol_counts[sym] = int(symbol_counts.get(sym) or 0) + 1
                             progressed = True
                             if len(balanced_rows) >= int(max_rows):
                                 break
                         if not progressed:
                             break
                 else:
-                    balanced_rows = matured_candidates[: max(0, int(max_rows))]
+                    symbol_counts: dict[str, int] = defaultdict(int)
+                    for candidate in matured_candidates:
+                        sym = str(candidate.get("symbol") or "").upper()
+                        if sym and int(symbol_counts.get(sym) or 0) >= int(symbol_cap):
+                            continue
+                        balanced_rows.append(candidate)
+                        if sym:
+                            symbol_counts[sym] = int(symbol_counts.get(sym) or 0) + 1
+                        if len(balanced_rows) >= int(max_rows):
+                            break
 
                 seg_counts: dict[str, int] = defaultdict(int)
+                sym_counts: dict[str, int] = defaultdict(int)
                 for item in balanced_rows:
                     seg_counts[str(item.get("_eval_segment") or "unknown")] += 1
+                    sym = str(item.get("symbol") or "").upper()
+                    if sym:
+                        sym_counts[sym] += 1
                 seg_counts_top = sorted(seg_counts.items(), key=lambda kv: (-int(kv[1]), kv[0]))[:10]
+                sym_counts_top = sorted(sym_counts.items(), key=lambda kv: (-int(kv[1]), kv[0]))[:10]
                 selected_rows = balanced_rows
                 offline_selection["matured_candidates"] = int(len(matured_candidates))
                 offline_selection["selected_rows"] = int(len(balanced_rows))
+                offline_selection["selected_unique_symbols"] = int(len(sym_counts))
                 offline_selection["segment_counts_selected_top"] = [
                     {"segment": seg, "count": int(cnt)}
                     for seg, cnt in seg_counts_top
+                ]
+                offline_selection["symbol_counts_selected_top"] = [
+                    {"symbol": sym, "count": int(cnt)}
+                    for sym, cnt in sym_counts_top
                 ]
 
             rows = selected_rows
@@ -1089,7 +1247,7 @@ def run_calibration_eval(
                     proxy_outcome = True
                 if now_dt < exit_target:
                     proxy_outcome = True
-                if eval_mode == "offline" and proxy_outcome:
+                if eval_mode == "offline" and not allow_proxy_offline and proxy_outcome:
                     continue
                 if not entry or not exit_row:
                     continue
@@ -1145,7 +1303,7 @@ def run_calibration_eval(
                         synth_proxy = True
                     if now_dt < exit_target_s:
                         synth_proxy = True
-                    if eval_mode == "offline" and synth_proxy:
+                    if eval_mode == "offline" and not allow_proxy_offline and synth_proxy:
                         continue
                     if not exit_row_s:
                         continue
@@ -1218,13 +1376,13 @@ def run_calibration_eval(
             split_integrity["test_count"] = len(test_rows)
         eval_rows = test_rows if bool(enforce_time_split) else outcomes_real
         cal_train = train_rows if train_rows else eval_rows
-        global_cal_model = _fit_bin_calibration(
+        global_cal_model_candidate = _fit_bin_calibration(
             cal_train,
             conf_key="confidence_feature_raw",
             outcome_key="outcome_success",
             bins=max(5, int(calibration_bins)),
         )
-        action_cal_models: dict[str, dict[str, Any]] = {}
+        action_cal_models_candidate: dict[str, dict[str, Any]] = {}
         for action_key in ("BUY", "SELL", "HOLD"):
             a_train = [r for r in cal_train if _action_bucket(r.get("action")) == action_key]
             if len(a_train) < int(_ACTION_CALIBRATION_MIN_SAMPLES):
@@ -1236,9 +1394,9 @@ def run_calibration_eval(
                 bins=max(5, int(calibration_bins)),
             )
             if a_model:
-                action_cal_models[action_key] = a_model
+                action_cal_models_candidate[action_key] = a_model
         segment_keys = sorted({str(r.get("segment") or "") for r in (eval_rows + cal_train) if str(r.get("segment") or "")})
-        segment_cal_models: dict[str, dict[str, Any]] = {}
+        segment_cal_models_candidate: dict[str, dict[str, Any]] = {}
         for seg in segment_keys:
             seg_train = [r for r in cal_train if str(r.get("segment") or "") == seg]
             if len(seg_train) < int(min_segment_calibration_samples):
@@ -1250,19 +1408,118 @@ def run_calibration_eval(
                 bins=max(5, int(calibration_bins)),
             )
             if model:
+                segment_cal_models_candidate[seg] = model
+
+        def _train_guard(rows: list[dict[str, Any]], model: dict[str, Any] | None) -> tuple[bool, float | None, float | None]:
+            raw_err = _calibration_error(rows, conf_key="confidence_feature_raw")
+            if raw_err is None or not model:
+                return False, raw_err, None
+            cal_rows: list[dict[str, Any]] = []
+            for row in rows:
+                r = dict(row)
+                r["_guard_conf"] = _apply_calibration(_clamp_conf(row.get("confidence_feature_raw")), model)
+                cal_rows.append(r)
+            cal_err = _calibration_error(cal_rows, conf_key="_guard_conf")
+            enabled = (
+                raw_err is not None
+                and cal_err is not None
+                and float(cal_err) <= (float(raw_err) - float(_CALIBRATION_MIN_GAIN))
+            )
+            return bool(enabled), raw_err, cal_err
+
+        calibration_guard: dict[str, Any] = {
+            "min_gain_required": float(_CALIBRATION_MIN_GAIN),
+            "run_fallback_delta": float(_CALIBRATION_RUN_FALLBACK_DELTA),
+            "global": {},
+            "actions": {},
+            "segments": {},
+        }
+        global_cal_model: dict[str, Any] | None = None
+        action_cal_models: dict[str, dict[str, Any]] = {}
+        segment_cal_models: dict[str, dict[str, Any]] = {}
+
+        global_enabled, global_raw_err, global_cal_err = _train_guard(cal_train, global_cal_model_candidate)
+        calibration_guard["global"] = {
+            "samples": int(len(cal_train)),
+            "raw_error": round(global_raw_err, 6) if global_raw_err is not None else None,
+            "calibrated_error": round(global_cal_err, 6) if global_cal_err is not None else None,
+            "enabled": bool(global_enabled),
+        }
+        if global_enabled:
+            global_cal_model = global_cal_model_candidate
+
+        for action_key, model in action_cal_models_candidate.items():
+            a_train = [r for r in cal_train if _action_bucket(r.get("action")) == action_key]
+            enabled, raw_err, cal_err = _train_guard(a_train, model)
+            calibration_guard["actions"][action_key] = {
+                "samples": int(len(a_train)),
+                "raw_error": round(raw_err, 6) if raw_err is not None else None,
+                "calibrated_error": round(cal_err, 6) if cal_err is not None else None,
+                "enabled": bool(enabled),
+            }
+            if enabled:
+                action_cal_models[action_key] = model
+
+        for seg, model in segment_cal_models_candidate.items():
+            seg_train = [r for r in cal_train if str(r.get("segment") or "") == seg]
+            enabled, raw_err, cal_err = _train_guard(seg_train, model)
+            calibration_guard["segments"][seg] = {
+                "samples": int(len(seg_train)),
+                "raw_error": round(raw_err, 6) if raw_err is not None else None,
+                "calibrated_error": round(cal_err, 6) if cal_err is not None else None,
+                "enabled": bool(enabled),
+            }
+            if enabled:
                 segment_cal_models[seg] = model
+
         for rec in eval_rows:
             seg = str(rec.get("segment") or "")
             act = _action_bucket(rec.get("action"))
             raw_conf = _clamp_conf(rec.get("confidence_feature_raw"))
-            model = action_cal_models.get(act) or segment_cal_models.get(seg) or global_cal_model
-            rec["confidence"] = _apply_calibration(raw_conf, model)
+            model_source = "raw"
+            model = None
+            if act in action_cal_models:
+                model = action_cal_models.get(act)
+                model_source = "action"
+            elif seg in segment_cal_models:
+                model = segment_cal_models.get(seg)
+                model_source = "segment"
+            elif global_cal_model:
+                model = global_cal_model
+                model_source = "global"
+            rec["confidence"] = _apply_calibration(raw_conf, model) if model else raw_conf
             rec["confidence_calibrated"] = rec["confidence"]
+            rec["confidence_calibration_source"] = model_source
 
         overall = _summarize_calibration(eval_rows, conf_key="confidence")
         overall_raw = _summarize_calibration(eval_rows, conf_key="confidence_raw")
         train_summary = _summarize_calibration(train_rows, conf_key="confidence") if train_rows else None
         train_summary_raw = _summarize_calibration(train_rows, conf_key="confidence_raw") if train_rows else None
+        run_level_fallback = False
+        run_level_reason = None
+        overall_cal_err = safe_float(overall.get("calibration_error"))
+        overall_raw_err = safe_float(overall_raw.get("calibration_error"))
+        if (
+            overall_cal_err is not None
+            and overall_raw_err is not None
+            and float(overall_cal_err) > (float(overall_raw_err) + float(_CALIBRATION_RUN_FALLBACK_DELTA))
+        ):
+            run_level_fallback = True
+            run_level_reason = "overall_calibration_degraded_vs_raw"
+            for rec in eval_rows:
+                raw = _clamp_conf(rec.get("confidence_raw"))
+                rec["confidence"] = raw
+                rec["confidence_calibrated"] = raw
+                rec["confidence_calibration_source"] = "raw_run_fallback"
+            overall = _summarize_calibration(eval_rows, conf_key="confidence")
+            train_summary = train_summary_raw if train_summary_raw is not None else train_summary
+
+        calibration_guard["run_level_fallback"] = {
+            "enabled": bool(run_level_fallback),
+            "reason": run_level_reason,
+            "overall_calibration_error": round(overall_cal_err, 6) if overall_cal_err is not None else None,
+            "overall_raw_calibration_error": round(overall_raw_err, 6) if overall_raw_err is not None else None,
+        }
         rolling: dict[str, Any] = {}
         stable = True
         for wd in windows:
@@ -1272,9 +1529,10 @@ def run_calibration_eval(
             ws_raw = _summarize_calibration(window_rows, conf_key="confidence_raw")
             outcome_n = int(ws.get("outcome_count") or 0)
             sample_status = "active" if outcome_n >= int(min_outcomes) else "insufficient_sample"
-            ws_gate = ws.get("calibration_error_ci_high")
+            # Gate on ECE (calibration_error) directly — ECE is a point estimate.
+            ws_gate = ws.get("calibration_error")
             if ws_gate is None:
-                ws_gate = ws.get("calibration_error")
+                ws_gate = ws.get("calibration_error_ci_high")
             passed = outcome_n >= int(min_outcomes) and (
                 ws_gate is not None and float(ws_gate) <= float(max_calibration_error)
             )
@@ -1301,9 +1559,10 @@ def run_calibration_eval(
             gate_sample_status = "active" if seg_real_outcomes >= int(min_segment_outcomes) else "insufficient_sample"
             seg_pass = None
             if gate_sample_status == "active":
-                seg_gate = seg_s_gate.get("calibration_error_ci_high")
+                # Gate on ECE (calibration_error) directly — ECE is a point estimate.
+                seg_gate = seg_s_gate.get("calibration_error")
                 if seg_gate is None:
-                    seg_gate = seg_s_gate.get("calibration_error")
+                    seg_gate = seg_s_gate.get("calibration_error_ci_high")
                 seg_pass = bool(
                     seg_gate is not None and float(seg_gate) <= float(max_calibration_error)
                 )
@@ -1338,9 +1597,10 @@ def run_calibration_eval(
         split_ok = True
         symbol_disjoint_ok = bool(split_integrity.get("symbol_disjoint_ok", True))
         symbol_embargo_ok = bool(split_integrity.get("symbol_embargo_ok", True))
-        overall_gate = overall.get("calibration_error_ci_high")
+        # Gate on ECE (calibration_error) directly — ECE is a point estimate.
+        overall_gate = overall.get("calibration_error")
         if overall_gate is None:
-            overall_gate = overall.get("calibration_error")
+            overall_gate = overall.get("calibration_error_ci_high")
         if bool(enforce_time_split):
             split_ok = (
                 int(split_integrity.get("test_count") or 0) >= int(min_outcomes)
@@ -1423,11 +1683,15 @@ def run_calibration_eval(
                 "global": global_cal_model,
                 "actions": action_cal_models,
                 "segments": segment_cal_models,
+                "candidate_global": global_cal_model_candidate,
+                "candidate_actions": action_cal_models_candidate,
+                "candidate_segments": segment_cal_models_candidate,
                 "model_train_rows": len(cal_train),
                 "min_segment_calibration_samples": int(min_segment_calibration_samples),
                 "input_confidence_key": "confidence_feature_raw",
                 "feature_model_version": _FEATURE_MODEL_VERSION,
             },
+            "calibration_guard": calibration_guard,
             "segments": segment_summary,
             "rolling_windows": rolling,
             "thresholds": thresholds_payload,

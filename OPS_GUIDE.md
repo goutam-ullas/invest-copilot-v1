@@ -133,6 +133,7 @@ If blocked by `phase1_source_freshness`, refresh missing/stale sources and rerun
 
 For production-like expansion from curated cohorts to broad realistic cohorts, use:
 - `EVAL_PROGRESSION_RUNBOOK.md`
+- `PRELAUNCH_EVAL_PROTOCOL.md` (for new-product scenarios with limited archived outcomes)
 
 ### Recommendation eval
 ```bash

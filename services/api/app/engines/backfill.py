@@ -14,6 +14,7 @@ from ..data import market_data
 from ..db import get_engine
 from ..integrations import object_store
 from ..migrations import has_table, require_table
+from .shared_symbol_packet import upsert_shared_symbol_packet
 
 
 def _now_iso() -> str:
@@ -1152,6 +1153,371 @@ def run_analysis_packets_backfill(
             breakdown=breakdown,
         )
         raise
+
+
+def run_shared_symbol_packets_history_backfill(
+    *,
+    limit: int | None = None,
+    batch_size: int = 500,
+    filter_region: str | None = None,
+    start_run_ts: str | None = None,
+    end_run_ts: str | None = None,
+    include_user_recommendations: bool = True,
+) -> dict[str, Any]:
+    """
+    Backfill shared symbol packet history from internal analyst research rows.
+
+    This does not call external providers; it reuses existing analyst outputs and
+    stamps packet `asof_ts` with historical `analyst_research.run_ts`.
+    """
+    require_table("analyst_research")
+    require_table("shared_symbol_packets")
+
+    lim = max(1, int(limit)) if limit is not None else None
+    batch = max(1, min(int(batch_size or 500), 5000))
+    reg_filter = (filter_region or "").strip().lower() or None
+    start_ts = str(start_run_ts or "").strip() or None
+    end_ts = str(end_run_ts or "").strip() or None
+    has_region = _table_has_column("analyst_research", "region")
+
+    processed = 0
+    upserted = 0
+    skipped = 0
+    failed = 0
+    failures: list[dict[str, Any]] = []
+    source_upserts: dict[str, int] = {
+        "analyst_research": 0,
+        "user_recommendations": 0,
+    }
+
+    first_asof: str | None = None
+    last_asof: str | None = None
+    cursor_run_ts: Any = None
+    cursor_symbol = ""
+
+    while True:
+        remaining = None if lim is None else max(0, lim - processed)
+        if remaining is not None and remaining <= 0:
+            break
+        fetch_lim = batch if remaining is None else min(batch, remaining)
+        if fetch_lim <= 0:
+            break
+
+        region_expr = "COALESCE(NULLIF(r.region, ''), :default_region)" if has_region else ":default_region"
+        params: dict[str, Any] = {"lim": int(fetch_lim), "default_region": "us"}
+        where_parts = ["r.symbol IS NOT NULL", "r.symbol <> ''", "r.run_ts IS NOT NULL"]
+        if reg_filter:
+            if has_region:
+                where_parts.append(f"{region_expr} = :filter_region")
+                params["filter_region"] = reg_filter
+            elif reg_filter != "us":
+                break
+        if start_ts:
+            where_parts.append("r.run_ts >= :start_run_ts")
+            params["start_run_ts"] = start_ts
+        if end_ts:
+            where_parts.append("r.run_ts <= :end_run_ts")
+            params["end_run_ts"] = end_ts
+        if cursor_run_ts is not None:
+            where_parts.append("(r.run_ts > :cursor_run_ts OR (r.run_ts = :cursor_run_ts AND r.symbol > :cursor_symbol))")
+            params["cursor_run_ts"] = cursor_run_ts
+            params["cursor_symbol"] = cursor_symbol
+
+        where_sql = " AND ".join(where_parts)
+        rows_sql = f"""
+            SELECT
+              r.run_ts,
+              UPPER(TRIM(r.symbol)) AS symbol,
+              {region_expr} AS region_scope,
+              r.thesis,
+              r.risks,
+              r.why_now,
+              r.checklist_json,
+              r.evidence_ids,
+              r.target_range,
+              r.upside_pct
+            FROM analyst_research r
+            WHERE {where_sql}
+              AND NOT EXISTS (
+                SELECT 1
+                FROM shared_symbol_packets sp
+                WHERE sp.symbol = UPPER(TRIM(r.symbol))
+                  AND sp.region = {region_expr}
+                  AND sp.asof_ts = r.run_ts
+              )
+            ORDER BY r.run_ts ASC, UPPER(TRIM(r.symbol)) ASC
+            LIMIT :lim
+        """
+        with get_engine().connect() as conn:
+            rows = conn.execute(text(rows_sql), params).mappings().all()
+        if not rows:
+            break
+
+        for row in rows:
+            if lim is not None and processed >= lim:
+                break
+            processed += 1
+            symbol = str(row.get("symbol") or "").upper().strip()
+            asof_ts = row.get("run_ts")
+            if not symbol or asof_ts is None:
+                skipped += 1
+                continue
+            region_scope = str(row.get("region_scope") or "us").strip().lower() or "us"
+            checklist = _coerce_obj(row.get("checklist_json"))
+            evidence_ids = _coerce_list(row.get("evidence_ids"))
+            target_range = _coerce_obj(row.get("target_range"))
+            upside_pct = row.get("upside_pct")
+            thesis = str(row.get("thesis") or "").strip()
+            risks = str(row.get("risks") or "").strip()
+            why_now = str(row.get("why_now") or "").strip()
+
+            dq = _coerce_obj(checklist.get("data_quality"))
+            quality_score = dq.get("score_0_100") if isinstance(dq, dict) else None
+            try:
+                quality = float(quality_score) if quality_score is not None else 58.0
+            except Exception:
+                quality = 58.0
+
+            evidence_refs = [
+                {"source_id": str(e).strip(), "source_kind": "internal_analyst_research"}
+                for e in evidence_ids
+                if str(e).strip()
+            ]
+
+            try:
+                upsert_shared_symbol_packet(
+                    symbol=symbol,
+                    region=region_scope,
+                    asof_ts=str(asof_ts),
+                    fundamentals={"summary": thesis[:1200], "asof_ts": str(asof_ts)} if thesis else {"asof_ts": str(asof_ts)},
+                    valuation={
+                        "target_range": target_range,
+                        "upside_pct": upside_pct,
+                        "summary": why_now[:700] if why_now else None,
+                        "asof_ts": str(asof_ts),
+                    },
+                    industry={"summary": None, "asof_ts": str(asof_ts)},
+                    management={"summary": None, "asof_ts": str(asof_ts)},
+                    news={"summary": why_now[:700] if why_now else None, "asof_ts": str(asof_ts)},
+                    risk={
+                        "red_flags": [risks[:500]] if risks else [],
+                        "risk_score": 50.0,
+                        "fragility": "medium",
+                        "asof_ts": str(asof_ts),
+                    },
+                    quality_score=quality,
+                    freshness_score=80.0,
+                    source_refs=evidence_refs,
+                    claim_summary={},
+                )
+                upserted += 1
+                source_upserts["analyst_research"] = int(source_upserts.get("analyst_research", 0)) + 1
+                if first_asof is None:
+                    first_asof = str(asof_ts)
+                last_asof = str(asof_ts)
+            except Exception as e:  # noqa: BLE001
+                failed += 1
+                failures.append({"symbol": symbol, "asof_ts": str(asof_ts), "error": str(e)})
+                if len(failures) > 20:
+                    failures = failures[-20:]
+
+        last_row = rows[-1]
+        cursor_run_ts = last_row.get("run_ts")
+        cursor_symbol = str(last_row.get("symbol") or "").upper().strip()
+
+    # Fallback historical source: existing user recommendations.
+    # This keeps backfill internal-only and unlocks deeper replay windows where
+    # analyst_research history is sparse.
+    if include_user_recommendations:
+        require_table("user_recommendations")
+        has_region_u = _table_has_column("user_recommendations", "region")
+        cursor_run_ts = None
+        cursor_symbol = ""
+        while True:
+            remaining = None if lim is None else max(0, lim - processed)
+            if remaining is not None and remaining <= 0:
+                break
+            fetch_lim = batch if remaining is None else min(batch, remaining)
+            if fetch_lim <= 0:
+                break
+
+            region_expr_u = "COALESCE(NULLIF(u.region, ''), :default_region)" if has_region_u else ":default_region"
+            params_u: dict[str, Any] = {"lim": int(fetch_lim), "default_region": "us"}
+            where_u = ["u.symbol IS NOT NULL", "u.symbol <> ''", "u.created_at IS NOT NULL"]
+            if reg_filter:
+                if has_region_u:
+                    where_u.append(f"{region_expr_u} = :filter_region")
+                    params_u["filter_region"] = reg_filter
+                elif reg_filter != "us":
+                    break
+            if start_ts:
+                where_u.append("u.created_at >= :start_run_ts")
+                params_u["start_run_ts"] = start_ts
+            if end_ts:
+                where_u.append("u.created_at <= :end_run_ts")
+                params_u["end_run_ts"] = end_ts
+            if cursor_run_ts is not None:
+                where_u.append(
+                    "(u.created_at > :cursor_run_ts OR (u.created_at = :cursor_run_ts AND UPPER(TRIM(u.symbol)) > :cursor_symbol))"
+                )
+                params_u["cursor_run_ts"] = cursor_run_ts
+                params_u["cursor_symbol"] = cursor_symbol
+            where_sql_u = " AND ".join(where_u)
+
+            rows_sql_u = f"""
+                SELECT
+                  u.recommendation_id,
+                  u.created_at AS run_ts,
+                  UPPER(TRIM(u.symbol)) AS symbol,
+                  {region_expr_u} AS region_scope,
+                  u.thesis,
+                  u.why_now,
+                  u.risk_json,
+                  u.key_risks_json,
+                  u.target_json,
+                  u.evidence_refs_json,
+                  u.industry_context_json,
+                  u.management_context_json,
+                  u.data_quality_score
+                FROM user_recommendations u
+                WHERE {where_sql_u}
+                  AND NOT EXISTS (
+                    SELECT 1
+                    FROM shared_symbol_packets sp
+                    WHERE sp.symbol = UPPER(TRIM(u.symbol))
+                      AND sp.region = {region_expr_u}
+                      AND sp.asof_ts = u.created_at
+                  )
+                ORDER BY u.created_at ASC, UPPER(TRIM(u.symbol)) ASC
+                LIMIT :lim
+            """
+            with get_engine().connect() as conn:
+                rows_u = conn.execute(text(rows_sql_u), params_u).mappings().all()
+            if not rows_u:
+                break
+
+            for row in rows_u:
+                if lim is not None and processed >= lim:
+                    break
+                processed += 1
+                symbol = str(row.get("symbol") or "").upper().strip()
+                asof_ts = row.get("run_ts")
+                if not symbol or asof_ts is None:
+                    skipped += 1
+                    continue
+                region_scope = str(row.get("region_scope") or "us").strip().lower() or "us"
+                thesis = str(row.get("thesis") or "").strip()
+                why_now = str(row.get("why_now") or "").strip()
+                target_range = _coerce_obj(row.get("target_json"))
+                risk_obj = _coerce_obj(row.get("risk_json"))
+                key_risks = _coerce_list(row.get("key_risks_json"))
+                evidence_refs_raw = _coerce_list(row.get("evidence_refs_json"))
+                industry_ctx = _coerce_obj(row.get("industry_context_json"))
+                management_ctx = _coerce_obj(row.get("management_context_json"))
+
+                evidence_refs: list[dict[str, Any]] = []
+                for e in evidence_refs_raw:
+                    if isinstance(e, dict):
+                        sid = str(e.get("source_id") or "").strip()
+                        if not sid:
+                            continue
+                        evidence_refs.append(
+                            {
+                                "source_id": sid,
+                                "source_kind": str(e.get("source_kind") or "internal_user_recommendation"),
+                            }
+                        )
+                    else:
+                        sid = str(e or "").strip()
+                        if sid:
+                            evidence_refs.append({"source_id": sid, "source_kind": "internal_user_recommendation"})
+                rec_id = str(row.get("recommendation_id") or "").strip()
+                if rec_id:
+                    evidence_refs.append(
+                        {
+                            "source_id": rec_id,
+                            "source_kind": "internal_user_recommendation",
+                        }
+                    )
+
+                red_flags: list[str] = []
+                for r in key_risks:
+                    if isinstance(r, dict):
+                        txt = str(r.get("risk") or r.get("condition") or r.get("type") or "").strip()
+                        if txt:
+                            red_flags.append(txt[:500])
+                    else:
+                        txt = str(r or "").strip()
+                        if txt:
+                            red_flags.append(txt[:500])
+                if not red_flags:
+                    rr = str(risk_obj.get("summary") or risk_obj.get("notes") or "").strip()
+                    if rr:
+                        red_flags.append(rr[:500])
+
+                quality_raw = row.get("data_quality_score")
+                try:
+                    quality = float(quality_raw) if quality_raw is not None else 56.0
+                except Exception:
+                    quality = 56.0
+
+                try:
+                    upsert_shared_symbol_packet(
+                        symbol=symbol,
+                        region=region_scope,
+                        asof_ts=str(asof_ts),
+                        fundamentals={"summary": thesis[:1200], "asof_ts": str(asof_ts)} if thesis else {"asof_ts": str(asof_ts)},
+                        valuation={
+                            "target_range": target_range,
+                            "summary": why_now[:700] if why_now else None,
+                            "asof_ts": str(asof_ts),
+                        },
+                        industry={"summary": industry_ctx.get("summary"), "context": industry_ctx, "asof_ts": str(asof_ts)},
+                        management={"summary": management_ctx.get("summary"), "context": management_ctx, "asof_ts": str(asof_ts)},
+                        news={"summary": why_now[:700] if why_now else None, "asof_ts": str(asof_ts)},
+                        risk={
+                            "red_flags": red_flags,
+                            "risk_score": risk_obj.get("risk_score", 50.0),
+                            "fragility": risk_obj.get("fragility", "medium"),
+                            "asof_ts": str(asof_ts),
+                        },
+                        quality_score=quality,
+                        freshness_score=78.0,
+                        source_refs=evidence_refs,
+                        claim_summary={},
+                    )
+                    upserted += 1
+                    source_upserts["user_recommendations"] = int(source_upserts.get("user_recommendations", 0)) + 1
+                    if first_asof is None:
+                        first_asof = str(asof_ts)
+                    last_asof = str(asof_ts)
+                except Exception as e:  # noqa: BLE001
+                    failed += 1
+                    failures.append({"symbol": symbol, "asof_ts": str(asof_ts), "error": str(e)})
+                    if len(failures) > 20:
+                        failures = failures[-20:]
+
+            last_row_u = rows_u[-1]
+            cursor_run_ts = last_row_u.get("run_ts")
+            cursor_symbol = str(last_row_u.get("symbol") or "").upper().strip()
+
+    return {
+        "ok": True,
+        "processed": int(processed),
+        "upserted": int(upserted),
+        "skipped": int(skipped),
+        "failed": int(failed),
+        "source_upserts": source_upserts,
+        "first_asof_ts": first_asof,
+        "last_asof_ts": last_asof,
+        "filter_region": reg_filter,
+        "start_run_ts": start_ts,
+        "end_run_ts": end_ts,
+        "include_user_recommendations": bool(include_user_recommendations),
+        "limit": lim,
+        "batch_size": batch,
+        "failures_sample": failures,
+    }
 
 
 def _start_market_price_sync_run(
