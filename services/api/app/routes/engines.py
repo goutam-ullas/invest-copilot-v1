@@ -41,6 +41,7 @@ from ..engines.backfill import (
     run_doc_object_store_backfill,
     get_doc_object_store_backfill_latest_meta,
     run_analysis_packets_backfill,
+    run_shared_symbol_packets_history_backfill,
     get_packets_backfill_latest_meta,
     run_market_price_sync,
     get_market_price_sync_latest_meta,
@@ -541,6 +542,15 @@ class AnalystPacketsBackfillReq(BaseModel):
     filter_region: str | None = None
 
 
+class SharedPacketsHistoryBackfillReq(BaseModel):
+    limit: int | None = None
+    batch_size: int = 500
+    filter_region: str | None = None
+    start_run_ts: str | None = None
+    end_run_ts: str | None = None
+    include_user_recommendations: bool = True
+
+
 class MarketDataSyncReq(BaseModel):
     limit_symbols: int | None = None
     batch_size: int = 100
@@ -601,6 +611,10 @@ class UserStrategyPlanReq(BaseModel):
     use_llm: bool = True
 
 
+class OpsUserStrategyPlanReq(UserStrategyPlanReq):
+    user_id: str
+
+
 class UserAnalystRunReq(BaseModel):
     candidate_limit: int = 120
     recommendation_limit: int = 12
@@ -650,7 +664,7 @@ class EvalRecommendationReq(BaseModel):
     mode: str = "offline"
     rolling_windows_days: list[int] | None = None
     min_hit_rate: float = 0.52
-    max_calibration_error: float = 0.22
+    max_calibration_error: float = 0.12
     max_avg_buy_drawdown: float = 0.18
     max_turnover_cost_bps: float = 35.0
     min_gate_pass_rate: float = 0.35
@@ -660,7 +674,7 @@ class EvalRecommendationReq(BaseModel):
     hold_band: float = 0.03
     turnover_cost_bps: float = 10.0
     train_window_days: int = 365
-    test_window_days: int = 90
+    test_window_days: int = 180
     enforce_time_split: bool = True
     max_avg_decision_regret: float = 0.08
     synthesize_shadow_segments: bool = True
@@ -675,19 +689,20 @@ class EvalRecommendationReq(BaseModel):
     min_alpha_vs_benchmark: float = 0.0
     confidence_model_version: str | None = None
     strict_offline_active_segment_requirement: bool = True
+    allow_proxy_offline: bool = False
 
 
 class EvalCalibrationReq(BaseModel):
     max_rows: int = 3000
     mode: str = "offline"
     rolling_windows_days: list[int] | None = None
-    max_calibration_error: float = 0.22
+    max_calibration_error: float = 0.12
     min_outcomes: int = 30
     min_segment_outcomes: int = 20
     min_active_segments: int = 2
     hold_band: float = 0.03
     train_window_days: int = 365
-    test_window_days: int = 90
+    test_window_days: int = 180
     enforce_time_split: bool = True
     synthesize_shadow_segments: bool = True
     calibration_bins: int = 10
@@ -698,6 +713,7 @@ class EvalCalibrationReq(BaseModel):
     require_symbol_disjoint_split: bool = False
     confidence_model_version: str | None = None
     strict_offline_active_segment_requirement: bool = True
+    allow_proxy_offline: bool = False
 
 
 class EvalOutcomesPitReq(BaseModel):
@@ -1793,6 +1809,48 @@ def ops_analyst_packets_backfill_run(req: AnalystPacketsBackfillReq):
 def ops_analyst_packets_backfill_latest_meta():
     meta = get_packets_backfill_latest_meta()
     return {"meta": serialize_row(meta) if meta else None}
+
+
+@router.post("/ops/shared-research/packets-history-backfill/run")
+def ops_shared_packets_history_backfill_run(req: SharedPacketsHistoryBackfillReq):
+    running = _latest_running_run_for("shared.symbol_packets.history_backfill")
+    if running:
+        return {
+            "ok": False,
+            "message": "Shared packet history backfill already running.",
+            "run_id": running.get("run_id"),
+            "run_status": running.get("status"),
+            "started_at": running.get("started_at"),
+            "updated_at": running.get("updated_at"),
+        }
+    payload = {
+        "limit": req.limit,
+        "batch_size": req.batch_size,
+        "filter_region": req.filter_region,
+        "start_run_ts": req.start_run_ts,
+        "end_run_ts": req.end_run_ts,
+        "include_user_recommendations": bool(req.include_user_recommendations),
+    }
+    state = queue.submit(
+        job_name="shared.symbol_packets.history_backfill",
+        payload=payload,
+        max_attempts=1,
+        fn=lambda: run_shared_symbol_packets_history_backfill(
+            limit=req.limit,
+            batch_size=req.batch_size,
+            filter_region=req.filter_region,
+            start_run_ts=req.start_run_ts,
+            end_run_ts=req.end_run_ts,
+            include_user_recommendations=bool(req.include_user_recommendations),
+        ),
+    )
+    return {
+        "ok": True,
+        "message": "Shared packet history backfill started.",
+        "run_id": state.run_id,
+        "run_status": state.status,
+        **payload,
+    }
 
 
 @router.post("/ops/user/recommendations/history-backfill/run")
@@ -4780,6 +4838,54 @@ def user_strategy_plan(
     }
 
 
+@router.post("/ops/user/strategy/plan")
+def ops_user_strategy_plan(
+    req: OpsUserStrategyPlanReq,
+    region: str | None = None,
+):
+    reg = (region or "us").strip().lower() or "us"
+    ops_user_id = normalize_user_id(req.user_id)
+    payload = {
+        "region": reg,
+        "user_id": ops_user_id,
+        "goals_text": req.goals_text,
+        "goals_json": req.goals_json,
+        "constraints_json": req.constraints_json,
+        "risk_profile": req.risk_profile,
+        "horizon_years": req.horizon_years,
+        "liquidity_need": req.liquidity_need,
+        "tax_profile": req.tax_profile,
+        "use_llm": bool(req.use_llm),
+        "source": "ops_user_strategy_endpoint",
+    }
+    state = queue.submit(
+        job_name="user.strategy.plan",
+        payload=payload,
+        max_attempts=1,
+        fn=lambda: plan_user_strategy(
+            user_id=ops_user_id,
+            region=reg,
+            goals_text=req.goals_text,
+            goals_json=req.goals_json,
+            constraints_json=req.constraints_json,
+            risk_profile=req.risk_profile,
+            horizon_years=req.horizon_years,
+            liquidity_need=req.liquidity_need,
+            tax_profile=req.tax_profile,
+            use_llm=bool(req.use_llm),
+            source="ops_user_strategy_endpoint",
+        ),
+    )
+    return {
+        "ok": True,
+        "message": "Ops user strategy planning started.",
+        "run_id": state.run_id,
+        "run_status": state.status,
+        "region": reg,
+        "user_id": ops_user_id,
+    }
+
+
 @router.get("/user/strategy/latest")
 def user_strategy_latest(
     region: str | None = None,
@@ -5072,6 +5178,7 @@ def ops_eval_recommendation_run(
             "min_alpha_vs_benchmark": float(req.min_alpha_vs_benchmark),
             "confidence_model_version": req.confidence_model_version,
             "strict_offline_active_segment_requirement": bool(req.strict_offline_active_segment_requirement),
+            "allow_proxy_offline": bool(req.allow_proxy_offline),
         },
         max_attempts=1,
         fn=lambda: run_recommendation_eval(
@@ -5105,6 +5212,7 @@ def ops_eval_recommendation_run(
             min_alpha_vs_benchmark=float(req.min_alpha_vs_benchmark),
             confidence_model_version=req.confidence_model_version,
             strict_offline_active_segment_requirement=bool(req.strict_offline_active_segment_requirement),
+            allow_proxy_offline=bool(req.allow_proxy_offline),
         ),
     )
     return {
@@ -5153,6 +5261,7 @@ def ops_eval_calibration_run(
             "require_symbol_disjoint_split": bool(req.require_symbol_disjoint_split),
             "confidence_model_version": req.confidence_model_version,
             "strict_offline_active_segment_requirement": bool(req.strict_offline_active_segment_requirement),
+            "allow_proxy_offline": bool(req.allow_proxy_offline),
         },
         max_attempts=1,
         fn=lambda: run_calibration_eval(
@@ -5177,6 +5286,7 @@ def ops_eval_calibration_run(
             require_symbol_disjoint_split=bool(req.require_symbol_disjoint_split),
             confidence_model_version=req.confidence_model_version,
             strict_offline_active_segment_requirement=bool(req.strict_offline_active_segment_requirement),
+            allow_proxy_offline=bool(req.allow_proxy_offline),
         ),
     )
     return {
