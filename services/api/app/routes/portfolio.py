@@ -206,7 +206,7 @@ def add_lot(
     with engine.begin() as conn:
         conn.execute(text("""
             INSERT INTO portfolio_lots (lot_id, user_id, account_id, symbol, action, qty, price, trade_date, notes, source, created_at)
-            VALUES (:lot_id, :user_id, :account_id, :symbol, :action, :qty, :price, :trade_date::DATE, :notes, :source, :created_at)
+            VALUES (:lot_id, :user_id, :account_id, :symbol, :action, :qty, :price, CAST(:trade_date AS DATE), :notes, :source, :created_at)
         """), {
             "lot_id": lot_id,
             "user_id": uid,
