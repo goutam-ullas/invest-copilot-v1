@@ -12,11 +12,12 @@ async function forward(req: Request, params: { path: string[] }) {
 
   const method = req.method.toUpperCase();
   const hasBody = !["GET", "HEAD"].includes(method);
+  const requestBody = hasBody ? await req.arrayBuffer() : undefined;
 
   const upstream = await fetch(target, {
     method,
     headers,
-    body: hasBody ? await req.text() : undefined,
+    body: requestBody,
     cache: "no-store",
   });
 
