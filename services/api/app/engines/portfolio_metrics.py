@@ -81,6 +81,7 @@ def compute_portfolio_metrics(
     window: Window = "year",
     account_id: str | None = None,
     region: str | None = None,
+    user_id: str | None = None,
 ) -> PortfolioMetrics:
     """
     v1 metrics based on current positions table.
@@ -88,6 +89,7 @@ def compute_portfolio_metrics(
     """
     acct = account_id or settings.DEFAULT_ACCOUNT_ID
     reg = str(region or "us").strip().lower() or "us"
+    uid = user_id or "default"
     engine = get_engine()
     now = datetime.now(timezone.utc)
 
@@ -100,12 +102,13 @@ def compute_portfolio_metrics(
             mkt_price
         FROM portfolio_positions
         WHERE account_id = :acct
+          AND (user_id = :uid OR user_id IS NULL)
           AND COALESCE(qty, 0) <> 0
         """
     )
 
     with engine.connect() as conn:
-        rows = conn.execute(rows_sql, {"acct": acct}).mappings().all()
+        rows = conn.execute(rows_sql, {"acct": acct, "uid": uid}).mappings().all()
 
     symbols = [str(r.get("symbol") or "").upper().strip() for r in rows if str(r.get("symbol") or "").strip()]
     price_fallback = _latest_price_by_symbol(reg, symbols)
@@ -149,13 +152,14 @@ def compute_portfolio_metrics(
         SELECT symbol
         FROM portfolio_positions
         WHERE account_id = :acct
+          AND (user_id = :uid OR user_id IS NULL)
           AND COALESCE(qty, 0) <> 0
           AND COALESCE(avg_cost, 0.0) <= 0
         ORDER BY symbol ASC
         LIMIT 12
     """)
     with engine.connect() as conn:
-        missing_rows = conn.execute(missing_syms_sql, {"acct": acct}).mappings().all()
+        missing_rows = conn.execute(missing_syms_sql, {"acct": acct, "uid": uid}).mappings().all()
     missing_symbols = [str(r.get("symbol") or "").upper() for r in missing_rows if str(r.get("symbol") or "").strip()]
 
     notes: list[str] = []

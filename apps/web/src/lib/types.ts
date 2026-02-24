@@ -446,6 +446,59 @@ export type PortfolioPositionsResponse = {
   positions: PortfolioPositionRow[];
 };
 
+export type PortfolioLot = {
+  lot_id: string;
+  user_id: string;
+  account_id: string;
+  symbol: string;
+  action: "buy" | "sell";
+  qty: number;
+  price: number;
+  trade_date: string;
+  notes?: string | null;
+  source?: string | null;
+};
+
+export type PortfolioLotsResponse = {
+  ok: boolean;
+  account_id: string;
+  count: number;
+  lots: PortfolioLot[];
+};
+
+export type PortfolioPerfMetrics = {
+  total_return: number | null;
+  annualized_return: number | null;
+  sharpe_ratio: number | null;
+  sortino_ratio: number | null;
+  max_drawdown: number | null;
+  volatility: number | null;
+  beta: number | null;
+  alpha: number | null;
+  mwr: number | null;
+  twr: number | null;
+};
+
+export type PortfolioPerfResponse = {
+  ok: boolean;
+  window: string;
+  account_id: string;
+  dates: string[];
+  portfolio_nav: number[];
+  portfolio_return_series: number[];
+  benchmarks: Record<string, number[]>;
+  metrics: PortfolioPerfMetrics;
+  benchmark_symbols_found: string[];
+  plain_english: string;
+};
+
+export type PortfolioChatResponse = {
+  ok: boolean;
+  metric_focus: string;
+  explanation: string;
+  data_note: string;
+};
+
 export type UserStrategyResponse = {
   strategy: {
     user_id?: string;
