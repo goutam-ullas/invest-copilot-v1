@@ -53,15 +53,16 @@ def portfolio_performance(
     window: str = "year",
     account_id: str | None = None,
     region: str | None = None,
-    spy: bool = True,
+    benchmarks: str = "SPY",
     user_id: str = Depends(get_authenticated_user_id),
 ):
+    bench_list = [s.strip().upper() for s in benchmarks.split(",") if s.strip()][:5]
     return compute_portfolio_performance(
         account_id=account_id,
         user_id=user_id,
         window=window,
         region=region,
-        include_spy=spy,
+        benchmarks=bench_list or None,
     )
 
 

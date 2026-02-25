@@ -89,6 +89,14 @@ import { usePlaidLink } from "react-plaid-link";
 
 type AnalystView ="POSITIVE" | "NEUTRAL" | "NEGATIVE" | "BUY" | "SELL" | "BULLISH" | "BEARISH";
 
+const BENCHMARK_OPTIONS = [
+  { symbol: "SPY",  label: "S&P 500",     color: "#3b82f6" },
+  { symbol: "QQQ",  label: "Nasdaq 100",  color: "#a855f7" },
+  { symbol: "IWM",  label: "Russell 2K",  color: "#f97316" },
+  { symbol: "GLD",  label: "Gold",        color: "#eab308" },
+  { symbol: "AGG",  label: "Bonds",       color: "#14b8a6" },
+] as const;
+
 function fmtNum(v: any, digits = 2) {
   const n = Number(v);
   if (!Number.isFinite(n)) return "—";
@@ -767,7 +775,7 @@ export default function Page() {
   const [newLotNotes, setNewLotNotes] = useState("");
   const [addLotBusy, setAddLotBusy] = useState(false);
   const [addLotErr, setAddLotErr] = useState<string | null>(null);
-  const [showSPY, setShowSPY] = useState(true);
+  const [selectedBenchmarks, setSelectedBenchmarks] = useState<string[]>(["SPY"]);
   const [portfolioChatFocus, setPortfolioChatFocus] = useState<string>("general");
 
   // Broker connections
@@ -1185,12 +1193,13 @@ export default function Page() {
   async function refreshPortfolioPerf(
     window: string = portfolioWindow,
     accountId: string | null = null,
+    benchmarks: string[] = selectedBenchmarks,
   ) {
     setPortfolioPerfLoading(true);
     setPortfolioPerfErr(null);
     try {
       const acct = accountId || portfolioAccountId;
-      const data = await portfolioPerformance(window, acct, workspaceRegion, showSPY);
+      const data = await portfolioPerformance(window, acct, workspaceRegion, benchmarks);
       setPortfolioPerf(data);
     } catch (e: any) {
       setPortfolioPerfErr(e?.message || "Failed to load performance data");
@@ -3054,13 +3063,13 @@ export default function Page() {
                     </div>
                   </div>
                   <div className={`portfolioStatCard ${portfolioChatFocus === "beta" ? "portfolioStatCardHighlight" : ""}`}>
-                    <div className="small" title="Beta vs SPY: 1.0 = market, &gt;1 = more volatile, &lt;1 = more defensive.">Beta vs SPY ⓘ</div>
+                    <div className="small" title={`Beta vs ${portfolioPerf?.benchmark_symbols_found?.[0] ?? selectedBenchmarks[0] ?? "benchmark"}: 1.0 = market, >1 = more volatile, <1 = more defensive.`}>Beta vs {portfolioPerf?.benchmark_symbols_found?.[0] ?? selectedBenchmarks[0] ?? "—"} ⓘ</div>
                     <div className="portfolioStatValue">
                       {portfolioPerf?.metrics?.beta != null ? portfolioPerf.metrics.beta.toFixed(2) : portfolioPerfLoading ? "…" : "—"}
                     </div>
                   </div>
                   <div className={`portfolioStatCard ${portfolioChatFocus === "alpha" ? "portfolioStatCardHighlight" : ""}`}>
-                    <div className="small" title="Alpha vs SPY: return above what beta predicts. Positive = outperforming.">Alpha vs SPY ⓘ</div>
+                    <div className="small" title={`Alpha vs ${portfolioPerf?.benchmark_symbols_found?.[0] ?? selectedBenchmarks[0] ?? "benchmark"}: return above what beta predicts. Positive = outperforming.`}>Alpha vs {portfolioPerf?.benchmark_symbols_found?.[0] ?? selectedBenchmarks[0] ?? "—"} ⓘ</div>
                     <div className={`portfolioStatValue ${portfolioPerf?.metrics?.alpha != null ? (portfolioPerf.metrics.alpha >= 0 ? "portfolioPositive" : "portfolioNegative") : ""}`}>
                       {portfolioPerf?.metrics?.alpha != null ? fmtPct(portfolioPerf.metrics.alpha, 1) : portfolioPerfLoading ? "…" : "—"}
                     </div>
@@ -3078,14 +3087,27 @@ export default function Page() {
               <section className="card">
                 <div className="rowBetween" style={{ gap: 10, flexWrap: "wrap", marginBottom: 16 }}>
                   <h3 className="sectionTitleMain panelTitle">Performance vs benchmark</h3>
-                  <div className="row" style={{ gap: 8 }}>
-                    <button
-                      className={`btn ${showSPY ? "btnPrimary" : ""}`}
-                      onClick={() => setShowSPY((v) => !v)}
-                      title="Toggle S&P 500 benchmark"
-                    >
-                      SPY
-                    </button>
+                  <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+                    {BENCHMARK_OPTIONS.map(({ symbol, label, color }) => {
+                      const active = selectedBenchmarks.includes(symbol);
+                      return (
+                        <button
+                          key={symbol}
+                          className="btn"
+                          style={active ? { borderColor: color, color, background: `${color}18` } : {}}
+                          title={label}
+                          onClick={() => {
+                            const next = active
+                              ? selectedBenchmarks.filter((s) => s !== symbol)
+                              : [...selectedBenchmarks, symbol];
+                            setSelectedBenchmarks(next);
+                            void refreshPortfolioPerf(portfolioWindow, null, next);
+                          }}
+                        >
+                          {symbol}
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
 
@@ -3103,13 +3125,17 @@ export default function Page() {
                   <>
                     <ResponsiveContainer width="100%" height={260}>
                       <LineChart
-                        data={portfolioPerf.dates.map((d, i) => ({
-                          date: d.slice(0, 7),
-                          Portfolio: +(portfolioPerf.portfolio_return_series[i] * 100).toFixed(2),
-                          ...(showSPY && portfolioPerf.benchmarks?.SPY
-                            ? { SPY: +((portfolioPerf.benchmarks.SPY[i] ?? 0) * 100).toFixed(2) }
-                            : {}),
-                        }))}
+                        data={portfolioPerf.dates.map((d, i) => {
+                          const point: Record<string, number | string> = {
+                            date: d.slice(0, 7),
+                            Portfolio: +(portfolioPerf.portfolio_return_series[i] * 100).toFixed(2),
+                          };
+                          for (const sym of portfolioPerf.benchmark_symbols_found) {
+                            const s = portfolioPerf.benchmarks?.[sym];
+                            if (s) point[sym] = +((s[i] ?? 0) * 100).toFixed(2);
+                          }
+                          return point;
+                        })}
                         margin={{ top: 4, right: 16, bottom: 4, left: 0 }}
                       >
                         <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" />
@@ -3128,9 +3154,21 @@ export default function Page() {
                         />
                         <Legend wrapperStyle={{ fontSize: 12, paddingTop: 8 }} />
                         <Line type="monotone" dataKey="Portfolio" stroke="#22c55e" strokeWidth={2} dot={false} activeDot={{ r: 4 }} />
-                        {showSPY && portfolioPerf.benchmarks?.SPY ? (
-                          <Line type="monotone" dataKey="SPY" stroke="#3b82f6" strokeWidth={1.5} dot={false} strokeDasharray="6 3" activeDot={{ r: 3 }} />
-                        ) : null}
+                        {portfolioPerf.benchmark_symbols_found.map((sym) => {
+                          const opt = BENCHMARK_OPTIONS.find((b) => b.symbol === sym);
+                          return (
+                            <Line
+                              key={sym}
+                              type="monotone"
+                              dataKey={sym}
+                              stroke={opt?.color ?? "#94a3b8"}
+                              strokeWidth={1.5}
+                              dot={false}
+                              strokeDasharray="6 3"
+                              activeDot={{ r: 3 }}
+                            />
+                          );
+                        })}
                       </LineChart>
                     </ResponsiveContainer>
                     {portfolioPerf.plain_english ? (

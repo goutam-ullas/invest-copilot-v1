@@ -716,13 +716,13 @@ export async function portfolioPerformance(
   window: string = "year",
   accountId?: string | null,
   region?: string | null,
-  spy: boolean = true,
+  benchmarks: string[] = ["SPY"],
 ) {
   const q = new URLSearchParams();
   q.set("window", window);
   if (accountId) q.set("account_id", accountId);
   if (region) q.set("region", region);
-  q.set("spy", spy ? "true" : "false");
+  if (benchmarks.length) q.set("benchmarks", benchmarks.join(","));
   return fetchJson<import("./types").PortfolioPerfResponse>(`/portfolio/performance?${q.toString()}`);
 }
 
