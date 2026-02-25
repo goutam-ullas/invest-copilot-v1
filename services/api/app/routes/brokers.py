@@ -47,8 +47,12 @@ class SchwabCallbackReq(BaseModel):
 def plaid_link_token(user_id: str = Depends(get_authenticated_user_id)):
     if not settings.PLAID_ENABLED:
         raise HTTPException(status_code=503, detail="Plaid integration not enabled")
-    from ..integrations.plaid.client import create_link_token
-    link_token = create_link_token(user_id)
+    try:
+        from ..integrations.plaid.client import create_link_token
+        link_token = create_link_token(user_id)
+    except Exception as exc:
+        logger.error("Plaid link-token creation failed: %s", exc, exc_info=True)
+        raise HTTPException(status_code=502, detail=f"Plaid error: {exc}") from exc
     return {"link_token": link_token}
 
 

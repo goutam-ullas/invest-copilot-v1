@@ -113,6 +113,8 @@ function userFacingHttpError(status: number, statusText: string, bodyText: strin
     return "Requested resource not found.";
   }
   if (status >= 500) {
+    // Pass through detail for broker/integration errors so the real cause is visible
+    if (detail) return detail;
     return "Service temporarily unavailable. Please retry.";
   }
 
