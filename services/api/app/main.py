@@ -30,8 +30,8 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=_cors_origins(),
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+    allow_headers=["Content-Type", "Authorization", "X-API-Key", "X-User-Id"],
 )
 
 setup_logging()
@@ -49,6 +49,12 @@ app.include_router(brokers_router)
 def _startup():
     # Validate env at runtime (prevents import-time crash loops on Fly)
     settings.validate()
+
+    if settings.ALLOW_INSECURE_USER_ID_HEADER:
+        log.warning(
+            "SECURITY: ALLOW_INSECURE_USER_ID_HEADER=true — any caller can set X-User-Id "
+            "to any value without authentication. Disable this in production."
+        )
 
     # Keep schema ahead of runtime usage (Alembic-style lightweight runner)
     run_migrations()
