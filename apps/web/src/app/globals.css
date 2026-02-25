@@ -3229,3 +3229,45 @@ select.input,
   cursor: pointer;
   font-size: 0.9rem;
 }
+
+/* --- UI fix: top-bar layout, region selector, panel divider ---
+   1. Pack topControls left-to-right so search bar is never clipped by overflow.
+      (Previous pass set justify-content:flex-end which hides leftmost items when
+       the row overflows — the search bar was scrolled off the left edge.)
+   2. Push topAccount to the far right with margin-left:auto.
+   3. Force region selector to auto/minimal width regardless of .input class.
+   4. Make the panel drag-divider visible and easy to grab.
+*/
+.topControls {
+  justify-content: flex-start;
+}
+
+.topAccount {
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+.inlineRegionSelect,
+.topControls .inlineRegionSelect {
+  width: auto !important;
+  min-width: 0;
+  flex: 0 0 auto;
+  padding-left: 8px;
+  padding-right: 26px;
+}
+
+.studioDivider::before {
+  width: 3px;
+  background: rgba(90, 105, 120, 0.55);
+}
+
+.studioDivider:hover::before,
+.studioGrid.isResizing .studioDivider::before {
+  background: rgba(100, 155, 210, 0.75);
+}
+
+@media (max-width: 1280px) {
+  .studioDivider {
+    display: block;
+  }
+}
