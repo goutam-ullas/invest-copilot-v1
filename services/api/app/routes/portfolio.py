@@ -164,6 +164,51 @@ def portfolio_positions(
 
 
 # ---------------------------------------------------------------------------
+# Portfolio accounts (distinct account_ids that have positions)
+# ---------------------------------------------------------------------------
+
+@router.get("/accounts", dependencies=[Depends(require_api_key)])
+def portfolio_accounts(user_id: str = Depends(get_authenticated_user_id)):
+    """Return all account_ids that have at least one position for this user."""
+    uid = user_id or "default"
+    engine = get_engine()
+    accounts = []
+    with engine.connect() as conn:
+        rows = conn.execute(
+            text("""
+                SELECT DISTINCT account_id
+                FROM portfolio_positions
+                WHERE (user_id = :uid OR user_id IS NULL)
+                  AND COALESCE(qty, 0) <> 0
+                ORDER BY account_id
+            """),
+            {"uid": uid},
+        ).all()
+        accounts = [r[0] for r in rows]
+
+    # Also include broker connections so accounts appear even before first sync
+    if has_table("broker_connections"):
+        with engine.connect() as conn:
+            rows = conn.execute(
+                text("""
+                    SELECT DISTINCT account_id
+                    FROM broker_connections
+                    WHERE user_id = :uid AND status NOT IN ('disconnected', 'pending')
+                """),
+                {"uid": uid},
+            ).all()
+            for (acct_id,) in rows:
+                if acct_id not in accounts:
+                    accounts.append(acct_id)
+
+    # Always include MAIN
+    if "MAIN" not in accounts:
+        accounts.insert(0, "MAIN")
+
+    return {"ok": True, "accounts": accounts}
+
+
+# ---------------------------------------------------------------------------
 # Portfolio lots (transaction history)
 # ---------------------------------------------------------------------------
 
