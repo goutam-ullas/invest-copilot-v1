@@ -339,7 +339,7 @@ def compute_portfolio_performance(
     user_id: str | None = None,
     window: str = "year",
     region: str | None = None,
-    include_spy: bool = True,
+    benchmarks: list[str] | None = None,
 ) -> dict:
     acct = account_id or settings.DEFAULT_ACCOUNT_ID
     uid = user_id or "default"
@@ -370,7 +370,7 @@ def compute_portfolio_performance(
             }
 
         port_symbols = [p["symbol"] for p in positions]
-        bench_symbols = BENCHMARK_SYMBOLS if include_spy else []
+        bench_symbols = benchmarks if benchmarks is not None else BENCHMARK_SYMBOLS
         all_symbols = list({*port_symbols, *bench_symbols})
 
         price_series = _fetch_price_series(conn, symbols=all_symbols, region=reg, since_date=since_date)
@@ -402,16 +402,16 @@ def compute_portfolio_performance(
     port_return_series = _return_series(nav_values)
 
     # Benchmark series
-    benchmarks: dict[str, list[float]] = {}
+    benchmark_series: dict[str, list[float]] = {}
     bench_found: list[str] = []
     for bsym in bench_symbols:
         series = _benchmark_return_series(price_series, bsym, dates)
         if series:
-            benchmarks[bsym] = series
+            benchmark_series[bsym] = series
             bench_found.append(bsym)
 
-    # Primary benchmark for risk metrics
-    primary_bench = benchmarks.get("SPY", [])
+    # Primary benchmark for risk metrics — use first found
+    primary_bench = benchmark_series.get(bench_found[0], []) if bench_found else []
 
     metrics = _compute_metrics(
         nav_values=nav_values,
@@ -429,7 +429,7 @@ def compute_portfolio_performance(
         "dates": dates,
         "portfolio_nav": nav_values,
         "portfolio_return_series": port_return_series,
-        "benchmarks": benchmarks,
+        "benchmarks": benchmark_series,
         "metrics": metrics,
         "benchmark_symbols_found": bench_found,
         "plain_english": plain_english,
