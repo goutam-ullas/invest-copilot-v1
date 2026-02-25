@@ -39,6 +39,7 @@ import {
   portfolioPositions,
   portfolioImportCsv,
   portfolioPerformance,
+  portfolioAccounts,
   portfolioListLots,
   portfolioAddLot,
   portfolioDeleteLot,
@@ -741,6 +742,7 @@ export default function Page() {
   const [portfolioRowsLoading, setPortfolioRowsLoading] = useState(false);
   const [portfolioRowsErr, setPortfolioRowsErr] = useState<string | null>(null);
   const [portfolioAccountId, setPortfolioAccountId] = useState("MAIN");
+  const [availableAccounts, setAvailableAccounts] = useState<string[]>(["MAIN"]);
   const [portfolioWindow, setPortfolioWindow] = useState<PortfolioMetricsResponse["window"]>("year");
   const [portfolioFocus, setPortfolioFocus] = useState<"allocation" | "gainers" | "losers" | "risk">("allocation");
   const [portfolioTopN, setPortfolioTopN] = useState(8);
@@ -1141,6 +1143,25 @@ export default function Page() {
     }
   }
 
+  async function refreshAccounts() {
+    try {
+      const res = await portfolioAccounts();
+      if (res.accounts?.length) {
+        setAvailableAccounts(res.accounts);
+        // Auto-select the first non-MAIN account if the current selection is MAIN
+        // and there's a broker-synced account available
+        setPortfolioAccountId((prev) => {
+          if (prev === "MAIN" && res.accounts.some((a) => a !== "MAIN")) {
+            return res.accounts.find((a) => a !== "MAIN") ?? prev;
+          }
+          return prev;
+        });
+      }
+    } catch {
+      // ignore
+    }
+  }
+
   async function refreshPortfolio(
     window: PortfolioMetricsResponse["window"] = "year",
     accountId: string | null = null
@@ -1275,6 +1296,7 @@ export default function Page() {
       await Promise.all([
         refreshPortfolioData(portfolioWindow, portfolioAccountId),
         refreshPortfolioLots(portfolioAccountId),
+        refreshAccounts(),
       ]);
     } catch (e: any) {
       setPortfolioUploadMsg(null);
@@ -1496,8 +1518,10 @@ export default function Page() {
 
     refreshDocMeta();
     refreshCoverage(50, workspaceRegion);
-    refreshPortfolioData("year", portfolioAccountId);
-    refreshPortfolioLots(portfolioAccountId);
+    void refreshAccounts().then(() => {
+      refreshPortfolioData(portfolioWindow, portfolioAccountId);
+      refreshPortfolioLots(portfolioAccountId);
+    });
   }, [authReady, authUserEmail]);
 
   useEffect(() => {
@@ -2755,22 +2779,22 @@ export default function Page() {
                   </div>
                 </div>
 
-                <div className="small settingsMuted" style={{ marginBottom: 8 }}>
-                  <a href="/settings" style={{ color: "#6ac68e", textDecoration: "none" }}>⚙ Connect broker accounts</a>
-                  {" "}to auto-sync positions via Plaid or Schwab.
-                </div>
-
                 <div className="portfolioActionsRow">
                   <div className="portfolioAccountGroup">
-                    <input
-                      className="input"
+                    <select
+                      className="input inlineRegionSelect"
                       value={portfolioAccountId}
-                      onChange={(e) => setPortfolioAccountId(e.target.value.toUpperCase())}
-                      placeholder="Account"
-                    />
-                    <button className="btn" onClick={() => void refreshPortfolioData(portfolioWindow, portfolioAccountId)}>
-                      Load
-                    </button>
+                      onChange={(e) => {
+                        const acct = e.target.value;
+                        setPortfolioAccountId(acct);
+                        void refreshPortfolioData(portfolioWindow, acct);
+                        void refreshPortfolioLots(acct);
+                      }}
+                    >
+                      {availableAccounts.map((acct) => (
+                        <option key={acct} value={acct}>{acct}</option>
+                      ))}
+                    </select>
                   </div>
                   <div className="portfolioActionButtons">
                     <input

@@ -728,6 +728,10 @@ export async function portfolioPerformance(
   return fetchJson<import("./types").PortfolioPerfResponse>(`/portfolio/performance?${q.toString()}`);
 }
 
+export async function portfolioAccounts() {
+  return fetchJson<{ ok: boolean; accounts: string[] }>("/portfolio/accounts");
+}
+
 export async function portfolioListLots(accountId?: string | null) {
   const qs = accountId ? `?account_id=${encodeURIComponent(accountId)}` : "";
   return fetchJson<import("./types").PortfolioLotsResponse>(`/portfolio/lots${qs}`);
