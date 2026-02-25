@@ -35,7 +35,8 @@ def upsert_broker_positions(
         if not sym:
             continue
         qty = float(pos.get("qty") or 0.0)
-        avg_cost = float(pos.get("avg_cost") or 0.0)
+        avg_cost_raw = pos.get("avg_cost")
+        avg_cost = float(avg_cost_raw) if avg_cost_raw is not None else None
         mkt_price = float(pos.get("mkt_price") or 0.0)
         mkt_value = round(qty * mkt_price, 4) if mkt_price else 0.0
         currency = str(pos.get("currency") or "USD")
@@ -59,7 +60,7 @@ def upsert_broker_positions(
             "symbol": sym,
             "user_id": user_id,
             "qty": round(qty, 6),
-            "avg_cost": round(avg_cost, 6),
+            "avg_cost": round(avg_cost, 6) if avg_cost is not None else None,
             "mkt_price": round(mkt_price, 6),
             "mkt_value": round(mkt_value, 4),
             "currency": currency,

@@ -70,7 +70,9 @@ def sync_plaid_connection(
         qty = h["quantity"]
         mkt_price = h["institution_price"]
         cost_basis = h["cost_basis"]
-        avg_cost = (cost_basis / qty) if (cost_basis is not None and qty > 0) else 0.0
+        # Keep None when Plaid doesn't report cost basis — store NULL in DB so the
+        # display can show "cost basis unknown" rather than treating $0 as the basis.
+        avg_cost = (cost_basis / qty) if (cost_basis is not None and qty > 0) else None
 
         positions.append({
             "symbol": ticker,

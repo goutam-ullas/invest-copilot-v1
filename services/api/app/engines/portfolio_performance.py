@@ -100,19 +100,32 @@ def _build_nav_series(
     """
     Build sorted list of (date, nav) pairs using forward-filled prices.
     Returns (dates, nav_values).
-    """
-    # Collect all dates across all position symbols
-    all_dates: set[str] = set()
-    for pos in positions:
-        sym = pos["symbol"]
-        if sym in price_series:
-            all_dates |= set(price_series[sym].keys())
 
-    sorted_dates = sorted(all_dates)
+    Only starts the series from the date when ALL symbols that have ANY price
+    data are first covered.  Symbols with zero price data in market_price_daily
+    (options, crypto, illiquid names) are excluded from the NAV silently.
+    This prevents the false "0 → real_price" jump that produces nonsensical
+    return numbers like +1200%.
+    """
+    # Only consider symbols that actually have price data
+    covered_syms = [pos["symbol"] for pos in positions if price_series.get(pos["symbol"])]
+    if not covered_syms:
+        return [], []
+
+    # Find the earliest date each covered symbol has a price — NAV starts from
+    # the latest of these (i.e. when ALL covered symbols first have data).
+    first_dates = [min(price_series[sym].keys()) for sym in covered_syms]
+    nav_start = max(first_dates)
+
+    all_dates: set[str] = set()
+    for sym in covered_syms:
+        all_dates |= set(price_series[sym].keys())
+
+    sorted_dates = sorted(d for d in all_dates if d >= nav_start)
     if not sorted_dates:
         return [], []
 
-    # Forward-fill price for each symbol
+    # Forward-fill price for each covered symbol (skip uncovered ones)
     nav_values: list[float] = []
     last_prices: dict[str, float] = {}
 
@@ -120,8 +133,10 @@ def _build_nav_series(
         nav = 0.0
         for pos in positions:
             sym = pos["symbol"]
+            if sym not in price_series:
+                continue  # no price data — exclude from NAV
             qty = pos["qty"]
-            px_map = price_series.get(sym, {})
+            px_map = price_series[sym]
             if d in px_map:
                 last_prices[sym] = px_map[d]
             px = last_prices.get(sym, 0.0)
