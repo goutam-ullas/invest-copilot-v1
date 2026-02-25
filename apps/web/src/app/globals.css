@@ -3320,3 +3320,100 @@ select.input,
     display: flex;
   }
 }
+
+/* ── Settings / Account page ─────────────────────────────────────────────── */
+.settingsPage {
+  max-width: 640px;
+  margin: 32px auto 64px;
+  padding: 0 24px;
+  font-family: var(--sans);
+  color: var(--text);
+}
+
+.settingsHeader {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 28px;
+}
+
+.settingsBack {
+  color: #6a8cac;
+  font-size: 0.9rem;
+  text-decoration: none;
+  flex-shrink: 0;
+}
+
+.settingsBack:hover {
+  color: #9fc5e8;
+}
+
+.settingsTitle {
+  margin: 0;
+  font-family: var(--title);
+  font-size: clamp(1.5rem, 3vw, 2rem);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.settingsCard {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--border-soft);
+  border-radius: 14px;
+  padding: 22px 24px;
+  margin-bottom: 16px;
+}
+
+.settingsSectionTitle {
+  margin: 0 0 12px;
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.settingsEmail {
+  margin: 0 0 14px;
+  font-size: 0.95rem;
+  color: #b0c4d8;
+  word-break: break-all;
+}
+
+.settingsMuted {
+  color: #7a8fa3;
+}
+
+.settingsConnectRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 14px;
+}
+
+.settingsFooter {
+  text-align: center;
+  margin-top: 24px;
+}
+
+/* Settings icon link in top bar */
+.topAccountLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border: 1px solid var(--border-soft);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text);
+  text-decoration: none;
+  font-size: 13px;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background 0.14s ease, border-color 0.14s ease;
+  min-height: 42px;
+}
+
+.topAccountLink:hover {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: var(--border);
+}

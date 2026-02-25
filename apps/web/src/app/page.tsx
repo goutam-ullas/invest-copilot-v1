@@ -43,12 +43,6 @@ import {
   portfolioAddLot,
   portfolioDeleteLot,
   portfolioChat,
-  brokerConnections as fetchBrokerConnections,
-  plaidCreateLinkToken,
-  plaidExchangeToken,
-  schwabGetAuthUrl,
-  syncBrokerConnection,
-  deleteBrokerConnection,
 } from "@/lib/client";
 import { supabase } from "@/lib/supabase";
 
@@ -72,7 +66,6 @@ import type {
   PortfolioPositionRow,
   PortfolioPerfResponse,
   PortfolioLot,
-  BrokerConnection,
 } from "@/lib/types";
 
 import {
@@ -85,8 +78,6 @@ import {
   Legend,
   ResponsiveContainer,
 } from "recharts";
-import { usePlaidLink } from "react-plaid-link";
-
 type AnalystView ="POSITIVE" | "NEUTRAL" | "NEGATIVE" | "BUY" | "SELL" | "BULLISH" | "BEARISH";
 
 const BENCHMARK_OPTIONS = [
@@ -658,7 +649,6 @@ export default function Page() {
   const TOP_IDEA_COUNT = 8;
   const ANALYST_AGENT_SESSION_KEY = "onyx_analyst_agent_session_id";
   const LEFT_RAIL_WIDTH_KEY = "onyx_left_rail_width";
-  const ADVANCED_UI_KEY = "onyx_show_advanced_ui";
   const MIN_LEFT_RAIL = 300;
   const MAX_LEFT_RAIL = 620;
   const DEFAULT_LEFT_RAIL = 360;
@@ -778,12 +768,6 @@ export default function Page() {
   const [selectedBenchmarks, setSelectedBenchmarks] = useState<string[]>(["SPY"]);
   const [portfolioChatFocus, setPortfolioChatFocus] = useState<string>("general");
 
-  // Broker connections
-  const [connectedBrokers, setConnectedBrokers] = useState<BrokerConnection[]>([]);
-  const [brokerBusy, setBrokerBusy] = useState(false);
-  const [brokerMsg, setBrokerMsg] = useState<string | null>(null);
-  const [plaidLinkToken, setPlaidLinkToken] = useState<string | null>(null);
-
   // Tabs
   const [workspaceRegion, setWorkspaceRegion] = useState("us");
   const [regionTouched, setRegionTouched] = useState(false);
@@ -796,7 +780,6 @@ export default function Page() {
   const [quickLookupBusy, setQuickLookupBusy] = useState(false);
   const [authReady, setAuthReady] = useState(false);
   const [authUserEmail, setAuthUserEmail] = useState<string | null>(null);
-  const [showAdvancedUi, setShowAdvancedUi] = useState(false);
   const [useCaseTab, setUseCaseTab] = useState<UseCaseTab>("portfolio");
   const analystSessionStorageKey = useMemo(
     () => `${ANALYST_AGENT_SESSION_KEY}:${authUserEmail || "anon"}`,
@@ -1361,98 +1344,6 @@ export default function Page() {
     setPortfolioDownloadErr(null);
   }
 
-  // Broker: Plaid Link hook (opens Plaid widget when plaidLinkToken is set)
-  const { open: openPlaidLink, ready: plaidLinkReady } = usePlaidLink({
-    token: plaidLinkToken ?? "",
-    onSuccess: async (publicToken, metadata) => {
-      setBrokerBusy(true);
-      setBrokerMsg(null);
-      try {
-        const res = await plaidExchangeToken(publicToken, metadata as Record<string, any>);
-        setBrokerMsg(`Connected ${res.connections_created} account${res.connections_created !== 1 ? "s" : ""} via Plaid.`);
-        await refreshBrokerConnections();
-        await refreshPortfolioData(portfolioWindow, portfolioAccountId);
-      } catch (e: any) {
-        setBrokerMsg(`Plaid error: ${e?.message || "unknown"}`);
-      } finally {
-        setBrokerBusy(false);
-        setPlaidLinkToken(null);
-      }
-    },
-    onExit: () => {
-      setPlaidLinkToken(null);
-      setBrokerBusy(false);
-    },
-  });
-
-  useEffect(() => {
-    if (plaidLinkToken && plaidLinkReady) openPlaidLink();
-  }, [plaidLinkToken, plaidLinkReady, openPlaidLink]);
-
-  async function refreshBrokerConnections() {
-    try {
-      const res = await fetchBrokerConnections();
-      setConnectedBrokers(res.connections ?? []);
-    } catch {
-      // ignore — broker feature may not be enabled
-    }
-  }
-
-  async function handlePlaidConnect() {
-    setBrokerBusy(true);
-    setBrokerMsg(null);
-    try {
-      const { link_token } = await plaidCreateLinkToken();
-      setPlaidLinkToken(link_token);
-    } catch (e: any) {
-      setBrokerMsg(`Failed to start Plaid connection: ${e?.message || "unknown"}`);
-      setBrokerBusy(false);
-    }
-  }
-
-  async function handleSchwabConnect() {
-    setBrokerBusy(true);
-    setBrokerMsg(null);
-    try {
-      const { auth_url } = await schwabGetAuthUrl();
-      window.location.href = auth_url;
-    } catch (e: any) {
-      setBrokerMsg(`Failed to start Schwab connection: ${e?.message || "unknown"}`);
-      setBrokerBusy(false);
-    }
-  }
-
-  async function handleSyncBroker(id: string) {
-    setBrokerBusy(true);
-    setBrokerMsg(null);
-    try {
-      const res = await syncBrokerConnection(id);
-      setBrokerMsg(`Synced: ${res.positions_synced} positions, ${res.lots_inserted} new lots.`);
-      await Promise.all([
-        refreshBrokerConnections(),
-        refreshPortfolioData(portfolioWindow, portfolioAccountId),
-      ]);
-    } catch (e: any) {
-      setBrokerMsg(`Sync failed: ${e?.message || "unknown"}`);
-    } finally {
-      setBrokerBusy(false);
-    }
-  }
-
-  async function handleDeleteBroker(id: string) {
-    setBrokerBusy(true);
-    setBrokerMsg(null);
-    try {
-      await deleteBrokerConnection(id);
-      await refreshBrokerConnections();
-      setBrokerMsg("Broker connection removed.");
-    } catch (e: any) {
-      setBrokerMsg(`Error: ${e?.message || "unknown"}`);
-    } finally {
-      setBrokerBusy(false);
-    }
-  }
-
   useEffect(() => {
     if (!authReady || !authUserEmail) return;
     try {
@@ -1492,28 +1383,11 @@ export default function Page() {
 
   useEffect(() => {
     try {
-      const raw = window.localStorage.getItem(ADVANCED_UI_KEY);
-      setShowAdvancedUi(raw === "1");
-    } catch {
-      setShowAdvancedUi(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    try {
       window.localStorage.setItem(LEFT_RAIL_WIDTH_KEY, String(Math.round(leftRailWidth)));
     } catch {
       // ignore local storage access errors
     }
   }, [leftRailWidth]);
-
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(ADVANCED_UI_KEY, showAdvancedUi ? "1" : "0");
-    } catch {
-      // ignore local storage access errors
-    }
-  }, [showAdvancedUi]);
 
   useEffect(() => {
     if (!isResizingPanels) return;
@@ -1624,7 +1498,6 @@ export default function Page() {
     refreshCoverage(50, workspaceRegion);
     refreshPortfolioData("year", portfolioAccountId);
     refreshPortfolioLots(portfolioAccountId);
-    refreshBrokerConnections();
   }, [authReady, authUserEmail]);
 
   useEffect(() => {
@@ -2424,15 +2297,6 @@ export default function Page() {
     }
   }
 
-  async function onSignOut() {
-    try {
-      await supabase.auth.signOut();
-    } finally {
-      setAuthUserEmail(null);
-      router.replace("/login");
-    }
-  }
-
   const sortedAnalystRows = useMemo(() => {
     return [...aRows].sort((a, b) => {
       const aQuality = qualitySortRank((a as any).view);
@@ -2536,8 +2400,6 @@ export default function Page() {
       .slice(0, 12);
   }, [uCandidates, personalizedRecommendations]);
 
-  const uiMode: "simple" | "advanced" = showAdvancedUi ? "advanced" : "simple";
-  const isSimpleMode = uiMode === "simple";
   const portfolioRowsWithMetrics = useMemo(() => {
     return portfolioRows
       .map((row) => {
@@ -2740,26 +2602,10 @@ export default function Page() {
             <option value="india">India</option>
           </select>
 
-          <button
-            type="button"
-            className={`advancedToggle ${showAdvancedUi ? "advancedToggleOn" : ""}`}
-            role="switch"
-            aria-checked={showAdvancedUi}
-            onClick={() => setShowAdvancedUi((prev) => !prev)}
-          >
-            <span className="advancedToggleLabel">Advanced</span>
-            <span className="advancedToggleTrack" aria-hidden="true">
-              <span className="advancedToggleThumb" />
-            </span>
-          </button>
-          <div className="topAccount">
-            <span className="accountEmail" title={authUserEmail || ""}>
-              {authUserEmail || "Signed in"}
-            </span>
-            <button className="btn btnTopSubtle" onClick={() => void onSignOut()}>
-              Sign out
-            </button>
-          </div>
+          <a href="/settings" className="topAccountLink" title="Account & Settings">
+            <span className="accountEmail">{authUserEmail || "Account"}</span>
+            <span style={{ fontSize: "1.1rem" }}>⚙</span>
+          </a>
         </div>
       </div>
       {quickLookupErr ? (
@@ -2791,9 +2637,7 @@ export default function Page() {
           <div className="chatPanel compactChat">
             {!copilotLog.length ? (
               <div className="chatBubble">
-                {isSimpleMode
-                  ? 'Try: "I want long-term growth with lower risk. What should I do first?"'
-                  : 'Try: "Show high-conviction ideas with valuation upside and downside controls."'}
+                {'Try: "Show high-conviction ideas with valuation upside and downside controls."'}
               </div>
             ) : null}
             {copilotLog.map((m, i) => (
@@ -2827,9 +2671,7 @@ export default function Page() {
                 placeholder={
                   useCaseTab === "portfolio"
                     ? 'Ask about your portfolio (e.g. "What\'s my Sharpe ratio?", "Show my biggest drawdown", "Explain my returns")'
-                    : isSimpleMode
-                      ? 'Ask in plain language (e.g. "Is this too risky for me?")'
-                      : 'Ask with metrics (e.g. "Compare upside, conviction, and risk")'
+                    : 'Ask with metrics (e.g. "Compare upside, conviction, and risk")'
                 }
               />
               <button className="btn btnPrimary chatSendBtn" onClick={() => submitAdvisorPrompt()} disabled={advisorBusy}>
@@ -2913,84 +2755,9 @@ export default function Page() {
                   </div>
                 </div>
 
-                {/* Broker connect section */}
-                <div className="brokerSection">
-                  <div className="brokerConnectRow">
-                    <button
-                      className="btn btnPrimary"
-                      onClick={handlePlaidConnect}
-                      disabled={brokerBusy}
-                    >
-                      Connect via Plaid
-                    </button>
-                    <span className="small" style={{ color: "#8a8fa8" }}>
-                      IBKR, Fidelity, Vanguard, E*Trade + more
-                    </span>
-                    <button
-                      className="btn"
-                      onClick={handleSchwabConnect}
-                      disabled={brokerBusy}
-                      style={{ marginLeft: "auto" }}
-                    >
-                      Connect Schwab
-                    </button>
-                    <span className="small" style={{ color: "#8a8fa8" }}>
-                      Direct Schwab OAuth
-                    </span>
-                  </div>
-
-                  {connectedBrokers.length > 0 && (
-                    <div className="brokerConnectedList">
-                      {connectedBrokers.map((bc) => (
-                        <div key={bc.connection_id} className="brokerConnectedRow">
-                          <span className="brokerConnectedName">
-                            {bc.display_name || bc.plaid_institution_name || bc.account_id}
-                          </span>
-                          <span className="small" style={{ color: "#8a8fa8", textTransform: "capitalize" }}>
-                            {bc.broker}
-                          </span>
-                          <span
-                            className="brokerStatusDot"
-                            style={{
-                              background:
-                                bc.status === "active" ? "#6ac68e"
-                                : bc.status === "error" ? "#e05c5c"
-                                : "#8a8fa8",
-                            }}
-                          />
-                          <span className="small" style={{ color: "#8a8fa8" }}>
-                            {bc.status === "error" && bc.last_error
-                              ? bc.last_error.slice(0, 40)
-                              : bc.last_sync_at
-                                ? new Date(bc.last_sync_at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })
-                                : "never synced"}
-                          </span>
-                          <button
-                            className="btn"
-                            onClick={() => void handleSyncBroker(bc.connection_id)}
-                            disabled={brokerBusy}
-                            style={{ padding: "2px 8px", fontSize: "0.78rem" }}
-                          >
-                            Sync
-                          </button>
-                          <button
-                            className="btn"
-                            onClick={() => void handleDeleteBroker(bc.connection_id)}
-                            disabled={brokerBusy}
-                            style={{ padding: "2px 8px", fontSize: "0.78rem", color: "#e05c5c" }}
-                          >
-                            ✕
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-
-                  {brokerMsg && (
-                    <div className="small" style={{ marginTop: 6, color: brokerMsg.startsWith("Sync failed") || brokerMsg.startsWith("Failed") || brokerMsg.startsWith("Error") ? "#e05c5c" : "#6ac68e" }}>
-                      {brokerMsg}
-                    </div>
-                  )}
+                <div className="small settingsMuted" style={{ marginBottom: 8 }}>
+                  <a href="/settings" style={{ color: "#6ac68e", textDecoration: "none" }}>⚙ Connect broker accounts</a>
+                  {" "}to auto-sync positions via Plaid or Schwab.
                 </div>
 
                 <div className="portfolioActionsRow">
@@ -3467,7 +3234,7 @@ export default function Page() {
                         <div className="row" style={{ marginTop: 8, gap: 8, flexWrap: "wrap" }}>
                           <span className="pillStatus">Confidence {fmtPct(rec.confidence, 0)}</span>
                           <span className="pillStatus">Position {fmtPct(rec.position_size_pct, 1)}</span>
-                          {!isSimpleMode ? <span className="pillStatus">Fit {fmtNum(cand?.fit_score ?? null, 1)}</span> : null}
+                          <span className="pillStatus">Fit {fmtNum(cand?.fit_score ?? null, 1)}</span>
                         </div>
                         <div className="small" style={{ marginTop: 8 }}>
                           <strong>Why now:</strong> {rec.why_now || "—"}

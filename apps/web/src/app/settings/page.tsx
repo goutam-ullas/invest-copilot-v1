@@ -1,0 +1,208 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { supabase } from "@/lib/supabase";
+import { usePlaidLink } from "react-plaid-link";
+import {
+  brokerConnections as fetchBrokerConnections,
+  plaidCreateLinkToken,
+  plaidExchangeToken,
+  schwabGetAuthUrl,
+  syncBrokerConnection,
+  deleteBrokerConnection,
+} from "@/lib/client";
+import type { BrokerConnection } from "@/lib/types";
+
+export default function SettingsPage() {
+  const router = useRouter();
+  const [email, setEmail] = useState<string | null>(null);
+  const [connections, setConnections] = useState<BrokerConnection[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [plaidToken, setPlaidToken] = useState<string | null>(null);
+
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data }) => {
+      if (!data.session) { router.replace("/login"); return; }
+      setEmail(data.session.user.email ?? null);
+    }).catch(() => router.replace("/login"));
+    void loadConnections();
+  }, [router]);
+
+  async function loadConnections() {
+    try {
+      const res = await fetchBrokerConnections();
+      setConnections(res.connections ?? []);
+    } catch {
+      // broker integration may not be enabled
+    }
+  }
+
+  async function handleSignOut() {
+    await supabase.auth.signOut().catch(() => {});
+    router.replace("/login");
+  }
+
+  async function handlePlaidConnect() {
+    setBusy(true); setMsg(null);
+    try {
+      const { link_token } = await plaidCreateLinkToken();
+      setPlaidToken(link_token);
+    } catch (e: any) {
+      setMsg(`Failed to start Plaid: ${e?.message || "unknown"}`);
+      setBusy(false);
+    }
+  }
+
+  async function handleSchwabConnect() {
+    setBusy(true); setMsg(null);
+    try {
+      const { auth_url } = await schwabGetAuthUrl();
+      window.location.href = auth_url;
+    } catch (e: any) {
+      setMsg(`Failed to start Schwab: ${e?.message || "unknown"}`);
+      setBusy(false);
+    }
+  }
+
+  const { open: openPlaid, ready: plaidReady } = usePlaidLink({
+    token: plaidToken ?? "",
+    onSuccess: async (publicToken, metadata) => {
+      setBusy(true); setMsg(null);
+      try {
+        const res = await plaidExchangeToken(publicToken, metadata as Record<string, any>);
+        setMsg(`Connected ${res.connections_created} account${res.connections_created !== 1 ? "s" : ""} via Plaid.`);
+        await loadConnections();
+      } catch (e: any) {
+        setMsg(`Plaid error: ${e?.message || "unknown"}`);
+      } finally { setBusy(false); setPlaidToken(null); }
+    },
+    onExit: () => { setPlaidToken(null); setBusy(false); },
+  });
+
+  useEffect(() => {
+    if (plaidToken && plaidReady) openPlaid();
+  }, [plaidToken, plaidReady, openPlaid]);
+
+  async function handleSync(id: string) {
+    setBusy(true); setMsg(null);
+    try {
+      const res = await syncBrokerConnection(id);
+      setMsg(`Synced: ${res.positions_synced} positions, ${res.lots_inserted} new lots.`);
+      await loadConnections();
+    } catch (e: any) {
+      setMsg(`Sync failed: ${e?.message || "unknown"}`);
+    } finally { setBusy(false); }
+  }
+
+  async function handleDelete(id: string) {
+    if (!confirm("Remove this broker connection?")) return;
+    setBusy(true); setMsg(null);
+    try {
+      await deleteBrokerConnection(id);
+      setMsg("Connection removed.");
+      await loadConnections();
+    } catch (e: any) {
+      setMsg(`Error: ${e?.message || "unknown"}`);
+    } finally { setBusy(false); }
+  }
+
+  const isError = (m: string) =>
+    m.startsWith("Sync failed") || m.startsWith("Failed") || m.startsWith("Error") || m.startsWith("Plaid error");
+
+  return (
+    <div className="settingsPage">
+      <div className="settingsHeader">
+        <a href="/" className="settingsBack">← Back to app</a>
+        <h1 className="settingsTitle">Settings</h1>
+      </div>
+
+      {/* Account section */}
+      <div className="settingsCard">
+        <h2 className="settingsSectionTitle">Account</h2>
+        <p className="settingsEmail">{email || "—"}</p>
+        <button className="btn" onClick={() => void handleSignOut()}>Sign out</button>
+      </div>
+
+      {/* Broker connections */}
+      <div className="settingsCard">
+        <h2 className="settingsSectionTitle">Broker connections</h2>
+        <p className="small settingsMuted">
+          Connect your brokerage accounts to automatically sync positions and transactions.
+        </p>
+
+        <div className="settingsConnectRow">
+          <button className="btn btnPrimary" onClick={() => void handlePlaidConnect()} disabled={busy}>
+            Connect via Plaid
+          </button>
+          <span className="small settingsMuted">IBKR, Fidelity, Vanguard, E*Trade + 10,000 more</span>
+          <button className="btn" onClick={() => void handleSchwabConnect()} disabled={busy}>
+            Connect Schwab
+          </button>
+          <span className="small settingsMuted">Direct OAuth</span>
+        </div>
+
+        {connections.length > 0 ? (
+          <div className="brokerConnectedList" style={{ marginTop: 14 }}>
+            {connections.map((bc) => (
+              <div key={bc.connection_id} className="brokerConnectedRow">
+                <span className="brokerConnectedName">
+                  {bc.display_name || bc.plaid_institution_name || bc.account_id}
+                </span>
+                <span className="small settingsMuted" style={{ textTransform: "capitalize" }}>{bc.broker}</span>
+                <span
+                  className="brokerStatusDot"
+                  style={{
+                    background:
+                      bc.status === "active" ? "#6ac68e"
+                      : bc.status === "error" ? "#e05c5c"
+                      : "#8a8fa8",
+                  }}
+                />
+                <span className="small settingsMuted">
+                  {bc.status === "error" && bc.last_error
+                    ? bc.last_error.slice(0, 50)
+                    : bc.last_sync_at
+                      ? new Date(bc.last_sync_at).toLocaleString(undefined, {
+                          month: "short", day: "numeric", hour: "2-digit", minute: "2-digit",
+                        })
+                      : "never synced"}
+                </span>
+                <button
+                  className="btn"
+                  onClick={() => void handleSync(bc.connection_id)}
+                  disabled={busy}
+                  style={{ padding: "2px 8px", fontSize: "0.78rem" }}
+                >
+                  Sync
+                </button>
+                <button
+                  className="btn"
+                  onClick={() => void handleDelete(bc.connection_id)}
+                  disabled={busy}
+                  style={{ padding: "2px 8px", fontSize: "0.78rem", color: "#e05c5c" }}
+                >
+                  ✕
+                </button>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="small settingsMuted" style={{ marginTop: 10 }}>No broker accounts connected yet.</p>
+        )}
+
+        {msg && (
+          <div className="small" style={{ marginTop: 8, color: isError(msg) ? "#e05c5c" : "#6ac68e" }}>
+            {msg}
+          </div>
+        )}
+      </div>
+
+      {/* Privacy */}
+      <div className="settingsFooter">
+        <a href="/privacy" className="settingsMuted small">Privacy Policy</a>
+      </div>
+    </div>
+  );
+}
