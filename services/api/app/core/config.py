@@ -98,5 +98,23 @@ class Settings:
         if self.ALLOW_INTERNAL_JOB_BYPASS and not self.INTERNAL_JOB_TOKEN:
             raise RuntimeError("ALLOW_INTERNAL_JOB_BYPASS=true but INTERNAL_JOB_TOKEN not set")
 
+        if self.ALLOW_INSECURE_USER_ID_HEADER and self.ENABLE_AUTH:
+            raise RuntimeError(
+                "ALLOW_INSECURE_USER_ID_HEADER=true and ENABLE_AUTH=true are mutually exclusive. "
+                "Set ALLOW_INSECURE_USER_ID_HEADER=false in any deployment where auth is enabled."
+            )
+
+        if self.PLAID_ENABLED or self.SCHWAB_ENABLED:
+            if not self.BROKER_ENCRYPTION_KEY:
+                raise RuntimeError(
+                    "BROKER_ENCRYPTION_KEY must be set when PLAID_ENABLED or SCHWAB_ENABLED is true. "
+                    "Generate one with: python -c \"from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())\""
+                )
+            try:
+                from cryptography.fernet import Fernet
+                Fernet(self.BROKER_ENCRYPTION_KEY.encode())
+            except Exception as exc:
+                raise RuntimeError(f"BROKER_ENCRYPTION_KEY is not a valid Fernet key: {exc}") from exc
+
 
 settings = Settings()

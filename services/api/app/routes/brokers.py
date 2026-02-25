@@ -171,11 +171,18 @@ def schwab_callback(req: SchwabCallbackReq, user_id: str = Depends(get_authentic
 
     eng = get_engine()
 
-    # Verify state
+    # Verify state — reject tokens older than 10 minutes
     pending_cid = f"schwab_pending_{req.state}"
     with eng.connect() as conn:
         row = conn.execute(
-            text("SELECT connection_id FROM broker_connections WHERE connection_id = :cid AND user_id = :uid"),
+            text(
+                """
+                SELECT connection_id FROM broker_connections
+                WHERE connection_id = :cid
+                  AND user_id = :uid
+                  AND created_at >= NOW() - INTERVAL '10 minutes'
+                """
+            ),
             {"cid": pending_cid, "uid": user_id},
         ).first()
     if not row:
@@ -319,7 +326,8 @@ def sync_connection(connection_id: str, user_id: str = Depends(get_authenticated
         else:
             raise HTTPException(status_code=400, detail=f"Unknown broker: {broker}")
     except Exception as e:
-        # Record error in DB
+        # Record full error internally; expose only a generic message to callers
+        logger.error("Sync failed for connection %s: %s", connection_id, e, exc_info=True)
         now = datetime.now(timezone.utc)
         with eng.begin() as conn:
             conn.execute(
@@ -328,7 +336,7 @@ def sync_connection(connection_id: str, user_id: str = Depends(get_authenticated
                 ),
                 {"err": str(e)[:500], "now": now, "cid": connection_id},
             )
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail="Sync failed. Check the connection status for details.")
 
     return result
 

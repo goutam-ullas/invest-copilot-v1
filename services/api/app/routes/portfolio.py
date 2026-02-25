@@ -65,6 +65,9 @@ def portfolio_performance(
     )
 
 
+_MAX_CSV_BYTES = 5 * 1024 * 1024  # 5 MB
+
+
 @router.post("/import/csv", dependencies=[Depends(require_api_key)])
 async def import_csv(
     file: UploadFile = File(...),
@@ -72,6 +75,8 @@ async def import_csv(
     user_id: str = Depends(get_authenticated_user_id),
 ):
     content = await file.read()
+    if len(content) > _MAX_CSV_BYTES:
+        raise HTTPException(status_code=413, detail="CSV file exceeds the 5 MB limit.")
     return import_positions_csv(
         content,
         filename=file.filename or "positions.csv",
