@@ -43,6 +43,12 @@ import {
   portfolioAddLot,
   portfolioDeleteLot,
   portfolioChat,
+  brokerConnections as fetchBrokerConnections,
+  plaidCreateLinkToken,
+  plaidExchangeToken,
+  schwabGetAuthUrl,
+  syncBrokerConnection,
+  deleteBrokerConnection,
 } from "@/lib/client";
 import { supabase } from "@/lib/supabase";
 
@@ -66,6 +72,7 @@ import type {
   PortfolioPositionRow,
   PortfolioPerfResponse,
   PortfolioLot,
+  BrokerConnection,
 } from "@/lib/types";
 
 import {
@@ -78,8 +85,9 @@ import {
   Legend,
   ResponsiveContainer,
 } from "recharts";
+import { usePlaidLink } from "react-plaid-link";
 
-type AnalystView = "POSITIVE" | "NEUTRAL" | "NEGATIVE" | "BUY" | "SELL" | "BULLISH" | "BEARISH";
+type AnalystView ="POSITIVE" | "NEUTRAL" | "NEGATIVE" | "BUY" | "SELL" | "BULLISH" | "BEARISH";
 
 function fmtNum(v: any, digits = 2) {
   const n = Number(v);
@@ -762,6 +770,12 @@ export default function Page() {
   const [showSPY, setShowSPY] = useState(true);
   const [portfolioChatFocus, setPortfolioChatFocus] = useState<string>("general");
 
+  // Broker connections
+  const [connectedBrokers, setConnectedBrokers] = useState<BrokerConnection[]>([]);
+  const [brokerBusy, setBrokerBusy] = useState(false);
+  const [brokerMsg, setBrokerMsg] = useState<string | null>(null);
+  const [plaidLinkToken, setPlaidLinkToken] = useState<string | null>(null);
+
   // Tabs
   const [workspaceRegion, setWorkspaceRegion] = useState("us");
   const [regionTouched, setRegionTouched] = useState(false);
@@ -1321,6 +1335,98 @@ export default function Page() {
     setPortfolioDownloadErr(null);
   }
 
+  // Broker: Plaid Link hook (opens Plaid widget when plaidLinkToken is set)
+  const { open: openPlaidLink, ready: plaidLinkReady } = usePlaidLink({
+    token: plaidLinkToken ?? "",
+    onSuccess: async (publicToken, metadata) => {
+      setBrokerBusy(true);
+      setBrokerMsg(null);
+      try {
+        const res = await plaidExchangeToken(publicToken, metadata as Record<string, any>);
+        setBrokerMsg(`Connected ${res.connections_created} account${res.connections_created !== 1 ? "s" : ""} via Plaid.`);
+        await refreshBrokerConnections();
+        await refreshPortfolioData(portfolioWindow, portfolioAccountId);
+      } catch (e: any) {
+        setBrokerMsg(`Plaid error: ${e?.message || "unknown"}`);
+      } finally {
+        setBrokerBusy(false);
+        setPlaidLinkToken(null);
+      }
+    },
+    onExit: () => {
+      setPlaidLinkToken(null);
+      setBrokerBusy(false);
+    },
+  });
+
+  useEffect(() => {
+    if (plaidLinkToken && plaidLinkReady) openPlaidLink();
+  }, [plaidLinkToken, plaidLinkReady, openPlaidLink]);
+
+  async function refreshBrokerConnections() {
+    try {
+      const res = await fetchBrokerConnections();
+      setConnectedBrokers(res.connections ?? []);
+    } catch {
+      // ignore — broker feature may not be enabled
+    }
+  }
+
+  async function handlePlaidConnect() {
+    setBrokerBusy(true);
+    setBrokerMsg(null);
+    try {
+      const { link_token } = await plaidCreateLinkToken();
+      setPlaidLinkToken(link_token);
+    } catch (e: any) {
+      setBrokerMsg(`Failed to start Plaid connection: ${e?.message || "unknown"}`);
+      setBrokerBusy(false);
+    }
+  }
+
+  async function handleSchwabConnect() {
+    setBrokerBusy(true);
+    setBrokerMsg(null);
+    try {
+      const { auth_url } = await schwabGetAuthUrl();
+      window.location.href = auth_url;
+    } catch (e: any) {
+      setBrokerMsg(`Failed to start Schwab connection: ${e?.message || "unknown"}`);
+      setBrokerBusy(false);
+    }
+  }
+
+  async function handleSyncBroker(id: string) {
+    setBrokerBusy(true);
+    setBrokerMsg(null);
+    try {
+      const res = await syncBrokerConnection(id);
+      setBrokerMsg(`Synced: ${res.positions_synced} positions, ${res.lots_inserted} new lots.`);
+      await Promise.all([
+        refreshBrokerConnections(),
+        refreshPortfolioData(portfolioWindow, portfolioAccountId),
+      ]);
+    } catch (e: any) {
+      setBrokerMsg(`Sync failed: ${e?.message || "unknown"}`);
+    } finally {
+      setBrokerBusy(false);
+    }
+  }
+
+  async function handleDeleteBroker(id: string) {
+    setBrokerBusy(true);
+    setBrokerMsg(null);
+    try {
+      await deleteBrokerConnection(id);
+      await refreshBrokerConnections();
+      setBrokerMsg("Broker connection removed.");
+    } catch (e: any) {
+      setBrokerMsg(`Error: ${e?.message || "unknown"}`);
+    } finally {
+      setBrokerBusy(false);
+    }
+  }
+
   useEffect(() => {
     if (!authReady || !authUserEmail) return;
     try {
@@ -1492,6 +1598,7 @@ export default function Page() {
     refreshCoverage(50, workspaceRegion);
     refreshPortfolioData("year", portfolioAccountId);
     refreshPortfolioLots(portfolioAccountId);
+    refreshBrokerConnections();
   }, [authReady, authUserEmail]);
 
   useEffect(() => {
@@ -2778,6 +2885,86 @@ export default function Page() {
                       {pLoading || portfolioRowsLoading || portfolioPerfLoading ? "Loading..." : "Refresh"}
                     </button>
                   </div>
+                </div>
+
+                {/* Broker connect section */}
+                <div className="brokerSection">
+                  <div className="brokerConnectRow">
+                    <button
+                      className="btn btnPrimary"
+                      onClick={handlePlaidConnect}
+                      disabled={brokerBusy}
+                    >
+                      Connect via Plaid
+                    </button>
+                    <span className="small" style={{ color: "#8a8fa8" }}>
+                      IBKR, Fidelity, Vanguard, E*Trade + more
+                    </span>
+                    <button
+                      className="btn"
+                      onClick={handleSchwabConnect}
+                      disabled={brokerBusy}
+                      style={{ marginLeft: "auto" }}
+                    >
+                      Connect Schwab
+                    </button>
+                    <span className="small" style={{ color: "#8a8fa8" }}>
+                      Direct Schwab OAuth
+                    </span>
+                  </div>
+
+                  {connectedBrokers.length > 0 && (
+                    <div className="brokerConnectedList">
+                      {connectedBrokers.map((bc) => (
+                        <div key={bc.connection_id} className="brokerConnectedRow">
+                          <span className="brokerConnectedName">
+                            {bc.display_name || bc.plaid_institution_name || bc.account_id}
+                          </span>
+                          <span className="small" style={{ color: "#8a8fa8", textTransform: "capitalize" }}>
+                            {bc.broker}
+                          </span>
+                          <span
+                            className="brokerStatusDot"
+                            style={{
+                              background:
+                                bc.status === "active" ? "#6ac68e"
+                                : bc.status === "error" ? "#e05c5c"
+                                : "#8a8fa8",
+                            }}
+                          />
+                          <span className="small" style={{ color: "#8a8fa8" }}>
+                            {bc.status === "error" && bc.last_error
+                              ? bc.last_error.slice(0, 40)
+                              : bc.last_sync_at
+                                ? new Date(bc.last_sync_at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })
+                                : "never synced"}
+                          </span>
+                          <button
+                            className="btn"
+                            onClick={() => void handleSyncBroker(bc.connection_id)}
+                            disabled={brokerBusy}
+                            style={{ padding: "2px 8px", fontSize: "0.78rem" }}
+                          >
+                            Sync
+                          </button>
+                          <button
+                            className="btn"
+                            onClick={() => void handleDeleteBroker(bc.connection_id)}
+                            disabled={brokerBusy}
+                            style={{ padding: "2px 8px", fontSize: "0.78rem", color: "#e05c5c" }}
+                          >
+                            ✕
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {brokerMsg && (
+                    <div className="small" style={{ marginTop: 6, color: brokerMsg.startsWith("Sync failed") || brokerMsg.startsWith("Failed") || brokerMsg.startsWith("Error") ? "#e05c5c" : "#6ac68e" }}>
+                      {brokerMsg}
+                    </div>
+                  )}
                 </div>
 
                 <div className="portfolioActionsRow">

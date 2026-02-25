@@ -29,6 +29,9 @@ APScheduler>=3.10.4
 # IBKR integration (via TWS / IB Gateway)
 ib-insync>=0.9.86
 
+# Plaid Investments integration
+plaid-python>=18.0.0
+
 # Helpful for DataFrame -> markdown in yfinance docs
 tabulate>=0.9.0
 pytest>=8.2.0

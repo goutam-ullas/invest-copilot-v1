@@ -499,6 +499,23 @@ export type PortfolioChatResponse = {
   data_note: string;
 };
 
+export type BrokerConnection = {
+  connection_id: string;
+  broker: "plaid" | "schwab" | string;
+  display_name?: string | null;
+  account_id: string;
+  plaid_institution_name?: string | null;
+  status: "active" | "error" | "disconnected" | "pending" | string;
+  last_sync_at?: string | null;
+  last_error?: string | null;
+  created_at?: string;
+};
+
+export type BrokerConnectionsResponse = {
+  ok: boolean;
+  connections: BrokerConnection[];
+};
+
 export type UserStrategyResponse = {
   strategy: {
     user_id?: string;

@@ -1,0 +1,352 @@
+# app/routes/brokers.py
+"""
+Broker integration API routes.
+Handles Plaid and Schwab OAuth flows, connection management, and sync.
+"""
+from __future__ import annotations
+
+import logging
+import secrets
+import uuid
+from datetime import datetime, timedelta, timezone
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel
+from sqlalchemy import text
+
+from ..core.auth import require_api_key
+from ..core.config import settings
+from ..core.user_scope import get_authenticated_user_id
+from ..db import get_engine
+from ..integrations.broker_crypto import decrypt_token, encrypt_token
+
+logger = logging.getLogger(__name__)
+
+router = APIRouter(prefix="/portfolio/brokers", tags=["brokers"])
+
+
+# ---------------------------------------------------------------------------
+# Request models
+# ---------------------------------------------------------------------------
+
+class PlaidExchangeReq(BaseModel):
+    public_token: str
+    metadata: dict | None = None   # institution info from Plaid Link onSuccess
+
+
+class SchwabCallbackReq(BaseModel):
+    code: str
+    state: str
+
+
+# ---------------------------------------------------------------------------
+# Plaid endpoints
+# ---------------------------------------------------------------------------
+
+@router.post("/plaid/link-token", dependencies=[Depends(require_api_key)])
+def plaid_link_token(user_id: str = Depends(get_authenticated_user_id)):
+    if not settings.PLAID_ENABLED:
+        raise HTTPException(status_code=503, detail="Plaid integration not enabled")
+    from ..integrations.plaid.client import create_link_token
+    link_token = create_link_token(user_id)
+    return {"link_token": link_token}
+
+
+@router.post("/plaid/exchange", dependencies=[Depends(require_api_key)])
+def plaid_exchange(req: PlaidExchangeReq, user_id: str = Depends(get_authenticated_user_id)):
+    if not settings.PLAID_ENABLED:
+        raise HTTPException(status_code=503, detail="Plaid integration not enabled")
+    from ..integrations.plaid.client import exchange_public_token, get_accounts
+
+    access_token, item_id = exchange_public_token(req.public_token)
+    enc_token = encrypt_token(access_token)
+
+    # Extract institution info from Plaid Link metadata
+    metadata = req.metadata or {}
+    institution_name = metadata.get("institution", {}).get("name") if isinstance(metadata.get("institution"), dict) else None
+
+    accounts = get_accounts(access_token)
+    eng = get_engine()
+    created = 0
+    now = datetime.now(timezone.utc)
+
+    for acct in accounts:
+        acct_type = acct.get("subtype") or acct.get("type") or "brokerage"
+        display_name = f"{institution_name} – {acct_type.title()}" if institution_name else acct_type.title()
+        connection_id = f"plaid_{item_id}_{acct['account_id']}"
+        account_id = f"PLAID_{acct['account_id'][:12].upper()}"
+
+        with eng.begin() as conn:
+            conn.execute(
+                text(
+                    """
+                    INSERT INTO broker_connections
+                        (connection_id, user_id, broker, display_name, account_id,
+                         broker_account_ref, access_token_enc, plaid_item_id,
+                         plaid_institution_name, status, created_at, updated_at)
+                    VALUES
+                        (:cid, :uid, 'plaid', :display_name, :account_id,
+                         :broker_acct_ref, :token_enc, :item_id,
+                         :institution_name, 'active', :now, :now)
+                    ON CONFLICT (connection_id) DO UPDATE SET
+                        access_token_enc = EXCLUDED.access_token_enc,
+                        display_name = EXCLUDED.display_name,
+                        status = 'active',
+                        updated_at = EXCLUDED.updated_at
+                    """
+                ),
+                {
+                    "cid": connection_id,
+                    "uid": user_id,
+                    "display_name": display_name,
+                    "account_id": account_id,
+                    "broker_acct_ref": acct["account_id"],
+                    "token_enc": enc_token,
+                    "item_id": item_id,
+                    "institution_name": institution_name,
+                    "now": now,
+                },
+            )
+        created += 1
+
+    # Trigger immediate sync for each new connection (best-effort)
+    if created > 0:
+        from ..integrations.plaid.client import get_accounts as _get_accounts  # already imported
+        # Re-fetch connection_ids we just created
+        with eng.connect() as conn:
+            rows = conn.execute(
+                text(
+                    "SELECT connection_id FROM broker_connections WHERE user_id = :uid AND plaid_item_id = :item_id"
+                ),
+                {"uid": user_id, "item_id": item_id},
+            ).all()
+        from ..integrations.plaid.sync import sync_plaid_connection
+        for (cid,) in rows:
+            try:
+                sync_plaid_connection(cid, user_id, engine=eng)
+            except Exception as e:
+                logger.warning("Initial Plaid sync failed for %s: %s", cid, e)
+
+    return {"ok": True, "connections_created": created}
+
+
+# ---------------------------------------------------------------------------
+# Schwab endpoints
+# ---------------------------------------------------------------------------
+
+@router.get("/schwab/auth-url", dependencies=[Depends(require_api_key)])
+def schwab_auth_url(user_id: str = Depends(get_authenticated_user_id)):
+    if not settings.SCHWAB_ENABLED:
+        raise HTTPException(status_code=503, detail="Schwab integration not enabled")
+    from ..integrations.schwab.client import get_auth_url
+
+    state = secrets.token_urlsafe(24)
+    eng = get_engine()
+    now = datetime.now(timezone.utc)
+
+    # Store a pending connection row so we can verify state on callback
+    connection_id = f"schwab_pending_{state}"
+    with eng.begin() as conn:
+        conn.execute(
+            text(
+                """
+                INSERT INTO broker_connections
+                    (connection_id, user_id, broker, account_id, status, created_at, updated_at)
+                VALUES
+                    (:cid, :uid, 'schwab', :account_id, 'pending', :now, :now)
+                """
+            ),
+            {"cid": connection_id, "uid": user_id, "account_id": f"SCHWAB_PENDING_{state[:8].upper()}", "now": now},
+        )
+
+    auth_url = get_auth_url(state)
+    return {"auth_url": auth_url, "state": state}
+
+
+@router.post("/schwab/callback", dependencies=[Depends(require_api_key)])
+def schwab_callback(req: SchwabCallbackReq, user_id: str = Depends(get_authenticated_user_id)):
+    if not settings.SCHWAB_ENABLED:
+        raise HTTPException(status_code=503, detail="Schwab integration not enabled")
+    from ..integrations.schwab.client import exchange_code, get_accounts
+
+    eng = get_engine()
+
+    # Verify state
+    pending_cid = f"schwab_pending_{req.state}"
+    with eng.connect() as conn:
+        row = conn.execute(
+            text("SELECT connection_id FROM broker_connections WHERE connection_id = :cid AND user_id = :uid"),
+            {"cid": pending_cid, "uid": user_id},
+        ).first()
+    if not row:
+        raise HTTPException(status_code=400, detail="Invalid or expired OAuth state")
+
+    # Exchange code for tokens
+    tokens = exchange_code(req.code)
+    access_token = tokens["access_token"]
+    refresh_token = tokens.get("refresh_token", "")
+    expires_in = int(tokens.get("expires_in", 1800))
+    now = datetime.now(timezone.utc)
+    expires_at = now + timedelta(seconds=expires_in)
+
+    # Fetch accounts
+    accounts = get_accounts(access_token)
+
+    # Remove pending row
+    with eng.begin() as conn:
+        conn.execute(
+            text("DELETE FROM broker_connections WHERE connection_id = :cid"),
+            {"cid": pending_cid},
+        )
+
+    created = 0
+    for acct in accounts:
+        acct_num = acct.get("accountNumber", "")
+        acct_hash = acct.get("accountNumberHash", "")
+        display_name = f"Schwab – {acct.get('type', 'Account')} ...{acct_num[-4:] if len(acct_num) >= 4 else acct_num}"
+        connection_id = f"schwab_{acct_hash or acct_num}"
+        account_id = f"SCHWAB_{(acct_hash or acct_num)[:12].upper()}"
+
+        with eng.begin() as conn:
+            conn.execute(
+                text(
+                    """
+                    INSERT INTO broker_connections
+                        (connection_id, user_id, broker, display_name, account_id,
+                         broker_account_ref, access_token_enc, refresh_token_enc,
+                         token_expires_at, status, created_at, updated_at)
+                    VALUES
+                        (:cid, :uid, 'schwab', :display_name, :account_id,
+                         :broker_acct_ref, :atk_enc, :rtk_enc,
+                         :expires_at, 'active', :now, :now)
+                    ON CONFLICT (connection_id) DO UPDATE SET
+                        access_token_enc = EXCLUDED.access_token_enc,
+                        refresh_token_enc = EXCLUDED.refresh_token_enc,
+                        token_expires_at = EXCLUDED.token_expires_at,
+                        display_name = EXCLUDED.display_name,
+                        status = 'active',
+                        updated_at = EXCLUDED.updated_at
+                    """
+                ),
+                {
+                    "cid": connection_id,
+                    "uid": user_id,
+                    "display_name": display_name,
+                    "account_id": account_id,
+                    "broker_acct_ref": acct_hash,
+                    "atk_enc": encrypt_token(access_token),
+                    "rtk_enc": encrypt_token(refresh_token) if refresh_token else None,
+                    "expires_at": expires_at,
+                    "now": now,
+                },
+            )
+        created += 1
+
+    # Trigger immediate sync
+    with eng.connect() as conn:
+        rows = conn.execute(
+            text(
+                """
+                SELECT connection_id FROM broker_connections
+                WHERE user_id = :uid AND broker = 'schwab'
+                  AND connection_id != :pending
+                  AND created_at >= :after
+                """
+            ),
+            {"uid": user_id, "pending": pending_cid, "after": now - timedelta(seconds=5)},
+        ).all()
+    from ..integrations.schwab.sync import sync_schwab_connection
+    for (cid,) in rows:
+        try:
+            sync_schwab_connection(cid, user_id, engine=eng)
+        except Exception as e:
+            logger.warning("Initial Schwab sync failed for %s: %s", cid, e)
+
+    return {"ok": True, "connections_created": created}
+
+
+# ---------------------------------------------------------------------------
+# Connection list, sync, delete
+# ---------------------------------------------------------------------------
+
+@router.get("/connections", dependencies=[Depends(require_api_key)])
+def list_connections(user_id: str = Depends(get_authenticated_user_id)):
+    eng = get_engine()
+    with eng.connect() as conn:
+        rows = conn.execute(
+            text(
+                """
+                SELECT connection_id, broker, display_name, account_id,
+                       plaid_institution_name, status, last_sync_at, last_error, created_at
+                FROM broker_connections
+                WHERE user_id = :uid AND status != 'disconnected' AND status != 'pending'
+                ORDER BY created_at DESC
+                """
+            ),
+            {"uid": user_id},
+        ).mappings().all()
+
+    connections = [dict(r) for r in rows]
+    # Convert datetime objects to ISO strings for JSON serialization
+    for c in connections:
+        for k in ("last_sync_at", "created_at"):
+            v = c.get(k)
+            if v and hasattr(v, "isoformat"):
+                c[k] = v.isoformat()
+    return {"ok": True, "connections": connections}
+
+
+@router.post("/{connection_id}/sync", dependencies=[Depends(require_api_key)])
+def sync_connection(connection_id: str, user_id: str = Depends(get_authenticated_user_id)):
+    eng = get_engine()
+    with eng.connect() as conn:
+        row = conn.execute(
+            text("SELECT broker FROM broker_connections WHERE connection_id = :cid AND user_id = :uid"),
+            {"cid": connection_id, "uid": user_id},
+        ).first()
+
+    if not row:
+        raise HTTPException(status_code=404, detail="Connection not found")
+
+    broker = row[0]
+    try:
+        if broker == "plaid":
+            from ..integrations.plaid.sync import sync_plaid_connection
+            result = sync_plaid_connection(connection_id, user_id, engine=eng)
+        elif broker == "schwab":
+            from ..integrations.schwab.sync import sync_schwab_connection
+            result = sync_schwab_connection(connection_id, user_id, engine=eng)
+        else:
+            raise HTTPException(status_code=400, detail=f"Unknown broker: {broker}")
+    except Exception as e:
+        # Record error in DB
+        now = datetime.now(timezone.utc)
+        with eng.begin() as conn:
+            conn.execute(
+                text(
+                    "UPDATE broker_connections SET status='error', last_error=:err, updated_at=:now WHERE connection_id=:cid"
+                ),
+                {"err": str(e)[:500], "now": now, "cid": connection_id},
+            )
+        raise HTTPException(status_code=500, detail=str(e))
+
+    return result
+
+
+@router.delete("/{connection_id}", dependencies=[Depends(require_api_key)])
+def delete_connection(connection_id: str, user_id: str = Depends(get_authenticated_user_id)):
+    eng = get_engine()
+    with eng.begin() as conn:
+        result = conn.execute(
+            text(
+                """
+                UPDATE broker_connections
+                SET status = 'disconnected', updated_at = :now
+                WHERE connection_id = :cid AND user_id = :uid
+                """
+            ),
+            {"cid": connection_id, "uid": user_id, "now": datetime.now(timezone.utc)},
+        )
+    if result.rowcount == 0:
+        raise HTTPException(status_code=404, detail="Connection not found")
+    return {"ok": True, "deleted": connection_id}
