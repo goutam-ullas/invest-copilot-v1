@@ -3230,23 +3230,31 @@ select.input,
   font-size: 0.9rem;
 }
 
-/* --- UI fix: top-bar layout, region selector, panel divider ---
-   1. Pack topControls left-to-right so search bar is never clipped by overflow.
-      (Previous pass set justify-content:flex-end which hides leftmost items when
-       the row overflows — the search bar was scrolled off the left edge.)
-   2. Push topAccount to the far right with margin-left:auto.
-   3. Force region selector to auto/minimal width regardless of .input class.
-   4. Make the panel drag-divider visible and easy to grab.
-*/
+/* --- UI fix: top-bar layout, region selector, panel divider --- */
+
+/* Right-align all controls. Allow search input to shrink so nothing overflows
+   and the controls stay on the right side of the bar. */
 .topControls {
-  justify-content: flex-start;
+  justify-content: flex-end;
 }
 
+.quickLookupGroup {
+  flex-shrink: 1;
+  min-width: 0;
+}
+
+.quickLookupInput {
+  min-width: 80px;
+  width: min(260px, 30vw);
+}
+
+/* topAccount stays at far right — remove any stray margin-left:auto */
 .topAccount {
-  margin-left: auto;
+  margin-left: 0;
   flex-shrink: 0;
 }
 
+/* Region selector: auto-width, no .input width:100% interference */
 .inlineRegionSelect,
 .topControls .inlineRegionSelect {
   width: auto !important;
@@ -3256,18 +3264,59 @@ select.input,
   padding-right: 26px;
 }
 
+/* Panel drag-divider: thicker, more opaque, with a visible grip handle */
+.studioDivider {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+  position: relative;
+}
+
 .studioDivider::before {
-  width: 3px;
-  background: rgba(90, 105, 120, 0.55);
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 0;
+  bottom: 0;
+  width: 4px;
+  transform: translateX(-50%);
+  border-radius: 999px;
+  background: rgba(90, 110, 130, 0.45);
+  transition: background 0.15s ease, width 0.15s ease;
+}
+
+/* Grip dots overlay */
+.studioDivider::after {
+  content: "⋮";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  font-size: 14px;
+  letter-spacing: 2px;
+  color: rgba(130, 155, 175, 0.5);
+  pointer-events: none;
+  line-height: 1;
+  transition: color 0.15s ease;
 }
 
 .studioDivider:hover::before,
 .studioGrid.isResizing .studioDivider::before {
-  background: rgba(100, 155, 210, 0.75);
+  background: rgba(100, 160, 220, 0.7);
+  width: 5px;
 }
 
-@media (max-width: 1280px) {
+.studioDivider:hover::after,
+.studioGrid.isResizing .studioDivider::after {
+  color: rgba(150, 195, 240, 0.85);
+}
+
+/* Keep divider visible at all desktop widths */
+@media (min-width: 1101px) {
   .studioDivider {
-    display: block;
+    display: flex;
   }
 }
