@@ -1312,7 +1312,24 @@ export default function Page() {
     const href = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = href;
-    a.download = "portfolio_template.csv";
+    a.download = "portfolio_positions_template.csv";
+    a.click();
+    URL.revokeObjectURL(href);
+  }
+
+  function downloadTransactionTemplate() {
+    const sample = [
+      "symbol,action,qty,price,trade_date,notes",
+      "AAPL,buy,12,180.50,2024-01-15,Initial purchase",
+      "MSFT,buy,6,340.00,2024-02-01,",
+      "NVDA,buy,5,780.00,2024-03-10,",
+      "AAPL,sell,4,195.00,2024-06-20,Partial exit",
+    ].join("\n");
+    const blob = new Blob([sample], { type: "text/csv;charset=utf-8" });
+    const href = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = href;
+    a.download = "portfolio_transactions_template.csv";
     a.click();
     URL.revokeObjectURL(href);
   }
@@ -3004,7 +3021,8 @@ export default function Page() {
                       {portfolioUploadBusy ? "Uploading..." : "Upload CSV"}
                     </button>
                     <button className="btn" onClick={downloadCurrentPortfolioCsv}>Export</button>
-                    <button className="btn" onClick={downloadPortfolioTemplate}>Template</button>
+                    <button className="btn" onClick={downloadPortfolioTemplate} title="Positions snapshot: symbol, qty, avg_cost, currency">Positions template</button>
+                    <button className="btn" onClick={downloadTransactionTemplate} title="Transaction history: symbol, action, qty, price, trade_date, notes">Transactions template</button>
                   </div>
                 </div>
 
@@ -3324,7 +3342,7 @@ export default function Page() {
                     </div>
                     {addLotErr ? <div className="small" style={{ color: "#a1351d", marginTop: 6 }}>{addLotErr}</div> : null}
                     <div className="small" style={{ marginTop: 6, opacity: 0.6 }}>
-                      You can also upload a CSV with columns: symbol, action, qty, price, date, notes
+                      Or upload a transactions CSV — use the <strong>Transactions template</strong> button above for the correct format (symbol, action, qty, price, trade_date, notes).
                     </div>
                   </div>
                 ) : null}
@@ -3335,7 +3353,7 @@ export default function Page() {
                     <div className="small" style={{ marginTop: 10, opacity: 0.6 }}>Loading transactions…</div>
                   ) : portfolioLots.length === 0 ? (
                     <div className="small" style={{ marginTop: 10, opacity: 0.6 }}>
-                      No transactions yet. Add lots manually or upload a transaction CSV.
+                      No transactions yet. Add lots manually or upload a transactions CSV (use the Transactions template above).
                     </div>
                   ) : (
                     <div className="portfolioLotTable">
