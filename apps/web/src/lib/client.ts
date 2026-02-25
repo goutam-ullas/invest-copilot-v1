@@ -766,6 +766,55 @@ export async function portfolioChat(
   );
 }
 
+/* Broker integrations */
+export async function brokerConnections() {
+  return fetchJson<import("./types").BrokerConnectionsResponse>("/portfolio/brokers/connections");
+}
+
+export async function plaidCreateLinkToken() {
+  return fetchJson<{ link_token: string }>("/portfolio/brokers/plaid/link-token", { method: "POST" });
+}
+
+export async function plaidExchangeToken(publicToken: string, metadata?: Record<string, any> | null) {
+  return fetchJson<{ ok: boolean; connections_created: number }>(
+    "/portfolio/brokers/plaid/exchange",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ public_token: publicToken, metadata: metadata ?? null }),
+    }
+  );
+}
+
+export async function schwabGetAuthUrl() {
+  return fetchJson<{ auth_url: string; state: string }>("/portfolio/brokers/schwab/auth-url");
+}
+
+export async function schwabCallback(code: string, state: string) {
+  return fetchJson<{ ok: boolean; connections_created: number }>(
+    "/portfolio/brokers/schwab/callback",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code, state }),
+    }
+  );
+}
+
+export async function syncBrokerConnection(connectionId: string) {
+  return fetchJson<{ ok: boolean; positions_synced: number; lots_inserted: number }>(
+    `/portfolio/brokers/${encodeURIComponent(connectionId)}/sync`,
+    { method: "POST" }
+  );
+}
+
+export async function deleteBrokerConnection(connectionId: string) {
+  return fetchJson<{ ok: boolean; deleted: string }>(
+    `/portfolio/brokers/${encodeURIComponent(connectionId)}`,
+    { method: "DELETE" }
+  );
+}
+
 export async function listRuns(limit = 25) {
   return fetchJson<{ count: number; results: any[] }>(`/engines/runs?limit=${limit}`);
 }

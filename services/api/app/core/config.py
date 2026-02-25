@@ -48,6 +48,19 @@ class Settings:
     ADVISOR_USE_LLM: bool = os.getenv("ADVISOR_USE_LLM", "false").lower() in {"1", "true", "yes"}
     ADVISOR_MODEL: str = os.getenv("ADVISOR_MODEL", "gpt-5.1")  # pick a deployed model you have access to
 
+    # Broker integrations
+    PLAID_CLIENT_ID: str = os.getenv("PLAID_CLIENT_ID", "")
+    PLAID_SECRET: str = os.getenv("PLAID_SECRET", "")
+    PLAID_ENV: str = os.getenv("PLAID_ENV", "sandbox")  # "sandbox" | "production"
+    PLAID_ENABLED: bool = os.getenv("PLAID_ENABLED", "false").lower() in {"1", "true", "yes"}
+
+    SCHWAB_CLIENT_ID: str = os.getenv("SCHWAB_CLIENT_ID", "")
+    SCHWAB_CLIENT_SECRET: str = os.getenv("SCHWAB_CLIENT_SECRET", "")
+    SCHWAB_REDIRECT_URI: str = os.getenv("SCHWAB_REDIRECT_URI", "")
+    SCHWAB_ENABLED: bool = os.getenv("SCHWAB_ENABLED", "false").lower() in {"1", "true", "yes"}
+
+    BROKER_ENCRYPTION_KEY: str = os.getenv("BROKER_ENCRYPTION_KEY", "")
+
     # IBKR (note: Fly cannot reach your local TWS/Gateway unless you tunnel/VPN)
     IBKR_HOST: str = os.getenv("IBKR_HOST", "127.0.0.1")
     IBKR_PORT: int = int(os.getenv("IBKR_PORT", "7497"))
