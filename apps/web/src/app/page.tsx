@@ -2806,7 +2806,7 @@ export default function Page() {
                       e.currentTarget.value = "";
                     }}
                   />
-                  <button className="btn btnPrimary btnSm" onClick={() => portfolioFileInputRef.current?.click()} disabled={portfolioUploadBusy}>
+                  <button className="btn btnPrimary btnSm" style={{ marginLeft: "auto" }} onClick={() => portfolioFileInputRef.current?.click()} disabled={portfolioUploadBusy}>
                     {portfolioUploadBusy ? "Uploading…" : "Upload"}
                   </button>
                   <button className="btn btnSm" onClick={downloadCurrentPortfolioCsv}>Export</button>
