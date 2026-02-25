@@ -2780,41 +2780,38 @@ export default function Page() {
                 </div>
 
                 <div className="portfolioActionsRow">
-                  <div className="portfolioAccountGroup">
-                    <select
-                      className="input inlineRegionSelect"
-                      value={portfolioAccountId}
-                      onChange={(e) => {
-                        const acct = e.target.value;
-                        setPortfolioAccountId(acct);
-                        void refreshPortfolioData(portfolioWindow, acct);
-                        void refreshPortfolioLots(acct);
-                      }}
-                    >
-                      {availableAccounts.map((acct) => (
-                        <option key={acct} value={acct}>{acct}</option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="portfolioActionButtons">
-                    <input
-                      ref={portfolioFileInputRef}
-                      type="file"
-                      accept=".csv,text/csv"
-                      style={{ display: "none" }}
-                      onChange={(e) => {
-                        const f = e.target.files?.[0];
-                        if (f) void uploadPortfolioFile(f);
-                        e.currentTarget.value = "";
-                      }}
-                    />
-                    <button className="btn btnPrimary" onClick={() => portfolioFileInputRef.current?.click()} disabled={portfolioUploadBusy}>
-                      {portfolioUploadBusy ? "Uploading..." : "Upload CSV"}
-                    </button>
-                    <button className="btn" onClick={downloadCurrentPortfolioCsv}>Export</button>
-                    <button className="btn" onClick={downloadPortfolioTemplate} title="Positions snapshot: symbol, qty, avg_cost, currency">Positions template</button>
-                    <button className="btn" onClick={downloadTransactionTemplate} title="Transaction history: symbol, action, qty, price, trade_date, notes">Transactions template</button>
-                  </div>
+                  <select
+                    className="input inlineRegionSelect"
+                    value={portfolioAccountId}
+                    onChange={(e) => {
+                      const acct = e.target.value;
+                      setPortfolioAccountId(acct);
+                      void refreshPortfolioData(portfolioWindow, acct);
+                      void refreshPortfolioLots(acct);
+                    }}
+                    style={{ flexShrink: 0 }}
+                  >
+                    {availableAccounts.map((acct) => (
+                      <option key={acct} value={acct}>{acct}</option>
+                    ))}
+                  </select>
+                  <input
+                    ref={portfolioFileInputRef}
+                    type="file"
+                    accept=".csv,text/csv"
+                    style={{ display: "none" }}
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) void uploadPortfolioFile(f);
+                      e.currentTarget.value = "";
+                    }}
+                  />
+                  <button className="btn btnPrimary btnSm" onClick={() => portfolioFileInputRef.current?.click()} disabled={portfolioUploadBusy}>
+                    {portfolioUploadBusy ? "Uploading…" : "Upload"}
+                  </button>
+                  <button className="btn btnSm" onClick={downloadCurrentPortfolioCsv}>Export</button>
+                  <button className="btn btnSm" onClick={downloadPortfolioTemplate} title="Positions snapshot: symbol, qty, avg_cost, currency">Pos. template</button>
+                  <button className="btn btnSm" onClick={downloadTransactionTemplate} title="Transaction history: symbol, action, qty, price, trade_date, notes">Txn template</button>
                 </div>
 
                 {portfolioUploadMsg ? <div className="small" style={{ marginTop: 8, color: "#6ac68e" }}>{portfolioUploadMsg}</div> : null}
@@ -2936,7 +2933,7 @@ export default function Page() {
                       <LineChart
                         data={portfolioPerf.dates.map((d, i) => {
                           const point: Record<string, number | string> = {
-                            date: d.slice(0, 7),
+                            date: d,   // full YYYY-MM-DD — avoid duplicate month labels
                             Portfolio: +(portfolioPerf.portfolio_return_series[i] * 100).toFixed(2),
                           };
                           for (const sym of portfolioPerf.benchmark_symbols_found) {
@@ -2948,7 +2945,16 @@ export default function Page() {
                         margin={{ top: 4, right: 16, bottom: 4, left: 0 }}
                       >
                         <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" />
-                        <XAxis dataKey="date" tick={{ fontSize: 11, fill: "rgba(200,220,255,0.55)" }} tickLine={false} />
+                        <XAxis
+                          dataKey="date"
+                          tick={{ fontSize: 11, fill: "rgba(200,220,255,0.55)" }}
+                          tickLine={false}
+                          interval={Math.max(0, Math.floor((portfolioPerf.dates.length - 1) / 10))}
+                          tickFormatter={(d: string) => {
+                            const dt = new Date(d + "T00:00:00");
+                            return dt.toLocaleDateString("en-US", { month: "short", year: "2-digit" });
+                          }}
+                        />
                         <YAxis
                           tickFormatter={(v) => `${v > 0 ? "+" : ""}${v.toFixed(1)}%`}
                           tick={{ fontSize: 11, fill: "rgba(200,220,255,0.55)" }}
@@ -2958,6 +2964,7 @@ export default function Page() {
                         />
                         <RechartsTooltip
                           formatter={(value: number, name: string) => [`${value > 0 ? "+" : ""}${value.toFixed(2)}%`, name]}
+                          labelFormatter={(d: string) => new Date(d + "T00:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
                           contentStyle={{ background: "#1a2a3a", border: "1px solid rgba(62,95,122,0.5)", borderRadius: 8, fontSize: 12 }}
                           labelStyle={{ color: "rgba(200,220,255,0.7)", marginBottom: 4 }}
                         />

@@ -2502,28 +2502,14 @@ select.input,
 .portfolioActionsRow {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px;
+  gap: 6px;
   flex-wrap: wrap;
   margin-top: 12px;
 }
 
-.portfolioAccountGroup {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-width: min(320px, 100%);
-}
-
-.portfolioAccountGroup .input {
-  width: 140px;
-}
-
-.portfolioActionButtons {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
+.btnSm {
+  padding: 3px 8px;
+  font-size: 0.76rem;
 }
 
 .portfolioStatsGrid {
