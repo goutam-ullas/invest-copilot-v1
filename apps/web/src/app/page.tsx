@@ -1143,23 +1143,23 @@ export default function Page() {
     }
   }
 
-  async function refreshAccounts() {
+  async function refreshAccounts(): Promise<string> {
     try {
       const res = await portfolioAccounts();
       if (res.accounts?.length) {
         setAvailableAccounts(res.accounts);
-        // Auto-select the first non-MAIN account if the current selection is MAIN
-        // and there's a broker-synced account available
-        setPortfolioAccountId((prev) => {
-          if (prev === "MAIN" && res.accounts.some((a) => a !== "MAIN")) {
-            return res.accounts.find((a) => a !== "MAIN") ?? prev;
-          }
-          return prev;
-        });
+        // Auto-select the first non-MAIN account if current selection is MAIN
+        const hasBroker = res.accounts.some((a) => a !== "MAIN");
+        if (hasBroker) {
+          const preferred = res.accounts.find((a) => a !== "MAIN") ?? portfolioAccountId;
+          setPortfolioAccountId(preferred);
+          return preferred;  // return so callers can use it immediately
+        }
       }
     } catch {
       // ignore
     }
+    return portfolioAccountId;
   }
 
   async function refreshPortfolio(
@@ -1518,9 +1518,9 @@ export default function Page() {
 
     refreshDocMeta();
     refreshCoverage(50, workspaceRegion);
-    void refreshAccounts().then(() => {
-      refreshPortfolioData(portfolioWindow, portfolioAccountId);
-      refreshPortfolioLots(portfolioAccountId);
+    void refreshAccounts().then((acct) => {
+      refreshPortfolioData(portfolioWindow, acct);
+      refreshPortfolioLots(acct);
     });
   }, [authReady, authUserEmail]);
 

@@ -92,12 +92,25 @@ def sync_plaid_connection(
 
     all_txns = plaid_client.get_investment_transactions(access_token, start_date, end_date)
 
-    # Filter to buy/sell subtypes and map to lot format
+    # Filter to buy/sell transactions and map to lot format.
+    # Plaid returns `subtype` for production data (e.g. "buy", "sell",
+    # "buy to cover", "sell short") and `type` for sandbox overrides.
+    # Accept either field so sandbox and production both work.
+    _BUY_VALUES = {"buy", "buy to cover", "reinvest"}
+    _SELL_VALUES = {"sell", "sell short"}
+
     lots: list[dict] = []
     for t in all_txns:
-        subtype = t["subtype"].lower()
-        if subtype not in ("buy", "sell"):
-            continue
+        subtype = t["subtype"].lower().strip()
+        txn_type = t["type"].lower().strip()
+
+        if subtype in _BUY_VALUES or txn_type in _BUY_VALUES:
+            action = "buy"
+        elif subtype in _SELL_VALUES or txn_type in _SELL_VALUES:
+            action = "sell"
+        else:
+            continue  # cash, fee, transfer, dividend — skip
+
         sec = securities.get(t["security_id"] or "", {})
         ticker = sec.get("ticker_symbol")
         if not ticker:
@@ -111,7 +124,7 @@ def sync_plaid_connection(
         lots.append({
             "lot_id": f"plaid_{t['investment_transaction_id']}",
             "symbol": ticker,
-            "action": subtype,
+            "action": action,
             "qty": qty,
             "price": price,
             "trade_date": t["date"],
