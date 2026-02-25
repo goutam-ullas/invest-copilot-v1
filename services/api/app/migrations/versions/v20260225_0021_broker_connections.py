@@ -7,10 +7,16 @@ from sqlalchemy import text
 
 
 def _safe(conn, sql: str) -> None:
+    """Run sql inside a savepoint so a failure doesn't abort the outer transaction."""
     try:
+        conn.execute(text("SAVEPOINT _sp"))
         conn.execute(text(sql))
+        conn.execute(text("RELEASE SAVEPOINT _sp"))
     except Exception:
-        pass
+        try:
+            conn.execute(text("ROLLBACK TO SAVEPOINT _sp"))
+        except Exception:
+            pass
 
 
 def upgrade(conn) -> None:
