@@ -175,6 +175,11 @@ export default function LoginPage() {
           {msg}
         </p>
       )}
+
+      <p style={{ marginTop: 32, fontSize: 12, color: "#64748b" }}>
+        By signing in you agree to our{" "}
+        <a href="/privacy" style={{ color: "#64b3f4" }}>Privacy Policy</a>.
+      </p>
     </div>
   );
 }

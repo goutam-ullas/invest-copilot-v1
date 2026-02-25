@@ -3716,6 +3716,12 @@ export default function Page() {
           </div>
         </div>
       ) : null}
+
+      <footer style={{ textAlign: "center", padding: "20px 0 12px", fontSize: 12, color: "#475569" }}>
+        <a href="/privacy" style={{ color: "#475569", textDecoration: "none" }} target="_blank" rel="noopener noreferrer">
+          Privacy Policy
+        </a>
+      </footer>
     </div>
   );
 }
