@@ -30,7 +30,6 @@ logger = logging.getLogger(__name__)
 _ENV_MAP = {
     "sandbox": plaid.Environment.Sandbox,
     "production": plaid.Environment.Production,
-    "development": plaid.Environment.Development,
 }
 
 
