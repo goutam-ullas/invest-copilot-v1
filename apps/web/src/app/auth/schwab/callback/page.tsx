@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { schwabCallback } from "@/lib/client";
 
-export default function SchwabCallbackPage() {
+function SchwabCallbackInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [status, setStatus] = useState<"loading" | "success" | "error">("loading");
@@ -64,5 +64,13 @@ export default function SchwabCallbackPage() {
         </>
       )}
     </div>
+  );
+}
+
+export default function SchwabCallbackPage() {
+  return (
+    <Suspense fallback={<div className="schwabCallbackPage"><div className="schwabCallbackSpinner" /><p>Loading…</p></div>}>
+      <SchwabCallbackInner />
+    </Suspense>
   );
 }
