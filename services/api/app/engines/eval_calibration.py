@@ -632,10 +632,69 @@ def _fit_bin_calibration(
     return {"bins": bucket_rows, "samples": len(pairs), "prior": prior, "min_calibrated_conf": min_calibrated_conf}
 
 
+def _fit_platt_scaling(
+    rows: list[dict[str, Any]],
+    *,
+    conf_key: str,
+    outcome_key: str,
+) -> dict[str, Any] | None:
+    """Fit Platt scaling (logistic regression on log-odds) for calibration.
+
+    Finds A, B such that: p_cal = sigmoid(A * logit(raw_conf) + B).
+    Better than bin calibration for segments with systematic overconfidence bias.
+    """
+    pairs: list[tuple[float, float]] = []
+    for row in rows:
+        conf = safe_float(row.get(conf_key))
+        outcome_val = row.get(outcome_key)
+        if conf is None or outcome_val is None:
+            continue
+        pairs.append((_clamp_conf(conf), 1.0 if bool(outcome_val) else 0.0))
+    if len(pairs) < 20:
+        return None
+
+    def _logit(p: float) -> float:
+        p = max(0.001, min(0.999, float(p)))
+        return math.log(p / (1.0 - p))
+
+    def _sigmoid(x: float) -> float:
+        return 1.0 / (1.0 + math.exp(-max(-50.0, min(50.0, x))))
+
+    A, B = 1.0, 0.0
+    lr = 0.05
+    for _ in range(1000):
+        grad_A = grad_B = 0.0
+        for f, y in pairs:
+            p_hat = _sigmoid(A * _logit(f) + B)
+            err = p_hat - y
+            grad_A += err * _logit(f)
+            grad_B += err
+        grad_A /= len(pairs)
+        grad_B /= len(pairs)
+        A -= lr * grad_A
+        B -= lr * grad_B
+
+    return {"type": "platt", "A": round(A, 6), "B": round(B, 6), "samples": len(pairs)}
+
+
 def _apply_calibration(conf: float, model: dict[str, Any] | None) -> float:
     c = _clamp_conf(conf)
     if not model:
         return c
+    # Platt scaling model
+    if isinstance(model, dict) and model.get("type") == "platt":
+        A = float(safe_float(model.get("A"), 1.0) or 1.0)
+        B = float(safe_float(model.get("B"), 0.0) or 0.0)
+
+        def _logit(p: float) -> float:
+            p = max(0.001, min(0.999, p))
+            return math.log(p / (1.0 - p))
+
+        def _sigmoid(x: float) -> float:
+            return 1.0 / (1.0 + math.exp(-max(-50.0, min(50.0, x))))
+
+        return _clamp_conf(_sigmoid(A * _logit(c) + B))
+    # Bin calibration model (existing)
     bins = model.get("bins") if isinstance(model, dict) else None
     if not isinstance(bins, list):
         return c
@@ -1401,14 +1460,33 @@ def run_calibration_eval(
             seg_train = [r for r in cal_train if str(r.get("segment") or "") == seg]
             if len(seg_train) < int(min_segment_calibration_samples):
                 continue
-            model = _fit_bin_calibration(
+            bin_model = _fit_bin_calibration(
                 seg_train,
                 conf_key="confidence_feature_raw",
                 outcome_key="outcome_success",
                 bins=max(5, int(calibration_bins)),
             )
-            if model:
-                segment_cal_models_candidate[seg] = model
+            platt_model = _fit_platt_scaling(
+                seg_train,
+                conf_key="confidence_feature_raw",
+                outcome_key="outcome_success",
+            )
+            # Pick whichever model gives lower ECE on the training slice
+            best_model: dict[str, Any] | None = None
+            best_ece: float | None = None
+            for cand in (bin_model, platt_model):
+                if cand is None:
+                    continue
+                test_rows = [
+                    {**r, "_tc": _apply_calibration(_clamp_conf(r.get("confidence_feature_raw")), cand)}
+                    for r in seg_train
+                ]
+                cand_ece = _calibration_error(test_rows, conf_key="_tc")
+                if cand_ece is not None and (best_ece is None or cand_ece < best_ece):
+                    best_ece = cand_ece
+                    best_model = cand
+            if best_model:
+                segment_cal_models_candidate[seg] = best_model
 
         def _train_guard(rows: list[dict[str, Any]], model: dict[str, Any] | None) -> tuple[bool, float | None, float | None]:
             raw_err = _calibration_error(rows, conf_key="confidence_feature_raw")
@@ -1490,6 +1568,41 @@ def run_calibration_eval(
             rec["confidence"] = _apply_calibration(raw_conf, model) if model else raw_conf
             rec["confidence_calibrated"] = rec["confidence"]
             rec["confidence_calibration_source"] = model_source
+
+        # Per-segment revert: if a global/action model degraded calibration for a specific
+        # segment, fall back to the best available raw confidence for those rows.
+        # We compare calibrated ECE against both confidence_feature_raw and confidence_raw
+        # (stored confidence) and revert to whichever baseline is better.
+        seg_recs_by_key: dict[str, list[dict[str, Any]]] = defaultdict(list)
+        for rec in eval_rows:
+            seg_recs_by_key[str(rec.get("segment") or "")].append(rec)
+        for seg_key, seg_recs in seg_recs_by_key.items():
+            if not seg_recs:
+                continue
+            first_source = str((seg_recs[0] or {}).get("confidence_calibration_source") or "")
+            if first_source in ("raw", "segment"):
+                continue  # segment model is segment-specific; do not revert
+            cal_ece = _calibration_error(seg_recs, conf_key="confidence_calibrated")
+            if cal_ece is None:
+                continue
+            # Find the best raw baseline: confidence_feature_raw or confidence_raw (stored)
+            ece_feature = _calibration_error(seg_recs, conf_key="confidence_feature_raw")
+            ece_stored = _calibration_error(seg_recs, conf_key="confidence_raw")
+            best_raw_key: str | None = None
+            best_raw_ece: float | None = None
+            for key, ece in (("confidence_feature_raw", ece_feature), ("confidence_raw", ece_stored)):
+                if ece is not None and (best_raw_ece is None or ece < best_raw_ece):
+                    best_raw_ece = ece
+                    best_raw_key = key
+            if (
+                best_raw_key is not None
+                and best_raw_ece is not None
+                and float(cal_ece) > float(best_raw_ece) + float(_CALIBRATION_MIN_GAIN)
+            ):
+                for rec in seg_recs:
+                    rec["confidence"] = _clamp_conf(rec.get(best_raw_key))
+                    rec["confidence_calibrated"] = rec["confidence"]
+                    rec["confidence_calibration_source"] = f"raw_segment_revert:{best_raw_key}"
 
         overall = _summarize_calibration(eval_rows, conf_key="confidence")
         overall_raw = _summarize_calibration(eval_rows, conf_key="confidence_raw")

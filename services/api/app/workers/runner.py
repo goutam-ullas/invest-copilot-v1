@@ -29,6 +29,7 @@ def _payload_handlers() -> dict[str, Callable[[dict[str, Any]], Any]]:
         run_doc_object_store_backfill,
         run_analysis_packets_backfill,
         run_shared_symbol_packets_history_backfill,
+        run_targeted_symbol_price_backfill,
     )
     from ..engines.analyst_deep_dive import run_analyst_deep_dive
     from ..engines.industry_analyst import run_industry_analyst_latest
@@ -450,6 +451,17 @@ def _payload_handlers() -> dict[str, Callable[[dict[str, Any]], Any]]:
             run_scope=str(payload.get("run_scope") or "ops"),
         )
 
+    def _symbol_price_backfill(payload: dict[str, Any]) -> Any:
+        user_ids = payload.get("user_ids")
+        symbols = payload.get("symbols")
+        return run_targeted_symbol_price_backfill(
+            user_ids=user_ids if isinstance(user_ids, list) else None,
+            symbols=symbols if isinstance(symbols, list) else None,
+            region=str(payload.get("region") or "us"),
+            lookback_days=_to_int(payload.get("lookback_days"), 400),
+            force_refresh=bool(payload.get("force_refresh", True)),
+        )
+
     return {
         "docloader.run_latest": _docloader,
         "docloader.bulk_facts_baseline": _docloader_bulk_facts,
@@ -479,10 +491,13 @@ def _payload_handlers() -> dict[str, Callable[[dict[str, Any]], Any]]:
         "user.recommendation.gate": _user_recommendation_gate,
         "user.rebalance.plan": _user_rebalance_plan,
         "eval.recommendation.backtest": _eval_recommendation,
+        "eval.recommendation.offline": _eval_recommendation,
         "eval.calibration.run": _eval_calibration,
+        "eval.calibration.offline": _eval_calibration,
         "eval.outcomes.materialize": _eval_outcomes_materialize,
         "phase1.sources.refresh": _phase1_sources,
         "validation.production.run": _production_validation,
+        "market_data.symbols_backfill": _symbol_price_backfill,
     }
 
 
