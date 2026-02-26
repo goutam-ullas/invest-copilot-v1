@@ -12,6 +12,8 @@ from ..engines.production_validation import run_production_validation
 from ..engines.eval_recommendation import run_recommendation_eval
 from ..engines.eval_calibration import run_calibration_eval
 from ..engines.eval_outcomes_pit import run_outcomes_pit_materialization
+from ..engines.user_analyst_orchestrator import run_user_recommendations_history_backfill
+from ..engines.eval_cohort_provision import get_eval_cohort_user_ids
 from .durable_jobs import queue
 
 log = logging.getLogger(__name__)
@@ -110,6 +112,86 @@ def job_eval_shadow_calibration():
     return {"ok": True, "queued": True, "run_id": state.run_id, "status": state.status}
 
 
+def job_eval_recs_backfill():
+    """Daily recommendations history backfill for the canonical eval cohort.
+
+    Runs before outcome materialization so new backdated recs have PIT
+    outcomes ready for that night's offline eval.
+    """
+    eval_user_ids = get_eval_cohort_user_ids()
+    state = queue.submit(
+        job_name="user.recommendations.backfill",
+        payload={
+            "region": "us",
+            "user_ids": eval_user_ids,
+            "days": 240,
+            "day_step": 7,
+            "candidate_limit": 120,
+            "recommendation_limit": 12,
+            "run_gate": True,
+            "confidence_model_version": _DEFAULT_EVAL_MODEL_VERSION,
+        },
+        fn=lambda: run_user_recommendations_history_backfill(
+            region="us",
+            user_ids=eval_user_ids,
+            days=240,
+            day_step=7,
+            candidate_limit=120,
+            recommendation_limit=12,
+            run_gate=True,
+            confidence_model_version=_DEFAULT_EVAL_MODEL_VERSION,
+        ),
+        max_attempts=1,
+    )
+    return {"ok": True, "queued": True, "run_id": state.run_id, "status": state.status}
+
+
+def job_eval_offline_recommendation():
+    """Strict offline recommendation eval using matured PIT outcomes."""
+    state = queue.submit(
+        job_name="eval.recommendation.offline",
+        payload={
+            "region": "us",
+            "max_rows": 3000,
+            "mode": "offline",
+            "confidence_model_version": _DEFAULT_EVAL_MODEL_VERSION,
+            "strict_offline_active_segment_requirement": True,
+        },
+        fn=lambda: run_recommendation_eval(
+            region="us",
+            max_rows=3000,
+            mode="offline",
+            confidence_model_version=_DEFAULT_EVAL_MODEL_VERSION,
+            strict_offline_active_segment_requirement=True,
+        ),
+        max_attempts=1,
+    )
+    return {"ok": True, "queued": True, "run_id": state.run_id, "status": state.status}
+
+
+def job_eval_offline_calibration():
+    """Strict offline calibration eval using matured PIT outcomes."""
+    state = queue.submit(
+        job_name="eval.calibration.offline",
+        payload={
+            "region": "us",
+            "max_rows": 3000,
+            "mode": "offline",
+            "confidence_model_version": _DEFAULT_EVAL_MODEL_VERSION,
+            "strict_offline_active_segment_requirement": True,
+        },
+        fn=lambda: run_calibration_eval(
+            region="us",
+            max_rows=3000,
+            mode="offline",
+            confidence_model_version=_DEFAULT_EVAL_MODEL_VERSION,
+            strict_offline_active_segment_requirement=True,
+        ),
+        max_attempts=1,
+    )
+    return {"ok": True, "queued": True, "run_id": state.run_id, "status": state.status}
+
+
 def start_scheduler():
     global _scheduler
     if _scheduler is not None:
@@ -175,7 +257,20 @@ def start_scheduler():
         coalesce=True,
     )
 
-    # Shadow evals run on live data but do not change user-facing recommendations.
+    # --- Eval backfill pipeline (Option 1) ---
+    # 0:30 AM: build backdated recommendations for the eval cohort.
+    # Runs before outcomes materialisation at 2:05 so fresh recs have PIT
+    # outcomes ready for that night's offline eval.
+    sched.add_job(
+        job_eval_recs_backfill,
+        CronTrigger(hour=0, minute=30),
+        id="eval_recs_backfill",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+
+    # Shadow evals and outcomes materialisation run on live data.
     sched.add_job(
         job_eval_outcomes_materialize,
         CronTrigger(hour=2, minute=5),
@@ -202,8 +297,30 @@ def start_scheduler():
         coalesce=True,
     )
 
+    # Strict offline evals — use matured PIT outcomes only.
+    # Run after outcomes materialisation has completed (scheduled 2:05 AM).
+    sched.add_job(
+        job_eval_offline_recommendation,
+        CronTrigger(hour=3, minute=0),
+        id="offline_eval_recommendation",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+    sched.add_job(
+        job_eval_offline_calibration,
+        CronTrigger(hour=3, minute=15),
+        id="offline_eval_calibration",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+
     sched.start()
     _scheduler = sched
 
-    log.info("Scheduler started (weekly core jobs + daily phase1 ingestion/validation + shadow evals).")
+    log.info(
+        "Scheduler started (weekly core jobs + daily phase1 ingestion/validation"
+        " + eval backfill pipeline + shadow/offline evals)."
+    )
     return sched

@@ -1845,3 +1845,108 @@ def run_market_price_sync(
             breakdown=breakdown,
         )
         raise
+
+
+def run_targeted_symbol_price_backfill(
+    *,
+    user_ids: list[str] | None = None,
+    symbols: list[str] | None = None,
+    region: str = "us",
+    lookback_days: int = 400,
+    force_refresh: bool = True,
+) -> dict[str, Any]:
+    """Fetch price history for all symbols in user_recommendations for the given
+    user_ids, plus any explicit symbols list.  Use this to patch market_price_daily
+    gaps for eval cohorts whose symbols are not in screen_universe.
+    """
+    reg = (region or "us").strip().lower() or "us"
+    days = max(30, int(lookback_days or 400))
+    target_symbols: set[str] = set()
+
+    for sym in (symbols or []):
+        s = (sym or "").strip().upper()
+        if s:
+            target_symbols.add(s)
+
+    if user_ids:
+        uid_list = [u for u in user_ids if u]
+        if uid_list:
+            try:
+                require_table("user_recommendations")
+                placeholders = ", ".join(f":uid{i}" for i in range(len(uid_list)))
+                params: dict[str, Any] = {f"uid{i}": uid for i, uid in enumerate(uid_list)}
+                with get_engine().connect() as conn:
+                    rows = conn.execute(
+                        text(
+                            f"""
+                            SELECT DISTINCT UPPER(symbol) AS symbol
+                            FROM user_recommendations
+                            WHERE user_id IN ({placeholders})
+                              AND symbol IS NOT NULL
+                              AND symbol <> ''
+                            """
+                        ),
+                        params,
+                    ).mappings().all()
+                for row in rows:
+                    s = (row.get("symbol") or "").strip().upper()
+                    if s:
+                        target_symbols.add(s)
+            except Exception as exc:
+                return {
+                    "ok": False,
+                    "reason": f"failed_to_query_user_recommendations: {exc}",
+                    "symbols_total": 0,
+                    "synced": 0,
+                    "cached": 0,
+                    "failed": 0,
+                }
+
+    total = len(target_symbols)
+    if not total:
+        return {
+            "ok": True,
+            "symbols_total": 0,
+            "synced": 0,
+            "cached": 0,
+            "failed": 0,
+            "results": [],
+            "region": reg,
+            "lookback_days": days,
+        }
+
+    synced = 0
+    cached = 0
+    failed = 0
+    results: list[dict[str, Any]] = []
+
+    for sym in sorted(target_symbols):
+        try:
+            res = market_data.sync_daily_history(
+                sym,
+                lookback_days=days,
+                region=reg,
+                force_refresh=force_refresh,
+            )
+            if res.get("ok"):
+                if res.get("from_store") and not force_refresh:
+                    cached += 1
+                else:
+                    synced += 1
+            else:
+                failed += 1
+            results.append({"symbol": sym, **res})
+        except Exception as exc:  # noqa: BLE001
+            failed += 1
+            results.append({"symbol": sym, "ok": False, "reason": str(exc), "rows": 0})
+
+    return {
+        "ok": True,
+        "symbols_total": total,
+        "synced": synced,
+        "cached": cached,
+        "failed": failed,
+        "region": reg,
+        "lookback_days": days,
+        "results": results,
+    }

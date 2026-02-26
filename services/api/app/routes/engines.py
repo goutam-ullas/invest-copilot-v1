@@ -45,6 +45,7 @@ from ..engines.backfill import (
     get_packets_backfill_latest_meta,
     run_market_price_sync,
     get_market_price_sync_latest_meta,
+    run_targeted_symbol_price_backfill,
 )
 
 from ..workers.durable_jobs import queue
@@ -556,6 +557,13 @@ class MarketDataSyncReq(BaseModel):
     batch_size: int = 100
     lookback_days: int = 400
     force_refresh: bool = False
+
+
+class SymbolPriceBackfillReq(BaseModel):
+    user_ids: list[str] | None = None
+    symbols: list[str] | None = None
+    lookback_days: int = 400
+    force_refresh: bool = True
 
 
 class SharedDataRefreshReq(BaseModel):
@@ -1942,6 +1950,41 @@ def ops_market_data_sync_run(req: MarketDataSyncReq, region: str | None = None):
         "run_id": state.run_id,
         "run_status": state.status,
         "scope": "service",
+        **payload,
+    }
+
+
+@router.post("/ops/market-data/symbols/backfill")
+def ops_market_data_symbols_backfill(req: SymbolPriceBackfillReq, region: str | None = None):
+    """Fetch price history for all symbols appearing in user_recommendations
+    for the given user_ids (+ any explicit symbols list).  Targets market_price_daily
+    gaps for eval cohorts whose symbols are not yet in screen_universe.
+    """
+    reg = (region or "us").strip().lower() or "us"
+    payload = {
+        "region": reg,
+        "user_ids": req.user_ids,
+        "symbols": req.symbols,
+        "lookback_days": req.lookback_days,
+        "force_refresh": req.force_refresh,
+    }
+    state = queue.submit(
+        job_name="market_data.symbols_backfill",
+        payload=payload,
+        max_attempts=1,
+        fn=lambda: run_targeted_symbol_price_backfill(
+            user_ids=req.user_ids,
+            symbols=req.symbols,
+            region=reg,
+            lookback_days=req.lookback_days,
+            force_refresh=req.force_refresh,
+        ),
+    )
+    return {
+        "ok": True,
+        "message": "Symbol price backfill queued.",
+        "run_id": state.run_id,
+        "run_status": state.status,
         **payload,
     }
 
@@ -5137,6 +5180,16 @@ def user_rebalance_latest(
 ):
     row = get_latest_rebalance_plan(user_id=user_id, region=region)
     return {"rebalance": serialize_row(row) if row else None}
+
+
+@router.post("/ops/eval/cohort/provision")
+def ops_eval_cohort_provision(region: str = "us"):
+    """
+    Upsert the 9 canonical eval cohort user policies into user_investment_policy.
+    Safe to call repeatedly. Run this once before the first backfill.
+    """
+    from ..engines.eval_cohort_provision import provision_eval_cohort
+    return provision_eval_cohort(region=region)
 
 
 @router.post("/ops/eval/recommendation/run")

@@ -320,6 +320,10 @@ def run_outcomes_pit_materialization(
             if not recommendation_id or created_at is None or not symbol:
                 skipped_no_price += 1
                 continue
+            # Skip non-US exchange symbols (e.g. .NS, .BO) when evaluating US region
+            if reg == "us" and "." in symbol:
+                skipped_no_price += 1
+                continue
             policy = policy_by_user.get(str(r.get("user_id") or ""), {})
             try:
                 horizon_years = int(policy.get("horizon_years")) if policy.get("horizon_years") is not None else None
