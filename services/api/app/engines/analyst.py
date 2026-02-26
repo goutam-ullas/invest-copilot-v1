@@ -3092,6 +3092,9 @@ def get_research(
                 sql += " LIMIT 1"
 
             row = conn.execute(text(sql), params).mappings().first()
+            if not row and scope_user_id != "default" and _table_has_column("analyst_analysis_packets", "user_id"):
+                params["user_id"] = "default"
+                row = conn.execute(text(sql), params).mappings().first()
             if not row:
                 return None
 
@@ -3174,6 +3177,9 @@ def get_research(
             sql += " ORDER BY run_ts DESC LIMIT 1"
             row = conn.execute(text(sql), params).mappings().first()
 
+        if not row and has_user and scope_user_id != "default":
+            params["user_id"] = "default"
+            row = conn.execute(text(sql), params).mappings().first()
         if not row:
             return None
 
@@ -3387,6 +3393,7 @@ def get_ideas_today(
     has_region = _table_has_column("analyst_rankings", "region")
     has_user = _table_has_column("analyst_rankings", "user_id")
     scope_user_id = normalize_user_id(user_id)
+    effective_user_id = scope_user_id
     with get_engine().connect() as conn:
         sql = "SELECT MAX(run_ts) AS run_ts FROM analyst_rankings"
         params: dict[str, Any] = {}
@@ -3400,6 +3407,10 @@ def get_ideas_today(
         if where:
             sql += " WHERE " + " AND ".join(where)
         latest = conn.execute(text(sql), params).mappings().first()
+        if (not latest or not latest.get("run_ts")) and has_user and scope_user_id != "default":
+            params["user_id"] = "default"
+            effective_user_id = "default"
+            latest = conn.execute(text(sql), params).mappings().first()
         if not latest or not latest.get("run_ts"):
             return {"ok": False, "error": "No analyst_rankings available."}
         rt = latest["run_ts"]
@@ -3423,10 +3434,10 @@ def get_ideas_today(
             params["region"] = region
         if has_user_research:
             sql += " AND r.user_id = :user_id"
-            params["user_id"] = scope_user_id
+            params["user_id"] = effective_user_id
         if has_user:
             sql += " AND a.user_id = :user_id"
-            params["user_id"] = scope_user_id
+            params["user_id"] = effective_user_id
         sql += " ORDER BY a.rank ASC LIMIT :lim"
         params["lim"] = int(limit)
 
