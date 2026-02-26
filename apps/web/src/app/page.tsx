@@ -382,6 +382,15 @@ function prettySignalKey(k: string) {
   return map[k] || k.replace(/_/g, " ");
 }
 
+function signalPillClass(v: any) {
+  const lbl = String(
+    typeof v === "object" && v !== null ? (v as any).label || "" : v || ""
+  ).toLowerCase();
+  if (lbl === "positive" || lbl === "strong" || lbl === "improving") return "pillStatus pillOk";
+  if (lbl === "negative" || lbl === "weak" || lbl === "declining") return "pillStatus pillBad";
+  return "pillStatus pillWarn";
+}
+
 function factsAvailabilityText(availability: any) {
   if (!availability || typeof availability !== "object") return "—";
   const r = Number(availability.revenue_points || 0);
@@ -3414,158 +3423,277 @@ export default function Page() {
                 const consensus = checklist?.sell_side_consensus;
                 const consensusCompare = checklist?.consensus_comparison;
                 const scoreSet = extractScores(checklist);
-                const signalEntries =
-                  signals && typeof signals === "object"
-                    ? Object.entries(signals).filter(([k]) => !k.startsWith("_")).slice(0, 8)
-                    : [];
                 const valuationInputs = (checklist?.valuation || {}) as Record<string, any>;
                 const valuationMethods = Array.isArray(targetRange?.methods) ? targetRange.methods : [];
                 const valuationReason = targetRange?.reason || null;
+                const upsidePct = base?.upside_pct ?? checklist?.upside_pct ?? null;
+
                 const finalBadge = recommendationBadge({
                   view: base?.view || base?.analyst_view,
-                  upsidePct: base?.upside_pct ?? checklist?.upside_pct ?? null,
+                  upsidePct,
                   targetAvailable: targetRange?.available ?? null,
                 });
-                const quality = viewBadge(base?.view || base?.analyst_view);
-                const valuation = valuationBadge({
-                  upsidePct: base?.upside_pct ?? checklist?.upside_pct ?? null,
-                  targetAvailable: targetRange?.available ?? null,
-                });
-                const summaryText = insightFirstText(
-                  base?.insight || narrative?.summary || narrative?.thesis || base?.thesis || base?.explanation_short || "—",
-                  3,
-                );
+                const actionLabel = finalBadge.label; // "Buy" | "Hold" | "Sell"
+                const actionColorClass = actionLabel === "Buy" ? "buy" : actionLabel === "Sell" ? "sell" : "hold";
+
+                const fullThesis = narrative?.thesis || base?.insight || base?.explanation_short || "";
+                const risksText = narrative?.risks || base?.risks || "";
+                const quotes: any[] = Array.isArray(narrative?.quotes) ? narrative.quotes.slice(0, 4) : [];
+                const catalysts: string[] = Array.isArray(narrative?.catalysts) ? narrative.catalysts : [];
+                const redFlags: string[] = Array.isArray(narrative?.red_flags) ? narrative.red_flags : [];
+                const monitoringTriggers: string[] = Array.isArray(checklist?.monitoring_triggers)
+                  ? checklist.monitoring_triggers : [];
+                const falsifier: string = checklist?.falsifier || "";
+                const uncertaintyFlags: string[] = Array.isArray(checklist?.uncertainty_flags)
+                  ? checklist.uncertainty_flags : [];
+                const signalEntries = signals && typeof signals === "object"
+                  ? Object.entries(signals).filter(([k]) => !k.startsWith("_"))
+                  : [];
+                const marginOfSafety = checklist?.margin_of_safety;
+                const dqGrade = String(checklist?.data_quality?.grade || "").toUpperCase();
+                const runDate = base?.run_ts
+                  ? (() => { try { return new Date(base.run_ts).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }); } catch { return ""; } })()
+                  : "";
+
+                const scoreColor = (v?: number | null) => {
+                  const n = Number(v);
+                  if (!Number.isFinite(n)) return "var(--muted)";
+                  if (n >= 65) return "#4caf7d";
+                  if (n >= 45) return "#e8b84b";
+                  return "#e05c4b";
+                };
 
                 return (
                   <>
-                    <div style={{ marginTop: 14 }}>
-                      <div className="rowBetween">
-                        <div style={{ fontWeight: 800 }}>Recommendation</div>
-                        <span className={finalBadge.cls}>Action @ Current Price: {finalBadge.label}</span>
-                      </div>
-                      <div className="row" style={{ gap: 8, marginTop: 8 }}>
-                        <span className={quality.cls}>Stock Quality (Long-term): {quality.label}</span>
-                        <span className={valuation.cls}>{valuation.label}</span>
-                      </div>
-                      <div className="small" style={{ marginTop: 6, opacity: 0.85 }}>
-                        Conviction: <span className="mono">{dots(base?.conviction ?? 0)}</span>
-                      </div>
-                      <div className="row" style={{ gap: 8, marginTop: 8, flexWrap: "wrap" }}>
-                        <span className={scoreTone(scoreSet.composite)}>Composite {fmtNum(scoreSet.composite, 0)}</span>
-                        <span className={scoreTone(scoreSet.quality)}>Quality {fmtNum(scoreSet.quality, 0)}</span>
-                        <span className={scoreTone(scoreSet.valuation)}>Valuation {fmtNum(scoreSet.valuation, 0)}</span>
-                        <span className={scoreTone(scoreSet.risk)}>Risk {fmtNum(scoreSet.risk, 0)}</span>
-                        <span className={scoreTone(scoreSet.dq)}>Evidence Quality {fmtNum(scoreSet.dq, 0)}</span>
-                        <span className={!Number.isFinite(Number(scoreSet.momentum12m)) ? "pillStatus" : (Number(scoreSet.momentum12m) >= 0 ? "pillStatus pillOk" : "pillStatus pillWarn")}>
-                          12-month price trend {fmtPct(scoreSet.momentum12m, 1)}
+                    {/* ─── VERDICT ─── */}
+                    <hr className="thesisRule" />
+                    <div className="thesisLabel">Verdict</div>
+                    <div className="verdictRow">
+                      <div className={`verdictAction ${actionColorClass}`}>{actionLabel.toUpperCase()}</div>
+                      <div className="verdictConviction">{dots(base?.conviction ?? 0)}</div>
+                      {targetRange?.available && (
+                        <div className="verdictTarget">
+                          {fmtNum(targetRange.target_low, 0)} – {fmtNum(targetRange.target_high, 0)}
+                        </div>
+                      )}
+                      {Number.isFinite(Number(upsidePct)) && (
+                        <span className={Number(upsidePct) >= 0 ? "pillStatus pillOk" : "pillStatus pillBad"}>
+                          Upside {fmtPct(upsidePct, 1)}
                         </span>
-                      </div>
-                    </div>
-
-                    <div style={{ marginTop: 14 }}>
-                      <div style={{ fontWeight: 800 }}>Price & targets</div>
-                      <div className="small" style={{ marginTop: 6 }}>
-                        Price: {priceSnapshot?.price != null ? fmtNum(priceSnapshot.price, 2) : "—"}{" "}
-                        {priceSnapshot?.currency ? `(${priceSnapshot.currency})` : ""}
-                      </div>
-                      <div className="small" style={{ marginTop: 4 }}>
-                        Target range:{" "}
-                        {targetRange?.available
-                          ? fmtRange(targetRange?.target_low, targetRange?.target_high)
-                          : "—"}
-                      </div>
-                      <div className="small" style={{ marginTop: 4 }}>
-                        Target base: {targetRange?.available ? fmtNum(targetRange?.target_base, 2) : "—"} · Upside:{" "}
-                        {fmtPct(base?.upside_pct ?? checklist?.upside_pct, 1)}
-                      </div>
-                      <div className="small" style={{ marginTop: 4 }}>
-                        How fair value was estimated:{" "}
-                        {valuationMethods.length
-                          ? valuationMethods.map((m: string) => valuationMethodLabel(m)).join(", ")
-                          : "—"}
-                      </div>
-                      {!targetRange?.available && valuationReason ? (
-                        <div className="small" style={{ marginTop: 4 }}>
-                          Valuation unavailable: {targetReasonText(valuationReason)}
-                        </div>
-                      ) : null}
-                      <div className="small" style={{ marginTop: 4 }}>
-                        Why now: {whyNow || "—"}
-                      </div>
-                    </div>
-
-                    <div style={{ marginTop: 14 }}>
-                      <div style={{ fontWeight: 800 }}>Fair-value inputs</div>
-                      <div className="small" style={{ marginTop: 6 }}>
-                        Normalized earnings: {fmtMoney(valuationInputs?.normalized_earnings, 0)}
-                      </div>
-                      <div className="small" style={{ marginTop: 4 }}>
-                        Earnings yield: {fmtPct(valuationInputs?.earnings_yield, 2)}
-                      </div>
-                      <div className="small" style={{ marginTop: 4 }}>
-                        FCF yield: {fmtPct(valuationInputs?.fcf_yield, 2)}
-                      </div>
-                      <div className="small" style={{ marginTop: 4 }}>
-                        Forward P/E: {fmtNum(valuationInputs?.pe_fwd, 2)} · EV/EBITDA: {fmtNum(valuationInputs?.ev_ebitda, 2)}
-                      </div>
-                    </div>
-
-                    <div style={{ marginTop: 14 }}>
-                      <div style={{ fontWeight: 800 }}>Summary</div>
-                      <div className="small" style={{ marginTop: 6, opacity: 0.9, lineHeight: 1.5 }}>
-                        {summaryText}
-                      </div>
-                    </div>
-
-                    <div style={{ marginTop: 14 }}>
-                      <div style={{ fontWeight: 800 }}>What this view is based on</div>
-                      <div className="small" style={{ marginTop: 6, opacity: 0.85 }}>
-                        Primary filings reviewed:{" "}
-                        <span className="mono">
-                          {Array.isArray(base?.evidence_ids) ? base.evidence_ids.length : 0}
+                      )}
+                      {priceSnapshot?.price != null && (
+                        <span className="pillStatus" style={{ fontFamily: "monospace" }}>
+                          {priceSnapshot.currency ? `${priceSnapshot.currency} ` : ""}
+                          {fmtNum(priceSnapshot.price, 2)}
                         </span>
+                      )}
+                    </div>
+                    {whyNow && (
+                      <div style={{ fontSize: 12, color: "#7a9ab5", marginTop: 4, lineHeight: 1.5 }}>
+                        Catalyst: {whyNow}
                       </div>
+                    )}
 
-                      <div className="tagRow" style={{ marginTop: 8 }}>
-                        {signalEntries.length
-                          ? signalEntries.map(([k, v]) => (
-                              <span key={k} className="tag">{prettySignalKey(k)}: {signalLabel(v)}</span>
-                            ))
-                          : <span className="small">No signals recorded.</span>}
-                      </div>
+                    {/* ─── INVESTMENT THESIS ─── */}
+                    {fullThesis && (
+                      <>
+                        <hr className="thesisRule" />
+                        <div className="thesisLabel">Investment Thesis</div>
+                        <div className="thesisBody">{fullThesis}</div>
+                      </>
+                    )}
 
-                      {facts?.availability ? (
-                        <div className="small" style={{ marginTop: 8 }}>
-                          Financial history coverage: <span className="mono">{factsAvailabilityText(facts.availability)}</span>
+                    {/* ─── BULL / BEAR CASE ─── */}
+                    {(catalysts.length > 0 || redFlags.length > 0) && (
+                      <>
+                        <hr className="thesisRule" />
+                        <div className="thesisLabel">Bull &amp; Bear Case</div>
+                        <div className="bullBearGrid">
+                          <div className="bullBearBlock">
+                            <div className="bullBearTitle bull">Bull Case</div>
+                            {catalysts.length > 0
+                              ? catalysts.map((c, i) => <div key={i} className="bullBearItem bull">{c}</div>)
+                              : <div style={{ fontSize: 12, color: "#4a6a70" }}>No catalysts recorded</div>}
+                          </div>
+                          <div className="bullBearBlock">
+                            <div className="bullBearTitle bear">Bear Case</div>
+                            {redFlags.length > 0
+                              ? redFlags.map((f, i) => <div key={i} className="bullBearItem bear">{f}</div>)
+                              : <div style={{ fontSize: 12, color: "#4a6a70" }}>No red flags recorded</div>}
+                          </div>
                         </div>
-                      ) : null}
+                      </>
+                    )}
+
+                    {/* ─── SCORECARD ─── */}
+                    <hr className="thesisRule" />
+                    <div className="thesisLabel">Scorecard</div>
+                    <div className="scorecardRow">
+                      {[
+                        { label: "Composite", value: scoreSet.composite, pct: false },
+                        { label: "Quality", value: scoreSet.quality, pct: false },
+                        { label: "Valuation", value: scoreSet.valuation, pct: false },
+                        { label: "Risk", value: scoreSet.risk, pct: false },
+                        { label: "Evidence", value: scoreSet.dq, pct: false },
+                        { label: "Momentum 12M", value: Number.isFinite(scoreSet.momentum12m as any) ? Number(scoreSet.momentum12m) * 100 : null, pct: true },
+                      ].map(({ label, value, pct }) => {
+                        const n = Number(value);
+                        const color = pct
+                          ? (Number.isFinite(n) ? (n >= 0 ? "#4caf7d" : "#e05c4b") : "var(--muted)")
+                          : scoreColor(value);
+                        const display = !Number.isFinite(n) ? "—"
+                          : pct ? `${n >= 0 ? "+" : ""}${n.toFixed(0)}%`
+                          : Math.round(n).toString();
+                        return (
+                          <div key={label} className="scorecardCell">
+                            <div className="scorecardValue" style={{ color }}>{display}</div>
+                            <div className="scorecardCellLabel">{label}</div>
+                          </div>
+                        );
+                      })}
                     </div>
 
-                    <div style={{ marginTop: 14 }}>
-                      <div style={{ fontWeight: 800 }}>Street comparison</div>
+                    {/* ─── VALUATION ─── */}
+                    <hr className="thesisRule" />
+                    <div className="thesisLabel">Valuation</div>
+                    <div className="thesisMetaRow">
+                      <div className="small">Current price <span className="mono">{priceSnapshot?.price != null ? fmtNum(priceSnapshot.price, 2) : "—"}</span></div>
+                      <div className="small">Target base <span className="mono">{targetRange?.available ? fmtNum(targetRange.target_base, 2) : "—"}</span></div>
+                      <div className="small">Target range <span className="mono">{targetRange?.available ? fmtRange(targetRange.target_low, targetRange.target_high) : "—"}</span></div>
+                      {Number.isFinite(Number(marginOfSafety)) && (
+                        <div className="small">Margin of safety <span className="mono">{fmtPct(marginOfSafety, 1)}</span></div>
+                      )}
+                      <div className="small">Fwd P/E <span className="mono">{fmtNum(valuationInputs?.pe_fwd, 2)}</span></div>
+                      <div className="small">EV/EBITDA <span className="mono">{fmtNum(valuationInputs?.ev_ebitda, 2)}</span></div>
+                      <div className="small">FCF yield <span className="mono">{fmtPct(valuationInputs?.fcf_yield, 2)}</span></div>
+                      <div className="small">Earnings yield <span className="mono">{fmtPct(valuationInputs?.earnings_yield, 2)}</span></div>
+                    </div>
+                    {valuationMethods.length > 0 && (
                       <div className="small" style={{ marginTop: 6 }}>
-                        Street rating: {consensus?.rating || "—"} · Model view:{" "}
-                        {(consensusCompare?.model_view || base?.view || "—").toString()}
+                        Methods: {valuationMethods.map((m: string) => valuationMethodLabel(m)).join(" · ")}
                       </div>
-                      <div className="small" style={{ marginTop: 4 }}>
-                        Agreement: {consensusCompare?.agreement || "unknown"}
+                    )}
+                    {!targetRange?.available && valuationReason && (
+                      <div className="small" style={{ marginTop: 6, color: "#a07030" }}>
+                        ⚠ Fair value unavailable: {targetReasonText(valuationReason)}
                       </div>
+                    )}
+
+                    {/* ─── FINANCIAL SIGNALS ─── */}
+                    {signalEntries.length > 0 && (
+                      <>
+                        <hr className="thesisRule" />
+                        <div className="thesisLabel">Financial Signals</div>
+                        <div style={{ marginTop: 8 }}>
+                          {signalEntries.map(([k, v]) => (
+                            <div key={k} className="signalRow">
+                              <span className="signalKey">{prettySignalKey(k)}</span>
+                              <span className={signalPillClass(v)}>{signalLabel(v)}</span>
+                            </div>
+                          ))}
+                        </div>
+                      </>
+                    )}
+
+                    {/* ─── STREET COMPARISON ─── */}
+                    {(consensus || consensusCompare) && (
+                      <>
+                        <hr className="thesisRule" />
+                        <div className="thesisLabel">Street vs Model</div>
+                        <div className="row" style={{ gap: 8, flexWrap: "wrap", marginTop: 8 }}>
+                          {consensus?.rating && <span className={consensusBadge(consensus.rating).cls}>{consensusBadge(consensus.rating).label}</span>}
+                          <span className="pillStatus">Model: {(consensusCompare?.model_view || base?.view || "—").toString()}</span>
+                          {consensusCompare?.agreement && (
+                            <span className={
+                              ["aligned", "agree"].includes(String(consensusCompare.agreement).toLowerCase())
+                                ? "pillStatus pillOk" : "pillStatus pillWarn"
+                            }>
+                              {["aligned", "agree"].includes(String(consensusCompare.agreement).toLowerCase())
+                                ? "✓ Aligned with Street"
+                                : `Diverges — ${consensusCompare.agreement}`}
+                            </span>
+                          )}
+                        </div>
+                      </>
+                    )}
+
+                    {/* ─── EVIDENCE QUOTES ─── */}
+                    {(quotes.length > 0 || (Array.isArray(base?.evidence_ids) && base.evidence_ids.length > 0)) && (
+                      <>
+                        <hr className="thesisRule" />
+                        <div className="thesisLabel">
+                          Supporting Evidence · {Array.isArray(base?.evidence_ids) ? base.evidence_ids.length : 0} filings reviewed
+                        </div>
+                        {quotes.map((q: any, i: number) => (
+                          <div key={i} className="evidenceBlock">
+                            <div className="evidenceQuote">"{q.quote || q.text || ""}"</div>
+                            {(q.why_it_matters || q.doc_id) && (
+                              <div className="evidenceSource">
+                                {q.why_it_matters ? `↳ ${q.why_it_matters}` : ""}
+                                {q.doc_id ? ` [${q.doc_id}]` : ""}
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                        {quotes.length === 0 && (
+                          <div className="small" style={{ marginTop: 4, color: "#4a6a85" }}>
+                            Quotes not available for this run.
+                          </div>
+                        )}
+                      </>
+                    )}
+
+                    {/* ─── RISK FACTORS ─── */}
+                    {risksText && (
+                      <>
+                        <hr className="thesisRule" />
+                        <div className="thesisLabel">Risk Factors</div>
+                        <div className="thesisBody" style={{ marginTop: 8 }}>{risksText}</div>
+                        {uncertaintyFlags.length > 0 && (
+                          <div className="tagRow" style={{ marginTop: 8 }}>
+                            {uncertaintyFlags.map((f, i) => (
+                              <span key={i} className="tag" style={{ color: "#b07838" }}>{f.replace(/_/g, " ")}</span>
+                            ))}
+                          </div>
+                        )}
+                      </>
+                    )}
+
+                    {/* ─── THESIS MONITORING ─── */}
+                    {(falsifier || monitoringTriggers.length > 0) && (
+                      <>
+                        <hr className="thesisRule" />
+                        <div className="thesisLabel">Thesis Monitoring</div>
+                        {falsifier && (
+                          <div className="small" style={{ marginTop: 6, color: "#b07838", lineHeight: 1.5 }}>
+                            Thesis fails if: {falsifier}
+                          </div>
+                        )}
+                        {monitoringTriggers.length > 0 && (
+                          <div style={{ marginTop: 8 }}>
+                            {monitoringTriggers.map((t, i) => (
+                              <div key={i} className="monitoringItem">{t}</div>
+                            ))}
+                          </div>
+                        )}
+                      </>
+                    )}
+
+                    {/* ─── META ─── */}
+                    <hr className="thesisRule" />
+                    <div className="small" style={{ color: "#304555", lineHeight: 1.6 }}>
+                      {runDate && <>Run {runDate}</>}
+                      {base?.model_version && <> · {base.model_version}</>}
+                      {dqGrade && <> · Data quality: {dqGrade}</>}
+                      {facts?.availability && <> · {factsAvailabilityText(facts.availability)}</>}
                     </div>
 
-                    {narrative?.risks || base?.risks ? (
-                      <div style={{ marginTop: 14 }}>
-                        <div style={{ fontWeight: 800 }}>Risks</div>
-                        <div className="small" style={{ marginTop: 6, opacity: 0.9, lineHeight: 1.5 }}>
-                          {narrative?.risks || base?.risks || "—"}
-                        </div>
-                      </div>
-                    ) : null}
-
-                    {bundle?.disclosure ? (
-                      <div className="small" style={{ marginTop: 16, opacity: 0.75 }}>
+                    {/* ─── DISCLOSURE ─── */}
+                    {bundle?.disclosure && (
+                      <div className="small" style={{ marginTop: 8, opacity: 0.45, lineHeight: 1.4 }}>
                         {bundle.disclosure}
                       </div>
-                    ) : null}
+                    )}
                   </>
                 );
               })()
