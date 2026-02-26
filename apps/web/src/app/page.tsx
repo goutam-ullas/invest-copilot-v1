@@ -746,6 +746,8 @@ export default function Page() {
   const [portfolioWindow, setPortfolioWindow] = useState<PortfolioMetricsResponse["window"]>("year");
   const [portfolioFocus, setPortfolioFocus] = useState<"allocation" | "gainers" | "losers" | "risk">("allocation");
   const [portfolioTopN, setPortfolioTopN] = useState(8);
+  const [portfolioSortCol, setPortfolioSortCol] = useState<string>("currentValue");
+  const [portfolioSortDir, setPortfolioSortDir] = useState<"asc" | "desc">("desc");
   const [portfolioExplainMode, setPortfolioExplainMode] = useState<"simple" | "advanced">("simple");
   const [portfolioUploadBusy, setPortfolioUploadBusy] = useState(false);
   const [portfolioUploadMsg, setPortfolioUploadMsg] = useState<string | null>(null);
@@ -2530,6 +2532,33 @@ export default function Page() {
     return sum / portfolioValue;
   }, [portfolioRowsRanked, portfolioValue]);
 
+  const portfolioTableRows = useMemo(() => {
+    const rows = [...portfolioRowsWithMetrics];
+    if (portfolioSortCol === "symbol") {
+      rows.sort((a, b) =>
+        portfolioSortDir === "asc"
+          ? String(a.symbol).localeCompare(String(b.symbol))
+          : String(b.symbol).localeCompare(String(a.symbol))
+      );
+    } else {
+      const getVal = (row: (typeof rows)[0]): number => {
+        switch (portfolioSortCol) {
+          case "qty": return Number(row.qty || 0);
+          case "avgCost": return Number(row.avgCost || 0);
+          case "price": return Number(row.price || 0);
+          case "pnl": return row.hasCostBasis ? Number(row.pnl ?? -Infinity) : -Infinity;
+          case "pnlPct": return row.hasCostBasis ? Number(row.pnlPct ?? -Infinity) : -Infinity;
+          case "weight": return portfolioValue > 0 ? Number(row.currentValue || 0) / portfolioValue : 0;
+          default: return Number(row.currentValue || 0);
+        }
+      };
+      rows.sort((a, b) =>
+        portfolioSortDir === "asc" ? getVal(a) - getVal(b) : getVal(b) - getVal(a)
+      );
+    }
+    return rows;
+  }, [portfolioRowsWithMetrics, portfolioSortCol, portfolioSortDir, portfolioValue]);
+
   const portfolioNarrative = useMemo(() => {
     if (!portfolioRowsWithMetrics.length) {
       return "Upload a CSV to start. Once uploaded, Onyx will explain performance in plain language and highlight concentration risk.";
@@ -2755,144 +2784,141 @@ export default function Page() {
 
           {useCaseTab === "portfolio" ? (
             <>
-              {/* ── Section A: Summary + upload controls ── */}
+              {/* ── Hero: portfolio value + controls ── */}
               <section className="card">
-                <div className="rowBetween" style={{ gap: 10, flexWrap: "wrap" }}>
-                  <h3 className="sectionTitleMain panelTitle">Portfolio performance</h3>
-                  <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-                    {(["month", "year", "3y", "5y", "all"] as const).map((w) => (
-                      <button
-                        key={w}
-                        className={`btn ${portfolioWindow === w ? "btnPrimary" : ""}`}
-                        style={{ minWidth: 38 }}
-                        onClick={() => {
-                          setPortfolioWindow(w);
-                          void refreshPortfolioData(w, portfolioAccountId);
+                <div className="pfHeroTop">
+                  <div className="pfHeroLeft">
+                    <div className="row" style={{ gap: 8, alignItems: "center" }}>
+                      <select
+                        className="input pfAccountSelect"
+                        value={portfolioAccountId}
+                        onChange={(e) => {
+                          const acct = e.target.value;
+                          setPortfolioAccountId(acct);
+                          void refreshPortfolioData(portfolioWindow, acct);
+                          void refreshPortfolioLots(acct);
                         }}
                       >
-                        {w === "month" ? "1m" : w === "year" ? "1y" : w}
+                        {availableAccounts.map((acct) => (
+                          <option key={acct} value={acct}>{acct}</option>
+                        ))}
+                      </select>
+                      <span style={{ fontSize: "0.72rem", letterSpacing: "0.14em", color: "var(--muted)", textTransform: "uppercase" }}>PORTFOLIO</span>
+                    </div>
+                    <div className={`pfPortfolioValue ${typeof portfolioPnL === "number" && portfolioPnL !== 0 ? (portfolioPnL >= 0 ? "portfolioPositive" : "portfolioNegative") : ""}`}>
+                      ${fmtMoney(portfolioValue, 0)}
+                    </div>
+                    <div className="pfHeroDelta">
+                      {portfolioCostBasisComplete && typeof portfolioPnL === "number" ? (
+                        <>
+                          <span className={portfolioPnL >= 0 ? "portfolioPositive" : "portfolioNegative"}>
+                            {portfolioPnL >= 0 ? "+" : ""}${fmtMoney(portfolioPnL, 0)}
+                          </span>
+                          <span>{portfolioPnLPct != null ? fmtPct(portfolioPnLPct, 2) : "—"}</span>
+                          <span style={{ opacity: 0.4 }}>total return</span>
+                        </>
+                      ) : portfolioRows.length > 0 ? (
+                        <span style={{ color: "var(--tone-warn)", fontSize: "0.82rem" }}>
+                          Cost basis missing for {portfolioCostBasisTotalCount - portfolioCostBasisKnownCount} of {portfolioCostBasisTotalCount} holdings
+                        </span>
+                      ) : (
+                        <span style={{ opacity: 0.4 }}>Upload a CSV to get started</span>
+                      )}
+                    </div>
+                  </div>
+                  <div className="pfHeroRight">
+                    <div className="row" style={{ gap: 5, flexWrap: "wrap", justifyContent: "flex-end" }}>
+                      {(["month", "year", "3y", "5y", "all"] as const).map((w) => (
+                        <button
+                          key={w}
+                          className={`btn btnSm ${portfolioWindow === w ? "btnPrimary" : ""}`}
+                          onClick={() => {
+                            setPortfolioWindow(w);
+                            void refreshPortfolioData(w, portfolioAccountId);
+                          }}
+                        >
+                          {w === "month" ? "1m" : w === "year" ? "1y" : w}
+                        </button>
+                      ))}
+                      <button
+                        className="btn btnSm"
+                        onClick={() => void refreshPortfolioData(portfolioWindow, portfolioAccountId)}
+                        disabled={pLoading || portfolioRowsLoading || portfolioPerfLoading}
+                      >
+                        {pLoading || portfolioRowsLoading || portfolioPerfLoading ? "Loading…" : "Refresh"}
                       </button>
-                    ))}
-                    <button className="btn" onClick={() => void refreshPortfolioData(portfolioWindow, portfolioAccountId)} disabled={pLoading || portfolioRowsLoading || portfolioPerfLoading}>
-                      {pLoading || portfolioRowsLoading || portfolioPerfLoading ? "Loading..." : "Refresh"}
-                    </button>
+                    </div>
+                    <div className="pfHeroActions row">
+                      <input
+                        ref={portfolioFileInputRef}
+                        type="file"
+                        accept=".csv,text/csv"
+                        style={{ display: "none" }}
+                        onChange={(e) => {
+                          const f = e.target.files?.[0];
+                          if (f) void uploadPortfolioFile(f);
+                          e.currentTarget.value = "";
+                        }}
+                      />
+                      <button className="btn btnSm btnPrimary" onClick={() => portfolioFileInputRef.current?.click()} disabled={portfolioUploadBusy}>
+                        {portfolioUploadBusy ? "Uploading…" : "Upload CSV"}
+                      </button>
+                      <button className="btn btnSm" onClick={downloadCurrentPortfolioCsv}>Export</button>
+                      <button className="btn btnSm" title="Positions snapshot: symbol, qty, avg_cost, currency" onClick={downloadPortfolioTemplate}>Pos. template</button>
+                      <button className="btn btnSm" title="Transaction history: symbol, action, qty, price, trade_date, notes" onClick={downloadTransactionTemplate}>Txn template</button>
+                    </div>
                   </div>
                 </div>
-
-                <div className="portfolioActionsRow">
-                  <select
-                    className="input inlineRegionSelect"
-                    value={portfolioAccountId}
-                    onChange={(e) => {
-                      const acct = e.target.value;
-                      setPortfolioAccountId(acct);
-                      void refreshPortfolioData(portfolioWindow, acct);
-                      void refreshPortfolioLots(acct);
-                    }}
-                    style={{ flexShrink: 0 }}
-                  >
-                    {availableAccounts.map((acct) => (
-                      <option key={acct} value={acct}>{acct}</option>
-                    ))}
-                  </select>
-                  <input
-                    ref={portfolioFileInputRef}
-                    type="file"
-                    accept=".csv,text/csv"
-                    style={{ display: "none" }}
-                    onChange={(e) => {
-                      const f = e.target.files?.[0];
-                      if (f) void uploadPortfolioFile(f);
-                      e.currentTarget.value = "";
-                    }}
-                  />
-                  <button className="btn btnPrimary btnSm" style={{ marginLeft: "auto" }} onClick={() => portfolioFileInputRef.current?.click()} disabled={portfolioUploadBusy}>
-                    {portfolioUploadBusy ? "Uploading…" : "Upload"}
-                  </button>
-                  <button className="btn btnSm" onClick={downloadCurrentPortfolioCsv}>Export</button>
-                  <button className="btn btnSm" onClick={downloadPortfolioTemplate} title="Positions snapshot: symbol, qty, avg_cost, currency">Pos. template</button>
-                  <button className="btn btnSm" onClick={downloadTransactionTemplate} title="Transaction history: symbol, action, qty, price, trade_date, notes">Txn template</button>
-                </div>
-
                 {portfolioUploadMsg ? <div className="small" style={{ marginTop: 8, color: "#6ac68e" }}>{portfolioUploadMsg}</div> : null}
                 {pErr ? <div className="small" style={{ marginTop: 8, color: "#a1351d" }}>{pErr}</div> : null}
                 {portfolioRowsErr ? <div className="small" style={{ marginTop: 8, color: "#a1351d" }}>{portfolioRowsErr}</div> : null}
                 {portfolioDownloadErr ? <div className="small" style={{ marginTop: 8, color: "#a1351d" }}>{portfolioDownloadErr}</div> : null}
-
-                {/* Primary stats */}
-                <div className="portfolioStatsGrid">
-                  <div className="portfolioStatCard">
-                    <div className="small">Total value</div>
-                    <div className="portfolioStatValue">${fmtMoney(portfolioValue, 0)}</div>
-                  </div>
-                  <div className="portfolioStatCard">
-                    <div className="small">Cost basis</div>
-                    <div className="portfolioStatValue">
-                      {portfolioCostBasisComplete ? `$${fmtMoney(portfolioCost, 0)}` : "Missing"}
-                    </div>
-                  </div>
-                  <div className="portfolioStatCard">
-                    <div className="small">Gain / loss</div>
-                    <div className={`portfolioStatValue ${typeof portfolioPnL === "number" ? (portfolioPnL >= 0 ? "portfolioPositive" : "portfolioNegative") : ""}`}>
-                      {typeof portfolioPnL === "number" ? `${portfolioPnL >= 0 ? "+" : ""}$${fmtMoney(portfolioPnL, 0)}` : "—"}
-                    </div>
-                  </div>
-                  <div className="portfolioStatCard">
-                    <div className="small">Simple return</div>
-                    <div className={`portfolioStatValue ${typeof portfolioPnL === "number" ? (portfolioPnL >= 0 ? "portfolioPositive" : "portfolioNegative") : ""}`}>
-                      {portfolioPnLPct != null ? fmtPct(portfolioPnLPct, 1) : "—"}
-                    </div>
-                  </div>
-                  {/* Risk metrics from performance engine */}
-                  <div className={`portfolioStatCard ${portfolioChatFocus === "annualized_return" ? "portfolioStatCardHighlight" : ""}`}>
-                    <div className="small">Ann. return</div>
-                    <div className={`portfolioStatValue ${portfolioPerf?.metrics?.annualized_return != null ? (portfolioPerf.metrics.annualized_return >= 0 ? "portfolioPositive" : "portfolioNegative") : ""}`}>
-                      {portfolioPerf?.metrics?.annualized_return != null ? fmtPct(portfolioPerf.metrics.annualized_return, 1) : portfolioPerfLoading ? "…" : "—"}
-                    </div>
-                  </div>
-                  <div className={`portfolioStatCard ${portfolioChatFocus === "sharpe_ratio" ? "portfolioStatCardHighlight" : ""}`}>
-                    <div className="small" title="Sharpe ratio: excess return per unit of risk. &gt;1 is good, &gt;2 is excellent.">Sharpe ratio ⓘ</div>
-                    <div className={`portfolioStatValue ${portfolioPerf?.metrics?.sharpe_ratio != null ? (portfolioPerf.metrics.sharpe_ratio > 1 ? "portfolioPositive" : portfolioPerf.metrics.sharpe_ratio < 0 ? "portfolioNegative" : "") : ""}`}>
-                      {portfolioPerf?.metrics?.sharpe_ratio != null ? portfolioPerf.metrics.sharpe_ratio.toFixed(2) : portfolioPerfLoading ? "…" : "—"}
-                    </div>
-                  </div>
-                  <div className={`portfolioStatCard ${portfolioChatFocus === "max_drawdown" ? "portfolioStatCardHighlight" : ""}`}>
-                    <div className="small" title="Max drawdown: largest peak-to-trough decline. Lower is better.">Max drawdown ⓘ</div>
-                    <div className={`portfolioStatValue ${portfolioPerf?.metrics?.max_drawdown != null ? (portfolioPerf.metrics.max_drawdown > -0.1 ? "portfolioPositive" : "portfolioNegative") : ""}`}>
-                      {portfolioPerf?.metrics?.max_drawdown != null ? fmtPct(portfolioPerf.metrics.max_drawdown, 1) : portfolioPerfLoading ? "…" : "—"}
-                    </div>
-                  </div>
-                  <div className={`portfolioStatCard ${portfolioChatFocus === "volatility" ? "portfolioStatCardHighlight" : ""}`}>
-                    <div className="small" title="Annualized volatility: standard deviation of daily returns × √252.">Volatility ⓘ</div>
-                    <div className="portfolioStatValue">
-                      {portfolioPerf?.metrics?.volatility != null ? fmtPct(portfolioPerf.metrics.volatility, 1) : portfolioPerfLoading ? "…" : "—"}
-                    </div>
-                  </div>
-                  <div className={`portfolioStatCard ${portfolioChatFocus === "beta" ? "portfolioStatCardHighlight" : ""}`}>
-                    <div className="small" title={`Beta vs ${portfolioPerf?.benchmark_symbols_found?.[0] ?? selectedBenchmarks[0] ?? "benchmark"}: 1.0 = market, >1 = more volatile, <1 = more defensive.`}>Beta vs {portfolioPerf?.benchmark_symbols_found?.[0] ?? selectedBenchmarks[0] ?? "—"} ⓘ</div>
-                    <div className="portfolioStatValue">
-                      {portfolioPerf?.metrics?.beta != null ? portfolioPerf.metrics.beta.toFixed(2) : portfolioPerfLoading ? "…" : "—"}
-                    </div>
-                  </div>
-                  <div className={`portfolioStatCard ${portfolioChatFocus === "alpha" ? "portfolioStatCardHighlight" : ""}`}>
-                    <div className="small" title={`Alpha vs ${portfolioPerf?.benchmark_symbols_found?.[0] ?? selectedBenchmarks[0] ?? "benchmark"}: return above what beta predicts. Positive = outperforming.`}>Alpha vs {portfolioPerf?.benchmark_symbols_found?.[0] ?? selectedBenchmarks[0] ?? "—"} ⓘ</div>
-                    <div className={`portfolioStatValue ${portfolioPerf?.metrics?.alpha != null ? (portfolioPerf.metrics.alpha >= 0 ? "portfolioPositive" : "portfolioNegative") : ""}`}>
-                      {portfolioPerf?.metrics?.alpha != null ? fmtPct(portfolioPerf.metrics.alpha, 1) : portfolioPerfLoading ? "…" : "—"}
-                    </div>
-                  </div>
-                </div>
-
-                {!portfolioCostBasisComplete && portfolioCostBasisTotalCount > 0 ? (
-                  <div className="small" style={{ marginTop: 8, color: "#f6c874" }}>
-                    Cost basis known for {portfolioCostBasisKnownCount}/{portfolioCostBasisTotalCount} holdings. Add avg_cost to unlock P&amp;L.
-                  </div>
-                ) : null}
               </section>
 
-              {/* ── Section B: Performance chart ── */}
+              {/* ── Risk metrics strip ── */}
+              <div className="pfMetricsStrip card">
+                <div className={`pfMetricItem ${portfolioChatFocus === "annualized_return" ? "pfMetricItemHighlight" : ""}`} title="Annualized return: compound annual growth rate over the selected window.">
+                  <div className="pfMetricLabel">ANN RETURN</div>
+                  <div className="pfMetricValue" style={{ color: portfolioPerf?.metrics?.annualized_return != null ? (portfolioPerf.metrics.annualized_return >= 0 ? "var(--tone-good)" : "var(--tone-bad)") : undefined }}>
+                    {portfolioPerf?.metrics?.annualized_return != null ? fmtPct(portfolioPerf.metrics.annualized_return, 1) : portfolioPerfLoading ? "…" : "—"}
+                  </div>
+                </div>
+                <div className={`pfMetricItem ${portfolioChatFocus === "sharpe_ratio" ? "pfMetricItemHighlight" : ""}`} title="Sharpe ratio: excess return per unit of risk. >1 is good, >2 is excellent.">
+                  <div className="pfMetricLabel">SHARPE</div>
+                  <div className="pfMetricValue" style={{ color: portfolioPerf?.metrics?.sharpe_ratio != null ? (portfolioPerf.metrics.sharpe_ratio > 1 ? "var(--tone-good)" : portfolioPerf.metrics.sharpe_ratio < 0 ? "var(--tone-bad)" : undefined) : undefined }}>
+                    {portfolioPerf?.metrics?.sharpe_ratio != null ? portfolioPerf.metrics.sharpe_ratio.toFixed(2) : portfolioPerfLoading ? "…" : "—"}
+                  </div>
+                </div>
+                <div className={`pfMetricItem ${portfolioChatFocus === "max_drawdown" ? "pfMetricItemHighlight" : ""}`} title="Max drawdown: largest peak-to-trough decline. Lower is better.">
+                  <div className="pfMetricLabel">MAX DD</div>
+                  <div className="pfMetricValue" style={{ color: portfolioPerf?.metrics?.max_drawdown != null ? (portfolioPerf.metrics.max_drawdown > -0.1 ? "var(--tone-good)" : "var(--tone-bad)") : undefined }}>
+                    {portfolioPerf?.metrics?.max_drawdown != null ? fmtPct(portfolioPerf.metrics.max_drawdown, 1) : portfolioPerfLoading ? "…" : "—"}
+                  </div>
+                </div>
+                <div className={`pfMetricItem ${portfolioChatFocus === "volatility" ? "pfMetricItemHighlight" : ""}`} title="Annualized volatility: standard deviation of daily returns × √252.">
+                  <div className="pfMetricLabel">VOLATILITY</div>
+                  <div className="pfMetricValue">
+                    {portfolioPerf?.metrics?.volatility != null ? fmtPct(portfolioPerf.metrics.volatility, 1) : portfolioPerfLoading ? "…" : "—"}
+                  </div>
+                </div>
+                <div className={`pfMetricItem ${portfolioChatFocus === "beta" ? "pfMetricItemHighlight" : ""}`} title="Beta: 1.0 = market, >1 = more volatile, <1 = more defensive.">
+                  <div className="pfMetricLabel">BETA / {portfolioPerf?.benchmark_symbols_found?.[0] ?? selectedBenchmarks[0] ?? "SPY"}</div>
+                  <div className="pfMetricValue">
+                    {portfolioPerf?.metrics?.beta != null ? portfolioPerf.metrics.beta.toFixed(2) : portfolioPerfLoading ? "…" : "—"}
+                  </div>
+                </div>
+                <div className={`pfMetricItem ${portfolioChatFocus === "alpha" ? "pfMetricItemHighlight" : ""}`} title="Alpha: return above what beta predicts. Positive = outperforming.">
+                  <div className="pfMetricLabel">ALPHA / {portfolioPerf?.benchmark_symbols_found?.[0] ?? selectedBenchmarks[0] ?? "SPY"}</div>
+                  <div className="pfMetricValue" style={{ color: portfolioPerf?.metrics?.alpha != null ? (portfolioPerf.metrics.alpha >= 0 ? "var(--tone-good)" : "var(--tone-bad)") : undefined }}>
+                    {portfolioPerf?.metrics?.alpha != null ? fmtPct(portfolioPerf.metrics.alpha, 1) : portfolioPerfLoading ? "…" : "—"}
+                  </div>
+                </div>
+              </div>
+
+              {/* ── Performance chart ── */}
               <section className="card">
                 <div className="rowBetween" style={{ gap: 10, flexWrap: "wrap", marginBottom: 16 }}>
-                  <h3 className="sectionTitleMain panelTitle">Performance vs benchmark</h3>
+                  <h3 className="sectionTitleMain panelTitle">PERFORMANCE</h3>
                   <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
                     {BENCHMARK_OPTIONS.map(({ symbol, label, color }) => {
                       const active = selectedBenchmarks.includes(symbol);
@@ -2929,7 +2955,7 @@ export default function Page() {
                   </div>
                 ) : (
                   <>
-                    <ResponsiveContainer width="100%" height={260}>
+                    <ResponsiveContainer width="100%" height={320}>
                       <LineChart
                         data={portfolioPerf.dates.map((d, i) => {
                           const point: Record<string, number | string> = {
@@ -2944,10 +2970,10 @@ export default function Page() {
                         })}
                         margin={{ top: 4, right: 16, bottom: 4, left: 0 }}
                       >
-                        <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" />
+                        <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.04)" />
                         <XAxis
                           dataKey="date"
-                          tick={{ fontSize: 11, fill: "rgba(200,220,255,0.55)" }}
+                          tick={{ fontSize: 11, fill: "rgba(200,220,255,0.45)" }}
                           tickLine={false}
                           interval={Math.max(0, Math.floor((portfolioPerf.dates.length - 1) / 10))}
                           tickFormatter={(d: string) => {
@@ -2957,7 +2983,7 @@ export default function Page() {
                         />
                         <YAxis
                           tickFormatter={(v) => `${v > 0 ? "+" : ""}${v.toFixed(1)}%`}
-                          tick={{ fontSize: 11, fill: "rgba(200,220,255,0.55)" }}
+                          tick={{ fontSize: 11, fill: "rgba(200,220,255,0.45)" }}
                           tickLine={false}
                           axisLine={false}
                           width={52}
@@ -2965,10 +2991,10 @@ export default function Page() {
                         <RechartsTooltip
                           formatter={(value: number, name: string) => [`${value > 0 ? "+" : ""}${value.toFixed(2)}%`, name]}
                           labelFormatter={(d: string) => new Date(d + "T00:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
-                          contentStyle={{ background: "#1a2a3a", border: "1px solid rgba(62,95,122,0.5)", borderRadius: 8, fontSize: 12 }}
+                          contentStyle={{ background: "#111820", border: "1px solid rgba(62,95,122,0.45)", borderRadius: 8, fontSize: 12 }}
                           labelStyle={{ color: "rgba(200,220,255,0.7)", marginBottom: 4 }}
                         />
-                        <Legend wrapperStyle={{ fontSize: 12, paddingTop: 8 }} />
+                        <Legend wrapperStyle={{ fontSize: 11, paddingTop: 8, color: "rgba(200,220,255,0.6)" }} />
                         <Line type="monotone" dataKey="Portfolio" stroke="#22c55e" strokeWidth={2} dot={false} activeDot={{ r: 4 }} />
                         {portfolioPerf.benchmark_symbols_found.map((sym) => {
                           const opt = BENCHMARK_OPTIONS.find((b) => b.symbol === sym);
@@ -2994,89 +3020,104 @@ export default function Page() {
                 )}
               </section>
 
-              {/* ── Section C: Holdings breakdown ── */}
+              {/* ── Holdings table ── */}
               <section className="card">
-                <div className="rowBetween" style={{ gap: 10, flexWrap: "wrap" }}>
-                  <h3 className="sectionTitleMain panelTitle">Holdings</h3>
-                  <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-                    <select
-                      className="input"
-                      style={{ width: 150 }}
-                      value={portfolioFocus}
-                      onChange={(e) => setPortfolioFocus(e.target.value as "allocation" | "gainers" | "losers" | "risk")}
-                    >
-                      <option value="allocation">By allocation</option>
-                      <option value="gainers">Top gainers</option>
-                      <option value="losers">Top losers</option>
-                      <option value="risk">Concentration risk</option>
-                    </select>
-                    <select
-                      className="input"
-                      style={{ width: 100 }}
-                      value={String(portfolioTopN)}
-                      onChange={(e) => setPortfolioTopN(Math.max(3, Math.min(20, Number(e.target.value) || 8)))}
-                    >
-                      {[5, 8, 10, 12, 15].map((n) => (
-                        <option key={`topn-${n}`} value={n}>Top {n}</option>
-                      ))}
-                    </select>
-                  </div>
+                <div className="rowBetween" style={{ gap: 10, flexWrap: "wrap", marginBottom: 8 }}>
+                  <h3 className="sectionTitleMain panelTitle">
+                    HOLDINGS
+                    {portfolioRowsWithMetrics.length > 0 ? (
+                      <span style={{ marginLeft: 8, fontSize: "0.78rem", fontWeight: 400, opacity: 0.45, letterSpacing: "0.04em" }}>
+                        {portfolioRowsWithMetrics.length} positions
+                      </span>
+                    ) : null}
+                  </h3>
+                  {portfolioTopWeight != null && portfolioTopWeight > 0.25 ? (
+                    <span className="small" style={{ color: "var(--tone-warn)" }}>
+                      ⚠ Top position {fmtPct(portfolioTopWeight, 0)} — concentration risk
+                    </span>
+                  ) : null}
                 </div>
 
-                {portfolioRowsLoading ? <div className="small" style={{ marginTop: 10, opacity: 0.6 }}>Loading holdings…</div> : null}
-                {!portfolioRowsLoading && !portfolioVisibleRows.length ? (
-                  <div className="small" style={{ marginTop: 10, opacity: 0.6 }}>
-                    No holdings yet. Upload a CSV to view portfolio analysis.
+                {portfolioRowsLoading ? (
+                  <div className="small" style={{ padding: "16px 0", opacity: 0.6 }}>Loading holdings…</div>
+                ) : portfolioTableRows.length === 0 ? (
+                  <div className="small" style={{ padding: "16px 0", opacity: 0.6 }}>
+                    No holdings yet. Upload a CSV to view your portfolio.
+                  </div>
+                ) : (
+                  <div className="pfTableWrap">
+                    <table className="pfTable">
+                      <thead>
+                        <tr>
+                          {(["symbol", "qty", "avgCost", "price", "currentValue", "pnl", "pnlPct", "weight"] as const).map((col) => {
+                            const labels: Record<string, string> = { symbol: "SYMBOL", qty: "SHARES", avgCost: "AVG COST", price: "PRICE", currentValue: "VALUE", pnl: "P&L", pnlPct: "RETURN", weight: "WEIGHT" };
+                            const active = portfolioSortCol === col;
+                            return (
+                              <th
+                                key={col}
+                                onClick={() => {
+                                  if (active) {
+                                    setPortfolioSortDir((d) => d === "asc" ? "desc" : "asc");
+                                  } else {
+                                    setPortfolioSortCol(col);
+                                    setPortfolioSortDir("desc");
+                                  }
+                                }}
+                              >
+                                {labels[col]}{active ? (portfolioSortDir === "desc" ? " ▼" : " ▲") : ""}
+                              </th>
+                            );
+                          })}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {portfolioTableRows.map((row) => {
+                          const weight = portfolioValue > 0 ? Number(row.currentValue || 0) / portfolioValue : 0;
+                          const barPct = Math.max(2, Math.min(100, Math.round(weight * 100)));
+                          return (
+                            <tr key={`ptrow-${row.symbol}`}>
+                              <td style={{ fontFamily: "var(--sans)", fontWeight: 700, letterSpacing: "0.04em" }}>{row.symbol}</td>
+                              <td>{fmtNum(row.qty, row.qty >= 100 ? 0 : 2)}</td>
+                              <td>{row.hasCostBasis && row.avgCost > 0 ? `$${fmtMoney(row.avgCost, 2)}` : "—"}</td>
+                              <td>{row.price > 0 ? `$${fmtMoney(row.price, 2)}` : "—"}</td>
+                              <td>${fmtMoney(row.currentValue, 0)}</td>
+                              <td className={row.hasCostBasis && row.pnl != null ? (row.pnl >= 0 ? "portfolioPositive" : "portfolioNegative") : ""}>
+                                {row.hasCostBasis && row.pnl != null ? `${row.pnl >= 0 ? "+" : ""}$${fmtMoney(row.pnl, 0)}` : "—"}
+                              </td>
+                              <td className={row.hasCostBasis && row.pnlPct != null ? (row.pnlPct >= 0 ? "portfolioPositive" : "portfolioNegative") : ""}>
+                                {row.hasCostBasis && row.pnlPct != null ? `${row.pnlPct >= 0 ? "+" : ""}${fmtPct(row.pnlPct, 1)}` : "—"}
+                              </td>
+                              <td>
+                                <div className="pfWeightBar">
+                                  <div className="pfWeightTrack">
+                                    <div className="pfWeightFill" style={{ width: `${barPct}%` }} />
+                                  </div>
+                                  <span>{fmtPct(weight, 1)}</span>
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+                {!portfolioCostBasisComplete && portfolioCostBasisTotalCount > 0 ? (
+                  <div className="small" style={{ marginTop: 10, color: "var(--tone-warn)", opacity: 0.85 }}>
+                    Cost basis known for {portfolioCostBasisKnownCount}/{portfolioCostBasisTotalCount} holdings — add avg_cost to unlock P&amp;L.
                   </div>
                 ) : null}
-                <div className="portfolioBars">
-                  {portfolioVisibleRows.map((row) => {
-                    const weight = portfolioValue > 0 ? Number(row.currentValue || 0) / portfolioValue : 0;
-                    const barWidth = Math.max(4, Math.min(100, Math.round(weight * 100)));
-                    const isGainer = row.hasCostBasis && (row.pnl ?? 0) >= 0;
-                    return (
-                      <div key={`portfolio-row-${row.symbol}`} className="portfolioBarRow">
-                        <div className="portfolioBarMeta">
-                          <span className="portfolioTicker">{row.symbol}</span>
-                          <span className="small">
-                            {fmtPct(weight, 1)}
-                            {portfolioFocus !== "allocation" && portfolioFocus !== "risk" && row.hasCostBasis
-                              ? ` · ${isGainer ? "+" : ""}${fmtPct(row.pnlPct, 1)}`
-                              : ` · $${fmtMoney(row.currentValue, 0)}`}
-                          </span>
-                        </div>
-                        <div className="portfolioBarTrack">
-                          <div
-                            className="portfolioBarFill"
-                            style={{
-                              width: `${barWidth}%`,
-                              background: row.hasCostBasis
-                                ? isGainer ? "rgba(34,197,94,0.7)" : "rgba(239,68,68,0.7)"
-                                : undefined,
-                            }}
-                          />
-                        </div>
-                        <div className="small portfolioBarDetails">
-                          {fmtNum(row.qty, 2)} shares · Cost {row.hasCostBasis ? `$${fmtMoney(row.costValue, 0)}` : "missing"} · P/L{" "}
-                          {row.hasCostBasis
-                            ? `${(row.pnl ?? 0) >= 0 ? "+" : ""}$${fmtMoney(row.pnl, 0)} (${fmtPct(row.pnlPct, 1)})`
-                            : "—"}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
               </section>
 
-              {/* ── Section D: Transaction lots ── */}
+              {/* ── Transactions ── */}
               <section className="card">
                 <div className="rowBetween" style={{ gap: 10, flexWrap: "wrap" }}>
-                  <h3 className="sectionTitleMain panelTitle">Transactions</h3>
+                  <h3 className="sectionTitleMain panelTitle">TRANSACTIONS</h3>
                   <div className="row" style={{ gap: 8 }}>
-                    <button className="btn" onClick={() => setShowLotHistory((v) => !v)}>
+                    <button className="btn btnSm" onClick={() => setShowLotHistory((v) => !v)}>
                       {showLotHistory ? "Hide history" : `History (${portfolioLots.length})`}
                     </button>
-                    <button className="btn btnPrimary" onClick={() => setShowAddLot((v) => !v)}>
+                    <button className="btn btnSm btnPrimary" onClick={() => setShowAddLot((v) => !v)}>
                       {showAddLot ? "Cancel" : "+ Add lot"}
                     </button>
                   </div>
