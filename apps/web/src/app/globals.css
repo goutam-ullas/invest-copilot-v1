@@ -750,6 +750,157 @@ input[type="number"]::-webkit-inner-spin-button {
   border-left: 1px solid var(--border);
 }
 
+/* ── Research / Investment Thesis Drawer ─────────────────────────────────── */
+.thesisRule {
+  border: none;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+  margin: 14px 0;
+}
+.thesisLabel {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #4a6a85;
+  margin-bottom: 8px;
+}
+.thesisBody {
+  font-size: 13px;
+  line-height: 1.7;
+  color: #c0d4e8;
+}
+.verdictRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 0 4px;
+}
+.verdictAction {
+  font-size: 24px;
+  font-weight: 900;
+  letter-spacing: -0.03em;
+  line-height: 1;
+}
+.verdictAction.buy  { color: #4caf7d; }
+.verdictAction.hold { color: #e8b84b; }
+.verdictAction.sell { color: #e05c4b; }
+.verdictConviction {
+  font-size: 14px;
+  color: #5a7a9a;
+  letter-spacing: 0.1em;
+}
+.verdictTarget {
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 8px;
+  padding: 4px 12px;
+  font-size: 13px;
+  font-weight: 700;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+.bullBearGrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-top: 8px;
+}
+.bullBearBlock {
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+.bullBearTitle {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  margin-bottom: 7px;
+}
+.bullBearTitle.bull { color: #4caf7d; }
+.bullBearTitle.bear { color: #e05c4b; }
+.bullBearItem {
+  font-size: 12px;
+  line-height: 1.5;
+  color: #b0c4d5;
+  padding: 3px 0 3px 14px;
+  position: relative;
+}
+.bullBearItem.bull::before { content: "▲"; position: absolute; left: 0; color: #4caf7d; font-size: 7px; top: 5px; }
+.bullBearItem.bear::before { content: "▼"; position: absolute; left: 0; color: #e05c4b; font-size: 7px; top: 5px; }
+.scorecardRow {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 7px;
+  margin-top: 8px;
+}
+.scorecardCell {
+  background: rgba(255, 255, 255, 0.04);
+  border-radius: 8px;
+  padding: 9px 10px;
+  text-align: center;
+}
+.scorecardValue {
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1;
+}
+.scorecardCellLabel {
+  font-size: 9px;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: #4a6a85;
+  margin-top: 5px;
+}
+.signalRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+}
+.signalRow:last-child { border-bottom: none; }
+.signalKey {
+  font-size: 12px;
+  color: #6a8cac;
+  flex: 0 0 150px;
+}
+.evidenceBlock {
+  border-left: 2px solid rgba(100, 150, 200, 0.2);
+  padding: 5px 0 5px 12px;
+  margin: 7px 0;
+}
+.evidenceQuote {
+  font-size: 12px;
+  color: #c0d0e0;
+  line-height: 1.55;
+  font-style: italic;
+}
+.evidenceSource {
+  font-size: 11px;
+  color: #4a6a85;
+  margin-top: 3px;
+}
+.monitoringItem {
+  font-size: 12px;
+  color: #b0c4d5;
+  padding: 3px 0 3px 16px;
+  position: relative;
+}
+.monitoringItem::before {
+  content: "→";
+  position: absolute;
+  left: 0;
+  color: #4a6a85;
+}
+.thesisMetaRow {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px 10px;
+  margin-top: 8px;
+}
+
 .table th {
   font-size: 13px;
   color: var(--muted);
