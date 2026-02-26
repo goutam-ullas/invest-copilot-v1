@@ -2903,6 +2903,7 @@ def get_latest_rankings(
     has_region = _table_has_column("analyst_rankings", "region")
     has_user = _table_has_column("analyst_rankings", "user_id")
     scope_user_id = normalize_user_id(user_id)
+    effective_user_id = scope_user_id
     with get_engine().connect() as conn:
         sql = "SELECT MAX(run_ts) AS run_ts FROM analyst_rankings"
         params: dict[str, Any] = {}
@@ -2916,6 +2917,10 @@ def get_latest_rankings(
         if where:
             sql += " WHERE " + " AND ".join(where)
         latest = conn.execute(text(sql), params).mappings().first()
+        if (not latest or not latest.get("run_ts")) and has_user and scope_user_id != "default":
+            params["user_id"] = "default"
+            effective_user_id = "default"
+            latest = conn.execute(text(sql), params).mappings().first()
         if not latest or not latest.get("run_ts"):
             return []
         rt = latest["run_ts"]
@@ -2953,7 +2958,7 @@ def get_latest_rankings(
                     user_clause="AND r.user_id = :user_id" if has_user else "",
                 )
             ),
-            {"rt": rt, "lim": int(limit), "user_id": scope_user_id, "region": region},
+            {"rt": rt, "lim": int(limit), "user_id": effective_user_id, "region": region},
         ).mappings().all()
 
     return [_json_safe(dict(r)) for r in rows]
@@ -2963,6 +2968,7 @@ def get_latest_meta(region: str | None = None, user_id: str | None = None) -> di
     has_region = _table_has_column("analyst_rankings", "region")
     has_user = _table_has_column("analyst_rankings", "user_id")
     scope_user_id = normalize_user_id(user_id)
+    effective_user_id = scope_user_id
     with get_engine().connect() as conn:
         sql = "SELECT MAX(run_ts) AS run_ts FROM analyst_rankings"
         params: dict[str, Any] = {}
@@ -2976,6 +2982,10 @@ def get_latest_meta(region: str | None = None, user_id: str | None = None) -> di
         if where:
             sql += " WHERE " + " AND ".join(where)
         r = conn.execute(text(sql), params).mappings().first()
+        if (not r or not r.get("run_ts")) and has_user and scope_user_id != "default":
+            params["user_id"] = "default"
+            effective_user_id = "default"
+            r = conn.execute(text(sql), params).mappings().first()
         if not r or not r.get("run_ts"):
             return None
         run_ts = r["run_ts"]
@@ -2992,7 +3002,7 @@ def get_latest_meta(region: str | None = None, user_id: str | None = None) -> di
                     user_clause="AND user_id = :user_id" if has_user else "",
                 )
             ),
-            {"rt": run_ts, "user_id": scope_user_id, "region": region},
+            {"rt": run_ts, "user_id": effective_user_id, "region": region},
         ).mappings().first()
 
         top = conn.execute(
@@ -3011,7 +3021,7 @@ def get_latest_meta(region: str | None = None, user_id: str | None = None) -> di
                     user_clause="AND user_id = :user_id" if has_user else "",
                 )
             ),
-            {"rt": run_ts, "user_id": scope_user_id, "region": region},
+            {"rt": run_ts, "user_id": effective_user_id, "region": region},
         ).mappings().first()
 
     out: dict[str, Any] = {
@@ -3194,6 +3204,7 @@ def get_latest_changes(
     has_region = _table_has_column("analyst_rankings", "region")
     has_user = _table_has_column("analyst_rankings", "user_id")
     scope_user_id = normalize_user_id(user_id)
+    effective_user_id = scope_user_id
     with get_engine().connect() as conn:
         sql = """
             SELECT DISTINCT run_ts
@@ -3211,6 +3222,11 @@ def get_latest_changes(
             sql += " WHERE " + " AND ".join(where)
         sql += " ORDER BY run_ts DESC LIMIT 2"
         run_rows = conn.execute(text(sql), params).all()
+
+        if not run_rows and has_user and scope_user_id != "default":
+            params["user_id"] = "default"
+            effective_user_id = "default"
+            run_rows = conn.execute(text(sql), params).all()
 
         if not run_rows:
             return {"run_ts": None, "previous_run_ts": None, "changes": []}
@@ -3233,7 +3249,7 @@ def get_latest_changes(
                     user_clause="AND user_id = :user_id" if has_user else "",
                 )
             ),
-            {"rt": latest, "user_id": scope_user_id, "region": region},
+            {"rt": latest, "user_id": effective_user_id, "region": region},
         ).mappings().all()
 
         prev_rows = []
@@ -3253,7 +3269,7 @@ def get_latest_changes(
                         user_clause="AND user_id = :user_id" if has_user else "",
                     )
                 ),
-                {"rt": previous, "user_id": scope_user_id, "region": region},
+                {"rt": previous, "user_id": effective_user_id, "region": region},
             ).mappings().all()
 
     now_map = {str(r["symbol"]): dict(r) for r in latest_rows}
