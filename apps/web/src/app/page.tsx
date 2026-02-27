@@ -807,6 +807,11 @@ function PageContent() {
     router.replace(`/?tab=${tab}`, { scroll: false });
   }
 
+  // Edit plan modal
+  const [showEditPlanModal, setShowEditPlanModal] = useState(false);
+  const [planSavedNudge, setPlanSavedNudge] = useState(false);
+  const [editPlanSnapshot, setEditPlanSnapshot] = useState<Record<string, any> | null>(null);
+
   // Watchlist
   const [watchedSymbols, setWatchedSymbols] = useState<Set<string>>(new Set());
   const [watchlistBusy, setWatchlistBusy] = useState<Set<string>>(new Set());
@@ -961,6 +966,33 @@ function PageContent() {
     } finally {
       setStrategySaving(false);
     }
+  }
+
+  function openEditPlanModal() {
+    setEditPlanSnapshot({
+      ipsObjective, ipsRiskProfile, ipsHorizonYears, ipsLiquidityNeed, ipsTaxProfile,
+      ipsMaxPosition, ipsMaxSectorWeight, ipsMaxTurnoverMonthly, ipsMinHoldings,
+      ipsTargetCashBuffer, ipsEvidenceMinSources,
+    });
+    setPlanSavedNudge(false);
+    setShowEditPlanModal(true);
+  }
+
+  function cancelEditPlanModal() {
+    if (editPlanSnapshot) {
+      setIpsObjective(editPlanSnapshot.ipsObjective);
+      setIpsRiskProfile(editPlanSnapshot.ipsRiskProfile);
+      setIpsHorizonYears(editPlanSnapshot.ipsHorizonYears);
+      setIpsLiquidityNeed(editPlanSnapshot.ipsLiquidityNeed);
+      setIpsTaxProfile(editPlanSnapshot.ipsTaxProfile);
+      setIpsMaxPosition(editPlanSnapshot.ipsMaxPosition);
+      setIpsMaxSectorWeight(editPlanSnapshot.ipsMaxSectorWeight);
+      setIpsMaxTurnoverMonthly(editPlanSnapshot.ipsMaxTurnoverMonthly);
+      setIpsMinHoldings(editPlanSnapshot.ipsMinHoldings);
+      setIpsTargetCashBuffer(editPlanSnapshot.ipsTargetCashBuffer);
+      setIpsEvidenceMinSources(editPlanSnapshot.ipsEvidenceMinSources);
+    }
+    setShowEditPlanModal(false);
   }
 
   async function refreshUserRecommendations(region: string | null = null, runId?: string | null) {
@@ -3339,19 +3371,21 @@ function PageContent() {
               <section className="card">
                 <div className="rowBetween">
                   <h3 className="sectionTitleMain panelTitle">My Investment Plan</h3>
-                  <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-                    <button className="btn" onClick={() => refreshUserStrategy(workspaceRegion)} disabled={strategySaving || strategyRunBusy}>
-                      Refresh
-                    </button>
-                    <button className="btn" onClick={saveUserStrategy} disabled={strategySaving || strategyRunBusy}>
-                      {strategySaving ? "Saving..." : "Save plan"}
-                    </button>
-                    <button className="btn btnPrimary" onClick={runUserRecommendationFactory} disabled={strategyRunBusy || strategySaving}>
-                      {strategyRunBusy ? "Generating..." : "Generate ideas"}
-                    </button>
-                  </div>
+                  <button className="btn btnPrimary" onClick={openEditPlanModal}>
+                    Edit plan
+                  </button>
                 </div>
                 {strategyErr ? <div className="small" style={{ marginTop: 8, color: "#a1351d" }}>{strategyErr}</div> : null}
+                {planSavedNudge && (
+                  <div className="planSavedNudge">
+                    <span>Plan saved.</span>
+                    <button className="btn btnPrimary" style={{ padding: "4px 12px", fontSize: 12 }}
+                      onClick={() => { setPlanSavedNudge(false); switchTab("ideas"); void runUserRecommendationFactory(); }}>
+                      Generate ideas →
+                    </button>
+                    <button className="planSavedNudgeDismiss" onClick={() => setPlanSavedNudge(false)} title="Dismiss">✕</button>
+                  </div>
+                )}
 
                 {/* ── Plain-language strategy plan (always shown, from live form state) ── */}
                 {(() => {
@@ -3479,125 +3513,6 @@ function PageContent() {
                   );
                 })()}
 
-                <hr className="thesisRule" style={{ margin: "16px 0 12px" }} />
-
-                {/* ── Edit parameters ── */}
-                <div className="ipsEditLabel">Adjust your strategy</div>
-                <div className="paramBlock">
-                  <div style={{ marginTop: 8 }}>
-                    <label className="small">Investment objective</label>
-                    <input className="input" value={ipsObjective} onChange={(e) => setIpsObjective(e.target.value)} placeholder="e.g. Long-term risk-adjusted equity growth" />
-                  </div>
-                  <div className="row" style={{ marginTop: 8, gap: 8, flexWrap: "wrap" }}>
-                    <div style={{ flex: 1, minWidth: 120 }}>
-                      <label className="small">Risk profile</label>
-                      <select className="input" value={ipsRiskProfile} onChange={(e) => setIpsRiskProfile(e.target.value)}>
-                        <option value="conservative">Conservative</option>
-                        <option value="moderate">Moderate</option>
-                        <option value="aggressive">Aggressive</option>
-                      </select>
-                    </div>
-                    <div style={{ width: 120 }}>
-                      <label className="small">Horizon (years)</label>
-                      <input
-                        className="input"
-                        type="number"
-                        min={1}
-                        max={40}
-                        value={ipsHorizonYears}
-                        onChange={(e) => setIpsHorizonYears(Math.max(1, Math.min(40, Number(e.target.value) || 1)))}
-                      />
-                    </div>
-                    <div style={{ flex: 1, minWidth: 120 }}>
-                      <label className="small">Liquidity need</label>
-                      <select className="input" value={ipsLiquidityNeed} onChange={(e) => setIpsLiquidityNeed(e.target.value)}>
-                        <option value="low">Low — mostly invested, rarely need cash</option>
-                        <option value="medium">Medium — may need cash occasionally</option>
-                        <option value="high">High — need accessible cash regularly</option>
-                      </select>
-                    </div>
-                    <div style={{ flex: 1, minWidth: 120 }}>
-                      <label className="small">Account type</label>
-                      <select className="input" value={ipsTaxProfile} onChange={(e) => setIpsTaxProfile(e.target.value)}>
-                        <option value="taxable">Taxable (brokerage)</option>
-                        <option value="tax_deferred">Tax-deferred (401k/IRA)</option>
-                        <option value="tax_exempt">Tax-exempt (Roth)</option>
-                      </select>
-                    </div>
-                  </div>
-                  <div className="row" style={{ marginTop: 8, gap: 8, flexWrap: "wrap" }}>
-                    <div style={{ flex: 1, minWidth: 140 }}>
-                      <label className="small">Max per stock (%)</label>
-                      <input
-                        className="input"
-                        type="number"
-                        min={2}
-                        max={25}
-                        step={1}
-                        value={Math.round(ipsMaxPosition * 100)}
-                        onChange={(e) => setIpsMaxPosition(Math.max(0.02, Math.min(0.25, (Number(e.target.value) || 12) / 100)))}
-                      />
-                    </div>
-                    <div style={{ flex: 1, minWidth: 140 }}>
-                      <label className="small">Max per sector (%)</label>
-                      <input
-                        className="input"
-                        type="number"
-                        min={10}
-                        max={60}
-                        step={5}
-                        value={Math.round(ipsMaxSectorWeight * 100)}
-                        onChange={(e) => setIpsMaxSectorWeight(Math.max(0.1, Math.min(0.6, (Number(e.target.value) || 30) / 100)))}
-                      />
-                    </div>
-                    <div style={{ flex: 1, minWidth: 140 }}>
-                      <label className="small">Min. holdings (stocks)</label>
-                      <input
-                        className="input"
-                        type="number"
-                        min={5}
-                        max={60}
-                        value={ipsMinHoldings}
-                        onChange={(e) => setIpsMinHoldings(Math.max(5, Math.min(60, Number(e.target.value) || 10)))}
-                      />
-                    </div>
-                    <div style={{ flex: 1, minWidth: 140 }}>
-                      <label className="small">Monthly turnover cap (%)</label>
-                      <input
-                        className="input"
-                        type="number"
-                        min={5}
-                        max={60}
-                        step={5}
-                        value={Math.round(ipsMaxTurnoverMonthly * 100)}
-                        onChange={(e) => setIpsMaxTurnoverMonthly(Math.max(0.05, Math.min(0.6, (Number(e.target.value) || 20) / 100)))}
-                      />
-                    </div>
-                    <div style={{ flex: 1, minWidth: 140 }}>
-                      <label className="small">Cash reserve (%)</label>
-                      <input
-                        className="input"
-                        type="number"
-                        min={0}
-                        max={20}
-                        step={1}
-                        value={Math.round(ipsTargetCashBuffer * 100)}
-                        onChange={(e) => setIpsTargetCashBuffer(Math.max(0, Math.min(0.2, (Number(e.target.value) || 4) / 100)))}
-                      />
-                    </div>
-                    <div style={{ flex: 1, minWidth: 140 }}>
-                      <label className="small">Evidence sources required</label>
-                      <input
-                        className="input"
-                        type="number"
-                        min={1}
-                        max={6}
-                        value={ipsEvidenceMinSources}
-                        onChange={(e) => setIpsEvidenceMinSources(Math.max(1, Math.min(6, Number(e.target.value) || 2)))}
-                      />
-                    </div>
-                  </div>
-                </div>
               </section>
             </>
           ) : null}
@@ -3607,9 +3522,14 @@ function PageContent() {
               <section className="card">
                 <div className="rowBetween">
                   <h3 className="sectionTitleMain panelTitle">Top picks for your plan</h3>
-                  <button className="btn" onClick={() => refreshUserRecommendations(workspaceRegion)} disabled={uRecLoading || strategyRunBusy}>
-                    {uRecLoading ? "Refreshing..." : "Refresh ideas"}
-                  </button>
+                  <div className="row" style={{ gap: 8 }}>
+                    <button className="btn" onClick={() => refreshUserRecommendations(workspaceRegion)} disabled={uRecLoading || strategyRunBusy}>
+                      {uRecLoading ? "Refreshing..." : "Refresh"}
+                    </button>
+                    <button className="btn btnPrimary" onClick={runUserRecommendationFactory} disabled={strategyRunBusy || uRecLoading}>
+                      {strategyRunBusy ? "Generating..." : "Generate ideas"}
+                    </button>
+                  </div>
                 </div>
                 {uRecErr ? <div className="small" style={{ marginTop: 8, color: "#a1351d" }}>{uRecErr}</div> : null}
                 <div className="actionGrid" style={{ marginTop: 12 }}>
@@ -3778,6 +3698,123 @@ function PageContent() {
           ) : null}
         </main>
       </div>
+
+      {/* Edit plan modal */}
+      {showEditPlanModal && (
+        <div
+          className="modalBackdrop"
+          onClick={cancelEditPlanModal}
+        >
+          <div
+            className="modalCard"
+            onClick={(e) => e.stopPropagation()}
+            onKeyDown={(e) => { if (e.key === "Escape") cancelEditPlanModal(); }}
+          >
+            <div className="rowBetween" style={{ marginBottom: 16 }}>
+              <h3 className="sectionTitleMain" style={{ margin: 0 }}>Edit your investment plan</h3>
+              <button className="btn" onClick={cancelEditPlanModal}>Cancel</button>
+            </div>
+
+            <div className="paramBlock">
+              <div>
+                <label className="small">Investment objective</label>
+                <input className="input" value={ipsObjective} onChange={(e) => setIpsObjective(e.target.value)} placeholder="e.g. Long-term risk-adjusted equity growth" />
+              </div>
+              <div className="row" style={{ marginTop: 10, gap: 8, flexWrap: "wrap" }}>
+                <div style={{ flex: 1, minWidth: 130 }}>
+                  <label className="small">Risk profile</label>
+                  <select className="input" value={ipsRiskProfile} onChange={(e) => setIpsRiskProfile(e.target.value)}>
+                    <option value="conservative">Conservative</option>
+                    <option value="moderate">Moderate</option>
+                    <option value="aggressive">Aggressive</option>
+                  </select>
+                </div>
+                <div style={{ width: 120 }}>
+                  <label className="small">Horizon (years)</label>
+                  <input className="input" type="number" min={1} max={40}
+                    value={ipsHorizonYears}
+                    onChange={(e) => setIpsHorizonYears(Math.max(1, Math.min(40, Number(e.target.value) || 1)))} />
+                </div>
+                <div style={{ flex: 1, minWidth: 130 }}>
+                  <label className="small">Liquidity need</label>
+                  <select className="input" value={ipsLiquidityNeed} onChange={(e) => setIpsLiquidityNeed(e.target.value)}>
+                    <option value="low">Low — rarely need cash</option>
+                    <option value="medium">Medium — occasionally</option>
+                    <option value="high">High — regularly</option>
+                  </select>
+                </div>
+                <div style={{ flex: 1, minWidth: 130 }}>
+                  <label className="small">Account type</label>
+                  <select className="input" value={ipsTaxProfile} onChange={(e) => setIpsTaxProfile(e.target.value)}>
+                    <option value="taxable">Taxable (brokerage)</option>
+                    <option value="tax_deferred">Tax-deferred (401k/IRA)</option>
+                    <option value="tax_exempt">Tax-exempt (Roth)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="ipsEditLabel" style={{ marginTop: 14 }}>Portfolio constraints</div>
+              <div className="row" style={{ marginTop: 6, gap: 8, flexWrap: "wrap" }}>
+                <div style={{ flex: 1, minWidth: 130 }}>
+                  <label className="small">Max per stock (%)</label>
+                  <input className="input" type="number" min={2} max={25} step={1}
+                    value={Math.round(ipsMaxPosition * 100)}
+                    onChange={(e) => setIpsMaxPosition(Math.max(0.02, Math.min(0.25, (Number(e.target.value) || 12) / 100)))} />
+                </div>
+                <div style={{ flex: 1, minWidth: 130 }}>
+                  <label className="small">Max per sector (%)</label>
+                  <input className="input" type="number" min={10} max={60} step={5}
+                    value={Math.round(ipsMaxSectorWeight * 100)}
+                    onChange={(e) => setIpsMaxSectorWeight(Math.max(0.1, Math.min(0.6, (Number(e.target.value) || 30) / 100)))} />
+                </div>
+                <div style={{ flex: 1, minWidth: 130 }}>
+                  <label className="small">Min. holdings (stocks)</label>
+                  <input className="input" type="number" min={5} max={60}
+                    value={ipsMinHoldings}
+                    onChange={(e) => setIpsMinHoldings(Math.max(5, Math.min(60, Number(e.target.value) || 10)))} />
+                </div>
+                <div style={{ flex: 1, minWidth: 130 }}>
+                  <label className="small">Monthly turnover cap (%)</label>
+                  <input className="input" type="number" min={5} max={60} step={5}
+                    value={Math.round(ipsMaxTurnoverMonthly * 100)}
+                    onChange={(e) => setIpsMaxTurnoverMonthly(Math.max(0.05, Math.min(0.6, (Number(e.target.value) || 20) / 100)))} />
+                </div>
+                <div style={{ flex: 1, minWidth: 130 }}>
+                  <label className="small">Cash reserve (%)</label>
+                  <input className="input" type="number" min={0} max={20} step={1}
+                    value={Math.round(ipsTargetCashBuffer * 100)}
+                    onChange={(e) => setIpsTargetCashBuffer(Math.max(0, Math.min(0.2, (Number(e.target.value) || 4) / 100)))} />
+                </div>
+                <div style={{ flex: 1, minWidth: 130 }}>
+                  <label className="small">Evidence sources required</label>
+                  <input className="input" type="number" min={1} max={6}
+                    value={ipsEvidenceMinSources}
+                    onChange={(e) => setIpsEvidenceMinSources(Math.max(1, Math.min(6, Number(e.target.value) || 2)))} />
+                </div>
+              </div>
+            </div>
+
+            {strategyErr ? <div className="small" style={{ marginTop: 10, color: "#a1351d" }}>{strategyErr}</div> : null}
+
+            <div className="row" style={{ marginTop: 20, gap: 8, justifyContent: "flex-end" }}>
+              <button className="btn" onClick={cancelEditPlanModal} disabled={strategySaving}>Cancel</button>
+              <button
+                className="btn btnPrimary"
+                disabled={strategySaving}
+                onClick={async () => {
+                  const ok = await saveUserStrategy();
+                  if (ok) {
+                    setShowEditPlanModal(false);
+                    setPlanSavedNudge(true);
+                  }
+                }}
+              >
+                {strategySaving ? "Saving..." : "Save plan"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Research drawer */}
       {openSymbol ? (
