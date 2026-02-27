@@ -3319,7 +3319,7 @@ export default function Page() {
             <>
               <section className="card">
                 <div className="rowBetween">
-                  <h3 className="sectionTitleMain panelTitle">Set your goals</h3>
+                  <h3 className="sectionTitleMain panelTitle">Investment Strategy</h3>
                   <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
                     <button className="btn" onClick={() => refreshUserStrategy(workspaceRegion)} disabled={strategySaving || strategyRunBusy}>
                       Refresh
@@ -3333,13 +3333,144 @@ export default function Page() {
                   </div>
                 </div>
                 {strategyErr ? <div className="small" style={{ marginTop: 8, color: "#a1351d" }}>{strategyErr}</div> : null}
+
+                {/* ── Plain-language strategy plan (always shown, from live form state) ── */}
+                {(() => {
+                  // Derive objective tags from saved strategy or infer from objective text
+                  const savedTags: string[] = (() => {
+                    try {
+                      const prefs = (strategy?.ips_json as any)?.research_preferences;
+                      return Array.isArray(prefs?.objective_tags) ? prefs.objective_tags : [];
+                    } catch { return []; }
+                  })();
+                  const inferTags = (txt: string): string[] => {
+                    const t = txt.toLowerCase();
+                    const tags: string[] = [];
+                    if (/income|dividend|yield/.test(t)) tags.push("income");
+                    if (/growth|compound|outperform/.test(t)) tags.push("growth");
+                    if (/value|undervalued|margin of safety/.test(t)) tags.push("value");
+                    if (/quality|moat|durable/.test(t)) tags.push("quality");
+                    if (/momentum|trend|breakout/.test(t)) tags.push("momentum");
+                    if (/preserve|capital preservation|stability/.test(t)) tags.push("defensive");
+                    return tags.length ? tags.slice(0, 4) : ["balanced"];
+                  };
+                  const objectiveTags = savedTags.length ? savedTags : inferTags(ipsObjective);
+
+                  const riskDesc =
+                    ipsRiskProfile === "conservative"
+                      ? `Prioritises capital preservation. The system adds extra weight to risk analysis (+12%) and quality (+6%), and reduces emphasis on short-term upside potential (-10%). Prefers stable, profitable businesses.`
+                      : ipsRiskProfile === "aggressive"
+                      ? `Growth-oriented, accepting higher volatility for higher returns. System boosts upside potential weighting (+12%) and event catalysts (+6%), with less penalty for risk (-8%). Targets high-growth opportunities.`
+                      : `Balanced between growth and capital preservation. Scoring is spread evenly across upside potential, quality, risk management, and value — no single factor dominates.`;
+
+                  const tagEffect: Record<string, string> = {
+                    growth: "upside potential ↑ +12%, event catalysts ↑ +6%",
+                    value: "upside potential ↑ +10% (rewards buying cheap)",
+                    income: "risk analysis ↑ +12% (stability matters for income)",
+                    quality: "quality metrics ↑ +12%",
+                    momentum: "event catalysts ↑ +16%, research freshness ↑ +8%",
+                    defensive: "risk analysis ↑ +14%, upside reduced -10%",
+                    balanced: "no tilt — equal weight across all factors",
+                  };
+
+                  return (
+                    <div className="ipsStrategyBlock">
+                      {/* Objective statement */}
+                      <div className="ipsObjectiveText">"{ipsObjective}"</div>
+
+                      {/* At-a-glance pills */}
+                      <div className="ipsGlanceRow">
+                        <span className="ipsPill">
+                          <span className="ipsPillLabel">Risk</span>
+                          <span className="ipsPillVal" style={{ textTransform: "capitalize" }}>{ipsRiskProfile}</span>
+                        </span>
+                        <span className="ipsPill">
+                          <span className="ipsPillLabel">Horizon</span>
+                          <span className="ipsPillVal">{ipsHorizonYears} {ipsHorizonYears === 1 ? "year" : "years"}</span>
+                        </span>
+                        <span className="ipsPill">
+                          <span className="ipsPillLabel">Liquidity</span>
+                          <span className="ipsPillVal" style={{ textTransform: "capitalize" }}>{ipsLiquidityNeed}</span>
+                        </span>
+                        <span className="ipsPill">
+                          <span className="ipsPillLabel">Tax account</span>
+                          <span className="ipsPillVal" style={{ textTransform: "capitalize" }}>{ipsTaxProfile}</span>
+                        </span>
+                      </div>
+
+                      {/* Style tags */}
+                      <div className="row" style={{ gap: 6, marginBottom: 12, flexWrap: "wrap", alignItems: "center" }}>
+                        <span className="small" style={{ color: "#4a6a85", fontWeight: 600 }}>Strategy style:</span>
+                        {objectiveTags.map((tag) => (
+                          <span key={tag} className="pillStatus" style={{ textTransform: "capitalize" }}>{tag}</span>
+                        ))}
+                      </div>
+
+                      {/* Rule table — all parameters used by the system */}
+                      <div className="ipsRuleTable">
+                        <div className="ipsRuleRow">
+                          <span className="ipsRuleMetric">Max per stock</span>
+                          <span className="ipsRuleVal">{fmtPct(ipsMaxPosition, 0)}</span>
+                          <span className="ipsRuleExplain">No single stock can exceed {fmtPct(ipsMaxPosition, 0)} of your portfolio — limits damage if one name collapses.</span>
+                        </div>
+                        <div className="ipsRuleRow">
+                          <span className="ipsRuleMetric">Max per sector</span>
+                          <span className="ipsRuleVal">{fmtPct(ipsMaxSectorWeight, 0)}</span>
+                          <span className="ipsRuleExplain">Any one industry (e.g. tech, healthcare) stays below {fmtPct(ipsMaxSectorWeight, 0)} so a single sector downturn can't dominate losses.</span>
+                        </div>
+                        <div className="ipsRuleRow">
+                          <span className="ipsRuleMetric">Min. holdings</span>
+                          <span className="ipsRuleVal">{ipsMinHoldings} stocks</span>
+                          <span className="ipsRuleExplain">The system always recommends at least {ipsMinHoldings} different stocks — enough diversification to smooth out individual mistakes.</span>
+                        </div>
+                        <div className="ipsRuleRow">
+                          <span className="ipsRuleMetric">Monthly turnover</span>
+                          <span className="ipsRuleVal">≤{fmtPct(ipsMaxTurnoverMonthly, 0)}</span>
+                          <span className="ipsRuleExplain">At most {fmtPct(ipsMaxTurnoverMonthly, 0)} of positions can be replaced each month — keeps transaction costs low and avoids chasing short-term noise.</span>
+                        </div>
+                        <div className="ipsRuleRow">
+                          <span className="ipsRuleMetric">Cash reserve</span>
+                          <span className="ipsRuleVal">{fmtPct(ipsTargetCashBuffer, 0)}</span>
+                          <span className="ipsRuleExplain">Keeps {fmtPct(ipsTargetCashBuffer, 0)} in cash — dry powder for new opportunities and rebalancing without being forced to sell at bad prices.</span>
+                        </div>
+                        <div className="ipsRuleRow">
+                          <span className="ipsRuleMetric">Evidence threshold</span>
+                          <span className="ipsRuleVal">{ipsEvidenceMinSources}+ sources</span>
+                          <span className="ipsRuleExplain">A stock needs at least {ipsEvidenceMinSources} independent research sources confirming the thesis before the system recommends it.</span>
+                        </div>
+                      </div>
+
+                      {/* Scoring overlay description */}
+                      <div className="ipsScoreNote">
+                        <span className="ipsScoreNoteLabel">Risk profile effect on scoring —</span>{" "}
+                        {riskDesc}
+                      </div>
+                      {objectiveTags.filter((t) => t !== "balanced").length > 0 && (
+                        <div className="ipsScoreNote" style={{ marginTop: 6 }}>
+                          <span className="ipsScoreNoteLabel">Style tilt effects —</span>{" "}
+                          {objectiveTags.filter((t) => tagEffect[t]).map((t) => (
+                            <span key={t} style={{ marginRight: 12 }}>
+                              <span style={{ textTransform: "capitalize", fontWeight: 600 }}>{t}:</span>{" "}
+                              {tagEffect[t]}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
+
+                <hr className="thesisRule" style={{ margin: "16px 0 12px" }} />
+
+                {/* ── Edit parameters ── */}
+                <div className="ipsEditLabel">Adjust your strategy</div>
                 <div className="paramBlock">
                   <div style={{ marginTop: 8 }}>
-                    <label className="small">Goal</label>
-                    <input className="input" value={ipsObjective} onChange={(e) => setIpsObjective(e.target.value)} />
+                    <label className="small">Investment objective</label>
+                    <input className="input" value={ipsObjective} onChange={(e) => setIpsObjective(e.target.value)} placeholder="e.g. Long-term risk-adjusted equity growth" />
                   </div>
-                  <div className="row" style={{ marginTop: 8, gap: 8 }}>
-                    <div style={{ flex: 1 }}>
+                  <div className="row" style={{ marginTop: 8, gap: 8, flexWrap: "wrap" }}>
+                    <div style={{ flex: 1, minWidth: 120 }}>
                       <label className="small">Risk profile</label>
                       <select className="input" value={ipsRiskProfile} onChange={(e) => setIpsRiskProfile(e.target.value)}>
                         <option value="conservative">Conservative</option>
@@ -3347,7 +3478,7 @@ export default function Page() {
                         <option value="aggressive">Aggressive</option>
                       </select>
                     </div>
-                    <div style={{ width: 140 }}>
+                    <div style={{ width: 120 }}>
                       <label className="small">Horizon (years)</label>
                       <input
                         className="input"
@@ -3356,6 +3487,94 @@ export default function Page() {
                         max={40}
                         value={ipsHorizonYears}
                         onChange={(e) => setIpsHorizonYears(Math.max(1, Math.min(40, Number(e.target.value) || 1)))}
+                      />
+                    </div>
+                    <div style={{ flex: 1, minWidth: 120 }}>
+                      <label className="small">Liquidity need</label>
+                      <select className="input" value={ipsLiquidityNeed} onChange={(e) => setIpsLiquidityNeed(e.target.value)}>
+                        <option value="low">Low — mostly invested, rarely need cash</option>
+                        <option value="medium">Medium — may need cash occasionally</option>
+                        <option value="high">High — need accessible cash regularly</option>
+                      </select>
+                    </div>
+                    <div style={{ flex: 1, minWidth: 120 }}>
+                      <label className="small">Account type</label>
+                      <select className="input" value={ipsTaxProfile} onChange={(e) => setIpsTaxProfile(e.target.value)}>
+                        <option value="taxable">Taxable (brokerage)</option>
+                        <option value="tax_deferred">Tax-deferred (401k/IRA)</option>
+                        <option value="tax_exempt">Tax-exempt (Roth)</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div className="row" style={{ marginTop: 8, gap: 8, flexWrap: "wrap" }}>
+                    <div style={{ flex: 1, minWidth: 140 }}>
+                      <label className="small">Max per stock (%)</label>
+                      <input
+                        className="input"
+                        type="number"
+                        min={2}
+                        max={25}
+                        step={1}
+                        value={Math.round(ipsMaxPosition * 100)}
+                        onChange={(e) => setIpsMaxPosition(Math.max(0.02, Math.min(0.25, (Number(e.target.value) || 12) / 100)))}
+                      />
+                    </div>
+                    <div style={{ flex: 1, minWidth: 140 }}>
+                      <label className="small">Max per sector (%)</label>
+                      <input
+                        className="input"
+                        type="number"
+                        min={10}
+                        max={60}
+                        step={5}
+                        value={Math.round(ipsMaxSectorWeight * 100)}
+                        onChange={(e) => setIpsMaxSectorWeight(Math.max(0.1, Math.min(0.6, (Number(e.target.value) || 30) / 100)))}
+                      />
+                    </div>
+                    <div style={{ flex: 1, minWidth: 140 }}>
+                      <label className="small">Min. holdings (stocks)</label>
+                      <input
+                        className="input"
+                        type="number"
+                        min={5}
+                        max={60}
+                        value={ipsMinHoldings}
+                        onChange={(e) => setIpsMinHoldings(Math.max(5, Math.min(60, Number(e.target.value) || 10)))}
+                      />
+                    </div>
+                    <div style={{ flex: 1, minWidth: 140 }}>
+                      <label className="small">Monthly turnover cap (%)</label>
+                      <input
+                        className="input"
+                        type="number"
+                        min={5}
+                        max={60}
+                        step={5}
+                        value={Math.round(ipsMaxTurnoverMonthly * 100)}
+                        onChange={(e) => setIpsMaxTurnoverMonthly(Math.max(0.05, Math.min(0.6, (Number(e.target.value) || 20) / 100)))}
+                      />
+                    </div>
+                    <div style={{ flex: 1, minWidth: 140 }}>
+                      <label className="small">Cash reserve (%)</label>
+                      <input
+                        className="input"
+                        type="number"
+                        min={0}
+                        max={20}
+                        step={1}
+                        value={Math.round(ipsTargetCashBuffer * 100)}
+                        onChange={(e) => setIpsTargetCashBuffer(Math.max(0, Math.min(0.2, (Number(e.target.value) || 4) / 100)))}
+                      />
+                    </div>
+                    <div style={{ flex: 1, minWidth: 140 }}>
+                      <label className="small">Evidence sources required</label>
+                      <input
+                        className="input"
+                        type="number"
+                        min={1}
+                        max={6}
+                        value={ipsEvidenceMinSources}
+                        onChange={(e) => setIpsEvidenceMinSources(Math.max(1, Math.min(6, Number(e.target.value) || 2)))}
                       />
                     </div>
                   </div>
