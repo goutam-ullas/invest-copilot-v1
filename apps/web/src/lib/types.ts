@@ -497,6 +497,12 @@ export type PortfolioChatResponse = {
   metric_focus: string;
   explanation: string;
   data_note: string;
+  actions?: {
+    window?: string;
+    benchmarks?: string[];
+    focus?: "allocation" | "gainers" | "losers" | "risk";
+    chart_metric?: "return" | "nav";
+  };
 };
 
 export type BrokerConnection = {

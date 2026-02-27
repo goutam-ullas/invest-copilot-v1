@@ -3001,6 +3001,19 @@ select.input,
   background: linear-gradient(90deg, rgba(10, 132, 255, 0.7), rgba(10, 132, 255, 0.95));
 }
 
+.pfChartMetricToggle {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  margin-right: 4px;
+}
+
+.btnActive {
+  background: rgba(255, 255, 255, 0.12) !important;
+  border-color: rgba(200, 220, 255, 0.35) !important;
+  color: #ffffff !important;
+}
+
 @media (max-width: 980px) {
   .pfMetricsStrip {
     grid-template-columns: repeat(3, minmax(0, 1fr));

@@ -482,30 +482,42 @@ def portfolio_chat_response(
 
     context = (
         f"Portfolio: {n_holdings} holdings ({symbols_preview}). "
-        f"Performance window: {window}. Region: {reg}."
+        f"Current view: {window} window. Region: {reg}. "
+        f"Available benchmarks: SPY, QQQ, IWM, GLD, AGG."
     )
 
     try:
         result = call_openai_json(
             system=(
                 "You are a portfolio analytics assistant. "
-                "Given a user's portfolio context and question, determine: "
-                "1) Which metric or chart they want to understand. "
-                "2) A plain-English explanation of that metric specific to their portfolio. "
-                "Be concise (2-3 sentences). Explain what the metric means and why it matters. "
-                "Do not give investment advice — only explain the metric."
+                "Given a user's portfolio context and question: "
+                "1) Identify which metric or chart they want to understand. "
+                "2) Give a concise plain-English explanation (2-3 sentences). "
+                "3) If the question implies a view change (time period, benchmark comparison, "
+                "holdings filter, or chart metric), include the relevant action fields. "
+                "Only set action fields when clearly implied by the question. "
+                "Do not give investment advice — only explain metrics and update the view."
             ),
             user=(
                 f"Portfolio context: {context}\n"
                 f"User question: {query}\n"
-                "Respond with the metric_focus (one of: sharpe_ratio, max_drawdown, volatility, "
-                "beta, alpha, total_return, annualized_return, allocation, gainers, losers, "
-                "sortino_ratio, mwr, twr, general), and a plain-English explanation."
+                "Respond with:\n"
+                "- metric_focus (one of: sharpe_ratio, max_drawdown, volatility, beta, alpha, "
+                "total_return, annualized_return, allocation, gainers, losers, sortino_ratio, mwr, twr, general)\n"
+                "- explanation (2-3 sentences plain English)\n"
+                "- data_note (optional)\n"
+                "- actions (optional object with view-update commands)"
             ),
             schema_hint={
                 "metric_focus": "string (one of the metrics listed)",
                 "explanation": "string (2-3 sentences plain English)",
                 "data_note": "string (optional: what data is needed to answer fully)",
+                "actions": {
+                    "window": "optional string — one of: month, year, 3y, 5y, all — only when user asks for a time period change",
+                    "benchmarks": "optional list of strings — from: SPY, QQQ, IWM, GLD, AGG — only when user asks to compare to an index",
+                    "focus": "optional string — one of: allocation, gainers, losers, risk — only when user asks to filter or sort holdings",
+                    "chart_metric": "optional string — 'return' (cumulative % TWR-based) or 'nav' (portfolio value in $) — only when user asks to change what the chart shows",
+                },
             },
         )
         return {
@@ -513,6 +525,7 @@ def portfolio_chat_response(
             "metric_focus": result.get("metric_focus", "general"),
             "explanation": result.get("explanation", ""),
             "data_note": result.get("data_note", ""),
+            "actions": result.get("actions") or {},
         }
     except (LLMError, Exception) as e:
         logger.warning("Portfolio chat LLM failed: %s", e)
@@ -524,4 +537,5 @@ def portfolio_chat_response(
                 "Try asking about your Sharpe ratio, max drawdown, returns, or top holdings."
             ),
             "data_note": "",
+            "actions": {},
         }
