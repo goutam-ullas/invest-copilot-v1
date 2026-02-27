@@ -61,6 +61,7 @@ from ..engines.analyst import (
     get_analyst_config_db,
     set_analyst_config_db,
 )
+from ..integrations.openai_llm import call_openai_json, LLMError
 from ..engines.analyst_deep_dive import (
     run_analyst_deep_dive,
     get_latest_deep_insight,
@@ -4542,6 +4543,131 @@ def analyst_research(
     shaped["deep_dive"] = serialize_row(deep) if deep else None
     shaped["disclosure"] = DISCLOSURE_TEXT
     return shaped
+
+
+# ── Single-stock price history ────────────────────────────────────────────────
+
+@router.get("/stock/price-history", dependencies=[Depends(require_api_key)])
+def stock_price_history(
+    symbol: str,
+    window: str = "year",
+    region: str | None = None,
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    reg = (region or "us").strip().lower()
+    lookback = {"month": 35, "year": 380, "3y": 1100, "5y": 1850, "all": 5000}.get(window, 380)
+    rows = market_data.fetch_daily_history(symbol, lookback_days=lookback, region=reg)
+    spy_rows = market_data.fetch_daily_history("SPY", lookback_days=lookback, region="us")
+
+    if not rows:
+        return {
+            "ok": True, "symbol": symbol, "window": window,
+            "dates": [], "price_series": [], "return_series": [], "spy_return_series": [],
+            "current_price": None, "price_change_1d_pct": None, "total_return_pct": None,
+        }
+
+    spy_map = {r["ts"][:10]: r["close"] for r in spy_rows}
+    dates, prices, returns_, spy_returns = [], [], [], []
+    base_price = rows[0]["close"]
+    spy_base: float | None = None
+
+    for r in rows:
+        d = str(r["ts"])[:10]
+        p = float(r["close"])
+        spy_p = spy_map.get(d)
+        if spy_base is None and spy_p is not None:
+            spy_base = float(spy_p)
+        dates.append(d)
+        prices.append(round(p, 4))
+        returns_.append(round((p / base_price - 1) * 100, 3))
+        if spy_p is not None and spy_base is not None:
+            spy_returns.append(round((float(spy_p) / spy_base - 1) * 100, 3))
+        else:
+            spy_returns.append(None)
+
+    price_change_1d = (
+        round((rows[-1]["close"] / rows[-2]["close"] - 1) * 100, 3) if len(rows) >= 2 else None
+    )
+    total_return = round((rows[-1]["close"] / rows[0]["close"] - 1) * 100, 2) if rows else None
+
+    return {
+        "ok": True, "symbol": symbol, "window": window,
+        "dates": dates, "price_series": prices,
+        "return_series": returns_, "spy_return_series": spy_returns,
+        "current_price": round(float(rows[-1]["close"]), 2) if rows else None,
+        "price_change_1d_pct": price_change_1d,
+        "total_return_pct": total_return,
+    }
+
+
+# ── Single-stock chat ─────────────────────────────────────────────────────────
+
+class StockChatReq(BaseModel):
+    symbol: str
+    query: str
+    window: str = "year"
+    region: str | None = None
+
+
+@router.post("/stock/chat", dependencies=[Depends(require_api_key)])
+def stock_chat_endpoint(req: StockChatReq, user_id: str = Depends(get_authenticated_user_id)):
+    reg = (req.region or "us").strip().lower()
+    row = get_analyst_research(symbol=req.symbol, region=reg, user_id=user_id)
+    base: dict = {}
+    if row:
+        shaped = _shape_research_dual_channel(serialize_row(row))
+        base = shaped.get("research") or {}
+    checklist = base.get("checklist_json") or {}
+    view = base.get("view") or base.get("analyst_view") or "unknown"
+    conviction = base.get("conviction")
+    thesis = str(base.get("thesis") or "")[:300]
+    risks = str(base.get("risks") or "")[:200]
+    price_snap = base.get("price_snapshot") or {}
+    price = price_snap.get("price")
+    target = base.get("target_range") or {}
+    upside = base.get("upside_pct")
+
+    context = (
+        f"Stock: {req.symbol}. Analyst view: {view}. Conviction: {conviction}/100. "
+        f"Current price: {price}. "
+        f"Target range: {target.get('target_low')}–{target.get('target_high')}. "
+        f"Upside: {upside}%. "
+        f"Thesis: {thesis or 'N/A'}. "
+        f"Key risks: {risks or 'N/A'}. "
+        f"Chart window: {req.window}."
+    )
+
+    try:
+        result = call_openai_json(
+            system=(
+                "You are a stock analysis assistant. Answer questions about this specific stock "
+                "based on the research context provided. Be concise (2-3 sentences). "
+                "If the question implies a time window change for the chart, include it in actions. "
+                "Do not give investment advice — explain data and analysis only."
+            ),
+            user=(
+                f"Stock context: {context}\n"
+                f"User question: {req.query}\n"
+                "Respond with explanation and optional actions."
+            ),
+            schema_hint={
+                "explanation": "string (2-3 sentences plain English)",
+                "actions": {
+                    "window": "optional string — one of: month, year, 3y, 5y, all — only if user asks to change the chart time period",
+                },
+            },
+        )
+        return {
+            "ok": True,
+            "explanation": result.get("explanation", ""),
+            "actions": result.get("actions") or {},
+        }
+    except (LLMError, Exception) as e:
+        return {
+            "ok": True,
+            "explanation": "I couldn't generate a response right now. Try asking about the analyst thesis, risks, or valuation.",
+            "actions": {},
+        }
 
 
 @router.post("/analyst-agent/session")

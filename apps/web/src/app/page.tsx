@@ -44,6 +44,8 @@ import {
   portfolioAddLot,
   portfolioDeleteLot,
   portfolioChat,
+  stockPriceHistory,
+  stockChat,
   watchlistGet,
   watchlistAdd,
   watchlistRemove,
@@ -786,6 +788,17 @@ function PageContent() {
   const [selectedBenchmarks, setSelectedBenchmarks] = useState<string[]>(["SPY"]);
   const [portfolioChatFocus, setPortfolioChatFocus] = useState<string>("general");
   const [portfolioChartMetric, setPortfolioChartMetric] = useState<"return" | "nav">("return");
+
+  // Stock detail panel
+  const [stockPanelSymbol, setStockPanelSymbol] = useState<string | null>(null);
+  const [stockPanelResearch, setStockPanelResearch] = useState<any | null>(null);
+  const [stockPanelResearchLoading, setStockPanelResearchLoading] = useState(false);
+  const [stockPanelWindow, setStockPanelWindow] = useState<string>("year");
+  const [stockPanelPriceHistory, setStockPanelPriceHistory] = useState<import("@/lib/types").StockPriceHistoryResponse | null>(null);
+  const [stockPanelPriceLoading, setStockPanelPriceLoading] = useState(false);
+  const [stockPanelChatLog, setStockPanelChatLog] = useState<{ role: "user" | "assistant"; text: string }[]>([]);
+  const [stockPanelChatInput, setStockPanelChatInput] = useState("");
+  const [stockPanelChatBusy, setStockPanelChatBusy] = useState(false);
 
   // Tabs
   const [workspaceRegion, setWorkspaceRegion] = useState("us");
@@ -1778,6 +1791,54 @@ function PageContent() {
       setResearchErr(e?.message || "Failed to load research");
     } finally {
       setResearchLoading(false);
+    }
+  }
+
+  async function openStockPanel(symbol: string) {
+    setStockPanelSymbol(symbol);
+    setOpenSymbol(null);
+    setStockPanelResearch(null);
+    setStockPanelResearchLoading(true);
+    setStockPanelPriceHistory(null);
+    setStockPanelChatLog([]);
+    setStockPanelWindow("year");
+    const [researchResp, priceResp] = await Promise.allSettled([
+      analystResearch(symbol, workspaceRegion),
+      stockPriceHistory(symbol, "year", workspaceRegion),
+    ]);
+    setStockPanelResearchLoading(false);
+    if (researchResp.status === "fulfilled") setStockPanelResearch(researchResp.value);
+    if (priceResp.status === "fulfilled") setStockPanelPriceHistory(priceResp.value);
+  }
+
+  async function fetchStockPanelWindow(win: string) {
+    if (!stockPanelSymbol) return;
+    setStockPanelWindow(win);
+    setStockPanelPriceLoading(true);
+    try {
+      const data = await stockPriceHistory(stockPanelSymbol, win, workspaceRegion);
+      setStockPanelPriceHistory(data);
+    } finally {
+      setStockPanelPriceLoading(false);
+    }
+  }
+
+  async function submitStockChat() {
+    const q = stockPanelChatInput.trim();
+    if (!q || !stockPanelSymbol || stockPanelChatBusy) return;
+    setStockPanelChatBusy(true);
+    setStockPanelChatLog((prev) => [...prev, { role: "user", text: q }]);
+    setStockPanelChatInput("");
+    try {
+      const resp = await stockChat(stockPanelSymbol, q, stockPanelWindow, workspaceRegion);
+      if (resp?.ok) {
+        if (resp.actions?.window && resp.actions.window !== stockPanelWindow) {
+          void fetchStockPanelWindow(resp.actions.window);
+        }
+        setStockPanelChatLog((prev) => [...prev, { role: "assistant", text: resp.explanation }]);
+      }
+    } finally {
+      setStockPanelChatBusy(false);
     }
   }
 
@@ -3252,7 +3313,11 @@ function PageContent() {
                           const weight = portfolioValue > 0 ? Number(row.currentValue || 0) / portfolioValue : 0;
                           const barPct = Math.max(2, Math.min(100, Math.round(weight * 100)));
                           return (
-                            <tr key={`ptrow-${row.symbol}`}>
+                            <tr key={`ptrow-${row.symbol}`}
+                              onDoubleClick={() => openStockPanel(row.symbol)}
+                              style={{ cursor: "pointer" }}
+                              title="Double-click to open stock detail"
+                            >
                               <td style={{ fontFamily: "var(--sans)", fontWeight: 700, letterSpacing: "0.04em" }}>{row.symbol}</td>
                               <td>{fmtNum(row.qty, row.qty >= 100 ? 0 : 2)}</td>
                               <td>{row.hasCostBasis && row.avgCost > 0 ? `$${fmtMoney(row.avgCost, 2)}` : "—"}</td>
@@ -3583,7 +3648,10 @@ function PageContent() {
                     const evidence = Array.isArray(rec.evidence_refs_json) ? rec.evidence_refs_json : [];
                     const keyRisks = Array.isArray(rec.key_risks_json) ? rec.key_risks_json : [];
                     return (
-                      <article key={`idea-card-${rec.recommendation_id || rec.symbol}`} className="actionCard">
+                      <article key={`idea-card-${rec.recommendation_id || rec.symbol}`} className="actionCard"
+                        onDoubleClick={() => openStockPanel(sym)}
+                        title="Double-click to open stock detail"
+                      >
                         <div className="rowBetween">
                           <div className="ideaSymbol">
                             <span>{sym}</span>
@@ -3607,7 +3675,7 @@ function PageContent() {
                           <strong>Evidence:</strong> {evidence.length ? `${evidence.length} linked sources` : "No linked sources yet"}
                         </div>
                         <div className="row" style={{ marginTop: 8, gap: 8 }}>
-                          <button className="btn" onClick={() => openResearch(sym)}>Open research</button>
+                          <button className="btn" onClick={() => openStockPanel(sym)}>Open research</button>
                           <button className="btn btnPrimary" onClick={() => sendRecFeedback(rec, "agree")} title="Agree">👍</button>
                           <button className="btn" onClick={() => sendRecFeedback(rec, "disagree")} title="Disagree">👎</button>
                           <button
@@ -3705,7 +3773,11 @@ function PageContent() {
                       ? `${item.day_change_pct > 0 ? "+" : ""}${item.day_change_pct.toFixed(2)}%`
                       : "—";
                     return (
-                      <div key={item.watchlist_id} className="watchlistRow">
+                      <div key={item.watchlist_id} className="watchlistRow"
+                        onDoubleClick={() => openStockPanel(item.symbol)}
+                        style={{ cursor: "pointer" }}
+                        title="Double-click to open stock detail"
+                      >
                         <span style={{ fontWeight: 700, fontSize: 14 }}>{item.symbol}</span>
                         <span className="watchPrice">
                           {item.price != null ? `$${item.price.toFixed(2)}` : "—"}
@@ -3719,7 +3791,7 @@ function PageContent() {
                           ) : "—"}
                         </span>
                         <span className="row" style={{ gap: 6, justifyContent: "flex-end" }}>
-                          <button className="btn" onClick={() => openResearch(item.symbol)} style={{ fontSize: 11, padding: "3px 8px" }}>Research</button>
+                          <button className="btn" onClick={() => openStockPanel(item.symbol)} style={{ fontSize: 11, padding: "3px 8px" }}>Research</button>
                           <button
                             className="btn"
                             onClick={() => handleWatchToggle(item.symbol)}
@@ -4193,6 +4265,422 @@ function PageContent() {
           </div>
         </div>
       ) : null}
+
+      {/* ── Stock Detail Panel (wide modal) ── */}
+      {stockPanelSymbol && (
+        <div
+          className="stockPanelBackdrop"
+          onClick={() => setStockPanelSymbol(null)}
+        >
+          <div
+            className="stockPanel"
+            onClick={(e) => e.stopPropagation()}
+            onKeyDown={(e) => { if (e.key === "Escape") setStockPanelSymbol(null); }}
+            tabIndex={-1}
+          >
+            {(() => {
+              const bundle = stockPanelResearch || {};
+              const base = (bundle.research || bundle || {}) as Record<string, any>;
+              const narrative = (bundle.narrative || {}) as Record<string, any>;
+              const signals = (bundle.signals || {}) as Record<string, unknown>;
+              const checklist = (base?.checklist_json || {}) as Record<string, any>;
+              const priceSnapshot = (base?.price_snapshot || checklist?.price_snapshot || {}) as Record<string, any>;
+              const targetRange = (base?.target_range || checklist?.target_range || {}) as Record<string, any>;
+              const whyNow: string = base?.why_now || checklist?.why_now || "";
+              const consensus = checklist?.sell_side_consensus as Record<string, any> | undefined;
+              const consensusCompare = checklist?.consensus_comparison as Record<string, any> | undefined;
+              const scoreSet = extractScores(checklist);
+              const valuationInputs = (checklist?.valuation || {}) as Record<string, any>;
+              const valuationMethods: string[] = Array.isArray(targetRange?.methods) ? targetRange.methods : [];
+              const valuationReason: string | null = targetRange?.reason || null;
+              const upsidePct = base?.upside_pct ?? checklist?.upside_pct ?? null;
+              const finalBadge = recommendationBadge({
+                view: base?.view || base?.analyst_view,
+                upsidePct,
+                targetAvailable: targetRange?.available ?? null,
+              });
+              const actionLabel = finalBadge.label;
+              const actionColorClass = actionLabel === "Buy" ? "buy" : actionLabel === "Sell" ? "sell" : "hold";
+              const fullThesis: string = narrative?.thesis || base?.insight || base?.explanation_short || "";
+              const risksText: string = narrative?.risks || base?.risks || "";
+              const quotes: any[] = Array.isArray(narrative?.quotes) ? narrative.quotes.slice(0, 3) : [];
+              const catalysts: string[] = Array.isArray(narrative?.catalysts) ? narrative.catalysts : [];
+              const redFlags: string[] = Array.isArray(narrative?.red_flags) ? narrative.red_flags : [];
+              const monitoringTriggers: string[] = Array.isArray(checklist?.monitoring_triggers) ? checklist.monitoring_triggers : [];
+              const falsifier: string = checklist?.falsifier || "";
+              const marginOfSafety = checklist?.margin_of_safety;
+              const signalEntries = typeof signals === "object"
+                ? Object.entries(signals).filter(([k]) => !k.startsWith("_"))
+                : [];
+              const uncertaintyFlags: string[] = Array.isArray(checklist?.uncertainty_flags) ? checklist.uncertainty_flags : [];
+              const ph = stockPanelPriceHistory;
+              const curPrice = ph?.current_price ?? priceSnapshot?.price ?? null;
+              const dayChg = ph?.price_change_1d_pct ?? null;
+              const totalRet = ph?.total_return_pct ?? null;
+              const keyMetrics = [
+                { label: "Fwd P/E", value: fmtNum(valuationInputs.pe_fwd, 1) },
+                { label: "EV/EBITDA", value: fmtNum(valuationInputs.ev_ebitda, 1) },
+                { label: "FCF Yield", value: fmtPct(valuationInputs.fcf_yield, 1) },
+                { label: "Mkt Cap", value: priceSnapshot?.market_cap != null ? fmtNum(priceSnapshot.market_cap, 0) : "—" },
+                { label: "Beta", value: fmtNum(priceSnapshot?.beta, 2) },
+                { label: "52w High", value: priceSnapshot?.["52w_high"] != null ? `$${fmtMoney(priceSnapshot["52w_high"], 0)}` : "—" },
+                { label: "52w Low", value: priceSnapshot?.["52w_low"] != null ? `$${fmtMoney(priceSnapshot["52w_low"], 0)}` : "—" },
+                { label: "Margin of Safety", value: fmtPct(marginOfSafety, 1) },
+              ];
+
+              return (
+                <>
+                  {/* ── HEADER ── */}
+                  <div className="stockPanelHeader">
+                    <div className="stockPanelHeaderLeft">
+                      <span className="stockPanelTicker">{stockPanelSymbol}</span>
+                      {curPrice != null && (
+                        <span className="stockPanelPrice">${fmtMoney(curPrice, 2)}</span>
+                      )}
+                      {dayChg != null && (
+                        <span className={dayChg >= 0 ? "priceUp" : "priceDown"} style={{ fontSize: 14 }}>
+                          {dayChg >= 0 ? "+" : ""}{dayChg.toFixed(2)}%
+                        </span>
+                      )}
+                      {!stockPanelResearchLoading && (
+                        <div className={`verdictAction ${actionColorClass}`} style={{ fontSize: 12, padding: "2px 8px" }}>
+                          {actionLabel.toUpperCase()}
+                        </div>
+                      )}
+                      {!stockPanelResearchLoading && Number.isFinite(Number(upsidePct)) && (
+                        <span className={Number(upsidePct) >= 0 ? "pillStatus pillOk" : "pillStatus pillBad"}>
+                          {fmtPct(upsidePct, 1)} upside
+                        </span>
+                      )}
+                    </div>
+                    <button className="btn" onClick={() => setStockPanelSymbol(null)}>✕ Close</button>
+                  </div>
+
+                  {/* ── BODY ── */}
+                  <div className="stockPanelBody">
+
+                    {/* LEFT: chart + metrics + chat */}
+                    <div className="stockPanelLeft">
+
+                      {/* Window selector */}
+                      <div className="row" style={{ gap: 4, marginBottom: 8 }}>
+                        {(["month", "year", "3y", "5y", "all"] as const).map((w) => (
+                          <button
+                            key={w}
+                            className={`btn${stockPanelWindow === w ? " btnActive" : ""}`}
+                            onClick={() => fetchStockPanelWindow(w)}
+                          >
+                            {w === "month" ? "1m" : w === "year" ? "1y" : w}
+                          </button>
+                        ))}
+                      </div>
+
+                      {/* Price chart */}
+                      {stockPanelPriceLoading && (
+                        <div className="small" style={{ padding: "16px 0", opacity: 0.6 }}>Loading chart…</div>
+                      )}
+                      {!stockPanelPriceLoading && stockPanelPriceHistory?.dates?.length ? (
+                        <>
+                          <ResponsiveContainer width="100%" height={220}>
+                            <LineChart
+                              data={stockPanelPriceHistory.dates.map((d, i) => ({
+                                date: d,
+                                [stockPanelSymbol]: stockPanelPriceHistory!.return_series[i],
+                                SPY: stockPanelPriceHistory!.spy_return_series[i],
+                              }))}
+                              margin={{ top: 4, right: 8, bottom: 0, left: 8 }}
+                            >
+                              <XAxis
+                                dataKey="date"
+                                tick={{ fontSize: 10, fill: "#4a6a85" }}
+                                tickFormatter={(v: string) => {
+                                  try {
+                                    const dd = new Date(v + "T00:00:00");
+                                    return dd.toLocaleDateString("en-US", { month: "short", year: "2-digit" });
+                                  } catch { return v; }
+                                }}
+                                interval="preserveStartEnd"
+                              />
+                              <YAxis
+                                tick={{ fontSize: 10, fill: "#4a6a85" }}
+                                tickFormatter={(v: number) => `${v >= 0 ? "+" : ""}${v.toFixed(0)}%`}
+                                width={48}
+                              />
+                              <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)" />
+                              <RechartsTooltip
+                                contentStyle={{ background: "#0d1117", border: "1px solid #2d3640", fontSize: 12 }}
+                                formatter={(val: number, name: string) => [
+                                  `${val != null ? (val >= 0 ? "+" : "") + val.toFixed(2) : "—"}%`,
+                                  name,
+                                ]}
+                                labelFormatter={(label: string) => label}
+                              />
+                              <Line type="monotone" dataKey={stockPanelSymbol} stroke="#4caf7d" dot={false} strokeWidth={2} connectNulls />
+                              <Line type="monotone" dataKey="SPY" stroke="#4a9ecf" dot={false} strokeWidth={1.5} strokeDasharray="4 2" connectNulls />
+                              <Legend wrapperStyle={{ fontSize: 11, paddingTop: 4 }} formatter={(val: string) => <span style={{ color: "#8899aa" }}>{val}</span>} />
+                            </LineChart>
+                          </ResponsiveContainer>
+                          {totalRet != null && (
+                            <div className="small" style={{ marginTop: 4, color: totalRet >= 0 ? "#4caf7d" : "#e05c4b" }}>
+                              {totalRet >= 0 ? "+" : ""}{totalRet.toFixed(1)}% total return over this window
+                            </div>
+                          )}
+                        </>
+                      ) : !stockPanelPriceLoading ? (
+                        <div className="small" style={{ padding: "20px 0", opacity: 0.5 }}>No price history available.</div>
+                      ) : null}
+
+                      {/* Key Metrics grid */}
+                      <div className="stockMetricsGrid">
+                        {keyMetrics.map(({ label, value }) => (
+                          <div key={label} className="stockMetricItem">
+                            <div className="stockMetricLabel">{label}</div>
+                            <div className="stockMetricVal">{value ?? "—"}</div>
+                          </div>
+                        ))}
+                      </div>
+
+                      {/* Chat */}
+                      <div className="stockPanelChat">
+                        <div className="stockChatLabel">CHAT ABOUT {stockPanelSymbol}</div>
+                        <div className="stockChatLog">
+                          {stockPanelChatLog.length === 0 ? (
+                            <div className="small" style={{ opacity: 0.4, padding: "8px 0" }}>
+                              Ask about the thesis, performance, or valuation…
+                            </div>
+                          ) : stockPanelChatLog.map((m, i) => (
+                            <div key={i} className={`stockChatMsg ${m.role}`}>{m.text}</div>
+                          ))}
+                        </div>
+                        <div className="stockChatInputRow">
+                          <input
+                            className="input stockChatInput"
+                            placeholder={`Ask anything about ${stockPanelSymbol}…`}
+                            value={stockPanelChatInput}
+                            onChange={(e) => setStockPanelChatInput(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter" && !e.shiftKey) {
+                                e.preventDefault();
+                                void submitStockChat();
+                              }
+                            }}
+                            disabled={stockPanelChatBusy}
+                          />
+                          <button
+                            className="btn btnPrimary"
+                            onClick={() => void submitStockChat()}
+                            disabled={stockPanelChatBusy}
+                          >
+                            {stockPanelChatBusy ? "…" : "Send"}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* RIGHT: research content */}
+                    <div className="stockPanelRight">
+                      {stockPanelResearchLoading ? (
+                        <div className="small" style={{ opacity: 0.6 }}>Loading research…</div>
+                      ) : !stockPanelResearch ? (
+                        <div className="small" style={{ opacity: 0.5 }}>
+                          No research available. Run analyst research on this stock first.
+                        </div>
+                      ) : (
+                        <>
+                          {/* Verdict */}
+                          <div className="thesisLabel">Verdict</div>
+                          <div className="verdictRow">
+                            <div className={`verdictAction ${actionColorClass}`}>{actionLabel.toUpperCase()}</div>
+                            <div className="verdictConviction">{dots(base?.conviction ?? 0)}</div>
+                            {targetRange?.available && (
+                              <div className="verdictTarget">
+                                {fmtNum(targetRange.target_low, 0)} – {fmtNum(targetRange.target_high, 0)}
+                              </div>
+                            )}
+                            {Number.isFinite(Number(upsidePct)) && (
+                              <span className={Number(upsidePct) >= 0 ? "pillStatus pillOk" : "pillStatus pillBad"}>
+                                Upside {fmtPct(upsidePct, 1)}
+                              </span>
+                            )}
+                          </div>
+                          {whyNow && (
+                            <div style={{ fontSize: 12, color: "#7a9ab5", marginTop: 4, lineHeight: 1.5 }}>
+                              Catalyst: {whyNow}
+                            </div>
+                          )}
+
+                          {/* Investment Thesis */}
+                          {fullThesis && (
+                            <>
+                              <hr className="thesisRule" />
+                              <div className="thesisLabel">Investment Thesis</div>
+                              <div className="thesisBody">{fullThesis}</div>
+                            </>
+                          )}
+
+                          {/* Bull / Bear */}
+                          {(catalysts.length > 0 || redFlags.length > 0) && (
+                            <>
+                              <hr className="thesisRule" />
+                              <div className="thesisLabel">Bull &amp; Bear Case</div>
+                              <div className="bullBearGrid">
+                                <div className="bullBearBlock">
+                                  <div className="bullBearTitle bull">Bull</div>
+                                  {catalysts.map((c, i) => <div key={i} className="bullBearItem bull">{c}</div>)}
+                                </div>
+                                <div className="bullBearBlock">
+                                  <div className="bullBearTitle bear">Bear</div>
+                                  {redFlags.map((f, i) => <div key={i} className="bullBearItem bear">{f}</div>)}
+                                </div>
+                              </div>
+                            </>
+                          )}
+
+                          {/* Scorecard */}
+                          {scoreSet.composite != null && (
+                            <>
+                              <hr className="thesisRule" />
+                              <div className="thesisLabel">Scorecard</div>
+                              <div className="scorecardRow">
+                                {([
+                                  { label: "Composite", value: scoreSet.composite },
+                                  { label: "Quality", value: scoreSet.quality },
+                                  { label: "Valuation", value: scoreSet.valuation },
+                                  { label: "Risk", value: scoreSet.risk },
+                                ] as { label: string; value: number | null | undefined }[]).map(({ label, value }) => {
+                                  const n = Number(value);
+                                  const color = !Number.isFinite(n) ? "var(--muted)"
+                                    : n >= 65 ? "#4caf7d" : n >= 45 ? "#e8b84b" : "#e05c4b";
+                                  return (
+                                    <div key={label} className="scorecardCell">
+                                      <div className="scorecardValue" style={{ color }}>
+                                        {Number.isFinite(n) ? Math.round(n).toString() : "—"}
+                                      </div>
+                                      <div className="scorecardCellLabel">{label}</div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            </>
+                          )}
+
+                          {/* Valuation */}
+                          <hr className="thesisRule" />
+                          <div className="thesisLabel">Valuation</div>
+                          <div className="thesisMetaRow">
+                            {targetRange?.available && (
+                              <div className="small">Target <span className="mono">{fmtRange(targetRange.target_low, targetRange.target_high)}</span></div>
+                            )}
+                            {Number.isFinite(Number(marginOfSafety)) && (
+                              <div className="small">Margin of safety <span className="mono">{fmtPct(marginOfSafety, 1)}</span></div>
+                            )}
+                            <div className="small">Fwd P/E <span className="mono">{fmtNum(valuationInputs?.pe_fwd, 2)}</span></div>
+                            <div className="small">EV/EBITDA <span className="mono">{fmtNum(valuationInputs?.ev_ebitda, 2)}</span></div>
+                            <div className="small">FCF yield <span className="mono">{fmtPct(valuationInputs?.fcf_yield, 2)}</span></div>
+                          </div>
+                          {valuationMethods.length > 0 && (
+                            <div className="small" style={{ marginTop: 6 }}>
+                              Methods: {valuationMethods.map((m: string) => valuationMethodLabel(m)).join(" · ")}
+                            </div>
+                          )}
+                          {!targetRange?.available && valuationReason && (
+                            <div className="small" style={{ marginTop: 6, color: "#a07030" }}>
+                              ⚠ {targetReasonText(valuationReason)}
+                            </div>
+                          )}
+
+                          {/* Financial Signals */}
+                          {signalEntries.length > 0 && (
+                            <>
+                              <hr className="thesisRule" />
+                              <div className="thesisLabel">Financial Signals</div>
+                              <div style={{ marginTop: 8 }}>
+                                {signalEntries.map(([k, v]) => (
+                                  <div key={k} className="signalRow">
+                                    <span className="signalKey">{prettySignalKey(k)}</span>
+                                    <span className={signalPillClass(v)}>{signalLabel(v)}</span>
+                                  </div>
+                                ))}
+                              </div>
+                            </>
+                          )}
+
+                          {/* Street vs Model */}
+                          {(consensus || consensusCompare) && (
+                            <>
+                              <hr className="thesisRule" />
+                              <div className="thesisLabel">Street vs Model</div>
+                              <div className="row" style={{ gap: 8, flexWrap: "wrap", marginTop: 8 }}>
+                                {consensus?.rating && <span className={consensusBadge(consensus.rating).cls}>{consensusBadge(consensus.rating).label}</span>}
+                                <span className="pillStatus">Model: {(consensusCompare?.model_view || base?.view || "—").toString()}</span>
+                              </div>
+                            </>
+                          )}
+
+                          {/* Risk Factors */}
+                          {risksText && (
+                            <>
+                              <hr className="thesisRule" />
+                              <div className="thesisLabel">Risk Factors</div>
+                              <div className="thesisBody" style={{ marginTop: 8 }}>{risksText}</div>
+                              {uncertaintyFlags.length > 0 && (
+                                <div className="tagRow" style={{ marginTop: 8 }}>
+                                  {uncertaintyFlags.map((f, i) => (
+                                    <span key={i} className="tag" style={{ color: "#b07838" }}>{f.replace(/_/g, " ")}</span>
+                                  ))}
+                                </div>
+                              )}
+                            </>
+                          )}
+
+                          {/* Thesis Monitoring */}
+                          {(falsifier || monitoringTriggers.length > 0) && (
+                            <>
+                              <hr className="thesisRule" />
+                              <div className="thesisLabel">Thesis Monitoring</div>
+                              {falsifier && (
+                                <div className="small" style={{ marginTop: 6, color: "#b07838", lineHeight: 1.5 }}>
+                                  Thesis fails if: {falsifier}
+                                </div>
+                              )}
+                              {monitoringTriggers.length > 0 && (
+                                <div style={{ marginTop: 8 }}>
+                                  {monitoringTriggers.map((t, i) => (
+                                    <div key={i} className="monitoringItem">{t}</div>
+                                  ))}
+                                </div>
+                              )}
+                            </>
+                          )}
+
+                          {/* Evidence Quotes */}
+                          {quotes.length > 0 && (
+                            <>
+                              <hr className="thesisRule" />
+                              <div className="thesisLabel">Supporting Evidence</div>
+                              {quotes.map((q: any, i: number) => (
+                                <div key={i} className="evidenceBlock">
+                                  <div className="evidenceQuote">"{q.quote || q.text || ""}"</div>
+                                  {(q.why_it_matters || q.doc_id) && (
+                                    <div className="evidenceSource">
+                                      {q.why_it_matters ? `↳ ${q.why_it_matters}` : ""}
+                                      {q.doc_id ? ` [${q.doc_id}]` : ""}
+                                    </div>
+                                  )}
+                                </div>
+                              ))}
+                            </>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  </div>
+                </>
+              );
+            })()}
+          </div>
+        </div>
+      )}
 
       <footer style={{ textAlign: "center", padding: "20px 0 12px", fontSize: 12, color: "#475569" }}>
         <a href="/privacy" style={{ color: "#475569", textDecoration: "none" }} target="_blank" rel="noopener noreferrer">
