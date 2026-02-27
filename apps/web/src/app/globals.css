@@ -3775,6 +3775,58 @@ select.input,
   border-color: var(--border);
 }
 
+/* ── Edit plan modal ── */
+.modalBackdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(5, 7, 10, 0.72);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 60;
+  padding: 20px;
+}
+
+.modalCard {
+  background: #131920;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 24px;
+  width: 100%;
+  max-width: 680px;
+  max-height: 90vh;
+  overflow-y: auto;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.6);
+}
+
+.planSavedNudge {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 10px 14px;
+  background: rgba(76, 175, 125, 0.12);
+  border: 1px solid rgba(76, 175, 125, 0.3);
+  border-radius: 10px;
+  font-size: 13px;
+  color: #d0e4f5;
+}
+
+.planSavedNudgeDismiss {
+  margin-left: auto;
+  background: none;
+  border: none;
+  color: #4a6a85;
+  cursor: pointer;
+  font-size: 14px;
+  padding: 2px 6px;
+  line-height: 1;
+}
+
+.planSavedNudgeDismiss:hover {
+  color: #d0e4f5;
+}
+
 /* ── Investment Strategy Plan block ── */
 .ipsStrategyBlock {
   margin-top: 14px;
