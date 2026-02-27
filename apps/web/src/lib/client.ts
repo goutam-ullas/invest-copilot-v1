@@ -772,6 +772,21 @@ export async function portfolioChat(
   );
 }
 
+/* Single-stock detail */
+export async function stockPriceHistory(symbol: string, window = "year", region?: string | null) {
+  const qs = new URLSearchParams({ symbol, window });
+  if (region) qs.set("region", region);
+  return fetchJson<import("./types").StockPriceHistoryResponse>(`/engines/stock/price-history?${qs.toString()}`);
+}
+
+export async function stockChat(symbol: string, query: string, window = "year", region?: string | null) {
+  return fetchJson<import("./types").StockChatResponse>("/engines/stock/chat", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ symbol, query, window, region }),
+  });
+}
+
 /* Watchlist */
 export async function watchlistGetSymbols(region?: string | null) {
   const q = new URLSearchParams();

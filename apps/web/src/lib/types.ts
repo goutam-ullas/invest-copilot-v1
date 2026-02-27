@@ -505,6 +505,25 @@ export type PortfolioChatResponse = {
   };
 };
 
+export type StockPriceHistoryResponse = {
+  ok: boolean;
+  symbol: string;
+  window: string;
+  dates: string[];
+  price_series: number[];
+  return_series: number[];
+  spy_return_series: (number | null)[];
+  current_price?: number | null;
+  price_change_1d_pct?: number | null;
+  total_return_pct?: number | null;
+};
+
+export type StockChatResponse = {
+  ok: boolean;
+  explanation: string;
+  actions?: { window?: string };
+};
+
 export type BrokerConnection = {
   connection_id: string;
   broker: "plaid" | "schwab" | string;
