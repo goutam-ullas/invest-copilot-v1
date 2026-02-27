@@ -643,7 +643,7 @@ function StatusRadio(props: { tone: "ready" | "missing" | "warning"; label: stri
   );
 }
 
-type UseCaseTab = "portfolio" | "ideas" | "watchlist";
+type UseCaseTab = "plan" | "ideas" | "portfolio" | "watchlist";
 type CopilotMessage = {
   role: "user" | "assistant";
   text: string;
@@ -799,7 +799,7 @@ function PageContent() {
   const [authReady, setAuthReady] = useState(false);
   const [authUserEmail, setAuthUserEmail] = useState<string | null>(null);
   const [useCaseTab, setUseCaseTab] = useState<UseCaseTab>(
-    () => (searchParams.get("tab") as UseCaseTab | null) || "portfolio"
+    () => (searchParams.get("tab") as UseCaseTab | null) || "ideas"
   );
 
   function switchTab(tab: UseCaseTab) {
@@ -2811,6 +2811,8 @@ function PageContent() {
                 placeholder={
                   useCaseTab === "portfolio"
                     ? 'Ask about your portfolio (e.g. "What\'s my Sharpe ratio?", "Show my biggest drawdown", "Explain my returns")'
+                    : useCaseTab === "plan"
+                    ? 'Ask about your strategy (e.g. "Make me more conservative", "What does my risk profile mean?")'
                     : 'Ask with metrics (e.g. "Compare upside, conviction, and risk")'
                 }
               />
@@ -2841,10 +2843,10 @@ function PageContent() {
           <div className="rowBetween" style={{ alignItems: "center", gap: 10, flexWrap: "wrap" }}>
             <div className="useCaseTabs">
               <button
-                className={`useCaseTabButton ${useCaseTab === "portfolio" ? "useCaseTabButtonActive" : ""}`}
-                onClick={() => switchTab("portfolio")}
+                className={`useCaseTabButton ${useCaseTab === "plan" ? "useCaseTabButtonActive" : ""}`}
+                onClick={() => switchTab("plan")}
               >
-                Portfolio
+                My Plan
               </button>
               <button
                 className={`useCaseTabButton ${useCaseTab === "ideas" ? "useCaseTabButtonActive" : ""}`}
@@ -2853,15 +2855,24 @@ function PageContent() {
                 Ideas
               </button>
               <button
+                className={`useCaseTabButton ${useCaseTab === "portfolio" ? "useCaseTabButtonActive" : ""}`}
+                onClick={() => switchTab("portfolio")}
+              >
+                Portfolio
+              </button>
+              <button
                 className={`useCaseTabButton ${useCaseTab === "watchlist" ? "useCaseTabButtonActive" : ""}`}
                 onClick={() => { switchTab("watchlist"); void refreshWatchlist(workspaceRegion); }}
               >
                 Watchlist{watchlistItems.length ? ` (${watchlistItems.length})` : ""}
               </button>
             </div>
-            {useCaseTab === "ideas" ? (
+            {useCaseTab === "plan" ? (
               <div className="row" style={{ alignItems: "center", justifyContent: "flex-end", gap: 14, flexWrap: "wrap" }}>
-                <StatusRadio tone={goalsSavedTone} label="Goals" detail={goalsSavedDetail} />
+                <StatusRadio tone={goalsSavedTone} label="Plan" detail={goalsSavedDetail} />
+              </div>
+            ) : useCaseTab === "ideas" ? (
+              <div className="row" style={{ alignItems: "center", justifyContent: "flex-end", gap: 14, flexWrap: "wrap" }}>
                 <StatusRadio tone={ideasFreshTone} label="Ideas" detail={ideasFreshDetail} />
               </div>
             ) : useCaseTab === "portfolio" ? (
@@ -3323,11 +3334,11 @@ function PageContent() {
             </>
           ) : null}
 
-          {useCaseTab === "ideas" ? (
+          {useCaseTab === "plan" ? (
             <>
               <section className="card">
                 <div className="rowBetween">
-                  <h3 className="sectionTitleMain panelTitle">Investment Strategy</h3>
+                  <h3 className="sectionTitleMain panelTitle">My Investment Plan</h3>
                   <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
                     <button className="btn" onClick={() => refreshUserStrategy(workspaceRegion)} disabled={strategySaving || strategyRunBusy}>
                       Refresh
@@ -3588,7 +3599,11 @@ function PageContent() {
                   </div>
                 </div>
               </section>
+            </>
+          ) : null}
 
+          {useCaseTab === "ideas" ? (
+            <>
               <section className="card">
                 <div className="rowBetween">
                   <h3 className="sectionTitleMain panelTitle">Top picks for your plan</h3>
@@ -3649,7 +3664,11 @@ function PageContent() {
                 </div>
                 {!personalizedRecommendations.length && !uRecLoading ? (
                   <div className="small" style={{ marginTop: 10 }}>
-                    Save your plan and run ideas to generate personalized picks.
+                    No picks yet.{" "}
+                    <button className="btn" style={{ display: "inline", padding: "2px 8px", fontSize: 12 }} onClick={() => switchTab("plan")}>
+                      Set up your plan
+                    </button>
+                    {" "}first, then click "Generate ideas".
                   </div>
                 ) : null}
               </section>
