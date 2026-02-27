@@ -14,6 +14,7 @@ from ..migrations import has_table
 from ..integrations.csv_import import import_positions_csv
 from ..engines.portfolio_metrics import compute_portfolio_metrics
 from ..engines.portfolio_performance import compute_portfolio_performance, portfolio_chat_response
+from ..data.market_data import fetch_price_snapshot
 
 router = APIRouter(prefix="/portfolio", tags=["portfolio"])
 
@@ -36,6 +37,12 @@ class PortfolioChatReq(BaseModel):
     account_id: str | None = None
     window: str = "year"
     region: str | None = None
+
+
+class WatchlistAddReq(BaseModel):
+    symbol: str
+    region: str = "us"
+    notes: str | None = None
 
 
 @router.get("/metrics", dependencies=[Depends(require_api_key)])
@@ -385,6 +392,191 @@ def portfolio_chat(
         window=req.window,
         region=req.region,
     )
+
+
+# ---------------------------------------------------------------------------
+# Watchlist
+# ---------------------------------------------------------------------------
+
+@router.get("/watchlist/symbols", dependencies=[Depends(require_api_key)])
+def watchlist_symbols(
+    region: str = "us",
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    """Fast symbol-only set — used to render ☆/★ buttons without full price data."""
+    reg = str(region or "us").strip().lower() or "us"
+    engine = get_engine()
+    if not has_table("watchlist_items"):
+        return {"ok": True, "symbols": []}
+    with engine.connect() as conn:
+        rows = conn.execute(
+            text("SELECT symbol FROM watchlist_items WHERE user_id = :uid AND region = :reg"),
+            {"uid": user_id, "reg": reg},
+        ).all()
+    return {"ok": True, "symbols": [r[0] for r in rows]}
+
+
+@router.get("/watchlist", dependencies=[Depends(require_api_key)])
+def watchlist_get(
+    region: str = "us",
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    """Return watchlist items enriched with live price, day change %, and analyst view."""
+    reg = str(region or "us").strip().lower() or "us"
+    engine = get_engine()
+    if not has_table("watchlist_items"):
+        return {"ok": True, "count": 0, "items": []}
+
+    with engine.connect() as conn:
+        rows = conn.execute(
+            text("""
+                SELECT watchlist_id, symbol, region, notes, created_at
+                FROM watchlist_items
+                WHERE user_id = :uid AND region = :reg
+                ORDER BY created_at DESC
+            """),
+            {"uid": user_id, "reg": reg},
+        ).mappings().all()
+
+    items = [dict(r) for r in rows]
+    if not items:
+        return {"ok": True, "count": 0, "items": []}
+
+    symbols = [item["symbol"] for item in items]
+
+    # Fetch previous-day close for day-change calculation
+    prev_close_map: dict[str, float | None] = {}
+    if has_table("market_price_daily"):
+        with engine.connect() as conn:
+            pc_rows = conn.execute(
+                text("""
+                    SELECT DISTINCT ON (symbol) symbol, close
+                    FROM market_price_daily
+                    WHERE symbol = ANY(:syms)
+                      AND region = :reg
+                      AND DATE(ts) < CURRENT_DATE
+                    ORDER BY symbol, ts DESC
+                """),
+                {"syms": symbols, "reg": reg},
+            ).all()
+        prev_close_map = {r[0]: float(r[1]) for r in pc_rows if r[1] is not None}
+
+    # Fetch analyst data for all symbols in one query
+    analyst_map: dict[str, dict] = {}
+    if has_table("analyst_rankings"):
+        with engine.connect() as conn:
+            an_rows = conn.execute(
+                text("""
+                    SELECT symbol, analyst_view, analyst_score, conviction
+                    FROM analyst_rankings
+                    WHERE symbol = ANY(:syms)
+                      AND region = :reg
+                      AND user_id IN (:uid, 'default')
+                      AND run_ts = (
+                          SELECT MAX(run_ts) FROM analyst_rankings WHERE region = :reg
+                      )
+                    ORDER BY CASE WHEN user_id = :uid THEN 0 ELSE 1 END
+                """),
+                {"syms": symbols, "reg": reg, "uid": user_id},
+            ).mappings().all()
+        for row in an_rows:
+            sym = row["symbol"]
+            if sym not in analyst_map:
+                analyst_map[sym] = dict(row)
+
+    # Enrich items with price and analyst data
+    for item in items:
+        sym = item["symbol"]
+        # Live price
+        price = None
+        try:
+            snap = fetch_price_snapshot(sym, region=reg)
+            if snap is not None:
+                price = snap.price
+        except Exception:
+            pass
+        item["price"] = price
+
+        # Day change %
+        prev = prev_close_map.get(sym)
+        if price is not None and prev is not None and prev > 0:
+            item["day_change_pct"] = round((price - prev) / prev * 100, 2)
+        else:
+            item["day_change_pct"] = None
+
+        # Analyst data
+        an = analyst_map.get(sym, {})
+        item["analyst_view"] = an.get("analyst_view")
+        item["analyst_score"] = an.get("analyst_score")
+        item["conviction"] = an.get("conviction")
+
+        # Serialize datetime
+        if item.get("created_at") and hasattr(item["created_at"], "isoformat"):
+            item["created_at"] = item["created_at"].isoformat()
+
+    return {"ok": True, "count": len(items), "items": items}
+
+
+@router.post("/watchlist", dependencies=[Depends(require_api_key)])
+def watchlist_add(
+    req: WatchlistAddReq,
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    sym = req.symbol.strip().upper()
+    reg = str(req.region or "us").strip().lower() or "us"
+    if not sym:
+        raise HTTPException(status_code=400, detail="symbol is required")
+
+    engine = get_engine()
+    if not has_table("watchlist_items"):
+        raise HTTPException(status_code=503, detail="Watchlist not available — run migrations first")
+
+    now = datetime.now(timezone.utc)
+    watchlist_id = str(uuid.uuid4())
+
+    with engine.begin() as conn:
+        existing = conn.execute(
+            text("""
+                SELECT watchlist_id FROM watchlist_items
+                WHERE user_id = :uid AND symbol = :sym AND region = :reg
+            """),
+            {"uid": user_id, "sym": sym, "reg": reg},
+        ).first()
+        if existing:
+            return {"ok": True, "symbol": sym, "already_exists": True}
+
+        conn.execute(
+            text("""
+                INSERT INTO watchlist_items (watchlist_id, user_id, symbol, region, notes, created_at, updated_at)
+                VALUES (:wid, :uid, :sym, :reg, :notes, :now, :now)
+            """),
+            {"wid": watchlist_id, "uid": user_id, "sym": sym, "reg": reg, "notes": req.notes, "now": now},
+        )
+
+    return {"ok": True, "symbol": sym, "already_exists": False}
+
+
+@router.delete("/watchlist/{symbol}", dependencies=[Depends(require_api_key)])
+def watchlist_remove(
+    symbol: str,
+    region: str = "us",
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    sym = symbol.strip().upper()
+    reg = str(region or "us").strip().lower() or "us"
+    engine = get_engine()
+    if not has_table("watchlist_items"):
+        return {"ok": True, "deleted": False}
+
+    with engine.begin() as conn:
+        result = conn.execute(
+            text("""
+                DELETE FROM watchlist_items
+                WHERE user_id = :uid AND symbol = :sym AND region = :reg
+            """),
+            {"uid": user_id, "sym": sym, "reg": reg},
+        )
+    return {"ok": True, "deleted": result.rowcount > 0}
 
 
 # ---------------------------------------------------------------------------

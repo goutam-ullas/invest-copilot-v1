@@ -44,6 +44,10 @@ import {
   portfolioAddLot,
   portfolioDeleteLot,
   portfolioChat,
+  watchlistGet,
+  watchlistAdd,
+  watchlistRemove,
+  watchlistGetSymbols,
 } from "@/lib/client";
 import { supabase } from "@/lib/supabase";
 
@@ -639,7 +643,7 @@ function StatusRadio(props: { tone: "ready" | "missing" | "warning"; label: stri
   );
 }
 
-type UseCaseTab = "portfolio" | "ideas";
+type UseCaseTab = "portfolio" | "ideas" | "watchlist";
 type CopilotMessage = {
   role: "user" | "assistant";
   text: string;
@@ -794,6 +798,15 @@ export default function Page() {
   const [authReady, setAuthReady] = useState(false);
   const [authUserEmail, setAuthUserEmail] = useState<string | null>(null);
   const [useCaseTab, setUseCaseTab] = useState<UseCaseTab>("portfolio");
+
+  // Watchlist
+  const [watchedSymbols, setWatchedSymbols] = useState<Set<string>>(new Set());
+  const [watchlistBusy, setWatchlistBusy] = useState<Set<string>>(new Set());
+  const [watchlistItems, setWatchlistItems] = useState<import("@/lib/types").WatchlistItem[]>([]);
+  const [watchlistLoading, setWatchlistLoading] = useState(false);
+  const [watchlistAddInput, setWatchlistAddInput] = useState("");
+  const [watchlistAddBusy, setWatchlistAddBusy] = useState(false);
+
   const analystSessionStorageKey = useMemo(
     () => `${ANALYST_AGENT_SESSION_KEY}:${authUserEmail || "anon"}`,
     [ANALYST_AGENT_SESSION_KEY, authUserEmail]
@@ -1282,6 +1295,62 @@ export default function Page() {
     ]);
   }
 
+  async function refreshWatchedSymbols(region?: string | null) {
+    try {
+      const res = await watchlistGetSymbols(region || workspaceRegion);
+      setWatchedSymbols(new Set(res.symbols || []));
+    } catch {
+      // Non-fatal; leave existing set
+    }
+  }
+
+  async function refreshWatchlist(region?: string | null) {
+    setWatchlistLoading(true);
+    try {
+      const res = await watchlistGet(region || workspaceRegion);
+      setWatchlistItems(res.items || []);
+    } catch {
+      setWatchlistItems([]);
+    } finally {
+      setWatchlistLoading(false);
+    }
+  }
+
+  async function handleWatchToggle(symbol: string) {
+    setWatchlistBusy((prev) => new Set(prev).add(symbol));
+    try {
+      if (watchedSymbols.has(symbol)) {
+        await watchlistRemove(symbol, workspaceRegion);
+        setWatchedSymbols((prev) => { const s = new Set(prev); s.delete(symbol); return s; });
+        setWatchlistItems((prev) => prev.filter((i) => i.symbol !== symbol));
+      } else {
+        await watchlistAdd(symbol, null, workspaceRegion);
+        setWatchedSymbols((prev) => new Set(prev).add(symbol));
+        void refreshWatchlist(workspaceRegion);
+      }
+    } catch {
+      // ignore
+    } finally {
+      setWatchlistBusy((prev) => { const s = new Set(prev); s.delete(symbol); return s; });
+    }
+  }
+
+  async function handleWatchlistManualAdd() {
+    const sym = watchlistAddInput.trim().toUpperCase();
+    if (!sym) return;
+    setWatchlistAddBusy(true);
+    try {
+      await watchlistAdd(sym, null, workspaceRegion);
+      setWatchlistAddInput("");
+      setWatchedSymbols((prev) => new Set(prev).add(sym));
+      await refreshWatchlist(workspaceRegion);
+    } catch {
+      // ignore
+    } finally {
+      setWatchlistAddBusy(false);
+    }
+  }
+
   async function uploadPortfolioFile(file: File) {
     setPortfolioUploadBusy(true);
     setPortfolioUploadMsg(null);
@@ -1533,6 +1602,7 @@ export default function Page() {
       refreshPortfolioData(portfolioWindow, acct);
       refreshPortfolioLots(acct);
     });
+    void refreshWatchedSymbols(workspaceRegion);
   }, [authReady, authUserEmail]);
 
   useEffect(() => {
@@ -2774,13 +2844,19 @@ export default function Page() {
               >
                 Ideas
               </button>
+              <button
+                className={`useCaseTabButton ${useCaseTab === "watchlist" ? "useCaseTabButtonActive" : ""}`}
+                onClick={() => { setUseCaseTab("watchlist"); void refreshWatchlist(workspaceRegion); }}
+              >
+                Watchlist{watchlistItems.length ? ` (${watchlistItems.length})` : ""}
+              </button>
             </div>
             {useCaseTab === "ideas" ? (
               <div className="row" style={{ alignItems: "center", justifyContent: "flex-end", gap: 14, flexWrap: "wrap" }}>
                 <StatusRadio tone={goalsSavedTone} label="Goals" detail={goalsSavedDetail} />
                 <StatusRadio tone={ideasFreshTone} label="Ideas" detail={ideasFreshDetail} />
               </div>
-            ) : (
+            ) : useCaseTab === "portfolio" ? (
               <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
                 <span className="pillStatus">Account {portfolioAccountId}</span>
                 <span className="pillStatus">Window {portfolioWindow}</span>
@@ -2788,7 +2864,7 @@ export default function Page() {
                   {portfolioRows.length} {portfolioRows.length === 1 ? "holding" : "holdings"}
                 </span>
               </div>
-            )}
+            ) : null}
           </div>
 
           {useCaseTab === "portfolio" ? (
@@ -3331,6 +3407,14 @@ export default function Page() {
                           <button className="btn" onClick={() => openResearch(sym)}>Open research</button>
                           <button className="btn btnPrimary" onClick={() => sendRecFeedback(rec, "agree")}>Agree</button>
                           <button className="btn" onClick={() => sendRecFeedback(rec, "disagree")}>Disagree</button>
+                          <button
+                            className={`btn${watchedSymbols.has(sym) ? " btnPrimary" : ""}`}
+                            onClick={() => handleWatchToggle(sym)}
+                            disabled={watchlistBusy.has(sym)}
+                            title={watchedSymbols.has(sym) ? "Remove from watchlist" : "Add to watchlist"}
+                          >
+                            {watchedSymbols.has(sym) ? "★ Watching" : "☆ Watch"}
+                          </button>
                         </div>
                       </article>
                     );
@@ -3361,6 +3445,90 @@ export default function Page() {
                 </section>
               ) : null}
             </>
+          ) : null}
+
+          {useCaseTab === "watchlist" ? (
+            <section className="card">
+              <div className="rowBetween" style={{ alignItems: "center", marginBottom: 14 }}>
+                <h3 className="sectionTitleMain panelTitle">Your Watchlist</h3>
+                <button className="btn" onClick={() => refreshWatchlist(workspaceRegion)} disabled={watchlistLoading}>
+                  {watchlistLoading ? "Loading…" : "Refresh"}
+                </button>
+              </div>
+
+              {/* Manual add form */}
+              <div className="watchAddRow">
+                <input
+                  className="watchAddInput"
+                  placeholder="Ticker (e.g. MSFT)"
+                  value={watchlistAddInput}
+                  onChange={(e) => setWatchlistAddInput(e.target.value.toUpperCase())}
+                  onKeyDown={(e) => { if (e.key === "Enter") void handleWatchlistManualAdd(); }}
+                  maxLength={12}
+                />
+                <button
+                  className="btn btnPrimary"
+                  onClick={() => void handleWatchlistManualAdd()}
+                  disabled={watchlistAddBusy || !watchlistAddInput.trim()}
+                >
+                  {watchlistAddBusy ? "Adding…" : "+ Add"}
+                </button>
+              </div>
+
+              {watchlistItems.length === 0 && !watchlistLoading ? (
+                <div className="small" style={{ marginTop: 8, opacity: 0.7 }}>
+                  No stocks watched yet. Click ☆ Watch on any idea to add it here, or type a ticker above.
+                </div>
+              ) : (
+                <>
+                  {/* Header row */}
+                  <div className="watchlistRow watchlistHdr">
+                    <span>Symbol</span>
+                    <span>Price</span>
+                    <span>Day</span>
+                    <span>Analyst</span>
+                    <span></span>
+                  </div>
+
+                  {watchlistItems.map((item) => {
+                    const dayUp = item.day_change_pct != null && item.day_change_pct > 0;
+                    const dayDown = item.day_change_pct != null && item.day_change_pct < 0;
+                    const dayCls = dayUp ? "priceUp" : dayDown ? "priceDown" : "priceFlat";
+                    const dayStr = item.day_change_pct != null
+                      ? `${item.day_change_pct > 0 ? "+" : ""}${item.day_change_pct.toFixed(2)}%`
+                      : "—";
+                    return (
+                      <div key={item.watchlist_id} className="watchlistRow">
+                        <span style={{ fontWeight: 700, fontSize: 14 }}>{item.symbol}</span>
+                        <span className="watchPrice">
+                          {item.price != null ? `$${item.price.toFixed(2)}` : "—"}
+                        </span>
+                        <span className={dayCls}>{dayStr}</span>
+                        <span className="small">
+                          {item.analyst_view ? (
+                            <span className={`pillStatus ${item.analyst_view === "BUY" ? "pillOk" : item.analyst_view === "SELL" ? "pillBad" : "pillWarn"}`}>
+                              {item.analyst_view}
+                            </span>
+                          ) : "—"}
+                        </span>
+                        <span className="row" style={{ gap: 6, justifyContent: "flex-end" }}>
+                          <button className="btn" onClick={() => openResearch(item.symbol)} style={{ fontSize: 11, padding: "3px 8px" }}>Research</button>
+                          <button
+                            className="btn"
+                            onClick={() => handleWatchToggle(item.symbol)}
+                            disabled={watchlistBusy.has(item.symbol)}
+                            style={{ fontSize: 11, padding: "3px 8px", color: "#e05c4b" }}
+                            title="Remove from watchlist"
+                          >
+                            ✕
+                          </button>
+                        </span>
+                      </div>
+                    );
+                  })}
+                </>
+              )}
+            </section>
           ) : null}
         </main>
       </div>

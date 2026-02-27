@@ -612,3 +612,19 @@ export type RecommendationFeedbackLatestResponse = {
   region?: string | null;
   run_id?: string | null;
 };
+
+export type WatchlistItem = {
+  watchlist_id: string;
+  symbol: string;
+  region: string;
+  notes?: string | null;
+  price?: number | null;
+  day_change_pct?: number | null;
+  analyst_view?: string | null;
+  analyst_score?: number | null;
+  conviction?: number | null;
+  created_at?: string | null;
+};
+
+export type WatchlistResponse = { ok: boolean; items: WatchlistItem[]; count: number };
+export type WatchlistSymbolsResponse = { ok: boolean; symbols: string[] };
