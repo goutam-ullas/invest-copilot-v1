@@ -420,6 +420,45 @@ def fetch_sell_side_consensus(symbol: str, *, region: str | None = None) -> dict
     return consensus
 
 
+def fetch_earnings_quality(symbol: str, *, region: str | None = None) -> dict[str, Any] | None:
+    """Beat rate + trend over last 4-8 quarters. US-only (Finnhub coverage)."""
+    reg = _normalize_region(region)
+    if reg not in ("us", ""):
+        return None
+    sym = (symbol or "").strip().upper()
+    if not sym:
+        return None
+    try:
+        rows = finnhub.get_earnings_surprises(sym, limit=8)
+        if not rows:
+            return None
+        recent = rows[:4]
+        beat_rate = sum(
+            1 for r in recent
+            if (r.get("actual") is not None) and (r.get("estimate") is not None)
+            and float(r.get("actual") or 0) >= float(r.get("estimate") or 0)
+        ) / len(recent)
+        if len(rows) >= 4:
+            new_b = sum(1 for r in rows[:2]
+                        if (r.get("actual") is not None) and (r.get("estimate") is not None)
+                        and float(r.get("actual") or 0) >= float(r.get("estimate") or 0))
+            old_b = sum(1 for r in rows[2:4]
+                        if (r.get("actual") is not None) and (r.get("estimate") is not None)
+                        and float(r.get("actual") or 0) >= float(r.get("estimate") or 0))
+            trend = "improving" if new_b > old_b else "deteriorating" if new_b < old_b else "stable"
+        else:
+            trend = "stable"
+        last_surprise = rows[0].get("surprisePercent") if rows else None
+        return {
+            "beat_rate": round(beat_rate, 3),
+            "trend": trend,
+            "last_surprise_pct": last_surprise,
+            "quarters_analyzed": len(recent),
+        }
+    except Exception:
+        return None
+
+
 def search_symbols(query: str, *, limit: int = 8, region: str | None = None) -> list[dict[str, Any]]:
     if not _region_allowed(region):
         return []

@@ -4317,6 +4317,9 @@ function PageContent() {
               const curPrice = ph?.current_price ?? priceSnapshot?.price ?? null;
               const dayChg = ph?.price_change_1d_pct ?? null;
               const totalRet = ph?.total_return_pct ?? null;
+              const scenarios = checklist?.scenarios as Record<string, any> | undefined;
+              const compGrowth = checklist?.competitive_growth as Record<string, any> | undefined;
+              const epsSignal = checklist?.estimate_revision_signal as Record<string, any> | undefined;
               const keyMetrics = [
                 { label: "Fwd P/E", value: fmtNum(valuationInputs.pe_fwd, 1) },
                 { label: "EV/EBITDA", value: fmtNum(valuationInputs.ev_ebitda, 1) },
@@ -4326,6 +4329,24 @@ function PageContent() {
                 { label: "52w High", value: priceSnapshot?.["52w_high"] != null ? `$${fmtMoney(priceSnapshot["52w_high"], 0)}` : "—" },
                 { label: "52w Low", value: priceSnapshot?.["52w_low"] != null ? `$${fmtMoney(priceSnapshot["52w_low"], 0)}` : "—" },
                 { label: "Margin of Safety", value: fmtPct(marginOfSafety, 1) },
+                {
+                  label: "Expected Return",
+                  value: scenarios?.expected_return_pct != null
+                    ? `${scenarios.expected_return_pct >= 0 ? "+" : ""}${(scenarios.expected_return_pct as number).toFixed(1)}%`
+                    : "—"
+                },
+                {
+                  label: "EPS Beats",
+                  value: epsSignal?.beat_rate != null
+                    ? `${Math.round((epsSignal.beat_rate as number) * 100)}% (4Q)`
+                    : "—"
+                },
+                {
+                  label: "Growth vs Peers",
+                  value: compGrowth?.excess_pct != null
+                    ? `${(compGrowth.excess_pct as number) >= 0 ? "+" : ""}${(compGrowth.excess_pct as number).toFixed(1)}pp`
+                    : "—"
+                },
               ];
 
               return (
@@ -4507,6 +4528,52 @@ function PageContent() {
                             <div style={{ fontSize: 12, color: "#7a9ab5", marginTop: 4, lineHeight: 1.5 }}>
                               Catalyst: {whyNow}
                             </div>
+                          )}
+
+                          {/* Scenarios */}
+                          {scenarios && (scenarios.bear || scenarios.base || scenarios.bull) && (
+                            <>
+                              <hr className="thesisRule" />
+                              <div className="thesisLabel">Scenarios</div>
+                              <div className="scenarioGrid">
+                                {(["bear", "base", "bull"] as const).map((k) => {
+                                  const s = scenarios[k] as Record<string, any> | undefined;
+                                  if (!s) return null;
+                                  const color = k === "bear" ? "#e05c4b" : k === "bull" ? "#4caf7d" : "#e8b84b";
+                                  const retPct = s.return_pct as number | null;
+                                  return (
+                                    <div key={k} className="scenarioRow">
+                                      <span className="scenarioLabel" style={{ color }}>{k.toUpperCase()}</span>
+                                      <span className="scenarioWeight">{Math.round((s.weight as number) * 100)}%</span>
+                                      <span className="scenarioPrice mono">${(s.price as number)?.toFixed(0)}</span>
+                                      <span className={retPct != null && retPct >= 0 ? "priceUp" : "priceDown"}>
+                                        {retPct != null ? `${retPct >= 0 ? "+" : ""}${retPct.toFixed(0)}%` : "—"}
+                                      </span>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                              {scenarios.bear?.trigger && (
+                                <div className="small" style={{ color: "#b07838", marginTop: 6 }}>
+                                  Bear: {scenarios.bear.trigger}
+                                </div>
+                              )}
+                              {scenarios.bull?.trigger && (
+                                <div className="small" style={{ color: "#4caf7d", marginTop: 4 }}>
+                                  Bull: {scenarios.bull.trigger}
+                                </div>
+                              )}
+                              {scenarios.expected_return_pct != null && (
+                                <div className="small" style={{ marginTop: 6 }}>
+                                  Expected return:{" "}
+                                  <span className="mono">
+                                    {(scenarios.expected_return_pct as number) >= 0 ? "+" : ""}
+                                    {(scenarios.expected_return_pct as number).toFixed(1)}%
+                                  </span>{" "}
+                                  (probability-weighted)
+                                </div>
+                              )}
+                            </>
                           )}
 
                           {/* Investment Thesis */}

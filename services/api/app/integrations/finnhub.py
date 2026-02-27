@@ -151,6 +151,22 @@ def get_candles(symbol: str, *, resolution: str, from_ts: int, to_ts: int) -> di
     return data
 
 
+def get_earnings_surprises(symbol: str, limit: int = 8) -> list[dict[str, Any]]:
+    """GET /stock/earnings — historical EPS actuals vs estimates, newest first."""
+    sym = (symbol or "").strip().upper()
+    if not sym:
+        return []
+    key = ("earnings", sym)
+    cached = _get_cached(key)
+    if isinstance(cached, list):
+        return cached[:limit]
+    data = _fetch_json("/stock/earnings", {"symbol": sym, "limit": limit})
+    if not isinstance(data, list):
+        return []
+    _set_cached(key, data)
+    return data[:limit]
+
+
 def search_symbol(query: str, limit: int = 8) -> list[dict[str, Any]]:
     q = (query or "").strip()
     if not q:

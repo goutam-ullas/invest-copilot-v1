@@ -4162,3 +4162,10 @@ select.input,
     border-bottom: 1px solid #1e2830;
   }
 }
+
+/* Scenario grid */
+.scenarioGrid  { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
+.scenarioRow   { display: grid; grid-template-columns: 48px 32px 56px 52px; gap: 8px; align-items: center; font-size: 12px; }
+.scenarioLabel { font-weight: 700; font-size: 10px; letter-spacing: 0.08em; }
+.scenarioWeight { color: #4a6a85; font-size: 11px; }
+.scenarioPrice { font-family: monospace; color: #d0e4f5; }
