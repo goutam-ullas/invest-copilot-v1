@@ -3774,3 +3774,60 @@ select.input,
   background: rgba(255, 255, 255, 0.08);
   border-color: var(--border);
 }
+
+/* ── Watchlist ── */
+.watchlistRow {
+  display: grid;
+  grid-template-columns: 70px 90px 90px 1fr auto;
+  gap: 8px;
+  align-items: center;
+  padding: 10px 6px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+.watchlistRow:hover {
+  background: rgba(255, 255, 255, 0.02);
+  border-radius: 8px;
+}
+
+.watchlistHdr {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #4a6a85;
+  border-bottom-color: rgba(255, 255, 255, 0.08);
+}
+
+.priceUp   { color: #4caf7d; font-weight: 700; font-size: 13px; }
+.priceDown { color: #e05c4b; font-weight: 700; font-size: 13px; }
+.priceFlat { color: #8899aa; font-weight: 700; font-size: 13px; }
+
+.watchPrice {
+  font-family: monospace;
+  font-size: 14px;
+  font-weight: 700;
+  color: #d0e4f5;
+}
+
+.watchAddRow {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 14px;
+}
+
+.watchAddInput {
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 12px;
+  color: #edf2f8;
+  font-size: 14px;
+  width: 160px;
+  outline: none;
+}
+
+.watchAddInput:focus {
+  border-color: var(--accent);
+}

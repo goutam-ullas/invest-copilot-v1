@@ -134,6 +134,11 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260225_0022",
         module="app.migrations.versions.v20260225_0023_portfolio_positions_source_col",
     ),
+    Migration(
+        revision="20260227_0024",
+        down_revision="20260225_0023",
+        module="app.migrations.versions.v20260227_0024_watchlist_items",
+    ),
 ]
 
 

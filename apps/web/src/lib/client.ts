@@ -772,6 +772,42 @@ export async function portfolioChat(
   );
 }
 
+/* Watchlist */
+export async function watchlistGetSymbols(region?: string | null) {
+  const q = new URLSearchParams();
+  if (region) q.set("region", region);
+  const qs = q.toString() ? `?${q}` : "";
+  return fetchJson<import("./types").WatchlistSymbolsResponse>(`/portfolio/watchlist/symbols${qs}`);
+}
+
+export async function watchlistGet(region?: string | null) {
+  const q = new URLSearchParams();
+  if (region) q.set("region", region);
+  const qs = q.toString() ? `?${q}` : "";
+  return fetchJson<import("./types").WatchlistResponse>(`/portfolio/watchlist${qs}`);
+}
+
+export async function watchlistAdd(symbol: string, notes?: string | null, region?: string | null) {
+  return fetchJson<{ ok: boolean; symbol: string; already_exists: boolean }>(
+    "/portfolio/watchlist",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ symbol, notes: notes ?? null, region: region ?? "us" }),
+    },
+  );
+}
+
+export async function watchlistRemove(symbol: string, region?: string | null) {
+  const q = new URLSearchParams();
+  if (region) q.set("region", region);
+  const qs = q.toString() ? `?${q}` : "";
+  return fetchJson<{ ok: boolean; deleted: boolean }>(
+    `/portfolio/watchlist/${encodeURIComponent(symbol)}${qs}`,
+    { method: "DELETE" },
+  );
+}
+
 /* Broker integrations */
 export async function brokerConnections() {
   return fetchJson<import("./types").BrokerConnectionsResponse>("/portfolio/brokers/connections");
