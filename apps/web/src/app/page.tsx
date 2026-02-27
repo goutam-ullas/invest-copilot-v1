@@ -785,6 +785,7 @@ function PageContent() {
   const [addLotErr, setAddLotErr] = useState<string | null>(null);
   const [selectedBenchmarks, setSelectedBenchmarks] = useState<string[]>(["SPY"]);
   const [portfolioChatFocus, setPortfolioChatFocus] = useState<string>("general");
+  const [portfolioChartMetric, setPortfolioChartMetric] = useState<"return" | "nav">("return");
 
   // Tabs
   const [workspaceRegion, setWorkspaceRegion] = useState("us");
@@ -2238,9 +2239,26 @@ function PageContent() {
       if (useCaseTab === "portfolio") {
         const chatResp = await portfolioChat(p, portfolioAccountId, portfolioWindow, workspaceRegion);
         if (chatResp?.ok) {
+          const acts = chatResp.actions || {};
+
+          // Highlight the relevant metric card
           if (chatResp.metric_focus && chatResp.metric_focus !== "general") {
             setPortfolioChatFocus(chatResp.metric_focus);
           }
+          // Update holdings table focus (gainers / losers / risk / allocation)
+          if (acts.focus) setPortfolioFocus(acts.focus);
+          // Switch chart metric (% return vs $ value)
+          if (acts.chart_metric) setPortfolioChartMetric(acts.chart_metric);
+
+          // Apply benchmark and/or window changes — re-fetch performance data if either changed
+          const newBenchmarks = acts.benchmarks ?? selectedBenchmarks;
+          if (acts.benchmarks) setSelectedBenchmarks(acts.benchmarks);
+          const newWindow = (acts.window ?? portfolioWindow) as typeof portfolioWindow;
+          if (acts.window || acts.benchmarks) {
+            setPortfolioWindow(newWindow);
+            await refreshPortfolioPerf(newWindow, portfolioAccountId, newBenchmarks);
+          }
+
           setCopilotLog((prev) => [...prev, { role: "assistant", text: chatResp.explanation || "I couldn't find a specific answer. Try asking about Sharpe ratio, drawdown, or returns." }]);
           return;
         }
@@ -3056,7 +3074,19 @@ function PageContent() {
                 <div className="rowBetween" style={{ gap: 10, flexWrap: "wrap", marginBottom: 16 }}>
                   <h3 className="sectionTitleMain panelTitle">PERFORMANCE</h3>
                   <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
-                    {BENCHMARK_OPTIONS.map(({ symbol, label, color }) => {
+                    <div className="pfChartMetricToggle">
+                      <button
+                        className={`btn${portfolioChartMetric === "return" ? " btnActive" : ""}`}
+                        title="Show cumulative % return (time-weighted)"
+                        onClick={() => setPortfolioChartMetric("return")}
+                      >% Return</button>
+                      <button
+                        className={`btn${portfolioChartMetric === "nav" ? " btnActive" : ""}`}
+                        title="Show portfolio value in dollars"
+                        onClick={() => setPortfolioChartMetric("nav")}
+                      >$ Value</button>
+                    </div>
+                    {portfolioChartMetric === "return" && BENCHMARK_OPTIONS.map(({ symbol, label, color }) => {
                       const active = selectedBenchmarks.includes(symbol);
                       return (
                         <button
@@ -3096,11 +3126,15 @@ function PageContent() {
                         data={portfolioPerf.dates.map((d, i) => {
                           const point: Record<string, number | string> = {
                             date: d,   // full YYYY-MM-DD — avoid duplicate month labels
-                            Portfolio: +(portfolioPerf.portfolio_return_series[i] * 100).toFixed(2),
+                            Portfolio: portfolioChartMetric === "nav"
+                              ? +(portfolioPerf.portfolio_nav[i] ?? 0).toFixed(2)
+                              : +(portfolioPerf.portfolio_return_series[i] * 100).toFixed(2),
                           };
-                          for (const sym of portfolioPerf.benchmark_symbols_found) {
-                            const s = portfolioPerf.benchmarks?.[sym];
-                            if (s) point[sym] = +((s[i] ?? 0) * 100).toFixed(2);
+                          if (portfolioChartMetric === "return") {
+                            for (const sym of portfolioPerf.benchmark_symbols_found) {
+                              const s = portfolioPerf.benchmarks?.[sym];
+                              if (s) point[sym] = +((s[i] ?? 0) * 100).toFixed(2);
+                            }
                           }
                           return point;
                         })}
@@ -3118,21 +3152,28 @@ function PageContent() {
                           }}
                         />
                         <YAxis
-                          tickFormatter={(v) => `${v > 0 ? "+" : ""}${v.toFixed(1)}%`}
+                          tickFormatter={(v: number) => portfolioChartMetric === "nav"
+                            ? (v >= 1_000_000 ? `$${(v / 1_000_000).toFixed(1)}M` : v >= 1_000 ? `$${(v / 1_000).toFixed(0)}k` : `$${v.toFixed(0)}`)
+                            : `${v > 0 ? "+" : ""}${v.toFixed(1)}%`}
                           tick={{ fontSize: 11, fill: "rgba(200,220,255,0.45)" }}
                           tickLine={false}
                           axisLine={false}
-                          width={52}
+                          width={60}
                         />
                         <RechartsTooltip
-                          formatter={(value: number, name: string) => [`${value > 0 ? "+" : ""}${value.toFixed(2)}%`, name]}
+                          formatter={(value: number, name: string) => [
+                            portfolioChartMetric === "nav"
+                              ? `$${value.toLocaleString("en-US", { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`
+                              : `${value > 0 ? "+" : ""}${value.toFixed(2)}%`,
+                            name,
+                          ]}
                           labelFormatter={(d: string) => new Date(d + "T00:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
                           contentStyle={{ background: "#111820", border: "1px solid rgba(62,95,122,0.45)", borderRadius: 8, fontSize: 12 }}
                           labelStyle={{ color: "rgba(200,220,255,0.7)", marginBottom: 4 }}
                         />
                         <Legend wrapperStyle={{ fontSize: 11, paddingTop: 8, color: "rgba(200,220,255,0.6)" }} />
                         <Line type="monotone" dataKey="Portfolio" stroke="#22c55e" strokeWidth={2} dot={false} activeDot={{ r: 4 }} />
-                        {portfolioPerf.benchmark_symbols_found.map((sym) => {
+                        {portfolioChartMetric === "return" && portfolioPerf.benchmark_symbols_found.map((sym) => {
                           const opt = BENCHMARK_OPTIONS.find((b) => b.symbol === sym);
                           return (
                             <Line
