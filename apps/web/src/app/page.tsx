@@ -3647,8 +3647,8 @@ function PageContent() {
                         </div>
                         <div className="row" style={{ marginTop: 8, gap: 8 }}>
                           <button className="btn" onClick={() => openResearch(sym)}>Open research</button>
-                          <button className="btn btnPrimary" onClick={() => sendRecFeedback(rec, "agree")}>Agree</button>
-                          <button className="btn" onClick={() => sendRecFeedback(rec, "disagree")}>Disagree</button>
+                          <button className="btn btnPrimary" onClick={() => sendRecFeedback(rec, "agree")} title="Agree">👍</button>
+                          <button className="btn" onClick={() => sendRecFeedback(rec, "disagree")} title="Disagree">👎</button>
                           <button
                             className={`btn${watchedSymbols.has(sym) ? " btnPrimary" : ""}`}
                             onClick={() => handleWatchToggle(sym)}
