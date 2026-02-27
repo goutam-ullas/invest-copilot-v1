@@ -1,7 +1,7 @@
 "use client";
 
-import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { type CSSProperties, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   screenerLatest,
   screenerLatestMeta,
@@ -658,8 +658,9 @@ const FEEDBACK_REASON_TAGS = [
   "portfolio_overlap",
 ];
 
-export default function Page() {
+function PageContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const TOP_IDEA_COUNT = 8;
   const ANALYST_AGENT_SESSION_KEY = "onyx_analyst_agent_session_id";
   const LEFT_RAIL_WIDTH_KEY = "onyx_left_rail_width";
@@ -797,7 +798,14 @@ export default function Page() {
   const [quickLookupBusy, setQuickLookupBusy] = useState(false);
   const [authReady, setAuthReady] = useState(false);
   const [authUserEmail, setAuthUserEmail] = useState<string | null>(null);
-  const [useCaseTab, setUseCaseTab] = useState<UseCaseTab>("portfolio");
+  const [useCaseTab, setUseCaseTab] = useState<UseCaseTab>(
+    () => (searchParams.get("tab") as UseCaseTab | null) || "portfolio"
+  );
+
+  function switchTab(tab: UseCaseTab) {
+    setUseCaseTab(tab);
+    router.replace(`/?tab=${tab}`, { scroll: false });
+  }
 
   // Watchlist
   const [watchedSymbols, setWatchedSymbols] = useState<Set<string>>(new Set());
@@ -2069,7 +2077,7 @@ export default function Page() {
       nextExplain !== portfolioExplainMode;
     if (!changed) return false;
 
-    setUseCaseTab("portfolio");
+    switchTab("portfolio");
     setPortfolioFocus(nextFocus);
     setPortfolioTopN(nextTop);
     setPortfolioExplainMode(nextExplain);
@@ -2834,19 +2842,19 @@ export default function Page() {
             <div className="useCaseTabs">
               <button
                 className={`useCaseTabButton ${useCaseTab === "portfolio" ? "useCaseTabButtonActive" : ""}`}
-                onClick={() => setUseCaseTab("portfolio")}
+                onClick={() => switchTab("portfolio")}
               >
                 Portfolio
               </button>
               <button
                 className={`useCaseTabButton ${useCaseTab === "ideas" ? "useCaseTabButtonActive" : ""}`}
-                onClick={() => setUseCaseTab("ideas")}
+                onClick={() => switchTab("ideas")}
               >
                 Ideas
               </button>
               <button
                 className={`useCaseTabButton ${useCaseTab === "watchlist" ? "useCaseTabButtonActive" : ""}`}
-                onClick={() => { setUseCaseTab("watchlist"); void refreshWatchlist(workspaceRegion); }}
+                onClick={() => { switchTab("watchlist"); void refreshWatchlist(workspaceRegion); }}
               >
                 Watchlist{watchlistItems.length ? ` (${watchlistItems.length})` : ""}
               </button>
@@ -4095,5 +4103,13 @@ export default function Page() {
         </a>
       </footer>
     </div>
+  );
+}
+
+export default function Page() {
+  return (
+    <Suspense>
+      <PageContent />
+    </Suspense>
   );
 }
