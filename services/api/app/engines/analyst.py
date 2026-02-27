@@ -508,14 +508,58 @@ def _compute_sector_medians(universe: list[dict[str, Any]]) -> dict[str, dict[st
         ps_vals = [v for v in (_safe_float(r.get("ps_fwd")) for r in rows) if v and v > 0]
         ev_vals = [v for v in (_safe_float(r.get("ev_ebitda")) for r in rows) if v and v > 0]
         earnings_yields = [1.0 / v for v in pe_vals if v > 0]
+        cagr_vals = [v for v in (_safe_float(r.get("rev_cagr_3y")) for r in rows) if v is not None]
         medians[sector] = {
             "pe_fwd": _median(_winsorize(pe_vals)),
             "ps_fwd": _median(_winsorize(ps_vals)),
             "ev_ebitda": _median(_winsorize(ev_vals)),
             "earnings_yield": _median(_winsorize(earnings_yields)),
             "fcf_yield": None,
+            "median_rev_cagr_3y": _median(cagr_vals) if cagr_vals else None,
         }
     return medians
+
+
+def _classify_earnings_quality(eq: dict | None) -> dict:
+    """Classify beat_rate + trend into an improving/flat/deteriorating signal."""
+    if not eq or int(eq.get("quarters_analyzed") or 0) < 2:
+        return {"label": "unknown", "confidence": 0.0}
+    br = float(eq.get("beat_rate") or 0)
+    trend = str(eq.get("trend") or "stable")
+    if br >= 0.75 and trend != "deteriorating":
+        label, conf = "improving", 0.75
+    elif br < 0.50 or trend == "deteriorating":
+        label, conf = "deteriorating", 0.70
+    else:
+        label, conf = "flat", 0.55
+    return {
+        "label": label,
+        "confidence": conf,
+        "beat_rate": br,
+        "last_surprise_pct": eq.get("last_surprise_pct"),
+    }
+
+
+def _compute_competitive_growth(screen_row: dict, sector_median: dict) -> dict:
+    """Compare stock revenue CAGR vs sector median to label competitive position."""
+    stock_cagr = _safe_float(screen_row.get("rev_cagr_3y"))
+    median_cagr = _safe_float(sector_median.get("median_rev_cagr_3y"))
+    if stock_cagr is None or median_cagr is None:
+        return {"label": "unknown", "confidence": 0.0}
+    excess = stock_cagr - median_cagr
+    if excess >= 0.03:
+        label, conf = "outperforming", 0.80
+    elif excess <= -0.03:
+        label, conf = "lagging", 0.80
+    else:
+        label, conf = "inline", 0.65
+    return {
+        "label": label,
+        "confidence": conf,
+        "stock_cagr_pct": round(stock_cagr * 100, 1),
+        "sector_median_cagr_pct": round(median_cagr * 100, 1),
+        "excess_pct": round(excess * 100, 1),
+    }
 
 
 def _doc_priority(doc_type: str | None) -> int:
@@ -1123,6 +1167,11 @@ def _compute_price_bundle(
     except Exception as e:
         consensus = None
         fetch_errors.append(f"sell_side_consensus:{e}")
+    try:
+        earnings_quality = market_data.fetch_earnings_quality(symbol, region=region)
+    except Exception as e:
+        earnings_quality = None
+        fetch_errors.append(f"earnings_quality:{e}")
     if history:
         _store_price_history(
             symbol=symbol,
@@ -1165,6 +1214,7 @@ def _compute_price_bundle(
         "price_sanity": price_sanity,
         "price_sanity_detail": price_sanity_detail,
         "sell_side_consensus": consensus,
+        "earnings_quality": earnings_quality,
         "history_points": len(history),
         "fetch_errors": fetch_errors,
     }
@@ -1405,6 +1455,52 @@ def _valuation_policy_for_sector(sector: str | None, valuation_methodology: str 
         return _apply_valuation_methodology_overlay(policy, valuation_methodology)
 
     return _apply_valuation_methodology_overlay(policy, valuation_methodology)
+
+
+def _compute_scenarios(
+    target_range: dict[str, Any],
+    current_price: float | None,
+    conviction: int,
+    risk_band: str | None,
+) -> dict[str, Any]:
+    """Build bear/base/bull price scenarios from the existing target range."""
+    if not target_range or not target_range.get("available"):
+        return {}
+    base_price = _safe_float(target_range.get("target_base"))
+    low = _safe_float(target_range.get("target_low"))
+    high = _safe_float(target_range.get("target_high"))
+    if base_price is None or current_price is None or current_price <= 0:
+        return {}
+
+    anchors = sorted(x for x in (low, high) if x is not None)
+    haircut = 0.85 if (risk_band or "").lower() in ("high", "very_high") else 0.90
+    bear_price = round((anchors[0] if anchors else base_price) * haircut, 2)
+    bull_price = round((anchors[-1] if anchors else base_price) * 1.05, 2)
+
+    if conviction >= 70:
+        weights: dict[str, float] = {"bear": 0.20, "base": 0.55, "bull": 0.25}
+    elif conviction >= 50:
+        weights = {"bear": 0.25, "base": 0.55, "bull": 0.20}
+    else:
+        weights = {"bear": 0.30, "base": 0.50, "bull": 0.20}
+
+    def _ret(p: float) -> float:
+        return round((p / current_price - 1) * 100, 1)
+
+    ev_pct = round(
+        sum(
+            weights[k] * (p / current_price - 1)
+            for k, p in [("bear", bear_price), ("base", base_price), ("bull", bull_price)]
+        ) * 100,
+        1,
+    )
+
+    return {
+        "bear": {"price": bear_price, "return_pct": _ret(bear_price), "weight": weights["bear"], "trigger": None},
+        "base": {"price": round(base_price, 2), "return_pct": _ret(base_price), "weight": weights["base"]},
+        "bull": {"price": bull_price, "return_pct": _ret(bull_price), "weight": weights["bull"], "trigger": None},
+        "expected_return_pct": ev_pct,
+    }
 
 
 def _compute_target_range(
@@ -2192,6 +2288,12 @@ def _score_from_signals(signals: dict[str, Any], red_flags: list[str] | None) ->
         rf = min(3, sum(1 for x in red_flags if isinstance(x, str) and x.strip()))
 
     score = 50.0 + 12.0 * r + 12.0 * p + 10.0 * b + 10.0 * g - 8.0 * float(rf)
+    cg = get_sig("competitive_growth")
+    cg_label = str(cg.get("label") or "unknown").strip().lower() if cg else "unknown"
+    score += {"outperforming": 10.0, "inline": 0.0, "lagging": -10.0}.get(cg_label, 0.0)
+    eq = get_sig("estimate_revision_signal")
+    eq_label = str(eq.get("label") or "unknown").strip().lower() if eq else "unknown"
+    score += {"improving": 8.0, "flat": 0.0, "deteriorating": -8.0}.get(eq_label, 0.0)
     score = _clamp(score, 0.0, 100.0)
 
     confs = []
@@ -2304,6 +2406,8 @@ def _llm_analyze_symbol(
             "red_flags": ["string"],
             "catalysts": ["string"],
             "quotes": [{"doc_id": "int", "quote": "string <=25 words", "why_it_matters": "string"}],
+            "bear_case_trigger": "1 sentence — specific event that would push stock to bear scenario price",
+            "bull_case_trigger": "1 sentence — specific catalyst that would push to bull scenario price",
         },
         "requirements": [
             "Only use evidence excerpts for quotes; do not invent quotes.",
@@ -2644,6 +2748,14 @@ def run_analyst_latest(
             valuation_gap_conf = prepared["valuation_gap_conf"]
             checklist = prepared["checklist"]
             history_points = int(prepared.get("history_points") or 0)
+            comp_growth = _compute_competitive_growth(row, sector_medians.get(sector or "Unknown", {}))
+            checklist["competitive_growth"] = comp_growth
+            try:
+                eq_raw = market_data.fetch_earnings_quality(sym, region=region)
+            except Exception:
+                eq_raw = None
+            eq_signal = _classify_earnings_quality(eq_raw)
+            checklist["estimate_revision_signal"] = eq_signal
 
             sources_used_base = "company_docs" + ("+company_facts" if ANALYST_FACTS_ENABLED else "")
             if price_snapshot:
@@ -2725,6 +2837,8 @@ def run_analyst_latest(
                 facts_context=facts_context,
                 price_context=price_snapshot,
             )
+            llm_bear_trigger = llm_out.get("bear_case_trigger") if isinstance(llm_out, dict) else None
+            llm_bull_trigger = llm_out.get("bull_case_trigger") if isinstance(llm_out, dict) else None
 
             analysis = analyze_narrative_and_facts(
                 llm_out=llm_out,
@@ -2747,6 +2861,10 @@ def run_analyst_latest(
             risks = analysis["risks"]
             sources_used = analysis["sources_used"]
             explanation_short = analysis["explanation_short"]
+
+            # Inject competitive growth and earnings quality into merged_signals for scoring
+            merged_signals["competitive_growth"] = comp_growth
+            merged_signals["estimate_revision_signal"] = eq_signal
 
             decision = finalize_symbol_decision(
                 row=row,
@@ -2794,6 +2912,31 @@ def run_analyst_latest(
             why_now = decision["why_now"]
             explanation_short = str(decision["explanation_short"])
             checklist = decision["checklist"]
+
+            # Prepend competitive growth and earnings quality context to why_now
+            prefixes: list[str] = []
+            if eq_signal.get("label") == "improving":
+                br_pct = int(round(float(eq_signal.get("beat_rate") or 0) * 100))
+                prefixes.append(f"Consistent earnings beats ({br_pct}% last 4Q);")
+            if comp_growth.get("label") == "outperforming" and comp_growth.get("excess_pct") is not None:
+                prefixes.append(f"Growing +{comp_growth['excess_pct']:.1f}pp faster than sector peers;")
+            if prefixes:
+                prefix_str = " ".join(prefixes)
+                why_now = f"{prefix_str} {why_now}".strip() if why_now else prefix_str
+
+            # Compute bear/base/bull scenarios and wire in LLM triggers
+            scenarios = _compute_scenarios(
+                target_range=target_range or {},
+                current_price=_safe_float((price_snapshot or {}).get("price")),
+                conviction=conviction,
+                risk_band=risk_band,
+            )
+            if scenarios:
+                if isinstance(scenarios.get("bear"), dict):
+                    scenarios["bear"]["trigger"] = llm_bear_trigger
+                if isinstance(scenarios.get("bull"), dict):
+                    scenarios["bull"]["trigger"] = llm_bull_trigger
+                checklist["scenarios"] = scenarios
 
             _write_research(
                 run_ts=run_ts,
