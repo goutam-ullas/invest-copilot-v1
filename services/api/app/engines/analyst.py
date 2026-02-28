@@ -713,6 +713,35 @@ def _classify_sector_momentum(sm: dict | None) -> dict:
     }
 
 
+def _classify_sell_side_consensus(consensus: dict | None) -> dict:
+    """Map sell-side consensus rating to a scored signal.
+
+    Ratings from Finnhub recommendation: STRONG_BUY, BUY, HOLD, SELL, STRONG_SELL.
+    Treated as a confirmation signal: agreement with model view boosts conviction;
+    disagreement flags a conflict.
+    """
+    if not consensus or not isinstance(consensus, dict):
+        return {"label": "unavailable", "confidence": 0.0}
+    rating = str(consensus.get("rating") or "").strip().upper()
+    if not rating:
+        return {"label": "unavailable", "confidence": 0.0}
+    if rating in ("STRONG_BUY",):
+        label, conf = "strong_buy", 0.75
+    elif rating in ("BUY",):
+        label, conf = "buy", 0.65
+    elif rating in ("HOLD",):
+        label, conf = "hold", 0.50
+    elif rating in ("SELL",):
+        label, conf = "sell", 0.65
+    elif rating in ("STRONG_SELL",):
+        label, conf = "strong_sell", 0.75
+    else:
+        return {"label": "unavailable", "confidence": 0.0}
+    counts = consensus.get("counts") or {}
+    total = sum(v for v in counts.values() if isinstance(v, (int, float)) and v is not None)
+    return {"label": label, "confidence": conf, "rating": rating, "total_analysts": int(total)}
+
+
 def _compute_competitive_growth(screen_row: dict, sector_median: dict) -> dict:
     """Compare stock revenue CAGR vs sector median to label competitive position."""
     stock_cagr = _safe_float(screen_row.get("rev_cagr_3y"))
@@ -2618,6 +2647,21 @@ def _score_from_signals(signals: dict[str, Any], red_flags: list[str] | None) ->
         score += 3.0
     elif ma_cross == "death_cross":
         score -= 3.0
+    # RSI(14) regime: overbought = near-term headwind; oversold = potential setup
+    _rsi = (mom or {}).get("rsi_14")
+    try:
+        _rsi_f = float(_rsi) if _rsi is not None else None
+    except (TypeError, ValueError):
+        _rsi_f = None
+    if _rsi_f is not None:
+        if _rsi_f < 30:
+            score += 3.0   # deeply oversold — contrarian setup
+        elif _rsi_f < 40:
+            score += 1.5   # mildly oversold
+        elif _rsi_f > 70:
+            score -= 3.0   # overbought — near-term headwind
+        elif _rsi_f > 60:
+            score -= 1.0   # mildly extended
     # Working capital quality
     wc = get_sig("working_capital_signal")
     wc_label = str(wc.get("label") or "unknown").strip().lower() if wc else "unknown"
@@ -2639,15 +2683,20 @@ def _score_from_signals(signals: dict[str, Any], red_flags: list[str] | None) ->
     sm = get_sig("sector_momentum_signal")
     sm_label = str(sm.get("label") or "unknown").strip().lower() if sm else "unknown"
     score += {"outperforming": 4.0, "inline": 0.0, "underperforming": -4.0}.get(sm_label, 0.0)
+    # Sell-side consensus (Finnhub analyst recommendation aggregate)
+    ssc = get_sig("sell_side_consensus_signal")
+    ssc_label = str(ssc.get("label") or "unavailable").strip().lower() if ssc else "unavailable"
+    score += {"strong_buy": 6.0, "buy": 4.0, "hold": 0.0,
+              "sell": -4.0, "strong_sell": -6.0}.get(ssc_label, 0.0)
     # Signal breadth alignment bonus: when 4+ directional signals agree, add confidence boost
     _pos_labels = {"improving", "strongly_improving", "outperforming", "high_quality",
                    "safe", "strong_growth", "moderate_growth", "strong", "positive",
-                   "strong_positive", "buying", "bullish"}
+                   "strong_positive", "buying", "bullish", "strong_buy", "buy"}
     _neg_labels = {"deteriorating", "lagging", "low_quality", "tight", "negative",
                    "declining", "negative_coverage", "weak", "strong_negative", "selling", "bearish",
-                   "underperforming"}
+                   "underperforming", "sell", "strong_sell"}
     all_labels = [cg_label, eq_label, fe_label, accrual_label, ic_label, mom_label, wc_label,
-                  ud_label, ins_label, si_label, sm_label]
+                  ud_label, ins_label, si_label, sm_label, ssc_label]
     pos_count = sum(1 for lbl in all_labels if lbl in _pos_labels)
     neg_count = sum(1 for lbl in all_labels if lbl in _neg_labels)
     if pos_count >= 4:
@@ -3308,6 +3357,7 @@ def run_analyst_latest(
             merged_signals["insider_sentiment_signal"] = insider_signal
             merged_signals["short_interest_signal"] = si_signal
             merged_signals["sector_momentum_signal"] = sm_signal
+            merged_signals["sell_side_consensus_signal"] = _classify_sell_side_consensus(sell_side_consensus)
 
             decision = finalize_symbol_decision(
                 row=row,
