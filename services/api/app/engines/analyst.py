@@ -58,7 +58,7 @@ _FACTS_FCF_CONCEPTS_ENV = (os.getenv("ANALYST_FACTS_FCF_CONCEPTS", "") or "").st
 
 # Model
 ANALYST_MODEL = os.getenv("ANALYST_MODEL", "") or getattr(settings, "CHAT_MODEL", None) or "gpt-5-mini"
-ANALYST_DISABLE_LLM = os.getenv("ANALYST_DISABLE_LLM", "1").lower() in ("1", "true", "yes")
+ANALYST_DISABLE_LLM = os.getenv("ANALYST_DISABLE_LLM", "0").lower() in ("1", "true", "yes")
 ANALYST_TIMEOUT_SECONDS = float(os.getenv("ANALYST_TIMEOUT_SECONDS", "40"))
 
 SOURCES_USED_DEFAULT = "company_docs+company_facts+llm+market_price"
@@ -402,6 +402,27 @@ def _filter_quotes(quotes: Any) -> list[dict[str, Any]]:
     return out
 
 
+def _validate_quotes_against_evidence(llm_out: dict[str, Any], evidence: list[dict[str, Any]]) -> None:
+    """Remove quotes from llm_out that cannot be verified against evidence excerpts (in-place)."""
+    quotes = llm_out.get("quotes")
+    if not isinstance(quotes, list) or not evidence:
+        return
+    all_text = " ".join((e.get("content") or "") for e in evidence).lower()
+    validated: list[Any] = []
+    for q in quotes:
+        if not isinstance(q, dict):
+            continue
+        text = str(q.get("quote") or "").strip()
+        if not text:
+            continue
+        # Fingerprint: first 6 content words (skip leading punctuation/articles)
+        words = [w for w in text.split() if len(w) > 2][:6]
+        fingerprint = " ".join(words).lower()
+        if len(fingerprint) < 10 or fingerprint in all_text:
+            validated.append(q)
+    llm_out["quotes"] = validated
+
+
 def _sanitize_pg_text(s: str | None) -> str | None:
     if s is None:
         return None
@@ -544,6 +565,30 @@ def _classify_earnings_quality(eq: dict | None) -> dict:
         "last_surprise_pct": eq.get("last_surprise_pct"),
         "magnitude_trend": magnitude_trend,
     }
+
+
+def _classify_price_momentum(price_signals: dict | None) -> dict:
+    """Classify 3-month price momentum into a directional signal."""
+    if not price_signals:
+        return {"label": "unknown", "confidence": 0.0}
+    mom3m = _safe_float(price_signals.get("price_momentum_3m"))
+    drawdown = _safe_float(price_signals.get("drawdown_from_52w_high"))
+    if mom3m is None:
+        return {"label": "unknown", "confidence": 0.0}
+    if mom3m > 0.15:
+        label, conf = "strong", 0.65
+    elif mom3m > 0.05:
+        label, conf = "positive", 0.60
+    elif mom3m >= -0.10:
+        label, conf = "neutral", 0.50
+    elif mom3m >= -0.20:
+        label, conf = "weak", 0.60
+    else:
+        label, conf = "negative", 0.65
+    # Boost confidence if deep drawdown confirms weakness
+    if drawdown is not None and drawdown < -0.35 and label in ("weak", "negative"):
+        conf = min(conf + 0.05, 0.85)
+    return {"label": label, "confidence": conf, "mom_3m_pct": round(mom3m * 100, 1)}
 
 
 def _classify_forward_estimates(fe: dict | None) -> dict:
@@ -1118,6 +1163,28 @@ def _facts_signals(symbol: str, facts_ref_ts: datetime) -> dict[str, Any]:
         max_periods=ANALYST_FACTS_MAX_PERIODS,
         unit=ANALYST_FACTS_TARGET_UNIT,
     )
+    # For working capital: AR, Inventory, AP (for DSO/DIO/DPO trends)
+    ar_by = _fetch_facts_series(
+        symbol,
+        facts_ref_ts,
+        ["AccountsReceivableNetCurrent"],
+        max_periods=ANALYST_FACTS_MAX_PERIODS,
+        unit=ANALYST_FACTS_TARGET_UNIT,
+    )
+    inv_by = _fetch_facts_series(
+        symbol,
+        facts_ref_ts,
+        ["InventoryNet"],
+        max_periods=ANALYST_FACTS_MAX_PERIODS,
+        unit=ANALYST_FACTS_TARGET_UNIT,
+    )
+    cogs_by = _fetch_facts_series(
+        symbol,
+        facts_ref_ts,
+        ["CostOfRevenue", "CostOfGoodsAndServicesSold"],
+        max_periods=ANALYST_FACTS_MAX_PERIODS,
+        unit=ANALYST_FACTS_TARGET_UNIT,
+    )
 
     rev_concept, rev_series = _pick_best_series(revenue_series_by)
     prof_concept, prof_series = _pick_best_series(profit_series_by)
@@ -1127,12 +1194,18 @@ def _facts_signals(symbol: str, facts_ref_ts: datetime) -> dict[str, Any]:
     capex_concept, capex_series = _pick_best_series(capex_by)
     _, ebit_series = _pick_best_series(ebit_by)
     _, interest_series = _pick_best_series(interest_by)
+    _, ar_series = _pick_best_series(ar_by)
+    _, inv_series = _pick_best_series(inv_by)
+    _, cogs_series = _pick_best_series(cogs_by)
 
     rev_vals = [float(x["value"]) for x in rev_series if "value" in x]
     prof_vals = [float(x["value"]) for x in prof_series if "value" in x]
     cfo_vals = [float(x["value"]) for x in cfo_series if "value" in x]
     ebit_vals = [float(x["value"]) for x in ebit_series if "value" in x]
     interest_vals = [abs(float(x["value"])) for x in interest_series if "value" in x]
+    ar_vals = [float(x["value"]) for x in ar_series if "value" in x]
+    inv_vals = [float(x["value"]) for x in inv_series if "value" in x]
+    cogs_vals = [abs(float(x["value"])) for x in cogs_series if "value" in x]
 
     rev_label, rev_strength = _trend_label_from_series(rev_vals)
     prof_label, prof_strength = _profit_trend_from_net_income(prof_vals)
@@ -1185,6 +1258,36 @@ def _facts_signals(symbol: str, facts_ref_ts: datetime) -> dict[str, Any]:
             # No meaningful interest expense — likely debt-free
             ic_signal = {"label": "safe", "confidence": 0.55, "coverage_ratio": None}
 
+    # ── Working capital quality: DSO and DIO trends ────────────────────────────
+    # DSO = AR / (Revenue/90).  Rising DSO = receivables stuffing = bad.
+    # DIO = Inventory / (COGS/90).  Rising DIO = demand weakness = bad.
+    wc_signal: dict[str, Any] = {"label": "unknown", "confidence": 0.0}
+    wc_scores: list[int] = []   # +1 improving, -1 deteriorating, 0 stable
+    if len(ar_vals) >= 2 and len(rev_vals) >= 2:
+        dso_new = ar_vals[0] / (rev_vals[0] / 90) if rev_vals[0] > 0 else None
+        dso_old = ar_vals[1] / (rev_vals[1] / 90) if rev_vals[1] > 0 else None
+        if dso_new is not None and dso_old is not None and dso_old > 0:
+            dso_change_pct = (dso_new - dso_old) / dso_old
+            if dso_change_pct > 0.10:    wc_scores.append(-1)  # DSO rising >10%
+            elif dso_change_pct < -0.10: wc_scores.append(1)   # DSO falling >10%
+            else:                         wc_scores.append(0)
+    if len(inv_vals) >= 2 and len(cogs_vals) >= 2:
+        dio_new = inv_vals[0] / (cogs_vals[0] / 90) if cogs_vals[0] > 0 else None
+        dio_old = inv_vals[1] / (cogs_vals[1] / 90) if cogs_vals[1] > 0 else None
+        if dio_new is not None and dio_old is not None and dio_old > 0:
+            dio_change_pct = (dio_new - dio_old) / dio_old
+            if dio_change_pct > 0.10:    wc_scores.append(-1)  # Inventory building
+            elif dio_change_pct < -0.10: wc_scores.append(1)   # Inventory lean
+            else:                         wc_scores.append(0)
+    if wc_scores:
+        net = sum(wc_scores)
+        if net >= 1:
+            wc_signal = {"label": "improving", "confidence": 0.65}
+        elif net <= -1:
+            wc_signal = {"label": "deteriorating", "confidence": 0.65}
+        else:
+            wc_signal = {"label": "stable", "confidence": 0.55}
+
     signals = {
         "revenue_trend": {"label": rev_label, "confidence": conf(rev_strength) if rev_label != "unknown" else 0.35},
         "profitability_fcf": {
@@ -1195,6 +1298,7 @@ def _facts_signals(symbol: str, facts_ref_ts: datetime) -> dict[str, Any]:
         # Earnings quality and balance sheet signals from facts
         "earnings_accrual_signal": accrual_signal,
         "interest_coverage_signal": ic_signal,
+        "working_capital_signal": wc_signal,
         # balance_sheet and guidance remain LLM/narrative-driven
     }
 
@@ -2400,6 +2504,26 @@ def _score_from_signals(signals: dict[str, Any], red_flags: list[str] | None) ->
     ic = get_sig("interest_coverage_signal")
     ic_label = str(ic.get("label") or "unknown").strip().lower() if ic else "unknown"
     score += {"safe": 4.0, "adequate": 0.0, "tight": -8.0, "negative": -12.0}.get(ic_label, 0.0)
+    # Price momentum (3-month)
+    mom = get_sig("price_momentum_signal")
+    mom_label = str(mom.get("label") or "unknown").strip().lower() if mom else "unknown"
+    score += {"strong": 4.0, "positive": 2.0, "neutral": 0.0, "weak": -2.0, "negative": -4.0}.get(mom_label, 0.0)
+    # Working capital quality
+    wc = get_sig("working_capital_signal")
+    wc_label = str(wc.get("label") or "unknown").strip().lower() if wc else "unknown"
+    score += {"improving": 5.0, "stable": 0.0, "deteriorating": -5.0}.get(wc_label, 0.0)
+    # Signal breadth alignment bonus: when 4+ directional signals agree, add confidence boost
+    _pos_labels = {"improving", "strongly_improving", "outperforming", "high_quality",
+                   "safe", "strong_growth", "moderate_growth", "strong", "positive"}
+    _neg_labels = {"deteriorating", "lagging", "low_quality", "tight", "negative",
+                   "declining", "negative_coverage", "weak"}
+    all_labels = [cg_label, eq_label, fe_label, accrual_label, ic_label, mom_label, wc_label]
+    pos_count = sum(1 for lbl in all_labels if lbl in _pos_labels)
+    neg_count = sum(1 for lbl in all_labels if lbl in _neg_labels)
+    if pos_count >= 4:
+        score += 6.0   # Broad consensus bullish
+    elif neg_count >= 4:
+        score -= 6.0   # Broad consensus bearish
     score = _clamp(score, 0.0, 100.0)
 
     confs = []
@@ -2869,12 +2993,17 @@ def run_analyst_latest(
                 fe_raw = None
             fe_signal = _classify_forward_estimates(fe_raw)
             checklist["forward_estimate_signal"] = fe_signal
-            # Accrual quality + interest coverage from company_facts (computed inside _facts_signals)
+            # Accrual quality + interest coverage + working capital from company_facts
             facts_sigs = (facts_out.get("signals") or {}) if isinstance(facts_out, dict) else {}
             accrual_signal = facts_sigs.get("earnings_accrual_signal") or {"label": "unknown", "confidence": 0.0}
             ic_signal = facts_sigs.get("interest_coverage_signal") or {"label": "unknown", "confidence": 0.0}
+            wc_signal = facts_sigs.get("working_capital_signal") or {"label": "unknown", "confidence": 0.0}
             checklist["earnings_accrual_signal"] = accrual_signal
             checklist["interest_coverage_signal"] = ic_signal
+            checklist["working_capital_signal"] = wc_signal
+            # Price momentum from price_signals (already computed)
+            mom_signal = _classify_price_momentum(price_signals if isinstance(price_signals, dict) else None)
+            checklist["price_momentum_signal"] = mom_signal
 
             sources_used_base = "company_docs" + ("+company_facts" if ANALYST_FACTS_ENABLED else "")
             if price_snapshot:
@@ -2956,6 +3085,8 @@ def run_analyst_latest(
                 facts_context=facts_context,
                 price_context=price_snapshot,
             )
+            if isinstance(llm_out, dict) and not llm_out.get("_disabled"):
+                _validate_quotes_against_evidence(llm_out, evidence)
             llm_bear_trigger = llm_out.get("bear_case_trigger") if isinstance(llm_out, dict) else None
             llm_bull_trigger = llm_out.get("bull_case_trigger") if isinstance(llm_out, dict) else None
 
@@ -2987,6 +3118,8 @@ def run_analyst_latest(
             merged_signals["forward_estimate_signal"] = fe_signal
             merged_signals["earnings_accrual_signal"] = accrual_signal
             merged_signals["interest_coverage_signal"] = ic_signal
+            merged_signals["working_capital_signal"] = wc_signal
+            merged_signals["price_momentum_signal"] = mom_signal
 
             decision = finalize_symbol_decision(
                 row=row,

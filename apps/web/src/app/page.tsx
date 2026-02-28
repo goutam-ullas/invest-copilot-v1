@@ -389,6 +389,8 @@ function prettySignalKey(k: string) {
     earnings_accrual_signal: "Earnings quality (CFO/NI)",
     interest_coverage_signal: "Interest coverage",
     forward_estimate_signal: "Fwd EPS growth",
+    price_momentum_signal: "Price momentum (3m)",
+    working_capital_signal: "Working capital",
   };
   return map[k] || k.replace(/_/g, " ");
 }
@@ -398,9 +400,9 @@ function signalPillClass(v: any) {
     typeof v === "object" && v !== null ? (v as any).label || "" : v || ""
   ).toLowerCase();
   const good = ["positive", "strong", "improving", "strongly_improving", "outperforming",
-                "high_quality", "safe", "strong_growth", "moderate_growth"];
+                "high_quality", "safe", "strong_growth", "moderate_growth", "stable"];
   const bad  = ["negative", "weak", "declining", "deteriorating", "lagging",
-                "low_quality", "tight", "negative_coverage"];
+                "low_quality", "tight", "negative_coverage", "negative"];
   if (good.includes(lbl)) return "pillStatus pillOk";
   if (bad.includes(lbl)) return "pillStatus pillBad";
   return "pillStatus pillWarn";
@@ -4105,6 +4107,8 @@ function PageContent() {
                 const accrualSignal = checklist?.earnings_accrual_signal as Record<string, any> | undefined;
                 const icSignal = checklist?.interest_coverage_signal as Record<string, any> | undefined;
                 const fwdEstimate = checklist?.forward_estimate_signal as Record<string, any> | undefined;
+                const momSignal = checklist?.price_momentum_signal as Record<string, any> | undefined;
+                const wcSignal = checklist?.working_capital_signal as Record<string, any> | undefined;
                 const marginOfSafety = checklist?.margin_of_safety;
                 const dqGrade = String(checklist?.data_quality?.grade || "").toUpperCase();
                 const runDate = base?.run_ts
@@ -4326,6 +4330,10 @@ function PageContent() {
                         extraSignals.push(["interest_coverage_signal", icSignal]);
                       if (fwdEstimate?.label && fwdEstimate.label !== "unknown")
                         extraSignals.push(["forward_estimate_signal", fwdEstimate]);
+                      if (momSignal?.label && momSignal.label !== "unknown")
+                        extraSignals.push(["price_momentum_signal", momSignal]);
+                      if (wcSignal?.label && wcSignal.label !== "unknown")
+                        extraSignals.push(["working_capital_signal", wcSignal]);
                       const allSignals = [...signalEntries, ...extraSignals];
                       if (allSignals.length === 0) return null;
                       return (
