@@ -4670,6 +4670,182 @@ def stock_chat_endpoint(req: StockChatReq, user_id: str = Depends(get_authentica
         }
 
 
+# ── Comparable company analysis ───────────────────────────────────────────────
+
+@router.get("/stock/comps", dependencies=[Depends(require_api_key)])
+def stock_comps_endpoint(
+    symbol: str,
+    region: str | None = None,
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    reg = (region or "us").strip().lower()
+    sym = (symbol or "").strip().upper()
+    if not sym:
+        return {"ok": False, "symbol": symbol, "comps": None}
+    engine = get_engine()
+    try:
+        with engine.connect() as conn:
+            # Get the target stock's sector and market cap from latest analyst rankings
+            meta_row = conn.execute(text("""
+                SELECT sector, market_cap FROM analyst_rankings
+                WHERE symbol = :sym AND region = :reg
+                ORDER BY run_ts DESC LIMIT 1
+            """), {"sym": sym, "reg": reg}).mappings().first()
+            if not meta_row:
+                # Fallback to screen_results
+                meta_row = conn.execute(text("""
+                    SELECT sector, market_cap FROM screen_results
+                    WHERE symbol = :sym AND region = :reg
+                    ORDER BY run_ts DESC LIMIT 1
+                """), {"sym": sym, "reg": reg}).mappings().first()
+            if not meta_row:
+                return {"ok": True, "symbol": sym, "comps": None}
+            sector = meta_row.get("sector") or "Unknown"
+            target_cap = meta_row.get("market_cap")
+
+            # Fetch peers from same sector in latest screener run
+            peer_rows = conn.execute(text("""
+                SELECT symbol, pe_fwd, ps_fwd, ev_ebitda, ebitda_margin, rev_cagr_3y, market_cap
+                FROM screen_results
+                WHERE sector = :sector AND region = :reg AND symbol != :sym
+                  AND run_ts = (SELECT MAX(run_ts) FROM screen_results WHERE region = :reg)
+                ORDER BY market_cap DESC NULLS LAST LIMIT 60
+            """), {"sector": sector, "reg": reg, "sym": sym}).mappings().all()
+
+        # Filter to size peers: 0.2x–5x market cap of target
+        if target_cap and target_cap > 0:
+            peers = [r for r in peer_rows
+                     if r.get("market_cap") and 0.2 * target_cap <= r["market_cap"] <= 5 * target_cap]
+            # Sort by proximity to target cap, take top 8
+            peers = sorted(peers, key=lambda r: abs((r.get("market_cap") or 0) - target_cap))[:8]
+        else:
+            peers = list(peer_rows)[:8]
+
+        if not peers:
+            return {"ok": True, "symbol": sym, "comps": {"peers": [], "percentiles": {}, "medians": {}, "peer_count": 0}}
+
+        def _safe_float(v):
+            try:
+                return float(v) if v is not None else None
+            except (TypeError, ValueError):
+                return None
+
+        def _pctile(target_val, peer_vals):
+            """Percentile rank of target_val among peer_vals (0–100)."""
+            valid = [v for v in peer_vals if v is not None]
+            if not valid or target_val is None:
+                return None
+            below = sum(1 for v in valid if v < target_val)
+            return round(below / len(valid) * 100)
+
+        def _median(vals):
+            valid = sorted(v for v in vals if v is not None)
+            if not valid:
+                return None
+            mid = len(valid) // 2
+            return round(valid[mid] if len(valid) % 2 else (valid[mid - 1] + valid[mid]) / 2, 2)
+
+        metrics = ["pe_fwd", "ps_fwd", "ev_ebitda", "ebitda_margin"]
+        peer_vals = {m: [_safe_float(r.get(m)) for r in peers] for m in metrics}
+        medians = {m: _median(peer_vals[m]) for m in metrics}
+
+        # Get target's own values from latest screen_results
+        with engine.connect() as conn:
+            tgt_row = conn.execute(text("""
+                SELECT pe_fwd, ps_fwd, ev_ebitda, ebitda_margin, rev_cagr_3y
+                FROM screen_results
+                WHERE symbol = :sym AND region = :reg
+                ORDER BY run_ts DESC LIMIT 1
+            """), {"sym": sym, "reg": reg}).mappings().first()
+        tgt = dict(tgt_row) if tgt_row else {}
+        percentiles = {m: _pctile(_safe_float(tgt.get(m)), peer_vals[m]) for m in metrics}
+
+        peer_list = [
+            {
+                "symbol": r["symbol"],
+                "pe_fwd": _safe_float(r.get("pe_fwd")),
+                "ps_fwd": _safe_float(r.get("ps_fwd")),
+                "ev_ebitda": _safe_float(r.get("ev_ebitda")),
+                "ebitda_margin": _safe_float(r.get("ebitda_margin")),
+                "market_cap": _safe_float(r.get("market_cap")),
+            }
+            for r in peers
+        ]
+        return {
+            "ok": True,
+            "symbol": sym,
+            "comps": {
+                "target": {
+                    "symbol": sym,
+                    "pe_fwd": _safe_float(tgt.get("pe_fwd")),
+                    "ps_fwd": _safe_float(tgt.get("ps_fwd")),
+                    "ev_ebitda": _safe_float(tgt.get("ev_ebitda")),
+                    "ebitda_margin": _safe_float(tgt.get("ebitda_margin")),
+                },
+                "peers": peer_list,
+                "percentiles": percentiles,
+                "medians": medians,
+                "peer_count": len(peer_list),
+            },
+        }
+    except Exception as exc:
+        return {"ok": False, "symbol": sym, "comps": None, "error": str(exc)}
+
+
+# ── Monitoring summary ─────────────────────────────────────────────────────────
+
+@router.get("/monitoring/summary", dependencies=[Depends(require_api_key)])
+def monitoring_summary_endpoint(
+    region: str | None = None,
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    reg = (region or "us").strip().lower()
+    engine = get_engine()
+    try:
+        with engine.connect() as conn:
+            rows = conn.execute(text("""
+                SELECT ar.symbol, ar.analyst_view, ar.conviction, ar.upside_pct,
+                       ares.checklist_json
+                FROM analyst_rankings ar
+                LEFT JOIN analyst_research ares
+                  ON ares.symbol = ar.symbol AND ares.region = ar.region
+                  AND ares.run_ts = (
+                    SELECT MAX(run_ts) FROM analyst_research
+                    WHERE symbol = ar.symbol AND region = ar.region
+                  )
+                WHERE ar.region = :reg
+                  AND ar.run_ts = (SELECT MAX(run_ts) FROM analyst_rankings WHERE region = :reg)
+                  AND ar.analyst_view IN ('buy', 'strong_buy')
+                ORDER BY ar.conviction DESC NULLS LAST
+                LIMIT 50
+            """), {"reg": reg}).mappings().all()
+
+        items = []
+        for row in rows:
+            checklist = row.get("checklist_json") or {}
+            if isinstance(checklist, str):
+                try:
+                    import json as _json
+                    checklist = _json.loads(checklist)
+                except Exception:
+                    checklist = {}
+            monitoring_triggers = checklist.get("monitoring_triggers") or []
+            if isinstance(monitoring_triggers, str):
+                monitoring_triggers = [monitoring_triggers] if monitoring_triggers else []
+            falsifier = checklist.get("falsifier")
+            items.append({
+                "symbol": row.get("symbol"),
+                "analyst_view": row.get("analyst_view"),
+                "conviction": row.get("conviction"),
+                "upside_pct": row.get("upside_pct"),
+                "monitoring_triggers": monitoring_triggers,
+                "falsifier": falsifier,
+            })
+        return {"ok": True, "items": items}
+    except Exception as exc:
+        return {"ok": True, "items": [], "error": str(exc)}
+
+
 @router.post("/analyst-agent/session")
 def analyst_agent_create(
     req: AnalystAgentSessionReq,

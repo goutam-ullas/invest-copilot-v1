@@ -4169,3 +4169,28 @@ select.input,
 .scenarioLabel { font-weight: 700; font-size: 10px; letter-spacing: 0.08em; }
 .scenarioWeight { color: #4a6a85; font-size: 11px; }
 .scenarioPrice { font-family: monospace; color: #d0e4f5; }
+
+/* DCF inputs grid */
+.dcfGrid  { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; margin-top: 6px; }
+.dcfItem  { font-size: 12px; }
+.dcfLabel { color: #4a6a85; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; }
+.dcfVal   { font-weight: 700; color: #d0e4f5; margin-top: 2px; }
+
+/* Comparable companies table */
+.compsTable   { width: 100%; border-collapse: collapse; font-size: 11px; margin-top: 8px; }
+.compsTable th { color: #4a6a85; font-size: 9px; text-transform: uppercase; padding: 3px 6px; text-align: right; }
+.compsTable td { padding: 4px 6px; text-align: right; border-top: 1px solid rgba(255,255,255,0.04); }
+.compsTable tr:hover td { background: rgba(255,255,255,0.03); }
+.compsTarget  { background: rgba(76,175,125,0.08); }
+.compsTarget td { font-weight: 700; }
+.compsPctBadge { display: inline-block; font-size: 9px; color: #4a6a85; margin: 4px 6px 0 0; }
+
+/* Monitoring table */
+.monitoringTable { width: 100%; border-collapse: collapse; font-size: 12px; }
+.monitoringTable th { color: #4a6a85; font-size: 9px; text-transform: uppercase;
+                      padding: 6px 8px; text-align: left; border-bottom: 1px solid #1e2830; }
+.monitoringTable td { padding: 8px; border-bottom: 1px solid rgba(255,255,255,0.04); vertical-align: top; }
+.monitoringTable tr:hover td { background: rgba(255,255,255,0.03); }
+.triggerPill  { display: inline-block; background: rgba(76,175,125,0.12); color: #4caf7d;
+                border-radius: 10px; padding: 2px 8px; font-size: 10px; margin: 2px 3px 2px 0; }
+.falsifierText { color: #e05c4b; font-size: 11px; font-style: italic; }

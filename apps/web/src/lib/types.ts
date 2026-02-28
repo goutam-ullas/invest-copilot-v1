@@ -653,3 +653,25 @@ export type WatchlistItem = {
 
 export type WatchlistResponse = { ok: boolean; items: WatchlistItem[]; count: number };
 export type WatchlistSymbolsResponse = { ok: boolean; symbols: string[] };
+
+export type StockCompsResponse = {
+  ok: boolean;
+  symbol: string;
+  comps: {
+    target: { symbol: string; pe_fwd?: number | null; ps_fwd?: number | null; ev_ebitda?: number | null; ebitda_margin?: number | null };
+    peers: { symbol: string; pe_fwd?: number | null; ps_fwd?: number | null; ev_ebitda?: number | null; ebitda_margin?: number | null; market_cap?: number | null }[];
+    percentiles: Record<string, number | null>;
+    medians: Record<string, number | null>;
+    peer_count: number;
+  } | null;
+};
+
+export type MonitoringItem = {
+  symbol: string;
+  analyst_view: string;
+  conviction: number | null;
+  upside_pct: number | null;
+  monitoring_triggers: string[];
+  falsifier: string | null;
+};
+export type MonitoringSummaryResponse = { ok: boolean; items: MonitoringItem[] };

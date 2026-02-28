@@ -449,11 +449,25 @@ def fetch_earnings_quality(symbol: str, *, region: str | None = None) -> dict[st
         else:
             trend = "stable"
         last_surprise = rows[0].get("surprisePercent") if rows else None
+        # Surprise magnitude trend: is the beat margin expanding or shrinking?
+        surp_vals = [float(r.get("surprisePercent") or 0) for r in rows[:4]
+                     if r.get("surprisePercent") is not None]
+        avg_surprise_pct = round(sum(surp_vals) / len(surp_vals), 2) if surp_vals else None
+        if len(surp_vals) >= 4:
+            newer_avg = (surp_vals[0] + surp_vals[1]) / 2
+            older_avg = (surp_vals[2] + surp_vals[3]) / 2
+            magnitude_trend = ("expanding" if newer_avg > older_avg + 1.0
+                               else "shrinking" if newer_avg < older_avg - 1.0
+                               else "stable")
+        else:
+            magnitude_trend = "stable"
         return {
             "beat_rate": round(beat_rate, 3),
             "trend": trend,
             "last_surprise_pct": last_surprise,
             "quarters_analyzed": len(recent),
+            "avg_surprise_pct": avg_surprise_pct,
+            "magnitude_trend": magnitude_trend,
         }
     except Exception:
         return None

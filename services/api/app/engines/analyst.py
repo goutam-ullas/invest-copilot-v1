@@ -526,17 +526,23 @@ def _classify_earnings_quality(eq: dict | None) -> dict:
         return {"label": "unknown", "confidence": 0.0}
     br = float(eq.get("beat_rate") or 0)
     trend = str(eq.get("trend") or "stable")
+    magnitude_trend = str(eq.get("magnitude_trend") or "stable")
     if br >= 0.75 and trend != "deteriorating":
         label, conf = "improving", 0.75
     elif br < 0.50 or trend == "deteriorating":
         label, conf = "deteriorating", 0.70
     else:
         label, conf = "flat", 0.55
+    # Upgrade to strongly_improving when surprise margins are also expanding
+    if label == "improving" and magnitude_trend == "expanding":
+        label = "strongly_improving"
+        conf = min(conf + 0.10, 0.90)
     return {
         "label": label,
         "confidence": conf,
         "beat_rate": br,
         "last_surprise_pct": eq.get("last_surprise_pct"),
+        "magnitude_trend": magnitude_trend,
     }
 
 
@@ -1354,7 +1360,7 @@ def _discount_rate_from_vol(vol_1y: float | None) -> float:
     return _clamp(TARGET_DCF_BASE_RF + TARGET_DCF_BASE_ERP + 0.35 * vol_1y, 0.09, 0.16)
 
 
-def _dcf_cap_two_stage(*, fcf0: float, growth_start: float, growth_end: float, discount_rate: float, years: int) -> float:
+def _dcf_cap_two_stage(*, fcf0: float, growth_start: float, growth_end: float, discount_rate: float, years: int) -> tuple[float, float]:
     pv = 0.0
     g0 = _clamp(growth_start, TARGET_DCF_MIN_GROWTH, TARGET_DCF_MAX_GROWTH)
     g1 = _clamp(growth_end, TARGET_DCF_MIN_GROWTH, TARGET_DCF_MAX_GROWTH)
@@ -1370,7 +1376,7 @@ def _dcf_cap_two_stage(*, fcf0: float, growth_start: float, growth_end: float, d
     tg = _clamp(0.018 + 0.2 * max(0.0, g1), TARGET_DCF_TG_MIN, TARGET_DCF_TG_MAX)
     terminal = fcf_t * (1.0 + tg) / max(0.01, (r - tg))
     pv += terminal / ((1.0 + r) ** max(2, years))
-    return max(0.0, pv)
+    return max(0.0, pv), tg
 
 
 def _apply_valuation_methodology_overlay(policy: dict[str, Any], valuation_methodology: str | None) -> dict[str, Any]:
@@ -1625,21 +1631,21 @@ def _compute_target_range(
         discount_rate = _discount_rate_from_vol(_safe_float(valuation.get("vol_1y")))
         years = max(3, TARGET_DCF_YEARS)
 
-        base_cap = _dcf_cap_two_stage(
+        base_cap, base_tg = _dcf_cap_two_stage(
             fcf0=normalized_fcf,
             growth_start=growth_base,
             growth_end=max(0.0, growth_base * 0.6),
             discount_rate=discount_rate,
             years=years,
         )
-        low_cap = _dcf_cap_two_stage(
+        low_cap, _ = _dcf_cap_two_stage(
             fcf0=normalized_fcf,
             growth_start=growth_low,
             growth_end=max(0.0, growth_low * 0.6),
             discount_rate=discount_rate + 0.01,
             years=years,
         )
-        high_cap = _dcf_cap_two_stage(
+        high_cap, _ = _dcf_cap_two_stage(
             fcf0=normalized_fcf,
             growth_start=growth_high,
             growth_end=max(0.0, growth_high * 0.6),
@@ -1657,6 +1663,14 @@ def _compute_target_range(
             "growth_high": growth_high,
             "discount_rate": discount_rate,
             "years": years,
+            "dcf_summary": {
+                "normalized_fcf": normalized_fcf,
+                "growth_phase1_pct": round(growth_base * 100, 1),
+                "growth_terminal_pct": round(base_tg * 100, 1),
+                "discount_rate_pct": round(discount_rate * 100, 1),
+                "years_phase1": years,
+                "ev_implied": round(base_cap, 0),
+            },
         }
         # Keep DCF-lite bounded to avoid unstable blowups.
         if 0.55 <= (base_cap / market_cap) <= 1.85:
@@ -2293,7 +2307,7 @@ def _score_from_signals(signals: dict[str, Any], red_flags: list[str] | None) ->
     score += {"outperforming": 10.0, "inline": 0.0, "lagging": -10.0}.get(cg_label, 0.0)
     eq = get_sig("estimate_revision_signal")
     eq_label = str(eq.get("label") or "unknown").strip().lower() if eq else "unknown"
-    score += {"improving": 8.0, "flat": 0.0, "deteriorating": -8.0}.get(eq_label, 0.0)
+    score += {"strongly_improving": 10.0, "improving": 8.0, "flat": 0.0, "deteriorating": -8.0}.get(eq_label, 0.0)
     score = _clamp(score, 0.0, 100.0)
 
     confs = []
