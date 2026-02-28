@@ -145,9 +145,10 @@ def apply_margin_of_safety_cap(
     applied: list[str] = []
     up = float(upside_pct)
     if up < _MIN_MARGIN_OF_SAFETY_PCT / 100.0:
-        cap = 50
+        # Gradual ramp: cap scales from 50 (0% upside) → 65 (≥8% upside)
+        cap = int(50 + 15.0 * min(max(up, 0.0) / (_MIN_MARGIN_OF_SAFETY_PCT / 100.0), 1.0))
         if int(conviction) > cap:
-            applied.append(f"mos_lt_{_MIN_MARGIN_OF_SAFETY_PCT:.0f}pct_cap_50")
+            applied.append(f"mos_gradual_cap_{cap}")
         conviction = min(int(conviction), cap)
     return int(conviction), applied
 
@@ -211,6 +212,7 @@ def finalize_symbol_decision(
         risk_band=risk_band,
         net_debt_ebitda=safe_float(row.get("net_debt_ebitda")),
         price_signals=price_signals if isinstance(price_signals, dict) else None,
+        merged_signals=merged_signals if isinstance(merged_signals, dict) else None,
     )
     data_quality = score_data_quality(
         evidence_count=evidence_count,
@@ -228,7 +230,12 @@ def finalize_symbol_decision(
         penalties=penalties,
         data_quality_score=float(data_quality.get("score_0_100") or 0.0),
     )
-    conviction = int(round(clamp(0.6 * quality_score + 0.4 * float(data_quality.get("score_0_100") or 0.0), 0.0, 100.0)))
+    conviction = int(round(clamp(
+        0.50 * quality_score
+        + 0.30 * float(data_quality.get("score_0_100") or 0.0)
+        + 0.20 * valuation_score,
+        0.0, 100.0,
+    )))
 
     # Signal diversity bonus — reward breadth of agreement across distinct signal categories
     _ms = merged_signals or {}
@@ -249,6 +256,7 @@ def finalize_symbol_decision(
         _lbl("short_interest_signal") == "bullish",
         _lbl("sector_momentum_signal") == "outperforming",
         _lbl("sell_side_consensus_signal") in ("strong_buy", "buy"),
+        _lbl("beat_acceleration_signal") in ("accelerating", "mild_acceleration"),
     ]
     _neg_checks = [
         _lbl("revenue_trend") == "deteriorating",
@@ -264,6 +272,7 @@ def finalize_symbol_decision(
         _lbl("short_interest_signal") == "bearish",
         _lbl("sector_momentum_signal") == "underperforming",
         _lbl("sell_side_consensus_signal") in ("sell", "strong_sell"),
+        _lbl("beat_acceleration_signal") in ("decelerating", "mild_deceleration"),
     ]
     pos_count = sum(_pos_checks)
     neg_count = sum(_neg_checks)

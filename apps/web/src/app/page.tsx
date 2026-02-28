@@ -396,6 +396,7 @@ function prettySignalKey(k: string) {
     short_interest_signal: "Short interest",
     sector_momentum_signal: "Sector rel. momentum",
     sell_side_consensus_signal: "Street consensus",
+    beat_acceleration_signal: "Earnings beat trend",
   };
   return map[k] || k.replace(/_/g, " ");
 }
@@ -406,10 +407,12 @@ function signalPillClass(v: any) {
   ).toLowerCase();
   const good = ["positive", "strong", "improving", "strongly_improving", "outperforming",
                 "high_quality", "safe", "strong_growth", "moderate_growth", "stable",
-                "strong_positive", "buying", "bullish", "strong_buy", "buy"];
+                "strong_positive", "buying", "bullish", "strong_buy", "buy",
+                "accelerating", "mild_acceleration"];
   const bad  = ["negative", "weak", "declining", "deteriorating", "lagging",
                 "low_quality", "tight", "negative_coverage", "negative",
-                "strong_negative", "selling", "bearish", "underperforming", "sell", "strong_sell"];
+                "strong_negative", "selling", "bearish", "underperforming", "sell", "strong_sell",
+                "decelerating", "mild_deceleration"];
   if (good.includes(lbl)) return "pillStatus pillOk";
   if (bad.includes(lbl)) return "pillStatus pillBad";
   return "pillStatus pillWarn";
@@ -4121,6 +4124,7 @@ function PageContent() {
                 const siSignal = checklist?.short_interest_signal as Record<string, any> | undefined;
                 const smSignal = checklist?.sector_momentum_signal as Record<string, any> | undefined;
                 const sscSignal = checklist?.sell_side_consensus_signal as Record<string, any> | undefined;
+                const beatAccelSignal = checklist?.beat_acceleration_signal as Record<string, any> | undefined;
                 const marginOfSafety = checklist?.margin_of_safety;
                 const dqGrade = String(checklist?.data_quality?.grade || "").toUpperCase();
                 const runDate = base?.run_ts
@@ -4356,6 +4360,8 @@ function PageContent() {
                         extraSignals.push(["sector_momentum_signal", smSignal]);
                       if (sscSignal?.label && sscSignal.label !== "unavailable" && sscSignal.label !== "hold")
                         extraSignals.push(["sell_side_consensus_signal", sscSignal]);
+                      if (beatAccelSignal?.label && beatAccelSignal.label !== "stable" && beatAccelSignal.label !== "unknown")
+                        extraSignals.push(["beat_acceleration_signal", beatAccelSignal]);
                       const allSignals = [...signalEntries, ...extraSignals];
                       if (allSignals.length === 0) return null;
                       return (
@@ -4384,6 +4390,9 @@ function PageContent() {
                                 subLabel = `${rel > 0 ? "+" : ""}${rel.toFixed(1)}% vs ${v.sector_etf ?? "ETF"}`;
                               } else if (k === "sell_side_consensus_signal" && v?.total_analysts != null) {
                                 subLabel = `${v.total_analysts} analysts`;
+                              } else if (k === "beat_acceleration_signal" && v?.beat_acceleration_pct != null) {
+                                const acc = Number(v.beat_acceleration_pct);
+                                subLabel = `${acc > 0 ? "+" : ""}${acc.toFixed(1)}% accel`;
                               }
                               return (
                                 <div key={k} className="signalRow">
@@ -4571,6 +4580,7 @@ function PageContent() {
               const siSig2 = checklist?.short_interest_signal as Record<string, any> | undefined;
               const smSig2 = checklist?.sector_momentum_signal as Record<string, any> | undefined;
               const sscSig2 = checklist?.sell_side_consensus_signal as Record<string, any> | undefined;
+              const beatAccelSig2 = checklist?.beat_acceleration_signal as Record<string, any> | undefined;
               const keyMetrics = [
                 { label: "Fwd P/E", value: fmtNum(valuationInputs.pe_fwd, 1) },
                 { label: "EV/EBITDA", value: fmtNum(valuationInputs.ev_ebitda, 1) },
@@ -4936,6 +4946,8 @@ function PageContent() {
                               extraSignals2.push(["sector_momentum_signal", smSig2]);
                             if (sscSig2?.label && sscSig2.label !== "unavailable" && sscSig2.label !== "hold")
                               extraSignals2.push(["sell_side_consensus_signal", sscSig2]);
+                            if (beatAccelSig2?.label && beatAccelSig2.label !== "stable" && beatAccelSig2.label !== "unknown")
+                              extraSignals2.push(["beat_acceleration_signal", beatAccelSig2]);
                             const allSigs2 = [...signalEntries, ...extraSignals2];
                             if (allSigs2.length === 0) return null;
                             return (
@@ -4963,6 +4975,9 @@ function PageContent() {
                                       subLabel2 = `${rel > 0 ? "+" : ""}${rel.toFixed(1)}% vs ${v.sector_etf ?? "ETF"}`;
                                     } else if (k === "sell_side_consensus_signal" && v?.total_analysts != null) {
                                       subLabel2 = `${v.total_analysts} analysts`;
+                                    } else if (k === "beat_acceleration_signal" && v?.beat_acceleration_pct != null) {
+                                      const acc2 = Number(v.beat_acceleration_pct);
+                                      subLabel2 = `${acc2 > 0 ? "+" : ""}${acc2.toFixed(1)}% accel`;
                                     }
                                     return (
                                       <div key={k} className="signalRow">
