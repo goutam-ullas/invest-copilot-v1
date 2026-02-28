@@ -4846,6 +4846,22 @@ def monitoring_summary_endpoint(
         return {"ok": True, "items": [], "error": str(exc)}
 
 
+@router.get("/conviction/calibration", dependencies=[Depends(require_api_key)])
+def conviction_calibration_endpoint(
+    region: str | None = None,
+    lookback_days: int = 90,
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    """Return conviction calibration metrics from historical analyst_rankings.
+
+    Shows hit rate, median return, and accuracy per conviction bracket (0-30, 30-50, etc.)
+    to measure how predictive conviction scores are of actual returns.
+    """
+    from ..evals.backtest_conviction import run_conviction_calibration
+    result = run_conviction_calibration(region=region, lookback_days=lookback_days)
+    return {"ok": True, **result}
+
+
 @router.post("/analyst-agent/session")
 def analyst_agent_create(
     req: AnalystAgentSessionReq,

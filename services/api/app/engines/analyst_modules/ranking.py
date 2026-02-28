@@ -123,6 +123,35 @@ def _apply_conviction_caps(
     return int(capped), applied
 
 
+# Minimum upside required for high conviction (margin-of-safety floor)
+_MIN_MARGIN_OF_SAFETY_PCT = float(
+    __import__("os").getenv("ANALYST_MIN_MOS_PCT", "8.0") or "8.0"
+)
+
+
+def apply_margin_of_safety_cap(
+    conviction: int,
+    upside_pct: float | None,
+    target_available: bool,
+) -> tuple[int, list[str]]:
+    """Cap conviction when margin of safety is below the configured floor.
+
+    A POSITIVE view on a stock with < 8% upside-to-target is overconfident;
+    the margin-of-safety floor prevents high-conviction signals on thin-upside ideas.
+    Only applied when target is available (otherwise no_target_cap_70 already applies).
+    """
+    if not target_available or upside_pct is None:
+        return int(conviction), []
+    applied: list[str] = []
+    up = float(upside_pct)
+    if up < _MIN_MARGIN_OF_SAFETY_PCT / 100.0:
+        cap = 50
+        if int(conviction) > cap:
+            applied.append(f"mos_lt_{_MIN_MARGIN_OF_SAFETY_PCT:.0f}pct_cap_50")
+        conviction = min(int(conviction), cap)
+    return int(conviction), applied
+
+
 def finalize_symbol_decision(
     *,
     row: dict[str, Any],
@@ -217,6 +246,7 @@ def finalize_symbol_decision(
         _lbl("analyst_revision_signal") in ("strong_positive", "positive"),
         _lbl("price_momentum_signal") in ("strong", "positive"),
         _lbl("insider_sentiment_signal") == "buying",
+        _lbl("short_interest_signal") == "bullish",
     ]
     _neg_checks = [
         _lbl("revenue_trend") == "deteriorating",
@@ -229,6 +259,7 @@ def finalize_symbol_decision(
         _lbl("analyst_revision_signal") in ("negative", "strong_negative"),
         _lbl("price_momentum_signal") in ("weak", "negative"),
         _lbl("working_capital_signal") == "deteriorating",
+        _lbl("short_interest_signal") == "bearish",
     ]
     pos_count = sum(_pos_checks)
     neg_count = sum(_neg_checks)
@@ -243,6 +274,13 @@ def finalize_symbol_decision(
         target_available=bool((target_range or {}).get("available")),
         target_reason=(target_range or {}).get("reason"),
     )
+    # Margin-of-safety floor: thin upside → cap conviction even when target is available
+    conviction, mos_caps = apply_margin_of_safety_cap(
+        conviction=conviction,
+        upside_pct=safe_pct(upside_pct),
+        target_available=bool((target_range or {}).get("available")),
+    )
+    conviction_caps = conviction_caps + mos_caps
 
     view, action_gate_reason = final_action_from_components(
         composite_score=score,

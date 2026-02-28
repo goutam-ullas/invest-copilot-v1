@@ -515,6 +515,55 @@ def fetch_forward_estimates(symbol: str, *, region: str | None = None) -> dict[s
         return None
 
 
+def fetch_short_interest_signal(symbol: str, *, region: str | None = None) -> dict[str, Any] | None:
+    """Short interest % of float + trend over last 90 days. US-only (Finnhub coverage)."""
+    reg = _normalize_region(region)
+    if reg not in ("us", ""):
+        return None
+    sym = (symbol or "").strip().upper()
+    if not sym:
+        return None
+    try:
+        raw = finnhub.get_short_interest(sym)
+        if not raw or not isinstance(raw, dict):
+            return None
+        rows = raw.get("data") or []
+        if not isinstance(rows, list) or not rows:
+            return None
+        # Sort oldest-first so trend direction is clear
+        rows_sorted = sorted(rows, key=lambda r: str(r.get("date") or ""))
+        pct_vals = [float(r.get("shortPercentOfFloat") or 0) for r in rows_sorted
+                    if r.get("shortPercentOfFloat") is not None]
+        if not pct_vals:
+            return None
+        current_pct = pct_vals[-1]  # most recent
+        # Trend: compare most recent vs earliest available
+        trend = "flat"
+        if len(pct_vals) >= 2:
+            older_pct = pct_vals[0]
+            if current_pct > older_pct * 1.15:
+                trend = "rising"
+            elif current_pct < older_pct * 0.85:
+                trend = "falling"
+        # Classify
+        if current_pct >= 0.20 and trend == "rising":
+            label, conf = "bearish", 0.85
+        elif current_pct >= 0.15:
+            label, conf = "bearish", 0.70
+        elif current_pct < 0.05 or (current_pct < 0.10 and trend == "falling"):
+            label, conf = "bullish", 0.65
+        else:
+            label, conf = "neutral", 0.50
+        return {
+            "short_pct": round(current_pct * 100, 1),
+            "trend": trend,
+            "label": label,
+            "confidence": conf,
+        }
+    except Exception:
+        return None
+
+
 def fetch_upgrade_downgrade_signal(symbol: str, *, region: str | None = None) -> dict[str, Any] | None:
     """Analyst upgrade/downgrade net score over last 60 days. US-only (Finnhub coverage)."""
     reg = _normalize_region(region)

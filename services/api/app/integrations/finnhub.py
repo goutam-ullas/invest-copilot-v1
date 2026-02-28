@@ -187,6 +187,24 @@ def get_eps_estimates(symbol: str, freq: str = "quarterly") -> list[dict[str, An
     return rows
 
 
+def get_short_interest(symbol: str) -> dict[str, Any] | None:
+    """GET /stock/short-interest — short interest data (short %, days to cover, trend)."""
+    sym = (symbol or "").strip().upper()
+    if not sym:
+        return None
+    from_date = (datetime.utcnow() - timedelta(days=120)).strftime("%Y-%m-%d")
+    to_date = datetime.utcnow().strftime("%Y-%m-%d")
+    key = ("short_interest", f"{sym}:{from_date}")
+    cached = _get_cached(key)
+    if isinstance(cached, dict):
+        return cached
+    data = _fetch_json("/stock/short-interest", {"symbol": sym, "from": from_date, "to": to_date})
+    if not isinstance(data, dict):
+        return None
+    _set_cached(key, data)
+    return data
+
+
 def get_upgrade_downgrade(symbol: str, lookback_days: int = 90) -> list[dict[str, Any]]:
     """GET /stock/upgrade-downgrade — analyst rating actions (upgrades/downgrades)."""
     sym = (symbol or "").strip().upper()
