@@ -3140,6 +3140,16 @@ def run_analyst_latest(
     valuation_methodology_norm = config_snapshot["valuation_methodology"]
     readiness_cfg = config_snapshot["readiness_gate"]
 
+    def _make_target_range_fn(fwd_growth: float | None, val_method: str | None):
+        """Return a compute_target_range callable closed over fwd_growth and val_method."""
+        def _fn(**kwargs: Any) -> dict[str, Any]:
+            return _compute_target_range(
+                **kwargs,
+                valuation_methodology=val_method,
+                fwd_growth_pct=fwd_growth,
+            )
+        return _fn
+
     ranked_rows: list[AnalystRow] = []
     skipped_no_evidence: list[str] = []
     excluded_non_operating_or_junk: list[dict[str, Any]] = []
@@ -3202,10 +3212,8 @@ def run_analyst_latest(
                 fetch_evidence=_fetch_evidence,
                 facts_signals=_facts_signals,
                 compute_valuation_signals=_compute_valuation_signals,
-                compute_target_range=lambda **kwargs, _fwd=_dcf_fwd_growth: _compute_target_range(
-                    **kwargs,
-                    valuation_methodology=valuation_methodology_norm,
-                    fwd_growth_pct=_fwd,
+                compute_target_range=_make_target_range_fn(
+                    _dcf_fwd_growth, valuation_methodology_norm
                 ),
                 valuation_gap_label=_valuation_gap_label,
                 make_checklist_base=_make_checklist_base,
