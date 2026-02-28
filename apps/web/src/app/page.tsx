@@ -46,6 +46,8 @@ import {
   portfolioChat,
   stockPriceHistory,
   stockChat,
+  stockComps,
+  monitoringSummary,
   watchlistGet,
   watchlistAdd,
   watchlistRemove,
@@ -645,7 +647,7 @@ function StatusRadio(props: { tone: "ready" | "missing" | "warning"; label: stri
   );
 }
 
-type UseCaseTab = "plan" | "ideas" | "portfolio" | "watchlist";
+type UseCaseTab = "plan" | "ideas" | "monitoring" | "portfolio" | "watchlist";
 type CopilotMessage = {
   role: "user" | "assistant";
   text: string;
@@ -799,6 +801,9 @@ function PageContent() {
   const [stockPanelChatLog, setStockPanelChatLog] = useState<{ role: "user" | "assistant"; text: string }[]>([]);
   const [stockPanelChatInput, setStockPanelChatInput] = useState("");
   const [stockPanelChatBusy, setStockPanelChatBusy] = useState(false);
+  const [stockPanelComps, setStockPanelComps] = useState<import("@/lib/types").StockCompsResponse | null>(null);
+  const [monitoringItems, setMonitoringItems] = useState<import("@/lib/types").MonitoringItem[]>([]);
+  const [monitoringLoading, setMonitoringLoading] = useState(false);
 
   // Tabs
   const [workspaceRegion, setWorkspaceRegion] = useState("us");
@@ -1800,15 +1805,18 @@ function PageContent() {
     setStockPanelResearch(null);
     setStockPanelResearchLoading(true);
     setStockPanelPriceHistory(null);
+    setStockPanelComps(null);
     setStockPanelChatLog([]);
     setStockPanelWindow("year");
-    const [researchResp, priceResp] = await Promise.allSettled([
+    const [researchResp, priceResp, compsResp] = await Promise.allSettled([
       analystResearch(symbol, workspaceRegion),
       stockPriceHistory(symbol, "year", workspaceRegion),
+      stockComps(symbol, workspaceRegion),
     ]);
     setStockPanelResearchLoading(false);
     if (researchResp.status === "fulfilled") setStockPanelResearch(researchResp.value);
     if (priceResp.status === "fulfilled") setStockPanelPriceHistory(priceResp.value);
+    if (compsResp.status === "fulfilled") setStockPanelComps(compsResp.value);
   }
 
   async function fetchStockPanelWindow(win: string) {
@@ -2966,6 +2974,21 @@ function PageContent() {
                 Ideas
               </button>
               <button
+                className={`useCaseTabButton ${useCaseTab === "monitoring" ? "useCaseTabButtonActive" : ""}`}
+                onClick={() => {
+                  switchTab("monitoring");
+                  if (!monitoringLoading && monitoringItems.length === 0) {
+                    setMonitoringLoading(true);
+                    void monitoringSummary(workspaceRegion).then(r => {
+                      setMonitoringItems(r.items ?? []);
+                      setMonitoringLoading(false);
+                    }).catch(() => setMonitoringLoading(false));
+                  }
+                }}
+              >
+                Monitor
+              </button>
+              <button
                 className={`useCaseTabButton ${useCaseTab === "portfolio" ? "useCaseTabButtonActive" : ""}`}
                 onClick={() => switchTab("portfolio")}
               >
@@ -3722,6 +3745,65 @@ function PageContent() {
             </>
           ) : null}
 
+          {useCaseTab === "monitoring" ? (
+            <section className="card">
+              <div className="rowBetween" style={{ alignItems: "center", marginBottom: 14 }}>
+                <h3 className="sectionTitleMain panelTitle">Active Idea Monitor</h3>
+                <button className="btn" onClick={() => {
+                  setMonitoringLoading(true);
+                  void monitoringSummary(workspaceRegion).then(r => {
+                    setMonitoringItems(r.items ?? []);
+                    setMonitoringLoading(false);
+                  }).catch(() => setMonitoringLoading(false));
+                }} disabled={monitoringLoading}>
+                  {monitoringLoading ? "Loading…" : "Refresh"}
+                </button>
+              </div>
+              {monitoringLoading ? (
+                <div className="small" style={{ color: "#4a6a85" }}>Loading positions…</div>
+              ) : monitoringItems.length === 0 ? (
+                <div className="small" style={{ color: "#4a6a85" }}>
+                  No active buy ideas yet. Run the analyst pipeline to generate ideas.
+                </div>
+              ) : (
+                <table className="monitoringTable">
+                  <thead>
+                    <tr>
+                      <th>Symbol</th>
+                      <th>View</th>
+                      <th>Upside</th>
+                      <th>Conviction</th>
+                      <th>Watch for</th>
+                      <th>Sell if</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {monitoringItems.map(item => (
+                      <tr key={item.symbol} style={{ cursor: "pointer" }} onClick={() => openStockPanel(item.symbol)}>
+                        <td style={{ fontWeight: 700 }}>{item.symbol}</td>
+                        <td><span className="pillStatus">{(item.analyst_view || "").replace("_", " ").toUpperCase()}</span></td>
+                        <td>{item.upside_pct != null ? `${item.upside_pct >= 0 ? "+" : ""}${(item.upside_pct as number).toFixed(0)}%` : "—"}</td>
+                        <td>{item.conviction != null ? Math.round(item.conviction as number) : "—"}</td>
+                        <td>
+                          {item.monitoring_triggers.length > 0
+                            ? item.monitoring_triggers.map((t, i) => (
+                                <span key={i} className="triggerPill">{t}</span>
+                              ))
+                            : <span style={{ color: "#4a6a85", fontSize: 11 }}>—</span>}
+                        </td>
+                        <td>
+                          {item.falsifier
+                            ? <span className="falsifierText">{item.falsifier}</span>
+                            : <span style={{ color: "#4a6a85", fontSize: 11 }}>—</span>}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </section>
+          ) : null}
+
           {useCaseTab === "watchlist" ? (
             <section className="card">
               <div className="rowBetween" style={{ alignItems: "center", marginBottom: 14 }}>
@@ -4143,6 +4225,88 @@ function PageContent() {
                       </div>
                     )}
 
+                    {/* ─── DCF INPUTS ─── */}
+                    {(() => {
+                      const dcf = (targetRange as any)?.assumptions?.dcf_summary as Record<string, any> | undefined;
+                      if (!dcf) return null;
+                      const fcfB = dcf.normalized_fcf != null ? `$${((dcf.normalized_fcf as number) / 1e9).toFixed(1)}B` : "—";
+                      return (
+                        <>
+                          <div className="thesisLabel" style={{ marginTop: 10 }}>DCF Inputs</div>
+                          <div className="dcfGrid">
+                            {([
+                              ["FCF (norm.)", fcfB],
+                              ["Phase 1 Growth", dcf.growth_phase1_pct != null ? `${dcf.growth_phase1_pct}%` : "—"],
+                              ["Terminal Growth", dcf.growth_terminal_pct != null ? `${dcf.growth_terminal_pct}%` : "—"],
+                              ["Discount Rate", dcf.discount_rate_pct != null ? `${dcf.discount_rate_pct}%` : "—"],
+                            ] as [string, string][]).map(([lbl, val]) => (
+                              <div key={lbl} className="dcfItem">
+                                <div className="dcfLabel">{lbl}</div>
+                                <div className="dcfVal">{val}</div>
+                              </div>
+                            ))}
+                          </div>
+                        </>
+                      );
+                    })()}
+
+                    {/* ─── COMPARABLE COMPANIES ─── */}
+                    {(() => {
+                      const comps = stockPanelComps?.comps;
+                      if (!comps || comps.peer_count === 0) return null;
+                      const cols: Array<{ key: string; label: string }> = [
+                        { key: "pe_fwd", label: "P/E" },
+                        { key: "ps_fwd", label: "P/S" },
+                        { key: "ev_ebitda", label: "EV/EBITDA" },
+                        { key: "ebitda_margin", label: "Margin%" },
+                      ];
+                      const fmt = (v: number | null | undefined, isMargin?: boolean) =>
+                        v != null ? (isMargin ? `${(v * 100).toFixed(0)}%` : v.toFixed(1)) : "—";
+                      return (
+                        <>
+                          <hr className="thesisRule" />
+                          <div className="thesisLabel">Comparable Companies</div>
+                          <table className="compsTable">
+                            <thead>
+                              <tr>
+                                <th style={{ textAlign: "left" }}>Symbol</th>
+                                {cols.map(c => <th key={c.key}>{c.label}</th>)}
+                              </tr>
+                            </thead>
+                            <tbody>
+                              <tr className="compsTarget">
+                                <td style={{ textAlign: "left", fontWeight: 700 }}>{comps.target.symbol}</td>
+                                <td>{fmt(comps.target.pe_fwd)}</td>
+                                <td>{fmt(comps.target.ps_fwd)}</td>
+                                <td>{fmt(comps.target.ev_ebitda)}</td>
+                                <td>{fmt(comps.target.ebitda_margin, true)}</td>
+                              </tr>
+                              {comps.peers.slice(0, 6).map(p => (
+                                <tr key={p.symbol} style={{ cursor: "pointer" }} onClick={() => openStockPanel(p.symbol)}>
+                                  <td style={{ textAlign: "left" }}>{p.symbol}</td>
+                                  <td>{fmt(p.pe_fwd)}</td>
+                                  <td>{fmt(p.ps_fwd)}</td>
+                                  <td>{fmt(p.ev_ebitda)}</td>
+                                  <td>{fmt(p.ebitda_margin, true)}</td>
+                                </tr>
+                              ))}
+                              <tr style={{ borderTop: "1px solid rgba(255,255,255,0.08)" }}>
+                                <td style={{ textAlign: "left", color: "#4a6a85", fontSize: 10 }}>Median</td>
+                                {cols.map(c => (
+                                  <td key={c.key} style={{ color: "#4a6a85", fontSize: 10 }}>
+                                    {fmt(comps.medians[c.key] as number | null, c.key === "ebitda_margin")}
+                                  </td>
+                                ))}
+                              </tr>
+                            </tbody>
+                          </table>
+                          {cols.map(c => comps.percentiles[c.key] != null ? (
+                            <span key={c.key} className="compsPctBadge">{c.label}: {comps.percentiles[c.key]}th pctile</span>
+                          ) : null)}
+                        </>
+                      );
+                    })()}
+
                     {/* ─── FINANCIAL SIGNALS ─── */}
                     {signalEntries.length > 0 && (
                       <>
@@ -4338,7 +4502,7 @@ function PageContent() {
                 {
                   label: "EPS Beats",
                   value: epsSignal?.beat_rate != null
-                    ? `${Math.round((epsSignal.beat_rate as number) * 100)}% (4Q)`
+                    ? `${Math.round((epsSignal.beat_rate as number) * 100)}% (4Q)${epsSignal.magnitude_trend === "expanding" ? " ↑" : epsSignal.magnitude_trend === "shrinking" ? " ↓" : ""}`
                     : "—"
                 },
                 {

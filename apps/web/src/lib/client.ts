@@ -872,6 +872,20 @@ export async function deleteBrokerConnection(connectionId: string) {
   );
 }
 
+/* Stock comps + monitoring */
+export async function stockComps(symbol: string, region?: string | null) {
+  const qs = new URLSearchParams({ symbol });
+  if (region) qs.set("region", region);
+  return fetchJson<import("./types").StockCompsResponse>(`/engines/stock/comps?${qs.toString()}`);
+}
+
+export async function monitoringSummary(region?: string | null) {
+  const qs = new URLSearchParams();
+  if (region) qs.set("region", region);
+  const q = qs.toString() ? `?${qs}` : "";
+  return fetchJson<import("./types").MonitoringSummaryResponse>(`/engines/monitoring/summary${q}`);
+}
+
 export async function listRuns(limit = 25) {
   return fetchJson<{ count: number; results: any[] }>(`/engines/runs?limit=${limit}`);
 }
