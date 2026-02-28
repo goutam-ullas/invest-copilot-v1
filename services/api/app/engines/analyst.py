@@ -622,6 +622,24 @@ def _classify_earnings_quality(eq: dict | None) -> dict:
     }
 
 
+def _classify_beat_acceleration(eq: dict | None) -> dict:
+    """Classify surprise-magnitude acceleration: recent 2Q avg vs prior 2Q avg."""
+    if not eq or eq.get("beat_acceleration_pct") is None:
+        return {"label": "unknown", "confidence": 0.0}
+    acc = float(eq["beat_acceleration_pct"])
+    if acc >= 1.5:
+        label, conf = "accelerating", 0.70
+    elif acc >= 0.5:
+        label, conf = "mild_acceleration", 0.55
+    elif acc <= -1.5:
+        label, conf = "decelerating", 0.70
+    elif acc <= -0.5:
+        label, conf = "mild_deceleration", 0.55
+    else:
+        label, conf = "stable", 0.50
+    return {"label": label, "confidence": conf, "beat_acceleration_pct": acc}
+
+
 def _classify_price_momentum(price_signals: dict | None) -> dict:
     """Classify 3-month price momentum into a directional signal."""
     if not price_signals:
@@ -1632,7 +1650,12 @@ def _estimate_series_growth(values_newest_first: list[float]) -> float | None:
     return _clamp(growth, TARGET_DCF_MIN_GROWTH, TARGET_DCF_MAX_GROWTH)
 
 
-def _normalized_fcf_and_growth(valuation: dict[str, Any], facts_out: dict[str, Any] | None) -> tuple[float | None, float | None]:
+def _normalized_fcf_and_growth(
+    valuation: dict[str, Any],
+    facts_out: dict[str, Any] | None,
+    *,
+    fwd_growth_pct: float | None = None,
+) -> tuple[float | None, float | None]:
     latest_fcf = _safe_float(valuation.get("latest_fcf"))
     facts = (facts_out or {}).get("facts") if isinstance(facts_out, dict) else {}
     fcf_series_preview = ((facts or {}).get("fcf") or {}).get("series_preview") if isinstance(facts, dict) else []
@@ -1666,6 +1689,14 @@ def _normalized_fcf_and_growth(valuation: dict[str, Any], facts_out: dict[str, A
                     if val is not None:
                         rev_vals.append(val)
         growth = _estimate_series_growth(rev_vals)
+
+    # Blend in consensus forward EPS growth when available (65% consensus + 35% historical)
+    if fwd_growth_pct is not None and growth is not None:
+        growth = 0.65 * fwd_growth_pct + 0.35 * growth
+    elif fwd_growth_pct is not None:
+        growth = fwd_growth_pct
+    if growth is not None:
+        growth = _clamp(growth, TARGET_DCF_MIN_GROWTH, TARGET_DCF_MAX_GROWTH)
 
     return normalized_fcf, growth
 
@@ -1834,6 +1865,7 @@ def _compute_target_range(
     facts_out: dict[str, Any] | None = None,
     sector: str | None = None,
     valuation_methodology: str | None = None,
+    fwd_growth_pct: float | None = None,
 ) -> dict[str, Any]:
     if not TARGET_RANGE_ENABLED:
         return {"available": False, "reason": "disabled"}
@@ -1936,7 +1968,7 @@ def _compute_target_range(
                 anchors.append(("fcf_yield", price * fair_cap_ratio, 0.9 * float(method_weight_mul.get("fcf_yield", 1.0))))
 
     # DCF-lite using normalized FCF and volatility-aware discounting.
-    normalized_fcf, dcf_growth_base = _normalized_fcf_and_growth(valuation, facts_out)
+    normalized_fcf, dcf_growth_base = _normalized_fcf_and_growth(valuation, facts_out, fwd_growth_pct=fwd_growth_pct)
     base_from_dcf = None
     low_from_dcf = None
     high_from_dcf = None
@@ -2314,6 +2346,7 @@ def _score_risk_component(
     risk_band: str | None,
     net_debt_ebitda: float | None,
     price_signals: dict[str, Any] | None,
+    merged_signals: dict[str, Any] | None = None,
 ) -> float:
     score = 65.0
     rb = str(risk_band or "").lower()
@@ -2339,6 +2372,15 @@ def _score_risk_component(
             score -= 12.0
         elif vol >= 0.35:
             score -= 6.0
+
+    # Financial quality signals: CFO/NI accrual and interest coverage
+    _ms = merged_signals or {}
+    _accrual = str((_ms.get("earnings_accrual_signal") or {}).get("label") or "")
+    if _accrual == "low_quality":
+        score -= 10.0   # CFO/NI < 0.5 — real financial risk
+
+    _ic = str((_ms.get("interest_coverage_signal") or {}).get("label") or "")
+    score += {"negative": -15.0, "tight": -8.0, "adequate": 0.0, "safe": 0.0}.get(_ic, 0.0)
 
     return _clamp(score, 0.0, 100.0)
 
@@ -2688,15 +2730,21 @@ def _score_from_signals(signals: dict[str, Any], red_flags: list[str] | None) ->
     ssc_label = str(ssc.get("label") or "unavailable").strip().lower() if ssc else "unavailable"
     score += {"strong_buy": 6.0, "buy": 4.0, "hold": 0.0,
               "sell": -4.0, "strong_sell": -6.0}.get(ssc_label, 0.0)
+    # Beat acceleration (recent 2Q vs prior 2Q surprise avg — leading earnings indicator)
+    ba = get_sig("beat_acceleration_signal")
+    ba_label = str(ba.get("label") or "unknown").strip().lower() if ba else "unknown"
+    score += {"accelerating": 5.0, "mild_acceleration": 2.0, "stable": 0.0,
+              "mild_deceleration": -2.0, "decelerating": -5.0}.get(ba_label, 0.0)
     # Signal breadth alignment bonus: when 4+ directional signals agree, add confidence boost
     _pos_labels = {"improving", "strongly_improving", "outperforming", "high_quality",
                    "safe", "strong_growth", "moderate_growth", "strong", "positive",
-                   "strong_positive", "buying", "bullish", "strong_buy", "buy"}
+                   "strong_positive", "buying", "bullish", "strong_buy", "buy",
+                   "accelerating", "mild_acceleration"}
     _neg_labels = {"deteriorating", "lagging", "low_quality", "tight", "negative",
                    "declining", "negative_coverage", "weak", "strong_negative", "selling", "bearish",
-                   "underperforming", "sell", "strong_sell"}
+                   "underperforming", "sell", "strong_sell", "decelerating", "mild_deceleration"}
     all_labels = [cg_label, eq_label, fe_label, accrual_label, ic_label, mom_label, wc_label,
-                  ud_label, ins_label, si_label, sm_label, ssc_label]
+                  ud_label, ins_label, si_label, sm_label, ssc_label, ba_label]
     pos_count = sum(1 for lbl in all_labels if lbl in _pos_labels)
     neg_count = sum(1 for lbl in all_labels if lbl in _neg_labels)
     if pos_count >= 4:
@@ -3130,6 +3178,17 @@ def run_analyst_latest(
             continue
         eligible_considered += 1
 
+        # Fetch forward estimates early to pipe consensus growth into DCF
+        try:
+            _fe_raw_early = market_data.fetch_forward_estimates(sym, region=region)
+        except Exception:
+            _fe_raw_early = None
+        _dcf_fwd_growth: float | None = None
+        if _fe_raw_early and int(_fe_raw_early.get("num_analysts") or 0) >= 2:
+            _fg = _fe_raw_early.get("fwd_growth_pct")
+            if _fg is not None:
+                _dcf_fwd_growth = _clamp(float(_fg) / 100.0, TARGET_DCF_MIN_GROWTH, TARGET_DCF_MAX_GROWTH)
+
         try:
             prepared = prepare_symbol_inputs(
                 symbol=sym,
@@ -3143,8 +3202,10 @@ def run_analyst_latest(
                 fetch_evidence=_fetch_evidence,
                 facts_signals=_facts_signals,
                 compute_valuation_signals=_compute_valuation_signals,
-                compute_target_range=lambda **kwargs: _compute_target_range(
-                    **kwargs, valuation_methodology=valuation_methodology_norm
+                compute_target_range=lambda **kwargs, _fwd=_dcf_fwd_growth: _compute_target_range(
+                    **kwargs,
+                    valuation_methodology=valuation_methodology_norm,
+                    fwd_growth_pct=_fwd,
                 ),
                 valuation_gap_label=_valuation_gap_label,
                 make_checklist_base=_make_checklist_base,
@@ -3178,12 +3239,11 @@ def run_analyst_latest(
             except Exception:
                 eq_raw = None
             eq_signal = _classify_earnings_quality(eq_raw)
+            beat_accel_signal = _classify_beat_acceleration(eq_raw)
             checklist["estimate_revision_signal"] = eq_signal
-            # Forward EPS growth from consensus estimates
-            try:
-                fe_raw = market_data.fetch_forward_estimates(sym, region=region)
-            except Exception:
-                fe_raw = None
+            checklist["beat_acceleration_signal"] = beat_accel_signal
+            # Forward EPS growth from consensus estimates (reuse early fetch to avoid duplicate API call)
+            fe_raw = _fe_raw_early if _fe_raw_early is not None else market_data.fetch_forward_estimates(sym, region=region)
             fe_signal = _classify_forward_estimates(fe_raw)
             checklist["forward_estimate_signal"] = fe_signal
             # Accrual quality + interest coverage + working capital from company_facts
@@ -3358,6 +3418,7 @@ def run_analyst_latest(
             merged_signals["short_interest_signal"] = si_signal
             merged_signals["sector_momentum_signal"] = sm_signal
             merged_signals["sell_side_consensus_signal"] = _classify_sell_side_consensus(sell_side_consensus)
+            merged_signals["beat_acceleration_signal"] = beat_accel_signal
 
             decision = finalize_symbol_decision(
                 row=row,

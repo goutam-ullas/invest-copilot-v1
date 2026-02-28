@@ -461,6 +461,16 @@ def fetch_earnings_quality(symbol: str, *, region: str | None = None) -> dict[st
                                else "stable")
         else:
             magnitude_trend = "stable"
+        # Beat acceleration: recent 2Q avg surprise vs prior 2Q avg surprise
+        recent_surprises = [r.get("surprisePercent") for r in rows if r.get("surprisePercent") is not None]
+        if len(recent_surprises) >= 4:
+            new_avg = (recent_surprises[0] + recent_surprises[1]) / 2.0
+            old_avg = (recent_surprises[2] + recent_surprises[3]) / 2.0
+            beat_acceleration_pct = round(new_avg - old_avg, 2)
+        elif len(recent_surprises) == 3:
+            beat_acceleration_pct = round(float(recent_surprises[0]) - float(recent_surprises[2]), 2)
+        else:
+            beat_acceleration_pct = None
         return {
             "beat_rate": round(beat_rate, 3),
             "trend": trend,
@@ -468,6 +478,7 @@ def fetch_earnings_quality(symbol: str, *, region: str | None = None) -> dict[st
             "quarters_analyzed": len(recent),
             "avg_surprise_pct": avg_surprise_pct,
             "magnitude_trend": magnitude_trend,
+            "beat_acceleration_pct": beat_acceleration_pct,
         }
     except Exception:
         return None
