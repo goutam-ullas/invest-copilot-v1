@@ -5712,3 +5712,315 @@ def ops_eval_outcomes_materialize(
 def ops_eval_outcomes_latest(region: str | None = None):
     row = get_latest_outcomes_pit_run(region=region)
     return {"run": serialize_row(row) if row else None, "scope": "service"}
+
+
+# ---------------------------------------------------------------------------
+# Phase 1A: Consensus engine
+# ---------------------------------------------------------------------------
+
+@router.get("/consensus/{symbol}")
+def get_consensus(symbol: str, region: str = "us"):
+    from ..engines.consensus_engine import fetch_consensus_signals
+    result = fetch_consensus_signals(symbol.upper())
+    if result is None:
+        raise HTTPException(status_code=404, detail=f"No consensus data for {symbol}")
+    return result
+
+
+# ---------------------------------------------------------------------------
+# Phase 2A: Coverage Universe CRUD
+# ---------------------------------------------------------------------------
+
+@router.get("/coverage")
+def get_coverage_list(
+    region: str = "us",
+    tier: str | None = None,
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    from ..engines.coverage_manager import get_coverage
+    return get_coverage(user_id=user_id, region=region, tier=tier)
+
+
+@router.post("/coverage")
+def add_coverage(
+    payload: dict,
+    region: str = "us",
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    from ..engines.coverage_manager import add_to_coverage
+    symbol = str(payload.get("symbol", "")).upper().strip()
+    if not symbol:
+        raise HTTPException(status_code=422, detail="symbol is required")
+    return add_to_coverage(
+        user_id=user_id,
+        symbol=symbol,
+        region=region,
+        tier=payload.get("tier", "discovery"),
+        notes=payload.get("notes"),
+    )
+
+
+@router.patch("/coverage/{symbol}")
+def update_coverage_tier(
+    symbol: str,
+    payload: dict,
+    region: str = "us",
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    from ..engines.coverage_manager import set_tier
+    new_tier = payload.get("tier")
+    if not new_tier:
+        raise HTTPException(status_code=422, detail="tier is required")
+    return set_tier(
+        user_id=user_id,
+        symbol=symbol.upper(),
+        region=region,
+        new_tier=new_tier,
+    )
+
+
+@router.delete("/coverage/{symbol}")
+def remove_coverage(
+    symbol: str,
+    region: str = "us",
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    from ..engines.coverage_manager import remove_from_coverage
+    return remove_from_coverage(user_id=user_id, symbol=symbol.upper(), region=region)
+
+
+@router.post("/coverage/auto-promote")
+def auto_promote_coverage(
+    region: str = "us",
+    top_n: int = 20,
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    from ..engines.coverage_manager import auto_promote_from_screener
+    return auto_promote_from_screener(user_id=user_id, region=region, top_n=top_n)
+
+
+@router.get("/forensic/{symbol}")
+def get_forensic(symbol: str):
+    from app.engines.forensic_signals import fetch_forensic_signals
+    result = fetch_forensic_signals(symbol.upper())
+    if result is None:
+        raise HTTPException(status_code=404, detail=f"No forensic data for {symbol}")
+    return result
+
+
+@router.get("/insider/{symbol}")
+def get_insider(symbol: str, region: str = "us"):
+    from app.engines.insider_engine import fetch_insider_signals
+    result = fetch_insider_signals(symbol.upper())
+    if result is None:
+        raise HTTPException(status_code=404, detail=f"No insider data for {symbol}")
+    return result
+
+
+@router.get("/comps/{symbol}")
+def get_comps(symbol: str, region: str = "us"):
+    from app.engines.comps_engine import fetch_comps
+    result = fetch_comps(symbol.upper())
+    if result is None:
+        raise HTTPException(status_code=404, detail=f"No comps data for {symbol}")
+    return result
+
+
+@router.get("/engines/forward-model/{symbol}")
+def get_forward_model(symbol: str, region: str = "us"):
+    from app.engines.forward_model import fetch_forward_model
+    result = fetch_forward_model(symbol.upper())
+    if result is None:
+        raise HTTPException(status_code=404, detail=f"No forward model for {symbol}")
+    return result
+
+
+# ---------------------------------------------------------------------------
+# Phase 3B: Thesis Manager
+# ---------------------------------------------------------------------------
+
+@router.get("/engines/thesis/{symbol}")
+def get_thesis(
+    symbol: str,
+    region: str = "us",
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    from app.engines.thesis_manager import fetch_thesis
+    result = fetch_thesis(symbol.upper(), user_id)
+    if result is None:
+        raise HTTPException(status_code=404, detail=f"No thesis for {symbol}")
+    return result
+
+
+@router.get("/engines/thesis/{symbol}/history")
+def get_thesis_history_route(
+    symbol: str,
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    from app.engines.thesis_manager import get_thesis_history
+    return get_thesis_history(symbol.upper(), user_id)
+
+
+@router.get("/analyst/short-ideas")
+def get_short_ideas(
+    region: str = "us",
+    top_n: int = 10,
+    user_id: str = Depends(get_request_user_id),
+):
+    """Return top short candidates with analysis (Phase 7C short book)."""
+    from app.engines.short_book import generate_short_ideas
+    from app.db import get_engine
+
+    account_id = f"{user_id}_{region}"
+    eng = get_engine()
+    with eng.connect() as conn:
+        result = generate_short_ideas(
+            user_id=user_id,
+            account_id=account_id,
+            region=region,
+            conn=conn,
+        )
+    if not result.get("ok"):
+        raise HTTPException(status_code=500, detail=result.get("error", "short ideas generation failed"))
+    return result
+
+
+# ---------------------------------------------------------------------------
+# Phase 4A: Earnings Engine
+# ---------------------------------------------------------------------------
+
+@router.get("/earnings/calendar")
+def get_earnings_calendar(
+    days: int = 14,
+    region: str = "us",
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    from app.engines.earnings_engine import get_upcoming_for_coverage
+    return get_upcoming_for_coverage(user_id, region=region, days=days)
+
+
+@router.get("/earnings/{symbol}/preview")
+def get_earnings_preview(
+    symbol: str,
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    from app.engines.earnings_engine import fetch_latest_earnings_event
+    event = fetch_latest_earnings_event(symbol.upper())
+    if event is None or event.get("preview_json") is None:
+        raise HTTPException(status_code=404, detail=f"No earnings preview for {symbol}")
+    return event
+
+
+@router.get("/earnings/{symbol}/history")
+def get_earnings_history(
+    symbol: str,
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    from app.db import get_engine
+    eng = get_engine()
+    with eng.connect() as conn:
+        rows = conn.execute(text(
+            "SELECT * FROM earnings_events WHERE symbol = :s ORDER BY report_date DESC LIMIT 20"
+        ), {"s": symbol.upper()}).fetchall()
+    return [dict(r._mapping) for r in rows]
+
+
+# ---------------------------------------------------------------------------
+# Phase 5A: Catalyst Engine
+# ---------------------------------------------------------------------------
+
+@router.get("/engines/catalysts/calendar")
+async def get_catalyst_calendar(
+    region: str = "us",
+    days: int = 90,
+    user_id: str = Depends(get_request_user_id),
+):
+    from app.engines.catalyst_engine import get_upcoming_catalysts
+    return get_upcoming_catalysts(days=days, region=region)
+
+
+@router.get("/engines/catalysts/{symbol}")
+async def get_catalysts(
+    symbol: str,
+    region: str = "us",
+    days: int = 180,
+    user_id: str = Depends(get_request_user_id),
+):
+    from app.engines.catalyst_engine import get_upcoming_catalysts
+    return get_upcoming_catalysts(symbol=symbol.upper(), days=days, region=region)
+
+
+# ---------------------------------------------------------------------------
+# Phase 5B: Event Monitor
+# ---------------------------------------------------------------------------
+
+@router.get("/engines/events/recent")
+async def get_recent_events(
+    limit: int = 20,
+    region: str = "us",
+    user_id: str = Depends(get_request_user_id),
+):
+    from app.db import get_engine
+    eng = get_engine()
+    with eng.connect() as conn:
+        rows = conn.execute(text(
+            "SELECT * FROM market_events ORDER BY created_at DESC LIMIT :n"
+        ), {"n": limit}).fetchall()
+    return [dict(r._mapping) for r in rows]
+
+
+# ---------------------------------------------------------------------------
+# Phase 6C: Performance Attribution
+# ---------------------------------------------------------------------------
+
+def _days_since_year_start() -> int:
+    today = datetime.now(timezone.utc)
+    year_start = datetime(today.year, 1, 1, tzinfo=timezone.utc)
+    return max((today - year_start).days, 1)
+
+
+@router.get("/portfolio/attribution")
+async def get_portfolio_attribution(
+    period: str = "1y",
+    user_id: str = Depends(get_request_user_id),
+):
+    from app.engines.attribution import run_attribution, fetch_attribution
+    from app.core.config import settings
+
+    account_id = settings.DEFAULT_ACCOUNT_ID
+    period_days = {"1y": 365, "6m": 180, "3m": 90, "ytd": _days_since_year_start()}.get(period, 365)
+
+    # Try cached result first (less than 24h old)
+    cached = fetch_attribution(account_id, period_days)
+    if cached:
+        return cached
+
+    # Compute fresh
+    from app.db import get_engine
+    eng = get_engine()
+    with eng.connect() as conn:
+        result = run_attribution(
+            account_id=account_id,
+            user_id=user_id,
+            period_days=period_days,
+            conn=conn,
+        )
+    return result
+
+
+# ---------------------------------------------------------------------------
+# Phase 7B: Company Knowledge Base
+# ---------------------------------------------------------------------------
+
+@router.get("/engines/knowledge/{symbol}")
+async def get_company_knowledge(
+    symbol: str,
+    knowledge_type: str | None = None,
+    user_id: str = Depends(get_request_user_id),
+):
+    from app.engines.knowledge_base import get_knowledge, get_knowledge_summary
+    knowledge_types = [knowledge_type] if knowledge_type else None
+    rows = get_knowledge(symbol.upper(), knowledge_types=knowledge_types)
+    summary = get_knowledge_summary(symbol.upper())
+    return {"symbol": symbol.upper(), "knowledge": rows, "summary": summary}
+

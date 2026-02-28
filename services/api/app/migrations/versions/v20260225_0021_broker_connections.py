@@ -20,7 +20,11 @@ def _safe(conn, sql: str) -> None:
 
 
 def upgrade(conn) -> None:
-    conn.execute(text("""
+    is_sqlite = conn.engine.dialect.name == "sqlite"
+    ts_type = "TEXT" if is_sqlite else "TIMESTAMPTZ"
+    now_expr = "CURRENT_TIMESTAMP" if is_sqlite else "now()"
+
+    _safe(conn, f"""
         CREATE TABLE IF NOT EXISTS broker_connections (
             connection_id        TEXT PRIMARY KEY,
             user_id              TEXT NOT NULL,
@@ -30,16 +34,19 @@ def upgrade(conn) -> None:
             broker_account_ref   TEXT NULL,
             access_token_enc     TEXT NULL,
             refresh_token_enc    TEXT NULL,
-            token_expires_at     TIMESTAMPTZ NULL,
+            token_expires_at     {ts_type} NULL,
             plaid_item_id        TEXT NULL,
             plaid_institution_name TEXT NULL,
             status               TEXT NOT NULL DEFAULT 'active',
-            last_sync_at         TIMESTAMPTZ NULL,
+            last_sync_at         {ts_type} NULL,
             last_error           TEXT NULL,
-            created_at           TIMESTAMPTZ NOT NULL DEFAULT now(),
-            updated_at           TIMESTAMPTZ NOT NULL DEFAULT now()
+            created_at           {ts_type} NOT NULL DEFAULT {now_expr},
+            updated_at           {ts_type} NOT NULL DEFAULT {now_expr}
         )
-    """))
+    """)
     _safe(conn, "CREATE INDEX IF NOT EXISTS idx_broker_connections_user ON broker_connections(user_id)")
     _safe(conn, "CREATE INDEX IF NOT EXISTS idx_broker_connections_user_broker ON broker_connections(user_id, broker)")
-    _safe(conn, "CREATE INDEX IF NOT EXISTS idx_broker_connections_status ON broker_connections(status) WHERE status != 'disconnected'")
+    if is_sqlite:
+        _safe(conn, "CREATE INDEX IF NOT EXISTS idx_broker_connections_status ON broker_connections(status)")
+    else:
+        _safe(conn, "CREATE INDEX IF NOT EXISTS idx_broker_connections_status ON broker_connections(status) WHERE status != 'disconnected'")

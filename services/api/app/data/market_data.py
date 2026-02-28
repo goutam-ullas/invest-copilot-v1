@@ -29,7 +29,7 @@ _MARKET_DATA_ENABLE_DELAYED_FALLBACK = (
     os.getenv("MARKET_DATA_ENABLE_DELAYED_FALLBACK", "0") or "0"
 ).strip().lower() in {"1", "true", "yes", "on"}
 _MARKET_DATA_ENABLE_SELL_SIDE_CONSENSUS = (
-    os.getenv("MARKET_DATA_ENABLE_SELL_SIDE_CONSENSUS", "0") or "0"
+    os.getenv("MARKET_DATA_ENABLE_SELL_SIDE_CONSENSUS", "1") or "1"
 ).strip().lower() in {"1", "true", "yes", "on"}
 _MARKET_DATA_DB_CACHE_ENABLED = (os.getenv("MARKET_DATA_DB_CACHE_ENABLED", "1") or "1").strip().lower() in {
     "1",
@@ -417,6 +417,21 @@ def fetch_sell_side_consensus(symbol: str, *, region: str | None = None) -> dict
     }
 
     _consensus_cache_set(cache_key, consensus)
+
+    # Enrich with DB-backed consensus signals (Phase 1A: revision momentum + beat streak)
+    try:
+        from ..engines.consensus_engine import fetch_consensus_signals
+        db_signals = fetch_consensus_signals(sym)
+        if isinstance(db_signals, dict):
+            consensus["ntm_eps_est"] = db_signals.get("ntm_eps_est")
+            consensus["ntm_rev_est"] = db_signals.get("ntm_rev_est")
+            consensus["num_analysts"] = db_signals.get("num_analysts")
+            consensus["revision_momentum_90d"] = db_signals.get("revision_momentum_90d")
+            consensus["beat_streak"] = db_signals.get("beat_streak")
+            consensus["beat_rate_8q"] = db_signals.get("beat_rate_8q")
+    except Exception as exc:
+        logger.debug("market_data consensus_engine enrich failed symbol=%s err=%s", sym, exc)
+
     return consensus
 
 

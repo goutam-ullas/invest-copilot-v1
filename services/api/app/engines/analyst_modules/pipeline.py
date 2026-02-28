@@ -163,6 +163,7 @@ def prepare_symbol_inputs(
         sector_medians=sector_medians.get(sector_key, {}),
         facts_out=facts_out if isinstance(facts_out, dict) else None,
         sector=sector_key,
+        ticker=str(row.get("symbol") or "").upper() or None,
     )
 
     upside_pct = None

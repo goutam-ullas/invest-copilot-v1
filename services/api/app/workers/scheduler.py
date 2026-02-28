@@ -34,6 +34,15 @@ def job_doc_loader():
 
 
 def job_analyst():
+    # Log active_coverage symbols across all users for observability (Phase 2A).
+    # Actual deep analysis routing for these symbols is implemented in Tasks 3A/3B/4A.
+    try:
+        from ..engines.coverage_manager import get_all_active_coverage_symbols
+        active_symbols = get_all_active_coverage_symbols(region="us")
+        log.info("scheduler: active_coverage symbols: %d", len(active_symbols))
+    except Exception as e:
+        log.warning("scheduler: active_coverage symbol fetch failed: %s", e)
+
     state = queue.submit(
         job_name="analyst.scheduled",
         fn=lambda: run_analyst_latest(user_id=settings.DEFAULT_USER_ID),
@@ -192,6 +201,192 @@ def job_eval_offline_calibration():
     return {"ok": True, "queued": True, "run_id": state.run_id, "status": state.status}
 
 
+def job_consensus_refresh():
+    """Phase 1A: Refresh sell-side consensus estimates daily."""
+    log.info("scheduler: starting consensus_refresh")
+    try:
+        from ..engines.consensus_engine import run_consensus_refresh
+        # Phase 2A coverage manager not yet available; fall back to top screener symbols
+        symbols: list[str] = []
+        try:
+            from ..db import get_engine as _get_engine
+            from sqlalchemy import text as _text
+            with _get_engine().connect() as _conn:
+                rows = _conn.execute(_text(
+                    "SELECT symbol FROM screen_results ORDER BY rank ASC LIMIT 100"
+                )).fetchall()
+                symbols = [str(r[0]) for r in rows if r[0]]
+        except Exception as _e:
+            log.warning("scheduler: consensus_refresh symbol fetch failed: %s", _e)
+        result = run_consensus_refresh(symbols=symbols, region="us")
+        log.info("scheduler: consensus_refresh done: %s", result)
+    except Exception as e:
+        log.exception("scheduler: consensus_refresh failed: %s", e)
+
+
+def job_forensic_signals():
+    log.info("scheduler: starting forensic_signals")
+    try:
+        from app.engines.forensic_signals import run_forensic_signals
+        from sqlalchemy import text
+        from app.db import get_engine
+        eng = get_engine()
+        with eng.connect() as conn:
+            rows = conn.execute(text(
+                "SELECT symbol FROM screen_results ORDER BY rank LIMIT 200"
+            )).fetchall()
+        symbols = [str(r[0]) for r in rows if r[0]]
+        result = run_forensic_signals(symbols=symbols, region="us")
+        log.info("scheduler: forensic_signals done: %s", result)
+    except Exception as e:
+        log.exception("scheduler: forensic_signals failed: %s", e)
+
+
+def job_comps_engine():
+    """Phase 2B: Compute peer comps and regression-implied values weekly."""
+    log.info("scheduler: starting comps_engine")
+    try:
+        from app.engines.comps_engine import run_comps_engine
+        from app.engines.coverage_manager import get_all_active_coverage_symbols
+        symbols = get_all_active_coverage_symbols(region="us")
+        if not symbols:
+            from sqlalchemy import text
+            from app.db import get_engine
+            with get_engine().connect() as conn:
+                rows = conn.execute(text("SELECT symbol FROM screen_results ORDER BY rank LIMIT 100")).fetchall()
+            symbols = [r[0] for r in rows]
+        result = run_comps_engine(symbols=symbols, region="us")
+        log.info("scheduler: comps_engine done: %s", result)
+    except Exception as e:
+        log.exception("scheduler: comps_engine failed: %s", e)
+
+
+def job_insider_refresh():
+    """Phase 1C: Refresh SEC Form 4 insider transaction signals weekly."""
+    log.info("scheduler: starting insider_refresh")
+    try:
+        from app.engines.insider_engine import run_insider_refresh
+        from sqlalchemy import text
+        from app.db import get_engine
+        eng = get_engine()
+        with eng.connect() as conn:
+            rows = conn.execute(text(
+                "SELECT DISTINCT symbol FROM screen_results ORDER BY rank LIMIT 100"
+            )).fetchall()
+        symbols = [str(r[0]) for r in rows if r[0]]
+        result = run_insider_refresh(symbols=symbols, region="us")
+        log.info("scheduler: insider_refresh done: %s", result)
+    except Exception as e:
+        log.exception("scheduler: insider_refresh failed: %s", e)
+
+
+def job_forward_model():
+    log.info("scheduler: starting forward_model")
+    try:
+        from ..engines.forward_model import run_forward_model
+        from ..engines.coverage_manager import get_all_active_coverage_symbols
+        symbols = get_all_active_coverage_symbols(region="us")
+        result = run_forward_model(symbols=symbols, region="us")
+        log.info("scheduler: forward_model done: %s", result)
+    except Exception as e:
+        log.exception("scheduler: forward_model failed: %s", e)
+
+
+def job_earnings_calendar_refresh():
+    log.info("scheduler: starting earnings_calendar_refresh")
+    try:
+        from ..engines.earnings_engine import refresh_earnings_calendar
+        from ..engines.coverage_manager import get_all_active_coverage_symbols
+        symbols = get_all_active_coverage_symbols(region="us")
+        result = refresh_earnings_calendar(symbols=symbols, region="us")
+        log.info("scheduler: earnings_calendar_refresh done: %s", result)
+    except Exception as e:
+        log.exception("scheduler: earnings_calendar_refresh failed: %s", e)
+
+
+def job_earnings_preview_generation():
+    log.info("scheduler: starting earnings_preview")
+    try:
+        from ..engines.earnings_engine import generate_preview, get_upcoming_for_coverage
+        from ..db import get_engine as _get_engine
+        eng = _get_engine()
+        with eng.connect() as conn:
+            upcoming = get_upcoming_for_coverage(
+                user_id="__system__", region="us",
+                days=int(os.getenv("EARNINGS_PREVIEW_DAYS_AHEAD", "3")),
+            )
+            for item in upcoming:
+                generate_preview(item["symbol"], "__system__", item["report_date"], conn)
+            conn.commit()
+        log.info("scheduler: earnings_preview done: %d previews", len(upcoming))
+    except Exception as e:
+        log.exception("scheduler: earnings_preview failed: %s", e)
+
+
+def job_event_monitor():
+    if not os.getenv("EVENT_MONITOR_ENABLED", "0").lower() in ("1", "true", "yes"):
+        return
+    log.info("scheduler: starting event_monitor")
+    try:
+        from app.workers.event_monitor import run_event_monitor_cycle
+        result = run_event_monitor_cycle()
+        log.info("scheduler: event_monitor done: %s", result)
+    except Exception as e:
+        log.exception("scheduler: event_monitor failed: %s", e)
+
+
+def job_short_book():
+    log.info("scheduler: starting short_book")
+    try:
+        from ..engines.short_book import generate_short_ideas
+        from ..db import get_engine
+        eng = get_engine()
+        with eng.connect() as conn:
+            result = generate_short_ideas(user_id="system", account_id="system_us", region="us", conn=conn)
+            conn.commit()
+        log.info("scheduler: short_book done: %s", result)
+    except Exception as e:
+        log.exception("scheduler: short_book failed: %s", e)
+
+
+def job_catalyst_extraction():
+    """Phase 5A: Extract catalysts from SEC filings for active_coverage symbols — weekly Sunday 07:30 UTC."""
+    log.info("scheduler: starting catalyst_extraction")
+    try:
+        from ..engines.catalyst_engine import run_catalyst_extraction
+        from ..engines.coverage_manager import get_all_active_coverage_symbols
+        symbols = get_all_active_coverage_symbols(region="us")
+        result = run_catalyst_extraction(symbols=symbols, region="us")
+        log.info("scheduler: catalyst_extraction done: %s", result)
+    except Exception as e:
+        log.exception("scheduler: catalyst_extraction failed: %s", e)
+
+
+def job_attribution():
+    """Phase 6C: Performance attribution — weekly Sunday 08:00 UTC (after factor exposure at 06:00)."""
+    log.info("scheduler: starting attribution")
+    try:
+        from ..engines.attribution import run_attribution
+        from ..db import get_engine
+        eng = get_engine()
+        with eng.connect() as conn:
+            rows = conn.execute(
+                __import__("sqlalchemy").text(
+                    "SELECT DISTINCT account_id FROM portfolio_positions"
+                )
+            ).fetchall()
+            account_ids = [str(r[0]) for r in rows if r[0]]
+        if not account_ids:
+            log.info("scheduler: attribution — no accounts found, skipping")
+            return
+        for account_id in account_ids:
+            result = run_attribution(account_id=account_id)
+            log.info("scheduler: attribution %s done: %s", account_id, result)
+        log.info("scheduler: attribution done")
+    except Exception as e:
+        log.exception("scheduler: attribution failed: %s", e)
+
+
 def start_scheduler():
     global _scheduler
     if _scheduler is not None:
@@ -214,6 +409,26 @@ def start_scheduler():
         job_doc_loader,
         CronTrigger(day_of_week="sun", hour=2, minute=0),
         id="doc_loader",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+
+    # Forensic signals: weekly Saturday 04:00 UTC (after screener Saturday 02:00)
+    sched.add_job(
+        job_forensic_signals,
+        CronTrigger(day_of_week="sat", hour=4, minute=0),
+        id="forensic_signals",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+
+    # Insider refresh (SEC Form 4): weekly Sunday 01:00 UTC
+    sched.add_job(
+        job_insider_refresh,
+        CronTrigger(day_of_week="sun", hour=1, minute=0),
+        id="insider_refresh",
         replace_existing=True,
         max_instances=1,
         coalesce=True,
@@ -311,6 +526,97 @@ def start_scheduler():
         job_eval_offline_calibration,
         CronTrigger(hour=3, minute=15),
         id="offline_eval_calibration",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+
+    # Phase 1A: consensus estimates refresh (daily 6 AM UTC)
+    sched.add_job(
+        job_consensus_refresh,
+        CronTrigger(hour=6, minute=0),
+        id="consensus_refresh",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+
+    # Phase 3A: forward model (3-scenario DCF for active_coverage) — weekly Sunday 06:00 UTC
+    sched.add_job(
+        job_forward_model,
+        CronTrigger(day_of_week="sun", hour=6, minute=0),
+        id="forward_model",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+
+    # Phase 2B: comps engine — weekly Sunday 05:00 UTC (after analyst, before forward model)
+    sched.add_job(
+        job_comps_engine,
+        CronTrigger(day_of_week="sun", hour=5, minute=0),
+        id="comps_engine",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+
+    # Phase 7C: short book — weekly Sunday 07:00 UTC (after forward model)
+    sched.add_job(
+        job_short_book,
+        CronTrigger(day_of_week="sun", hour=7, minute=0),
+        id="short_book",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+
+    # Phase 4A: earnings calendar refresh — daily 07:00 UTC
+    sched.add_job(
+        job_earnings_calendar_refresh,
+        CronTrigger(hour=7, minute=0),
+        id="earnings_calendar_refresh",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+
+    # Phase 4A: earnings preview generation — daily 08:00 UTC
+    sched.add_job(
+        job_earnings_preview_generation,
+        CronTrigger(hour=8, minute=0),
+        id="earnings_preview_generation",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+
+    # Phase 5B: event monitor — every 15 minutes (disabled by default; set EVENT_MONITOR_ENABLED=1)
+    sched.add_job(
+        job_event_monitor,
+        "interval",
+        minutes=15,
+        id="event_monitor",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+
+    # Phase 5A: catalyst extraction — weekly Sunday 07:30 UTC (after doc_loader at Sunday 02:00)
+    sched.add_job(
+        job_catalyst_extraction,
+        CronTrigger(day_of_week="sun", hour=7, minute=30),
+        id="catalyst_extraction",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+
+    # Phase 6C: performance attribution — weekly Sunday 08:00 UTC (after factor exposure at 06:00)
+    sched.add_job(
+        job_attribution,
+        CronTrigger(day_of_week="sun", hour=8, minute=0),
+        id="attribution",
         replace_existing=True,
         max_instances=1,
         coalesce=True,

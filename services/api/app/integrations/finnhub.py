@@ -243,6 +243,25 @@ def get_insider_sentiment(symbol: str) -> list[dict[str, Any]]:
     return rows
 
 
+def get_earnings_calendar(symbol: str) -> list[dict[str, Any]]:
+    """GET /calendar/earnings — upcoming earnings dates for a symbol."""
+    sym = (symbol or "").strip().upper()
+    if not sym:
+        return []
+    key = ("earnings_calendar", sym)
+    cached = _get_cached(key)
+    if isinstance(cached, list):
+        return cached
+    data = _fetch_json("/calendar/earnings", {"symbol": sym})
+    if not isinstance(data, dict):
+        return []
+    rows = data.get("earningsCalendar") or []
+    if not isinstance(rows, list):
+        return []
+    _set_cached(key, rows)
+    return rows
+
+
 def search_symbol(query: str, limit: int = 8) -> list[dict[str, Any]]:
     q = (query or "").strip()
     if not q:

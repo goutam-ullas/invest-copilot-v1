@@ -1137,6 +1137,7 @@ def run_hybrid_screener_configurable(
     config: dict | None = None,
     mode: str | None = None,
     user_id: str | None = None,
+    screener_mode: str = "long",  # "long" or "short" — short inverts quality/momentum factors
 ) -> pd.DataFrame:
     """
     Hybrid screener:
@@ -1544,6 +1545,29 @@ def run_hybrid_screener_configurable(
 
         res["score_quality"] = res.groupby("sector")["quality_raw"].transform(_safe_zscore).fillna(0.0)
 
+        # Forensic quality adjustment: Beneish M-score and Piotroski F-score
+        try:
+            from .forensic_signals import fetch_forensic_signals as _fetch_forensic
+
+            def _forensic_quality_adj(symbol: str) -> float:
+                try:
+                    forensic = _fetch_forensic(symbol)
+                    if not forensic:
+                        return 0.0
+                    adj = 0.0
+                    if forensic.get("beneish_flag"):
+                        adj -= 0.5
+                    piotroski = forensic.get("piotroski_f")
+                    if piotroski is not None:
+                        adj += (piotroski - 4.5) / 15.0
+                    return adj
+                except Exception:
+                    return 0.0
+
+            res["score_quality"] = res["score_quality"] + res["symbol"].apply(_forensic_quality_adj)
+        except Exception as _fe:
+            log.warning("forensic quality adjustment skipped: %s", _fe)
+
         # Growth and Momentum: sector-relative for category_winners; global otherwise
         if active_mode == MODE_CATEGORY_WINNERS:
             res["score_growth"] = res.groupby("sector")["growth_raw"].transform(_safe_zscore).fillna(0.0)
@@ -1566,14 +1590,24 @@ def run_hybrid_screener_configurable(
         # Risk score (higher = riskier). We zscore risk_raw again for stability.
         res["score_risk"] = _safe_zscore(_winsorize(res["risk_raw"])).fillna(0.0)
 
-        # Total score (your core formula preserved)
-        res["score_total"] = (
-            (w_growth * res["score_growth"])
-            + (w_mom * res["score_momentum"])
-            + (w_value * res["score_value"])
-            + (w_quality * res["score_quality"])
-            - (w_risk * res["score_risk"])
-        )
+        # Total score — in short mode, invert quality/growth/momentum/value so
+        # the worst longs (deteriorating fundamentals) rank highest as short candidates.
+        if screener_mode == "short":
+            res["score_total"] = (
+                -(w_growth * res["score_growth"])
+                - (w_mom * res["score_momentum"])
+                - (w_value * res["score_value"])
+                - (w_quality * res["score_quality"])
+                + (w_risk * res["score_risk"])
+            )
+        else:
+            res["score_total"] = (
+                (w_growth * res["score_growth"])
+                + (w_mom * res["score_momentum"])
+                + (w_value * res["score_value"])
+                + (w_quality * res["score_quality"])
+                - (w_risk * res["score_risk"])
+            )
 
         # Risk band
         res["risk_band"] = res["vol_1y"].apply(_risk_band)
@@ -1581,6 +1615,16 @@ def run_hybrid_screener_configurable(
         # Mode fields
         res["mode"] = active_mode
         res["mode_label"] = active["mode_label"]
+
+        # Short mode: apply market-cap eligibility filter before ranking
+        if screener_mode == "short":
+            _short_min_cap = float(os.getenv("SHORT_MIN_MARKET_CAP", "500000000") or "500000000")
+            _cap_col = pd.to_numeric(res.get("market_cap"), errors="coerce")
+            _eligible_mask = (_cap_col.fillna(0) > _short_min_cap)
+            if _eligible_mask.any():
+                res = res[_eligible_mask].copy()
+            else:
+                log.warning("short mode: no symbols pass market_cap > %.0f filter", _short_min_cap)
 
         # Rank and sort
         res = res.sort_values("score_total", ascending=False).reset_index(drop=True)
@@ -1687,8 +1731,26 @@ def run_hybrid_screener_configurable(
                     conn.execute(text(score_sql), chunk)
 
         # ----------------------------
-        # Write top 300 to screen_results
+        # Write top 300 to screen_results (long mode only — short mode skips to avoid overwrite)
         # ----------------------------
+
+        if screener_mode == "short":
+            # Short mode: skip screen_results write; return sorted DataFrame to caller.
+            log.info("short screener run complete: %d candidates (skipping screen_results write)", len(res))
+            _update_screener_run_complete(
+                run_ts=run_ts,
+                user_id=scope_user_id,
+                rows_written=0,
+                top_symbol=str(res.iloc[0].get("symbol")) if len(res) > 0 else None,
+                top_name=str(res.iloc[0].get("name")) if len(res) > 0 else None,
+                top_score=float(res.iloc[0].get("score_total")) if len(res) > 0 else None,
+                top_risk_band=str(res.iloc[0].get("risk_band")) if len(res) > 0 else None,
+                symbols_processed=processed_symbols,
+                symbols_total=total_symbols,
+                enrich_failures=len(enrich_errors),
+                last_symbol=last_symbol,
+            )
+            return res.head(TOP_K_RESULTS)
 
         results_cols = _table_columns("screen_results")
         if not results_cols:
