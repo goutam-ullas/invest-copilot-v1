@@ -5,7 +5,7 @@ import os
 import time
 import logging
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from sqlalchemy import text
@@ -515,6 +515,74 @@ def fetch_forward_estimates(symbol: str, *, region: str | None = None) -> dict[s
         return None
 
 
+def fetch_upgrade_downgrade_signal(symbol: str, *, region: str | None = None) -> dict[str, Any] | None:
+    """Analyst upgrade/downgrade net score over last 60 days. US-only (Finnhub coverage)."""
+    reg = _normalize_region(region)
+    if reg not in ("us", ""):
+        return None
+    sym = (symbol or "").strip().upper()
+    if not sym:
+        return None
+    try:
+        rows = finnhub.get_upgrade_downgrade(sym, lookback_days=90)
+        if not rows:
+            return None
+        cutoff = (datetime.utcnow() - timedelta(days=60)).strftime("%Y-%m-%d")
+        recent = [r for r in rows if r.get("date") and str(r["date"]) >= cutoff]
+        upgrades = 0
+        downgrades = 0
+        _up_grades = {"buy", "strong buy", "outperform", "overweight", "outperformer", "positive"}
+        _dn_grades = {"sell", "strong sell", "underperform", "underweight", "underperformer", "negative"}
+        for r in recent:
+            to_grade = str(r.get("toGrade") or "").strip().lower()
+            if any(g in to_grade for g in _up_grades):
+                upgrades += 1
+            elif any(g in to_grade for g in _dn_grades):
+                downgrades += 1
+        net_score = upgrades - downgrades
+        if net_score >= 3:
+            label = "strong_positive"
+        elif net_score >= 1:
+            label = "positive"
+        elif net_score == 0:
+            label = "neutral"
+        elif net_score >= -2:
+            label = "negative"
+        else:
+            label = "strong_negative"
+        return {"upgrades": upgrades, "downgrades": downgrades, "net_score": net_score, "label": label}
+    except Exception:
+        return None
+
+
+def fetch_insider_sentiment(symbol: str, *, region: str | None = None) -> dict[str, Any] | None:
+    """Insider buying/selling sentiment via MSPR (Monthly Share Purchase Ratio). US-only."""
+    reg = _normalize_region(region)
+    if reg not in ("us", ""):
+        return None
+    sym = (symbol or "").strip().upper()
+    if not sym:
+        return None
+    try:
+        rows = finnhub.get_insider_sentiment(sym)
+        if not rows:
+            return None
+        mspr_vals = [float(r.get("mspr") or 0) for r in rows if r.get("mspr") is not None]
+        if not mspr_vals:
+            return None
+        avg_mspr = sum(mspr_vals) / len(mspr_vals)
+        months = len(mspr_vals)
+        if avg_mspr > 0.5:
+            label, conf = "buying", 0.70
+        elif avg_mspr < -0.5:
+            label, conf = "selling", 0.70
+        else:
+            label, conf = "neutral", 0.50
+        return {"mspr": round(avg_mspr, 3), "months": months, "label": label, "confidence": conf}
+    except Exception:
+        return None
+
+
 def search_symbols(query: str, *, limit: int = 8, region: str | None = None) -> list[dict[str, Any]]:
     if not _region_allowed(region):
         return []
@@ -978,12 +1046,40 @@ def compute_price_signals(history: list[dict[str, Any]]) -> dict[str, Any]:
     mom_3m = pct(latest, three_month)
     drawdown_52w = pct(latest, high_52w)
 
+    # RSI(14) — computed from the last 15+ closes
+    def _rsi14(c: list[float]) -> float | None:
+        if len(c) < 15:
+            return None
+        deltas = [c[i] - c[i - 1] for i in range(1, len(c))]
+        last14 = deltas[-14:]
+        avg_gain = sum(max(d, 0.0) for d in last14) / 14.0
+        avg_loss = sum(-min(d, 0.0) for d in last14) / 14.0
+        if avg_loss == 0:
+            return 100.0
+        return round(100.0 - 100.0 / (1.0 + avg_gain / avg_loss), 1)
+
+    rsi_14 = _rsi14(closes)
+
+    # 50/200 day moving average crossover
+    ma50 = (sum(closes[-50:]) / 50.0) if len(closes) >= 50 else None
+    ma200 = (sum(closes[-200:]) / 200.0) if len(closes) >= 200 else None
+    if ma50 is not None and ma200 is not None:
+        ma_cross = ("golden_cross" if ma50 > ma200 * 1.01
+                    else "death_cross" if ma50 < ma200 * 0.99
+                    else "neutral")
+    else:
+        ma_cross = "neutral"
+
     return {
         "available": True,
         "price_momentum_1m": mom_1m,
         "price_momentum_3m": mom_3m,
         "drawdown_from_52w_high": drawdown_52w,
         "high_52w": high_52w,
+        "rsi_14": rsi_14,
+        "ma50": ma50,
+        "ma200": ma200,
+        "ma_cross": ma_cross,
     }
 
 

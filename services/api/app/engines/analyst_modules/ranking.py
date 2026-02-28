@@ -200,6 +200,42 @@ def finalize_symbol_decision(
         data_quality_score=float(data_quality.get("score_0_100") or 0.0),
     )
     conviction = int(round(clamp(0.6 * quality_score + 0.4 * float(data_quality.get("score_0_100") or 0.0), 0.0, 100.0)))
+
+    # Signal diversity bonus — reward breadth of agreement across distinct signal categories
+    _ms = merged_signals or {}
+    def _lbl(key: str) -> str:
+        return str((_ms.get(key) or {}).get("label") or "").strip().lower()
+
+    _pos_checks = [
+        _lbl("revenue_trend") == "improving",
+        _lbl("profitability_fcf") == "improving",
+        _lbl("balance_sheet") == "strong",
+        _lbl("guidance_outlook") == "positive",
+        _lbl("competitive_growth") == "outperforming",
+        _lbl("forward_estimate_signal") in ("strong_growth", "moderate_growth"),
+        _lbl("earnings_accrual_signal") == "high_quality",
+        _lbl("analyst_revision_signal") in ("strong_positive", "positive"),
+        _lbl("price_momentum_signal") in ("strong", "positive"),
+        _lbl("insider_sentiment_signal") == "buying",
+    ]
+    _neg_checks = [
+        _lbl("revenue_trend") == "deteriorating",
+        _lbl("profitability_fcf") == "deteriorating",
+        _lbl("balance_sheet") == "risky",
+        _lbl("guidance_outlook") == "negative",
+        _lbl("competitive_growth") == "lagging",
+        _lbl("forward_estimate_signal") == "declining",
+        _lbl("interest_coverage_signal") in ("tight", "negative"),
+        _lbl("analyst_revision_signal") in ("negative", "strong_negative"),
+        _lbl("price_momentum_signal") in ("weak", "negative"),
+        _lbl("working_capital_signal") == "deteriorating",
+    ]
+    pos_count = sum(_pos_checks)
+    neg_count = sum(_neg_checks)
+    diversity_bonus = (8 if pos_count >= 7 else 4 if pos_count >= 5 else
+                       -8 if neg_count >= 7 else -4 if neg_count >= 5 else 0)
+    conviction = int(clamp(conviction + diversity_bonus, 0, 100))
+
     conviction, conviction_caps = _apply_conviction_caps(
         conviction=conviction,
         data_quality_score=float(data_quality.get("score_0_100") or 0.0),
