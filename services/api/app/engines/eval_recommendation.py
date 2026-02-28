@@ -216,14 +216,22 @@ def _target_mid(target_json: Any) -> float | None:
 
 def _risk_penalty(risk_json: Any) -> float:
     obj = _json_obj(risk_json)
+    # Phase 9 Fix K: analyst-derived financial quality signals written by user_analyst_orchestrator.
+    # accrual_signal="low_quality" → CFO/NI < 0.5; coverage_signal="tight"/"negative" → thin interest cover.
+    extra = 0.0
+    _accrual = str(obj.get("accrual_signal") or "").strip().lower()
+    if _accrual == "low_quality":
+        extra += 0.10
+    _cov = str(obj.get("coverage_signal") or "").strip().lower()
+    extra += {"negative": 0.15, "tight": 0.08}.get(_cov, 0.0)
     for key in ("downside_case", "downside", "max_drawdown", "drawdown", "risk_score", "volatility"):
         v = safe_float(obj.get(key))
         if v is not None:
-            return _pct_or_unit(v, default=0.35)
+            return min(1.0, _pct_or_unit(v, default=0.35) + extra)
     vals = [_pct_or_unit(v, default=0.0) for v in obj.values() if safe_float(v) is not None]
     if vals:
-        return max(0.0, min(1.0, sum(vals) / len(vals)))
-    return 0.35
+        return max(0.0, min(1.0, sum(vals) / len(vals) + extra))
+    return min(1.0, 0.35 + extra)
 
 
 def _target_support(*, action: str, entry_price: float | None, target_json: Any) -> float:
@@ -260,6 +268,10 @@ def _feature_confidence(*, row: dict[str, Any], action: str, base_conf: float, e
     tgt = _target_support(action=action, entry_price=entry_price, target_json=row.get("target_json"))
     risk_conf = 1.0 - _risk_penalty(row.get("risk_json"))
     status = _status_score(row.get("status"))
+    # Phase 9 Fix M: beat acceleration leading indicator (written by user_analyst_orchestrator).
+    _ba = str(row.get("beat_accel_label") or "").strip().lower()
+    _ba_adj = {"accelerating": 0.015, "mild_acceleration": 0.007, "stable": 0.0,
+               "mild_deceleration": -0.007, "decelerating": -0.015}.get(_ba, 0.0)
     score = (
         0.36 * _clamp_conf(base_conf)
         + 0.18 * dq
@@ -268,6 +280,7 @@ def _feature_confidence(*, row: dict[str, Any], action: str, base_conf: float, e
         + 0.10 * risk_conf
         + 0.05 * status
         - 0.10 * pos_penalty
+        + _ba_adj
     )
     # Shrink toward 0.5 to prevent overconfidence, but allow enough spread for ECE and AUC to be
     # meaningful.  Previous factor 0.50 compressed scores into [0.56, 0.72], making the calibration

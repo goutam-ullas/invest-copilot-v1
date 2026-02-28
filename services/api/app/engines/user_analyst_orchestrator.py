@@ -422,14 +422,21 @@ def _recommendation_contract_issues(row: dict[str, Any], *, min_evidence_refs: i
 
 def _risk_penalty(risk_json: Any) -> float:
     obj = _json_obj(risk_json)
+    # Phase 9 Fix K: analyst-derived financial quality signals.
+    extra = 0.0
+    _accrual = str(obj.get("accrual_signal") or "").strip().lower()
+    if _accrual == "low_quality":
+        extra += 0.10
+    _cov = str(obj.get("coverage_signal") or "").strip().lower()
+    extra += {"negative": 0.15, "tight": 0.08}.get(_cov, 0.0)
     for key in ("downside_case", "downside", "max_drawdown", "drawdown", "risk_score", "volatility"):
         v = safe_float(obj.get(key))
         if v is not None:
-            return _pct_or_unit(v, default=0.35)
+            return min(1.0, _pct_or_unit(v, default=0.35) + extra)
     vals = [_pct_or_unit(v, default=0.0) for v in obj.values() if safe_float(v) is not None]
     if vals:
-        return max(0.0, min(1.0, sum(vals) / len(vals)))
-    return 0.35
+        return max(0.0, min(1.0, sum(vals) / len(vals) + extra))
+    return min(1.0, 0.35 + extra)
 
 
 def _target_support(*, action: str, entry_price: float | None, target_json: Any) -> float:
@@ -465,6 +472,10 @@ def _feature_confidence(*, row: dict[str, Any], action: str, base_conf: float, e
     tgt = _target_support(action=action, entry_price=entry_price, target_json=row.get("target_json"))
     risk_conf = 1.0 - _risk_penalty(row.get("risk_json"))
     status = _status_score(row.get("status"))
+    # Phase 9 Fix M: beat acceleration leading indicator.
+    _ba = str(row.get("beat_accel_label") or "").strip().lower()
+    _ba_adj = {"accelerating": 0.015, "mild_acceleration": 0.007, "stable": 0.0,
+               "mild_deceleration": -0.007, "decelerating": -0.015}.get(_ba, 0.0)
     score = (
         0.36 * _clamp_conf(base_conf)
         + 0.18 * dq
@@ -473,6 +484,7 @@ def _feature_confidence(*, row: dict[str, Any], action: str, base_conf: float, e
         + 0.10 * risk_conf
         + 0.05 * status
         - 0.10 * pos_penalty
+        + _ba_adj
     )
     # Shrink toward 0.5 to prevent overconfidence, but allow enough spread for ECE and AUC to be
     # meaningful.  Previous factor 0.50 compressed scores into [0.56, 0.72], making the calibration
@@ -608,6 +620,55 @@ def _list_shared_packets_asof(*, region: str, asof_ts: datetime, limit: int) -> 
         rec["risk_json"] = loads_json(rec.get("risk_json"), default={})
         rec["source_refs_json"] = loads_json(rec.get("source_refs_json"), default=[])
         out.append(rec)
+    return out
+
+
+def _fetch_analyst_signals_batch(*, region: str, symbols: list[str]) -> dict[str, dict[str, str]]:
+    """Return {symbol: {accrual_signal, coverage_signal, beat_accel_label}} from the latest analyst run.
+
+    Keys are only present when the signal is available; falls back to empty dict per symbol.
+    Safe to call even if analyst_rankings table doesn't exist.
+    """
+    if not symbols or not has_table("analyst_rankings"):
+        return {}
+    syms = [s.upper().strip() for s in symbols if str(s or "").strip()]
+    if not syms:
+        return {}
+    out: dict[str, dict[str, str]] = {}
+    try:
+        binds = ", ".join(f":s{i}" for i in range(len(syms)))
+        sql = f"""
+            SELECT symbol, checklist_json
+            FROM analyst_rankings
+            WHERE region=:region AND symbol IN ({binds})
+            ORDER BY run_ts DESC
+        """
+        params: dict[str, Any] = {"region": region}
+        for i, s in enumerate(syms):
+            params[f"s{i}"] = s
+        with get_engine().connect() as conn:
+            rows = conn.execute(text(sql), params).mappings().all()
+        seen: set[str] = set()
+        for row in rows:
+            sym = str(row.get("symbol") or "").upper().strip()
+            if not sym or sym in seen:
+                continue
+            seen.add(sym)
+            checklist = loads_json(row.get("checklist_json"), default={})
+            merged = (checklist.get("signals_merged") or {}) if isinstance(checklist, dict) else {}
+            rec: dict[str, str] = {}
+            _accrual_lbl = str(((merged.get("earnings_accrual_signal") or {}).get("label") or "")).strip()
+            if _accrual_lbl:
+                rec["accrual_signal"] = _accrual_lbl
+            _cov_lbl = str(((merged.get("interest_coverage_signal") or {}).get("label") or "")).strip()
+            if _cov_lbl:
+                rec["coverage_signal"] = _cov_lbl
+            _ba_lbl = str(((merged.get("beat_acceleration_signal") or {}).get("label") or "")).strip()
+            if _ba_lbl:
+                rec["beat_accel_label"] = _ba_lbl
+            out[sym] = rec
+    except Exception:
+        pass
     return out
 
 
@@ -1125,6 +1186,11 @@ def run_user_analyst(
         symbols=[str(p.get("symbol") or "").upper().strip() for p in packets],
         decision_ts=decision_ts,
     )
+    # Phase 9: batch-fetch analyst signals (beat_accel, accrual, coverage) to enrich risk_json.
+    _analyst_signals_map = _fetch_analyst_signals_batch(
+        region=reg,
+        symbols=[str(p.get("symbol") or "").upper().strip() for p in packets],
+    )
 
     scored: list[dict[str, Any]] = []
     for packet in packets:
@@ -1165,6 +1231,14 @@ def run_user_analyst(
             "max_drawdown": risk.get("max_drawdown"),
             "liquidity_bucket": risk.get("liquidity_bucket"),
         }
+        # Phase 9 Fix K/M: enrich with analyst financial quality signals when available.
+        _asig = _analyst_signals_map.get(sym, {})
+        if _asig.get("accrual_signal"):
+            risk_json["accrual_signal"] = _asig["accrual_signal"]
+        if _asig.get("coverage_signal"):
+            risk_json["coverage_signal"] = _asig["coverage_signal"]
+        if _asig.get("beat_accel_label"):
+            risk_json["beat_accel_label"] = _asig["beat_accel_label"]
         entry_price = latest_price_map.get(sym)
         if entry_price is None:
             entry_price = _entry_price_from_valuation(valuation)
@@ -1184,6 +1258,7 @@ def run_user_analyst(
                 "target_json": target_json,
                 "risk_json": risk_json,
                 "status": "draft",
+                "beat_accel_label": _asig.get("beat_accel_label", ""),
             },
             action=action,
             base_conf=base_conf,

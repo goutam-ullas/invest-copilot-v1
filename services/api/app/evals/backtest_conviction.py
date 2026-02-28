@@ -84,8 +84,11 @@ def run_conviction_calibration(
     engine = get_engine()
     notes: list[str] = []
 
-    # Pull historical analyst_rankings rows
+    # Pull historical analyst_rankings rows.
+    # lookback_days = minimum age of a run (allows return to partially mature).
+    # Use 0 to include all runs (useful when DB history < 90 days).
     reg_filter = "AND region = :region" if region else ""
+    age_filter = f"AND ar.run_ts <= NOW() - INTERVAL '{lookback_days} days'" if lookback_days > 0 else ""
     query = text(f"""
         SELECT
             ar.symbol,
@@ -94,9 +97,11 @@ def run_conviction_calibration(
             ar.conviction,
             ar.upside_pct,
             ar.run_ts,
-            ar.checklist_json
+            ar.checklist_json,
+            ar.price_snapshot
         FROM analyst_rankings ar
-        WHERE ar.run_ts < NOW() - INTERVAL '{lookback_days} days'
+        WHERE 1=1
+          {age_filter}
           {reg_filter}
           AND ar.analyst_view IN ('POSITIVE', 'NEGATIVE', 'NEUTRAL')
           AND ar.conviction IS NOT NULL
@@ -117,18 +122,29 @@ def run_conviction_calibration(
     if not rows:
         return {"bins": {}, "ideas_evaluated": 0, "notes": ["No historical ideas found"]}
 
-    # For each historical idea, fetch the latest price stored after run_ts
-    # and compute return = (latest_price / price_at_run_ts) - 1
-    price_query = text("""
-        SELECT DISTINCT ON (symbol)
-            symbol,
-            close AS latest_price,
-            ts AS price_ts
-        FROM market_price_daily
-        WHERE symbol = :symbol
-        ORDER BY symbol, ts DESC
-        LIMIT 1
-    """)
+    import json as _json
+
+    # Batch-fetch latest price for all unique symbols in one query.
+    symbols_needed = list({str(r["symbol"]) for r in rows})
+    sym_binds = ", ".join(f":s{i}" for i in range(len(symbols_needed)))
+    price_map: dict[str, float] = {}
+    try:
+        with engine.connect() as conn:
+            price_rows = conn.execute(
+                text(f"""
+                    SELECT DISTINCT ON (symbol)
+                        symbol, close AS latest_price
+                    FROM market_price_daily
+                    WHERE symbol IN ({sym_binds})
+                    ORDER BY symbol, ts DESC
+                """),
+                {f"s{i}": s for i, s in enumerate(symbols_needed)},
+            ).mappings().all()
+        for pr in price_rows:
+            if pr.get("latest_price") is not None:
+                price_map[str(pr["symbol"])] = float(pr["latest_price"])
+    except Exception as exc:
+        log.warning("conviction_calibration: price batch fetch failed: %s", exc)
 
     ideas_with_return: list[dict[str, Any]] = []
 
@@ -136,47 +152,43 @@ def run_conviction_calibration(
         sym = str(row["symbol"])
         view = str(row["view"])
         conviction = int(row["conviction"])
-        upside_pct = row.get("upside_pct")
 
-        # Get price at run_ts (stored in price_snapshot inside checklist_json)
+        # Parse checklist_json
         checklist = row.get("checklist_json") or {}
         if isinstance(checklist, str):
             try:
-                import json
-                checklist = json.loads(checklist)
+                checklist = _json.loads(checklist)
             except Exception:
                 checklist = {}
 
+        # Baseline price: try checklist_json.price_snapshot, then the dedicated column.
         price_at_analysis = None
         price_snap = checklist.get("price_snapshot") or {}
         if isinstance(price_snap, dict):
             price_at_analysis = price_snap.get("price")
-        if price_at_analysis is None and upside_pct is not None:
-            # Can't compute return without baseline price; skip
+        if price_at_analysis is None:
+            col_snap = row.get("price_snapshot") or {}
+            if isinstance(col_snap, str):
+                try:
+                    col_snap = _json.loads(col_snap)
+                except Exception:
+                    col_snap = {}
+            if isinstance(col_snap, dict):
+                price_at_analysis = col_snap.get("price")
+        if price_at_analysis is None:
             continue
-
         try:
             price_at_analysis = float(price_at_analysis)
         except (TypeError, ValueError):
             continue
-
-        # Fetch latest available price
-        try:
-            with engine.connect() as conn:
-                pr = conn.execute(price_query, {"symbol": sym}).mappings().first()
-        except Exception:
-            continue
-
-        if not pr or pr.get("latest_price") is None:
-            continue
-
-        latest_price = float(pr["latest_price"])
         if price_at_analysis <= 0:
             continue
 
-        ret = (latest_price / price_at_analysis) - 1.0
+        latest_price = price_map.get(sym)
+        if latest_price is None:
+            continue
 
-        # Accuracy: POSITIVE + positive return OR NEGATIVE + negative return
+        ret = (latest_price / price_at_analysis) - 1.0
         accurate = (view == "POSITIVE" and ret > 0) or (view == "NEGATIVE" and ret < 0)
 
         # ── Phase 9: extract score components and new signal data ──────────────
@@ -245,74 +257,86 @@ def run_conviction_calibration(
         n = len(returns_sorted)
         median_ret = returns_sorted[n // 2] if n % 2 == 1 else (returns_sorted[n // 2 - 1] + returns_sorted[n // 2]) / 2
         hit_rate = sum(1 for r in returns if r > 0) / len(returns)
-        accuracy = sum(1 for i in bucket if i["accurate"]) / len(bucket)
+        # accuracy_pct: only for directional views (POSITIVE/NEGATIVE); NEUTRAL always skipped.
+        directional = [i for i in bucket if i["view"] in ("POSITIVE", "NEGATIVE")]
+        accuracy = sum(1 for i in directional if i["accurate"]) / len(directional) if directional else None
         bins[bracket] = {
             "count": n,
             "hit_rate": round(hit_rate, 3),
             "median_return_pct": round(median_ret * 100, 2),
-            "accuracy_pct": round(accuracy * 100, 1),
+            "accuracy_pct": round(accuracy * 100, 1) if accuracy is not None else None,
+            "directional_count": len(directional),
         }
 
     # Overall stats
     all_returns = [i["return"] for i in ideas_with_return]
-    all_accurate = [i["accurate"] for i in ideas_with_return]
     n_all = len(all_returns)
     all_sorted = sorted(all_returns)
     overall_median = (all_sorted[n_all // 2] if n_all % 2 == 1
                       else (all_sorted[n_all // 2 - 1] + all_sorted[n_all // 2]) / 2)
 
+    # accuracy_pct: directional views only
+    all_directional = [i for i in ideas_with_return if i["view"] in ("POSITIVE", "NEGATIVE")]
+    overall_accuracy: float | None = (
+        round(sum(1 for i in all_directional if i["accurate"]) / len(all_directional) * 100, 1)
+        if all_directional else None
+    )
+
+    # Pure-Python Spearman (rank correlation) — no scipy dependency.
+    def _spearman_simple(xs: list[float], ys: list[float]) -> float | None:
+        n = len(xs)
+        if n < 3:
+            return None
+        def _ranks(vals: list[float]) -> list[float]:
+            sorted_vals = sorted(enumerate(vals), key=lambda t: t[1])
+            ranks = [0.0] * n
+            i = 0
+            while i < n:
+                j = i
+                while j < n - 1 and sorted_vals[j + 1][1] == sorted_vals[i][1]:
+                    j += 1
+                avg_rank = (i + j) / 2.0 + 1
+                for k in range(i, j + 1):
+                    ranks[sorted_vals[k][0]] = avg_rank
+                i = j + 1
+            return ranks
+        rx, ry = _ranks(xs), _ranks(ys)
+        mx = sum(rx) / n
+        my = sum(ry) / n
+        num = sum((rx[i] - mx) * (ry[i] - my) for i in range(n))
+        dx = sum((rx[i] - mx) ** 2 for i in range(n)) ** 0.5
+        dy = sum((ry[i] - my) ** 2 for i in range(n)) ** 0.5
+        if dx == 0 or dy == 0:
+            return None
+        return round(num / (dx * dy), 3)
+
+    def _spearman_pair(key_a: str, key_b: str) -> float | None:
+        pairs = [(i[key_a], i[key_b]) for i in ideas_with_return
+                 if i.get(key_a) is not None and i.get(key_b) is not None]
+        if len(pairs) < min_ideas:
+            return None
+        return _spearman_simple([p[0] for p in pairs], [p[1] for p in pairs])
+
     # Spearman rank correlation: conviction vs return
-    signal_correlations: dict[str, float] = {}
-    spearman_corr: float | None = None
-    try:
-        from scipy.stats import spearmanr  # type: ignore
-        convictions = [i["conviction"] for i in ideas_with_return]
-        returns_list = [i["return"] for i in ideas_with_return]
-        corr, pval = spearmanr(convictions, returns_list)
-        spearman_corr = round(float(corr), 3)
-        signal_correlations["conviction_vs_return"] = spearman_corr
-        notes.append(f"Spearman(conviction, return) = {corr:.3f} (p={pval:.3f})")
-    except ImportError:
-        notes.append("scipy not available — skipping Spearman correlation")
-    except Exception as exc:
-        notes.append(f"Spearman correlation failed: {exc}")
+    signal_correlations: dict[str, float | None] = {}
+    convictions = [i["conviction"] for i in ideas_with_return]
+    corr = _spearman_simple(convictions, all_returns)
+    if corr is not None:
+        signal_correlations["conviction_vs_return"] = corr
+        notes.append(f"Spearman(conviction, return) = {corr:.3f} (n={n_all})")
 
     overall_hit_rate = round(sum(1 for r in all_returns if r > 0) / n_all, 3)
 
     # ── Phase 9: score component correlations ──────────────────────────────────
     score_component_correlations: dict[str, float | None] = {
-        "quality_vs_return": None,
-        "valuation_vs_return": None,
-        "risk_vs_return": None,
-        "conviction_vs_valuation": None,  # alignment check for Fix I
+        "quality_vs_return": _spearman_pair("quality_score", "return"),
+        "valuation_vs_return": _spearman_pair("valuation_score", "return"),
+        "risk_vs_return": _spearman_pair("risk_score", "return"),
+        "conviction_vs_valuation": _spearman_pair("conviction", "valuation_score"),
     }
-    try:
-        from scipy.stats import spearmanr  # type: ignore
-
-        def _spearman_pair(key_a: str, key_b: str) -> float | None:
-            pairs = [(i[key_a], i[key_b]) for i in ideas_with_return
-                     if i.get(key_a) is not None and i.get(key_b) is not None]
-            if len(pairs) < min_ideas:
-                return None
-            a_vals = [p[0] for p in pairs]
-            b_vals = [p[1] for p in pairs]
-            try:
-                c, pv = spearmanr(a_vals, b_vals)
-                notes.append(f"Spearman({key_a}, {key_b}) = {c:.3f} (p={pv:.3f}, n={len(pairs)})")
-                return round(float(c), 3)
-            except Exception:
-                return None
-
-        score_component_correlations["quality_vs_return"] = _spearman_pair("quality_score", "return")
-        score_component_correlations["valuation_vs_return"] = _spearman_pair("valuation_score", "return")
-        score_component_correlations["risk_vs_return"] = _spearman_pair("risk_score", "return")
-        # Alignment: does conviction now co-move with valuation_score? (Fix I check)
-        score_component_correlations["conviction_vs_valuation"] = _spearman_pair("conviction", "valuation_score")
-
-    except ImportError:
-        notes.append("scipy not available — skipping score-component correlations")
-    except Exception as exc:
-        notes.append(f"Score-component correlations failed: {exc}")
+    _n_with_scores = sum(1 for i in ideas_with_return if i.get("quality_score") is not None)
+    if _n_with_scores == 0:
+        notes.append("score_component_correlations: no Phase 9 score data yet — run analyst to generate new rankings")
 
     # ── Phase 9: beat acceleration signal directional accuracy ─────────────────
     beat_acceleration_accuracy: dict[str, dict[str, Any]] = {}
@@ -344,12 +368,14 @@ def run_conviction_calibration(
             return {"count": len(bucket), "skipped": True}
         rets = [i["return"] for i in bucket]
         hr = sum(1 for r in rets if r > 0) / len(rets)
-        acc = sum(1 for i in bucket if i["accurate"]) / len(bucket)
+        dir_bucket = [i for i in bucket if i["view"] in ("POSITIVE", "NEGATIVE")]
+        acc = sum(1 for i in dir_bucket if i["accurate"]) / len(dir_bucket) if dir_bucket else None
         return {
             "count": len(bucket),
             "hit_rate": round(hr, 3),
             "median_return_pct": round((_median(rets) or 0) * 100, 2),
-            "accuracy_pct": round(acc * 100, 1),
+            "accuracy_pct": round(acc * 100, 1) if acc is not None else None,
+            "directional_count": len(dir_bucket),
         }
 
     mos_cap_impact: dict[str, Any] = {
@@ -367,6 +393,7 @@ def run_conviction_calibration(
 
     # ── Calibration health: flag when conviction is not predictive ─────────────
     health_issues: list[str] = []
+    spearman_corr = signal_correlations.get("conviction_vs_return")
     if spearman_corr is not None and spearman_corr < 0.15:
         health_issues.append(f"low_spearman_corr:{spearman_corr:.3f}")
     if overall_hit_rate < 0.50:
@@ -406,7 +433,8 @@ def run_conviction_calibration(
             "count": n_all,
             "hit_rate": overall_hit_rate,
             "median_return_pct": round(overall_median * 100, 2),
-            "accuracy_pct": round(sum(all_accurate) / n_all * 100, 1),
+            "accuracy_pct": overall_accuracy,
+            "directional_count": len(all_directional),
         },
         "signal_correlations": signal_correlations,
         "score_component_correlations": score_component_correlations,
