@@ -68,6 +68,59 @@ class Settings:
     DEFAULT_ACCOUNT_ID: str = os.getenv("DEFAULT_ACCOUNT_ID", "IBKR_MAIN")
     IBKR_ENABLED: bool = os.getenv("IBKR_ENABLED", "false").lower() in {"1", "true", "yes"}
 
+    # Consensus engine (Phase 1A)
+    CONSENSUS_ENABLED: bool = os.getenv("CONSENSUS_ENABLED", "1").lower() in {"1", "true", "yes"}
+    CONSENSUS_TOP_N: int = int(os.getenv("CONSENSUS_TOP_N", "100"))
+
+    # Comps engine (Phase 2B)
+    COMPS_ENABLED: bool = os.getenv("COMPS_ENABLED", "1").lower() in {"1", "true", "yes"}
+    COMPS_MAX_PEERS: int = int(os.getenv("COMPS_MAX_PEERS", "12"))
+    COMPS_MIN_PEERS: int = int(os.getenv("COMPS_MIN_PEERS", "4"))
+
+    # Short book (Phase 7C)
+    SHORT_BOOK_ENABLED: bool = os.getenv("SHORT_BOOK_ENABLED", "1").lower() in {"1", "true", "yes"}
+    SHORT_BOOK_TOP_N: int = int(os.getenv("SHORT_BOOK_TOP_N", "10"))
+    SHORT_BOOK_RISK_BUDGET_PCT: float = float(os.getenv("SHORT_BOOK_RISK_BUDGET_PCT", "0.20"))
+    SHORT_MIN_MARKET_CAP: float = float(os.getenv("SHORT_MIN_MARKET_CAP", "500000000"))
+    ANALYST_SHORT_ENABLED: bool = os.getenv("ANALYST_SHORT_ENABLED", "1").lower() in {"1", "true", "yes"}
+
+    # Factor exposure engine (Phase 6A)
+    FACTOR_EXPOSURE_ENABLED: bool = os.getenv("FACTOR_EXPOSURE_ENABLED", "1").lower() in {"1", "true", "yes"}
+
+    # Earnings engine (Phase 4A)
+    EARNINGS_ENGINE_ENABLED: bool = os.getenv("EARNINGS_ENGINE_ENABLED", "1").lower() in {"1", "true", "yes"}
+    EARNINGS_PREVIEW_DAYS_AHEAD: int = int(os.getenv("EARNINGS_PREVIEW_DAYS_AHEAD", "3"))
+
+    # Catalyst engine (Phase 5A)
+    CATALYST_ENGINE_ENABLED: bool = os.getenv("CATALYST_ENGINE_ENABLED", "1").lower() in {"1", "true", "yes"}
+    CATALYST_EXTRACTION_MAX_CHARS: int = int(os.getenv("CATALYST_EXTRACTION_MAX_CHARS", "15000"))
+
+    # Risk budget engine (Phase 6B)
+    RISK_BUDGET_ENABLED: bool = os.getenv("RISK_BUDGET_ENABLED", "1").lower() in {"1", "true", "yes"}
+    RISK_BUDGET_MIN_PCT: float = float(os.getenv("RISK_BUDGET_MIN_PCT", "0.02"))
+    RISK_BUDGET_SOFT_CAP: float = float(os.getenv("RISK_BUDGET_SOFT_CAP", "0.12"))
+    RISK_BUDGET_HARD_CAP: float = float(os.getenv("RISK_BUDGET_HARD_CAP", "0.20"))
+    RISK_BUDGET_TOTAL: float = float(os.getenv("RISK_BUDGET_TOTAL", "0.15"))
+
+    # Performance attribution (Phase 6C)
+    ATTRIBUTION_ENABLED: bool = os.getenv("ATTRIBUTION_ENABLED", "1").lower() in {"1", "true", "yes"}
+    ATTRIBUTION_PERIOD_DAYS: int = int(os.getenv("ATTRIBUTION_PERIOD_DAYS", "365"))
+
+    # Debate agent (Phase 7A)
+    ANALYST_USE_DEBATE: bool = os.getenv("ANALYST_USE_DEBATE", "1").lower() in {"1", "true", "yes"}
+    DEBATE_ACTIVE_COVERAGE_ONLY: bool = os.getenv("DEBATE_ACTIVE_COVERAGE_ONLY", "1").lower() in {"1", "true", "yes"}
+    DEBATE_MODEL: str = os.getenv("DEBATE_MODEL", "")
+
+    # Company knowledge base (Phase 7B)
+    KNOWLEDGE_BASE_ENABLED: bool = os.getenv("KNOWLEDGE_BASE_ENABLED", "1").lower() in {"1", "true", "yes"}
+    KNOWLEDGE_BASE_MAX_ENTRIES_PER_TYPE: int = int(os.getenv("KNOWLEDGE_BASE_MAX_ENTRIES_PER_TYPE", "5"))
+    KNOWLEDGE_BASE_LLM_UPDATES: bool = os.getenv("KNOWLEDGE_BASE_LLM_UPDATES", "1").lower() in {"1", "true", "yes"}
+
+    # Event monitor (Phase 5B)
+    EVENT_MONITOR_ENABLED: bool = os.getenv("EVENT_MONITOR_ENABLED", "0").lower() in {"1", "true", "yes"}
+    EVENT_MONITOR_INTERVAL_MINUTES: int = int(os.getenv("EVENT_MONITOR_INTERVAL_MINUTES", "15"))
+    PRICE_MOVE_THRESHOLD_PCT: float = float(os.getenv("PRICE_MOVE_THRESHOLD_PCT", "0.05"))
+
     # News params
     NEWS_LOOKBACK_DAYS: int = int(os.getenv("NEWS_LOOKBACK_DAYS", "30"))
     NEWS_LIMIT: int = int(os.getenv("NEWS_LIMIT", "10"))

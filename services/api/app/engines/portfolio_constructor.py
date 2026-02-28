@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import logging
+import os
 import uuid
 from collections import defaultdict
 from typing import Any
@@ -11,6 +13,10 @@ from ..db import get_engine
 from ..migrations import require_table
 from .research_factory_store import dumps_json, json_bind, loads_json, normalize_region, now_iso, safe_float, ts_bind
 from .user_strategy_agent import get_user_strategy
+
+log = logging.getLogger(__name__)
+
+PORTFOLIO_USE_RISK_BUDGET = os.getenv("PORTFOLIO_USE_RISK_BUDGET", "1").lower() in ("1", "true", "yes")
 
 
 def _load_recommendations(*, user_id: str, region: str, run_id: str | None) -> tuple[str | None, list[dict[str, Any]]]:
@@ -93,6 +99,19 @@ def construct_portfolio(
     if not selected:
         selected = recs[:max_pos]
 
+    if PORTFOLIO_USE_RISK_BUDGET:
+        try:
+            from .risk_budget import size_all_recommendations
+            with get_engine().connect() as rb_conn:
+                selected = size_all_recommendations(
+                    recommendations=selected,
+                    account_id=uid,
+                    conn=rb_conn,
+                    total_risk_budget=float(os.getenv("RISK_BUDGET_TOTAL", "0.15")),
+                )
+        except Exception as e:
+            log.warning("risk_budget sizing failed: %s — falling back to heuristic", e)
+
     raw_total = sum(max(0.0, safe_float(r.get("position_size_pct"), 0.0) or 0.0) for r in selected)
     alloc_budget = max(0.0, 1.0 - target_cash)
 
@@ -152,7 +171,7 @@ def construct_portfolio(
     }
 
     risk_budget = {
-        "risk_budget_style": "equal_risk_approx",
+        "risk_budget_style": "conviction_weighted" if PORTFOLIO_USE_RISK_BUDGET else "equal_risk_approx",
         "position_count": len(final_rows),
         "concentration_top3": round(sum(sorted([r["target_weight"] for r in final_rows], reverse=True)[:3]), 4),
     }

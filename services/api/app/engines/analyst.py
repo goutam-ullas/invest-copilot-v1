@@ -24,6 +24,8 @@ from .analyst_modules import config_store as analyst_config_store
 from .analyst_modules import prepare_symbol_inputs, finalize_symbol_decision, analyze_narrative_and_facts
 from .analyst_modules import classify_symbol_eligibility, assess_data_readiness
 from .analyst_modules import persistence as analyst_persistence
+from .coverage_manager import get_coverage_tier
+from .insider_engine import fetch_insider_signals as _fetch_insider_signals
 
 log = logging.getLogger(__name__)
 _FACTS_CANONICAL_AVAILABLE: bool | None = None
@@ -60,6 +62,8 @@ _FACTS_FCF_CONCEPTS_ENV = (os.getenv("ANALYST_FACTS_FCF_CONCEPTS", "") or "").st
 ANALYST_MODEL = os.getenv("ANALYST_MODEL", "") or getattr(settings, "CHAT_MODEL", None) or "gpt-5-mini"
 ANALYST_DISABLE_LLM = os.getenv("ANALYST_DISABLE_LLM", "0").lower() in ("1", "true", "yes")
 ANALYST_TIMEOUT_SECONDS = float(os.getenv("ANALYST_TIMEOUT_SECONDS", "40"))
+ANALYST_COVERAGE_AWARE = os.getenv("ANALYST_COVERAGE_AWARE", "1").lower() in ("1", "true", "yes")
+ANALYST_INSIDER_ENABLED = os.getenv("ANALYST_INSIDER_ENABLED", "1").lower() in ("1", "true", "yes")
 
 SOURCES_USED_DEFAULT = "company_docs+company_facts+llm+market_price"
 
@@ -95,6 +99,13 @@ ANALYST_READY_ALLOW_QUOTE_ONLY_PRICE = os.getenv("ANALYST_READY_ALLOW_QUOTE_ONLY
 ANALYST_READY_REQUIRE_PRICE_SANITY_OK = os.getenv("ANALYST_READY_REQUIRE_PRICE_SANITY_OK", "0").lower() in ("1", "true", "yes")
 ANALYST_READY_REQUIRE_TARGET_RANGE = os.getenv("ANALYST_READY_REQUIRE_TARGET_RANGE", "0").lower() in ("1", "true", "yes")
 ANALYST_TARGET_ALLOW_FALLBACK = os.getenv("ANALYST_TARGET_ALLOW_FALLBACK", "1").lower() in ("1", "true", "yes")
+ANALYST_CONSENSUS_ENABLED = os.getenv("ANALYST_CONSENSUS_ENABLED", "1").lower() in ("1", "true", "yes")
+ANALYST_FORENSIC_ENABLED = os.getenv("ANALYST_FORENSIC_ENABLED", "1").lower() in ("1", "true", "yes")
+ANALYST_COMPS_ENABLED = os.getenv("ANALYST_COMPS_ENABLED", "1").lower() in ("1", "true", "yes")
+ANALYST_USE_FORWARD_MODEL = os.getenv("ANALYST_USE_FORWARD_MODEL", "1").lower() in ("1", "true", "yes")
+ANALYST_THESIS_ENABLED = os.getenv("ANALYST_THESIS_ENABLED", "1").lower() in ("1", "true", "yes")
+ANALYST_CATALYST_ENABLED = os.getenv("ANALYST_CATALYST_ENABLED", "1").lower() in ("1", "true", "yes")
+ANALYST_KNOWLEDGE_BASE_ENABLED = os.getenv("ANALYST_KNOWLEDGE_BASE_ENABLED", "1").lower() in ("1", "true", "yes")
 
 
 def _facts_canonical_available() -> bool:
@@ -115,6 +126,7 @@ _ALL_VALUATION_METHODS = {
     "earnings_yield",
     "fcf_yield",
     "dcf_lite",
+    "peer_regression",
 }
 _ALLOWED_VALUATION_METHODOLOGIES = {"blended", "multiples", "cash_flow", "yield", "conservative"}
 
@@ -1866,6 +1878,7 @@ def _compute_target_range(
     sector: str | None = None,
     valuation_methodology: str | None = None,
     fwd_growth_pct: float | None = None,
+    ticker: str | None = None,
 ) -> dict[str, Any]:
     if not TARGET_RANGE_ENABLED:
         return {"available": False, "reason": "disabled"}
@@ -2025,6 +2038,22 @@ def _compute_target_range(
         if 0.55 <= (base_cap / market_cap) <= 1.85:
             if "dcf_lite" in allowed_methods:
                 anchors.append(("dcf_lite", base_from_dcf, 0.85 * float(method_weight_mul.get("dcf_lite", 1.0))))
+
+    # Peer regression anchor (Phase 2B) — additive, guarded by env var.
+    if ANALYST_COMPS_ENABLED and ticker:
+        try:
+            from .comps_engine import fetch_comps
+            comps = fetch_comps(ticker)
+            if comps:
+                reg_implied = _safe_float(comps.get("regression_implied_value"))
+                reg_r2 = _safe_float(comps.get("regression_r2")) or 0.0
+                if reg_implied and reg_implied > 0 and price > 0:
+                    ratio = reg_implied / price
+                    if 0.35 <= ratio <= 2.50:
+                        confidence = min(0.7, 0.4 + reg_r2 * 0.5)
+                        anchors.append(("peer_regression", reg_implied, confidence))
+        except Exception as _comps_err:
+            log.warning("comps anchor failed for %s: %s", ticker, _comps_err)
 
     if not anchors:
         fallback = _fallback_target("no_allowed_anchor_for_sector", vol_1y=_safe_float(valuation.get("vol_1y")))
@@ -2798,6 +2827,7 @@ def _llm_analyze_symbol(
     evidence: list[dict[str, Any]],
     facts_context: dict[str, Any] | None = None,
     price_context: dict[str, Any] | None = None,
+    knowledge_context: str | None = None,
 ) -> dict[str, Any]:
     """
     LLM analyzes narrative evidence. Facts are provided as *context* (not quotes) to help avoid "unknown"
@@ -2850,6 +2880,7 @@ def _llm_analyze_symbol(
         },
         "facts_context": facts_context_safe,
         "price_context": _json_safe(price_context) if price_context else None,
+        "knowledge_base_context": knowledge_context if knowledge_context else None,
         "evidence": ev_blocks,
         "reasoning_steps": [
             "Step 1 — Evidence count: For each signal (revenue_trend, profitability_fcf, balance_sheet, guidance_outlook), count how many evidence lines or facts_context data points support it vs. contradict it.",
@@ -3174,6 +3205,15 @@ def run_analyst_latest(
         screener_score = _safe_float(row.get("score_total"))
         currency = row.get("currency")
 
+        # Coverage tier lookup — used by downstream phases (3A, 3B, 4A) to gate deep analysis
+        if ANALYST_COVERAGE_AWARE and scope_user_id:
+            try:
+                coverage_tier = get_coverage_tier(scope_user_id, sym)
+            except Exception:
+                coverage_tier = None
+        else:
+            coverage_tier = None
+
         elig = classify_symbol_eligibility(
             row,
             min_market_cap=ANALYST_ELIGIBILITY_MIN_MARKET_CAP,
@@ -3291,6 +3331,42 @@ def run_analyst_latest(
                 si_raw = None
             si_signal = _classify_short_interest(si_raw)
             checklist["short_interest_signal"] = si_signal
+            # Forensic signals (Phase 1B: Beneish M-score, Piotroski F-score, accruals)
+            if ANALYST_FORENSIC_ENABLED:
+                try:
+                    from .forensic_signals import fetch_forensic_signals
+                    forensic = fetch_forensic_signals(sym)
+                    if forensic:
+                        checklist["beneish_flag"] = forensic.get("beneish_flag", False)
+                        checklist["piotroski_f"] = forensic.get("piotroski_f")
+                        checklist["accruals_ratio"] = forensic.get("accruals_ratio")
+                        checklist.setdefault("extra_context", {})
+                        checklist["extra_context"]["forensic"] = forensic
+                        if forensic.get("beneish_flag"):
+                            checklist.setdefault("risk_flags", []).append(
+                                "Beneish M-score flags potential earnings manipulation risk"
+                            )
+                except Exception as _fe:
+                    log.warning("forensic fetch failed for %s: %s", sym, _fe)
+            # Insider transactions (Phase 1C: SEC Form 4 net buy/sell signals)
+            if ANALYST_INSIDER_ENABLED:
+                try:
+                    insider_db = _fetch_insider_signals(sym)
+                    if insider_db:
+                        checklist["insider_net_buy_90d"] = insider_db.get("net_buy_90d_usd")
+                        checklist["exec_buy_count"] = insider_db.get("exec_buy_count")
+                        checklist.setdefault("extra_context", {})
+                        checklist["extra_context"]["insider"] = insider_db
+                        if (insider_db.get("exec_buy_count") or 0) >= 2:
+                            checklist.setdefault("positive_signals", []).append(
+                                f"Executive insider buying: {insider_db['exec_buy_count']} purchases in 90 days"
+                            )
+                        if (insider_db.get("exec_sell_count") or 0) >= 3:
+                            checklist.setdefault("risk_flags", []).append(
+                                f"Executive insider selling: {insider_db['exec_sell_count']} sales in 90 days"
+                            )
+                except Exception as _ie:
+                    log.warning("insider fetch failed for %s: %s", sym, _ie)
             # Sector-relative momentum (stock 3m return vs sector ETF 3m return)
             _stock_mom_3m = (price_signals or {}).get("price_momentum_3m") if isinstance(price_signals, dict) else None
             try:
@@ -3301,6 +3377,39 @@ def run_analyst_latest(
                 sm_raw = None
             sm_signal = _classify_sector_momentum(sm_raw)
             checklist["sector_momentum_signal"] = sm_signal
+            # Consensus engine signals (Phase 1A: revision momentum + beat streak)
+            if ANALYST_CONSENSUS_ENABLED:
+                try:
+                    from .consensus_engine import fetch_consensus_signals
+                    consensus_signals = fetch_consensus_signals(sym)
+                    if consensus_signals:
+                        checklist["revision_momentum"] = consensus_signals.get("revision_momentum_90d")
+                        checklist["beat_streak"] = consensus_signals.get("beat_streak")
+                        checklist["sell_side_pt"] = consensus_signals.get("sell_side_pt_mean")
+                        checklist["consensus"] = consensus_signals
+                except Exception as e:
+                    log.warning("consensus fetch failed for %s: %s", sym, e)
+            # Forward model (Phase 3A): 3-scenario DCF for active_coverage stocks
+            if ANALYST_USE_FORWARD_MODEL and coverage_tier == "active_coverage":
+                try:
+                    from .forward_model import fetch_forward_model
+                    forward_model_result = fetch_forward_model(sym)
+                    if forward_model_result and forward_model_result.get("data_quality") != "insufficient":
+                        iv_json = forward_model_result.get("intrinsic_value_json") or {}
+                        base_iv = iv_json.get("base_iv")
+                        bull_iv = iv_json.get("bull_iv")
+                        bear_iv = iv_json.get("bear_iv")
+                        if base_iv:
+                            target_range["forward_model"] = {
+                                "base": base_iv,
+                                "bull": bull_iv,
+                                "bear": bear_iv,
+                                "method": "forward_model_dcf",
+                            }
+                            checklist.setdefault("extra_context", {})
+                            checklist["extra_context"]["forward_model"] = forward_model_result
+                except Exception as e:
+                    log.warning("forward model fetch failed for %s: %s", sym, e)
 
             sources_used_base = "company_docs" + ("+company_facts" if ANALYST_FACTS_ENABLED else "")
             if price_snapshot:
@@ -3328,6 +3437,7 @@ def run_analyst_latest(
             checklist["eligibility_gate"] = {"eligible": True, "reason": None}
             checklist["readiness_gate"] = readiness
             checklist["history_points"] = history_points
+            checklist["coverage_tier"] = coverage_tier  # Phase 2A: tier-aware routing for future phases
 
             if not bool(readiness.get("ready")):
                 reasons = [str(r).strip() for r in (readiness.get("reasons") or []) if str(r).strip()]
@@ -3372,6 +3482,18 @@ def run_analyst_latest(
             merged_signals: dict[str, Any] = {}
             catalysts: list[str] = []
 
+            # Phase 7B: Inject accumulated company knowledge for active_coverage symbols
+            _knowledge_context: str | None = None
+            if ANALYST_KNOWLEDGE_BASE_ENABLED and coverage_tier == "active_coverage":
+                try:
+                    from .knowledge_base import get_knowledge, format_for_context
+                    _kb_rows = get_knowledge(sym)
+                    if _kb_rows:
+                        _knowledge_context = format_for_context(_kb_rows)
+                        log.debug("knowledge_base: injected %d entries for %s", len(_kb_rows), sym)
+                except Exception as _kb_e:
+                    log.warning("knowledge_base fetch failed for %s: %s", sym, _kb_e)
+
             llm_out = _llm_analyze_symbol(
                 symbol=sym,
                 name=name,
@@ -3381,6 +3503,7 @@ def run_analyst_latest(
                 evidence=evidence,
                 facts_context=facts_context,
                 price_context=price_snapshot,
+                knowledge_context=_knowledge_context,
             )
             pp_flags: list[str] = []
             if isinstance(llm_out, dict) and not llm_out.get("_disabled"):
@@ -3405,7 +3528,11 @@ def run_analyst_latest(
                 build_rank_reason=_build_rank_reason,
                 filter_quotes=_filter_quotes,
                 json_safe=_json_safe,
+                symbol=sym,
             )
+            # Phase 7A: log debate metadata if debate ran
+            if analysis.get("debate"):
+                log.debug("debate metadata stored for %s", sym)
             merged_signals = analysis["merged_signals"]
             catalysts = analysis["catalysts"]
             thesis = analysis["thesis"]
@@ -3423,6 +3550,15 @@ def run_analyst_latest(
             merged_signals["price_momentum_signal"] = mom_signal
             merged_signals["analyst_revision_signal"] = ud_signal
             merged_signals["insider_sentiment_signal"] = insider_signal
+            # Phase 1C: SEC Form 4 insider transaction signals
+            if ANALYST_INSIDER_ENABLED:
+                try:
+                    _ins_db = _fetch_insider_signals(sym)
+                    if _ins_db:
+                        merged_signals["insider_net_buy_90d"] = _ins_db.get("net_buy_90d_usd")
+                        merged_signals["exec_buy_count"] = _ins_db.get("exec_buy_count")
+                except Exception as _ie2:
+                    log.warning("insider merged_signals fetch failed for %s: %s", sym, _ie2)
             merged_signals["short_interest_signal"] = si_signal
             merged_signals["sector_momentum_signal"] = sm_signal
             merged_signals["sell_side_consensus_signal"] = _classify_sell_side_consensus(sell_side_consensus)
@@ -3523,6 +3659,67 @@ def run_analyst_latest(
                 model_version="analyst.py:v5",
                 insight=explanation_short,
             )
+
+            # Phase 3B: Thesis Manager — create or update for active_coverage stocks
+            if ANALYST_THESIS_ENABLED and scope_user_id and coverage_tier == "active_coverage":
+                try:
+                    from .thesis_manager import get_current_thesis, create_thesis, update_thesis
+                    fwd_output = (checklist.get("extra_context") or {}).get("forward_model")
+                    analyst_out = {
+                        "view": view,
+                        "conviction": conviction,
+                        "upside_pct": _safe_pct(upside_pct),
+                        "why_now": why_now,
+                        "key_risks": risks,
+                        "target_range": target_range,
+                        "checklist": checklist,
+                    }
+                    thesis_eng = get_engine()
+                    with thesis_eng.connect() as thesis_conn:
+                        existing = get_current_thesis(sym, scope_user_id, thesis_conn)
+                        if existing is None:
+                            create_thesis(sym, scope_user_id, analyst_out, fwd_output, thesis_conn)
+                            log.info("thesis: created for %s", sym)
+                        else:
+                            upd = update_thesis(
+                                sym, scope_user_id, analyst_out,
+                                trigger_event="analyst_run", conn=thesis_conn,
+                            )
+                            log.info("thesis: updated for %s, type=%s", sym, upd.get("update_type"))
+                except Exception as e:
+                    log.warning("thesis update failed for %s: %s", sym, e)
+
+            # Phase 5A: Catalyst extraction for active_coverage symbols
+            if ANALYST_CATALYST_ENABLED and coverage_tier == "active_coverage" and scope_user_id:
+                try:
+                    from .catalyst_engine import run_catalyst_extraction as _run_catalyst_extraction
+                    _cat_result = _run_catalyst_extraction(
+                        [sym], user_id=scope_user_id, region=region
+                    )
+                    if _cat_result.get("catalysts_extracted", 0) > 0:
+                        log.info(
+                            "catalyst: extracted %d for %s",
+                            _cat_result["catalysts_extracted"],
+                            sym,
+                        )
+                except Exception as e:
+                    log.warning("catalyst extraction failed for %s: %s", sym, e)
+
+            # Phase 7B: Knowledge Base — update from analyst run for active_coverage
+            if ANALYST_KNOWLEDGE_BASE_ENABLED and coverage_tier == "active_coverage":
+                try:
+                    from .knowledge_base import update_from_analyst
+                    _analyst_kb_out = {
+                        "view": view,
+                        "conviction": conviction,
+                        "net_thesis": thesis,
+                        "primary_risk": risks,
+                    }
+                    with get_engine().connect() as _kb_conn:
+                        update_from_analyst(symbol=sym, analyst_output=_analyst_kb_out, conn=_kb_conn)
+                        _kb_conn.commit()
+                except Exception as e:
+                    log.warning("knowledge_base update_from_analyst failed for %s: %s", sym, e)
 
             ranked_rows.append(
                 AnalystRow(

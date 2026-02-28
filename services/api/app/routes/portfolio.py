@@ -580,6 +580,28 @@ def watchlist_remove(
 
 
 # ---------------------------------------------------------------------------
+# Factor exposure (Phase 6A)
+# ---------------------------------------------------------------------------
+
+@router.get("/factor-exposure", dependencies=[Depends(require_api_key)])
+def get_factor_exposure(
+    account_id: str | None = None,
+    region: str = "us",
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    from ..engines.factor_exposure import run_factor_exposure, fetch_factor_exposure
+    from ..migrations import has_table
+    if not has_table("portfolio_factor_exposure"):
+        raise HTTPException(status_code=503, detail="Factor exposure not available — run migrations first")
+    acct_id = account_id or settings.DEFAULT_ACCOUNT_ID
+    existing = fetch_factor_exposure(acct_id)
+    if existing is None:
+        result = run_factor_exposure(account_id=acct_id, user_id=user_id, region=region)
+        return result
+    return existing
+
+
+# ---------------------------------------------------------------------------
 # Legacy: IBKR sync
 # ---------------------------------------------------------------------------
 

@@ -1,8 +1,12 @@
 from __future__ import annotations
 
+import logging
+import os
 from datetime import date, datetime, timedelta, timezone
 import uuid
 from typing import Any
+
+log = logging.getLogger(__name__)
 
 from sqlalchemy import text
 
@@ -1392,6 +1396,30 @@ def run_user_analyst(
             selected_symbols.add(sym)
             if len(selected) >= rec_limit:
                 break
+
+    # Phase 6B: apply risk-budget position sizing to final recommendations
+    _rb_enabled = os.getenv("RISK_BUDGET_ENABLED", "1").lower() in ("1", "true", "yes")
+    if _rb_enabled and selected:
+        try:
+            from .risk_budget import size_position
+            with get_engine().connect() as _rb_conn:
+                for rec in selected:
+                    _sym = str(rec.get("symbol") or "").upper().strip()
+                    _quality = float(rec.get("quality_score") or rec.get("fit_score") or 60.0)
+                    _conviction_int = max(1, min(100, int(_quality)))
+                    try:
+                        _sizing = size_position(
+                            symbol=_sym,
+                            conviction=_conviction_int,
+                            portfolio_state={},
+                            conn=_rb_conn,
+                        )
+                        rec["position_size_pct"] = _sizing["recommended_pct"]
+                        rec["size_rationale"] = _sizing["rationale"]
+                    except Exception as _e:
+                        log.warning("size_position failed for %s: %s", _sym, _e)
+        except Exception as _e:
+            log.warning("risk_budget phase skipped: %s", _e)
 
     with get_engine().begin() as conn:
         conn.execute(

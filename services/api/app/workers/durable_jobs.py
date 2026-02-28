@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import threading
 import time
@@ -790,6 +791,48 @@ class DurableJobQueue:
 
 
 queue = DurableJobQueue()
+
+
+# ---------------------------------------------------------------------------
+# Phase 5B event monitor job handlers
+# ---------------------------------------------------------------------------
+
+log = logging.getLogger(__name__)
+
+
+def _run_targeted_analyst(payload: dict) -> dict:
+    """Run analyst on a single symbol, triggered by a material 8-K event."""
+    symbol = payload.get("symbol")
+    region = payload.get("region", "us")
+    if not symbol:
+        return {"ok": False, "error": "symbol required"}
+    # Full batch run — single-symbol override can be added in a future task
+    try:
+        from ..engines.analyst import run_analyst_latest
+        from ..core.config import settings
+        run_analyst_latest(user_id=settings.DEFAULT_USER_ID)
+        return {"ok": True, "symbol": symbol, "region": region, "note": "full_batch_run"}
+    except Exception as e:
+        log.exception("_run_targeted_analyst(%s) failed: %s", symbol, e)
+        return {"ok": False, "error": str(e)}
+
+
+def _run_earnings_review(payload: dict) -> dict:
+    """Triggered when an earnings 8-K is detected for a covered symbol."""
+    symbol = payload.get("symbol")
+    report_date = payload.get("report_date")
+    if not symbol:
+        return {"ok": False, "error": "symbol required"}
+    log.info("earnings_review triggered for %s on %s", symbol, report_date)
+    # Auto-parsing of actual EPS/revenue from earnings press release is a future task.
+    return {"ok": True, "symbol": symbol, "status": "review_queued"}
+
+
+# Map job names to handlers (for use with queue.run_once)
+EVENT_MONITOR_JOB_HANDLERS: dict[str, Any] = {
+    "targeted_analyst_refresh": _run_targeted_analyst,
+    "earnings_review_job": _run_earnings_review,
+}
 
 
 def reconcile_orphaned_running_jobs(

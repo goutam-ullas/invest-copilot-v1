@@ -139,6 +139,71 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260225_0023",
         module="app.migrations.versions.v20260227_0024_watchlist_items",
     ),
+    Migration(
+        revision="20260228_0025",
+        down_revision="20260227_0024",
+        module="app.migrations.versions.v20260228_0025_consensus_estimates",
+    ),
+    Migration(
+        revision="20260228_0026",
+        down_revision="20260228_0025",
+        module="app.migrations.versions.v20260228_0026_forensic_signals",
+    ),
+    Migration(
+        revision="20260228_0027",
+        down_revision="20260228_0026",
+        module="app.migrations.versions.v20260228_0027_insider_engine",
+    ),
+    Migration(
+        revision="20260228_0028",
+        down_revision="20260228_0027",
+        module="app.migrations.versions.v20260228_0028_coverage_universe",
+    ),
+    Migration(
+        revision="20260228_0029",
+        down_revision="20260228_0028",
+        module="app.migrations.versions.v20260228_0029_comps_analysis",
+    ),
+    Migration(
+        revision="20260228_0030",
+        down_revision="20260228_0029",
+        module="app.migrations.versions.v20260228_0030_forward_models",
+    ),
+    Migration(
+        revision="20260228_0031",
+        down_revision="20260228_0030",
+        module="app.migrations.versions.v20260228_0031_thesis_manager",
+    ),
+    Migration(
+        revision="20260228_0032",
+        down_revision="20260228_0031",
+        module="app.migrations.versions.v20260228_0032_earnings_engine",
+    ),
+    Migration(
+        revision="20260228_0033",
+        down_revision="20260228_0032",
+        module="app.migrations.versions.v20260228_0033_catalyst_engine",
+    ),
+    Migration(
+        revision="20260228_0034",
+        down_revision="20260228_0033",
+        module="app.migrations.versions.v20260228_0034_market_events",
+    ),
+    Migration(
+        revision="20260228_0035",
+        down_revision="20260228_0034",
+        module="app.migrations.versions.v20260228_0035_portfolio_factor_exposure",
+    ),
+    Migration(
+        revision="20260228_0037",
+        down_revision="20260228_0035",
+        module="app.migrations.versions.v20260228_0037_performance_attribution",
+    ),
+    Migration(
+        revision="20260228_0038",
+        down_revision="20260228_0037",
+        module="app.migrations.versions.v20260228_0038_company_knowledge",
+    ),
 ]
 
 
