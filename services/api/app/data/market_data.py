@@ -473,6 +473,48 @@ def fetch_earnings_quality(symbol: str, *, region: str | None = None) -> dict[st
         return None
 
 
+def fetch_forward_estimates(symbol: str, *, region: str | None = None) -> dict[str, Any] | None:
+    """Forward EPS growth rate from consensus estimates. US-only (Finnhub coverage)."""
+    reg = _normalize_region(region)
+    if reg not in ("us", ""):
+        return None
+    sym = (symbol or "").strip().upper()
+    if not sym:
+        return None
+    try:
+        from datetime import date as _date
+        today_str = str(_date.today())
+        rows = finnhub.get_eps_estimates(sym, freq="quarterly")
+        if not rows:
+            return None
+        future = [r for r in rows if r.get("period") and str(r["period"]) > today_str]
+        if not future:
+            return None
+        fwd_vals = [float(r.get("epsAvg") or 0) for r in future[:2] if r.get("epsAvg") is not None]
+        if not fwd_vals:
+            return None
+        fwd_eps = sum(fwd_vals) / len(fwd_vals)
+        num_analysts = int(future[0].get("numberAnalyst") or 0)
+        # Use recent actuals as baseline
+        hist = finnhub.get_earnings_surprises(sym, limit=4)
+        hist_actuals = [float(r.get("actual") or 0) for r in (hist or [])[:2]
+                        if r.get("actual") is not None and float(r.get("actual") or 0) != 0]
+        if not hist_actuals:
+            return None
+        hist_eps = sum(hist_actuals) / len(hist_actuals)
+        if hist_eps == 0:
+            return None
+        fwd_growth_pct = round((fwd_eps / hist_eps - 1) * 100, 1)
+        return {
+            "fwd_eps_avg": round(fwd_eps, 3),
+            "hist_eps_avg": round(hist_eps, 3),
+            "fwd_growth_pct": fwd_growth_pct,
+            "num_analysts": num_analysts,
+        }
+    except Exception:
+        return None
+
+
 def search_symbols(query: str, *, limit: int = 8, region: str | None = None) -> list[dict[str, Any]]:
     if not _region_allowed(region):
         return []

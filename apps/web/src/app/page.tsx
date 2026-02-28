@@ -386,6 +386,9 @@ function prettySignalKey(k: string) {
     revenue_trend: "Revenue trend",
     guidance_outlook: "Guidance",
     profitability_fcf: "Profitability / FCF",
+    earnings_accrual_signal: "Earnings quality (CFO/NI)",
+    interest_coverage_signal: "Interest coverage",
+    forward_estimate_signal: "Fwd EPS growth",
   };
   return map[k] || k.replace(/_/g, " ");
 }
@@ -394,8 +397,12 @@ function signalPillClass(v: any) {
   const lbl = String(
     typeof v === "object" && v !== null ? (v as any).label || "" : v || ""
   ).toLowerCase();
-  if (lbl === "positive" || lbl === "strong" || lbl === "improving") return "pillStatus pillOk";
-  if (lbl === "negative" || lbl === "weak" || lbl === "declining") return "pillStatus pillBad";
+  const good = ["positive", "strong", "improving", "strongly_improving", "outperforming",
+                "high_quality", "safe", "strong_growth", "moderate_growth"];
+  const bad  = ["negative", "weak", "declining", "deteriorating", "lagging",
+                "low_quality", "tight", "negative_coverage"];
+  if (good.includes(lbl)) return "pillStatus pillOk";
+  if (bad.includes(lbl)) return "pillStatus pillBad";
   return "pillStatus pillWarn";
 }
 
@@ -4095,6 +4102,9 @@ function PageContent() {
                 const signalEntries = signals && typeof signals === "object"
                   ? Object.entries(signals).filter(([k]) => !k.startsWith("_"))
                   : [];
+                const accrualSignal = checklist?.earnings_accrual_signal as Record<string, any> | undefined;
+                const icSignal = checklist?.interest_coverage_signal as Record<string, any> | undefined;
+                const fwdEstimate = checklist?.forward_estimate_signal as Record<string, any> | undefined;
                 const marginOfSafety = checklist?.margin_of_safety;
                 const dqGrade = String(checklist?.data_quality?.grade || "").toUpperCase();
                 const runDate = base?.run_ts
@@ -4308,20 +4318,31 @@ function PageContent() {
                     })()}
 
                     {/* ─── FINANCIAL SIGNALS ─── */}
-                    {signalEntries.length > 0 && (
-                      <>
-                        <hr className="thesisRule" />
-                        <div className="thesisLabel">Financial Signals</div>
-                        <div style={{ marginTop: 8 }}>
-                          {signalEntries.map(([k, v]) => (
-                            <div key={k} className="signalRow">
-                              <span className="signalKey">{prettySignalKey(k)}</span>
-                              <span className={signalPillClass(v)}>{signalLabel(v)}</span>
-                            </div>
-                          ))}
-                        </div>
-                      </>
-                    )}
+                    {(() => {
+                      const extraSignals: [string, any][] = [];
+                      if (accrualSignal?.label && accrualSignal.label !== "unknown")
+                        extraSignals.push(["earnings_accrual_signal", accrualSignal]);
+                      if (icSignal?.label && icSignal.label !== "unknown")
+                        extraSignals.push(["interest_coverage_signal", icSignal]);
+                      if (fwdEstimate?.label && fwdEstimate.label !== "unknown")
+                        extraSignals.push(["forward_estimate_signal", fwdEstimate]);
+                      const allSignals = [...signalEntries, ...extraSignals];
+                      if (allSignals.length === 0) return null;
+                      return (
+                        <>
+                          <hr className="thesisRule" />
+                          <div className="thesisLabel">Financial Signals</div>
+                          <div style={{ marginTop: 8 }}>
+                            {allSignals.map(([k, v]) => (
+                              <div key={k} className="signalRow">
+                                <span className="signalKey">{prettySignalKey(k)}</span>
+                                <span className={signalPillClass(v)}>{signalLabel(v)}</span>
+                              </div>
+                            ))}
+                          </div>
+                        </>
+                      );
+                    })()}
 
                     {/* ─── STREET COMPARISON ─── */}
                     {(consensus || consensusCompare) && (
@@ -4484,6 +4505,7 @@ function PageContent() {
               const scenarios = checklist?.scenarios as Record<string, any> | undefined;
               const compGrowth = checklist?.competitive_growth as Record<string, any> | undefined;
               const epsSignal = checklist?.estimate_revision_signal as Record<string, any> | undefined;
+              const fwdEstimate = checklist?.forward_estimate_signal as Record<string, any> | undefined;
               const keyMetrics = [
                 { label: "Fwd P/E", value: fmtNum(valuationInputs.pe_fwd, 1) },
                 { label: "EV/EBITDA", value: fmtNum(valuationInputs.ev_ebitda, 1) },
@@ -4509,6 +4531,12 @@ function PageContent() {
                   label: "Growth vs Peers",
                   value: compGrowth?.excess_pct != null
                     ? `${(compGrowth.excess_pct as number) >= 0 ? "+" : ""}${(compGrowth.excess_pct as number).toFixed(1)}pp`
+                    : "—"
+                },
+                {
+                  label: "Fwd EPS Growth",
+                  value: fwdEstimate?.fwd_growth_pct != null
+                    ? `${(fwdEstimate.fwd_growth_pct as number) >= 0 ? "+" : ""}${(fwdEstimate.fwd_growth_pct as number).toFixed(1)}%`
                     : "—"
                 },
               ];

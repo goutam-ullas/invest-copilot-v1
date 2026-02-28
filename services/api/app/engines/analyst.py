@@ -546,6 +546,24 @@ def _classify_earnings_quality(eq: dict | None) -> dict:
     }
 
 
+def _classify_forward_estimates(fe: dict | None) -> dict:
+    """Classify forward EPS growth into a signal label."""
+    if not fe or fe.get("fwd_growth_pct") is None:
+        return {"label": "unknown", "confidence": 0.0}
+    pct = float(fe.get("fwd_growth_pct") or 0)
+    analysts = int(fe.get("num_analysts") or 0)
+    conf = 0.70 if analysts >= 3 else 0.50
+    if pct > 15:
+        label = "strong_growth"
+    elif pct > 5:
+        label = "moderate_growth"
+    elif pct >= -5:
+        label = "flat"
+    else:
+        label = "declining"
+    return {"label": label, "confidence": conf, "fwd_growth_pct": pct, "num_analysts": analysts}
+
+
 def _compute_competitive_growth(screen_row: dict, sector_median: dict) -> dict:
     """Compare stock revenue CAGR vs sector median to label competitive position."""
     stock_cagr = _safe_float(screen_row.get("rev_cagr_3y"))
@@ -1085,6 +1103,21 @@ def _facts_signals(symbol: str, facts_ref_ts: datetime) -> dict[str, Any]:
         max_periods=ANALYST_FACTS_MAX_PERIODS,
         unit=ANALYST_FACTS_TARGET_UNIT,
     )
+    # For interest coverage: EBIT (OperatingIncomeLoss) / InterestExpense
+    ebit_by = _fetch_facts_series(
+        symbol,
+        facts_ref_ts,
+        ["OperatingIncomeLoss"],
+        max_periods=ANALYST_FACTS_MAX_PERIODS,
+        unit=ANALYST_FACTS_TARGET_UNIT,
+    )
+    interest_by = _fetch_facts_series(
+        symbol,
+        facts_ref_ts,
+        ["InterestExpense", "InterestExpenseDebt"],
+        max_periods=ANALYST_FACTS_MAX_PERIODS,
+        unit=ANALYST_FACTS_TARGET_UNIT,
+    )
 
     rev_concept, rev_series = _pick_best_series(revenue_series_by)
     prof_concept, prof_series = _pick_best_series(profit_series_by)
@@ -1092,9 +1125,14 @@ def _facts_signals(symbol: str, facts_ref_ts: datetime) -> dict[str, Any]:
     # FCF pick: best capex concept, but CFO concept fixed
     _, cfo_series = _pick_best_series(cfo_by)
     capex_concept, capex_series = _pick_best_series(capex_by)
+    _, ebit_series = _pick_best_series(ebit_by)
+    _, interest_series = _pick_best_series(interest_by)
 
     rev_vals = [float(x["value"]) for x in rev_series if "value" in x]
     prof_vals = [float(x["value"]) for x in prof_series if "value" in x]
+    cfo_vals = [float(x["value"]) for x in cfo_series if "value" in x]
+    ebit_vals = [float(x["value"]) for x in ebit_series if "value" in x]
+    interest_vals = [abs(float(x["value"])) for x in interest_series if "value" in x]
 
     rev_label, rev_strength = _trend_label_from_series(rev_vals)
     prof_label, prof_strength = _profit_trend_from_net_income(prof_vals)
@@ -1108,6 +1146,45 @@ def _facts_signals(symbol: str, facts_ref_ts: datetime) -> dict[str, Any]:
         bump = 0.1 if (len(rev_vals) >= 5 or len(prof_vals) >= 5 or len(fcf_vals) >= 5) else 0.0
         return max(0.35, min(0.85, 0.35 + 0.4 * float(strength) + bump))
 
+    # ── Earnings accrual quality: CFO / NI ratio ─────────────────────────────
+    accrual_signal: dict[str, Any] = {"label": "unknown", "confidence": 0.0}
+    if cfo_vals and prof_vals and len(cfo_vals) >= 2 and len(prof_vals) >= 2:
+        ratios = []
+        for cfo_v, ni_v in zip(cfo_vals[:4], prof_vals[:4]):
+            if ni_v != 0:
+                ratios.append(cfo_v / ni_v)
+        if ratios:
+            avg_ratio = sum(ratios) / len(ratios)
+            if avg_ratio > 1.1:
+                accrual_label, accrual_conf = "high_quality", 0.70
+            elif avg_ratio >= 0.8:
+                accrual_label, accrual_conf = "normal", 0.60
+            else:
+                accrual_label, accrual_conf = "low_quality", 0.70
+            accrual_signal = {"label": accrual_label, "confidence": accrual_conf,
+                              "cfo_ni_ratio": round(avg_ratio, 2)}
+
+    # ── Interest coverage: EBIT / interest expense ────────────────────────────
+    ic_signal: dict[str, Any] = {"label": "unknown", "confidence": 0.0}
+    if ebit_vals and interest_vals:
+        ebit_latest = ebit_vals[0]
+        interest_latest = interest_vals[0]
+        if interest_latest > 0:
+            coverage = ebit_latest / interest_latest
+            if coverage >= 5.0:
+                ic_label, ic_conf = "safe", 0.75
+            elif coverage >= 2.0:
+                ic_label, ic_conf = "adequate", 0.65
+            elif coverage >= 0:
+                ic_label, ic_conf = "tight", 0.75
+            else:
+                ic_label, ic_conf = "negative", 0.80
+            ic_signal = {"label": ic_label, "confidence": ic_conf,
+                         "coverage_ratio": round(coverage, 1)}
+        else:
+            # No meaningful interest expense — likely debt-free
+            ic_signal = {"label": "safe", "confidence": 0.55, "coverage_ratio": None}
+
     signals = {
         "revenue_trend": {"label": rev_label, "confidence": conf(rev_strength) if rev_label != "unknown" else 0.35},
         "profitability_fcf": {
@@ -1115,6 +1192,9 @@ def _facts_signals(symbol: str, facts_ref_ts: datetime) -> dict[str, Any]:
             "label": fcf_label if fcf_label != "unknown" else prof_label,
             "confidence": conf(fcf_strength) if fcf_label != "unknown" else (conf(prof_strength) if prof_label != "unknown" else 0.35),
         },
+        # Earnings quality and balance sheet signals from facts
+        "earnings_accrual_signal": accrual_signal,
+        "interest_coverage_signal": ic_signal,
         # balance_sheet and guidance remain LLM/narrative-driven
     }
 
@@ -2308,6 +2388,18 @@ def _score_from_signals(signals: dict[str, Any], red_flags: list[str] | None) ->
     eq = get_sig("estimate_revision_signal")
     eq_label = str(eq.get("label") or "unknown").strip().lower() if eq else "unknown"
     score += {"strongly_improving": 10.0, "improving": 8.0, "flat": 0.0, "deteriorating": -8.0}.get(eq_label, 0.0)
+    # Forward EPS growth estimate
+    fe = get_sig("forward_estimate_signal")
+    fe_label = str(fe.get("label") or "unknown").strip().lower() if fe else "unknown"
+    score += {"strong_growth": 8.0, "moderate_growth": 4.0, "flat": 0.0, "declining": -6.0}.get(fe_label, 0.0)
+    # Earnings accrual quality (CFO / NI ratio)
+    accrual = get_sig("earnings_accrual_signal")
+    accrual_label = str(accrual.get("label") or "unknown").strip().lower() if accrual else "unknown"
+    score += {"high_quality": 6.0, "normal": 0.0, "low_quality": -6.0}.get(accrual_label, 0.0)
+    # Interest coverage
+    ic = get_sig("interest_coverage_signal")
+    ic_label = str(ic.get("label") or "unknown").strip().lower() if ic else "unknown"
+    score += {"safe": 4.0, "adequate": 0.0, "tight": -8.0, "negative": -12.0}.get(ic_label, 0.0)
     score = _clamp(score, 0.0, 100.0)
 
     confs = []
@@ -2770,6 +2862,19 @@ def run_analyst_latest(
                 eq_raw = None
             eq_signal = _classify_earnings_quality(eq_raw)
             checklist["estimate_revision_signal"] = eq_signal
+            # Forward EPS growth from consensus estimates
+            try:
+                fe_raw = market_data.fetch_forward_estimates(sym, region=region)
+            except Exception:
+                fe_raw = None
+            fe_signal = _classify_forward_estimates(fe_raw)
+            checklist["forward_estimate_signal"] = fe_signal
+            # Accrual quality + interest coverage from company_facts (computed inside _facts_signals)
+            facts_sigs = (facts_out.get("signals") or {}) if isinstance(facts_out, dict) else {}
+            accrual_signal = facts_sigs.get("earnings_accrual_signal") or {"label": "unknown", "confidence": 0.0}
+            ic_signal = facts_sigs.get("interest_coverage_signal") or {"label": "unknown", "confidence": 0.0}
+            checklist["earnings_accrual_signal"] = accrual_signal
+            checklist["interest_coverage_signal"] = ic_signal
 
             sources_used_base = "company_docs" + ("+company_facts" if ANALYST_FACTS_ENABLED else "")
             if price_snapshot:
@@ -2879,6 +2984,9 @@ def run_analyst_latest(
             # Inject competitive growth and earnings quality into merged_signals for scoring
             merged_signals["competitive_growth"] = comp_growth
             merged_signals["estimate_revision_signal"] = eq_signal
+            merged_signals["forward_estimate_signal"] = fe_signal
+            merged_signals["earnings_accrual_signal"] = accrual_signal
+            merged_signals["interest_coverage_signal"] = ic_signal
 
             decision = finalize_symbol_decision(
                 row=row,
