@@ -632,6 +632,71 @@ def fetch_insider_sentiment(symbol: str, *, region: str | None = None) -> dict[s
         return None
 
 
+_SECTOR_ETF_MAP: dict[str, str] = {
+    "technology": "XLK",
+    "information technology": "XLK",
+    "health care": "XLV",
+    "healthcare": "XLV",
+    "financials": "XLF",
+    "energy": "XLE",
+    "consumer discretionary": "XLY",
+    "industrials": "XLI",
+    "utilities": "XLU",
+    "materials": "XLB",
+    "communication services": "XLC",
+    "real estate": "XLRE",
+    "consumer staples": "XLP",
+}
+
+
+def fetch_sector_momentum_signal(
+    stock_mom_3m: float | None,
+    sector: str | None,
+    *,
+    region: str | None = None,
+) -> dict[str, Any] | None:
+    """Relative momentum: stock 3m return minus sector ETF 3m return. US-only.
+
+    Returns:
+        {"relative_mom_pct": float, "sector_etf": str, "stock_mom_pct": float,
+         "etf_mom_pct": float, "label": "outperforming"|"inline"|"underperforming",
+         "confidence": float}
+    """
+    reg = _normalize_region(region)
+    if reg not in ("us", ""):
+        return None
+    if stock_mom_3m is None or sector is None:
+        return None
+    etf = _SECTOR_ETF_MAP.get(str(sector).strip().lower())
+    if not etf:
+        return None
+    try:
+        etf_history = fetch_daily_history(etf, lookback_days=100, region="us")
+        if not etf_history:
+            return None
+        etf_signals = compute_price_signals(etf_history)
+        etf_mom_3m = etf_signals.get("price_momentum_3m")
+        if etf_mom_3m is None:
+            return None
+        relative = stock_mom_3m - etf_mom_3m
+        if relative >= 0.05:
+            label, conf = "outperforming", 0.70
+        elif relative <= -0.05:
+            label, conf = "underperforming", 0.70
+        else:
+            label, conf = "inline", 0.50
+        return {
+            "relative_mom_pct": round(relative * 100, 1),
+            "stock_mom_pct": round(stock_mom_3m * 100, 1),
+            "etf_mom_pct": round(etf_mom_3m * 100, 1),
+            "sector_etf": etf,
+            "label": label,
+            "confidence": conf,
+        }
+    except Exception:
+        return None
+
+
 def search_symbols(query: str, *, limit: int = 8, region: str | None = None) -> list[dict[str, Any]]:
     if not _region_allowed(region):
         return []
