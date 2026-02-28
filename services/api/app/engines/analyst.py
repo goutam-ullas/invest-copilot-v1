@@ -403,24 +403,44 @@ def _filter_quotes(quotes: Any) -> list[dict[str, Any]]:
 
 
 def _validate_quotes_against_evidence(llm_out: dict[str, Any], evidence: list[dict[str, Any]]) -> None:
-    """Remove quotes from llm_out that cannot be verified against evidence excerpts (in-place)."""
+    """Remove unverifiable quotes and enforce data_point_count → confidence cap (in-place)."""
+    # Quote fingerprint validation
     quotes = llm_out.get("quotes")
-    if not isinstance(quotes, list) or not evidence:
-        return
-    all_text = " ".join((e.get("content") or "") for e in evidence).lower()
-    validated: list[Any] = []
-    for q in quotes:
-        if not isinstance(q, dict):
-            continue
-        text = str(q.get("quote") or "").strip()
-        if not text:
-            continue
-        # Fingerprint: first 6 content words (skip leading punctuation/articles)
-        words = [w for w in text.split() if len(w) > 2][:6]
-        fingerprint = " ".join(words).lower()
-        if len(fingerprint) < 10 or fingerprint in all_text:
-            validated.append(q)
-    llm_out["quotes"] = validated
+    if isinstance(quotes, list) and evidence:
+        all_text = " ".join((e.get("content") or "") for e in evidence).lower()
+        validated: list[Any] = []
+        for q in quotes:
+            if not isinstance(q, dict):
+                continue
+            text = str(q.get("quote") or "").strip()
+            if not text:
+                continue
+            # Fingerprint: first 6 content words (skip leading punctuation/articles)
+            words = [w for w in text.split() if len(w) > 2][:6]
+            fingerprint = " ".join(words).lower()
+            if len(fingerprint) < 10 or fingerprint in all_text:
+                validated.append(q)
+        llm_out["quotes"] = validated
+
+    # Enforce: data_point_count < 2 → confidence ≤ 0.50
+    signals = llm_out.get("signals")
+    if isinstance(signals, dict):
+        for sig_key, sig_val in signals.items():
+            if not isinstance(sig_val, dict):
+                continue
+            dpc = sig_val.get("data_point_count")
+            try:
+                dpc_int = int(dpc) if dpc is not None else None
+            except (TypeError, ValueError):
+                dpc_int = None
+            if dpc_int is not None and dpc_int < 2:
+                conf = sig_val.get("confidence")
+                try:
+                    conf_f = float(conf) if conf is not None else 0.50
+                except (TypeError, ValueError):
+                    conf_f = 0.50
+                if conf_f > 0.50:
+                    sig_val["confidence"] = 0.50  # enforce cap in-place
 
 
 def _sanitize_pg_text(s: str | None) -> str | None:
@@ -613,6 +633,18 @@ def _classify_forward_estimates(fe: dict | None) -> dict:
     else:
         label = "declining"
     return {"label": label, "confidence": conf, "fwd_growth_pct": pct, "num_analysts": analysts}
+
+
+def _classify_short_interest(si: dict | None) -> dict:
+    """Pass-through classifier for short interest signal from market_data."""
+    if not si or not si.get("label"):
+        return {"label": "neutral", "confidence": 0.0}
+    return {
+        "label": str(si.get("label") or "neutral"),
+        "confidence": float(si.get("confidence") or 0.0),
+        "short_pct": si.get("short_pct"),
+        "trend": si.get("trend"),
+    }
 
 
 def _classify_upgrade_downgrade(ud: dict | None) -> dict:
@@ -2552,14 +2584,18 @@ def _score_from_signals(signals: dict[str, Any], red_flags: list[str] | None) ->
     ins = get_sig("insider_sentiment_signal")
     ins_label = str(ins.get("label") or "neutral").strip().lower() if ins else "neutral"
     score += {"buying": 5.0, "neutral": 0.0, "selling": -4.0}.get(ins_label, 0.0)
+    # Short interest signal
+    si = get_sig("short_interest_signal")
+    si_label = str(si.get("label") or "neutral").strip().lower() if si else "neutral"
+    score += {"bullish": 3.0, "neutral": 0.0, "bearish": -6.0}.get(si_label, 0.0)
     # Signal breadth alignment bonus: when 4+ directional signals agree, add confidence boost
     _pos_labels = {"improving", "strongly_improving", "outperforming", "high_quality",
                    "safe", "strong_growth", "moderate_growth", "strong", "positive",
-                   "strong_positive", "buying"}
+                   "strong_positive", "buying", "bullish"}
     _neg_labels = {"deteriorating", "lagging", "low_quality", "tight", "negative",
-                   "declining", "negative_coverage", "weak", "strong_negative", "selling"}
+                   "declining", "negative_coverage", "weak", "strong_negative", "selling", "bearish"}
     all_labels = [cg_label, eq_label, fe_label, accrual_label, ic_label, mom_label, wc_label,
-                  ud_label, ins_label]
+                  ud_label, ins_label, si_label]
     pos_count = sum(1 for lbl in all_labels if lbl in _pos_labels)
     neg_count = sum(1 for lbl in all_labels if lbl in _neg_labels)
     if pos_count >= 4:
@@ -2635,25 +2671,27 @@ def _llm_analyze_symbol(
         )
 
     system = (
-        "You are a buy-side equity analyst. "
-        "Write for a finance-literate individual investor who is not a professional analyst. "
-        "Keep language clear and plain; avoid jargon where possible. "
-        "If you must use a technical term, explain it in a short phrase. "
-        "Be direct and decisive in your view while staying evidence-based. "
-        "Use ONLY the provided evidence excerpts for quotes and narrative claims. "
-        "You may use the provided 'facts_context' numbers to inform trend labels, "
-        "but do not fabricate any numbers not present in facts_context. "
-        "If evidence is insufficient, use label 'unknown' and keep confidence low. "
-        "Do not provide personalized investment advice or 'you should buy' language. "
-        "Return VALID JSON ONLY (no markdown). "
-        "The output MUST be a single JSON object matching the requested schema."
+        "You are a buy-side equity analyst writing for a finance-literate individual investor. "
+        "Keep language clear; explain technical terms in a short phrase. "
+        "Be direct and decisive while staying strictly evidence-based.\n\n"
+        "CRITICAL RULES:\n"
+        "1. Ground every signal label in counted evidence: before assigning a label, state how many "
+        "   data points support it. Confidence = (supporting points) / (relevant points observed), "
+        "   rounded to one decimal. If fewer than 2 data points exist, confidence MUST be ≤ 0.50.\n"
+        "2. Bull/bear triggers MUST reference a specific metric, target value, and price impact: "
+        "   e.g. 'If Q3 EPS exceeds $1.80 (est. $1.45), stock likely re-rates to $195 (+18%).' "
+        "   Vague triggers ('better fundamentals', 'market recognition') are not allowed.\n"
+        "3. Quotes must appear verbatim in the evidence excerpts — do NOT paraphrase or invent.\n"
+        "4. Use label 'unknown' with confidence ≤ 0.40 if evidence is insufficient.\n"
+        "5. Do not provide personalized investment advice.\n"
+        "Return VALID JSON ONLY (no markdown, no commentary outside JSON)."
     )
 
-    # ✅ FIX: make facts_context JSON-serializable (datetimes/decimals)
+    # make facts_context JSON-serializable (datetimes/decimals)
     facts_context_safe = _json_safe(facts_context) if facts_context else None
 
     user = {
-        "task": "Analyze the company and produce structured signals and a short investment view.",
+        "task": "Analyze the company with structured chain-of-thought reasoning, then produce signals and investment view.",
         "company": {
             "symbol": symbol,
             "name": name,
@@ -2663,30 +2701,42 @@ def _llm_analyze_symbol(
         },
         "facts_context": facts_context_safe,
         "price_context": _json_safe(price_context) if price_context else None,
-        "format": "Return a single JSON object only. Do not wrap in markdown.",
         "evidence": ev_blocks,
+        "reasoning_steps": [
+            "Step 1 — Evidence count: For each signal (revenue_trend, profitability_fcf, balance_sheet, guidance_outlook), count how many evidence lines or facts_context data points support it vs. contradict it.",
+            "Step 2 — Signal assignment: Assign the label that matches the majority of counted evidence. Set confidence = supporting_count / total_relevant_count (cap at 0.90, floor at 0.20). If total_relevant_count < 2, set confidence ≤ 0.50 and label 'unknown' if ambiguous.",
+            "Step 3 — Bull trigger: Identify the single most impactful positive catalyst with a specific metric target and estimated upside % if that target is hit.",
+            "Step 4 — Bear trigger: Identify the single most damaging risk event with a specific metric threshold and estimated downside % if breached.",
+        ],
         "output_schema": {
-            "summary": "string (1-2 sentences)",
-            "thesis_bullets": ["string", "string", "string"],
-            "risk_bullets": ["string", "string", "string"],
-            "signals": {
-                "revenue_trend": {"label": "improving|flat|deteriorating|unknown", "confidence": "0..1"},
-                "profitability_fcf": {"label": "improving|flat|deteriorating|unknown", "confidence": "0..1"},
-                "balance_sheet": {"label": "strong|ok|risky|unknown", "confidence": "0..1"},
-                "guidance_outlook": {"label": "positive|mixed|negative|unknown", "confidence": "0..1"},
+            "reasoning": {
+                "revenue_trend": "1-2 sentences: found X supporting / Y contradicting data points. Trend is [label] because [specific evidence].",
+                "profitability_fcf": "1-2 sentences: same structure.",
+                "balance_sheet": "1-2 sentences: same structure.",
+                "guidance_outlook": "1-2 sentences: same structure.",
             },
-            "red_flags": ["string"],
-            "catalysts": ["string"],
-            "quotes": [{"doc_id": "int", "quote": "string <=25 words", "why_it_matters": "string"}],
-            "bear_case_trigger": "1 sentence — specific event that would push stock to bear scenario price",
-            "bull_case_trigger": "1 sentence — specific catalyst that would push to bull scenario price",
+            "summary": "string (1-2 sentences — plain English investment view)",
+            "thesis_bullets": ["string (specific, evidence-backed)", "string", "string"],
+            "risk_bullets": ["string (specific risk with mechanism)", "string", "string"],
+            "signals": {
+                "revenue_trend": {"label": "improving|flat|deteriorating|unknown", "confidence": "0.20..0.90", "data_point_count": "int"},
+                "profitability_fcf": {"label": "improving|flat|deteriorating|unknown", "confidence": "0.20..0.90", "data_point_count": "int"},
+                "balance_sheet": {"label": "strong|ok|risky|unknown", "confidence": "0.20..0.90", "data_point_count": "int"},
+                "guidance_outlook": {"label": "positive|mixed|negative|unknown", "confidence": "0.20..0.90", "data_point_count": "int"},
+            },
+            "red_flags": ["string (must be directly supported by evidence)"],
+            "catalysts": ["string (specific milestone with timing if known)"],
+            "quotes": [{"doc_id": "int", "quote": "string ≤25 words verbatim from excerpt", "why_it_matters": "string"}],
+            "bull_case_trigger": "If [METRIC] reaches [TARGET VALUE], stock likely reaches [PRICE] ([+X%] upside from current).",
+            "bear_case_trigger": "If [METRIC] falls below [THRESHOLD], stock likely drops to [PRICE] ([-X%] downside from current).",
         },
         "requirements": [
-            "Only use evidence excerpts for quotes; do not invent quotes.",
-            "If something is not supported, use label 'unknown' with confidence <= 0.4.",
-            "Provide at most 3 thesis bullets and 3 risk bullets.",
-            "Quotes must be <= 25 words and must appear in the excerpt.",
-            "Prefer plain-English wording over technical shorthand.",
+            "reasoning field is REQUIRED — fill before assigning signal labels.",
+            "data_point_count in each signal = integer count of supporting evidence lines/facts.",
+            "confidence ≤ 0.50 when data_point_count < 2.",
+            "bull_case_trigger and bear_case_trigger MUST include metric, target value, and price impact.",
+            "Quotes must appear verbatim in excerpts — zero tolerance for invented quotes.",
+            "At most 3 thesis bullets, 3 risk bullets, 3 quotes.",
         ],
     }
 
@@ -2699,7 +2749,7 @@ def _llm_analyze_symbol(
                 {"role": "system", "content": system},
                 {"role": "user", "content": json.dumps(user)},  # now safe
             ],
-            max_completion_tokens=900,
+            max_completion_tokens=1400,
             response_format={"type": "json_object"},
             timeout=ANALYST_TIMEOUT_SECONDS,
         )
@@ -3065,6 +3115,13 @@ def run_analyst_latest(
                 "months": (insider_raw or {}).get("months"),
             }
             checklist["insider_sentiment_signal"] = insider_signal
+            # Short interest (% of float + trend via Finnhub)
+            try:
+                si_raw = market_data.fetch_short_interest_signal(sym, region=region)
+            except Exception:
+                si_raw = None
+            si_signal = _classify_short_interest(si_raw)
+            checklist["short_interest_signal"] = si_signal
 
             sources_used_base = "company_docs" + ("+company_facts" if ANALYST_FACTS_ENABLED else "")
             if price_snapshot:
@@ -3183,6 +3240,7 @@ def run_analyst_latest(
             merged_signals["price_momentum_signal"] = mom_signal
             merged_signals["analyst_revision_signal"] = ud_signal
             merged_signals["insider_sentiment_signal"] = insider_signal
+            merged_signals["short_interest_signal"] = si_signal
 
             decision = finalize_symbol_decision(
                 row=row,
