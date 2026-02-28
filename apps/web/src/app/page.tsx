@@ -391,6 +391,8 @@ function prettySignalKey(k: string) {
     forward_estimate_signal: "Fwd EPS growth",
     price_momentum_signal: "Price momentum (3m)",
     working_capital_signal: "Working capital",
+    analyst_revision_signal: "Analyst revisions",
+    insider_sentiment_signal: "Insider activity",
   };
   return map[k] || k.replace(/_/g, " ");
 }
@@ -400,9 +402,11 @@ function signalPillClass(v: any) {
     typeof v === "object" && v !== null ? (v as any).label || "" : v || ""
   ).toLowerCase();
   const good = ["positive", "strong", "improving", "strongly_improving", "outperforming",
-                "high_quality", "safe", "strong_growth", "moderate_growth", "stable"];
+                "high_quality", "safe", "strong_growth", "moderate_growth", "stable",
+                "strong_positive", "buying"];
   const bad  = ["negative", "weak", "declining", "deteriorating", "lagging",
-                "low_quality", "tight", "negative_coverage", "negative"];
+                "low_quality", "tight", "negative_coverage", "negative",
+                "strong_negative", "selling"];
   if (good.includes(lbl)) return "pillStatus pillOk";
   if (bad.includes(lbl)) return "pillStatus pillBad";
   return "pillStatus pillWarn";
@@ -4109,6 +4113,8 @@ function PageContent() {
                 const fwdEstimate = checklist?.forward_estimate_signal as Record<string, any> | undefined;
                 const momSignal = checklist?.price_momentum_signal as Record<string, any> | undefined;
                 const wcSignal = checklist?.working_capital_signal as Record<string, any> | undefined;
+                const udSignal = checklist?.analyst_revision_signal as Record<string, any> | undefined;
+                const insiderSignal = checklist?.insider_sentiment_signal as Record<string, any> | undefined;
                 const marginOfSafety = checklist?.margin_of_safety;
                 const dqGrade = String(checklist?.data_quality?.grade || "").toUpperCase();
                 const runDate = base?.run_ts
@@ -4334,6 +4340,10 @@ function PageContent() {
                         extraSignals.push(["price_momentum_signal", momSignal]);
                       if (wcSignal?.label && wcSignal.label !== "unknown")
                         extraSignals.push(["working_capital_signal", wcSignal]);
+                      if (udSignal?.label && udSignal.label !== "neutral")
+                        extraSignals.push(["analyst_revision_signal", udSignal]);
+                      if (insiderSignal?.label && insiderSignal.label !== "neutral")
+                        extraSignals.push(["insider_sentiment_signal", insiderSignal]);
                       const allSignals = [...signalEntries, ...extraSignals];
                       if (allSignals.length === 0) return null;
                       return (
@@ -4341,12 +4351,31 @@ function PageContent() {
                           <hr className="thesisRule" />
                           <div className="thesisLabel">Financial Signals</div>
                           <div style={{ marginTop: 8 }}>
-                            {allSignals.map(([k, v]) => (
-                              <div key={k} className="signalRow">
-                                <span className="signalKey">{prettySignalKey(k)}</span>
-                                <span className={signalPillClass(v)}>{signalLabel(v)}</span>
-                              </div>
-                            ))}
+                            {allSignals.map(([k, v]) => {
+                              // Build sub-label annotations for select signals
+                              let subLabel: string | null = null;
+                              if (k === "price_momentum_signal") {
+                                const mc = String(v?.ma_cross || "");
+                                const rsi = v?.rsi_14 != null ? `RSI ${v.rsi_14}` : null;
+                                if (mc === "golden_cross") subLabel = `↑ golden cross${rsi ? ` · ${rsi}` : ""}`;
+                                else if (mc === "death_cross") subLabel = `↓ death cross${rsi ? ` · ${rsi}` : ""}`;
+                                else if (rsi) subLabel = rsi;
+                              } else if (k === "analyst_revision_signal" && v?.net_score != null) {
+                                const n = Number(v.net_score);
+                                subLabel = `${n > 0 ? "+" : ""}${n} net (${v.upgrades ?? 0}↑ ${v.downgrades ?? 0}↓)`;
+                              } else if (k === "insider_sentiment_signal" && v?.mspr != null) {
+                                subLabel = `MSPR ${Number(v.mspr).toFixed(2)}`;
+                              }
+                              return (
+                                <div key={k} className="signalRow">
+                                  <span className="signalKey">
+                                    {prettySignalKey(k)}
+                                    {subLabel && <span style={{ color: "#4a6a85", fontSize: 10, marginLeft: 5 }}>{subLabel}</span>}
+                                  </span>
+                                  <span className={signalPillClass(v)}>{signalLabel(v)}</span>
+                                </div>
+                              );
+                            })}
                           </div>
                         </>
                       );
@@ -4514,6 +4543,12 @@ function PageContent() {
               const compGrowth = checklist?.competitive_growth as Record<string, any> | undefined;
               const epsSignal = checklist?.estimate_revision_signal as Record<string, any> | undefined;
               const fwdEstimate = checklist?.forward_estimate_signal as Record<string, any> | undefined;
+              const accrualSig2 = checklist?.earnings_accrual_signal as Record<string, any> | undefined;
+              const icSig2 = checklist?.interest_coverage_signal as Record<string, any> | undefined;
+              const momSig2 = checklist?.price_momentum_signal as Record<string, any> | undefined;
+              const wcSig2 = checklist?.working_capital_signal as Record<string, any> | undefined;
+              const udSig2 = checklist?.analyst_revision_signal as Record<string, any> | undefined;
+              const insiderSig2 = checklist?.insider_sentiment_signal as Record<string, any> | undefined;
               const keyMetrics = [
                 { label: "Fwd P/E", value: fmtNum(valuationInputs.pe_fwd, 1) },
                 { label: "EV/EBITDA", value: fmtNum(valuationInputs.ev_ebitda, 1) },
@@ -4857,20 +4892,57 @@ function PageContent() {
                           )}
 
                           {/* Financial Signals */}
-                          {signalEntries.length > 0 && (
-                            <>
-                              <hr className="thesisRule" />
-                              <div className="thesisLabel">Financial Signals</div>
-                              <div style={{ marginTop: 8 }}>
-                                {signalEntries.map(([k, v]) => (
-                                  <div key={k} className="signalRow">
-                                    <span className="signalKey">{prettySignalKey(k)}</span>
-                                    <span className={signalPillClass(v)}>{signalLabel(v)}</span>
-                                  </div>
-                                ))}
-                              </div>
-                            </>
-                          )}
+                          {(() => {
+                            const extraSignals2: [string, any][] = [];
+                            if (accrualSig2?.label && accrualSig2.label !== "unknown")
+                              extraSignals2.push(["earnings_accrual_signal", accrualSig2]);
+                            if (icSig2?.label && icSig2.label !== "unknown")
+                              extraSignals2.push(["interest_coverage_signal", icSig2]);
+                            if (fwdEstimate?.label && fwdEstimate.label !== "unknown")
+                              extraSignals2.push(["forward_estimate_signal", fwdEstimate]);
+                            if (momSig2?.label && momSig2.label !== "unknown")
+                              extraSignals2.push(["price_momentum_signal", momSig2]);
+                            if (wcSig2?.label && wcSig2.label !== "unknown")
+                              extraSignals2.push(["working_capital_signal", wcSig2]);
+                            if (udSig2?.label && udSig2.label !== "neutral")
+                              extraSignals2.push(["analyst_revision_signal", udSig2]);
+                            if (insiderSig2?.label && insiderSig2.label !== "neutral")
+                              extraSignals2.push(["insider_sentiment_signal", insiderSig2]);
+                            const allSigs2 = [...signalEntries, ...extraSignals2];
+                            if (allSigs2.length === 0) return null;
+                            return (
+                              <>
+                                <hr className="thesisRule" />
+                                <div className="thesisLabel">Financial Signals</div>
+                                <div style={{ marginTop: 8 }}>
+                                  {allSigs2.map(([k, v]) => {
+                                    let subLabel2: string | null = null;
+                                    if (k === "price_momentum_signal") {
+                                      const mc = String(v?.ma_cross || "");
+                                      const rsi = v?.rsi_14 != null ? `RSI ${v.rsi_14}` : null;
+                                      if (mc === "golden_cross") subLabel2 = `↑ golden cross${rsi ? ` · ${rsi}` : ""}`;
+                                      else if (mc === "death_cross") subLabel2 = `↓ death cross${rsi ? ` · ${rsi}` : ""}`;
+                                      else if (rsi) subLabel2 = rsi;
+                                    } else if (k === "analyst_revision_signal" && v?.net_score != null) {
+                                      const n = Number(v.net_score);
+                                      subLabel2 = `${n > 0 ? "+" : ""}${n} net (${v.upgrades ?? 0}↑ ${v.downgrades ?? 0}↓)`;
+                                    } else if (k === "insider_sentiment_signal" && v?.mspr != null) {
+                                      subLabel2 = `MSPR ${Number(v.mspr).toFixed(2)}`;
+                                    }
+                                    return (
+                                      <div key={k} className="signalRow">
+                                        <span className="signalKey">
+                                          {prettySignalKey(k)}
+                                          {subLabel2 && <span style={{ color: "#4a6a85", fontSize: 10, marginLeft: 5 }}>{subLabel2}</span>}
+                                        </span>
+                                        <span className={signalPillClass(v)}>{signalLabel(v)}</span>
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              </>
+                            );
+                          })()}
 
                           {/* Street vs Model */}
                           {(consensus || consensusCompare) && (

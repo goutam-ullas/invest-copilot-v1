@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import time
+from datetime import datetime, timedelta
 from typing import Any
 
 import requests
@@ -177,6 +178,44 @@ def get_eps_estimates(symbol: str, freq: str = "quarterly") -> list[dict[str, An
     if isinstance(cached, list):
         return cached
     data = _fetch_json("/stock/eps-estimate", {"symbol": sym, "freq": freq})
+    if not isinstance(data, dict):
+        return []
+    rows = data.get("data") or []
+    if not isinstance(rows, list):
+        return []
+    _set_cached(key, rows)
+    return rows
+
+
+def get_upgrade_downgrade(symbol: str, lookback_days: int = 90) -> list[dict[str, Any]]:
+    """GET /stock/upgrade-downgrade — analyst rating actions (upgrades/downgrades)."""
+    sym = (symbol or "").strip().upper()
+    if not sym:
+        return []
+    from_date = (datetime.utcnow() - timedelta(days=lookback_days)).strftime("%Y-%m-%d")
+    key = ("upgrade_downgrade", f"{sym}:{from_date}")
+    cached = _get_cached(key)
+    if isinstance(cached, list):
+        return cached
+    data = _fetch_json("/stock/upgrade-downgrade", {"symbol": sym, "from": from_date})
+    if not isinstance(data, list):
+        return []
+    _set_cached(key, data)
+    return data
+
+
+def get_insider_sentiment(symbol: str) -> list[dict[str, Any]]:
+    """GET /stock/insider-sentiment — monthly MSPR (Monthly Share Purchase Ratio)."""
+    sym = (symbol or "").strip().upper()
+    if not sym:
+        return []
+    from_date = (datetime.utcnow() - timedelta(days=90)).strftime("%Y-%m-%d")
+    to_date = datetime.utcnow().strftime("%Y-%m-%d")
+    key = ("insider_sentiment", f"{sym}:{from_date}")
+    cached = _get_cached(key)
+    if isinstance(cached, list):
+        return cached
+    data = _fetch_json("/stock/insider-sentiment", {"symbol": sym, "from": from_date, "to": to_date})
     if not isinstance(data, dict):
         return []
     rows = data.get("data") or []

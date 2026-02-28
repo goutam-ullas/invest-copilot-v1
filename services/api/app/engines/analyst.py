@@ -588,7 +588,13 @@ def _classify_price_momentum(price_signals: dict | None) -> dict:
     # Boost confidence if deep drawdown confirms weakness
     if drawdown is not None and drawdown < -0.35 and label in ("weak", "negative"):
         conf = min(conf + 0.05, 0.85)
-    return {"label": label, "confidence": conf, "mom_3m_pct": round(mom3m * 100, 1)}
+    return {
+        "label": label,
+        "confidence": conf,
+        "mom_3m_pct": round(mom3m * 100, 1),
+        "ma_cross": str(price_signals.get("ma_cross") or "neutral") if price_signals else "neutral",
+        "rsi_14": price_signals.get("rsi_14") if price_signals else None,
+    }
 
 
 def _classify_forward_estimates(fe: dict | None) -> dict:
@@ -607,6 +613,25 @@ def _classify_forward_estimates(fe: dict | None) -> dict:
     else:
         label = "declining"
     return {"label": label, "confidence": conf, "fwd_growth_pct": pct, "num_analysts": analysts}
+
+
+def _classify_upgrade_downgrade(ud: dict | None) -> dict:
+    """Classify net analyst upgrade/downgrade score into a directional signal."""
+    if not ud:
+        return {"label": "neutral", "confidence": 0.0}
+    net = int(ud.get("net_score") or 0)
+    if net >= 3:
+        label, conf = "strong_positive", 0.80
+    elif net >= 1:
+        label, conf = "positive", 0.70
+    elif net == 0:
+        label, conf = "neutral", 0.55
+    elif net >= -2:
+        label, conf = "negative", 0.70
+    else:
+        label, conf = "strong_negative", 0.80
+    return {"label": label, "confidence": conf, "net_score": net,
+            "upgrades": ud.get("upgrades", 0), "downgrades": ud.get("downgrades", 0)}
 
 
 def _compute_competitive_growth(screen_row: dict, sector_median: dict) -> dict:
@@ -2508,16 +2533,33 @@ def _score_from_signals(signals: dict[str, Any], red_flags: list[str] | None) ->
     mom = get_sig("price_momentum_signal")
     mom_label = str(mom.get("label") or "unknown").strip().lower() if mom else "unknown"
     score += {"strong": 4.0, "positive": 2.0, "neutral": 0.0, "weak": -2.0, "negative": -4.0}.get(mom_label, 0.0)
+    # MA crossover bonus (golden/death cross)
+    ma_cross = str((mom or {}).get("ma_cross") or "neutral").strip().lower()
+    if ma_cross == "golden_cross":
+        score += 3.0
+    elif ma_cross == "death_cross":
+        score -= 3.0
     # Working capital quality
     wc = get_sig("working_capital_signal")
     wc_label = str(wc.get("label") or "unknown").strip().lower() if wc else "unknown"
     score += {"improving": 5.0, "stable": 0.0, "deteriorating": -5.0}.get(wc_label, 0.0)
+    # Analyst upgrade/downgrade signal (hard data from Finnhub)
+    ud = get_sig("analyst_revision_signal")
+    ud_label = str(ud.get("label") or "neutral").strip().lower() if ud else "neutral"
+    score += {"strong_positive": 8.0, "positive": 4.0, "neutral": 0.0,
+              "negative": -4.0, "strong_negative": -8.0}.get(ud_label, 0.0)
+    # Insider sentiment (MSPR)
+    ins = get_sig("insider_sentiment_signal")
+    ins_label = str(ins.get("label") or "neutral").strip().lower() if ins else "neutral"
+    score += {"buying": 5.0, "neutral": 0.0, "selling": -4.0}.get(ins_label, 0.0)
     # Signal breadth alignment bonus: when 4+ directional signals agree, add confidence boost
     _pos_labels = {"improving", "strongly_improving", "outperforming", "high_quality",
-                   "safe", "strong_growth", "moderate_growth", "strong", "positive"}
+                   "safe", "strong_growth", "moderate_growth", "strong", "positive",
+                   "strong_positive", "buying"}
     _neg_labels = {"deteriorating", "lagging", "low_quality", "tight", "negative",
-                   "declining", "negative_coverage", "weak"}
-    all_labels = [cg_label, eq_label, fe_label, accrual_label, ic_label, mom_label, wc_label]
+                   "declining", "negative_coverage", "weak", "strong_negative", "selling"}
+    all_labels = [cg_label, eq_label, fe_label, accrual_label, ic_label, mom_label, wc_label,
+                  ud_label, ins_label]
     pos_count = sum(1 for lbl in all_labels if lbl in _pos_labels)
     neg_count = sum(1 for lbl in all_labels if lbl in _neg_labels)
     if pos_count >= 4:
@@ -3001,9 +3043,28 @@ def run_analyst_latest(
             checklist["earnings_accrual_signal"] = accrual_signal
             checklist["interest_coverage_signal"] = ic_signal
             checklist["working_capital_signal"] = wc_signal
-            # Price momentum from price_signals (already computed)
+            # Price momentum from price_signals (already computed, includes RSI + MA cross)
             mom_signal = _classify_price_momentum(price_signals if isinstance(price_signals, dict) else None)
             checklist["price_momentum_signal"] = mom_signal
+            # Analyst upgrade/downgrade signal (Finnhub hard data)
+            try:
+                ud_raw = market_data.fetch_upgrade_downgrade_signal(sym, region=region)
+            except Exception:
+                ud_raw = None
+            ud_signal = _classify_upgrade_downgrade(ud_raw)
+            checklist["analyst_revision_signal"] = ud_signal
+            # Insider sentiment (MSPR via Finnhub)
+            try:
+                insider_raw = market_data.fetch_insider_sentiment(sym, region=region)
+            except Exception:
+                insider_raw = None
+            insider_signal = {
+                "label": (insider_raw or {}).get("label") or "neutral",
+                "confidence": (insider_raw or {}).get("confidence") or 0.0,
+                "mspr": (insider_raw or {}).get("mspr"),
+                "months": (insider_raw or {}).get("months"),
+            }
+            checklist["insider_sentiment_signal"] = insider_signal
 
             sources_used_base = "company_docs" + ("+company_facts" if ANALYST_FACTS_ENABLED else "")
             if price_snapshot:
@@ -3120,6 +3181,8 @@ def run_analyst_latest(
             merged_signals["interest_coverage_signal"] = ic_signal
             merged_signals["working_capital_signal"] = wc_signal
             merged_signals["price_momentum_signal"] = mom_signal
+            merged_signals["analyst_revision_signal"] = ud_signal
+            merged_signals["insider_sentiment_signal"] = insider_signal
 
             decision = finalize_symbol_decision(
                 row=row,
