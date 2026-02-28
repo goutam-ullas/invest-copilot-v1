@@ -167,6 +167,25 @@ def get_earnings_surprises(symbol: str, limit: int = 8) -> list[dict[str, Any]]:
     return data[:limit]
 
 
+def get_eps_estimates(symbol: str, freq: str = "quarterly") -> list[dict[str, Any]]:
+    """GET /stock/eps-estimate — forward consensus EPS estimates, period-sorted."""
+    sym = (symbol or "").strip().upper()
+    if not sym:
+        return []
+    key = ("eps_estimate", sym)
+    cached = _get_cached(key)
+    if isinstance(cached, list):
+        return cached
+    data = _fetch_json("/stock/eps-estimate", {"symbol": sym, "freq": freq})
+    if not isinstance(data, dict):
+        return []
+    rows = data.get("data") or []
+    if not isinstance(rows, list):
+        return []
+    _set_cached(key, rows)
+    return rows
+
+
 def search_symbol(query: str, limit: int = 8) -> list[dict[str, Any]]:
     q = (query or "").strip()
     if not q:
