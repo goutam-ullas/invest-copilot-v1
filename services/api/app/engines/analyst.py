@@ -443,6 +443,41 @@ def _validate_quotes_against_evidence(llm_out: dict[str, Any], evidence: list[di
                     sig_val["confidence"] = 0.50  # enforce cap in-place
 
 
+_TRIGGER_PATTERN = re.compile(
+    r"(?:if|when)\s+.{5,}.+(?:\$[\d,.]+|[\d,.]+%|eps|revenue|margin|ebitda|ratio|guidance|sales|income|cash)",
+    re.IGNORECASE,
+)
+_TRIGGER_IMPACT_PATTERN = re.compile(
+    r"(?:\$[\d,.]+|\+[\d.]+%|-[\d.]+%|[\d.]+%\s*(?:upside|downside)|re-rates?|likely\s+(?:reach|drop|fall|rise|trade))",
+    re.IGNORECASE,
+)
+
+
+def _validate_llm_triggers(llm_out: dict[str, Any]) -> list[str]:
+    """Enforce bull/bear trigger format: must reference metric + value + price impact.
+
+    Returns list of post_processing_flags describing any replacements made.
+    """
+    flags: list[str] = []
+    for key, fallback in (
+        ("bull_case_trigger", "No specific bull trigger identified from available evidence."),
+        ("bear_case_trigger", "No specific bear trigger identified from available evidence."),
+    ):
+        trigger = llm_out.get(key)
+        if not isinstance(trigger, str) or not trigger.strip():
+            llm_out[key] = fallback
+            flags.append(f"{key}_missing_replaced")
+            continue
+        t = trigger.strip()
+        has_metric = bool(_TRIGGER_PATTERN.search(t))
+        has_impact = bool(_TRIGGER_IMPACT_PATTERN.search(t))
+        if not has_metric or not has_impact:
+            log.debug("trigger_format_fail key=%s trigger=%r", key, t[:120])
+            llm_out[key] = fallback
+            flags.append(f"{key}_vague_replaced")
+    return flags
+
+
 def _sanitize_pg_text(s: str | None) -> str | None:
     if s is None:
         return None
@@ -664,6 +699,18 @@ def _classify_upgrade_downgrade(ud: dict | None) -> dict:
         label, conf = "strong_negative", 0.80
     return {"label": label, "confidence": conf, "net_score": net,
             "upgrades": ud.get("upgrades", 0), "downgrades": ud.get("downgrades", 0)}
+
+
+def _classify_sector_momentum(sm: dict | None) -> dict:
+    """Pass-through classifier for sector-relative momentum signal."""
+    if not sm or not sm.get("label"):
+        return {"label": "unknown", "confidence": 0.0}
+    return {
+        "label": str(sm.get("label") or "unknown"),
+        "confidence": float(sm.get("confidence") or 0.0),
+        "relative_mom_pct": sm.get("relative_mom_pct"),
+        "sector_etf": sm.get("sector_etf"),
+    }
 
 
 def _compute_competitive_growth(screen_row: dict, sector_median: dict) -> dict:
@@ -2588,14 +2635,19 @@ def _score_from_signals(signals: dict[str, Any], red_flags: list[str] | None) ->
     si = get_sig("short_interest_signal")
     si_label = str(si.get("label") or "neutral").strip().lower() if si else "neutral"
     score += {"bullish": 3.0, "neutral": 0.0, "bearish": -6.0}.get(si_label, 0.0)
+    # Sector-relative momentum (stock 3m vs sector ETF 3m)
+    sm = get_sig("sector_momentum_signal")
+    sm_label = str(sm.get("label") or "unknown").strip().lower() if sm else "unknown"
+    score += {"outperforming": 4.0, "inline": 0.0, "underperforming": -4.0}.get(sm_label, 0.0)
     # Signal breadth alignment bonus: when 4+ directional signals agree, add confidence boost
     _pos_labels = {"improving", "strongly_improving", "outperforming", "high_quality",
                    "safe", "strong_growth", "moderate_growth", "strong", "positive",
                    "strong_positive", "buying", "bullish"}
     _neg_labels = {"deteriorating", "lagging", "low_quality", "tight", "negative",
-                   "declining", "negative_coverage", "weak", "strong_negative", "selling", "bearish"}
+                   "declining", "negative_coverage", "weak", "strong_negative", "selling", "bearish",
+                   "underperforming"}
     all_labels = [cg_label, eq_label, fe_label, accrual_label, ic_label, mom_label, wc_label,
-                  ud_label, ins_label, si_label]
+                  ud_label, ins_label, si_label, sm_label]
     pos_count = sum(1 for lbl in all_labels if lbl in _pos_labels)
     neg_count = sum(1 for lbl in all_labels if lbl in _neg_labels)
     if pos_count >= 4:
@@ -3122,6 +3174,16 @@ def run_analyst_latest(
                 si_raw = None
             si_signal = _classify_short_interest(si_raw)
             checklist["short_interest_signal"] = si_signal
+            # Sector-relative momentum (stock 3m return vs sector ETF 3m return)
+            _stock_mom_3m = (price_signals or {}).get("price_momentum_3m") if isinstance(price_signals, dict) else None
+            try:
+                sm_raw = market_data.fetch_sector_momentum_signal(
+                    _stock_mom_3m, sector, region=region
+                )
+            except Exception:
+                sm_raw = None
+            sm_signal = _classify_sector_momentum(sm_raw)
+            checklist["sector_momentum_signal"] = sm_signal
 
             sources_used_base = "company_docs" + ("+company_facts" if ANALYST_FACTS_ENABLED else "")
             if price_snapshot:
@@ -3203,8 +3265,12 @@ def run_analyst_latest(
                 facts_context=facts_context,
                 price_context=price_snapshot,
             )
+            pp_flags: list[str] = []
             if isinstance(llm_out, dict) and not llm_out.get("_disabled"):
                 _validate_quotes_against_evidence(llm_out, evidence)
+                pp_flags = _validate_llm_triggers(llm_out)
+            if pp_flags:
+                checklist["post_processing_flags"] = pp_flags
             llm_bear_trigger = llm_out.get("bear_case_trigger") if isinstance(llm_out, dict) else None
             llm_bull_trigger = llm_out.get("bull_case_trigger") if isinstance(llm_out, dict) else None
 
@@ -3241,6 +3307,7 @@ def run_analyst_latest(
             merged_signals["analyst_revision_signal"] = ud_signal
             merged_signals["insider_sentiment_signal"] = insider_signal
             merged_signals["short_interest_signal"] = si_signal
+            merged_signals["sector_momentum_signal"] = sm_signal
 
             decision = finalize_symbol_decision(
                 row=row,

@@ -197,27 +197,56 @@ def run_conviction_calibration(
 
     # Spearman rank correlation: conviction vs return
     signal_correlations: dict[str, float] = {}
+    spearman_corr: float | None = None
     try:
         from scipy.stats import spearmanr  # type: ignore
         convictions = [i["conviction"] for i in ideas_with_return]
         returns_list = [i["return"] for i in ideas_with_return]
         corr, pval = spearmanr(convictions, returns_list)
-        signal_correlations["conviction_vs_return"] = round(float(corr), 3)
+        spearman_corr = round(float(corr), 3)
+        signal_correlations["conviction_vs_return"] = spearman_corr
         notes.append(f"Spearman(conviction, return) = {corr:.3f} (p={pval:.3f})")
     except ImportError:
         notes.append("scipy not available — skipping Spearman correlation")
     except Exception as exc:
         notes.append(f"Spearman correlation failed: {exc}")
 
+    overall_hit_rate = round(sum(1 for r in all_returns if r > 0) / n_all, 3)
+
+    # Calibration health: flag when conviction is not predictive
+    health_issues: list[str] = []
+    if spearman_corr is not None and spearman_corr < 0.15:
+        health_issues.append(f"low_spearman_corr:{spearman_corr:.3f}")
+    if overall_hit_rate < 0.50:
+        health_issues.append(f"overall_hit_rate_below_50pct:{overall_hit_rate:.3f}")
+    # Check high-conviction bracket (70-100): should outperform low-conviction
+    high_conv_bin = bins.get("70-100", {})
+    if not high_conv_bin.get("skipped") and high_conv_bin.get("hit_rate") is not None:
+        if high_conv_bin["hit_rate"] < 0.55:
+            health_issues.append(f"high_conviction_hit_rate_low:{high_conv_bin['hit_rate']:.3f}")
+    if not health_issues:
+        calibration_health = "ok"
+    elif len(health_issues) == 1:
+        calibration_health = "warning"
+        notes.append(f"CALIBRATION WARNING: {health_issues[0]}")
+    else:
+        calibration_health = "critical"
+        notes.append(f"CALIBRATION CRITICAL: {', '.join(health_issues)}")
+
+    if calibration_health in ("warning", "critical"):
+        log.warning("conviction_calibration health=%s issues=%s", calibration_health, health_issues)
+
     return {
         "bins": bins,
         "overall": {
             "count": n_all,
-            "hit_rate": round(sum(1 for r in all_returns if r > 0) / n_all, 3),
+            "hit_rate": overall_hit_rate,
             "median_return_pct": round(overall_median * 100, 2),
             "accuracy_pct": round(sum(all_accurate) / n_all * 100, 1),
         },
         "signal_correlations": signal_correlations,
+        "calibration_health": calibration_health,
+        "calibration_issues": health_issues,
         "notes": notes,
         "lookback_days": lookback_days,
         "ideas_evaluated": n_all,

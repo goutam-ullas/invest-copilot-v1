@@ -247,6 +247,7 @@ def finalize_symbol_decision(
         _lbl("price_momentum_signal") in ("strong", "positive"),
         _lbl("insider_sentiment_signal") == "buying",
         _lbl("short_interest_signal") == "bullish",
+        _lbl("sector_momentum_signal") == "outperforming",
     ]
     _neg_checks = [
         _lbl("revenue_trend") == "deteriorating",
@@ -260,6 +261,7 @@ def finalize_symbol_decision(
         _lbl("price_momentum_signal") in ("weak", "negative"),
         _lbl("working_capital_signal") == "deteriorating",
         _lbl("short_interest_signal") == "bearish",
+        _lbl("sector_momentum_signal") == "underperforming",
     ]
     pos_count = sum(_pos_checks)
     neg_count = sum(_neg_checks)
