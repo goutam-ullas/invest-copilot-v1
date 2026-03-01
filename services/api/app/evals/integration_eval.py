@@ -11,6 +11,7 @@ Each function returns:
 from __future__ import annotations
 
 import logging
+import os
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import text
@@ -18,6 +19,10 @@ from sqlalchemy import text
 from ..db import get_engine
 
 log = logging.getLogger(__name__)
+
+# Set EVAL_SKIP_CONSENSUS=true when Finnhub premium is not available
+# (consensus_estimates table will be empty and freshness check would always fail)
+_SKIP_CONSENSUS_CHECK = os.getenv("EVAL_SKIP_CONSENSUS", "0").lower() in ("1", "true", "yes")
 
 __all__ = [
     "eval_coverage_tier_routing",
@@ -450,7 +455,7 @@ def eval_knowledge_base_coverage() -> dict:
                         WHERE symbol = :sym
                           AND knowledge_type = 'guidance_accuracy'
                           AND confidence >= 0.8
-                          AND (superseded = 0 OR superseded = false)
+                          AND NOT superseded
                           AND (valid_until IS NULL OR valid_until > :today)
                         LIMIT 1
                     """),
@@ -674,23 +679,25 @@ def eval_data_freshness() -> dict:
                         sym_failures.append(f"market_price_daily check error: {e}")
 
                 # 2. consensus_estimates (column is fetched_at)
-                try:
-                    ce_row = conn.execute(
-                        text("""
-                            SELECT MAX(fetched_at) FROM consensus_estimates
-                            WHERE symbol = :sym
-                        """),
-                        {"sym": sym},
-                    ).fetchone()
-                    latest_ce = str(ce_row[0]) if ce_row and ce_row[0] else None
-                    if latest_ce is None or latest_ce < cutoff_consensus:
-                        sym_failures.append(
-                            f"consensus_estimates stale/missing (latest={latest_ce})"
-                        )
-                except Exception as e:
-                    conn.rollback()
-                    log.debug("eval_data_freshness: consensus check failed for %s: %s", sym, e)
-                    sym_failures.append(f"consensus_estimates check error: {e}")
+                # Skip if EVAL_SKIP_CONSENSUS=true (e.g. Finnhub premium not available)
+                if not _SKIP_CONSENSUS_CHECK:
+                    try:
+                        ce_row = conn.execute(
+                            text("""
+                                SELECT MAX(fetched_at) FROM consensus_estimates
+                                WHERE symbol = :sym
+                            """),
+                            {"sym": sym},
+                        ).fetchone()
+                        latest_ce = str(ce_row[0]) if ce_row and ce_row[0] else None
+                        if latest_ce is None or latest_ce < cutoff_consensus:
+                            sym_failures.append(
+                                f"consensus_estimates stale/missing (latest={latest_ce})"
+                            )
+                    except Exception as e:
+                        conn.rollback()
+                        log.debug("eval_data_freshness: consensus check failed for %s: %s", sym, e)
+                        sym_failures.append(f"consensus_estimates check error: {e}")
 
                 # 3. forensic_signals
                 try:
