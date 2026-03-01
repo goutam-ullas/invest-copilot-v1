@@ -21,6 +21,10 @@ _QUOTE_CACHE: dict[str, dict[str, Any]] = {}
 _QUOTE_TTL_SECONDS = int((__import__("os").getenv("MARKET_QUOTE_TTL_SECONDS", "30") or "30"))
 _SEARCH_CACHE: dict[str, dict[str, Any]] = {}
 _SEARCH_TTL_SECONDS = int((__import__("os").getenv("MARKET_SEARCH_TTL_SECONDS", "900") or "900"))
+_OPTIONS_FLOW_CACHE: dict[str, dict[str, Any]] = {}
+_OPTIONS_FLOW_TTL_SECONDS = int(os.getenv("OPTIONS_FLOW_TTL_SECONDS", "900"))
+_NEWS_SENTIMENT_CACHE: dict[str, dict[str, Any]] = {}
+_NEWS_SENTIMENT_TTL_SECONDS = int(os.getenv("NEWS_SENTIMENT_TTL_SECONDS", "3600"))
 _PRICE_PROVIDERS = (os.getenv("MARKET_PRICE_PROVIDERS", "finnhub,alphavantage,stooq") or "")
 _MARKET_DATA_POLICY = (os.getenv("MARKET_DATA_POLICY", "primary_plus_thin_us") or "primary_plus_thin_us").strip().lower()
 _MARKET_DATA_THIN_VENDOR = (os.getenv("MARKET_DATA_THIN_VENDOR", "polygon") or "polygon").strip().lower()
@@ -1232,3 +1236,188 @@ def price_is_stale(asof_ts: str | None, *, stale_hours: int = 48) -> bool:
         return True
     age = datetime.now(timezone.utc) - asof
     return age.total_seconds() > float(stale_hours) * 3600.0
+
+
+def fetch_options_flow_signal(symbol: str, *, region: str | None = None) -> dict[str, Any] | None:
+    """Unusual options activity signal via Polygon.io options chain snapshot.
+
+    Scans near-term contracts (≤90 days to expiry) for unusual flow: contracts where
+    today's volume is ≥3× open interest (or ≥10 000 contracts absolute). Sums the
+    dollar premium for unusual calls vs puts. Returns a directional label:
+      - "bullish_flow"  — unusual call premium dominates (call/put ≥ 1.5×)
+      - "bearish_flow"  — unusual put premium dominates (put/call ≥ 1.5×)
+      - "neutral"       — mixed or below $500K total unusual flow
+
+    US-only (Polygon options coverage). Returns None on missing API key or errors.
+    """
+    reg = _normalize_region(region)
+    if reg not in ("us", ""):
+        return None
+    sym = (symbol or "").strip().upper()
+    if not sym:
+        return None
+
+    now = time.time()
+    cached = _OPTIONS_FLOW_CACHE.get(sym)
+    if cached and (now - cached.get("_ts", 0)) < _OPTIONS_FLOW_TTL_SECONDS:
+        return {k: v for k, v in cached.items() if k != "_ts"} or None
+
+    try:
+        contracts = polygon.get_options_snapshot(sym, limit=250, expiry_within_days=90)
+        if not contracts:
+            return None
+
+        call_unusual_prem = 0.0
+        put_unusual_prem = 0.0
+        call_vol_total = 0
+        put_vol_total = 0
+        unusual_count = 0
+
+        for c in contracts:
+            details = c.get("details") or {}
+            contract_type = str(details.get("contract_type") or "").lower()
+            if contract_type not in ("call", "put"):
+                continue
+            day = c.get("day") or {}
+            volume = int(day.get("volume") or 0)
+            vwap = float(day.get("vwap") or 0.0)
+            oi = int(c.get("open_interest") or 0)
+            if volume == 0:
+                continue
+
+            if contract_type == "call":
+                call_vol_total += volume
+            else:
+                put_vol_total += volume
+
+            # Unusual: vol ≥ 3× OI, or absolute vol ≥ 10 000 contracts
+            if not ((oi > 0 and volume >= oi * 3) or volume >= 10_000):
+                continue
+
+            premium = volume * vwap * 100.0  # dollars (100 shares/contract)
+            unusual_count += 1
+            if contract_type == "call":
+                call_unusual_prem += premium
+            else:
+                put_unusual_prem += premium
+
+        total_unusual_prem = call_unusual_prem + put_unusual_prem
+        MIN_FLOW_USD = 500_000.0
+
+        if total_unusual_prem < MIN_FLOW_USD:
+            label, confidence = "neutral", 0.40
+        elif call_unusual_prem >= put_unusual_prem * 1.5:
+            label, confidence = "bullish_flow", 0.70
+        elif put_unusual_prem >= call_unusual_prem * 1.5:
+            label, confidence = "bearish_flow", 0.70
+        else:
+            label, confidence = "neutral", 0.45
+
+        # Strengthen confidence when the ratio is very lopsided
+        if total_unusual_prem >= MIN_FLOW_USD:
+            denom = min(call_unusual_prem, put_unusual_prem) + 1.0
+            ratio = max(call_unusual_prem, put_unusual_prem) / denom
+            if ratio >= 5.0:
+                confidence = min(confidence + 0.10, 0.85)
+
+        pc_ratio = round(put_vol_total / call_vol_total, 2) if call_vol_total > 0 else None
+        result: dict[str, Any] = {
+            "label": label,
+            "confidence": round(confidence, 2),
+            "call_unusual_prem_usd": round(call_unusual_prem),
+            "put_unusual_prem_usd": round(put_unusual_prem),
+            "unusual_contract_count": unusual_count,
+            "put_call_volume_ratio": pc_ratio,
+        }
+        _OPTIONS_FLOW_CACHE[sym] = {**result, "_ts": now}
+        return result
+    except Exception:
+        return None
+
+
+def fetch_news_sentiment_signal(symbol: str, *, region: str | None = None) -> dict[str, Any] | None:
+    """News sentiment signal from Polygon.io news articles (last 14 days).
+
+    Aggregates the per-ticker sentiment in each article's `insights` field.
+    Scores are decay-weighted so fresher articles count more (half-life ~4 days).
+    Returns a directional label:
+      - "positive_news"  — weighted positive sentiment dominates
+      - "negative_news"  — weighted negative sentiment dominates
+      - "neutral"        — mixed or fewer than 3 articles with sentiment
+
+    US-only (Polygon news coverage). Returns None on missing API key or errors.
+    """
+    reg = _normalize_region(region)
+    if reg not in ("us", ""):
+        return None
+    sym = (symbol or "").strip().upper()
+    if not sym:
+        return None
+
+    now = time.time()
+    cached = _NEWS_SENTIMENT_CACHE.get(sym)
+    if cached and (now - cached.get("_ts", 0)) < _NEWS_SENTIMENT_TTL_SECONDS:
+        return {k: v for k, v in cached.items() if k != "_ts"} or None
+
+    try:
+        articles = polygon.get_ticker_news(sym, limit=50, lookback_days=14)
+        if not articles:
+            return None
+
+        pos_score = 0.0
+        neg_score = 0.0
+        articles_with_sentiment = 0
+
+        for article in articles:
+            # Decay weight: articles published closer to today count more
+            pub_str = str(article.get("published_utc") or "")
+            weight = 1.0
+            if pub_str:
+                try:
+                    pub_dt = datetime.fromisoformat(pub_str.replace("Z", "+00:00"))
+                    age_days = (datetime.now(timezone.utc) - pub_dt).total_seconds() / 86400.0
+                    weight = max(0.1, 2 ** (-age_days / 4.0))  # half-life 4 days
+                except Exception:
+                    weight = 1.0
+
+            insights = article.get("insights") or []
+            for insight in insights:
+                if not isinstance(insight, dict):
+                    continue
+                if str(insight.get("ticker") or "").upper() != sym:
+                    continue
+                sentiment = str(insight.get("sentiment") or "").lower()
+                if sentiment == "positive":
+                    pos_score += weight
+                    articles_with_sentiment += 1
+                elif sentiment == "negative":
+                    neg_score += weight
+                    articles_with_sentiment += 1
+                # neutral — neither direction, skip
+
+        if articles_with_sentiment < 3:
+            label, confidence = "neutral", 0.35
+        else:
+            total = pos_score + neg_score + 0.001
+            pos_ratio = pos_score / total
+            if pos_ratio >= 0.65:
+                label = "positive_news"
+                confidence = min(0.50 + pos_ratio * 0.30, 0.75)
+            elif pos_ratio <= 0.35:
+                label = "negative_news"
+                confidence = min(0.50 + (1 - pos_ratio) * 0.30, 0.75)
+            else:
+                label, confidence = "neutral", 0.40
+
+        result: dict[str, Any] = {
+            "label": label,
+            "confidence": round(confidence, 2),
+            "pos_score": round(pos_score, 2),
+            "neg_score": round(neg_score, 2),
+            "articles_with_sentiment": articles_with_sentiment,
+            "total_articles": len(articles),
+        }
+        _NEWS_SENTIMENT_CACHE[sym] = {**result, "_ts": now}
+        return result
+    except Exception:
+        return None

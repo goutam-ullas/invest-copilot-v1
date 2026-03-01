@@ -40,3 +40,4 @@ services/api/postdeploy_*.json
 
 # Local backups
 copies/
+.vercel

@@ -5714,6 +5714,27 @@ def ops_eval_outcomes_latest(region: str | None = None):
     return {"run": serialize_row(row) if row else None, "scope": "service"}
 
 
+@router.get("/ops/eval/holistic")
+def ops_eval_holistic(quick: bool = True):
+    """Run the holistic evaluation suite and return a structured launch-readiness report.
+
+    quick=True  (default, ~10s): system health + coverage checks only.
+    quick=False (~60-120s): full suite including signal backtests and LLM quality checks.
+
+    Returns a HolisticReport with:
+      - overall_score (0-100)
+      - launch_ready (bool)
+      - gates (G1..G5 individual pass/fail)
+      - blockers (human-readable gate failure descriptions)
+      - dimensions (5 scored dimensions)
+      - top_improvements (prioritised action list for failing evals)
+    """
+    import dataclasses
+    from ..evals.eval_runner import run_all_evals
+    report = run_all_evals(quick=quick)
+    return dataclasses.asdict(report)
+
+
 # ---------------------------------------------------------------------------
 # Phase 1A: Consensus engine
 # ---------------------------------------------------------------------------
