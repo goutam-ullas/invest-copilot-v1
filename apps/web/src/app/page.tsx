@@ -1809,12 +1809,20 @@ function PageContent() {
     warningFlagStocks().then((r) => setWarningStocks(r?.candidates ?? [])).catch(() => {});
   }, [warningExpanded]);
 
-  // Lazy-load user screener rankings on expand
+  // Lazy-load user screener rankings on expand; auto-compute if none exist yet
   useEffect(() => {
     if (!rankingsExpanded || myRankings !== null) return;
-    myScreenerRankings(workspaceRegion ?? "us", 100)
-      .then((r) => setMyRankings(r?.rankings ?? []))
-      .catch(() => setMyRankings([]));
+    const region = workspaceRegion ?? "us";
+    (async () => {
+      try {
+        const r = await myScreenerRankings(region, 100);
+        if (r?.rankings?.length) { setMyRankings(r.rankings); return; }
+        // No rankings yet — auto-compute from screener scores
+        await refreshMyScreenerRankings(region).catch(() => {});
+        const r2 = await myScreenerRankings(region, 100);
+        setMyRankings(r2?.rankings ?? []);
+      } catch { setMyRankings([]); }
+    })();
   }, [rankingsExpanded, workspaceRegion]);
 
   const screenerRunTs = useMemo(() => {
@@ -4072,11 +4080,11 @@ function PageContent() {
                       rather than the generic global top-50.
                     </p>
                     {myRankings === null ? (
-                      <div style={{ fontSize:12, color:"#4b5563" }}>Loading…</div>
+                      <div style={{ fontSize:12, color:"#4b5563" }}>Computing your personalized rankings…</div>
                     ) : myRankings.length === 0 ? (
                       <div style={{ fontSize:12, color:"#4b5563" }}>
-                        No personalized rankings yet — the screener needs to run first (daily at 01:00 UTC).
-                        Click <strong>Refresh</strong> to compute them now.
+                        No screener data available yet — the screener runs daily at 01:00 UTC.
+                        Try <strong>Refresh</strong> again after the next screener run.
                       </div>
                     ) : (
                       <table style={{ width:"100%", borderCollapse:"collapse", fontSize:12 }}>
