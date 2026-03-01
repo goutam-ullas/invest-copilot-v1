@@ -212,10 +212,9 @@ def eval_forensic_signal_accuracy(lookback_days: int = 365) -> dict:
         }
 
         if beneish_total == 0:
-            # No beneish-flagged stocks had subsequent earnings events
-            metrics["reason"] = "no_beneish_earnings_data"
-            return {"ok": True, "passed": False, "metrics": metrics,
-                    "failures": ["no beneish-flagged symbols had earnings actuals in window"]}
+            # No beneish-flagged stocks had subsequent earnings events in window
+            metrics["reason"] = "insufficient_data"
+            return {"ok": True, "passed": False, "metrics": metrics, "failures": []}
 
         beneish_miss_rate = beneish_miss / beneish_total
         base_miss_rate = base_miss / base_total if base_total > 0 else 0.0

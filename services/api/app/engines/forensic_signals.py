@@ -538,7 +538,7 @@ def _upsert_row(
         "region": region,
         "run_ts": run_ts,
         "beneish_m": beneish.get("beneish_m") if beneish else None,
-        "beneish_flag": int(beneish_flag) if beneish_flag is not None else None,
+        "beneish_flag": bool(beneish_flag) if beneish_flag is not None else None,
         "beneish_inputs": beneish_inputs_json,
         "piotroski_f": piotroski_f_val,
         "piotroski_signals": piotroski_signals_json,

@@ -674,4 +674,89 @@ export type MonitoringItem = {
   monitoring_triggers: string[];
   falsifier: string | null;
 };
+
+// ── New engine types (Phases 1–7) ───────────────────────────────────────────
+
+// Forensic Signals (Phase 1B)
+export type ForensicSignalsResponse = {
+  symbol: string; beneish_m?: number|null; beneish_flag?: boolean|null;
+  beneish_inputs?: Record<string,number|null>|null; piotroski_f?: number|null;
+  piotroski_signals?: Record<string,unknown>|null; accruals_ratio?: number|null;
+  sloan_ratio?: number|null; interpretation?: string|null; run_ts?: string|null;
+};
+// Insider Signals (Phase 1C)
+export type InsiderSignalsResponse = {
+  symbol: string; net_buy_90d_usd?: number|null; net_buy_180d_usd?: number|null;
+  exec_buy_count?: number|null; exec_sell_count?: number|null;
+  director_buy_count?: number|null; run_ts?: string|null;
+};
+// Forward Model / DCF (Phase 3A)
+export type ForwardModelResponse = {
+  symbol: string; wacc?: number|null; beta?: number|null;
+  scenario_json?: { bear?: Record<string,unknown>; base?: Record<string,unknown>; bull?: Record<string,unknown> }|null;
+  intrinsic_value_json?: { bear_iv?: number|null; base_iv?: number|null; bull_iv?: number|null; current_price?: number|null }|null;
+  run_ts?: string|null;
+};
+// Thesis (Phase 3B)
+export type ThesisCaseDetail = {
+  summary?: string|null; probability?: number|null;
+  key_catalysts?: string[]|null; key_risks?: string[]|null;
+};
+export type ThesisResponse = {
+  symbol: string; view?: string|null; conviction?: number|null; entry_price?: number|null;
+  version_number?: number|null; status?: string|null;
+  thesis_json?: {
+    bull_case?: ThesisCaseDetail|null; base_case?: ThesisCaseDetail|null;
+    bear_case?: ThesisCaseDetail|null; thesis_statement?: string|null;
+    monitoring_signals?: string[]|null; thesis_breakers?: string[]|null;
+  }|null;
+  created_at?: string|null; updated_at?: string|null;
+};
+// Knowledge Base (Phase 7B)
+export type KnowledgeEntry = {
+  id?: number|null; symbol: string; knowledge_type: string; content: string;
+  confidence?: number|null; superseded?: boolean|null; updated_at?: string|null;
+};
+// Catalysts (Phase 5A)
+export type CatalystItem = {
+  symbol: string; event_type?: string|null; expected_date?: string|null;
+  date_confidence?: string|null; description?: string|null;
+  thesis_relevance?: string|null; relevance_reason?: string|null;
+};
+// Earnings Preview (Phase 4A)
+export type EarningsPreviewResponse = {
+  symbol?: string|null; report_date?: string|null;
+  preview_json?: {
+    consensus_eps?: number|null; key_metrics_to_watch?: string[]|null;
+    setup_narrative?: string|null;
+  }|null;
+};
+// Factor Exposure (Phase 6A)
+export type FactorExposureResponse = {
+  ok?: boolean; account_id?: string|null; run_ts?: string|null;
+  tilts_json?: Record<string,number|null>|null; active_risk?: number|null;
+};
+// Attribution (Phase 6C)
+export type AttributionResponse = {
+  ok?: boolean; period_days?: number|null;
+  allocation_effect_total?: number|null; selection_effect_total?: number|null;
+  interaction_effect_total?: number|null; factor_alpha_pct?: number|null;
+  brinson_json?: { sectors?: unknown[]; total_allocation_effect?: number; total_selection_effect?: number }|null;
+  factor_attribution_json?: Record<string,number>|null;
+};
+// Market Events (Phase 5B)
+export type MarketEvent = {
+  symbol?: string|null; event_type?: string|null; severity?: string|null;
+  title?: string|null; description?: string|null; created_at?: string|null;
+};
+// Earnings Calendar (Phase 4A)
+export type EarningsCalendarItem = {
+  symbol?: string|null; report_date?: string|null;
+  period_type?: string|null; is_confirmed?: boolean|null;
+};
+// Warning Flags (Phase 7C — inverted screener)
+export type ShortCandidate = {
+  symbol: string; short_score?: number|null; sector?: string|null;
+  market_cap?: number|null; beneish_flag?: boolean|null; piotroski_f?: number|null;
+};
 export type MonitoringSummaryResponse = { ok: boolean; items: MonitoringItem[] };
