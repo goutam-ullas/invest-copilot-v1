@@ -590,8 +590,8 @@ def run_comps_engine(symbols: list[str], region: str = "us") -> dict:
                                relative_value_pct, regression_implied_value, regression_r2,
                                valuation_band, summary)
                             VALUES
-                              (:sym, :reg, :ts::timestamptz, :peer_syms::jsonb, :pc,
-                               :pm::jsonb, :sm::jsonb, :pmm::jsonb,
+                              (:sym, :reg, CAST(:ts AS TIMESTAMPTZ), CAST(:peer_syms AS JSONB), :pc,
+                               CAST(:pm AS JSONB), CAST(:sm AS JSONB), CAST(:pmm AS JSONB),
                                :rv, :riv, :rr2,
                                :vb, :summary)
                         """), {
@@ -609,6 +609,7 @@ def run_comps_engine(symbols: list[str], region: str = "us") -> dict:
                 except Exception as e:
                     log.warning("comps_engine: failed for %s: %s", symbol, e)
                     errors += 1
+                    conn.rollback()  # reset aborted transaction so next symbol can run
 
             conn.commit()
 
