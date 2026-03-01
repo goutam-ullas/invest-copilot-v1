@@ -387,6 +387,17 @@ def job_attribution():
         log.exception("scheduler: attribution failed: %s", e)
 
 
+def job_user_rankings_refresh():
+    """User screener rankings — daily 02:00 UTC (after screener at 01:00)."""
+    log.info("scheduler: user_rankings refresh starting")
+    try:
+        from ..engines.user_rankings import refresh_all_users_rankings
+        result = refresh_all_users_rankings(region="us")
+        log.info("scheduler: user_rankings refresh done: %s", result)
+    except Exception as e:
+        log.exception("scheduler: user_rankings refresh failed: %s", e)
+
+
 def start_scheduler():
     global _scheduler
     if _scheduler is not None:
@@ -617,6 +628,16 @@ def start_scheduler():
         job_attribution,
         CronTrigger(day_of_week="sun", hour=8, minute=0),
         id="attribution",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+
+    # User screener rankings — daily 02:00 UTC (after screener runs at ~01:00)
+    sched.add_job(
+        job_user_rankings_refresh,
+        CronTrigger(hour=2, minute=0),
+        id="user_rankings.refresh",
         replace_existing=True,
         max_instances=1,
         coalesce=True,

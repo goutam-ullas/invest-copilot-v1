@@ -1164,7 +1164,14 @@ def run_user_analyst(
     asof_dt = _parse_dt(asof_ts)
     packets: list[dict[str, Any]]
     if asof_dt is None:
-        packets = list_latest_shared_packets(region=reg, limit=packet_limit)
+        from app.engines.user_rankings import get_user_analysis_symbols as _get_user_syms
+        from app.core.config import settings as _cfg
+        _user_syms = _get_user_syms(uid, region=reg, top_n=_cfg.USER_RANKINGS_TOP_N)
+        packets = list_latest_shared_packets(
+            region=reg,
+            limit=packet_limit,
+            symbols=_user_syms if _user_syms else None,
+        )
     else:
         packets = _list_shared_packets_asof(region=reg, asof_ts=asof_dt, limit=packet_limit)
         if not packets:

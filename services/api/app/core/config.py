@@ -25,6 +25,8 @@ class Settings:
     EMBED_MODEL: str = os.getenv("EMBED_MODEL", "text-embedding-3-small")
     LLM_MODEL: str = os.getenv("LLM_MODEL", "claude-opus-4-6")
     ANALYST_MODEL: str = os.getenv("ANALYST_MODEL", "claude-opus-4-6")
+    # Fallback OpenAI model used when ANALYST_MODEL/ADVISOR_MODEL is Claude but ANTHROPIC_API_KEY is absent
+    OPENAI_FALLBACK_MODEL: str = os.getenv("OPENAI_FALLBACK_MODEL", "gpt-5.2")
 
     # Scheduler
     ENABLE_SCHEDULER: bool = os.getenv("ENABLE_SCHEDULER", "false").lower() in {"1", "true", "yes"}
@@ -84,6 +86,10 @@ class Settings:
 
     # News sentiment signal (Polygon)
     ANALYST_NEWS_SENTIMENT_ENABLED: bool = os.getenv("ANALYST_NEWS_SENTIMENT_ENABLED", "1").lower() in {"1", "true", "yes"}
+
+    # User screener rankings (personalized symbol shortlist)
+    USER_RANKINGS_ENABLED: bool = os.getenv("USER_RANKINGS_ENABLED", "1").lower() in {"1", "true", "yes"}
+    USER_RANKINGS_TOP_N: int = int(os.getenv("USER_RANKINGS_TOP_N", "200"))
 
     # Short book (Phase 7C)
     SHORT_BOOK_ENABLED: bool = os.getenv("SHORT_BOOK_ENABLED", "1").lower() in {"1", "true", "yes"}

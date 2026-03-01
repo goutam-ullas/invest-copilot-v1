@@ -440,13 +440,70 @@ def fetch_sell_side_consensus(symbol: str, *, region: str | None = None) -> dict
 
 
 def fetch_earnings_quality(symbol: str, *, region: str | None = None) -> dict[str, Any] | None:
-    """Beat rate + trend over last 4-8 quarters. US-only (Finnhub coverage)."""
+    """Beat rate + trend over last 4-8 quarters. US-only.
+
+    Primary path: reads from earnings_actuals DB table populated by the consensus engine
+    (Phase 1A) — no Finnhub call needed, works on the free Finnhub tier.
+    Fallback: calls Finnhub live.
+    """
     reg = _normalize_region(region)
     if reg not in ("us", ""):
         return None
     sym = (symbol or "").strip().upper()
     if not sym:
         return None
+
+    # --- Primary path: DB (earnings_actuals) ---
+    try:
+        eng = get_engine()
+        with eng.connect() as conn:
+            db_rows = conn.execute(text("""
+                SELECT surprise_dir, surprise_pct
+                FROM earnings_actuals
+                WHERE symbol = :sym AND surprise_dir IS NOT NULL
+                ORDER BY period_end DESC LIMIT 8
+            """), {"sym": sym}).fetchall()
+        if db_rows and len(db_rows) >= 2:
+            recent = db_rows[:4]
+            beat_rate = sum(1 for r in recent if r[0] in ("beat", "in_line")) / len(recent)
+            if len(db_rows) >= 4:
+                new_b = sum(1 for r in db_rows[:2] if r[0] in ("beat", "in_line"))
+                old_b = sum(1 for r in db_rows[2:4] if r[0] in ("beat", "in_line"))
+                trend = "improving" if new_b > old_b else "deteriorating" if new_b < old_b else "stable"
+            else:
+                trend = "stable"
+            surp_vals = [float(r[1]) for r in db_rows[:4] if r[1] is not None]
+            last_surprise = float(db_rows[0][1]) if db_rows[0][1] is not None else None
+            avg_surprise_pct = round(sum(surp_vals) / len(surp_vals), 2) if surp_vals else None
+            if len(surp_vals) >= 4:
+                newer_avg = (surp_vals[0] + surp_vals[1]) / 2
+                older_avg = (surp_vals[2] + surp_vals[3]) / 2
+                magnitude_trend = ("expanding" if newer_avg > older_avg + 1.0
+                                   else "shrinking" if newer_avg < older_avg - 1.0
+                                   else "stable")
+            else:
+                magnitude_trend = "stable"
+            if len(surp_vals) >= 4:
+                beat_acceleration_pct = round((surp_vals[0] + surp_vals[1]) / 2.0
+                                              - (surp_vals[2] + surp_vals[3]) / 2.0, 2)
+            elif len(surp_vals) == 3:
+                beat_acceleration_pct = round(surp_vals[0] - surp_vals[2], 2)
+            else:
+                beat_acceleration_pct = None
+            return {
+                "beat_rate": round(beat_rate, 3),
+                "trend": trend,
+                "last_surprise_pct": last_surprise,
+                "quarters_analyzed": len(recent),
+                "avg_surprise_pct": avg_surprise_pct,
+                "magnitude_trend": magnitude_trend,
+                "beat_acceleration_pct": beat_acceleration_pct,
+                "source": "db",
+            }
+    except Exception:
+        pass
+
+    # --- Fallback: Finnhub live ---
     try:
         rows = finnhub.get_earnings_surprises(sym, limit=8)
         if not rows:
@@ -468,7 +525,6 @@ def fetch_earnings_quality(symbol: str, *, region: str | None = None) -> dict[st
         else:
             trend = "stable"
         last_surprise = rows[0].get("surprisePercent") if rows else None
-        # Surprise magnitude trend: is the beat margin expanding or shrinking?
         surp_vals = [float(r.get("surprisePercent") or 0) for r in rows[:4]
                      if r.get("surprisePercent") is not None]
         avg_surprise_pct = round(sum(surp_vals) / len(surp_vals), 2) if surp_vals else None
@@ -480,7 +536,6 @@ def fetch_earnings_quality(symbol: str, *, region: str | None = None) -> dict[st
                                else "stable")
         else:
             magnitude_trend = "stable"
-        # Beat acceleration: recent 2Q avg surprise vs prior 2Q avg surprise
         recent_surprises = [r.get("surprisePercent") for r in rows if r.get("surprisePercent") is not None]
         if len(recent_surprises) >= 4:
             new_avg = (recent_surprises[0] + recent_surprises[1]) / 2.0
@@ -498,19 +553,59 @@ def fetch_earnings_quality(symbol: str, *, region: str | None = None) -> dict[st
             "avg_surprise_pct": avg_surprise_pct,
             "magnitude_trend": magnitude_trend,
             "beat_acceleration_pct": beat_acceleration_pct,
+            "source": "finnhub",
         }
     except Exception:
         return None
 
 
 def fetch_forward_estimates(symbol: str, *, region: str | None = None) -> dict[str, Any] | None:
-    """Forward EPS growth rate from consensus estimates. US-only (Finnhub coverage)."""
+    """Forward EPS growth rate from consensus estimates. US-only.
+
+    Primary path: reads from consensus_estimates + earnings_actuals DB tables populated by the
+    consensus engine (Phase 1A) — no Finnhub call needed, works on the free Finnhub tier.
+    Fallback: calls Finnhub live (requires premium for reliable data).
+    """
     reg = _normalize_region(region)
     if reg not in ("us", ""):
         return None
     sym = (symbol or "").strip().upper()
     if not sym:
         return None
+
+    # --- Primary path: DB (consensus_estimates + earnings_actuals) ---
+    try:
+        from ..engines.consensus_engine import fetch_consensus_signals
+        signals = fetch_consensus_signals(sym)
+        if signals and signals.get("ntm_eps_est") is not None:
+            fwd_eps = float(signals["ntm_eps_est"])
+            num_analysts = int(signals.get("num_analysts") or 0)
+            eng = get_engine()
+            with eng.connect() as conn:
+                hist_rows = conn.execute(text("""
+                    SELECT actual_eps FROM earnings_actuals
+                    WHERE symbol = :sym AND actual_eps IS NOT NULL
+                    ORDER BY period_end DESC LIMIT 4
+                """), {"sym": sym}).fetchall()
+            hist_actuals = [
+                float(r[0]) for r in hist_rows
+                if r[0] is not None and float(r[0]) != 0
+            ]
+            if hist_actuals:
+                hist_eps = sum(hist_actuals[:2]) / min(2, len(hist_actuals))
+                if hist_eps != 0:
+                    fwd_growth_pct = round((fwd_eps / hist_eps - 1) * 100, 1)
+                    return {
+                        "fwd_eps_avg": round(fwd_eps, 3),
+                        "hist_eps_avg": round(hist_eps, 3),
+                        "fwd_growth_pct": fwd_growth_pct,
+                        "num_analysts": num_analysts,
+                        "source": "db",
+                    }
+    except Exception:
+        pass
+
+    # --- Fallback: Finnhub live (requires premium tier for reliable coverage) ---
     try:
         from datetime import date as _date
         today_str = str(_date.today())
@@ -525,7 +620,6 @@ def fetch_forward_estimates(symbol: str, *, region: str | None = None) -> dict[s
             return None
         fwd_eps = sum(fwd_vals) / len(fwd_vals)
         num_analysts = int(future[0].get("numberAnalyst") or 0)
-        # Use recent actuals as baseline
         hist = finnhub.get_earnings_surprises(sym, limit=4)
         hist_actuals = [float(r.get("actual") or 0) for r in (hist or [])[:2]
                         if r.get("actual") is not None and float(r.get("actual") or 0) != 0]
@@ -540,6 +634,7 @@ def fetch_forward_estimates(symbol: str, *, region: str | None = None) -> dict[s
             "hist_eps_avg": round(hist_eps, 3),
             "fwd_growth_pct": fwd_growth_pct,
             "num_analysts": num_analysts,
+            "source": "finnhub",
         }
     except Exception:
         return None

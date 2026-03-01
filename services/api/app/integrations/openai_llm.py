@@ -133,15 +133,19 @@ def call_openai_json(system: str, user: str, schema_hint: dict[str, Any]) -> dic
     """
     Route to Claude (tool_use) or OpenAI based on ADVISOR_MODEL.
 
-    If ADVISOR_MODEL starts with 'claude-' and ANTHROPIC_API_KEY is set → Claude path.
-    Otherwise falls back to OpenAI if OPENAI_API_KEY is set.
+    Primary:  ADVISOR_MODEL starts with 'claude-' and ANTHROPIC_API_KEY is set → Claude path.
+    Fallback: OPENAI_API_KEY is set → OpenAI path using OPENAI_FALLBACK_MODEL (not the Claude
+              model name, which would be rejected by the OpenAI API).
     Callers do not need to change.
     """
     model = settings.ADVISOR_MODEL
     if _is_claude(model) and settings.ANTHROPIC_API_KEY:
         return _call_claude(system, user, schema_hint, model)
     if settings.OPENAI_API_KEY:
-        return _call_openai(system, user, schema_hint, model)
+        # When ADVISOR_MODEL is a Claude name but no Anthropic key is available, use the
+        # dedicated OpenAI fallback model instead of passing the Claude name to OpenAI.
+        openai_model = settings.OPENAI_FALLBACK_MODEL if _is_claude(model) else model
+        return _call_openai(system, user, schema_hint, openai_model)
     raise LLMError(
         "No API key configured: set ANTHROPIC_API_KEY (for Claude) or OPENAI_API_KEY (for OpenAI)"
     )
