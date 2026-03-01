@@ -90,7 +90,7 @@ def get_knowledge(
                        evidence_refs, valid_until, superseded, created_at, updated_at
                 FROM company_knowledge
                 WHERE symbol = :sym
-                  AND (superseded = 0 OR superseded = false)
+                  AND NOT superseded
                   AND (valid_until IS NULL OR valid_until > :today)
             """
             params: dict = {"sym": sym, "today": today}
@@ -179,7 +179,7 @@ def upsert_knowledge(
             SELECT id, content FROM company_knowledge
             WHERE symbol = :sym
               AND knowledge_type = :kt
-              AND (superseded = 0 OR superseded = false)
+              AND NOT superseded
               AND (valid_until IS NULL OR valid_until > :today)
             ORDER BY updated_at DESC
             LIMIT 1
@@ -498,7 +498,7 @@ def expire_stale_knowledge(symbol: str, conn) -> int:
                 WHERE symbol = :sym
                   AND valid_until IS NOT NULL
                   AND valid_until < :today
-                  AND (superseded = 0 OR superseded = false)
+                  AND NOT superseded
             """), {"sym": sym, "today": today, "now": now})
         else:
             result = conn.execute(text("""
@@ -532,7 +532,7 @@ def get_knowledge_summary(symbol: str) -> dict:
                 SELECT knowledge_type, COUNT(*) as cnt, MAX(updated_at) as last_upd
                 FROM company_knowledge
                 WHERE symbol = :sym
-                  AND (superseded = 0 OR superseded = false)
+                  AND NOT superseded
                   AND (valid_until IS NULL OR valid_until > :today)
                 GROUP BY knowledge_type
             """), {"sym": sym, "today": today}).fetchall()
