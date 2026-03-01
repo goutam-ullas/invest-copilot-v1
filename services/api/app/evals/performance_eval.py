@@ -376,7 +376,15 @@ def eval_scheduler_stability(lookback_hours: int = 24) -> dict:
             ).fetchall()
 
         total = len(rows)
-        failed_rows = [r for r in rows if str(r[2] or "").lower() in ("failed", "error")]
+        # Exclude 'orphaned_running_no_active_worker' — this is a deploy artifact,
+        # not a real job failure. It happens when a rolling deploy restarts the worker
+        # while a job is running; the new worker marks the old run as orphaned.
+        _DEPLOY_ORPHAN = "orphaned_running_no_active_worker"
+        failed_rows = [
+            r for r in rows
+            if str(r[2] or "").lower() in ("failed", "error")
+            and _DEPLOY_ORPHAN not in str(r[3] or "")
+        ]
         complete_rows = [r for r in rows if str(r[2] or "").lower() in ("complete", "success", "done")]
 
         failures: list[str] = []
