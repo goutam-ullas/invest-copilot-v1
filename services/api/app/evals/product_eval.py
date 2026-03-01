@@ -307,7 +307,7 @@ def eval_coverage_completeness() -> dict:
                 cov_rows = conn.execute(text("""
                     SELECT DISTINCT symbol FROM coverage_universe
                     WHERE tier = 'active_coverage'
-                      AND (removed_at IS NULL OR removed_at = '')
+                      AND removed_at IS NULL
                 """)).mappings().all()
             except Exception as e:
                 log.warning("eval_coverage_completeness: coverage_universe query failed: %s", e)

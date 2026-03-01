@@ -647,9 +647,11 @@ def eval_data_freshness() -> dict:
         passing = 0
         failures: list[str] = []
 
-        with eng.connect() as conn:
-            for sym in active_syms:
-                sym_failures: list[str] = []
+        # Use a fresh connection per symbol to avoid transaction-abort cascade
+        # if one query fails (e.g. missing column → aborted txn → all queries fail)
+        for sym in active_syms:
+            sym_failures: list[str] = []
+            with eng.connect() as conn:
 
                 # 1. market_price_daily (skip on weekends)
                 if not is_weekend:
@@ -670,11 +672,11 @@ def eval_data_freshness() -> dict:
                         log.debug("eval_data_freshness: mpd check failed for %s: %s", sym, e)
                         sym_failures.append(f"market_price_daily check error: {e}")
 
-                # 2. consensus_estimates
+                # 2. consensus_estimates (column is fetched_at)
                 try:
                     ce_row = conn.execute(
                         text("""
-                            SELECT MAX(updated_at) FROM consensus_estimates
+                            SELECT MAX(fetched_at) FROM consensus_estimates
                             WHERE symbol = :sym
                         """),
                         {"sym": sym},
@@ -724,11 +726,11 @@ def eval_data_freshness() -> dict:
                     log.debug("eval_data_freshness: insider check failed for %s: %s", sym, e)
                     sym_failures.append(f"insider_signals check error: {e}")
 
-                if sym_failures:
-                    for sf in sym_failures:
-                        failures.append(f"{sym}: {sf}")
-                else:
-                    passing += 1
+            if sym_failures:
+                for sf in sym_failures:
+                    failures.append(f"{sym}: {sf}")
+            else:
+                passing += 1
 
         pass_rate = passing / len(active_syms)
         passed = pass_rate >= _FRESHNESS_ACTIVE_PCT

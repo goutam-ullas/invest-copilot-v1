@@ -553,7 +553,7 @@ def _run_eval(name: str) -> dict:
             from .integration_eval import eval_coverage_tier_routing
             return eval_coverage_tier_routing()
         if name == "eval_scheduler_stability":
-            from .integration_eval import eval_scheduler_stability
+            from .performance_eval import eval_scheduler_stability
             return eval_scheduler_stability()
 
         # Product evals
