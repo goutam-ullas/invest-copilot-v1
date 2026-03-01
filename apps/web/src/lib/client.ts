@@ -26,6 +26,18 @@ import type {
   UserCandidatesResponse,
   RecommendationFeedbackResponse,
   RecommendationFeedbackLatestResponse,
+  ForensicSignalsResponse,
+  InsiderSignalsResponse,
+  ForwardModelResponse,
+  ThesisResponse,
+  KnowledgeEntry,
+  CatalystItem,
+  EarningsPreviewResponse,
+  FactorExposureResponse,
+  AttributionResponse,
+  MarketEvent,
+  EarningsCalendarItem,
+  ShortCandidate,
 } from "@/lib/types";
 import { supabase } from "@/lib/supabase";
 
@@ -1094,4 +1106,53 @@ export async function opsRunAnalystAgent(
       }),
     }
   );
+}
+
+// ── Per-symbol research (stock detail panel tabs) ────────────────────────────
+
+export async function stockForensic(symbol: string) {
+  return fetchJson<ForensicSignalsResponse>(`/engines/forensic/${symbol.toUpperCase()}`);
+}
+export async function stockInsider(symbol: string, region = "us") {
+  return fetchJson<InsiderSignalsResponse>(`/engines/insider/${symbol.toUpperCase()}?region=${region}`);
+}
+export async function stockForwardModel(symbol: string, region = "us") {
+  return fetchJson<ForwardModelResponse>(`/engines/forward-model/${symbol.toUpperCase()}?region=${region}`);
+}
+export async function stockThesis(symbol: string) {
+  return fetchJson<ThesisResponse>(`/engines/thesis/${symbol.toUpperCase()}`);
+}
+export async function stockThesisHistory(symbol: string) {
+  return fetchJson<ThesisResponse[]>(`/engines/thesis/${symbol.toUpperCase()}/history`);
+}
+export async function stockKnowledge(symbol: string) {
+  return fetchJson<KnowledgeEntry[]>(`/engines/knowledge/${symbol.toUpperCase()}`);
+}
+export async function stockCatalysts(symbol: string) {
+  return fetchJson<CatalystItem[]>(`/engines/catalysts/${symbol.toUpperCase()}`);
+}
+export async function stockEarningsPreview(symbol: string) {
+  return fetchJson<EarningsPreviewResponse>(`/engines/earnings/${symbol.toUpperCase()}/preview`);
+}
+
+// ── Portfolio-level ───────────────────────────────────────────────────────────
+
+export async function portfolioFactorExposure(accountId?: string) {
+  const qs = accountId ? `?account_id=${accountId}` : "";
+  return fetchJson<FactorExposureResponse>(`/portfolio/factor-exposure${qs}`);
+}
+export async function portfolioAttribution(period = "1y") {
+  return fetchJson<AttributionResponse>(`/portfolio/attribution?period=${period}`);
+}
+
+// ── Feeds ────────────────────────────────────────────────────────────────────
+
+export async function recentMarketEvents(limit = 20) {
+  return fetchJson<MarketEvent[]>(`/engines/events/recent?limit=${limit}`);
+}
+export async function earningsCalendar() {
+  return fetchJson<{ ok: boolean; items: EarningsCalendarItem[] }>(`/engines/earnings/calendar`);
+}
+export async function warningFlagStocks() {
+  return fetchJson<{ ok: boolean; candidates: ShortCandidate[] }>(`/engines/analyst/short-ideas`);
 }

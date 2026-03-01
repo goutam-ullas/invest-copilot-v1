@@ -22,7 +22,10 @@ from app.db import get_engine
 from sqlalchemy import text
 eng = get_engine()
 with eng.connect() as conn:
-    row = conn.execute(text(\"SELECT COUNT(*) FROM analyst_rankings WHERE forward_return_90d IS NOT NULL\")).fetchone()
+    try:
+        row = conn.execute(text(\"SELECT COUNT(*) FROM evaluation_outcomes_pit WHERE outcome_matured = true\")).fetchone()
+    except Exception:
+        row = conn.execute(text(\"SELECT COUNT(*) FROM evaluation_outcomes_pit WHERE outcome_matured = 1\")).fetchone()
     count = row[0] if row else 0
     if count >= 150:
         print(f'PASS outcome_count={count}')
@@ -32,13 +35,20 @@ with eng.connect() as conn:
 " && echo "  [✓] CAT1: outcome count >= 150" && PASS=$((PASS+1)) || { echo "  [✗] CAT1: outcome count < 150 (need >= 150)"; FAIL=$((FAIL+1)); } || true
 
 python -c "
-import sys
+import sys, json
 sys.path.insert(0, '.')
 try:
-    from app.engines.eval_recommendation import run_eval
-    result = run_eval()
-    ece = result.get('ece', 1.0)
-    hit_rate = result.get('hit_rate', 0.0)
+    from app.engines.eval_recommendation import get_latest_recommendation_eval
+    result = get_latest_recommendation_eval()
+    if not result:
+        print('FAIL no eval result found - run eval first')
+        sys.exit(1)
+    s = result.get('summary_json') or {}
+    if isinstance(s, str):
+        s = json.loads(s)
+    overall = s.get('overall', {})
+    ece = overall.get('ece') or overall.get('calibration_error') or 1.0
+    hit_rate = overall.get('hit_rate') or 0.0
     if ece <= 0.12 and hit_rate >= 0.55:
         print(f'PASS ECE={ece:.3f} hit_rate={hit_rate:.3f}')
     else:
@@ -173,9 +183,9 @@ python -c "
 import sys
 sys.path.insert(0, '.')
 # Phase 1: data foundation
-from app.engines.consensus_engine import run_consensus_engine, fetch_consensus_signals
+from app.engines.consensus_engine import run_consensus_refresh, fetch_consensus_signals
 from app.engines.forensic_signals import run_forensic_signals, fetch_forensic_signals
-from app.engines.insider_engine import run_insider_engine, fetch_insider_signals
+from app.engines.insider_engine import run_insider_refresh, fetch_insider_signals
 print('Phase 1 engines: OK')
 " && echo "  [✓] CAT6: Phase 1 engines importable" && PASS=$((PASS+1)) || { echo "  [✗] CAT6: Phase 1 engines"; FAIL=$((FAIL+1)); } || true
 
@@ -205,7 +215,7 @@ print('Phase 4 engines: OK')
 python -c "
 import sys
 sys.path.insert(0, '.')
-from app.engines.catalyst_engine import run_catalyst_engine, fetch_catalysts
+from app.engines.catalyst_engine import run_catalyst_extraction, get_upcoming_catalysts
 from app.workers.event_monitor import run_event_monitor_cycle
 print('Phase 5 engines: OK')
 " && echo "  [✓] CAT6: Phase 5 engines importable" && PASS=$((PASS+1)) || { echo "  [✗] CAT6: Phase 5 engines"; FAIL=$((FAIL+1)); } || true

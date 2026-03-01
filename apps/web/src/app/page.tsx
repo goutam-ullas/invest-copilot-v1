@@ -52,6 +52,19 @@ import {
   watchlistAdd,
   watchlistRemove,
   watchlistGetSymbols,
+  stockForensic,
+  stockInsider,
+  stockForwardModel,
+  stockThesis,
+  stockThesisHistory,
+  stockKnowledge,
+  stockCatalysts,
+  stockEarningsPreview,
+  portfolioFactorExposure,
+  portfolioAttribution,
+  recentMarketEvents,
+  earningsCalendar,
+  warningFlagStocks,
 } from "@/lib/client";
 import { supabase } from "@/lib/supabase";
 
@@ -75,6 +88,19 @@ import type {
   PortfolioPositionRow,
   PortfolioPerfResponse,
   PortfolioLot,
+
+  ForensicSignalsResponse,
+  InsiderSignalsResponse,
+  ForwardModelResponse,
+  ThesisResponse,
+  KnowledgeEntry,
+  CatalystItem,
+  EarningsPreviewResponse,
+  FactorExposureResponse,
+  AttributionResponse,
+  MarketEvent,
+  EarningsCalendarItem,
+  ShortCandidate,
 } from "@/lib/types";
 
 import {
@@ -821,6 +847,29 @@ function PageContent() {
   const [stockPanelChatInput, setStockPanelChatInput] = useState("");
   const [stockPanelChatBusy, setStockPanelChatBusy] = useState(false);
   const [stockPanelComps, setStockPanelComps] = useState<import("@/lib/types").StockCompsResponse | null>(null);
+  // New engine tabs state
+  const [stockPanelTab, setStockPanelTab] = useState<"research"|"case"|"health"|"events"|"intel">("research");
+  const [stockPanelForensic, setStockPanelForensic] = useState<ForensicSignalsResponse|null>(null);
+  const [stockPanelInsider, setStockPanelInsider] = useState<InsiderSignalsResponse|null>(null);
+  const [stockPanelForwardModel, setStockPanelForwardModel] = useState<ForwardModelResponse|null>(null);
+  const [stockPanelThesis, setStockPanelThesis] = useState<ThesisResponse|null>(null);
+  const [stockPanelThesisHistory, setStockPanelThesisHistory] = useState<ThesisResponse[]|null>(null);
+  const [stockPanelKnowledge, setStockPanelKnowledge] = useState<KnowledgeEntry[]|null>(null);
+  const [stockPanelCatalysts, setStockPanelCatalysts] = useState<CatalystItem[]|null>(null);
+  const [stockPanelEarningsPreview, setStockPanelEarningsPreview] = useState<EarningsPreviewResponse|null>(null);
+  // Portfolio intelligence state
+  const [portfolioFactors, setPortfolioFactors] = useState<FactorExposureResponse|null>(null);
+  const [portfolioAttrib, setPortfolioAttrib] = useState<AttributionResponse|null>(null);
+  const [attribPeriod, setAttribPeriod] = useState<"1y"|"6m"|"3m"|"ytd">("1y");
+  const [styleExpanded, setStyleExpanded] = useState(true);
+  const [attribExpanded, setAttribExpanded] = useState(true);
+  // Monitoring events state
+  const [marketEvents, setMarketEvents] = useState<MarketEvent[]|null>(null);
+  const [earningsCal, setEarningsCal] = useState<EarningsCalendarItem[]|null>(null);
+  const [eventsExpanded, setEventsExpanded] = useState(false);
+  // Warning flags state
+  const [warningStocks, setWarningStocks] = useState<ShortCandidate[]|null>(null);
+  const [warningExpanded, setWarningExpanded] = useState(false);
   const [monitoringItems, setMonitoringItems] = useState<import("@/lib/types").MonitoringItem[]>([]);
   const [monitoringLoading, setMonitoringLoading] = useState(false);
 
@@ -1371,6 +1420,12 @@ function PageContent() {
       refreshPortfolioPositions(acct),
       refreshPortfolioPerf(window, acct),
     ]);
+    // Load portfolio intelligence (non-blocking, best-effort)
+    Promise.allSettled([portfolioFactorExposure(acct || undefined), portfolioAttribution("1y")])
+      .then(([factors, attrib]) => {
+        if (factors.status === "fulfilled") setPortfolioFactors(factors.value);
+        if (attrib.status === "fulfilled") setPortfolioAttrib(attrib.value);
+      });
   }
 
   async function refreshWatchedSymbols(region?: string | null) {
@@ -1701,6 +1756,53 @@ function PageContent() {
     refreshPortfolioData(portfolioWindow, portfolioAccountId);
   }, [workspaceRegion, authReady, authUserEmail]);
 
+  // Lazy-load new stock panel tabs on first open
+  useEffect(() => {
+    if (!stockPanelSymbol) return;
+    const sym = stockPanelSymbol;
+    if (stockPanelTab === "case" && !stockPanelThesis) {
+      Promise.allSettled([stockThesis(sym), stockThesisHistory(sym), stockForwardModel(sym)])
+        .then(([t, th, fm]) => {
+          if (t.status === "fulfilled") setStockPanelThesis(t.value);
+          if (th.status === "fulfilled") setStockPanelThesisHistory(th.value);
+          if (fm.status === "fulfilled") setStockPanelForwardModel(fm.value);
+        });
+    }
+    if (stockPanelTab === "health" && !stockPanelForensic) {
+      Promise.allSettled([stockForensic(sym), stockInsider(sym)])
+        .then(([f, ins]) => {
+          if (f.status === "fulfilled") setStockPanelForensic(f.value);
+          if (ins.status === "fulfilled") setStockPanelInsider(ins.value);
+        });
+    }
+    if (stockPanelTab === "events" && !stockPanelCatalysts) {
+      Promise.allSettled([stockCatalysts(sym), stockEarningsPreview(sym)])
+        .then(([c, ep]) => {
+          if (c.status === "fulfilled") setStockPanelCatalysts(c.value);
+          if (ep.status === "fulfilled") setStockPanelEarningsPreview(ep.value);
+        });
+    }
+    if (stockPanelTab === "intel" && !stockPanelKnowledge) {
+      stockKnowledge(sym).then(setStockPanelKnowledge).catch(() => {});
+    }
+  }, [stockPanelTab, stockPanelSymbol]);
+
+  // Lazy-load monitoring events on expand
+  useEffect(() => {
+    if (!eventsExpanded || marketEvents !== null) return;
+    Promise.allSettled([recentMarketEvents(15), earningsCalendar()])
+      .then(([ev, ec]) => {
+        if (ev.status === "fulfilled") setMarketEvents(ev.value);
+        if (ec.status === "fulfilled") setEarningsCal((ec.value as any)?.items ?? []);
+      });
+  }, [eventsExpanded]);
+
+  // Lazy-load warning flags on expand
+  useEffect(() => {
+    if (!warningExpanded || warningStocks !== null) return;
+    warningFlagStocks().then((r) => setWarningStocks(r?.candidates ?? [])).catch(() => {});
+  }, [warningExpanded]);
+
   const screenerRunTs = useMemo(() => {
     if (meta?.run_ts) return meta.run_ts;
     const first = rows[0] as any;
@@ -1818,7 +1920,7 @@ function PageContent() {
     }
   }
 
-  async function openStockPanel(symbol: string) {
+  async function openStockPanel(symbol: string, tab?: "research"|"case"|"health"|"events"|"intel") {
     setStockPanelSymbol(symbol);
     setOpenSymbol(null);
     setStockPanelResearch(null);
@@ -1827,6 +1929,16 @@ function PageContent() {
     setStockPanelComps(null);
     setStockPanelChatLog([]);
     setStockPanelWindow("year");
+    // Reset new tab state
+    setStockPanelTab(tab ?? "research");
+    setStockPanelForensic(null);
+    setStockPanelInsider(null);
+    setStockPanelForwardModel(null);
+    setStockPanelThesis(null);
+    setStockPanelThesisHistory(null);
+    setStockPanelKnowledge(null);
+    setStockPanelCatalysts(null);
+    setStockPanelEarningsPreview(null);
     const [researchResp, priceResp, compsResp] = await Promise.allSettled([
       analystResearch(symbol, workspaceRegion),
       stockPriceHistory(symbol, "year", workspaceRegion),
@@ -3300,6 +3412,139 @@ function PageContent() {
                 )}
               </section>
 
+              {/* ── Portfolio Style Profile ── */}
+              {portfolioFactors?.tilts_json && (
+                <section className="card">
+                  <div className="rowBetween" style={{ marginBottom:12, cursor:"pointer" }}
+                       onClick={() => setStyleExpanded(v => !v)}>
+                    <h3 className="sectionTitleMain panelTitle">YOUR PORTFOLIO STYLE {styleExpanded ? "▲" : "▼"}</h3>
+                  </div>
+                  {styleExpanded && (() => {
+                    const tilts = portfolioFactors.tilts_json!;
+                    const factorMeta: Record<string, { label: string; posLabel: string; negLabel: string }> = {
+                      momentum:  { label:"Price Momentum",  posLabel:"Trending up",          negLabel:"Lagging market" },
+                      value:     { label:"Value Focus",     posLabel:"Cheaper stocks",        negLabel:"Growth-priced stocks" },
+                      growth:    { label:"Growth Focus",    posLabel:"Fast-growing companies",negLabel:"Slower-growth companies" },
+                      quality:   { label:"Quality Focus",   posLabel:"Strong financials",     negLabel:"Weaker financials" },
+                      size:      { label:"Company Size",    posLabel:"Smaller companies",     negLabel:"Larger companies" },
+                    };
+                    const CAP = 0.30;
+                    return (
+                      <>
+                        <p style={{ fontSize:12, color:"#6b7280", marginBottom:16, lineHeight:1.5 }}>
+                          Shows what kind of stocks dominate your portfolio compared to the average S&P 500 holding.
+                        </p>
+                        {Object.entries(factorMeta).map(([key, meta]) => {
+                          const raw = tilts[key] ?? 0;
+                          const tilt = raw as number;
+                          const pct = Math.min(Math.max(tilt / CAP, -1), 1); // -1 to 1
+                          const absHalf = Math.abs(pct) * 50; // percentage of half-bar
+                          const isPos = tilt >= 0;
+                          const label = Math.abs(tilt) < 0.03 ? "About average"
+                            : isPos ? meta.posLabel : meta.negLabel;
+                          const col = Math.abs(tilt) < 0.03 ? "#6b7280" : isPos ? "#4caf7d" : "#3b82f6";
+                          return (
+                            <div key={key} style={{ marginBottom:10 }}>
+                              <div style={{ display:"flex", justifyContent:"space-between", fontSize:12, marginBottom:3 }}>
+                                <span style={{ color:"#c8d8e8" }}>{meta.label}</span>
+                                <span style={{ color:col, fontSize:11 }}>{label}</span>
+                              </div>
+                              <div style={{ position:"relative", height:8, background:"#0f1623", borderRadius:4, overflow:"hidden" }}>
+                                {/* center line */}
+                                <div style={{ position:"absolute", left:"50%", top:0, bottom:0, width:1, background:"#374151" }} />
+                                {isPos
+                                  ? <div style={{ position:"absolute", left:"50%", width:`${absHalf}%`, top:0, bottom:0, background:col, borderRadius:"0 4px 4px 0" }} />
+                                  : <div style={{ position:"absolute", right:"50%", width:`${absHalf}%`, top:0, bottom:0, background:col, borderRadius:"4px 0 0 4px" }} />
+                                }
+                              </div>
+                            </div>
+                          );
+                        })}
+                        {portfolioFactors.active_risk != null && (
+                          <div style={{ fontSize:11, color:"#4b5563", marginTop:8 }}>
+                            Tracking vs S&P 500. Tracking error: {((portfolioFactors.active_risk as number) * 100).toFixed(1)}%
+                          </div>
+                        )}
+                      </>
+                    );
+                  })()}
+                </section>
+              )}
+
+              {/* ── What Drove Your Returns ── */}
+              {portfolioAttrib != null && (
+                <section className="card">
+                  <div className="rowBetween" style={{ marginBottom:12, cursor:"pointer" }}
+                       onClick={() => setAttribExpanded(v => !v)}>
+                    <h3 className="sectionTitleMain panelTitle">WHAT DROVE YOUR RETURNS {attribExpanded ? "▲" : "▼"}</h3>
+                  </div>
+                  {attribExpanded && (() => {
+                    const a = portfolioAttrib;
+                    const periodOpts: { key: "1y"|"6m"|"3m"|"ytd"; label: string }[] = [
+                      { key:"1y", label:"1 Year" }, { key:"6m", label:"6 Months" },
+                      { key:"3m", label:"3 Months" }, { key:"ytd", label:"Year to Date" },
+                    ];
+                    const rows = [
+                      { label:"Stock Picks",    value: a.selection_effect_total,  color:"#4caf7d" },
+                      { label:"Sector Choices", value: a.allocation_effect_total, color:"#3b82f6" },
+                      { label:"Timing",         value: a.interaction_effect_total,color:"#6b7280" },
+                      { label:"Style Factors",  value: a.factor_alpha_pct,        color:"#a855f7" },
+                    ];
+                    const total = rows.reduce((s, r) => s + (r.value ?? 0), 0);
+                    const hasData = rows.some(r => r.value != null);
+                    const maxAbs = Math.max(...rows.map(r => Math.abs(r.value ?? 0)), 0.001);
+                    return (
+                      <>
+                        {/* Period selector */}
+                        <div style={{ display:"flex", gap:6, marginBottom:16 }}>
+                          {periodOpts.map(p => (
+                            <button key={p.key}
+                              onClick={() => {
+                                setAttribPeriod(p.key);
+                                portfolioAttribution(p.key).then(setPortfolioAttrib).catch(() => {});
+                              }}
+                              style={{ background: attribPeriod===p.key ? "#3b82f6" : "#1e2533",
+                                       border:"none", borderRadius:6, padding:"3px 12px",
+                                       color:"white", fontSize:12, cursor:"pointer",
+                                       fontWeight: attribPeriod===p.key ? 600 : 400 }}>
+                              {p.label}
+                            </button>
+                          ))}
+                        </div>
+                        <p style={{ fontSize:12, color:"#6b7280", marginBottom:16, lineHeight:1.5 }}>
+                          Breaks down how much of your return came from your stock picks vs. which sectors you chose.
+                        </p>
+                        {!hasData ? (
+                          <div style={{ fontSize:12, color:"#4b5563" }}>Return breakdown will appear after 30+ days of portfolio history.</div>
+                        ) : (
+                          <>
+                            {rows.map(r => r.value != null ? (
+                              <div key={r.label} style={{ marginBottom:10 }}>
+                                <div style={{ display:"flex", justifyContent:"space-between", fontSize:12, marginBottom:3 }}>
+                                  <span style={{ color:"#c8d8e8" }}>{r.label}</span>
+                                  <span style={{ color: (r.value as number) >= 0 ? "#4caf7d" : "#e05c4b", fontWeight:600 }}>
+                                    {(r.value as number) >= 0 ? "+" : ""}{((r.value as number) * 100).toFixed(2)}%
+                                  </span>
+                                </div>
+                                <div style={{ position:"relative", height:6, background:"#0f1623", borderRadius:3, overflow:"hidden" }}>
+                                  <div style={{ position:"absolute", left:0, width:`${Math.min(Math.abs(r.value as number) / maxAbs * 100, 100)}%`, top:0, bottom:0, background:r.color, borderRadius:3 }} />
+                                </div>
+                              </div>
+                            ) : null)}
+                            <div style={{ borderTop:"1px solid #1e2533", marginTop:12, paddingTop:10, display:"flex", justifyContent:"space-between", fontSize:13 }}>
+                              <span style={{ color:"#c8d8e8", fontWeight:700 }}>Total vs S&P 500</span>
+                              <span style={{ color: total >= 0 ? "#4caf7d" : "#e05c4b", fontWeight:700 }}>
+                                {total >= 0 ? "+" : ""}{(total * 100).toFixed(2)}%
+                              </span>
+                            </div>
+                          </>
+                        )}
+                      </>
+                    );
+                  })()}
+                </section>
+              )}
+
               {/* ── Holdings table ── */}
               <section className="card">
                 <div className="rowBetween" style={{ gap: 10, flexWrap: "wrap", marginBottom: 8 }}>
@@ -3761,6 +4006,77 @@ function PageContent() {
                   </div>
                 </section>
               ) : null}
+
+              {/* ── Stocks with Warning Signs ── */}
+              <section className="card" style={{ marginTop:16 }}>
+                <div className="rowBetween" style={{ marginBottom: warningExpanded ? 12 : 0, cursor:"pointer" }}
+                     onClick={() => setWarningExpanded(v => !v)}>
+                  <h3 className="sectionTitleMain panelTitle">⚠ STOCKS WITH WARNING SIGNS {warningExpanded ? "▲" : "▼"}</h3>
+                </div>
+                {warningExpanded && (
+                  <>
+                    <p style={{ fontSize:12, color:"#6b7280", marginBottom:14, lineHeight:1.5 }}>
+                      Flagged by our screener for weak fundamentals, accounting concerns, or negative momentum.
+                      Useful for knowing what to avoid or to sell if you already own them.
+                    </p>
+                    {!warningStocks ? (
+                      <div style={{ fontSize:12, color:"#4b5563" }}>Loading…</div>
+                    ) : warningStocks.length === 0 ? (
+                      <div style={{ fontSize:12, color:"#4b5563" }}>No warning signals detected in the screened universe right now.</div>
+                    ) : (
+                      <table style={{ width:"100%", borderCollapse:"collapse", fontSize:12 }}>
+                        <thead>
+                          <tr style={{ color:"#6b7280" }}>
+                            <th style={{ textAlign:"left", paddingBottom:8, fontWeight:400 }}>Stock</th>
+                            <th style={{ textAlign:"left", paddingBottom:8, fontWeight:400 }}>Warning Score</th>
+                            <th style={{ textAlign:"left", paddingBottom:8, fontWeight:400 }}>Earnings Quality</th>
+                            <th style={{ textAlign:"left", paddingBottom:8, fontWeight:400 }}>Financial Strength</th>
+                            <th style={{ textAlign:"left", paddingBottom:8, fontWeight:400 }}>Sector</th>
+                            <th style={{ textAlign:"right", paddingBottom:8, fontWeight:400 }}>Mkt Cap</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {warningStocks.map((w, i) => {
+                            const score = w.short_score != null ? Math.min(Math.abs(w.short_score as number), 10) : null;
+                            const scoreColor = score != null && score > 6 ? "#e05c4b" : score != null && score > 3 ? "#e8b84b" : "#6b7280";
+                            const pf = w.piotroski_f ?? null;
+                            const pfColor = pf != null ? ((pf as number) <= 3 ? "#e05c4b" : (pf as number) <= 6 ? "#e8b84b" : "#4caf7d") : "#374151";
+                            const pfLabel = pf != null ? ((pf as number) <= 3 ? "Weak" : (pf as number) <= 6 ? "Fair" : "Strong") : "—";
+                            const mcap = w.market_cap as number | null | undefined;
+                            const mcapFmt = mcap != null
+                              ? mcap >= 1e12 ? `$${(mcap/1e12).toFixed(1)}T`
+                              : mcap >= 1e9 ? `$${(mcap/1e9).toFixed(1)}B`
+                              : `$${(mcap/1e6).toFixed(0)}M` : "—";
+                            return (
+                              <tr key={i} style={{ borderTop:"1px solid #1e2533", cursor:"pointer" }}
+                                  onClick={() => openStockPanel(w.symbol)}>
+                                <td style={{ padding:"8px 0", fontWeight:700, color:"#c8d8e8" }}>{w.symbol}</td>
+                                <td style={{ padding:"8px 0" }}>
+                                  {score != null
+                                    ? <span style={{ background:scoreColor+"22", color:scoreColor, borderRadius:4, padding:"2px 8px" }}>{score.toFixed(1)}/10</span>
+                                    : "—"}
+                                </td>
+                                <td style={{ padding:"8px 0" }}>
+                                  {w.beneish_flag === true
+                                    ? <span style={{ background:"rgba(224,92,75,0.15)", color:"#e05c4b", borderRadius:4, padding:"2px 8px" }}>⚠ Flagged</span>
+                                    : <span style={{ background:"rgba(76,175,125,0.1)", color:"#4caf7d", borderRadius:4, padding:"2px 8px" }}>✓ OK</span>}
+                                </td>
+                                <td style={{ padding:"8px 0" }}>
+                                  {pf != null
+                                    ? <span style={{ background:pfColor+"22", color:pfColor, borderRadius:4, padding:"2px 8px" }}>{pfLabel} ({pf}/9)</span>
+                                    : "—"}
+                                </td>
+                                <td style={{ padding:"8px 0", color:"#7a9ab5" }}>{w.sector || "—"}</td>
+                                <td style={{ padding:"8px 0", textAlign:"right", color:"#7a9ab5" }}>{mcapFmt}</td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    )}
+                  </>
+                )}
+              </section>
             </>
           ) : null}
 
@@ -3819,6 +4135,98 @@ function PageContent() {
                     ))}
                   </tbody>
                 </table>
+              )}
+            </section>
+          ) : null}
+
+          {/* ── News & Alerts (monitoring tab) ── */}
+          {useCaseTab === "monitoring" ? (
+            <section className="card" style={{ marginTop:16 }}>
+              <div className="rowBetween" style={{ marginBottom:12, cursor:"pointer" }}
+                   onClick={() => setEventsExpanded(v => !v)}>
+                <h3 className="sectionTitleMain panelTitle">📡 NEWS &amp; ALERTS {eventsExpanded ? "▲" : "▼"}</h3>
+              </div>
+              {eventsExpanded && (
+                <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:16 }}>
+                  {/* Recent alerts */}
+                  <div>
+                    <div style={{ fontSize:12, color:"#7a9ab5", fontWeight:600, marginBottom:10 }}>Recent Alerts</div>
+                    {!marketEvents ? (
+                      <div style={{ fontSize:12, color:"#4b5563" }}>Loading…</div>
+                    ) : marketEvents.length === 0 ? (
+                      <div style={{ fontSize:12, color:"#4b5563", lineHeight:1.5 }}>
+                        No recent alerts. Events like large price moves and major SEC filings will appear here.
+                      </div>
+                    ) : marketEvents.slice(0, 10).map((ev, i) => {
+                      const sev = (ev.severity || "").toUpperCase();
+                      const sevColor = sev === "HIGH" ? "#e05c4b" : sev === "MED" || sev === "MEDIUM" ? "#e8b84b" : "#6b7280";
+                      const sevLabel = sev === "HIGH" ? "Important" : sev === "MED" || sev === "MEDIUM" ? "Notable" : "FYI";
+                      const ts = ev.created_at ? new Date(ev.created_at) : null;
+                      const diffMs = ts ? Date.now() - ts.getTime() : null;
+                      const relTime = diffMs == null ? "" : diffMs < 3600000 ? `${Math.round(diffMs/60000)}m ago`
+                        : diffMs < 86400000 ? `${Math.round(diffMs/3600000)}h ago` : "Yesterday";
+                      return (
+                        <div key={i} style={{ marginBottom:8, background:"#1a2030", borderRadius:8, padding:10 }}>
+                          <div style={{ display:"flex", gap:6, alignItems:"center", flexWrap:"wrap", marginBottom:4 }}>
+                            <span style={{ background:sevColor+"22", color:sevColor, borderRadius:4, padding:"1px 6px", fontSize:11 }}>{sevLabel}</span>
+                            {ev.symbol && (
+                              <button onClick={() => openStockPanel(ev.symbol!)}
+                                style={{ background:"#2a3444", border:"none", borderRadius:4, padding:"1px 6px", color:"#3b82f6", fontSize:11, cursor:"pointer", fontWeight:600 }}>
+                                {ev.symbol}
+                              </button>
+                            )}
+                            {relTime && <span style={{ fontSize:11, color:"#4b5563" }}>{relTime}</span>}
+                          </div>
+                          {ev.title && <div style={{ fontSize:12, color:"#c8d8e8" }}>{ev.title}</div>}
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {/* Earnings calendar */}
+                  <div>
+                    <div style={{ fontSize:12, color:"#7a9ab5", fontWeight:600, marginBottom:10 }}>Earnings This Month</div>
+                    {!earningsCal ? (
+                      <div style={{ fontSize:12, color:"#4b5563" }}>Loading…</div>
+                    ) : earningsCal.length === 0 ? (
+                      <div style={{ fontSize:12, color:"#4b5563" }}>No earnings dates tracked yet.</div>
+                    ) : (
+                      <table style={{ width:"100%", borderCollapse:"collapse", fontSize:12 }}>
+                        <thead>
+                          <tr style={{ color:"#6b7280" }}>
+                            <th style={{ textAlign:"left", paddingBottom:6, fontWeight:400 }}>Date</th>
+                            <th style={{ textAlign:"left", paddingBottom:6, fontWeight:400 }}>Stock</th>
+                            <th style={{ textAlign:"left", paddingBottom:6, fontWeight:400 }}>Quarter</th>
+                            <th style={{ textAlign:"left", paddingBottom:6, fontWeight:400 }}>Confirmed?</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {earningsCal.map((ec, i) => (
+                            <tr key={i} style={{ borderTop:"1px solid #1e2533" }}>
+                              <td style={{ padding:"6px 0", color:"#7a9ab5" }}>
+                                {ec.report_date ? new Date(ec.report_date).toLocaleDateString("en-US",{month:"short",day:"numeric"}) : "—"}
+                              </td>
+                              <td style={{ padding:"6px 0" }}>
+                                {ec.symbol ? (
+                                  <button onClick={() => openStockPanel(ec.symbol!, "events")}
+                                    style={{ background:"none", border:"none", color:"#3b82f6", fontSize:12, cursor:"pointer", fontWeight:600, padding:0 }}>
+                                    {ec.symbol}
+                                  </button>
+                                ) : "—"}
+                              </td>
+                              <td style={{ padding:"6px 0", color:"#c8d8e8" }}>{ec.period_type || "—"}</td>
+                              <td style={{ padding:"6px 0" }}>
+                                {ec.is_confirmed
+                                  ? <span style={{ color:"#4caf7d", fontSize:11 }}>✓ Yes</span>
+                                  : <span style={{ color:"#6b7280", fontSize:11 }}>Est.</span>}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    )}
+                  </div>
+                </div>
               )}
             </section>
           ) : null}
@@ -4767,6 +5175,23 @@ function PageContent() {
 
                     {/* RIGHT: research content */}
                     <div className="stockPanelRight">
+                      {/* Tab bar */}
+                      <div style={{ display:"flex", gap:6, marginBottom:16, flexWrap:"wrap" }}>
+                        {(["research","case","health","events","intel"] as const).map((tab) => (
+                          <button key={tab} onClick={() => setStockPanelTab(tab)}
+                            style={{ background: stockPanelTab===tab ? "#3b82f6" : "#1e2533",
+                                     border:"none", borderRadius:6, padding:"4px 14px",
+                                     color:"white", fontSize:12, cursor:"pointer",
+                                     fontWeight: stockPanelTab===tab ? 600 : 400 }}>
+                            {({research:"Research", case:"Investment Case",
+                               health:"Financial Health", events:"Upcoming Events",
+                               intel:"Company Intel"} as Record<string,string>)[tab]}
+                          </button>
+                        ))}
+                      </div>
+
+                      {/* ── Research tab (existing content) ── */}
+                      {stockPanelTab === "research" && (<>
                       {stockPanelResearchLoading ? (
                         <div className="small" style={{ opacity: 0.6 }}>Loading research…</div>
                       ) : !stockPanelResearch ? (
@@ -5062,6 +5487,459 @@ function PageContent() {
                           )}
                         </>
                       )}
+                      </>)}
+
+                      {/* ── Investment Case tab ── */}
+                      {stockPanelTab === "case" && (() => {
+                        const thesis = stockPanelThesis;
+                        const fm = stockPanelForwardModel;
+                        const iv = fm?.intrinsic_value_json;
+                        const tj = thesis?.thesis_json;
+                        if (!thesis) return (
+                          <div className="small" style={{ opacity:0.5, marginTop:24 }}>
+                            Loading investment case…
+                          </div>
+                        );
+                        const convLabel = (c: number|null|undefined) => {
+                          if (!c) return { label:"Unknown", color:"#6b7280" };
+                          if (c >= 80) return { label:"Very High", color:"#4caf7d" };
+                          if (c >= 60) return { label:"High", color:"#7ec8a0" };
+                          if (c >= 40) return { label:"Medium", color:"#e8b84b" };
+                          return { label:"Low", color:"#e05c4b" };
+                        };
+                        const viewColor = thesis.view === "BULL" ? "#4caf7d" : thesis.view === "BEAR" ? "#e05c4b" : "#6b7280";
+                        const conv = convLabel(thesis.conviction);
+                        const updatedDays = thesis.updated_at
+                          ? Math.floor((Date.now() - new Date(thesis.updated_at).getTime()) / 86400000)
+                          : null;
+
+                        // Fair value range bar
+                        const bearIv = iv?.bear_iv ?? null;
+                        const baseIv = iv?.base_iv ?? null;
+                        const bullIv = iv?.bull_iv ?? null;
+                        const curPr = iv?.current_price ?? null;
+                        const hasIv = bearIv != null && bullIv != null;
+                        let ivMsg = "";
+                        if (hasIv && curPr != null) {
+                          if (curPr < (bearIv as number)) ivMsg = "Stock may be overvalued vs worst case";
+                          else if (curPr > (bullIv as number)) ivMsg = "Stock trading above even the best-case estimate";
+                          else ivMsg = "Stock trading within fair value range";
+                        }
+
+                        return (
+                          <>
+                            {/* Summary row */}
+                            <div className="row" style={{ gap:10, marginBottom:16, flexWrap:"wrap", alignItems:"center" }}>
+                              <span style={{ background:viewColor, color:"white", borderRadius:6, padding:"4px 12px", fontWeight:700, fontSize:13 }}>
+                                {thesis.view === "BULL" ? "BULLISH" : thesis.view === "BEAR" ? "BEARISH" : "NEUTRAL"}
+                              </span>
+                              <span style={{ background:"#1e2533", borderRadius:6, padding:"4px 10px", fontSize:12 }}>
+                                <span style={{ color:conv.color, fontWeight:600 }}>{conv.label} Confidence</span>
+                              </span>
+                              {updatedDays !== null && (
+                                <span style={{ fontSize:11, color:"#6b7280" }}>Updated {updatedDays}d ago</span>
+                              )}
+                            </div>
+
+                            {/* Thesis statement */}
+                            {tj?.thesis_statement && (
+                              <div style={{ fontSize:13, lineHeight:1.7, color:"#c8d8e8", marginBottom:16, padding:"12px 14px", background:"#1a2030", borderRadius:8 }}>
+                                {tj.thesis_statement}
+                              </div>
+                            )}
+
+                            {/* Fair value range bar */}
+                            {hasIv && (
+                              <>
+                                <div className="thesisLabel" style={{ marginBottom:8 }}>Fair Value Range</div>
+                                <div style={{ position:"relative", height:28, background:"#0f1623", borderRadius:6, marginBottom:6, overflow:"hidden" }}>
+                                  {/* Blue band: bear → bull */}
+                                  {(() => {
+                                    const minV = Math.min(bearIv as number, bullIv as number) * 0.8;
+                                    const maxV = Math.max(bearIv as number, bullIv as number) * 1.2;
+                                    const range = maxV - minV;
+                                    const bearPct = (((bearIv as number) - minV) / range) * 100;
+                                    const bullPct = (((bullIv as number) - minV) / range) * 100;
+                                    const curPct = curPr != null ? (((curPr as number) - minV) / range) * 100 : null;
+                                    return (
+                                      <>
+                                        <div style={{ position:"absolute", left:`${bearPct}%`, width:`${bullPct - bearPct}%`, height:"100%", background:"rgba(59,130,246,0.3)" }} />
+                                        {curPct != null && (
+                                          <div style={{ position:"absolute", left:`${Math.min(Math.max(curPct,1),99)}%`, top:0, bottom:0, width:2, background:"white", transform:"translateX(-50%)" }} />
+                                        )}
+                                      </>
+                                    );
+                                  })()}
+                                </div>
+                                <div style={{ display:"flex", justifyContent:"space-between", fontSize:11, color:"#6b7280", marginBottom:4 }}>
+                                  <span>Worst ${(bearIv as number).toFixed(0)}</span>
+                                  {baseIv != null && <span>Most Likely ${(baseIv as number).toFixed(0)}</span>}
+                                  <span>Best ${(bullIv as number).toFixed(0)}</span>
+                                  {curPr != null && <span style={{ color:"white" }}>Now ${(curPr as number).toFixed(0)}</span>}
+                                </div>
+                                {ivMsg && <div style={{ fontSize:11, color:"#7a9ab5", marginBottom:12 }}>{ivMsg}</div>}
+                              </>
+                            )}
+
+                            {/* Scenario cards */}
+                            {(tj?.bull_case || tj?.base_case || tj?.bear_case) && (
+                              <>
+                                <hr className="thesisRule" />
+                                <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr 1fr", gap:8, marginBottom:12 }}>
+                                  {([
+                                    ["Best Case", tj?.bull_case, "#4caf7d"],
+                                    ["Most Likely", tj?.base_case, "#e8b84b"],
+                                    ["Worst Case", tj?.bear_case, "#e05c4b"],
+                                  ] as [string, typeof tj.bull_case, string][]).map(([label, c, col]) => c ? (
+                                    <div key={label} style={{ background:"#1a2030", borderRadius:8, padding:10, borderTop:`2px solid ${col}` }}>
+                                      <div style={{ fontSize:11, color:col, fontWeight:700, marginBottom:4 }}>{label}</div>
+                                      {c.probability != null && (
+                                        <span style={{ background:col+"33", color:col, borderRadius:4, padding:"1px 6px", fontSize:11, marginBottom:6, display:"inline-block" }}>
+                                          {Math.round((c.probability as number) * 100)}% chance
+                                        </span>
+                                      )}
+                                      {c.summary && <div style={{ fontSize:12, color:"#c8d8e8", marginTop:6, lineHeight:1.5 }}>{c.summary}</div>}
+                                      {(c.key_catalysts?.length ?? 0) > 0 && (
+                                        <div style={{ marginTop:8 }}>
+                                          {(c.key_catalysts as string[]).map((cat, i) => (
+                                            <div key={i} style={{ fontSize:11, color:"#4caf7d", marginTop:2 }}>▲ {cat}</div>
+                                          ))}
+                                        </div>
+                                      )}
+                                      {(c.key_risks?.length ?? 0) > 0 && (
+                                        <div style={{ marginTop:6 }}>
+                                          {(c.key_risks as string[]).map((r, i) => (
+                                            <div key={i} style={{ fontSize:11, color:"#e05c4b", marginTop:2 }}>⚠ {r}</div>
+                                          ))}
+                                        </div>
+                                      )}
+                                    </div>
+                                  ) : null)}
+                                </div>
+                              </>
+                            )}
+
+                            {/* Watch out for */}
+                            {(tj?.thesis_breakers?.length ?? 0) > 0 && (
+                              <>
+                                <hr className="thesisRule" />
+                                <div className="thesisLabel">Watch Out For</div>
+                                <div style={{ background:"rgba(224,92,75,0.08)", borderRadius:8, padding:"10px 12px", marginTop:8 }}>
+                                  {(tj!.thesis_breakers as string[]).map((b, i) => (
+                                    <div key={i} style={{ fontSize:12, color:"#e05c4b", marginTop: i>0 ? 4 : 0 }}>⚠ {b}</div>
+                                  ))}
+                                </div>
+                              </>
+                            )}
+
+                            {/* Signs to watch */}
+                            {(tj?.monitoring_signals?.length ?? 0) > 0 && (
+                              <>
+                                <hr className="thesisRule" />
+                                <div className="thesisLabel">Signs to Watch</div>
+                                <div style={{ marginTop:8 }}>
+                                  {(tj!.monitoring_signals as string[]).map((s, i) => (
+                                    <div key={i} style={{ fontSize:12, color:"#7a9ab5", marginTop: i>0 ? 4 : 0 }}>✓ {s}</div>
+                                  ))}
+                                </div>
+                              </>
+                            )}
+
+                            {/* History */}
+                            {(stockPanelThesisHistory?.length ?? 0) > 1 && (
+                              <>
+                                <hr className="thesisRule" />
+                                <div className="thesisLabel">View History</div>
+                                <div style={{ marginTop:8 }}>
+                                  {(stockPanelThesisHistory as ThesisResponse[]).map((h, i) => {
+                                    const prev = (stockPanelThesisHistory as ThesisResponse[])[i + 1];
+                                    const delta = prev?.conviction != null && h.conviction != null
+                                      ? (h.conviction as number) - (prev.conviction as number) : null;
+                                    return (
+                                      <div key={i} style={{ display:"flex", gap:8, alignItems:"center", marginTop:6, fontSize:12 }}>
+                                        <span style={{ color:"#6b7280" }}>v{h.version_number}</span>
+                                        <span style={{ color: h.view==="BULL" ? "#4caf7d" : h.view==="BEAR" ? "#e05c4b" : "#6b7280" }}>{h.view}</span>
+                                        {h.conviction != null && <span style={{ color:"#7a9ab5" }}>{h.conviction}%</span>}
+                                        {delta != null && <span style={{ color: delta>=0 ? "#4caf7d" : "#e05c4b" }}>{delta>=0?"▲":"▼"}{Math.abs(delta)}</span>}
+                                        <span style={{ color:"#4b5563", fontSize:11 }}>{h.created_at ? new Date(h.created_at).toLocaleDateString() : ""}</span>
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              </>
+                            )}
+                          </>
+                        );
+                      })()}
+
+                      {/* ── Financial Health tab ── */}
+                      {stockPanelTab === "health" && (() => {
+                        const f = stockPanelForensic;
+                        const ins = stockPanelInsider;
+                        if (!f && !ins) return (
+                          <div className="small" style={{ opacity:0.5, marginTop:24 }}>Loading financial health…</div>
+                        );
+                        const interpretation = f?.interpretation || "";
+                        const verdictColor = interpretation.toLowerCase().includes("risk") ? "#e05c4b"
+                          : interpretation.toLowerCase().includes("medium") ? "#e8b84b" : "#4caf7d";
+                        const verdictLabel = interpretation.toLowerCase().includes("risk") ? "Financial Concerns"
+                          : interpretation.toLowerCase().includes("medium") ? "Mixed Signals" : "Strong Financials";
+
+                        const pioScore = f?.piotroski_f ?? null;
+                        const pioCols = pioScore != null
+                          ? (pioScore <= 2 ? "#e05c4b" : pioScore <= 5 ? "#e8b84b" : "#4caf7d") : "#374151";
+                        const pioLabel = pioScore != null
+                          ? (pioScore <= 2 ? "Deteriorating" : pioScore <= 5 ? "Stable" : "Improving") : "—";
+
+                        const accruals = f?.accruals_ratio ?? null;
+                        const accrualsOk = accruals != null && (accruals as number) < 0;
+
+                        const netBuy = ins?.net_buy_90d_usd ?? null;
+                        const netBuyFmt = netBuy != null
+                          ? `${(netBuy as number) >= 0 ? "+" : ""}$${Math.abs(Math.round((netBuy as number) / 1000)).toLocaleString()}K`
+                          : null;
+
+                        return (
+                          <>
+                            {/* Overall verdict */}
+                            {f && (
+                              <div style={{ marginBottom:16 }}>
+                                <span style={{ background:verdictColor+"22", color:verdictColor, borderRadius:8, padding:"6px 16px", fontWeight:700, fontSize:14 }}>
+                                  {verdictLabel}
+                                </span>
+                              </div>
+                            )}
+
+                            {f && (
+                              <>
+                                <div className="thesisLabel">Accounting Quality</div>
+
+                                {/* Earnings trustworthiness (Beneish) */}
+                                <div style={{ background:"#1a2030", borderRadius:8, padding:12, marginTop:10, marginBottom:10 }}>
+                                  <div style={{ fontSize:12, color:"#7a9ab5", marginBottom:6 }}>Are the reported earnings trustworthy?</div>
+                                  {f.beneish_flag === true
+                                    ? <span style={{ background:"rgba(224,92,75,0.15)", color:"#e05c4b", borderRadius:6, padding:"3px 10px", fontSize:12 }}>⚠ Possible earnings manipulation signal</span>
+                                    : <span style={{ background:"rgba(76,175,125,0.15)", color:"#4caf7d", borderRadius:6, padding:"3px 10px", fontSize:12 }}>✓ No accounting red flags detected</span>
+                                  }
+                                  {f.beneish_m != null && (
+                                    <div style={{ fontSize:11, color:"#4b5563", marginTop:6 }}>Score: {(f.beneish_m as number).toFixed(2)} (threshold: -1.78)</div>
+                                  )}
+                                </div>
+
+                                {/* Financial strength (Piotroski) */}
+                                {pioScore != null && (
+                                  <div style={{ background:"#1a2030", borderRadius:8, padding:12, marginBottom:10 }}>
+                                    <div style={{ fontSize:12, color:"#7a9ab5", marginBottom:8 }}>Is the business getting stronger or weaker?</div>
+                                    <div style={{ display:"flex", gap:4, marginBottom:6 }}>
+                                      {Array.from({length:9}, (_, i) => (
+                                        <div key={i} style={{ width:20, height:20, borderRadius:4,
+                                          background: i < (pioScore as number) ? pioCols : "#2a3444" }} />
+                                      ))}
+                                    </div>
+                                    <div style={{ fontSize:12, color:pioCols }}>{pioScore}/9 checks passed — {pioLabel}</div>
+                                  </div>
+                                )}
+
+                                {/* Accruals */}
+                                {accruals != null && (
+                                  <div style={{ background:"#1a2030", borderRadius:8, padding:12, marginBottom:16 }}>
+                                    <div style={{ fontSize:12, color:"#7a9ab5", marginBottom:6 }}>Are earnings backed by real cash?</div>
+                                    <span style={{ fontSize:12, color: accrualsOk ? "#4caf7d" : "#e8b84b" }}>
+                                      {accrualsOk ? "✓ Earnings are well-supported by cash flow" : "⚠ Earnings may be ahead of actual cash generation"}
+                                    </span>
+                                    <div style={{ fontSize:11, color:"#4b5563", marginTop:4 }}>Accruals ratio: {(accruals as number).toFixed(3)}</div>
+                                  </div>
+                                )}
+                              </>
+                            )}
+
+                            {/* Insider activity */}
+                            <hr className="thesisRule" />
+                            <div className="thesisLabel">What Insiders Are Doing</div>
+                            <div style={{ fontSize:12, color:"#6b7280", marginTop:6, marginBottom:10, lineHeight:1.5 }}>
+                              Company executives and directors must publicly disclose when they buy or sell their own stock.
+                            </div>
+                            {ins ? (
+                              <>
+                                {netBuyFmt && (
+                                  <div style={{ fontSize:22, fontWeight:700, color: (netBuy as number) >= 0 ? "#4caf7d" : "#e05c4b", marginBottom:8 }}>
+                                    {netBuyFmt} <span style={{ fontSize:13, fontWeight:400, color:"#7a9ab5" }}>net insider {(netBuy as number) >= 0 ? "buying" : "selling"} (90 days)</span>
+                                  </div>
+                                )}
+                                {(ins.exec_buy_count != null || ins.exec_sell_count != null) && (
+                                  <div style={{ fontSize:12, color:"#c8d8e8", marginBottom:4 }}>
+                                    {ins.exec_buy_count ?? 0} executives bought / {ins.exec_sell_count ?? 0} sold shares in the past 90 days
+                                  </div>
+                                )}
+                                {ins.director_buy_count != null && (ins.director_buy_count as number) > 0 && (
+                                  <div style={{ fontSize:12, color:"#7a9ab5" }}>{ins.director_buy_count} board directors also bought</div>
+                                )}
+                              </>
+                            ) : (
+                              <div style={{ fontSize:12, color:"#4b5563" }}>No insider transaction data available for {stockPanelSymbol}</div>
+                            )}
+                          </>
+                        );
+                      })()}
+
+                      {/* ── Upcoming Events tab ── */}
+                      {stockPanelTab === "events" && (() => {
+                        const preview = stockPanelEarningsPreview;
+                        const cats = stockPanelCatalysts;
+                        if (!preview && !cats) return (
+                          <div className="small" style={{ opacity:0.5, marginTop:24 }}>Loading upcoming events…</div>
+                        );
+                        const pj = preview?.preview_json;
+                        const eventTypeLabel = (t: string|null|undefined) => {
+                          const map: Record<string,string> = {
+                            earnings:"Earnings Report", product_launch:"Product Launch",
+                            regulatory:"Regulatory Decision", conference:"Industry Conference",
+                            analyst_day:"Company Investor Day",
+                          };
+                          return (t && map[t]) ? map[t] : (t || "Event");
+                        };
+                        const impactColor = (rel: string|null|undefined) => {
+                          if (!rel) return "#374151";
+                          const r = rel.toUpperCase();
+                          if (r === "HIGH") return "#e05c4b";
+                          if (r === "MEDIUM") return "#e8b84b";
+                          if (r === "LOW") return "#6b7280";
+                          return "#374151";
+                        };
+                        const impactLabel = (rel: string|null|undefined) => {
+                          if (!rel) return null;
+                          const r = rel.toUpperCase();
+                          if (r === "HIGH") return "High Impact";
+                          if (r === "MEDIUM") return "Medium Impact";
+                          if (r === "LOW") return "Lower Impact";
+                          return null;
+                        };
+                        return (
+                          <>
+                            {/* Next earnings card */}
+                            {preview && (
+                              <>
+                                <div style={{ background:"#1a2030", borderRadius:10, padding:14, marginBottom:16 }}>
+                                  <div style={{ fontSize:12, color:"#e8b84b", fontWeight:700, marginBottom:8 }}>📅 Next Earnings Report</div>
+                                  <div style={{ display:"flex", gap:8, alignItems:"center", marginBottom:8, flexWrap:"wrap" }}>
+                                    {preview.report_date && <span style={{ fontSize:13, color:"white", fontWeight:600 }}>{new Date(preview.report_date).toLocaleDateString("en-US", {month:"short", day:"numeric", year:"numeric"})}</span>}
+                                    <span style={{ background:"rgba(76,175,125,0.15)", color:"#4caf7d", borderRadius:4, padding:"2px 8px", fontSize:11 }}>Confirmed</span>
+                                  </div>
+                                  {pj?.consensus_eps != null && (
+                                    <div style={{ fontSize:12, color:"#7a9ab5", marginBottom:8 }}>Wall Street expects: <strong style={{ color:"#c8d8e8" }}>${(pj.consensus_eps as number).toFixed(2)} EPS</strong></div>
+                                  )}
+                                  {pj?.setup_narrative && (
+                                    <div style={{ fontSize:12, color:"#c8d8e8", lineHeight:1.6, marginBottom:8 }}>{pj.setup_narrative}</div>
+                                  )}
+                                  {(pj?.key_metrics_to_watch?.length ?? 0) > 0 && (
+                                    <>
+                                      <div style={{ fontSize:11, color:"#7a9ab5", marginBottom:4 }}>Key things to watch for:</div>
+                                      {(pj!.key_metrics_to_watch as string[]).map((m, i) => (
+                                        <div key={i} style={{ fontSize:12, color:"#c8d8e8", marginTop:2 }}>□ {m}</div>
+                                      ))}
+                                    </>
+                                  )}
+                                </div>
+                              </>
+                            )}
+
+                            {/* Upcoming catalysts */}
+                            {cats && cats.length > 0 ? (
+                              <>
+                                <div className="thesisLabel">Upcoming Catalysts</div>
+                                <div style={{ marginTop:8 }}>
+                                  {cats.map((c, i) => {
+                                    const rel = (c.thesis_relevance || "").toUpperCase();
+                                    if (rel === "UNRELATED") return null;
+                                    const col = impactColor(c.thesis_relevance);
+                                    const imp = impactLabel(c.thesis_relevance);
+                                    return (
+                                      <div key={i} style={{ background:"#1a2030", borderRadius:8, padding:10, marginBottom:8 }}>
+                                        <div style={{ display:"flex", gap:8, flexWrap:"wrap", alignItems:"center", marginBottom:6 }}>
+                                          <span style={{ background:col+"22", color:col, borderRadius:4, padding:"2px 8px", fontSize:11, fontWeight:600 }}>
+                                            {eventTypeLabel(c.event_type)}
+                                          </span>
+                                          {c.expected_date && <span style={{ fontSize:11, color:"#7a9ab5" }}>{new Date(c.expected_date).toLocaleDateString("en-US", {month:"short", day:"numeric"})}</span>}
+                                          <span style={{ fontSize:11, color:"#4b5563" }}>{c.date_confidence === "confirmed" ? "(confirmed)" : "(estimated)"}</span>
+                                          {imp && <span style={{ fontSize:11, color:col }}>{imp}</span>}
+                                        </div>
+                                        {c.description && <div style={{ fontSize:12, color:"#c8d8e8", lineHeight:1.5 }}>{c.description}</div>}
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              </>
+                            ) : cats && cats.length === 0 && (
+                              <div style={{ fontSize:12, color:"#4b5563", marginTop:16 }}>
+                                No upcoming events tracked for {stockPanelSymbol}. Keep this stock in your watchlist to enable event tracking.
+                              </div>
+                            )}
+                          </>
+                        );
+                      })()}
+
+                      {/* ── Company Intel tab ── */}
+                      {stockPanelTab === "intel" && (() => {
+                        const entries = stockPanelKnowledge;
+                        if (!entries) return (
+                          <div className="small" style={{ opacity:0.5, marginTop:24 }}>Loading company intel…</div>
+                        );
+                        if (entries.length === 0) return (
+                          <div style={{ fontSize:12, color:"#4b5563", marginTop:24, lineHeight:1.7 }}>
+                            No company intelligence yet for {stockPanelSymbol}. This fills in automatically as the system researches the company over time.
+                          </div>
+                        );
+                        const sectionLabels: Record<string,string> = {
+                          mgmt_track_record: "Management Track Record",
+                          earnings_pattern: "Earnings History Patterns",
+                          guidance_accuracy: "How Reliable Is Their Guidance?",
+                          competitive_position: "Competitive Position",
+                          capital_allocation: "How They Use Their Cash",
+                          key_risk: "Key Risks to Watch",
+                          industry_dynamic: "Industry Trends",
+                        };
+                        const confLabel = (c: number|null|undefined) => {
+                          if (c == null) return null;
+                          if ((c as number) >= 0.7) return { label:"High", color:"#4caf7d" };
+                          if ((c as number) >= 0.4) return { label:"Med", color:"#e8b84b" };
+                          return { label:"Low", color:"#6b7280" };
+                        };
+                        // Group by type
+                        const grouped: Record<string, KnowledgeEntry[]> = {};
+                        for (const e of entries) {
+                          if (!grouped[e.knowledge_type]) grouped[e.knowledge_type] = [];
+                          grouped[e.knowledge_type].push(e);
+                        }
+                        return (
+                          <>
+                            <div style={{ fontSize:12, color:"#6b7280", marginBottom:16, lineHeight:1.5 }}>
+                              These insights are built up over multiple research runs. They improve as the system follows this company longer.
+                            </div>
+                            {Object.keys(sectionLabels).map((type) => {
+                              const items = grouped[type];
+                              if (!items || items.length === 0) return null;
+                              return (
+                                <div key={type} style={{ marginBottom:16 }}>
+                                  <div className="thesisLabel">{sectionLabels[type]}</div>
+                                  {items.map((e, i) => {
+                                    const conf = confLabel(e.confidence);
+                                    return (
+                                      <div key={i} style={{ background:"#1a2030", borderRadius:8, padding:10, marginTop:8 }}>
+                                        <div style={{ fontSize:12, color:"#c8d8e8", lineHeight:1.6 }}>{e.content}</div>
+                                        <div style={{ display:"flex", gap:8, marginTop:6, alignItems:"center" }}>
+                                          {conf && <span style={{ background:conf.color+"22", color:conf.color, borderRadius:4, padding:"1px 8px", fontSize:11 }}>{conf.label} confidence</span>}
+                                          {e.updated_at && <span style={{ fontSize:11, color:"#4b5563" }}>Updated {new Date(e.updated_at).toLocaleDateString()}</span>}
+                                        </div>
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              );
+                            })}
+                          </>
+                        );
+                      })()}
+
                     </div>
                   </div>
                 </>

@@ -499,36 +499,25 @@ def eval_short_book_distinctiveness() -> dict:
     try:
         eng = _get_engine()
         with eng.connect() as conn:
-            # Top-10 long candidates (best conviction per symbol, then top 10)
-            # Use a subquery compatible with both SQLite and PostgreSQL
+            # Top-10 long candidates from user_recommendations (action='BUY')
             long_rows = conn.execute(
                 text("""
-                    SELECT ar.symbol, ar.action, ar.conviction
-                    FROM analyst_rankings ar
-                    WHERE ar.action = 'BUY'
-                      AND ar.conviction = (
-                          SELECT MAX(ar2.conviction) FROM analyst_rankings ar2
-                          WHERE ar2.symbol = ar.symbol AND ar2.action = 'BUY'
-                      )
-                    GROUP BY ar.symbol, ar.action, ar.conviction
-                    ORDER BY ar.conviction DESC
+                    SELECT symbol, action, confidence
+                    FROM user_recommendations
+                    WHERE action = 'BUY' AND status != 'archived'
+                    ORDER BY confidence DESC
                     LIMIT 10
                 """),
             ).fetchall()
             long_syms = {str(r[0]) for r in long_rows}
 
-            # Top-10 short candidates: action='SELL', ordered by conviction DESC
+            # Top-10 short candidates from user_recommendations (action='SELL')
             short_rows = conn.execute(
                 text("""
-                    SELECT ar.symbol, ar.action, ar.conviction
-                    FROM analyst_rankings ar
-                    WHERE ar.action = 'SELL'
-                      AND ar.conviction = (
-                          SELECT MAX(ar2.conviction) FROM analyst_rankings ar2
-                          WHERE ar2.symbol = ar.symbol AND ar2.action = 'SELL'
-                      )
-                    GROUP BY ar.symbol, ar.action, ar.conviction
-                    ORDER BY ar.conviction DESC
+                    SELECT symbol, action, confidence
+                    FROM user_recommendations
+                    WHERE action = 'SELL' AND status != 'archived'
+                    ORDER BY confidence DESC
                     LIMIT 10
                 """),
             ).fetchall()
