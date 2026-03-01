@@ -242,19 +242,23 @@ def build_peer_group(symbol: str, conn, max_peers: int = COMPS_MAX_PEERS) -> lis
         low = subject_mktcap * 0.4
         high = subject_mktcap * 2.5
         rows = conn.execute(text("""
-            SELECT DISTINCT symbol FROM screen_results
+            SELECT symbol, MAX(score_total) AS max_score
+            FROM screen_results
             WHERE sector = :sector
               AND symbol != :sym
               AND market_cap BETWEEN :low AND :high
-            ORDER BY score_total DESC NULLS LAST
+            GROUP BY symbol
+            ORDER BY max_score DESC NULLS LAST
             LIMIT :limit
         """), {"sector": sector, "sym": symbol, "low": low, "high": high, "limit": max_peers * 3}).fetchall()
     else:
         rows = conn.execute(text("""
-            SELECT DISTINCT symbol FROM screen_results
+            SELECT symbol, MAX(score_total) AS max_score
+            FROM screen_results
             WHERE sector = :sector
               AND symbol != :sym
-            ORDER BY score_total DESC NULLS LAST
+            GROUP BY symbol
+            ORDER BY max_score DESC NULLS LAST
             LIMIT :limit
         """), {"sector": sector, "sym": symbol, "limit": max_peers * 3}).fetchall()
 
