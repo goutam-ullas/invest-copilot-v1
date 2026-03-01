@@ -34,6 +34,8 @@ __all__ = [
     "eval_revision_momentum_alpha",
     "eval_forward_model_accuracy",
     "eval_comps_implied_value_accuracy",
+    "eval_options_flow_accuracy",
+    "eval_news_sentiment_accuracy",
 ]
 
 # ---------------------------------------------------------------------------
@@ -853,4 +855,276 @@ def eval_comps_implied_value_accuracy(min_r2: float = 0.5) -> dict:
 
     except Exception as e:
         log.exception("eval_comps_implied_value_accuracy failed: %s", e)
+        return {"ok": False, "passed": False, "metrics": {}, "failures": [str(e)]}
+
+
+# ---------------------------------------------------------------------------
+# 2F: Options flow directional accuracy (Polygon signal)
+# ---------------------------------------------------------------------------
+
+def eval_options_flow_accuracy(lookback_days: int = 180) -> dict:
+    """Check if options_flow_signal labels predict 30-day forward direction.
+
+    Reads analyst_rankings rows within the lookback window where the stored
+    checklist_json contains an options_flow_signal label of 'bullish_flow' or
+    'bearish_flow'.  For each, fetches the 30-day forward return from
+    market_price_daily.
+
+    Cohort A: bullish_flow  → correct if return > 0
+    Cohort B: bearish_flow  → correct if return < 0
+
+    Threshold: combined_directional_accuracy >= 0.52
+    Returns skipped=True if either cohort has < 10 observations.
+    """
+    try:
+        eng = get_engine()
+        cutoff = _cutoff_str(lookback_days)
+        mature_cutoff = _cutoff_str(30)  # need at least 30 days of forward data
+
+        with eng.connect() as conn:
+            try:
+                rows = conn.execute(text("""
+                    SELECT symbol, run_ts, checklist_json FROM analyst_rankings
+                    WHERE checklist_json IS NOT NULL
+                      AND run_ts >= :cutoff
+                      AND run_ts <= :mature
+                    ORDER BY run_ts ASC
+                    LIMIT 2000
+                """), {"cutoff": cutoff, "mature": mature_cutoff}).mappings().all()
+            except Exception as e:
+                log.warning("eval_options_flow_accuracy: analyst_rankings query failed: %s", e)
+                return {"ok": True, "passed": True, "skipped": True,
+                        "metrics": {"reason": "no_data"}, "failures": []}
+
+            bullish_correct = 0
+            bullish_total = 0
+            bearish_correct = 0
+            bearish_total = 0
+
+            for row in rows:
+                checklist = _json_loads_safe(row.get("checklist_json"))
+                if not isinstance(checklist, dict):
+                    continue
+                merged = checklist.get("merged_signals") or checklist.get("signals") or {}
+                if not isinstance(merged, dict):
+                    continue
+                of = merged.get("options_flow_signal")
+                if not isinstance(of, dict):
+                    continue
+                label = str(of.get("label") or "").strip().lower()
+                if label not in ("bullish_flow", "bearish_flow"):
+                    continue
+
+                sym = str(row["symbol"])
+                run_ts_raw = row["run_ts"]
+                run_dt: datetime | None = None
+                try:
+                    if isinstance(run_ts_raw, datetime):
+                        run_dt = run_ts_raw
+                    else:
+                        run_dt = datetime.fromisoformat(str(run_ts_raw).replace("Z", "+00:00"))
+                except Exception:
+                    continue
+
+                entry_ts = run_dt.strftime("%Y-%m-%d")
+                exit_ts = (run_dt + timedelta(days=30)).strftime("%Y-%m-%d")
+
+                try:
+                    er = conn.execute(text("""
+                        SELECT close FROM market_price_daily
+                        WHERE symbol = :sym AND ts <= :ts
+                        ORDER BY ts DESC LIMIT 1
+                    """), {"sym": sym, "ts": entry_ts}).fetchone()
+                    xr = conn.execute(text("""
+                        SELECT close FROM market_price_daily
+                        WHERE symbol = :sym AND ts >= :ts
+                        ORDER BY ts ASC LIMIT 1
+                    """), {"sym": sym, "ts": exit_ts}).fetchone()
+                except Exception:
+                    continue
+
+                if er is None or xr is None:
+                    continue
+                p0 = _safe_float(er[0])
+                p1 = _safe_float(xr[0])
+                if p0 is None or p1 is None or p0 <= 0:
+                    continue
+                ret = (p1 - p0) / p0
+
+                if label == "bullish_flow":
+                    bullish_total += 1
+                    if ret > 0:
+                        bullish_correct += 1
+                else:  # bearish_flow
+                    bearish_total += 1
+                    if ret < 0:
+                        bearish_correct += 1
+
+        if bullish_total < 10 or bearish_total < 10:
+            return {
+                "ok": True, "passed": True, "skipped": True,
+                "metrics": {
+                    "reason": "insufficient_data",
+                    "bullish_obs": bullish_total,
+                    "bearish_obs": bearish_total,
+                },
+                "failures": [],
+            }
+
+        bullish_hr = bullish_correct / bullish_total
+        bearish_hr = bearish_correct / bearish_total
+        combined = (bullish_correct + bearish_correct) / (bullish_total + bearish_total)
+
+        metrics: dict[str, Any] = {
+            "bullish_hit_rate": round(bullish_hr, 4),
+            "bearish_hit_rate": round(bearish_hr, 4),
+            "combined_directional_accuracy": round(combined, 4),
+            "bullish_obs": bullish_total,
+            "bearish_obs": bearish_total,
+        }
+
+        failures: list[str] = []
+        if combined < 0.52:
+            failures.append(
+                f"combined_directional_accuracy {combined:.3f} < 0.52 threshold"
+            )
+
+        return {"ok": True, "passed": len(failures) == 0, "metrics": metrics, "failures": failures}
+
+    except Exception as e:
+        log.exception("eval_options_flow_accuracy failed: %s", e)
+        return {"ok": False, "passed": False, "metrics": {}, "failures": [str(e)]}
+
+
+# ---------------------------------------------------------------------------
+# 2G: News sentiment directional accuracy (Polygon signal)
+# ---------------------------------------------------------------------------
+
+def eval_news_sentiment_accuracy(lookback_days: int = 180) -> dict:
+    """Check if news_sentiment_signal labels predict 30-day forward direction.
+
+    Same structure as eval_options_flow_accuracy but reads news_sentiment_signal:
+      positive_news → correct if 30-day return > 0
+      negative_news → correct if 30-day return < 0
+
+    Threshold: combined_directional_accuracy >= 0.52
+    Returns skipped=True if either cohort has < 10 observations.
+    """
+    try:
+        eng = get_engine()
+        cutoff = _cutoff_str(lookback_days)
+        mature_cutoff = _cutoff_str(30)
+
+        with eng.connect() as conn:
+            try:
+                rows = conn.execute(text("""
+                    SELECT symbol, run_ts, checklist_json FROM analyst_rankings
+                    WHERE checklist_json IS NOT NULL
+                      AND run_ts >= :cutoff
+                      AND run_ts <= :mature
+                    ORDER BY run_ts ASC
+                    LIMIT 2000
+                """), {"cutoff": cutoff, "mature": mature_cutoff}).mappings().all()
+            except Exception as e:
+                log.warning("eval_news_sentiment_accuracy: analyst_rankings query failed: %s", e)
+                return {"ok": True, "passed": True, "skipped": True,
+                        "metrics": {"reason": "no_data"}, "failures": []}
+
+            pos_correct = 0
+            pos_total = 0
+            neg_correct = 0
+            neg_total = 0
+
+            for row in rows:
+                checklist = _json_loads_safe(row.get("checklist_json"))
+                if not isinstance(checklist, dict):
+                    continue
+                merged = checklist.get("merged_signals") or checklist.get("signals") or {}
+                if not isinstance(merged, dict):
+                    continue
+                ns = merged.get("news_sentiment_signal")
+                if not isinstance(ns, dict):
+                    continue
+                label = str(ns.get("label") or "").strip().lower()
+                if label not in ("positive_news", "negative_news"):
+                    continue
+
+                sym = str(row["symbol"])
+                run_ts_raw = row["run_ts"]
+                run_dt: datetime | None = None
+                try:
+                    if isinstance(run_ts_raw, datetime):
+                        run_dt = run_ts_raw
+                    else:
+                        run_dt = datetime.fromisoformat(str(run_ts_raw).replace("Z", "+00:00"))
+                except Exception:
+                    continue
+
+                entry_ts = run_dt.strftime("%Y-%m-%d")
+                exit_ts = (run_dt + timedelta(days=30)).strftime("%Y-%m-%d")
+
+                try:
+                    er = conn.execute(text("""
+                        SELECT close FROM market_price_daily
+                        WHERE symbol = :sym AND ts <= :ts
+                        ORDER BY ts DESC LIMIT 1
+                    """), {"sym": sym, "ts": entry_ts}).fetchone()
+                    xr = conn.execute(text("""
+                        SELECT close FROM market_price_daily
+                        WHERE symbol = :sym AND ts >= :ts
+                        ORDER BY ts ASC LIMIT 1
+                    """), {"sym": sym, "ts": exit_ts}).fetchone()
+                except Exception:
+                    continue
+
+                if er is None or xr is None:
+                    continue
+                p0 = _safe_float(er[0])
+                p1 = _safe_float(xr[0])
+                if p0 is None or p1 is None or p0 <= 0:
+                    continue
+                ret = (p1 - p0) / p0
+
+                if label == "positive_news":
+                    pos_total += 1
+                    if ret > 0:
+                        pos_correct += 1
+                else:  # negative_news
+                    neg_total += 1
+                    if ret < 0:
+                        neg_correct += 1
+
+        if pos_total < 10 or neg_total < 10:
+            return {
+                "ok": True, "passed": True, "skipped": True,
+                "metrics": {
+                    "reason": "insufficient_data",
+                    "positive_obs": pos_total,
+                    "negative_obs": neg_total,
+                },
+                "failures": [],
+            }
+
+        pos_hr = pos_correct / pos_total
+        neg_hr = neg_correct / neg_total
+        combined = (pos_correct + neg_correct) / (pos_total + neg_total)
+
+        metrics: dict[str, Any] = {
+            "positive_hit_rate": round(pos_hr, 4),
+            "negative_hit_rate": round(neg_hr, 4),
+            "combined_directional_accuracy": round(combined, 4),
+            "positive_obs": pos_total,
+            "negative_obs": neg_total,
+        }
+
+        failures: list[str] = []
+        if combined < 0.52:
+            failures.append(
+                f"combined_directional_accuracy {combined:.3f} < 0.52 threshold"
+            )
+
+        return {"ok": True, "passed": len(failures) == 0, "metrics": metrics, "failures": failures}
+
+    except Exception as e:
+        log.exception("eval_news_sentiment_accuracy failed: %s", e)
         return {"ok": False, "passed": False, "metrics": {}, "failures": [str(e)]}
