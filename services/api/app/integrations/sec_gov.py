@@ -25,7 +25,9 @@ def _load_ticker_cik_map() -> dict[str, str]:
         return _TICKER_CIK_CACHE
 
     log.info("Loading SEC ticker → CIK mapping")
-    r = requests.get(TICKER_CIK_URL, headers=SEC_HEADERS, timeout=30)
+    # TICKER_CIK_URL is on www.sec.gov — use headers without data.sec.gov Host
+    www_headers = {k: v for k, v in SEC_HEADERS.items() if k != "Host"}
+    r = requests.get(TICKER_CIK_URL, headers=www_headers, timeout=30)
     r.raise_for_status()
 
     data = r.json()
