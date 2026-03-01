@@ -340,7 +340,7 @@ def eval_coverage_completeness() -> dict:
                     if r:
                         check_present["forensic"] += 1
                 except Exception:
-                    pass
+                    conn.rollback()
 
                 # forward_models
                 try:
@@ -352,7 +352,7 @@ def eval_coverage_completeness() -> dict:
                     if r:
                         check_present["forward_model"] += 1
                 except Exception:
-                    pass
+                    conn.rollback()
 
                 # thesis_versions (active)
                 try:
@@ -364,7 +364,7 @@ def eval_coverage_completeness() -> dict:
                     if r:
                         check_present["thesis"] += 1
                 except Exception:
-                    pass
+                    conn.rollback()
 
                 # comps_analysis
                 try:
@@ -376,7 +376,7 @@ def eval_coverage_completeness() -> dict:
                     if r:
                         check_present["comps"] += 1
                 except Exception:
-                    pass
+                    conn.rollback()
 
                 # company_knowledge
                 try:
@@ -388,7 +388,7 @@ def eval_coverage_completeness() -> dict:
                     if r:
                         check_present["knowledge"] += 1
                 except Exception:
-                    pass
+                    conn.rollback()
 
         n = len(symbols)
         per_check_rates = {
