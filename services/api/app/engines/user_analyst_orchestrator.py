@@ -1805,11 +1805,16 @@ def get_latest_user_recommendations(
         params["status"] = str(status)
 
     requested_run_id = str(run_id or "").strip()
-    latest_run_sql = "SELECT run_id FROM user_recommendations WHERE " + " AND ".join(where) + " ORDER BY created_at DESC LIMIT 1"
+    _where = " AND ".join(where)
+    # Prefer the latest analyst run (why_now IS NOT NULL) over short-book-only runs.
+    analyst_run_sql = f"SELECT run_id FROM user_recommendations WHERE {_where} AND why_now IS NOT NULL ORDER BY created_at DESC LIMIT 1"
+    fallback_run_sql = f"SELECT run_id FROM user_recommendations WHERE {_where} ORDER BY created_at DESC LIMIT 1"
     with get_engine().connect() as conn:
         resolved_run_id = requested_run_id
         if not resolved_run_id:
-            latest = conn.execute(text(latest_run_sql), params).mappings().first()
+            latest = conn.execute(text(analyst_run_sql), params).mappings().first()
+            if not latest:
+                latest = conn.execute(text(fallback_run_sql), params).mappings().first()
             if latest:
                 resolved_run_id = str(latest.get("run_id") or "")
         if not resolved_run_id:
