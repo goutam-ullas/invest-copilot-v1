@@ -6045,3 +6045,27 @@ async def get_company_knowledge(
     summary = get_knowledge_summary(symbol.upper())
     return {"symbol": symbol.upper(), "knowledge": rows, "summary": summary}
 
+
+# ---------------------------------------------------------------------------
+# User screener rankings (personalized symbol shortlist)
+# ---------------------------------------------------------------------------
+
+@router.get("/screener/my-rankings")
+async def get_my_screener_rankings(
+    region: str = "us",
+    top_n: int = 100,
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    from app.engines.user_rankings import get_user_ranked_list
+    rows = get_user_ranked_list(user_id, region, top_n=top_n)
+    return {"rankings": rows, "count": len(rows)}
+
+
+@router.post("/screener/my-rankings/refresh")
+async def refresh_my_screener_rankings(
+    region: str = "us",
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    from app.engines.user_rankings import compute_user_rankings
+    return compute_user_rankings(user_id, region)
+

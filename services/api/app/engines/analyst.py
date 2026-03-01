@@ -2973,9 +2973,16 @@ def _llm_analyze_symbol_openai(*, system: str, user: dict) -> dict[str, Any]:
     """OpenAI path — JSON mode response."""
     from openai import OpenAI
     client = OpenAI(api_key=settings.OPENAI_API_KEY)
+    # If ANALYST_MODEL is a Claude name (called as fallback when no Anthropic key),
+    # use the dedicated OpenAI fallback model instead of passing the Claude name to OpenAI.
+    _model = (
+        getattr(settings, "OPENAI_FALLBACK_MODEL", "gpt-5.2")
+        if ANALYST_MODEL.startswith("claude-")
+        else ANALYST_MODEL
+    )
     try:
         resp = client.chat.completions.create(
-            model=ANALYST_MODEL,
+            model=_model,
             messages=[
                 {"role": "system", "content": system},
                 {"role": "user", "content": json.dumps(user)},
