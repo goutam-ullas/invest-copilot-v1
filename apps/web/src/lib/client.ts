@@ -2,6 +2,7 @@
 import type {
   AdvisorResponse,
   ScreenerLatestResponse,
+  MyRankingsResponse,
   EngineRunResponse,
   PortfolioMetricsResponse,
   PortfolioPositionsResponse,
@@ -1155,4 +1156,15 @@ export async function earningsCalendar() {
 }
 export async function warningFlagStocks() {
   return fetchJson<{ ok: boolean; candidates: ShortCandidate[] }>(`/engines/analyst/short-ideas`);
+}
+export async function myScreenerRankings(region = "us", topN = 100) {
+  return fetchJson<MyRankingsResponse>(
+    `/engines/screener/my-rankings?region=${encodeURIComponent(region)}&top_n=${topN}`
+  );
+}
+export async function refreshMyScreenerRankings(region = "us") {
+  return fetchJson<{ ok: boolean; count?: number; methodology?: string }>(
+    `/engines/screener/my-rankings/refresh?region=${encodeURIComponent(region)}`,
+    { method: "POST" }
+  );
 }

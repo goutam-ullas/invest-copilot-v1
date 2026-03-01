@@ -760,3 +760,24 @@ export type ShortCandidate = {
   market_cap?: number|null; beneish_flag?: boolean|null; piotroski_f?: number|null;
 };
 export type MonitoringSummaryResponse = { ok: boolean; items: MonitoringItem[] };
+
+// User screener rankings (personalized symbol shortlist)
+export type UserScreenerRanking = {
+  symbol: string;
+  user_rank?: number | null;
+  global_rank?: number | null;
+  user_score?: number | null;
+  methodology?: string | null;
+  score_growth?: number | null;
+  score_value?: number | null;
+  score_quality?: number | null;
+  score_momentum?: number | null;
+  score_risk?: number | null;
+  w_growth?: number | null;
+  w_value?: number | null;
+  w_quality?: number | null;
+  w_mom?: number | null;
+  w_risk?: number | null;
+  run_ts?: string | null;
+};
+export type MyRankingsResponse = { rankings: UserScreenerRanking[]; count: number };
