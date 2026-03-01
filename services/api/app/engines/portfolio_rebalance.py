@@ -8,6 +8,7 @@ from sqlalchemy import text
 
 from ..db import get_engine
 from ..core.config import settings
+from ..migrations import has_table
 
 log = logging.getLogger(__name__)
 
@@ -36,6 +37,8 @@ def get_user_portfolio_symbols(user_id: str, region: str = "us") -> list[str]:
     uid = (user_id or "").strip()
     if not uid:
         return []
+    if not has_table("portfolio_positions"):
+        return []
     try:
         eng = get_engine()
         with eng.connect() as conn:
@@ -43,8 +46,8 @@ def get_user_portfolio_symbols(user_id: str, region: str = "us") -> list[str]:
                 text("""
                     SELECT DISTINCT symbol
                     FROM portfolio_positions
-                    WHERE (user_id = :uid OR user_id IS NULL)
-                      AND qty > 0
+                    WHERE (user_id = :uid OR user_id IS NULL OR user_id = 'default')
+                      AND COALESCE(qty, 0) > 0
                 """),
                 {"uid": uid},
             ).all()
@@ -72,6 +75,8 @@ def annotate_with_portfolio_weights(
     uid = (user_id or "").strip()
     if not uid or not recs:
         return
+    if not has_table("portfolio_positions"):
+        return
     try:
         eng = get_engine()
         with eng.connect() as conn:
@@ -79,8 +84,8 @@ def annotate_with_portfolio_weights(
                 text("""
                     SELECT symbol, mkt_value
                     FROM portfolio_positions
-                    WHERE (user_id = :uid OR user_id IS NULL)
-                      AND qty > 0
+                    WHERE (user_id = :uid OR user_id IS NULL OR user_id = 'default')
+                      AND COALESCE(qty, 0) > 0
                 """),
                 {"uid": uid},
             ).mappings().all()
@@ -122,19 +127,23 @@ def enrich_holdings(
     uid = (user_id or "").strip()
     if not uid:
         return []
+    if not has_table("portfolio_positions"):
+        return []
 
     try:
         eng = get_engine()
 
         # --- Load positions ---
+        # account_id filter is intentionally absent — we load all accounts for the user
+        # so the rebalance view is holistic across CSV imports, Plaid, and manual entries.
         with eng.connect() as conn:
             pos_rows = conn.execute(
                 text("""
                     SELECT symbol, qty, avg_cost, mkt_value, mkt_price, account_id
                     FROM portfolio_positions
-                    WHERE (user_id = :uid OR user_id IS NULL)
-                      AND qty > 0
-                    ORDER BY mkt_value DESC NULLS LAST
+                    WHERE (user_id = :uid OR user_id IS NULL OR user_id = 'default')
+                      AND COALESCE(qty, 0) > 0
+                    ORDER BY COALESCE(mkt_value, 0) DESC
                 """),
                 {"uid": uid},
             ).mappings().all()

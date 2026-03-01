@@ -1840,15 +1840,16 @@ function PageContent() {
     if (useCaseTab !== "myportfolio" || enrichedHoldings !== null) return;
     const region = workspaceRegion ?? "us";
     setMyPortfolioLoading(true);
-    Promise.all([
+    // Use allSettled so a failure in one call doesn't wipe the others
+    Promise.allSettled([
       portfolioEnrichedHoldings(undefined, region),
       portfolioRebalancePlan(undefined, region),
       portfolioHealthCheck(undefined, region),
     ]).then(([h, r, p]) => {
-      setEnrichedHoldings(h?.holdings ?? []);
-      setRebalancePlan(r ?? null);
-      setPortfolioHealthData(p ?? null);
-    }).catch(() => setEnrichedHoldings([])).finally(() => setMyPortfolioLoading(false));
+      setEnrichedHoldings(h.status === "fulfilled" ? (h.value?.holdings ?? []) : []);
+      setRebalancePlan(r.status === "fulfilled" ? (r.value ?? null) : null);
+      setPortfolioHealthData(p.status === "fulfilled" ? (p.value ?? null) : null);
+    }).finally(() => setMyPortfolioLoading(false));
   }, [useCaseTab, workspaceRegion]);
 
   const screenerRunTs = useMemo(() => {
