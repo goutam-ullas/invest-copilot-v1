@@ -190,7 +190,7 @@ def _compute_multiples(symbol: str, ltm: dict, price: float, conn) -> dict:
         row = conn.execute(text("""
             SELECT eps_est_mean, rev_est_mean FROM consensus_estimates
             WHERE symbol = :sym
-            ORDER BY run_ts DESC LIMIT 1
+            ORDER BY fetched_at DESC LIMIT 1
         """), {"sym": symbol}).fetchone()
         if row:
             m = row._mapping
@@ -201,7 +201,7 @@ def _compute_multiples(symbol: str, ltm: dict, price: float, conn) -> dict:
             if ev and ntm_rev and ntm_rev > 0:
                 ntm_ev_revenue = ev / ntm_rev
     except Exception:
-        pass  # consensus_estimates table may not exist yet
+        conn.rollback()  # reset aborted transaction before swallowing error
 
     return {
         "ev_revenue": ev_revenue,
