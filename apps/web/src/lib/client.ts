@@ -39,6 +39,9 @@ import type {
   MarketEvent,
   EarningsCalendarItem,
   ShortCandidate,
+  EnrichedHolding,
+  RebalancePlan,
+  PortfolioHealth,
 } from "@/lib/types";
 import { supabase } from "@/lib/supabase";
 
@@ -1166,5 +1169,20 @@ export async function refreshMyScreenerRankings(region = "us") {
   return fetchJson<{ ok: boolean; count?: number; methodology?: string }>(
     `/engines/screener/my-rankings/refresh?region=${encodeURIComponent(region)}`,
     { method: "POST" }
+  );
+}
+export async function portfolioEnrichedHoldings(accountId?: string, region = "us") {
+  return fetchJson<{ ok: boolean; holdings: EnrichedHolding[] }>(
+    `/portfolio/enriched-holdings?region=${encodeURIComponent(region)}${accountId ? `&account_id=${accountId}` : ""}`
+  );
+}
+export async function portfolioRebalancePlan(accountId?: string, region = "us") {
+  return fetchJson<RebalancePlan>(
+    `/portfolio/rebalance-plan?region=${encodeURIComponent(region)}${accountId ? `&account_id=${accountId}` : ""}`
+  );
+}
+export async function portfolioHealthCheck(accountId?: string, region = "us") {
+  return fetchJson<PortfolioHealth>(
+    `/portfolio/health?region=${encodeURIComponent(region)}${accountId ? `&account_id=${accountId}` : ""}`
   );
 }

@@ -130,6 +130,10 @@ class Settings:
     KNOWLEDGE_BASE_MAX_ENTRIES_PER_TYPE: int = int(os.getenv("KNOWLEDGE_BASE_MAX_ENTRIES_PER_TYPE", "5"))
     KNOWLEDGE_BASE_LLM_UPDATES: bool = os.getenv("KNOWLEDGE_BASE_LLM_UPDATES", "1").lower() in {"1", "true", "yes"}
 
+    # Portfolio intelligence (Phase 6D)
+    PORTFOLIO_AWARE_ANALYST_ENABLED: bool = os.getenv("PORTFOLIO_AWARE_ANALYST_ENABLED", "1").lower() in {"1", "true", "yes"}
+    REBALANCE_MIN_DELTA_PCT: float = float(os.getenv("REBALANCE_MIN_DELTA_PCT", "0.01"))
+
     # Event monitor (Phase 5B)
     EVENT_MONITOR_ENABLED: bool = os.getenv("EVENT_MONITOR_ENABLED", "0").lower() in {"1", "true", "yes"}
     EVENT_MONITOR_INTERVAL_MINUTES: int = int(os.getenv("EVENT_MONITOR_INTERVAL_MINUTES", "15"))

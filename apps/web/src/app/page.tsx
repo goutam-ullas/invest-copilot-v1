@@ -67,6 +67,9 @@ import {
   warningFlagStocks,
   myScreenerRankings,
   refreshMyScreenerRankings,
+  portfolioEnrichedHoldings,
+  portfolioRebalancePlan,
+  portfolioHealthCheck,
 } from "@/lib/client";
 import { supabase } from "@/lib/supabase";
 
@@ -104,6 +107,9 @@ import type {
   EarningsCalendarItem,
   ShortCandidate,
   UserScreenerRanking,
+  EnrichedHolding,
+  RebalancePlan,
+  PortfolioHealth,
 } from "@/lib/types";
 
 import {
@@ -695,7 +701,7 @@ function StatusRadio(props: { tone: "ready" | "missing" | "warning"; label: stri
   );
 }
 
-type UseCaseTab = "plan" | "ideas" | "monitoring" | "portfolio" | "watchlist";
+type UseCaseTab = "plan" | "ideas" | "myportfolio" | "monitoring" | "portfolio" | "watchlist";
 type CopilotMessage = {
   role: "user" | "assistant";
   text: string;
@@ -876,6 +882,10 @@ function PageContent() {
   const [myRankings, setMyRankings] = useState<UserScreenerRanking[] | null>(null);
   const [rankingsExpanded, setRankingsExpanded] = useState(false);
   const [rankingsRefreshing, setRankingsRefreshing] = useState(false);
+  const [enrichedHoldings, setEnrichedHoldings] = useState<EnrichedHolding[] | null>(null);
+  const [rebalancePlan, setRebalancePlan] = useState<RebalancePlan | null>(null);
+  const [portfolioHealthData, setPortfolioHealthData] = useState<PortfolioHealth | null>(null);
+  const [myPortfolioLoading, setMyPortfolioLoading] = useState(false);
   const [monitoringItems, setMonitoringItems] = useState<import("@/lib/types").MonitoringItem[]>([]);
   const [monitoringLoading, setMonitoringLoading] = useState(false);
 
@@ -1824,6 +1834,22 @@ function PageContent() {
       } catch { setMyRankings([]); }
     })();
   }, [rankingsExpanded, workspaceRegion]);
+
+  // Lazy-load My Portfolio data when that tab is first opened
+  useEffect(() => {
+    if (useCaseTab !== "myportfolio" || enrichedHoldings !== null) return;
+    const region = workspaceRegion ?? "us";
+    setMyPortfolioLoading(true);
+    Promise.all([
+      portfolioEnrichedHoldings(undefined, region),
+      portfolioRebalancePlan(undefined, region),
+      portfolioHealthCheck(undefined, region),
+    ]).then(([h, r, p]) => {
+      setEnrichedHoldings(h?.holdings ?? []);
+      setRebalancePlan(r ?? null);
+      setPortfolioHealthData(p ?? null);
+    }).catch(() => setEnrichedHoldings([])).finally(() => setMyPortfolioLoading(false));
+  }, [useCaseTab, workspaceRegion]);
 
   const screenerRunTs = useMemo(() => {
     if (meta?.run_ts) return meta.run_ts;
@@ -3127,6 +3153,12 @@ function PageContent() {
                 Ideas
               </button>
               <button
+                className={`useCaseTabButton ${useCaseTab === "myportfolio" ? "useCaseTabButtonActive" : ""}`}
+                onClick={() => switchTab("myportfolio")}
+              >
+                My Portfolio
+              </button>
+              <button
                 className={`useCaseTabButton ${useCaseTab === "monitoring" ? "useCaseTabButtonActive" : ""}`}
                 onClick={() => {
                   switchTab("monitoring");
@@ -3173,7 +3205,185 @@ function PageContent() {
             ) : null}
           </div>
 
-          {useCaseTab === "portfolio" ? (
+          {useCaseTab === "myportfolio" ? (
+            <div style={{ display: "flex", flexDirection: "column", gap: 16, paddingTop: 8 }}>
+              {/* ── Portfolio Health Strip ── */}
+              {portfolioHealthData && (
+                <section className="card" style={{ padding: "12px 16px" }}>
+                  <div className="row" style={{ gap: 16, flexWrap: "wrap", alignItems: "center" }}>
+                    <span style={{ fontSize: "0.72rem", letterSpacing: "0.12em", color: "var(--muted)", textTransform: "uppercase", marginRight: 4 }}>Portfolio Health</span>
+                    {portfolioHealthData.alignment_pct != null && (
+                      <span className="pillStatus">Alignment: {portfolioHealthData.alignment_pct}%</span>
+                    )}
+                    {portfolioHealthData.holdings_count != null && (
+                      <span className="pillStatus">Holdings: {portfolioHealthData.holdings_count}</span>
+                    )}
+                    {portfolioHealthData.uncovered_count != null && portfolioHealthData.uncovered_count > 0 && (
+                      <span className="pillStatus" style={{ color: "var(--muted)" }}>Uncovered: {portfolioHealthData.uncovered_count}</span>
+                    )}
+                    {portfolioHealthData.forensic_flags != null && portfolioHealthData.forensic_flags > 0 && (
+                      <span className="pillStatus" style={{ color: "#f59e0b" }}>⚠ Forensic flags: {portfolioHealthData.forensic_flags}</span>
+                    )}
+                    {portfolioHealthData.portfolio_value != null && portfolioHealthData.portfolio_value > 0 && (
+                      <span className="pillStatus" style={{ marginLeft: "auto" }}>
+                        Value: ${portfolioHealthData.portfolio_value.toLocaleString(undefined, { maximumFractionDigits: 0 })}
+                      </span>
+                    )}
+                    <button className="btn btnSecondary" style={{ fontSize: "0.75rem", padding: "4px 10px" }} onClick={() => {
+                      setEnrichedHoldings(null);
+                      setRebalancePlan(null);
+                      setPortfolioHealthData(null);
+                    }}>Refresh</button>
+                  </div>
+                </section>
+              )}
+
+              {myPortfolioLoading && (
+                <section className="card" style={{ padding: 24, textAlign: "center", color: "var(--muted)" }}>
+                  Loading portfolio intelligence…
+                </section>
+              )}
+
+              {!myPortfolioLoading && enrichedHoldings !== null && enrichedHoldings.length === 0 && (
+                <section className="card" style={{ padding: 24, textAlign: "center", color: "var(--muted)" }}>
+                  No holdings found. Import positions via CSV or connect a broker account in the Portfolio tab.
+                </section>
+              )}
+
+              {/* ── Trade Plan ── */}
+              {!myPortfolioLoading && rebalancePlan?.trades && rebalancePlan.trades.length > 0 && (
+                <section className="card">
+                  <h3 className="sectionTitleMain panelTitle" style={{ marginBottom: 12 }}>TRADE PLAN</h3>
+                  <div style={{ overflowX: "auto" }}>
+                    <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.82rem" }}>
+                      <thead>
+                        <tr style={{ color: "var(--muted)", textTransform: "uppercase", fontSize: "0.7rem", letterSpacing: "0.08em" }}>
+                          <th style={{ textAlign: "left", padding: "6px 8px", fontWeight: 600 }}>#</th>
+                          <th style={{ textAlign: "left", padding: "6px 8px", fontWeight: 600 }}>Action</th>
+                          <th style={{ textAlign: "left", padding: "6px 8px", fontWeight: 600 }}>Symbol</th>
+                          <th style={{ textAlign: "right", padding: "6px 8px", fontWeight: 600 }}>Current</th>
+                          <th style={{ textAlign: "right", padding: "6px 8px", fontWeight: 600 }}>Target</th>
+                          <th style={{ textAlign: "right", padding: "6px 8px", fontWeight: 600 }}>Delta</th>
+                          <th style={{ textAlign: "right", padding: "6px 8px", fontWeight: 600 }}>Est. $</th>
+                          <th style={{ textAlign: "left", padding: "6px 8px", fontWeight: 600 }}>Rationale</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {rebalancePlan.trades.slice(0, 20).map((t) => {
+                          const isSell = t.trade_action === "SELL";
+                          const isBuy = t.trade_action === "BUY";
+                          const actionColor = isSell ? "#ef4444" : isBuy ? "#22c55e" : "var(--muted)";
+                          return (
+                            <tr key={t.symbol} style={{ borderTop: "1px solid var(--border)" }}
+                              onClick={() => setStockPanelSymbol(t.symbol)}
+                              className="tableRow"
+                            >
+                              <td style={{ padding: "7px 8px", color: "var(--muted)" }}>{t.priority}</td>
+                              <td style={{ padding: "7px 8px", fontWeight: 700, color: actionColor }}>{t.trade_action}</td>
+                              <td style={{ padding: "7px 8px", fontWeight: 600 }}>
+                                {t.symbol}
+                                {t.forensic_flag && <span style={{ color: "#f59e0b", marginLeft: 4 }}>⚠</span>}
+                              </td>
+                              <td style={{ padding: "7px 8px", textAlign: "right" }}>
+                                {t.current_weight != null ? `${t.current_weight.toFixed(1)}%` : "—"}
+                              </td>
+                              <td style={{ padding: "7px 8px", textAlign: "right" }}>
+                                {t.target_weight != null ? `${t.target_weight.toFixed(1)}%` : "—"}
+                              </td>
+                              <td style={{ padding: "7px 8px", textAlign: "right", color: (t.delta_weight ?? 0) >= 0 ? "#22c55e" : "#ef4444" }}>
+                                {t.delta_weight != null ? `${t.delta_weight >= 0 ? "+" : ""}${t.delta_weight.toFixed(1)}%` : "—"}
+                              </td>
+                              <td style={{ padding: "7px 8px", textAlign: "right", color: "var(--muted)" }}>
+                                {t.est_dollars != null ? `${t.est_dollars >= 0 ? "+" : ""}$${Math.abs(t.est_dollars).toLocaleString(undefined, { maximumFractionDigits: 0 })}` : "—"}
+                              </td>
+                              <td style={{ padding: "7px 8px", color: "var(--muted)", maxWidth: 220, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                                {t.rationale || "—"}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </section>
+              )}
+
+              {/* ── Holdings with Analyst Overlay ── */}
+              {!myPortfolioLoading && enrichedHoldings && enrichedHoldings.length > 0 && (
+                <section className="card">
+                  <h3 className="sectionTitleMain panelTitle" style={{ marginBottom: 12 }}>HOLDINGS + ANALYST VIEW</h3>
+                  <div style={{ overflowX: "auto" }}>
+                    <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.82rem" }}>
+                      <thead>
+                        <tr style={{ color: "var(--muted)", textTransform: "uppercase", fontSize: "0.7rem", letterSpacing: "0.08em" }}>
+                          <th style={{ textAlign: "left", padding: "6px 8px", fontWeight: 600 }}>Symbol</th>
+                          <th style={{ textAlign: "right", padding: "6px 8px", fontWeight: 600 }}>Qty</th>
+                          <th style={{ textAlign: "right", padding: "6px 8px", fontWeight: 600 }}>Avg Cost</th>
+                          <th style={{ textAlign: "right", padding: "6px 8px", fontWeight: 600 }}>Price</th>
+                          <th style={{ textAlign: "right", padding: "6px 8px", fontWeight: 600 }}>Value</th>
+                          <th style={{ textAlign: "right", padding: "6px 8px", fontWeight: 600 }}>Current %</th>
+                          <th style={{ textAlign: "right", padding: "6px 8px", fontWeight: 600 }}>Target %</th>
+                          <th style={{ textAlign: "right", padding: "6px 8px", fontWeight: 600 }}>Delta</th>
+                          <th style={{ textAlign: "center", padding: "6px 8px", fontWeight: 600 }}>Action</th>
+                          <th style={{ textAlign: "center", padding: "6px 8px", fontWeight: 600 }}>Conv</th>
+                          <th style={{ textAlign: "center", padding: "6px 8px", fontWeight: 600 }}>⚠</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {enrichedHoldings.map((h) => {
+                          const action = (h.analyst_action || "").toUpperCase();
+                          const actionColor = action === "SELL" ? "#ef4444" : action === "BUY" ? "#22c55e" : action === "HOLD" ? "#60a5fa" : "var(--muted)";
+                          const deltaColor = (h.delta_weight ?? 0) >= 0 ? "#22c55e" : "#ef4444";
+                          return (
+                            <tr key={h.symbol} style={{ borderTop: "1px solid var(--border)", cursor: "pointer" }}
+                              onClick={() => setStockPanelSymbol(h.symbol)}
+                              className="tableRow"
+                            >
+                              <td style={{ padding: "7px 8px", fontWeight: 600 }}>{h.symbol}</td>
+                              <td style={{ padding: "7px 8px", textAlign: "right", color: "var(--muted)" }}>
+                                {h.qty != null ? h.qty.toLocaleString(undefined, { maximumFractionDigits: 2 }) : "—"}
+                              </td>
+                              <td style={{ padding: "7px 8px", textAlign: "right", color: "var(--muted)" }}>
+                                {h.avg_cost != null ? `$${h.avg_cost.toFixed(2)}` : "—"}
+                              </td>
+                              <td style={{ padding: "7px 8px", textAlign: "right", color: "var(--muted)" }}>
+                                {h.mkt_price != null ? `$${h.mkt_price.toFixed(2)}` : "—"}
+                              </td>
+                              <td style={{ padding: "7px 8px", textAlign: "right" }}>
+                                {h.mkt_value != null ? `$${h.mkt_value.toLocaleString(undefined, { maximumFractionDigits: 0 })}` : "—"}
+                              </td>
+                              <td style={{ padding: "7px 8px", textAlign: "right" }}>
+                                {h.current_weight != null ? `${h.current_weight.toFixed(1)}%` : "—"}
+                              </td>
+                              <td style={{ padding: "7px 8px", textAlign: "right" }}>
+                                {h.analyst_target_weight != null ? `${h.analyst_target_weight.toFixed(1)}%` : "—"}
+                              </td>
+                              <td style={{ padding: "7px 8px", textAlign: "right", color: deltaColor }}>
+                                {h.delta_weight != null ? `${h.delta_weight >= 0 ? "+" : ""}${h.delta_weight.toFixed(1)}%` : "—"}
+                              </td>
+                              <td style={{ padding: "7px 8px", textAlign: "center" }}>
+                                {h.covered ? (
+                                  <span style={{ fontWeight: 700, color: actionColor, fontSize: "0.75rem" }}>{action || "—"}</span>
+                                ) : (
+                                  <span style={{ color: "var(--muted)", fontSize: "0.72rem", border: "1px solid var(--border)", borderRadius: 4, padding: "2px 6px" }}>Review</span>
+                                )}
+                              </td>
+                              <td style={{ padding: "7px 8px", textAlign: "center", color: "var(--muted)" }}>
+                                {h.analyst_confidence != null ? `${Math.round(h.analyst_confidence)}%` : "—"}
+                              </td>
+                              <td style={{ padding: "7px 8px", textAlign: "center" }}>
+                                {h.forensic_flag ? <span style={{ color: "#f59e0b" }}>⚠</span> : null}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </section>
+              )}
+            </div>
+          ) : useCaseTab === "portfolio" ? (
             <>
               {/* ── Hero: portfolio value + controls ── */}
               <section className="card">
