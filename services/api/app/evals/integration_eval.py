@@ -669,6 +669,7 @@ def eval_data_freshness() -> dict:
                                 f"market_price_daily stale/missing (latest={latest_ts})"
                             )
                     except Exception as e:
+                        conn.rollback()
                         log.debug("eval_data_freshness: mpd check failed for %s: %s", sym, e)
                         sym_failures.append(f"market_price_daily check error: {e}")
 
@@ -687,6 +688,7 @@ def eval_data_freshness() -> dict:
                             f"consensus_estimates stale/missing (latest={latest_ce})"
                         )
                 except Exception as e:
+                    conn.rollback()
                     log.debug("eval_data_freshness: consensus check failed for %s: %s", sym, e)
                     sym_failures.append(f"consensus_estimates check error: {e}")
 
@@ -705,6 +707,7 @@ def eval_data_freshness() -> dict:
                             f"forensic_signals stale/missing (latest={latest_fs})"
                         )
                 except Exception as e:
+                    conn.rollback()
                     log.debug("eval_data_freshness: forensic check failed for %s: %s", sym, e)
                     sym_failures.append(f"forensic_signals check error: {e}")
 
@@ -723,6 +726,7 @@ def eval_data_freshness() -> dict:
                             f"insider_signals stale/missing (latest={latest_is})"
                         )
                 except Exception as e:
+                    conn.rollback()
                     log.debug("eval_data_freshness: insider check failed for %s: %s", sym, e)
                     sym_failures.append(f"insider_signals check error: {e}")
 
