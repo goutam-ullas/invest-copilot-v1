@@ -65,6 +65,8 @@ import {
   recentMarketEvents,
   earningsCalendar,
   warningFlagStocks,
+  myScreenerRankings,
+  refreshMyScreenerRankings,
 } from "@/lib/client";
 import { supabase } from "@/lib/supabase";
 
@@ -101,6 +103,7 @@ import type {
   MarketEvent,
   EarningsCalendarItem,
   ShortCandidate,
+  UserScreenerRanking,
 } from "@/lib/types";
 
 import {
@@ -870,6 +873,9 @@ function PageContent() {
   // Warning flags state
   const [warningStocks, setWarningStocks] = useState<ShortCandidate[]|null>(null);
   const [warningExpanded, setWarningExpanded] = useState(false);
+  const [myRankings, setMyRankings] = useState<UserScreenerRanking[] | null>(null);
+  const [rankingsExpanded, setRankingsExpanded] = useState(false);
+  const [rankingsRefreshing, setRankingsRefreshing] = useState(false);
   const [monitoringItems, setMonitoringItems] = useState<import("@/lib/types").MonitoringItem[]>([]);
   const [monitoringLoading, setMonitoringLoading] = useState(false);
 
@@ -1802,6 +1808,14 @@ function PageContent() {
     if (!warningExpanded || warningStocks !== null) return;
     warningFlagStocks().then((r) => setWarningStocks(r?.candidates ?? [])).catch(() => {});
   }, [warningExpanded]);
+
+  // Lazy-load user screener rankings on expand
+  useEffect(() => {
+    if (!rankingsExpanded || myRankings !== null) return;
+    myScreenerRankings(workspaceRegion ?? "us", 100)
+      .then((r) => setMyRankings(r?.rankings ?? []))
+      .catch(() => setMyRankings([]));
+  }, [rankingsExpanded, workspaceRegion]);
 
   const screenerRunTs = useMemo(() => {
     if (meta?.run_ts) return meta.run_ts;
@@ -4006,6 +4020,116 @@ function PageContent() {
                   </div>
                 </section>
               ) : null}
+
+              {/* ── My Screener Universe ── */}
+              <section className="card" style={{ marginTop:16 }}>
+                <div className="rowBetween" style={{ marginBottom: rankingsExpanded ? 12 : 0, cursor:"pointer" }}
+                     onClick={() => setRankingsExpanded(v => !v)}>
+                  <div style={{ display:"flex", alignItems:"center", gap:10 }}>
+                    <h3 className="sectionTitleMain panelTitle">MY SCREENER UNIVERSE {rankingsExpanded ? "▲" : "▼"}</h3>
+                    {myRankings && myRankings.length > 0 && myRankings[0].methodology && (
+                      <span style={{
+                        fontSize:11, fontWeight:600, textTransform:"uppercase", letterSpacing:"0.04em",
+                        padding:"2px 8px", borderRadius:4,
+                        background: myRankings[0].methodology === "growth" ? "rgba(76,175,125,0.15)"
+                          : myRankings[0].methodology === "defensive" ? "rgba(90,140,210,0.15)"
+                          : myRankings[0].methodology === "momentum" ? "rgba(232,184,75,0.15)"
+                          : myRankings[0].methodology === "quality" ? "rgba(160,100,220,0.15)"
+                          : myRankings[0].methodology === "value" ? "rgba(232,140,75,0.15)"
+                          : "rgba(120,140,160,0.15)",
+                        color: myRankings[0].methodology === "growth" ? "#4caf7d"
+                          : myRankings[0].methodology === "defensive" ? "#5a8cd2"
+                          : myRankings[0].methodology === "momentum" ? "#e8b84b"
+                          : myRankings[0].methodology === "quality" ? "#a064dc"
+                          : myRankings[0].methodology === "value" ? "#e88c4b"
+                          : "#78909c",
+                      }}>
+                        {myRankings[0].methodology}
+                      </span>
+                    )}
+                  </div>
+                  <button
+                    className="btn"
+                    style={{ fontSize:11, padding:"3px 10px" }}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setRankingsRefreshing(true);
+                      refreshMyScreenerRankings(workspaceRegion ?? "us")
+                        .then(() => myScreenerRankings(workspaceRegion ?? "us", 100))
+                        .then((r) => setMyRankings(r?.rankings ?? []))
+                        .catch(() => {})
+                        .finally(() => setRankingsRefreshing(false));
+                    }}
+                    disabled={rankingsRefreshing}
+                  >
+                    {rankingsRefreshing ? "Refreshing…" : "Refresh"}
+                  </button>
+                </div>
+                {rankingsExpanded && (
+                  <>
+                    <p style={{ fontSize:12, color:"#6b7280", marginBottom:14, lineHeight:1.5 }}>
+                      Stocks ranked by your investment style. The analyst runs on this personalized shortlist
+                      rather than the generic global top-50.
+                    </p>
+                    {myRankings === null ? (
+                      <div style={{ fontSize:12, color:"#4b5563" }}>Loading…</div>
+                    ) : myRankings.length === 0 ? (
+                      <div style={{ fontSize:12, color:"#4b5563" }}>
+                        No personalized rankings yet — the screener needs to run first (daily at 01:00 UTC).
+                        Click <strong>Refresh</strong> to compute them now.
+                      </div>
+                    ) : (
+                      <table style={{ width:"100%", borderCollapse:"collapse", fontSize:12 }}>
+                        <thead>
+                          <tr style={{ color:"#6b7280" }}>
+                            <th style={{ textAlign:"left", paddingBottom:8, fontWeight:400, width:36 }}>#</th>
+                            <th style={{ textAlign:"left", paddingBottom:8, fontWeight:400 }}>Symbol</th>
+                            <th style={{ textAlign:"right", paddingBottom:8, fontWeight:400 }}>Score</th>
+                            <th style={{ textAlign:"right", paddingBottom:8, fontWeight:400 }}>Growth</th>
+                            <th style={{ textAlign:"right", paddingBottom:8, fontWeight:400 }}>Value</th>
+                            <th style={{ textAlign:"right", paddingBottom:8, fontWeight:400 }}>Quality</th>
+                            <th style={{ textAlign:"right", paddingBottom:8, fontWeight:400 }}>Mom</th>
+                            <th style={{ textAlign:"right", paddingBottom:8, fontWeight:400 }}>Risk↓</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {myRankings.slice(0, 50).map((r, i) => {
+                            const fmt = (v: number | null | undefined) =>
+                              v != null ? (v > 0 ? `+${v.toFixed(2)}` : v.toFixed(2)) : "—";
+                            return (
+                              <tr key={r.symbol} style={{ borderTop:"1px solid #1e2533", cursor:"pointer" }}
+                                  onClick={() => (openStockPanel as any)(r.symbol)}>
+                                <td style={{ padding:"7px 0", color:"#4b5563", fontVariantNumeric:"tabular-nums" }}>
+                                  {r.user_rank ?? i + 1}
+                                </td>
+                                <td style={{ padding:"7px 0", fontWeight:700, color:"#c8d8e8" }}>{r.symbol}</td>
+                                <td style={{ padding:"7px 0", textAlign:"right", fontVariantNumeric:"tabular-nums", color:"#7a9ab5" }}>
+                                  {r.user_score != null ? r.user_score.toFixed(3) : "—"}
+                                </td>
+                                <td style={{ padding:"7px 0", textAlign:"right", color: (r.score_growth ?? 0) > 0 ? "#4caf7d" : "#e05c4b" }}>
+                                  {fmt(r.score_growth)}
+                                </td>
+                                <td style={{ padding:"7px 0", textAlign:"right", color: (r.score_value ?? 0) > 0 ? "#4caf7d" : "#e05c4b" }}>
+                                  {fmt(r.score_value)}
+                                </td>
+                                <td style={{ padding:"7px 0", textAlign:"right", color: (r.score_quality ?? 0) > 0 ? "#4caf7d" : "#e05c4b" }}>
+                                  {fmt(r.score_quality)}
+                                </td>
+                                <td style={{ padding:"7px 0", textAlign:"right", color: (r.score_momentum ?? 0) > 0 ? "#4caf7d" : "#e05c4b" }}>
+                                  {fmt(r.score_momentum)}
+                                </td>
+                                <td style={{ padding:"7px 0", textAlign:"right", color: (r.score_risk ?? 0) > 1 ? "#e05c4b" : "#7a9ab5" }}>
+                                  {r.score_risk != null ? r.score_risk.toFixed(2) : "—"}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    )}
+                  </>
+                )}
+              </section>
 
               {/* ── Stocks with Warning Signs ── */}
               <section className="card" style={{ marginTop:16 }}>
