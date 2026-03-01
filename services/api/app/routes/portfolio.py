@@ -609,3 +609,40 @@ def get_factor_exposure(
 def sync_ibkr(req: SyncReq, _user_id: str = Depends(get_authenticated_user_id)):
     from ..integrations.ibkr.sync import sync_ibkr_positions
     return sync_ibkr_positions(account_id=req.account_id)
+
+
+# ---------------------------------------------------------------------------
+# Portfolio intelligence (Phase 6D)
+# ---------------------------------------------------------------------------
+
+@router.get("/enriched-holdings", dependencies=[Depends(require_api_key)])
+def portfolio_enriched_holdings(
+    account_id: str | None = None,
+    region: str = "us",
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    """Holdings enriched with analyst views, forensic signals, and thesis."""
+    from ..engines.portfolio_rebalance import enrich_holdings
+    return {"ok": True, "holdings": enrich_holdings(user_id, region, account_id)}
+
+
+@router.get("/rebalance-plan", dependencies=[Depends(require_api_key)])
+def portfolio_rebalance_plan(
+    account_id: str | None = None,
+    region: str = "us",
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    """Prioritized trade plan: for each holding, compute delta vs analyst target weight."""
+    from ..engines.portfolio_rebalance import compute_rebalance_plan
+    return compute_rebalance_plan(user_id, region, account_id)
+
+
+@router.get("/health", dependencies=[Depends(require_api_key)])
+def portfolio_health(
+    account_id: str | None = None,
+    region: str = "us",
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    """Lightweight portfolio alignment summary."""
+    from ..engines.portfolio_rebalance import compute_portfolio_alignment
+    return compute_portfolio_alignment(user_id, region, account_id)

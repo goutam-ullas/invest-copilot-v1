@@ -1167,6 +1167,15 @@ def run_user_analyst(
         from app.engines.user_rankings import get_user_analysis_symbols as _get_user_syms
         from app.core.config import settings as _cfg
         _user_syms = _get_user_syms(uid, region=reg, top_n=_cfg.USER_RANKINGS_TOP_N)
+        # Portfolio-aware: ensure held symbols are always analyzed
+        if _cfg.PORTFOLIO_AWARE_ANALYST_ENABLED:
+            try:
+                from .portfolio_rebalance import get_user_portfolio_symbols as _get_port_syms
+                _port_syms = _get_port_syms(uid, region=reg)
+                if _port_syms:
+                    _user_syms = list(dict.fromkeys(_port_syms + (_user_syms or [])))
+            except Exception as _pex:
+                log.debug("portfolio symbol merge failed: %s", _pex)
         packets = list_latest_shared_packets(
             region=reg,
             limit=packet_limit,
@@ -1427,6 +1436,14 @@ def run_user_analyst(
                         log.warning("size_position failed for %s: %s", _sym, _e)
         except Exception as _e:
             log.warning("risk_budget phase skipped: %s", _e)
+
+    # Portfolio-aware: annotate recommendations with current portfolio weights
+    if os.getenv("PORTFOLIO_AWARE_ANALYST_ENABLED", "1").lower() in ("1", "true", "yes"):
+        try:
+            from .portfolio_rebalance import annotate_with_portfolio_weights
+            annotate_with_portfolio_weights(scored, uid, reg)
+        except Exception as _pex:
+            log.debug("portfolio annotation failed: %s", _pex)
 
     with get_engine().begin() as conn:
         conn.execute(

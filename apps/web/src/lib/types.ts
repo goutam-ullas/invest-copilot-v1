@@ -781,3 +781,54 @@ export type UserScreenerRanking = {
   run_ts?: string | null;
 };
 export type MyRankingsResponse = { rankings: UserScreenerRanking[]; count: number };
+
+
+// Portfolio intelligence types (Phase 6D)
+export type EnrichedHolding = {
+  symbol: string;
+  qty?: number | null;
+  avg_cost?: number | null;
+  mkt_price?: number | null;
+  mkt_value?: number | null;
+  current_weight?: number | null;
+  analyst_action?: string | null;
+  analyst_confidence?: number | null;
+  analyst_target_weight?: number | null;
+  delta_weight?: number | null;
+  forensic_flag?: boolean;
+  forensic_detail?: string | null;
+  thesis?: string | null;
+  why_now?: string | null;
+  covered?: boolean;
+};
+export type RebalanceTrade = {
+  symbol: string;
+  trade_action: string;
+  analyst_action?: string | null;
+  current_weight?: number | null;
+  target_weight?: number | null;
+  delta_weight?: number | null;
+  est_dollars?: number | null;
+  rationale?: string | null;
+  priority?: number;
+  forensic_flag?: boolean;
+};
+export type RebalancePlan = {
+  ok?: boolean;
+  portfolio_value?: number | null;
+  alignment_pct?: number | null;
+  coverage_pct?: number | null;
+  trades?: RebalanceTrade[];
+  forensic_flags?: { symbol: string; detail: string }[];
+  top_priority_count?: number;
+};
+export type PortfolioHealth = {
+  ok?: boolean;
+  alignment_pct?: number | null;
+  aligned_count?: number;
+  misaligned_count?: number;
+  uncovered_count?: number;
+  forensic_flags?: number;
+  portfolio_value?: number | null;
+  holdings_count?: number;
+};
