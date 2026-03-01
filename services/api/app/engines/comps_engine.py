@@ -226,7 +226,7 @@ def build_peer_group(symbol: str, conn, max_peers: int = COMPS_MAX_PEERS) -> lis
     row = conn.execute(text("""
         SELECT sector, market_cap FROM screen_results
         WHERE symbol = :sym
-        ORDER BY rank ASC LIMIT 1
+        ORDER BY score_total DESC NULLS LAST LIMIT 1
     """), {"sym": symbol}).fetchone()
     if not row:
         return []
@@ -246,7 +246,7 @@ def build_peer_group(symbol: str, conn, max_peers: int = COMPS_MAX_PEERS) -> lis
             WHERE sector = :sector
               AND symbol != :sym
               AND market_cap BETWEEN :low AND :high
-            ORDER BY rank ASC
+            ORDER BY score_total DESC NULLS LAST
             LIMIT :limit
         """), {"sector": sector, "sym": symbol, "low": low, "high": high, "limit": max_peers * 3}).fetchall()
     else:
@@ -254,7 +254,7 @@ def build_peer_group(symbol: str, conn, max_peers: int = COMPS_MAX_PEERS) -> lis
             SELECT DISTINCT symbol FROM screen_results
             WHERE sector = :sector
               AND symbol != :sym
-            ORDER BY rank ASC
+            ORDER BY score_total DESC NULLS LAST
             LIMIT :limit
         """), {"sector": sector, "sym": symbol, "limit": max_peers * 3}).fetchall()
 
