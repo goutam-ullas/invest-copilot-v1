@@ -460,7 +460,7 @@ def run_comps_engine(symbols: list[str], region: str = "us") -> dict:
                         "ebitda_margin": _safe_float(m.get("ebitda_margin")),
                     }
             except Exception:
-                pass
+                conn.rollback()  # reset aborted transaction so subsequent queries can run
 
             for symbol in symbols:
                 try:
