@@ -615,6 +615,58 @@ def sync_ibkr(req: SyncReq, _user_id: str = Depends(get_authenticated_user_id)):
 # Portfolio intelligence (Phase 6D)
 # ---------------------------------------------------------------------------
 
+@router.get("/debug-holdings", dependencies=[Depends(require_api_key)])
+def debug_holdings(user_id: str = Depends(get_authenticated_user_id)):
+    """Diagnostic endpoint: show what portfolio_positions rows exist for auth user."""
+    uid = user_id or "default"
+    engine = get_engine()
+    try:
+        with engine.connect() as conn:
+            # Total rows in table
+            total = conn.execute(text("SELECT COUNT(*) FROM portfolio_positions")).scalar()
+            # Rows matching this exact user_id
+            exact = conn.execute(
+                text("SELECT COUNT(*) FROM portfolio_positions WHERE user_id = :uid"),
+                {"uid": uid},
+            ).scalar()
+            # Rows with NULL or default
+            null_default = conn.execute(
+                text("SELECT COUNT(*) FROM portfolio_positions WHERE user_id IS NULL OR user_id = 'default'")
+            ).scalar()
+            # Distinct user_ids (first 10)
+            uid_rows = conn.execute(
+                text("SELECT DISTINCT user_id FROM portfolio_positions LIMIT 10")
+            ).all()
+            sample_uids = [str(r[0]) for r in uid_rows]
+            # Rows matching broad filter
+            broad = conn.execute(
+                text("SELECT COUNT(*) FROM portfolio_positions WHERE user_id = :uid OR user_id IS NULL OR user_id = 'default'"),
+                {"uid": uid},
+            ).scalar()
+            # Check qty filter impact
+            with_qty = conn.execute(
+                text("SELECT COUNT(*) FROM portfolio_positions WHERE (user_id = :uid OR user_id IS NULL OR user_id = 'default') AND COALESCE(qty, 0) > 0"),
+                {"uid": uid},
+            ).scalar()
+            # Accounts for this user
+            accts = conn.execute(
+                text("SELECT DISTINCT account_id FROM portfolio_positions WHERE user_id = :uid OR user_id IS NULL OR user_id = 'default'"),
+                {"uid": uid},
+            ).all()
+        return {
+            "auth_user_id": uid,
+            "table_total_rows": total,
+            "rows_exact_user_id": exact,
+            "rows_null_or_default_user_id": null_default,
+            "rows_broad_filter": broad,
+            "rows_broad_with_qty_gt_0": with_qty,
+            "distinct_user_ids_in_table": sample_uids,
+            "accounts_for_user": [r[0] for r in accts],
+        }
+    except Exception as e:
+        return {"error": str(e), "auth_user_id": uid}
+
+
 @router.get("/enriched-holdings", dependencies=[Depends(require_api_key)])
 def portfolio_enriched_holdings(
     account_id: str | None = None,

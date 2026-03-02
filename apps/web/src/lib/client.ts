@@ -1186,3 +1186,6 @@ export async function portfolioHealthCheck(accountId?: string, region = "us") {
     `/portfolio/health?region=${encodeURIComponent(region)}${accountId ? `&account_id=${accountId}` : ""}`
   );
 }
+export async function portfolioDebugHoldings() {
+  return fetchJson<Record<string, unknown>>("/portfolio/debug-holdings");
+}

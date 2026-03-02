@@ -70,6 +70,7 @@ import {
   portfolioEnrichedHoldings,
   portfolioRebalancePlan,
   portfolioHealthCheck,
+  portfolioDebugHoldings,
 } from "@/lib/client";
 import { supabase } from "@/lib/supabase";
 
@@ -886,6 +887,7 @@ function PageContent() {
   const [rebalancePlan, setRebalancePlan] = useState<RebalancePlan | null>(null);
   const [portfolioHealthData, setPortfolioHealthData] = useState<PortfolioHealth | null>(null);
   const [myPortfolioLoading, setMyPortfolioLoading] = useState(false);
+  const [portfolioDebugInfo, setPortfolioDebugInfo] = useState<Record<string, unknown> | null>(null);
   const [monitoringItems, setMonitoringItems] = useState<import("@/lib/types").MonitoringItem[]>([]);
   const [monitoringLoading, setMonitoringLoading] = useState(false);
 
@@ -3247,7 +3249,19 @@ function PageContent() {
 
               {!myPortfolioLoading && enrichedHoldings !== null && enrichedHoldings.length === 0 && (
                 <section className="card" style={{ padding: 24, textAlign: "center", color: "var(--muted)" }}>
-                  No holdings found. Import positions via CSV or connect a broker account in the Portfolio tab.
+                  <p style={{ marginBottom: 12 }}>No holdings found. Import positions via CSV or connect a broker account in the Portfolio tab.</p>
+                  <button
+                    className="btn"
+                    style={{ fontSize: "0.75rem", padding: "4px 10px" }}
+                    onClick={() => portfolioDebugHoldings().then(d => setPortfolioDebugInfo(d ?? null))}
+                  >
+                    Diagnose
+                  </button>
+                  {portfolioDebugInfo && (
+                    <pre style={{ marginTop: 12, textAlign: "left", fontSize: "0.72rem", background: "var(--surface)", padding: 12, borderRadius: 6, overflowX: "auto" }}>
+                      {JSON.stringify(portfolioDebugInfo, null, 2)}
+                    </pre>
+                  )}
                 </section>
               )}
 
