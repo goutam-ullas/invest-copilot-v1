@@ -8,7 +8,6 @@ from sqlalchemy import text
 
 from ..db import get_engine
 from ..core.config import settings
-from ..migrations import has_table
 
 log = logging.getLogger(__name__)
 
@@ -36,8 +35,6 @@ def get_user_portfolio_symbols(user_id: str, region: str = "us") -> list[str]:
     """
     uid = (user_id or "").strip()
     if not uid:
-        return []
-    if not has_table("portfolio_positions"):
         return []
     try:
         eng = get_engine()
@@ -74,8 +71,6 @@ def annotate_with_portfolio_weights(
     """
     uid = (user_id or "").strip()
     if not uid or not recs:
-        return
-    if not has_table("portfolio_positions"):
         return
     try:
         eng = get_engine()
@@ -126,8 +121,6 @@ def enrich_holdings(
     """
     uid = (user_id or "").strip()
     if not uid:
-        return []
-    if not has_table("portfolio_positions"):
         return []
 
     try:
