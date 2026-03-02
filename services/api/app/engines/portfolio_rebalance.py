@@ -47,7 +47,7 @@ def get_user_portfolio_symbols(user_id: str, region: str = "us") -> list[str]:
                     SELECT DISTINCT symbol
                     FROM portfolio_positions
                     WHERE (user_id = :uid OR user_id IS NULL OR user_id = 'default')
-                      AND COALESCE(qty, 0) > 0
+                      AND COALESCE(qty, 0) <> 0
                 """),
                 {"uid": uid},
             ).all()
@@ -85,7 +85,7 @@ def annotate_with_portfolio_weights(
                     SELECT symbol, mkt_value
                     FROM portfolio_positions
                     WHERE (user_id = :uid OR user_id IS NULL OR user_id = 'default')
-                      AND COALESCE(qty, 0) > 0
+                      AND COALESCE(qty, 0) <> 0
                 """),
                 {"uid": uid},
             ).mappings().all()
@@ -142,7 +142,7 @@ def enrich_holdings(
                     SELECT symbol, qty, avg_cost, mkt_value, mkt_price, account_id
                     FROM portfolio_positions
                     WHERE (user_id = :uid OR user_id IS NULL OR user_id = 'default')
-                      AND COALESCE(qty, 0) > 0
+                      AND COALESCE(qty, 0) <> 0
                     ORDER BY COALESCE(mkt_value, 0) DESC
                 """),
                 {"uid": uid},
