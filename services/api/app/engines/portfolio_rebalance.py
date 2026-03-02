@@ -222,6 +222,49 @@ def enrich_holdings(
             except Exception as e:
                 log.debug("Batch thesis load failed: %s", e)
 
+        # --- Auto-promote significant uncovered positions to 'watching' ---
+        auto_promote_threshold = settings.REBALANCE_AUTO_PROMOTE_PCT * 100.0  # pct
+        to_promote = [
+            str(pos.get("symbol") or "").upper().strip()
+            for pos in positions
+            if (
+                str(pos.get("symbol") or "").upper().strip()
+                and str(pos.get("symbol") or "").upper().strip() not in rec_map
+                and pos.get("current_weight", 0.0) >= auto_promote_threshold
+            )
+        ]
+        if to_promote:
+            try:
+                # Batch check which symbols are already in coverage_universe
+                ph_p = ", ".join(f":p{i}" for i in range(len(to_promote)))
+                pp = {f"p{i}": s for i, s in enumerate(to_promote)}
+                pp["uid"] = uid
+                pp["region"] = region
+                with eng.connect() as conn:
+                    covered_syms = {
+                        str(r[0]).upper()
+                        for r in conn.execute(
+                            text(f"""
+                                SELECT symbol FROM coverage_universe
+                                WHERE user_id = :uid AND region = :region
+                                  AND symbol IN ({ph_p})
+                                  AND removed_at IS NULL
+                            """),
+                            pp,
+                        ).all()
+                    }
+                from .coverage_manager import add_to_coverage
+                for sym_p in to_promote:
+                    if sym_p not in covered_syms:
+                        add_to_coverage(
+                            uid, sym_p, region, tier="watching",
+                            added_by="portfolio_auto",
+                            notes="Auto-promoted: significant uncovered holding",
+                        )
+                        log.warning("enrich_holdings: auto-promoted %s to watching (weight >= %.1f%%)", sym_p, auto_promote_threshold)
+            except Exception as e:
+                log.debug("Auto-promote failed: %s", e)
+
         # --- Enrich each position ---
         results: list[dict] = []
         for pos in positions:
@@ -266,6 +309,7 @@ def enrich_holdings(
                 "avg_cost": _safe_float(pos.get("avg_cost")),
                 "mkt_price": _safe_float(pos.get("mkt_price")),
                 "mkt_value": _safe_float(pos.get("mkt_value")),
+                "account_id": str(pos.get("account_id") or "") or None,
                 "current_weight": current_weight,
                 "analyst_action": rec.get("action") if rec else None,
                 "analyst_confidence": _safe_float(rec.get("confidence"), 0.0) if rec else None,

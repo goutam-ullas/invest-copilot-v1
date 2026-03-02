@@ -790,6 +790,7 @@ export type EnrichedHolding = {
   avg_cost?: number | null;
   mkt_price?: number | null;
   mkt_value?: number | null;
+  account_id?: string | null;
   current_weight?: number | null;
   analyst_action?: string | null;
   analyst_confidence?: number | null;
