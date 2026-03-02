@@ -1173,12 +1173,16 @@ export async function refreshMyScreenerRankings(region = "us") {
 }
 export async function portfolioEnrichedHoldings(accountId?: string, region = "us") {
   return fetchJson<{ ok: boolean; holdings: EnrichedHolding[] }>(
-    `/portfolio/enriched-holdings?region=${encodeURIComponent(region)}${accountId ? `&account_id=${accountId}` : ""}`
+    `/portfolio/enriched-holdings?region=${encodeURIComponent(region)}${accountId ? `&account_id=${accountId}` : ""}`,
+    undefined,
+    { timeoutMs: 90_000 },
   );
 }
 export async function portfolioRebalancePlan(accountId?: string, region = "us") {
   return fetchJson<RebalancePlan>(
-    `/portfolio/rebalance-plan?region=${encodeURIComponent(region)}${accountId ? `&account_id=${accountId}` : ""}`
+    `/portfolio/rebalance-plan?region=${encodeURIComponent(region)}${accountId ? `&account_id=${accountId}` : ""}`,
+    undefined,
+    { timeoutMs: 90_000 },
   );
 }
 export async function portfolioHealthCheck(accountId?: string, region = "us") {

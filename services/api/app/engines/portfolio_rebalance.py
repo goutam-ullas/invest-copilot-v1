@@ -1,6 +1,7 @@
 # app/engines/portfolio_rebalance.py
 from __future__ import annotations
 
+import json
 import logging
 from typing import Any
 
@@ -170,6 +171,57 @@ def enrich_holdings(
         except Exception as e:
             log.debug("Failed to load recommendations for enrichment: %s", e)
 
+        # --- Batch load forensic signals (1 query for all symbols) ---
+        forensic_map: dict[str, dict] = {}
+        syms = [str(pos.get("symbol") or "").upper().strip() for pos in positions]
+        syms = [s for s in syms if s]
+        if syms:
+            try:
+                ph = ", ".join(f":s{i}" for i in range(len(syms)))
+                fp = {f"s{i}": s for i, s in enumerate(syms)}
+                with eng.connect() as conn:
+                    frows = conn.execute(
+                        text(f"""
+                            SELECT symbol, beneish_flag, piotroski_f, interpretation
+                            FROM forensic_signals
+                            WHERE symbol IN ({ph})
+                            ORDER BY symbol, run_ts DESC NULLS LAST
+                        """),
+                        fp,
+                    ).mappings().all()
+                for r in frows:
+                    s = str(r["symbol"] or "").upper()
+                    if s and s not in forensic_map:
+                        forensic_map[s] = dict(r)
+            except Exception as e:
+                log.debug("Batch forensic load failed: %s", e)
+
+        # --- Batch load thesis (1 query for all symbols) ---
+        thesis_map: dict[str, dict] = {}
+        if syms:
+            try:
+                ph = ", ".join(f":s{i}" for i in range(len(syms)))
+                tp = {f"s{i}": s for i, s in enumerate(syms)}
+                tp["uid"] = uid
+                with eng.connect() as conn:
+                    trows = conn.execute(
+                        text(f"""
+                            SELECT symbol, thesis_json
+                            FROM thesis_versions
+                            WHERE symbol IN ({ph})
+                              AND user_id = :uid
+                              AND status = 'active'
+                            ORDER BY symbol, version_number DESC
+                        """),
+                        tp,
+                    ).mappings().all()
+                for r in trows:
+                    s = str(r["symbol"] or "").upper()
+                    if s and s not in thesis_map:
+                        thesis_map[s] = dict(r)
+            except Exception as e:
+                log.debug("Batch thesis load failed: %s", e)
+
         # --- Enrich each position ---
         results: list[dict] = []
         for pos in positions:
@@ -182,39 +234,30 @@ def enrich_holdings(
             current_weight = pos["current_weight"]
             delta_weight = round(target_weight - current_weight, 4) if rec else None
 
-            # Forensic signals
+            # Forensic signals (from batch-loaded map)
             forensic_flag = False
             forensic_detail: str | None = None
-            try:
-                from .forensic_signals import fetch_forensic_signals
-                fs = fetch_forensic_signals(sym)
-                if fs:
-                    forensic_flag = bool(fs.get("beneish_flag") or (
-                        isinstance(fs.get("piotroski_f"), (int, float)) and
-                        _safe_float(fs.get("piotroski_f")) <= 2
-                    ))
-                    forensic_detail = fs.get("interpretation") or None
-            except Exception as e:
-                log.debug("forensic fetch failed for %s: %s", sym, e)
+            fs = forensic_map.get(sym)
+            if fs:
+                forensic_flag = bool(fs.get("beneish_flag") or (
+                    isinstance(fs.get("piotroski_f"), (int, float)) and
+                    _safe_float(fs.get("piotroski_f")) <= 2
+                ))
+                forensic_detail = fs.get("interpretation") or None
 
-            # Thesis
+            # Thesis (from batch-loaded map)
             thesis_text: str | None = None
             why_now_text: str | None = None
-            try:
-                from .thesis_manager import fetch_thesis
-                th = fetch_thesis(sym, uid)
-                if th:
-                    tj = th.get("thesis_json") or {}
-                    if isinstance(tj, str):
-                        import json
-                        try:
-                            tj = json.loads(tj)
-                        except Exception:
-                            tj = {}
-                    thesis_text = (tj.get("thesis") or tj.get("summary") or "")[:200] or None
-                    why_now_text = (tj.get("why_now") or "")[:200] or None
-            except Exception as e:
-                log.debug("thesis fetch failed for %s: %s", sym, e)
+            th = thesis_map.get(sym)
+            if th:
+                tj = th.get("thesis_json") or {}
+                if isinstance(tj, str):
+                    try:
+                        tj = json.loads(tj)
+                    except Exception:
+                        tj = {}
+                thesis_text = (tj.get("thesis") or tj.get("summary") or "")[:200] or None
+                why_now_text = (tj.get("why_now") or "")[:200] or None
 
             covered = bool(rec)
             results.append({
