@@ -618,7 +618,7 @@ def sync_ibkr(req: SyncReq, _user_id: str = Depends(get_authenticated_user_id)):
 @router.get("/debug-holdings", dependencies=[Depends(require_api_key)])
 def debug_holdings(user_id: str = Depends(get_authenticated_user_id)):
     """Diagnostic endpoint: show what portfolio_positions rows exist for auth user."""
-    uid = user_id or "default"
+    uid = user_id or ""
     engine = get_engine()
     try:
         with engine.connect() as conn:
@@ -629,37 +629,37 @@ def debug_holdings(user_id: str = Depends(get_authenticated_user_id)):
                 text("SELECT COUNT(*) FROM portfolio_positions WHERE user_id = :uid"),
                 {"uid": uid},
             ).scalar()
-            # Rows with NULL or default
-            null_default = conn.execute(
-                text("SELECT COUNT(*) FROM portfolio_positions WHERE user_id IS NULL OR user_id = 'default'")
+            # Rows with NULL user_id
+            null_rows = conn.execute(
+                text("SELECT COUNT(*) FROM portfolio_positions WHERE user_id IS NULL")
             ).scalar()
-            # Distinct user_ids (first 10)
+            # Distinct user_ids (first 10, cast to text for display)
             uid_rows = conn.execute(
-                text("SELECT DISTINCT user_id FROM portfolio_positions LIMIT 10")
+                text("SELECT DISTINCT CAST(user_id AS TEXT) FROM portfolio_positions LIMIT 10")
             ).all()
             sample_uids = [str(r[0]) for r in uid_rows]
-            # Rows matching broad filter
-            broad = conn.execute(
-                text("SELECT COUNT(*) FROM portfolio_positions WHERE user_id = :uid OR user_id IS NULL OR user_id = 'default'"),
+            # Rows matching (user_id = :uid OR user_id IS NULL)
+            matched = conn.execute(
+                text("SELECT COUNT(*) FROM portfolio_positions WHERE (user_id = :uid OR user_id IS NULL)"),
                 {"uid": uid},
             ).scalar()
-            # Check qty filter impact
+            # After qty filter
             with_qty = conn.execute(
-                text("SELECT COUNT(*) FROM portfolio_positions WHERE (user_id = :uid OR user_id IS NULL OR user_id = 'default') AND COALESCE(qty, 0) > 0"),
+                text("SELECT COUNT(*) FROM portfolio_positions WHERE (user_id = :uid OR user_id IS NULL) AND COALESCE(qty, 0) <> 0"),
                 {"uid": uid},
             ).scalar()
             # Accounts for this user
             accts = conn.execute(
-                text("SELECT DISTINCT account_id FROM portfolio_positions WHERE user_id = :uid OR user_id IS NULL OR user_id = 'default'"),
+                text("SELECT DISTINCT CAST(account_id AS TEXT) FROM portfolio_positions WHERE user_id = :uid OR user_id IS NULL"),
                 {"uid": uid},
             ).all()
         return {
             "auth_user_id": uid,
             "table_total_rows": total,
             "rows_exact_user_id": exact,
-            "rows_null_or_default_user_id": null_default,
-            "rows_broad_filter": broad,
-            "rows_broad_with_qty_gt_0": with_qty,
+            "rows_null_user_id": null_rows,
+            "rows_matched_filter": matched,
+            "rows_matched_with_qty": with_qty,
             "distinct_user_ids_in_table": sample_uids,
             "accounts_for_user": [r[0] for r in accts],
         }
