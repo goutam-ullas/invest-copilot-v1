@@ -122,7 +122,9 @@ def enrich_holdings(
     Returns list of enriched holding dicts. Never raises; returns [] on error.
     """
     uid = (user_id or "").strip()
+    log.warning("enrich_holdings: called with uid=%r", uid)
     if not uid:
+        log.warning("enrich_holdings: uid is empty, returning []")
         return []
 
     try:
@@ -145,7 +147,9 @@ def enrich_holdings(
                 ).mappings().all()
             ]
 
+        log.warning("enrich_holdings: uid=%r found %d positions", uid, len(positions))
         if not positions:
+            log.warning("enrich_holdings: no positions found for uid=%r, returning []", uid)
             return []
         total_value = sum(_safe_float(r["mkt_value"]) for r in positions)
 
