@@ -888,6 +888,7 @@ function PageContent() {
   const [portfolioHealthData, setPortfolioHealthData] = useState<PortfolioHealth | null>(null);
   const [myPortfolioLoading, setMyPortfolioLoading] = useState(false);
   const [portfolioDebugInfo, setPortfolioDebugInfo] = useState<Record<string, unknown> | null>(null);
+  const [myPortfolioAccountFilter, setMyPortfolioAccountFilter] = useState<string | null>(null);
   const [monitoringItems, setMonitoringItems] = useState<import("@/lib/types").MonitoringItem[]>([]);
   const [monitoringLoading, setMonitoringLoading] = useState(false);
 
@@ -3211,35 +3212,60 @@ function PageContent() {
           {useCaseTab === "myportfolio" ? (
             <div style={{ display: "flex", flexDirection: "column", gap: 16, paddingTop: 8 }}>
               {/* ── Portfolio Health Strip ── */}
-              {portfolioHealthData && (
-                <section className="card" style={{ padding: "12px 16px" }}>
-                  <div className="row" style={{ gap: 16, flexWrap: "wrap", alignItems: "center" }}>
-                    <span style={{ fontSize: "0.72rem", letterSpacing: "0.12em", color: "var(--muted)", textTransform: "uppercase", marginRight: 4 }}>Portfolio Health</span>
-                    {portfolioHealthData.alignment_pct != null && (
-                      <span className="pillStatus">Alignment: {portfolioHealthData.alignment_pct}%</span>
-                    )}
-                    {portfolioHealthData.holdings_count != null && (
-                      <span className="pillStatus">Holdings: {portfolioHealthData.holdings_count}</span>
-                    )}
-                    {portfolioHealthData.uncovered_count != null && portfolioHealthData.uncovered_count > 0 && (
-                      <span className="pillStatus" style={{ color: "var(--muted)" }}>Uncovered: {portfolioHealthData.uncovered_count}</span>
-                    )}
-                    {portfolioHealthData.forensic_flags != null && portfolioHealthData.forensic_flags > 0 && (
-                      <span className="pillStatus" style={{ color: "#f59e0b" }}>⚠ Forensic flags: {portfolioHealthData.forensic_flags}</span>
-                    )}
-                    {portfolioHealthData.portfolio_value != null && portfolioHealthData.portfolio_value > 0 && (
-                      <span className="pillStatus" style={{ marginLeft: "auto" }}>
-                        Value: ${portfolioHealthData.portfolio_value.toLocaleString(undefined, { maximumFractionDigits: 0 })}
-                      </span>
-                    )}
-                    <button className="btn btnSecondary" style={{ fontSize: "0.75rem", padding: "4px 10px" }} onClick={() => {
-                      setEnrichedHoldings(null);
-                      setRebalancePlan(null);
-                      setPortfolioHealthData(null);
-                    }}>Refresh</button>
-                  </div>
-                </section>
-              )}
+              {portfolioHealthData && (() => {
+                // Derive distinct accounts from enriched holdings (client-side)
+                const acctSet = new Set<string>();
+                (enrichedHoldings ?? []).forEach(h => { if (h.account_id) acctSet.add(h.account_id); });
+                const accts = [...acctSet].sort();
+                return (
+                  <section className="card" style={{ padding: "12px 16px" }}>
+                    <div className="row" style={{ gap: 16, flexWrap: "wrap", alignItems: "center" }}>
+                      <span style={{ fontSize: "0.72rem", letterSpacing: "0.12em", color: "var(--muted)", textTransform: "uppercase", marginRight: 4 }}>Portfolio Health</span>
+                      {portfolioHealthData.alignment_pct != null && (
+                        <span className="pillStatus">Alignment: {portfolioHealthData.alignment_pct}%</span>
+                      )}
+                      {portfolioHealthData.holdings_count != null && (
+                        <span className="pillStatus">Holdings: {portfolioHealthData.holdings_count}</span>
+                      )}
+                      {portfolioHealthData.uncovered_count != null && portfolioHealthData.uncovered_count > 0 && (
+                        <span className="pillStatus" style={{ color: "var(--muted)" }}>Uncovered: {portfolioHealthData.uncovered_count}</span>
+                      )}
+                      {portfolioHealthData.forensic_flags != null && portfolioHealthData.forensic_flags > 0 && (
+                        <span className="pillStatus" style={{ color: "#f59e0b" }}>⚠ Forensic flags: {portfolioHealthData.forensic_flags}</span>
+                      )}
+                      {portfolioHealthData.portfolio_value != null && portfolioHealthData.portfolio_value > 0 && (
+                        <span className="pillStatus" style={{ marginLeft: "auto" }}>
+                          Value: ${portfolioHealthData.portfolio_value.toLocaleString(undefined, { maximumFractionDigits: 0 })}
+                        </span>
+                      )}
+                      {/* Account filter pills — only shown when multiple accounts exist */}
+                      {accts.length > 1 && (
+                        <div className="row" style={{ gap: 6, marginLeft: 8 }}>
+                          <button
+                            className={`btn ${myPortfolioAccountFilter === null ? "" : "btnSecondary"}`}
+                            style={{ fontSize: "0.72rem", padding: "2px 8px" }}
+                            onClick={() => setMyPortfolioAccountFilter(null)}
+                          >All</button>
+                          {accts.map(a => (
+                            <button
+                              key={a}
+                              className={`btn ${myPortfolioAccountFilter === a ? "" : "btnSecondary"}`}
+                              style={{ fontSize: "0.72rem", padding: "2px 8px" }}
+                              onClick={() => setMyPortfolioAccountFilter(a)}
+                            >{a.replace(/^PLAID_/, "Plaid·")}</button>
+                          ))}
+                        </div>
+                      )}
+                      <button className="btn btnSecondary" style={{ fontSize: "0.75rem", padding: "4px 10px" }} onClick={() => {
+                        setEnrichedHoldings(null);
+                        setRebalancePlan(null);
+                        setPortfolioHealthData(null);
+                        setMyPortfolioAccountFilter(null);
+                      }}>Refresh</button>
+                    </div>
+                  </section>
+                );
+              })()}
 
               {myPortfolioLoading && (
                 <section className="card" style={{ padding: 24, textAlign: "center", color: "var(--muted)" }}>
@@ -3333,9 +3359,21 @@ function PageContent() {
               )}
 
               {/* ── Holdings with Analyst Overlay ── */}
-              {!myPortfolioLoading && enrichedHoldings && enrichedHoldings.length > 0 && (
+              {!myPortfolioLoading && enrichedHoldings && enrichedHoldings.length > 0 && (() => {
+                const visibleHoldings = myPortfolioAccountFilter
+                  ? enrichedHoldings.filter(h => h.account_id === myPortfolioAccountFilter)
+                  : enrichedHoldings;
+                if (visibleHoldings.length === 0) return null;
+                return (
                 <section className="card">
-                  <h3 className="sectionTitleMain panelTitle" style={{ marginBottom: 12 }}>HOLDINGS + ANALYST VIEW</h3>
+                  <h3 className="sectionTitleMain panelTitle" style={{ marginBottom: 12 }}>
+                    HOLDINGS + ANALYST VIEW
+                    {myPortfolioAccountFilter && (
+                      <span style={{ fontSize: "0.72rem", fontWeight: 400, color: "var(--muted)", marginLeft: 8 }}>
+                        {myPortfolioAccountFilter.replace(/^PLAID_/, "Plaid·")}
+                      </span>
+                    )}
+                  </h3>
                   <div style={{ overflowX: "auto" }}>
                     <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.82rem" }}>
                       <thead>
@@ -3354,7 +3392,7 @@ function PageContent() {
                         </tr>
                       </thead>
                       <tbody>
-                        {enrichedHoldings.map((h) => {
+                        {visibleHoldings.map((h) => {
                           const action = (h.analyst_action || "").toUpperCase();
                           const actionColor = action === "SELL" ? "#ef4444" : action === "BUY" ? "#22c55e" : action === "HOLD" ? "#60a5fa" : "var(--muted)";
                           const deltaColor = (h.delta_weight ?? 0) >= 0 ? "#22c55e" : "#ef4444";
@@ -3405,7 +3443,8 @@ function PageContent() {
                     </table>
                   </div>
                 </section>
-              )}
+                );
+              })()}
             </div>
           ) : useCaseTab === "portfolio" ? (
             <>

@@ -133,6 +133,7 @@ class Settings:
     # Portfolio intelligence (Phase 6D)
     PORTFOLIO_AWARE_ANALYST_ENABLED: bool = os.getenv("PORTFOLIO_AWARE_ANALYST_ENABLED", "1").lower() in {"1", "true", "yes"}
     REBALANCE_MIN_DELTA_PCT: float = float(os.getenv("REBALANCE_MIN_DELTA_PCT", "0.01"))
+    REBALANCE_AUTO_PROMOTE_PCT: float = float(os.getenv("REBALANCE_AUTO_PROMOTE_PCT", "0.02"))
 
     # Event monitor (Phase 5B)
     EVENT_MONITOR_ENABLED: bool = os.getenv("EVENT_MONITOR_ENABLED", "0").lower() in {"1", "true", "yes"}
