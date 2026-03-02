@@ -75,15 +75,17 @@ def annotate_with_portfolio_weights(
     try:
         eng = get_engine()
         with eng.connect() as conn:
-            pos_rows = conn.execute(
-                text("""
-                    SELECT symbol, mkt_value
-                    FROM portfolio_positions
-                    WHERE (user_id = :uid OR user_id IS NULL)
-                      AND COALESCE(qty, 0) <> 0
-                """),
-                {"uid": uid},
-            ).mappings().all()
+            pos_rows = [
+                dict(r) for r in conn.execute(
+                    text("""
+                        SELECT symbol, mkt_value
+                        FROM portfolio_positions
+                        WHERE (user_id = :uid OR user_id IS NULL)
+                          AND COALESCE(qty, 0) <> 0
+                    """),
+                    {"uid": uid},
+                ).mappings().all()
+            ]
 
         total_mkt_value = sum(_safe_float(r["mkt_value"]) for r in pos_rows)
         pos_map: dict[str, float] = {}
@@ -130,21 +132,21 @@ def enrich_holdings(
         # account_id filter is intentionally absent — we load all accounts for the user
         # so the rebalance view is holistic across CSV imports, Plaid, and manual entries.
         with eng.connect() as conn:
-            pos_rows = conn.execute(
-                text("""
-                    SELECT symbol, qty, avg_cost, mkt_value, mkt_price, account_id
-                    FROM portfolio_positions
-                    WHERE (user_id = :uid OR user_id IS NULL)
-                      AND COALESCE(qty, 0) <> 0
-                    ORDER BY COALESCE(mkt_value, 0) DESC
-                """),
-                {"uid": uid},
-            ).mappings().all()
+            positions = [
+                dict(r) for r in conn.execute(
+                    text("""
+                        SELECT symbol, qty, avg_cost, mkt_value, mkt_price, account_id
+                        FROM portfolio_positions
+                        WHERE (user_id = :uid OR user_id IS NULL)
+                          AND COALESCE(qty, 0) <> 0
+                        ORDER BY COALESCE(mkt_value, 0) DESC
+                    """),
+                    {"uid": uid},
+                ).mappings().all()
+            ]
 
-        if not pos_rows:
+        if not positions:
             return []
-
-        positions = [dict(r) for r in pos_rows]
         total_value = sum(_safe_float(r["mkt_value"]) for r in positions)
 
         # Compute current weight
