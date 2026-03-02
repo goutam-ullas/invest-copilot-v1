@@ -1852,7 +1852,7 @@ function PageContent() {
       setRebalancePlan(r.status === "fulfilled" ? (r.value ?? null) : null);
       setPortfolioHealthData(p.status === "fulfilled" ? (p.value ?? null) : null);
     }).finally(() => setMyPortfolioLoading(false));
-  }, [useCaseTab, workspaceRegion]);
+  }, [useCaseTab, workspaceRegion, enrichedHoldings]);
 
   const screenerRunTs = useMemo(() => {
     if (meta?.run_ts) return meta.run_ts;
