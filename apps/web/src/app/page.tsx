@@ -3250,13 +3250,22 @@ function PageContent() {
               {!myPortfolioLoading && enrichedHoldings !== null && enrichedHoldings.length === 0 && (
                 <section className="card" style={{ padding: 24, textAlign: "center", color: "var(--muted)" }}>
                   <p style={{ marginBottom: 12 }}>No holdings found. Import positions via CSV or connect a broker account in the Portfolio tab.</p>
-                  <button
-                    className="btn"
-                    style={{ fontSize: "0.75rem", padding: "4px 10px" }}
-                    onClick={() => portfolioDebugHoldings().then(d => setPortfolioDebugInfo(d ?? null))}
-                  >
-                    Diagnose
-                  </button>
+                  <div style={{ display: "flex", gap: 8, justifyContent: "center" }}>
+                    <button
+                      className="btn"
+                      style={{ fontSize: "0.75rem", padding: "4px 10px" }}
+                      onClick={() => { setEnrichedHoldings(null); setRebalancePlan(null); setPortfolioHealthData(null); }}
+                    >
+                      Retry
+                    </button>
+                    <button
+                      className="btn"
+                      style={{ fontSize: "0.75rem", padding: "4px 10px" }}
+                      onClick={() => portfolioDebugHoldings().then(d => setPortfolioDebugInfo(d ?? null))}
+                    >
+                      Diagnose
+                    </button>
+                  </div>
                   {portfolioDebugInfo && (
                     <pre style={{ marginTop: 12, textAlign: "left", fontSize: "0.72rem", background: "var(--surface)", padding: 12, borderRadius: 6, overflowX: "auto" }}>
                       {JSON.stringify(portfolioDebugInfo, null, 2)}
