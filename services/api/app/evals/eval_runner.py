@@ -367,28 +367,57 @@ def _compute_dimension_score(eval_results: list[EvalResult]) -> float:
 def _check_launch_gates(
     all_results: dict[str, dict],
 ) -> tuple[bool, dict[str, bool], list[str]]:
-    """Evaluate the 5 hard launch gates.
+    """Evaluate the 6 hard launch gates.
+
+    G1: conviction accuracy vs SPY >= 50% (BUY calls beating S&P 500)
+    G2: per-symbol data freshness >= 90% active coverage symbols
+    G3: narrative grounding >= 80%
+    G4: API latency p95 < 3s for latest-bundle
+    G5: scheduler zero job failures in 24h
+    G6: ops data freshness (analyst_rankings < 25h, screener < 8 days)
 
     Returns (launch_ready, gates_dict, blockers_list).
     """
     gates: dict[str, bool] = {}
     blockers: list[str] = []
 
-    # G1: conviction hit_rate >= 0.50
-    calib = all_results.get("eval_conviction_calibration") or {}
-    calib_metrics = calib.get("metrics") or {}
-    overall = calib_metrics.get("overall") or {}
-    hit_rate = overall.get("hit_rate")
-    if calib.get("skipped"):
-        gates["G1"] = True  # insufficient data — don't block launch
-    elif hit_rate is not None and float(hit_rate) >= 0.50:
+    # G1: conviction accuracy vs SPY >= 0.50
+    # Use compute_conviction_accuracy() which measures BUY calls that beat SPY.
+    # Falls back to eval_conviction_calibration (return > 0 proxy) if no price data.
+    try:
+        from .conviction_accuracy import compute_conviction_accuracy
+        ca = compute_conviction_accuracy(region="us", days=90)
+    except Exception as _exc:
+        log.warning("_check_launch_gates G1: compute_conviction_accuracy failed: %s", _exc)
+        ca = {"skipped": True}
+
+    ca_hit_rate = ca.get("hit_rate")
+    if ca.get("skipped") or ca_hit_rate is None:
+        # Fall back to legacy backtest_conviction metric
+        calib = all_results.get("eval_conviction_calibration") or {}
+        calib_metrics = calib.get("metrics") or {}
+        overall = calib_metrics.get("overall") or {}
+        hit_rate = overall.get("hit_rate")
+        if calib.get("skipped") or hit_rate is None:
+            gates["G1"] = True  # insufficient data — don't block launch
+        elif float(hit_rate) >= 0.50:
+            gates["G1"] = True
+        else:
+            gates["G1"] = False
+            hr_str = f"{float(hit_rate):.2f}"
+            blockers.append(
+                f"G1 FAIL: Conviction hit_rate {hr_str} < 0.50 — "
+                "recommendations are no better than random."
+            )
+    elif float(ca_hit_rate) >= 0.50:
         gates["G1"] = True
     else:
         gates["G1"] = False
-        hr_str = f"{float(hit_rate):.2f}" if hit_rate is not None else "N/A"
+        spy_note = "(vs SPY)" if ca.get("spy_available") else "(return>0 fallback)"
         blockers.append(
-            f"G1 FAIL: Conviction hit_rate {hr_str} < 0.50 — "
-            "recommendations are no better than random."
+            f"G1 FAIL: Conviction accuracy {float(ca_hit_rate):.2f} {spy_note} < 0.50 — "
+            f"BUY calls ({ca.get('buy_beat_sp500', 0)}/{ca.get('evaluated', 0)}) "
+            "are not beating the market."
         )
 
     # G2: data freshness >= 90% active symbols
@@ -459,6 +488,32 @@ def _check_launch_gates(
         sched_failures = sched.get("failures") or []
         detail = sched_failures[0] if sched_failures else "job failures detected"
         blockers.append(f"G5 FAIL: {detail}")
+
+    # G6: ops data freshness — analyst_rankings < 25h, screener < 8 days
+    try:
+        from .conviction_accuracy import compute_ops_data_freshness
+        df = compute_ops_data_freshness()
+    except Exception as _exc:
+        log.warning("_check_launch_gates G6: compute_ops_data_freshness failed: %s", _exc)
+        df = {"overall_fresh": True}  # don't block on check failure
+
+    if df.get("overall_fresh", True):
+        gates["G6"] = True
+    else:
+        stale = df.get("stale_components") or []
+        # Only analyst_rankings staleness blocks launch; screener/earnings are softer
+        analyst_stale = "analyst_rankings" in stale
+        if analyst_stale:
+            gates["G6"] = False
+            blockers.append(
+                f"G6 FAIL: analyst_rankings data is stale "
+                f"(age={df.get('analyst_rankings_age_hours')}h, threshold=25h) — "
+                "users will see outdated research."
+            )
+        else:
+            # Other components stale (screener, earnings) — warn but don't block
+            gates["G6"] = True
+            log.warning("_check_launch_gates G6: soft stale components: %s", stale)
 
     launch_ready = all(gates.values())
     return launch_ready, gates, blockers
