@@ -15,6 +15,7 @@ from .routes.advisor import router as advisor_router
 from .routes.portfolio import router as portfolio_router
 from .routes.auth import router as auth_router
 from .routes.brokers import router as brokers_router
+from .routes.billing import router as billing_router
 from .migrations import run_migrations
 from .workers.durable_jobs import reconcile_orphaned_running_jobs
 from .workers.runner import start_embedded_worker_if_enabled, stop_embedded_worker
@@ -52,6 +53,7 @@ app.include_router(advisor_router)
 app.include_router(portfolio_router)
 app.include_router(auth_router)
 app.include_router(brokers_router)
+app.include_router(billing_router)
 
 
 @app.on_event("startup")

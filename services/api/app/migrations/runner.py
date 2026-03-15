@@ -209,6 +209,21 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260228_0038",
         module="app.migrations.versions.v20260301_0039_user_screener_rankings",
     ),
+    Migration(
+        revision="20260315_0040",
+        down_revision="20260301_0039",
+        module="app.migrations.versions.v20260315_0040_user_subscriptions",
+    ),
+    Migration(
+        revision="20260315_0041",
+        down_revision="20260315_0040",
+        module="app.migrations.versions.v20260315_0041_signal_weight_overrides",
+    ),
+    Migration(
+        revision="20260315_0042",
+        down_revision="20260315_0041",
+        module="app.migrations.versions.v20260315_0042_advisor_insights",
+    ),
 ]
 
 

@@ -1,0 +1,343 @@
+"""
+Proactive advisor insights engine (Sprint 2 — B13).
+
+Generates 2-3 daily push insights per user, triggered by:
+- Earnings in ≤3 days for held positions
+- Thesis version update for a held position
+- Forensic flag raised on a held position
+- Conviction change > 10 points since last run
+
+Insights are stored in user_advisor_insights and served via GET /advisor/insights.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import os
+from datetime import datetime, timezone
+
+from sqlalchemy import text
+
+from ..db import get_engine
+
+log = logging.getLogger(__name__)
+
+ADVISOR_PROACTIVE_INSIGHTS_ENABLED = os.getenv("ADVISOR_PROACTIVE_INSIGHTS_ENABLED", "1").lower() in (
+    "1",
+    "true",
+    "yes",
+)
+
+
+def generate_proactive_insights(user_id: str) -> dict:
+    """
+    Generate up to 3 proactive insights for a user and persist them.
+
+    Returns {"ok": bool, "count": int}.  Never raises.
+    """
+    if not ADVISOR_PROACTIVE_INSIGHTS_ENABLED:
+        return {"ok": True, "skipped": True, "reason": "feature_disabled"}
+
+    try:
+        eng = get_engine()
+        insights = _build_insights(eng, user_id)
+        if insights:
+            _persist_insights(eng, user_id, insights)
+        return {"ok": True, "count": len(insights)}
+    except Exception as exc:
+        log.exception("generate_proactive_insights failed for %s: %s", user_id, exc)
+        return {"ok": False, "error": str(exc)}
+
+
+def fetch_todays_insights(user_id: str) -> list[dict]:
+    """
+    Return today's non-dismissed insights for a user.  Never raises.
+    """
+    try:
+        eng = get_engine()
+        today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        is_sqlite = eng.dialect.name == "sqlite"
+        dismissed_expr = "dismissed = 0" if is_sqlite else "dismissed = false"
+        with eng.connect() as conn:
+            rows = conn.execute(
+                text(
+                    f"""
+                    SELECT id, type, symbol, headline, detail, action, urgency,
+                           data_json, created_at
+                    FROM user_advisor_insights
+                    WHERE user_id = :user_id
+                      AND insight_date = :today
+                      AND {dismissed_expr}
+                    ORDER BY id ASC
+                    LIMIT 5
+                    """
+                ),
+                {"user_id": user_id, "today": today},
+            ).all()
+        out = []
+        for r in rows:
+            d = dict(r._mapping)
+            if d.get("data_json"):
+                try:
+                    d["data_json"] = json.loads(d["data_json"])
+                except Exception:
+                    pass
+            out.append(d)
+        return out
+    except Exception as exc:
+        log.warning("fetch_todays_insights failed for %s: %s", user_id, exc)
+        return []
+
+
+# ---------------------------------------------------------------------------
+# Internal helpers
+# ---------------------------------------------------------------------------
+
+def _build_insights(eng, user_id: str) -> list[dict]:
+    """Build up to 3 insights from live data."""
+    insights: list[dict] = []
+
+    try:
+        insights.extend(_earnings_insights(eng, user_id))
+    except Exception as exc:
+        log.warning("earnings insight build failed: %s", exc)
+
+    try:
+        insights.extend(_thesis_update_insights(eng, user_id))
+    except Exception as exc:
+        log.warning("thesis insight build failed: %s", exc)
+
+    try:
+        insights.extend(_forensic_flag_insights(eng, user_id))
+    except Exception as exc:
+        log.warning("forensic insight build failed: %s", exc)
+
+    try:
+        insights.extend(_conviction_change_insights(eng, user_id))
+    except Exception as exc:
+        log.warning("conviction insight build failed: %s", exc)
+
+    # Deduplicate by symbol+type, keep highest urgency first
+    seen: set[tuple[str, str]] = set()
+    deduped: list[dict] = []
+    for ins in insights:
+        key = (str(ins.get("symbol") or ""), ins.get("type", ""))
+        if key in seen:
+            continue
+        seen.add(key)
+        deduped.append(ins)
+
+    return deduped[:3]
+
+
+def _earnings_insights(eng, user_id: str) -> list[dict]:
+    """Upcoming earnings in ≤3 days for held positions."""
+    with eng.connect() as conn:
+        rows = conn.execute(
+            text(
+                """
+                SELECT e.symbol, e.report_date, e.fiscal_quarter
+                FROM earnings_calendar e
+                JOIN portfolio_positions p ON p.symbol = e.symbol AND p.user_id = :uid
+                WHERE e.report_date >= date('now')
+                  AND e.report_date <= date('now', '+3 days')
+                  AND (p.removed_at IS NULL OR p.removed_at = '')
+                ORDER BY e.report_date ASC
+                LIMIT 3
+                """
+            ),
+            {"uid": user_id},
+        ).all()
+
+    insights = []
+    for r in rows:
+        d = dict(r._mapping)
+        sym = d.get("symbol", "")
+        rdate = d.get("report_date", "")
+        insights.append(
+            {
+                "type": "earnings_upcoming",
+                "symbol": sym,
+                "headline": f"{sym} reports earnings on {rdate}",
+                "detail": (
+                    f"{sym} earnings are coming up. Watch for guidance updates "
+                    "and any revisions to forward estimates — these are the key "
+                    "thesis checkpoints."
+                ),
+                "action": f"Review your thesis for {sym} before earnings.",
+                "urgency": "high",
+            }
+        )
+    return insights
+
+
+def _thesis_update_insights(eng, user_id: str) -> list[dict]:
+    """Thesis updated in the last 24 hours for held positions."""
+    with eng.connect() as conn:
+        rows = conn.execute(
+            text(
+                """
+                SELECT t.symbol, t.view, t.conviction, t.updated_at
+                FROM thesis_versions t
+                JOIN portfolio_positions p ON p.symbol = t.symbol AND p.user_id = :uid
+                WHERE t.user_id = :uid
+                  AND t.updated_at >= datetime('now', '-1 day')
+                  AND (p.removed_at IS NULL OR p.removed_at = '')
+                ORDER BY t.updated_at DESC
+                LIMIT 3
+                """
+            ),
+            {"uid": user_id},
+        ).all()
+
+    insights = []
+    for r in rows:
+        d = dict(r._mapping)
+        sym = d.get("symbol", "")
+        view = str(d.get("view") or "NEUTRAL")
+        conviction = d.get("conviction") or 0
+        insights.append(
+            {
+                "type": "thesis_updated",
+                "symbol": sym,
+                "headline": f"{sym} thesis updated — {view} at {conviction}% conviction",
+                "detail": (
+                    f"The analyst thesis for {sym} was refreshed. "
+                    f"Current view: {view} with {conviction}% conviction. "
+                    "Open the stock panel to see what changed."
+                ),
+                "action": f"Review updated thesis for {sym}.",
+                "urgency": "normal",
+            }
+        )
+    return insights
+
+
+def _forensic_flag_insights(eng, user_id: str) -> list[dict]:
+    """Forensic flags raised in the last 7 days for held positions."""
+    with eng.connect() as conn:
+        rows = conn.execute(
+            text(
+                """
+                SELECT f.symbol, f.beneish_m, f.piotroski_f, f.interpretation
+                FROM forensic_signals f
+                JOIN portfolio_positions p ON p.symbol = f.symbol AND p.user_id = :uid
+                WHERE (f.beneish_flag = 1 OR f.beneish_flag = true)
+                  AND f.run_ts >= datetime('now', '-7 days')
+                  AND (p.removed_at IS NULL OR p.removed_at = '')
+                ORDER BY f.run_ts DESC
+                LIMIT 3
+                """
+            ),
+            {"uid": user_id},
+        ).all()
+
+    insights = []
+    for r in rows:
+        d = dict(r._mapping)
+        sym = d.get("symbol", "")
+        interp = d.get("interpretation") or "Potential earnings quality risk detected."
+        insights.append(
+            {
+                "type": "forensic_flag",
+                "symbol": sym,
+                "headline": f"Accounting risk flag raised for {sym}",
+                "detail": (
+                    f"The Beneish M-score for {sym} crossed the manipulation risk threshold. "
+                    f"{interp} This doesn't mean fraud — but warrants closer scrutiny of "
+                    "accruals and cash flow vs reported earnings."
+                ),
+                "action": f"Review forensic signals for {sym} in the stock panel.",
+                "urgency": "high",
+            }
+        )
+    return insights
+
+
+def _conviction_change_insights(eng, user_id: str) -> list[dict]:
+    """Analyst conviction changed > 10 points since yesterday for held positions."""
+    with eng.connect() as conn:
+        # Compare today's conviction with the prior run for the same symbol
+        rows = conn.execute(
+            text(
+                """
+                SELECT a.symbol, a.conviction, a.analyst_view,
+                       LAG(a.conviction) OVER (
+                           PARTITION BY a.symbol ORDER BY a.run_ts ASC
+                       ) AS prior_conviction
+                FROM analyst_rankings a
+                JOIN portfolio_positions p ON p.symbol = a.symbol AND p.user_id = :uid
+                WHERE a.run_ts >= datetime('now', '-2 days')
+                  AND (p.removed_at IS NULL OR p.removed_at = '')
+                ORDER BY a.run_ts DESC
+                """
+            ),
+            {"uid": user_id},
+        ).all()
+
+    insights = []
+    seen: set[str] = set()
+    for r in rows:
+        d = dict(r._mapping)
+        sym = d.get("symbol", "")
+        if sym in seen:
+            continue
+        conv = d.get("conviction")
+        prior = d.get("prior_conviction")
+        if conv is None or prior is None:
+            continue
+        delta = int(conv) - int(prior)
+        if abs(delta) < 10:
+            continue
+        seen.add(sym)
+        direction = "raised" if delta > 0 else "lowered"
+        insights.append(
+            {
+                "type": "conviction_change",
+                "symbol": sym,
+                "headline": f"{sym} conviction {direction} to {conv}%",
+                "detail": (
+                    f"The analyst conviction for {sym} moved {delta:+d} points to {conv}%. "
+                    "Open the stock panel to see what drove the change."
+                ),
+                "action": f"Check updated analysis for {sym}.",
+                "urgency": "normal" if abs(delta) < 20 else "high",
+            }
+        )
+        if len(insights) >= 2:
+            break
+    return insights
+
+
+def _persist_insights(eng, user_id: str, insights: list[dict]) -> None:
+    """Insert insights into user_advisor_insights, skip duplicates."""
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    is_sqlite = eng.dialect.name == "sqlite"
+    dismissed_default = "0" if is_sqlite else "false"
+
+    with eng.begin() as conn:
+        for ins in insights:
+            data_json = json.dumps(ins.get("data_json") or {})
+            conn.execute(
+                text(
+                    f"""
+                    INSERT INTO user_advisor_insights
+                      (user_id, insight_date, type, symbol, headline, detail,
+                       action, urgency, dismissed, data_json)
+                    VALUES
+                      (:user_id, :insight_date, :type, :symbol, :headline, :detail,
+                       :action, :urgency, {dismissed_default}, :data_json)
+                    """
+                ),
+                {
+                    "user_id": user_id,
+                    "insight_date": today,
+                    "type": ins.get("type", "general"),
+                    "symbol": ins.get("symbol"),
+                    "headline": ins.get("headline", ""),
+                    "detail": ins.get("detail"),
+                    "action": ins.get("action"),
+                    "urgency": ins.get("urgency", "normal"),
+                    "data_json": data_json,
+                },
+            )

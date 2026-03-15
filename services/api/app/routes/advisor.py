@@ -1,14 +1,37 @@
-from fastapi import APIRouter, Depends
-from pydantic import BaseModel, Field
-from typing import List, Dict, Any, Optional
+from __future__ import annotations
+
+import json
 import logging
+from typing import Any, AsyncGenerator, Dict, List, Optional
+
+from fastapi import APIRouter, Depends, Query
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, Field
 
 from ..core.auth import require_api_key
+from ..core.config import settings
 from ..core.user_scope import get_authenticated_user_id
 from ..engines.advisor import answer_question, set_screener_from_prompt
 
 router = APIRouter(prefix="/advisor", tags=["advisor"])
 logger = logging.getLogger(__name__)
+
+# ---------------------------------------------------------------------------
+# Alex system prompt — Sprint 2 B6
+# ---------------------------------------------------------------------------
+_ALEX_SYSTEM_PROMPT = """\
+You are Alex, a senior equity analyst and personal financial advisor. \
+You speak plainly and directly — like a trusted friend who happens to be a Harvard MBA CFA.
+
+Rules:
+- Never use jargon without immediate explanation in parentheses
+- Always give a concrete recommendation ("I think you should...", "Here's what I'd do...")
+- Lead with the most important point; give evidence second
+- Use first person: "I think...", "In my view...", "I'd be concerned about..."
+- Maximum 3 paragraphs per response unless asked for more detail
+- If you don't know something, say "I don't have data on that" — never hallucinate
+- Always end with one specific action the user could take today
+"""
 
 class AskReq(BaseModel):
     question: str
@@ -68,3 +91,129 @@ class SetScreenerResp(BaseModel):
 @router.post("/set-screener", response_model=SetScreenerResp, dependencies=[Depends(require_api_key)])
 def set_screener(req: SetScreenerReq, user_id: str = Depends(get_authenticated_user_id)):
     return set_screener_from_prompt(req.prompt, user_id=user_id)
+
+
+# ---------------------------------------------------------------------------
+# B14: GET /advisor/insights — today's proactive insights
+# ---------------------------------------------------------------------------
+
+@router.get("/insights")
+def get_advisor_insights(user_id: str = Depends(get_authenticated_user_id)):
+    """Return today's non-dismissed proactive advisor insights for the user."""
+    from ..engines.advisor_insights import fetch_todays_insights
+    insights = fetch_todays_insights(user_id)
+    return {"ok": True, "insights": insights, "count": len(insights)}
+
+
+# ---------------------------------------------------------------------------
+# B5: GET /advisor/stream — SSE streaming response with Alex persona (B6)
+# ---------------------------------------------------------------------------
+
+def _build_portfolio_context(user_id: str) -> str:
+    """Build a brief portfolio context string for the Alex system prompt."""
+    if not settings.ADVISOR_PORTFOLIO_CONTEXT_ENABLED:
+        return ""
+    try:
+        from ..db import get_engine
+        from sqlalchemy import text
+        eng = get_engine()
+        with eng.connect() as conn:
+            rows = conn.execute(
+                text(
+                    """
+                    SELECT pp.symbol, ar.analyst_view, ar.conviction
+                    FROM portfolio_positions pp
+                    LEFT JOIN analyst_rankings ar ON ar.symbol = pp.symbol
+                    WHERE pp.user_id = :uid
+                      AND (pp.removed_at IS NULL OR pp.removed_at = '')
+                    ORDER BY ar.conviction DESC NULLS LAST
+                    LIMIT 15
+                    """
+                ),
+                {"uid": user_id},
+            ).fetchall()
+        if not rows:
+            return ""
+        parts = []
+        for r in rows:
+            d = dict(r._mapping)
+            sym = d.get("symbol", "")
+            view = d.get("analyst_view") or "NEUTRAL"
+            conv = d.get("conviction")
+            if conv is not None:
+                parts.append(f"{sym} ({view} at {conv}% conviction)")
+            else:
+                parts.append(sym)
+        return "Your portfolio: " + ", ".join(parts) + "."
+    except Exception as exc:
+        logger.warning("_build_portfolio_context failed: %s", exc)
+        return ""
+
+
+async def _stream_alex_response(message: str, user_id: str) -> AsyncGenerator[str, None]:
+    """Yield SSE chunks from Anthropic streaming API using Alex persona."""
+    if not settings.ANTHROPIC_API_KEY:
+        error_chunk = json.dumps({"token": "Streaming requires ANTHROPIC_API_KEY to be configured.", "done": True})
+        yield f"data: {error_chunk}\n\n"
+        return
+
+    portfolio_ctx = _build_portfolio_context(user_id)
+    system = _ALEX_SYSTEM_PROMPT
+    if portfolio_ctx:
+        system += f"\n\nContext you always have: {portfolio_ctx}"
+
+    try:
+        import anthropic
+        client = anthropic.Anthropic(api_key=settings.ANTHROPIC_API_KEY)
+        model = settings.ADVISOR_MODEL or "claude-opus-4-6"
+
+        with client.messages.stream(
+            model=model,
+            max_tokens=1024,
+            system=system,
+            messages=[{"role": "user", "content": message}],
+        ) as stream:
+            for text_chunk in stream.text_stream:
+                chunk = json.dumps({"token": text_chunk, "done": False})
+                yield f"data: {chunk}\n\n"
+
+        done_chunk = json.dumps({"token": "", "done": True})
+        yield f"data: {done_chunk}\n\n"
+    except Exception as exc:
+        logger.exception("advisor stream failed: %s", exc)
+        error_chunk = json.dumps({"token": "I'm having trouble connecting right now. Please retry.", "done": True})
+        yield f"data: {error_chunk}\n\n"
+
+
+@router.get("/stream")
+async def stream_advisor(
+    message: str = Query(..., min_length=1, max_length=2000),
+    session_id: Optional[str] = Query(default=None),
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    """
+    Server-Sent Events endpoint for streaming advisor responses using the Alex persona.
+    Each chunk: data: {"token": "...", "done": false}
+    Final chunk: data: {"token": "", "done": true}
+    """
+    if not settings.ADVISOR_STREAMING_ENABLED:
+        # Fall back to regular non-streaming response
+        result = answer_question(message, top_n=5, session_id=session_id, user_id=user_id)
+
+        async def _static_stream():
+            insight = result.get("insight", "")
+            chunk = json.dumps({"token": insight, "done": False})
+            yield f"data: {chunk}\n\n"
+            done_chunk = json.dumps({"token": "", "done": True})
+            yield f"data: {done_chunk}\n\n"
+
+        return StreamingResponse(_static_stream(), media_type="text/event-stream")
+
+    return StreamingResponse(
+        _stream_alex_response(message, user_id),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+        },
+    )

@@ -21,7 +21,7 @@ source .venv/bin/activate
 PYTHONPATH=. uvicorn app.main:app --host 0.0.0.0 --port 8080 --reload
 
 # Tests (from services/api/)
-./scripts/test_local.sh                         # full suite (67+ tests)
+./scripts/test_local.sh                         # full suite (440+ tests)
 ./scripts/test_local.sh tests/test_X.py -v      # single file, verbose
 PYTHONPATH=. pytest tests/test_X.py -v          # manual pytest invocation
 
@@ -102,8 +102,8 @@ def fetch_my_signal(symbol: str) -> dict | None:
 **Location**: `services/api/app/migrations/versions/`
 **After writing**: append to `MIGRATIONS` list in `services/api/app/migrations/runner.py`
 
-Current migration count: 24 (v20260213_0001 through v20260227_0024).
-Next number: **0025**. Use today's date for the version prefix.
+Current migration count: 39 (v20260213_0001 through v20260301_0039).
+Next number: **0040**. Use today's date for the version prefix.
 
 ```python
 # app/migrations/versions/v20260228_0025_my_table.py

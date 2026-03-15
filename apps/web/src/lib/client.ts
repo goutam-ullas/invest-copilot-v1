@@ -1204,3 +1204,132 @@ export async function portfolioHealthCheck(accountId?: string, region = "us") {
 export async function portfolioDebugHoldings() {
   return fetchJson<Record<string, unknown>>("/portfolio/debug-holdings");
 }
+
+// ─── Billing API ──────────────────────────────────────────────────────────────
+
+export async function getUserPlan() {
+  return fetchJson<{
+    ok: boolean;
+    tier: string;
+    status: string;
+    trialing: boolean;
+    days_remaining: number | null;
+    trial_ends_at: string | null;
+    current_period_end: string | null;
+  }>("/billing/plan");
+}
+
+export async function activateTrial(tier: string) {
+  return fetchJson<{ ok: boolean; tier: string; trial_ends_at: string }>(
+    "/billing/trial/activate",
+    { method: "POST", body: JSON.stringify({ tier }) }
+  );
+}
+
+export async function createCheckoutSession(tier: string, successUrl?: string, cancelUrl?: string) {
+  return fetchJson<{ ok: boolean; checkout_url: string }>(
+    "/billing/checkout",
+    {
+      method: "POST",
+      body: JSON.stringify({
+        tier,
+        success_url: successUrl ?? window.location.origin + "/settings?upgraded=1",
+        cancel_url: cancelUrl ?? window.location.href,
+      }),
+    }
+  );
+}
+
+export async function getBillingPortalUrl() {
+  return fetchJson<{ ok: boolean; portal_url: string }>(
+    "/billing/portal",
+    { method: "POST", body: JSON.stringify({
+      return_url: window.location.origin + "/settings",
+    }) }
+  );
+}
+
+// ─── Advisor streaming ────────────────────────────────────────────────────────
+
+export function streamAdvisorMessage(
+  message: string,
+  sessionId: string | null,
+  onToken: (token: string) => void,
+  onDone: () => void,
+  onError: (err: string) => void
+): () => void {
+  const params = new URLSearchParams({ message });
+  if (sessionId) params.set("session_id", sessionId);
+
+  let aborted = false;
+  const controller = new AbortController();
+
+  (async () => {
+    try {
+      const headers: Record<string, string> = { Accept: "text/event-stream" };
+      const { data: { session } } = await supabase.auth.getSession();
+      if (session?.access_token) {
+        headers["Authorization"] = `Bearer ${session.access_token}`;
+      }
+      const res = await fetch(`${API_BASE}/advisor/stream?${params.toString()}`, {
+        headers,
+        signal: controller.signal,
+      });
+      if (!res.ok || !res.body) {
+        onError(`Advisor stream error ${res.status}`);
+        return;
+      }
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buf = "";
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done || aborted) break;
+        buf += decoder.decode(value, { stream: true });
+        const lines = buf.split("\n");
+        buf = lines.pop() ?? "";
+        for (const line of lines) {
+          if (!line.startsWith("data: ")) continue;
+          try {
+            const chunk = JSON.parse(line.slice(6));
+            if (chunk.done) {
+              onDone();
+              return;
+            }
+            if (chunk.token) onToken(chunk.token);
+          } catch {
+            // skip malformed chunk
+          }
+        }
+      }
+      if (!aborted) onDone();
+    } catch (err: unknown) {
+      if (!aborted) {
+        onError(err instanceof Error ? err.message : "Stream failed");
+      }
+    }
+  })();
+
+  return () => {
+    aborted = true;
+    controller.abort();
+  };
+}
+
+// ─── Advisor insights ─────────────────────────────────────────────────────────
+
+export async function getAdvisorInsights() {
+  return fetchJson<{
+    ok: boolean;
+    insights: Array<{
+      id: number;
+      type: string;
+      symbol: string | null;
+      headline: string;
+      detail: string | null;
+      action: string | null;
+      urgency: string;
+    }>;
+    count: number;
+  }>("/advisor/insights");
+}

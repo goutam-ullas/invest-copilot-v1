@@ -106,12 +106,12 @@ def _apply_conviction_caps(
         capped = min(capped, 65)
         applied.append("dq_lt_70_cap_65")
 
-    if evidence_count < 2:
+    if evidence_count < 3:
         capped = min(capped, 50)
-        applied.append("evidence_lt_2_cap_50")
-    elif evidence_count < 3:
+        applied.append("evidence_lt_3_cap_50")
+    elif evidence_count < 5:
         capped = min(capped, 60)
-        applied.append("evidence_lt_3_cap_60")
+        applied.append("evidence_lt_5_cap_60")
 
     if not target_available:
         capped = min(capped, 70)
@@ -127,6 +127,11 @@ def _apply_conviction_caps(
 _MIN_MARGIN_OF_SAFETY_PCT = float(
     __import__("os").getenv("ANALYST_MIN_MOS_PCT", "8.0") or "8.0"
 )
+
+# Sprint 2 — conviction accuracy improvements
+_FORENSIC_CAP_ENABLED = __import__("os").getenv("ANALYST_FORENSIC_CAP_ENABLED", "1").lower() in ("1", "true", "yes")
+_SECTOR_MOMENTUM_PENALTY_ENABLED = __import__("os").getenv("ANALYST_SECTOR_MOMENTUM_PENALTY_ENABLED", "1").lower() in ("1", "true", "yes")
+_CONSENSUS_DISAGREEMENT_ENABLED = __import__("os").getenv("ANALYST_CONSENSUS_DISAGREEMENT_ENABLED", "1").lower() in ("1", "true", "yes")
 
 
 def apply_margin_of_safety_cap(
@@ -295,6 +300,33 @@ def finalize_symbol_decision(
     )
     conviction_caps = conviction_caps + mos_caps
 
+    # B7: Forensic signal conviction caps — Beneish M / Piotroski F
+    if _FORENSIC_CAP_ENABLED:
+        _extra_ctx = checklist.get("extra_context") or {}
+        _forensic_ctx = (_extra_ctx.get("forensic") or {}) if isinstance(_extra_ctx, dict) else {}
+        _beneish_m = _forensic_ctx.get("beneish_m") if isinstance(_forensic_ctx, dict) else None
+        _piotroski_f_val = checklist.get("piotroski_f")
+        if _beneish_m is not None and float(_beneish_m) > -2.22:
+            conviction = min(conviction, 50)
+            conviction_caps.append("forensic_flag_beneish")
+        if _piotroski_f_val is not None and int(_piotroski_f_val) < 4:
+            conviction = min(conviction, 55)
+            conviction_caps.append("forensic_flag_piotroski")
+        if (_beneish_m is not None and float(_beneish_m) < -3.0
+                and _piotroski_f_val is not None and int(_piotroski_f_val) >= 7):
+            conviction = int(clamp(conviction + 8, 0, 100))
+            conviction_caps.append("forensic_quality_bonus")
+
+    # B9: Sector momentum penalty — headwind or tailwind adjustment
+    if _SECTOR_MOMENTUM_PENALTY_ENABLED:
+        _sector_lbl = _lbl("sector_momentum_signal")
+        if _sector_lbl == "underperforming" and score > 55:
+            conviction = int(clamp(conviction - 15, 0, 100))
+            conviction_caps.append("sector_headwind_penalty")
+        elif _sector_lbl == "outperforming":
+            conviction = int(clamp(conviction + 8, 0, 100))
+            conviction_caps.append("sector_tailwind_bonus")
+
     view, action_gate_reason = final_action_from_components(
         composite_score=score,
         upside_pct=safe_pct(upside_pct),
@@ -303,6 +335,16 @@ def finalize_symbol_decision(
         target_reason=(target_range or {}).get("reason"),
     )
     view, valuation_view_reason = apply_valuation_view_guard(view, safe_pct(upside_pct))
+
+    # B10: Consensus disagreement penalty — model diverges from street consensus
+    if _CONSENSUS_DISAGREEMENT_ENABLED:
+        _sell_side_lbl = _lbl("sell_side_consensus_signal")
+        if view == "POSITIVE" and _sell_side_lbl in ("sell", "strong_sell"):
+            conviction = int(clamp(conviction - 20, 0, 100))
+            conviction_caps.append("consensus_disagreement_bearish")
+        elif view == "NEGATIVE" and _sell_side_lbl in ("strong_buy", "buy"):
+            conviction = int(clamp(conviction - 15, 0, 100))
+            conviction_caps.append("consensus_disagreement_bullish")
 
     uncertainty_flags: list[str] = []
     if str(data_quality.get("grade") or "").lower() == "low":

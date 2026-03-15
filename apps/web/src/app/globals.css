@@ -5324,6 +5324,94 @@ select.input,
 .pricingFooterLinks a { color: var(--muted); text-decoration: none; }
 .pricingFooterLinks a:hover { color: var(--text); }
 
+/* Value anchor row */
+.pricingValueAnchor {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  flex-wrap: wrap;
+  max-width: 860px;
+  margin: 12px auto 40px;
+  font-size: 0.9rem;
+  font-weight: 500;
+}
+.pricingValueAnchorItem { white-space: nowrap; }
+.pricingValueAnchorDivider { color: var(--border); font-size: 1.1rem; }
+
+/* Fund Manager waitlist card */
+.pricingFundManagerCard {
+  max-width: 600px;
+  margin: 0 auto 72px;
+  padding: 36px 40px;
+  background: linear-gradient(135deg, rgba(20,20,35,0.95), rgba(15,15,25,0.98));
+  border: 1px solid rgba(106,198,142,0.2);
+  border-radius: 20px;
+  text-align: center;
+  position: relative;
+}
+.pricingFundManagerBadge {
+  display: inline-block;
+  padding: 4px 12px;
+  background: rgba(106,198,142,0.12);
+  border: 1px solid rgba(106,198,142,0.3);
+  border-radius: 20px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--tone-good);
+  margin-bottom: 12px;
+}
+.pricingFundManagerTitle {
+  font-size: 1.6rem;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  color: var(--text);
+  margin-bottom: 8px;
+}
+.pricingFundManagerPrice {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 2px;
+  margin-bottom: 16px;
+}
+.pricingFundManagerDesc {
+  font-size: 0.9rem;
+  color: var(--muted);
+  line-height: 1.55;
+  margin: 0 0 20px;
+  max-width: 460px;
+  margin-left: auto;
+  margin-right: auto;
+}
+.pricingFundManagerFeatures {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 24px;
+}
+.pricingFundManagerFeature {
+  font-size: 0.85rem;
+  color: var(--muted);
+  padding: 6px 0;
+  border-bottom: 1px solid rgba(255,255,255,0.05);
+}
+.pricingFundManagerFeature:last-child { border-bottom: none; }
+.pricingFundManagerCta {
+  display: inline-block;
+  padding: 13px 32px;
+  font-size: 0.95rem;
+  margin-bottom: 16px;
+}
+.pricingFundManagerFootnote {
+  font-size: 0.78rem;
+  color: rgba(166,176,192,0.5);
+  margin: 0;
+  line-height: 1.5;
+}
+
 /* ==========================================
    MOBILE RESPONSIVE (≤ 640px phones)
    ========================================== */
