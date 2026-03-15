@@ -29,10 +29,10 @@ const PLANS = [
   {
     id: "investor",
     name: "Investor",
-    monthlyPrice: 15,
-    annualPrice: 12,
+    monthlyPrice: 19,
+    annualPrice: 15,
     badge: "Best value" as string | null,
-    desc: "Institutional-grade research for less than your Netflix subscription. 14-day free trial, no card required.",
+    desc: "AI synthesis, forensic signals, and a rebalance plan personalized to your portfolio — $19/month. 14-day free trial, no card required.",
     cta: "Start free trial",
     ctaHref: "/login?mode=signup&plan=investor",
     featured: true,
@@ -50,8 +50,8 @@ const PLANS = [
   {
     id: "pro",
     name: "Pro",
-    monthlyPrice: 79,
-    annualPrice: 63,
+    monthlyPrice: 49,
+    annualPrice: 35,
     badge: null as string | null,
     desc: "For power users who want every edge — deep models, debate agent, and attribution.",
     cta: "Start free trial",
@@ -132,7 +132,7 @@ const TABLE_SECTIONS = [
 const COMPETITOR_ROWS = [
   {
     feature: "Price",
-    onyx: "Free – $79/mo (Investor: $15/mo)",
+    onyx: "Free – $49/mo (Investor: $19/mo)",
     seekingAlpha: "$239/yr (~$20/mo)",
     koyfin: "$179/yr (~$15/mo)",
     bloomberg: "$25,000+/yr",
@@ -264,10 +264,10 @@ export default function PricingPage() {
         <div className="pricingEyebrow">Pricing</div>
         <h1 className="pricingHeadline">
           Institutional-grade equity research<br />
-          <span className="pricingHeadlineAccent">for less than your Netflix subscription.</span>
+          <span className="pricingHeadlineAccent">for $19/month.</span>
         </h1>
         <p className="pricingSubhead">
-          Start free. The Investor plan is $15/month — less than Netflix Standard ($15.49).
+          AI synthesis, portfolio intelligence, and real-time signals — for $19/month.
           All paid plans include a 14-day free trial, no credit card required.
         </p>
       </div>
@@ -373,7 +373,7 @@ export default function PricingPage() {
         </span>
         <span className="pricingValueAnchorDivider">|</span>
         <span className="pricingValueAnchorItem" style={{ color: "var(--accent)" }}>
-          Same research quality, 1/26th the cost
+          Same research quality, 1/42nd the cost
         </span>
       </div>
 
@@ -547,7 +547,7 @@ export default function PricingPage() {
             Start for free
           </a>
           <a href="/login?mode=signup&plan=investor" className="btn" style={{ padding: "13px 32px", fontSize: "1rem" }}>
-            Try Investor — 14 days free
+            Try Investor free — 14 days
           </a>
         </div>
       </div>
