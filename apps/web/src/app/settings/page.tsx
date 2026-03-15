@@ -11,8 +11,20 @@ import {
   schwabGetAuthUrl,
   syncBrokerConnection,
   deleteBrokerConnection,
+  getUserPlan,
+  createCheckoutSession,
+  getBillingPortalUrl,
+  activateTrial,
 } from "@/lib/client";
 import type { BrokerConnection } from "@/lib/types";
+
+type PlanInfo = {
+  tier: string;
+  status: string;
+  trialing: boolean;
+  days_remaining: number | null;
+  trial_ends_at: string | null;
+};
 
 export default function SettingsPage() {
   const router = useRouter();
@@ -21,6 +33,8 @@ export default function SettingsPage() {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [plaidToken, setPlaidToken] = useState<string | null>(null);
+  const [plan, setPlan] = useState<PlanInfo | null>(null);
+  const [billingBusy, setBillingBusy] = useState(false);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => {
@@ -28,7 +42,56 @@ export default function SettingsPage() {
       setEmail(data.session.user.email ?? null);
     }).catch(() => router.replace("/login"));
     void loadConnections();
+    void loadPlan();
   }, [router]);
+
+  async function loadPlan() {
+    try {
+      const res = await getUserPlan();
+      setPlan(res);
+    } catch {
+      // billing may not be enabled in dev
+    }
+  }
+
+  async function handleUpgrade(tier: string) {
+    setBillingBusy(true);
+    try {
+      const res = await createCheckoutSession(tier);
+      if (res.checkout_url) window.location.href = res.checkout_url;
+    } catch (e: any) {
+      setMsg(`Billing error: ${e?.message || "unknown"}`);
+    } finally { setBillingBusy(false); }
+  }
+
+  async function handleManageBilling() {
+    setBillingBusy(true);
+    try {
+      const res = await getBillingPortalUrl();
+      if (res.portal_url) window.location.href = res.portal_url;
+    } catch (e: any) {
+      setMsg(`Billing portal error: ${e?.message || "unknown"}`);
+    } finally { setBillingBusy(false); }
+  }
+
+  async function handleStartTrial(tier: string) {
+    setBillingBusy(true);
+    try {
+      await activateTrial(tier);
+      await loadPlan();
+      setMsg(`${tier.charAt(0).toUpperCase() + tier.slice(1)} trial activated! 14 days free.`);
+    } catch (e: any) {
+      setMsg(`Trial error: ${e?.message || "unknown"}`);
+    } finally { setBillingBusy(false); }
+  }
+
+  function tierLabel(tier: string) {
+    if (tier === "starter") return "Starter (Free)";
+    if (tier === "investor") return "Investor";
+    if (tier === "pro") return "Pro";
+    if (tier === "fund_manager") return "Fund Manager";
+    return tier;
+  }
 
   async function loadConnections() {
     try {
@@ -117,6 +180,105 @@ export default function SettingsPage() {
         <a href="/" className="settingsBack">← Back to app</a>
         <h1 className="settingsTitle">Settings</h1>
       </div>
+
+      {/* Plan & Billing */}
+      {plan && (
+        <div className="settingsCard">
+          <h2 className="settingsSectionTitle">Plan &amp; Billing</h2>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 10 }}>
+            <span
+              className="small"
+              style={{
+                padding: "3px 10px",
+                borderRadius: 20,
+                fontWeight: 700,
+                background: plan.tier === "pro" || plan.tier === "fund_manager"
+                  ? "rgba(10,132,255,0.15)" : plan.tier === "investor"
+                  ? "rgba(106,198,142,0.15)" : "rgba(255,255,255,0.07)",
+                color: plan.tier === "pro" || plan.tier === "fund_manager"
+                  ? "#4a9eff" : plan.tier === "investor"
+                  ? "#6ac68e" : "var(--muted)",
+              }}
+            >
+              {tierLabel(plan.tier)}
+            </span>
+            {plan.trialing && plan.days_remaining != null && (
+              <span className="small" style={{ color: plan.days_remaining <= 3 ? "#e8a94d" : "var(--muted)" }}>
+                Trial expires in {plan.days_remaining} day{plan.days_remaining !== 1 ? "s" : ""}
+              </span>
+            )}
+            {(plan.status === "past_due") && (
+              <span className="small" style={{ color: "#e05c5c" }}>Payment past due</span>
+            )}
+            {(plan.status === "cancelled") && (
+              <span className="small" style={{ color: "#e05c5c" }}>Subscription cancelled</span>
+            )}
+          </div>
+
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            {plan.tier === "starter" && (
+              <>
+                <button
+                  className="btn btnPrimary"
+                  onClick={() => void handleStartTrial("investor")}
+                  disabled={billingBusy}
+                  style={{ fontSize: "0.85rem" }}
+                >
+                  Start 14-day Investor trial (free)
+                </button>
+                <button
+                  className="btn"
+                  onClick={() => void handleUpgrade("investor")}
+                  disabled={billingBusy}
+                  style={{ fontSize: "0.85rem" }}
+                >
+                  Upgrade to Investor — $15/mo
+                </button>
+              </>
+            )}
+            {plan.tier === "investor" && (
+              <>
+                <button
+                  className="btn"
+                  onClick={() => void handleUpgrade("pro")}
+                  disabled={billingBusy}
+                  style={{ fontSize: "0.85rem" }}
+                >
+                  Upgrade to Pro — $79/mo
+                </button>
+                <button
+                  className="btn"
+                  onClick={() => void handleManageBilling()}
+                  disabled={billingBusy}
+                  style={{ fontSize: "0.85rem" }}
+                >
+                  Manage billing
+                </button>
+              </>
+            )}
+            {(plan.tier === "pro" || plan.tier === "fund_manager") && (
+              <button
+                className="btn"
+                onClick={() => void handleManageBilling()}
+                disabled={billingBusy}
+                style={{ fontSize: "0.85rem" }}
+              >
+                Manage billing
+              </button>
+            )}
+            {(plan.status === "past_due" || plan.status === "cancelled") && (
+              <button
+                className="btn btnPrimary"
+                onClick={() => void handleUpgrade("investor")}
+                disabled={billingBusy}
+                style={{ fontSize: "0.85rem" }}
+              >
+                Reactivate subscription
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Account section */}
       <div className="settingsCard">

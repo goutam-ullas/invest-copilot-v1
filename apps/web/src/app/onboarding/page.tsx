@@ -9,6 +9,7 @@ import {
   plaidCreateLinkToken,
   plaidExchangeToken,
   schwabGetAuthUrl,
+  activateTrial,
 } from "@/lib/client";
 
 function getOnboardingKey(userId: string) {
@@ -19,6 +20,119 @@ function markOnboardingDone(userId: string) {
   if (typeof window !== "undefined") {
     localStorage.setItem(getOnboardingKey(userId), "1");
   }
+}
+
+// ─────────────────────────────────────────────────────────────
+// Step 0 — Plan Selection
+// ─────────────────────────────────────────────────────────────
+const PLAN_OPTIONS = [
+  {
+    tier: "starter",
+    label: "Starter",
+    price: "Free",
+    badge: null as string | null,
+    features: ["5 analyst coverage slots", "Daily brief & ideas", "Basic conviction scoring", "Portfolio upload"],
+  },
+  {
+    tier: "investor",
+    label: "Investor",
+    price: "$15/mo",
+    badge: "Most popular",
+    features: ["25 analyst coverage slots", "Trade plan & rebalance", "Forensic quality signals", "Unlimited advisor chat", "14-day free trial"],
+  },
+  {
+    tier: "pro",
+    label: "Pro",
+    price: "$79/mo",
+    badge: null as string | null,
+    features: ["Unlimited coverage", "Forward model (DCF)", "Debate agent", "Factor exposure & attribution", "Priority analysis"],
+  },
+] as const;
+
+function Step0({
+  selectedTier,
+  onSelect,
+  onNext,
+}: {
+  selectedTier: string;
+  onSelect: (tier: string) => void;
+  onNext: () => void;
+}) {
+  return (
+    <>
+      <div className="onboardingStepLabel">Step 1 of 4</div>
+      <h1 className="onboardingTitle">Choose your plan</h1>
+      <p className="onboardingSubtitle">
+        Investor is pre-selected with a 14-day free trial — no credit card required.
+        You can upgrade or downgrade any time.
+      </p>
+
+      <div style={{ display: "flex", flexDirection: "column", gap: 12, marginBottom: 24 }}>
+        {PLAN_OPTIONS.map((plan) => {
+          const isSelected = selectedTier === plan.tier;
+          return (
+            <button
+              key={plan.tier}
+              onClick={() => onSelect(plan.tier)}
+              style={{
+                background: isSelected ? "rgba(10,132,255,0.1)" : "rgba(255,255,255,0.03)",
+                border: `2px solid ${isSelected ? "#3b82f6" : "rgba(255,255,255,0.08)"}`,
+                borderRadius: 10,
+                padding: "14px 16px",
+                cursor: "pointer",
+                textAlign: "left",
+                width: "100%",
+                transition: "border-color 0.15s",
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <span style={{ fontWeight: 700, fontSize: "0.95rem", color: "#f0f4f8" }}>{plan.label}</span>
+                  {plan.badge && (
+                    <span style={{
+                      fontSize: "0.7rem", fontWeight: 700, padding: "2px 8px", borderRadius: 20,
+                      background: "rgba(106,198,142,0.15)", color: "#6ac68e",
+                    }}>
+                      {plan.badge}
+                    </span>
+                  )}
+                  {plan.tier === "investor" && (
+                    <span style={{ fontSize: "0.7rem", color: "var(--muted)" }}>14-day free trial</span>
+                  )}
+                </div>
+                <span style={{ fontWeight: 700, fontSize: "0.95rem", color: plan.tier === "investor" ? "#6ac68e" : "#f0f4f8" }}>
+                  {plan.price}
+                </span>
+              </div>
+              <ul style={{ margin: 0, padding: 0, listStyle: "none", display: "flex", flexWrap: "wrap", gap: "4px 16px" }}>
+                {plan.features.map((f) => (
+                  <li key={f} style={{ fontSize: "0.78rem", color: "var(--muted)" }}>
+                    &#10003; {f}
+                  </li>
+                ))}
+              </ul>
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="onboardingActions">
+        <button
+          className="btn btnPrimary"
+          onClick={onNext}
+          style={{ padding: "11px 28px" }}
+        >
+          {selectedTier === "investor" ? "Start free trial →" : "Continue →"}
+        </button>
+      </div>
+
+      <p style={{ fontSize: "0.75rem", color: "var(--muted)", textAlign: "center", marginTop: 12 }}>
+        <a href="/pricing" target="_blank" rel="noopener noreferrer" style={{ color: "var(--muted)", textDecoration: "underline" }}>
+          Compare all plans →
+        </a>
+      </p>
+    </>
+  );
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -43,7 +157,7 @@ function Step1({
 }) {
   return (
     <>
-      <div className="onboardingStepLabel">Step 1 of 3</div>
+      <div className="onboardingStepLabel">Step 2 of 4</div>
       <h1 className="onboardingTitle">Your investment profile</h1>
       <p className="onboardingSubtitle">
         Tell Onyx what you&apos;re trying to achieve. This shapes your personalized research
@@ -166,7 +280,7 @@ function Step2({
 
   return (
     <>
-      <div className="onboardingStepLabel">Step 2 of 3</div>
+      <div className="onboardingStepLabel">Step 3 of 4</div>
       <h1 className="onboardingTitle">Connect your portfolio</h1>
       <p className="onboardingSubtitle">
         Link your brokerage to get alignment scores, a rebalance plan, and trade ideas
@@ -258,7 +372,7 @@ function Step2({
 function Step3({ email, onFinish }: { email: string | null; onFinish: () => void }) {
   return (
     <>
-      <div className="onboardingStepLabel">Step 3 of 3</div>
+      <div className="onboardingStepLabel">Step 4 of 4</div>
       <h1 className="onboardingTitle">You&apos;re all set{email ? ` 👋` : "!"}</h1>
       <p className="onboardingSubtitle">
         {email ? `Welcome, ${email.split("@")[0]}.` : "Welcome."}{" "}
@@ -307,10 +421,11 @@ function Step3({ email, onFinish }: { email: string | null; onFinish: () => void
 // ─────────────────────────────────────────────────────────────
 export default function OnboardingPage() {
   const router = useRouter();
-  const [step, setStep] = useState<1 | 2 | 3>(1);
+  const [step, setStep] = useState<0 | 1 | 2 | 3>(0);
   const [userId, setUserId] = useState<string | null>(null);
   const [userEmail, setUserEmail] = useState<string | null>(null);
   const [savingProfile, setSavingProfile] = useState(false);
+  const [selectedTier, setSelectedTier] = useState("investor");
 
   const [profile, setProfile] = useState<Step1Data>({
     objective: "Long-term risk-adjusted equity growth",
@@ -323,8 +438,16 @@ export default function OnboardingPage() {
       if (!data.session) { router.replace("/login"); return; }
       setUserId(data.session.user.id);
       setUserEmail(data.session.user.email ?? null);
+      // Restore tier selection from localStorage if user returns mid-onboarding
+      const saved = localStorage.getItem("onboarding_tier");
+      if (saved) setSelectedTier(saved);
     }).catch(() => router.replace("/login"));
   }, [router]);
+
+  function handleStep0Next() {
+    localStorage.setItem("onboarding_tier", selectedTier);
+    setStep(1);
+  }
 
   async function handleStep1Next() {
     setSavingProfile(true);
@@ -348,12 +471,17 @@ export default function OnboardingPage() {
     setStep(3);
   }
 
-  function handleFinish() {
+  async function handleFinish() {
+    // Activate trial if investor or pro was selected (and tier is not starter)
+    if (selectedTier !== "starter") {
+      activateTrial(selectedTier).catch(() => {});
+    }
+    localStorage.removeItem("onboarding_tier");
     if (userId) markOnboardingDone(userId);
     router.replace("/");
   }
 
-  const dots: (1 | 2 | 3)[] = [1, 2, 3];
+  const dots: (0 | 1 | 2 | 3)[] = [0, 1, 2, 3];
 
   return (
     <div className="onboardingPage">
@@ -370,6 +498,13 @@ export default function OnboardingPage() {
       </div>
 
       <div className="onboardingCard">
+        {step === 0 && (
+          <Step0
+            selectedTier={selectedTier}
+            onSelect={setSelectedTier}
+            onNext={handleStep0Next}
+          />
+        )}
         {step === 1 && (
           <Step1
             data={profile}

@@ -72,9 +72,15 @@ import {
   portfolioHealthCheck,
   portfolioDebugHoldings,
   portfolioDeleteAccount,
+  getUserPlan,
+  createCheckoutSession,
+  activateTrial,
+  streamAdvisorMessage,
+  getAdvisorInsights,
 } from "@/lib/client";
 import { supabase } from "@/lib/supabase";
 import CsvUploadModal from "@/app/portfolio/CsvUploadModal";
+import UpgradeGate from "@/app/components/UpgradeGate";
 
 import type {
   ScreenerRow,
@@ -894,6 +900,14 @@ function PageContent() {
   const [myPortfolioAccountFilter, setMyPortfolioAccountFilter] = useState<string | null>(null);
   const [monitoringItems, setMonitoringItems] = useState<import("@/lib/types").MonitoringItem[]>([]);
   const [monitoringLoading, setMonitoringLoading] = useState(false);
+
+  // Plan + billing
+  const [userPlanTier, setUserPlanTier] = useState<string>("starter");
+  const [advisorInsights, setAdvisorInsights] = useState<any[]>([]);
+
+  // First-run experience
+  const [sessionVisitCount, setSessionVisitCount] = useState<number>(0);
+  const [showWelcomeBanner, setShowWelcomeBanner] = useState(false);
 
   // Tabs
   const [workspaceRegion, setWorkspaceRegion] = useState("us");
@@ -1772,6 +1786,23 @@ function PageContent() {
       refreshPortfolioLots(acct);
     });
     void refreshWatchedSymbols(workspaceRegion);
+
+    // Load user plan tier
+    getUserPlan().then((res) => {
+      if (res?.tier) setUserPlanTier(res.tier);
+    }).catch(() => {});
+
+    // Load proactive advisor insights
+    getAdvisorInsights().then((res) => {
+      if (Array.isArray(res?.insights)) setAdvisorInsights(res.insights);
+    }).catch(() => {});
+
+    // First-run welcome banner (show for first 3 sessions)
+    const VISIT_KEY = "onyx_visit_count";
+    const visits = parseInt(localStorage.getItem(VISIT_KEY) || "0", 10) + 1;
+    localStorage.setItem(VISIT_KEY, String(visits));
+    setSessionVisitCount(visits);
+    if (visits <= 3) setShowWelcomeBanner(true);
   }, [authReady, authUserEmail]);
 
   useEffect(() => {
@@ -2563,28 +2594,66 @@ function PageContent() {
         setCopilotLog((prev) => [...prev, { role: "assistant", text: msg }]);
         await refreshMeta(workspaceRegion);
       } else {
-        const sid = await ensureAnalystAgentSession(p);
-        await postAnalystAgentMessage(sid, p);
-        const artifactResp = await generateAnalystAgentArtifact(sid, {
-          forceNewVersion: true,
-          useLlm: true,
+        // Stream Alex's response progressively via SSE
+        const streamSid = advisorSessionId ?? "advisor";
+        // Add placeholder "thinking..." message
+        setCopilotLog((prev) => [...prev, { role: "assistant", text: "…" }]);
+        let finalText = "";
+        await new Promise<void>((resolve) => {
+          const abort = streamAdvisorMessage(
+            p,
+            streamSid,
+            (token) => {
+              finalText += token;
+              setCopilotLog((prev) => {
+                const next = [...prev];
+                next[next.length - 1] = { role: "assistant", text: finalText };
+                return next;
+              });
+            },
+            () => resolve(),
+            (_err) => {
+              // Fall back to a static message on stream error
+              setCopilotLog((prev) => {
+                const next = [...prev];
+                next[next.length - 1] = { role: "assistant", text: finalText || "I'm having trouble connecting right now. Please try again." };
+                return next;
+              });
+              resolve();
+            },
+          );
+          // Cleanup abort on unmount would require a ref — skip for simplicity
+          void abort;
         });
-        const artifact = (artifactResp as any)?.artifact || {};
-        const artifactId = String(artifact?.artifact_id || "").trim();
-        const version = Number(artifact?.version);
-        if (artifactId) setAgentArtifactId(artifactId);
-        setAgentArtifactVersion(Number.isFinite(version) ? version : null);
-        const prevMethodology = agentMethodology;
-        const nextMethodology = applyAgentArtifactPlan(artifact);
-        const methodChips = methodologyDeltaChips(prevMethodology, nextMethodology);
 
-        const runResp = await runAnalystAgent(sid, {
-          artifactId: artifactId || null,
-          region: workspaceRegion,
-        });
-        const msg = `I updated your research plan and started a fresh analysis. Current approach: ${agentApproachSummary(nextMethodology)}.`;
-        setCopilotLog((prev) => [...prev, { role: "assistant", text: msg, methodChips: methodChips.length ? methodChips : undefined }]);
-        void refreshAnalyst(20, workspaceRegion);
+        // Also kick off analyst pipeline update in background
+        try {
+          const sid = await ensureAnalystAgentSession(p);
+          await postAnalystAgentMessage(sid, p);
+          const artifactResp = await generateAnalystAgentArtifact(sid, {
+            forceNewVersion: true,
+            useLlm: true,
+          });
+          const artifact = (artifactResp as any)?.artifact || {};
+          const artifactId = String(artifact?.artifact_id || "").trim();
+          const version = Number(artifact?.version);
+          if (artifactId) setAgentArtifactId(artifactId);
+          setAgentArtifactVersion(Number.isFinite(version) ? version : null);
+          const prevMethodology = agentMethodology;
+          const nextMethodology = applyAgentArtifactPlan(artifact);
+          const methodChips = methodologyDeltaChips(prevMethodology, nextMethodology);
+          if (methodChips.length) {
+            setCopilotLog((prev) => {
+              const next = [...prev];
+              next[next.length - 1] = { ...next[next.length - 1], methodChips };
+              return next;
+            });
+          }
+          await runAnalystAgent(sid, { artifactId: artifactId || null, region: workspaceRegion });
+          void refreshAnalyst(20, workspaceRegion);
+        } catch {
+          // Pipeline update is best-effort; streaming response already shown
+        }
       }
     } catch (e: any) {
       const msg = String(e?.message || "Analyst agent request failed");
@@ -3221,7 +3290,7 @@ function PageContent() {
                 }
               />
               <button className="btn btnPrimary chatSendBtn" onClick={() => submitAdvisorPrompt()} disabled={advisorBusy}>
-                {advisorBusy ? "Planning..." : "Send"}
+                {advisorBusy ? "Thinking…" : "Send"}
               </button>
             </div>
           </div>
@@ -3257,6 +3326,49 @@ function PageContent() {
                 </div>
               </div>
 
+              {/* First-run welcome banner — shown for first 3 sessions */}
+              {showWelcomeBanner && (
+                <div
+                  style={{
+                    background: "rgba(10,132,255,0.08)",
+                    border: "1px solid rgba(10,132,255,0.2)",
+                    borderRadius: 10,
+                    padding: "14px 16px",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 12,
+                  }}
+                >
+                  <div style={{ flex: 1 }}>
+                    <div style={{ fontWeight: 700, fontSize: "0.9rem", marginBottom: 4 }}>
+                      Welcome to Onyx — here&apos;s what to look at first
+                    </div>
+                    <div style={{ fontSize: "0.82rem", color: "var(--muted)", lineHeight: 1.5 }}>
+                      {enrichedHoldings && enrichedHoldings.length > 0
+                        ? "Your portfolio is loaded. Head to the Portfolio tab to see your holdings scored with conviction ratings."
+                        : "Start by uploading a CSV or connecting your broker in the Portfolio tab to get personalized analysis."}
+                    </div>
+                  </div>
+                  <div style={{ display: "flex", gap: 8, flexShrink: 0 }}>
+                    <button
+                      className="btn btnPrimary"
+                      style={{ fontSize: "0.8rem", padding: "5px 12px" }}
+                      onClick={() => { setShowWelcomeBanner(false); switchTab("portfolio"); }}
+                    >
+                      {enrichedHoldings && enrichedHoldings.length > 0 ? "View portfolio →" : "Connect portfolio →"}
+                    </button>
+                    <button
+                      className="btn"
+                      style={{ fontSize: "0.8rem", padding: "5px 10px", color: "var(--muted)" }}
+                      onClick={() => setShowWelcomeBanner(false)}
+                    >
+                      ✕
+                    </button>
+                  </div>
+                </div>
+              )}
+
               {/* Portfolio Pulse Banner */}
               {portfolioHealthData && (
                 <div className="pulseBanner">
@@ -3288,7 +3400,15 @@ function PageContent() {
                   {!earningsCal ? (
                     <div className="small" style={{ color: "var(--muted)" }}>Loading&hellip;</div>
                   ) : earningsCal.length === 0 ? (
-                    <div className="small" style={{ color: "var(--muted)" }}>No earnings tracked yet.</div>
+                    <div className="small" style={{ color: "var(--muted)", lineHeight: 1.5 }}>
+                      No earnings this week for your holdings.{" "}
+                      {!(enrichedHoldings && enrichedHoldings.length > 0) && (
+                        <button onClick={() => switchTab("portfolio")}
+                          style={{ background: "none", border: "none", color: "#3b82f6", cursor: "pointer", fontSize: "inherit", padding: 0, textDecoration: "underline" }}>
+                          Add holdings to track earnings.
+                        </button>
+                      )}
+                    </div>
                   ) : earningsCal.slice(0, 5).map((ec, i) => (
                     <div key={i} style={{ marginBottom: 6, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                       <button onClick={() => openStockPanel(ec.symbol!, "events")}
@@ -3350,6 +3470,48 @@ function PageContent() {
                     onClick={() => switchTab("ideas")}>View all &rarr;</button>
                 </div>
               </div>
+
+              {/* Advisor Brief — proactive insights from Alex */}
+              {advisorInsights.length > 0 && (
+                <section className="card">
+                  <h3 className="sectionTitleMain panelTitle" style={{ marginBottom: 12 }}>
+                    Alex flagged {advisorInsights.length} thing{advisorInsights.length !== 1 ? "s" : ""} for you
+                  </h3>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                    {advisorInsights.slice(0, 3).map((ins, i) => {
+                      const urgencyColor = ins.urgency === "high" ? "#e05c4b" : ins.urgency === "medium" ? "#e8b84b" : "#4a9eff";
+                      const icon = ins.type === "earnings" ? "📅" : ins.type === "thesis_update" ? "📈" : ins.type === "forensic_flag" ? "⚠️" : "🔔";
+                      return (
+                        <div key={i} style={{ background: "#1a2030", borderRadius: 8, padding: "12px 14px" }}>
+                          <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
+                            <span style={{ fontSize: 16 }}>{icon}</span>
+                            {ins.symbol && (
+                              <button
+                                onClick={() => setStockPanelSymbol(ins.symbol)}
+                                style={{ background: "#2a3444", border: "none", borderRadius: 4, padding: "2px 8px", color: "#3b82f6", fontSize: 12, cursor: "pointer", fontWeight: 700 }}
+                              >
+                                {ins.symbol}
+                              </button>
+                            )}
+                            <span style={{ fontSize: "0.85rem", fontWeight: 600, flex: 1 }}>{ins.headline}</span>
+                            {ins.urgency && ins.urgency !== "normal" && (
+                              <span style={{ fontSize: 11, color: urgencyColor, fontWeight: 600, flexShrink: 0 }}>
+                                {ins.urgency === "high" ? "Urgent" : "Notable"}
+                              </span>
+                            )}
+                          </div>
+                          {ins.detail && (
+                            <p style={{ fontSize: "0.8rem", color: "var(--muted)", margin: 0, lineHeight: 1.5 }}>&ldquo;{ins.detail}&rdquo;</p>
+                          )}
+                          {ins.action && (
+                            <p style={{ fontSize: "0.78rem", color: "#4a9eff", margin: "6px 0 0", fontStyle: "italic" }}>{ins.action}</p>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </section>
+              )}
 
               {/* Recent Events feed */}
               {marketEvents && marketEvents.length > 0 && (
@@ -3485,19 +3647,37 @@ function PageContent() {
               )}
 
               {!myPortfolioLoading && enrichedHoldings !== null && enrichedHoldings.length === 0 && (
-                <section className="card" style={{ padding: 24, textAlign: "center", color: "var(--muted)" }}>
-                  <p style={{ marginBottom: 12 }}>No holdings found. Import positions via CSV or connect a broker account in the Portfolio tab.</p>
-                  <div style={{ display: "flex", gap: 8, justifyContent: "center" }}>
+                <section className="card" style={{ padding: 32, textAlign: "center" }}>
+                  <div style={{ fontSize: "2rem", marginBottom: 12 }}>📊</div>
+                  <h3 style={{ fontSize: "1rem", fontWeight: 700, margin: "0 0 8px" }}>Upload a CSV or connect your broker to see your portfolio scored</h3>
+                  <p style={{ fontSize: "0.85rem", color: "var(--muted)", marginBottom: 20, maxWidth: 400, margin: "0 auto 20px" }}>
+                    Once connected, you&apos;ll see conviction ratings, analyst views, target weights, and a prioritized trade plan for every holding.
+                  </p>
+                  <div style={{ display: "flex", gap: 8, justifyContent: "center", flexWrap: "wrap" }}>
+                    <button
+                      className="btn btnPrimary"
+                      style={{ fontSize: "0.85rem" }}
+                      onClick={() => setShowCsvModal(true)}
+                    >
+                      Upload CSV
+                    </button>
                     <button
                       className="btn"
-                      style={{ fontSize: "0.75rem", padding: "4px 10px" }}
+                      style={{ fontSize: "0.85rem" }}
+                      onClick={() => router.push("/settings")}
+                    >
+                      Connect broker
+                    </button>
+                    <button
+                      className="btn"
+                      style={{ fontSize: "0.75rem", padding: "4px 10px", color: "var(--muted)" }}
                       onClick={() => { setEnrichedHoldings(null); setRebalancePlan(null); setPortfolioHealthData(null); }}
                     >
                       Retry
                     </button>
                     <button
                       className="btn"
-                      style={{ fontSize: "0.75rem", padding: "4px 10px" }}
+                      style={{ fontSize: "0.75rem", padding: "4px 10px", color: "var(--muted)" }}
                       onClick={() => portfolioDebugHoldings().then(d => setPortfolioDebugInfo(d ?? null))}
                     >
                       Diagnose
@@ -3513,6 +3693,12 @@ function PageContent() {
 
               {/* ── Trade Plan ── */}
               {!myPortfolioLoading && rebalancePlan?.trades && rebalancePlan.trades.length > 0 && (
+                <UpgradeGate
+                  feature="trade_plan"
+                  currentTier={userPlanTier}
+                  onTrial={(tier) => activateTrial(tier).then(() => getUserPlan()).then(r => { if (r?.tier) setUserPlanTier(r.tier); }).catch(() => {})}
+                  onUpgrade={(tier) => createCheckoutSession(tier, window.location.href, window.location.href).then(r => { if (r?.checkout_url) window.location.href = r.checkout_url; }).catch(() => {})}
+                >
                 <section className="card">
                   <h3 className="sectionTitleMain panelTitle" style={{ marginBottom: 12 }}>TRADE PLAN</h3>
                   <div style={{ overflowX: "auto" }}>
@@ -3567,6 +3753,7 @@ function PageContent() {
                     </table>
                   </div>
                 </section>
+                </UpgradeGate>
               )}
 
               {/* ── Holdings with Analyst Overlay ── */}

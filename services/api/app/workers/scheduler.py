@@ -411,6 +411,29 @@ def job_user_rankings_refresh():
         log.exception("scheduler: user_rankings refresh failed: %s", e)
 
 
+def job_advisor_insights():
+    """Sprint 2 — B13: Daily proactive advisor insights for all active users (06:30 UTC)."""
+    log.info("scheduler: starting advisor_insights")
+    try:
+        from ..engines.advisor_insights import generate_proactive_insights
+        from ..db import get_engine
+        from sqlalchemy import text
+        with get_engine().connect() as conn:
+            rows = conn.execute(text(
+                "SELECT DISTINCT user_id FROM portfolio_positions "
+                "WHERE removed_at IS NULL OR removed_at = '' "
+                "LIMIT 500"
+            )).fetchall()
+        user_ids = [str(r[0]) for r in rows if r[0]]
+        counts = []
+        for uid in user_ids:
+            result = generate_proactive_insights(uid)
+            counts.append(result.get("count", 0))
+        log.info("scheduler: advisor_insights done for %d users, total insights: %d", len(user_ids), sum(counts))
+    except Exception as e:
+        log.exception("scheduler: advisor_insights failed: %s", e)
+
+
 def start_scheduler():
     global _scheduler
     if _scheduler is not None:
@@ -655,6 +678,17 @@ def start_scheduler():
         max_instances=1,
         coalesce=True,
     )
+
+    # Proactive advisor insights — daily 06:30 UTC
+    if settings.ADVISOR_PROACTIVE_INSIGHTS_ENABLED:
+        sched.add_job(
+            job_advisor_insights,
+            CronTrigger(hour=6, minute=30),
+            id="advisor.insights",
+            replace_existing=True,
+            max_instances=1,
+            coalesce=True,
+        )
 
     sched.start()
     _scheduler = sched

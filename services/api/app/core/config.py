@@ -140,6 +140,25 @@ class Settings:
     EVENT_MONITOR_INTERVAL_MINUTES: int = int(os.getenv("EVENT_MONITOR_INTERVAL_MINUTES", "15"))
     PRICE_MOVE_THRESHOLD_PCT: float = float(os.getenv("PRICE_MOVE_THRESHOLD_PCT", "0.05"))
 
+    # Billing & subscriptions (Stripe)
+    STRIPE_SECRET_KEY: str = os.getenv("STRIPE_SECRET_KEY", "")
+    STRIPE_WEBHOOK_SECRET: str = os.getenv("STRIPE_WEBHOOK_SECRET", "")
+    STRIPE_INVESTOR_PRICE_ID: str = os.getenv("STRIPE_INVESTOR_PRICE_ID", "")
+    STRIPE_PRO_PRICE_ID: str = os.getenv("STRIPE_PRO_PRICE_ID", "")
+    BILLING_ENABLED: bool = os.getenv("BILLING_ENABLED", "1").lower() in {"1", "true", "yes"}
+    TRIAL_DAYS_INVESTOR: int = int(os.getenv("TRIAL_DAYS_INVESTOR", "14"))
+    PLAN_GATING_ENABLED: bool = os.getenv("PLAN_GATING_ENABLED", "1").lower() in {"1", "true", "yes"}
+
+    # Analyst quality improvements (conviction calibration)
+    ANALYST_FORENSIC_CAP_ENABLED: bool = os.getenv("ANALYST_FORENSIC_CAP_ENABLED", "1").lower() in {"1", "true", "yes"}
+    ANALYST_SECTOR_MOMENTUM_PENALTY_ENABLED: bool = os.getenv("ANALYST_SECTOR_MOMENTUM_PENALTY_ENABLED", "1").lower() in {"1", "true", "yes"}
+    ANALYST_CONSENSUS_DISAGREEMENT_ENABLED: bool = os.getenv("ANALYST_CONSENSUS_DISAGREEMENT_ENABLED", "1").lower() in {"1", "true", "yes"}
+
+    # Advisor enhancements
+    ADVISOR_STREAMING_ENABLED: bool = os.getenv("ADVISOR_STREAMING_ENABLED", "1").lower() in {"1", "true", "yes"}
+    ADVISOR_PORTFOLIO_CONTEXT_ENABLED: bool = os.getenv("ADVISOR_PORTFOLIO_CONTEXT_ENABLED", "1").lower() in {"1", "true", "yes"}
+    ADVISOR_PROACTIVE_INSIGHTS_ENABLED: bool = os.getenv("ADVISOR_PROACTIVE_INSIGHTS_ENABLED", "1").lower() in {"1", "true", "yes"}
+
     # News params
     NEWS_LOOKBACK_DAYS: int = int(os.getenv("NEWS_LOOKBACK_DAYS", "30"))
     NEWS_LIMIT: int = int(os.getenv("NEWS_LIMIT", "10"))
