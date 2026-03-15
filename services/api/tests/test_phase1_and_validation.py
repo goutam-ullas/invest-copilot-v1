@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime, timezone, timedelta
 from sqlalchemy import create_engine, text
 
 from app.engines import phase1_sources, production_validation
@@ -102,6 +103,12 @@ def test_production_validation_uses_latest_snapshot_by_update_time(monkeypatch, 
     eng = _bootstrap_engine(monkeypatch, tmp_path)
     monkeypatch.setattr(production_validation, "PHASE1_SOURCE_IDS", ("fred_api",))
 
+    # Use dynamic timestamps so the test doesn't become stale as time passes.
+    # fred_api threshold is 21 days; use 2h ago for the "newer_ok" row so it's always fresh.
+    _now = datetime.now(timezone.utc)
+    _recent = (_now - timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M:%S+00:00")
+    _older = (_now - timedelta(days=30)).strftime("%Y-%m-%dT%H:%M:%S+00:00")
+
     with eng.begin() as conn:
         conn.execute(
             text(
@@ -119,15 +126,15 @@ def test_production_validation_uses_latest_snapshot_by_update_time(monkeypatch, 
                 "snapshot_id": "older_error",
                 "source_id": "fred_api",
                 "region": "us",
-                "asof_ts": "2026-02-20T00:00:00+00:00",
+                "asof_ts": _older,
                 "status": "error",
                 "record_count": 0,
                 "payload_json": "{}",
                 "source_refs_json": "[]",
                 "freshness_score": 0.0,
                 "error": "old_error",
-                "created_at": "2026-02-20T00:00:00+00:00",
-                "updated_at": "2026-02-20T00:00:00+00:00",
+                "created_at": _older,
+                "updated_at": _older,
             },
         )
         conn.execute(
@@ -146,15 +153,15 @@ def test_production_validation_uses_latest_snapshot_by_update_time(monkeypatch, 
                 "snapshot_id": "newer_ok",
                 "source_id": "fred_api",
                 "region": "us",
-                "asof_ts": "2026-02-01T00:00:00+00:00",
+                "asof_ts": _recent,
                 "status": "ok_internal",
                 "record_count": 10,
                 "payload_json": "{}",
                 "source_refs_json": "[]",
                 "freshness_score": 80.0,
                 "error": None,
-                "created_at": "2026-02-20T01:00:00+00:00",
-                "updated_at": "2026-02-20T01:00:00+00:00",
+                "created_at": _recent,
+                "updated_at": _recent,
             },
         )
 
