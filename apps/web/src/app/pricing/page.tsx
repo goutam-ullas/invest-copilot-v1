@@ -200,7 +200,7 @@ const COMPETITOR_ROWS = [
 const FAQS = [
   {
     q: "Is the free trial really free?",
-    a: "Yes. The Investor and Pro trials run for 14 days with full access — no credit card required to start. We'll remind you before the trial ends.",
+    a: "Yes. The Investor trial runs for 14 days with full access — no credit card required to start. We'll remind you before the trial ends.",
   },
   {
     q: "What counts as a \"deep AI analysis\"?",
@@ -284,14 +284,6 @@ export default function PricingPage() {
         </button>
         <span style={{ opacity: annual ? 1 : 0.55 }}>
           Annual <span className="pricingToggleSave">20% off</span>
-        </span>
-      </div>
-
-      {/* ── Money-back guarantee ──────────────────────────────── */}
-      <div className="pricingGuaranteeBadge">
-        <span className="pricingGuaranteeIcon">🛡</span>
-        <span>
-          <strong>30-day money-back guarantee</strong> — if you&apos;re not satisfied in the first 30 days, we&apos;ll refund you in full. No questions asked.
         </span>
       </div>
 
