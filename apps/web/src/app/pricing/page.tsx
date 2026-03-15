@@ -251,11 +251,9 @@ export default function PricingPage() {
       <nav className="pricingNav">
         <a href="/" className="pricingNavBrand">Onyx</a>
         <div className="pricingNavLinks">
-          <a href="/demo" className="btn" style={{ fontSize: 13, padding: "7px 14px" }}>Live demo</a>
-          <a href="/login" className="btn" style={{ fontSize: 13, padding: "7px 14px" }}>Sign in</a>
-          <a href="/login?mode=signup" className="btn btnPrimary" style={{ fontSize: 13, padding: "7px 14px" }}>
-            Get started
-          </a>
+          <a href="/demo" className="pricingNavLink">Live demo</a>
+          <a href="/login" className="pricingNavLink">Sign in</a>
+          <a href="/login?mode=signup" className="pricingNavCta">Get started</a>
         </div>
       </nav>
 
@@ -533,12 +531,12 @@ export default function PricingPage() {
           Join investors who use Onyx to research smarter, stay aligned,
           and track their conviction over time.
         </p>
-        <div style={{ display: "flex", gap: 12, justifyContent: "center", flexWrap: "wrap" }}>
-          <a href="/login?mode=signup" className="btn btnPrimary" style={{ padding: "13px 32px", fontSize: "1rem" }}>
+        <div style={{ display: "flex", gap: 20, justifyContent: "center", flexWrap: "wrap", alignItems: "center" }}>
+          <a href="/login?mode=signup" className="pricingNavCta" style={{ padding: "13px 32px", fontSize: "1rem" }}>
             Start for free
           </a>
-          <a href="/login?mode=signup&plan=investor" className="btn" style={{ padding: "13px 32px", fontSize: "1rem" }}>
-            Try Investor free — 14 days
+          <a href="/login?mode=signup&plan=investor" style={{ fontSize: "0.95rem", fontWeight: 600, color: "var(--muted)", textDecoration: "none" }}>
+            Try Investor free — 14 days →
           </a>
         </div>
       </div>
