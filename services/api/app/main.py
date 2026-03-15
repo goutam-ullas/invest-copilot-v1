@@ -3,11 +3,14 @@ import logging
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from slowapi import _rate_limit_exceeded_handler
+from slowapi.errors import RateLimitExceeded
 
 from .core.logging import setup_logging
 from .core.config import settings
 from .routes.health import router as health_router
-from .routes.engines import router as engines_router
+from .routes.engines import router as engines_router, public_router
 from .routes.advisor import router as advisor_router
 from .routes.portfolio import router as portfolio_router
 from .routes.auth import router as auth_router
@@ -17,6 +20,11 @@ from .workers.durable_jobs import reconcile_orphaned_running_jobs
 from .workers.runner import start_embedded_worker_if_enabled, stop_embedded_worker
 
 app = FastAPI(title="Invest Copilot API", version="0.1.0")
+
+# Slowapi rate limiter — used by /stock/demo endpoint
+from .routes.engines import _demo_limiter as _limiter
+app.state.limiter = _limiter
+app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 log = logging.getLogger(__name__)
 
 
@@ -38,6 +46,7 @@ setup_logging()
 
 # Routers already define their own prefixes
 app.include_router(health_router)
+app.include_router(public_router)   # public (no auth) — must come before engines_router
 app.include_router(engines_router)
 app.include_router(advisor_router)
 app.include_router(portfolio_router)
@@ -79,6 +88,28 @@ def _startup():
     if settings.ENABLE_SCHEDULER:
         from .workers.scheduler import start_scheduler
         start_scheduler()
+
+    # Bootstrap: if analyst_rankings is empty, trigger an immediate run so new
+    # users see data without waiting for the next scheduled run (up to 24h away).
+    import threading
+
+    def _bootstrap_if_empty():
+        try:
+            from .db import get_engine
+            from sqlalchemy import text
+            with get_engine().connect() as conn:
+                count = conn.execute(text("SELECT COUNT(*) FROM analyst_rankings")).scalar() or 0
+            if count == 0:
+                log.info("Bootstrap: analyst_rankings empty — triggering immediate screener + analyst run")
+                from .workers.scheduler import job_screener, job_analyst
+                job_screener()
+                job_analyst()
+            else:
+                log.info("Bootstrap: analyst_rankings has %d rows — skipping bootstrap run", count)
+        except Exception as _e:
+            log.warning("Bootstrap check failed (non-fatal): %s", _e)
+
+    threading.Thread(target=_bootstrap_if_empty, daemon=True, name="bootstrap").start()
 
 
 @app.on_event("shutdown")

@@ -1,212 +1,237 @@
-# Onyx Ops Guide
+# Ops Guide
 
-This guide is for operators running Onyx in production.
+Operations reference for running Onyx in production.
 
-Primary planning tracker: `GOALS_WORKPLAN.md`
+---
 
-## 1. Runtime Topology
-- Web: `apps/web` (Vercel).
-- API: `services/api` (Fly app `api-morning-silence-6501`).
-- Fly process groups:
-  - `app` (FastAPI)
-  - `worker` (durable jobs)
-  - `scheduler` (scheduled refresh/validation/evals)
-- DB: Neon Postgres.
-- Object store: S3-compatible storage for doc artifacts.
+## 1. Infrastructure Topology
+
+| Component | Host | Details |
+|---|---|---|
+| API (FastAPI) | Fly.io `api-morning-silence-6501` | Process group `app`, 2 instances |
+| Worker (durable jobs) | Fly.io | Process group `worker`, 2 instances |
+| Scheduler (cron) | Fly.io | Process group `scheduler`, 1 instance |
+| Database | Neon Postgres | `NEON_CONN_STR` secret |
+| Object Store | S3-compatible | SEC filing artifacts |
+| Frontend | Vercel | `apps/web` |
+
+Config: `services/api/fly.toml`. Migrations run via Fly `release_command` on every deploy.
+
+---
 
 ## 2. Auth Model
-- All `/engines/*` routes require `X-API-Key` when `ENABLE_AUTH=true`.
-- User-scoped routes also require valid Supabase bearer token (`Authorization: Bearer ...`) when `REQUIRE_USER_LOGIN=true`.
-- Web app proxies requests with `X-API-Key` from environment.
 
-## 3. Required Environment/Secrets
+- All `/engines/*` routes require `X-API-Key: $SERVICE_API_KEY` when `ENABLE_AUTH=true`.
+- User-scoped routes require a valid Supabase bearer token (`Authorization: Bearer ...`) when `REQUIRE_USER_LOGIN=true`.
+- Frontend proxies requests with the service key from its environment.
 
-### API (Fly secrets)
-- `NEON_CONN_STR`
-- `SERVICE_API_KEY`
-- `ENABLE_AUTH=true`
-- `REQUIRE_USER_LOGIN=true`
-- `SUPABASE_URL`
-- `SUPABASE_JWT_SECRET`
-- `SUPABASE_JWT_AUD=authenticated`
-- `OPENAI_API_KEY` (if LLM paths enabled)
-- `POLYGON_API_KEY` (or `MASSIVE_API_KEY`)
-- `DOCLOADER_OBJECT_STORE_ENABLED`
-- `DOCLOADER_OBJECT_STORE_BACKEND`
-- `DOCLOADER_S3_BUCKET`
-- `DOCLOADER_S3_REGION`
-- `DOCLOADER_S3_ENDPOINT_URL` (if non-AWS)
-- `DOCLOADER_S3_ACCESS_KEY_ID`
-- `DOCLOADER_S3_SECRET_ACCESS_KEY`
-- `SLACK_WEBHOOK_URL` (alerts)
+---
 
-### Web (Vercel)
-- `API_BASE_URL` or `NEXT_PUBLIC_API_URL`
-- `SERVICE_API_KEY` or `API_KEY`
-- `NEXT_PUBLIC_SUPABASE_URL`
-- `NEXT_PUBLIC_SUPABASE_ANON_KEY`
+## 3. Required Secrets
 
-## 4. Migrations and Local Bring-Up
+### Fly (`services/api`)
+```
+NEON_CONN_STR
+SERVICE_API_KEY
+ENABLE_AUTH=true
+REQUIRE_USER_LOGIN=true
+SUPABASE_URL
+SUPABASE_JWT_SECRET
+SUPABASE_JWT_AUD=authenticated
+OPENAI_API_KEY          # LLM paths (analyst, debate, thesis, advisor)
+ANTHROPIC_API_KEY       # Optional: switch to Claude models via ANALYST_MODEL
+FINNHUB_API_KEY
+POLYGON_API_KEY
+SEC_USER_AGENT          # Required for SEC EDGAR (your name/email)
+SLACK_WEBHOOK_URL       # Alerts
+ANALYST_MODEL           # Default: gpt-5-mini (or claude-opus-4-6 if Anthropic credits available)
+ADVISOR_MODEL           # Default: gpt-5.1
+EVAL_SKIP_CONSENSUS=true  # Set true when Finnhub premium not available
+```
 
-From repo root:
+### Vercel (`apps/web`)
+```
+NEXT_PUBLIC_API_URL
+SERVICE_API_KEY
+NEXT_PUBLIC_SUPABASE_URL
+NEXT_PUBLIC_SUPABASE_ANON_KEY
+```
+
+### GitHub Actions (CI/CD)
+```
+FLY_API_TOKEN
+NEON_CONN_STR, OPENAI_API_KEY, SERVICE_API_KEY
+SUPABASE_URL, SUPABASE_JWT_SECRET
+VERCEL_TOKEN, VERCEL_ORG_ID, VERCEL_PROJECT_ID
+```
+
+---
+
+## 4. Local Development
 
 ```bash
+# Backend
 cd services/api
-python -m venv .venv
-source .venv/bin/activate
+python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 PYTHONPATH=. python scripts/migrate.py
+PYTHONPATH=. uvicorn app.main:app --host 0.0.0.0 --port 8080 --reload
+
+# Tests
+./scripts/test_local.sh                          # full suite
+./scripts/test_local.sh tests/test_X.py -v       # single file
+
+# Frontend
+cd apps/web && npm ci && npm run dev
 ```
 
-Run API locally:
+---
 
+## 5. Deployment
+
+### API (Fly)
 ```bash
 cd services/api
-PYTHONPATH=. uvicorn app.main:app --host 0.0.0.0 --port 8080
+fly deploy --config fly.toml          # deploys + runs migrations
+fly secrets set KEY=value             # update secrets (triggers rolling restart)
 ```
 
-Run web locally:
+**Manual rollback:**
+```bash
+fly releases --app api-morning-silence-6501
+fly releases rollback <version> --app api-morning-silence-6501
+```
+
+### Web (Vercel)
+Push `apps/web` changes to `main`. GitHub Actions (`.github/workflows/deploy-web-vercel.yml`) builds and deploys automatically.
+
+### Post-Deploy Verification
+```bash
+API="https://api-morning-silence-6501.fly.dev"
+KEY="$SERVICE_API_KEY"
+
+curl "$API/health"
+curl "$API/engines/ops/summary" -H "X-API-Key: $KEY"
+curl "$API/engines/ops/eval/holistic?quick=true" -H "X-API-Key: $KEY"
+```
+
+---
+
+## 6. Scheduler Jobs
+
+Key jobs in `app/workers/scheduler.py`:
+
+| Job | Schedule | Notes |
+|---|---|---|
+| `shared_data.refresh` | Daily | Screener + docloader + market data sync |
+| `insider.refresh` | Daily 07:00 UTC | SEC Form 4 for coverage symbols |
+| `consensus.refresh` | Daily 06:00 UTC | Finnhub EPS estimates (premium tier) |
+| `analyst.run` | Daily | `run_analyst_latest(top_n=50, process_limit=50)` |
+| `earnings.calendar` | Daily 07:00 UTC | Upcoming earnings dates |
+| `earnings.preview` | Daily 08:00 UTC | Pre-earnings previews |
+| `event.monitor` | Every 15 min | SEC EDGAR EFTS poll + price moves |
+| `comps.refresh` | Sunday 05:00 UTC | Peer comps for coverage symbols |
+| `forward_model.refresh` | Sunday 06:00 UTC | Forward model for active_coverage |
+| `short_book.refresh` | Sunday 07:00 UTC | Short ideas generation |
+| `attribution.run` | Sunday 08:00 UTC | Portfolio attribution |
+| `eval.recommendation.backtest` | Daily | Shadow recommendation eval |
+| `eval.calibration.run` | Daily | Shadow calibration eval |
+
+---
+
+## 7. Holistic Eval
+
+The primary health metric. Score 0–100 across 5 dimensions with 5 launch gates (G1–G5).
 
 ```bash
-cd apps/web
-npm ci
-npm run dev
+# Quick mode (skips backtests — seconds)
+curl "$API/engines/ops/eval/holistic?quick=true" -H "X-API-Key: $KEY"
+
+# Full mode (runs all evals — minutes)
+curl "$API/engines/ops/eval/holistic?quick=false" -H "X-API-Key: $KEY"
 ```
 
-## 5. Deployment Runbook
+Current score: **74.6** (2026-03-01). Gates G1–G4 passing. G5 (scheduler stability) will clear once job timeout errors age out of the 24h window.
 
-### API deploy (Fly)
+**Interpreting failures:**
+- G2 (data freshness): Run insider + analyst engines for coverage symbols. Check `insider_signals` and `analyst_rankings` freshness.
+- G5 (scheduler stability): Check `engine_run_state` for `timeout_guard_exceeded` errors. Deploy-orphaned failures (`orphaned_running_no_active_worker`) are filtered automatically.
+- `eval_signal_population_rate` < 10: Analyst signals missing. Verify `OPENAI_API_KEY` and Finnhub/Polygon API keys are set.
+
+---
+
+## 8. Manual Engine Runs
+
+Use these when a scheduled run fails or data is stale.
+
 ```bash
-cd services/api
-./scripts/deploy_fly.sh
+# Re-run analyst (targeted — only top 50 symbols, completes in ~60 min)
+# IMPORTANT: always pass process_limit when calling from SSH; default is 2500 (takes hours)
+fly ssh console --config fly.toml --machine <scheduler_id> --command "python3 -c \"
+import sys; sys.path.insert(0, '/app')
+from app.engines.analyst import run_analyst_latest
+result = run_analyst_latest(top_n=50, process_limit=50, region='us')
+print(result)
+\""
+
+# Re-run insider engine
+curl -X POST "$API/engines/ops/insider/run" -H "X-API-Key: $KEY"
+
+# Re-run screener
+curl -X POST "$API/engines/ops/screener/run" -H "X-API-Key: $KEY"
+
+# Trigger shared data refresh
+curl -X POST "$API/engines/ops/shared-data/refresh" -H "X-API-Key: $KEY"
 ```
 
-This deploy flow:
-1. Deploys app/worker/scheduler.
-2. Runs migrations via Fly `release_command`.
-3. Scales process groups.
-4. Runs post-deploy gates (`phase1` refresh + orphan reconciliation + strict production validation).
+---
 
-### Web deploy (Vercel)
-- Push `apps/web` changes to `main`.
-- GitHub action `.github/workflows/deploy-web-vercel.yml` builds and deploys.
+## 9. Operator Dashboards
 
-## 6. Priority-1 Data Ingestion and Freshness Gates
+| Endpoint | Purpose |
+|---|---|
+| `GET /engines/ops/summary` | Run state, job queue, health overview |
+| `GET /engines/runs?limit=50` | Recent durable job history |
+| `GET /engines/ops/eval/holistic?quick=true` | Holistic eval score + gate status |
+| `GET /engines/ops/eval/recommendation/latest` | Recommendation eval (offline) |
+| `GET /engines/ops/eval/calibration/latest` | Calibration eval (offline) |
+| `GET /engines/analyst/quality-eval/latest` | Analyst quality eval |
+| `GET /engines/ops/shared-data/refresh` | Data freshness status |
 
-### Trigger phase-1 source refresh
-```bash
-curl -X POST "$API_BASE_URL/engines/ops/phase1/sources/refresh" \
-  -H "X-API-Key: $SERVICE_API_KEY" \
-  -H "Content-Type: application/json" \
-  -d '{"region":"us","allow_external":true,"strict":true}'
-```
+---
 
-### Inspect latest source snapshots
-```bash
-curl "$API_BASE_URL/engines/ops/phase1/sources/latest?region=us" \
-  -H "X-API-Key: $SERVICE_API_KEY"
-```
+## 10. Common Incidents
 
-### Run strict production validation
-```bash
-curl -X POST "$API_BASE_URL/engines/ops/validation/production/run" \
-  -H "X-API-Key: $SERVICE_API_KEY" \
-  -H "Content-Type: application/json" \
-  -d '{"region":"us","strict":true}'
-```
+### `401 Unauthorized` / invalid token
+- Stale Supabase token in browser: user should sign out and sign back in.
+- API ops calls: confirm `SERVICE_API_KEY` matches the Fly secret.
 
-### Check latest production validation
-```bash
-curl "$API_BASE_URL/engines/ops/validation/production/latest?region=us" \
-  -H "X-API-Key: $SERVICE_API_KEY"
-```
+### G2 failing (data freshness < 90%)
+- Run insider engine and analyst for coverage symbols.
+- Check if `EVAL_SKIP_CONSENSUS=true` is set (required without Finnhub premium).
 
-If blocked by `phase1_source_freshness`, refresh missing/stale sources and rerun validation.
+### G5 failing (scheduler failures)
+- Check `/engines/runs?limit=50` for `timeout_guard_exceeded` errors.
+- Deploy-orphaned errors (`orphaned_running_no_active_worker`) are automatically excluded from the gate.
+- Genuine timeouts will age out of the 24h window naturally.
 
-## 7. Recommendation Eligibility and Gate
-- User recommendations are generated by `/engines/user/analyst/run`.
-- Gate checks are enforced by `/engines/user/recommendation/gate`.
-- Approval requires minimum confidence/freshness/data quality/evidence and non-empty thesis/packets.
-- Audit is stored in `recommendation_gate_audit`.
+### Analyst rankings not updating
+- The analyst writes `analyst_rankings` only at the **end** of the full run (not incrementally).
+- If run is stuck, check the scheduler machine log and restart with `process_limit=50`.
 
-## 8. Priority-2 Eval Runbook
+### Stuck durable job
+- `GET /engines/runs/{run_id}` to inspect.
+- `POST /engines/ops/runs/{run_id}/retry` to retry.
+- Orphaned running jobs are auto-reconciled on API startup.
 
-For production-like expansion from curated cohorts to broad realistic cohorts, use:
-- `EVAL_PROGRESSION_RUNBOOK.md`
-- `PRELAUNCH_EVAL_PROTOCOL.md` (for new-product scenarios with limited archived outcomes)
+### LLM calls failing
+- If `ANALYST_MODEL=claude-opus-4-6`: check Anthropic API credits.
+- If `ANALYST_MODEL=gpt-5-mini`: check OpenAI API key and quota.
+- Debate agent timeouts (argue_bear_case 30s) are expected and logged at WARNING level; they do not block the main analyst run.
 
-### Recommendation eval
-```bash
-curl -X POST "$API_BASE_URL/engines/ops/eval/recommendation/run" \
-  -H "X-API-Key: $SERVICE_API_KEY" \
-  -H "Content-Type: application/json" \
-  -d '{"region":"us","mode":"offline","max_rows":3000}'
-```
+---
 
-### Calibration eval
-```bash
-curl -X POST "$API_BASE_URL/engines/ops/eval/calibration/run" \
-  -H "X-API-Key: $SERVICE_API_KEY" \
-  -H "Content-Type: application/json" \
-  -d '{"region":"us","mode":"offline","max_rows":3000}'
-```
+## 11. Alerting
 
-### Retrieve latest eval outputs
-```bash
-curl "$API_BASE_URL/engines/ops/eval/recommendation/latest?region=us&mode=offline" \
-  -H "X-API-Key: $SERVICE_API_KEY"
-
-curl "$API_BASE_URL/engines/ops/eval/calibration/latest?region=us&mode=offline" \
-  -H "X-API-Key: $SERVICE_API_KEY"
-```
-
-Shadow evals are also scheduled and run without changing user-facing recommendations.
-
-## 9. Scheduler Jobs (Default)
-Key scheduled jobs in `services/api/app/workers/scheduler.py`:
-- `phase1.sources.refresh` daily.
-- `validation.production.run` daily (strict).
-- `eval.recommendation.backtest` daily (shadow).
-- `eval.calibration.run` daily (shadow).
-- Weekly screener/docloader/analyst jobs.
-
-## 10. Alerting
-- Production validation alerts use:
-  - `ALERTS_SLACK_WEBHOOK_URL` (preferred), fallback `SLACK_WEBHOOK_URL`.
-- Eval alerts use:
-  - `EVAL_ALERTS_SLACK_WEBHOOK_URL` (preferred), fallback `SLACK_WEBHOOK_URL`.
-
-## 13. Eval Model Pinning
-- By default, eval engines now prefer `deterministic_action_v1` via `EVAL_CONFIDENCE_MODEL_VERSION`.
-- Set on API runtime if you need override:
-  - `EVAL_CONFIDENCE_MODEL_VERSION=deterministic_action_v1`
-- You can still override per run using request body:
-  - `confidence_model_version` on `/engines/ops/eval/recommendation/run`
-  - `confidence_model_version` on `/engines/ops/eval/calibration/run`
-
-## 11. Common Incidents
-
-### `401 Unauthorized` / `Invalid token: The specified alg value is not allowed`
-- Usually stale/invalid Supabase token in browser session.
-- User action: sign out and sign back in.
-- Ops checks:
-  - Confirm `SUPABASE_JWT_SECRET` and `SUPABASE_JWT_AUD` on API.
-  - Confirm web is pointed to the intended API and Supabase project.
-
-### Phase-1 freshness blocker
-- Run phase-1 refresh with `allow_external=true`.
-- Confirm snapshots in `/engines/ops/phase1/sources/latest`.
-- Re-run production validation.
-
-### Stuck runs
-- Inspect `/engines/runs` and `/engines/ops/summary`.
-- Retry failed run via `/engines/ops/runs/{run_id}/retry`.
-- Orphaned running jobs are auto-reconciled on startup and in post-deploy gate.
-
-## 12. Operator Dashboards/Endpoints
-- `GET /engines/ops/summary`
-- `GET /engines/runs?limit=50`
-- `GET /engines/ops/phase1/sources/latest`
-- `GET /engines/ops/validation/production/latest`
-- `GET /engines/ops/eval/recommendation/latest`
-- `GET /engines/ops/eval/calibration/latest`
+- Production validation alerts: `SLACK_WEBHOOK_URL`.
+- Eval alerts: `EVAL_ALERTS_SLACK_WEBHOOK_URL` (fallback: `SLACK_WEBHOOK_URL`).

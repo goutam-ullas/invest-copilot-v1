@@ -190,7 +190,7 @@ def _compute_multiples(symbol: str, ltm: dict, price: float, conn) -> dict:
         row = conn.execute(text("""
             SELECT eps_est_mean, rev_est_mean FROM consensus_estimates
             WHERE symbol = :sym
-            ORDER BY run_ts DESC LIMIT 1
+            ORDER BY fetched_at DESC LIMIT 1
         """), {"sym": symbol}).fetchone()
         if row:
             m = row._mapping
@@ -201,7 +201,7 @@ def _compute_multiples(symbol: str, ltm: dict, price: float, conn) -> dict:
             if ev and ntm_rev and ntm_rev > 0:
                 ntm_ev_revenue = ev / ntm_rev
     except Exception:
-        pass  # consensus_estimates table may not exist yet
+        conn.rollback()  # reset aborted transaction before swallowing error
 
     return {
         "ev_revenue": ev_revenue,
@@ -226,7 +226,7 @@ def build_peer_group(symbol: str, conn, max_peers: int = COMPS_MAX_PEERS) -> lis
     row = conn.execute(text("""
         SELECT sector, market_cap FROM screen_results
         WHERE symbol = :sym
-        ORDER BY rank ASC LIMIT 1
+        ORDER BY score_total DESC NULLS LAST LIMIT 1
     """), {"sym": symbol}).fetchone()
     if not row:
         return []
@@ -242,19 +242,23 @@ def build_peer_group(symbol: str, conn, max_peers: int = COMPS_MAX_PEERS) -> lis
         low = subject_mktcap * 0.4
         high = subject_mktcap * 2.5
         rows = conn.execute(text("""
-            SELECT DISTINCT symbol FROM screen_results
+            SELECT symbol, MAX(score_total) AS max_score
+            FROM screen_results
             WHERE sector = :sector
               AND symbol != :sym
               AND market_cap BETWEEN :low AND :high
-            ORDER BY rank ASC
+            GROUP BY symbol
+            ORDER BY max_score DESC NULLS LAST
             LIMIT :limit
         """), {"sector": sector, "sym": symbol, "low": low, "high": high, "limit": max_peers * 3}).fetchall()
     else:
         rows = conn.execute(text("""
-            SELECT DISTINCT symbol FROM screen_results
+            SELECT symbol, MAX(score_total) AS max_score
+            FROM screen_results
             WHERE sector = :sector
               AND symbol != :sym
-            ORDER BY rank ASC
+            GROUP BY symbol
+            ORDER BY max_score DESC NULLS LAST
             LIMIT :limit
         """), {"sector": sector, "sym": symbol, "limit": max_peers * 3}).fetchall()
 
@@ -460,7 +464,7 @@ def run_comps_engine(symbols: list[str], region: str = "us") -> dict:
                         "ebitda_margin": _safe_float(m.get("ebitda_margin")),
                     }
             except Exception:
-                pass
+                conn.rollback()  # reset aborted transaction so subsequent queries can run
 
             for symbol in symbols:
                 try:
@@ -590,8 +594,8 @@ def run_comps_engine(symbols: list[str], region: str = "us") -> dict:
                                relative_value_pct, regression_implied_value, regression_r2,
                                valuation_band, summary)
                             VALUES
-                              (:sym, :reg, :ts::timestamptz, :peer_syms::jsonb, :pc,
-                               :pm::jsonb, :sm::jsonb, :pmm::jsonb,
+                              (:sym, :reg, CAST(:ts AS TIMESTAMPTZ), CAST(:peer_syms AS JSONB), :pc,
+                               CAST(:pm AS JSONB), CAST(:sm AS JSONB), CAST(:pmm AS JSONB),
                                :rv, :riv, :rr2,
                                :vb, :summary)
                         """), {
@@ -609,6 +613,7 @@ def run_comps_engine(symbols: list[str], region: str = "us") -> dict:
                 except Exception as e:
                     log.warning("comps_engine: failed for %s: %s", symbol, e)
                     errors += 1
+                    conn.rollback()  # reset aborted transaction so next symbol can run
 
             conn.commit()
 

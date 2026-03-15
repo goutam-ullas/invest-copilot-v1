@@ -59,11 +59,13 @@ _FACTS_PROFIT_CONCEPTS_ENV = (os.getenv("ANALYST_FACTS_PROFIT_CONCEPTS", "") or 
 _FACTS_FCF_CONCEPTS_ENV = (os.getenv("ANALYST_FACTS_FCF_CONCEPTS", "") or "").strip()
 
 # Model
-ANALYST_MODEL = os.getenv("ANALYST_MODEL", "") or getattr(settings, "CHAT_MODEL", None) or "gpt-5-mini"
+ANALYST_MODEL = os.getenv("ANALYST_MODEL", "") or getattr(settings, "ANALYST_MODEL", None) or "claude-opus-4-6"
 ANALYST_DISABLE_LLM = os.getenv("ANALYST_DISABLE_LLM", "0").lower() in ("1", "true", "yes")
 ANALYST_TIMEOUT_SECONDS = float(os.getenv("ANALYST_TIMEOUT_SECONDS", "40"))
 ANALYST_COVERAGE_AWARE = os.getenv("ANALYST_COVERAGE_AWARE", "1").lower() in ("1", "true", "yes")
 ANALYST_INSIDER_ENABLED = os.getenv("ANALYST_INSIDER_ENABLED", "1").lower() in ("1", "true", "yes")
+ANALYST_OPTIONS_FLOW_ENABLED = os.getenv("ANALYST_OPTIONS_FLOW_ENABLED", "1").lower() in ("1", "true", "yes")
+ANALYST_NEWS_SENTIMENT_ENABLED = os.getenv("ANALYST_NEWS_SENTIMENT_ENABLED", "1").lower() in ("1", "true", "yes")
 
 SOURCES_USED_DEFAULT = "company_docs+company_facts+llm+market_price"
 
@@ -729,6 +731,33 @@ def _classify_upgrade_downgrade(ud: dict | None) -> dict:
         label, conf = "strong_negative", 0.80
     return {"label": label, "confidence": conf, "net_score": net,
             "upgrades": ud.get("upgrades", 0), "downgrades": ud.get("downgrades", 0)}
+
+
+def _classify_news_sentiment(ns: dict | None) -> dict:
+    """Pass-through classifier for Polygon news sentiment signal."""
+    if not ns or not ns.get("label"):
+        return {"label": "neutral", "confidence": 0.0}
+    return {
+        "label": str(ns.get("label") or "neutral"),
+        "confidence": float(ns.get("confidence") or 0.0),
+        "pos_score": ns.get("pos_score"),
+        "neg_score": ns.get("neg_score"),
+        "articles_with_sentiment": ns.get("articles_with_sentiment"),
+    }
+
+
+def _classify_options_flow(of: dict | None) -> dict:
+    """Pass-through classifier for Polygon unusual options flow signal."""
+    if not of or not of.get("label"):
+        return {"label": "neutral", "confidence": 0.0}
+    return {
+        "label": str(of.get("label") or "neutral"),
+        "confidence": float(of.get("confidence") or 0.0),
+        "call_unusual_prem_usd": of.get("call_unusual_prem_usd"),
+        "put_unusual_prem_usd": of.get("put_unusual_prem_usd"),
+        "unusual_contract_count": of.get("unusual_contract_count"),
+        "put_call_volume_ratio": of.get("put_call_volume_ratio"),
+    }
 
 
 def _classify_sector_momentum(sm: dict | None) -> dict:
@@ -2750,6 +2779,14 @@ def _score_from_signals(signals: dict[str, Any], red_flags: list[str] | None) ->
     si = get_sig("short_interest_signal")
     si_label = str(si.get("label") or "neutral").strip().lower() if si else "neutral"
     score += {"bullish": 3.0, "neutral": 0.0, "bearish": -6.0}.get(si_label, 0.0)
+    # Options flow (Polygon: unusual call/put premium direction)
+    of = get_sig("options_flow_signal")
+    of_label = str(of.get("label") or "neutral").strip().lower() if of else "neutral"
+    score += {"bullish_flow": 6.0, "neutral": 0.0, "bearish_flow": -5.0}.get(of_label, 0.0)
+    # News sentiment (Polygon: aggregate article sentiment last 14 days)
+    ns = get_sig("news_sentiment_signal")
+    ns_label = str(ns.get("label") or "neutral").strip().lower() if ns else "neutral"
+    score += {"positive_news": 4.0, "neutral": 0.0, "negative_news": -4.0}.get(ns_label, 0.0)
     # Sector-relative momentum (stock 3m vs sector ETF 3m)
     sm = get_sig("sector_momentum_signal")
     sm_label = str(sm.get("label") or "unknown").strip().lower() if sm else "unknown"
@@ -2767,13 +2804,14 @@ def _score_from_signals(signals: dict[str, Any], red_flags: list[str] | None) ->
     # Signal breadth alignment bonus: when 4+ directional signals agree, add confidence boost
     _pos_labels = {"improving", "strongly_improving", "outperforming", "high_quality",
                    "safe", "strong_growth", "moderate_growth", "strong", "positive",
-                   "strong_positive", "buying", "bullish", "strong_buy", "buy",
-                   "accelerating", "mild_acceleration"}
+                   "strong_positive", "buying", "bullish", "bullish_flow", "positive_news",
+                   "strong_buy", "buy", "accelerating", "mild_acceleration"}
     _neg_labels = {"deteriorating", "lagging", "low_quality", "tight", "negative",
                    "declining", "negative_coverage", "weak", "strong_negative", "selling", "bearish",
-                   "underperforming", "sell", "strong_sell", "decelerating", "mild_deceleration"}
+                   "bearish_flow", "negative_news", "underperforming", "sell", "strong_sell",
+                   "decelerating", "mild_deceleration"}
     all_labels = [cg_label, eq_label, fe_label, accrual_label, ic_label, mom_label, wc_label,
-                  ud_label, ins_label, si_label, sm_label, ssc_label, ba_label]
+                  ud_label, ins_label, si_label, of_label, ns_label, sm_label, ssc_label, ba_label]
     pos_count = sum(1 for lbl in all_labels if lbl in _pos_labels)
     neg_count = sum(1 for lbl in all_labels if lbl in _neg_labels)
     if pos_count >= 4:
@@ -2833,7 +2871,12 @@ def _llm_analyze_symbol(
     LLM analyzes narrative evidence. Facts are provided as *context* (not quotes) to help avoid "unknown"
     when tables are missing from excerpts. LLM MUST still not invent facts; we will also merge deterministically.
     """
-    if ANALYST_DISABLE_LLM or not getattr(settings, "OPENAI_API_KEY", None):
+    _is_claude_analyst = ANALYST_MODEL.startswith("claude-")
+    _has_key = (
+        (_is_claude_analyst and bool(getattr(settings, "ANTHROPIC_API_KEY", "")))
+        or (not _is_claude_analyst and bool(getattr(settings, "OPENAI_API_KEY", "")))
+    )
+    if ANALYST_DISABLE_LLM or not _has_key:
         return {"_disabled": True}
 
     ev_blocks = []
@@ -2920,25 +2963,103 @@ def _llm_analyze_symbol(
         ],
     }
 
-    client = OpenAI(api_key=settings.OPENAI_API_KEY)
+    if _is_claude_analyst:
+        return _llm_analyze_symbol_claude(system=system, user=user)
+    else:
+        return _llm_analyze_symbol_openai(system=system, user=user)
 
+
+def _llm_analyze_symbol_openai(*, system: str, user: dict) -> dict[str, Any]:
+    """OpenAI path — JSON mode response."""
+    from openai import OpenAI
+    client = OpenAI(api_key=settings.OPENAI_API_KEY)
+    # If ANALYST_MODEL is a Claude name (called as fallback when no Anthropic key),
+    # use the dedicated OpenAI fallback model instead of passing the Claude name to OpenAI.
+    _model = (
+        getattr(settings, "OPENAI_FALLBACK_MODEL", "gpt-5.2")
+        if ANALYST_MODEL.startswith("claude-")
+        else ANALYST_MODEL
+    )
     try:
         resp = client.chat.completions.create(
-            model=ANALYST_MODEL,
+            model=_model,
             messages=[
                 {"role": "system", "content": system},
-                {"role": "user", "content": json.dumps(user)},  # now safe
+                {"role": "user", "content": json.dumps(user)},
             ],
             max_completion_tokens=1400,
             response_format={"type": "json_object"},
             timeout=ANALYST_TIMEOUT_SECONDS,
         )
         txt = resp.choices[0].message.content or ""
-        data = _extract_json_from_text(txt) or {}
-        return data
+        return _extract_json_from_text(txt) or {}
     except Exception as e:
-        log.warning("LLM analyze failed symbol=%s err=%s", symbol, e)
+        log.warning("LLM analyze (openai) failed: %s", e)
         return {"_error": str(e)}
+
+
+def _llm_analyze_symbol_claude(*, system: str, user: dict) -> dict[str, Any]:
+    """Claude path: tool_use for structured output + prompt caching (MCP improvement 2)."""
+    import anthropic
+
+    client = anthropic.Anthropic(api_key=settings.ANTHROPIC_API_KEY)
+
+    analysis_tool = {
+        "name": "submit_analysis",
+        "description": "Submit the completed stock analysis",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "reasoning": {
+                    "type": "object",
+                    "description": "Chain-of-thought: evidence count and signal assignment per dimension",
+                    "properties": {
+                        "revenue_trend": {"type": "string"},
+                        "profitability_fcf": {"type": "string"},
+                        "balance_sheet": {"type": "string"},
+                        "guidance_outlook": {"type": "string"},
+                    },
+                },
+                "summary": {"type": "string", "description": "1-2 sentence plain-English investment view"},
+                "thesis_bullets": {"type": "array", "items": {"type": "string"}},
+                "risk_bullets": {"type": "array", "items": {"type": "string"}},
+                "signals": {
+                    "type": "object",
+                    "description": "Per-signal assessments with label, confidence, data_point_count",
+                },
+                "red_flags": {"type": "array", "items": {"type": "string"}},
+                "catalysts": {"type": "array", "items": {"type": "string"}},
+                "quotes": {
+                    "type": "array",
+                    "items": {"type": "object"},
+                    "description": "Verbatim quotes from evidence with doc_id and why_it_matters",
+                },
+                "bull_case_trigger": {"type": "string"},
+                "bear_case_trigger": {"type": "string"},
+            },
+            "required": ["reasoning", "summary", "signals"],
+        },
+    }
+
+    try:
+        response = client.messages.create(
+            model=ANALYST_MODEL,
+            max_tokens=1400,
+            # Prompt caching: cache the large system prompt across all symbols in a batch run.
+            # Cuts cached input token cost ~80% and latency from ~5s to ~1-2s for subsequent calls.
+            system=[{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
+            tools=[analysis_tool],
+            tool_choice={"type": "tool", "name": "submit_analysis"},
+            messages=[{"role": "user", "content": json.dumps(user)}],
+        )
+        for block in response.content:
+            if block.type == "tool_use":
+                return dict(block.input)
+        return {"_error": "no tool_use block returned"}
+    except Exception as e:
+        log.warning("LLM analyze (claude) failed: %s", e)
+        return {"_error": str(e)}
+
 
 def _heuristic_fallback(
     base_screener_score: float,
@@ -3331,6 +3452,26 @@ def run_analyst_latest(
                 si_raw = None
             si_signal = _classify_short_interest(si_raw)
             checklist["short_interest_signal"] = si_signal
+            # Options flow (Polygon: unusual call/put activity signals institutional positioning)
+            if ANALYST_OPTIONS_FLOW_ENABLED:
+                try:
+                    of_raw = market_data.fetch_options_flow_signal(sym, region=region)
+                except Exception:
+                    of_raw = None
+                of_signal = _classify_options_flow(of_raw)
+                checklist["options_flow_signal"] = of_signal
+            else:
+                of_signal = {"label": "neutral", "confidence": 0.0}
+            # News sentiment (Polygon: aggregate article sentiment last 14 days)
+            if ANALYST_NEWS_SENTIMENT_ENABLED:
+                try:
+                    ns_raw = market_data.fetch_news_sentiment_signal(sym, region=region)
+                except Exception:
+                    ns_raw = None
+                ns_signal = _classify_news_sentiment(ns_raw)
+                checklist["news_sentiment_signal"] = ns_signal
+            else:
+                ns_signal = {"label": "neutral", "confidence": 0.0}
             # Forensic signals (Phase 1B: Beneish M-score, Piotroski F-score, accruals)
             if ANALYST_FORENSIC_ENABLED:
                 try:
@@ -3560,6 +3701,8 @@ def run_analyst_latest(
                 except Exception as _ie2:
                     log.warning("insider merged_signals fetch failed for %s: %s", sym, _ie2)
             merged_signals["short_interest_signal"] = si_signal
+            merged_signals["options_flow_signal"] = of_signal
+            merged_signals["news_sentiment_signal"] = ns_signal
             merged_signals["sector_momentum_signal"] = sm_signal
             merged_signals["sell_side_consensus_signal"] = _classify_sell_side_consensus(sell_side_consensus)
             merged_signals["beat_acceleration_signal"] = beat_accel_signal
