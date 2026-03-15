@@ -163,11 +163,10 @@ def test_ops_summary_docloader_status_prefers_latest_run_state(monkeypatch):
 
     monkeypatch.setattr(engines_routes, "screener_latest_meta", lambda region=None, user_id=None: {"meta": None})
     monkeypatch.setattr(engines_routes, "_latest_discovery_meta", lambda region=None: {"run_ts": None})
-    monkeypatch.setattr(
-        engines_routes,
-        "get_docloader_latest_meta",
-        lambda: {"run_ts": "2026-02-15T07:18:58+00:00", "status": "running", "ingestion_enabled": True},
-    )
+    # Patch both the fast-path and the fallback so neither reads the real DB.
+    _doc_meta = {"run_ts": "2026-02-15T07:18:58+00:00", "status": "running", "ingestion_enabled": True}
+    monkeypatch.setattr(engines_routes, "_latest_docloader_meta_fast", lambda: _doc_meta)
+    monkeypatch.setattr(engines_routes, "get_docloader_latest_meta", lambda: _doc_meta)
     monkeypatch.setattr(engines_routes, "get_analyst_latest_meta", lambda region=None, user_id=None: None)
     monkeypatch.setattr(engines_routes, "get_analyst_changes", lambda limit=5, region=None, user_id=None: {"changes": []})
     monkeypatch.setattr(engines_routes, "get_latest_rankings", lambda limit=1, region=None, user_id=None: [])
@@ -176,7 +175,27 @@ def test_ops_summary_docloader_status_prefers_latest_run_state(monkeypatch):
         "get_ops_control_config",
         lambda: {"stale_screener_minutes": 90, "stale_docloader_minutes": 180},
     )
-    monkeypatch.setattr(engines_routes.queue, "list_recent", lambda limit=50: [_DocloaderErroredRun()])
+    # Patch _list_recent_runs_fast directly so the DB fallback doesn't interfere.
+    errored_row = {
+        "run_id": "r-doc",
+        "job_name": "docloader.run_latest",
+        "status": "error",
+        "attempt_count": 1,
+        "max_attempts": 2,
+        "retryable": False,
+        "last_error": "timeout_guard_exceeded_360m",
+        "payload": {"region": "us"},
+        "result": None,
+        "created_at": "2026-02-15T07:18:00+00:00",
+        "started_at": "2026-02-15T07:18:58+00:00",
+        "finished_at": "2026-02-15T13:19:30+00:00",
+        "updated_at": "2026-02-15T13:19:30+00:00",
+        "worker_id": None,
+        "last_heartbeat_at": None,
+        "lease_expires_at": None,
+        "idempotency_key": None,
+    }
+    monkeypatch.setattr(engines_routes, "_list_recent_runs_fast", lambda limit=50: [errored_row])
 
     client = TestClient(app)
     headers = {}
