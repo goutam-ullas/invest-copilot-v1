@@ -261,7 +261,6 @@ export default function PricingPage() {
 
       {/* ── Hero ──────────────────────────────────────────────── */}
       <div className="pricingHero">
-        <div className="pricingEyebrow">Pricing</div>
         <h1 className="pricingHeadline">
           Institutional-grade equity research.<br />
           <span className="pricingHeadlineAccent">Built for your portfolio.</span>
@@ -302,6 +301,8 @@ export default function PricingPage() {
               {plan.name}
             </div>
 
+            <p className="pricingDesc">{plan.desc}</p>
+
             <div className="pricingPrice">
               {plan.monthlyPrice > 0 && (
                 <span className="pricingCurrency">$</span>
@@ -323,8 +324,6 @@ export default function PricingPage() {
                 <span style={{ color: "var(--muted)", opacity: 0.7 }}>or ${plan.annualPrice}/mo billed annually</span>
               )}
             </div>
-
-            <p className="pricingDesc">{plan.desc}</p>
 
             <a
               href={plan.ctaHref}
