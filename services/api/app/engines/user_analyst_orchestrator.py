@@ -1164,7 +1164,23 @@ def run_user_analyst(
     asof_dt = _parse_dt(asof_ts)
     packets: list[dict[str, Any]]
     if asof_dt is None:
-        packets = list_latest_shared_packets(region=reg, limit=packet_limit)
+        from app.engines.user_rankings import get_user_analysis_symbols as _get_user_syms
+        from app.core.config import settings as _cfg
+        _user_syms = _get_user_syms(uid, region=reg, top_n=_cfg.USER_RANKINGS_TOP_N)
+        # Portfolio-aware: ensure held symbols are always analyzed
+        if _cfg.PORTFOLIO_AWARE_ANALYST_ENABLED:
+            try:
+                from .portfolio_rebalance import get_user_portfolio_symbols as _get_port_syms
+                _port_syms = _get_port_syms(uid, region=reg)
+                if _port_syms:
+                    _user_syms = list(dict.fromkeys(_port_syms + (_user_syms or [])))
+            except Exception as _pex:
+                log.debug("portfolio symbol merge failed: %s", _pex)
+        packets = list_latest_shared_packets(
+            region=reg,
+            limit=packet_limit,
+            symbols=_user_syms if _user_syms else None,
+        )
     else:
         packets = _list_shared_packets_asof(region=reg, asof_ts=asof_dt, limit=packet_limit)
         if not packets:
@@ -1420,6 +1436,14 @@ def run_user_analyst(
                         log.warning("size_position failed for %s: %s", _sym, _e)
         except Exception as _e:
             log.warning("risk_budget phase skipped: %s", _e)
+
+    # Portfolio-aware: annotate recommendations with current portfolio weights
+    if os.getenv("PORTFOLIO_AWARE_ANALYST_ENABLED", "1").lower() in ("1", "true", "yes"):
+        try:
+            from .portfolio_rebalance import annotate_with_portfolio_weights
+            annotate_with_portfolio_weights(scored, uid, reg)
+        except Exception as _pex:
+            log.debug("portfolio annotation failed: %s", _pex)
 
     with get_engine().begin() as conn:
         conn.execute(
@@ -1798,11 +1822,16 @@ def get_latest_user_recommendations(
         params["status"] = str(status)
 
     requested_run_id = str(run_id or "").strip()
-    latest_run_sql = "SELECT run_id FROM user_recommendations WHERE " + " AND ".join(where) + " ORDER BY created_at DESC LIMIT 1"
+    _where = " AND ".join(where)
+    # Prefer the latest analyst run (why_now IS NOT NULL) over short-book-only runs.
+    analyst_run_sql = f"SELECT run_id FROM user_recommendations WHERE {_where} AND why_now IS NOT NULL ORDER BY created_at DESC LIMIT 1"
+    fallback_run_sql = f"SELECT run_id FROM user_recommendations WHERE {_where} ORDER BY created_at DESC LIMIT 1"
     with get_engine().connect() as conn:
         resolved_run_id = requested_run_id
         if not resolved_run_id:
-            latest = conn.execute(text(latest_run_sql), params).mappings().first()
+            latest = conn.execute(text(analyst_run_sql), params).mappings().first()
+            if not latest:
+                latest = conn.execute(text(fallback_run_sql), params).mappings().first()
             if latest:
                 resolved_run_id = str(latest.get("run_id") or "")
         if not resolved_run_id:

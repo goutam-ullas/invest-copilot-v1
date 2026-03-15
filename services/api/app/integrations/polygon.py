@@ -139,6 +139,84 @@ def get_daily_aggs(symbol: str, *, from_ts: int, to_ts: int, adjusted: bool = Tr
     return out
 
 
+def get_options_snapshot(
+    symbol: str,
+    *,
+    limit: int = 250,
+    expiry_within_days: int = 90,
+) -> list[dict[str, Any]]:
+    """Fetch options chain snapshot for a US equity.
+
+    Returns near-term contracts (expiring within expiry_within_days) sorted by
+    descending day volume so unusual activity floats to the top.
+    Each element contains: details.contract_type, details.strike_price,
+    details.expiration_date, day.volume, day.vwap, open_interest.
+    Returns empty list on any error or missing API key.
+    """
+    sym = (symbol or "").strip().upper()
+    if not sym:
+        return []
+    if not (settings.POLYGON_API_KEY or "").strip():
+        return []
+    from datetime import date, timedelta
+    today = date.today().isoformat()
+    max_expiry = (date.today() + timedelta(days=expiry_within_days)).isoformat()
+    data = _fetch_json(
+        f"/v3/snapshot/options/{sym}",
+        {
+            "limit": max(1, int(limit)),
+            "expiration_date.gte": today,
+            "expiration_date.lte": max_expiry,
+            "sort": "day.volume",
+            "order": "desc",
+        },
+    )
+    if not data:
+        return []
+    rows = data.get("results")
+    if not isinstance(rows, list):
+        return []
+    return [r for r in rows if isinstance(r, dict)]
+
+
+def get_ticker_news(
+    symbol: str,
+    *,
+    limit: int = 50,
+    lookback_days: int = 14,
+) -> list[dict[str, Any]]:
+    """Fetch recent news articles for a ticker via Polygon News API.
+
+    Returns articles sorted by descending publication date (newest first).
+    Each element contains: title, published_utc, insights (list of per-ticker
+    sentiment dicts with keys: ticker, sentiment, sentiment_reasoning).
+    Returns empty list on missing API key, errors, or no results.
+    """
+    sym = (symbol or "").strip().upper()
+    if not sym:
+        return []
+    if not (settings.POLYGON_API_KEY or "").strip():
+        return []
+    from datetime import date, timedelta
+    since = (date.today() - timedelta(days=lookback_days)).isoformat()
+    data = _fetch_json(
+        "/v2/reference/news",
+        {
+            "ticker": sym,
+            "limit": max(1, int(limit)),
+            "sort": "published_utc",
+            "order": "desc",
+            "published_utc.gte": since,
+        },
+    )
+    if not data:
+        return []
+    rows = data.get("results")
+    if not isinstance(rows, list):
+        return []
+    return [r for r in rows if isinstance(r, dict)]
+
+
 def search_tickers(query: str, *, limit: int = 8) -> list[dict[str, Any]]:
     q = (query or "").strip()
     if not q:

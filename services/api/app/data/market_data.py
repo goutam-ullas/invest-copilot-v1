@@ -21,6 +21,10 @@ _QUOTE_CACHE: dict[str, dict[str, Any]] = {}
 _QUOTE_TTL_SECONDS = int((__import__("os").getenv("MARKET_QUOTE_TTL_SECONDS", "30") or "30"))
 _SEARCH_CACHE: dict[str, dict[str, Any]] = {}
 _SEARCH_TTL_SECONDS = int((__import__("os").getenv("MARKET_SEARCH_TTL_SECONDS", "900") or "900"))
+_OPTIONS_FLOW_CACHE: dict[str, dict[str, Any]] = {}
+_OPTIONS_FLOW_TTL_SECONDS = int(os.getenv("OPTIONS_FLOW_TTL_SECONDS", "900"))
+_NEWS_SENTIMENT_CACHE: dict[str, dict[str, Any]] = {}
+_NEWS_SENTIMENT_TTL_SECONDS = int(os.getenv("NEWS_SENTIMENT_TTL_SECONDS", "3600"))
 _PRICE_PROVIDERS = (os.getenv("MARKET_PRICE_PROVIDERS", "finnhub,alphavantage,stooq") or "")
 _MARKET_DATA_POLICY = (os.getenv("MARKET_DATA_POLICY", "primary_plus_thin_us") or "primary_plus_thin_us").strip().lower()
 _MARKET_DATA_THIN_VENDOR = (os.getenv("MARKET_DATA_THIN_VENDOR", "polygon") or "polygon").strip().lower()
@@ -436,13 +440,70 @@ def fetch_sell_side_consensus(symbol: str, *, region: str | None = None) -> dict
 
 
 def fetch_earnings_quality(symbol: str, *, region: str | None = None) -> dict[str, Any] | None:
-    """Beat rate + trend over last 4-8 quarters. US-only (Finnhub coverage)."""
+    """Beat rate + trend over last 4-8 quarters. US-only.
+
+    Primary path: reads from earnings_actuals DB table populated by the consensus engine
+    (Phase 1A) — no Finnhub call needed, works on the free Finnhub tier.
+    Fallback: calls Finnhub live.
+    """
     reg = _normalize_region(region)
     if reg not in ("us", ""):
         return None
     sym = (symbol or "").strip().upper()
     if not sym:
         return None
+
+    # --- Primary path: DB (earnings_actuals) ---
+    try:
+        eng = get_engine()
+        with eng.connect() as conn:
+            db_rows = conn.execute(text("""
+                SELECT surprise_dir, surprise_pct
+                FROM earnings_actuals
+                WHERE symbol = :sym AND surprise_dir IS NOT NULL
+                ORDER BY period_end DESC LIMIT 8
+            """), {"sym": sym}).fetchall()
+        if db_rows and len(db_rows) >= 2:
+            recent = db_rows[:4]
+            beat_rate = sum(1 for r in recent if r[0] in ("beat", "in_line")) / len(recent)
+            if len(db_rows) >= 4:
+                new_b = sum(1 for r in db_rows[:2] if r[0] in ("beat", "in_line"))
+                old_b = sum(1 for r in db_rows[2:4] if r[0] in ("beat", "in_line"))
+                trend = "improving" if new_b > old_b else "deteriorating" if new_b < old_b else "stable"
+            else:
+                trend = "stable"
+            surp_vals = [float(r[1]) for r in db_rows[:4] if r[1] is not None]
+            last_surprise = float(db_rows[0][1]) if db_rows[0][1] is not None else None
+            avg_surprise_pct = round(sum(surp_vals) / len(surp_vals), 2) if surp_vals else None
+            if len(surp_vals) >= 4:
+                newer_avg = (surp_vals[0] + surp_vals[1]) / 2
+                older_avg = (surp_vals[2] + surp_vals[3]) / 2
+                magnitude_trend = ("expanding" if newer_avg > older_avg + 1.0
+                                   else "shrinking" if newer_avg < older_avg - 1.0
+                                   else "stable")
+            else:
+                magnitude_trend = "stable"
+            if len(surp_vals) >= 4:
+                beat_acceleration_pct = round((surp_vals[0] + surp_vals[1]) / 2.0
+                                              - (surp_vals[2] + surp_vals[3]) / 2.0, 2)
+            elif len(surp_vals) == 3:
+                beat_acceleration_pct = round(surp_vals[0] - surp_vals[2], 2)
+            else:
+                beat_acceleration_pct = None
+            return {
+                "beat_rate": round(beat_rate, 3),
+                "trend": trend,
+                "last_surprise_pct": last_surprise,
+                "quarters_analyzed": len(recent),
+                "avg_surprise_pct": avg_surprise_pct,
+                "magnitude_trend": magnitude_trend,
+                "beat_acceleration_pct": beat_acceleration_pct,
+                "source": "db",
+            }
+    except Exception:
+        pass
+
+    # --- Fallback: Finnhub live ---
     try:
         rows = finnhub.get_earnings_surprises(sym, limit=8)
         if not rows:
@@ -464,7 +525,6 @@ def fetch_earnings_quality(symbol: str, *, region: str | None = None) -> dict[st
         else:
             trend = "stable"
         last_surprise = rows[0].get("surprisePercent") if rows else None
-        # Surprise magnitude trend: is the beat margin expanding or shrinking?
         surp_vals = [float(r.get("surprisePercent") or 0) for r in rows[:4]
                      if r.get("surprisePercent") is not None]
         avg_surprise_pct = round(sum(surp_vals) / len(surp_vals), 2) if surp_vals else None
@@ -476,7 +536,6 @@ def fetch_earnings_quality(symbol: str, *, region: str | None = None) -> dict[st
                                else "stable")
         else:
             magnitude_trend = "stable"
-        # Beat acceleration: recent 2Q avg surprise vs prior 2Q avg surprise
         recent_surprises = [r.get("surprisePercent") for r in rows if r.get("surprisePercent") is not None]
         if len(recent_surprises) >= 4:
             new_avg = (recent_surprises[0] + recent_surprises[1]) / 2.0
@@ -494,19 +553,59 @@ def fetch_earnings_quality(symbol: str, *, region: str | None = None) -> dict[st
             "avg_surprise_pct": avg_surprise_pct,
             "magnitude_trend": magnitude_trend,
             "beat_acceleration_pct": beat_acceleration_pct,
+            "source": "finnhub",
         }
     except Exception:
         return None
 
 
 def fetch_forward_estimates(symbol: str, *, region: str | None = None) -> dict[str, Any] | None:
-    """Forward EPS growth rate from consensus estimates. US-only (Finnhub coverage)."""
+    """Forward EPS growth rate from consensus estimates. US-only.
+
+    Primary path: reads from consensus_estimates + earnings_actuals DB tables populated by the
+    consensus engine (Phase 1A) — no Finnhub call needed, works on the free Finnhub tier.
+    Fallback: calls Finnhub live (requires premium for reliable data).
+    """
     reg = _normalize_region(region)
     if reg not in ("us", ""):
         return None
     sym = (symbol or "").strip().upper()
     if not sym:
         return None
+
+    # --- Primary path: DB (consensus_estimates + earnings_actuals) ---
+    try:
+        from ..engines.consensus_engine import fetch_consensus_signals
+        signals = fetch_consensus_signals(sym)
+        if signals and signals.get("ntm_eps_est") is not None:
+            fwd_eps = float(signals["ntm_eps_est"])
+            num_analysts = int(signals.get("num_analysts") or 0)
+            eng = get_engine()
+            with eng.connect() as conn:
+                hist_rows = conn.execute(text("""
+                    SELECT actual_eps FROM earnings_actuals
+                    WHERE symbol = :sym AND actual_eps IS NOT NULL
+                    ORDER BY period_end DESC LIMIT 4
+                """), {"sym": sym}).fetchall()
+            hist_actuals = [
+                float(r[0]) for r in hist_rows
+                if r[0] is not None and float(r[0]) != 0
+            ]
+            if hist_actuals:
+                hist_eps = sum(hist_actuals[:2]) / min(2, len(hist_actuals))
+                if hist_eps != 0:
+                    fwd_growth_pct = round((fwd_eps / hist_eps - 1) * 100, 1)
+                    return {
+                        "fwd_eps_avg": round(fwd_eps, 3),
+                        "hist_eps_avg": round(hist_eps, 3),
+                        "fwd_growth_pct": fwd_growth_pct,
+                        "num_analysts": num_analysts,
+                        "source": "db",
+                    }
+    except Exception:
+        pass
+
+    # --- Fallback: Finnhub live (requires premium tier for reliable coverage) ---
     try:
         from datetime import date as _date
         today_str = str(_date.today())
@@ -521,7 +620,6 @@ def fetch_forward_estimates(symbol: str, *, region: str | None = None) -> dict[s
             return None
         fwd_eps = sum(fwd_vals) / len(fwd_vals)
         num_analysts = int(future[0].get("numberAnalyst") or 0)
-        # Use recent actuals as baseline
         hist = finnhub.get_earnings_surprises(sym, limit=4)
         hist_actuals = [float(r.get("actual") or 0) for r in (hist or [])[:2]
                         if r.get("actual") is not None and float(r.get("actual") or 0) != 0]
@@ -536,6 +634,7 @@ def fetch_forward_estimates(symbol: str, *, region: str | None = None) -> dict[s
             "hist_eps_avg": round(hist_eps, 3),
             "fwd_growth_pct": fwd_growth_pct,
             "num_analysts": num_analysts,
+            "source": "finnhub",
         }
     except Exception:
         return None
@@ -1232,3 +1331,188 @@ def price_is_stale(asof_ts: str | None, *, stale_hours: int = 48) -> bool:
         return True
     age = datetime.now(timezone.utc) - asof
     return age.total_seconds() > float(stale_hours) * 3600.0
+
+
+def fetch_options_flow_signal(symbol: str, *, region: str | None = None) -> dict[str, Any] | None:
+    """Unusual options activity signal via Polygon.io options chain snapshot.
+
+    Scans near-term contracts (≤90 days to expiry) for unusual flow: contracts where
+    today's volume is ≥3× open interest (or ≥10 000 contracts absolute). Sums the
+    dollar premium for unusual calls vs puts. Returns a directional label:
+      - "bullish_flow"  — unusual call premium dominates (call/put ≥ 1.5×)
+      - "bearish_flow"  — unusual put premium dominates (put/call ≥ 1.5×)
+      - "neutral"       — mixed or below $500K total unusual flow
+
+    US-only (Polygon options coverage). Returns None on missing API key or errors.
+    """
+    reg = _normalize_region(region)
+    if reg not in ("us", ""):
+        return None
+    sym = (symbol or "").strip().upper()
+    if not sym:
+        return None
+
+    now = time.time()
+    cached = _OPTIONS_FLOW_CACHE.get(sym)
+    if cached and (now - cached.get("_ts", 0)) < _OPTIONS_FLOW_TTL_SECONDS:
+        return {k: v for k, v in cached.items() if k != "_ts"} or None
+
+    try:
+        contracts = polygon.get_options_snapshot(sym, limit=250, expiry_within_days=90)
+        if not contracts:
+            return None
+
+        call_unusual_prem = 0.0
+        put_unusual_prem = 0.0
+        call_vol_total = 0
+        put_vol_total = 0
+        unusual_count = 0
+
+        for c in contracts:
+            details = c.get("details") or {}
+            contract_type = str(details.get("contract_type") or "").lower()
+            if contract_type not in ("call", "put"):
+                continue
+            day = c.get("day") or {}
+            volume = int(day.get("volume") or 0)
+            vwap = float(day.get("vwap") or 0.0)
+            oi = int(c.get("open_interest") or 0)
+            if volume == 0:
+                continue
+
+            if contract_type == "call":
+                call_vol_total += volume
+            else:
+                put_vol_total += volume
+
+            # Unusual: vol ≥ 3× OI, or absolute vol ≥ 10 000 contracts
+            if not ((oi > 0 and volume >= oi * 3) or volume >= 10_000):
+                continue
+
+            premium = volume * vwap * 100.0  # dollars (100 shares/contract)
+            unusual_count += 1
+            if contract_type == "call":
+                call_unusual_prem += premium
+            else:
+                put_unusual_prem += premium
+
+        total_unusual_prem = call_unusual_prem + put_unusual_prem
+        MIN_FLOW_USD = 500_000.0
+
+        if total_unusual_prem < MIN_FLOW_USD:
+            label, confidence = "neutral", 0.40
+        elif call_unusual_prem >= put_unusual_prem * 1.5:
+            label, confidence = "bullish_flow", 0.70
+        elif put_unusual_prem >= call_unusual_prem * 1.5:
+            label, confidence = "bearish_flow", 0.70
+        else:
+            label, confidence = "neutral", 0.45
+
+        # Strengthen confidence when the ratio is very lopsided
+        if total_unusual_prem >= MIN_FLOW_USD:
+            denom = min(call_unusual_prem, put_unusual_prem) + 1.0
+            ratio = max(call_unusual_prem, put_unusual_prem) / denom
+            if ratio >= 5.0:
+                confidence = min(confidence + 0.10, 0.85)
+
+        pc_ratio = round(put_vol_total / call_vol_total, 2) if call_vol_total > 0 else None
+        result: dict[str, Any] = {
+            "label": label,
+            "confidence": round(confidence, 2),
+            "call_unusual_prem_usd": round(call_unusual_prem),
+            "put_unusual_prem_usd": round(put_unusual_prem),
+            "unusual_contract_count": unusual_count,
+            "put_call_volume_ratio": pc_ratio,
+        }
+        _OPTIONS_FLOW_CACHE[sym] = {**result, "_ts": now}
+        return result
+    except Exception:
+        return None
+
+
+def fetch_news_sentiment_signal(symbol: str, *, region: str | None = None) -> dict[str, Any] | None:
+    """News sentiment signal from Polygon.io news articles (last 14 days).
+
+    Aggregates the per-ticker sentiment in each article's `insights` field.
+    Scores are decay-weighted so fresher articles count more (half-life ~4 days).
+    Returns a directional label:
+      - "positive_news"  — weighted positive sentiment dominates
+      - "negative_news"  — weighted negative sentiment dominates
+      - "neutral"        — mixed or fewer than 3 articles with sentiment
+
+    US-only (Polygon news coverage). Returns None on missing API key or errors.
+    """
+    reg = _normalize_region(region)
+    if reg not in ("us", ""):
+        return None
+    sym = (symbol or "").strip().upper()
+    if not sym:
+        return None
+
+    now = time.time()
+    cached = _NEWS_SENTIMENT_CACHE.get(sym)
+    if cached and (now - cached.get("_ts", 0)) < _NEWS_SENTIMENT_TTL_SECONDS:
+        return {k: v for k, v in cached.items() if k != "_ts"} or None
+
+    try:
+        articles = polygon.get_ticker_news(sym, limit=50, lookback_days=14)
+        if not articles:
+            return None
+
+        pos_score = 0.0
+        neg_score = 0.0
+        articles_with_sentiment = 0
+
+        for article in articles:
+            # Decay weight: articles published closer to today count more
+            pub_str = str(article.get("published_utc") or "")
+            weight = 1.0
+            if pub_str:
+                try:
+                    pub_dt = datetime.fromisoformat(pub_str.replace("Z", "+00:00"))
+                    age_days = (datetime.now(timezone.utc) - pub_dt).total_seconds() / 86400.0
+                    weight = max(0.1, 2 ** (-age_days / 4.0))  # half-life 4 days
+                except Exception:
+                    weight = 1.0
+
+            insights = article.get("insights") or []
+            for insight in insights:
+                if not isinstance(insight, dict):
+                    continue
+                if str(insight.get("ticker") or "").upper() != sym:
+                    continue
+                sentiment = str(insight.get("sentiment") or "").lower()
+                if sentiment == "positive":
+                    pos_score += weight
+                    articles_with_sentiment += 1
+                elif sentiment == "negative":
+                    neg_score += weight
+                    articles_with_sentiment += 1
+                # neutral — neither direction, skip
+
+        if articles_with_sentiment < 3:
+            label, confidence = "neutral", 0.35
+        else:
+            total = pos_score + neg_score + 0.001
+            pos_ratio = pos_score / total
+            if pos_ratio >= 0.65:
+                label = "positive_news"
+                confidence = min(0.50 + pos_ratio * 0.30, 0.75)
+            elif pos_ratio <= 0.35:
+                label = "negative_news"
+                confidence = min(0.50 + (1 - pos_ratio) * 0.30, 0.75)
+            else:
+                label, confidence = "neutral", 0.40
+
+        result: dict[str, Any] = {
+            "label": label,
+            "confidence": round(confidence, 2),
+            "pos_score": round(pos_score, 2),
+            "neg_score": round(neg_score, 2),
+            "articles_with_sentiment": articles_with_sentiment,
+            "total_articles": len(articles),
+        }
+        _NEWS_SENTIMENT_CACHE[sym] = {**result, "_ts": now}
+        return result
+    except Exception:
+        return None

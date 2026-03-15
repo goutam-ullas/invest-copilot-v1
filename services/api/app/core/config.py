@@ -11,6 +11,7 @@ class Settings:
     # Core
     NEON_CONN_STR: str = os.getenv("NEON_CONN_STR", "")
     OPENAI_API_KEY: str = os.getenv("OPENAI_API_KEY", "")
+    ANTHROPIC_API_KEY: str = os.getenv("ANTHROPIC_API_KEY", "")
 
     # Optional external data
     SEC_API_KEY: str = os.getenv("SEC_API_KEY", "")
@@ -22,7 +23,10 @@ class Settings:
 
     # Engine defaults
     EMBED_MODEL: str = os.getenv("EMBED_MODEL", "text-embedding-3-small")
-    LLM_MODEL: str = os.getenv("LLM_MODEL", "gpt-5-mini")
+    LLM_MODEL: str = os.getenv("LLM_MODEL", "claude-opus-4-6")
+    ANALYST_MODEL: str = os.getenv("ANALYST_MODEL", "claude-opus-4-6")
+    # Fallback OpenAI model used when ANALYST_MODEL/ADVISOR_MODEL is Claude but ANTHROPIC_API_KEY is absent
+    OPENAI_FALLBACK_MODEL: str = os.getenv("OPENAI_FALLBACK_MODEL", "gpt-5.2")
 
     # Scheduler
     ENABLE_SCHEDULER: bool = os.getenv("ENABLE_SCHEDULER", "false").lower() in {"1", "true", "yes"}
@@ -46,7 +50,7 @@ class Settings:
 
     # Advisor
     ADVISOR_USE_LLM: bool = os.getenv("ADVISOR_USE_LLM", "false").lower() in {"1", "true", "yes"}
-    ADVISOR_MODEL: str = os.getenv("ADVISOR_MODEL", "gpt-5.1")  # pick a deployed model you have access to
+    ADVISOR_MODEL: str = os.getenv("ADVISOR_MODEL", "claude-opus-4-6")
 
     # Broker integrations
     PLAID_CLIENT_ID: str = os.getenv("PLAID_CLIENT_ID", "")
@@ -76,6 +80,16 @@ class Settings:
     COMPS_ENABLED: bool = os.getenv("COMPS_ENABLED", "1").lower() in {"1", "true", "yes"}
     COMPS_MAX_PEERS: int = int(os.getenv("COMPS_MAX_PEERS", "12"))
     COMPS_MIN_PEERS: int = int(os.getenv("COMPS_MIN_PEERS", "4"))
+
+    # Options flow signal (Polygon)
+    ANALYST_OPTIONS_FLOW_ENABLED: bool = os.getenv("ANALYST_OPTIONS_FLOW_ENABLED", "1").lower() in {"1", "true", "yes"}
+
+    # News sentiment signal (Polygon)
+    ANALYST_NEWS_SENTIMENT_ENABLED: bool = os.getenv("ANALYST_NEWS_SENTIMENT_ENABLED", "1").lower() in {"1", "true", "yes"}
+
+    # User screener rankings (personalized symbol shortlist)
+    USER_RANKINGS_ENABLED: bool = os.getenv("USER_RANKINGS_ENABLED", "1").lower() in {"1", "true", "yes"}
+    USER_RANKINGS_TOP_N: int = int(os.getenv("USER_RANKINGS_TOP_N", "200"))
 
     # Short book (Phase 7C)
     SHORT_BOOK_ENABLED: bool = os.getenv("SHORT_BOOK_ENABLED", "1").lower() in {"1", "true", "yes"}
@@ -116,6 +130,11 @@ class Settings:
     KNOWLEDGE_BASE_MAX_ENTRIES_PER_TYPE: int = int(os.getenv("KNOWLEDGE_BASE_MAX_ENTRIES_PER_TYPE", "5"))
     KNOWLEDGE_BASE_LLM_UPDATES: bool = os.getenv("KNOWLEDGE_BASE_LLM_UPDATES", "1").lower() in {"1", "true", "yes"}
 
+    # Portfolio intelligence (Phase 6D)
+    PORTFOLIO_AWARE_ANALYST_ENABLED: bool = os.getenv("PORTFOLIO_AWARE_ANALYST_ENABLED", "1").lower() in {"1", "true", "yes"}
+    REBALANCE_MIN_DELTA_PCT: float = float(os.getenv("REBALANCE_MIN_DELTA_PCT", "0.01"))
+    REBALANCE_AUTO_PROMOTE_PCT: float = float(os.getenv("REBALANCE_AUTO_PROMOTE_PCT", "0.02"))
+
     # Event monitor (Phase 5B)
     EVENT_MONITOR_ENABLED: bool = os.getenv("EVENT_MONITOR_ENABLED", "0").lower() in {"1", "true", "yes"}
     EVENT_MONITOR_INTERVAL_MINUTES: int = int(os.getenv("EVENT_MONITOR_INTERVAL_MINUTES", "15"))
@@ -138,9 +157,12 @@ class Settings:
         if not self.NEON_CONN_STR:
             raise RuntimeError("NEON_CONN_STR not set")
 
-        # Only require OpenAI key if you actually turned on LLM usage
-        if self.ADVISOR_USE_LLM and not self.OPENAI_API_KEY:
-            raise RuntimeError("OPENAI_API_KEY not set but ADVISOR_USE_LLM=true")
+        # Only require an API key if you actually turned on LLM usage
+        if self.ADVISOR_USE_LLM:
+            if self.ADVISOR_MODEL.startswith("claude-") and not self.ANTHROPIC_API_KEY:
+                raise RuntimeError("ADVISOR_MODEL is a Claude model but ANTHROPIC_API_KEY is not set")
+            if not self.ADVISOR_MODEL.startswith("claude-") and not self.OPENAI_API_KEY:
+                raise RuntimeError("OPENAI_API_KEY not set but ADVISOR_USE_LLM=true")
 
         if self.ENABLE_AUTH and not self.SERVICE_API_KEY:
             raise RuntimeError("ENABLE_AUTH=true but SERVICE_API_KEY not set")

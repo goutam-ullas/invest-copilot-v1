@@ -391,8 +391,8 @@ def _upsert_signal(conn, symbol: str, region: str, signal: dict, run_ts: str) ->
             "exec_buy_count": signal.get("exec_buy_count"),
             "exec_sell_count": signal.get("exec_sell_count"),
             "director_buy_count": signal.get("director_buy_count"),
-            "major_holder_entry": 1 if signal.get("major_holder_entry") else 0,
-            "major_holder_exit": 1 if signal.get("major_holder_exit") else 0,
+            "major_holder_entry": bool(signal.get("major_holder_entry")),
+            "major_holder_exit": bool(signal.get("major_holder_exit")),
             "signals_json": json.dumps(signal),
         },
     )

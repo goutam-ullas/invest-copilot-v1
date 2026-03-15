@@ -2,6 +2,7 @@
 import type {
   AdvisorResponse,
   ScreenerLatestResponse,
+  MyRankingsResponse,
   EngineRunResponse,
   PortfolioMetricsResponse,
   PortfolioPositionsResponse,
@@ -38,6 +39,9 @@ import type {
   MarketEvent,
   EarningsCalendarItem,
   ShortCandidate,
+  EnrichedHolding,
+  RebalancePlan,
+  PortfolioHealth,
 } from "@/lib/types";
 import { supabase } from "@/lib/supabase";
 
@@ -744,6 +748,13 @@ export async function portfolioAccounts() {
   return fetchJson<{ ok: boolean; accounts: string[] }>("/portfolio/accounts");
 }
 
+export async function portfolioDeleteAccount(accountId: string) {
+  return fetchJson<{ ok: boolean; account_id: string; positions_deleted: number; lots_deleted: number }>(
+    `/portfolio/accounts/${encodeURIComponent(accountId)}`,
+    { method: "DELETE" },
+  );
+}
+
 export async function portfolioListLots(accountId?: string | null) {
   const qs = accountId ? `?account_id=${encodeURIComponent(accountId)}` : "";
   return fetchJson<import("./types").PortfolioLotsResponse>(`/portfolio/lots${qs}`);
@@ -1110,6 +1121,10 @@ export async function opsRunAnalystAgent(
 
 // ── Per-symbol research (stock detail panel tabs) ────────────────────────────
 
+export async function stockDemo(symbol: string) {
+  return fetchJsonNoAuth<import("./types").AnalystResearchResponse>(`/stock/demo/${symbol.toUpperCase()}`);
+}
+
 export async function stockForensic(symbol: string) {
   return fetchJson<ForensicSignalsResponse>(`/engines/forensic/${symbol.toUpperCase()}`);
 }
@@ -1155,4 +1170,37 @@ export async function earningsCalendar() {
 }
 export async function warningFlagStocks() {
   return fetchJson<{ ok: boolean; candidates: ShortCandidate[] }>(`/engines/analyst/short-ideas`);
+}
+export async function myScreenerRankings(region = "us", topN = 100) {
+  return fetchJson<MyRankingsResponse>(
+    `/engines/screener/my-rankings?region=${encodeURIComponent(region)}&top_n=${topN}`
+  );
+}
+export async function refreshMyScreenerRankings(region = "us") {
+  return fetchJson<{ ok: boolean; count?: number; methodology?: string }>(
+    `/engines/screener/my-rankings/refresh?region=${encodeURIComponent(region)}`,
+    { method: "POST" }
+  );
+}
+export async function portfolioEnrichedHoldings(accountId?: string, region = "us") {
+  return fetchJson<{ ok: boolean; holdings: EnrichedHolding[] }>(
+    `/portfolio/enriched-holdings?region=${encodeURIComponent(region)}${accountId ? `&account_id=${accountId}` : ""}`,
+    undefined,
+    { timeoutMs: 90_000 },
+  );
+}
+export async function portfolioRebalancePlan(accountId?: string, region = "us") {
+  return fetchJson<RebalancePlan>(
+    `/portfolio/rebalance-plan?region=${encodeURIComponent(region)}${accountId ? `&account_id=${accountId}` : ""}`,
+    undefined,
+    { timeoutMs: 90_000 },
+  );
+}
+export async function portfolioHealthCheck(accountId?: string, region = "us") {
+  return fetchJson<PortfolioHealth>(
+    `/portfolio/health?region=${encodeURIComponent(region)}${accountId ? `&account_id=${accountId}` : ""}`
+  );
+}
+export async function portfolioDebugHoldings() {
+  return fetchJson<Record<string, unknown>>("/portfolio/debug-holdings");
 }

@@ -558,14 +558,16 @@ def run_forward_model(symbols: list[str], region: str = "us") -> dict:
                                sensitivity_json, model_version, data_quality, data_notes)
                             VALUES
                               (:symbol, :user_id, :region, :run_ts, :wacc, :beta, :risk_free_rate,
-                               :erp, :size_premium, :scenario_json::jsonb, :assumptions_json::jsonb,
-                               :intrinsic_value_json::jsonb, :sensitivity_json::jsonb,
+                               :erp, :size_premium, CAST(:scenario_json AS JSONB),
+                               CAST(:assumptions_json AS JSONB), CAST(:intrinsic_value_json AS JSONB),
+                               CAST(:sensitivity_json AS JSONB),
                                :model_version, :data_quality, :data_notes)
                         """), model)
                     count += 1
                 except Exception as e:
                     log.warning("run_forward_model: %s failed: %s", sym, e)
                     errors += 1
+                    conn.rollback()  # reset aborted transaction so next symbol can run
             conn.commit()
         return {"ok": True, "count": count, "errors": errors}
     except Exception as e:
