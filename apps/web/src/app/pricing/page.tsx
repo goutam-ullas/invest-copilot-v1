@@ -263,11 +263,11 @@ export default function PricingPage() {
       <div className="pricingHero">
         <div className="pricingEyebrow">Pricing</div>
         <h1 className="pricingHeadline">
-          Institutional-grade equity research<br />
-          <span className="pricingHeadlineAccent">for $19/month.</span>
+          Institutional-grade equity research.<br />
+          <span className="pricingHeadlineAccent">Built for your portfolio.</span>
         </h1>
         <p className="pricingSubhead">
-          AI synthesis, portfolio intelligence, and real-time signals — for $19/month.
+          AI synthesis, portfolio intelligence, and real-time signals.
           All paid plans include a 14-day free trial, no credit card required.
         </p>
       </div>
