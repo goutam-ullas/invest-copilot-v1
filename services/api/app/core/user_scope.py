@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import re
-from fastapi import Header, HTTPException
+from fastapi import Header, HTTPException, Depends
 
 from .config import settings
 from ..security.supabase_auth import user_id_from_authorization
@@ -61,6 +61,53 @@ def get_request_user_id(
 
     # If strict login is disabled and no header fallback is allowed, use the service default scope.
     return normalize_user_id(settings.DEFAULT_USER_ID)
+
+
+_TIER_ORDER = {"starter": 0, "investor": 1, "pro": 2, "fund_manager": 3}
+
+
+def require_plan(min_tier: str):
+    """
+    FastAPI dependency factory. Returns a dependency that enforces a minimum plan tier.
+
+    Usage:
+        @router.get("/some-feature")
+        async def endpoint(user_id: str = Depends(require_plan("investor"))):
+            ...
+
+    Raises HTTP 403 with upgrade_required if user is below min_tier.
+    When PLAN_GATING_ENABLED=False, all users pass through (dev mode).
+    """
+    def _check(user_id: str = Depends(get_authenticated_user_id)) -> str:
+        if not settings.PLAN_GATING_ENABLED:
+            return user_id
+        try:
+            from ..engines.billing import get_user_plan
+            plan = get_user_plan(user_id)
+            status = plan.get("status", "active")
+            if status in ("cancelled", "past_due"):
+                effective_tier = "starter"
+            else:
+                effective_tier = plan.get("tier", "starter")
+            user_rank = _TIER_ORDER.get(effective_tier, 0)
+            required_rank = _TIER_ORDER.get(min_tier, 0)
+            if user_rank < required_rank:
+                raise HTTPException(
+                    status_code=403,
+                    detail={
+                        "detail": "upgrade_required",
+                        "required_tier": min_tier,
+                        "current_tier": effective_tier,
+                        "upgrade_url": "/pricing",
+                    },
+                )
+        except HTTPException:
+            raise
+        except Exception:
+            pass  # On error, let through — never block user due to billing system failure
+        return user_id
+
+    return _check
 
 
 def get_authenticated_user_id(

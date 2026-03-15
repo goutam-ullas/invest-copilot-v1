@@ -10,6 +10,7 @@ const PLANS = [
     name: "Starter",
     monthlyPrice: 0,
     annualPrice: 0,
+    badge: null as string | null,
     desc: "Get a feel for AI-powered research. Free forever, no card required.",
     cta: "Start for free",
     ctaHref: "/login?mode=signup",
@@ -28,9 +29,10 @@ const PLANS = [
   {
     id: "investor",
     name: "Investor",
-    monthlyPrice: 29,
-    annualPrice: 23,
-    desc: "The full research suite for the serious individual investor.",
+    monthlyPrice: 15,
+    annualPrice: 12,
+    badge: "Best value" as string | null,
+    desc: "Institutional-grade research for less than your Netflix subscription. 14-day free trial, no card required.",
     cta: "Start free trial",
     ctaHref: "/login?mode=signup&plan=investor",
     featured: true,
@@ -50,6 +52,7 @@ const PLANS = [
     name: "Pro",
     monthlyPrice: 79,
     annualPrice: 63,
+    badge: null as string | null,
     desc: "For power users who want every edge — deep models, debate agent, and attribution.",
     cta: "Start free trial",
     ctaHref: "/login?mode=signup&plan=pro",
@@ -129,7 +132,7 @@ const TABLE_SECTIONS = [
 const COMPETITOR_ROWS = [
   {
     feature: "Price",
-    onyx: "Free – $79/mo",
+    onyx: "Free – $79/mo (Investor: $15/mo)",
     seekingAlpha: "$239/yr (~$20/mo)",
     koyfin: "$179/yr (~$15/mo)",
     bloomberg: "$25,000+/yr",
@@ -221,7 +224,7 @@ const FAQS = [
   },
   {
     q: "Do you offer team or institutional plans?",
-    a: "Not yet, but we're working on it. Email us at hi@useonyx.com to discuss your needs and get early access.",
+    a: "Yes — Fund Manager is coming Q3 2026 at $299/month for 5 seats, with client portfolio management and white-label PDF reports. It's designed to replace a Bloomberg Terminal seat at 1/30th the cost. Join the waitlist above to get early access and founding pricing.",
   },
 ];
 
@@ -260,12 +263,12 @@ export default function PricingPage() {
       <div className="pricingHero">
         <div className="pricingEyebrow">Pricing</div>
         <h1 className="pricingHeadline">
-          Institutional-grade equity research.<br />
-          <span className="pricingHeadlineAccent">Built for your portfolio.</span>
+          Institutional-grade equity research<br />
+          <span className="pricingHeadlineAccent">for less than your Netflix subscription.</span>
         </h1>
         <p className="pricingSubhead">
-          Start free, upgrade when you need more depth. All plans include a 14-day full-access trial
-          — no credit card required.
+          Start free. The Investor plan is $15/month — less than Netflix Standard ($15.49).
+          All paid plans include a 14-day free trial, no credit card required.
         </p>
       </div>
 
@@ -299,8 +302,8 @@ export default function PricingPage() {
             key={plan.id}
             className={`pricingCard ${plan.featured ? "pricingCardFeatured" : ""}`}
           >
-            {plan.featured && (
-              <div className="pricingFeaturedBadge">Most popular</div>
+            {plan.badge && (
+              <div className="pricingFeaturedBadge">{plan.badge}</div>
             )}
 
             <div className={`pricingPlanName ${plan.featured ? "pricingPlanNameFeatured" : ""}`}>
@@ -357,6 +360,52 @@ export default function PricingPage() {
             </ul>
           </div>
         ))}
+      </div>
+
+      {/* ── Bloomberg value anchor ────────────────────────────── */}
+      <div className="pricingValueAnchor">
+        <span className="pricingValueAnchorItem" style={{ opacity: 0.5 }}>
+          Bloomberg Terminal: <strong>$2,083/mo</strong>
+        </span>
+        <span className="pricingValueAnchorDivider">|</span>
+        <span className="pricingValueAnchorItem">
+          Invest Copilot Pro: <strong>$79/mo</strong>
+        </span>
+        <span className="pricingValueAnchorDivider">|</span>
+        <span className="pricingValueAnchorItem" style={{ color: "var(--accent)" }}>
+          Same research quality, 1/26th the cost
+        </span>
+      </div>
+
+      {/* ── Fund Manager waitlist card ─────────────────────────── */}
+      <div className="pricingFundManagerCard">
+        <div className="pricingFundManagerBadge">Coming Q3 2026</div>
+        <div className="pricingFundManagerTitle">Fund Manager</div>
+        <div className="pricingFundManagerPrice">
+          <span className="pricingCurrency">$</span>
+          <span style={{ fontSize: "2.4rem", fontWeight: 800 }}>299</span>
+          <span className="pricingPeriod">/mo</span>
+          <span style={{ fontSize: "0.85rem", color: "var(--muted)", marginLeft: 8 }}>· 5 seats</span>
+        </div>
+        <p className="pricingFundManagerDesc">
+          Built for boutique RIAs and emerging fund managers. Replace your Bloomberg seat with 5 analyst-grade research seats, client-ready PDF reports, and white-label branding.
+        </p>
+        <div className="pricingFundManagerFeatures">
+          <div className="pricingFundManagerFeature">5 team seats · shared coverage universe</div>
+          <div className="pricingFundManagerFeature">Up to 50 client portfolios</div>
+          <div className="pricingFundManagerFeature">White-label PDF reports</div>
+          <div className="pricingFundManagerFeature">All Pro features included</div>
+        </div>
+        <a
+          href="mailto:hi@useonyx.com?subject=Fund%20Manager%20Waitlist"
+          className="btn btnPrimary pricingFundManagerCta"
+        >
+          Join the waitlist →
+        </a>
+        <p className="pricingFundManagerFootnote">
+          Design partner offer: 6 months free in exchange for weekly feedback calls.
+          Join 50+ fund managers already on the waitlist.
+        </p>
       </div>
 
       {/* ── Comparison table ──────────────────────────────────── */}

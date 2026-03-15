@@ -311,7 +311,7 @@ def _make_no_op_finalize_kwargs(
         row={},
         merged_signals={},
         facts_out=None,
-        evidence_count=3,
+        evidence_count=5,  # ≥5 avoids the Sprint 2 evidence floor cap (< 5 → cap 60)
         price_sanity="ok",
         target_range={"available": True, "reason": None},
         upside_pct=0.20,
