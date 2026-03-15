@@ -1,5 +1,5 @@
 # Pricing Rationale — Sprint 2
-_Author: Business role. Date: 2026-03-15._
+_Author: Business role. Date: 2026-03-15. Updated: 2026-03-15 (pricing revision)._
 
 ---
 
@@ -99,7 +99,47 @@ The annual Pro discount ($192 saved) is meaningful for the individual — equiva
 
 ## What the Pricing Architecture Accomplishes
 
-1. **Removes price as an objection for acquisition** — $15 is so cheap vs alternatives that "I'll think about it" becomes rare
+1. **Removes price as an objection for acquisition** — $19 still reads as accessible; under $20 threshold
 2. **Creates a clear upgrade narrative** — Starter → Investor → Pro → Fund Manager each has a distinct user type and use case, not just "more features"
 3. **Enables a premium fund manager tier** — $299 positions the product as professional-grade, not a retail toy
-4. **Annual plan de-risks churn** — locking in 12-month commitments at 20% discount improves unit economics substantially
+4. **Annual plan de-risks churn** — locking in 12-month commitments at ~21% discount improves unit economics substantially
+
+---
+
+## Pricing Revision — 2026-03-15
+
+### Changes from initial Sprint 2 pricing
+
+| Plan | Before | After | Reason |
+|---|---|---|---|
+| Investor monthly | $15/mo | **$19/mo** | Netflix anchor retired (wrong category); Seeking Alpha ($20/mo) is the right benchmark |
+| Investor annual | $12/mo ($144/yr) | **$15/mo ($180/yr)** | Proportional to monthly change |
+| Pro monthly | $79/mo | **$49/mo** | 5.3x upgrade gap → 2.6x; closes the dead zone between tiers |
+| Pro annual | $63/mo ($756/yr) | **$35/mo ($420/yr)** | Proportional; $420/yr is a compelling annual commitment |
+
+### Why the Netflix comparison was retired
+
+The Netflix comparison ("less than $15.49/month Netflix Standard") was compelling as a marketing hook but anchored the product in the **entertainment subscriptions** mental category. Serious investors — the actual buyers — see $15 and think "consumer app," not "research platform."
+
+At $19, the headline stands on its own: "Institutional-grade equity research for $19/month." No external comparison is needed — the Bloomberg anchor row, feature table, and competitor comparison on the pricing page do the work. The price is simply stated as a fact.
+
+### Why Pro dropped to $49
+
+The $15→$79 Investor→Pro gap (5.3x) was the single largest structural problem. Healthy SaaS upgrade ratios are 2–3x. At 5.3x, Investor users who exhaust the tier's value hit a price cliff with no natural upgrade path. Most churn instead of upgrading.
+
+At $49, the gap is $19→$49 = **2.6x**:
+- Within the healthy range
+- Above the "toy" psychological threshold ($39+ reads as serious)
+- Below Koyfin Pro ($59/mo), winning on price and features
+- Bloomberg comparison strengthens: Pro at $49 vs $2,083 = **42x cheaper** (was 26x)
+
+### Revised unit economics
+
+| Plan | Monthly | Annual | LTV at 12mo monthly | LTV at 12mo annual |
+|---|---|---|---|---|
+| Investor | $19 | $180/yr | $228 | $180 |
+| Pro | $49 | $420/yr | $588 | $420 |
+| Fund Manager | $299 | $2,880/yr | $3,588 | $2,880 |
+
+Blended at 70/30 Investor/Pro mix (monthly): $228 × 0.7 + $588 × 0.3 = $159.6 + $176.4 = **$336 LTV**
+LTV/CAC target (CAC ≤ $30): **11.2x** — healthy

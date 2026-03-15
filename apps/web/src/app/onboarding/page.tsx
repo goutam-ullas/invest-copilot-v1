@@ -36,14 +36,14 @@ const PLAN_OPTIONS = [
   {
     tier: "investor",
     label: "Investor",
-    price: "$15/mo",
+    price: "$19/mo",
     badge: "Most popular",
     features: ["25 analyst coverage slots", "Trade plan & rebalance", "Forensic quality signals", "Unlimited advisor chat", "14-day free trial"],
   },
   {
     tier: "pro",
     label: "Pro",
-    price: "$79/mo",
+    price: "$49/mo",
     badge: null as string | null,
     features: ["Unlimited coverage", "Forward model (DCF)", "Debate agent", "Factor exposure & attribution", "Priority analysis"],
   },
