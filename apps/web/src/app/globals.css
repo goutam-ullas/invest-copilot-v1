@@ -5022,11 +5022,9 @@ select.input,
   transition: border-color 0.2s, transform 0.2s;
 }
 
-.pricingCard:hover { transform: translateY(-2px); }
-
 .pricingCardFeatured {
   border-color: var(--accent);
-  background: rgba(10, 132, 255, 0.05);
+  background: var(--card);
 }
 
 .pricingFeaturedBadge {
@@ -5034,11 +5032,12 @@ select.input,
   top: -13px;
   left: 50%;
   transform: translateX(-50%);
-  background: var(--accent);
-  color: white;
+  background: rgba(10,132,255,0.12);
+  color: var(--accent);
+  border: 1px solid rgba(10,132,255,0.35);
   font-size: 11px;
   font-weight: 700;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   border-radius: 999px;
   padding: 4px 14px;
@@ -5046,15 +5045,15 @@ select.input,
 }
 
 .pricingPlanName {
-  font-size: 0.85rem;
-  font-weight: 700;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--muted);
-  margin: 0 0 14px 0;
+  font-size: 1.4rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  text-transform: none;
+  color: var(--text);
+  margin: 0 0 8px 0;
 }
 
-.pricingPlanNameFeatured { color: var(--accent); }
+.pricingPlanNameFeatured { color: var(--text); }
 
 .pricingPrice {
   display: flex;
@@ -5095,16 +5094,15 @@ select.input,
   font-size: 0.88rem;
   color: var(--muted);
   line-height: 1.5;
-  margin: 0 0 22px 0;
-  min-height: 52px;
+  margin: 0 0 20px 0;
 }
 
 .pricingCta {
   display: block;
   width: 100%;
-  padding: 12px;
-  border-radius: 12px;
-  font-size: 14px;
+  padding: 14px 12px;
+  border-radius: 10px;
+  font-size: 15px;
   font-weight: 600;
   text-align: center;
   text-decoration: none;
@@ -5117,8 +5115,8 @@ select.input,
 
 .pricingCtaFeatured { background: var(--accent); color: white; }
 .pricingCtaFeatured:hover { opacity: 0.88; }
-.pricingCtaSecondary { background: rgba(255,255,255,0.07); border: 1px solid var(--border); color: var(--text); }
-.pricingCtaSecondary:hover { background: rgba(255,255,255,0.11); }
+.pricingCtaSecondary { background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1); color: var(--text); }
+.pricingCtaSecondary:hover { background: rgba(255,255,255,0.09); }
 .pricingCtaOutline { background: transparent; border: 1px solid var(--border); color: var(--muted); }
 .pricingCtaOutline:hover { color: var(--text); border-color: rgba(255,255,255,0.2); }
 
