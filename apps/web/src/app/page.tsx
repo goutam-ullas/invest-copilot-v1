@@ -71,8 +71,10 @@ import {
   portfolioRebalancePlan,
   portfolioHealthCheck,
   portfolioDebugHoldings,
+  portfolioDeleteAccount,
 } from "@/lib/client";
 import { supabase } from "@/lib/supabase";
+import CsvUploadModal from "@/app/portfolio/CsvUploadModal";
 
 import type {
   ScreenerRow,
@@ -702,7 +704,7 @@ function StatusRadio(props: { tone: "ready" | "missing" | "warning"; label: stri
   );
 }
 
-type UseCaseTab = "plan" | "ideas" | "myportfolio" | "monitoring" | "portfolio" | "watchlist";
+type UseCaseTab = "today" | "portfolio" | "ideas" | "performance";
 type CopilotMessage = {
   role: "user" | "assistant";
   text: string;
@@ -824,6 +826,7 @@ function PageContent() {
   const [portfolioExplainMode, setPortfolioExplainMode] = useState<"simple" | "advanced">("simple");
   const [portfolioUploadBusy, setPortfolioUploadBusy] = useState(false);
   const [portfolioUploadMsg, setPortfolioUploadMsg] = useState<string | null>(null);
+  const [showCsvModal, setShowCsvModal] = useState(false);
   const [portfolioDownloadErr, setPortfolioDownloadErr] = useState<string | null>(null);
 
   // Portfolio performance + lots (v2)
@@ -905,8 +908,22 @@ function PageContent() {
   const [authReady, setAuthReady] = useState(false);
   const [authUserEmail, setAuthUserEmail] = useState<string | null>(null);
   const [useCaseTab, setUseCaseTab] = useState<UseCaseTab>(
-    () => (searchParams.get("tab") as UseCaseTab | null) || "ideas"
+    () => (searchParams.get("tab") as UseCaseTab | null) || "today"
   );
+
+  // Rail + settings
+  const [advisorRailOpen, setAdvisorRailOpen] = useState<boolean>(
+    () => typeof window !== "undefined"
+      ? localStorage.getItem("advisorRailOpen_v2") !== "false"  // default: open
+      : true
+  );
+  const [settingsOpen, setSettingsOpen] = useState(false);
+
+  // Performance tab data
+  const [perfLoading, setPerfLoading] = useState(false);
+  const [perfUserRecs, setPerfUserRecs] = useState<UserRecommendationRow[]>([]);
+  const [watchlistOpen, setWatchlistOpen] = useState(false);
+  const [transactionsOpen, setTransactionsOpen] = useState(false);
 
   function switchTab(tab: UseCaseTab) {
     setUseCaseTab(tab);
@@ -1816,6 +1833,24 @@ function PageContent() {
       });
   }, [eventsExpanded]);
 
+  // Eager-load Today tab cards: earnings calendar + monitoring summary
+  useEffect(() => {
+    if (useCaseTab !== "today") return;
+    if (earningsCal === null) {
+      earningsCalendar()
+        .then((r) => setEarningsCal((r as any)?.items ?? []))
+        .catch(() => setEarningsCal([]));
+    }
+    if (monitoringItems.length === 0 && !monitoringLoading) {
+      setMonitoringLoading(true);
+      monitoringSummary(workspaceRegion)
+        .then((r) => setMonitoringItems((r as any)?.items ?? []))
+        .catch(() => {})
+        .finally(() => setMonitoringLoading(false));
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [useCaseTab]);
+
   // Lazy-load warning flags on expand
   useEffect(() => {
     if (!warningExpanded || warningStocks !== null) return;
@@ -1840,7 +1875,7 @@ function PageContent() {
 
   // Lazy-load My Portfolio data when that tab is first opened
   useEffect(() => {
-    if (useCaseTab !== "myportfolio" || enrichedHoldings !== null) return;
+    if (useCaseTab !== "portfolio" || enrichedHoldings !== null) return;
     const region = workspaceRegion ?? "us";
     setMyPortfolioLoading(true);
     // Use allSettled so a failure in one call doesn't wipe the others
@@ -2997,42 +3032,86 @@ function PageContent() {
 
   return (
     <div className="container studio">
-      <div className="topBar">
-        <div className="topBrand">
-          <h1 className="brandTitle">Onyx</h1>
+      <div className="topBar" style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", marginBottom: 12 }}>
+        {/* Brand (grid-area: brand on mobile) */}
+        <div className="topBarBrand" style={{ flexShrink: 0 }}>
+          <a href="/" style={{ textDecoration: "none", color: "inherit" }}>
+            <h1 className="brandTitle">Onyx</h1>
+          </a>
         </div>
-        <div className="topControls">
-          <div className="quickLookupGroup">
-            <input
-              list="quick-lookup-list"
-              className="input quickLookupInput"
-              value={quickLookup}
-              onChange={(e) => {
-                setQuickLookup(e.target.value);
-                if (quickLookupErr) setQuickLookupErr(null);
-              }}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  void runQuickLookup();
-                }
-              }}
-              placeholder="Lookup ticker or company"
-            />
-            <datalist id="quick-lookup-list">
-              {lookupCandidates.slice(0, 300).map((c) => (
-                <option key={c.symbol} value={c.symbol}>
-                  {c.name ? `${c.symbol} — ${c.name}` : c.symbol}
-                </option>
-              ))}
-            </datalist>
-            <button className="btn btnTopSubtle" onClick={() => void runQuickLookup()} disabled={quickLookupBusy}>
-              {quickLookupBusy ? "Searching..." : "Open"}
+        {/* Nav tabs (grid-area: tabs on mobile — scrolls horizontally) */}
+        <nav className="topNavTabs">
+          {(["today", "portfolio", "ideas", "performance"] as UseCaseTab[]).map((t) => (
+            <button
+              key={t}
+              className={`topNavTab${useCaseTab === t ? " topNavTabActive" : ""}`}
+              onClick={() => switchTab(t)}
+            >
+              {t === "today" ? "Today" : t === "portfolio" ? "Portfolio" : t === "ideas" ? "Ideas" : "Performance"}
             </button>
-          </div>
+          ))}
+        </nav>
+
+        {/* Center: quick lookup */}
+        <div className="quickLookupGroup" style={{ flex: "1 1 200px", minWidth: 0, maxWidth: 340 }}>
+          <input
+            list="quick-lookup-list"
+            className="input quickLookupInput"
+            value={quickLookup}
+            onChange={(e) => {
+              setQuickLookup(e.target.value);
+              if (quickLookupErr) setQuickLookupErr(null);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                void runQuickLookup();
+              }
+            }}
+            placeholder="Lookup ticker…"
+          />
+          <datalist id="quick-lookup-list">
+            {lookupCandidates.slice(0, 300).map((c) => (
+              <option key={c.symbol} value={c.symbol}>
+                {c.name ? `${c.symbol} — ${c.name}` : c.symbol}
+              </option>
+            ))}
+          </datalist>
+          <button className="btn btnTopSubtle" onClick={() => void runQuickLookup()} disabled={quickLookupBusy}>
+            {quickLookupBusy ? "…" : "Go"}
+          </button>
+        </div>
+
+        {/* Right: portfolio metrics + controls */}
+        <div className="topMetrics">
+          {/* Portfolio value */}
+          {portfolioHealthData?.portfolio_value ? (
+            <span className="metricChip">
+              <span className="metricChipValue">
+                {portfolioHealthData.portfolio_value >= 1_000_000
+                  ? `$${(portfolioHealthData.portfolio_value / 1_000_000).toFixed(2)}M`
+                  : `$${Math.round(portfolioHealthData.portfolio_value / 1000)}K`}
+              </span>
+            </span>
+          ) : null}
+          {/* Total P&L from computed memos */}
+          {portfolioPnL != null ? (
+            <span className={`metricChip ${portfolioPnL >= 0 ? "metricChipPositive" : "metricChipNegative"}`}>
+              {portfolioPnL >= 0 ? "+" : ""}${Math.abs(Math.round(portfolioPnL)).toLocaleString()}
+              {portfolioPnLPct != null ? ` (${portfolioPnLPct >= 0 ? "+" : ""}${(portfolioPnLPct * 100).toFixed(1)}%)` : ""}
+            </span>
+          ) : null}
+          {/* Alignment score */}
+          {portfolioHealthData?.alignment_pct != null ? (
+            <span className="metricChip metricChipAccent" title="Portfolio alignment with analyst views">
+              ⚡{Math.round(portfolioHealthData.alignment_pct)}% aligned
+            </span>
+          ) : null}
+          {/* Region */}
           <select
             className="input inlineRegionSelect"
             value={workspaceRegion}
+            style={{ padding: "5px 8px", fontSize: 12, width: "auto" }}
             onChange={(e) => {
               const nextRegion = e.target.value;
               setRegionTouched(true);
@@ -3043,10 +3122,33 @@ function PageContent() {
             <option value="us">US</option>
             <option value="india">India</option>
           </select>
-
-          <a href="/settings" className="topAccountLink" title="Account & Settings">
-            <span className="accountEmail">{authUserEmail || "Account"}</span>
-            <span style={{ fontSize: "1.1rem" }}>⚙</span>
+          {/* Advisor toggle */}
+          <button
+            className={`railToggleBtn${advisorRailOpen ? " railToggleBtnActive" : ""}`}
+            title={advisorRailOpen ? "Hide analyst panel" : "Show analyst panel"}
+            onClick={() => {
+              const next = !advisorRailOpen;
+              setAdvisorRailOpen(next);
+              localStorage.setItem("advisorRailOpen_v2", String(next));
+            }}
+          >
+            {/* Panel-left icon */}
+            <svg width="15" height="12" viewBox="0 0 15 12" fill="none" aria-hidden="true">
+              <rect x="0.6" y="0.6" width="13.8" height="10.8" rx="1.8" stroke="currentColor" strokeWidth="1.25" fill="none"/>
+              <line x1="5.2" y1="0.6" x2="5.2" y2="11.4" stroke="currentColor" strokeWidth="1.25"/>
+              <circle cx="2.8" cy="3.5" r="0.9" fill="currentColor" opacity="0.6"/>
+              <circle cx="2.8" cy="6" r="0.9" fill="currentColor" opacity="0.6"/>
+              <circle cx="2.8" cy="8.5" r="0.9" fill="currentColor" opacity="0.6"/>
+            </svg>
+            Analyst
+          </button>
+          {/* Account & Settings */}
+          <a href="/settings" className="topAccountLink settingsLink" title={authUserEmail || "Account & Settings"}>
+            <svg width="15" height="15" viewBox="0 0 15 15" fill="none" aria-hidden="true">
+              <circle cx="7.5" cy="5" r="2.5" stroke="currentColor" strokeWidth="1.3" fill="none"/>
+              <path d="M2 13c0-3.038 2.462-5.5 5.5-5.5S13 9.962 13 13" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" fill="none"/>
+            </svg>
+            <span className="settingsLinkEmail">{authUserEmail ? authUserEmail.split("@")[0] : "Account"}</span>
           </a>
         </div>
       </div>
@@ -3057,7 +3159,7 @@ function PageContent() {
       ) : null}
       <div
         ref={studioGridRef}
-        className={`studioGrid ${isResizingPanels ? "isResizing" : ""}`}
+        className={`studioGrid ${isResizingPanels ? "isResizing" : ""} ${advisorRailOpen ? "railOpen" : "railClosed"}`}
         style={{ "--rail-width": `${leftRailWidth}px` } as CSSProperties}
       >
         <aside className="advisorRail">
@@ -3112,9 +3214,9 @@ function PageContent() {
                 }}
                 placeholder={
                   useCaseTab === "portfolio"
-                    ? 'Ask about your portfolio (e.g. "What\'s my Sharpe ratio?", "Show my biggest drawdown", "Explain my returns")'
-                    : useCaseTab === "plan"
-                    ? 'Ask about your strategy (e.g. "Make me more conservative", "What does my risk profile mean?")'
+                    ? 'Ask about your portfolio (e.g. "What\'s my Sharpe ratio?", "Show my biggest drawdown")'
+                    : useCaseTab === "performance"
+                    ? 'Ask about your track record (e.g. "Why did my BUY calls miss?", "Which signals worked?")'
                     : 'Ask with metrics (e.g. "Compare upside, conviction, and risk")'
                 }
               />
@@ -3142,74 +3244,147 @@ function PageContent() {
           }}
         />
         <main className="mainStage">
-          <div className="rowBetween" style={{ alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-            <div className="useCaseTabs">
-              <button
-                className={`useCaseTabButton ${useCaseTab === "plan" ? "useCaseTabButtonActive" : ""}`}
-                onClick={() => switchTab("plan")}
-              >
-                My Plan
-              </button>
-              <button
-                className={`useCaseTabButton ${useCaseTab === "ideas" ? "useCaseTabButtonActive" : ""}`}
-                onClick={() => switchTab("ideas")}
-              >
-                Ideas
-              </button>
-              <button
-                className={`useCaseTabButton ${useCaseTab === "myportfolio" ? "useCaseTabButtonActive" : ""}`}
-                onClick={() => switchTab("myportfolio")}
-              >
-                My Portfolio
-              </button>
-              <button
-                className={`useCaseTabButton ${useCaseTab === "monitoring" ? "useCaseTabButtonActive" : ""}`}
-                onClick={() => {
-                  switchTab("monitoring");
-                  if (!monitoringLoading && monitoringItems.length === 0) {
-                    setMonitoringLoading(true);
-                    void monitoringSummary(workspaceRegion).then(r => {
-                      setMonitoringItems(r.items ?? []);
-                      setMonitoringLoading(false);
-                    }).catch(() => setMonitoringLoading(false));
-                  }
-                }}
-              >
-                Monitor
-              </button>
-              <button
-                className={`useCaseTabButton ${useCaseTab === "portfolio" ? "useCaseTabButtonActive" : ""}`}
-                onClick={() => switchTab("portfolio")}
-              >
-                Portfolio
-              </button>
-              <button
-                className={`useCaseTabButton ${useCaseTab === "watchlist" ? "useCaseTabButtonActive" : ""}`}
-                onClick={() => { switchTab("watchlist"); void refreshWatchlist(workspaceRegion); }}
-              >
-                Watchlist{watchlistItems.length ? ` (${watchlistItems.length})` : ""}
-              </button>
-            </div>
-            {useCaseTab === "plan" ? (
-              <div className="row" style={{ alignItems: "center", justifyContent: "flex-end", gap: 14, flexWrap: "wrap" }}>
-                <StatusRadio tone={goalsSavedTone} label="Plan" detail={goalsSavedDetail} />
-              </div>
-            ) : useCaseTab === "ideas" ? (
-              <div className="row" style={{ alignItems: "center", justifyContent: "flex-end", gap: 14, flexWrap: "wrap" }}>
-                <StatusRadio tone={ideasFreshTone} label="Ideas" detail={ideasFreshDetail} />
-              </div>
-            ) : useCaseTab === "portfolio" ? (
-              <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-                <span className="pillStatus">Account {portfolioAccountId}</span>
-                <span className="pillStatus">Window {portfolioWindow}</span>
-                <span className="pillStatus">
-                  {portfolioRows.length} {portfolioRows.length === 1 ? "holding" : "holdings"}
-                </span>
-              </div>
-            ) : null}
-          </div>
 
-          {useCaseTab === "myportfolio" ? (
+          {useCaseTab === "today" ? (
+            <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+              {/* Greeting */}
+              <div>
+                <h2 style={{ fontSize: "1.25rem", fontWeight: 700, margin: 0, letterSpacing: "-0.015em" }}>
+                  Good morning — here&apos;s what matters today.
+                </h2>
+                <div style={{ fontSize: "0.78rem", color: "var(--muted)", marginTop: 4 }}>
+                  {new Date().toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric" })}
+                </div>
+              </div>
+
+              {/* Portfolio Pulse Banner */}
+              {portfolioHealthData && (
+                <div className="pulseBanner">
+                  <span style={{ fontWeight: 700, fontSize: 13 }}>Portfolio Pulse</span>
+                  {portfolioHealthData.alignment_pct != null && (
+                    <span className="metricChip metricChipAccent">&#x26A1; {portfolioHealthData.alignment_pct}% aligned</span>
+                  )}
+                  {portfolioHealthData.forensic_flags != null && portfolioHealthData.forensic_flags > 0 && (
+                    <span className="metricChip" style={{ color: "var(--tone-warn)" }}>&#x26A0; {portfolioHealthData.forensic_flags} forensic flags</span>
+                  )}
+                  {portfolioHealthData.uncovered_count != null && portfolioHealthData.uncovered_count > 0 && (
+                    <span className="metricChip metricChipNeutral">{portfolioHealthData.uncovered_count} uncovered</span>
+                  )}
+                  {portfolioHealthData.portfolio_value != null && portfolioHealthData.portfolio_value > 0 && (
+                    <span className="metricChip" style={{ marginLeft: "auto" }}>
+                      ${portfolioHealthData.portfolio_value.toLocaleString(undefined, { maximumFractionDigits: 0 })}
+                    </span>
+                  )}
+                  <button className="btn btnSecondary" style={{ fontSize: "0.72rem", padding: "3px 8px" }}
+                    onClick={() => switchTab("portfolio")}>View portfolio &rarr;</button>
+                </div>
+              )}
+
+              {/* 3-column brief grid */}
+              <div className="todayGrid">
+                {/* Earnings This Week */}
+                <div className="briefCard">
+                  <div style={{ fontSize: "0.7rem", letterSpacing: "0.1em", color: "var(--muted)", marginBottom: 8, textTransform: "uppercase" }}>Earnings This Week</div>
+                  {!earningsCal ? (
+                    <div className="small" style={{ color: "var(--muted)" }}>Loading&hellip;</div>
+                  ) : earningsCal.length === 0 ? (
+                    <div className="small" style={{ color: "var(--muted)" }}>No earnings tracked yet.</div>
+                  ) : earningsCal.slice(0, 5).map((ec, i) => (
+                    <div key={i} style={{ marginBottom: 6, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                      <button onClick={() => openStockPanel(ec.symbol!, "events")}
+                        style={{ background: "none", border: "none", color: "#3b82f6", fontWeight: 700, fontSize: 13, cursor: "pointer", padding: 0 }}>
+                        {ec.symbol}
+                      </button>
+                      <span className="small" style={{ color: "var(--muted)" }}>
+                        {ec.report_date ? new Date(ec.report_date).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "—"}
+                      </span>
+                    </div>
+                  ))}
+                  {earningsCal && earningsCal.length > 5 && (
+                    <div className="small" style={{ color: "var(--muted)", marginTop: 4 }}>+{earningsCal.length - 5} more</div>
+                  )}
+                </div>
+
+                {/* Thesis Updates */}
+                <div className={`briefCard ${monitoringItems.some(m => (m.analyst_view || "").includes("broken")) ? "briefCardWarn" : "briefCardGood"}`}>
+                  <div style={{ fontSize: "0.7rem", letterSpacing: "0.1em", color: "var(--muted)", marginBottom: 8, textTransform: "uppercase" }}>Thesis Updates</div>
+                  {monitoringLoading ? (
+                    <div className="small" style={{ color: "var(--muted)" }}>Loading&hellip;</div>
+                  ) : monitoringItems.length === 0 ? (
+                    <div className="small" style={{ color: "var(--muted)" }}>No active positions monitored.</div>
+                  ) : monitoringItems.slice(0, 5).map((item) => (
+                    <div key={item.symbol} style={{ marginBottom: 6, display: "flex", justifyContent: "space-between", alignItems: "center", cursor: "pointer" }}
+                      onClick={() => openStockPanel(item.symbol)}>
+                      <span style={{ fontWeight: 700, fontSize: 13 }}>{item.symbol}</span>
+                      <span className="small" style={{ color: (item.analyst_view || "").includes("broken") ? "var(--tone-warn)" : "var(--tone-good)" }}>
+                        {(item.analyst_view || "").includes("broken") ? "&#x26A0; Challenged" : "&#x2713; Ok"}
+                      </span>
+                    </div>
+                  ))}
+                  {monitoringItems.length > 5 && (
+                    <div className="small" style={{ color: "var(--muted)", marginTop: 4 }}>+{monitoringItems.length - 5} more</div>
+                  )}
+                  <button className="btn btnSecondary" style={{ fontSize: "0.72rem", padding: "3px 8px", marginTop: 8 }}
+                    onClick={() => switchTab("portfolio")}>View all &rarr;</button>
+                </div>
+
+                {/* New Ideas */}
+                <div className="briefCard briefCardGood">
+                  <div style={{ fontSize: "0.7rem", letterSpacing: "0.1em", color: "var(--muted)", marginBottom: 8, textTransform: "uppercase" }}>Top Ideas</div>
+                  {personalizedRecommendations.length === 0 ? (
+                    <div className="small" style={{ color: "var(--muted)" }}>
+                      No ideas yet. Go to Ideas tab to generate picks.
+                    </div>
+                  ) : personalizedRecommendations.filter(r => String(r.action || "").toUpperCase() === "BUY").slice(0, 5).map((rec) => (
+                    <div key={String(rec.recommendation_id || rec.symbol)} style={{ marginBottom: 6, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                      <button onClick={() => openStockPanel(String(rec.symbol || "").toUpperCase())}
+                        style={{ background: "none", border: "none", color: "#3b82f6", fontWeight: 700, fontSize: 13, cursor: "pointer", padding: 0 }}>
+                        {rec.symbol}
+                      </button>
+                      <span className="small" style={{ color: "var(--tone-good)" }}>
+                        {rec.confidence ? `${Math.round(Number(rec.confidence))}%` : "BUY"}
+                      </span>
+                    </div>
+                  ))}
+                  <button className="btn btnSecondary" style={{ fontSize: "0.72rem", padding: "3px 8px", marginTop: 8 }}
+                    onClick={() => switchTab("ideas")}>View all &rarr;</button>
+                </div>
+              </div>
+
+              {/* Recent Events feed */}
+              {marketEvents && marketEvents.length > 0 && (
+                <section className="card">
+                  <h3 className="sectionTitleMain panelTitle" style={{ marginBottom: 12 }}>Recent Events</h3>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                    {marketEvents.slice(0, 6).map((ev, i) => {
+                      const sev = (ev.severity || "").toUpperCase();
+                      const sevColor = sev === "HIGH" ? "#e05c4b" : sev === "MED" || sev === "MEDIUM" ? "#e8b84b" : "#6b7280";
+                      const sevLabel = sev === "HIGH" ? "Important" : sev === "MED" || sev === "MEDIUM" ? "Notable" : "FYI";
+                      const ts = ev.created_at ? new Date(ev.created_at) : null;
+                      const diffMs = ts ? Date.now() - ts.getTime() : null;
+                      const relTime = diffMs == null ? "" : diffMs < 3600000 ? `${Math.round(diffMs / 60000)}m ago`
+                        : diffMs < 86400000 ? `${Math.round(diffMs / 3600000)}h ago` : "Yesterday";
+                      return (
+                        <div key={i} style={{ background: "#1a2030", borderRadius: 8, padding: "10px 12px", display: "flex", alignItems: "center", gap: 10 }}>
+                          <span style={{ background: sevColor + "22", color: sevColor, borderRadius: 4, padding: "2px 7px", fontSize: 11, fontWeight: 600, flexShrink: 0 }}>{sevLabel}</span>
+                          {ev.symbol && (
+                            <button onClick={() => openStockPanel(ev.symbol!)}
+                              style={{ background: "#2a3444", border: "none", borderRadius: 4, padding: "2px 8px", color: "#3b82f6", fontSize: 12, cursor: "pointer", fontWeight: 700 }}>
+                              {ev.symbol}
+                            </button>
+                          )}
+                          {ev.title && <span style={{ fontSize: 12, color: "#c8d8e8", flex: 1 }}>{ev.title}</span>}
+                          {relTime && <span style={{ fontSize: 11, color: "#4b5563", flexShrink: 0 }}>{relTime}</span>}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </section>
+              )}
+            </div>
+          ) : null}
+
+          {useCaseTab === "portfolio" ? (
             <div style={{ display: "flex", flexDirection: "column", gap: 16, paddingTop: 8 }}>
               {/* ── Portfolio Health Strip ── */}
               {portfolioHealthData && (() => {
@@ -3244,15 +3419,51 @@ function PageContent() {
                           <button
                             className={`btn ${myPortfolioAccountFilter === null ? "" : "btnSecondary"}`}
                             style={{ fontSize: "0.72rem", padding: "2px 8px" }}
-                            onClick={() => setMyPortfolioAccountFilter(null)}
+                            onClick={() => {
+                              setMyPortfolioAccountFilter(null);
+                              const first = accts[0] ?? portfolioAccountId;
+                              setPortfolioAccountId(first);
+                              void refreshPortfolioData(portfolioWindow, first);
+                              void refreshPortfolioLots(first);
+                            }}
                           >All</button>
                           {accts.map(a => (
-                            <button
-                              key={a}
-                              className={`btn ${myPortfolioAccountFilter === a ? "" : "btnSecondary"}`}
-                              style={{ fontSize: "0.72rem", padding: "2px 8px" }}
-                              onClick={() => setMyPortfolioAccountFilter(a)}
-                            >{a.replace(/^PLAID_/, "Plaid·")}</button>
+                            <span key={a} style={{ display: "inline-flex", alignItems: "center", gap: 2 }}>
+                              <button
+                                className={`btn ${myPortfolioAccountFilter === a ? "" : "btnSecondary"}`}
+                                style={{ fontSize: "0.72rem", padding: "2px 8px" }}
+                                onClick={() => {
+                                  setMyPortfolioAccountFilter(a);
+                                  setPortfolioAccountId(a);
+                                  void refreshPortfolioData(portfolioWindow, a);
+                                  void refreshPortfolioLots(a);
+                                }}
+                              >{(() => {
+                    const up = a.toUpperCase();
+                    if (up === "MAIN") return "Main";
+                    if (up === "IBKR_MAIN" || up === "IBKR") return "IBKR";
+                    if (up.startsWith("PLAID_") || up.startsWith("PLAID-") || up.startsWith("PLAID·")) return "Plaid";
+                    if (a.startsWith("Plaid-") || a.startsWith("plaid-")) return "Plaid";
+                    return a.length > 10 ? a.slice(0, 9) + "…" : a;
+                  })()}</button>
+                              {a !== "MAIN" && (
+                                <button
+                                  className="btn"
+                                  title={`Remove account ${a}`}
+                                  style={{ fontSize: "0.65rem", padding: "2px 5px", color: "#e05c4b", lineHeight: 1 }}
+                                  onClick={async () => {
+                                    if (!confirm(`Remove all positions and lots for account "${a}"? This cannot be undone.`)) return;
+                                    await portfolioDeleteAccount(a).catch(() => {});
+                                    setEnrichedHoldings(null);
+                                    setRebalancePlan(null);
+                                    setPortfolioHealthData(null);
+                                    setMyPortfolioAccountFilter(null);
+                                    setPortfolioAccountId("MAIN");
+                                    void refreshPortfolioData(portfolioWindow, "MAIN");
+                                  }}
+                                >×</button>
+                              )}
+                            </span>
                           ))}
                         </div>
                       )}
@@ -3445,9 +3656,7 @@ function PageContent() {
                 </section>
                 );
               })()}
-            </div>
-          ) : useCaseTab === "portfolio" ? (
-            <>
+
               {/* ── Hero: portfolio value + controls ── */}
               <section className="card">
                 <div className="pfHeroTop">
@@ -3524,7 +3733,7 @@ function PageContent() {
                           e.currentTarget.value = "";
                         }}
                       />
-                      <button className="btn btnSm btnPrimary" onClick={() => portfolioFileInputRef.current?.click()} disabled={portfolioUploadBusy}>
+                      <button className="btn btnSm btnPrimary" onClick={() => setShowCsvModal(true)} disabled={portfolioUploadBusy}>
                         {portfolioUploadBusy ? "Uploading…" : "Upload CSV"}
                       </button>
                       <button className="btn btnSm" onClick={downloadCurrentPortfolioCsv}>Export</button>
@@ -4051,165 +4260,14 @@ function PageContent() {
                   <div className="portfolioNarrative" style={{ marginTop: 12 }}>{portfolioNarrative}</div>
                 ) : null}
               </section>
-            </>
-          ) : null}
-
-          {useCaseTab === "plan" ? (
-            <>
-              <section className="card">
-                <div className="rowBetween">
-                  <h3 className="sectionTitleMain panelTitle">My Investment Plan</h3>
-                  <button className="btn btnPrimary" onClick={openEditPlanModal}>
-                    Edit plan
-                  </button>
-                </div>
-                {strategyErr ? <div className="small" style={{ marginTop: 8, color: "#a1351d" }}>{strategyErr}</div> : null}
-                {planSavedNudge && (
-                  <div className="planSavedNudge">
-                    <span>Plan saved.</span>
-                    <button className="btn btnPrimary" style={{ padding: "4px 12px", fontSize: 12 }}
-                      onClick={() => { setPlanSavedNudge(false); switchTab("ideas"); void runUserRecommendationFactory(); }}>
-                      Generate ideas →
-                    </button>
-                    <button className="planSavedNudgeDismiss" onClick={() => setPlanSavedNudge(false)} title="Dismiss">✕</button>
-                  </div>
-                )}
-
-                {/* ── Plain-language strategy plan (always shown, from live form state) ── */}
-                {(() => {
-                  // Derive objective tags from saved strategy or infer from objective text
-                  const savedTags: string[] = (() => {
-                    try {
-                      const prefs = (strategy?.ips_json as any)?.research_preferences;
-                      return Array.isArray(prefs?.objective_tags) ? prefs.objective_tags : [];
-                    } catch { return []; }
-                  })();
-                  const inferTags = (txt: string): string[] => {
-                    const t = txt.toLowerCase();
-                    const tags: string[] = [];
-                    if (/income|dividend|yield/.test(t)) tags.push("income");
-                    if (/growth|compound|outperform/.test(t)) tags.push("growth");
-                    if (/value|undervalued|margin of safety/.test(t)) tags.push("value");
-                    if (/quality|moat|durable/.test(t)) tags.push("quality");
-                    if (/momentum|trend|breakout/.test(t)) tags.push("momentum");
-                    if (/preserve|capital preservation|stability/.test(t)) tags.push("defensive");
-                    return tags.length ? tags.slice(0, 4) : ["balanced"];
-                  };
-                  const objectiveTags = savedTags.length ? savedTags : inferTags(ipsObjective);
-
-                  const riskDesc =
-                    ipsRiskProfile === "conservative"
-                      ? `Prioritises capital preservation. The system adds extra weight to risk analysis (+12%) and quality (+6%), and reduces emphasis on short-term upside potential (-10%). Prefers stable, profitable businesses.`
-                      : ipsRiskProfile === "aggressive"
-                      ? `Growth-oriented, accepting higher volatility for higher returns. System boosts upside potential weighting (+12%) and event catalysts (+6%), with less penalty for risk (-8%). Targets high-growth opportunities.`
-                      : `Balanced between growth and capital preservation. Scoring is spread evenly across upside potential, quality, risk management, and value — no single factor dominates.`;
-
-                  const tagEffect: Record<string, string> = {
-                    growth: "upside potential ↑ +12%, event catalysts ↑ +6%",
-                    value: "upside potential ↑ +10% (rewards buying cheap)",
-                    income: "risk analysis ↑ +12% (stability matters for income)",
-                    quality: "quality metrics ↑ +12%",
-                    momentum: "event catalysts ↑ +16%, research freshness ↑ +8%",
-                    defensive: "risk analysis ↑ +14%, upside reduced -10%",
-                    balanced: "no tilt — equal weight across all factors",
-                  };
-
-                  return (
-                    <div className="ipsStrategyBlock">
-                      {/* Objective statement */}
-                      <div className="ipsObjectiveText">"{ipsObjective}"</div>
-
-                      {/* At-a-glance pills */}
-                      <div className="ipsGlanceRow">
-                        <span className="ipsPill">
-                          <span className="ipsPillLabel">Risk</span>
-                          <span className="ipsPillVal" style={{ textTransform: "capitalize" }}>{ipsRiskProfile}</span>
-                        </span>
-                        <span className="ipsPill">
-                          <span className="ipsPillLabel">Horizon</span>
-                          <span className="ipsPillVal">{ipsHorizonYears} {ipsHorizonYears === 1 ? "year" : "years"}</span>
-                        </span>
-                        <span className="ipsPill">
-                          <span className="ipsPillLabel">Liquidity</span>
-                          <span className="ipsPillVal" style={{ textTransform: "capitalize" }}>{ipsLiquidityNeed}</span>
-                        </span>
-                        <span className="ipsPill">
-                          <span className="ipsPillLabel">Tax account</span>
-                          <span className="ipsPillVal" style={{ textTransform: "capitalize" }}>{ipsTaxProfile}</span>
-                        </span>
-                      </div>
-
-                      {/* Style tags */}
-                      <div className="row" style={{ gap: 6, marginBottom: 12, flexWrap: "wrap", alignItems: "center" }}>
-                        <span className="small" style={{ color: "#4a6a85", fontWeight: 600 }}>Strategy style:</span>
-                        {objectiveTags.map((tag) => (
-                          <span key={tag} className="pillStatus" style={{ textTransform: "capitalize" }}>{tag}</span>
-                        ))}
-                      </div>
-
-                      {/* Rule table — all parameters used by the system */}
-                      <div className="ipsRuleTable">
-                        <div className="ipsRuleRow">
-                          <span className="ipsRuleMetric">Max per stock</span>
-                          <span className="ipsRuleVal">{fmtPct(ipsMaxPosition, 0)}</span>
-                          <span className="ipsRuleExplain">No single stock can exceed {fmtPct(ipsMaxPosition, 0)} of your portfolio — limits damage if one name collapses.</span>
-                        </div>
-                        <div className="ipsRuleRow">
-                          <span className="ipsRuleMetric">Max per sector</span>
-                          <span className="ipsRuleVal">{fmtPct(ipsMaxSectorWeight, 0)}</span>
-                          <span className="ipsRuleExplain">Any one industry (e.g. tech, healthcare) stays below {fmtPct(ipsMaxSectorWeight, 0)} so a single sector downturn can't dominate losses.</span>
-                        </div>
-                        <div className="ipsRuleRow">
-                          <span className="ipsRuleMetric">Min. holdings</span>
-                          <span className="ipsRuleVal">{ipsMinHoldings} stocks</span>
-                          <span className="ipsRuleExplain">The system always recommends at least {ipsMinHoldings} different stocks — enough diversification to smooth out individual mistakes.</span>
-                        </div>
-                        <div className="ipsRuleRow">
-                          <span className="ipsRuleMetric">Monthly turnover</span>
-                          <span className="ipsRuleVal">≤{fmtPct(ipsMaxTurnoverMonthly, 0)}</span>
-                          <span className="ipsRuleExplain">At most {fmtPct(ipsMaxTurnoverMonthly, 0)} of positions can be replaced each month — keeps transaction costs low and avoids chasing short-term noise.</span>
-                        </div>
-                        <div className="ipsRuleRow">
-                          <span className="ipsRuleMetric">Cash reserve</span>
-                          <span className="ipsRuleVal">{fmtPct(ipsTargetCashBuffer, 0)}</span>
-                          <span className="ipsRuleExplain">Keeps {fmtPct(ipsTargetCashBuffer, 0)} in cash — dry powder for new opportunities and rebalancing without being forced to sell at bad prices.</span>
-                        </div>
-                        <div className="ipsRuleRow">
-                          <span className="ipsRuleMetric">Evidence threshold</span>
-                          <span className="ipsRuleVal">{ipsEvidenceMinSources}+ sources</span>
-                          <span className="ipsRuleExplain">A stock needs at least {ipsEvidenceMinSources} independent research sources confirming the thesis before the system recommends it.</span>
-                        </div>
-                      </div>
-
-                      {/* Scoring overlay description */}
-                      <div className="ipsScoreNote">
-                        <span className="ipsScoreNoteLabel">Risk profile effect on scoring —</span>{" "}
-                        {riskDesc}
-                      </div>
-                      {objectiveTags.filter((t) => t !== "balanced").length > 0 && (
-                        <div className="ipsScoreNote" style={{ marginTop: 6 }}>
-                          <span className="ipsScoreNoteLabel">Style tilt effects —</span>{" "}
-                          {objectiveTags.filter((t) => tagEffect[t]).map((t) => (
-                            <span key={t} style={{ marginRight: 12 }}>
-                              <span style={{ textTransform: "capitalize", fontWeight: 600 }}>{t}:</span>{" "}
-                              {tagEffect[t]}
-                            </span>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })()}
-
-              </section>
-            </>
+            </div>
           ) : null}
 
           {useCaseTab === "ideas" ? (
             <>
               <section className="card">
                 <div className="rowBetween">
-                  <h3 className="sectionTitleMain panelTitle">Top picks for your plan</h3>
+                  <h3 className="sectionTitleMain panelTitle">Analyst picks</h3>
                   <div className="row" style={{ gap: 8 }}>
                     <button className="btn" onClick={() => refreshUserRecommendations(workspaceRegion)} disabled={uRecLoading || strategyRunBusy}>
                       {uRecLoading ? "Refreshing..." : "Refresh"}
@@ -4276,7 +4334,7 @@ function PageContent() {
                 {!personalizedRecommendations.length && !uRecLoading ? (
                   <div className="small" style={{ marginTop: 10 }}>
                     No picks yet.{" "}
-                    <button className="btn" style={{ display: "inline", padding: "2px 8px", fontSize: 12 }} onClick={() => switchTab("plan")}>
+                    <button className="btn" style={{ display: "inline", padding: "2px 8px", fontSize: 12 }} onClick={() => setSettingsOpen(true)}>
                       Set up your plan
                     </button>
                     {" "}first, then click "Generate ideas".
@@ -4482,249 +4540,386 @@ function PageContent() {
                   </>
                 )}
               </section>
+
+              {/* ── Watchlist collapsible ── */}
+              <section className="card" style={{ marginTop: 16 }}>
+                <div className="rowBetween" style={{ marginBottom: watchlistOpen ? 12 : 0, cursor: "pointer" }}
+                  onClick={() => { setWatchlistOpen((v) => !v); if (!watchlistOpen) void refreshWatchlist(workspaceRegion); }}>
+                  <h3 className="sectionTitleMain panelTitle">
+                    WATCHLIST {watchlistOpen ? "▲" : "▼"}
+                    {watchlistItems.length > 0 && <span style={{ fontSize: "0.75rem", fontWeight: 400, color: "var(--muted)", marginLeft: 8 }}>{watchlistItems.length} stocks</span>}
+                  </h3>
+                  <button className="btn" style={{ fontSize: 11, padding: "3px 10px" }}
+                    onClick={(e) => { e.stopPropagation(); void refreshWatchlist(workspaceRegion); }}
+                    disabled={watchlistLoading}>
+                    {watchlistLoading ? "Loading…" : "Refresh"}
+                  </button>
+                </div>
+                {watchlistOpen && (
+                  <>
+                    <div className="watchAddRow" style={{ marginBottom: 12 }}>
+                      <input
+                        className="watchAddInput"
+                        placeholder="Ticker (e.g. MSFT)"
+                        value={watchlistAddInput}
+                        onChange={(e) => setWatchlistAddInput(e.target.value.toUpperCase())}
+                        onKeyDown={(e) => { if (e.key === "Enter") void handleWatchlistManualAdd(); }}
+                        maxLength={12}
+                      />
+                      <button
+                        className="btn btnPrimary"
+                        onClick={() => void handleWatchlistManualAdd()}
+                        disabled={watchlistAddBusy || !watchlistAddInput.trim()}
+                      >
+                        {watchlistAddBusy ? "Adding…" : "+ Add"}
+                      </button>
+                    </div>
+                    {watchlistItems.length === 0 && !watchlistLoading ? (
+                      <div className="small" style={{ opacity: 0.7 }}>
+                        No stocks watched yet. Click &#x2606; Watch on any idea to add it here, or type a ticker above.
+                      </div>
+                    ) : (
+                      <>
+                        <div className="watchlistRow watchlistHdr">
+                          <span>Symbol</span>
+                          <span>Price</span>
+                          <span>Day</span>
+                          <span>Analyst</span>
+                          <span></span>
+                        </div>
+                        {watchlistItems.map((item) => {
+                          const dayUp = item.day_change_pct != null && item.day_change_pct > 0;
+                          const dayDown = item.day_change_pct != null && item.day_change_pct < 0;
+                          const dayCls = dayUp ? "priceUp" : dayDown ? "priceDown" : "priceFlat";
+                          const dayStr = item.day_change_pct != null
+                            ? `${item.day_change_pct > 0 ? "+" : ""}${item.day_change_pct.toFixed(2)}%`
+                            : "—";
+                          return (
+                            <div key={item.watchlist_id} className="watchlistRow"
+                              onDoubleClick={() => openStockPanel(item.symbol)}
+                              style={{ cursor: "pointer" }}
+                              title="Double-click to open stock detail"
+                            >
+                              <span style={{ fontWeight: 700, fontSize: 14 }}>{item.symbol}</span>
+                              <span className="watchPrice">
+                                {item.price != null ? `$${item.price.toFixed(2)}` : "—"}
+                              </span>
+                              <span className={dayCls}>{dayStr}</span>
+                              <span className="small">
+                                {item.analyst_view ? (
+                                  <span className={`pillStatus ${item.analyst_view === "BUY" ? "pillOk" : item.analyst_view === "SELL" ? "pillBad" : "pillWarn"}`}>
+                                    {item.analyst_view}
+                                  </span>
+                                ) : "—"}
+                              </span>
+                              <span className="row" style={{ gap: 6, justifyContent: "flex-end" }}>
+                                <button className="btn" onClick={() => openStockPanel(item.symbol)} style={{ fontSize: 11, padding: "3px 8px" }}>Research</button>
+                                <button
+                                  className="btn"
+                                  onClick={() => handleWatchToggle(item.symbol)}
+                                  disabled={watchlistBusy.has(item.symbol)}
+                                  style={{ fontSize: 11, padding: "3px 8px", color: "#e05c4b" }}
+                                  title="Remove from watchlist"
+                                >
+                                  &#x2715;
+                                </button>
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </>
+                    )}
+                  </>
+                )}
+              </section>
             </>
           ) : null}
 
-          {useCaseTab === "monitoring" ? (
-            <section className="card">
-              <div className="rowBetween" style={{ alignItems: "center", marginBottom: 14 }}>
-                <h3 className="sectionTitleMain panelTitle">Active Idea Monitor</h3>
-                <button className="btn" onClick={() => {
-                  setMonitoringLoading(true);
-                  void monitoringSummary(workspaceRegion).then(r => {
-                    setMonitoringItems(r.items ?? []);
-                    setMonitoringLoading(false);
-                  }).catch(() => setMonitoringLoading(false));
-                }} disabled={monitoringLoading}>
-                  {monitoringLoading ? "Loading…" : "Refresh"}
-                </button>
-              </div>
-              {monitoringLoading ? (
-                <div className="small" style={{ color: "#4a6a85" }}>Loading positions…</div>
-              ) : monitoringItems.length === 0 ? (
-                <div className="small" style={{ color: "#4a6a85" }}>
-                  No active buy ideas yet. Run the analyst pipeline to generate ideas.
-                </div>
-              ) : (
-                <table className="monitoringTable">
-                  <thead>
-                    <tr>
-                      <th>Symbol</th>
-                      <th>View</th>
-                      <th>Upside</th>
-                      <th>Conviction</th>
-                      <th>Watch for</th>
-                      <th>Sell if</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {monitoringItems.map(item => (
-                      <tr key={item.symbol} style={{ cursor: "pointer" }} onClick={() => openStockPanel(item.symbol)}>
-                        <td style={{ fontWeight: 700 }}>{item.symbol}</td>
-                        <td><span className="pillStatus">{(item.analyst_view || "").replace("_", " ").toUpperCase()}</span></td>
-                        <td>{item.upside_pct != null ? `${item.upside_pct >= 0 ? "+" : ""}${(item.upside_pct as number).toFixed(0)}%` : "—"}</td>
-                        <td>{item.conviction != null ? Math.round(item.conviction as number) : "—"}</td>
-                        <td>
-                          {item.monitoring_triggers.length > 0
-                            ? item.monitoring_triggers.map((t, i) => (
-                                <span key={i} className="triggerPill">{t}</span>
-                              ))
-                            : <span style={{ color: "#4a6a85", fontSize: 11 }}>—</span>}
-                        </td>
-                        <td>
-                          {item.falsifier
-                            ? <span className="falsifierText">{item.falsifier}</span>
-                            : <span style={{ color: "#4a6a85", fontSize: 11 }}>—</span>}
-                        </td>
-                      </tr>
+          {useCaseTab === "performance" ? (
+            <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+              <section className="card">
+                <div className="rowBetween" style={{ gap: 10, flexWrap: "wrap", marginBottom: 16 }}>
+                  <h3 className="sectionTitleMain panelTitle">PERFORMANCE</h3>
+                  <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+                    <div className="pfChartMetricToggle">
+                      <button
+                        className={`btn${portfolioChartMetric === "return" ? " btnActive" : ""}`}
+                        title="Show cumulative % return (time-weighted)"
+                        onClick={() => setPortfolioChartMetric("return")}
+                      >% Return</button>
+                      <button
+                        className={`btn${portfolioChartMetric === "nav" ? " btnActive" : ""}`}
+                        title="Show portfolio value in dollars"
+                        onClick={() => setPortfolioChartMetric("nav")}
+                      >$ Value</button>
+                    </div>
+                    {(["month", "year", "3y", "5y", "all"] as const).map((w) => (
+                      <button
+                        key={w}
+                        className={`btn btnSm ${portfolioWindow === w ? "btnPrimary" : ""}`}
+                        onClick={() => {
+                          setPortfolioWindow(w);
+                          void refreshPortfolioData(w, portfolioAccountId);
+                        }}
+                      >
+                        {w === "month" ? "1m" : w === "year" ? "1y" : w}
+                      </button>
                     ))}
-                  </tbody>
-                </table>
-              )}
-            </section>
-          ) : null}
-
-          {/* ── News & Alerts (monitoring tab) ── */}
-          {useCaseTab === "monitoring" ? (
-            <section className="card" style={{ marginTop:16 }}>
-              <div className="rowBetween" style={{ marginBottom:12, cursor:"pointer" }}
-                   onClick={() => setEventsExpanded(v => !v)}>
-                <h3 className="sectionTitleMain panelTitle">📡 NEWS &amp; ALERTS {eventsExpanded ? "▲" : "▼"}</h3>
-              </div>
-              {eventsExpanded && (
-                <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:16 }}>
-                  {/* Recent alerts */}
-                  <div>
-                    <div style={{ fontSize:12, color:"#7a9ab5", fontWeight:600, marginBottom:10 }}>Recent Alerts</div>
-                    {!marketEvents ? (
-                      <div style={{ fontSize:12, color:"#4b5563" }}>Loading…</div>
-                    ) : marketEvents.length === 0 ? (
-                      <div style={{ fontSize:12, color:"#4b5563", lineHeight:1.5 }}>
-                        No recent alerts. Events like large price moves and major SEC filings will appear here.
-                      </div>
-                    ) : marketEvents.slice(0, 10).map((ev, i) => {
-                      const sev = (ev.severity || "").toUpperCase();
-                      const sevColor = sev === "HIGH" ? "#e05c4b" : sev === "MED" || sev === "MEDIUM" ? "#e8b84b" : "#6b7280";
-                      const sevLabel = sev === "HIGH" ? "Important" : sev === "MED" || sev === "MEDIUM" ? "Notable" : "FYI";
-                      const ts = ev.created_at ? new Date(ev.created_at) : null;
-                      const diffMs = ts ? Date.now() - ts.getTime() : null;
-                      const relTime = diffMs == null ? "" : diffMs < 3600000 ? `${Math.round(diffMs/60000)}m ago`
-                        : diffMs < 86400000 ? `${Math.round(diffMs/3600000)}h ago` : "Yesterday";
+                    {portfolioChartMetric === "return" && BENCHMARK_OPTIONS.map(({ symbol, label, color }) => {
+                      const active = selectedBenchmarks.includes(symbol);
                       return (
-                        <div key={i} style={{ marginBottom:8, background:"#1a2030", borderRadius:8, padding:10 }}>
-                          <div style={{ display:"flex", gap:6, alignItems:"center", flexWrap:"wrap", marginBottom:4 }}>
-                            <span style={{ background:sevColor+"22", color:sevColor, borderRadius:4, padding:"1px 6px", fontSize:11 }}>{sevLabel}</span>
-                            {ev.symbol && (
-                              <button onClick={() => openStockPanel(ev.symbol!)}
-                                style={{ background:"#2a3444", border:"none", borderRadius:4, padding:"1px 6px", color:"#3b82f6", fontSize:11, cursor:"pointer", fontWeight:600 }}>
-                                {ev.symbol}
-                              </button>
-                            )}
-                            {relTime && <span style={{ fontSize:11, color:"#4b5563" }}>{relTime}</span>}
-                          </div>
-                          {ev.title && <div style={{ fontSize:12, color:"#c8d8e8" }}>{ev.title}</div>}
-                        </div>
+                        <button
+                          key={symbol}
+                          className="btn"
+                          style={active ? { borderColor: color, color, background: `${color}18` } : {}}
+                          title={label}
+                          onClick={() => {
+                            const next = active
+                              ? selectedBenchmarks.filter((s) => s !== symbol)
+                              : [...selectedBenchmarks, symbol];
+                            setSelectedBenchmarks(next);
+                            void refreshPortfolioPerf(portfolioWindow, null, next);
+                          }}
+                        >
+                          {symbol}
+                        </button>
                       );
                     })}
                   </div>
-
-                  {/* Earnings calendar */}
-                  <div>
-                    <div style={{ fontSize:12, color:"#7a9ab5", fontWeight:600, marginBottom:10 }}>Earnings This Month</div>
-                    {!earningsCal ? (
-                      <div style={{ fontSize:12, color:"#4b5563" }}>Loading…</div>
-                    ) : earningsCal.length === 0 ? (
-                      <div style={{ fontSize:12, color:"#4b5563" }}>No earnings dates tracked yet.</div>
-                    ) : (
-                      <table style={{ width:"100%", borderCollapse:"collapse", fontSize:12 }}>
-                        <thead>
-                          <tr style={{ color:"#6b7280" }}>
-                            <th style={{ textAlign:"left", paddingBottom:6, fontWeight:400 }}>Date</th>
-                            <th style={{ textAlign:"left", paddingBottom:6, fontWeight:400 }}>Stock</th>
-                            <th style={{ textAlign:"left", paddingBottom:6, fontWeight:400 }}>Quarter</th>
-                            <th style={{ textAlign:"left", paddingBottom:6, fontWeight:400 }}>Confirmed?</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {earningsCal.map((ec, i) => (
-                            <tr key={i} style={{ borderTop:"1px solid #1e2533" }}>
-                              <td style={{ padding:"6px 0", color:"#7a9ab5" }}>
-                                {ec.report_date ? new Date(ec.report_date).toLocaleDateString("en-US",{month:"short",day:"numeric"}) : "—"}
-                              </td>
-                              <td style={{ padding:"6px 0" }}>
-                                {ec.symbol ? (
-                                  <button onClick={() => openStockPanel(ec.symbol!, "events")}
-                                    style={{ background:"none", border:"none", color:"#3b82f6", fontSize:12, cursor:"pointer", fontWeight:600, padding:0 }}>
-                                    {ec.symbol}
-                                  </button>
-                                ) : "—"}
-                              </td>
-                              <td style={{ padding:"6px 0", color:"#c8d8e8" }}>{ec.period_type || "—"}</td>
-                              <td style={{ padding:"6px 0" }}>
-                                {ec.is_confirmed
-                                  ? <span style={{ color:"#4caf7d", fontSize:11 }}>✓ Yes</span>
-                                  : <span style={{ color:"#6b7280", fontSize:11 }}>Est.</span>}
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    )}
-                  </div>
                 </div>
-              )}
-            </section>
-          ) : null}
-
-          {useCaseTab === "watchlist" ? (
-            <section className="card">
-              <div className="rowBetween" style={{ alignItems: "center", marginBottom: 14 }}>
-                <h3 className="sectionTitleMain panelTitle">Your Watchlist</h3>
-                <button className="btn" onClick={() => refreshWatchlist(workspaceRegion)} disabled={watchlistLoading}>
-                  {watchlistLoading ? "Loading…" : "Refresh"}
-                </button>
-              </div>
-
-              {/* Manual add form */}
-              <div className="watchAddRow">
-                <input
-                  className="watchAddInput"
-                  placeholder="Ticker (e.g. MSFT)"
-                  value={watchlistAddInput}
-                  onChange={(e) => setWatchlistAddInput(e.target.value.toUpperCase())}
-                  onKeyDown={(e) => { if (e.key === "Enter") void handleWatchlistManualAdd(); }}
-                  maxLength={12}
-                />
-                <button
-                  className="btn btnPrimary"
-                  onClick={() => void handleWatchlistManualAdd()}
-                  disabled={watchlistAddBusy || !watchlistAddInput.trim()}
-                >
-                  {watchlistAddBusy ? "Adding…" : "+ Add"}
-                </button>
-              </div>
-
-              {watchlistItems.length === 0 && !watchlistLoading ? (
-                <div className="small" style={{ marginTop: 8, opacity: 0.7 }}>
-                  No stocks watched yet. Click ☆ Watch on any idea to add it here, or type a ticker above.
-                </div>
-              ) : (
-                <>
-                  {/* Header row */}
-                  <div className="watchlistRow watchlistHdr">
-                    <span>Symbol</span>
-                    <span>Price</span>
-                    <span>Day</span>
-                    <span>Analyst</span>
-                    <span></span>
+                {portfolioPerfLoading && !portfolioPerf ? (
+                  <div className="small" style={{ padding: "40px 0", textAlign: "center", opacity: 0.6 }}>Computing performance&hellip;</div>
+                ) : portfolioPerfErr ? (
+                  <div className="small" style={{ color: "#a1351d" }}>{portfolioPerfErr}</div>
+                ) : !portfolioPerf?.dates?.length ? (
+                  <div className="small" style={{ padding: "32px 0", textAlign: "center", opacity: 0.6 }}>
+                    {portfolioRows.length === 0
+                      ? "Upload a portfolio CSV in the Portfolio tab to see the performance chart."
+                      : "No price history found for this window. Try a different time period or run a market-data sync."}
                   </div>
-
-                  {watchlistItems.map((item) => {
-                    const dayUp = item.day_change_pct != null && item.day_change_pct > 0;
-                    const dayDown = item.day_change_pct != null && item.day_change_pct < 0;
-                    const dayCls = dayUp ? "priceUp" : dayDown ? "priceDown" : "priceFlat";
-                    const dayStr = item.day_change_pct != null
-                      ? `${item.day_change_pct > 0 ? "+" : ""}${item.day_change_pct.toFixed(2)}%`
-                      : "—";
-                    return (
-                      <div key={item.watchlist_id} className="watchlistRow"
-                        onDoubleClick={() => openStockPanel(item.symbol)}
-                        style={{ cursor: "pointer" }}
-                        title="Double-click to open stock detail"
+                ) : (
+                  <>
+                    <ResponsiveContainer width="100%" height={320}>
+                      <LineChart
+                        data={portfolioPerf.dates.map((d, i) => {
+                          const point: Record<string, number | string> = {
+                            date: d,
+                            Portfolio: portfolioChartMetric === "nav"
+                              ? +(portfolioPerf.portfolio_nav[i] ?? 0).toFixed(2)
+                              : +(portfolioPerf.portfolio_return_series[i] * 100).toFixed(2),
+                          };
+                          if (portfolioChartMetric === "return") {
+                            for (const sym of portfolioPerf.benchmark_symbols_found) {
+                              const s = portfolioPerf.benchmarks?.[sym];
+                              if (s) point[sym] = +((s[i] ?? 0) * 100).toFixed(2);
+                            }
+                          }
+                          return point;
+                        })}
+                        margin={{ top: 4, right: 16, bottom: 4, left: 0 }}
                       >
-                        <span style={{ fontWeight: 700, fontSize: 14 }}>{item.symbol}</span>
-                        <span className="watchPrice">
-                          {item.price != null ? `$${item.price.toFixed(2)}` : "—"}
-                        </span>
-                        <span className={dayCls}>{dayStr}</span>
-                        <span className="small">
-                          {item.analyst_view ? (
-                            <span className={`pillStatus ${item.analyst_view === "BUY" ? "pillOk" : item.analyst_view === "SELL" ? "pillBad" : "pillWarn"}`}>
-                              {item.analyst_view}
-                            </span>
-                          ) : "—"}
-                        </span>
-                        <span className="row" style={{ gap: 6, justifyContent: "flex-end" }}>
-                          <button className="btn" onClick={() => openStockPanel(item.symbol)} style={{ fontSize: 11, padding: "3px 8px" }}>Research</button>
-                          <button
-                            className="btn"
-                            onClick={() => handleWatchToggle(item.symbol)}
-                            disabled={watchlistBusy.has(item.symbol)}
-                            style={{ fontSize: 11, padding: "3px 8px", color: "#e05c4b" }}
-                            title="Remove from watchlist"
-                          >
-                            ✕
-                          </button>
-                        </span>
-                      </div>
+                        <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.04)" />
+                        <XAxis
+                          dataKey="date"
+                          tick={{ fontSize: 11, fill: "rgba(200,220,255,0.45)" }}
+                          tickLine={false}
+                          interval={Math.max(0, Math.floor((portfolioPerf.dates.length - 1) / 10))}
+                          tickFormatter={(d: string) => {
+                            const dt = new Date(d + "T00:00:00");
+                            return dt.toLocaleDateString("en-US", { month: "short", year: "2-digit" });
+                          }}
+                        />
+                        <YAxis
+                          tickFormatter={(v: number) => portfolioChartMetric === "nav"
+                            ? (v >= 1_000_000 ? `$${(v / 1_000_000).toFixed(1)}M` : v >= 1_000 ? `$${(v / 1_000).toFixed(0)}k` : `$${v.toFixed(0)}`)
+                            : `${v > 0 ? "+" : ""}${v.toFixed(1)}%`}
+                          tick={{ fontSize: 11, fill: "rgba(200,220,255,0.45)" }}
+                          tickLine={false}
+                          axisLine={false}
+                          width={60}
+                        />
+                        <RechartsTooltip
+                          formatter={(value: number, name: string) => [
+                            portfolioChartMetric === "nav"
+                              ? `$${value.toLocaleString("en-US", { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`
+                              : `${value > 0 ? "+" : ""}${value.toFixed(2)}%`,
+                            name,
+                          ]}
+                          labelFormatter={(d: string) => new Date(d + "T00:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
+                          contentStyle={{ background: "#111820", border: "1px solid rgba(62,95,122,0.45)", borderRadius: 8, fontSize: 12 }}
+                          labelStyle={{ color: "rgba(200,220,255,0.7)", marginBottom: 4 }}
+                        />
+                        <Legend wrapperStyle={{ fontSize: 11, paddingTop: 8, color: "rgba(200,220,255,0.6)" }} />
+                        <Line type="monotone" dataKey="Portfolio" stroke="#22c55e" strokeWidth={2} dot={false} activeDot={{ r: 4 }} />
+                        {portfolioChartMetric === "return" && portfolioPerf.benchmark_symbols_found.map((sym) => {
+                          const opt = BENCHMARK_OPTIONS.find((b) => b.symbol === sym);
+                          return (
+                            <Line
+                              key={sym}
+                              type="monotone"
+                              dataKey={sym}
+                              stroke={opt?.color ?? "#94a3b8"}
+                              strokeWidth={1.5}
+                              dot={false}
+                              strokeDasharray="6 3"
+                              activeDot={{ r: 3 }}
+                            />
+                          );
+                        })}
+                      </LineChart>
+                    </ResponsiveContainer>
+                    {portfolioPerf.plain_english ? (
+                      <div className="portfolioNarrative" style={{ marginTop: 12 }}>{portfolioPerf.plain_english}</div>
+                    ) : null}
+                  </>
+                )}
+              </section>
+
+              {/* ── Risk metrics strip ── */}
+              <div className="pfMetricsStrip card">
+                <div className="pfMetricItem" title="Annualized return: compound annual growth rate over the selected window.">
+                  <div className="pfMetricLabel">ANN RETURN</div>
+                  <div className="pfMetricValue" style={{ color: portfolioPerf?.metrics?.annualized_return != null ? (portfolioPerf.metrics.annualized_return >= 0 ? "var(--tone-good)" : "var(--tone-bad)") : undefined }}>
+                    {portfolioPerf?.metrics?.annualized_return != null ? fmtPct(portfolioPerf.metrics.annualized_return, 1) : portfolioPerfLoading ? "…" : "—"}
+                  </div>
+                </div>
+                <div className="pfMetricItem" title="Sharpe ratio: excess return per unit of risk. >1 is good, >2 is excellent.">
+                  <div className="pfMetricLabel">SHARPE</div>
+                  <div className="pfMetricValue" style={{ color: portfolioPerf?.metrics?.sharpe_ratio != null ? (portfolioPerf.metrics.sharpe_ratio > 1 ? "var(--tone-good)" : portfolioPerf.metrics.sharpe_ratio < 0 ? "var(--tone-bad)" : undefined) : undefined }}>
+                    {portfolioPerf?.metrics?.sharpe_ratio != null ? portfolioPerf.metrics.sharpe_ratio.toFixed(2) : portfolioPerfLoading ? "…" : "—"}
+                  </div>
+                </div>
+                <div className="pfMetricItem" title="Max drawdown: largest peak-to-trough decline. Lower is better.">
+                  <div className="pfMetricLabel">MAX DD</div>
+                  <div className="pfMetricValue" style={{ color: portfolioPerf?.metrics?.max_drawdown != null ? (portfolioPerf.metrics.max_drawdown > -0.1 ? "var(--tone-good)" : "var(--tone-bad)") : undefined }}>
+                    {portfolioPerf?.metrics?.max_drawdown != null ? fmtPct(portfolioPerf.metrics.max_drawdown, 1) : portfolioPerfLoading ? "…" : "—"}
+                  </div>
+                </div>
+                <div className="pfMetricItem" title="Annualized volatility: standard deviation of daily returns x sqrt(252).">
+                  <div className="pfMetricLabel">VOLATILITY</div>
+                  <div className="pfMetricValue">
+                    {portfolioPerf?.metrics?.volatility != null ? fmtPct(portfolioPerf.metrics.volatility, 1) : portfolioPerfLoading ? "…" : "—"}
+                  </div>
+                </div>
+                <div className="pfMetricItem" title="Beta: 1.0 = market, >1 = more volatile, <1 = more defensive.">
+                  <div className="pfMetricLabel">BETA / {portfolioPerf?.benchmark_symbols_found?.[0] ?? selectedBenchmarks[0] ?? "SPY"}</div>
+                  <div className="pfMetricValue">
+                    {portfolioPerf?.metrics?.beta != null ? portfolioPerf.metrics.beta.toFixed(2) : portfolioPerfLoading ? "…" : "—"}
+                  </div>
+                </div>
+                <div className="pfMetricItem" title="Alpha: return above what beta predicts. Positive = outperforming.">
+                  <div className="pfMetricLabel">ALPHA / {portfolioPerf?.benchmark_symbols_found?.[0] ?? selectedBenchmarks[0] ?? "SPY"}</div>
+                  <div className="pfMetricValue" style={{ color: portfolioPerf?.metrics?.alpha != null ? (portfolioPerf.metrics.alpha >= 0 ? "var(--tone-good)" : "var(--tone-bad)") : undefined }}>
+                    {portfolioPerf?.metrics?.alpha != null ? fmtPct(portfolioPerf.metrics.alpha, 1) : portfolioPerfLoading ? "…" : "—"}
+                  </div>
+                </div>
+              </div>
+
+              {/* ── What Drove Your Returns ── */}
+              {portfolioAttrib != null && (
+                <section className="card">
+                  <div className="rowBetween" style={{ marginBottom: 12, cursor: "pointer" }}
+                    onClick={() => setAttribExpanded(v => !v)}>
+                    <h3 className="sectionTitleMain panelTitle">WHAT DROVE YOUR RETURNS {attribExpanded ? "▲" : "▼"}</h3>
+                  </div>
+                  {attribExpanded && (() => {
+                    const a = portfolioAttrib;
+                    const periodOpts: { key: "1y" | "6m" | "3m" | "ytd"; label: string }[] = [
+                      { key: "1y", label: "1 Year" }, { key: "6m", label: "6 Months" },
+                      { key: "3m", label: "3 Months" }, { key: "ytd", label: "Year to Date" },
+                    ];
+                    const attribRows = [
+                      { label: "Stock Picks", value: a.selection_effect_total, color: "#4caf7d" },
+                      { label: "Sector Choices", value: a.allocation_effect_total, color: "#3b82f6" },
+                      { label: "Timing", value: a.interaction_effect_total, color: "#6b7280" },
+                      { label: "Style Factors", value: a.factor_alpha_pct, color: "#a855f7" },
+                    ];
+                    const total = attribRows.reduce((s, r) => s + (r.value ?? 0), 0);
+                    const hasData = attribRows.some(r => r.value != null);
+                    const maxAbs = Math.max(...attribRows.map(r => Math.abs(r.value ?? 0)), 0.001);
+                    return (
+                      <>
+                        <div style={{ display: "flex", gap: 6, marginBottom: 16 }}>
+                          {periodOpts.map(p => (
+                            <button key={p.key}
+                              onClick={() => {
+                                setAttribPeriod(p.key);
+                                portfolioAttribution(p.key).then(setPortfolioAttrib).catch(() => {});
+                              }}
+                              style={{
+                                background: attribPeriod === p.key ? "#3b82f6" : "#1e2533",
+                                border: "none", borderRadius: 6, padding: "3px 12px",
+                                color: "white", fontSize: 12, cursor: "pointer",
+                                fontWeight: attribPeriod === p.key ? 600 : 400
+                              }}>
+                              {p.label}
+                            </button>
+                          ))}
+                        </div>
+                        <p style={{ fontSize: 12, color: "#6b7280", marginBottom: 16, lineHeight: 1.5 }}>
+                          Breaks down how much of your return came from your stock picks vs. which sectors you chose.
+                        </p>
+                        {!hasData ? (
+                          <div style={{ fontSize: 12, color: "#4b5563" }}>Return breakdown will appear after 30+ days of portfolio history.</div>
+                        ) : (
+                          <>
+                            {attribRows.map(r => r.value != null ? (
+                              <div key={r.label} style={{ marginBottom: 10 }}>
+                                <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, marginBottom: 3 }}>
+                                  <span style={{ color: "#c8d8e8" }}>{r.label}</span>
+                                  <span style={{ color: (r.value as number) >= 0 ? "#4caf7d" : "#e05c4b", fontWeight: 600 }}>
+                                    {(r.value as number) >= 0 ? "+" : ""}{((r.value as number) * 100).toFixed(2)}%
+                                  </span>
+                                </div>
+                                <div style={{ position: "relative", height: 6, background: "#0f1623", borderRadius: 3, overflow: "hidden" }}>
+                                  <div style={{ position: "absolute", left: 0, width: `${Math.min(Math.abs(r.value as number) / maxAbs * 100, 100)}%`, top: 0, bottom: 0, background: r.color, borderRadius: 3 }} />
+                                </div>
+                              </div>
+                            ) : null)}
+                            <div style={{ borderTop: "1px solid #1e2533", marginTop: 12, paddingTop: 10, display: "flex", justifyContent: "space-between", fontSize: 13 }}>
+                              <span style={{ color: "#c8d8e8", fontWeight: 700 }}>Total vs S&amp;P 500</span>
+                              <span style={{ color: total >= 0 ? "#4caf7d" : "#e05c4b", fontWeight: 700 }}>
+                                {total >= 0 ? "+" : ""}{(total * 100).toFixed(2)}%
+                              </span>
+                            </div>
+                          </>
+                        )}
+                      </>
                     );
-                  })}
-                </>
+                  })()}
+                </section>
               )}
-            </section>
+            </div>
           ) : null}
+
         </main>
       </div>
+
+      {/* Settings drawer */}
+      {settingsOpen && (
+        <div
+          className="modalBackdrop"
+          onClick={() => setSettingsOpen(false)}
+        >
+          <div
+            className="modalCard"
+            style={{ maxWidth: 640, width: "100%" }}
+            onClick={(e) => e.stopPropagation()}
+            onKeyDown={(e) => { if (e.key === "Escape") setSettingsOpen(false); }}
+          >
+            <div className="rowBetween" style={{ marginBottom: 16 }}>
+              <h3 className="sectionTitleMain" style={{ margin: 0 }}>Investment Plan &amp; Settings</h3>
+              <button className="btn" onClick={() => setSettingsOpen(false)}>Close</button>
+            </div>
+            <div style={{ fontSize: 13, color: "var(--muted)", marginBottom: 16 }}>
+              Configure your investment strategy. Click &ldquo;Edit plan&rdquo; below to update risk profile, horizon, and objectives.
+            </div>
+            <button className="btn btnPrimary" onClick={() => { setSettingsOpen(false); openEditPlanModal(); }}>
+              Edit plan
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Edit plan modal */}
       {showEditPlanModal && (
@@ -6352,6 +6547,14 @@ function PageContent() {
             })()}
           </div>
         </div>
+      )}
+
+      {showCsvModal && (
+        <CsvUploadModal
+          busy={portfolioUploadBusy}
+          onUpload={uploadPortfolioFile}
+          onClose={() => setShowCsvModal(false)}
+        />
       )}
 
       <footer style={{ textAlign: "center", padding: "20px 0 12px", fontSize: 12, color: "#475569" }}>

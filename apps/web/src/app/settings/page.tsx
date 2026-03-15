@@ -199,9 +199,26 @@ export default function SettingsPage() {
         )}
       </div>
 
-      {/* Privacy */}
+      {/* Feedback */}
+      <div className="settingsCard">
+        <h2 className="settingsSectionTitle">Feedback</h2>
+        <p className="small settingsMuted" style={{ marginBottom: 12 }}>
+          Found a bug, have a suggestion, or want to share what&apos;s working? We read every message.
+        </p>
+        <a
+          href={`mailto:contact@example.com?subject=Onyx feedback${email ? `&body=Account: ${email}%0A%0A` : ""}`}
+          className="btn"
+          style={{ display: "inline-block", textDecoration: "none" }}
+        >
+          Send feedback →
+        </a>
+      </div>
+
+      {/* Footer */}
       <div className="settingsFooter">
         <a href="/privacy" className="settingsMuted small">Privacy Policy</a>
+        <span className="settingsMuted small" style={{ margin: "0 8px" }}>·</span>
+        <a href="/terms" className="settingsMuted small">Terms of Service</a>
       </div>
     </div>
   );

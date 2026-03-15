@@ -748,6 +748,13 @@ export async function portfolioAccounts() {
   return fetchJson<{ ok: boolean; accounts: string[] }>("/portfolio/accounts");
 }
 
+export async function portfolioDeleteAccount(accountId: string) {
+  return fetchJson<{ ok: boolean; account_id: string; positions_deleted: number; lots_deleted: number }>(
+    `/portfolio/accounts/${encodeURIComponent(accountId)}`,
+    { method: "DELETE" },
+  );
+}
+
 export async function portfolioListLots(accountId?: string | null) {
   const qs = accountId ? `?account_id=${encodeURIComponent(accountId)}` : "";
   return fetchJson<import("./types").PortfolioLotsResponse>(`/portfolio/lots${qs}`);
@@ -1113,6 +1120,10 @@ export async function opsRunAnalystAgent(
 }
 
 // ── Per-symbol research (stock detail panel tabs) ────────────────────────────
+
+export async function stockDemo(symbol: string) {
+  return fetchJsonNoAuth<import("./types").AnalystResearchResponse>(`/stock/demo/${symbol.toUpperCase()}`);
+}
 
 export async function stockForensic(symbol: string) {
   return fetchJson<ForensicSignalsResponse>(`/engines/forensic/${symbol.toUpperCase()}`);

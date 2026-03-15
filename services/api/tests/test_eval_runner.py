@@ -5,6 +5,26 @@ import pytest
 
 
 # ---------------------------------------------------------------------------
+# Autouse fixture: stub G1/G6 direct DB calls in _check_launch_gates
+# These functions make real DB calls that would break tests running without a DB.
+# Tests that explicitly test G1/G6 behavior override these stubs via their own patches.
+# ---------------------------------------------------------------------------
+
+@pytest.fixture(autouse=True)
+def _stub_conviction_accuracy_calls(monkeypatch):
+    """Stub compute_conviction_accuracy and compute_ops_data_freshness to avoid real DB calls."""
+    import app.evals.conviction_accuracy as ca_mod
+    monkeypatch.setattr(
+        ca_mod, "compute_conviction_accuracy",
+        lambda **kw: {"skipped": True, "hit_rate": None},
+    )
+    monkeypatch.setattr(
+        ca_mod, "compute_ops_data_freshness",
+        lambda: {"overall_fresh": True, "stale_components": []},
+    )
+
+
+# ---------------------------------------------------------------------------
 # _score_result
 # ---------------------------------------------------------------------------
 

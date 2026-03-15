@@ -1,8 +1,13 @@
 # app/routes/portfolio.py
+from __future__ import annotations
+import io
+import json
+import logging
 import uuid
 from datetime import datetime, timezone
+from typing import List, Optional
 
-from fastapi import APIRouter, UploadFile, File, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from pydantic import BaseModel
 from sqlalchemy import text
 
@@ -15,6 +20,8 @@ from ..integrations.csv_import import import_positions_csv
 from ..engines.portfolio_metrics import compute_portfolio_metrics
 from ..engines.portfolio_performance import compute_portfolio_performance, portfolio_chat_response
 from ..data.market_data import fetch_price_snapshot
+
+log = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/portfolio", tags=["portfolio"])
 
@@ -91,6 +98,215 @@ async def import_csv(
         account_id=account_id,
         user_id=user_id,
     )
+
+
+# ---------------------------------------------------------------------------
+# Sprint 1 — POST /portfolio/import-csv
+# Accepts: multipart file upload (.csv) OR JSON array body
+# Returns: {imported, skipped, errors, warnings}
+# Triggers: async enrich_holdings pass after import
+# ---------------------------------------------------------------------------
+
+class _CsvRow(BaseModel):
+    symbol: str
+    quantity: float
+    avg_cost_usd: Optional[float] = None
+
+
+def _run_enrich(user_id: str, account_id: str) -> None:
+    """Background task: enrich holdings after CSV import."""
+    try:
+        from ..engines.portfolio_rebalance import enrich_holdings
+        enrich_holdings(user_id=user_id, region="us", account_id=account_id)
+    except Exception as e:
+        log.warning("post-import enrich_holdings failed for %s: %s", user_id, e)
+
+
+@router.post("/import-csv", dependencies=[Depends(require_api_key)])
+async def import_csv_v2(
+    request: Request,
+    background_tasks: BackgroundTasks,
+    account_id: Optional[str] = Query(None),
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    """
+    Import portfolio positions from CSV file upload or JSON array.
+
+    File upload (multipart/form-data):
+        file: <csv bytes>
+
+    JSON body (application/json):
+        [{\"symbol\": \"AAPL\", \"quantity\": 10, \"avg_cost_usd\": 150.0}, ...]
+
+    Returns {imported, skipped, errors, warnings}.
+    """
+    acct = account_id or settings.DEFAULT_ACCOUNT_ID
+    uid = user_id or "default"
+    content_type = request.headers.get("content-type", "")
+
+    # --- parse rows from request --------------------------------------------
+    rows: list[dict] = []
+    parse_errors: list[str] = []
+
+    if "multipart" in content_type or "text/csv" in content_type:
+        # File upload path
+        form = await request.form()
+        uploaded = form.get("file")
+        if uploaded is None or not hasattr(uploaded, "read"):
+            raise HTTPException(status_code=400, detail="'file' field missing from form data")
+        content = await uploaded.read()
+        if len(content) > 5 * 1024 * 1024:
+            raise HTTPException(status_code=413, detail="CSV exceeds 5 MB limit")
+        try:
+            import pandas as pd
+            buf = io.BytesIO(content)
+            df = pd.read_csv(buf)
+            df.columns = [c.strip().lower() for c in df.columns]
+            # Accept: symbol + (quantity|qty) + optional avg_cost/avg_cost_usd
+            col_map: dict[str, str] = {}
+            for col in df.columns:
+                if col == "symbol":
+                    col_map["symbol"] = col
+                elif col in ("quantity", "qty", "shares"):
+                    col_map["quantity"] = col
+                elif col in ("avg_cost", "avg_cost_usd", "cost", "price", "avg_price"):
+                    col_map["avg_cost_usd"] = col
+            if "symbol" not in col_map or "quantity" not in col_map:
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"CSV must have 'symbol' and 'quantity'/'qty' columns. Got: {list(df.columns)}",
+                )
+            for i, r in df.iterrows():
+                sym = str(r[col_map["symbol"]]).strip().upper()
+                if not sym or sym == "NAN":
+                    parse_errors.append(f"row {i+2}: missing symbol")
+                    continue
+                try:
+                    qty = float(r[col_map["quantity"]])
+                except (ValueError, TypeError):
+                    parse_errors.append(f"row {i+2} ({sym}): invalid quantity")
+                    continue
+                avg_cost = None
+                if "avg_cost_usd" in col_map:
+                    try:
+                        v = float(r[col_map["avg_cost_usd"]])
+                        avg_cost = v if v > 0 else None
+                    except (ValueError, TypeError):
+                        pass
+                rows.append({"symbol": sym, "quantity": qty, "avg_cost_usd": avg_cost})
+        except HTTPException:
+            raise
+        except Exception as e:
+            raise HTTPException(status_code=422, detail=f"CSV parse error: {e}")
+
+    elif "application/json" in content_type:
+        # JSON body path
+        try:
+            body = await request.json()
+            if not isinstance(body, list):
+                raise HTTPException(status_code=422, detail="JSON body must be an array of position objects")
+            for i, item in enumerate(body):
+                if not isinstance(item, dict):
+                    parse_errors.append(f"item {i}: not an object")
+                    continue
+                sym = str(item.get("symbol", "")).strip().upper()
+                if not sym:
+                    parse_errors.append(f"item {i}: missing symbol")
+                    continue
+                try:
+                    qty = float(item.get("quantity", item.get("qty", 0)))
+                except (ValueError, TypeError):
+                    parse_errors.append(f"item {i} ({sym}): invalid quantity")
+                    continue
+                avg_cost = None
+                for k in ("avg_cost_usd", "avg_cost", "cost", "price"):
+                    if k in item and item[k] is not None:
+                        try:
+                            v = float(item[k])
+                            if v > 0:
+                                avg_cost = v
+                            break
+                        except (ValueError, TypeError):
+                            pass
+                rows.append({"symbol": sym, "quantity": qty, "avg_cost_usd": avg_cost})
+        except HTTPException:
+            raise
+        except Exception as e:
+            raise HTTPException(status_code=422, detail=f"JSON parse error: {e}")
+    else:
+        raise HTTPException(
+            status_code=415,
+            detail="Content-Type must be multipart/form-data (file upload) or application/json",
+        )
+
+    if not rows and not parse_errors:
+        return {"ok": True, "imported": 0, "skipped": [], "errors": [], "warnings": []}
+
+    # --- validate + upsert --------------------------------------------------
+    engine = get_engine()
+    now = datetime.now(timezone.utc)
+
+    # Load known symbols from screen_results (best-effort)
+    known_symbols: set[str] = set()
+    try:
+        if has_table("screen_results"):
+            with engine.connect() as conn:
+                sym_rows = conn.execute(text("SELECT DISTINCT symbol FROM screen_results")).all()
+                known_symbols = {str(r[0]).upper() for r in sym_rows}
+    except Exception as e:
+        log.warning("import-csv: could not load screen_results symbols: %s", e)
+
+    imported = 0
+    skipped: list[str] = []
+    warnings: list[str] = []
+
+    with engine.begin() as conn:
+        for row in rows:
+            sym = row["symbol"]
+            qty = row["quantity"]
+            avg_cost = row["avg_cost_usd"] or 0.0
+
+            if not sym:
+                skipped.append(f"{sym}: empty symbol")
+                continue
+
+            if qty == 0:
+                skipped.append(f"{sym}: zero quantity skipped")
+                continue
+
+            if known_symbols and sym not in known_symbols:
+                warnings.append(f"{sym}: not in screener universe (imported with warning)")
+
+            conn.execute(text("""
+                INSERT INTO portfolio_positions (account_id, symbol, user_id, qty, avg_cost, updated_at)
+                VALUES (:account_id, :symbol, :user_id, :qty, :avg_cost, :updated_at)
+                ON CONFLICT (account_id, symbol) DO UPDATE SET
+                    user_id    = EXCLUDED.user_id,
+                    qty        = EXCLUDED.qty,
+                    avg_cost   = CASE WHEN EXCLUDED.avg_cost > 0 THEN EXCLUDED.avg_cost
+                                      ELSE portfolio_positions.avg_cost END,
+                    updated_at = EXCLUDED.updated_at
+            """), {
+                "account_id": acct,
+                "symbol": sym,
+                "user_id": uid,
+                "qty": round(qty, 6),
+                "avg_cost": round(avg_cost, 6),
+                "updated_at": now,
+            })
+            imported += 1
+
+    # Trigger async enrichment (non-blocking)
+    if imported > 0:
+        background_tasks.add_task(_run_enrich, uid, acct)
+
+    return {
+        "ok": True,
+        "imported": imported,
+        "skipped": skipped + parse_errors,
+        "errors": [],
+        "warnings": warnings,
+    }
 
 
 @router.get("/positions", dependencies=[Depends(require_api_key)])
@@ -213,6 +429,35 @@ def portfolio_accounts(user_id: str = Depends(get_authenticated_user_id)):
         accounts.insert(0, "MAIN")
 
     return {"ok": True, "accounts": accounts}
+
+
+@router.delete("/accounts/{account_id}", dependencies=[Depends(require_api_key)])
+def delete_portfolio_account(
+    account_id: str,
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    """Delete all positions and lots for a given account_id."""
+    uid = user_id or "default"
+    if account_id == "MAIN":
+        from fastapi import HTTPException
+        raise HTTPException(status_code=400, detail="Cannot delete the MAIN account via this endpoint. Delete individual lots instead.")
+    engine = get_engine()
+    with engine.connect() as conn:
+        pos_result = conn.execute(
+            text("DELETE FROM portfolio_positions WHERE account_id = :acct AND (user_id = :uid OR user_id IS NULL)"),
+            {"acct": account_id, "uid": uid},
+        )
+        lots_result = conn.execute(
+            text("DELETE FROM portfolio_lots WHERE account_id = :acct AND (user_id = :uid OR user_id IS NULL)"),
+            {"acct": account_id, "uid": uid},
+        )
+        conn.commit()
+    return {
+        "ok": True,
+        "account_id": account_id,
+        "positions_deleted": pos_result.rowcount,
+        "lots_deleted": lots_result.rowcount,
+    }
 
 
 # ---------------------------------------------------------------------------
