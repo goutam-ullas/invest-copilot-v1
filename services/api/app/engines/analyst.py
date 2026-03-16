@@ -1491,8 +1491,19 @@ def _facts_signals(symbol: str, facts_ref_ts: datetime) -> dict[str, Any]:
         "earnings_accrual_signal": accrual_signal,
         "interest_coverage_signal": ic_signal,
         "working_capital_signal": wc_signal,
-        # balance_sheet and guidance remain LLM/narrative-driven
+        # guidance remains LLM/narrative-driven
     }
+    # balance_sheet — derived from interest coverage + working capital (deterministic)
+    _ic_lbl = ic_signal.get("label", "unknown") if ic_signal else "unknown"
+    _wc_lbl = wc_signal.get("label", "unknown") if wc_signal else "unknown"
+    if _ic_lbl in ("strong", "adequate") and _wc_lbl in ("improving", "stable"):
+        signals["balance_sheet"] = {"label": "strong", "confidence": 0.70}
+    elif _ic_lbl == "stressed" or _wc_lbl == "deteriorating":
+        signals["balance_sheet"] = {"label": "risky", "confidence": 0.65}
+    elif _ic_lbl != "unknown" or _wc_lbl != "unknown":
+        signals["balance_sheet"] = {"label": "ok", "confidence": 0.55}
+    else:
+        signals["balance_sheet"] = {"label": "unknown", "confidence": 0.30}
 
     facts_payload = {
         "revenue": {"concept": rev_concept, "points": rev_series[:6]},
@@ -3384,6 +3395,13 @@ def run_analyst_latest(
 
             price_snapshot = prepared["price_snapshot"]
             price_signals = prepared["price_signals"]
+            # Enrich price_snapshot with metrics the frontend needs but that are only
+            # available after price_signals is computed and screen_row is in scope.
+            if price_snapshot is not None and isinstance(price_signals, dict):
+                price_snapshot["market_cap"] = _safe_float(row.get("market_cap"))
+                price_snapshot["52w_high"] = price_signals.get("high_52w")
+                price_snapshot["52w_low"] = price_signals.get("low_52w")
+                price_snapshot["beta"] = price_signals.get("beta")
             price_sanity = prepared["price_sanity"]
             price_sanity_detail = prepared["price_sanity_detail"]
             sell_side_consensus = prepared["sell_side_consensus"]

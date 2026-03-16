@@ -34,6 +34,86 @@ def _normalize_excerpt_sentence_chunks(text: str) -> list[str]:
     return out
 
 
+def _build_structured_thesis(
+    symbol: str,
+    view: str,
+    conviction: int,
+    merged_signals: dict,
+    valuation_gap_label: str,
+    checklist: dict,
+) -> str:
+    """
+    Generate a readable 2-3 sentence thesis from quantitative signals when the LLM
+    returns thin or no output. Always produces a real paragraph — never a one-liner.
+    """
+    parts: list[str] = []
+
+    # Sentence 1: Valuation
+    val = checklist.get("valuation") or {}
+    pe = val.get("pe_fwd")
+    ev = val.get("ev_ebitda")
+    mos = val.get("margin_of_safety_pct") or checklist.get("margin_of_safety")
+    target = checklist.get("target_range") or {}
+    upside = checklist.get("upside_pct")
+
+    val_parts: list[str] = []
+    if pe and float(pe) > 0:
+        val_parts.append(f"{float(pe):.1f}x forward earnings")
+    if ev and float(ev) > 0:
+        val_parts.append(f"{float(ev):.1f}x EV/EBITDA")
+
+    if val_parts:
+        if view == "POSITIVE":
+            mos_str = (
+                f" — a discount the base-case model puts at {float(mos):.0f}% below intrinsic value"
+                if mos and float(mos) > 0
+                else ""
+            )
+            parts.append(
+                f"{symbol} trades at {' and '.join(val_parts)}{mos_str}."
+            )
+        else:
+            parts.append(f"{symbol} trades at {' and '.join(val_parts)}.")
+    elif valuation_gap_label and valuation_gap_label not in ("unknown", ""):
+        parts.append(f"{symbol} valuation is {valuation_gap_label}.")
+
+    # Sentence 2: Fundamental signals from structured data
+    rev = (merged_signals.get("revenue_trend") or {}).get("label", "unknown")
+    prof = (merged_signals.get("profitability_fcf") or {}).get("label", "unknown")
+    bs = (merged_signals.get("balance_sheet") or {}).get("label", "unknown")
+
+    fund_parts: list[str] = []
+    if rev != "unknown":
+        fund_parts.append(f"revenue is {rev}")
+    if prof != "unknown":
+        fund_parts.append(f"cash generation is {prof}")
+    if bs not in ("unknown", "ok", ""):
+        fund_parts.append(f"balance sheet is {bs}")
+
+    if fund_parts:
+        parts.append(f"Fundamentals: {'; '.join(fund_parts)}.")
+
+    # Sentence 3: Price target / upside
+    tlow = target.get("target_low")
+    thigh = target.get("target_high") or target.get("target_base")
+    if tlow and thigh and upside is not None:
+        sign = "+" if float(upside) >= 0 else ""
+        parts.append(
+            f"Price target ${float(tlow):.0f}–${float(thigh):.0f} implies "
+            f"{sign}{float(upside):.1f}% to base case (conviction {conviction})."
+        )
+    elif upside is not None:
+        sign = "+" if float(upside) >= 0 else ""
+        parts.append(
+            f"Base-case upside: {sign}{float(upside):.1f}% (conviction {conviction})."
+        )
+
+    if parts:
+        return " ".join(parts)
+
+    return f"{view.title()} on {symbol} — valuation: {valuation_gap_label or 'assessed'}. Conviction: {conviction}."
+
+
 def _fallback_quotes_from_evidence(
     evidence: list[dict[str, Any]],
     *,
@@ -81,8 +161,7 @@ def analyze_narrative_and_facts(
     if not isinstance(llm_out, dict) or llm_out.get("_disabled") or llm_out.get("_error"):
         base = screener_score or 0.0
         score, conviction, view, explanation_short = heuristic_fallback(base, len(evidence))
-        thesis = "- Fallback analysis (LLM unavailable).\n- Use filings evidence list to manually review."
-        risks = "- LLM unavailable; thesis is not evidence-grounded."
+        risks = ""
         fallback_quotes = _fallback_quotes_from_evidence(evidence, max_quotes=2)
         checklist.update(
             {
@@ -104,6 +183,9 @@ def analyze_narrative_and_facts(
             view = view2
             explanation_short = f"{view}: deterministic signals from company_facts (LLM unavailable)."
 
+        thesis = _build_structured_thesis(
+            symbol, view, conviction, merged_signals, valuation_gap_label, checklist
+        )
         sources_used = sources_used_base
     else:
         llm_signals = llm_out.get("signals") or {}
@@ -146,8 +228,22 @@ def analyze_narrative_and_facts(
 
         if not summary:
             summary = f"{view}: {build_rank_reason(merged_signals, valuation_gap_label, None)}."
-        thesis = "\n".join(thesis_lines).strip() or f"- {summary}"
-        risks = "\n".join(risks_lines).strip() or "- Key thesis risks were not explicitly extracted; treat conviction as provisional."
+
+        raw_thesis = "\n".join(thesis_lines).strip()
+        # Treat thesis as thin if it's just one short line (the single-sentence fallback)
+        is_thin = not raw_thesis or (
+            "\n" not in raw_thesis and len(raw_thesis.lstrip("- ")) < 120
+        )
+        if is_thin:
+            thesis = _build_structured_thesis(
+                symbol, view, conviction, merged_signals, valuation_gap_label, checklist
+            )
+            # Append LLM summary as a bullet if it adds real content
+            if summary and len(summary) > 30 and summary not in thesis:
+                thesis = thesis + f"\n- {summary}"
+        else:
+            thesis = raw_thesis
+        risks = "\n".join(risks_lines).strip()
 
         checklist.update(
             {

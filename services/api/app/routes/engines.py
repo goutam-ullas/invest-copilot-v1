@@ -5875,7 +5875,7 @@ def get_comps(symbol: str, region: str = "us"):
     return result
 
 
-@router.get("/engines/forward-model/{symbol}")
+@router.get("/forward-model/{symbol}")
 def get_forward_model(symbol: str, region: str = "us"):
     from app.engines.forward_model import fetch_forward_model
     result = fetch_forward_model(symbol.upper())
@@ -5888,7 +5888,7 @@ def get_forward_model(symbol: str, region: str = "us"):
 # Phase 3B: Thesis Manager
 # ---------------------------------------------------------------------------
 
-@router.get("/engines/thesis/{symbol}")
+@router.get("/thesis/{symbol}")
 def get_thesis(
     symbol: str,
     region: str = "us",
@@ -5901,7 +5901,7 @@ def get_thesis(
     return result
 
 
-@router.get("/engines/thesis/{symbol}/history")
+@router.get("/thesis/{symbol}/history")
 def get_thesis_history_route(
     symbol: str,
     user_id: str = Depends(get_authenticated_user_id),
@@ -5978,7 +5978,7 @@ def get_earnings_history(
 # Phase 5A: Catalyst Engine
 # ---------------------------------------------------------------------------
 
-@router.get("/engines/catalysts/calendar")
+@router.get("/catalysts/calendar")
 async def get_catalyst_calendar(
     region: str = "us",
     days: int = 90,
@@ -5988,7 +5988,7 @@ async def get_catalyst_calendar(
     return get_upcoming_catalysts(days=days, region=region)
 
 
-@router.get("/engines/catalysts/{symbol}")
+@router.get("/catalysts/{symbol}")
 async def get_catalysts(
     symbol: str,
     region: str = "us",
@@ -6003,7 +6003,7 @@ async def get_catalysts(
 # Phase 5B: Event Monitor
 # ---------------------------------------------------------------------------
 
-@router.get("/engines/events/recent")
+@router.get("/events/recent")
 async def get_recent_events(
     limit: int = 20,
     region: str = "us",
@@ -6061,7 +6061,7 @@ async def get_portfolio_attribution(
 # Phase 7B: Company Knowledge Base
 # ---------------------------------------------------------------------------
 
-@router.get("/engines/knowledge/{symbol}")
+@router.get("/knowledge/{symbol}")
 async def get_company_knowledge(
     symbol: str,
     knowledge_type: str | None = None,
