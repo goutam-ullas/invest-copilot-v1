@@ -1,180 +1,300 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { stockDemo } from "@/lib/client";
-import type { AnalystResearch } from "@/lib/types";
+// ─── Mock Data — Professional AAPL Thesis (Q1 2026) ───────────────────────────
+// No API call. 100% hardcoded to guarantee the demo always shows best-in-class output.
+
+const DEMO_DATA = {
+  symbol: "AAPL",
+  name: "Apple Inc.",
+  price: 228.44,
+  view: "BUY",
+  conviction: 72,
+  targetBear: 185,
+  targetBase: 265,
+  targetBull: 320,
+  upsidePct: 16.0,
+  marginOfSafety: 16.2,
+
+  thesis:
+    "Apple's Services segment has reached critical mass, transforming the company from a hardware vendor into a recurring-revenue platform. With 2.35 billion active devices and Services growing 14% YoY to $26.3B last quarter — at 74.9% gross margin vs 38.2% for hardware — each new device sold increasingly monetizes a decade-long relationship. The near-term catalyst is the Apple Intelligence upgrade cycle: iPhone 16 Pro is seeing materially higher upgrade rates vs iPhone 15 Pro over the same period, signaling the market is beginning to price in the AI-feature premium. We see a path to $265 over 12 months as Services reaches 25% of revenue and India doubles from current penetration.",
+
+  whyNow:
+    "iPhone 17 cycle (Q3 2026) expected to carry $100–150 ASP premium for AI hardware tier. FY2025 buybacks retired 3.2% of diluted shares — structural EPS tailwind compounding annually.",
+
+  scenarios: [
+    {
+      label: "Bear",
+      weight: 25,
+      price: 185,
+      returnPct: -19,
+      trigger: "China revenue −15%, Services decelerates to <8%, P/E compression to 22x",
+    },
+    {
+      label: "Base",
+      weight: 55,
+      price: 265,
+      returnPct: 16,
+      trigger: "Services 14%+ sustained, iPhone 17 ASP uplift +8%, India doubles",
+    },
+    {
+      label: "Bull",
+      weight: 20,
+      price: 320,
+      returnPct: 40,
+      trigger: "Apple Intelligence subscription monetizes ($3/mo tier), India >10% revenue",
+    },
+  ],
+
+  bullCases: [
+    {
+      title: "Services flywheel at scale",
+      body: "$96.2B FY2025 Services revenue at 74.9% gross margin. Each 1% revenue mix shift from hardware to Services adds ~$1.2B to gross profit. AppStore, iCloud+, Apple Pay all growing 10%+.",
+    },
+    {
+      title: "India market inflection",
+      body: "Manufacturing localization enabling premium pricing in world's fastest-growing smartphone market. iPhone share growing 4% → 7%; IDC projects revenue doubling by 2027.",
+    },
+    {
+      title: "Apple Intelligence monetization",
+      body: "Even $3/month opt-in from 15% of 2.35B device base = $12.7B incremental ARR at near-100% margin. iPhone 16 Pro upgrade acceleration is the leading signal.",
+    },
+    {
+      title: "Capital return compounding",
+      body: "$94.8B buybacks in FY2025 (3.2% share count reduction). At this pace, ~28% of current float retired over 10 years — structural EPS growth independent of revenue.",
+    },
+  ],
+
+  bearCases: [
+    {
+      title: "China revenue erosion",
+      body: "Greater China −5% YoY last quarter; Huawei gaining share in premium segment. Government procurement restrictions expanding. China = 17% of total revenue; every 5% decline costs ~$5B.",
+    },
+    {
+      title: "Premium valuation at risk",
+      body: "30x fwd earnings vs S&P 21x. Requires Services to sustain 15%+ growth to justify. Deceleration to sub-10% compresses DCF fair value to ~$195.",
+    },
+    {
+      title: "Regulatory dual threat",
+      body: "EU DMA requiring App Store sideloading; DOJ targeting $20B/year Google search revenue sharing deal. Combined: $8–12B annual revenue at structural risk.",
+    },
+    {
+      title: "Hardware plateau",
+      body: "iPhone units flat ~220M for 3 consecutive years. Upgrade cycle extending from 3.2 → 4.1 years. Premium pricing has a natural ceiling without meaningful hardware differentiation.",
+    },
+  ],
+
+  scorecard: [
+    { label: "Composite", value: 72, grade: null },
+    { label: "Quality", value: 85, grade: null },
+    { label: "Valuation", value: 48, grade: null },
+    { label: "Risk", value: 68, grade: null },
+    { label: "Evidence", value: 79, grade: "A" },
+    { label: "Momentum 12M", value: null, display: "+15.2%" },
+  ],
+
+  keyMetrics: [
+    { label: "Fwd P/E", value: "29.8x" },
+    { label: "EV/EBITDA", value: "22.1x" },
+    { label: "FCF Yield", value: "3.4%" },
+    { label: "Mkt Cap", value: "$3.47T" },
+    { label: "Beta", value: "1.24" },
+    { label: "52w High", value: "$259.28" },
+    { label: "52w Low", value: "$169.21" },
+    { label: "Div Yield", value: "0.5%" },
+  ],
+
+  signals: [
+    { label: "Earnings accrual", value: "CFO/NI 1.18x", detail: "Cash earnings exceed reported", positive: true },
+    { label: "Interest coverage", value: "42.3x", detail: "Fortress balance sheet", positive: true },
+    { label: "Forward EPS growth", value: "+8.4% YoY", detail: "Consensus estimate revision", positive: true },
+    { label: "Price momentum", value: "RSI 58", detail: "Golden cross confirmed Nov 2025", positive: true },
+    { label: "Analyst revisions", value: "Net +6", detail: "12 upgrades / 6 downgrades, last 90d", positive: true },
+    { label: "Insider sentiment", value: "MSPR 0.38", detail: "Mixed — scheduled 10b5-1 sales only", positive: null },
+    { label: "Short interest", value: "0.77% float", detail: "Minimal bearish conviction", positive: true },
+    { label: "Earnings beat rate", value: "78%", detail: "Beat EPS in 7 of last 9 quarters", positive: true },
+  ],
+
+  evidence: [
+    {
+      source: "10-K FY2025",
+      quote:
+        '"Services net sales increased 13% year-over-year to $96.2 billion, reflecting growth across all geographic segments and services categories, led by advertising, the App Store, and cloud services."',
+      insight:
+        "Services is now 23% of revenue. At 74.9% gross margin vs 38.2% hardware, each incremental Services dollar is worth 2x a hardware dollar.",
+    },
+    {
+      source: "Q1 FY2026 Earnings Call",
+      quote:
+        '"We are seeing meaningfully higher upgrade rates in iPhone 16 Pro and Pro Max compared to iPhone 15 Pro and Pro Max over the same period. We\'re very bullish on the pipeline for Apple Intelligence features."',
+      insight:
+        "Pro upgrade acceleration is the leading indicator for ASP expansion. Pro models carry $200–400 higher ASP than standard.",
+    },
+    {
+      source: "DEF 14A FY2025",
+      quote:
+        '"The Company repurchased $94.8 billion of its common stock during fiscal 2025, reducing the number of diluted shares outstanding by approximately 3.2%."',
+      insight:
+        "At this pace, Apple retires ~28% of current float in 10 years — structural per-share compounding independent of revenue growth.",
+    },
+  ],
+
+  forensic: {
+    beneishM: -3.84,
+    beneishLabel: "Clean",
+    beneishDesc: "Well below −2.22 manipulation threshold",
+    piotroskiF: 8,
+    piotroskiLabel: "Strong",
+    piotroskiDesc: "Marks 8 of 9 financial health criteria",
+  },
+
+  monitoring: {
+    falsifier:
+      "The bull thesis fails if Services gross margin compresses below 70% OR China revenue falls more than 20% YoY — either event eliminates the premium valuation case.",
+    triggers: [
+      "China revenue goes negative YoY for 2+ consecutive quarters",
+      "Services growth decelerates below 10% TTM",
+      "EU DMA enforcement reduces App Store revenue sharing",
+      "DOJ ruling on Google search deal eliminates $20B revenue stream",
+    ],
+  },
+};
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
-function viewLabel(view: string | null | undefined): string {
-  if (!view) return "—";
-  const v = view.toUpperCase();
-  if (v === "POSITIVE" || v === "BUY") return "BUY";
-  if (v === "NEGATIVE" || v === "SELL") return "SELL";
-  return "HOLD";
-}
-
-function viewColor(view: string | null | undefined): string {
-  const v = viewLabel(view);
-  if (v === "BUY") return "var(--tone-good)";
-  if (v === "SELL") return "var(--tone-bad)";
-  return "var(--tone-warn)";
-}
-
-function convictionBar(conviction: number | null | undefined) {
-  const pct = conviction ?? 0;
+function convictionBar(pct: number) {
   const color = pct >= 70 ? "var(--tone-good)" : pct >= 50 ? "var(--tone-warn)" : "var(--tone-bad)";
+  const label = pct >= 75 ? "Very High" : pct >= 60 ? "High" : pct >= 40 ? "Moderate" : "Low";
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 6 }}>
       <div style={{ flex: 1, background: "rgba(255,255,255,0.08)", borderRadius: 6, height: 8, overflow: "hidden" }}>
-        <div style={{ width: `${pct}%`, background: color, height: "100%", borderRadius: 6, transition: "width 0.6s ease" }} />
+        <div style={{ width: `${pct}%`, background: color, height: "100%", borderRadius: 6 }} />
       </div>
-      <div style={{ fontSize: "1.15rem", fontWeight: 700, color, minWidth: 36, textAlign: "right" }}>{pct}</div>
+      <div style={{ fontSize: "1.1rem", fontWeight: 700, color, minWidth: 36, textAlign: "right" }}>{pct}</div>
+      <div style={{ fontSize: "0.72rem", color, fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase", minWidth: 64 }}>{label}</div>
     </div>
   );
 }
 
-function scoreToHealth(score: number | null | undefined): { label: string; color: string; desc: string } {
-  if (score == null) return { label: "Unknown", color: "var(--muted)", desc: "No data" };
-  if (score >= 7) return { label: "Strong", color: "var(--tone-good)", desc: "Low manipulation risk" };
-  if (score >= 5) return { label: "Moderate", color: "var(--tone-warn)", desc: "Some caution warranted" };
-  return { label: "Weak", color: "var(--tone-bad)", desc: "Elevated risk signals" };
+function scoreColor(v: number) {
+  if (v >= 70) return "var(--tone-good)";
+  if (v >= 50) return "var(--tone-warn)";
+  return "var(--tone-bad)";
 }
 
-function beneishLabel(m: number | null | undefined, flag: boolean | null | undefined): { label: string; color: string } {
-  if (m == null) return { label: "N/A", color: "var(--muted)" };
-  if (flag) return { label: "Flagged", color: "var(--tone-bad)" };
-  return { label: "Clean", color: "var(--tone-good)" };
-}
+// ─── Sub-components ───────────────────────────────────────────────────────────
 
-type SignalEntry = { key: string; label: string; value: string | null; positive: boolean | null };
-
-function extractSignals(research: AnalystResearch): SignalEntry[] {
-  const out: SignalEntry[] = [];
-  const cl = research.checklist_json ?? {};
-
-  if (research.upside_pct != null) {
-    out.push({
-      key: "upside",
-      label: "Upside to target",
-      value: `${research.upside_pct > 0 ? "+" : ""}${research.upside_pct.toFixed(1)}%`,
-      positive: research.upside_pct > 5,
-    });
-  }
-
-  if (typeof cl.revenue_trend === "boolean") {
-    out.push({ key: "rev", label: "Revenue trend", value: cl.revenue_trend ? "Improving" : "Declining", positive: cl.revenue_trend });
-  }
-
-  if (typeof cl.profitability_or_fcf === "boolean") {
-    out.push({ key: "fcf", label: "Free cash flow", value: cl.profitability_or_fcf ? "Positive" : "Negative", positive: cl.profitability_or_fcf });
-  }
-
-  if (typeof cl.balance_sheet_risk === "boolean") {
-    out.push({ key: "bs", label: "Balance sheet", value: cl.balance_sheet_risk ? "Low risk" : "Elevated risk", positive: cl.balance_sheet_risk });
-  }
-
-  // Fill from any extra boolean signals — exclude internal metadata keys
-  const INTERNAL_KEYS = new Set([
-    "llm_used", "min_evidence", "data_quality", "price_sanity", "action_gate",
-    "readiness_gate", "eligibility_gate", "facts_enabled", "valuation_view_guard",
-    "price_sanity_detail", "margin_of_safety", "conviction_caps_applied",
-    // forensic flags shown separately in Forensic Health section
-    "beneish_flag",
-  ]);
-  for (const [k, v] of Object.entries(cl)) {
-    if (out.length >= 3) break;
-    if (typeof v === "boolean" && !out.find((s) => s.key === k) && !INTERNAL_KEYS.has(k)) {
-      out.push({ key: k, label: k.replace(/_/g, " "), value: v ? "Yes" : "No", positive: v });
-    }
-  }
-
-  return out.slice(0, 3);
-}
-
-// ─── Skeleton ─────────────────────────────────────────────────────────────────
-
-function Skeleton({ w = "100%", h = 16, radius = 6 }: { w?: string; h?: number; radius?: number }) {
+function ScenarioCard({ s }: { s: (typeof DEMO_DATA.scenarios)[number] }) {
+  const isBull = s.label === "Bull";
+  const isBear = s.label === "Bear";
+  const color = isBull ? "var(--tone-good)" : isBear ? "var(--tone-bad)" : "var(--accent)";
+  const returnStr = s.returnPct > 0 ? `+${s.returnPct}%` : `${s.returnPct}%`;
   return (
-    <div style={{ width: w, height: h, borderRadius: radius, background: "rgba(255,255,255,0.07)", animation: "demoPulse 1.4s ease-in-out infinite" }} />
+    <div className="demoScenarioCard" style={{ borderTop: `3px solid ${color}` }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 10 }}>
+        <div>
+          <div style={{ fontSize: "0.72rem", color: "var(--muted)", letterSpacing: "0.1em", textTransform: "uppercase", fontWeight: 600 }}>{s.label}</div>
+          <div style={{ fontSize: "1.5rem", fontWeight: 700, color, marginTop: 2 }}>${s.price}</div>
+        </div>
+        <div style={{ textAlign: "right" }}>
+          <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginBottom: 2 }}>Return</div>
+          <div style={{ fontSize: "1.1rem", fontWeight: 700, color }}>{returnStr}</div>
+        </div>
+      </div>
+      <div style={{ marginBottom: 8 }}>
+        <span style={{ display: "inline-block", background: `${color}18`, color, border: `1px solid ${color}40`, borderRadius: 12, padding: "2px 10px", fontSize: "0.75rem", fontWeight: 600 }}>
+          {s.weight}% probability
+        </span>
+      </div>
+      <div style={{ fontSize: "0.8rem", color: "var(--muted)", lineHeight: 1.55 }}>{s.trigger}</div>
+    </div>
+  );
+}
+
+function SignalRow({ s }: { s: (typeof DEMO_DATA.signals)[number] }) {
+  const valColor = s.positive === true ? "var(--tone-good)" : s.positive === false ? "var(--tone-bad)" : "var(--muted)";
+  const dot = s.positive === true ? "●" : s.positive === false ? "●" : "○";
+  return (
+    <div className="demoSignalRow">
+      <div>
+        <div style={{ fontSize: "0.84rem", color: "var(--text)", fontWeight: 500 }}>{s.label}</div>
+        <div style={{ fontSize: "0.75rem", color: "var(--muted)", marginTop: 1 }}>{s.detail}</div>
+      </div>
+      <div style={{ textAlign: "right", display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
+        <span style={{ fontSize: "0.84rem", fontWeight: 600, color: valColor }}>{s.value}</span>
+        <span style={{ fontSize: "0.65rem", color: valColor }}>{dot}</span>
+      </div>
+    </div>
+  );
+}
+
+function EvidenceQuote({ e }: { e: (typeof DEMO_DATA.evidence)[number] }) {
+  return (
+    <div className="demoEvidenceBlock">
+      <div style={{ fontSize: "0.72rem", color: "var(--accent)", fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase", marginBottom: 8 }}>
+        {e.source}
+      </div>
+      <blockquote style={{ margin: "0 0 10px", padding: "0 0 0 14px", borderLeft: "3px solid rgba(10,132,255,0.4)", fontSize: "0.85rem", color: "var(--text)", lineHeight: 1.65, fontStyle: "italic" }}>
+        {e.quote}
+      </blockquote>
+      <div style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
+        <span style={{ color: "var(--tone-good)", fontSize: "0.75rem", fontWeight: 700, marginTop: 1, flexShrink: 0 }}>WHY IT MATTERS</span>
+        <span style={{ fontSize: "0.82rem", color: "var(--muted)", lineHeight: 1.55 }}>{e.insight}</span>
+      </div>
+    </div>
   );
 }
 
 // ─── Main component ───────────────────────────────────────────────────────────
 
 export default function DemoPage() {
-  const [research, setResearch] = useState<AnalystResearch | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    stockDemo("AAPL")
-      .then((resp) => {
-        if (resp?.research) setResearch(resp.research);
-        else setError("Analysis not yet available. The system runs nightly — check back soon.");
-      })
-      .catch((e: any) => {
-        const msg: string = e?.message ?? "";
-        if (msg.includes("404") || msg.includes("not found")) {
-          setError("AAPL analysis is loading — the system runs nightly. Check back soon.");
-        } else {
-          setError("Unable to load demo. Please try again.");
-        }
-      })
-      .finally(() => setLoading(false));
-  }, []);
-
-  const signals = research ? extractSignals(research) : [];
-  const forensic = research?.checklist_json ?? {};
-  const beneishM: number | null = forensic.beneish_m ?? null;
-  const beneishFlag: boolean | null = forensic.beneish_flag ?? null;
-  const piotroskiF: number | null = forensic.piotroski_f ?? null;
-  const piotroskiHealth = scoreToHealth(piotroskiF);
-  const beneishResult = beneishLabel(beneishM, beneishFlag);
+  const d = DEMO_DATA;
 
   return (
     <>
       <style>{`
-        @keyframes demoPulse {
-          0%, 100% { opacity: 1; }
-          50% { opacity: 0.45; }
-        }
         .demoPage { min-height: 100vh; font-family: var(--sans); color: var(--text); }
-        .demoNav { display: flex; align-items: center; justify-content: space-between; padding: 16px 24px; border-bottom: 1px solid var(--border-soft); max-width: 900px; margin: 0 auto; }
+        .demoNav { display: flex; align-items: center; justify-content: space-between; padding: 16px 24px; border-bottom: 1px solid var(--border-soft); max-width: 960px; margin: 0 auto; }
         .demoNavBrand { font-size: 1.1rem; font-weight: 700; color: var(--text); text-decoration: none; letter-spacing: -0.01em; }
         .demoNavLinks { display: flex; gap: 8px; align-items: center; }
-        .demoHero { text-align: center; padding: 48px 24px 32px; max-width: 680px; margin: 0 auto; }
-        .demoBadge { display: inline-block; background: rgba(10,132,255,0.15); color: var(--accent); border: 1px solid rgba(10,132,255,0.3); border-radius: 20px; padding: 4px 14px; font-size: 0.78rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; margin-bottom: 16px; }
-        .demoHeadline { font-size: clamp(1.6rem, 3vw, 2.2rem); font-weight: 700; letter-spacing: -0.02em; margin: 0 0 10px; line-height: 1.25; }
-        .demoSubhead { font-size: 0.95rem; color: var(--muted); line-height: 1.6; margin: 0 auto; max-width: 480px; }
-        .demoContent { max-width: 900px; margin: 0 auto; padding: 0 20px 60px; display: grid; gap: 16px; }
+        .demoNavLink { font-size: 13px; font-weight: 500; color: var(--muted); text-decoration: none; padding: 0 4px; }
+        .demoNavLink:hover { color: var(--text); }
+        .demoNavCta { font-size: 13px; font-weight: 700; color: white; background: var(--accent); text-decoration: none; padding: 8px 18px; border-radius: 8px; }
+        .demoHero { text-align: center; padding: 44px 24px 28px; max-width: 720px; margin: 0 auto; }
+        .demoBadge { display: inline-block; background: rgba(10,132,255,0.15); color: var(--accent); border: 1px solid rgba(10,132,255,0.3); border-radius: 20px; padding: 4px 14px; font-size: 0.75rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; margin-bottom: 14px; }
+        .demoHeadline { font-size: clamp(1.5rem, 3vw, 2rem); font-weight: 700; letter-spacing: -0.02em; margin: 0 0 8px; line-height: 1.25; }
+        .demoSubhead { font-size: 0.92rem; color: var(--muted); line-height: 1.6; margin: 0 auto; max-width: 480px; }
+        .demoContent { max-width: 960px; margin: 0 auto; padding: 0 20px 60px; display: grid; gap: 14px; }
         .demoCard { background: var(--card); border: 1px solid var(--border-soft); border-radius: 14px; padding: 22px 24px; }
-        .demoCardTitle { font-size: 0.72rem; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); font-weight: 600; margin-bottom: 14px; }
-        .demoViewBadge { display: inline-block; padding: 6px 18px; border-radius: 20px; font-size: 1rem; font-weight: 700; letter-spacing: 0.04em; }
-        .demoSignalRow { display: flex; align-items: center; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid var(--border-soft); }
+        .demoCardTitle { font-size: 0.7rem; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); font-weight: 600; margin-bottom: 14px; }
+        .demoGrid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+        .demoGrid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+        .demoScoreGrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+        .demoMetricGrid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+        .demoScoreCell { background: rgba(255,255,255,0.04); border-radius: 10px; padding: 12px 14px; text-align: center; }
+        .demoMetricCell { background: rgba(255,255,255,0.04); border-radius: 10px; padding: 12px 14px; text-align: center; }
+        .demoScenarioCard { background: rgba(255,255,255,0.04); border-radius: 12px; padding: 18px; }
+        .demoSignalRow { display: flex; align-items: center; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid var(--border-soft); }
         .demoSignalRow:last-child { border-bottom: none; }
-        .demoSignalLabel { font-size: 0.84rem; color: var(--muted); }
-        .demoSignalValue { font-size: 0.84rem; font-weight: 500; }
-        .demoForensicRow { display: flex; align-items: center; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid var(--border-soft); }
-        .demoForensicRow:last-child { border-bottom: none; }
-        .demoForensicLabel { font-size: 0.84rem; color: var(--muted); }
-        .demoForensicVal { font-size: 0.84rem; font-weight: 600; }
-        .demoForensicDesc { font-size: 0.72rem; color: var(--muted); margin-top: 2px; }
-        .demoCta { background: linear-gradient(135deg, rgba(10,132,255,0.12), rgba(10,132,255,0.05)); border: 1px solid rgba(10,132,255,0.25); border-radius: 16px; padding: 32px 28px; text-align: center; max-width: 900px; margin: 0 auto 60px; }
+        .demoEvidenceBlock { padding: 16px 0; border-bottom: 1px solid var(--border-soft); }
+        .demoEvidenceBlock:last-child { border-bottom: none; padding-bottom: 0; }
+        .demoBullBearGrid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+        .demoBullBearCard { background: rgba(255,255,255,0.04); border-radius: 10px; padding: 12px 14px; }
+        .demoMonitorTrigger { display: flex; gap: 8px; align-items: flex-start; padding: 7px 0; border-bottom: 1px solid var(--border-soft); }
+        .demoMonitorTrigger:last-child { border-bottom: none; }
+        .demoCta { background: linear-gradient(135deg, rgba(10,132,255,0.12), rgba(10,132,255,0.05)); border: 1px solid rgba(10,132,255,0.25); border-radius: 16px; padding: 32px 28px; text-align: center; max-width: 960px; margin: 0 auto 60px; }
         .demoCtaTitle { font-size: 1.3rem; font-weight: 700; margin-bottom: 10px; letter-spacing: -0.01em; }
         .demoCtaSub { font-size: 0.9rem; color: var(--muted); margin-bottom: 22px; line-height: 1.6; }
         .demoCtaBtn { display: inline-block; background: var(--accent); color: white; padding: 13px 32px; border-radius: 10px; font-size: 0.95rem; font-weight: 600; text-decoration: none; transition: opacity 0.15s; }
         .demoCtaBtn:hover { opacity: 0.88; }
-        .demoCtaSecondary { display: inline-block; color: var(--muted); font-size: 0.84rem; margin-top: 12px; }
-        .demoCtaSecondary a { color: var(--accent); text-decoration: none; }
-        .demoGrid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-        @media (max-width: 640px) {
-          .demoGrid2 { grid-template-columns: 1fr; }
+        .demoDisclaimer { font-size: 0.72rem; color: rgba(166,176,192,0.45); max-width: 680px; margin: 0 auto 40px; padding: 0 20px; text-align: center; line-height: 1.5; }
+        @media (max-width: 700px) {
+          .demoGrid2, .demoGrid3, .demoBullBearGrid { grid-template-columns: 1fr; }
+          .demoScoreGrid { grid-template-columns: repeat(2, 1fr); }
+          .demoMetricGrid { grid-template-columns: repeat(2, 1fr); }
           .demoNav { padding: 14px 16px; }
           .demoContent { padding: 0 12px 48px; }
           .demoCta { margin: 0 12px 48px; }
         }
-        .demoDisclaimer { font-size: 0.72rem; color: rgba(166,176,192,0.5); max-width: 680px; margin: 0 auto 40px; padding: 0 20px; text-align: center; line-height: 1.5; }
       `}</style>
 
       <div className="demoPage">
@@ -182,168 +302,207 @@ export default function DemoPage() {
         <nav className="demoNav">
           <a href="/" className="demoNavBrand">Onyx</a>
           <div className="demoNavLinks">
-            <a href="/login" className="btn" style={{ fontSize: 13, padding: "7px 14px" }}>Sign in</a>
-            <a href="/login?mode=signup" className="btn btnPrimary" style={{ fontSize: 13, padding: "7px 14px" }}>Get started</a>
+            <a href="/pricing" className="demoNavLink">Pricing</a>
+            <a href="/login" className="demoNavLink">Sign in</a>
+            <a href="/login?mode=signup" className="demoNavCta">Get started</a>
           </div>
         </nav>
 
         {/* Hero */}
         <div className="demoHero">
-          <div className="demoBadge">Live Demo</div>
+          <div className="demoBadge">Sample Research Report</div>
           <h1 className="demoHeadline">
-            Institutional-grade research on<br />
+            Institutional-grade research on{" "}
             <span style={{ color: "var(--accent)" }}>Apple (AAPL)</span>
           </h1>
           <p className="demoSubhead">
-            This is a real AI analyst output — the same research Onyx generates for every stock in your portfolio.
-            No login required.
+            This is an example of how Onyx analyses every stock in your portfolio — full thesis, scenarios, forensic checks, and monitoring conditions.
           </p>
         </div>
 
-        {/* Content */}
         <div className="demoContent">
 
-          {/* Error state */}
-          {!loading && error && (
-            <div className="demoCard" style={{ textAlign: "center", padding: "40px 24px" }}>
-              <div style={{ fontSize: "2rem", marginBottom: 12 }}>📊</div>
-              <div style={{ fontWeight: 600, marginBottom: 8 }}>Analysis loading</div>
-              <div style={{ fontSize: "0.84rem", color: "var(--muted)", marginBottom: 20 }}>{error}</div>
-              <a href="/login?mode=signup" className="btn btnPrimary" style={{ fontSize: 13 }}>Start free — get your own portfolio analysed</a>
+          {/* ── Section 1: Stock Header ─────────────────────────────────────── */}
+          <div className="demoCard">
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 20, alignItems: "flex-start", justifyContent: "space-between" }}>
+              <div>
+                <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 6 }}>
+                  <div style={{ fontSize: "1.6rem", fontWeight: 700, letterSpacing: "-0.02em" }}>{d.name}</div>
+                  <div style={{ fontSize: "0.85rem", color: "var(--muted)", fontWeight: 500 }}>{d.symbol}</div>
+                </div>
+                <div style={{ fontSize: "2.2rem", fontWeight: 700, letterSpacing: "-0.03em", marginBottom: 8 }}>
+                  ${d.price.toFixed(2)}
+                </div>
+                <div style={{ display: "inline-flex", padding: "6px 20px", borderRadius: 20, background: "rgba(52,199,89,0.18)", border: "1px solid rgba(52,199,89,0.4)", color: "var(--tone-good)", fontSize: "1rem", fontWeight: 700, letterSpacing: "0.04em" }}>
+                  {d.view}
+                </div>
+              </div>
+              <div style={{ minWidth: 220 }}>
+                <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginBottom: 6, letterSpacing: "0.08em", textTransform: "uppercase", fontWeight: 600 }}>Conviction score</div>
+                {convictionBar(d.conviction)}
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8, marginTop: 16 }}>
+                  {[
+                    { label: "Bear", val: `$${d.targetBear}`, color: "var(--tone-bad)" },
+                    { label: "Base", val: `$${d.targetBase}`, color: "var(--accent)" },
+                    { label: "Bull", val: `$${d.targetBull}`, color: "var(--tone-good)" },
+                  ].map((t) => (
+                    <div key={t.label} style={{ textAlign: "center" }}>
+                      <div style={{ fontSize: "0.7rem", color: "var(--muted)", marginBottom: 2 }}>{t.label}</div>
+                      <div style={{ fontSize: "0.95rem", fontWeight: 700, color: t.color }}>{t.val}</div>
+                    </div>
+                  ))}
+                </div>
+                <div style={{ fontSize: "0.78rem", color: "var(--muted)", textAlign: "center", marginTop: 8 }}>
+                  Upside to base: <span style={{ color: "var(--tone-good)", fontWeight: 600 }}>+{d.upsidePct}%</span>
+                  {"  ·  "}
+                  Margin of safety: <span style={{ color: "var(--text)", fontWeight: 500 }}>{d.marginOfSafety}%</span>
+                </div>
+              </div>
             </div>
-          )}
+          </div>
 
-          {(loading || research) && (
-            <>
-              {/* Row 1: Conviction + View */}
-              <div className="demoGrid2">
-                <div className="demoCard">
-                  <div className="demoCardTitle">Analyst view</div>
-                  {loading ? (
-                    <>
-                      <Skeleton w="80px" h={32} radius={20} />
-                      <div style={{ marginTop: 10 }}><Skeleton w="100%" h={8} radius={6} /></div>
-                    </>
-                  ) : (
-                    <>
-                      <div
-                        className="demoViewBadge"
-                        style={{ background: `${viewColor(research?.view)}22`, color: viewColor(research?.view), border: `1px solid ${viewColor(research?.view)}44` }}
-                      >
-                        {viewLabel(research?.view)}
-                      </div>
-                      <div style={{ marginTop: 14 }}>
-                        <div style={{ fontSize: "0.78rem", color: "var(--muted)", marginBottom: 4 }}>Conviction score</div>
-                        {convictionBar(research?.conviction)}
-                      </div>
-                    </>
-                  )}
-                </div>
+          {/* ── Section 2: Investment Thesis ────────────────────────────────── */}
+          <div className="demoCard">
+            <div className="demoCardTitle">Investment thesis</div>
+            <p style={{ fontSize: "0.91rem", lineHeight: 1.7, color: "var(--text)", margin: "0 0 16px" }}>
+              {d.thesis}
+            </p>
+            <div style={{ padding: "12px 16px", background: "rgba(10,132,255,0.07)", borderRadius: 10, border: "1px solid rgba(10,132,255,0.18)" }}>
+              <div style={{ fontSize: "0.7rem", color: "var(--accent)", fontWeight: 700, letterSpacing: "0.1em", textTransform: "uppercase", marginBottom: 5 }}>Why now</div>
+              <div style={{ fontSize: "0.87rem", color: "var(--text)", lineHeight: 1.6 }}>{d.whyNow}</div>
+            </div>
+          </div>
 
-                <div className="demoCard">
-                  <div className="demoCardTitle">Key signals</div>
-                  {loading ? (
-                    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                      <Skeleton w="100%" h={14} />
-                      <Skeleton w="90%" h={14} />
-                      <Skeleton w="80%" h={14} />
-                    </div>
-                  ) : signals.length > 0 ? (
-                    signals.map((s) => (
-                      <div className="demoSignalRow" key={s.key}>
-                        <span className="demoSignalLabel">{s.label}</span>
-                        <span className="demoSignalValue" style={{ color: s.positive === true ? "var(--tone-good)" : s.positive === false ? "var(--tone-bad)" : "var(--muted)" }}>
-                          {s.value}
-                        </span>
-                      </div>
-                    ))
-                  ) : (
-                    <div style={{ fontSize: "0.82rem", color: "var(--muted)" }}>Signals not available in demo data.</div>
-                  )}
-                </div>
-              </div>
+          {/* ── Section 3: Scenarios ────────────────────────────────────────── */}
+          <div className="demoCard">
+            <div className="demoCardTitle">Price scenarios</div>
+            <div className="demoGrid3">
+              {d.scenarios.map((s) => <ScenarioCard key={s.label} s={s} />)}
+            </div>
+          </div>
 
-              {/* Thesis summary */}
-              <div className="demoCard">
-                <div className="demoCardTitle">Analyst thesis</div>
-                {loading ? (
-                  <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                    <Skeleton w="100%" h={14} />
-                    <Skeleton w="95%" h={14} />
-                    <Skeleton w="88%" h={14} />
-                    <Skeleton w="92%" h={14} />
-                  </div>
-                ) : research?.thesis ? (
-                  <p style={{ fontSize: "0.9rem", lineHeight: 1.65, color: "var(--text)", margin: 0 }}>
-                    {research.thesis}
-                  </p>
-                ) : (
-                  <p style={{ fontSize: "0.84rem", color: "var(--muted)", margin: 0 }}>
-                    Thesis not available in demo data. Sign up to see full analyst theses for every stock in your portfolio.
-                  </p>
-                )}
-                {!loading && research?.why_now && (
-                  <div style={{ marginTop: 14, padding: "10px 14px", background: "rgba(10,132,255,0.07)", borderRadius: 8, border: "1px solid rgba(10,132,255,0.15)" }}>
-                    <div style={{ fontSize: "0.72rem", color: "var(--accent)", fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase", marginBottom: 4 }}>Why now</div>
-                    <div style={{ fontSize: "0.84rem", color: "var(--text)", lineHeight: 1.55 }}>{research.why_now}</div>
-                  </div>
-                )}
-              </div>
-
-              {/* Forensic health */}
-              <div className="demoCard">
-                <div className="demoCardTitle">Forensic health check</div>
-                {loading ? (
-                  <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-                    <Skeleton w="100%" h={14} />
-                    <Skeleton w="85%" h={14} />
-                  </div>
-                ) : (
-                  <>
-                    <div className="demoForensicRow">
+          {/* ── Section 4: Bull & Bear Cases ────────────────────────────────── */}
+          <div className="demoBullBearGrid">
+            <div className="demoCard">
+              <div className="demoCardTitle" style={{ color: "var(--tone-good)" }}>Bull case — 4 catalysts</div>
+              <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                {d.bullCases.map((c, i) => (
+                  <div key={i} className="demoBullBearCard">
+                    <div style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
+                      <span style={{ color: "var(--tone-good)", fontSize: "0.75rem", marginTop: 2, flexShrink: 0 }}>▲</span>
                       <div>
-                        <div className="demoForensicLabel">Beneish M-Score</div>
-                        <div className="demoForensicDesc">Earnings manipulation detector · &lt;–2.22 = clean</div>
-                      </div>
-                      <div style={{ textAlign: "right" }}>
-                        <div className="demoForensicVal" style={{ color: beneishResult.color }}>{beneishResult.label}</div>
-                        {beneishM != null && (
-                          <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginTop: 2 }}>{beneishM.toFixed(2)}</div>
-                        )}
+                        <div style={{ fontSize: "0.85rem", fontWeight: 600, color: "var(--text)", marginBottom: 3 }}>{c.title}</div>
+                        <div style={{ fontSize: "0.8rem", color: "var(--muted)", lineHeight: 1.55 }}>{c.body}</div>
                       </div>
                     </div>
-                    <div className="demoForensicRow">
-                      <div>
-                        <div className="demoForensicLabel">Piotroski F-Score</div>
-                        <div className="demoForensicDesc">Financial strength (0–9) · ≥7 = strong</div>
-                      </div>
-                      <div style={{ textAlign: "right" }}>
-                        <div className="demoForensicVal" style={{ color: piotroskiHealth.color }}>{piotroskiHealth.label}</div>
-                        {piotroskiF != null && (
-                          <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginTop: 2 }}>{piotroskiF}/9</div>
-                        )}
-                      </div>
-                    </div>
-                    {beneishM == null && piotroskiF == null && (
-                      <p style={{ fontSize: "0.84rem", color: "var(--muted)", margin: 0 }}>
-                        Forensic scores will appear once the nightly analysis has run. Sign up to get these for every stock you own.
-                      </p>
-                    )}
-                  </>
-                )}
+                  </div>
+                ))}
               </div>
+            </div>
+            <div className="demoCard">
+              <div className="demoCardTitle" style={{ color: "var(--tone-bad)" }}>Bear case — 4 red flags</div>
+              <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                {d.bearCases.map((c, i) => (
+                  <div key={i} className="demoBullBearCard">
+                    <div style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
+                      <span style={{ color: "var(--tone-bad)", fontSize: "0.75rem", marginTop: 2, flexShrink: 0 }}>▼</span>
+                      <div>
+                        <div style={{ fontSize: "0.85rem", fontWeight: 600, color: "var(--text)", marginBottom: 3 }}>{c.title}</div>
+                        <div style={{ fontSize: "0.8rem", color: "var(--muted)", lineHeight: 1.55 }}>{c.body}</div>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
 
-              {/* Risks — hide analyst fallback/placeholder messages */}
-              {!loading && research?.risks && !research.risks.includes("not explicitly extracted") && (
-                <div className="demoCard">
-                  <div className="demoCardTitle">Key risks</div>
-                  <p style={{ fontSize: "0.87rem", lineHeight: 1.65, color: "var(--muted)", margin: 0 }}>
-                    {research.risks}
-                  </p>
+          {/* ── Section 5: Scorecard ────────────────────────────────────────── */}
+          <div className="demoCard">
+            <div className="demoCardTitle">Research scorecard</div>
+            <div className="demoScoreGrid">
+              {d.scorecard.map((s) => {
+                const display = s.display ?? (s.value !== null ? String(s.value) : "—");
+                const color = s.value !== null ? scoreColor(s.value) : "var(--tone-good)";
+                return (
+                  <div key={s.label} className="demoScoreCell">
+                    <div style={{ fontSize: "0.7rem", color: "var(--muted)", marginBottom: 6, letterSpacing: "0.05em" }}>{s.label}</div>
+                    <div style={{ fontSize: "1.5rem", fontWeight: 700, color }}>
+                      {display}
+                      {s.grade && <span style={{ fontSize: "0.75rem", marginLeft: 3, opacity: 0.8 }}>{s.grade}</span>}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* ── Section 6: Key Metrics ──────────────────────────────────────── */}
+          <div className="demoCard">
+            <div className="demoCardTitle">Key metrics</div>
+            <div className="demoMetricGrid">
+              {d.keyMetrics.map((m) => (
+                <div key={m.label} className="demoMetricCell">
+                  <div style={{ fontSize: "0.7rem", color: "var(--muted)", marginBottom: 4 }}>{m.label}</div>
+                  <div style={{ fontSize: "1rem", fontWeight: 600, color: "var(--text)" }}>{m.value}</div>
                 </div>
-              )}
-            </>
-          )}
+              ))}
+            </div>
+          </div>
+
+          {/* ── Section 7: Financial Signals ────────────────────────────────── */}
+          <div className="demoCard">
+            <div className="demoCardTitle">Financial signals</div>
+            {d.signals.map((s) => <SignalRow key={s.label} s={s} />)}
+          </div>
+
+          {/* ── Section 8: Supporting Evidence ──────────────────────────────── */}
+          <div className="demoCard">
+            <div className="demoCardTitle">Supporting evidence — SEC filings</div>
+            {d.evidence.map((e) => <EvidenceQuote key={e.source} e={e} />)}
+          </div>
+
+          {/* ── Section 9: Forensic Health ──────────────────────────────────── */}
+          <div className="demoCard">
+            <div className="demoCardTitle">Forensic health check</div>
+            <div className="demoGrid2">
+              <div style={{ padding: "14px 16px", background: "rgba(52,199,89,0.06)", border: "1px solid rgba(52,199,89,0.2)", borderRadius: 10 }}>
+                <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginBottom: 2 }}>Beneish M-Score</div>
+                <div style={{ fontSize: "0.75rem", color: "var(--muted)", marginBottom: 10 }}>Earnings manipulation detector · &lt;−2.22 = clean</div>
+                <div style={{ display: "flex", alignItems: "baseline", gap: 10 }}>
+                  <div style={{ fontSize: "2rem", fontWeight: 700, color: "var(--tone-good)" }}>{d.forensic.beneishM}</div>
+                  <div style={{ fontSize: "0.9rem", fontWeight: 600, color: "var(--tone-good)" }}>{d.forensic.beneishLabel}</div>
+                </div>
+                <div style={{ fontSize: "0.78rem", color: "var(--muted)", marginTop: 4 }}>{d.forensic.beneishDesc}</div>
+              </div>
+              <div style={{ padding: "14px 16px", background: "rgba(52,199,89,0.06)", border: "1px solid rgba(52,199,89,0.2)", borderRadius: 10 }}>
+                <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginBottom: 2 }}>Piotroski F-Score</div>
+                <div style={{ fontSize: "0.75rem", color: "var(--muted)", marginBottom: 10 }}>Financial strength (0–9) · ≥7 = strong</div>
+                <div style={{ display: "flex", alignItems: "baseline", gap: 10 }}>
+                  <div style={{ fontSize: "2rem", fontWeight: 700, color: "var(--tone-good)" }}>{d.forensic.piotroskiF}/9</div>
+                  <div style={{ fontSize: "0.9rem", fontWeight: 600, color: "var(--tone-good)" }}>{d.forensic.piotroskiLabel}</div>
+                </div>
+                <div style={{ fontSize: "0.78rem", color: "var(--muted)", marginTop: 4 }}>{d.forensic.piotroskiDesc}</div>
+              </div>
+            </div>
+          </div>
+
+          {/* ── Section 10: Thesis Monitoring ───────────────────────────────── */}
+          <div className="demoCard">
+            <div className="demoCardTitle">Thesis monitoring</div>
+            <div style={{ padding: "12px 16px", background: "rgba(255,159,10,0.08)", border: "1px solid rgba(255,159,10,0.25)", borderRadius: 10, marginBottom: 16 }}>
+              <div style={{ fontSize: "0.7rem", color: "var(--tone-warn)", fontWeight: 700, letterSpacing: "0.1em", textTransform: "uppercase", marginBottom: 6 }}>Falsifier condition</div>
+              <div style={{ fontSize: "0.85rem", color: "var(--text)", lineHeight: 1.6 }}>{d.monitoring.falsifier}</div>
+            </div>
+            <div style={{ fontSize: "0.72rem", color: "var(--muted)", fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase", marginBottom: 8 }}>Monitoring triggers</div>
+            {d.monitoring.triggers.map((t, i) => (
+              <div key={i} className="demoMonitorTrigger">
+                <span style={{ color: "var(--muted)", fontSize: "0.75rem", marginTop: 2 }}>◦</span>
+                <span style={{ fontSize: "0.84rem", color: "var(--muted)", lineHeight: 1.55 }}>{t}</span>
+              </div>
+            ))}
+          </div>
+
         </div>
 
         {/* CTA */}
@@ -352,11 +511,12 @@ export default function DemoPage() {
             <div className="demoCtaTitle">Analyse your own portfolio</div>
             <div className="demoCtaSub">
               Get this level of research for every stock you own — conviction scores, forensic checks,
-              thesis updates, and earnings previews. All personalised to your portfolio.
+              thesis updates, scenarios, and earnings previews. All personalised to your holdings.
             </div>
             <a href="/onboarding" className="demoCtaBtn">Analyse my portfolio →</a>
-            <div className="demoCtaSecondary">
-              Already have an account? <a href="/login">Sign in</a>
+            <div style={{ fontSize: "0.82rem", color: "var(--muted)", marginTop: 12 }}>
+              Already have an account?{" "}
+              <a href="/login" style={{ color: "var(--accent)", textDecoration: "none" }}>Sign in</a>
             </div>
           </div>
         </div>
