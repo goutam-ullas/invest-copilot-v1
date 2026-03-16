@@ -1275,6 +1275,7 @@ def compute_price_signals(history: list[dict[str, Any]]) -> dict[str, Any]:
     one_month = closes[-21] if len(closes) >= 21 else None
     three_month = closes[-63] if len(closes) >= 63 else None
     high_52w = max(closes[-252:]) if len(closes) >= 252 else max(closes)
+    low_52w = min(closes[-252:]) if len(closes) >= 252 else min(closes)
 
     def pct(a: float | None, b: float | None) -> float | None:
         if a is None or b is None or b == 0:
@@ -1309,12 +1310,27 @@ def compute_price_signals(history: list[dict[str, Any]]) -> dict[str, Any]:
     else:
         ma_cross = "neutral"
 
+    # Annualised volatility-based beta proxy (vs. market assumed vol of ~16%)
+    # Uses trailing 252-day daily returns; result is approximate but directionally correct.
+    beta: float | None = None
+    if len(closes) >= 63:
+        rets = [closes[i] / closes[i - 1] - 1.0 for i in range(max(1, len(closes) - 252), len(closes))]
+        if len(rets) >= 20:
+            mean_r = sum(rets) / len(rets)
+            variance = sum((r - mean_r) ** 2 for r in rets) / len(rets)
+            ann_vol = (variance ** 0.5) * (252 ** 0.5)
+            # Approximate beta = stock_vol / market_vol; cap at 4.0 to avoid outliers
+            market_vol = 0.16
+            beta = round(min(ann_vol / market_vol, 4.0), 2) if market_vol > 0 else None
+
     return {
         "available": True,
         "price_momentum_1m": mom_1m,
         "price_momentum_3m": mom_3m,
         "drawdown_from_52w_high": drawdown_52w,
         "high_52w": high_52w,
+        "low_52w": low_52w,
+        "beta": beta,
         "rsi_14": rsi_14,
         "ma50": ma50,
         "ma200": ma200,

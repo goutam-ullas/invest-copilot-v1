@@ -154,6 +154,7 @@ function fmtMoney(v: any, digits = 0) {
 }
 
 function fmtPct(v: any, digits = 1) {
+  if (v === null || v === undefined || v === "") return "—";
   const n = Number(v);
   if (!Number.isFinite(n)) return "—";
   return `${(n * 100).toFixed(digits)}%`;
@@ -5297,13 +5298,15 @@ function PageContent() {
                 const actionColorClass = actionLabel === "Buy" ? "buy" : actionLabel === "Sell" ? "sell" : "hold";
 
                 const fullThesis = narrative?.thesis || base?.insight || base?.explanation_short || "";
-                const risksText = narrative?.risks || base?.risks || "";
+                const _rawRisks = narrative?.risks || base?.risks || "";
+                const risksText = _rawRisks.includes("not explicitly extracted") || _rawRisks.includes("LLM unavailable") ? "" : _rawRisks;
                 const quotes: any[] = Array.isArray(narrative?.quotes) ? narrative.quotes.slice(0, 4) : [];
                 const catalysts: string[] = Array.isArray(narrative?.catalysts) ? narrative.catalysts : [];
                 const redFlags: string[] = Array.isArray(narrative?.red_flags) ? narrative.red_flags : [];
                 const monitoringTriggers: string[] = Array.isArray(checklist?.monitoring_triggers)
                   ? checklist.monitoring_triggers : [];
-                const falsifier: string = checklist?.falsifier || "";
+                const _rawFalsifier: string = checklist?.falsifier || "";
+                const falsifier: string = _rawFalsifier.includes("not explicitly extracted") || _rawFalsifier.includes("LLM unavailable") ? "" : _rawFalsifier;
                 const uncertaintyFlags: string[] = Array.isArray(checklist?.uncertainty_flags)
                   ? checklist.uncertainty_flags : [];
                 const signalEntries = signals && typeof signals === "object"
@@ -5747,12 +5750,14 @@ function PageContent() {
               const actionLabel = finalBadge.label;
               const actionColorClass = actionLabel === "Buy" ? "buy" : actionLabel === "Sell" ? "sell" : "hold";
               const fullThesis: string = narrative?.thesis || base?.insight || base?.explanation_short || "";
-              const risksText: string = narrative?.risks || base?.risks || "";
+              const _rawRisks2: string = narrative?.risks || base?.risks || "";
+              const risksText: string = _rawRisks2.includes("not explicitly extracted") || _rawRisks2.includes("LLM unavailable") ? "" : _rawRisks2;
               const quotes: any[] = Array.isArray(narrative?.quotes) ? narrative.quotes.slice(0, 3) : [];
               const catalysts: string[] = Array.isArray(narrative?.catalysts) ? narrative.catalysts : [];
               const redFlags: string[] = Array.isArray(narrative?.red_flags) ? narrative.red_flags : [];
               const monitoringTriggers: string[] = Array.isArray(checklist?.monitoring_triggers) ? checklist.monitoring_triggers : [];
-              const falsifier: string = checklist?.falsifier || "";
+              const _rawFalsifier2: string = checklist?.falsifier || "";
+              const falsifier: string = _rawFalsifier2.includes("not explicitly extracted") || _rawFalsifier2.includes("LLM unavailable") ? "" : _rawFalsifier2;
               const marginOfSafety = checklist?.margin_of_safety;
               const signalEntries = typeof signals === "object"
                 ? Object.entries(signals).filter(([k]) => !k.startsWith("_"))
