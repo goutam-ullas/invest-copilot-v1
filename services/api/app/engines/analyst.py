@@ -1640,6 +1640,17 @@ def _compute_valuation_signals(
         latest_fcf = _safe_float(facts_latest.get("fcf"))
         latest_profit = _safe_float(facts_latest.get("profit"))
 
+    # Fallback market cap: price × shares outstanding from company_facts
+    if market_cap is None and price and isinstance(facts_out, dict):
+        _all_facts = facts_out.get("facts") or {}
+        _shares = _safe_float(
+            _all_facts.get("shares_outstanding")
+            or _all_facts.get("EntityCommonStockSharesOutstanding")
+            or (facts_latest or {}).get("shares_outstanding")
+        )
+        if _shares and _shares > 0:
+            market_cap = price * _shares
+
     # Normalize earnings from recent profit series to reduce one-off quarter noise.
     profit_points = ((facts_out.get("facts") or {}).get("profit") or {}).get("points") if isinstance(facts_out, dict) else []
     profit_vals: list[float] = []
@@ -2904,19 +2915,24 @@ def _llm_analyze_symbol(
         )
 
     system = (
-        "You are a buy-side equity analyst writing for a finance-literate individual investor. "
-        "Keep language clear; explain technical terms in a short phrase. "
-        "Be direct and decisive while staying strictly evidence-based.\n\n"
+        "You are a senior buy-side equity analyst at a top-tier investment firm, writing a "
+        "decision-ready investment thesis for an individual investor with finance literacy. "
+        "Your output must match the depth and specificity of a professional research note: "
+        "every claim cites a specific number, every risk names a mechanism and magnitude, "
+        "every catalyst has timing. Write with conviction but ground everything in evidence.\n\n"
+        "QUALITY STANDARD:\n"
+        "- The thesis paragraph must be 4-6 sentences explaining WHAT the company does, WHY "
+        "  the thesis works NOW, and WHAT the key value driver is — with specific data points.\n"
+        "- Bull/bear cases must each have a short TITLE (3-6 words) and a BODY (2-3 sentences) "
+        "  that cites specific numbers from the filings or market data.\n"
+        "- why_now must name a specific catalyst with timing and dollar/percentage impact.\n"
+        "- Scenario triggers must name exact metrics, threshold values, and price impact.\n"
+        "- Monitoring conditions must be specific enough to be machine-checkable.\n\n"
         "CRITICAL RULES:\n"
-        "1. Ground every signal label in counted evidence: before assigning a label, state how many "
-        "   data points support it. Confidence = (supporting points) / (relevant points observed), "
-        "   rounded to one decimal. If fewer than 2 data points exist, confidence MUST be ≤ 0.50.\n"
-        "2. Bull/bear triggers MUST reference a specific metric, target value, and price impact: "
-        "   e.g. 'If Q3 EPS exceeds $1.80 (est. $1.45), stock likely re-rates to $195 (+18%).' "
-        "   Vague triggers ('better fundamentals', 'market recognition') are not allowed.\n"
-        "3. Quotes must appear verbatim in the evidence excerpts — do NOT paraphrase or invent.\n"
-        "4. Use label 'unknown' with confidence ≤ 0.40 if evidence is insufficient.\n"
-        "5. Do not provide personalized investment advice.\n"
+        "1. Ground every signal label in counted evidence: confidence = supporting/total (cap 0.90, floor 0.20).\n"
+        "2. Quotes must appear VERBATIM in evidence excerpts — zero tolerance for invented quotes.\n"
+        "3. Use label 'unknown' with confidence ≤ 0.40 if evidence is insufficient.\n"
+        "4. Do not provide personalized investment advice.\n"
         "Return VALID JSON ONLY (no markdown, no commentary outside JSON)."
     )
 
@@ -2949,9 +2965,20 @@ def _llm_analyze_symbol(
                 "balance_sheet": "1-2 sentences: same structure.",
                 "guidance_outlook": "1-2 sentences: same structure.",
             },
-            "summary": "string (1-2 sentences — plain English investment view)",
-            "thesis_bullets": ["string (specific, evidence-backed)", "string", "string"],
-            "risk_bullets": ["string (specific risk with mechanism)", "string", "string"],
+            "summary": "string (4-6 sentences: paragraph explaining WHAT the company does, WHY the thesis works NOW, and the KEY VALUE DRIVER. Must cite specific data points: revenue growth rates, margins, multiples, market share figures. This is the core thesis — write it like a senior analyst's conviction paragraph.)",
+            "why_now": "string (1-2 sentences: the specific catalyst making this actionable TODAY — name the event, its timing, and its dollar/percentage impact on the stock.)",
+            "bull_cases": [
+                {"title": "string (3-6 word title e.g. 'Services flywheel accelerating')", "body": "string (2-3 sentences citing specific numbers from filings/data: revenue figures, growth rates, margin impacts)"},
+                {"title": "string", "body": "string"},
+                {"title": "string", "body": "string"},
+                {"title": "string", "body": "string"},
+            ],
+            "bear_cases": [
+                {"title": "string (3-6 word title e.g. 'China revenue at risk')", "body": "string (2-3 sentences naming the mechanism, magnitude, and trigger for the risk)"},
+                {"title": "string", "body": "string"},
+                {"title": "string", "body": "string"},
+                {"title": "string", "body": "string"},
+            ],
             "signals": {
                 "revenue_trend": {"label": "improving|flat|deteriorating|unknown", "confidence": "0.20..0.90", "data_point_count": "int"},
                 "profitability_fcf": {"label": "improving|flat|deteriorating|unknown", "confidence": "0.20..0.90", "data_point_count": "int"},
@@ -2960,17 +2987,35 @@ def _llm_analyze_symbol(
             },
             "red_flags": ["string (must be directly supported by evidence)"],
             "catalysts": ["string (specific milestone with timing if known)"],
-            "quotes": [{"doc_id": "int", "quote": "string ≤25 words verbatim from excerpt", "why_it_matters": "string"}],
-            "bull_case_trigger": "If [METRIC] reaches [TARGET VALUE], stock likely reaches [PRICE] ([+X%] upside from current).",
-            "bear_case_trigger": "If [METRIC] falls below [THRESHOLD], stock likely drops to [PRICE] ([-X%] downside from current).",
+            "quotes": [{"doc_id": "int", "quote": "string ≤25 words verbatim from excerpt", "why_it_matters": "string (1-2 sentences: WHY this quote matters for the investment thesis — not just 'supports thesis' but specific implication)"}],
+            "scenario_triggers": {
+                "bull": "If [SPECIFIC METRIC] reaches [TARGET VALUE], stock likely reaches $[PRICE] ([+X%] upside from current). Catalyst: [what drives it].",
+                "base": "Current trajectory with [METRIC] at [LEVEL] implies $[PRICE] ([+/-X%] from current).",
+                "bear": "If [SPECIFIC METRIC] falls below [THRESHOLD], stock likely drops to $[PRICE] ([-X%] downside from current). Trigger: [what causes it].",
+            },
+            "monitoring": {
+                "falsifier": "string (the single condition that would invalidate the entire thesis — e.g. 'If gross margin falls below 38% for two consecutive quarters, the premium pricing thesis is broken')",
+                "watch_triggers": [
+                    "string (specific metric + threshold that would change the view — e.g. 'Services revenue growth decelerating below 10% YoY')",
+                    "string",
+                    "string",
+                    "string",
+                ],
+            },
         },
         "requirements": [
             "reasoning field is REQUIRED — fill before assigning signal labels.",
             "data_point_count in each signal = integer count of supporting evidence lines/facts.",
             "confidence ≤ 0.50 when data_point_count < 2.",
-            "bull_case_trigger and bear_case_trigger MUST include metric, target value, and price impact.",
+            "scenario_triggers MUST include specific metric, target value, and price impact for all three scenarios.",
             "Quotes must appear verbatim in excerpts — zero tolerance for invented quotes.",
-            "At most 3 thesis bullets, 3 risk bullets, 3 quotes.",
+            "summary MUST be 4-6 sentences with specific data points. A one-line summary is UNACCEPTABLE.",
+            "bull_cases MUST have 3-4 entries, each with a title AND body citing specific numbers.",
+            "bear_cases MUST have 3-4 entries, each with a title AND body naming mechanism and magnitude.",
+            "why_now MUST name a specific catalyst with timing — not generic statements.",
+            "quotes MUST have exactly 3 entries with specific why_it_matters insights (not generic).",
+            "monitoring.falsifier MUST be a single specific, machine-checkable condition.",
+            "monitoring.watch_triggers MUST have 3-4 specific metric+threshold conditions.",
         ],
     }
 
@@ -2998,7 +3043,7 @@ def _llm_analyze_symbol_openai(*, system: str, user: dict) -> dict[str, Any]:
                 {"role": "system", "content": system},
                 {"role": "user", "content": json.dumps(user)},
             ],
-            max_completion_tokens=1400,
+            max_completion_tokens=3500,
             response_format={"type": "json_object"},
             timeout=ANALYST_TIMEOUT_SECONDS,
         )
@@ -3017,7 +3062,7 @@ def _llm_analyze_symbol_claude(*, system: str, user: dict) -> dict[str, Any]:
 
     analysis_tool = {
         "name": "submit_analysis",
-        "description": "Submit the completed stock analysis",
+        "description": "Submit the completed stock analysis with institutional-grade depth",
         "input_schema": {
             "type": "object",
             "properties": {
@@ -3031,9 +3076,32 @@ def _llm_analyze_symbol_claude(*, system: str, user: dict) -> dict[str, Any]:
                         "guidance_outlook": {"type": "string"},
                     },
                 },
-                "summary": {"type": "string", "description": "1-2 sentence plain-English investment view"},
-                "thesis_bullets": {"type": "array", "items": {"type": "string"}},
-                "risk_bullets": {"type": "array", "items": {"type": "string"}},
+                "summary": {"type": "string", "description": "4-6 sentence investment thesis paragraph with specific data points"},
+                "why_now": {"type": "string", "description": "1-2 sentence catalyst with timing and impact"},
+                "bull_cases": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "title": {"type": "string", "description": "3-6 word title"},
+                            "body": {"type": "string", "description": "2-3 sentences citing specific numbers"},
+                        },
+                        "required": ["title", "body"],
+                    },
+                    "description": "3-4 bull cases with title and body",
+                },
+                "bear_cases": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "title": {"type": "string", "description": "3-6 word title"},
+                            "body": {"type": "string", "description": "2-3 sentences naming mechanism and magnitude"},
+                        },
+                        "required": ["title", "body"],
+                    },
+                    "description": "3-4 bear cases with title and body",
+                },
                 "signals": {
                     "type": "object",
                     "description": "Per-signal assessments with label, confidence, data_point_count",
@@ -3042,20 +3110,45 @@ def _llm_analyze_symbol_claude(*, system: str, user: dict) -> dict[str, Any]:
                 "catalysts": {"type": "array", "items": {"type": "string"}},
                 "quotes": {
                     "type": "array",
-                    "items": {"type": "object"},
-                    "description": "Verbatim quotes from evidence with doc_id and why_it_matters",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "doc_id": {"type": "integer"},
+                            "quote": {"type": "string", "description": "≤25 words verbatim from excerpt"},
+                            "why_it_matters": {"type": "string", "description": "Specific insight on investment implication"},
+                        },
+                    },
+                    "description": "3 verbatim quotes from evidence with specific why_it_matters",
                 },
-                "bull_case_trigger": {"type": "string"},
-                "bear_case_trigger": {"type": "string"},
+                "scenario_triggers": {
+                    "type": "object",
+                    "properties": {
+                        "bull": {"type": "string"},
+                        "base": {"type": "string"},
+                        "bear": {"type": "string"},
+                    },
+                    "description": "Specific metric+threshold+price for each scenario",
+                },
+                "monitoring": {
+                    "type": "object",
+                    "properties": {
+                        "falsifier": {"type": "string", "description": "Single condition that invalidates the thesis"},
+                        "watch_triggers": {
+                            "type": "array",
+                            "items": {"type": "string"},
+                            "description": "3-4 specific metric+threshold conditions to watch",
+                        },
+                    },
+                },
             },
-            "required": ["reasoning", "summary", "signals"],
+            "required": ["reasoning", "summary", "signals", "bull_cases", "bear_cases", "why_now"],
         },
     }
 
     try:
         response = client.messages.create(
             model=ANALYST_MODEL,
-            max_tokens=1400,
+            max_tokens=3500,
             # Prompt caching: cache the large system prompt across all symbols in a batch run.
             # Cuts cached input token cost ~80% and latency from ~5s to ~1-2s for subsequent calls.
             system=[{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
@@ -3397,11 +3490,24 @@ def run_analyst_latest(
             price_signals = prepared["price_signals"]
             # Enrich price_snapshot with metrics the frontend needs but that are only
             # available after price_signals is computed and screen_row is in scope.
+            if price_snapshot is None and isinstance(price_signals, dict) and price_signals.get("available"):
+                # Build a minimal snapshot from price history when API was unavailable
+                price_snapshot = {"source": "db_history", "currency": currency}
             if price_snapshot is not None and isinstance(price_signals, dict):
-                price_snapshot["market_cap"] = _safe_float(row.get("market_cap"))
                 price_snapshot["52w_high"] = price_signals.get("high_52w")
                 price_snapshot["52w_low"] = price_signals.get("low_52w")
                 price_snapshot["beta"] = price_signals.get("beta")
+                # Market cap: prefer screener row, fall back to price × shares from company_facts
+                mkt_cap = _safe_float(row.get("market_cap"))
+                if mkt_cap is None:
+                    _px = _safe_float(price_snapshot.get("price"))
+                    _shares = None
+                    if isinstance(facts_out, dict):
+                        _facts = facts_out.get("facts") or {}
+                        _shares = _safe_float(_facts.get("shares_outstanding") or _facts.get("EntityCommonStockSharesOutstanding"))
+                    if _px and _shares and _shares > 0:
+                        mkt_cap = _px * _shares
+                price_snapshot["market_cap"] = mkt_cap
             price_sanity = prepared["price_sanity"]
             price_sanity_detail = prepared["price_sanity_detail"]
             sell_side_consensus = prepared["sell_side_consensus"]
@@ -3670,8 +3776,16 @@ def run_analyst_latest(
                 pp_flags = _validate_llm_triggers(llm_out)
             if pp_flags:
                 checklist["post_processing_flags"] = pp_flags
-            llm_bear_trigger = llm_out.get("bear_case_trigger") if isinstance(llm_out, dict) else None
-            llm_bull_trigger = llm_out.get("bull_case_trigger") if isinstance(llm_out, dict) else None
+            # Extract scenario triggers — support both new and legacy formats
+            _llm_scenario_triggers = llm_out.get("scenario_triggers") if isinstance(llm_out, dict) else None
+            if isinstance(_llm_scenario_triggers, dict):
+                llm_bear_trigger = _llm_scenario_triggers.get("bear")
+                llm_bull_trigger = _llm_scenario_triggers.get("bull")
+                llm_base_trigger = _llm_scenario_triggers.get("base")
+            else:
+                llm_bear_trigger = llm_out.get("bear_case_trigger") if isinstance(llm_out, dict) else None
+                llm_bull_trigger = llm_out.get("bull_case_trigger") if isinstance(llm_out, dict) else None
+                llm_base_trigger = None
 
             analysis = analyze_narrative_and_facts(
                 llm_out=llm_out,
@@ -3772,6 +3886,19 @@ def run_analyst_latest(
             explanation_short = str(decision["explanation_short"])
             checklist = decision["checklist"]
 
+            # Override why_now with LLM's version if substantive (LLM provides specific catalyst)
+            llm_why_now = analysis.get("why_now", "").strip()
+            if llm_why_now and len(llm_why_now) > 20:
+                why_now = llm_why_now
+
+            # Store structured bull/bear cases and monitoring in checklist
+            if analysis.get("bull_cases"):
+                checklist["bull_cases"] = _json_safe(analysis["bull_cases"])
+            if analysis.get("bear_cases"):
+                checklist["bear_cases"] = _json_safe(analysis["bear_cases"])
+            if analysis.get("monitoring"):
+                checklist["monitoring"] = _json_safe(analysis["monitoring"])
+
             # Prepend competitive growth and earnings quality context to why_now
             prefixes: list[str] = []
             if eq_signal.get("label") == "improving":
@@ -3795,6 +3922,8 @@ def run_analyst_latest(
                     scenarios["bear"]["trigger"] = llm_bear_trigger
                 if isinstance(scenarios.get("bull"), dict):
                     scenarios["bull"]["trigger"] = llm_bull_trigger
+                if isinstance(scenarios.get("base"), dict) and llm_base_trigger:
+                    scenarios["base"]["trigger"] = llm_base_trigger
                 checklist["scenarios"] = scenarios
 
             _write_research(

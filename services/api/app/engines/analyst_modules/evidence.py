@@ -43,12 +43,16 @@ def _build_structured_thesis(
     checklist: dict,
 ) -> str:
     """
-    Generate a readable 2-3 sentence thesis from quantitative signals when the LLM
+    Generate a readable multi-sentence thesis from quantitative signals when the LLM
     returns thin or no output. Always produces a real paragraph — never a one-liner.
     """
     parts: list[str] = []
 
-    # Sentence 1: Valuation
+    # Sentence 1: Opening view statement
+    view_label = {"POSITIVE": "Buy", "NEGATIVE": "Sell", "NEUTRAL": "Hold"}.get(view, view.title())
+    parts.append(f"{view_label} — {symbol}.")
+
+    # Sentence 2: Valuation context
     val = checklist.get("valuation") or {}
     pe = val.get("pe_fwd")
     ev = val.get("ev_ebitda")
@@ -63,55 +67,94 @@ def _build_structured_thesis(
         val_parts.append(f"{float(ev):.1f}x EV/EBITDA")
 
     if val_parts:
-        if view == "POSITIVE":
-            mos_str = (
-                f" — a discount the base-case model puts at {float(mos):.0f}% below intrinsic value"
-                if mos and float(mos) > 0
-                else ""
-            )
+        if view == "POSITIVE" and mos and float(mos) > 0:
             parts.append(
-                f"{symbol} trades at {' and '.join(val_parts)}{mos_str}."
+                f"Trades at {' and '.join(val_parts)}, roughly {float(mos):.0f}% below our estimated intrinsic value."
             )
         else:
-            parts.append(f"{symbol} trades at {' and '.join(val_parts)}.")
+            parts.append(f"Trades at {' and '.join(val_parts)}.")
     elif valuation_gap_label and valuation_gap_label not in ("unknown", ""):
-        parts.append(f"{symbol} valuation is {valuation_gap_label}.")
+        parts.append(f"Valuation appears {valuation_gap_label}.")
 
-    # Sentence 2: Fundamental signals from structured data
+    # Sentence 3: Fundamental signals from structured data
     rev = (merged_signals.get("revenue_trend") or {}).get("label", "unknown")
     prof = (merged_signals.get("profitability_fcf") or {}).get("label", "unknown")
     bs = (merged_signals.get("balance_sheet") or {}).get("label", "unknown")
+    guidance = (merged_signals.get("guidance_outlook") or {}).get("label", "unknown")
 
     fund_parts: list[str] = []
     if rev != "unknown":
-        fund_parts.append(f"revenue is {rev}")
+        fund_parts.append(f"revenue trend is {rev}")
     if prof != "unknown":
         fund_parts.append(f"cash generation is {prof}")
     if bs not in ("unknown", "ok", ""):
-        fund_parts.append(f"balance sheet is {bs}")
+        fund_parts.append(f"balance sheet looks {bs}")
+    if guidance not in ("unknown", "mixed", ""):
+        fund_parts.append(f"management guidance is {guidance}")
 
     if fund_parts:
         parts.append(f"Fundamentals: {'; '.join(fund_parts)}.")
+    elif len(parts) < 3:
+        parts.append("Fundamental data is limited — signals based on available filings and market data.")
 
-    # Sentence 3: Price target / upside
+    # Sentence 4: Price target / upside
     tlow = target.get("target_low")
     thigh = target.get("target_high") or target.get("target_base")
     if tlow and thigh and upside is not None:
         sign = "+" if float(upside) >= 0 else ""
         parts.append(
             f"Price target ${float(tlow):.0f}–${float(thigh):.0f} implies "
-            f"{sign}{float(upside):.1f}% to base case (conviction {conviction})."
+            f"{sign}{float(upside):.1f}% to base case."
         )
     elif upside is not None:
         sign = "+" if float(upside) >= 0 else ""
-        parts.append(
-            f"Base-case upside: {sign}{float(upside):.1f}% (conviction {conviction})."
-        )
+        parts.append(f"Base-case upside: {sign}{float(upside):.1f}%.")
 
-    if parts:
-        return " ".join(parts)
+    # Sentence 5: Conviction context
+    if conviction >= 70:
+        parts.append(f"Conviction is high ({conviction}) — multiple data points converge.")
+    elif conviction >= 45:
+        parts.append(f"Conviction is moderate ({conviction}) — some signals are mixed or data is thin.")
+    else:
+        parts.append(f"Conviction is low ({conviction}) — limited data available, treat as preliminary.")
 
-    return f"{view.title()} on {symbol} — valuation: {valuation_gap_label or 'assessed'}. Conviction: {conviction}."
+    return " ".join(parts)
+
+
+def _build_fallback_risks(
+    symbol: str,
+    merged_signals: dict,
+    checklist: dict,
+) -> str:
+    """
+    Generate user-facing risk text when the LLM returns no risk_bullets.
+    Uses available signal data to produce sector-appropriate generic risks.
+    """
+    risks: list[str] = []
+
+    bs = (merged_signals.get("balance_sheet") or {}).get("label", "unknown")
+    if bs in ("risky", "deteriorating"):
+        risks.append("Balance sheet shows elevated leverage or deteriorating quality")
+
+    rev = (merged_signals.get("revenue_trend") or {}).get("label", "unknown")
+    if rev in ("deteriorating",):
+        risks.append("Revenue trajectory is declining, which may pressure margins")
+
+    prof = (merged_signals.get("profitability_fcf") or {}).get("label", "unknown")
+    if prof in ("deteriorating",):
+        risks.append("Cash generation is weakening")
+
+    # Forensic flags
+    forensic = checklist.get("forensic_signals") or {}
+    if forensic.get("beneish_flag") in ("flag", True, "true"):
+        risks.append("Forensic screens flag potential earnings-quality concerns (Beneish M-score)")
+
+    # If no specific risks identified, produce a generic but honest statement
+    if not risks:
+        risks.append("Limited filing data available — risk analysis will improve with additional SEC filings")
+        risks.append("Standard equity risks apply: market volatility, sector rotation, macro uncertainty")
+
+    return "\n".join(f"- {r}" for r in risks[:3])
 
 
 def _fallback_quotes_from_evidence(
@@ -161,7 +204,6 @@ def analyze_narrative_and_facts(
     if not isinstance(llm_out, dict) or llm_out.get("_disabled") or llm_out.get("_error"):
         base = screener_score or 0.0
         score, conviction, view, explanation_short = heuristic_fallback(base, len(evidence))
-        risks = ""
         fallback_quotes = _fallback_quotes_from_evidence(evidence, max_quotes=2)
         checklist.update(
             {
@@ -186,13 +228,14 @@ def analyze_narrative_and_facts(
         thesis = _build_structured_thesis(
             symbol, view, conviction, merged_signals, valuation_gap_label, checklist
         )
+        risks = _build_fallback_risks(symbol, merged_signals, checklist)
         sources_used = sources_used_base
     else:
         llm_signals = llm_out.get("signals") or {}
         red_flags = llm_out.get("red_flags") or []
         quotes = filter_quotes(llm_out.get("quotes") or [])
         if not quotes:
-            quotes = filter_quotes(_fallback_quotes_from_evidence(evidence, max_quotes=2))
+            quotes = filter_quotes(_fallback_quotes_from_evidence(evidence, max_quotes=3))
 
         facts_signals = (facts_out.get("signals") or {}) if isinstance(facts_out, dict) else {}
         merged_signals = merge_signals(llm_signals, facts_signals)
@@ -201,20 +244,47 @@ def analyze_narrative_and_facts(
         conviction = int(round(conviction_f))
 
         summary = (llm_out.get("summary") or "").strip()
+        why_now = (llm_out.get("why_now") or "").strip()
+
+        # New structured bull/bear cases from LLM
+        bull_cases = llm_out.get("bull_cases") or []
+        bear_cases = llm_out.get("bear_cases") or []
+
+        # Scenario triggers from LLM
+        scenario_triggers = llm_out.get("scenario_triggers") or {}
+
+        # Monitoring from LLM
+        monitoring = llm_out.get("monitoring") or {}
+
+        # Legacy fallback: if LLM returned old-format thesis_bullets/risk_bullets, use them
         thesis_bullets = llm_out.get("thesis_bullets") or []
         risk_bullets = llm_out.get("risk_bullets") or []
 
+        # Build thesis text: prefer summary paragraph, fall back to bullets
         thesis_lines = []
         if summary:
             thesis_lines.append(summary)
-        if isinstance(thesis_bullets, list):
-            for b in thesis_bullets[:3]:
+        # If we got structured bull_cases but no thesis_bullets, don't add bullets
+        if isinstance(thesis_bullets, list) and not bull_cases:
+            for b in thesis_bullets[:4]:
                 if isinstance(b, str) and b.strip():
                     thesis_lines.append(f"- {b.strip()}")
 
+        # Build risks text from bear_cases or legacy risk_bullets
         risks_lines = []
-        if isinstance(risk_bullets, list):
-            for b in risk_bullets[:3]:
+        if bear_cases and isinstance(bear_cases, list):
+            for bc in bear_cases[:4]:
+                if isinstance(bc, dict):
+                    title = (bc.get("title") or "").strip()
+                    body = (bc.get("body") or "").strip()
+                    if title and body:
+                        risks_lines.append(f"- **{title}**: {body}")
+                    elif body:
+                        risks_lines.append(f"- {body}")
+                elif isinstance(bc, str) and bc.strip():
+                    risks_lines.append(f"- {bc.strip()}")
+        elif isinstance(risk_bullets, list):
+            for b in risk_bullets[:4]:
                 if isinstance(b, str) and b.strip():
                     risks_lines.append(f"- {b.strip()}")
         if isinstance(red_flags, list) and red_flags:
@@ -244,6 +314,8 @@ def analyze_narrative_and_facts(
         else:
             thesis = raw_thesis
         risks = "\n".join(risks_lines).strip()
+        if not risks:
+            risks = _build_fallback_risks(symbol, merged_signals, checklist)
 
         checklist.update(
             {
@@ -256,6 +328,11 @@ def analyze_narrative_and_facts(
                 "red_flags": json_safe(red_flags),
                 "catalysts": json_safe(llm_out.get("catalysts") or []),
                 "quotes": json_safe(quotes),
+                "bull_cases": json_safe(bull_cases),
+                "bear_cases": json_safe(bear_cases),
+                "why_now": why_now,
+                "scenario_triggers": json_safe(scenario_triggers),
+                "monitoring": json_safe(monitoring),
             }
         )
 
@@ -275,6 +352,14 @@ def analyze_narrative_and_facts(
         "sources_used": sources_used,
         "explanation_short": explanation_short,
     }
+
+    # Attach structured fields from LLM (only present on LLM path)
+    if isinstance(llm_out, dict) and not llm_out.get("_disabled") and not llm_out.get("_error"):
+        result["why_now"] = (llm_out.get("why_now") or "").strip()
+        result["bull_cases"] = llm_out.get("bull_cases") or []
+        result["bear_cases"] = llm_out.get("bear_cases") or []
+        result["scenario_triggers"] = llm_out.get("scenario_triggers") or {}
+        result["monitoring"] = llm_out.get("monitoring") or {}
 
     # Phase 7A: Debate agent — 3-role LLM pipeline for active_coverage symbols
     if ANALYST_USE_DEBATE and symbol:

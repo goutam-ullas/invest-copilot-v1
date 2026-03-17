@@ -1,0 +1,517 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { analystResearch, stockForensic, stockCatalysts } from "@/lib/client";
+import type { ForensicSignalsResponse, CatalystItem } from "@/lib/types";
+
+// ── Helpers ──────────────────────────────────────────────────────────────────
+
+function viewBadge(view: string) {
+  const v = (view || "").toUpperCase();
+  const colorMap: Record<string, string> = {
+    POSITIVE: "var(--tone-good)", BUY: "var(--tone-good)",
+    NEGATIVE: "var(--tone-bad)", SELL: "var(--tone-bad)",
+  };
+  const color = colorMap[v] || "var(--accent)";
+  const label = v === "POSITIVE" ? "BUY" : v === "NEGATIVE" ? "SELL" : v || "HOLD";
+  return (
+    <span style={{ display: "inline-flex", padding: "5px 16px", borderRadius: 20, background: `${color}20`, border: `1px solid ${color}50`, color, fontSize: "0.88rem", fontWeight: 700, letterSpacing: "0.04em" }}>
+      {label}
+    </span>
+  );
+}
+
+function convictionBar(pct: number) {
+  const color = pct >= 70 ? "var(--tone-good)" : pct >= 50 ? "var(--tone-warn)" : "var(--tone-bad)";
+  const label = pct >= 75 ? "Very High" : pct >= 60 ? "High" : pct >= 40 ? "Moderate" : "Low";
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 6 }}>
+      <div style={{ flex: 1, background: "rgba(255,255,255,0.08)", borderRadius: 6, height: 8, overflow: "hidden" }}>
+        <div style={{ width: `${pct}%`, background: color, height: "100%", borderRadius: 6 }} />
+      </div>
+      <div style={{ fontSize: "1.1rem", fontWeight: 700, color, minWidth: 36, textAlign: "right" }}>{pct}</div>
+      <div style={{ fontSize: "0.72rem", color, fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase" as const, minWidth: 64 }}>{label}</div>
+    </div>
+  );
+}
+
+function fmtMktCap(v: number | null | undefined): string {
+  if (!v || v <= 0) return "\u2014";
+  if (v >= 1e12) return `$${(v / 1e12).toFixed(2)}T`;
+  if (v >= 1e9) return `$${(v / 1e9).toFixed(1)}B`;
+  if (v >= 1e6) return `$${(v / 1e6).toFixed(0)}M`;
+  return `$${v.toFixed(0)}`;
+}
+
+function signalLabel(v: any): { text: string; positive: boolean | null } {
+  if (v == null) return { text: "\u2014", positive: null };
+  if (typeof v === "string") {
+    if (v === "unknown") return { text: "Insufficient data", positive: null };
+    return { text: v, positive: v.includes("strong") || v.includes("improving") ? true : v.includes("deteriorating") || v.includes("risky") ? false : null };
+  }
+  if (typeof v === "object") {
+    const label = String(v.label || "unknown");
+    if (label === "unknown") return { text: "Insufficient data", positive: null };
+    return { text: label, positive: label.includes("strong") || label.includes("improving") ? true : label.includes("deteriorating") || label.includes("risky") ? false : null };
+  }
+  return { text: String(v), positive: null };
+}
+
+function scoreColor(score: number | null | undefined): string {
+  if (score == null) return "var(--muted)";
+  if (score >= 70) return "var(--tone-good)";
+  if (score >= 50) return "var(--tone-warn)";
+  return "var(--tone-bad)";
+}
+
+// ── Sub-components ───────────────────────────────────────────────────────────
+
+function Section({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <div style={{ background: "var(--card)", border: "1px solid var(--border)", borderRadius: 14, padding: "22px 24px", marginBottom: 14 }}>
+      {title && <div style={{ fontSize: "0.7rem", letterSpacing: "0.12em", textTransform: "uppercase" as const, color: "var(--muted)", fontWeight: 600, marginBottom: 14 }}>{title}</div>}
+      {children}
+    </div>
+  );
+}
+
+function MetricCell({ label, value }: { label: string; value: string }) {
+  return (
+    <div style={{ background: "rgba(255,255,255,0.04)", borderRadius: 10, padding: "12px 14px", textAlign: "center" as const }}>
+      <div style={{ fontSize: "0.7rem", color: "var(--muted)", marginBottom: 4 }}>{label}</div>
+      <div style={{ fontSize: "1rem", fontWeight: 600, color: "var(--text)" }}>{value}</div>
+    </div>
+  );
+}
+
+function SignalRow({ label, signal }: { label: string; signal: { text: string; positive: boolean | null } }) {
+  const color = signal.positive === true ? "var(--tone-good)" : signal.positive === false ? "var(--tone-bad)" : "var(--muted)";
+  const dot = signal.positive === true ? "\u25cf" : signal.positive === false ? "\u25cf" : "\u25cb";
+  return (
+    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "10px 0", borderBottom: "1px solid var(--border)" }}>
+      <div style={{ fontSize: "0.84rem", color: "var(--text)", fontWeight: 500 }}>{label}</div>
+      <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
+        <span style={{ fontSize: "0.84rem", fontWeight: 600, color }}>{signal.text}</span>
+        <span style={{ fontSize: "0.65rem", color }}>{dot}</span>
+      </div>
+    </div>
+  );
+}
+
+function ScoreCell({ label, value }: { label: string; value: number | string | null | undefined }) {
+  const num = typeof value === "number" ? value : (typeof value === "string" ? parseFloat(value) : null);
+  const display = num != null && !isNaN(num) ? Math.round(num).toString() : "\u2014";
+  return (
+    <div style={{ textAlign: "center" as const, padding: "10px 8px" }}>
+      <div style={{ fontSize: "1.5rem", fontWeight: 700, color: scoreColor(num), letterSpacing: "-0.02em" }}>{display}</div>
+      <div style={{ fontSize: "0.68rem", color: "var(--muted)", marginTop: 4, letterSpacing: "0.04em" }}>{label}</div>
+    </div>
+  );
+}
+
+// ── Types for API response ──────────────────────────────────────────────────
+
+interface BullBearCase {
+  title: string;
+  body: string;
+}
+
+interface ResearchResponse {
+  research: any;
+  narrative: {
+    summary: string;
+    thesis: string;
+    risks: string;
+    quotes: any[];
+    catalysts: string[];
+    red_flags: string[];
+    bull_cases: BullBearCase[];
+    bear_cases: BullBearCase[];
+  };
+  signals: any;
+  facts: any;
+  price_snapshot: any;
+  target_range: any;
+  upside_pct: number | null;
+  why_now: string;
+  scenarios: any;
+  monitoring: any;
+  scorecard: any;
+  forensic: any;
+  valuation: any;
+}
+
+// ── Main Component ───────────────────────────────────────────────────────────
+
+export function StockResearchCard({ symbol }: { symbol: string }) {
+  const [data, setData] = useState<ResearchResponse | null>(null);
+  const [forensic, setForensic] = useState<ForensicSignalsResponse | null>(null);
+  const [catalysts, setCatalysts] = useState<CatalystItem[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    setLoading(true);
+    Promise.allSettled([
+      analystResearch(symbol),
+      stockForensic(symbol),
+      stockCatalysts(symbol),
+    ]).then(([r, f, c]) => {
+      setData(r.status === "fulfilled" ? r.value as any : null);
+      setForensic(f.status === "fulfilled" ? f.value : null);
+      setCatalysts(c.status === "fulfilled" ? (Array.isArray(c.value) ? c.value : []) : []);
+      setLoading(false);
+    });
+  }, [symbol]);
+
+  if (loading) {
+    return (
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "center", padding: 60, color: "var(--muted)" }}>
+        <div style={{ textAlign: "center" }}>
+          <div style={{ fontSize: "0.95rem", marginBottom: 8 }}>Analyzing {symbol}...</div>
+          <div style={{ width: 200, height: 4, background: "rgba(255,255,255,0.08)", borderRadius: 2, overflow: "hidden" }}>
+            <div style={{ width: "60%", height: "100%", background: "var(--accent)", borderRadius: 2, animation: "pulse 1.5s infinite" }} />
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (!data?.research) {
+    return (
+      <div style={{ padding: 40, textAlign: "center", color: "var(--muted)" }}>
+        <div style={{ fontSize: "1.1rem", fontWeight: 600, marginBottom: 8 }}>No research available</div>
+        <div style={{ fontSize: "0.88rem" }}>Analysis for {symbol} hasn't been generated yet. Ask Alex to analyze it.</div>
+      </div>
+    );
+  }
+
+  const research = data.research;
+  const narrative = data.narrative || {} as any;
+  const ck = research.checklist_json || {};
+  const price = data.price_snapshot?.price || research.price_snapshot?.price;
+  const target = data.target_range || research.target_range;
+  const upside = data.upside_pct ?? research.upside_pct;
+  const conviction = research.conviction || 50;
+  const signals = data.signals || ck.signals_merged || {};
+  const scorecard = data.scorecard || {};
+
+  // Valuation metrics — prefer top-level, fallback to checklist
+  const val = data.valuation || ck.valuation || {};
+  const metrics = [
+    { label: "Fwd P/E", value: val.pe_fwd ? `${Number(val.pe_fwd).toFixed(1)}x` : "\u2014" },
+    { label: "EV/EBITDA", value: val.ev_ebitda ? `${Number(val.ev_ebitda).toFixed(1)}x` : "\u2014" },
+    { label: "FCF Yield", value: val.fcf_yield && Number(val.fcf_yield) !== 0 ? `${Number(val.fcf_yield).toFixed(1)}%` : "\u2014" },
+    { label: "Mkt Cap", value: fmtMktCap(ck.market_cap) },
+    { label: "Beta", value: ck.beta ? Number(ck.beta).toFixed(2) : "\u2014" },
+    { label: "52w High", value: ck["52w_high"] ? `$${Number(ck["52w_high"]).toFixed(2)}` : "\u2014" },
+    { label: "52w Low", value: ck["52w_low"] ? `$${Number(ck["52w_low"]).toFixed(2)}` : "\u2014" },
+    { label: "Div Yield", value: val.div_yield ? `${Number(val.div_yield).toFixed(1)}%` : "\u2014" },
+  ];
+
+  // Signal rows
+  const signalRows = [
+    { label: "Revenue trend", signal: signalLabel(signals.revenue_trend) },
+    { label: "Profitability / FCF", signal: signalLabel(signals.profitability_fcf) },
+    { label: "Balance sheet", signal: signalLabel(signals.balance_sheet) },
+    { label: "Guidance outlook", signal: signalLabel(signals.guidance_outlook) },
+    { label: "Momentum", signal: signalLabel(signals.momentum || signals.price_momentum_signal) },
+  ];
+
+  // Quotes from narrative or checklist
+  const quotes = narrative.quotes || ck.quotes || [];
+
+  // Thesis text + risks
+  const thesisText = narrative.thesis || research.thesis || "";
+  const risksText = narrative.risks || research.risks || "";
+  const whyNow = data.why_now || research.why_now || "";
+
+  // Bull/bear cases — prefer narrative (from API), fallback to checklist
+  const bullCases: BullBearCase[] = (narrative.bull_cases || ck.bull_cases || []).filter((c: any) => c?.title || c?.body);
+  const bearCases: BullBearCase[] = (narrative.bear_cases || ck.bear_cases || []).filter((c: any) => c?.title || c?.body);
+
+  // Scenarios
+  const scenarios = data.scenarios || ck.scenarios;
+
+  // Monitoring
+  const monitoring = data.monitoring || ck.monitoring;
+
+  // Forensic — prefer inline from API, fallback to separate fetch
+  const forensicData = data.forensic || (forensic ? { beneish_m: forensic.beneish_m, beneish_flag: forensic.beneish_flag, piotroski_f: forensic.piotroski_f, accruals_ratio: forensic.accruals_ratio } : null);
+
+  return (
+    <div>
+      {/* Header */}
+      <Section title="">
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 20, alignItems: "flex-start", justifyContent: "space-between" }}>
+          <div>
+            <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 6 }}>
+              <div style={{ fontSize: "1.5rem", fontWeight: 700, letterSpacing: "-0.02em" }}>{research.name || symbol}</div>
+              <div style={{ fontSize: "0.85rem", color: "var(--muted)", fontWeight: 500 }}>{symbol}</div>
+            </div>
+            {price && (
+              <div style={{ fontSize: "2rem", fontWeight: 700, letterSpacing: "-0.03em", marginBottom: 8 }}>
+                ${Number(price).toFixed(2)}
+              </div>
+            )}
+            {viewBadge(research.view || "NEUTRAL")}
+          </div>
+          <div style={{ minWidth: 200 }}>
+            <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginBottom: 6, letterSpacing: "0.08em", textTransform: "uppercase" as const, fontWeight: 600 }}>Conviction</div>
+            {convictionBar(conviction)}
+            {target && (target.target_low || target.target_base) && (
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8, marginTop: 16 }}>
+                {[
+                  { label: "Bear", val: target.target_low, color: "var(--tone-bad)" },
+                  { label: "Base", val: target.target_base, color: "var(--accent)" },
+                  { label: "Bull", val: target.target_high, color: "var(--tone-good)" },
+                ].map((t) => (
+                  <div key={t.label} style={{ textAlign: "center" as const }}>
+                    <div style={{ fontSize: "0.7rem", color: "var(--muted)", marginBottom: 2 }}>{t.label}</div>
+                    <div style={{ fontSize: "0.95rem", fontWeight: 700, color: t.color }}>
+                      {t.val ? `$${Number(t.val).toFixed(0)}` : "\u2014"}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+            {upside != null && (
+              <div style={{ fontSize: "0.78rem", color: "var(--muted)", textAlign: "center" as const, marginTop: 8 }}>
+                Upside: <span style={{ color: Number(upside) >= 0 ? "var(--tone-good)" : "var(--tone-bad)", fontWeight: 600 }}>
+                  {Number(upside) >= 0 ? "+" : ""}{Number(upside).toFixed(1)}%
+                </span>
+              </div>
+            )}
+          </div>
+        </div>
+      </Section>
+
+      {/* Thesis */}
+      {thesisText && (
+        <Section title="Investment thesis">
+          {thesisText.split("\n").map((line: string, i: number) => (
+            <p key={i} style={{ fontSize: "0.91rem", lineHeight: 1.7, color: "var(--text)", margin: "0 0 10px" }}>
+              {line}
+            </p>
+          ))}
+          {whyNow && (
+            <div style={{ padding: "12px 16px", background: "var(--accent-subtle)", borderRadius: 10, border: "1px solid rgba(91,143,185,0.18)", marginTop: 12 }}>
+              <div style={{ fontSize: "0.7rem", color: "var(--accent)", fontWeight: 700, letterSpacing: "0.1em", textTransform: "uppercase" as const, marginBottom: 5 }}>Why now</div>
+              <div style={{ fontSize: "0.87rem", color: "var(--text)", lineHeight: 1.6 }}>{whyNow}</div>
+            </div>
+          )}
+        </Section>
+      )}
+
+      {/* Scenarios */}
+      {scenarios && (scenarios.bear || scenarios.base || scenarios.bull) && (
+        <Section title="Scenarios">
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 12 }}>
+            {[
+              { key: "bear", label: "Bear", color: "var(--tone-bad)", scenario: scenarios.bear },
+              { key: "base", label: "Base", color: "var(--accent)", scenario: scenarios.base },
+              { key: "bull", label: "Bull", color: "var(--tone-good)", scenario: scenarios.bull },
+            ].map(({ key, label, color, scenario }) => scenario && (
+              <div key={key} style={{ background: `${color}08`, border: `1px solid ${color}25`, borderRadius: 10, padding: "14px 12px" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+                  <div style={{ fontSize: "0.72rem", color, fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase" as const }}>{label}</div>
+                  {scenario.weight != null && (
+                    <div style={{ fontSize: "0.78rem", color, fontWeight: 600 }}>{Math.round(scenario.weight * 100)}%</div>
+                  )}
+                </div>
+                {scenario.price != null && (
+                  <div style={{ fontSize: "1.1rem", fontWeight: 700, color, marginBottom: 6 }}>${Number(scenario.price).toFixed(0)}</div>
+                )}
+                {scenario.trigger && (
+                  <div style={{ fontSize: "0.78rem", color: "var(--muted)", lineHeight: 1.5 }}>{scenario.trigger}</div>
+                )}
+              </div>
+            ))}
+          </div>
+        </Section>
+      )}
+
+      {/* Bull & Bear Cases */}
+      {(bullCases.length > 0 || bearCases.length > 0) && (
+        <Section title="Bull & bear cases">
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 20 }}>
+            {bullCases.length > 0 && (
+              <div>
+                <div style={{ fontSize: "0.72rem", color: "var(--tone-good)", fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase" as const, marginBottom: 12 }}>Bull cases</div>
+                {bullCases.map((c, i) => (
+                  <div key={i} style={{ marginBottom: 14 }}>
+                    <div style={{ display: "flex", gap: 6, alignItems: "flex-start" }}>
+                      <span style={{ color: "var(--tone-good)", fontSize: "0.7rem", marginTop: 3, flexShrink: 0 }}>{"\u25b2"}</span>
+                      <div>
+                        <div style={{ fontSize: "0.84rem", fontWeight: 600, color: "var(--text)", marginBottom: 3 }}>{c.title}</div>
+                        <div style={{ fontSize: "0.82rem", color: "var(--muted)", lineHeight: 1.55 }}>{c.body}</div>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+            {bearCases.length > 0 && (
+              <div>
+                <div style={{ fontSize: "0.72rem", color: "var(--tone-bad)", fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase" as const, marginBottom: 12 }}>Bear cases</div>
+                {bearCases.map((c, i) => (
+                  <div key={i} style={{ marginBottom: 14 }}>
+                    <div style={{ display: "flex", gap: 6, alignItems: "flex-start" }}>
+                      <span style={{ color: "var(--tone-bad)", fontSize: "0.7rem", marginTop: 3, flexShrink: 0 }}>{"\u25bc"}</span>
+                      <div>
+                        <div style={{ fontSize: "0.84rem", fontWeight: 600, color: "var(--text)", marginBottom: 3 }}>{c.title}</div>
+                        <div style={{ fontSize: "0.82rem", color: "var(--muted)", lineHeight: 1.55 }}>{c.body}</div>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </Section>
+      )}
+
+      {/* Risks (legacy format or when bear_cases unavailable) */}
+      {risksText && bearCases.length === 0 && (
+        <Section title="Risk factors">
+          {risksText.split("\n").map((line: string, i: number) => (
+            <p key={i} style={{ fontSize: "0.88rem", lineHeight: 1.65, color: "var(--muted)", margin: "0 0 8px" }}>
+              {line}
+            </p>
+          ))}
+        </Section>
+      )}
+
+      {/* Scorecard */}
+      {Object.keys(scorecard).length > 0 && (
+        <Section title="Scorecard">
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(80px, 1fr))", gap: 8 }}>
+            {scorecard.composite_score != null && <ScoreCell label="Composite" value={scorecard.composite_score} />}
+            {scorecard.quality_score != null && <ScoreCell label="Quality" value={scorecard.quality_score} />}
+            {scorecard.valuation_score != null && <ScoreCell label="Valuation" value={scorecard.valuation_score} />}
+            {scorecard.risk_score != null && <ScoreCell label="Risk" value={scorecard.risk_score} />}
+            {scorecard.data_quality_score != null && <ScoreCell label="Evidence" value={scorecard.data_quality_score} />}
+            {scorecard.momentum_3m != null && (
+              <div style={{ textAlign: "center" as const, padding: "10px 8px" }}>
+                <div style={{ fontSize: "1.5rem", fontWeight: 700, color: Number(scorecard.momentum_3m) >= 0 ? "var(--tone-good)" : "var(--tone-bad)", letterSpacing: "-0.02em" }}>
+                  {Number(scorecard.momentum_3m) >= 0 ? "+" : ""}{Number(scorecard.momentum_3m).toFixed(1)}%
+                </div>
+                <div style={{ fontSize: "0.68rem", color: "var(--muted)", marginTop: 4, letterSpacing: "0.04em" }}>Momentum</div>
+              </div>
+            )}
+          </div>
+        </Section>
+      )}
+
+      {/* Key Metrics */}
+      <Section title="Key metrics">
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 12 }}>
+          {metrics.map((m) => <MetricCell key={m.label} {...m} />)}
+        </div>
+      </Section>
+
+      {/* Financial Signals */}
+      <Section title="Financial signals">
+        {signalRows.map((s) => <SignalRow key={s.label} {...s} />)}
+      </Section>
+
+      {/* Evidence Quotes */}
+      {quotes.length > 0 && (
+        <Section title="Supporting evidence">
+          {quotes.slice(0, 3).map((q: any, i: number) => (
+            <div key={i} style={{ padding: "14px 0", borderBottom: i < Math.min(quotes.length, 3) - 1 ? "1px solid var(--border)" : "none" }}>
+              {q.quote && (
+                <blockquote style={{ margin: "0 0 10px", padding: "0 0 0 14px", borderLeft: "3px solid rgba(91,143,185,0.4)", fontSize: "0.85rem", color: "var(--text)", lineHeight: 1.65, fontStyle: "italic" }}>
+                  {q.quote}
+                </blockquote>
+              )}
+              {q.why_it_matters && (
+                <div style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
+                  <span style={{ color: "var(--accent)", fontSize: "0.72rem", fontWeight: 700, marginTop: 1, flexShrink: 0 }}>INSIGHT</span>
+                  <span style={{ fontSize: "0.82rem", color: "var(--muted)", lineHeight: 1.55 }}>{q.why_it_matters}</span>
+                </div>
+              )}
+            </div>
+          ))}
+        </Section>
+      )}
+
+      {/* Forensic Health */}
+      {forensicData && (forensicData.beneish_m != null || forensicData.piotroski_f != null) && (
+        <Section title="Forensic health check">
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
+            <div style={{ padding: "14px 16px", background: forensicData.beneish_flag ? "rgba(248,113,113,0.06)" : "rgba(74,222,128,0.06)", border: `1px solid ${forensicData.beneish_flag ? "rgba(248,113,113,0.2)" : "rgba(74,222,128,0.2)"}`, borderRadius: 10 }}>
+              <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginBottom: 2 }}>Beneish M-Score</div>
+              <div style={{ fontSize: "0.75rem", color: "var(--muted)", marginBottom: 10 }}>Earnings manipulation detector</div>
+              <div style={{ display: "flex", alignItems: "baseline", gap: 10 }}>
+                <div style={{ fontSize: "2rem", fontWeight: 700, color: forensicData.beneish_flag ? "var(--tone-bad)" : "var(--tone-good)" }}>
+                  {forensicData.beneish_m?.toFixed(2) ?? "\u2014"}
+                </div>
+                <div style={{ fontSize: "0.9rem", fontWeight: 600, color: forensicData.beneish_flag ? "var(--tone-bad)" : "var(--tone-good)" }}>
+                  {forensicData.beneish_flag ? "Flag" : "Clean"}
+                </div>
+              </div>
+            </div>
+            <div style={{ padding: "14px 16px", background: "rgba(74,222,128,0.06)", border: "1px solid rgba(74,222,128,0.2)", borderRadius: 10 }}>
+              <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginBottom: 2 }}>Piotroski F-Score</div>
+              <div style={{ fontSize: "0.75rem", color: "var(--muted)", marginBottom: 10 }}>Financial strength (0-9)</div>
+              <div style={{ display: "flex", alignItems: "baseline", gap: 10 }}>
+                <div style={{ fontSize: "2rem", fontWeight: 700, color: (forensicData.piotroski_f ?? 0) >= 7 ? "var(--tone-good)" : (forensicData.piotroski_f ?? 0) >= 4 ? "var(--tone-warn)" : "var(--tone-bad)" }}>
+                  {forensicData.piotroski_f ?? "\u2014"}/9
+                </div>
+                <div style={{ fontSize: "0.9rem", fontWeight: 600, color: (forensicData.piotroski_f ?? 0) >= 7 ? "var(--tone-good)" : "var(--tone-warn)" }}>
+                  {(forensicData.piotroski_f ?? 0) >= 7 ? "Strong" : (forensicData.piotroski_f ?? 0) >= 4 ? "Moderate" : "Weak"}
+                </div>
+              </div>
+            </div>
+          </div>
+        </Section>
+      )}
+
+      {/* Catalysts */}
+      {catalysts.length > 0 && (
+        <Section title="Upcoming catalysts">
+          {catalysts.slice(0, 5).map((c, i) => (
+            <div key={i} style={{ padding: "10px 0", borderBottom: i < Math.min(catalysts.length, 5) - 1 ? "1px solid var(--border)" : "none" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <span style={{ fontSize: "0.84rem", color: "var(--text)", fontWeight: 500 }}>{c.description || c.event_type}</span>
+                {c.expected_date && <span style={{ fontSize: "0.78rem", color: "var(--muted)" }}>{c.expected_date}</span>}
+              </div>
+              {c.relevance_reason && (
+                <div style={{ fontSize: "0.78rem", color: "var(--muted)", marginTop: 4 }}>{c.relevance_reason}</div>
+              )}
+            </div>
+          ))}
+        </Section>
+      )}
+
+      {/* Thesis Monitoring */}
+      {monitoring && (monitoring.falsifier || (monitoring.watch_triggers && monitoring.watch_triggers.length > 0)) && (
+        <Section title="Thesis monitoring">
+          {monitoring.falsifier && (
+            <div style={{ padding: "12px 16px", background: "rgba(248,113,113,0.06)", border: "1px solid rgba(248,113,113,0.15)", borderRadius: 10, marginBottom: 12 }}>
+              <div style={{ fontSize: "0.7rem", color: "var(--tone-bad)", fontWeight: 700, letterSpacing: "0.1em", textTransform: "uppercase" as const, marginBottom: 5 }}>Thesis falsifier</div>
+              <div style={{ fontSize: "0.85rem", color: "var(--text)", lineHeight: 1.6 }}>{monitoring.falsifier}</div>
+            </div>
+          )}
+          {monitoring.watch_triggers && monitoring.watch_triggers.length > 0 && (
+            <div>
+              <div style={{ fontSize: "0.7rem", color: "var(--muted)", fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase" as const, marginBottom: 8 }}>Watch triggers</div>
+              {monitoring.watch_triggers.map((t: string, i: number) => (
+                <div key={i} style={{ display: "flex", gap: 8, alignItems: "flex-start", marginBottom: 6 }}>
+                  <span style={{ color: "var(--tone-warn)", fontSize: "0.7rem", marginTop: 3, flexShrink: 0 }}>{"\u25c9"}</span>
+                  <span style={{ fontSize: "0.82rem", color: "var(--muted)", lineHeight: 1.55 }}>{t}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </Section>
+      )}
+
+      {/* Disclosure */}
+      <div style={{ fontSize: "0.72rem", color: "rgba(107,114,128,0.5)", padding: "16px 0", lineHeight: 1.5 }}>
+        AI-generated research for informational purposes only. Not financial advice.
+        Past results do not guarantee future returns. All investments involve risk.
+      </div>
+    </div>
+  );
+}

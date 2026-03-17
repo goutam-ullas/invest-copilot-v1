@@ -1169,6 +1169,36 @@ def _shape_research_dual_channel(row: dict[str, Any]) -> dict[str, Any]:
 
     signals_best = signals_merged or signals_facts or signals_llm
 
+    # Structured bull/bear cases from LLM
+    bull_cases = _as_list(checklist.get("bull_cases"))
+    bear_cases = _as_list(checklist.get("bear_cases"))
+
+    # Scenario triggers (bear/base/bull with metric+threshold+price)
+    scenarios = checklist.get("scenarios") if isinstance(checklist.get("scenarios"), dict) else None
+
+    # Monitoring: falsifier + watch_triggers
+    monitoring = checklist.get("monitoring") if isinstance(checklist.get("monitoring"), dict) else None
+
+    # Scorecard components (quality, valuation, risk, evidence, momentum)
+    scorecard = {}
+    for key in ("composite_score", "quality_score", "valuation_score", "risk_score",
+                "data_quality_score", "evidence_grade"):
+        if checklist.get(key) is not None:
+            scorecard[key] = checklist[key]
+    # Add momentum from price signals if available
+    if isinstance(checklist.get("price_signals"), dict):
+        ps = checklist["price_signals"]
+        if ps.get("momentum_3m") is not None:
+            scorecard["momentum_3m"] = ps["momentum_3m"]
+        if ps.get("rsi_14d") is not None:
+            scorecard["rsi_14d"] = ps["rsi_14d"]
+
+    # Forensic signals from checklist
+    forensic = checklist.get("forensic_signals") if isinstance(checklist.get("forensic_signals"), dict) else None
+
+    # Valuation metrics for key metrics grid
+    valuation = checklist.get("valuation") if isinstance(checklist.get("valuation"), dict) else None
+
     # Return the same dual channel blocks, plus preserve raw checklist_json
     return {
         "research": out,  # keep your existing shape expectation compatible
@@ -1185,12 +1215,19 @@ def _shape_research_dual_channel(row: dict[str, Any]) -> dict[str, Any]:
             "quotes": quotes,
             "catalysts": catalysts,
             "red_flags": red_flags,
+            "bull_cases": bull_cases,
+            "bear_cases": bear_cases,
         },
         "signals": signals_best,
         "price_snapshot": out.get("price_snapshot"),
         "target_range": out.get("target_range"),
         "upside_pct": out.get("upside_pct"),
         "why_now": out.get("why_now"),
+        "scenarios": scenarios,
+        "monitoring": monitoring,
+        "scorecard": scorecard,
+        "forensic": forensic,
+        "valuation": valuation,
     }
 
 

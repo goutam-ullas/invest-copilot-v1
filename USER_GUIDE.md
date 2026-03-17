@@ -1,61 +1,71 @@
 # Onyx User Guide
 
-This guide is for investors using the web app.
+Your AI equity research analyst, delivered through conversation.
 
-## What Onyx Does
-- Turns your goals into an explicit investor policy statement (IPS).
-- Generates personalized stock recommendations aligned to your IPS.
-- Shows evidence and risk context for each recommendation.
-- Lets you challenge recommendations and feed feedback into evaluation loops.
+---
 
-## Core Workflow (Simple Mode)
-1. Sign in.
-2. Select workspace region (`US` or `India`).
-3. Complete `Investor policy (IPS) and constraints`.
-4. Click `Save IPS`.
-5. Click `Generate Recommendations` (or `Run Personalized Pipeline`).
-6. Review recommendations and decision trace.
-7. Submit feedback (`Agree`, `Disagree`, `Not sure`) with reason tags.
+## Getting Started
 
-## Understanding Recommendation Cards
-Each recommendation includes:
-- `Action`: BUY/HOLD/SELL.
-- `Confidence`.
-- `Position` size suggestion.
-- `Freshness` badge.
-- `Quality` badge.
-- `Why this fits your goals`.
-- `Why now`.
-- `Industry context`.
-- `Management context`.
-- `Key risks`.
-- `Falsifiers` (what would invalidate the thesis).
-- `Monitoring triggers` (what to watch next).
-- `Citations` (evidence references).
+1. **Sign up** at the login page.
+2. **Land in chat** with Alex, your personal research analyst.
+3. **Upload a portfolio** by dropping a CSV into the chat, or connect a brokerage account.
+4. Alex analyzes your holdings and shows a portfolio summary.
 
-## Decision Trace
-`Why other names were not selected` shows candidates that did not pass final ranking/gates and the reasons they were excluded.
+No forms to fill out. No dashboards to navigate. Just talk to Alex.
 
-## Feedback Loop
-Use `Challenge this recommendation` on each card:
-- Verdict: `Agree`, `Disagree`, `Not sure`.
-- Add reason tags (goal fit, valuation, risk, timing, evidence quality, portfolio overlap).
-- Add optional notes.
+---
 
-This feedback is stored and used by evaluation jobs.
+## What You Can Do
 
-## Advanced Mode
-- Default is simplified UX.
-- Click `Show Advanced` for analyst tuning, source health, additional idea panels, and deeper controls.
+### Ask About Any Stock
+> "Analyze AAPL"
+> "What do you think about NVDA?"
+> "Compare MSFT and GOOGL"
 
-## Troubleshooting
-- `Session expired. Please sign out and sign back in.`:
-  - Your auth token is stale or invalid. Sign out and sign in again.
-- `No personalized recommendations yet`:
-  - Save IPS first, then run the personalized pipeline.
-- Missing or stale recommendation details:
-  - Refresh and rerun pipeline after shared data refresh (ops-controlled).
+Alex responds with analysis and opens a **Stock Research Card** showing:
+- **Verdict**: BUY / HOLD / SELL with conviction score
+- **Thesis**: Multi-sentence narrative grounded in SEC filings
+- **Why Now**: Current catalyst driving the recommendation
+- **Scenarios**: Bear / Base / Bull with price targets and triggers
+- **Bull & Bear Cases**: 3-4 structured arguments each side
+- **Scorecard**: Composite, quality, valuation, risk, momentum scores
+- **Key Metrics**: Forward P/E, EV/EBITDA, FCF yield, market cap
+- **Financial Signals**: 15 quantitative signals with colored indicators
+- **SEC Evidence**: Direct quotes from filings with context
+- **Forensic Health**: Beneish M-score, Piotroski F-score, accruals
+- **Monitoring**: What would invalidate the thesis, what to watch next
+
+### Review Your Portfolio
+> "Show my portfolio"
+> "How is my portfolio doing?"
+
+Alex opens a **Portfolio Summary Card** with total value, daily P&L, sector allocation, and conviction scores for each holding.
+
+### Get Daily Updates
+When you open the app, Alex shows a **Daily Brief** with market context, portfolio alerts (upcoming earnings, thesis changes), and top new ideas.
+
+### Challenge Recommendations
+> "I disagree with your AAPL call"
+> "Why not TSLA instead?"
+
+Alex explains reasoning, cites evidence, and adjusts if your feedback warrants it. All feedback is stored and used to improve future recommendations.
+
+---
+
+## Understanding the Research
+
+**Conviction (0-100)**: How confident the system is. 70+ is high, 45-70 is moderate, below 45 is preliminary.
+
+**Evidence grade**: How much filing data supports the analysis. A = rich evidence, C = limited data.
+
+**Signals**: Each stock is scored on 15 dimensions — revenue trend, cash generation, balance sheet health, insider activity, short interest, and more. Green = positive, amber = mixed, red = negative.
+
+**Scenarios**: Bear/Base/Bull cases with probability weights and specific price targets. Each scenario includes a trigger condition explaining what would cause it.
+
+---
 
 ## Important Notes
-- Onyx is evidence-first research software, not guaranteed performance.
-- Outputs are informational and should be combined with your own judgment.
+
+- Onyx is research software, not personalized financial advice.
+- All analysis is grounded in SEC filings and market data, but outputs are informational.
+- Combine with your own judgment. Past signals do not guarantee future results.
