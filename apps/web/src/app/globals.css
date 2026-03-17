@@ -5653,12 +5653,18 @@ select.input,
 .appShell.withViz.withArtifact {
   grid-template-columns: 280px 1fr 1fr;
 }
-.appShell {
-  transition: grid-template-columns 0.2s ease;
+.appShell.withVizCollapsed {
+  grid-template-columns: 40px 1fr;
+}
+.appShell.withVizCollapsed.withArtifact {
+  grid-template-columns: 40px 1fr 1fr;
 }
 @media (max-width: 1024px) {
   .appShell.withViz.withArtifact {
     grid-template-columns: 280px 1fr;
+  }
+  .appShell.withVizCollapsed.withArtifact {
+    grid-template-columns: 40px 1fr;
   }
 }
 @media (max-width: 768px) {
@@ -5666,6 +5672,12 @@ select.input,
     grid-template-columns: 1fr;
   }
   .appShell.withViz.withArtifact {
+    grid-template-columns: 1fr;
+  }
+  .appShell.withVizCollapsed {
+    grid-template-columns: 1fr;
+  }
+  .appShell.withVizCollapsed.withArtifact {
     grid-template-columns: 1fr;
   }
 }
@@ -5680,6 +5692,7 @@ select.input,
   display: flex;
   flex-direction: column;
   gap: 12px;
+  min-width: 0;
 }
 .vizPanel::-webkit-scrollbar { width: 4px; }
 .vizPanel::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.08); border-radius: 4px; }
@@ -5718,13 +5731,38 @@ select.input,
   border-radius: 12px;
   padding: 14px;
 }
+.vizSectionHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
 .vizSectionTitle {
   font-size: 0.66rem;
   font-weight: 600;
   letter-spacing: 0.1em;
   text-transform: uppercase;
   color: var(--muted);
+}
+.vizSection > .vizSectionTitle {
   margin-bottom: 10px;
+}
+.vizSectionClickable {
+  cursor: pointer;
+  transition: border-color 0.15s;
+}
+.vizSectionClickable:hover {
+  border-color: rgba(91, 143, 185, 0.25);
+}
+.vizViewLink {
+  font-size: 0.66rem;
+  font-weight: 600;
+  color: var(--accent);
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.vizSectionClickable:hover .vizViewLink {
+  opacity: 1;
 }
 .vizRow {
   display: flex;
@@ -5798,6 +5836,23 @@ select.input,
   transition: color 0.15s, background 0.15s;
 }
 .vizToggleBtn:hover { color: var(--text); background: rgba(255,255,255,0.06); }
+
+/* Resize handle */
+.vizResizeHandle {
+  position: absolute;
+  top: 0;
+  right: -3px;
+  width: 6px;
+  height: 100%;
+  cursor: col-resize;
+  z-index: 5;
+  transition: background 0.15s;
+}
+.vizResizeHandle:hover,
+.vizResizeHandle:active {
+  background: var(--accent);
+  opacity: 0.4;
+}
 
 .vizDot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
 .vizDotHigh { background: var(--tone-bad); }
@@ -6131,7 +6186,7 @@ select.input,
 
 /* ── Chat input ── */
 .chatInputWrap {
-  padding: 16px 20px 24px;
+  padding: 12px 20px 12px;
   border-top: 1px solid var(--border);
   background: var(--bg);
 }
@@ -6170,7 +6225,8 @@ select.input,
 .chatSendBtn {
   position: absolute;
   right: 8px;
-  bottom: 8px;
+  top: 50%;
+  transform: translateY(-50%);
   width: 32px;
   height: 32px;
   border-radius: 8px;
@@ -6181,7 +6237,27 @@ select.input,
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: opacity 0.15s;
+  transition: opacity 0.15s, background 0.15s;
+}
+.chatAttachBtn {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: transparent;
+  border: none;
+  color: var(--muted);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: color 0.15s;
+}
+.chatAttachBtn:hover {
+  color: var(--text);
 }
 
 .chatSendBtn:disabled {

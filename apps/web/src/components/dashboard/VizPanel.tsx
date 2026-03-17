@@ -158,17 +158,19 @@ export function VizPanel({ onClose }: VizPanelProps) {
 
       {/* Today's Updates */}
       {!loading && (
-        <div className="vizSection">
-          <div className="vizSectionTitle">Today&apos;s Updates</div>
+        <div
+          className="vizSection vizSectionClickable"
+          onClick={() => setArtifact({ type: "daily_brief" })}
+        >
+          <div className="vizSectionHeader">
+            <span className="vizSectionTitle">Today&apos;s Updates</span>
+            <span className="vizViewLink">View →</span>
+          </div>
           {insights.length === 0 ? (
             <div className="vizEmpty">No alerts today</div>
           ) : (
             insights.map((ins) => (
-              <div
-                key={ins.id}
-                className="vizRow"
-                onClick={() => setArtifact({ type: "daily_brief" })}
-              >
+              <div key={ins.id} className="vizRow">
                 <span className={`vizDot ${urgencyClass(ins.urgency)}`} />
                 <span className="vizRowText">{ins.headline}</span>
               </div>
@@ -179,16 +181,18 @@ export function VizPanel({ onClose }: VizPanelProps) {
 
       {/* Portfolio */}
       {!loading && (
-        <div className="vizSection">
-          <div className="vizSectionTitle">Portfolio</div>
+        <div
+          className="vizSection vizSectionClickable"
+          onClick={() => setArtifact({ type: "portfolio_summary" })}
+        >
+          <div className="vizSectionHeader">
+            <span className="vizSectionTitle">Portfolio</span>
+            <span className="vizViewLink">View →</span>
+          </div>
           {metrics == null ? (
             <div className="vizEmpty">No portfolio connected</div>
           ) : (
-            <div
-              className="vizMetricGrid"
-              onClick={() => setArtifact({ type: "portfolio_summary" })}
-              style={{ cursor: "pointer" }}
-            >
+            <div className="vizMetricGrid">
               <div className="vizMetricItem">
                 <span className="vizMetricLabel">Value</span>
                 <span className="vizMetricValue">
