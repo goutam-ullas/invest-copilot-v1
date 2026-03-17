@@ -2,14 +2,24 @@
 
 ## Project Overview
 
-Multi-tenant buy-side equity research platform. FastAPI backend (Python 3.12) + Next.js frontend.
+Chat-first AI equity research platform. FastAPI backend (Python 3.12) + Next.js frontend.
 Backend lives in `services/api/`. Frontend lives in `apps/web/`.
 
-Core data flow: SEC filings + market data → screener → analyst (LLM synthesis) → user recommendations.
-The system is being extended with: consensus estimates, forensic signals, coverage universe, forward
-models, thesis management, earnings engine, catalyst tracking, portfolio intelligence, and agent evolution.
+**Backend**: 62+ engines across 7 phases. SEC filings + market data → screener → analyst (15 signals + LLM synthesis + debate agent) → user recommendations. All phases complete and tested (477+ tests).
 
-See `tasks/` directory for the full build plan broken into discrete implementation tasks.
+**Frontend**: Transitioning to chat-first architecture. User talks to Alex (AI advisor) as primary interface. Stock research, portfolio summaries, and daily briefs render as artifact cards in a side panel (Claude artifact pattern).
+
+```
+┌─────────────────────────────────┐
+│ AppShell                        │
+│ ┌────────────┬────────────────┐ │
+│ │ Chat       │ Artifact Panel │ │
+│ │ (primary)  │ (contextual)   │ │
+│ │ Messages   │ StockResearch  │ │
+│ │ + input    │ Portfolio      │ │
+│ └────────────┴────────────────┘ │
+└─────────────────────────────────┘
+```
 
 ---
 
@@ -21,7 +31,7 @@ source .venv/bin/activate
 PYTHONPATH=. uvicorn app.main:app --host 0.0.0.0 --port 8080 --reload
 
 # Tests (from services/api/)
-./scripts/test_local.sh                         # full suite (440+ tests)
+./scripts/test_local.sh                         # full suite (477+ tests)
 ./scripts/test_local.sh tests/test_X.py -v      # single file, verbose
 PYTHONPATH=. pytest tests/test_X.py -v          # manual pytest invocation
 
@@ -103,7 +113,7 @@ def fetch_my_signal(symbol: str) -> dict | None:
 **After writing**: append to `MIGRATIONS` list in `services/api/app/migrations/runner.py`
 
 Current migration count: 39 (v20260213_0001 through v20260301_0039).
-Next number: **0040**. Use today's date for the version prefix.
+Next migration: **v20260317_0040**. Use today's date for the version prefix.
 
 ```python
 # app/migrations/versions/v20260228_0025_my_table.py
@@ -403,18 +413,53 @@ Phase 7 (Agent Evolution)
 
 ---
 
-## Session Workflow (What Each Claude Code Session Does)
+## Frontend Architecture (Chat-First)
 
+The frontend is transitioning from a monolithic dashboard (`page.tsx`) to a chat-first layout.
+
+### Key Frontend Files
+
+| File | Purpose |
+|---|---|
+| `apps/web/src/app/page.tsx` | Main page (being replaced with AppShell) |
+| `apps/web/src/app/globals.css` | Design system (B&W + steel blue) |
+| `apps/web/src/lib/client.ts` | All API functions (1,335 lines, keep as-is) |
+| `apps/web/src/lib/types.ts` | TypeScript type definitions |
+| `apps/web/src/components/artifacts/StockResearchCard.tsx` | Stock research artifact card |
+| `apps/web/src/app/demo/page.tsx` | Quality benchmark (hardcoded AAPL demo) |
+
+### Artifact Cards
+Artifact cards render in the side panel (desktop) or inline (mobile). They consume existing API responses:
+- **StockResearchCard**: `analystResearch(symbol)` → full structured research
+- **PortfolioSummaryCard**: `portfolioMetrics()` + `portfolioEnrichedHoldings()`
+- **DailyBriefCard**: `advisorInsights()` + `ideasToday()` + `earningsCalendar()`
+
+### Streaming
+`streamAdvisorMessage()` in `lib/client.ts` uses SSE. The backend emits artifact instructions in the stream to trigger card rendering.
+
+### API Response Shape
+`GET /engines/analyst/research?symbol=X` returns a dual-channel response:
+```
+{ research, narrative (with bull_cases/bear_cases), signals, facts,
+  price_snapshot, target_range, upside_pct, why_now, scenarios,
+  monitoring, scorecard, forensic, valuation }
+```
+
+---
+
+## Session Workflow
+
+### For backend engine work:
 1. Read this CLAUDE.md
-2. Read `tasks/phase[N]/[task].md` for the specific task
-3. Read all "Context Files" listed in the task file
-4. Write the migration file
-5. Register migration in `runner.py`
-6. Write the engine file
-7. Write the test file
-8. Make integration edits (analyst.py, scheduler.py, routes)
-9. Run: `cd services/api && ./scripts/test_local.sh tests/test_[name].py -v`
-10. Fix any failures, then run full suite: `./scripts/test_local.sh`
-11. Done
+2. Read relevant engine files and tests
+3. Write migration → register in runner.py → write engine → write tests
+4. Integration edits (analyst.py, scheduler.py, routes) — additive only
+5. Run: `cd services/api && ./scripts/test_local.sh tests/test_[name].py -v`
+6. Fix failures, then full suite: `./scripts/test_local.sh`
 
-After each phase: `bash tasks/gates/gate_phaseN.sh`
+### For frontend work:
+1. Read this CLAUDE.md
+2. Read `lib/client.ts` (API functions), `lib/types.ts` (types)
+3. Read existing component being modified
+4. Check `demo/page.tsx` for quality reference
+5. Make changes, verify with `npm run dev`
