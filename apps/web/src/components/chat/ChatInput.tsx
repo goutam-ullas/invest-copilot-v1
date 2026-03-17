@@ -79,7 +79,7 @@ export function ChatInput() {
     e.target.value = "";
   }, [handleFile]);
 
-  const showQuickActions = messages.length <= 2 && !streaming;
+  const showQuickActions = !streaming;
 
   return (
     <div className="chatInputWrap">
