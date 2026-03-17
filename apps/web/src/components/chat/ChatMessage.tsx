@@ -16,6 +16,9 @@ function detectArtifact(text: string): { type: string; symbol?: string; label: s
   if (lower.includes("brief") || lower.includes("daily update")) {
     return { type: "daily_brief", label: "Daily Brief" };
   }
+  if (lower.includes("connect") && (lower.includes("broker") || lower.includes("brokerage") || lower.includes("plaid") || lower.includes("schwab"))) {
+    return { type: "broker_connect", label: "Brokerage" };
+  }
   return null;
 }
 
