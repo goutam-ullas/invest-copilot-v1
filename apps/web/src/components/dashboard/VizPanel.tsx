@@ -31,7 +31,7 @@ type VizPanelProps = {
 };
 
 export function VizPanel({ onClose }: VizPanelProps) {
-  const { setArtifact } = useChat();
+  const { setArtifact, sessions, currentSessionId, switchSession, newSession } = useChat();
   const [loading, setLoading] = useState(true);
   const [insights, setInsights] = useState<Insight[]>([]);
   const [metrics, setMetrics] = useState<Metrics | null>(null);
@@ -292,6 +292,45 @@ export function VizPanel({ onClose }: VizPanelProps) {
           )}
         </div>
       )}
+
+      {/* Recent Chats */}
+      <div className="vizSection" style={{ marginTop: "auto" }}>
+        <div className="vizSectionHeader">
+          <span className="vizSectionTitle">Recent Chats</span>
+          <button
+            className="vizHeaderBtn"
+            onClick={() => newSession()}
+            aria-label="New chat"
+            title="New chat"
+            style={{ fontSize: "0.72rem", fontWeight: 600, color: "var(--accent)" }}
+          >
+            + New
+          </button>
+        </div>
+        {sessions.length === 0 ? (
+          <div className="vizEmpty">No conversations yet</div>
+        ) : (
+          sessions.slice(0, 6).map((s) => (
+            <div
+              key={s.id}
+              className="vizRow"
+              onClick={() => switchSession(s.id)}
+              style={
+                s.id === currentSessionId
+                  ? { background: "rgba(91,143,185,0.08)" }
+                  : undefined
+              }
+            >
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0, color: "var(--muted)" }}>
+                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+              </svg>
+              <span className="vizRowText" style={{ color: s.id === currentSessionId ? "var(--text)" : undefined }}>
+                {s.title || "New conversation"}
+              </span>
+            </div>
+          ))
+        )}
+      </div>
     </div>
   );
 }
