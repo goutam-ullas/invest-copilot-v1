@@ -468,6 +468,8 @@ def _payload_handlers() -> dict[str, Callable[[dict[str, Any]], Any]]:
         "docloader.scheduled": _docloader,
         "docloader.object_store_backfill": _doc_object_store_backfill,
         "analyst.pipeline": _analyst_pipeline,
+        "analyst.run_with_ideas": _analyst_pipeline,
+        "analyst.scheduled": _analyst_pipeline,
         "analyst.deep_dive": _deep_dive,
         "analyst.industry": _industry_analyst,
         "analyst.packets_backfill": _analyst_packets_backfill,
