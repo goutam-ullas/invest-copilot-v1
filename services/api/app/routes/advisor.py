@@ -125,7 +125,7 @@ def _build_portfolio_context(user_id: str) -> str:
                     FROM portfolio_positions pp
                     LEFT JOIN analyst_rankings ar ON ar.symbol = pp.symbol
                     WHERE pp.user_id = :uid
-                      AND (pp.removed_at IS NULL OR pp.removed_at = '')
+                      AND pp.quantity > 0
                     ORDER BY ar.conviction DESC NULLS LAST
                     LIMIT 15
                     """
@@ -151,8 +151,15 @@ def _build_portfolio_context(user_id: str) -> str:
 
 
 async def _stream_alex_response(message: str, user_id: str) -> AsyncGenerator[str, None]:
-    """Yield SSE chunks from Anthropic streaming API using Alex persona."""
-    if not settings.ANTHROPIC_API_KEY:
+    """Yield SSE chunks from LLM streaming API using Alex persona."""
+    model = settings.ADVISOR_MODEL or "claude-opus-4-6"
+    use_openai = not model.startswith("claude-")
+
+    if use_openai and not settings.OPENAI_API_KEY:
+        error_chunk = json.dumps({"token": "Streaming requires OPENAI_API_KEY to be configured.", "done": True})
+        yield f"data: {error_chunk}\n\n"
+        return
+    if not use_openai and not settings.ANTHROPIC_API_KEY:
         error_chunk = json.dumps({"token": "Streaming requires ANTHROPIC_API_KEY to be configured.", "done": True})
         yield f"data: {error_chunk}\n\n"
         return
@@ -163,19 +170,35 @@ async def _stream_alex_response(message: str, user_id: str) -> AsyncGenerator[st
         system += f"\n\nContext you always have: {portfolio_ctx}"
 
     try:
-        import anthropic
-        client = anthropic.Anthropic(api_key=settings.ANTHROPIC_API_KEY)
-        model = settings.ADVISOR_MODEL or "claude-opus-4-6"
-
-        with client.messages.stream(
-            model=model,
-            max_tokens=1024,
-            system=system,
-            messages=[{"role": "user", "content": message}],
-        ) as stream:
-            for text_chunk in stream.text_stream:
-                chunk = json.dumps({"token": text_chunk, "done": False})
-                yield f"data: {chunk}\n\n"
+        if use_openai:
+            from openai import OpenAI
+            client = OpenAI(api_key=settings.OPENAI_API_KEY)
+            stream = client.chat.completions.create(
+                model=model,
+                max_tokens=1024,
+                messages=[
+                    {"role": "system", "content": system},
+                    {"role": "user", "content": message},
+                ],
+                stream=True,
+            )
+            for chunk_obj in stream:
+                delta = chunk_obj.choices[0].delta if chunk_obj.choices else None
+                if delta and delta.content:
+                    chunk = json.dumps({"token": delta.content, "done": False})
+                    yield f"data: {chunk}\n\n"
+        else:
+            import anthropic
+            client = anthropic.Anthropic(api_key=settings.ANTHROPIC_API_KEY)
+            with client.messages.stream(
+                model=model,
+                max_tokens=1024,
+                system=system,
+                messages=[{"role": "user", "content": message}],
+            ) as stream:
+                for text_chunk in stream.text_stream:
+                    chunk = json.dumps({"token": text_chunk, "done": False})
+                    yield f"data: {chunk}\n\n"
 
         done_chunk = json.dumps({"token": "", "done": True})
         yield f"data: {done_chunk}\n\n"
