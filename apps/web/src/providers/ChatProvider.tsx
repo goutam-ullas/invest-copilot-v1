@@ -22,9 +22,11 @@ type ChatContextValue = {
   currentSessionId: string;
   streaming: boolean;
   artifact: ChatArtifact | null;
+  vizPanelOpen: boolean;
   sendMessage: (text: string) => void;
   stopStreaming: () => void;
   setArtifact: (a: ChatArtifact | null) => void;
+  toggleVizPanel: () => void;
   newSession: () => void;
   switchSession: (id: string) => void;
 };
@@ -74,7 +76,23 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [streaming, setStreaming] = useState(false);
   const [artifact, setArtifact] = useState<ChatArtifact | null>(null);
+  const [vizPanelOpen, setVizPanelOpen] = useState(false);
   const abortRef = useRef<(() => void) | null>(null);
+
+  // Initialize viz panel from localStorage (default open on desktop)
+  useEffect(() => {
+    const stored = localStorage.getItem("onyx_viz_panel");
+    const isMobile = window.innerWidth < 768;
+    setVizPanelOpen(stored !== null ? stored === "1" : !isMobile);
+  }, []);
+
+  const toggleVizPanel = useCallback(() => {
+    setVizPanelOpen((prev) => {
+      const next = !prev;
+      localStorage.setItem("onyx_viz_panel", next ? "1" : "0");
+      return next;
+    });
+  }, []);
 
   // Initialize sessions from localStorage
   useEffect(() => {
@@ -254,9 +272,11 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         currentSessionId,
         streaming,
         artifact,
+        vizPanelOpen,
         sendMessage,
         stopStreaming,
         setArtifact,
+        toggleVizPanel,
         newSession,
         switchSession,
       }}
