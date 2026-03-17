@@ -1,8 +1,28 @@
 "use client";
 
 import type { ChatMessage as ChatMessageType } from "@/lib/chat-types";
+import { useChat } from "@/providers/ChatProvider";
+
+function detectArtifact(text: string): { type: string; symbol?: string; label: string } | null {
+  const lower = text.toLowerCase();
+  const tickerMatch = lower.match(/(?:analy[sz]e|research|look at|tell me about|show me)\s+([a-z]{1,5})\b/i);
+  if (tickerMatch) {
+    const sym = tickerMatch[1].toUpperCase();
+    return { type: "stock_research", symbol: sym, label: `${sym} Research` };
+  }
+  if (lower.includes("portfolio") || lower.includes("my holdings") || lower.includes("my positions")) {
+    return { type: "portfolio_summary", label: "Portfolio" };
+  }
+  if (lower.includes("brief") || lower.includes("daily update")) {
+    return { type: "daily_brief", label: "Daily Brief" };
+  }
+  return null;
+}
 
 export function ChatMessage({ msg }: { msg: ChatMessageType }) {
+  const { setArtifact, artifact } = useChat();
+  const detectedArtifact = msg.role === "user" ? detectArtifact(msg.content) : null;
+
   return (
     <div className={`chatMsg ${msg.role}`}>
       {msg.role === "assistant" ? (
@@ -13,7 +33,27 @@ export function ChatMessage({ msg }: { msg: ChatMessageType }) {
           {msg.streaming && <span className="streamCursor" />}
         </div>
       ) : (
-        msg.content
+        <div>
+          {msg.content}
+          {detectedArtifact && (
+            <button
+              className="artifactPill"
+              onClick={() =>
+                setArtifact(
+                  detectedArtifact.type === "stock_research"
+                    ? { type: "stock_research", symbol: detectedArtifact.symbol! }
+                    : { type: detectedArtifact.type as any }
+                )
+              }
+            >
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                <rect x="3" y="3" width="18" height="18" rx="2" />
+                <line x1="9" y1="3" x2="9" y2="21" />
+              </svg>
+              {detectedArtifact.label}
+            </button>
+          )}
+        </div>
       )}
     </div>
   );

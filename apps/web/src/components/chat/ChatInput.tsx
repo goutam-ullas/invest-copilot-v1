@@ -4,8 +4,14 @@ import { useRef, useState, useCallback, type KeyboardEvent, type DragEvent } fro
 import { useChat } from "@/providers/ChatProvider";
 import { portfolioImportCsv } from "@/lib/client";
 
+const QUICK_ACTIONS = [
+  { label: "Analyze a stock", msg: "Analyze AAPL for me" },
+  { label: "Daily brief", msg: "Show my daily brief" },
+  { label: "My portfolio", msg: "Show my portfolio summary" },
+];
+
 export function ChatInput() {
-  const { sendMessage, streaming, stopStreaming, setArtifact } = useChat();
+  const { sendMessage, streaming, stopStreaming, setArtifact, messages } = useChat();
   const [text, setText] = useState("");
   const [dragging, setDragging] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -72,8 +78,22 @@ export function ChatInput() {
     e.target.value = "";
   }, [handleFile]);
 
+  const showQuickActions = messages.length <= 2 && !streaming;
+
   return (
     <div className="chatInputWrap">
+      {showQuickActions && (
+        <div className="quickActions">
+          {QUICK_ACTIONS.map((a) => (
+            <button key={a.label} className="quickActionBtn" onClick={() => sendMessage(a.msg)}>
+              {a.label}
+            </button>
+          ))}
+          <button className="quickActionBtn" onClick={() => fileInputRef.current?.click()}>
+            Upload portfolio CSV
+          </button>
+        </div>
+      )}
       <div
         className="chatInputInner"
         onDragOver={(e) => { e.preventDefault(); setDragging(true); }}

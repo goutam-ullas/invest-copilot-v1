@@ -1,14 +1,38 @@
 "use client";
 
+import { useRef, useState, useEffect } from "react";
 import { useAuth } from "@/providers/AuthProvider";
+import { supabase } from "@/lib/supabase";
 
 type TopBarProps = {
   onToggleSidebar: () => void;
-  onSettings?: () => void;
 };
 
-export function TopBar({ onToggleSidebar, onSettings }: TopBarProps) {
-  const { planTier } = useAuth();
+export function TopBar({ onToggleSidebar }: TopBarProps) {
+  const { email, planTier } = useAuth();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  // Close menu on outside click
+  useEffect(() => {
+    if (!menuOpen) return;
+    const handler = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handler);
+    return () => document.removeEventListener("mousedown", handler);
+  }, [menuOpen]);
+
+  const handleSignOut = async () => {
+    await supabase.auth.signOut();
+    setMenuOpen(false);
+  };
+
+  const initials = email
+    ? email.slice(0, 2).toUpperCase()
+    : "?";
 
   return (
     <header className="topBar">
@@ -29,14 +53,22 @@ export function TopBar({ onToggleSidebar, onSettings }: TopBarProps) {
           <span className="topBarPlanBadge">{planTier}</span>
         )}
       </div>
-      <div className="topBarActions">
-        {onSettings && (
-          <button className="topBarBtn" onClick={onSettings} aria-label="Settings">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-              <circle cx="12" cy="12" r="3" />
-              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
-            </svg>
-          </button>
+      <div className="topBarActions" ref={menuRef}>
+        <button
+          className="topBarAvatar"
+          onClick={() => setMenuOpen((p) => !p)}
+          aria-label="Account menu"
+        >
+          {initials}
+        </button>
+        {menuOpen && (
+          <div className="topBarMenu">
+            <div className="topBarMenuEmail">{email}</div>
+            <div className="topBarMenuDivider" />
+            <button className="topBarMenuItem" onClick={handleSignOut}>
+              Sign out
+            </button>
+          </div>
         )}
       </div>
     </header>

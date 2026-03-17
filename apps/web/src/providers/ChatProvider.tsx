@@ -128,7 +128,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       const tickerInput = lower.match(/(?:analy[sz]e|research|look at|tell me about|show me)\s+([a-z]{1,5})\b/i);
       if (tickerInput) {
         setArtifact({ type: "stock_research", symbol: tickerInput[1].toUpperCase() });
-      } else if (lower.includes("portfolio") || lower.includes("my holdings")) {
+      } else if (lower.includes("portfolio") || lower.includes("my holdings") || lower.includes("my positions")) {
         setArtifact({ type: "portfolio_summary" });
       } else if (lower.includes("brief") || lower.includes("daily update") || lower.includes("what should i")) {
         setArtifact({ type: "daily_brief" });
