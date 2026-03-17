@@ -1,0 +1,265 @@
+"use client";
+
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import type { ChatMessage, ChatArtifact, ChatSession } from "@/lib/chat-types";
+import { streamAdvisorMessage } from "@/lib/client";
+
+function genId() {
+  return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+}
+
+type ChatContextValue = {
+  messages: ChatMessage[];
+  sessions: ChatSession[];
+  currentSessionId: string;
+  streaming: boolean;
+  artifact: ChatArtifact | null;
+  sendMessage: (text: string) => void;
+  stopStreaming: () => void;
+  setArtifact: (a: ChatArtifact | null) => void;
+  newSession: () => void;
+  switchSession: (id: string) => void;
+};
+
+const ChatContext = createContext<ChatContextValue>(null!);
+
+export function useChat() {
+  return useContext(ChatContext);
+}
+
+const SESSIONS_KEY = "onyx_chat_sessions";
+const MESSAGES_PREFIX = "onyx_chat_msgs_";
+
+function loadSessions(): ChatSession[] {
+  try {
+    const raw = localStorage.getItem(SESSIONS_KEY);
+    return raw ? JSON.parse(raw) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveSessions(sessions: ChatSession[]) {
+  try {
+    localStorage.setItem(SESSIONS_KEY, JSON.stringify(sessions));
+  } catch {}
+}
+
+function loadMessages(sessionId: string): ChatMessage[] {
+  try {
+    const raw = localStorage.getItem(MESSAGES_PREFIX + sessionId);
+    return raw ? JSON.parse(raw) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveMessages(sessionId: string, messages: ChatMessage[]) {
+  try {
+    localStorage.setItem(MESSAGES_PREFIX + sessionId, JSON.stringify(messages));
+  } catch {}
+}
+
+export function ChatProvider({ children }: { children: ReactNode }) {
+  const [sessions, setSessions] = useState<ChatSession[]>([]);
+  const [currentSessionId, setCurrentSessionId] = useState<string>("");
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [streaming, setStreaming] = useState(false);
+  const [artifact, setArtifact] = useState<ChatArtifact | null>(null);
+  const abortRef = useRef<(() => void) | null>(null);
+
+  // Initialize sessions from localStorage
+  useEffect(() => {
+    const stored = loadSessions();
+    if (stored.length > 0) {
+      setSessions(stored);
+      setCurrentSessionId(stored[0].id);
+      setMessages(loadMessages(stored[0].id));
+    } else {
+      const id = genId();
+      const initial: ChatSession = {
+        id,
+        title: "New conversation",
+        lastMessage: "",
+        updatedAt: Date.now(),
+      };
+      setSessions([initial]);
+      setCurrentSessionId(id);
+      saveSessions([initial]);
+    }
+  }, []);
+
+  // Persist messages when they change
+  useEffect(() => {
+    if (currentSessionId && messages.length > 0) {
+      saveMessages(currentSessionId, messages);
+    }
+  }, [messages, currentSessionId]);
+
+  const sendMessage = useCallback(
+    (text: string) => {
+      if (!text.trim() || streaming) return;
+
+      const userMsg: ChatMessage = {
+        id: genId(),
+        role: "user",
+        content: text.trim(),
+        timestamp: Date.now(),
+      };
+
+      const assistantMsg: ChatMessage = {
+        id: genId(),
+        role: "assistant",
+        content: "",
+        timestamp: Date.now(),
+        streaming: true,
+      };
+
+      // Detect artifact from user input
+      const lower = text.trim().toLowerCase();
+      const tickerInput = lower.match(/(?:analy[sz]e|research|look at|tell me about|show me)\s+([a-z]{1,5})\b/i);
+      if (tickerInput) {
+        setArtifact({ type: "stock_research", symbol: tickerInput[1].toUpperCase() });
+      } else if (lower.includes("portfolio") || lower.includes("my holdings")) {
+        setArtifact({ type: "portfolio_summary" });
+      } else if (lower.includes("brief") || lower.includes("daily update") || lower.includes("what should i")) {
+        setArtifact({ type: "daily_brief" });
+      }
+
+      setMessages((prev) => [...prev, userMsg, assistantMsg]);
+      setStreaming(true);
+
+      let fullText = "";
+
+      const abort = streamAdvisorMessage(
+        text.trim(),
+        currentSessionId,
+        (token) => {
+          fullText += token;
+          setMessages((prev) => {
+            const updated = [...prev];
+            const last = updated[updated.length - 1];
+            if (last.role === "assistant") {
+              updated[updated.length - 1] = { ...last, content: fullText };
+            }
+            return updated;
+          });
+
+          // Detect stock artifact from response if not already set
+          if (!artifact) {
+            const tickerMatch = fullText.match(
+              /(?:analysis of|research for|looking at|report on)\s+([A-Z]{1,5})\b/i
+            );
+            if (tickerMatch) {
+              setArtifact({ type: "stock_research", symbol: tickerMatch[1].toUpperCase() });
+            }
+          }
+        },
+        () => {
+          setStreaming(false);
+          setMessages((prev) => {
+            const updated = [...prev];
+            const last = updated[updated.length - 1];
+            if (last.role === "assistant") {
+              updated[updated.length - 1] = { ...last, streaming: false };
+            }
+            return updated;
+          });
+
+          // Update session title from first user message
+          setSessions((prev) => {
+            const updated = prev.map((s) =>
+              s.id === currentSessionId
+                ? { ...s, title: text.trim().slice(0, 50), lastMessage: fullText.slice(0, 80), updatedAt: Date.now() }
+                : s
+            );
+            saveSessions(updated);
+            return updated;
+          });
+        },
+        (err) => {
+          setStreaming(false);
+          setMessages((prev) => {
+            const updated = [...prev];
+            const last = updated[updated.length - 1];
+            if (last.role === "assistant") {
+              updated[updated.length - 1] = {
+                ...last,
+                content: `I'm having trouble responding right now. Please try again.`,
+                streaming: false,
+              };
+            }
+            return updated;
+          });
+        }
+      );
+
+      abortRef.current = abort;
+    },
+    [streaming, currentSessionId, artifact]
+  );
+
+  const stopStreaming = useCallback(() => {
+    abortRef.current?.();
+    setStreaming(false);
+    setMessages((prev) => {
+      const updated = [...prev];
+      const last = updated[updated.length - 1];
+      if (last?.role === "assistant") {
+        updated[updated.length - 1] = { ...last, streaming: false };
+      }
+      return updated;
+    });
+  }, []);
+
+  const newSession = useCallback(() => {
+    const id = genId();
+    const session: ChatSession = {
+      id,
+      title: "New conversation",
+      lastMessage: "",
+      updatedAt: Date.now(),
+    };
+    setSessions((prev) => {
+      const updated = [session, ...prev];
+      saveSessions(updated);
+      return updated;
+    });
+    setCurrentSessionId(id);
+    setMessages([]);
+    setArtifact(null);
+  }, []);
+
+  const switchSession = useCallback((id: string) => {
+    setCurrentSessionId(id);
+    setMessages(loadMessages(id));
+    setArtifact(null);
+  }, []);
+
+  return (
+    <ChatContext.Provider
+      value={{
+        messages,
+        sessions,
+        currentSessionId,
+        streaming,
+        artifact,
+        sendMessage,
+        stopStreaming,
+        setArtifact,
+        newSession,
+        switchSession,
+      }}
+    >
+      {children}
+    </ChatContext.Provider>
+  );
+}

@@ -1,6 +1,6 @@
 # Architecture
 
-Multi-tenant, evidence-first research platform. FastAPI backend (`services/api`) + Next.js frontend (`apps/web`).
+Chat-first AI equity research platform. FastAPI backend (`services/api`) + Next.js frontend (`apps/web`).
 
 ---
 
@@ -8,36 +8,72 @@ Multi-tenant, evidence-first research platform. FastAPI backend (`services/api`)
 
 ```
 User (browser)
-  └─► Consumer Advisor Agent         advisor.py          – only user-facing interface
-        └─► Consumer Analyst Agent   analyst_agent.py    – user-scoped orchestrator
-              ├─► Shared Analyst Engines                  – stock-level intelligence (shared)
-              └─► Shared Data Agent                       – freshness + ingestion
+  └─► Chat Interface (Next.js)
+        └─► SSE streaming ──► Advisor Agent          advisor.py
+              └─► Consumer Analyst Agent              analyst_agent.py
+                    ├─► Shared Analyst Engines         stock-level intelligence
+                    └─► Shared Data Agent              freshness + ingestion
+
+Artifact Cards (side panel)
+  ├─► StockResearchCard  ← GET /engines/analyst/research?symbol=X
+  ├─► PortfolioSummary   ← GET /portfolio/metrics + /portfolio/enriched
+  └─► DailyBrief         ← GET /advisor/insights + /ideas/today
 ```
 
 Data flows **asynchronously**: shared engines run on a schedule (Fly scheduler process), persist to Neon Postgres, and are consumed at query time. LLM calls happen inside analyst and debate runs.
 
 ---
 
-## 2. Agent Layer
+## 2. Frontend Architecture (Chat-First)
 
-### 2.1 Consumer Advisor Agent (sole user interface)
+The UI is a two-panel layout: chat on the left (primary), artifact cards on the right (contextual).
+
+```
+┌──────────────────────────────────────┐
+│ TopBar (logo, settings)              │
+├──────────────┬───────────────────────┤
+│ Chat         │ Artifact Panel        │
+│              │                       │
+│ [Messages]   │ [StockResearchCard]   │
+│ [Input]      │ [PortfolioSummary]    │
+│              │ [DailyBrief]          │
+└──────────────┴───────────────────────┘
+Mobile: single column, artifacts inline
+```
+
+**Key components**:
+- `AppShell` — Layout container with chat + artifact panel
+- `ChatShell` — Message list + input, SSE streaming
+- `StockResearchCard` — Full research display (thesis, scenarios, signals, forensic)
+- `PortfolioSummaryCard` — Holdings, metrics, allocation
+- `DailyBriefCard` — Market context, portfolio alerts, ideas
+
+**State**: AuthProvider (Supabase session), ChatProvider (messages, streaming, artifacts), PortfolioProvider (holdings, metrics).
+
+**Design system**: B&W with steel blue accent (`#5b8fb9`). Signal colors (green/amber/red) for data visualization only.
+
+---
+
+## 3. Agent Layer
+
+### 3.1 Consumer Advisor Agent (sole user interface)
 - **Code**: `app/engines/advisor.py`, `app/engines/advisor_intent.py`
 - Routes: `POST /advisor/ask`, `POST /advisor/set-screener`
 - Parses intent (deterministic rules + constrained LLM), answers grounded queries, delegates to Analyst Agent for research, enforces recommendation policy gate before returning BUY/HOLD/SELL.
 
-### 2.2 Consumer Analyst Agent (per-user orchestrator)
+### 3.2 Consumer Analyst Agent (per-user orchestrator)
 - **Code**: `app/engines/analyst_agent.py`
 - Routes: `POST /engines/analyst-agent/session`, `.../message`, `.../run`, `.../artifact`
 - Translates user IPS (goals, constraints, risk) into research plans. Selects strategy parameters per user. Invokes shared engines and returns tailored artifacts.
 
-### 2.3 Shared Analyst Engines (stock-centric, reusable)
+### 3.3 Shared Analyst Engines (stock-centric, reusable)
 - **Core**: `app/engines/analyst.py` — 5,000-line pipeline; 15 signals; LLM synthesis
 - **Industry**: `app/engines/industry_analyst.py`
 - **Deep Dive**: `app/engines/analyst_deep_dive.py`
 - **Quality Eval**: `app/engines/quality_eval.py`
 - Outputs: `analyst_research`, `analyst_rankings`
 
-### 2.4 Shared Data Agent (freshness + ingestion)
+### 3.4 Shared Data Agent (freshness + ingestion)
 - **Discovery**: `app/engines/screener.py` (`discovery_task`)
 - **Screener**: `app/engines/screener.py` (`run_hybrid_screener_configurable`)
 - **Doc Loader**: `app/engines/docloader.py`
@@ -45,7 +81,7 @@ Data flows **asynchronously**: shared engines run on a schedule (Fly scheduler p
 
 ---
 
-## 3. Research Engine Layer (Phase 1–7)
+## 4. Research Engine Layer (Phase 1–7)
 
 All engines follow the same pattern: batch entry point returns `{"ok": bool, ...}`, per-symbol fetch returns `dict | None`. All are guarded by env-var feature flags.
 
@@ -95,7 +131,7 @@ All engines follow the same pattern: batch entry point returns `{"ok": bool, ...
 
 ---
 
-## 4. Data Flow
+## 5. Data Flow
 
 ```
 External Sources
@@ -126,7 +162,7 @@ User Pipeline (on demand)
 
 ---
 
-## 5. Analyst Signal Pipeline
+## 6. Analyst Signal Pipeline
 
 The core analyst produces 15 signals per symbol, merged from LLM output and deterministic data:
 
@@ -155,7 +191,7 @@ For `active_coverage` symbols: Debate Agent runs (bull → bear → adjudicator)
 
 ---
 
-## 6. Holistic Eval System
+## 7. Holistic Eval System
 
 Five weighted dimensions → 0–100 score → 5 launch gates:
 
@@ -178,7 +214,7 @@ API: `GET /engines/ops/eval/holistic?quick=true` (header: `X-API-Key`)
 
 ---
 
-## 7. Infrastructure
+## 8. Infrastructure
 
 | Component | Host | Config |
 |---|---|---|
@@ -193,7 +229,7 @@ Migrations run automatically via Fly `release_command` on each deploy.
 
 ---
 
-## 8. Naming Conventions
+## 9. Naming Conventions
 
 - **Agent**: decision-making / orchestration entity (Advisor Agent, Analyst Agent)
 - **Engine** / **Tool**: deterministic callable workload (screener, analyst, comps engine)

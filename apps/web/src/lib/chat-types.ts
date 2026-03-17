@@ -1,0 +1,27 @@
+// apps/web/src/lib/chat-types.ts
+
+export type ChatRole = "user" | "assistant";
+
+export type ArtifactType = "stock_research" | "portfolio_summary" | "daily_brief";
+
+export type ChatArtifact = {
+  type: ArtifactType;
+  symbol?: string;
+  data?: Record<string, unknown>;
+};
+
+export type ChatMessage = {
+  id: string;
+  role: ChatRole;
+  content: string;
+  timestamp: number;
+  artifact?: ChatArtifact | null;
+  streaming?: boolean;
+};
+
+export type ChatSession = {
+  id: string;
+  title: string;
+  lastMessage: string;
+  updatedAt: number;
+};
