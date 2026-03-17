@@ -6,9 +6,11 @@ import { supabase } from "@/lib/supabase";
 
 type TopBarProps = {
   onToggleSidebar: () => void;
+  onToggleViz?: () => void;
+  vizOpen?: boolean;
 };
 
-export function TopBar({ onToggleSidebar }: TopBarProps) {
+export function TopBar({ onToggleSidebar, onToggleViz, vizOpen }: TopBarProps) {
   const { email, planTier } = useAuth();
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -48,6 +50,21 @@ export function TopBar({ onToggleSidebar }: TopBarProps) {
             <line x1="3" y1="18" x2="21" y2="18" />
           </svg>
         </button>
+        {onToggleViz && (
+          <button
+            className="topBarVizBtn"
+            onClick={onToggleViz}
+            aria-label={vizOpen ? "Close dashboard" : "Open dashboard"}
+            title={vizOpen ? "Close dashboard" : "Open dashboard"}
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <rect x="3" y="3" width="7" height="7" />
+              <rect x="14" y="3" width="7" height="7" />
+              <rect x="3" y="14" width="7" height="7" />
+              <rect x="14" y="14" width="7" height="7" />
+            </svg>
+          </button>
+        )}
         <span className="topBarLogo">Onyx</span>
         {planTier !== "starter" && (
           <span className="topBarPlanBadge">{planTier}</span>
