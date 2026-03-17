@@ -132,6 +132,8 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         setArtifact({ type: "portfolio_summary" });
       } else if (lower.includes("brief") || lower.includes("daily update") || lower.includes("what should i")) {
         setArtifact({ type: "daily_brief" });
+      } else if (lower.includes("connect") && (lower.includes("broker") || lower.includes("brokerage") || lower.includes("plaid") || lower.includes("schwab"))) {
+        setArtifact({ type: "broker_connect" });
       }
 
       setMessages((prev) => [...prev, userMsg, assistantMsg]);
