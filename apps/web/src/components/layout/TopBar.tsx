@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState, useEffect } from "react";
+import { useRouter } from "next/navigation";
 import { useAuth } from "@/providers/AuthProvider";
 import { supabase } from "@/lib/supabase";
 
@@ -27,9 +28,16 @@ export function TopBar({ onToggleSidebar, onToggleViz, vizOpen }: TopBarProps) {
     return () => document.removeEventListener("mousedown", handler);
   }, [menuOpen]);
 
+  const router = useRouter();
+
   const handleSignOut = async () => {
     await supabase.auth.signOut();
     setMenuOpen(false);
+  };
+
+  const handleSettings = () => {
+    setMenuOpen(false);
+    router.push("/settings");
   };
 
   const initials = email
@@ -82,6 +90,9 @@ export function TopBar({ onToggleSidebar, onToggleViz, vizOpen }: TopBarProps) {
           <div className="topBarMenu">
             <div className="topBarMenuEmail">{email}</div>
             <div className="topBarMenuDivider" />
+            <button className="topBarMenuItem" onClick={handleSettings}>
+              Settings
+            </button>
             <button className="topBarMenuItem" onClick={handleSignOut}>
               Sign out
             </button>
