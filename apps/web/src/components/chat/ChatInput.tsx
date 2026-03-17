@@ -8,6 +8,7 @@ const QUICK_ACTIONS = [
   { label: "Analyze a stock", msg: "Analyze AAPL for me" },
   { label: "Daily brief", msg: "Show my daily brief" },
   { label: "My portfolio", msg: "Show my portfolio summary" },
+  { label: "Connect brokerage", msg: "Connect my brokerage account" },
 ];
 
 export function ChatInput() {
