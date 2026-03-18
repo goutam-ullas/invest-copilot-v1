@@ -29,6 +29,7 @@ type ChatContextValue = {
   toggleVizPanel: () => void;
   newSession: () => void;
   switchSession: (id: string) => void;
+  deleteSession: (id: string) => void;
 };
 
 const ChatContext = createContext<ChatContextValue>(null!);
@@ -264,6 +265,37 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     setArtifact(null);
   }, []);
 
+  const deleteSession = useCallback((id: string) => {
+    // Remove messages from localStorage
+    try { localStorage.removeItem(MESSAGES_PREFIX + id); } catch {}
+
+    setSessions((prev) => {
+      const updated = prev.filter((s) => s.id !== id);
+
+      if (updated.length === 0) {
+        // No sessions left — create a fresh one
+        const freshId = genId();
+        const fresh: ChatSession = { id: freshId, title: "New conversation", lastMessage: "", updatedAt: Date.now() };
+        saveSessions([fresh]);
+        setCurrentSessionId(freshId);
+        setMessages([]);
+        setArtifact(null);
+        return [fresh];
+      }
+
+      saveSessions(updated);
+
+      // If we deleted the active session, switch to the first remaining
+      if (id === currentSessionId) {
+        setCurrentSessionId(updated[0].id);
+        setMessages(loadMessages(updated[0].id));
+        setArtifact(null);
+      }
+
+      return updated;
+    });
+  }, [currentSessionId]);
+
   return (
     <ChatContext.Provider
       value={{
@@ -279,6 +311,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         toggleVizPanel,
         newSession,
         switchSession,
+        deleteSession,
       }}
     >
       {children}
