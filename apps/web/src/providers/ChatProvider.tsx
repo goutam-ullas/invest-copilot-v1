@@ -23,10 +23,12 @@ type ChatContextValue = {
   streaming: boolean;
   artifact: ChatArtifact | null;
   vizPanelOpen: boolean;
+  artifactPanelOpen: boolean;
   sendMessage: (text: string) => void;
   stopStreaming: () => void;
   setArtifact: (a: ChatArtifact | null) => void;
   toggleVizPanel: () => void;
+  toggleArtifactPanel: () => void;
   newSession: () => void;
   switchSession: (id: string) => void;
   deleteSession: (id: string) => void;
@@ -76,16 +78,18 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const [currentSessionId, setCurrentSessionId] = useState<string>("");
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [streaming, setStreaming] = useState(false);
-  const [artifact, setArtifact] = useState<ChatArtifact | null>(null);
+  const [artifact, setArtifactRaw] = useState<ChatArtifact | null>(null);
   const [vizPanelOpen, setVizPanelOpen] = useState(false);
+  const [artifactPanelOpen, setArtifactPanelOpen] = useState(false);
   const abortRef = useRef<(() => void) | null>(null);
-  const defaultArtifactSet = useRef(false);
 
-  // Initialize viz panel from localStorage (default open on desktop)
+  // Initialize viz + artifact panels from localStorage (default open on desktop)
   useEffect(() => {
-    const stored = localStorage.getItem("onyx_viz_panel");
     const isMobile = window.innerWidth < 768;
-    setVizPanelOpen(stored !== null ? stored === "1" : !isMobile);
+    const storedViz = localStorage.getItem("onyx_viz_panel");
+    setVizPanelOpen(storedViz !== null ? storedViz === "1" : !isMobile);
+    const storedArt = localStorage.getItem("onyx_artifact_panel");
+    setArtifactPanelOpen(storedArt !== null ? storedArt === "1" : !isMobile);
   }, []);
 
   const toggleVizPanel = useCallback(() => {
@@ -94,6 +98,23 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       localStorage.setItem("onyx_viz_panel", next ? "1" : "0");
       return next;
     });
+  }, []);
+
+  const toggleArtifactPanel = useCallback(() => {
+    setArtifactPanelOpen((prev) => {
+      const next = !prev;
+      localStorage.setItem("onyx_artifact_panel", next ? "1" : "0");
+      return next;
+    });
+  }, []);
+
+  // Wrapper: when setting an artifact, also ensure panel is open
+  const setArtifact = useCallback((a: ChatArtifact | null) => {
+    setArtifactRaw(a);
+    if (a) {
+      setArtifactPanelOpen(true);
+      localStorage.setItem("onyx_artifact_panel", "1");
+    }
   }, []);
 
   // Initialize sessions from localStorage
@@ -117,17 +138,16 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  // Default: show portfolio panel on fresh sessions (no messages yet)
+  // Default: always show portfolio panel on app init
   useEffect(() => {
-    if (defaultArtifactSet.current) return;
-    if (currentSessionId && messages.length === 0 && !artifact) {
+    if (currentSessionId && !artifact) {
       const isMobile = typeof window !== "undefined" && window.innerWidth < 768;
       if (!isMobile) {
-        setArtifact({ type: "portfolio_summary" });
-        defaultArtifactSet.current = true;
+        setArtifactRaw({ type: "portfolio_summary" });
       }
     }
-  }, [currentSessionId, messages.length, artifact]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentSessionId]);
 
   // Persist messages when they change
   useEffect(() => {
@@ -269,13 +289,14 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     });
     setCurrentSessionId(id);
     setMessages([]);
-    setArtifact(null);
+    // Reset to portfolio default (don't clear panel)
+    setArtifactRaw({ type: "portfolio_summary" });
   }, []);
 
   const switchSession = useCallback((id: string) => {
     setCurrentSessionId(id);
     setMessages(loadMessages(id));
-    setArtifact(null);
+    // Keep current artifact (portfolio default set by useEffect if null)
   }, []);
 
   const deleteSession = useCallback((id: string) => {
@@ -292,7 +313,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         saveSessions([fresh]);
         setCurrentSessionId(freshId);
         setMessages([]);
-        setArtifact(null);
+        setArtifactRaw({ type: "portfolio_summary" });
         return [fresh];
       }
 
@@ -302,7 +323,6 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       if (id === currentSessionId) {
         setCurrentSessionId(updated[0].id);
         setMessages(loadMessages(updated[0].id));
-        setArtifact(null);
       }
 
       return updated;
@@ -318,10 +338,12 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         streaming,
         artifact,
         vizPanelOpen,
+        artifactPanelOpen,
         sendMessage,
         stopStreaming,
         setArtifact,
         toggleVizPanel,
+        toggleArtifactPanel,
         newSession,
         switchSession,
         deleteSession,

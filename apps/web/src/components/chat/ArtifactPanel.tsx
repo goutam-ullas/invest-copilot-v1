@@ -16,8 +16,12 @@ function artifactTitle(type: string, symbol?: string): string {
   }
 }
 
-export function ArtifactPanel() {
-  const { artifact, setArtifact } = useChat();
+interface ArtifactPanelProps {
+  onCollapse?: () => void;
+}
+
+export function ArtifactPanel({ onCollapse }: ArtifactPanelProps) {
+  const { artifact } = useChat();
 
   if (!artifact) return null;
 
@@ -27,12 +31,14 @@ export function ArtifactPanel() {
         <span style={{ fontWeight: 600, fontSize: "0.95rem", color: "var(--text)" }}>
           {artifactTitle(artifact.type, artifact.symbol)}
         </span>
-        <button className="artifactCloseBtn" onClick={() => setArtifact(null)} aria-label="Close">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-            <line x1="18" y1="6" x2="6" y2="18" />
-            <line x1="6" y1="6" x2="18" y2="18" />
-          </svg>
-        </button>
+        {onCollapse && (
+          <button className="artifactCloseBtn" onClick={onCollapse} aria-label="Collapse panel">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <polyline points="15 18 9 12 15 6" />
+              <line x1="20" y1="6" x2="20" y2="18" />
+            </svg>
+          </button>
+        )}
       </div>
       {artifact.type === "stock_research" && artifact.symbol && (
         <StockResearchCard symbol={artifact.symbol} />

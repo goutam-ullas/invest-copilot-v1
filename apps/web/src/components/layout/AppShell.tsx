@@ -9,7 +9,7 @@ import { ArtifactPanel } from "@/components/chat/ArtifactPanel";
 import { VizPanel } from "@/components/dashboard/VizPanel";
 
 export function AppShell() {
-  const { artifact, vizPanelOpen, toggleVizPanel } = useChat();
+  const { artifact, vizPanelOpen, toggleVizPanel, artifactPanelOpen, toggleArtifactPanel } = useChat();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [vizWidth, setVizWidth] = useState(280);
   const [artifactWidth, setArtifactWidth] = useState(500);
@@ -24,14 +24,14 @@ export function AppShell() {
   const cls = [
     "appShell",
     vizPanelOpen ? "withViz" : "withVizCollapsed",
-    artifact ? "withArtifact" : "",
+    artifactPanelOpen && artifact ? "withArtifact" : "withArtifactCollapsed",
   ]
     .filter(Boolean)
     .join(" ");
 
   // Build grid columns dynamically
   const vizCol = vizPanelOpen ? `${vizWidth}px` : "40px";
-  const artCol = artifact ? ` ${artifactWidth}px` : "";
+  const artCol = artifactPanelOpen && artifact ? ` ${artifactWidth}px` : " 40px";
   const gridStyle = { gridTemplateColumns: `${vizCol} 1fr${artCol}` };
 
   const onVizResizeStart = useCallback((e: React.MouseEvent) => {
@@ -108,16 +108,29 @@ export function AppShell() {
 
       <ChatShell />
 
-      {artifact && (
+      {artifactPanelOpen && artifact ? (
         <div style={{ position: "relative", height: "100%", minHeight: 0 }}>
           <div
             className="artifactResizeHandle"
             onMouseDown={onArtifactResizeStart}
           />
-          <ArtifactPanel />
+          <ArtifactPanel onCollapse={toggleArtifactPanel} />
+        </div>
+      ) : (
+        <div className="artifactCollapsedStrip">
+          <button
+            className="artifactToggleBtn"
+            onClick={toggleArtifactPanel}
+            aria-label="Open panel"
+            title="Open panel"
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <rect x="3" y="3" width="18" height="18" rx="2" />
+              <line x1="15" y1="3" x2="15" y2="21" />
+            </svg>
+          </button>
         </div>
       )}
-      {!artifact && <ArtifactPanel />}
     </div>
   );
 }
