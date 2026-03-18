@@ -178,15 +178,20 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       // Detect artifact from user input
       const lower = text.trim().toLowerCase();
       const STOP_WORDS = new Set(["a", "an", "the", "at", "me", "my", "it", "is", "on", "to", "do", "in", "up", "if", "or", "so", "no", "of", "for"]);
+      let artifactSet = !!artifact; // track whether artifact was already/just set
       const tickerInput = lower.match(/(?:analy[sz]e|research|look at|tell me about)\s+([a-z]{1,5})\b/i);
       if (tickerInput && !STOP_WORDS.has(tickerInput[1].toLowerCase())) {
         setArtifact({ type: "stock_research", symbol: tickerInput[1].toUpperCase() });
+        artifactSet = true;
       } else if (lower.includes("portfolio") || lower.includes("my holdings") || lower.includes("my positions") || lower.includes("summary")) {
         setArtifact({ type: "portfolio_summary" });
+        artifactSet = true;
       } else if (lower.includes("brief") || lower.includes("daily update") || lower.includes("what should i")) {
         setArtifact({ type: "daily_brief" });
+        artifactSet = true;
       } else if (lower.includes("connect") && (lower.includes("broker") || lower.includes("brokerage") || lower.includes("plaid") || lower.includes("schwab"))) {
         setArtifact({ type: "broker_connect" });
+        artifactSet = true;
       }
 
       setMessages((prev) => [...prev, userMsg, assistantMsg]);
@@ -209,12 +214,13 @@ export function ChatProvider({ children }: { children: ReactNode }) {
           });
 
           // Detect stock artifact from response if not already set
-          if (!artifact) {
+          if (!artifactSet) {
             const tickerMatch = fullText.match(
               /(?:analysis of|research for|looking at|report on)\s+([A-Z]{1,5})\b/i
             );
-            if (tickerMatch) {
+            if (tickerMatch && !STOP_WORDS.has(tickerMatch[1].toLowerCase())) {
               setArtifact({ type: "stock_research", symbol: tickerMatch[1].toUpperCase() });
+              artifactSet = true;
             }
           }
         },
