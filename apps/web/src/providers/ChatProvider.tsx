@@ -1,5 +1,5 @@
 "use client";
-
+// v2 - artifact detection fix
 import {
   createContext,
   useCallback,
