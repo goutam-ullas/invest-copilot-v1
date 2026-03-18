@@ -124,26 +124,27 @@ export function ChatInput() {
           style={{ display: "none" }}
           onChange={onFileChange}
         />
-        {streaming ? (
-          <button className="chatSendBtn" onClick={stopStreaming} aria-label="Stop">
-            <svg width="14" height="14" viewBox="0 0 14 14" fill="currentColor">
-              <rect x="2" y="2" width="10" height="10" rx="1" />
-            </svg>
-          </button>
-        ) : text.trim() ? (
-          <button className="chatSendBtn" onClick={handleSend} aria-label="Send">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-              <line x1="22" y1="2" x2="11" y2="13" />
-              <polygon points="22 2 15 22 11 13 2 9 22 2" />
-            </svg>
-          </button>
-        ) : (
+        <div className="chatInputActions">
           <button className="chatAttachBtn" onClick={() => fileInputRef.current?.click()} aria-label="Upload file">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
               <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" />
             </svg>
           </button>
-        )}
+          {streaming ? (
+            <button className="chatSendBtn" onClick={stopStreaming} aria-label="Stop">
+              <svg width="14" height="14" viewBox="0 0 14 14" fill="currentColor">
+                <rect x="2" y="2" width="10" height="10" rx="1" />
+              </svg>
+            </button>
+          ) : (
+            <button className="chatSendBtn" onClick={handleSend} disabled={!text.trim()} aria-label="Send">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M22 2L11 13" />
+                <path d="M22 2L15 22L11 13L2 9L22 2Z" />
+              </svg>
+            </button>
+          )}
+        </div>
       </div>
     </div>
   );
