@@ -196,7 +196,13 @@ export default function LoginPage() {
             </li>
           </ul>
 
-          <div style={{ marginTop: 36, display: "flex", gap: 16, alignItems: "center" }}>
+          <div style={{ marginTop: 36, display: "flex", gap: 20, alignItems: "center" }}>
+            <a
+              href="/demo"
+              style={{ fontSize: 13, color: "var(--accent)", textDecoration: "none", fontWeight: 600, borderBottom: "1px solid rgba(91,143,185,0.3)", paddingBottom: 1 }}
+            >
+              Live demo →
+            </a>
             <a
               href="/pricing"
               style={{ fontSize: 13, color: "var(--muted)", textDecoration: "none", borderBottom: "1px solid rgba(166,176,192,0.3)", paddingBottom: 1 }}
