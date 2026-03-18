@@ -41,11 +41,11 @@ export function ArtifactPanel({ onCollapse }: ArtifactPanelProps) {
         )}
       </div>
       {artifact.type === "stock_research" && artifact.symbol && (
-        <StockResearchCard symbol={artifact.symbol} />
+        <StockResearchCard key={artifact.refreshKey} symbol={artifact.symbol} />
       )}
-      {artifact.type === "portfolio_summary" && <PortfolioSummaryCard />}
-      {artifact.type === "daily_brief" && <DailyBriefCard />}
-      {artifact.type === "broker_connect" && <BrokerConnectCard />}
+      {artifact.type === "portfolio_summary" && <PortfolioSummaryCard key={artifact.refreshKey} />}
+      {artifact.type === "daily_brief" && <DailyBriefCard key={artifact.refreshKey} />}
+      {artifact.type === "broker_connect" && <BrokerConnectCard key={artifact.refreshKey} />}
     </div>
   );
 }
