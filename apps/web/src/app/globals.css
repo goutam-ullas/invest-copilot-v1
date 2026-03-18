@@ -5850,6 +5850,82 @@ select.input,
   opacity: 0.4;
 }
 
+/* Artifact panel resize handle (left edge) */
+.artifactResizeHandle {
+  position: absolute;
+  top: 0;
+  left: -3px;
+  width: 6px;
+  height: 100%;
+  cursor: col-resize;
+  z-index: 5;
+  transition: background 0.15s;
+}
+.artifactResizeHandle:hover,
+.artifactResizeHandle:active {
+  background: var(--accent);
+  opacity: 0.4;
+}
+
+/* ── Performance chart controls ── */
+.pfChartControls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.pfChartControls .pfGroup {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  background: rgba(255,255,255,0.04);
+  border-radius: 8px;
+  padding: 2px;
+}
+.pfWindowBtn {
+  font-size: 0.7rem;
+  font-weight: 600;
+  padding: 4px 10px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition: all 0.15s;
+  letter-spacing: 0.02em;
+}
+.pfWindowBtn:hover { color: var(--text); background: rgba(255,255,255,0.06); }
+.pfWindowBtn.active { color: var(--text); background: rgba(91,143,185,0.18); }
+
+.pfBenchmarkChip {
+  font-size: 0.68rem;
+  font-weight: 600;
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.pfBenchmarkChip:hover { border-color: var(--accent); color: var(--text); }
+.pfBenchmarkChip.active { border-color: var(--accent); background: rgba(91,143,185,0.12); color: var(--text); }
+
+.pfReturnToggle {
+  font-size: 0.68rem;
+  font-weight: 600;
+  padding: 4px 10px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.pfReturnToggle:hover { color: var(--text); }
+.pfReturnToggle.active { color: var(--accent); background: rgba(91,143,185,0.12); }
+
 .vizDot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
 .vizDotHigh { background: var(--tone-bad); }
 .vizDotMedium { background: var(--tone-warn); }

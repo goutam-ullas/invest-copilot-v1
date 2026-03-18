@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useChat } from "@/providers/ChatProvider";
 import {
   portfolioMetrics,
@@ -18,6 +18,15 @@ import type {
   FactorExposureResponse,
   PortfolioPerfResponse,
 } from "@/lib/types";
+import {
+  LineChart,
+  Line,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  ResponsiveContainer,
+} from "recharts";
 
 /* ── Helpers ── */
 
@@ -92,6 +101,12 @@ export function PortfolioSummaryCard() {
   const [perf, setPerf] = useState<PortfolioPerfResponse | null>(null);
   const [loading, setLoading] = useState(true);
 
+  // Chart controls
+  const [perfWindow, setPerfWindow] = useState("year");
+  const [selectedBenchmarks, setSelectedBenchmarks] = useState<string[]>(["SPY"]);
+  const [returnType, setReturnType] = useState<"twr" | "mwr">("twr");
+  const [perfLoading, setPerfLoading] = useState(false);
+
   useEffect(() => {
     Promise.allSettled([
       portfolioMetrics(),
@@ -99,7 +114,7 @@ export function PortfolioSummaryCard() {
       portfolioHealthCheck(),
       portfolioRebalancePlan(),
       portfolioFactorExposure(),
-      portfolioPerformance(),
+      portfolioPerformance("year", null, null, ["SPY"]),
     ]).then(([m, h, hc, rb, fe, pf]) => {
       setMetrics(m.status === "fulfilled" ? m.value : null);
       setHoldings(
@@ -114,6 +129,28 @@ export function PortfolioSummaryCard() {
       setLoading(false);
     });
   }, []);
+
+  // Re-fetch performance when window or benchmarks change
+  const refetchPerf = useCallback((w: string, bm: string[]) => {
+    setPerfLoading(true);
+    portfolioPerformance(w, null, null, bm)
+      .then((res) => setPerf(res))
+      .catch(() => {})
+      .finally(() => setPerfLoading(false));
+  }, []);
+
+  const handleWindowChange = useCallback((w: string) => {
+    setPerfWindow(w);
+    refetchPerf(w, selectedBenchmarks);
+  }, [selectedBenchmarks, refetchPerf]);
+
+  const handleBenchmarkToggle = useCallback((bm: string) => {
+    setSelectedBenchmarks((prev) => {
+      const next = prev.includes(bm) ? prev.filter((b) => b !== bm) : [...prev, bm];
+      refetchPerf(perfWindow, next);
+      return next;
+    });
+  }, [perfWindow, refetchPerf]);
 
   if (loading) {
     return (
@@ -216,7 +253,140 @@ export function PortfolioSummaryCard() {
         </div>
       )}
 
-      {/* ── 3. Quick Wins ── */}
+      {/* ── 3. Performance Chart ── */}
+      {perf && perf.dates && perf.dates.length > 0 && (
+        <div style={sectionStyle}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 8 }}>
+            <div style={labelStyle}>
+              Performance
+              <div style={subLabelStyle}>
+                {returnType === "twr" ? "Time-Weighted" : "Money-Weighted"} Return:{" "}
+                <span style={{ color: pnlColor(perfMetrics?.[returnType] ?? null), fontWeight: 700 }}>
+                  {perfMetrics?.[returnType] != null ? fmtPct(perfMetrics[returnType]! * 100) : "—"}
+                </span>
+              </div>
+            </div>
+            {/* TWR / MWR toggle */}
+            <div className="pfChartControls" style={{ marginBottom: 0 }}>
+              <div className="pfGroup">
+                <button
+                  className={`pfReturnToggle ${returnType === "twr" ? "active" : ""}`}
+                  onClick={() => setReturnType("twr")}
+                >TWR</button>
+                <button
+                  className={`pfReturnToggle ${returnType === "mwr" ? "active" : ""}`}
+                  onClick={() => setReturnType("mwr")}
+                >MWR</button>
+              </div>
+            </div>
+          </div>
+
+          {/* Time window + benchmark selectors */}
+          <div className="pfChartControls">
+            <div className="pfGroup">
+              {["1m", "1y", "3y", "5y", "all"].map((w) => (
+                <button
+                  key={w}
+                  className={`pfWindowBtn ${perfWindow === w ? "active" : ""}`}
+                  onClick={() => handleWindowChange(w)}
+                >{w === "1m" ? "1M" : w === "1y" ? "1Y" : w === "3y" ? "3Y" : w === "5y" ? "5Y" : "All"}</button>
+              ))}
+            </div>
+            <div style={{ width: 1, height: 20, background: "var(--border)", margin: "0 4px" }} />
+            {["SPY", "QQQ", "IWM"].map((bm) => (
+              <button
+                key={bm}
+                className={`pfBenchmarkChip ${selectedBenchmarks.includes(bm) ? "active" : ""}`}
+                onClick={() => handleBenchmarkToggle(bm)}
+              >{bm}</button>
+            ))}
+          </div>
+
+          {/* Chart */}
+          <div style={{ position: "relative", opacity: perfLoading ? 0.5 : 1, transition: "opacity 0.2s" }}>
+            <ResponsiveContainer width="100%" height={280}>
+              <LineChart
+                data={perf.dates.map((d, i) => {
+                  const point: Record<string, string | number> = {
+                    date: d,
+                    portfolio: +(perf.portfolio_return_series[i] * 100).toFixed(2),
+                  };
+                  for (const [bm, series] of Object.entries(perf.benchmarks || {})) {
+                    if (series[i] != null) {
+                      point[bm] = +(series[i] * 100).toFixed(2);
+                    }
+                  }
+                  return point;
+                })}
+                margin={{ top: 8, right: 8, left: -10, bottom: 0 }}
+              >
+                <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" />
+                <XAxis
+                  dataKey="date"
+                  tick={{ fontSize: 10, fill: "var(--muted)" }}
+                  tickLine={false}
+                  axisLine={{ stroke: "rgba(255,255,255,0.1)" }}
+                  tickFormatter={(v: string) => {
+                    const d = new Date(v);
+                    return d.toLocaleDateString("en-US", { month: "short", year: "2-digit" });
+                  }}
+                  interval="preserveStartEnd"
+                  minTickGap={40}
+                />
+                <YAxis
+                  tick={{ fontSize: 10, fill: "var(--muted)" }}
+                  tickLine={false}
+                  axisLine={false}
+                  tickFormatter={(v: number) => `${v > 0 ? "+" : ""}${v.toFixed(0)}%`}
+                  width={48}
+                />
+                <Tooltip
+                  contentStyle={{
+                    background: "var(--card)",
+                    border: "1px solid var(--border)",
+                    borderRadius: 8,
+                    fontSize: "0.78rem",
+                    color: "var(--text)",
+                  }}
+                  labelFormatter={(v: string) => {
+                    const d = new Date(v);
+                    return d.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
+                  }}
+                  formatter={(value: number, name: string) => [
+                    `${value > 0 ? "+" : ""}${value.toFixed(2)}%`,
+                    name === "portfolio" ? "Portfolio" : name,
+                  ]}
+                />
+                <Line
+                  type="monotone"
+                  dataKey="portfolio"
+                  stroke="#5b8fb9"
+                  strokeWidth={2}
+                  dot={false}
+                  activeDot={{ r: 4, strokeWidth: 0, fill: "#5b8fb9" }}
+                />
+                {selectedBenchmarks.map((bm) => {
+                  const colors: Record<string, string> = { SPY: "#8884d8", QQQ: "#82ca9d", IWM: "#ffc658" };
+                  return (
+                    <Line
+                      key={bm}
+                      type="monotone"
+                      dataKey={bm}
+                      stroke={colors[bm] || "#888"}
+                      strokeWidth={1.5}
+                      strokeDasharray="4 3"
+                      dot={false}
+                      activeDot={{ r: 3, strokeWidth: 0, fill: colors[bm] || "#888" }}
+                    />
+                  );
+                })}
+              </LineChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+      )}
+
+      {/* ── 4. Quick Wins (was 3) ── */}
       {topTrades.length > 0 && (
         <div style={sectionStyle}>
           <div style={labelStyle}>
