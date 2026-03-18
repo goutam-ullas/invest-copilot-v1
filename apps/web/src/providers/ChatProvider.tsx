@@ -177,10 +177,11 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 
       // Detect artifact from user input
       const lower = text.trim().toLowerCase();
-      const tickerInput = lower.match(/(?:analy[sz]e|research|look at|tell me about|show me)\s+([a-z]{1,5})\b/i);
-      if (tickerInput) {
+      const STOP_WORDS = new Set(["a", "an", "the", "at", "me", "my", "it", "is", "on", "to", "do", "in", "up", "if", "or", "so", "no", "of", "for"]);
+      const tickerInput = lower.match(/(?:analy[sz]e|research|look at|tell me about)\s+([a-z]{1,5})\b/i);
+      if (tickerInput && !STOP_WORDS.has(tickerInput[1].toLowerCase())) {
         setArtifact({ type: "stock_research", symbol: tickerInput[1].toUpperCase() });
-      } else if (lower.includes("portfolio") || lower.includes("my holdings") || lower.includes("my positions")) {
+      } else if (lower.includes("portfolio") || lower.includes("my holdings") || lower.includes("my positions") || lower.includes("summary")) {
         setArtifact({ type: "portfolio_summary" });
       } else if (lower.includes("brief") || lower.includes("daily update") || lower.includes("what should i")) {
         setArtifact({ type: "daily_brief" });
