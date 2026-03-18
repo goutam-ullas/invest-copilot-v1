@@ -1,4 +1,5 @@
 import io
+import re
 import uuid
 import pandas as pd
 from datetime import datetime, timezone, date
@@ -9,6 +10,28 @@ from ..core.config import settings
 
 REQUIRED_POSITIONS_COLS = {"symbol", "qty"}
 REQUIRED_LOTS_COLS = {"symbol", "action", "qty", "price"}
+
+# Column alias mapping for positions format: normalized name -> canonical name
+_POSITIONS_COL_ALIASES: dict[str, str] = {
+    "ticker": "symbol",
+    "stock": "symbol",
+    "quantity": "qty",
+    "shares": "qty",
+    "units": "qty",
+    "avg_cost_usd": "avg_cost",
+    "cost": "avg_cost",
+    "avg_price": "avg_cost",
+    "cost_basis": "avg_cost",
+    "average_cost": "avg_cost",
+}
+
+
+def _normalize_columns(df: pd.DataFrame, apply_aliases: bool = True) -> pd.DataFrame:
+    """Normalize column names: lowercase, replace special chars with _, apply aliases."""
+    df.columns = [re.sub(r'[^a-z0-9]+', '_', c.strip().lower()).strip('_') for c in df.columns]
+    if apply_aliases:
+        df.columns = [_POSITIONS_COL_ALIASES.get(c, c) for c in df.columns]
+    return df
 
 
 def _to_float_or_default(value, default: float = 0.0) -> float:
@@ -226,11 +249,16 @@ def import_positions_csv(
     engine = get_engine()
     buf = io.BytesIO(content_bytes)
     df = pd.read_csv(buf)
-    df.columns = [c.strip().lower() for c in df.columns]
+    # Normalize special chars first (without aliases) so format detection works
+    df = _normalize_columns(df, apply_aliases=False)
 
     acct = account_id or settings.DEFAULT_ACCOUNT_ID
     uid = user_id or "default"
     fmt = _detect_format(df.columns.tolist())
+
+    # Apply column aliases only for positions format (not lots, where "price" means trade price)
+    if fmt == "positions":
+        df.columns = [_POSITIONS_COL_ALIASES.get(c, c) for c in df.columns]
 
     if fmt == "lots":
         return _import_lots(df, account_id=acct, user_id=uid, engine=engine)
