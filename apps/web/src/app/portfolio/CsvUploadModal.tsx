@@ -30,7 +30,7 @@ function parseCsvText(text: string): ParseResult {
   if (lines.length === 0) return { rows: [], headerError: "Empty CSV", format: "unknown" };
 
   // Try to detect header row
-  const rawHeader = lines[0].split(",").map((h) => h.trim().toLowerCase().replace(/[^a-z_]/g, ""));
+  const rawHeader = lines[0].split(",").map((h) => h.trim().toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, ""));
   const symbolIdx = rawHeader.findIndex((h) => SYMBOL_KEYS.includes(h));
   const qtyIdx = rawHeader.findIndex((h) => QTY_KEYS.includes(h));
   const costIdx = rawHeader.findIndex((h) => COST_KEYS.includes(h));

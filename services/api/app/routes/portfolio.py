@@ -161,15 +161,18 @@ async def import_csv_v2(
             import pandas as pd
             buf = io.BytesIO(content)
             df = pd.read_csv(buf)
-            df.columns = [c.strip().lower() for c in df.columns]
+            # Normalize headers: lowercase, strip, replace spaces/special chars with underscore
+            import re
+            df.columns = [re.sub(r'[^a-z0-9]+', '_', c.strip().lower()).strip('_') for c in df.columns]
             # Accept: symbol + (quantity|qty) + optional avg_cost/avg_cost_usd
             col_map: dict[str, str] = {}
             for col in df.columns:
-                if col == "symbol":
+                if col in ("symbol", "ticker", "stock"):
                     col_map["symbol"] = col
-                elif col in ("quantity", "qty", "shares"):
+                elif col in ("quantity", "qty", "shares", "units"):
                     col_map["quantity"] = col
-                elif col in ("avg_cost", "avg_cost_usd", "cost", "price", "avg_price"):
+                elif col in ("avg_cost", "avg_cost_usd", "cost", "price", "avg_price",
+                             "cost_basis", "average_cost"):
                     col_map["avg_cost_usd"] = col
             if "symbol" not in col_map or "quantity" not in col_map:
                 raise HTTPException(
