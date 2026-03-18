@@ -8,11 +8,19 @@ const CONTACT_EMAIL = "contact@example.com";
 
 export default function PrivacyPage() {
   return (
-    <main style={{ maxWidth: 760, margin: "48px auto 80px", padding: "0 24px", fontFamily: "system-ui, sans-serif", lineHeight: 1.7, color: "#e2e8f0" }}>
-      <a href="/" style={{ fontSize: 13, color: "#64b3f4", textDecoration: "none" }}>← Back to app</a>
+    <main className="legalPage">
+      <nav className="legalNav">
+        <a href="/" className="legalNavBrand">Onyx</a>
+        <div className="legalNavLinks">
+          <a href="/demo" className="legalNavLink">Live demo</a>
+          <a href="/pricing" className="legalNavLink">Pricing</a>
+          <a href="/login" className="legalNavLink">Sign in</a>
+          <a href="/login?mode=signup" className="legalNavCta">Get started</a>
+        </div>
+      </nav>
 
-      <h1 style={{ marginTop: 24, marginBottom: 4, fontSize: 28, fontWeight: 700 }}>Privacy Policy</h1>
-      <p style={{ margin: "0 0 32px", fontSize: 13, color: "#94a3b8" }}>Effective date: {EFFECTIVE_DATE}</p>
+      <h1 className="legalTitle">Privacy Policy</h1>
+      <p className="legalDate">Effective date: {EFFECTIVE_DATE}</p>
 
       <Section title="1. Who we are">
         <p>
@@ -20,7 +28,7 @@ export default function PrivacyPage() {
           explains how we collect, use, store, and share information about you when you use Onyx.
         </p>
         <p>
-          For privacy questions, contact us at <a href={`mailto:${CONTACT_EMAIL}`} style={{ color: "#64b3f4" }}>{CONTACT_EMAIL}</a>.
+          For privacy questions, contact us at <a href={`mailto:${CONTACT_EMAIL}`} className="legalLink">{CONTACT_EMAIL}</a>.
         </p>
       </Section>
 
@@ -69,7 +77,7 @@ export default function PrivacyPage() {
         <p>We rely on the following sub-processors to operate the service:</p>
         <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 14, marginTop: 8 }}>
           <thead>
-            <tr style={{ borderBottom: "1px solid #334155" }}>
+            <tr style={{ borderBottom: "1px solid var(--border)" }}>
               <th style={thStyle}>Service</th>
               <th style={thStyle}>Purpose</th>
               <th style={thStyle}>Data shared</th>
@@ -84,7 +92,7 @@ export default function PrivacyPage() {
               ["Schwab", "Direct broker OAuth", "OAuth tokens, account IDs"],
               ["OpenAI", "AI analysis & summaries", "Anonymized market data, portfolio metrics — not PII"],
             ].map(([svc, purpose, data]) => (
-              <tr key={svc} style={{ borderBottom: "1px solid #1e293b" }}>
+              <tr key={svc} style={{ borderBottom: "1px solid var(--border-soft)" }}>
                 <td style={tdStyle}><strong>{svc}</strong></td>
                 <td style={tdStyle}>{purpose}</td>
                 <td style={tdStyle}>{data}</td>
@@ -92,7 +100,7 @@ export default function PrivacyPage() {
             ))}
           </tbody>
         </table>
-        <p style={{ marginTop: 12, fontSize: 13, color: "#94a3b8" }}>
+        <p style={{ marginTop: 12, fontSize: 13, color: "var(--muted)" }}>
           Each sub-processor is bound by their own privacy policy and data processing agreements.
         </p>
       </Section>
@@ -135,7 +143,7 @@ export default function PrivacyPage() {
         </ul>
         <p>
           To exercise any of these rights, email us at{" "}
-          <a href={`mailto:${CONTACT_EMAIL}`} style={{ color: "#64b3f4" }}>{CONTACT_EMAIL}</a>. We will
+          <a href={`mailto:${CONTACT_EMAIL}`} className="legalLink">{CONTACT_EMAIL}</a>. We will
           respond within 30 days.
         </p>
       </Section>
@@ -164,7 +172,7 @@ export default function PrivacyPage() {
 
       <Section title="12. Contact">
         <p>
-          Questions or requests: <a href={`mailto:${CONTACT_EMAIL}`} style={{ color: "#64b3f4" }}>{CONTACT_EMAIL}</a>
+          Questions or requests: <a href={`mailto:${CONTACT_EMAIL}`} className="legalLink">{CONTACT_EMAIL}</a>
         </p>
       </Section>
     </main>
@@ -173,14 +181,14 @@ export default function PrivacyPage() {
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <section style={{ marginBottom: 36 }}>
-      <h2 style={{ fontSize: 18, fontWeight: 600, marginBottom: 12, color: "#f1f5f9" }}>{title}</h2>
-      <div style={{ color: "#cbd5e1" }}>{children}</div>
+    <section className="legalSection">
+      <h2 className="legalSectionTitle">{title}</h2>
+      <div className="legalSectionBody">{children}</div>
     </section>
   );
 }
 
-const h3Style: React.CSSProperties = { fontSize: 15, fontWeight: 600, marginTop: 16, marginBottom: 6, color: "#e2e8f0" };
+const h3Style: React.CSSProperties = { fontSize: 15, fontWeight: 600, marginTop: 16, marginBottom: 6, color: "var(--text)" };
 const ulStyle: React.CSSProperties = { paddingLeft: 20, margin: "8px 0" };
-const thStyle: React.CSSProperties = { textAlign: "left", padding: "8px 12px", color: "#94a3b8", fontWeight: 500 };
+const thStyle: React.CSSProperties = { textAlign: "left", padding: "8px 12px", color: "var(--muted)", fontWeight: 500 };
 const tdStyle: React.CSSProperties = { padding: "8px 12px", verticalAlign: "top" };

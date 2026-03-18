@@ -8,11 +8,19 @@ const CONTACT_EMAIL = "contact@example.com";
 
 export default function TermsPage() {
   return (
-    <main style={{ maxWidth: 760, margin: "48px auto 80px", padding: "0 24px", fontFamily: "system-ui, sans-serif", lineHeight: 1.7, color: "#e2e8f0" }}>
-      <a href="/" style={{ fontSize: 13, color: "#64b3f4", textDecoration: "none" }}>← Back to app</a>
+    <main className="legalPage">
+      <nav className="legalNav">
+        <a href="/" className="legalNavBrand">Onyx</a>
+        <div className="legalNavLinks">
+          <a href="/demo" className="legalNavLink">Live demo</a>
+          <a href="/pricing" className="legalNavLink">Pricing</a>
+          <a href="/login" className="legalNavLink">Sign in</a>
+          <a href="/login?mode=signup" className="legalNavCta">Get started</a>
+        </div>
+      </nav>
 
-      <h1 style={{ marginTop: 24, marginBottom: 4, fontSize: 28, fontWeight: 700 }}>Terms of Service</h1>
-      <p style={{ margin: "0 0 32px", fontSize: 13, color: "#94a3b8" }}>Effective date: {EFFECTIVE_DATE}</p>
+      <h1 className="legalTitle">Terms of Service</h1>
+      <p className="legalDate">Effective date: {EFFECTIVE_DATE}</p>
 
       <Section title="1. Acceptance of terms">
         <p>
@@ -31,7 +39,7 @@ export default function TermsPage() {
       </Section>
 
       <Section title="3. Not financial advice">
-        <p style={{ fontWeight: 600, color: "#f1f5f9" }}>
+        <p style={{ fontWeight: 600, color: "var(--text)" }}>
           Nothing on Onyx constitutes financial advice, investment advice, trading advice, or any other
           form of professional financial guidance.
         </p>
@@ -133,7 +141,7 @@ export default function TermsPage() {
           You may close your account at any time via Settings. We may suspend or terminate your access
           if you violate these Terms or engage in behaviour that harms the Service or other users. Upon
           termination, your right to use the Service ceases immediately. Data deletion follows the
-          schedule in our <a href="/privacy" style={{ color: "#64b3f4" }}>Privacy Policy</a>.
+          schedule in our <a href="/privacy" className="legalLink">Privacy Policy</a>.
         </p>
       </Section>
 
@@ -156,7 +164,7 @@ export default function TermsPage() {
       <Section title="14. Contact">
         <p>
           Questions about these Terms:{" "}
-          <a href={`mailto:${CONTACT_EMAIL}`} style={{ color: "#64b3f4" }}>{CONTACT_EMAIL}</a>
+          <a href={`mailto:${CONTACT_EMAIL}`} className="legalLink">{CONTACT_EMAIL}</a>
         </p>
       </Section>
     </main>
@@ -165,9 +173,9 @@ export default function TermsPage() {
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <section style={{ marginBottom: 36 }}>
-      <h2 style={{ fontSize: 18, fontWeight: 600, marginBottom: 12, color: "#f1f5f9" }}>{title}</h2>
-      <div style={{ color: "#cbd5e1" }}>{children}</div>
+    <section className="legalSection">
+      <h2 className="legalSectionTitle">{title}</h2>
+      <div className="legalSectionBody">{children}</div>
     </section>
   );
 }
