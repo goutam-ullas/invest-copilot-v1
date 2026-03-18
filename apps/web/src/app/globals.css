@@ -5769,49 +5769,16 @@ select.input,
   min-height: 0;
 }
 
-.appShell.withArtifact {
-  grid-template-columns: 1fr 1fr;
-}
-
+/* Grid columns are set via inline style in AppShell.tsx.
+   Mobile overrides collapse to single column. */
 @media (max-width: 768px) {
-  .appShell.withArtifact {
-    grid-template-columns: 1fr;
-  }
-}
-
-/* ── Viz Panel grid variants ── */
-.appShell.withViz {
-  grid-template-columns: 280px 1fr;
-}
-.appShell.withViz.withArtifact {
-  grid-template-columns: 280px 1fr 1fr;
-}
-.appShell.withVizCollapsed {
-  grid-template-columns: 40px 1fr;
-}
-.appShell.withVizCollapsed.withArtifact {
-  grid-template-columns: 40px 1fr 1fr;
-}
-@media (max-width: 1024px) {
-  .appShell.withViz.withArtifact {
-    grid-template-columns: 280px 1fr;
-  }
-  .appShell.withVizCollapsed.withArtifact {
-    grid-template-columns: 40px 1fr;
-  }
-}
-@media (max-width: 768px) {
-  .appShell.withViz {
-    grid-template-columns: 1fr;
-  }
-  .appShell.withViz.withArtifact {
-    grid-template-columns: 1fr;
-  }
-  .appShell.withVizCollapsed {
-    grid-template-columns: 1fr;
-  }
-  .appShell.withVizCollapsed.withArtifact {
-    grid-template-columns: 1fr;
+  .appShell.withViz,
+  .appShell.withViz.withArtifact,
+  .appShell.withViz.withArtifactCollapsed,
+  .appShell.withVizCollapsed,
+  .appShell.withVizCollapsed.withArtifact,
+  .appShell.withVizCollapsed.withArtifactCollapsed {
+    grid-template-columns: 1fr !important;
   }
 }
 
@@ -6361,8 +6328,11 @@ select.input,
   height: 100%;
   min-height: 0;
   min-width: 0;
+  max-width: 100%;
   overflow: hidden;
   contain: size layout;
+  position: relative;
+  z-index: 0;
 }
 
 .chatMessages {
@@ -6403,6 +6373,7 @@ select.input,
   border-radius: 16px 16px 4px 16px;
   padding: 12px 16px;
   color: var(--text);
+  max-width: min(680px, 85%);
 }
 
 .chatMsg.assistant {
