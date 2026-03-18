@@ -81,7 +81,7 @@ export function AppShell() {
       <ConversationList open={sidebarOpen} onClose={() => setSidebarOpen(false)} />
 
       {vizPanelOpen ? (
-        <div style={{ position: "relative", height: "100%", overflow: "hidden", minHeight: 0, background: "var(--card)" }}>
+        <div style={{ position: "relative", height: "100%", minHeight: 0, background: "var(--card)", display: "flex", flexDirection: "column" }}>
           <VizPanel onClose={toggleVizPanel} />
           <div
             className="vizResizeHandle"
@@ -106,7 +106,9 @@ export function AppShell() {
         </div>
       )}
 
-      <ChatShell />
+      <div style={{ overflow: "hidden", minWidth: 0, minHeight: 0, position: "relative" }}>
+        <ChatShell />
+      </div>
 
       {artifactPanelOpen && artifact ? (
         <div style={{ position: "relative", height: "100%", minHeight: 0 }}>
