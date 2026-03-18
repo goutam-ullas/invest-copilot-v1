@@ -1293,10 +1293,7 @@ input[type="range"].input {
   min-height: 44px;
 }
 
-.chatSendBtn {
-  min-height: 44px;
-  min-width: 84px;
-}
+/* legacy chatSendBtn overridden by chat-first layout below */
 
 .chatMainCard {
   display: grid;
@@ -5627,6 +5624,12 @@ select.input,
   grid-template-rows: 52px 1fr;
   height: 100vh;
   overflow: hidden;
+  transition: grid-template-columns 0.2s ease;
+}
+
+.appShell > * {
+  min-width: 0;
+  min-height: 0;
 }
 
 .appShell.withArtifact {
@@ -6095,7 +6098,7 @@ select.input,
   display: flex;
   flex-direction: column;
   gap: 16px;
-  max-width: 780px;
+  max-width: min(780px, 100%);
   margin: 0 auto;
   width: 100%;
   min-height: 0;
@@ -6112,7 +6115,7 @@ select.input,
 
 /* ── Chat message bubbles ── */
 .chatMsg {
-  max-width: 680px;
+  max-width: min(680px, 100%);
   line-height: 1.6;
   font-size: 0.95rem;
 }
@@ -6166,7 +6169,7 @@ select.input,
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  max-width: 680px;
+  max-width: min(680px, 100%);
   margin: 0 auto 8px;
 }
 
@@ -6196,17 +6199,24 @@ select.input,
 }
 
 .chatInputInner {
-  max-width: 680px;
+  max-width: min(680px, 100%);
   margin: 0 auto;
-  position: relative;
-}
-
-.chatInputField {
-  width: 100%;
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
   background: #111214;
   border: 1px solid var(--border);
   border-radius: 14px;
-  padding: 14px 80px 14px 16px;
+  padding: 4px 4px 4px 0;
+}
+
+.chatInputField {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  padding: 10px 4px 10px 16px;
   font-size: 0.95rem;
   color: var(--text);
   outline: none;
@@ -6223,16 +6233,18 @@ select.input,
 }
 
 .chatInputField:focus {
+  outline: none;
+}
+
+.chatInputInner:focus-within {
   border-color: rgba(91, 143, 185, 0.3);
 }
 
 .chatInputActions {
-  position: absolute;
-  right: 8px;
-  bottom: 8px;
   display: flex;
   align-items: center;
   gap: 2px;
+  flex-shrink: 0;
 }
 .chatSendBtn {
   width: 32px;
