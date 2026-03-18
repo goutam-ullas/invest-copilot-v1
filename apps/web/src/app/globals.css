@@ -6391,7 +6391,8 @@ select.input,
 }
 
 .artifactPill {
-  display: inline-flex;
+  display: flex;
+  width: fit-content;
   align-items: center;
   gap: 6px;
   margin-top: 8px;
@@ -6440,7 +6441,7 @@ select.input,
 
 /* ── Chat input ── */
 .chatInputWrap {
-  padding: 6px 20px 12px;
+  padding: 8px 24px 14px;
   background: var(--bg);
   flex-shrink: 0;
   min-width: 0;
