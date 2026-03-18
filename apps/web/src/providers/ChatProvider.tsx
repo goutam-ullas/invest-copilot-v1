@@ -109,7 +109,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 
   // Wrapper: when setting an artifact, also ensure panel is open
   const setArtifact = useCallback((a: ChatArtifact | null) => {
-    setArtifactRaw(a);
+    setArtifactRaw(a ? { ...a, refreshKey: Date.now() } : null);
     if (a) {
       setArtifactPanelOpen(true);
       localStorage.setItem("onyx_artifact_panel", "1");
