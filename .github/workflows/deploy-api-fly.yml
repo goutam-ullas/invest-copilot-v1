@@ -44,6 +44,7 @@ jobs:
         run: flyctl scale count app=2 worker=2 scheduler=1 --app api-morning-silence-6501
 
       - name: Post-deploy production gates
+        if: ${{ secrets.NEON_CONN_STR != '' }}
         env:
           NEON_CONN_STR: ${{ secrets.NEON_CONN_STR }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
