@@ -6004,6 +6004,31 @@ select.input,
   opacity: 0.4;
 }
 
+/* Artifact collapsed strip */
+.artifactCollapsedStrip {
+  width: 40px;
+  height: 100%;
+  background: var(--card);
+  border-left: 1px solid rgba(255, 255, 255, 0.08);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding-top: 12px;
+}
+.artifactToggleBtn {
+  background: none;
+  border: none;
+  color: var(--muted);
+  cursor: pointer;
+  padding: 8px;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: color 0.15s, background 0.15s;
+}
+.artifactToggleBtn:hover { color: var(--text); background: rgba(255,255,255,0.06); }
+
 /* ── Performance chart controls ── */
 .pfChartControls {
   display: flex;
@@ -6085,6 +6110,7 @@ select.input,
     width: 300px;
   }
   .vizCollapsedStrip { display: none; }
+  .artifactCollapsedStrip { display: none; }
 }
 
 .topBarVizBtn {
