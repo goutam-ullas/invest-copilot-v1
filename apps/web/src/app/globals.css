@@ -6067,9 +6067,42 @@ select.input,
   color: var(--muted);
   cursor: pointer;
   transition: background 0.15s, color 0.15s;
-  white-space: nowrap;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.convItemTitle {
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.convItemDelete {
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  background: transparent;
+  border: none;
+  color: var(--muted);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  transition: opacity 0.15s, color 0.15s, background 0.15s;
+}
+
+.convItem:hover .convItemDelete {
+  opacity: 1;
+}
+
+.convItemDelete:hover {
+  color: var(--tone-bad);
+  background: rgba(248, 113, 113, 0.1);
 }
 
 .convItem:hover {
