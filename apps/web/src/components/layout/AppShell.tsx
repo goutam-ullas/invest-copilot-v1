@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useChat } from "@/providers/ChatProvider";
 import { TopBar } from "./TopBar";
 import { ConversationList } from "./ConversationList";
@@ -12,7 +12,14 @@ export function AppShell() {
   const { artifact, vizPanelOpen, toggleVizPanel } = useChat();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [vizWidth, setVizWidth] = useState(280);
-  const resizing = useRef(false);
+  const [artifactWidth, setArtifactWidth] = useState(500);
+  const resizingViz = useRef(false);
+  const resizingArtifact = useRef(false);
+
+  // Initialize artifact width from viewport
+  useEffect(() => {
+    setArtifactWidth(Math.max(300, Math.min(700, Math.floor(window.innerWidth * 0.38))));
+  }, []);
 
   const cls = [
     "appShell",
@@ -22,28 +29,47 @@ export function AppShell() {
     .filter(Boolean)
     .join(" ");
 
-  const gridStyle = vizPanelOpen
-    ? { gridTemplateColumns: `${vizWidth}px 1fr${artifact ? " 1fr" : ""}` }
-    : undefined;
+  // Build grid columns dynamically
+  const vizCol = vizPanelOpen ? `${vizWidth}px` : "40px";
+  const artCol = artifact ? ` ${artifactWidth}px` : "";
+  const gridStyle = { gridTemplateColumns: `${vizCol} 1fr${artCol}` };
 
-  const onResizeStart = useCallback((e: React.MouseEvent) => {
+  const onVizResizeStart = useCallback((e: React.MouseEvent) => {
     e.preventDefault();
-    resizing.current = true;
+    resizingViz.current = true;
     const startX = e.clientX;
     const startW = vizWidth;
     const onMove = (ev: MouseEvent) => {
-      if (!resizing.current) return;
-      const newW = Math.max(200, Math.min(480, startW + ev.clientX - startX));
-      setVizWidth(newW);
+      if (!resizingViz.current) return;
+      setVizWidth(Math.max(200, Math.min(480, startW + ev.clientX - startX)));
     };
     const onUp = () => {
-      resizing.current = false;
+      resizingViz.current = false;
       document.removeEventListener("mousemove", onMove);
       document.removeEventListener("mouseup", onUp);
     };
     document.addEventListener("mousemove", onMove);
     document.addEventListener("mouseup", onUp);
   }, [vizWidth]);
+
+  const onArtifactResizeStart = useCallback((e: React.MouseEvent) => {
+    e.preventDefault();
+    resizingArtifact.current = true;
+    const startX = e.clientX;
+    const startW = artifactWidth;
+    const onMove = (ev: MouseEvent) => {
+      if (!resizingArtifact.current) return;
+      // Dragging left increases width, right decreases
+      setArtifactWidth(Math.max(300, Math.min(700, startW - (ev.clientX - startX))));
+    };
+    const onUp = () => {
+      resizingArtifact.current = false;
+      document.removeEventListener("mousemove", onMove);
+      document.removeEventListener("mouseup", onUp);
+    };
+    document.addEventListener("mousemove", onMove);
+    document.addEventListener("mouseup", onUp);
+  }, [artifactWidth]);
 
   return (
     <div className={cls} style={gridStyle}>
@@ -59,7 +85,7 @@ export function AppShell() {
           <VizPanel onClose={toggleVizPanel} />
           <div
             className="vizResizeHandle"
-            onMouseDown={onResizeStart}
+            onMouseDown={onVizResizeStart}
           />
         </div>
       ) : (
@@ -81,7 +107,17 @@ export function AppShell() {
       )}
 
       <ChatShell />
-      <ArtifactPanel />
+
+      {artifact && (
+        <div style={{ position: "relative", height: "100%", minHeight: 0 }}>
+          <div
+            className="artifactResizeHandle"
+            onMouseDown={onArtifactResizeStart}
+          />
+          <ArtifactPanel />
+        </div>
+      )}
+      {!artifact && <ArtifactPanel />}
     </div>
   );
 }
