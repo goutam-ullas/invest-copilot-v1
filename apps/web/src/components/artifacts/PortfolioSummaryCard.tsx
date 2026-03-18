@@ -42,8 +42,9 @@ function fmtDollars(v: number | null | undefined): string {
 
 function fmtPct(v: number | null | undefined): string {
   if (v == null) return "—";
-  const sign = v >= 0 ? "+" : "";
-  return `${sign}${v.toFixed(1)}%`;
+  const pct = v * 100;
+  const sign = pct >= 0 ? "+" : "";
+  return `${sign}${pct.toFixed(1)}%`;
 }
 
 function pnlColor(v: number | null | undefined): string {

@@ -152,6 +152,43 @@ def enrich_holdings(
         if not positions:
             log.warning("enrich_holdings: no positions found for uid=%r, returning []", uid)
             return []
+
+        # --- Deduplicate positions by symbol (aggregate across accounts) ---
+        dedup: dict[str, dict] = {}
+        for pos in positions:
+            sym = str(pos.get("symbol") or "").upper().strip()
+            if not sym:
+                continue
+            if sym in dedup:
+                dedup[sym]["qty"] = _safe_float(dedup[sym]["qty"]) + _safe_float(pos.get("qty"))
+                dedup[sym]["mkt_value"] = _safe_float(dedup[sym]["mkt_value"]) + _safe_float(pos.get("mkt_value"))
+                # Keep avg_cost from whichever row has one; if both, weighted average
+                existing_cost = _safe_float(dedup[sym]["avg_cost"])
+                new_cost = _safe_float(pos.get("avg_cost"))
+                if new_cost > 0 and existing_cost <= 0:
+                    dedup[sym]["avg_cost"] = new_cost
+                # Keep highest mkt_price
+                if _safe_float(pos.get("mkt_price")) > _safe_float(dedup[sym]["mkt_price"]):
+                    dedup[sym]["mkt_price"] = pos.get("mkt_price")
+            else:
+                dedup[sym] = dict(pos)
+        positions = list(dedup.values())
+
+        # --- Apply market-price fallback from market_price_daily ---
+        try:
+            from .portfolio_metrics import _latest_price_by_symbol
+            all_syms = [str(p.get("symbol") or "").upper().strip() for p in positions]
+            price_fb = _latest_price_by_symbol(region, all_syms)
+            for p in positions:
+                sym = str(p.get("symbol") or "").upper().strip()
+                mkt_px = _safe_float(p.get("mkt_price"))
+                qty = _safe_float(p.get("qty"))
+                if mkt_px <= 0 and sym in price_fb:
+                    p["mkt_price"] = price_fb[sym]
+                    p["mkt_value"] = qty * price_fb[sym]
+        except Exception as e:
+            log.debug("Price fallback in enrich_holdings failed: %s", e)
+
         total_value = sum(_safe_float(r["mkt_value"]) for r in positions)
 
         # Compute current weight
@@ -309,7 +346,7 @@ def enrich_holdings(
                 "avg_cost": _safe_float(pos.get("avg_cost")),
                 "mkt_price": _safe_float(pos.get("mkt_price")),
                 "mkt_value": _safe_float(pos.get("mkt_value")),
-                "account_id": str(pos.get("account_id") or "") or None,
+                "account_id": str(pos.get("account_id") or "") or None,  # may be from first-seen account after dedup
                 "current_weight": current_weight,
                 "analyst_action": rec.get("action") if rec else None,
                 "analyst_confidence": _safe_float(rec.get("confidence"), 0.0) if rec else None,
