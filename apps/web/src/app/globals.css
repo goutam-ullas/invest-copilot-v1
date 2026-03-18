@@ -5766,6 +5766,7 @@ select.input,
 .appShell > * {
   min-width: 0;
   min-height: 0;
+  grid-row: 2;
 }
 
 /* Grid columns are set via inline style in AppShell.tsx.
@@ -5915,13 +5916,13 @@ select.input,
 /* Collapsed viz strip */
 .vizCollapsedStrip {
   width: 40px;
-  height: 100%;
   background: var(--card);
   border-right: 1px solid rgba(255, 255, 255, 0.08);
   display: flex;
   flex-direction: column;
   align-items: center;
   padding-top: 12px;
+  align-self: stretch;
 }
 .vizToggleBtn {
   background: none;
@@ -5974,13 +5975,13 @@ select.input,
 /* Artifact collapsed strip */
 .artifactCollapsedStrip {
   width: 40px;
-  height: 100%;
   background: var(--card);
   border-left: 1px solid rgba(255, 255, 255, 0.08);
   display: flex;
   flex-direction: column;
   align-items: center;
   padding-top: 12px;
+  align-self: stretch;
 }
 .artifactToggleBtn {
   background: none;
@@ -6329,19 +6330,21 @@ select.input,
   min-height: 0;
   min-width: 0;
   overflow: hidden;
+  box-sizing: border-box;
 }
 
 .chatMessages {
   flex: 1;
   overflow-y: auto;
-  padding: 20px 20px 8px;
+  padding: 20px 24px 8px;
   display: flex;
   flex-direction: column;
   gap: 16px;
-  max-width: min(780px, 100%);
+  max-width: 100%;
   margin: 0 auto;
   width: 100%;
   min-height: 0;
+  box-sizing: border-box;
 }
 
 .chatMessages::-webkit-scrollbar {
@@ -6415,6 +6418,8 @@ select.input,
   gap: 6px;
   max-width: min(680px, 100%);
   margin: 0 auto 8px;
+  padding: 0 24px;
+  box-sizing: border-box;
 }
 
 .quickActionBtn {
@@ -6442,6 +6447,8 @@ select.input,
   flex-shrink: 0;
   min-width: 0;
   overflow: hidden;
+  box-sizing: border-box;
+  width: 100%;
 }
 
 .chatInputInner {
