@@ -55,7 +55,7 @@ export function AppShell() {
       <ConversationList open={sidebarOpen} onClose={() => setSidebarOpen(false)} />
 
       {vizPanelOpen ? (
-        <div style={{ position: "relative" }}>
+        <div style={{ position: "relative", height: "100%", overflow: "hidden", minHeight: 0 }}>
           <VizPanel onClose={toggleVizPanel} />
           <div
             className="vizResizeHandle"

@@ -5886,19 +5886,24 @@ select.input,
 .topBarVizBtn:hover { color: var(--text); background: rgba(255,255,255,0.06); }
 
 /* ── TopBar ── */
-.topBar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0 20px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-  background: var(--bg);
-  grid-column: 1 / -1;
-  grid-row: 1;
-  height: 52px;
-  min-height: 52px;
+.appShell > .topBar {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  padding: 0 20px !important;
+  border: none !important;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08) !important;
+  background: var(--bg) !important;
+  grid-column: 1 / -1 !important;
+  grid-row: 1 !important;
+  height: 52px !important;
+  min-height: 52px !important;
+  max-height: 52px !important;
   z-index: 10;
-  overflow: visible;
+  overflow: visible !important;
+  margin: 0 !important;
+  box-shadow: none !important;
+  border-radius: 0 !important;
 }
 
 .topBarLogo {
@@ -6201,7 +6206,7 @@ select.input,
   background: #111214;
   border: 1px solid var(--border);
   border-radius: 14px;
-  padding: 14px 48px 14px 16px;
+  padding: 14px 80px 14px 16px;
   font-size: 0.95rem;
   color: var(--text);
   outline: none;
@@ -6221,10 +6226,15 @@ select.input,
   border-color: rgba(91, 143, 185, 0.3);
 }
 
-.chatSendBtn {
+.chatInputActions {
   position: absolute;
   right: 8px;
   bottom: 8px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.chatSendBtn {
   width: 32px;
   height: 32px;
   border-radius: 8px;
@@ -6236,11 +6246,9 @@ select.input,
   align-items: center;
   justify-content: center;
   transition: opacity 0.15s;
+  flex-shrink: 0;
 }
 .chatAttachBtn {
-  position: absolute;
-  right: 8px;
-  bottom: 8px;
   width: 32px;
   height: 32px;
   border-radius: 8px;
@@ -6252,14 +6260,16 @@ select.input,
   align-items: center;
   justify-content: center;
   transition: color 0.15s;
+  flex-shrink: 0;
 }
 .chatAttachBtn:hover {
   color: var(--text);
 }
 
 .chatSendBtn:disabled {
-  opacity: 0.3;
-  cursor: not-allowed;
+  opacity: 0.25;
+  cursor: default;
+  background: rgba(91, 143, 185, 0.3);
 }
 
 /* ── Chat empty state ── */
