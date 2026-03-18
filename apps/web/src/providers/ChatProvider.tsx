@@ -79,6 +79,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const [artifact, setArtifact] = useState<ChatArtifact | null>(null);
   const [vizPanelOpen, setVizPanelOpen] = useState(false);
   const abortRef = useRef<(() => void) | null>(null);
+  const defaultArtifactSet = useRef(false);
 
   // Initialize viz panel from localStorage (default open on desktop)
   useEffect(() => {
@@ -115,6 +116,18 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       saveSessions([initial]);
     }
   }, []);
+
+  // Default: show portfolio panel on fresh sessions (no messages yet)
+  useEffect(() => {
+    if (defaultArtifactSet.current) return;
+    if (currentSessionId && messages.length === 0 && !artifact) {
+      const isMobile = typeof window !== "undefined" && window.innerWidth < 768;
+      if (!isMobile) {
+        setArtifact({ type: "portfolio_summary" });
+        defaultArtifactSet.current = true;
+      }
+    }
+  }, [currentSessionId, messages.length, artifact]);
 
   // Persist messages when they change
   useEffect(() => {

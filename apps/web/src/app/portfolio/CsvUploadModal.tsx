@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -86,6 +86,8 @@ interface Props {
   onClose: () => void;
 }
 
+const TEMPLATE_CSV = "symbol,qty,avg_cost\nAAPL,10,180.50\nMSFT,5,340.00\nNVDA,8,780.25\nGOOGL,15,155.00\nAMZN,12,185.75\n";
+
 export default function CsvUploadModal({ busy, onUpload, onClose }: Props) {
   const [mode, setMode] = useState<"file" | "paste">("file");
   const [dragging, setDragging] = useState(false);
@@ -94,6 +96,16 @@ export default function CsvUploadModal({ busy, onUpload, onClose }: Props) {
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [error, setError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const downloadTemplate = useCallback(() => {
+    const blob = new Blob([TEMPLATE_CSV], { type: "text/csv" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "portfolio_template.csv";
+    a.click();
+    URL.revokeObjectURL(url);
+  }, []);
 
   function handleFile(file: File) {
     setError(null);
@@ -151,9 +163,35 @@ export default function CsvUploadModal({ busy, onUpload, onClose }: Props) {
         <div className="csvUploadHeader">
           <div>
             <div className="csvUploadTitle">Import portfolio from CSV</div>
-            <div className="csvUploadSub">Upload a CSV with your holdings. Required columns: <code>symbol</code>, <code>qty</code>. Optional: <code>avg_cost</code>.</div>
+            <div className="csvUploadSub">
+              A simple spreadsheet with your holdings. Just 3 columns:
+            </div>
           </div>
           <button className="csvUploadClose" onClick={onClose} aria-label="Close">✕</button>
+        </div>
+
+        {/* Format guide */}
+        <div className="csvFormatGuide">
+          <div className="csvFormatCols">
+            <div className="csvFormatCol">
+              <span className="csvFormatColTag csvRequired">required</span>
+              <strong>symbol</strong>
+              <span className="csvFormatColDesc">Ticker symbol (e.g. AAPL)</span>
+            </div>
+            <div className="csvFormatCol">
+              <span className="csvFormatColTag csvRequired">required</span>
+              <strong>qty</strong>
+              <span className="csvFormatColDesc">Number of shares</span>
+            </div>
+            <div className="csvFormatCol">
+              <span className="csvFormatColTag csvOptional">optional</span>
+              <strong>avg_cost</strong>
+              <span className="csvFormatColDesc">Avg price per share</span>
+            </div>
+          </div>
+          <button type="button" className="csvDownloadTemplate" onClick={downloadTemplate}>
+            ↓ Download template CSV
+          </button>
         </div>
 
         {/* Tabs */}
@@ -270,9 +308,9 @@ export default function CsvUploadModal({ busy, onUpload, onClose }: Props) {
         {/* Error */}
         {error && <div className="csvUploadError">{error}</div>}
 
-        {/* Template hint */}
+        {/* Accepted formats hint */}
         <div className="csvUploadTemplateHint">
-          Need a template? Download from the <strong>Portfolio</strong> tab → <em>Pos. template</em> button.
+          We also accept headers like <code>ticker</code>, <code>shares</code>, <code>cost_basis</code> — or no headers at all (columns in order: symbol, qty, avg_cost).
         </div>
 
         {/* Actions */}
