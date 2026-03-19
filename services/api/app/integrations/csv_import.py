@@ -249,7 +249,6 @@ def import_positions_csv(
     engine = get_engine()
     buf = io.BytesIO(content_bytes)
     df = pd.read_csv(buf)
-
     # Normalize headers: lowercase, replace special chars, apply aliases
     df = _normalize_columns(df, apply_aliases=False)
     fmt = _detect_format(df.columns.tolist())

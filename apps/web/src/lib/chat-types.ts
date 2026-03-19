@@ -8,6 +8,8 @@ export type ChatArtifact = {
   type: ArtifactType;
   symbol?: string;
   data?: Record<string, unknown>;
+  /** Monotonic key to force component remount on re-set */
+  refreshKey?: number;
 };
 
 export type ChatMessage = {
