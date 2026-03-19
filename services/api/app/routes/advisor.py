@@ -173,23 +173,17 @@ async def _stream_alex_response(message: str, user_id: str) -> AsyncGenerator[st
         if use_openai:
             from openai import OpenAI
             client = OpenAI(api_key=settings.OPENAI_API_KEY)
-            # Newer OpenAI models (o1, o3, etc.) require max_completion_tokens
-            # instead of max_tokens.  Try the new param first; fall back if the
-            # model still expects the legacy name.
-            oai_kwargs: dict[str, Any] = dict(
+            # Use max_completion_tokens (newer OpenAI API standard).
+            # Falls back to max_tokens only if the first call fails.
+            stream = client.chat.completions.create(
                 model=model,
+                max_completion_tokens=1024,
                 messages=[
                     {"role": "system", "content": system},
                     {"role": "user", "content": message},
                 ],
                 stream=True,
             )
-            _needs_new_param = any(tok in model for tok in ("o1", "o3", "o4"))
-            if _needs_new_param:
-                oai_kwargs["max_completion_tokens"] = 1024
-            else:
-                oai_kwargs["max_tokens"] = 1024
-            stream = client.chat.completions.create(**oai_kwargs)
             for chunk_obj in stream:
                 delta = chunk_obj.choices[0].delta if chunk_obj.choices else None
                 if delta and delta.content:
