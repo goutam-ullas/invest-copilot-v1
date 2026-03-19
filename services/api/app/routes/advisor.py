@@ -110,9 +110,66 @@ def get_advisor_insights(user_id: str = Depends(get_authenticated_user_id)):
 # ---------------------------------------------------------------------------
 
 def _build_portfolio_context(user_id: str) -> str:
-    """Build a brief portfolio context string for the Alex system prompt."""
+    """Build a rich portfolio context string for the Alex system prompt.
+
+    Includes: holdings with weights, sector breakdown, risk flags, and
+    analyst views so Alex can give specific, actionable advice.
+    """
     if not settings.ADVISOR_PORTFOLIO_CONTEXT_ENABLED:
         return ""
+    try:
+        # Use the X-Ray engine for comprehensive portfolio data
+        from ..engines.portfolio_xray import compute_portfolio_xray
+        result = compute_portfolio_xray(user_id=user_id, region="us")
+        if not result.get("ok") or not result.get("xray"):
+            return _build_portfolio_context_fallback(user_id)
+
+        xray = result["xray"]
+        parts: list[str] = []
+
+        # Total value
+        total_val = xray.get("total_value", 0)
+        if total_val > 0:
+            parts.append(f"Total portfolio value: ${total_val:,.0f}")
+
+        # Holdings with weights (top 15)
+        positions = xray.get("positions", [])
+        if positions:
+            holdings = []
+            for p in positions[:15]:
+                sym = p.get("symbol", "?")
+                w = round(p.get("weight", 0) * 100, 1)
+                mv = p.get("mkt_value", 0)
+                sector = p.get("sector") or ""
+                view = p.get("analyst_view") or ""
+                entry = f"{sym}: {w}% (${mv:,.0f})"
+                if sector:
+                    entry += f", {sector}"
+                if view:
+                    entry += f", view={view}"
+                holdings.append(entry)
+            parts.append("Holdings:\n" + "\n".join(holdings))
+
+        # Sector breakdown
+        sectors = xray.get("sector_breakdown", [])
+        if sectors:
+            sec_parts = [f"{s['sector']}: {s['weight_pct']:.0f}%" for s in sectors[:6]]
+            parts.append("Sector allocation: " + ", ".join(sec_parts))
+
+        # Risk flags
+        flags = xray.get("risk_flags", [])
+        if flags:
+            flag_parts = [f"[{f.get('level', '?').upper()}] {f.get('message', '')}" for f in flags[:5]]
+            parts.append("Risk alerts:\n" + "\n".join(flag_parts))
+
+        return "\n\n".join(parts) if parts else ""
+    except Exception as exc:
+        logger.warning("_build_portfolio_context failed: %s", exc)
+        return _build_portfolio_context_fallback(user_id)
+
+
+def _build_portfolio_context_fallback(user_id: str) -> str:
+    """Lightweight fallback: just symbols + analyst views."""
     try:
         from ..db import get_engine
         from sqlalchemy import text
@@ -146,7 +203,7 @@ def _build_portfolio_context(user_id: str) -> str:
                 parts.append(sym)
         return "Your portfolio: " + ", ".join(parts) + "."
     except Exception as exc:
-        logger.warning("_build_portfolio_context failed: %s", exc)
+        logger.warning("_build_portfolio_context_fallback failed: %s", exc)
         return ""
 
 
