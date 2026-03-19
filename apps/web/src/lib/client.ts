@@ -1294,23 +1294,31 @@ export function streamAdvisorMessage(
   sessionId: string | null,
   onToken: (token: string) => void,
   onDone: () => void,
-  onError: (err: string) => void
+  onError: (err: string) => void,
+  history?: { role: string; content: string }[]
 ): () => void {
-  const params = new URLSearchParams({ message });
-  if (sessionId) params.set("session_id", sessionId);
-
   let aborted = false;
   const controller = new AbortController();
 
   (async () => {
     try {
-      const headers: Record<string, string> = { Accept: "text/event-stream" };
+      const headers: Record<string, string> = {
+        Accept: "text/event-stream",
+        "Content-Type": "application/json",
+      };
       const { data: { session } } = await supabase.auth.getSession();
       if (session?.access_token) {
         headers["Authorization"] = `Bearer ${session.access_token}`;
       }
-      const res = await fetch(`${API_BASE}/advisor/stream?${params.toString()}`, {
+      const body = JSON.stringify({
+        message,
+        session_id: sessionId,
+        history: history || [],
+      });
+      const res = await fetch(`${API_BASE}/advisor/stream`, {
+        method: "POST",
         headers,
+        body,
         signal: controller.signal,
       });
       if (!res.ok || !res.body) {
