@@ -363,8 +363,19 @@ def _build_portfolio_context_fallback(user_id: str) -> str:
         return ""
 
 
-async def _stream_alex_response(message: str, user_id: str) -> AsyncGenerator[str, None]:
-    """Yield SSE chunks from LLM streaming API using Alex persona."""
+async def _stream_alex_response(
+    message: str,
+    user_id: str,
+    history: List[Dict[str, str]] | None = None,
+) -> AsyncGenerator[str, None]:
+    """Yield SSE chunks from LLM streaming API using Alex persona.
+
+    Args:
+        message: The current user message.
+        user_id: Authenticated user ID.
+        history: Previous conversation turns [{"role": "user"|"assistant", "content": "..."}].
+                 Last 10 turns are sent to the LLM for context.
+    """
     model = settings.ADVISOR_MODEL or "claude-opus-4-6"
     use_openai = not model.startswith("claude-")
 
@@ -382,19 +393,26 @@ async def _stream_alex_response(message: str, user_id: str) -> AsyncGenerator[st
     if user_ctx:
         system += f"\n\n--- USER DATA (live, use directly — never ask for what you already have) ---\n{user_ctx}\n--- END USER DATA ---"
 
+    # Build multi-turn messages: last N history turns + current message
+    conv_messages: List[Dict[str, str]] = []
+    if history:
+        # Keep last 10 turns to stay within token limits
+        for turn in history[-10:]:
+            role = turn.get("role", "")
+            content = (turn.get("content") or "").strip()
+            if role in ("user", "assistant") and content:
+                conv_messages.append({"role": role, "content": content})
+    conv_messages.append({"role": "user", "content": message})
+
     try:
         if use_openai:
             from openai import OpenAI
             client = OpenAI(api_key=settings.OPENAI_API_KEY)
-            # Use max_completion_tokens (newer OpenAI API standard).
-            # Falls back to max_tokens only if the first call fails.
+            oai_messages = [{"role": "system", "content": system}] + conv_messages
             stream = client.chat.completions.create(
                 model=model,
                 max_completion_tokens=1024,
-                messages=[
-                    {"role": "system", "content": system},
-                    {"role": "user", "content": message},
-                ],
+                messages=oai_messages,
                 stream=True,
             )
             for chunk_obj in stream:
@@ -409,7 +427,7 @@ async def _stream_alex_response(message: str, user_id: str) -> AsyncGenerator[st
                 model=model,
                 max_tokens=1024,
                 system=system,
-                messages=[{"role": "user", "content": message}],
+                messages=conv_messages,
             ) as stream:
                 for text_chunk in stream.text_stream:
                     chunk = json.dumps({"token": text_chunk, "done": False})
@@ -423,20 +441,26 @@ async def _stream_alex_response(message: str, user_id: str) -> AsyncGenerator[st
         yield f"data: {error_chunk}\n\n"
 
 
-@router.get("/stream")
+class StreamReq(BaseModel):
+    message: str = Field(..., min_length=1, max_length=2000)
+    session_id: Optional[str] = None
+    history: Optional[List[Dict[str, str]]] = None
+
+
+@router.post("/stream")
 async def stream_advisor(
-    message: str = Query(..., min_length=1, max_length=2000),
-    session_id: Optional[str] = Query(default=None),
+    req: StreamReq,
     user_id: str = Depends(get_authenticated_user_id),
 ):
     """
     Server-Sent Events endpoint for streaming advisor responses using the Alex persona.
+    Accepts POST with JSON body: {message, session_id?, history?}
+    history: [{role: "user"|"assistant", content: "..."}]
     Each chunk: data: {"token": "...", "done": false}
     Final chunk: data: {"token": "", "done": true}
     """
     if not settings.ADVISOR_STREAMING_ENABLED:
-        # Fall back to regular non-streaming response
-        result = answer_question(message, top_n=5, session_id=session_id, user_id=user_id)
+        result = answer_question(req.message, top_n=5, session_id=req.session_id, user_id=user_id)
 
         async def _static_stream():
             insight = result.get("insight", "")
@@ -448,7 +472,7 @@ async def stream_advisor(
         return StreamingResponse(_static_stream(), media_type="text/event-stream")
 
     return StreamingResponse(
-        _stream_alex_response(message, user_id),
+        _stream_alex_response(req.message, user_id, history=req.history),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",
