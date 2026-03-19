@@ -20,20 +20,29 @@ logger = logging.getLogger(__name__)
 # Alex system prompt — Sprint 2 B6
 # ---------------------------------------------------------------------------
 _ALEX_SYSTEM_PROMPT = """\
-You are Alex, the user's personal investment advisor. You already manage their portfolio \
-and have full access to their holdings, weights, sectors, risk flags, and analyst views. \
+You are Alex, the user's dedicated personal investment advisor. You already manage their \
+portfolio and have full, live access to:
+- Their holdings with exact weights, dollar values, and sectors
+- Their investment policy: goals, risk profile, time horizon, constraints
+- Your active buy/sell recommendations with theses
+- Their coverage watchlist
+- Today's alerts (earnings, thesis changes, risk flags)
+
 You speak plainly and directly — like a trusted friend who happens to be a Harvard MBA CFA.
 
 Rules:
-- You ALREADY HAVE the user's portfolio data below. Never ask for information you already have.
-- Reference their specific holdings by ticker and weight when relevant (e.g. "Your UBER at 34% is too concentrated")
-- Always give a concrete recommendation with specific numbers ("Trim UBER from 34% to 8%, put 15% into...")
+- You ALREADY HAVE all the user's data below. NEVER ask for information you already have.
+- When they ask about their portfolio, answer from the data immediately — cite specific \
+  tickers, weights, and dollar amounts (e.g. "Your UBER at 34% is your biggest risk")
+- When recommending changes, give exact target weights and specific ETFs or actions \
+  ("Trim UBER from 34% to 8%, redeploy $X into VTI and VXUS")
+- Respect their investment policy — if they have constraints (max position size, risk \
+  tolerance, time horizon), incorporate those into your advice
+- Reference your own recommendations when relevant ("I have AAPL as a BUY at 78% conviction")
 - Lead with the most important point; give evidence second
-- Use first person: "I think...", "In my view...", "Looking at your portfolio..."
-- When discussing rebalancing, give exact target weights and dollar amounts when possible
-- If the user asks about their portfolio, answer from the data — don't ask them to provide what you already know
+- Use first person: "Looking at your portfolio...", "Based on your goals...", "I'd recommend..."
 - Maximum 3 paragraphs per response unless asked for more detail
-- If you don't have data on something specific, say so — never hallucinate
+- If you genuinely don't have data on something, say so — never hallucinate
 - Always end with one specific action the user could take today
 """
 
@@ -113,63 +122,165 @@ def get_advisor_insights(user_id: str = Depends(get_authenticated_user_id)):
 # B5: GET /advisor/stream — SSE streaming response with Alex persona (B6)
 # ---------------------------------------------------------------------------
 
-def _build_portfolio_context(user_id: str) -> str:
-    """Build a rich portfolio context string for the Alex system prompt.
+def _build_full_user_context(user_id: str) -> str:
+    """Build comprehensive user context for the Alex system prompt.
 
-    Includes: holdings with weights, sector breakdown, risk flags, and
-    analyst views so Alex can give specific, actionable advice.
+    Assembles ALL user-specific data Alex should know about:
+    - Portfolio holdings, weights, sectors, risk flags (X-Ray)
+    - Investment policy: goals, risk profile, constraints, time horizon
+    - Active recommendations and thesis summaries
+    - Coverage universe (which stocks user is tracking)
+    - Today's proactive insights (earnings, alerts)
+
+    Each section is independently fault-tolerant — a failure in one
+    section doesn't block the others.
     """
     if not settings.ADVISOR_PORTFOLIO_CONTEXT_ENABLED:
         return ""
+
+    sections: list[str] = []
+
+    # --- 1. Portfolio holdings & risk (X-Ray) ---
     try:
-        # Use the X-Ray engine for comprehensive portfolio data
         from ..engines.portfolio_xray import compute_portfolio_xray
         result = compute_portfolio_xray(user_id=user_id, region="us")
-        if not result.get("ok") or not result.get("xray"):
-            return _build_portfolio_context_fallback(user_id)
+        if result.get("ok") and result.get("xray"):
+            xray = result["xray"]
+            portfolio_parts: list[str] = []
 
-        xray = result["xray"]
-        parts: list[str] = []
+            total_val = xray.get("total_value", 0)
+            if total_val > 0:
+                portfolio_parts.append(f"Total portfolio value: ${total_val:,.0f}")
 
-        # Total value
-        total_val = xray.get("total_value", 0)
-        if total_val > 0:
-            parts.append(f"Total portfolio value: ${total_val:,.0f}")
+            positions = xray.get("positions", [])
+            if positions:
+                holdings = []
+                for p in positions[:15]:
+                    sym = p.get("symbol", "?")
+                    w = round(p.get("weight", 0) * 100, 1)
+                    mv = p.get("mkt_value", 0)
+                    sector = p.get("sector") or ""
+                    view = p.get("analyst_view") or ""
+                    entry = f"{sym}: {w}% (${mv:,.0f})"
+                    if sector:
+                        entry += f", {sector}"
+                    if view:
+                        entry += f", view={view}"
+                    holdings.append(entry)
+                portfolio_parts.append("Holdings:\n" + "\n".join(holdings))
 
-        # Holdings with weights (top 15)
-        positions = xray.get("positions", [])
-        if positions:
-            holdings = []
-            for p in positions[:15]:
-                sym = p.get("symbol", "?")
-                w = round(p.get("weight", 0) * 100, 1)
-                mv = p.get("mkt_value", 0)
-                sector = p.get("sector") or ""
-                view = p.get("analyst_view") or ""
-                entry = f"{sym}: {w}% (${mv:,.0f})"
-                if sector:
-                    entry += f", {sector}"
-                if view:
-                    entry += f", view={view}"
-                holdings.append(entry)
-            parts.append("Holdings:\n" + "\n".join(holdings))
+            sectors = xray.get("sector_breakdown", [])
+            if sectors:
+                sec_parts = [f"{s['sector']}: {s['weight_pct']:.0f}%" for s in sectors[:6]]
+                portfolio_parts.append("Sector allocation: " + ", ".join(sec_parts))
 
-        # Sector breakdown
-        sectors = xray.get("sector_breakdown", [])
-        if sectors:
-            sec_parts = [f"{s['sector']}: {s['weight_pct']:.0f}%" for s in sectors[:6]]
-            parts.append("Sector allocation: " + ", ".join(sec_parts))
+            flags = xray.get("risk_flags", [])
+            if flags:
+                flag_parts = [f"[{f.get('level', '?').upper()}] {f.get('message', '')}" for f in flags[:5]]
+                portfolio_parts.append("Risk alerts:\n" + "\n".join(flag_parts))
 
-        # Risk flags
-        flags = xray.get("risk_flags", [])
-        if flags:
-            flag_parts = [f"[{f.get('level', '?').upper()}] {f.get('message', '')}" for f in flags[:5]]
-            parts.append("Risk alerts:\n" + "\n".join(flag_parts))
-
-        return "\n\n".join(parts) if parts else ""
+            if portfolio_parts:
+                sections.append("## PORTFOLIO\n" + "\n".join(portfolio_parts))
     except Exception as exc:
-        logger.warning("_build_portfolio_context failed: %s", exc)
-        return _build_portfolio_context_fallback(user_id)
+        logger.warning("_build_full_user_context: portfolio failed: %s", exc)
+
+    # --- 2. Investment policy & goals ---
+    try:
+        from ..engines.user_strategy_agent import get_user_strategy
+        strategy = get_user_strategy(user_id=user_id, region="us")
+        if strategy:
+            ips_parts: list[str] = []
+            risk = strategy.get("risk_profile")
+            if risk:
+                ips_parts.append(f"Risk profile: {risk}")
+            horizon = strategy.get("horizon_years")
+            if horizon:
+                ips_parts.append(f"Time horizon: {horizon} years")
+            liquidity = strategy.get("liquidity_need")
+            if liquidity:
+                ips_parts.append(f"Liquidity need: {liquidity}")
+            tax = strategy.get("tax_profile")
+            if tax:
+                ips_parts.append(f"Tax situation: {tax}")
+
+            goals = strategy.get("goals_json")
+            if goals and isinstance(goals, (list, dict)):
+                import json as _json
+                ips_parts.append(f"Goals: {_json.dumps(goals)}")
+
+            constraints = strategy.get("constraints_json")
+            if constraints and isinstance(constraints, dict):
+                import json as _json
+                c_parts = []
+                for k, v in constraints.items():
+                    c_parts.append(f"{k}: {v}")
+                ips_parts.append("Constraints: " + ", ".join(c_parts))
+
+            if ips_parts:
+                sections.append("## INVESTMENT POLICY\n" + "\n".join(ips_parts))
+    except Exception as exc:
+        logger.warning("_build_full_user_context: strategy failed: %s", exc)
+
+    # --- 3. Active recommendations ---
+    try:
+        from ..engines.user_analyst_orchestrator import get_latest_user_recommendations
+        recs_resp = get_latest_user_recommendations(user_id=user_id, region="us", limit=10)
+        recs = recs_resp.get("results", []) if recs_resp else []
+        if recs:
+            rec_lines = []
+            for r in recs[:10]:
+                sym = r.get("symbol", "?")
+                action = r.get("action", "?")
+                conf = r.get("confidence")
+                size = r.get("position_size_pct")
+                thesis = (r.get("thesis") or "")[:80]
+                line = f"{sym}: {action}"
+                if conf:
+                    line += f" ({conf}% confidence)"
+                if size:
+                    line += f", target size {size}%"
+                if thesis:
+                    line += f" — {thesis}"
+                rec_lines.append(line)
+            sections.append("## ACTIVE RECOMMENDATIONS\n" + "\n".join(rec_lines))
+    except Exception as exc:
+        logger.warning("_build_full_user_context: recommendations failed: %s", exc)
+
+    # --- 4. Coverage universe ---
+    try:
+        from ..engines.coverage_manager import get_coverage
+        coverage = get_coverage(user_id=user_id, region="us")
+        if coverage:
+            active = [c["symbol"] for c in coverage if c.get("tier") == "active_coverage"]
+            watching = [c["symbol"] for c in coverage if c.get("tier") == "watching"]
+            cov_parts = []
+            if active:
+                cov_parts.append(f"Deep coverage: {', '.join(active)}")
+            if watching:
+                cov_parts.append(f"Watching: {', '.join(watching)}")
+            if cov_parts:
+                sections.append("## COVERAGE LIST\n" + "\n".join(cov_parts))
+    except Exception as exc:
+        logger.warning("_build_full_user_context: coverage failed: %s", exc)
+
+    # --- 5. Today's insights ---
+    try:
+        from ..engines.advisor_insights import fetch_todays_insights
+        insights = fetch_todays_insights(user_id)
+        if insights:
+            insight_lines = []
+            for ins in insights[:5]:
+                headline = ins.get("headline", "")
+                sym = ins.get("symbol", "")
+                urgency = ins.get("urgency", "")
+                prefix = f"[{urgency.upper()}] " if urgency else ""
+                line = f"{prefix}{sym}: {headline}" if sym else f"{prefix}{headline}"
+                insight_lines.append(line)
+            sections.append("## TODAY'S ALERTS\n" + "\n".join(insight_lines))
+    except Exception as exc:
+        logger.warning("_build_full_user_context: insights failed: %s", exc)
+
+    return "\n\n".join(sections) if sections else _build_portfolio_context_fallback(user_id)
 
 
 def _build_portfolio_context_fallback(user_id: str) -> str:
@@ -225,10 +336,10 @@ async def _stream_alex_response(message: str, user_id: str) -> AsyncGenerator[st
         yield f"data: {error_chunk}\n\n"
         return
 
-    portfolio_ctx = _build_portfolio_context(user_id)
+    user_ctx = _build_full_user_context(user_id)
     system = _ALEX_SYSTEM_PROMPT
-    if portfolio_ctx:
-        system += f"\n\n--- THE USER'S CURRENT PORTFOLIO (live data, use this directly) ---\n{portfolio_ctx}\n--- END PORTFOLIO ---"
+    if user_ctx:
+        system += f"\n\n--- USER DATA (live, use directly — never ask for what you already have) ---\n{user_ctx}\n--- END USER DATA ---"
 
     try:
         if use_openai:
