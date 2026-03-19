@@ -170,7 +170,7 @@ def test_csv_duplicate_symbol_upserts(client, db_engine):
 
 def test_csv_missing_columns_returns_422(client, db_engine):
     """CSV without required columns returns 422."""
-    csv_bytes = b"ticker,shares\nAAPL,10\n"
+    csv_bytes = b"foo,bar\nAAPL,10\n"
     res = client.post(
         "/portfolio/import-csv",
         files={"file": ("pos.csv", io.BytesIO(csv_bytes), "text/csv")},

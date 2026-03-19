@@ -224,6 +224,11 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260315_0041",
         module="app.migrations.versions.v20260315_0042_advisor_insights",
     ),
+    Migration(
+        revision="20260319_0043",
+        down_revision="20260315_0042",
+        module="app.migrations.versions.v20260319_0043_consolidate_single_account",
+    ),
 ]
 
 

@@ -148,10 +148,45 @@ def enrich_holdings(
                 ).mappings().all()
             ]
 
-        log.warning("enrich_holdings: uid=%r found %d positions", uid, len(positions))
+        log.warning("enrich_holdings: uid=%r found %d raw positions", uid, len(positions))
         if not positions:
             log.warning("enrich_holdings: no positions found for uid=%r, returning []", uid)
             return []
+
+        # --- Dedup by symbol (keep first = highest mkt_value due to ORDER BY) ---
+        seen_symbols: set[str] = set()
+        deduped: list[dict] = []
+        for p in positions:
+            sym = str(p.get("symbol") or "").upper().strip()
+            if sym and sym not in seen_symbols:
+                seen_symbols.add(sym)
+                deduped.append(p)
+        positions = deduped
+        log.warning("enrich_holdings: uid=%r %d positions after dedup", uid, len(positions))
+
+        # --- Market price fallback for CSV uploads with mkt_price=0 ---
+        syms_needing_price = [
+            str(p.get("symbol") or "").upper().strip()
+            for p in positions
+            if _safe_float(p.get("mkt_price")) <= 0
+        ]
+        price_fallback: dict[str, float] = {}
+        if syms_needing_price:
+            try:
+                from .portfolio_metrics import _latest_price_by_symbol
+                price_fallback = _latest_price_by_symbol(region, syms_needing_price)
+            except Exception as e:
+                log.warning("enrich_holdings: price fallback failed: %s", e)
+
+        # Apply price fallback and recalculate mkt_value
+        for p in positions:
+            sym = str(p.get("symbol") or "").upper().strip()
+            mkt_price = _safe_float(p.get("mkt_price"))
+            if mkt_price <= 0 and sym in price_fallback:
+                p["mkt_price"] = price_fallback[sym]
+                qty = _safe_float(p.get("qty"))
+                p["mkt_value"] = round(qty * price_fallback[sym], 2)
+
         total_value = sum(_safe_float(r["mkt_value"]) for r in positions)
 
         # Compute current weight
