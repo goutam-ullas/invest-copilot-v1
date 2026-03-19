@@ -1330,11 +1330,11 @@ export function streamAdvisorMessage(
           if (!line.startsWith("data: ")) continue;
           try {
             const chunk = JSON.parse(line.slice(6));
+            if (chunk.token) onToken(chunk.token);
             if (chunk.done) {
               onDone();
               return;
             }
-            if (chunk.token) onToken(chunk.token);
           } catch {
             // skip malformed chunk
           }

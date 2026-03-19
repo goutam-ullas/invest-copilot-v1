@@ -270,7 +270,11 @@ export function ChatProvider({ children }: { children: ReactNode }) {
             const updated = [...prev];
             const last = updated[updated.length - 1];
             if (last.role === "assistant") {
-              updated[updated.length - 1] = { ...last, streaming: false };
+              updated[updated.length - 1] = {
+                ...last,
+                content: fullText || "I couldn't generate a response. Please try again.",
+                streaming: false,
+              };
             }
             return updated;
           });
