@@ -163,7 +163,14 @@ def _build_full_user_context(user_id: str) -> str:
             "your plan, I can run full research on each of your holdings and give you specific "
             "recommendations.' Don't use the word 'plan' in a technical way — say something "
             "like 'right now I can give you the big picture, and if you want me to go deeper "
-            "on individual stocks, we can set that up.'"
+            "on individual stocks, we can set that up.'\n\n"
+            "At the end of your response, after your main advice, add a brief, natural mention "
+            "that you could do more with deeper analysis. Keep it to one sentence, woven in "
+            "naturally — not a sales pitch. Something like: 'By the way, if you ever want me "
+            "to dig into whether to keep or trim specific names like Uber or Nvidia based on "
+            "their fundamentals, I can do that with deeper analysis turned on.' Or: 'Once we "
+            "set up deeper coverage, I can give you specific calls on each stock instead of "
+            "just the big-picture view.' Make it feel like a natural aside, not a CTA."
         )
     else:
         sections.append(
