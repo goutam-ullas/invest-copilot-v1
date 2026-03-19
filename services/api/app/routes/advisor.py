@@ -125,7 +125,7 @@ def _build_portfolio_context(user_id: str) -> str:
                     FROM portfolio_positions pp
                     LEFT JOIN analyst_rankings ar ON ar.symbol = pp.symbol
                     WHERE pp.user_id = :uid
-                      AND pp.quantity > 0
+                      AND COALESCE(pp.qty, 0) > 0
                     ORDER BY ar.conviction DESC NULLS LAST
                     LIMIT 15
                     """
@@ -173,15 +173,23 @@ async def _stream_alex_response(message: str, user_id: str) -> AsyncGenerator[st
         if use_openai:
             from openai import OpenAI
             client = OpenAI(api_key=settings.OPENAI_API_KEY)
-            stream = client.chat.completions.create(
+            # Newer OpenAI models (o1, o3, etc.) require max_completion_tokens
+            # instead of max_tokens.  Try the new param first; fall back if the
+            # model still expects the legacy name.
+            oai_kwargs: dict[str, Any] = dict(
                 model=model,
-                max_tokens=1024,
                 messages=[
                     {"role": "system", "content": system},
                     {"role": "user", "content": message},
                 ],
                 stream=True,
             )
+            _needs_new_param = any(tok in model for tok in ("o1", "o3", "o4"))
+            if _needs_new_param:
+                oai_kwargs["max_completion_tokens"] = 1024
+            else:
+                oai_kwargs["max_tokens"] = 1024
+            stream = client.chat.completions.create(**oai_kwargs)
             for chunk_obj in stream:
                 delta = chunk_obj.choices[0].delta if chunk_obj.choices else None
                 if delta and delta.content:
