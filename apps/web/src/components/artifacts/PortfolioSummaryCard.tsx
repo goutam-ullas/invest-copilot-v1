@@ -9,14 +9,21 @@ import {
   portfolioRebalancePlan,
   portfolioFactorExposure,
   portfolioPerformance,
+  portfolioXray,
+  portfolioAccounts,
+  coverageSummary,
+  addCoverage,
+  removeCoverage,
 } from "@/lib/client";
 import type {
   PortfolioMetricsResponse,
+  PortfolioXrayResponse,
   EnrichedHolding,
   PortfolioHealth,
   RebalancePlan,
   FactorExposureResponse,
   PortfolioPerfResponse,
+  CoverageSummaryResponse,
 } from "@/lib/types";
 import {
   LineChart,
@@ -52,6 +59,16 @@ function pnlColor(v: number | null | undefined): string {
   return v >= 0 ? "var(--tone-good)" : "var(--tone-bad)";
 }
 
+function humanizeForensic(detail: string): string {
+  const map: Record<string, string> = {
+    manipulation_flag: "Earnings manipulation risk",
+    beneish_flag: "Beneish M-Score flag",
+    piotroski_low: "Low Piotroski F-Score",
+    accruals_flag: "High accruals ratio",
+  };
+  return map[detail] || detail.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
 function actionColor(action?: string | null) {
   if (!action) return { bg: "rgba(107,114,128,0.15)", color: "var(--muted)" };
   const a = action.toLowerCase();
@@ -60,6 +77,14 @@ function actionColor(action?: string | null) {
   if (a.includes("sell") || a.includes("reduce") || a.includes("trim"))
     return { bg: "rgba(248,113,113,0.12)", color: "var(--tone-bad)" };
   return { bg: "rgba(251,191,36,0.12)", color: "var(--tone-warn)" };
+}
+
+function friendlyAccountName(id: string): string {
+  if (id === "MAIN") return "CSV";
+  if (id.startsWith("PLAID_")) return `Plaid · ${id.slice(-4)}`;
+  if (id.startsWith("IBKR_")) return `IBKR · ${id.slice(-4)}`;
+  if (id.startsWith("SCHWAB_")) return `Schwab · ${id.slice(-4)}`;
+  return id.length > 12 ? `${id.slice(0, 8)}…` : id;
 }
 
 /* ── Section wrapper (matches StockResearchCard pattern) ── */
@@ -100,7 +125,15 @@ export function PortfolioSummaryCard() {
   const [rebalance, setRebalance] = useState<RebalancePlan | null>(null);
   const [factors, setFactors] = useState<FactorExposureResponse | null>(null);
   const [perf, setPerf] = useState<PortfolioPerfResponse | null>(null);
+  const [xray, setXray] = useState<PortfolioXrayResponse | null>(null);
+  const [covSlots, setCovSlots] = useState<{ slots_used: number; slots_max: number; plan_tier: string } | null>(null);
+  const [covToast, setCovToast] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+
+  // Account selector
+  const [accounts, setAccounts] = useState<string[]>([]);
+  const [selectedAccount, setSelectedAccount] = useState<string | null>(null); // null = All
+  const [accountLoading, setAccountLoading] = useState(false);
 
   // Chart controls
   const [perfWindow, setPerfWindow] = useState("year");
@@ -108,15 +141,22 @@ export function PortfolioSummaryCard() {
   const [returnType, setReturnType] = useState<"twr" | "mwr">("twr");
   const [perfLoading, setPerfLoading] = useState(false);
 
-  useEffect(() => {
+  // Fetch all portfolio data (optionally scoped to an account)
+  const fetchPortfolioData = useCallback((accountId: string | null, opts?: { initial?: boolean }) => {
+    if (!opts?.initial) setAccountLoading(true);
+    const aid = accountId ?? undefined;
     Promise.allSettled([
-      portfolioMetrics(),
-      portfolioEnrichedHoldings(),
-      portfolioHealthCheck(),
-      portfolioRebalancePlan(),
-      portfolioFactorExposure(),
-      portfolioPerformance("year", null, null, ["SPY"]),
-    ]).then(([m, h, hc, rb, fe, pf]) => {
+      portfolioMetrics(undefined, aid),
+      portfolioEnrichedHoldings(aid),
+      portfolioHealthCheck(aid),
+      portfolioRebalancePlan(aid),
+      portfolioFactorExposure(aid),
+      portfolioPerformance("year", aid, null, ["SPY"]),
+      portfolioXray(aid),
+      coverageSummary(),
+      ...(opts?.initial ? [portfolioAccounts()] : []),
+    ]).then((results) => {
+      const [m, h, hc, rb, fe, pf, xr, cs, ...rest] = results;
       setMetrics(m.status === "fulfilled" ? m.value : null);
       setHoldings(
         h.status === "fulfilled"
@@ -127,23 +167,81 @@ export function PortfolioSummaryCard() {
       setRebalance(rb.status === "fulfilled" ? rb.value : null);
       setFactors(fe.status === "fulfilled" ? fe.value : null);
       setPerf(pf.status === "fulfilled" ? pf.value : null);
+      setXray(xr.status === "fulfilled" ? xr.value : null);
+      if (cs.status === "fulfilled" && (cs.value as any)?.ok) {
+        const v = cs.value as any;
+        setCovSlots({ slots_used: v.slots_used, slots_max: v.slots_max, plan_tier: v.plan_tier });
+      }
+      if (opts?.initial && rest[0]?.status === "fulfilled") {
+        const accts = (rest[0].value as any)?.accounts || [];
+        setAccounts(accts);
+      }
       setLoading(false);
+      setAccountLoading(false);
     });
   }, []);
+
+  useEffect(() => {
+    fetchPortfolioData(null, { initial: true });
+  }, [fetchPortfolioData]);
+
+  const handleAccountChange = useCallback((acct: string | null) => {
+    setSelectedAccount(acct);
+    setPerfWindow("year");
+    fetchPortfolioData(acct);
+  }, [fetchPortfolioData]);
 
   // Re-fetch performance when window or benchmarks change
   const refetchPerf = useCallback((w: string, bm: string[]) => {
     setPerfLoading(true);
-    portfolioPerformance(w, null, null, bm)
+    portfolioPerformance(w, selectedAccount ?? undefined, null, bm)
       .then((res) => setPerf(res))
       .catch(() => {})
       .finally(() => setPerfLoading(false));
-  }, []);
+  }, [selectedAccount]);
 
   const handleWindowChange = useCallback((w: string) => {
     setPerfWindow(w);
     refetchPerf(w, selectedBenchmarks);
   }, [selectedBenchmarks, refetchPerf]);
+
+  // Coverage toggle handler
+  const handleCoverageToggle = useCallback(async (symbol: string, currentTier?: string | null) => {
+    setCovToast(null);
+    try {
+      if (currentTier === "active_coverage") {
+        // Remove from active coverage → demote to watching
+        await removeCoverage(symbol);
+        setHoldings((prev) => prev.map((h) => h.symbol === symbol ? { ...h, coverage_tier: null } : h));
+      } else {
+        // Add to active coverage
+        const res = await addCoverage(symbol, "active_coverage");
+        if (!res.ok) {
+          // Enhanced error for free users
+          const err = res.error || "Could not add to deep coverage";
+          if (err.toLowerCase().includes("starter") || (covSlots && covSlots.slots_max === 0)) {
+            setCovToast("Deep coverage requires an Investor plan. Start a free trial to unlock.");
+          } else {
+            setCovToast(err);
+          }
+          setTimeout(() => setCovToast(null), 5000);
+          return;
+        }
+        setHoldings((prev) => prev.map((h) => h.symbol === symbol ? { ...h, coverage_tier: "active_coverage" as const } : h));
+        if (res.slots_used != null && res.slots_max != null) {
+          setCovSlots((prev) => prev ? { ...prev, slots_used: res.slots_used!, slots_max: res.slots_max! } : prev);
+        }
+      }
+      // Re-fetch coverage summary to sync slot count
+      const cs = await coverageSummary();
+      if (cs?.ok) {
+        setCovSlots({ slots_used: cs.slots_used, slots_max: cs.slots_max, plan_tier: cs.plan_tier });
+      }
+    } catch (e: any) {
+      setCovToast(e.message || "Coverage update failed");
+      setTimeout(() => setCovToast(null), 4000);
+    }
+  }, [covSlots]);
 
   const handleBenchmarkToggle = useCallback((bm: string) => {
     setSelectedBenchmarks((prev) => {
@@ -176,6 +274,11 @@ export function PortfolioSummaryCard() {
   const topTrades = (rebalance?.trades || []).slice(0, 5);
   const perfMetrics = perf?.metrics;
 
+  // Coverage: free user detection
+  const isFreeUser = covSlots != null && covSlots.slots_max === 0;
+  const showDcColumn = !isFreeUser;
+  const gridCols = showDcColumn ? "64px 1fr 70px 64px 64px 30px" : "64px 1fr 70px 64px 64px";
+
   // Factor tilts
   const tilts = factors?.tilts_json || {};
   const factorNames: Record<string, string> = {
@@ -184,21 +287,58 @@ export function PortfolioSummaryCard() {
   };
 
   return (
-    <div>
+    <div style={{ opacity: accountLoading ? 0.6 : 1, transition: "opacity 0.2s", pointerEvents: accountLoading ? "none" : "auto" }}>
       {/* ── 1. Portfolio Header ── */}
       <div style={sectionStyle}>
-        <div style={labelStyle}>Portfolio Overview</div>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
+          <div style={labelStyle}>Portfolio Overview</div>
+          {selectedAccount && (
+            <div style={{ fontSize: "0.68rem", color: "var(--accent, #6b9bd2)", fontWeight: 600 }}>
+              {friendlyAccountName(selectedAccount)}
+            </div>
+          )}
+        </div>
+
+        {/* Account selector — only show when multiple accounts exist */}
+        {accounts.length > 1 && (
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 14 }}>
+            <button
+              onClick={() => handleAccountChange(null)}
+              style={{
+                padding: "4px 12px", borderRadius: 20, fontSize: "0.72rem", fontWeight: 600,
+                border: selectedAccount === null ? "1.5px solid var(--accent, #6b9bd2)" : "1px solid var(--border)",
+                background: selectedAccount === null ? "rgba(107,155,210,0.12)" : "transparent",
+                color: selectedAccount === null ? "var(--accent, #6b9bd2)" : "var(--muted)",
+                cursor: "pointer", transition: "all 0.15s",
+              }}
+            >All</button>
+            {accounts.map((acct) => (
+              <button
+                key={acct}
+                onClick={() => handleAccountChange(acct)}
+                style={{
+                  padding: "4px 12px", borderRadius: 20, fontSize: "0.72rem", fontWeight: 600,
+                  border: selectedAccount === acct ? "1.5px solid var(--accent, #6b9bd2)" : "1px solid var(--border)",
+                  background: selectedAccount === acct ? "rgba(107,155,210,0.12)" : "transparent",
+                  color: selectedAccount === acct ? "var(--accent, #6b9bd2)" : "var(--muted)",
+                  cursor: "pointer", transition: "all 0.15s",
+                }}
+              >{friendlyAccountName(acct)}</button>
+            ))}
+          </div>
+        )}
+
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 16 }}>
           <div>
-            <div style={{ fontSize: "0.75rem", color: "var(--muted)", marginBottom: 4 }}>Total Value</div>
-            <div style={{ fontSize: "1.8rem", fontWeight: 700, color: "var(--text)" }}>{fmtDollars(metrics.total_value)}</div>
+            <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginBottom: 4 }}>Total Value</div>
+            <div style={{ fontSize: "1.5rem", fontWeight: 700, color: "var(--text)" }}>{fmtDollars(metrics.total_value)}</div>
           </div>
           <div>
-            <div style={{ fontSize: "0.75rem", color: "var(--muted)", marginBottom: 4 }}>Total P&L</div>
+            <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginBottom: 4 }}>Total P&L</div>
             <div style={{ fontSize: "1.5rem", fontWeight: 700, color: pnlColor(metrics.total_pnl) }}>{fmtDollars(metrics.total_pnl)}</div>
           </div>
           <div>
-            <div style={{ fontSize: "0.75rem", color: "var(--muted)", marginBottom: 4 }}>Return</div>
+            <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginBottom: 4 }}>Return</div>
             <div style={{ fontSize: "1.5rem", fontWeight: 700, color: pnlColor(metrics.total_pnl_pct) }}>{fmtPct(metrics.total_pnl_pct)}</div>
           </div>
         </div>
@@ -213,7 +353,17 @@ export function PortfolioSummaryCard() {
       {/* ── 2. Portfolio Health ── */}
       {health && (
         <div style={sectionStyle}>
-          <div style={labelStyle}>Portfolio Health</div>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
+            <div style={labelStyle}>Portfolio Health</div>
+            {isFreeUser && (
+              <a href="/pricing" style={{
+                fontSize: "0.68rem", color: "var(--accent, #6b9bd2)", textDecoration: "none",
+                fontWeight: 600, letterSpacing: "0.04em",
+              }}>
+                Upgrade for deep analysis →
+              </a>
+            )}
+          </div>
           {/* Alignment bar */}
           {health.alignment_pct != null && (
             <div style={{ marginBottom: 16 }}>
@@ -240,9 +390,18 @@ export function PortfolioSummaryCard() {
               <div style={{ fontSize: "1.3rem", fontWeight: 700, color: "var(--tone-warn)" }}>{health.misaligned_count ?? 0}</div>
               <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginTop: 2 }}>Misaligned</div>
             </div>
-            <div style={{ textAlign: "center" }}>
-              <div style={{ fontSize: "1.3rem", fontWeight: 700, color: "var(--muted)" }}>{health.uncovered_count ?? 0}</div>
-              <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginTop: 2 }}>Uncovered</div>
+            <div style={{ textAlign: "center" }}
+              title={isFreeUser
+                ? "Upgrade to Investor plan to unlock deep coverage slots — daily thesis updates, forward models, earnings analysis, and catalyst tracking"
+                : "Stocks in deep coverage get daily thesis updates, forward models, earnings analysis, and catalyst tracking"
+              }
+            >
+              <div style={{ fontSize: "1.3rem", fontWeight: 700, color: "var(--accent, #6b9bd2)" }}>
+                {covSlots ? `${covSlots.slots_used}/${covSlots.slots_max}` : (health.uncovered_count ?? 0)}
+              </div>
+              <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginTop: 2 }}>
+                {covSlots ? "Deep Coverage" : "Uncovered"}
+              </div>
             </div>
             <div style={{ textAlign: "center" }}>
               <div style={{ fontSize: "1.3rem", fontWeight: 700, color: (health.forensic_flags ?? 0) > 0 ? "var(--tone-bad)" : "var(--muted)" }}>
@@ -254,6 +413,179 @@ export function PortfolioSummaryCard() {
         </div>
       )}
 
+      {/* ── 2b. Portfolio X-Ray ── */}
+      {xray?.xray && (() => {
+        const x = xray.xray;
+        const flagBg: Record<string, string> = {
+          red: "rgba(248,113,113,0.10)",
+          yellow: "rgba(251,191,36,0.10)",
+          green: "rgba(74,222,128,0.10)",
+        };
+        const flagColor: Record<string, string> = {
+          red: "var(--tone-bad)",
+          yellow: "var(--tone-warn)",
+          green: "var(--tone-good)",
+        };
+        const flagDot: Record<string, string> = {
+          red: "\u25cf",
+          yellow: "\u25cf",
+          green: "\u25cf",
+        };
+
+        return (
+          <>
+            {/* Risk Flags */}
+            {x.risk_flags.length > 0 && (
+              <div style={sectionStyle}>
+                <div style={labelStyle}>Key Insights</div>
+                <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                  {x.risk_flags.map((f, i) => (
+                    <div key={i} style={{
+                      display: "flex", alignItems: "flex-start", gap: 8,
+                      padding: "8px 12px", borderRadius: 8,
+                      background: flagBg[f.level] || flagBg.yellow,
+                      fontSize: "0.82rem", lineHeight: 1.4,
+                    }}>
+                      <span style={{ color: flagColor[f.level], flexShrink: 0, fontSize: "0.7rem", marginTop: 2 }}>{flagDot[f.level]}</span>
+                      <span style={{ color: "var(--text)" }}>{f.message}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Sector Breakdown */}
+            <div style={sectionStyle}>
+              <div style={labelStyle}>Sector Breakdown</div>
+              <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                {x.sector_weights.filter(s => s.weight > 0.5).map((s) => (
+                  <div key={s.sector} style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                    <div style={{ width: 110, fontSize: "0.78rem", color: "var(--muted)", flexShrink: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                      {s.sector}
+                    </div>
+                    <div style={{ flex: 1, height: 8, background: "rgba(255,255,255,0.06)", borderRadius: 4, overflow: "hidden" }}>
+                      <div style={{
+                        width: `${Math.min(s.weight, 100)}%`,
+                        height: "100%", borderRadius: 4,
+                        background: s.weight > 40 ? "var(--tone-bad)" : s.weight > 25 ? "var(--tone-warn)" : "var(--accent)",
+                        transition: "width 0.4s ease",
+                      }} />
+                    </div>
+                    <div style={{ width: 42, textAlign: "right", fontSize: "0.78rem", fontWeight: 600, color: s.weight > 40 ? "var(--tone-bad)" : s.weight > 25 ? "var(--tone-warn)" : "var(--text)" }}>
+                      {s.weight.toFixed(0)}%
+                    </div>
+                  </div>
+                ))}
+              </div>
+              {x.missing_sectors.length > 0 && (
+                <div style={{ marginTop: 10, fontSize: "0.75rem", color: "var(--muted)" }}>
+                  Missing: {x.missing_sectors.join(", ")}
+                </div>
+              )}
+            </div>
+
+            {/* Concentration + Market Cap + Valuation grid */}
+            <div style={sectionStyle}>
+              <div style={labelStyle}>Portfolio Profile</div>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
+                {/* Concentration */}
+                <div>
+                  <div style={{ fontSize: "0.7rem", color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 8 }}>Concentration</div>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.8rem" }}>
+                      <span style={{ color: "var(--muted)" }}>HHI</span>
+                      <span style={{ fontWeight: 600, color: x.concentration.hhi > 2500 ? "var(--tone-bad)" : x.concentration.hhi > 1500 ? "var(--tone-warn)" : "var(--text)" }}>
+                        {x.concentration.hhi} <span style={{ fontSize: "0.68rem", fontWeight: 400, color: "var(--muted)" }}>{x.concentration.hhi_label}</span>
+                      </span>
+                    </div>
+                    <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.8rem" }}>
+                      <span style={{ color: "var(--muted)" }}>Top 5</span>
+                      <span style={{ fontWeight: 600, color: x.concentration.top_5_weight > 70 ? "var(--tone-bad)" : "var(--text)" }}>{x.concentration.top_5_weight}%</span>
+                    </div>
+                    <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.8rem" }}>
+                      <span style={{ color: "var(--muted)" }}>Largest</span>
+                      <span style={{ fontWeight: 600, color: x.concentration.max_single.weight > 20 ? "var(--tone-bad)" : "var(--text)" }}>{x.concentration.max_single.symbol} {x.concentration.max_single.weight}%</span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Market Cap */}
+                <div>
+                  <div style={{ fontSize: "0.7rem", color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 8 }}>Market Cap</div>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                    {(["mega", "large", "mid", "small"] as const).map((bucket) => {
+                      const v = x.market_cap_distribution[bucket];
+                      const labels = { mega: "Mega (>200B)", large: "Large", mid: "Mid", small: "Small" };
+                      if (v < 0.5) return null;
+                      return (
+                        <div key={bucket} style={{ display: "flex", justifyContent: "space-between", fontSize: "0.8rem" }}>
+                          <span style={{ color: "var(--muted)" }}>{labels[bucket]}</span>
+                          <span style={{ fontWeight: 600, color: "var(--text)" }}>{v.toFixed(0)}%</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Valuation vs Market */}
+                <div>
+                  <div style={{ fontSize: "0.7rem", color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 8 }}>Valuation</div>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                    {[
+                      { label: "P/E", val: x.valuation.pe, bench: x.benchmarks.pe_fwd },
+                      { label: "EV/EBITDA", val: x.valuation.ev_ebitda, bench: x.benchmarks.ev_ebitda },
+                      { label: "P/S", val: x.valuation.ps, bench: x.benchmarks.ps_fwd },
+                    ].map((m) => m.val != null ? (
+                      <div key={m.label} style={{ display: "flex", justifyContent: "space-between", fontSize: "0.8rem" }}>
+                        <span style={{ color: "var(--muted)" }}>{m.label}</span>
+                        <span>
+                          <span style={{ fontWeight: 600, color: m.val > m.bench * 1.5 ? "var(--tone-warn)" : "var(--text)" }}>{m.val.toFixed(1)}x</span>
+                          <span style={{ fontSize: "0.68rem", color: "var(--muted)", marginLeft: 4 }}>vs {m.bench.toFixed(1)}x</span>
+                        </span>
+                      </div>
+                    ) : null)}
+                  </div>
+                </div>
+
+                {/* Quality & Income */}
+                <div>
+                  <div style={{ fontSize: "0.7rem", color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 8 }}>Quality & Income</div>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                    {x.quality.roe != null && (
+                      <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.8rem" }}>
+                        <span style={{ color: "var(--muted)" }}>ROE</span>
+                        <span>
+                          <span style={{ fontWeight: 600, color: x.quality.roe > x.benchmarks.roe ? "var(--tone-good)" : "var(--text)" }}>{x.quality.roe.toFixed(0)}%</span>
+                          <span style={{ fontSize: "0.68rem", color: "var(--muted)", marginLeft: 4 }}>vs {x.benchmarks.roe}%</span>
+                        </span>
+                      </div>
+                    )}
+                    {x.quality.ebitda_margin != null && (
+                      <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.8rem" }}>
+                        <span style={{ color: "var(--muted)" }}>Margin</span>
+                        <span>
+                          <span style={{ fontWeight: 600, color: "var(--text)" }}>{x.quality.ebitda_margin.toFixed(0)}%</span>
+                          <span style={{ fontSize: "0.68rem", color: "var(--muted)", marginLeft: 4 }}>vs {x.benchmarks.ebitda_margin}%</span>
+                        </span>
+                      </div>
+                    )}
+                    {x.income.div_yield != null && (
+                      <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.8rem" }}>
+                        <span style={{ color: "var(--muted)" }}>Yield</span>
+                        <span>
+                          <span style={{ fontWeight: 600, color: x.income.div_yield < 0.5 ? "var(--tone-warn)" : "var(--text)" }}>{x.income.div_yield.toFixed(1)}%</span>
+                          <span style={{ fontSize: "0.68rem", color: "var(--muted)", marginLeft: 4 }}>vs {x.benchmarks.div_yield}%</span>
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </>
+        );
+      })()}
+
       {/* ── 3. Performance Chart ── */}
       {perf && perf.dates && perf.dates.length > 0 && (
         <div style={sectionStyle}>
@@ -263,7 +595,7 @@ export function PortfolioSummaryCard() {
               <div style={subLabelStyle}>
                 {returnType === "twr" ? "Time-Weighted" : "Money-Weighted"} Return:{" "}
                 <span style={{ color: pnlColor(perfMetrics?.[returnType] ?? null), fontWeight: 700 }}>
-                  {perfMetrics?.[returnType] != null ? fmtPct(perfMetrics[returnType]! * 100) : "—"}
+                  {perfMetrics?.[returnType] != null ? fmtPct(perfMetrics[returnType]!) : "—"}
                 </span>
               </div>
             </div>
@@ -427,7 +759,7 @@ export function PortfolioSummaryCard() {
                 <div style={{ textAlign: "right", flexShrink: 0 }}>
                   {t.delta_weight != null && (
                     <div style={{ fontSize: "0.82rem", fontWeight: 600, color: pnlColor(t.delta_weight) }}>
-                      {t.delta_weight > 0 ? "+" : ""}{(t.delta_weight * 100).toFixed(1)}%
+                      {t.delta_weight > 0 ? "+" : ""}{t.delta_weight.toFixed(1)}%
                     </div>
                   )}
                   {t.est_dollars != null && (
@@ -447,24 +779,49 @@ export function PortfolioSummaryCard() {
       {/* ── 4. Holdings ── */}
       {sortedHoldings.length > 0 && (
         <div style={sectionStyle}>
-          <div style={labelStyle}>Holdings ({sortedHoldings.length})</div>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
+            <div style={labelStyle}>Holdings ({sortedHoldings.length})</div>
+            {isFreeUser ? (
+              <a href="/pricing" style={{ fontSize: "0.68rem", color: "var(--accent, #6b9bd2)", textDecoration: "none", letterSpacing: "0.04em" }}>
+                Deep analysis available on Investor plan →
+              </a>
+            ) : covSlots ? (
+              <div style={{ fontSize: "0.68rem", color: "var(--muted)", letterSpacing: "0.04em" }}
+                   title="Stocks in deep coverage get daily thesis updates, forward models, earnings analysis, and catalyst tracking">
+                Deep Coverage: <span style={{ color: "var(--accent, #6b9bd2)", fontWeight: 700 }}>{covSlots.slots_used}/{covSlots.slots_max}</span>
+              </div>
+            ) : null}
+          </div>
+          {/* Coverage toast */}
+          {covToast && (
+            <div style={{ fontSize: "0.76rem", color: "var(--tone-warn)", background: "rgba(251,191,36,0.08)", borderRadius: 8, padding: "8px 12px", marginBottom: 10 }}>
+              {covToast}
+              {isFreeUser && (
+                <a href="/pricing" style={{ marginLeft: 8, color: "var(--accent, #6b9bd2)", textDecoration: "underline", fontSize: "0.76rem" }}>
+                  View plans
+                </a>
+              )}
+            </div>
+          )}
           {/* Header */}
-          <div style={{ display: "grid", gridTemplateColumns: "64px 1fr 70px 64px 64px", gap: 8, padding: "0 8px 8px", fontSize: "0.68rem", color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.06em" }}>
+          <div style={{ display: "grid", gridTemplateColumns: gridCols, gap: 8, padding: "0 8px 8px", fontSize: "0.68rem", color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.06em" }}>
             <span>Symbol</span>
             <span>Action</span>
             <span style={{ textAlign: "right" }}>Value</span>
             <span style={{ textAlign: "right" }}>Weight</span>
             <span style={{ textAlign: "right" }}>Delta</span>
+            {showDcColumn && <span title="Deep coverage" style={{ textAlign: "center" }}>DC</span>}
           </div>
           <div style={{ maxHeight: 400, overflowY: "auto" }}>
             {sortedHoldings.map((h, i) => {
               const ac = actionColor(h.analyst_action);
+              const isDeep = h.coverage_tier === "active_coverage";
               return (
                 <div
                   key={h.symbol}
                   onClick={() => setArtifact({ type: "stock_research", symbol: h.symbol })}
                   style={{
-                    display: "grid", gridTemplateColumns: "64px 1fr 70px 64px 64px", gap: 8,
+                    display: "grid", gridTemplateColumns: gridCols, gap: 8,
                     alignItems: "center", padding: "10px 8px", borderRadius: 8, cursor: "pointer",
                     borderBottom: i < sortedHoldings.length - 1 ? "1px solid var(--border)" : "none",
                     transition: "background 0.15s",
@@ -478,7 +835,7 @@ export function PortfolioSummaryCard() {
                   </div>
                   <div>
                     {h.analyst_action ? (
-                      <span style={{ background: ac.bg, color: ac.color, fontSize: "0.66rem", fontWeight: 700, padding: "2px 7px", borderRadius: 5, textTransform: "uppercase" }}>
+                      <span style={{ background: ac.bg, color: ac.color, fontSize: "0.68rem", fontWeight: 700, padding: "3px 8px", borderRadius: 6, textTransform: "uppercase" }}>
                         {h.analyst_action}
                       </span>
                     ) : (
@@ -486,12 +843,29 @@ export function PortfolioSummaryCard() {
                     )}
                   </div>
                   <div style={{ textAlign: "right", fontSize: "0.82rem", fontWeight: 600, color: "var(--text)" }}>{fmtDollars(h.mkt_value)}</div>
-                  <div style={{ textAlign: "right", fontSize: "0.82rem", color: "var(--muted)" }}>
-                    {h.current_weight != null ? `${(h.current_weight * 100).toFixed(1)}%` : "—"}
+                  <div style={{ textAlign: "right", fontSize: "0.82rem", fontWeight: 600, color: "var(--muted)" }}>
+                    {h.current_weight != null ? `${h.current_weight.toFixed(1)}%` : "—"}
                   </div>
                   <div style={{ textAlign: "right", fontSize: "0.82rem", fontWeight: 600, color: pnlColor(h.delta_weight) }}>
-                    {h.delta_weight != null ? `${h.delta_weight > 0 ? "+" : ""}${(h.delta_weight * 100).toFixed(1)}%` : "—"}
+                    {h.delta_weight != null ? `${h.delta_weight > 0 ? "+" : ""}${h.delta_weight.toFixed(1)}%` : "—"}
                   </div>
+                  {showDcColumn && (
+                    <div style={{ textAlign: "center" }}
+                      onClick={(e) => { e.stopPropagation(); handleCoverageToggle(h.symbol, h.coverage_tier); }}
+                      title={isDeep ? "Remove from deep coverage" : "Add to deep coverage"}
+                    >
+                      <span style={{
+                        display: "inline-block", width: 18, height: 18, borderRadius: "50%",
+                        border: isDeep ? "none" : "1.5px solid var(--muted)",
+                        background: isDeep ? "var(--accent, #6b9bd2)" : "transparent",
+                        cursor: "pointer", transition: "all 0.2s",
+                        fontSize: "0.6rem", lineHeight: "18px", color: isDeep ? "#fff" : "var(--muted)",
+                        textAlign: "center",
+                      }}>
+                        {isDeep ? "\u2713" : ""}
+                      </span>
+                    </div>
+                  )}
                 </div>
               );
             })}
@@ -507,8 +881,13 @@ export function PortfolioSummaryCard() {
             <div style={subLabelStyle}>Portfolio factor tilts vs S&P 500</div>
           </div>
           {Object.entries(factorNames).map(([key, name]) => {
-            const tilt = (tilts as Record<string, number | null>)[key];
-            if (tilt == null) return null;
+            const rawEntry = (tilts as Record<string, any>)[key];
+            if (rawEntry == null) return null;
+            // Backend returns { tilt: number, label: string, ... } or a flat number
+            const raw = typeof rawEntry === "object" && rawEntry !== null ? rawEntry.tilt : rawEntry;
+            if (raw == null) return null;
+            const tilt = Number(raw);
+            if (isNaN(tilt)) return null;
             const clamp = Math.min(Math.max(tilt, -0.5), 0.5);
             const pct = ((clamp + 0.5) / 1) * 100;
             const barColor = Math.abs(tilt) > 0.15 ? "var(--tone-warn)" : "var(--accent)";
@@ -538,8 +917,8 @@ export function PortfolioSummaryCard() {
           {factors.active_risk != null && (
             <div style={{ marginTop: 12, paddingTop: 12, borderTop: "1px solid var(--border)", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
               <span style={{ fontSize: "0.78rem", color: "var(--muted)" }}>Active Risk (Tracking Error)</span>
-              <span style={{ fontSize: "0.92rem", fontWeight: 700, color: factors.active_risk > 5 ? "var(--tone-warn)" : "var(--text)" }}>
-                {factors.active_risk.toFixed(1)}%
+              <span style={{ fontSize: "0.92rem", fontWeight: 700, color: Number(factors.active_risk) > 5 ? "var(--tone-warn)" : "var(--text)" }}>
+                {Number(factors.active_risk).toFixed(1)}%
               </span>
             </div>
           )}
@@ -560,7 +939,7 @@ export function PortfolioSummaryCard() {
             ].map((m) => (
               <div key={m.label} style={{ textAlign: "center" }}>
                 <div style={{
-                  fontSize: "1.2rem", fontWeight: 700,
+                  fontSize: "1.3rem", fontWeight: 700,
                   color: m.val == null ? "var(--muted)" : m.good(m.val) ? "var(--tone-good)" : "var(--tone-bad)",
                 }}>
                   {m.val != null ? m.fmt(m.val) : "—"}
@@ -593,7 +972,7 @@ export function PortfolioSummaryCard() {
             >
               <span style={{ color: "var(--tone-bad)", fontSize: "0.92rem" }}>⚠</span>
               <span style={{ fontWeight: 700, fontSize: "0.88rem", color: "var(--text)", width: 52 }}>{h.symbol}</span>
-              <span style={{ flex: 1, fontSize: "0.82rem", color: "var(--muted)" }}>{h.forensic_detail || "Flagged for review"}</span>
+              <span style={{ flex: 1, fontSize: "0.82rem", color: "var(--muted)" }}>{h.forensic_detail ? humanizeForensic(h.forensic_detail) : "Flagged for review"}</span>
             </div>
           ))}
         </div>
@@ -601,7 +980,14 @@ export function PortfolioSummaryCard() {
 
       {/* ── Footer ── */}
       <div style={{ fontSize: "0.72rem", color: "rgba(107,114,128,0.5)", padding: "16px 0", lineHeight: 1.5 }}>
-        Portfolio data refreshed as of {(metrics as any).as_of || "today"}. Click any holding for detailed research.
+        Portfolio data refreshed as of {(() => {
+          const raw = (metrics as any).as_of;
+          if (!raw) return "today";
+          try {
+            const d = new Date(raw);
+            return d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
+          } catch { return "today"; }
+        })()}. Click any holding for detailed research.
       </div>
     </div>
   );

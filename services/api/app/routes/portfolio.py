@@ -850,6 +850,23 @@ def get_factor_exposure(
 
 
 # ---------------------------------------------------------------------------
+# Portfolio X-Ray (instant portfolio intelligence)
+# ---------------------------------------------------------------------------
+
+@router.get("/xray", dependencies=[Depends(require_api_key)])
+def get_portfolio_xray(
+    account_id: str | None = None,
+    region: str = "us",
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    from ..engines.portfolio_xray import compute_portfolio_xray
+    result = compute_portfolio_xray(user_id=user_id, account_id=account_id, region=region)
+    if not result.get("ok"):
+        raise HTTPException(status_code=500, detail=result.get("error", "X-Ray computation failed"))
+    return result
+
+
+# ---------------------------------------------------------------------------
 # Legacy: IBKR sync
 # ---------------------------------------------------------------------------
 

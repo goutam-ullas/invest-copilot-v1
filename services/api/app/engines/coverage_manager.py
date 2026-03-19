@@ -13,8 +13,17 @@ log = logging.getLogger(__name__)
 # Tunables
 MAX_ACTIVE_COVERAGE = int(os.getenv("MAX_ACTIVE_COVERAGE", "75"))
 COVERAGE_AUTO_PROMOTE_N = int(os.getenv("COVERAGE_AUTO_PROMOTE_N", "20"))
+COVERAGE_PLAN_ENFORCEMENT = os.getenv("COVERAGE_PLAN_ENFORCEMENT", "1").lower() in ("1", "true", "yes")
 
 _VALID_TIERS = {"discovery", "watching", "active_coverage"}
+
+# Plan-tier → max active_coverage slots
+PLAN_COVERAGE_LIMITS: dict[str, int] = {
+    "starter": 0,
+    "investor": 30,
+    "pro": 75,
+    "fund_manager": 75,
+}
 
 
 def _now_utc() -> str:
@@ -121,7 +130,10 @@ def add_to_coverage(
                     {"tier": tier, "notes": notes, "id": existing_map["id"]},
                 )
                 conn.commit()
-                return {"ok": True, "action": "updated", "tier": tier}
+                slots_used = _count_active_coverage(conn, user_id, region)
+                slots_max = get_plan_coverage_limit(user_id)
+                return {"ok": True, "action": "updated", "tier": tier,
+                        "slots_used": slots_used, "slots_max": slots_max}
 
             # No active entry — check cap before inserting
             if tier == "active_coverage":
@@ -147,7 +159,10 @@ def add_to_coverage(
                 },
             )
             conn.commit()
-            return {"ok": True, "action": "added", "tier": tier}
+            slots_used = _count_active_coverage(conn, user_id, region)
+            slots_max = get_plan_coverage_limit(user_id)
+            return {"ok": True, "action": "added", "tier": tier,
+                    "slots_used": slots_used, "slots_max": slots_max}
 
     except Exception as e:
         log.exception("add_to_coverage(%s, %s) failed: %s", user_id, symbol, e)
@@ -195,7 +210,10 @@ def set_tier(
                 {"tier": new_tier, "id": existing_map["id"]},
             )
             conn.commit()
-            return {"ok": True, "previous_tier": prev_tier, "new_tier": new_tier}
+            slots_used = _count_active_coverage(conn, user_id, region)
+            slots_max = get_plan_coverage_limit(user_id)
+            return {"ok": True, "previous_tier": prev_tier, "new_tier": new_tier,
+                    "slots_used": slots_used, "slots_max": slots_max}
 
     except Exception as e:
         log.exception("set_tier(%s, %s) failed: %s", user_id, symbol, e)
@@ -332,14 +350,29 @@ def get_coverage_tier(user_id: str, symbol: str, region: str = "us") -> str | No
 
 
 # ---------------------------------------------------------------------------
-# Internal helpers
+# Coverage summary & batch helpers
 # ---------------------------------------------------------------------------
 
-def _check_active_coverage_cap(conn, user_id: str, region: str) -> dict | None:
-    """
-    Returns an error dict if the user is at or above MAX_ACTIVE_COVERAGE.
-    Returns None if under the cap (i.e., the action is allowed).
-    """
+def get_plan_coverage_limit(user_id: str) -> int:
+    """Return the max active_coverage slots for a user based on their plan."""
+    if not COVERAGE_PLAN_ENFORCEMENT:
+        return MAX_ACTIVE_COVERAGE
+    try:
+        from .billing import get_user_plan
+        plan = get_user_plan(user_id)
+        tier = plan.get("tier", "starter")
+        status = plan.get("status", "active")
+        # Cancelled/past_due treated as starter
+        if status in ("cancelled", "past_due"):
+            tier = "starter"
+        return PLAN_COVERAGE_LIMITS.get(tier, 0)
+    except Exception as e:
+        log.warning("get_plan_coverage_limit(%s) failed, using global cap: %s", user_id, e)
+        return MAX_ACTIVE_COVERAGE
+
+
+def _count_active_coverage(conn, user_id: str, region: str) -> int:
+    """Count current active_coverage entries for a user."""
     count_row = conn.execute(
         text("""
             SELECT COUNT(*) FROM coverage_universe
@@ -349,13 +382,108 @@ def _check_active_coverage_cap(conn, user_id: str, region: str) -> dict | None:
         """),
         {"uid": user_id, "region": region},
     ).fetchone()
-    current_count = int(count_row[0]) if count_row else 0
-    if current_count >= MAX_ACTIVE_COVERAGE:
+    return int(count_row[0]) if count_row else 0
+
+
+def get_coverage_summary(user_id: str, region: str = "us") -> dict:
+    """
+    Return coverage list with slot usage info.
+    {"ok": True, "coverage": [...], "slots_used": N, "slots_max": M, "plan_tier": "..."}
+    """
+    try:
+        coverage = get_coverage(user_id=user_id, region=region)
+        slots_max = get_plan_coverage_limit(user_id)
+        slots_used = sum(1 for c in coverage if c.get("tier") == "active_coverage")
+
+        # Get plan tier for display
+        plan_tier = "starter"
+        try:
+            from .billing import get_user_plan
+            plan = get_user_plan(user_id)
+            plan_tier = plan.get("tier", "starter")
+            if plan.get("status") in ("cancelled", "past_due"):
+                plan_tier = "starter"
+        except Exception:
+            pass
+
+        return {
+            "ok": True,
+            "coverage": coverage,
+            "slots_used": slots_used,
+            "slots_max": slots_max,
+            "plan_tier": plan_tier,
+        }
+    except Exception as e:
+        log.exception("get_coverage_summary(%s) failed: %s", user_id, e)
+        return {"ok": False, "error": str(e)}
+
+
+def get_coverage_tiers_batch(
+    user_id: str,
+    symbols: list[str],
+    region: str = "us",
+) -> dict[str, str | None]:
+    """
+    Batch lookup: {symbol: tier_or_None} for a list of symbols.
+    Single query, much faster than N calls to get_coverage_tier().
+    """
+    result: dict[str, str | None] = {s: None for s in symbols}
+    if not symbols:
+        return result
+    try:
+        eng = get_engine()
+        with eng.connect() as conn:
+            # Use IN clause with positional params for batch
+            placeholders = ", ".join(f":s{i}" for i in range(len(symbols)))
+            params: dict = {"uid": user_id, "region": region}
+            for i, s in enumerate(symbols):
+                params[f"s{i}"] = s.upper()
+            rows = conn.execute(
+                text(f"""
+                    SELECT UPPER(symbol), tier FROM coverage_universe
+                    WHERE user_id = :uid AND region = :region
+                      AND UPPER(symbol) IN ({placeholders})
+                      AND removed_at IS NULL
+                """),
+                params,
+            ).fetchall()
+        for row in rows:
+            result[str(row[0])] = str(row[1])
+    except Exception as e:
+        log.warning("get_coverage_tiers_batch(%s) failed: %s", user_id, e)
+    return result
+
+
+# ---------------------------------------------------------------------------
+# Internal helpers
+# ---------------------------------------------------------------------------
+
+def _check_active_coverage_cap(conn, user_id: str, region: str) -> dict | None:
+    """
+    Returns an error dict if the user is at or above their plan's active_coverage limit.
+    Returns None if under the cap (i.e., the action is allowed).
+    """
+    current_count = _count_active_coverage(conn, user_id, region)
+    max_slots = get_plan_coverage_limit(user_id)
+
+    if current_count >= max_slots:
+        # Get plan tier for the error message
+        plan_tier = "starter"
+        try:
+            from .billing import get_user_plan
+            plan = get_user_plan(user_id)
+            plan_tier = plan.get("tier", "starter")
+        except Exception:
+            pass
+
         return {
             "ok": False,
             "error": (
-                f"active_coverage cap reached ({current_count}/{MAX_ACTIVE_COVERAGE}). "
-                "Remove or demote a stock first."
+                f"Deep coverage full ({current_count}/{max_slots} slots). "
+                "Remove a stock or upgrade your plan."
             ),
+            "slots_used": current_count,
+            "slots_max": max_slots,
+            "plan_tier": plan_tier,
         }
     return None

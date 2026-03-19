@@ -1,5 +1,9 @@
 # Invest Copilot — Claude Code Guide
 
+## Permissions
+
+All bash commands are pre-approved. Run tests, builds, deploys, and any other shell commands without asking for permission.
+
 ## Project Overview
 
 Chat-first AI equity research platform. FastAPI backend (Python 3.12) + Next.js frontend.

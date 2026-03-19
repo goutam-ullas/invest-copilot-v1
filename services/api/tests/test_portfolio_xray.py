@@ -1,0 +1,431 @@
+"""Tests for portfolio X-Ray engine."""
+from __future__ import annotations
+
+import pytest
+from sqlalchemy import create_engine, text
+
+from app.migrations.runner import run_migrations
+from app.engines.portfolio_xray import compute_portfolio_xray
+
+
+@pytest.fixture
+def db_engine(tmp_path):
+    db_path = tmp_path / "test.db"
+    eng = create_engine(f"sqlite:///{db_path}")
+    run_migrations(engine=eng)
+    # screen_results is created by the screener engine, not by migrations
+    with eng.begin() as conn:
+        conn.execute(text("""
+            CREATE TABLE IF NOT EXISTS screen_results (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                symbol TEXT NOT NULL,
+                region TEXT DEFAULT 'us',
+                sector TEXT,
+                market_cap REAL,
+                div_yield REAL,
+                pe_fwd REAL,
+                ps_fwd REAL,
+                ev_ebitda REAL,
+                roe REAL,
+                ebitda_margin REAL,
+                rev_cagr_3y REAL,
+                mom_12m REAL,
+                vol_1y REAL,
+                drawdown_1y REAL,
+                score_value REAL,
+                score_growth REAL,
+                score_quality REAL,
+                score_momentum REAL,
+                score_risk REAL,
+                score_total REAL,
+                rank INTEGER,
+                run_ts TEXT,
+                user_id TEXT,
+                price REAL
+            )
+        """))
+    return eng
+
+
+def _seed_positions(conn, positions: list[dict], user_id: str = "u1") -> None:
+    for p in positions:
+        conn.execute(text("""
+            INSERT INTO portfolio_positions (symbol, qty, mkt_value, mkt_price, avg_cost, account_id, user_id)
+            VALUES (:sym, :qty, :mv, :price, :cost, 'MAIN', :uid)
+        """), {
+            "sym": p["symbol"],
+            "qty": p.get("qty", 10),
+            "mv": p.get("mkt_value", 1000),
+            "price": p.get("mkt_price", 100),
+            "cost": p.get("avg_cost", 80),
+            "uid": user_id,
+        })
+
+
+def _seed_screen_results(conn, rows: list[dict]) -> None:
+    for r in rows:
+        conn.execute(text("""
+            INSERT INTO screen_results (
+                symbol, region, sector, market_cap, div_yield,
+                pe_fwd, ps_fwd, ev_ebitda, roe, ebitda_margin,
+                rev_cagr_3y, mom_12m, vol_1y, drawdown_1y,
+                score_value, score_growth, score_quality, score_momentum, score_risk,
+                run_ts, rank, score_total
+            ) VALUES (
+                :symbol, :region, :sector, :market_cap, :div_yield,
+                :pe_fwd, :ps_fwd, :ev_ebitda, :roe, :ebitda_margin,
+                :rev_cagr_3y, :mom_12m, :vol_1y, :drawdown_1y,
+                :score_value, :score_growth, :score_quality, :score_momentum, :score_risk,
+                CURRENT_TIMESTAMP, 1, 50
+            )
+        """), {
+            "symbol": r["symbol"],
+            "region": r.get("region", "us"),
+            "sector": r.get("sector", "Technology"),
+            "market_cap": r.get("market_cap", 100_000_000_000),
+            "div_yield": r.get("div_yield", 0.5),
+            "pe_fwd": r.get("pe_fwd", 25),
+            "ps_fwd": r.get("ps_fwd", 5),
+            "ev_ebitda": r.get("ev_ebitda", 15),
+            "roe": r.get("roe", 20),
+            "ebitda_margin": r.get("ebitda_margin", 25),
+            "rev_cagr_3y": r.get("rev_cagr_3y", 10),
+            "mom_12m": r.get("mom_12m", 15),
+            "vol_1y": r.get("vol_1y", 20),
+            "drawdown_1y": r.get("drawdown_1y", -10),
+            "score_value": r.get("score_value", 50),
+            "score_growth": r.get("score_growth", 60),
+            "score_quality": r.get("score_quality", 70),
+            "score_momentum": r.get("score_momentum", 55),
+            "score_risk": r.get("score_risk", 40),
+        })
+
+
+# ---------------------------------------------------------------------------
+# Basic tests
+# ---------------------------------------------------------------------------
+
+def test_xray_empty_portfolio(db_engine, monkeypatch):
+    monkeypatch.setattr("app.engines.portfolio_xray.get_engine", lambda: db_engine)
+    result = compute_portfolio_xray("u1")
+    assert result["ok"] is True
+    assert result["xray"] is None
+    assert result["reason"] == "no_positions"
+
+
+def test_xray_no_user_id(db_engine, monkeypatch):
+    monkeypatch.setattr("app.engines.portfolio_xray.get_engine", lambda: db_engine)
+    result = compute_portfolio_xray("")
+    assert result["ok"] is True
+    assert result["xray"] is None
+
+
+def test_xray_disabled(db_engine, monkeypatch):
+    monkeypatch.setattr("app.engines.portfolio_xray.get_engine", lambda: db_engine)
+    monkeypatch.setattr("app.engines.portfolio_xray.PORTFOLIO_XRAY_ENABLED", False)
+    result = compute_portfolio_xray("u1")
+    assert result["ok"] is True
+    assert result.get("reason") == "feature_disabled"
+
+
+# ---------------------------------------------------------------------------
+# Concentration tests
+# ---------------------------------------------------------------------------
+
+def test_xray_concentration_single_stock(db_engine, monkeypatch):
+    monkeypatch.setattr("app.engines.portfolio_xray.get_engine", lambda: db_engine)
+    with db_engine.connect() as conn:
+        _seed_positions(conn, [
+            {"symbol": "UBER", "mkt_value": 10000},
+            {"symbol": "AAPL", "mkt_value": 3000},
+            {"symbol": "GOOG", "mkt_value": 2000},
+        ])
+        _seed_screen_results(conn, [
+            {"symbol": "UBER", "sector": "Technology"},
+            {"symbol": "AAPL", "sector": "Technology"},
+            {"symbol": "GOOG", "sector": "Communication Services"},
+        ])
+        conn.commit()
+
+    result = compute_portfolio_xray("u1")
+    assert result["ok"] is True
+    xray = result["xray"]
+
+    # UBER is 10000/15000 = 66.7%
+    assert xray["concentration"]["max_single"]["symbol"] == "UBER"
+    assert xray["concentration"]["max_single"]["weight"] == pytest.approx(66.7, abs=0.1)
+    assert xray["concentration"]["position_count"] == 3
+
+    # Top 3 = 100%
+    assert xray["concentration"]["top_5_weight"] == pytest.approx(100.0, abs=0.1)
+
+
+def test_xray_hhi_high_concentration(db_engine, monkeypatch):
+    monkeypatch.setattr("app.engines.portfolio_xray.get_engine", lambda: db_engine)
+    with db_engine.connect() as conn:
+        # Equal weights = low HHI
+        _seed_positions(conn, [
+            {"symbol": f"SYM{i}", "mkt_value": 1000}
+            for i in range(10)
+        ])
+        conn.commit()
+
+    result = compute_portfolio_xray("u1")
+    assert result["ok"] is True
+    # 10 equal positions: HHI = 10 * (0.1)^2 * 10000 = 1000
+    assert result["xray"]["concentration"]["hhi"] == 1000
+    assert result["xray"]["concentration"]["hhi_label"] == "Low"
+
+
+# ---------------------------------------------------------------------------
+# Sector tests
+# ---------------------------------------------------------------------------
+
+def test_xray_sector_breakdown(db_engine, monkeypatch):
+    monkeypatch.setattr("app.engines.portfolio_xray.get_engine", lambda: db_engine)
+    with db_engine.connect() as conn:
+        _seed_positions(conn, [
+            {"symbol": "AAPL", "mkt_value": 7000},
+            {"symbol": "JPM", "mkt_value": 2000},
+            {"symbol": "XOM", "mkt_value": 1000},
+        ])
+        _seed_screen_results(conn, [
+            {"symbol": "AAPL", "sector": "Technology"},
+            {"symbol": "JPM", "sector": "Financial Services"},
+            {"symbol": "XOM", "sector": "Energy"},
+        ])
+        conn.commit()
+
+    result = compute_portfolio_xray("u1")
+    xray = result["xray"]
+
+    sectors = {s["sector"]: s["weight"] for s in xray["sector_weights"]}
+    assert sectors["Technology"] == pytest.approx(70.0, abs=0.1)
+    assert sectors["Financial Services"] == pytest.approx(20.0, abs=0.1)
+    assert sectors["Energy"] == pytest.approx(10.0, abs=0.1)
+
+    # Missing sectors
+    assert "Healthcare" in xray["missing_sectors"]
+    assert "Utilities" in xray["missing_sectors"]
+    # Present sectors should NOT be missing
+    assert "Technology" not in xray["missing_sectors"]
+    assert "Energy" not in xray["missing_sectors"]
+
+
+# ---------------------------------------------------------------------------
+# Market cap distribution
+# ---------------------------------------------------------------------------
+
+def test_xray_market_cap_distribution(db_engine, monkeypatch):
+    monkeypatch.setattr("app.engines.portfolio_xray.get_engine", lambda: db_engine)
+    with db_engine.connect() as conn:
+        _seed_positions(conn, [
+            {"symbol": "AAPL", "mkt_value": 5000},
+            {"symbol": "MID1", "mkt_value": 5000},
+        ])
+        _seed_screen_results(conn, [
+            {"symbol": "AAPL", "market_cap": 3_000_000_000_000},  # mega
+            {"symbol": "MID1", "market_cap": 5_000_000_000},      # mid
+        ])
+        conn.commit()
+
+    result = compute_portfolio_xray("u1")
+    cap = result["xray"]["market_cap_distribution"]
+    assert cap["mega"] == pytest.approx(50.0, abs=0.1)
+    assert cap["mid"] == pytest.approx(50.0, abs=0.1)
+
+
+# ---------------------------------------------------------------------------
+# Valuation & quality
+# ---------------------------------------------------------------------------
+
+def test_xray_valuation_weighted(db_engine, monkeypatch):
+    monkeypatch.setattr("app.engines.portfolio_xray.get_engine", lambda: db_engine)
+    with db_engine.connect() as conn:
+        _seed_positions(conn, [
+            {"symbol": "HIGH", "mkt_value": 7000},
+            {"symbol": "LOW", "mkt_value": 3000},
+        ])
+        _seed_screen_results(conn, [
+            {"symbol": "HIGH", "pe_fwd": 50, "roe": 30},
+            {"symbol": "LOW", "pe_fwd": 10, "roe": 10},
+        ])
+        conn.commit()
+
+    result = compute_portfolio_xray("u1")
+    v = result["xray"]["valuation"]
+    # Weighted PE: 50*0.7 + 10*0.3 = 38
+    assert v["pe"] == pytest.approx(38.0, abs=0.1)
+
+    q = result["xray"]["quality"]
+    # Weighted ROE: 30*0.7 + 10*0.3 = 24
+    assert q["roe"] == pytest.approx(24.0, abs=0.1)
+
+
+# ---------------------------------------------------------------------------
+# Risk flags
+# ---------------------------------------------------------------------------
+
+def test_xray_risk_flags_concentrated_portfolio(db_engine, monkeypatch):
+    monkeypatch.setattr("app.engines.portfolio_xray.get_engine", lambda: db_engine)
+    with db_engine.connect() as conn:
+        _seed_positions(conn, [
+            {"symbol": "UBER", "mkt_value": 35000},  # 70%
+            {"symbol": "AAPL", "mkt_value": 10000},  # 20%
+            {"symbol": "GOOG", "mkt_value": 5000},   # 10%
+        ])
+        _seed_screen_results(conn, [
+            {"symbol": "UBER", "sector": "Technology", "pe_fwd": 60, "div_yield": 0},
+            {"symbol": "AAPL", "sector": "Technology", "pe_fwd": 30, "div_yield": 0.5},
+            {"symbol": "GOOG", "sector": "Technology", "pe_fwd": 25, "div_yield": 0},
+        ])
+        conn.commit()
+
+    result = compute_portfolio_xray("u1")
+    flags = result["xray"]["risk_flags"]
+    messages = [f["message"] for f in flags]
+    levels = {f["message"]: f["level"] for f in flags}
+
+    # Should flag UBER >20% as red
+    uber_flag = [m for m in messages if "UBER" in m and "extreme" in m.lower()]
+    assert len(uber_flag) == 1
+    assert levels[uber_flag[0]] == "red"
+
+    # Should flag AAPL >15% as yellow
+    aapl_flag = [m for m in messages if "AAPL" in m and "large" in m.lower()]
+    assert len(aapl_flag) == 1
+
+    # Should flag Technology >40% as red
+    tech_flag = [m for m in messages if "Technology" in m and "severe" in m.lower()]
+    assert len(tech_flag) == 1
+    assert levels[tech_flag[0]] == "red"
+
+    # Should flag missing sectors
+    missing_flag = [m for m in messages if "No exposure" in m]
+    assert len(missing_flag) == 1
+
+    # Should flag low dividend yield
+    div_flag = [m for m in messages if "yield" in m.lower() and "minimal" in m.lower()]
+    assert len(div_flag) == 1
+
+
+def test_xray_risk_flags_well_diversified(db_engine, monkeypatch):
+    monkeypatch.setattr("app.engines.portfolio_xray.get_engine", lambda: db_engine)
+    with db_engine.connect() as conn:
+        # 10 equal positions across sectors — well diversified
+        sectors = ["Technology", "Healthcare", "Financial Services", "Consumer Cyclical",
+                    "Industrials", "Energy", "Utilities", "Real Estate", "Basic Materials",
+                    "Communication Services"]
+        for i, sec in enumerate(sectors):
+            _seed_positions(conn, [
+                {"symbol": f"S{i}", "mkt_value": 1000}
+            ])
+            _seed_screen_results(conn, [
+                {"symbol": f"S{i}", "sector": sec, "pe_fwd": 20, "div_yield": 1.5, "roe": 20}
+            ])
+        conn.commit()
+
+    result = compute_portfolio_xray("u1")
+    flags = result["xray"]["risk_flags"]
+
+    # No red flags for well-diversified portfolio
+    red_flags = [f for f in flags if f["level"] == "red"]
+    assert len(red_flags) == 0
+
+    # Should have green flags for quality/income
+    green_flags = [f for f in flags if f["level"] == "green"]
+    assert len(green_flags) >= 1
+
+
+# ---------------------------------------------------------------------------
+# Coverage / graceful degradation
+# ---------------------------------------------------------------------------
+
+def test_xray_missing_screen_results(db_engine, monkeypatch):
+    """Positions without screen_results should still show with 'Unknown' sector."""
+    monkeypatch.setattr("app.engines.portfolio_xray.get_engine", lambda: db_engine)
+    with db_engine.connect() as conn:
+        _seed_positions(conn, [
+            {"symbol": "AAPL", "mkt_value": 5000},
+            {"symbol": "MYSTERY", "mkt_value": 5000},
+        ])
+        # Only seed screen data for AAPL
+        _seed_screen_results(conn, [
+            {"symbol": "AAPL", "sector": "Technology"},
+        ])
+        conn.commit()
+
+    result = compute_portfolio_xray("u1")
+    xray = result["xray"]
+
+    # Coverage should be 50%
+    assert xray["coverage_pct"] == pytest.approx(50.0, abs=0.1)
+
+    # Should still have 2 positions
+    assert xray["concentration"]["position_count"] == 2
+
+    # Unknown sector should appear
+    sectors = {s["sector"]: s["weight"] for s in xray["sector_weights"]}
+    assert "Unknown" in sectors
+
+
+# ---------------------------------------------------------------------------
+# Price fallback for CSV uploads (mkt_value = 0)
+# ---------------------------------------------------------------------------
+
+def test_xray_zero_mkt_value_uses_price_fallback(db_engine, monkeypatch):
+    """CSV uploads store mkt_value=0; xray should compute from qty * mkt_price."""
+    monkeypatch.setattr("app.engines.portfolio_xray.get_engine", lambda: db_engine)
+    with db_engine.connect() as conn:
+        # Simulate CSV upload: mkt_value=0 but qty and mkt_price are set
+        _seed_positions(conn, [
+            {"symbol": "AAPL", "mkt_value": 0, "qty": 50, "mkt_price": 200},
+            {"symbol": "GOOG", "mkt_value": 0, "qty": 10, "mkt_price": 150},
+        ])
+        _seed_screen_results(conn, [
+            {"symbol": "AAPL", "sector": "Technology"},
+            {"symbol": "GOOG", "sector": "Communication Services"},
+        ])
+        conn.commit()
+
+    result = compute_portfolio_xray("u1")
+    assert result["ok"] is True
+    xray = result["xray"]
+    assert xray is not None, f"Expected xray data but got reason={result.get('reason')}"
+
+    # AAPL = 50*200=10000, GOOG = 10*150=1500, total=11500
+    # AAPL weight = 10000/11500 = 86.96%
+    assert xray["concentration"]["max_single"]["symbol"] == "AAPL"
+    assert xray["concentration"]["max_single"]["weight"] == pytest.approx(87.0, abs=0.1)
+    assert xray["concentration"]["position_count"] == 2
+
+
+def test_xray_csv_upload_zero_price_uses_screen_results(db_engine, monkeypatch):
+    """CSV uploads with mkt_value=0 AND mkt_price=0 should fall back to screen_results.price."""
+    monkeypatch.setattr("app.engines.portfolio_xray.get_engine", lambda: db_engine)
+
+    with db_engine.connect() as conn:
+        # Simulate CSV upload: both mkt_value=0 and mkt_price=0
+        _seed_positions(conn, [
+            {"symbol": "AAPL", "mkt_value": 0, "qty": 50, "mkt_price": 0},
+            {"symbol": "GOOG", "mkt_value": 0, "qty": 20, "mkt_price": 0},
+        ])
+        _seed_screen_results(conn, [
+            {"symbol": "AAPL", "sector": "Technology"},
+            {"symbol": "GOOG", "sector": "Communication Services"},
+        ])
+        # Set screen_results.price as the fallback
+        conn.execute(text("UPDATE screen_results SET price = 200 WHERE symbol = 'AAPL'"))
+        conn.execute(text("UPDATE screen_results SET price = 150 WHERE symbol = 'GOOG'"))
+        conn.commit()
+
+    result = compute_portfolio_xray("u1")
+    assert result["ok"] is True
+    xray = result["xray"]
+    assert xray is not None, f"Expected xray data but got reason={result.get('reason')}"
+
+    # AAPL = 50*200=10000, GOOG = 20*150=3000, total=13000
+    # AAPL weight = 10000/13000 = 76.9%
+    assert xray["concentration"]["max_single"]["symbol"] == "AAPL"
+    assert xray["concentration"]["max_single"]["weight"] == pytest.approx(76.9, abs=0.2)
+    assert xray["concentration"]["position_count"] == 2

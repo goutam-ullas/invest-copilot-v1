@@ -23,7 +23,7 @@ type ChatContextValue = {
   artifact: ChatArtifact | null;
   vizPanelOpen: boolean;
   artifactPanelOpen: boolean;
-  sendMessage: (text: string) => void;
+  sendMessage: (text: string) => void | Promise<void>;
   stopStreaming: () => void;
   setArtifact: (a: ChatArtifact | null) => void;
   toggleVizPanel: () => void;
@@ -156,7 +156,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   }, [messages, currentSessionId]);
 
   const sendMessage = useCallback(
-    (text: string) => {
+    async (text: string) => {
       if (!text.trim() || streaming) return;
 
       const userMsg: ChatMessage = {
@@ -191,6 +191,47 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       } else if (lower.includes("connect") && (lower.includes("broker") || lower.includes("brokerage") || lower.includes("plaid") || lower.includes("schwab"))) {
         setArtifact({ type: "broker_connect" });
         artifactSet = true;
+      }
+
+      // Coverage commands: "add AAPL to coverage", "remove GOOG from coverage"
+      const addCovMatch = lower.match(/(?:add|put|enable|activate)\s+([a-z]{1,5})\s+(?:to|in|for)\s+(?:deep\s+)?coverage/i);
+      const rmCovMatch = lower.match(/(?:remove|drop|disable|take)\s+([a-z]{1,5})\s+(?:from|out of)\s+(?:deep\s+)?coverage/i);
+      if (addCovMatch || rmCovMatch) {
+        const covSymbol = (addCovMatch?.[1] || rmCovMatch?.[1] || "").toUpperCase();
+        if (covSymbol && !STOP_WORDS.has(covSymbol.toLowerCase())) {
+          const { addCoverage: addCov, removeCoverage: rmCov } = await import("@/lib/client");
+          setMessages((prev) => [...prev, userMsg, assistantMsg]);
+          try {
+            if (addCovMatch) {
+              const res = await addCov(covSymbol, "active_coverage");
+              const reply = res.ok
+                ? `Done \u2014 ${covSymbol} is now in deep coverage (${res.slots_used}/${res.slots_max} slots used). It will receive daily thesis updates, forward models, and earnings analysis.`
+                : (res.error || `Could not add ${covSymbol} to deep coverage.`);
+              setMessages((prev) => {
+                const updated = [...prev];
+                updated[updated.length - 1] = { ...updated[updated.length - 1], content: reply, streaming: false };
+                return updated;
+              });
+            } else {
+              const res = await rmCov(covSymbol);
+              const reply = res.ok
+                ? `Done \u2014 ${covSymbol} has been removed from deep coverage.`
+                : (res.error || `Could not remove ${covSymbol} from coverage.`);
+              setMessages((prev) => {
+                const updated = [...prev];
+                updated[updated.length - 1] = { ...updated[updated.length - 1], content: reply, streaming: false };
+                return updated;
+              });
+            }
+          } catch (e: any) {
+            setMessages((prev) => {
+              const updated = [...prev];
+              updated[updated.length - 1] = { ...updated[updated.length - 1], content: e.message || "Coverage update failed.", streaming: false };
+              return updated;
+            });
+          }
+          return; // Don't stream to advisor for coverage commands
+        }
       }
 
       setMessages((prev) => [...prev, userMsg, assistantMsg]);
@@ -229,7 +270,11 @@ export function ChatProvider({ children }: { children: ReactNode }) {
             const updated = [...prev];
             const last = updated[updated.length - 1];
             if (last.role === "assistant") {
-              updated[updated.length - 1] = { ...last, streaming: false };
+              updated[updated.length - 1] = {
+                ...last,
+                content: fullText || "I couldn't generate a response. Please try again.",
+                streaming: false,
+              };
             }
             return updated;
           });

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { useChat } from "@/providers/ChatProvider";
 import { TopBar } from "./TopBar";
 import { ConversationList } from "./ConversationList";
@@ -12,14 +12,9 @@ export function AppShell() {
   const { artifact, vizPanelOpen, toggleVizPanel, artifactPanelOpen, toggleArtifactPanel } = useChat();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [vizWidth, setVizWidth] = useState(280);
-  const [artifactWidth, setArtifactWidth] = useState(500);
+  const [artifactWidth, setArtifactWidth] = useState<number | null>(null); // null = equal (1fr)
   const resizingViz = useRef(false);
   const resizingArtifact = useRef(false);
-
-  // Initialize artifact width from viewport
-  useEffect(() => {
-    setArtifactWidth(Math.max(300, Math.min(700, Math.floor(window.innerWidth * 0.38))));
-  }, []);
 
   const cls = [
     "appShell",
@@ -31,7 +26,11 @@ export function AppShell() {
 
   // Build grid columns dynamically
   const vizCol = vizPanelOpen ? `${vizWidth}px` : "40px";
-  const artCol = artifactPanelOpen && artifact ? ` ${artifactWidth}px` : " 40px";
+  const hasArtifact = artifactPanelOpen && artifact;
+  // null artifactWidth = equal split (1fr 1fr); manual resize sets fixed px
+  const artCol = hasArtifact
+    ? artifactWidth != null ? ` ${artifactWidth}px` : " 1fr"
+    : " 40px";
   const gridStyle = { gridTemplateColumns: `${vizCol} 1fr${artCol}` };
 
   const onVizResizeStart = useCallback((e: React.MouseEvent) => {
@@ -52,15 +51,18 @@ export function AppShell() {
     document.addEventListener("mouseup", onUp);
   }, [vizWidth]);
 
+  const artifactRef = useRef<HTMLDivElement>(null);
+
   const onArtifactResizeStart = useCallback((e: React.MouseEvent) => {
     e.preventDefault();
     resizingArtifact.current = true;
     const startX = e.clientX;
-    const startW = artifactWidth;
+    // When in 1fr mode, measure actual rendered width from DOM
+    const startW = artifactWidth ?? (artifactRef.current?.offsetWidth || 500);
     const onMove = (ev: MouseEvent) => {
       if (!resizingArtifact.current) return;
       // Dragging left increases width, right decreases
-      setArtifactWidth(Math.max(300, Math.min(700, startW - (ev.clientX - startX))));
+      setArtifactWidth(Math.max(300, Math.min(900, startW - (ev.clientX - startX))));
     };
     const onUp = () => {
       resizingArtifact.current = false;
@@ -111,7 +113,7 @@ export function AppShell() {
       </div>
 
       {artifactPanelOpen && artifact ? (
-        <div style={{ position: "relative", height: "100%", minHeight: 0 }}>
+        <div ref={artifactRef} style={{ position: "relative", height: "100%", minHeight: 0, minWidth: 0, overflow: "hidden" }}>
           <div
             className="artifactResizeHandle"
             onMouseDown={onArtifactResizeStart}
