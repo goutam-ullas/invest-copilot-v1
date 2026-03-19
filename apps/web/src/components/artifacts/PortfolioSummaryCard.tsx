@@ -10,6 +10,7 @@ import {
   portfolioFactorExposure,
   portfolioPerformance,
   portfolioXray,
+  portfolioAccounts,
   coverageSummary,
   addCoverage,
   removeCoverage,
@@ -78,6 +79,14 @@ function actionColor(action?: string | null) {
   return { bg: "rgba(251,191,36,0.12)", color: "var(--tone-warn)" };
 }
 
+function friendlyAccountName(id: string): string {
+  if (id === "MAIN") return "CSV";
+  if (id.startsWith("PLAID_")) return `Plaid · ${id.slice(-4)}`;
+  if (id.startsWith("IBKR_")) return `IBKR · ${id.slice(-4)}`;
+  if (id.startsWith("SCHWAB_")) return `Schwab · ${id.slice(-4)}`;
+  return id.length > 12 ? `${id.slice(0, 8)}…` : id;
+}
+
 /* ── Section wrapper (matches StockResearchCard pattern) ── */
 
 const sectionStyle: React.CSSProperties = {
@@ -121,23 +130,33 @@ export function PortfolioSummaryCard() {
   const [covToast, setCovToast] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
+  // Account selector
+  const [accounts, setAccounts] = useState<string[]>([]);
+  const [selectedAccount, setSelectedAccount] = useState<string | null>(null); // null = All
+  const [accountLoading, setAccountLoading] = useState(false);
+
   // Chart controls
   const [perfWindow, setPerfWindow] = useState("year");
   const [selectedBenchmarks, setSelectedBenchmarks] = useState<string[]>(["SPY"]);
   const [returnType, setReturnType] = useState<"twr" | "mwr">("twr");
   const [perfLoading, setPerfLoading] = useState(false);
 
-  useEffect(() => {
+  // Fetch all portfolio data (optionally scoped to an account)
+  const fetchPortfolioData = useCallback((accountId: string | null, opts?: { initial?: boolean }) => {
+    if (!opts?.initial) setAccountLoading(true);
+    const aid = accountId ?? undefined;
     Promise.allSettled([
-      portfolioMetrics(),
-      portfolioEnrichedHoldings(),
-      portfolioHealthCheck(),
-      portfolioRebalancePlan(),
-      portfolioFactorExposure(),
-      portfolioPerformance("year", null, null, ["SPY"]),
-      portfolioXray(),
+      portfolioMetrics(undefined, aid),
+      portfolioEnrichedHoldings(aid),
+      portfolioHealthCheck(aid),
+      portfolioRebalancePlan(aid),
+      portfolioFactorExposure(aid),
+      portfolioPerformance("year", aid, null, ["SPY"]),
+      portfolioXray(aid),
       coverageSummary(),
-    ]).then(([m, h, hc, rb, fe, pf, xr, cs]) => {
+      ...(opts?.initial ? [portfolioAccounts()] : []),
+    ]).then((results) => {
+      const [m, h, hc, rb, fe, pf, xr, cs, ...rest] = results;
       setMetrics(m.status === "fulfilled" ? m.value : null);
       setHoldings(
         h.status === "fulfilled"
@@ -149,21 +168,37 @@ export function PortfolioSummaryCard() {
       setFactors(fe.status === "fulfilled" ? fe.value : null);
       setPerf(pf.status === "fulfilled" ? pf.value : null);
       setXray(xr.status === "fulfilled" ? xr.value : null);
-      if (cs.status === "fulfilled" && cs.value?.ok) {
-        setCovSlots({ slots_used: cs.value.slots_used, slots_max: cs.value.slots_max, plan_tier: cs.value.plan_tier });
+      if (cs.status === "fulfilled" && (cs.value as any)?.ok) {
+        const v = cs.value as any;
+        setCovSlots({ slots_used: v.slots_used, slots_max: v.slots_max, plan_tier: v.plan_tier });
+      }
+      if (opts?.initial && rest[0]?.status === "fulfilled") {
+        const accts = (rest[0].value as any)?.accounts || [];
+        setAccounts(accts);
       }
       setLoading(false);
+      setAccountLoading(false);
     });
   }, []);
+
+  useEffect(() => {
+    fetchPortfolioData(null, { initial: true });
+  }, [fetchPortfolioData]);
+
+  const handleAccountChange = useCallback((acct: string | null) => {
+    setSelectedAccount(acct);
+    setPerfWindow("year");
+    fetchPortfolioData(acct);
+  }, [fetchPortfolioData]);
 
   // Re-fetch performance when window or benchmarks change
   const refetchPerf = useCallback((w: string, bm: string[]) => {
     setPerfLoading(true);
-    portfolioPerformance(w, null, null, bm)
+    portfolioPerformance(w, selectedAccount ?? undefined, null, bm)
       .then((res) => setPerf(res))
       .catch(() => {})
       .finally(() => setPerfLoading(false));
-  }, []);
+  }, [selectedAccount]);
 
   const handleWindowChange = useCallback((w: string) => {
     setPerfWindow(w);
@@ -182,8 +217,14 @@ export function PortfolioSummaryCard() {
         // Add to active coverage
         const res = await addCoverage(symbol, "active_coverage");
         if (!res.ok) {
-          setCovToast(res.error || "Could not add to deep coverage");
-          setTimeout(() => setCovToast(null), 4000);
+          // Enhanced error for free users
+          const err = res.error || "Could not add to deep coverage";
+          if (err.toLowerCase().includes("starter") || (covSlots && covSlots.slots_max === 0)) {
+            setCovToast("Deep coverage requires an Investor plan. Start a free trial to unlock.");
+          } else {
+            setCovToast(err);
+          }
+          setTimeout(() => setCovToast(null), 5000);
           return;
         }
         setHoldings((prev) => prev.map((h) => h.symbol === symbol ? { ...h, coverage_tier: "active_coverage" as const } : h));
@@ -200,7 +241,7 @@ export function PortfolioSummaryCard() {
       setCovToast(e.message || "Coverage update failed");
       setTimeout(() => setCovToast(null), 4000);
     }
-  }, []);
+  }, [covSlots]);
 
   const handleBenchmarkToggle = useCallback((bm: string) => {
     setSelectedBenchmarks((prev) => {
@@ -233,6 +274,11 @@ export function PortfolioSummaryCard() {
   const topTrades = (rebalance?.trades || []).slice(0, 5);
   const perfMetrics = perf?.metrics;
 
+  // Coverage: free user detection
+  const isFreeUser = covSlots != null && covSlots.slots_max === 0;
+  const showDcColumn = !isFreeUser;
+  const gridCols = showDcColumn ? "64px 1fr 70px 64px 64px 30px" : "64px 1fr 70px 64px 64px";
+
   // Factor tilts
   const tilts = factors?.tilts_json || {};
   const factorNames: Record<string, string> = {
@@ -241,10 +287,47 @@ export function PortfolioSummaryCard() {
   };
 
   return (
-    <div>
+    <div style={{ opacity: accountLoading ? 0.6 : 1, transition: "opacity 0.2s", pointerEvents: accountLoading ? "none" : "auto" }}>
       {/* ── 1. Portfolio Header ── */}
       <div style={sectionStyle}>
-        <div style={labelStyle}>Portfolio Overview</div>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
+          <div style={labelStyle}>Portfolio Overview</div>
+          {selectedAccount && (
+            <div style={{ fontSize: "0.68rem", color: "var(--accent, #6b9bd2)", fontWeight: 600 }}>
+              {friendlyAccountName(selectedAccount)}
+            </div>
+          )}
+        </div>
+
+        {/* Account selector — only show when multiple accounts exist */}
+        {accounts.length > 1 && (
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 14 }}>
+            <button
+              onClick={() => handleAccountChange(null)}
+              style={{
+                padding: "4px 12px", borderRadius: 20, fontSize: "0.72rem", fontWeight: 600,
+                border: selectedAccount === null ? "1.5px solid var(--accent, #6b9bd2)" : "1px solid var(--border)",
+                background: selectedAccount === null ? "rgba(107,155,210,0.12)" : "transparent",
+                color: selectedAccount === null ? "var(--accent, #6b9bd2)" : "var(--muted)",
+                cursor: "pointer", transition: "all 0.15s",
+              }}
+            >All</button>
+            {accounts.map((acct) => (
+              <button
+                key={acct}
+                onClick={() => handleAccountChange(acct)}
+                style={{
+                  padding: "4px 12px", borderRadius: 20, fontSize: "0.72rem", fontWeight: 600,
+                  border: selectedAccount === acct ? "1.5px solid var(--accent, #6b9bd2)" : "1px solid var(--border)",
+                  background: selectedAccount === acct ? "rgba(107,155,210,0.12)" : "transparent",
+                  color: selectedAccount === acct ? "var(--accent, #6b9bd2)" : "var(--muted)",
+                  cursor: "pointer", transition: "all 0.15s",
+                }}
+              >{friendlyAccountName(acct)}</button>
+            ))}
+          </div>
+        )}
+
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 16 }}>
           <div>
             <div style={{ fontSize: "0.75rem", color: "var(--muted)", marginBottom: 4 }}>Total Value</div>
@@ -298,12 +381,23 @@ export function PortfolioSummaryCard() {
               <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginTop: 2 }}>Misaligned</div>
             </div>
             <div style={{ textAlign: "center" }} title="Stocks in deep coverage get daily thesis updates, forward models, earnings analysis, and catalyst tracking">
-              <div style={{ fontSize: "1.3rem", fontWeight: 700, color: "var(--accent, #6b9bd2)" }}>
-                {covSlots ? `${covSlots.slots_used}/${covSlots.slots_max}` : (health.uncovered_count ?? 0)}
-              </div>
-              <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginTop: 2 }}>
-                {covSlots ? "Deep Coverage" : "Uncovered"}
-              </div>
+              {isFreeUser ? (
+                <>
+                  <a href="/pricing" style={{ fontSize: "0.82rem", color: "var(--accent, #6b9bd2)", textDecoration: "none", fontWeight: 600 }}>
+                    Upgrade
+                  </a>
+                  <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginTop: 2 }}>Deep Coverage</div>
+                </>
+              ) : (
+                <>
+                  <div style={{ fontSize: "1.3rem", fontWeight: 700, color: "var(--accent, #6b9bd2)" }}>
+                    {covSlots ? `${covSlots.slots_used}/${covSlots.slots_max}` : (health.uncovered_count ?? 0)}
+                  </div>
+                  <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginTop: 2 }}>
+                    {covSlots ? "Deep Coverage" : "Uncovered"}
+                  </div>
+                </>
+              )}
             </div>
             <div style={{ textAlign: "center" }}>
               <div style={{ fontSize: "1.3rem", fontWeight: 700, color: (health.forensic_flags ?? 0) > 0 ? "var(--tone-bad)" : "var(--muted)" }}>
@@ -683,27 +777,36 @@ export function PortfolioSummaryCard() {
         <div style={sectionStyle}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
             <div style={labelStyle}>Holdings ({sortedHoldings.length})</div>
-            {covSlots && (
+            {isFreeUser ? (
+              <a href="/pricing" style={{ fontSize: "0.68rem", color: "var(--accent, #6b9bd2)", textDecoration: "none", letterSpacing: "0.04em" }}>
+                Deep analysis available on Investor plan →
+              </a>
+            ) : covSlots ? (
               <div style={{ fontSize: "0.68rem", color: "var(--muted)", letterSpacing: "0.04em" }}
                    title="Stocks in deep coverage get daily thesis updates, forward models, earnings analysis, and catalyst tracking">
                 Deep Coverage: <span style={{ color: "var(--accent, #6b9bd2)", fontWeight: 700 }}>{covSlots.slots_used}/{covSlots.slots_max}</span>
               </div>
-            )}
+            ) : null}
           </div>
           {/* Coverage toast */}
           {covToast && (
             <div style={{ fontSize: "0.76rem", color: "var(--tone-warn)", background: "rgba(251,191,36,0.08)", borderRadius: 8, padding: "8px 12px", marginBottom: 10 }}>
               {covToast}
+              {isFreeUser && (
+                <a href="/pricing" style={{ marginLeft: 8, color: "var(--accent, #6b9bd2)", textDecoration: "underline", fontSize: "0.76rem" }}>
+                  View plans
+                </a>
+              )}
             </div>
           )}
           {/* Header */}
-          <div style={{ display: "grid", gridTemplateColumns: "64px 1fr 70px 64px 64px 30px", gap: 8, padding: "0 8px 8px", fontSize: "0.68rem", color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.06em" }}>
+          <div style={{ display: "grid", gridTemplateColumns: gridCols, gap: 8, padding: "0 8px 8px", fontSize: "0.68rem", color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.06em" }}>
             <span>Symbol</span>
             <span>Action</span>
             <span style={{ textAlign: "right" }}>Value</span>
             <span style={{ textAlign: "right" }}>Weight</span>
             <span style={{ textAlign: "right" }}>Delta</span>
-            <span title="Deep coverage" style={{ textAlign: "center" }}>DC</span>
+            {showDcColumn && <span title="Deep coverage" style={{ textAlign: "center" }}>DC</span>}
           </div>
           <div style={{ maxHeight: 400, overflowY: "auto" }}>
             {sortedHoldings.map((h, i) => {
@@ -714,7 +817,7 @@ export function PortfolioSummaryCard() {
                   key={h.symbol}
                   onClick={() => setArtifact({ type: "stock_research", symbol: h.symbol })}
                   style={{
-                    display: "grid", gridTemplateColumns: "64px 1fr 70px 64px 64px 30px", gap: 8,
+                    display: "grid", gridTemplateColumns: gridCols, gap: 8,
                     alignItems: "center", padding: "10px 8px", borderRadius: 8, cursor: "pointer",
                     borderBottom: i < sortedHoldings.length - 1 ? "1px solid var(--border)" : "none",
                     transition: "background 0.15s",
@@ -742,21 +845,23 @@ export function PortfolioSummaryCard() {
                   <div style={{ textAlign: "right", fontSize: "0.82rem", fontWeight: 600, color: pnlColor(h.delta_weight) }}>
                     {h.delta_weight != null ? `${h.delta_weight > 0 ? "+" : ""}${h.delta_weight.toFixed(1)}%` : "—"}
                   </div>
-                  <div style={{ textAlign: "center" }}
-                    onClick={(e) => { e.stopPropagation(); handleCoverageToggle(h.symbol, h.coverage_tier); }}
-                    title={isDeep ? "Remove from deep coverage" : "Add to deep coverage"}
-                  >
-                    <span style={{
-                      display: "inline-block", width: 18, height: 18, borderRadius: "50%",
-                      border: isDeep ? "none" : "1.5px solid var(--muted)",
-                      background: isDeep ? "var(--accent, #6b9bd2)" : "transparent",
-                      cursor: "pointer", transition: "all 0.2s",
-                      fontSize: "0.6rem", lineHeight: "18px", color: isDeep ? "#fff" : "var(--muted)",
-                      textAlign: "center",
-                    }}>
-                      {isDeep ? "\u2713" : ""}
-                    </span>
-                  </div>
+                  {showDcColumn && (
+                    <div style={{ textAlign: "center" }}
+                      onClick={(e) => { e.stopPropagation(); handleCoverageToggle(h.symbol, h.coverage_tier); }}
+                      title={isDeep ? "Remove from deep coverage" : "Add to deep coverage"}
+                    >
+                      <span style={{
+                        display: "inline-block", width: 18, height: 18, borderRadius: "50%",
+                        border: isDeep ? "none" : "1.5px solid var(--muted)",
+                        background: isDeep ? "var(--accent, #6b9bd2)" : "transparent",
+                        cursor: "pointer", transition: "all 0.2s",
+                        fontSize: "0.6rem", lineHeight: "18px", color: isDeep ? "#fff" : "var(--muted)",
+                        textAlign: "center",
+                      }}>
+                        {isDeep ? "\u2713" : ""}
+                      </span>
+                    </div>
+                  )}
                 </div>
               );
             })}
