@@ -354,7 +354,7 @@ def enrich_holdings(
                 "avg_cost": _safe_float(pos.get("avg_cost")),
                 "mkt_price": _safe_float(pos.get("mkt_price")),
                 "mkt_value": _safe_float(pos.get("mkt_value")),
-                "account_id": str(pos.get("account_id") or "") or None,
+                "account_id": str(pos.get("account_id") or "") or None,  # may be from first-seen account after dedup
                 "current_weight": current_weight,
                 "analyst_action": rec.get("action") if rec else None,
                 "analyst_confidence": _safe_float(rec.get("confidence"), 0.0) if rec else None,

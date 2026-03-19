@@ -3,17 +3,19 @@
 import type { ChatMessage as ChatMessageType } from "@/lib/chat-types";
 import { useChat } from "@/providers/ChatProvider";
 
+const STOP_WORDS = new Set(["a", "an", "the", "at", "me", "my", "it", "is", "on", "to", "do", "in", "up", "if", "or", "so", "no", "of", "for"]);
+
 function detectArtifact(text: string): { type: string; symbol?: string; label: string } | null {
   const lower = text.toLowerCase();
-  const tickerMatch = lower.match(/(?:analy[sz]e|research|look at|tell me about|show me)\s+([a-z]{1,5})\b/i);
-  if (tickerMatch) {
+  const tickerMatch = lower.match(/(?:analy[sz]e|research|look at|tell me about)\s+([a-z]{1,5})\b/i);
+  if (tickerMatch && !STOP_WORDS.has(tickerMatch[1].toLowerCase())) {
     const sym = tickerMatch[1].toUpperCase();
     return { type: "stock_research", symbol: sym, label: `${sym} Research` };
   }
-  if (lower.includes("portfolio") || lower.includes("my holdings") || lower.includes("my positions")) {
+  if (lower.includes("portfolio") || lower.includes("my holdings") || lower.includes("my positions") || lower.includes("summary")) {
     return { type: "portfolio_summary", label: "Portfolio" };
   }
-  if (lower.includes("brief") || lower.includes("daily update")) {
+  if (lower.includes("brief") || lower.includes("daily update") || lower.includes("what should i")) {
     return { type: "daily_brief", label: "Daily Brief" };
   }
   if (lower.includes("connect") && (lower.includes("broker") || lower.includes("brokerage") || lower.includes("plaid") || lower.includes("schwab"))) {
