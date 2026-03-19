@@ -140,6 +140,32 @@ def _build_full_user_context(user_id: str) -> str:
 
     sections: list[str] = []
 
+    # --- 0. Plan tier & analysis depth ---
+    plan_tier = "starter"
+    has_deep_analysis = False
+    try:
+        from ..engines.billing import get_user_plan
+        plan = get_user_plan(user_id)
+        plan_tier = plan.get("tier", "starter")
+        if plan.get("status") in ("cancelled", "past_due"):
+            plan_tier = "starter"
+        has_deep_analysis = plan_tier in ("investor", "pro", "fund_manager")
+    except Exception:
+        pass
+
+    if not has_deep_analysis:
+        sections.append(
+            "## PLAN\n"
+            f"User is on the {plan_tier} plan (no deep analysis slots).\n"
+            "IMPORTANT: Do NOT present specific buy/sell recommendations or target prices "
+            "for individual stocks — you have not performed deep analysis on their holdings. "
+            "Instead, give general portfolio construction advice (diversification, asset "
+            "allocation, ETF-based approaches) and mention they can upgrade for stock-specific "
+            "research and recommendations."
+        )
+    else:
+        sections.append(f"## PLAN\nUser is on the {plan_tier} plan with deep analysis enabled.")
+
     # --- 1. Portfolio holdings & risk (X-Ray) ---
     try:
         from ..engines.portfolio_xray import compute_portfolio_xray
@@ -221,30 +247,31 @@ def _build_full_user_context(user_id: str) -> str:
     except Exception as exc:
         logger.warning("_build_full_user_context: strategy failed: %s", exc)
 
-    # --- 3. Active recommendations ---
-    try:
-        from ..engines.user_analyst_orchestrator import get_latest_user_recommendations
-        recs_resp = get_latest_user_recommendations(user_id=user_id, region="us", limit=10)
-        recs = recs_resp.get("results", []) if recs_resp else []
-        if recs:
-            rec_lines = []
-            for r in recs[:10]:
-                sym = r.get("symbol", "?")
-                action = r.get("action", "?")
-                conf = r.get("confidence")
-                size = r.get("position_size_pct")
-                thesis = (r.get("thesis") or "")[:80]
-                line = f"{sym}: {action}"
-                if conf:
-                    line += f" ({conf}% confidence)"
-                if size:
-                    line += f", target size {size}%"
-                if thesis:
-                    line += f" — {thesis}"
-                rec_lines.append(line)
-            sections.append("## ACTIVE RECOMMENDATIONS\n" + "\n".join(rec_lines))
-    except Exception as exc:
-        logger.warning("_build_full_user_context: recommendations failed: %s", exc)
+    # --- 3. Active recommendations (only for paid users with deep analysis) ---
+    if has_deep_analysis:
+        try:
+            from ..engines.user_analyst_orchestrator import get_latest_user_recommendations
+            recs_resp = get_latest_user_recommendations(user_id=user_id, region="us", limit=10)
+            recs = recs_resp.get("results", []) if recs_resp else []
+            if recs:
+                rec_lines = []
+                for r in recs[:10]:
+                    sym = r.get("symbol", "?")
+                    action = r.get("action", "?")
+                    conf = r.get("confidence")
+                    size = r.get("position_size_pct")
+                    thesis = (r.get("thesis") or "")[:80]
+                    line = f"{sym}: {action}"
+                    if conf:
+                        line += f" ({conf}% confidence)"
+                    if size:
+                        line += f", target size {size}%"
+                    if thesis:
+                        line += f" — {thesis}"
+                    rec_lines.append(line)
+                sections.append("## ACTIVE RECOMMENDATIONS\n" + "\n".join(rec_lines))
+        except Exception as exc:
+            logger.warning("_build_full_user_context: recommendations failed: %s", exc)
 
     # --- 4. Coverage universe ---
     try:
