@@ -801,7 +801,27 @@ export type EnrichedHolding = {
   thesis?: string | null;
   why_now?: string | null;
   covered?: boolean;
+  coverage_tier?: "active_coverage" | "watching" | "discovery" | null;
 };
+
+export type CoverageSummaryResponse = {
+  ok: boolean;
+  coverage: { symbol: string; tier: string; added_at?: string; coverage_notes?: string | null }[];
+  slots_used: number;
+  slots_max: number;
+  plan_tier: string;
+};
+
+export type CoverageUpdateResponse = {
+  ok: boolean;
+  action?: string;
+  tier?: string;
+  error?: string;
+  slots_used?: number;
+  slots_max?: number;
+  plan_tier?: string;
+};
+
 export type RebalanceTrade = {
   symbol: string;
   trade_action: string;
@@ -832,4 +852,30 @@ export type PortfolioHealth = {
   forensic_flags?: number;
   portfolio_value?: number | null;
   holdings_count?: number;
+};
+
+export type PortfolioXrayResponse = {
+  ok: boolean;
+  xray: {
+    concentration: {
+      hhi: number;
+      hhi_label: string;
+      top_5_weight: number;
+      top_10_weight: number;
+      max_single: { symbol: string; weight: number };
+      position_count: number;
+    };
+    sector_weights: { sector: string; weight: number }[];
+    missing_sectors: string[];
+    market_cap_distribution: { mega: number; large: number; mid: number; small: number };
+    valuation: { pe: number | null; ev_ebitda: number | null; ps: number | null };
+    quality: { roe: number | null; ebitda_margin: number | null };
+    income: { div_yield: number | null };
+    style: { growth: number | null; value: number | null; momentum: number | null; quality_score: number | null };
+    growth_metrics: { rev_cagr_3y: number | null; mom_12m: number | null };
+    risk_profile: { vol_1y: number | null; drawdown_1y: number | null };
+    benchmarks: Record<string, number>;
+    risk_flags: { level: "red" | "yellow" | "green"; category: string; message: string }[];
+    coverage_pct: number;
+  } | null;
 };

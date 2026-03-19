@@ -26,6 +26,12 @@ def db_engine(tmp_path):
     return eng
 
 
+@pytest.fixture(autouse=True)
+def _disable_plan_enforcement(monkeypatch):
+    """Disable plan enforcement in coverage_manager tests (tested separately in test_coverage_slots.py)."""
+    monkeypatch.setattr("app.engines.coverage_manager.COVERAGE_PLAN_ENFORCEMENT", False)
+
+
 # ---------------------------------------------------------------------------
 # add_to_coverage
 # ---------------------------------------------------------------------------
@@ -110,7 +116,7 @@ def test_set_tier_cap_enforced(db_engine, monkeypatch):
     # 4th should fail
     result = add_to_coverage("user1", "SYM99", tier="active_coverage")
     assert result["ok"] is False
-    assert "cap" in result["error"].lower()
+    assert "full" in result["error"].lower() or "cap" in result["error"].lower()
 
 
 def test_set_tier_cap_enforced_via_set_tier(db_engine, monkeypatch):
@@ -124,7 +130,7 @@ def test_set_tier_cap_enforced_via_set_tier(db_engine, monkeypatch):
 
     result = set_tier("user1", "GOOG", new_tier="active_coverage")
     assert result["ok"] is False
-    assert "cap" in result["error"].lower()
+    assert "full" in result["error"].lower() or "cap" in result["error"].lower()
 
 
 # ---------------------------------------------------------------------------
