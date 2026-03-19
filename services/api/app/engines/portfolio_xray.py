@@ -1,0 +1,436 @@
+"""
+Portfolio X-Ray — instant portfolio-manager-level intelligence.
+
+Computes concentration risk, sector breakdown, style profile, valuation,
+quality/income metrics, and auto-generated risk flags by joining
+portfolio_positions with screen_results.  No new engine runs needed;
+works immediately after CSV upload.
+"""
+from __future__ import annotations
+
+import logging
+import os
+from sqlalchemy import text
+
+from ..db import get_engine
+from ..core.config import settings
+
+log = logging.getLogger(__name__)
+
+PORTFOLIO_XRAY_ENABLED = os.getenv("PORTFOLIO_XRAY_ENABLED", "1").lower() in ("1", "true", "yes")
+
+# S&P 500 benchmark values (update quarterly)
+SP500_BENCHMARKS: dict[str, float] = {
+    "pe_fwd": 21.5,
+    "ev_ebitda": 14.2,
+    "ps_fwd": 2.8,
+    "div_yield": 1.35,
+    "roe": 18.0,
+    "ebitda_margin": 22.0,
+}
+
+# Standard GICS sectors for gap detection
+GICS_SECTORS = {
+    "Technology", "Healthcare", "Financial Services", "Consumer Cyclical",
+    "Communication Services", "Industrials", "Consumer Defensive",
+    "Energy", "Utilities", "Real Estate", "Basic Materials",
+}
+
+# Market cap buckets (USD)
+_MEGA = 200_000_000_000   # 200B+
+_LARGE = 10_000_000_000   # 10B-200B
+_MID = 2_000_000_000      # 2B-10B
+
+
+def _safe_float(v, default: float = 0.0) -> float:
+    if v is None:
+        return default
+    try:
+        f = float(v)
+        return f if f == f else default  # NaN check
+    except (ValueError, TypeError):
+        return default
+
+
+def compute_portfolio_xray(
+    user_id: str,
+    account_id: str | None = None,
+    region: str = "us",
+) -> dict:
+    """
+    Compute portfolio X-Ray: concentration, sector breakdown, style profile,
+    valuation vs benchmarks, quality/income metrics, and risk flags.
+
+    Returns {"ok": True, "xray": {...}} on success.
+    Returns {"ok": True, "xray": None, "reason": ...} when no data.
+    Never raises.
+    """
+    if not PORTFOLIO_XRAY_ENABLED:
+        return {"ok": True, "xray": None, "reason": "feature_disabled"}
+
+    uid = (user_id or "").strip()
+    if not uid:
+        return {"ok": True, "xray": None, "reason": "no_user_id"}
+
+    try:
+        eng = get_engine()
+        with eng.connect() as conn:
+            # --- Load positions + screen_results in one join ---
+            rows = [
+                dict(r) for r in conn.execute(text("""
+                    SELECT
+                        p.symbol, p.qty, p.mkt_value, p.mkt_price,
+                        s.sector, s.market_cap, s.div_yield,
+                        s.pe_fwd, s.ps_fwd, s.ev_ebitda,
+                        s.roe, s.ebitda_margin, s.rev_cagr_3y,
+                        s.mom_12m, s.vol_1y, s.drawdown_1y,
+                        s.score_value, s.score_growth, s.score_quality,
+                        s.score_momentum, s.score_risk, s.price
+                    FROM portfolio_positions p
+                    LEFT JOIN screen_results s
+                        ON UPPER(p.symbol) = UPPER(s.symbol)
+                        AND s.region = :reg
+                    WHERE (p.user_id = :uid OR p.user_id IS NULL)
+                      AND COALESCE(p.qty, 0) <> 0
+                    ORDER BY COALESCE(p.mkt_value, 0) DESC
+                """), {"uid": uid, "reg": region}).mappings().all()
+            ]
+
+        if not rows:
+            return {"ok": True, "xray": None, "reason": "no_positions"}
+
+        # --- Dedup by symbol ---
+        seen: set[str] = set()
+        positions: list[dict] = []
+        for r in rows:
+            sym = str(r.get("symbol") or "").upper().strip()
+            if sym and sym not in seen:
+                seen.add(sym)
+                positions.append(dict(r))  # mutable copy
+
+        # --- Price fallback for CSV-uploaded positions ---
+        # CSV uploads store mkt_value=0 and mkt_price=0; use screen_results.price
+        # or market_price_daily as fallback (same pattern as enrich_holdings).
+        for p in positions:
+            mv = _safe_float(p.get("mkt_value"))
+            if mv <= 0:
+                qty = _safe_float(p.get("qty"))
+                price = _safe_float(p.get("mkt_price"))
+                if price <= 0:
+                    price = _safe_float(p.get("price"))  # screen_results.price
+                if qty > 0 and price > 0:
+                    p["mkt_value"] = round(qty * price, 2)
+
+        # Tier 2: market_price_daily fallback for symbols still at zero
+        syms_needing_price = [
+            str(p.get("symbol") or "").upper().strip()
+            for p in positions
+            if _safe_float(p.get("mkt_value")) <= 0 and _safe_float(p.get("qty")) > 0
+        ]
+        if syms_needing_price:
+            try:
+                from .portfolio_metrics import _latest_price_by_symbol
+                price_fb = _latest_price_by_symbol(region, syms_needing_price)
+                for p in positions:
+                    if _safe_float(p.get("mkt_value")) <= 0:
+                        sym = str(p.get("symbol") or "").upper().strip()
+                        if sym in price_fb:
+                            p["mkt_value"] = round(_safe_float(p.get("qty")) * price_fb[sym], 2)
+            except Exception as e:
+                log.warning("xray price fallback from market_price_daily failed: %s", e)
+
+        # --- Compute total value and weights ---
+        total_value = sum(_safe_float(p.get("mkt_value")) for p in positions)
+        if total_value <= 0:
+            return {"ok": True, "xray": None, "reason": "zero_portfolio_value"}
+
+        for p in positions:
+            p["weight"] = _safe_float(p.get("mkt_value")) / total_value
+
+        # Re-sort by weight after price fallback (CSV uploads start with mkt_value=0)
+        positions.sort(key=lambda p: p["weight"], reverse=True)
+
+        # --- Concentration ---
+        weights_sorted = sorted([p["weight"] for p in positions], reverse=True)
+        top_5_weight = round(sum(weights_sorted[:5]) * 100, 1)
+        top_10_weight = round(sum(weights_sorted[:10]) * 100, 1)
+        hhi = round(sum(w ** 2 for w in weights_sorted) * 10000)
+        max_pos = positions[0]  # sorted by weight desc after fallback
+        concentration = {
+            "hhi": hhi,
+            "hhi_label": (
+                "Very High" if hhi > 2500 else
+                "High" if hhi > 1500 else
+                "Moderate" if hhi > 1000 else
+                "Low"
+            ),
+            "top_5_weight": top_5_weight,
+            "top_10_weight": top_10_weight,
+            "max_single": {
+                "symbol": str(max_pos.get("symbol") or ""),
+                "weight": round(max_pos["weight"] * 100, 1),
+            },
+            "position_count": len(positions),
+        }
+
+        # --- Sector breakdown ---
+        sector_map: dict[str, float] = {}
+        for p in positions:
+            sector = str(p.get("sector") or "Unknown").strip()
+            sector_map[sector] = sector_map.get(sector, 0.0) + p["weight"]
+        sector_weights = [
+            {"sector": s, "weight": round(w * 100, 1)}
+            for s, w in sorted(sector_map.items(), key=lambda x: -x[1])
+        ]
+        present_sectors = {s["sector"] for s in sector_weights if s["weight"] > 0}
+        missing_sectors = sorted(GICS_SECTORS - present_sectors - {"Unknown"})
+
+        # --- Market cap distribution ---
+        cap_buckets = {"mega": 0.0, "large": 0.0, "mid": 0.0, "small": 0.0}
+        cap_covered_weight = 0.0
+        for p in positions:
+            mc = _safe_float(p.get("market_cap"))
+            w = p["weight"]
+            if mc > 0:
+                cap_covered_weight += w
+                if mc >= _MEGA:
+                    cap_buckets["mega"] += w
+                elif mc >= _LARGE:
+                    cap_buckets["large"] += w
+                elif mc >= _MID:
+                    cap_buckets["mid"] += w
+                else:
+                    cap_buckets["small"] += w
+        # Normalize to 100% of covered portion
+        if cap_covered_weight > 0:
+            for k in cap_buckets:
+                cap_buckets[k] = round(cap_buckets[k] / cap_covered_weight * 100, 1)
+
+        # --- Weighted aggregates ---
+        def _weighted_avg(field: str) -> float | None:
+            total_w = 0.0
+            acc = 0.0
+            for p in positions:
+                v = _safe_float(p.get(field), default=float("nan"))
+                if v != v:  # NaN
+                    continue
+                w = p["weight"]
+                acc += v * w
+                total_w += w
+            return round(acc / total_w, 2) if total_w > 0.05 else None
+
+        valuation = {
+            "pe": _weighted_avg("pe_fwd"),
+            "ev_ebitda": _weighted_avg("ev_ebitda"),
+            "ps": _weighted_avg("ps_fwd"),
+        }
+        quality = {
+            "roe": _weighted_avg("roe"),
+            "ebitda_margin": _weighted_avg("ebitda_margin"),
+        }
+        income = {
+            "div_yield": _weighted_avg("div_yield"),
+        }
+        style = {
+            "growth": _weighted_avg("score_growth"),
+            "value": _weighted_avg("score_value"),
+            "momentum": _weighted_avg("score_momentum"),
+            "quality_score": _weighted_avg("score_quality"),
+        }
+        growth_metrics = {
+            "rev_cagr_3y": _weighted_avg("rev_cagr_3y"),
+            "mom_12m": _weighted_avg("mom_12m"),
+        }
+        risk_profile = {
+            "vol_1y": _weighted_avg("vol_1y"),
+            "drawdown_1y": _weighted_avg("drawdown_1y"),
+        }
+
+        # --- Coverage ---
+        covered = sum(1 for p in positions if p.get("sector") is not None)
+        coverage_pct = round(covered / len(positions) * 100, 1)
+
+        # --- Risk flags ---
+        risk_flags = _compute_risk_flags(
+            positions=positions,
+            concentration=concentration,
+            sector_weights=sector_weights,
+            missing_sectors=missing_sectors,
+            valuation=valuation,
+            quality=quality,
+            income=income,
+        )
+
+        xray = {
+            "concentration": concentration,
+            "sector_weights": sector_weights,
+            "missing_sectors": missing_sectors,
+            "market_cap_distribution": cap_buckets,
+            "valuation": valuation,
+            "quality": quality,
+            "income": income,
+            "style": style,
+            "growth_metrics": growth_metrics,
+            "risk_profile": risk_profile,
+            "benchmarks": SP500_BENCHMARKS,
+            "risk_flags": risk_flags,
+            "coverage_pct": coverage_pct,
+        }
+
+        return {"ok": True, "xray": xray}
+
+    except Exception as e:
+        log.exception("compute_portfolio_xray failed: %s", e)
+        return {"ok": False, "error": str(e)}
+
+
+def _compute_risk_flags(
+    positions: list[dict],
+    concentration: dict,
+    sector_weights: list[dict],
+    missing_sectors: list[str],
+    valuation: dict,
+    quality: dict,
+    income: dict,
+) -> list[dict]:
+    """Generate prioritized risk/opportunity flags."""
+    flags: list[dict] = []
+
+    # --- Concentration flags ---
+    max_sym = concentration["max_single"]["symbol"]
+    max_w = concentration["max_single"]["weight"]
+    if max_w > 20:
+        flags.append({
+            "level": "red",
+            "category": "concentration",
+            "message": f"{max_sym} is {max_w}% of portfolio — extreme single-stock risk",
+        })
+    elif max_w > 10:
+        flags.append({
+            "level": "yellow",
+            "category": "concentration",
+            "message": f"{max_sym} is {max_w}% — consider trimming for diversification",
+        })
+
+    # Additional large positions (>15%) — skip the max which is already flagged
+    for p in positions:
+        sym = str(p.get("symbol") or "").upper().strip()
+        if sym == max_sym:
+            continue
+        w = round(p["weight"] * 100, 1)
+        if w > 15:
+            flags.append({
+                "level": "yellow",
+                "category": "concentration",
+                "message": f"{sym} is {w}% — large single position",
+            })
+
+    if concentration["top_5_weight"] > 70:
+        flags.append({
+            "level": "red",
+            "category": "concentration",
+            "message": f"Top 5 holdings are {concentration['top_5_weight']}% — highly concentrated",
+        })
+    elif concentration["top_5_weight"] > 55:
+        flags.append({
+            "level": "yellow",
+            "category": "concentration",
+            "message": f"Top 5 holdings are {concentration['top_5_weight']}% — moderately concentrated",
+        })
+
+    hhi = concentration["hhi"]
+    if hhi > 2500:
+        flags.append({
+            "level": "red",
+            "category": "concentration",
+            "message": f"HHI of {hhi} — portfolio needs more diversification",
+        })
+
+    # --- Sector flags ---
+    for sw in sector_weights:
+        if sw["sector"] == "Unknown":
+            continue
+        if sw["weight"] > 40:
+            flags.append({
+                "level": "red",
+                "category": "sector",
+                "message": f"{sw['sector']} is {sw['weight']}% — severe sector concentration",
+            })
+        elif sw["weight"] > 25:
+            flags.append({
+                "level": "yellow",
+                "category": "sector",
+                "message": f"{sw['sector']} is {sw['weight']}% — notable sector tilt",
+            })
+
+    if len(missing_sectors) >= 3:
+        sectors_str = ", ".join(missing_sectors[:4])
+        if len(missing_sectors) > 4:
+            sectors_str += f" +{len(missing_sectors) - 4} more"
+        flags.append({
+            "level": "yellow",
+            "category": "diversification",
+            "message": f"No exposure to {sectors_str}",
+        })
+
+    # --- Valuation flags ---
+    pe = valuation.get("pe")
+    bench_pe = SP500_BENCHMARKS["pe_fwd"]
+    if pe is not None and pe > 0:
+        ratio = pe / bench_pe
+        if ratio > 2.0:
+            flags.append({
+                "level": "yellow",
+                "category": "valuation",
+                "message": f"Portfolio P/E of {pe:.0f}× is {ratio:.1f}× the market — priced for perfection",
+            })
+        elif ratio > 1.5:
+            flags.append({
+                "level": "yellow",
+                "category": "valuation",
+                "message": f"Portfolio P/E of {pe:.0f}× vs {bench_pe:.0f}× market — growth premium",
+            })
+        elif ratio < 0.7:
+            flags.append({
+                "level": "green",
+                "category": "valuation",
+                "message": f"Portfolio P/E of {pe:.0f}× — trading at a discount to market",
+            })
+
+    # --- Income flags ---
+    dy = income.get("div_yield")
+    bench_dy = SP500_BENCHMARKS["div_yield"]
+    if dy is not None:
+        if dy < 0.5:
+            flags.append({
+                "level": "yellow",
+                "category": "income",
+                "message": f"Dividend yield {dy:.1f}% vs {bench_dy:.1f}% market — minimal income",
+            })
+        elif dy > bench_dy * 1.5:
+            flags.append({
+                "level": "green",
+                "category": "income",
+                "message": f"Strong yield of {dy:.1f}% — {dy / bench_dy:.1f}× the market average",
+            })
+
+    # --- Quality flags ---
+    roe = quality.get("roe")
+    bench_roe = SP500_BENCHMARKS["roe"]
+    if roe is not None and roe > bench_roe:
+        flags.append({
+            "level": "green",
+            "category": "quality",
+            "message": f"Strong quality tilt — weighted ROE of {roe:.0f}% vs {bench_roe:.0f}% market",
+        })
+
+    margin = quality.get("ebitda_margin")
+    bench_margin = SP500_BENCHMARKS["ebitda_margin"]
+    if margin is not None and margin > bench_margin * 1.3:
+        flags.append({
+            "level": "green",
+            "category": "quality",
+            "message": f"High-margin portfolio — {margin:.0f}% EBITDA margin vs {bench_margin:.0f}% market",
+        })
+
+    return flags

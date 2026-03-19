@@ -11,7 +11,7 @@ from ..core.config import settings
 REQUIRED_POSITIONS_COLS = {"symbol", "qty"}
 REQUIRED_LOTS_COLS = {"symbol", "action", "qty", "price"}
 
-# Column alias mapping for positions format: normalized name -> canonical name
+# Column alias mapping: common CSV header variants → canonical names
 _POSITIONS_COL_ALIASES: dict[str, str] = {
     "ticker": "symbol",
     "stock": "symbol",
@@ -249,16 +249,17 @@ def import_positions_csv(
     engine = get_engine()
     buf = io.BytesIO(content_bytes)
     df = pd.read_csv(buf)
-    # Normalize special chars first (without aliases) so format detection works
+    # Normalize headers: lowercase, replace special chars, apply aliases
     df = _normalize_columns(df, apply_aliases=False)
-
-    acct = account_id or settings.DEFAULT_ACCOUNT_ID
-    uid = user_id or "default"
     fmt = _detect_format(df.columns.tolist())
 
-    # Apply column aliases only for positions format (not lots, where "price" means trade price)
+    # Apply column aliases only for positions format (lots have their own columns)
     if fmt == "positions":
         df.columns = [_POSITIONS_COL_ALIASES.get(c, c) for c in df.columns]
+
+    # Always use MAIN — single account per user
+    acct = "MAIN"
+    uid = user_id or "default"
 
     if fmt == "lots":
         return _import_lots(df, account_id=acct, user_id=uid, engine=engine)

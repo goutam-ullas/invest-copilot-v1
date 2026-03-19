@@ -148,46 +148,44 @@ def enrich_holdings(
                 ).mappings().all()
             ]
 
-        log.warning("enrich_holdings: uid=%r found %d positions", uid, len(positions))
+        log.warning("enrich_holdings: uid=%r found %d raw positions", uid, len(positions))
         if not positions:
             log.warning("enrich_holdings: no positions found for uid=%r, returning []", uid)
             return []
 
-        # --- Deduplicate positions by symbol (aggregate across accounts) ---
-        dedup: dict[str, dict] = {}
-        for pos in positions:
-            sym = str(pos.get("symbol") or "").upper().strip()
-            if not sym:
-                continue
-            if sym in dedup:
-                dedup[sym]["qty"] = _safe_float(dedup[sym]["qty"]) + _safe_float(pos.get("qty"))
-                dedup[sym]["mkt_value"] = _safe_float(dedup[sym]["mkt_value"]) + _safe_float(pos.get("mkt_value"))
-                # Keep avg_cost from whichever row has one; if both, weighted average
-                existing_cost = _safe_float(dedup[sym]["avg_cost"])
-                new_cost = _safe_float(pos.get("avg_cost"))
-                if new_cost > 0 and existing_cost <= 0:
-                    dedup[sym]["avg_cost"] = new_cost
-                # Keep highest mkt_price
-                if _safe_float(pos.get("mkt_price")) > _safe_float(dedup[sym]["mkt_price"]):
-                    dedup[sym]["mkt_price"] = pos.get("mkt_price")
-            else:
-                dedup[sym] = dict(pos)
-        positions = list(dedup.values())
+        # --- Dedup by symbol (keep first = highest mkt_value due to ORDER BY) ---
+        seen_symbols: set[str] = set()
+        deduped: list[dict] = []
+        for p in positions:
+            sym = str(p.get("symbol") or "").upper().strip()
+            if sym and sym not in seen_symbols:
+                seen_symbols.add(sym)
+                deduped.append(p)
+        positions = deduped
+        log.warning("enrich_holdings: uid=%r %d positions after dedup", uid, len(positions))
 
-        # --- Apply market-price fallback from market_price_daily ---
-        try:
-            from .portfolio_metrics import _latest_price_by_symbol
-            all_syms = [str(p.get("symbol") or "").upper().strip() for p in positions]
-            price_fb = _latest_price_by_symbol(region, all_syms)
-            for p in positions:
-                sym = str(p.get("symbol") or "").upper().strip()
-                mkt_px = _safe_float(p.get("mkt_price"))
+        # --- Market price fallback for CSV uploads with mkt_price=0 ---
+        syms_needing_price = [
+            str(p.get("symbol") or "").upper().strip()
+            for p in positions
+            if _safe_float(p.get("mkt_price")) <= 0
+        ]
+        price_fallback: dict[str, float] = {}
+        if syms_needing_price:
+            try:
+                from .portfolio_metrics import _latest_price_by_symbol
+                price_fallback = _latest_price_by_symbol(region, syms_needing_price)
+            except Exception as e:
+                log.warning("enrich_holdings: price fallback failed: %s", e)
+
+        # Apply price fallback and recalculate mkt_value
+        for p in positions:
+            sym = str(p.get("symbol") or "").upper().strip()
+            mkt_price = _safe_float(p.get("mkt_price"))
+            if mkt_price <= 0 and sym in price_fallback:
+                p["mkt_price"] = price_fallback[sym]
                 qty = _safe_float(p.get("qty"))
-                if mkt_px <= 0 and sym in price_fb:
-                    p["mkt_price"] = price_fb[sym]
-                    p["mkt_value"] = qty * price_fb[sym]
-        except Exception as e:
-            log.debug("Price fallback in enrich_holdings failed: %s", e)
+                p["mkt_value"] = round(qty * price_fallback[sym], 2)
 
         total_value = sum(_safe_float(r["mkt_value"]) for r in positions)
 
@@ -302,6 +300,15 @@ def enrich_holdings(
             except Exception as e:
                 log.debug("Auto-promote failed: %s", e)
 
+        # --- Batch-load coverage tiers ---
+        coverage_tier_map: dict[str, str | None] = {}
+        try:
+            from .coverage_manager import get_coverage_tiers_batch
+            all_syms = [str(p.get("symbol") or "").upper().strip() for p in positions if p.get("symbol")]
+            coverage_tier_map = get_coverage_tiers_batch(uid, all_syms, region)
+        except Exception as e:
+            log.debug("coverage_tiers_batch failed: %s", e)
+
         # --- Enrich each position ---
         results: list[dict] = []
         for pos in positions:
@@ -340,6 +347,7 @@ def enrich_holdings(
                 why_now_text = (tj.get("why_now") or "")[:200] or None
 
             covered = bool(rec)
+            cov_tier = coverage_tier_map.get(sym)
             results.append({
                 "symbol": sym,
                 "qty": _safe_float(pos.get("qty")),
@@ -357,6 +365,7 @@ def enrich_holdings(
                 "thesis": thesis_text,
                 "why_now": why_now_text,
                 "covered": covered,
+                "coverage_tier": cov_tier,
             })
 
         return results

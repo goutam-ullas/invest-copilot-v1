@@ -42,6 +42,9 @@ import type {
   EnrichedHolding,
   RebalancePlan,
   PortfolioHealth,
+  PortfolioXrayResponse,
+  CoverageSummaryResponse,
+  CoverageUpdateResponse,
 } from "@/lib/types";
 import { supabase } from "@/lib/supabase";
 
@@ -1159,6 +1162,41 @@ export async function portfolioFactorExposure(accountId?: string) {
 export async function portfolioAttribution(period = "1y") {
   return fetchJson<AttributionResponse>(`/portfolio/attribution?period=${period}`);
 }
+export async function portfolioXray(accountId?: string, region?: string) {
+  const params = new URLSearchParams();
+  if (accountId) params.set("account_id", accountId);
+  if (region) params.set("region", region);
+  const qs = params.toString() ? `?${params}` : "";
+  return fetchJson<PortfolioXrayResponse>(`/portfolio/xray${qs}`);
+}
+
+// ── Coverage Management ──────────────────────────────────────────────────────
+
+export async function coverageSummary(region = "us") {
+  return fetchJson<CoverageSummaryResponse>(`/engines/coverage/summary?region=${encodeURIComponent(region)}`);
+}
+
+export async function addCoverage(symbol: string, tier = "active_coverage", region = "us") {
+  return fetchJson<CoverageUpdateResponse>(`/engines/coverage?region=${encodeURIComponent(region)}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ symbol, tier }),
+  });
+}
+
+export async function removeCoverage(symbol: string, region = "us") {
+  return fetchJson<CoverageUpdateResponse>(`/engines/coverage/${encodeURIComponent(symbol)}?region=${encodeURIComponent(region)}`, {
+    method: "DELETE",
+  });
+}
+
+export async function updateCoverageTier(symbol: string, tier: string, region = "us") {
+  return fetchJson<CoverageUpdateResponse>(`/engines/coverage/${encodeURIComponent(symbol)}?region=${encodeURIComponent(region)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ tier }),
+  });
+}
 
 // ── Feeds ────────────────────────────────────────────────────────────────────
 
@@ -1292,11 +1330,11 @@ export function streamAdvisorMessage(
           if (!line.startsWith("data: ")) continue;
           try {
             const chunk = JSON.parse(line.slice(6));
+            if (chunk.token) onToken(chunk.token);
             if (chunk.done) {
               onDone();
               return;
             }
-            if (chunk.token) onToken(chunk.token);
           } catch {
             // skip malformed chunk
           }
