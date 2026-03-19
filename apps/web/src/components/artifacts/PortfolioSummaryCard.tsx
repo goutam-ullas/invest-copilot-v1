@@ -507,8 +507,10 @@ export function PortfolioSummaryCard() {
             <div style={subLabelStyle}>Portfolio factor tilts vs S&P 500</div>
           </div>
           {Object.entries(factorNames).map(([key, name]) => {
-            const tilt = (tilts as Record<string, number | null>)[key];
-            if (tilt == null) return null;
+            const raw = (tilts as Record<string, number | string | null>)[key];
+            if (raw == null) return null;
+            const tilt = Number(raw);
+            if (isNaN(tilt)) return null;
             const clamp = Math.min(Math.max(tilt, -0.5), 0.5);
             const pct = ((clamp + 0.5) / 1) * 100;
             const barColor = Math.abs(tilt) > 0.15 ? "var(--tone-warn)" : "var(--accent)";
@@ -538,8 +540,8 @@ export function PortfolioSummaryCard() {
           {factors.active_risk != null && (
             <div style={{ marginTop: 12, paddingTop: 12, borderTop: "1px solid var(--border)", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
               <span style={{ fontSize: "0.78rem", color: "var(--muted)" }}>Active Risk (Tracking Error)</span>
-              <span style={{ fontSize: "0.92rem", fontWeight: 700, color: factors.active_risk > 5 ? "var(--tone-warn)" : "var(--text)" }}>
-                {factors.active_risk.toFixed(1)}%
+              <span style={{ fontSize: "0.92rem", fontWeight: 700, color: Number(factors.active_risk) > 5 ? "var(--tone-warn)" : "var(--text)" }}>
+                {Number(factors.active_risk).toFixed(1)}%
               </span>
             </div>
           )}
