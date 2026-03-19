@@ -147,12 +147,15 @@ def compute_portfolio_xray(
         for p in positions:
             p["weight"] = _safe_float(p.get("mkt_value")) / total_value
 
+        # Re-sort by weight after price fallback (CSV uploads start with mkt_value=0)
+        positions.sort(key=lambda p: p["weight"], reverse=True)
+
         # --- Concentration ---
         weights_sorted = sorted([p["weight"] for p in positions], reverse=True)
         top_5_weight = round(sum(weights_sorted[:5]) * 100, 1)
         top_10_weight = round(sum(weights_sorted[:10]) * 100, 1)
         hhi = round(sum(w ** 2 for w in weights_sorted) * 10000)
-        max_pos = positions[0]  # already sorted by mkt_value desc
+        max_pos = positions[0]  # sorted by weight desc after fallback
         concentration = {
             "hhi": hhi,
             "hhi_label": (
@@ -309,14 +312,17 @@ def _compute_risk_flags(
             "message": f"{max_sym} is {max_w}% — consider trimming for diversification",
         })
 
-    # Additional large positions (>15%)
-    for p in positions[1:]:  # skip max which is already flagged
+    # Additional large positions (>15%) — skip the max which is already flagged
+    for p in positions:
+        sym = str(p.get("symbol") or "").upper().strip()
+        if sym == max_sym:
+            continue
         w = round(p["weight"] * 100, 1)
         if w > 15:
             flags.append({
                 "level": "yellow",
                 "category": "concentration",
-                "message": f"{p['symbol']} is {w}% — large single position",
+                "message": f"{sym} is {w}% — large single position",
             })
 
     if concentration["top_5_weight"] > 70:
