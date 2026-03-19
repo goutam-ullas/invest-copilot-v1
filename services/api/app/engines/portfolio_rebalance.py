@@ -300,6 +300,15 @@ def enrich_holdings(
             except Exception as e:
                 log.debug("Auto-promote failed: %s", e)
 
+        # --- Batch-load coverage tiers ---
+        coverage_tier_map: dict[str, str | None] = {}
+        try:
+            from .coverage_manager import get_coverage_tiers_batch
+            all_syms = [str(p.get("symbol") or "").upper().strip() for p in positions if p.get("symbol")]
+            coverage_tier_map = get_coverage_tiers_batch(uid, all_syms, region)
+        except Exception as e:
+            log.debug("coverage_tiers_batch failed: %s", e)
+
         # --- Enrich each position ---
         results: list[dict] = []
         for pos in positions:
@@ -338,6 +347,7 @@ def enrich_holdings(
                 why_now_text = (tj.get("why_now") or "")[:200] or None
 
             covered = bool(rec)
+            cov_tier = coverage_tier_map.get(sym)
             results.append({
                 "symbol": sym,
                 "qty": _safe_float(pos.get("qty")),
@@ -355,6 +365,7 @@ def enrich_holdings(
                 "thesis": thesis_text,
                 "why_now": why_now_text,
                 "covered": covered,
+                "coverage_tier": cov_tier,
             })
 
         return results

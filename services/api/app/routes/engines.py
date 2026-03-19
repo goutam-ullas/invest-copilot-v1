@@ -5827,6 +5827,15 @@ def get_coverage_list(
     return get_coverage(user_id=user_id, region=region, tier=tier)
 
 
+@router.get("/coverage/summary")
+def coverage_summary(
+    region: str = "us",
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    from ..engines.coverage_manager import get_coverage_summary
+    return get_coverage_summary(user_id=user_id, region=region)
+
+
 @router.post("/coverage")
 def add_coverage(
     payload: dict,

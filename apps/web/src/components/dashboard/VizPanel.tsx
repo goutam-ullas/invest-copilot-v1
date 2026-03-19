@@ -240,7 +240,7 @@ export function VizPanel({ onClose }: VizPanelProps) {
                 <span className="vizRowSymbol">{t.symbol}</span>
                 <span className="vizRowText">
                   {t.delta_weight != null
-                    ? `${t.delta_weight > 0 ? "+" : ""}${(t.delta_weight * 100).toFixed(1)}%`
+                    ? `${t.delta_weight > 0 ? "+" : ""}${t.delta_weight.toFixed(1)}%`
                     : ""}
                 </span>
                 <span
