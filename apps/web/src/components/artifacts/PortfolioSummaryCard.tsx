@@ -330,15 +330,15 @@ export function PortfolioSummaryCard() {
 
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 16 }}>
           <div>
-            <div style={{ fontSize: "0.75rem", color: "var(--muted)", marginBottom: 4 }}>Total Value</div>
-            <div style={{ fontSize: "1.8rem", fontWeight: 700, color: "var(--text)" }}>{fmtDollars(metrics.total_value)}</div>
+            <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginBottom: 4 }}>Total Value</div>
+            <div style={{ fontSize: "1.5rem", fontWeight: 700, color: "var(--text)" }}>{fmtDollars(metrics.total_value)}</div>
           </div>
           <div>
-            <div style={{ fontSize: "0.75rem", color: "var(--muted)", marginBottom: 4 }}>Total P&L</div>
+            <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginBottom: 4 }}>Total P&L</div>
             <div style={{ fontSize: "1.5rem", fontWeight: 700, color: pnlColor(metrics.total_pnl) }}>{fmtDollars(metrics.total_pnl)}</div>
           </div>
           <div>
-            <div style={{ fontSize: "0.75rem", color: "var(--muted)", marginBottom: 4 }}>Return</div>
+            <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginBottom: 4 }}>Return</div>
             <div style={{ fontSize: "1.5rem", fontWeight: 700, color: pnlColor(metrics.total_pnl_pct) }}>{fmtPct(metrics.total_pnl_pct)}</div>
           </div>
         </div>
@@ -353,7 +353,17 @@ export function PortfolioSummaryCard() {
       {/* ── 2. Portfolio Health ── */}
       {health && (
         <div style={sectionStyle}>
-          <div style={labelStyle}>Portfolio Health</div>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
+            <div style={labelStyle}>Portfolio Health</div>
+            {isFreeUser && (
+              <a href="/pricing" style={{
+                fontSize: "0.68rem", color: "var(--accent, #6b9bd2)", textDecoration: "none",
+                fontWeight: 600, letterSpacing: "0.04em",
+              }}>
+                Upgrade for deep analysis →
+              </a>
+            )}
+          </div>
           {/* Alignment bar */}
           {health.alignment_pct != null && (
             <div style={{ marginBottom: 16 }}>
@@ -380,24 +390,18 @@ export function PortfolioSummaryCard() {
               <div style={{ fontSize: "1.3rem", fontWeight: 700, color: "var(--tone-warn)" }}>{health.misaligned_count ?? 0}</div>
               <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginTop: 2 }}>Misaligned</div>
             </div>
-            <div style={{ textAlign: "center" }} title="Stocks in deep coverage get daily thesis updates, forward models, earnings analysis, and catalyst tracking">
-              {isFreeUser ? (
-                <>
-                  <a href="/pricing" style={{ fontSize: "0.82rem", color: "var(--accent, #6b9bd2)", textDecoration: "none", fontWeight: 600 }}>
-                    Upgrade
-                  </a>
-                  <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginTop: 2 }}>Deep Coverage</div>
-                </>
-              ) : (
-                <>
-                  <div style={{ fontSize: "1.3rem", fontWeight: 700, color: "var(--accent, #6b9bd2)" }}>
-                    {covSlots ? `${covSlots.slots_used}/${covSlots.slots_max}` : (health.uncovered_count ?? 0)}
-                  </div>
-                  <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginTop: 2 }}>
-                    {covSlots ? "Deep Coverage" : "Uncovered"}
-                  </div>
-                </>
-              )}
+            <div style={{ textAlign: "center" }}
+              title={isFreeUser
+                ? "Upgrade to Investor plan to unlock deep coverage slots — daily thesis updates, forward models, earnings analysis, and catalyst tracking"
+                : "Stocks in deep coverage get daily thesis updates, forward models, earnings analysis, and catalyst tracking"
+              }
+            >
+              <div style={{ fontSize: "1.3rem", fontWeight: 700, color: "var(--accent, #6b9bd2)" }}>
+                {covSlots ? `${covSlots.slots_used}/${covSlots.slots_max}` : (health.uncovered_count ?? 0)}
+              </div>
+              <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginTop: 2 }}>
+                {covSlots ? "Deep Coverage" : "Uncovered"}
+              </div>
             </div>
             <div style={{ textAlign: "center" }}>
               <div style={{ fontSize: "1.3rem", fontWeight: 700, color: (health.forensic_flags ?? 0) > 0 ? "var(--tone-bad)" : "var(--muted)" }}>
@@ -831,7 +835,7 @@ export function PortfolioSummaryCard() {
                   </div>
                   <div>
                     {h.analyst_action ? (
-                      <span style={{ background: ac.bg, color: ac.color, fontSize: "0.66rem", fontWeight: 700, padding: "2px 7px", borderRadius: 5, textTransform: "uppercase" }}>
+                      <span style={{ background: ac.bg, color: ac.color, fontSize: "0.68rem", fontWeight: 700, padding: "3px 8px", borderRadius: 6, textTransform: "uppercase" }}>
                         {h.analyst_action}
                       </span>
                     ) : (
@@ -839,7 +843,7 @@ export function PortfolioSummaryCard() {
                     )}
                   </div>
                   <div style={{ textAlign: "right", fontSize: "0.82rem", fontWeight: 600, color: "var(--text)" }}>{fmtDollars(h.mkt_value)}</div>
-                  <div style={{ textAlign: "right", fontSize: "0.82rem", color: "var(--muted)" }}>
+                  <div style={{ textAlign: "right", fontSize: "0.82rem", fontWeight: 600, color: "var(--muted)" }}>
                     {h.current_weight != null ? `${h.current_weight.toFixed(1)}%` : "—"}
                   </div>
                   <div style={{ textAlign: "right", fontSize: "0.82rem", fontWeight: 600, color: pnlColor(h.delta_weight) }}>
@@ -935,7 +939,7 @@ export function PortfolioSummaryCard() {
             ].map((m) => (
               <div key={m.label} style={{ textAlign: "center" }}>
                 <div style={{
-                  fontSize: "1.2rem", fontWeight: 700,
+                  fontSize: "1.3rem", fontWeight: 700,
                   color: m.val == null ? "var(--muted)" : m.good(m.val) ? "var(--tone-good)" : "var(--tone-bad)",
                 }}>
                   {m.val != null ? m.fmt(m.val) : "—"}
