@@ -30,10 +30,21 @@ export function ChatMessage({ msg }: { msg: ChatMessageType }) {
     <div className={`chatMsg ${msg.role}`}>
       {msg.role === "assistant" ? (
         <div>
-          {msg.content.split("\n").map((line, i) => (
-            <p key={i}>{line || "\u00A0"}</p>
-          ))}
-          {msg.streaming && <span className="streamCursor" />}
+          {msg.streaming && !msg.content ? (
+            <div className="thinkingIndicator">
+              <span className="thinkingDot" />
+              <span className="thinkingDot" />
+              <span className="thinkingDot" />
+              <span className="thinkingLabel">Alex is thinking...</span>
+            </div>
+          ) : (
+            <>
+              {msg.content.split("\n").map((line, i) => (
+                <p key={i}>{line || "\u00A0"}</p>
+              ))}
+              {msg.streaming && <span className="streamCursor" />}
+            </>
+          )}
         </div>
       ) : (
         <div>
