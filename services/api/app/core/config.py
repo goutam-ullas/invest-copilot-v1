@@ -69,7 +69,7 @@ class Settings:
     IBKR_HOST: str = os.getenv("IBKR_HOST", "127.0.0.1")
     IBKR_PORT: int = int(os.getenv("IBKR_PORT", "7497"))
     IBKR_CLIENT_ID: int = int(os.getenv("IBKR_CLIENT_ID", "7"))
-    DEFAULT_ACCOUNT_ID: str = os.getenv("DEFAULT_ACCOUNT_ID", "IBKR_MAIN")
+    DEFAULT_ACCOUNT_ID: str = os.getenv("DEFAULT_ACCOUNT_ID", "MAIN")
     IBKR_ENABLED: bool = os.getenv("IBKR_ENABLED", "false").lower() in {"1", "true", "yes"}
 
     # Consensus engine (Phase 1A)
