@@ -90,8 +90,9 @@ export function VizPanel({ onClose }: VizPanelProps) {
 
   const fmtPct = (n: number | null | undefined) => {
     if (n == null) return "—";
-    const sign = n >= 0 ? "+" : "";
-    return `${sign}${n.toFixed(1)}%`;
+    const pct = n * 100;
+    const sign = pct >= 0 ? "+" : "";
+    return `${sign}${pct.toFixed(1)}%`;
   };
 
   const pnlColor = (n: number | null | undefined) =>
