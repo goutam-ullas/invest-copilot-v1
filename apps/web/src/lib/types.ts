@@ -893,12 +893,13 @@ export type PortfolioReviewAttentionItem = {
   if_ignore?: string;
   assumptions?: string;
   uncertainty?: "low" | "medium" | "high";
+  urgency?: "act_now" | "monitor" | "when_convenient";
 };
 
 export type PortfolioReviewAction = {
   priority: number;
   action: string;
-  action_category?: "contribution" | "sell" | "review";
+  action_category?: "contribution" | "sell" | "review" | "hold";
   symbol?: string;
   description: string;
   tradeoff: string;

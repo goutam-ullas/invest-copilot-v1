@@ -85,7 +85,8 @@ def compute_portfolio_xray(
                         s.roe, s.ebitda_margin, s.rev_cagr_3y,
                         s.mom_12m, s.vol_1y, s.drawdown_1y,
                         s.score_value, s.score_growth, s.score_quality,
-                        s.score_momentum, s.score_risk, s.price
+                        s.score_momentum, s.score_risk, s.price,
+                        s.country, s.industry
                     FROM portfolio_positions p
                     LEFT JOIN screen_results s
                         ON UPPER(p.symbol) = UPPER(s.symbol)
@@ -185,6 +186,19 @@ def compute_portfolio_xray(
         present_sectors = {s["sector"] for s in sector_weights if s["weight"] > 0}
         missing_sectors = sorted(GICS_SECTORS - present_sectors - {"Unknown"})
 
+        # --- Geography breakdown ---
+        country_map: dict[str, float] = {}
+        for p in positions:
+            country = str(p.get("country") or "Unknown").strip()
+            country_map[country] = country_map.get(country, 0.0) + p["weight"]
+        geography_weights = sorted(
+            [{"country": c, "weight_pct": round(w * 100, 1)} for c, w in country_map.items()],
+            key=lambda x: -x["weight_pct"],
+        )
+
+        # --- Theme exposure ---
+        theme_weights = _compute_theme_exposure(positions)
+
         # --- Market cap distribution ---
         cap_buckets = {"mega": 0.0, "large": 0.0, "mid": 0.0, "small": 0.0}
         cap_covered_weight = 0.0
@@ -259,12 +273,15 @@ def compute_portfolio_xray(
             valuation=valuation,
             quality=quality,
             income=income,
+            geography_weights=geography_weights,
         )
 
         xray = {
             "concentration": concentration,
             "sector_weights": sector_weights,
             "missing_sectors": missing_sectors,
+            "geography_weights": geography_weights,
+            "theme_weights": theme_weights,
             "market_cap_distribution": cap_buckets,
             "valuation": valuation,
             "quality": quality,
@@ -284,6 +301,75 @@ def compute_portfolio_xray(
         return {"ok": False, "error": str(e)}
 
 
+def _compute_theme_exposure(positions: list[dict]) -> list[dict]:
+    """Map holdings to investment themes based on industry + score/yield data."""
+    # Theme rules: industry keyword matching + quantitative thresholds
+    _INDUSTRY_THEMES: dict[str, list[str]] = {
+        "AI & Semiconductors": ["Semiconductor", "Artificial Intelligence"],
+        "Cloud & Software": ["Software", "Cloud", "SaaS", "Information Technology Services"],
+        "Clean Energy": ["Solar", "Wind", "Renewable", "Clean Energy"],
+        "Healthcare Innovation": ["Biotech", "Biotechnology", "Genomics", "Medical Devices"],
+        "Fintech & Payments": ["Fintech", "Payment", "Digital Payments", "Financial Technology"],
+        "E-Commerce & Digital": ["E-Commerce", "Internet Retail", "Online"],
+        "Cybersecurity": ["Cybersecurity", "Security Software"],
+    }
+    # Known AI-heavy symbols (supplements industry matching)
+    _AI_SYMBOLS = {"NVDA", "AMD", "AVGO", "MRVL", "ARM", "SMCI", "PLTR", "AI", "SNOW", "MU"}
+
+    theme_map: dict[str, float] = {}
+    theme_holdings: dict[str, list[str]] = {}
+
+    for p in positions:
+        sym = str(p.get("symbol") or "").upper().strip()
+        industry = str(p.get("industry") or "").strip()
+        sector = str(p.get("sector") or "").strip()
+        w = p["weight"]
+
+        matched_themes: set[str] = set()
+
+        # Industry keyword matching
+        for theme, keywords in _INDUSTRY_THEMES.items():
+            for kw in keywords:
+                if kw.lower() in industry.lower():
+                    matched_themes.add(theme)
+                    break
+
+        # AI symbol override
+        if sym in _AI_SYMBOLS:
+            matched_themes.add("AI & Semiconductors")
+
+        # Healthcare Innovation: sector = Healthcare + biotech industry
+        if sector == "Healthcare" and "Healthcare Innovation" not in matched_themes:
+            for kw in ["Biotech", "Biotechnology", "Genomics", "Medical Devices", "Diagnostics"]:
+                if kw.lower() in industry.lower():
+                    matched_themes.add("Healthcare Innovation")
+                    break
+
+        # Quantitative themes
+        div_yield = _safe_float(p.get("div_yield"))
+        if div_yield > 2.5:
+            matched_themes.add("Dividend & Income")
+        score_growth = _safe_float(p.get("score_growth"))
+        if score_growth > 70:
+            matched_themes.add("High Growth")
+        score_value = _safe_float(p.get("score_value"))
+        if score_value > 70:
+            matched_themes.add("Deep Value")
+
+        for t in matched_themes:
+            theme_map[t] = theme_map.get(t, 0.0) + w
+            theme_holdings.setdefault(t, []).append(sym)
+
+    result = []
+    for t, w in sorted(theme_map.items(), key=lambda x: -x[1]):
+        result.append({
+            "theme": t,
+            "weight_pct": round(w * 100, 1),
+            "top_holdings": theme_holdings[t][:5],
+        })
+    return result
+
+
 def _compute_risk_flags(
     positions: list[dict],
     concentration: dict,
@@ -292,6 +378,7 @@ def _compute_risk_flags(
     valuation: dict,
     quality: dict,
     income: dict,
+    geography_weights: list[dict] | None = None,
 ) -> list[dict]:
     """Generate prioritized risk/opportunity flags."""
     flags: list[dict] = []
@@ -432,5 +519,26 @@ def _compute_risk_flags(
             "category": "quality",
             "message": f"High-margin portfolio — {margin:.0f}% EBITDA margin vs {bench_margin:.0f}% market",
         })
+
+    # --- Geography concentration flags ---
+    if geography_weights:
+        us_weight = 0.0
+        for gw in geography_weights:
+            country = str(gw.get("country") or "").strip()
+            if country in ("United States", "US", "USA"):
+                us_weight = _safe_float(gw.get("weight_pct"))
+                break
+        if us_weight > 95:
+            flags.append({
+                "level": "yellow",
+                "category": "geography",
+                "message": f"{us_weight:.0f}% US exposure — consider international diversification",
+            })
+        elif us_weight > 85:
+            flags.append({
+                "level": "yellow",
+                "category": "geography",
+                "message": f"{us_weight:.0f}% US exposure — limited international diversification",
+            })
 
     return flags

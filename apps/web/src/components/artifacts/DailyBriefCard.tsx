@@ -48,13 +48,42 @@ export function DailyBriefCard() {
     );
   }
 
+  // Separate portfolio pulse from stock-level insights
+  const pulseInsights = insights.filter(ins => ins.type === "portfolio_pulse" || ins.type === "portfolio_all_clear");
+  const stockInsights = insights.filter(ins => ins.type !== "portfolio_pulse" && ins.type !== "portfolio_all_clear");
+  const isAllClear = pulseInsights.length > 0 && pulseInsights.every(p => p.type === "portfolio_all_clear");
+
   return (
     <div>
-      {/* Insights */}
-      {insights.length > 0 && (
+      {/* Portfolio Pulse — always first */}
+      {pulseInsights.length > 0 && (
+        <div style={{
+          background: isAllClear ? "rgba(34,197,94,0.04)" : "var(--card)",
+          border: `1px solid ${isAllClear ? "rgba(34,197,94,0.25)" : "var(--border)"}`,
+          borderRadius: 14,
+          padding: "22px 24px",
+          marginBottom: 14,
+        }}>
+          <div style={{ fontSize: "0.7rem", letterSpacing: "0.12em", textTransform: "uppercase", color: "var(--muted)", fontWeight: 600, marginBottom: 14 }}>Portfolio Pulse</div>
+          {pulseInsights.map((ins) => (
+            <div key={ins.id} style={{ padding: "8px 0" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <span style={{ fontSize: isAllClear ? "1rem" : "0.9rem" }}>
+                  {isAllClear ? "✅" : "⚠️"}
+                </span>
+                <span style={{ fontSize: "0.92rem", fontWeight: 600, color: "var(--text)" }}>{ins.headline}</span>
+              </div>
+              {ins.detail && <div style={{ fontSize: "0.82rem", color: "var(--muted)", marginTop: 6, marginLeft: 26, lineHeight: 1.5 }}>{ins.detail}</div>}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Stock-level alerts */}
+      {stockInsights.length > 0 && (
         <div style={{ background: "var(--card)", border: "1px solid var(--border)", borderRadius: 14, padding: "22px 24px", marginBottom: 14 }}>
-          <div style={{ fontSize: "0.7rem", letterSpacing: "0.12em", textTransform: "uppercase", color: "var(--muted)", fontWeight: 600, marginBottom: 14 }}>Portfolio alerts</div>
-          {insights.slice(0, 5).map((ins) => (
+          <div style={{ fontSize: "0.7rem", letterSpacing: "0.12em", textTransform: "uppercase", color: "var(--muted)", fontWeight: 600, marginBottom: 14 }}>Alerts</div>
+          {stockInsights.slice(0, 5).map((ins) => (
             <div key={ins.id} style={{ padding: "10px 0", borderBottom: "1px solid var(--border)" }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                 <span style={{ fontSize: "0.88rem", fontWeight: 600, color: "var(--text)" }}>{ins.headline}</span>

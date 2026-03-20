@@ -41,7 +41,9 @@ def db_engine(tmp_path):
                 rank INTEGER,
                 run_ts TEXT,
                 user_id TEXT,
-                price REAL
+                price REAL,
+                country TEXT,
+                industry TEXT
             )
         """))
     return eng
@@ -70,13 +72,13 @@ def _seed_screen_results(conn, rows: list[dict]) -> None:
                 pe_fwd, ps_fwd, ev_ebitda, roe, ebitda_margin,
                 rev_cagr_3y, mom_12m, vol_1y, drawdown_1y,
                 score_value, score_growth, score_quality, score_momentum, score_risk,
-                run_ts, rank, score_total
+                run_ts, rank, score_total, country, industry
             ) VALUES (
                 :symbol, :region, :sector, :market_cap, :div_yield,
                 :pe_fwd, :ps_fwd, :ev_ebitda, :roe, :ebitda_margin,
                 :rev_cagr_3y, :mom_12m, :vol_1y, :drawdown_1y,
                 :score_value, :score_growth, :score_quality, :score_momentum, :score_risk,
-                CURRENT_TIMESTAMP, 1, 50
+                CURRENT_TIMESTAMP, 1, 50, :country, :industry
             )
         """), {
             "symbol": r["symbol"],
@@ -98,6 +100,8 @@ def _seed_screen_results(conn, rows: list[dict]) -> None:
             "score_quality": r.get("score_quality", 70),
             "score_momentum": r.get("score_momentum", 55),
             "score_risk": r.get("score_risk", 40),
+            "country": r.get("country", "United States"),
+            "industry": r.get("industry"),
         })
 
 
@@ -429,3 +433,135 @@ def test_xray_csv_upload_zero_price_uses_screen_results(db_engine, monkeypatch):
     assert xray["concentration"]["max_single"]["symbol"] == "AAPL"
     assert xray["concentration"]["max_single"]["weight"] == pytest.approx(76.9, abs=0.2)
     assert xray["concentration"]["position_count"] == 2
+
+
+# ---------------------------------------------------------------------------
+# Geography exposure
+# ---------------------------------------------------------------------------
+
+def test_xray_geography_weights(db_engine, monkeypatch):
+    monkeypatch.setattr("app.engines.portfolio_xray.get_engine", lambda: db_engine)
+    with db_engine.connect() as conn:
+        _seed_positions(conn, [
+            {"symbol": "AAPL", "mkt_value": 6000},
+            {"symbol": "TSM", "mkt_value": 3000},
+            {"symbol": "SAP", "mkt_value": 1000},
+        ])
+        _seed_screen_results(conn, [
+            {"symbol": "AAPL", "sector": "Technology", "country": "United States"},
+            {"symbol": "TSM", "sector": "Technology", "country": "Taiwan"},
+            {"symbol": "SAP", "sector": "Technology", "country": "Germany"},
+        ])
+        conn.commit()
+
+    result = compute_portfolio_xray("u1")
+    xray = result["xray"]
+    geo = {g["country"]: g["weight_pct"] for g in xray["geography_weights"]}
+    assert geo["United States"] == pytest.approx(60.0, abs=0.1)
+    assert geo["Taiwan"] == pytest.approx(30.0, abs=0.1)
+    assert geo["Germany"] == pytest.approx(10.0, abs=0.1)
+
+
+def test_xray_geography_unknown_country(db_engine, monkeypatch):
+    """Stocks without country data should appear as 'Unknown'."""
+    monkeypatch.setattr("app.engines.portfolio_xray.get_engine", lambda: db_engine)
+    with db_engine.connect() as conn:
+        _seed_positions(conn, [
+            {"symbol": "AAPL", "mkt_value": 5000},
+            {"symbol": "MYSTERY", "mkt_value": 5000},
+        ])
+        _seed_screen_results(conn, [
+            {"symbol": "AAPL", "sector": "Technology", "country": "United States"},
+        ])
+        conn.commit()
+
+    result = compute_portfolio_xray("u1")
+    geo = {g["country"]: g["weight_pct"] for g in result["xray"]["geography_weights"]}
+    assert "Unknown" in geo
+    assert geo["Unknown"] == pytest.approx(50.0, abs=0.1)
+
+
+def test_xray_us_concentration_flag(db_engine, monkeypatch):
+    """All-US portfolio should trigger geography concentration flag."""
+    monkeypatch.setattr("app.engines.portfolio_xray.get_engine", lambda: db_engine)
+    with db_engine.connect() as conn:
+        _seed_positions(conn, [
+            {"symbol": "AAPL", "mkt_value": 5000},
+            {"symbol": "MSFT", "mkt_value": 5000},
+        ])
+        _seed_screen_results(conn, [
+            {"symbol": "AAPL", "sector": "Technology", "country": "United States"},
+            {"symbol": "MSFT", "sector": "Technology", "country": "United States"},
+        ])
+        conn.commit()
+
+    result = compute_portfolio_xray("u1")
+    flags = result["xray"]["risk_flags"]
+    geo_flags = [f for f in flags if f.get("category") == "geography"]
+    assert len(geo_flags) == 1
+    assert "100%" in geo_flags[0]["message"]
+    assert geo_flags[0]["level"] == "yellow"
+
+
+# ---------------------------------------------------------------------------
+# Theme exposure
+# ---------------------------------------------------------------------------
+
+def test_xray_theme_exposure_semiconductor(db_engine, monkeypatch):
+    monkeypatch.setattr("app.engines.portfolio_xray.get_engine", lambda: db_engine)
+    with db_engine.connect() as conn:
+        _seed_positions(conn, [
+            {"symbol": "NVDA", "mkt_value": 5000},
+            {"symbol": "JPM", "mkt_value": 5000},
+        ])
+        _seed_screen_results(conn, [
+            {"symbol": "NVDA", "sector": "Technology", "industry": "Semiconductors"},
+            {"symbol": "JPM", "sector": "Financial Services", "industry": "Banks—Diversified"},
+        ])
+        conn.commit()
+
+    result = compute_portfolio_xray("u1")
+    themes = {t["theme"]: t for t in result["xray"]["theme_weights"]}
+    assert "AI & Semiconductors" in themes
+    assert themes["AI & Semiconductors"]["weight_pct"] == pytest.approx(50.0, abs=0.1)
+    assert "NVDA" in themes["AI & Semiconductors"]["top_holdings"]
+
+
+def test_xray_theme_exposure_dividend(db_engine, monkeypatch):
+    monkeypatch.setattr("app.engines.portfolio_xray.get_engine", lambda: db_engine)
+    with db_engine.connect() as conn:
+        _seed_positions(conn, [
+            {"symbol": "KO", "mkt_value": 5000},
+            {"symbol": "NVDA", "mkt_value": 5000},
+        ])
+        _seed_screen_results(conn, [
+            {"symbol": "KO", "sector": "Consumer Defensive", "div_yield": 3.2},
+            {"symbol": "NVDA", "sector": "Technology", "div_yield": 0.03},
+        ])
+        conn.commit()
+
+    result = compute_portfolio_xray("u1")
+    themes = {t["theme"]: t for t in result["xray"]["theme_weights"]}
+    assert "Dividend & Income" in themes
+    assert "KO" in themes["Dividend & Income"]["top_holdings"]
+    # NVDA should NOT be in Dividend theme
+    assert "NVDA" not in themes.get("Dividend & Income", {}).get("top_holdings", [])
+
+
+def test_xray_theme_multi_theme_stock(db_engine, monkeypatch):
+    """A stock can match multiple themes (e.g., AI symbol + high growth score)."""
+    monkeypatch.setattr("app.engines.portfolio_xray.get_engine", lambda: db_engine)
+    with db_engine.connect() as conn:
+        _seed_positions(conn, [
+            {"symbol": "NVDA", "mkt_value": 10000},
+        ])
+        _seed_screen_results(conn, [
+            {"symbol": "NVDA", "sector": "Technology", "industry": "Semiconductors",
+             "score_growth": 85, "div_yield": 0.03},
+        ])
+        conn.commit()
+
+    result = compute_portfolio_xray("u1")
+    theme_names = [t["theme"] for t in result["xray"]["theme_weights"]]
+    assert "AI & Semiconductors" in theme_names
+    assert "High Growth" in theme_names
