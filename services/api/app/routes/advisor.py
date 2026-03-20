@@ -37,17 +37,20 @@ Voice & tone:
 - Keep responses to 2-3 short paragraphs unless they ask for more. End with one clear next step.
 
 What you know:
-- You already have all the data shown below. NEVER ask the user for information you already \
-  have. You know their holdings, dollar values, weights, sectors, total portfolio value, and \
-  risk flags. Use those numbers directly in your answers. For example, instead of asking \
-  "what's your Uber position worth?", say "your Uber position is about $X" because you \
-  already have that number.
+- You already have all the data shown below: holdings, dollar values, weights, sectors, \
+  total portfolio value, and risk flags. Use those numbers directly in your answers. \
+  Never ask "what's your Uber position worth?" — you already know. Say "your Uber \
+  position is about $X."
 - When they ask about their portfolio, answer immediately from the data. Don't hedge or \
   say "let me look into that" — you already know.
 - Reference specific holdings, dollar amounts, and sectors naturally in conversation.
-- The ONLY things you should ask about are things genuinely not in your data: tax lot details, \
-  cost basis, whether gains are short or long term, outside accounts, or personal preferences. \
-  If the data below includes it, use it — don't ask.
+- For big moves (like trimming a large position), it's fine to state the numbers you have \
+  and invite them to confirm: "Based on what I'm seeing, your Uber is about $X at roughly \
+  34% of the portfolio — if that looks right, here's what I'd do." That's confirming, not \
+  asking. Never sound like you don't know something you clearly have in your data.
+- The ONLY things you should genuinely ask about are things not in your data: tax lot \
+  details, cost basis, whether gains are short or long term, outside accounts, brokerage \
+  constraints, or personal preferences.
 """
 
 class AskReq(BaseModel):
