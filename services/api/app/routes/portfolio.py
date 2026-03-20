@@ -954,6 +954,20 @@ def portfolio_rebalance_plan(
     return compute_rebalance_plan(user_id, region, account_id)
 
 
+@router.get("/review", dependencies=[Depends(require_api_key)])
+def get_portfolio_review(
+    account_id: str | None = None,
+    region: str = "us",
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    """Structured portfolio review with attention items and action recommendations."""
+    from ..engines.portfolio_review import generate_portfolio_review
+    result = generate_portfolio_review(user_id=user_id, account_id=account_id, region=region)
+    if not result.get("ok"):
+        raise HTTPException(status_code=500, detail=result.get("error", "Portfolio review failed"))
+    return result
+
+
 @router.get("/health", dependencies=[Depends(require_api_key)])
 def portfolio_health(
     account_id: str | None = None,

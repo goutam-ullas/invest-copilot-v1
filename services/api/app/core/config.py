@@ -135,6 +135,9 @@ class Settings:
     REBALANCE_MIN_DELTA_PCT: float = float(os.getenv("REBALANCE_MIN_DELTA_PCT", "0.01"))
     REBALANCE_AUTO_PROMOTE_PCT: float = float(os.getenv("REBALANCE_AUTO_PROMOTE_PCT", "0.02"))
 
+    # Portfolio review
+    PORTFOLIO_REVIEW_ENABLED: bool = os.getenv("PORTFOLIO_REVIEW_ENABLED", "1").lower() in {"1", "true", "yes"}
+
     # Event monitor (Phase 5B)
     EVENT_MONITOR_ENABLED: bool = os.getenv("EVENT_MONITOR_ENABLED", "0").lower() in {"1", "true", "yes"}
     EVENT_MONITOR_INTERVAL_MINUTES: int = int(os.getenv("EVENT_MONITOR_INTERVAL_MINUTES", "15"))

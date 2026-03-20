@@ -11,48 +11,46 @@ const PLANS = [
     monthlyPrice: 0,
     annualPrice: 0,
     badge: null as string | null,
-    desc: "Track your portfolio and get AI-powered general advice. Free forever, no card required.",
+    desc: "Upload your portfolio and see your true exposure. Free forever, no card required.",
     cta: "Start for free",
     ctaHref: "/login?mode=signup",
     featured: false,
     isPro: false,
     features: [
-      { text: "Portfolio tracking (CSV + Plaid)", included: true },
-      { text: "AI advisor — general portfolio advice", included: true },
-      { text: "Price & momentum signals", included: true },
-      { text: "Basic screener rankings", included: true },
-      { text: "Portfolio X-Ray risk analysis", included: true },
-      { text: "Deep stock analysis & recommendations", included: false },
-      { text: "Forward models & thesis management", included: false },
-      { text: "Earnings calendar & reviews", included: false },
+      { text: "Portfolio upload (CSV + Plaid)", included: true },
+      { text: "Holdings view with sector breakdown", included: true },
+      { text: "Basic concentration flags", included: true },
+      { text: "AI portfolio chat (general questions)", included: true },
+      { text: "Full look-through analysis", included: false },
+      { text: "Overlap detection", included: false },
+      { text: "Prioritized action recommendations", included: false },
+      { text: "Tax impact estimates", included: false },
     ],
   },
   {
     id: "investor",
     name: "Investor",
-    monthlyPrice: 29,
-    annualPrice: 19,
+    monthlyPrice: 19,
+    annualPrice: 15,
     launchPrice: true,
-    originalMonthly: 29,
+    originalMonthly: 19,
     badge: "Launch offer" as string | null,
-    desc: "Everything you need — deep AI research on up to 75 stocks, forward models, thesis management, and stock-specific advice from Alex.",
+    desc: "Everything you need to understand your portfolio deeply and decide what to do about it.",
     cta: "Start 14-day free trial",
     ctaHref: "/login?mode=signup&plan=investor",
     featured: true,
     isPro: false,
     features: [
       { text: "Everything in Starter", included: true },
-      { text: "Deep coverage — up to 75 stocks", included: true },
-      { text: "AI advisor — stock-specific recommendations", included: true },
-      { text: "Full signal suite (forensic, insider, options flow, news)", included: true },
-      { text: "Forward DCF models + scenario analysis", included: true },
-      { text: "Thesis management & conviction tracking", included: true },
-      { text: "Debate agent — bull vs bear AI analysis", included: true },
-      { text: "Earnings calendar, previews & reviews", included: true },
-      { text: "Rebalance plan & trade actions", included: true },
-      { text: "Performance & signal attribution", included: true },
-      { text: "Short book — AI short candidates", included: true },
-      { text: "Company knowledge base", included: true },
+      { text: "Full look-through analysis (see through ETFs)", included: true },
+      { text: "Overlap detection across all holdings", included: true },
+      { text: "Prioritized action recommendations with tradeoffs", included: true },
+      { text: "Tax impact estimates", included: true },
+      { text: "Unlimited accounts", included: true },
+      { text: "Deep stock research on individual holdings", included: true },
+      { text: "Forward models + scenario analysis", included: true },
+      { text: "Forensic signal checks", included: true },
+      { text: "Earnings previews + thesis tracking", included: true },
     ],
   },
   {
@@ -83,61 +81,31 @@ const PLANS = [
 
 const TABLE_SECTIONS = [
   {
+    label: "Portfolio Intelligence",
+    rows: [
+      { feature: "Upload portfolio (CSV, Plaid, broker)", starter: "✓", investor: "✓" },
+      { feature: "Holdings + sector breakdown", starter: "✓", investor: "✓" },
+      { feature: "ETF look-through analysis", starter: "—", investor: "✓" },
+      { feature: "Overlap detection", starter: "—", investor: "✓" },
+      { feature: "Concentration flags", starter: "Top 1 only", investor: "All flags" },
+      { feature: "Prioritized action recommendations", starter: "—", investor: "✓" },
+      { feature: "Tax impact estimates", starter: "—", investor: "✓" },
+    ],
+  },
+  {
     label: "Research",
     rows: [
-      { feature: "Deep AI stock analyses", starter: "—", investor: "Unlimited" },
-      { feature: "Signal suite (price, momentum, RSI)", starter: "✓", investor: "✓" },
-      { feature: "Forensic signals (Beneish M, Piotroski F)", starter: "—", investor: "✓" },
-      { feature: "Options flow signal", starter: "—", investor: "✓" },
-      { feature: "Insider activity signal", starter: "—", investor: "✓" },
-      { feature: "News sentiment signal", starter: "—", investor: "✓" },
-      { feature: "Debate agent (bull vs bear AI)", starter: "—", investor: "✓" },
-      { feature: "Forward DCF + scenario models", starter: "—", investor: "✓" },
-      { feature: "Company knowledge base", starter: "—", investor: "✓" },
+      { feature: "Deep AI stock analysis", starter: "—", investor: "Unlimited" },
+      { feature: "Forward DCF models", starter: "—", investor: "✓" },
+      { feature: "Forensic signals", starter: "—", investor: "✓" },
+      { feature: "Debate agent", starter: "—", investor: "✓" },
     ],
   },
   {
-    label: "Coverage & Screening",
+    label: "Coverage",
     rows: [
-      { feature: "Active coverage (deep monitoring)", starter: "—", investor: "75 stocks" },
-      { feature: "Personalized screener rankings", starter: "—", investor: "✓" },
-      { feature: "Short book (AI short candidates)", starter: "—", investor: "✓" },
-    ],
-  },
-  {
-    label: "Earnings",
-    rows: [
-      { feature: "Earnings calendar", starter: "—", investor: "✓" },
-      { feature: "Pre-earnings AI preview", starter: "—", investor: "✓" },
-      { feature: "Post-earnings thesis review", starter: "—", investor: "✓" },
-    ],
-  },
-  {
-    label: "Portfolio",
-    rows: [
-      { feature: "Portfolio sync (Plaid, Schwab, CSV)", starter: "✓", investor: "✓" },
-      { feature: "Portfolio X-Ray & risk flags", starter: "✓", investor: "✓" },
-      { feature: "Alignment score & forensic flags", starter: "—", investor: "✓" },
-      { feature: "Rebalance plan & trade actions", starter: "—", investor: "✓" },
-      { feature: "Risk budget & position sizing", starter: "—", investor: "✓" },
-      { feature: "Factor exposure (beta, size, value, momentum)", starter: "—", investor: "✓" },
-      { feature: "Performance attribution", starter: "—", investor: "✓" },
-      { feature: "Conviction accuracy tracking", starter: "—", investor: "✓" },
-    ],
-  },
-  {
-    label: "AI Advisor (Alex)",
-    rows: [
-      { feature: "General portfolio advice", starter: "✓", investor: "✓" },
-      { feature: "Stock-specific buy/sell recommendations", starter: "—", investor: "✓" },
-      { feature: "Conversation memory", starter: "✓", investor: "✓" },
-    ],
-  },
-  {
-    label: "Support",
-    rows: [
-      { feature: "Community support", starter: "✓", investor: "✓" },
-      { feature: "Email support", starter: "—", investor: "✓" },
+      { feature: "Active coverage slots", starter: "—", investor: "75 stocks" },
+      { feature: "Personalized screener", starter: "✓", investor: "✓" },
     ],
   },
 ];
@@ -147,7 +115,7 @@ const TABLE_SECTIONS = [
 const COMPETITOR_ROWS = [
   {
     feature: "Price",
-    onyx: "$19/mo launch (free tier available)",
+    onyx: "$15/mo launch (free tier available)",
     seekingAlpha: "$239/yr (~$20/mo)",
     koyfin: "$179/yr (~$15/mo)",
     bloomberg: "$25,000+/yr",
@@ -391,7 +359,7 @@ export default function PricingPage() {
         <div className="pricingCompareTitleRow">
           <h2 className="pricingCompareTitle">Full feature comparison</h2>
           <p className="pricingCompareSub">
-            Starter vs Investor — everything you need to choose
+            See what&apos;s included at each level
           </p>
         </div>
 
