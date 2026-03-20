@@ -229,6 +229,11 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260315_0042",
         module="app.migrations.versions.v20260319_0043_consolidate_single_account",
     ),
+    Migration(
+        revision="20260320_0044",
+        down_revision="20260319_0043",
+        module="app.migrations.versions.v20260320_0044_etf_constituents",
+    ),
 ]
 
 

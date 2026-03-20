@@ -1242,6 +1242,15 @@ export async function portfolioHealthCheck(accountId?: string, region = "us") {
 export async function portfolioDebugHoldings() {
   return fetchJson<Record<string, unknown>>("/portfolio/debug-holdings");
 }
+export async function portfolioReview(accountId?: string, region = "us") {
+  const params = new URLSearchParams({ region });
+  if (accountId) params.set("account_id", accountId);
+  return fetchJson<import("@/lib/types").PortfolioReviewResponse>(
+    `/portfolio/review?${params}`,
+    undefined,
+    { timeoutMs: 30_000 },
+  );
+}
 
 // ─── Billing API ──────────────────────────────────────────────────────────────
 
