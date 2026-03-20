@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { analystResearch, stockForensic, stockCatalysts } from "@/lib/client";
+import { useCallback, useEffect, useState } from "react";
+import { analystResearch, stockForensic, stockCatalysts, stockComps, stockInsider, stockForwardModel, stockThesisHistory } from "@/lib/client";
 import type { ForensicSignalsResponse, CatalystItem } from "@/lib/types";
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
@@ -507,11 +507,199 @@ export function StockResearchCard({ symbol }: { symbol: string }) {
         </Section>
       )}
 
+      {/* Deep Research — lazy-loaded expandable sections */}
+      <DeepSection title="Comparable companies" symbol={symbol} loader={stockComps} renderFn={renderComps} />
+      <DeepSection title="Insider activity" symbol={symbol} loader={stockInsider} renderFn={renderInsider} />
+      <DeepSection title="Forward model" symbol={symbol} loader={stockForwardModel} renderFn={renderForwardModel} />
+      <DeepSection title="Thesis history" symbol={symbol} loader={stockThesisHistory} renderFn={renderThesisHistory} />
+
       {/* Disclosure */}
       <div style={{ fontSize: "0.72rem", color: "rgba(107,114,128,0.5)", padding: "16px 0", lineHeight: 1.5 }}>
         AI-generated research for informational purposes only. Not financial advice.
         Past results do not guarantee future returns. All investments involve risk.
       </div>
+    </div>
+  );
+}
+
+// ── Deep Research Expandable Section ─────────────────────────────────────────
+
+function DeepSection({
+  title,
+  symbol,
+  loader,
+  renderFn,
+}: {
+  title: string;
+  symbol: string;
+  loader: (sym: string) => Promise<any>;
+  renderFn: (data: any) => React.ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const [data, setData] = useState<any>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(false);
+
+  const toggle = useCallback(async () => {
+    if (!open && data === null) {
+      setLoading(true);
+      setError(false);
+      try {
+        const res = await loader(symbol);
+        setData(res);
+      } catch {
+        setError(true);
+      } finally {
+        setLoading(false);
+      }
+    }
+    setOpen((prev) => !prev);
+  }, [open, data, loader, symbol]);
+
+  return (
+    <div style={{ background: "var(--card)", border: "1px solid var(--border)", borderRadius: 14, marginBottom: 14, overflow: "hidden" }}>
+      <button
+        onClick={toggle}
+        style={{
+          width: "100%",
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          padding: "14px 24px",
+          background: "none",
+          border: "none",
+          color: "var(--text)",
+          cursor: "pointer",
+          fontSize: "0.7rem",
+          fontWeight: 600,
+          letterSpacing: "0.12em",
+          textTransform: "uppercase",
+        }}
+      >
+        <span>{title}</span>
+        <span style={{ fontSize: "0.9rem", color: "var(--muted)", transition: "transform 0.2s", transform: open ? "rotate(180deg)" : "none" }}>▾</span>
+      </button>
+      {open && (
+        <div style={{ padding: "0 24px 18px" }}>
+          {loading && <div style={{ color: "var(--muted)", fontSize: "0.84rem" }}>Loading...</div>}
+          {error && <div style={{ color: "var(--tone-bad)", fontSize: "0.84rem" }}>Data unavailable for this stock.</div>}
+          {!loading && !error && data != null && renderFn(data)}
+          {!loading && !error && data != null && (typeof data === "object") && Object.keys(data).length === 0 && (
+            <div style={{ color: "var(--muted)", fontSize: "0.84rem" }}>No data available.</div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── Deep Research Renderers ──────────────────────────────────────────────────
+
+function renderComps(data: any): React.ReactNode {
+  const comps = data?.comps || data?.comparables || (Array.isArray(data) ? data : []);
+  if (!comps.length) return <div style={{ color: "var(--muted)", fontSize: "0.84rem" }}>No comparable companies found.</div>;
+  return (
+    <div style={{ display: "grid", gap: 8 }}>
+      {comps.slice(0, 8).map((c: any, i: number) => (
+        <div key={i} style={{ display: "flex", justifyContent: "space-between", padding: "8px 0", borderBottom: "1px solid var(--border)", fontSize: "0.84rem" }}>
+          <span style={{ fontWeight: 600, color: "var(--text)" }}>{c.symbol || c.ticker}</span>
+          <div style={{ display: "flex", gap: 16, color: "var(--muted)" }}>
+            {c.pe_fwd != null && <span>P/E {Number(c.pe_fwd).toFixed(1)}x</span>}
+            {c.ev_ebitda != null && <span>EV/EBITDA {Number(c.ev_ebitda).toFixed(1)}x</span>}
+            {c.market_cap != null && <span>{c.market_cap >= 1e9 ? `$${(c.market_cap / 1e9).toFixed(0)}B` : `$${(c.market_cap / 1e6).toFixed(0)}M`}</span>}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function renderInsider(data: any): React.ReactNode {
+  const signals = data?.signals || data;
+  if (!signals || typeof signals !== "object") return <div style={{ color: "var(--muted)", fontSize: "0.84rem" }}>No insider data.</div>;
+  const netBuy = signals.net_buy_90d_usd ?? signals.net_buy_90d;
+  const execBuy = signals.exec_buy_count ?? signals.exec_buys;
+  const clusterBuy = signals.cluster_buy ?? signals.cluster;
+  return (
+    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 12 }}>
+      <div style={{ textAlign: "center", padding: "12px 8px", background: "rgba(255,255,255,0.04)", borderRadius: 10 }}>
+        <div style={{ fontSize: "1.1rem", fontWeight: 700, color: netBuy != null && netBuy > 0 ? "var(--tone-good)" : netBuy != null && netBuy < 0 ? "var(--tone-bad)" : "var(--muted)" }}>
+          {netBuy != null ? `$${(Math.abs(netBuy) / 1000).toFixed(0)}K` : "—"}
+        </div>
+        <div style={{ fontSize: "0.68rem", color: "var(--muted)", marginTop: 4 }}>Net 90d {netBuy != null && netBuy >= 0 ? "Buy" : "Sell"}</div>
+      </div>
+      <div style={{ textAlign: "center", padding: "12px 8px", background: "rgba(255,255,255,0.04)", borderRadius: 10 }}>
+        <div style={{ fontSize: "1.1rem", fontWeight: 700, color: "var(--text)" }}>{execBuy ?? "—"}</div>
+        <div style={{ fontSize: "0.68rem", color: "var(--muted)", marginTop: 4 }}>Exec Buys</div>
+      </div>
+      <div style={{ textAlign: "center", padding: "12px 8px", background: "rgba(255,255,255,0.04)", borderRadius: 10 }}>
+        <div style={{ fontSize: "1.1rem", fontWeight: 700, color: clusterBuy ? "var(--tone-good)" : "var(--muted)" }}>{clusterBuy ? "Yes" : "No"}</div>
+        <div style={{ fontSize: "0.68rem", color: "var(--muted)", marginTop: 4 }}>Cluster Buy</div>
+      </div>
+    </div>
+  );
+}
+
+function renderForwardModel(data: any): React.ReactNode {
+  const model = data?.model || data;
+  if (!model || typeof model !== "object") return <div style={{ color: "var(--muted)", fontSize: "0.84rem" }}>No forward model available.</div>;
+  const scenarios = model.scenario_json || model.scenarios;
+  const iv = model.intrinsic_value_json || model.intrinsic_value;
+  const wacc = model.wacc;
+  return (
+    <div>
+      {wacc != null && (
+        <div style={{ fontSize: "0.84rem", color: "var(--muted)", marginBottom: 12 }}>
+          WACC: <span style={{ fontWeight: 600, color: "var(--text)" }}>{(Number(wacc) * 100).toFixed(1)}%</span>
+        </div>
+      )}
+      {scenarios && typeof scenarios === "object" && (
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 10, marginBottom: 12 }}>
+          {["bear", "base", "bull"].map((s) => {
+            const val = scenarios[s] ?? iv?.[s];
+            if (val == null) return null;
+            const color = s === "bear" ? "var(--tone-bad)" : s === "bull" ? "var(--tone-good)" : "var(--accent)";
+            return (
+              <div key={s} style={{ textAlign: "center", padding: "14px 8px", background: "rgba(255,255,255,0.04)", borderRadius: 10 }}>
+                <div style={{ fontSize: "1.2rem", fontWeight: 700, color }}>${typeof val === "number" ? val.toFixed(0) : val}</div>
+                <div style={{ fontSize: "0.68rem", color: "var(--muted)", marginTop: 4, textTransform: "capitalize" }}>{s}</div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+      {!scenarios && !iv && (
+        <div style={{ color: "var(--muted)", fontSize: "0.84rem" }}>Forward model data is being generated.</div>
+      )}
+    </div>
+  );
+}
+
+function renderThesisHistory(data: any): React.ReactNode {
+  const versions = data?.versions || (Array.isArray(data) ? data : []);
+  if (!versions.length) return <div style={{ color: "var(--muted)", fontSize: "0.84rem" }}>No thesis history.</div>;
+  return (
+    <div style={{ display: "grid", gap: 10 }}>
+      {versions.slice(0, 5).map((v: any, i: number) => {
+        const viewColor = (v.view || "").toLowerCase().includes("buy") ? "var(--tone-good)"
+          : (v.view || "").toLowerCase().includes("sell") ? "var(--tone-bad)" : "var(--accent)";
+        return (
+          <div key={i} style={{ padding: "12px 16px", background: "rgba(255,255,255,0.04)", borderRadius: 10, borderLeft: `3px solid ${viewColor}` }}>
+            <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 4 }}>
+              <span style={{ fontSize: "0.82rem", fontWeight: 600, color: viewColor }}>{v.view || "—"}</span>
+              <span style={{ fontSize: "0.72rem", color: "var(--muted)" }}>
+                {v.created_at ? new Date(v.created_at).toLocaleDateString() : v.run_ts ? new Date(v.run_ts).toLocaleDateString() : ""}
+              </span>
+            </div>
+            {v.conviction != null && (
+              <div style={{ fontSize: "0.78rem", color: "var(--muted)" }}>Conviction: {v.conviction}</div>
+            )}
+            {v.thesis_summary && (
+              <div style={{ fontSize: "0.82rem", color: "var(--text)", marginTop: 4, lineHeight: 1.5 }}>{v.thesis_summary}</div>
+            )}
+          </div>
+        );
+      })}
     </div>
   );
 }
