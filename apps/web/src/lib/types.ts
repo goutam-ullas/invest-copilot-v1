@@ -879,3 +879,44 @@ export type PortfolioXrayResponse = {
     coverage_pct: number;
   } | null;
 };
+
+// ─── Portfolio Review ─────────────────────────────────────────────────────────
+
+export type PortfolioReviewAttentionItem = {
+  severity: "high" | "medium" | "low";
+  type: string;
+  title: string;
+  explanation: string;
+  symbol?: string;
+  data?: Record<string, unknown>;
+};
+
+export type PortfolioReviewAction = {
+  priority: number;
+  action: string;
+  symbol?: string;
+  description: string;
+  tradeoff: string;
+  estimated_tax_impact?: number | string;
+  current_weight_pct?: number;
+  target_weight_pct?: number;
+};
+
+export type PortfolioReviewResponse = {
+  ok: boolean;
+  review?: {
+    generated_at: string;
+    summary: {
+      total_value: number;
+      account_count: number;
+      position_count: number;
+      top_holdings: { symbol: string; weight_pct: number; value: number }[];
+      sector_concentration: { sector: string; weight_pct: number }[];
+    };
+    attention_items: PortfolioReviewAttentionItem[];
+    actions: PortfolioReviewAction[];
+    all_clear_count: number;
+    overall_status: "all_clear" | "attention_needed" | "optimizations_available";
+  };
+  error?: string;
+};
