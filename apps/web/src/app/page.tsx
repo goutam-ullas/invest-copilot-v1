@@ -37,11 +37,11 @@ function LandingHero() {
         Onyx
       </a>
       <h1 style={{ fontSize: "clamp(2rem, 5vw, 3.2rem)", fontWeight: 800, letterSpacing: "-0.03em", lineHeight: 1.15, margin: "0 0 16px", maxWidth: 700 }}>
-        Sharper investment decisions,<br />
-        <span style={{ color: "var(--accent)" }}>powered by AI and grounded in data.</span>
+        Upload your portfolio.<br />
+        <span style={{ color: "var(--accent)" }}>See what needs attention.</span>
       </h1>
       <p style={{ fontSize: "clamp(0.95rem, 2vw, 1.15rem)", color: "var(--muted)", lineHeight: 1.6, maxWidth: 560, margin: "0 0 36px" }}>
-        Start with your portfolio, a company, or a question. Get evidence-backed analysis that helps you build conviction.
+        Onyx looks through your ETFs, flags concentration risk, and shows you what to consider — with clear tradeoffs, not black-box advice.
       </p>
       <div style={{ display: "flex", gap: 16, flexWrap: "wrap", justifyContent: "center", alignItems: "center" }}>
         <a
@@ -57,7 +57,7 @@ function LandingHero() {
             transition: "opacity 0.15s",
           }}
         >
-          Get started free
+          Upload portfolio
         </a>
         <a
           href="/login"
@@ -80,7 +80,7 @@ function LandingHero() {
           View pricing →
         </a>
         <a href="/demo" style={{ fontSize: "0.9rem", color: "var(--muted)", textDecoration: "none" }}>
-          See sample research →
+          See sample analysis →
         </a>
       </div>
     </div>
