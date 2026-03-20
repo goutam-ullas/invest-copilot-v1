@@ -284,8 +284,8 @@ export function LandingPage() {
           </div>
 
           <div style={{ textAlign: "center", marginTop: 4 }}>
-            <a href="/demo" style={{ fontSize: "0.88rem", color: "var(--accent)", textDecoration: "none", fontWeight: 600 }}>
-              See full sample report →
+            <a href="/login" style={{ fontSize: "0.88rem", color: "var(--accent)", textDecoration: "none", fontWeight: 600 }}>
+              Get this for every stock you own →
             </a>
           </div>
         </div>
@@ -412,7 +412,7 @@ export function LandingPage() {
       {/* ── Footer ──────────────────────────────────────────────── */}
       <footer className="landingFooter">
         <div className="landingFooterLinks">
-          <a href="/demo">Full sample report</a>
+          <a href="#sample">Sample report</a>
           <a href="/terms">Terms</a>
           <a href="/privacy">Privacy</a>
         </div>

@@ -103,6 +103,12 @@ def _build_insights(eng, user_id: str) -> list[dict]:
     except Exception as exc:
         log.warning("portfolio pulse insight build failed: %s", exc)
 
+    # Goal progress (right after pulse)
+    try:
+        insights.extend(_goal_progress_insights(user_id))
+    except Exception as exc:
+        log.warning("goal progress insight build failed: %s", exc)
+
     try:
         insights.extend(_earnings_insights(eng, user_id))
     except Exception as exc:
@@ -193,6 +199,65 @@ def _portfolio_pulse_insights(user_id: str) -> list[dict]:
 
     except Exception as exc:
         log.warning("portfolio pulse insights failed: %s", exc)
+        return []
+
+
+def _goal_progress_insights(user_id: str) -> list[dict]:
+    """
+    Generate insights about investment goal progress.
+    Behind goals surface as high urgency; on-track goals get a summary.
+    """
+    try:
+        from .investment_goals import compute_goal_progress
+        progress = compute_goal_progress(user_id)
+        if not progress:
+            return []
+
+        behind = [g for g in progress if not g.get("on_track")]
+        on_track = [g for g in progress if g.get("on_track")]
+
+        insights: list[dict] = []
+
+        if behind:
+            top = behind[0]
+            shortfall = top.get("shortfall_pct", 0)
+            monthly_needed = top.get("monthly_needed", 0)
+            count = len(behind)
+            headline = (
+                f"{top['name']}: behind target by {shortfall:.0f}%"
+                if count == 1
+                else f"{count} goals are behind target"
+            )
+            detail = (
+                f"You'd need ~${monthly_needed:,.0f}/mo to reach your "
+                f"${top['target_amount']:,.0f} target on time."
+            )
+            if count > 1:
+                detail += f" ({count - 1} other goal{'s' if count > 2 else ''} also behind)"
+            insights.append({
+                "type": "goal_behind",
+                "symbol": None,
+                "headline": headline,
+                "detail": detail,
+                "action": "Consider increasing contributions or extending your timeline.",
+                "urgency": "high",
+            })
+        elif on_track:
+            top = on_track[0]
+            pct = top.get("pct_progress", 0)
+            insights.append({
+                "type": "goal_on_track",
+                "symbol": None,
+                "headline": f"{top['name']}: {pct:.0f}% of target — on track",
+                "detail": f"At your current pace, you're projected to reach ${top['target_amount']:,.0f}.",
+                "action": None,
+                "urgency": "normal",
+            })
+
+        return insights
+
+    except Exception as exc:
+        log.warning("goal progress insights failed: %s", exc)
         return []
 
 

@@ -186,9 +186,39 @@ def compute_new_money_allocation(
         if not xray_data or total_value <= 0:
             return _empty_portfolio_recommendation(amount)
 
+        # --- Goal-aware bond carve-out ---
+        bond_carveout = 0.0
+        bond_alloc = None
+        try:
+            from .investment_goals import goal_adjusted_bond_pct
+            goal_bond = goal_adjusted_bond_pct(uid)
+            bond_pct = goal_bond.get("bond_pct", 0)
+            if bond_pct > 0:
+                bond_carveout = round(amount * bond_pct, 2)
+                timeline_y = goal_bond.get("timeline_years", 0)
+                bond_alloc = {
+                    "category": "Fixed Income",
+                    "suggested_vehicle": _VEHICLE_SUGGESTIONS["bonds"],
+                    "amount": bond_carveout,
+                    "pct_of_new_money": round(bond_pct * 100, 1),
+                    "rationale": (
+                        f"Your nearest goal is {timeline_y:.0f} years away. "
+                        f"Allocating {bond_pct * 100:.0f}% to bonds reduces volatility "
+                        f"as you approach your target."
+                    ),
+                    "impact": "Reduces portfolio volatility aligned with goal timeline.",
+                    "tradeoff": "Lower expected returns vs. equities over long horizons.",
+                    "assumption": f"Goal timeline of {timeline_y:.0f} years drives bond allocation.",
+                }
+                _enrich_allocation_with_etf_metadata(bond_alloc)
+        except Exception as e:
+            log.debug("Goal bond carveout skipped: %s", e)
+
+        equity_amount = round(amount - bond_carveout, 2)
+
         # --- Identify improvement opportunities ---
         opportunities = _identify_opportunities(
-            xray_data, overlap_data, total_value, amount,
+            xray_data, overlap_data, total_value, equity_amount,
         )
 
         if not opportunities:
@@ -196,8 +226,8 @@ def compute_new_money_allocation(
             default_alloc = {
                 "category": "Broad Market",
                 "suggested_vehicle": _VEHICLE_SUGGESTIONS["broad_us"],
-                "amount": round(amount, 2),
-                "pct_of_new_money": 100.0,
+                "amount": round(equity_amount, 2),
+                "pct_of_new_money": round((1.0 - (bond_carveout / amount if amount else 0)) * 100, 1),
                 "rationale": (
                     "Your portfolio is well-diversified. Adding to a broad market index "
                     "maintains your current balance."
@@ -207,18 +237,23 @@ def compute_new_money_allocation(
                 "assumption": "Current portfolio allocation is close to your target.",
             }
             _enrich_allocation_with_etf_metadata(default_alloc)
+            allocs = ([bond_alloc] if bond_alloc else []) + [default_alloc]
             return {
                 "ok": True,
-                "allocations": [default_alloc],
+                "allocations": allocs,
                 "summary": _build_summary(xray_data, total_value, amount),
             }
 
         # --- Allocate across top opportunities ---
-        allocations = _allocate_amount(opportunities, amount)
+        allocations = _allocate_amount(opportunities, equity_amount)
 
         # Enrich with ETF metadata
         for alloc in allocations:
             _enrich_allocation_with_etf_metadata(alloc)
+
+        # Prepend bond carve-out if present
+        if bond_alloc:
+            allocations = [bond_alloc] + allocations
 
         return {
             "ok": True,

@@ -244,6 +244,11 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260320_0045",
         module="app.migrations.versions.v20260321_0046_etf_reference",
     ),
+    Migration(
+        revision="20260321_0047",
+        down_revision="20260321_0046",
+        module="app.migrations.versions.v20260321_0047_investment_goals",
+    ),
 ]
 
 
