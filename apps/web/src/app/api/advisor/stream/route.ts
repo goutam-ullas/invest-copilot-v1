@@ -2,23 +2,27 @@ import { getProxyConfig } from "@/app/api/_proxy";
 
 export const runtime = "edge";
 
-export async function GET(req: Request) {
+export async function POST(req: Request) {
   const { baseUrl, apiKey } = getProxyConfig();
-  const incoming = new URL(req.url);
 
-  const target = `${baseUrl}/advisor/stream${incoming.search}`;
+  const target = `${baseUrl}/advisor/stream`;
 
   const headers = new Headers();
   headers.set("X-API-Key", apiKey);
   headers.set("Accept", "text/event-stream");
+  headers.set("Content-Type", "application/json");
 
   // Forward auth header from client
   const auth = req.headers.get("authorization") || req.headers.get("Authorization");
   if (auth) headers.set("Authorization", auth);
 
+  // Forward the JSON body (message + history)
+  const body = await req.text();
+
   const upstream = await fetch(target, {
-    method: "GET",
+    method: "POST",
     headers,
+    body,
     cache: "no-store",
   });
 
