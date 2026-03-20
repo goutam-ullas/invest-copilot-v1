@@ -11,19 +11,19 @@ const PLANS = [
     monthlyPrice: 0,
     annualPrice: 0,
     badge: null as string | null,
-    desc: "Get a feel for AI-powered research. Free forever, no card required.",
+    desc: "Track your portfolio and get AI-powered general advice. Free forever, no card required.",
     cta: "Start for free",
     ctaHref: "/login?mode=signup",
     featured: false,
     features: [
-      { text: "5 deep AI analyses per month", included: true },
-      { text: "Watchlist up to 15 stocks", included: true },
+      { text: "Portfolio tracking (CSV + Plaid)", included: true },
+      { text: "AI advisor — general portfolio advice", included: true },
       { text: "Price & momentum signals", included: true },
       { text: "Basic screener rankings", included: true },
-      { text: "Portfolio sync & alignment score", included: false },
-      { text: "Forensic & insider signals", included: false },
-      { text: "Earnings calendar & previews", included: false },
-      { text: "Rebalance plan & trade actions", included: false },
+      { text: "Portfolio X-Ray risk analysis", included: true },
+      { text: "Deep stock analysis & recommendations", included: false },
+      { text: "Forward models & thesis management", included: false },
+      { text: "Earnings calendar & reviews", included: false },
     ],
   },
   {
@@ -31,44 +31,38 @@ const PLANS = [
     name: "Investor",
     monthlyPrice: 19,
     annualPrice: 15,
-    badge: "Best value" as string | null,
-    desc: "AI synthesis, forensic signals, and a rebalance plan personalized to your portfolio — $19/month. 14-day free trial, no card required.",
-    cta: "Start free trial",
+    badge: "Most popular" as string | null,
+    desc: "Everything you need — deep AI research on up to 75 stocks, forward models, thesis management, and stock-specific advice from Alex.",
+    cta: "Start 14-day free trial",
     ctaHref: "/login?mode=signup&plan=investor",
     featured: true,
     features: [
-      { text: "Unlimited deep AI analyses", included: true },
-      { text: "Active coverage up to 30 stocks", included: true },
-      { text: "Full signal suite — forensic, options flow, insider, news", included: true },
-      { text: "Portfolio sync (Plaid + Schwab + CSV)", included: true },
-      { text: "Alignment score + rebalance plan", included: true },
-      { text: "Earnings calendar, previews & reviews", included: true },
-      { text: "Thesis management & updates", included: true },
-      { text: "Performance attribution", included: false },
-    ],
-  },
-  {
-    id: "pro",
-    name: "Pro",
-    monthlyPrice: 49,
-    annualPrice: 35,
-    badge: null as string | null,
-    desc: "For power users who want every edge — deep models, debate agent, and attribution.",
-    cta: "Start free trial",
-    ctaHref: "/login?mode=signup&plan=pro",
-    featured: false,
-    features: [
-      { text: "Everything in Investor", included: true },
-      { text: "Active coverage up to 75 stocks", included: true },
-      { text: "Debate agent — multi-perspective AI analysis", included: true },
+      { text: "Everything in Starter", included: true },
+      { text: "Deep coverage — up to 75 stocks", included: true },
+      { text: "AI advisor — stock-specific recommendations", included: true },
+      { text: "Full signal suite (forensic, insider, options flow, news)", included: true },
       { text: "Forward DCF models + scenario analysis", included: true },
-      { text: "Company knowledge base", included: true },
-      { text: "Brinson attribution + signal attribution", included: true },
+      { text: "Thesis management & conviction tracking", included: true },
+      { text: "Debate agent — bull vs bear AI analysis", included: true },
+      { text: "Earnings calendar, previews & reviews", included: true },
+      { text: "Rebalance plan & trade actions", included: true },
+      { text: "Performance & signal attribution", included: true },
       { text: "Short book — AI short candidates", included: true },
-      { text: "Priority support", included: true },
+      { text: "Company knowledge base", included: true },
     ],
   },
 ] as const;
+
+const PRO_FEATURES = [
+  "Everything in Investor",
+  "Custom coverage limits",
+  "Multi-seat team access",
+  "Up to 50 client portfolios",
+  "White-label PDF reports",
+  "Shared coverage universe",
+  "Dedicated onboarding",
+  "Priority support",
+];
 
 // ─── Comparison table rows ─────────────────────────────────────────────────────
 
@@ -76,53 +70,59 @@ const TABLE_SECTIONS = [
   {
     label: "Research",
     rows: [
-      { feature: "Deep AI analyses / month", starter: "5", investor: "Unlimited", pro: "Unlimited" },
-      { feature: "Signal suite (price, momentum, RSI)", starter: "✓", investor: "✓", pro: "✓" },
-      { feature: "Forensic signals (Beneish M, Piotroski F)", starter: "—", investor: "✓", pro: "✓" },
-      { feature: "Options flow signal", starter: "—", investor: "✓", pro: "✓" },
-      { feature: "Insider activity signal", starter: "—", investor: "✓", pro: "✓" },
-      { feature: "News sentiment signal", starter: "—", investor: "✓", pro: "✓" },
-      { feature: "Debate agent (bull vs bear AI)", starter: "—", investor: "—", pro: "✓" },
-      { feature: "Forward DCF + scenario models", starter: "—", investor: "—", pro: "✓" },
-      { feature: "Company knowledge base", starter: "—", investor: "—", pro: "✓" },
+      { feature: "Deep AI stock analyses", starter: "—", investor: "Unlimited" },
+      { feature: "Signal suite (price, momentum, RSI)", starter: "✓", investor: "✓" },
+      { feature: "Forensic signals (Beneish M, Piotroski F)", starter: "—", investor: "✓" },
+      { feature: "Options flow signal", starter: "—", investor: "✓" },
+      { feature: "Insider activity signal", starter: "—", investor: "✓" },
+      { feature: "News sentiment signal", starter: "—", investor: "✓" },
+      { feature: "Debate agent (bull vs bear AI)", starter: "—", investor: "✓" },
+      { feature: "Forward DCF + scenario models", starter: "—", investor: "✓" },
+      { feature: "Company knowledge base", starter: "—", investor: "✓" },
     ],
   },
   {
     label: "Coverage & Screening",
     rows: [
-      { feature: "Watchlist size", starter: "15", investor: "Unlimited", pro: "Unlimited" },
-      { feature: "Active coverage (deep monitoring)", starter: "—", investor: "30", pro: "75" },
-      { feature: "Personalized screener rankings", starter: "—", investor: "✓", pro: "✓" },
-      { feature: "Short book (AI short candidates)", starter: "—", investor: "—", pro: "✓" },
+      { feature: "Active coverage (deep monitoring)", starter: "—", investor: "75 stocks" },
+      { feature: "Personalized screener rankings", starter: "—", investor: "✓" },
+      { feature: "Short book (AI short candidates)", starter: "—", investor: "✓" },
     ],
   },
   {
     label: "Earnings",
     rows: [
-      { feature: "Earnings calendar", starter: "—", investor: "✓", pro: "✓" },
-      { feature: "Pre-earnings AI preview", starter: "—", investor: "✓", pro: "✓" },
-      { feature: "Post-earnings thesis review", starter: "—", investor: "✓", pro: "✓" },
+      { feature: "Earnings calendar", starter: "—", investor: "✓" },
+      { feature: "Pre-earnings AI preview", starter: "—", investor: "✓" },
+      { feature: "Post-earnings thesis review", starter: "—", investor: "✓" },
     ],
   },
   {
     label: "Portfolio",
     rows: [
-      { feature: "Portfolio sync (Plaid, Schwab, CSV)", starter: "—", investor: "✓", pro: "✓" },
-      { feature: "Alignment score & forensic flags", starter: "—", investor: "✓", pro: "✓" },
-      { feature: "Rebalance plan & trade actions", starter: "—", investor: "✓", pro: "✓" },
-      { feature: "Risk budget & position sizing", starter: "—", investor: "✓", pro: "✓" },
-      { feature: "Factor exposure (beta, size, value, momentum)", starter: "—", investor: "✓", pro: "✓" },
-      { feature: "Brinson performance attribution", starter: "—", investor: "—", pro: "✓" },
-      { feature: "Signal attribution", starter: "—", investor: "—", pro: "✓" },
-      { feature: "Conviction accuracy tracking", starter: "—", investor: "✓", pro: "✓" },
+      { feature: "Portfolio sync (Plaid, Schwab, CSV)", starter: "✓", investor: "✓" },
+      { feature: "Portfolio X-Ray & risk flags", starter: "✓", investor: "✓" },
+      { feature: "Alignment score & forensic flags", starter: "—", investor: "✓" },
+      { feature: "Rebalance plan & trade actions", starter: "—", investor: "✓" },
+      { feature: "Risk budget & position sizing", starter: "—", investor: "✓" },
+      { feature: "Factor exposure (beta, size, value, momentum)", starter: "—", investor: "✓" },
+      { feature: "Performance attribution", starter: "—", investor: "✓" },
+      { feature: "Conviction accuracy tracking", starter: "—", investor: "✓" },
+    ],
+  },
+  {
+    label: "AI Advisor (Alex)",
+    rows: [
+      { feature: "General portfolio advice", starter: "✓", investor: "✓" },
+      { feature: "Stock-specific buy/sell recommendations", starter: "—", investor: "✓" },
+      { feature: "Conversation memory", starter: "✓", investor: "✓" },
     ],
   },
   {
     label: "Support",
     rows: [
-      { feature: "Community support", starter: "✓", investor: "✓", pro: "✓" },
-      { feature: "Email support", starter: "—", investor: "✓", pro: "✓" },
-      { feature: "Priority support", starter: "—", investor: "—", pro: "✓" },
+      { feature: "Community support", starter: "✓", investor: "✓" },
+      { feature: "Email support", starter: "—", investor: "✓" },
     ],
   },
 ];
@@ -132,7 +132,7 @@ const TABLE_SECTIONS = [
 const COMPETITOR_ROWS = [
   {
     feature: "Price",
-    onyx: "Free – $49/mo (Investor: $19/mo)",
+    onyx: "$19/mo (free tier available)",
     seekingAlpha: "$239/yr (~$20/mo)",
     koyfin: "$179/yr (~$15/mo)",
     bloomberg: "$25,000+/yr",
@@ -160,14 +160,14 @@ const COMPETITOR_ROWS = [
   },
   {
     feature: "Forward DCF + scenario models",
-    onyx: "✓ Pro tier",
+    onyx: "✓",
     seekingAlpha: "✗",
     koyfin: "✗",
     bloomberg: "✓",
   },
   {
     feature: "Debate agent (bull vs bear AI)",
-    onyx: "✓ Pro tier",
+    onyx: "✓",
     seekingAlpha: "✗",
     koyfin: "✗",
     bloomberg: "✗",
@@ -181,7 +181,7 @@ const COMPETITOR_ROWS = [
   },
   {
     feature: "Portfolio rebalance plan",
-    onyx: "✓ Investor+",
+    onyx: "✓",
     seekingAlpha: "✗",
     koyfin: "✗",
     bloomberg: "Limited",
@@ -203,28 +203,24 @@ const FAQS = [
     a: "Yes. The Investor trial runs for 14 days with full access — no credit card required to start. We'll remind you before the trial ends.",
   },
   {
-    q: "What counts as a \"deep AI analysis\"?",
-    a: "A deep analysis is when Onyx runs the full signal pipeline on a stock — scoring 15+ signals, generating a thesis, running forensic checks, and producing a conviction score. Quick lookups and screening don't count against this limit.",
-  },
-  {
     q: "What is \"active coverage\"?",
-    a: "Active coverage stocks get the full treatment on every scheduler run: earnings previews, thesis updates, forward models, and debate agent analysis. Starter users get watchlist-level data (price, momentum) with no deep analysis scheduling.",
+    a: "Active coverage stocks get the full treatment on every scheduler run: earnings previews, thesis updates, forward models, and debate agent analysis. Starter users get portfolio tracking and general advice with no deep analysis scheduling.",
   },
   {
     q: "Can I import my existing portfolio?",
-    a: "Yes — on Investor and Pro plans you can connect via Plaid (10,000+ brokers including IBKR, Fidelity, Vanguard, E*Trade), direct Schwab OAuth, or upload a CSV with your holdings.",
+    a: "Yes — you can connect via Plaid (10,000+ brokers including IBKR, Fidelity, Vanguard, E*Trade), direct Schwab OAuth, or upload a CSV with your holdings. Portfolio tracking is free on all plans.",
   },
   {
     q: "Can I cancel anytime?",
     a: "Absolutely. Cancel from your Settings page at any time. You keep access until the end of your current billing period. No lock-in.",
   },
   {
-    q: "Will this actually help me beat the market?",
-    a: "Onyx is designed to give you the same quality of research a buy-side analyst team uses — systematic, bias-reduced, and grounded in primary sources (SEC filings, earnings, forensic accounting). We track our own conviction accuracy and target a ≥55% hit rate on buy calls outperforming the S&P 500. That said, no system guarantees returns. Onyx improves your decision process — the same way a great research analyst does — but markets are inherently unpredictable. We believe better process leads to better outcomes over time.",
+    q: "Do you offer team or institutional plans?",
+    a: "Yes — our Pro plan is designed for boutique RIAs and fund managers who need multi-seat access, client portfolio management, and white-label reports. Contact us for custom pricing.",
   },
   {
-    q: "Do you offer team or institutional plans?",
-    a: "Yes — Fund Manager is coming Q3 2026 at $299/month for 5 seats, with client portfolio management and white-label PDF reports. It's designed to replace a Bloomberg Terminal seat at 1/30th the cost. Join the waitlist above to get early access and founding pricing.",
+    q: "Will this actually help me beat the market?",
+    a: "Onyx is designed to give you the same quality of research a buy-side analyst team uses — systematic, bias-reduced, and grounded in primary sources (SEC filings, earnings, forensic accounting). We track our own conviction accuracy and target a hit rate above 55% on buy calls outperforming the S&P 500. That said, no system guarantees returns. Onyx improves your decision process — the same way a great research analyst does — but markets are inherently unpredictable.",
   },
 ];
 
@@ -265,7 +261,7 @@ export default function PricingPage() {
         </h1>
         <p className="pricingSubhead">
           AI synthesis, portfolio intelligence, and real-time signals.
-          All paid plans include a 14-day free trial, no credit card required.
+          Start free, upgrade when you need deeper research. 14-day free trial on Investor, no card required.
         </p>
       </div>
 
@@ -285,7 +281,7 @@ export default function PricingPage() {
       </div>
 
       {/* ── Plan cards ────────────────────────────────────────── */}
-      <div className="pricingGrid">
+      <div className="pricingGrid" style={{ maxWidth: 860 }}>
         {PLANS.map((plan) => (
           <div
             key={plan.id}
@@ -351,49 +347,29 @@ export default function PricingPage() {
         ))}
       </div>
 
-      {/* ── Bloomberg value anchor ────────────────────────────── */}
-      <div className="pricingValueAnchor">
-        <span className="pricingValueAnchorItem" style={{ opacity: 0.5 }}>
-          Bloomberg Terminal: <strong>$2,083/mo</strong>
-        </span>
-        <span className="pricingValueAnchorDivider">|</span>
-        <span className="pricingValueAnchorItem">
-          Invest Copilot Pro: <strong>$79/mo</strong>
-        </span>
-        <span className="pricingValueAnchorDivider">|</span>
-        <span className="pricingValueAnchorItem" style={{ color: "var(--accent)" }}>
-          Same research quality, 1/42nd the cost
-        </span>
-      </div>
-
-      {/* ── Fund Manager waitlist card ─────────────────────────── */}
+      {/* ── Pro tier card — Contact Us ─────────────────────────── */}
       <div className="pricingFundManagerCard">
-        <div className="pricingFundManagerBadge">Coming Q3 2026</div>
-        <div className="pricingFundManagerTitle">Fund Manager</div>
+        <div className="pricingFundManagerBadge">For teams</div>
+        <div className="pricingFundManagerTitle">Pro</div>
         <div className="pricingFundManagerPrice">
-          <span className="pricingCurrency">$</span>
-          <span style={{ fontSize: "2.4rem", fontWeight: 800 }}>299</span>
-          <span className="pricingPeriod">/mo</span>
-          <span style={{ fontSize: "0.85rem", color: "var(--muted)", marginLeft: 8 }}>· 5 seats</span>
+          <span style={{ fontSize: "1.6rem", fontWeight: 700 }}>Custom pricing</span>
         </div>
         <p className="pricingFundManagerDesc">
-          Built for boutique RIAs and emerging fund managers. Replace your Bloomberg seat with 5 analyst-grade research seats, client-ready PDF reports, and white-label branding.
+          Built for boutique RIAs and emerging fund managers. Multi-seat access, client portfolio management, and white-label reports — everything your team needs.
         </p>
         <div className="pricingFundManagerFeatures">
-          <div className="pricingFundManagerFeature">5 team seats · shared coverage universe</div>
-          <div className="pricingFundManagerFeature">Up to 50 client portfolios</div>
-          <div className="pricingFundManagerFeature">White-label PDF reports</div>
-          <div className="pricingFundManagerFeature">All Pro features included</div>
+          {PRO_FEATURES.map((f, i) => (
+            <div key={i} className="pricingFundManagerFeature">{f}</div>
+          ))}
         </div>
         <a
-          href="mailto:contact@example.com?subject=Fund%20Manager%20Waitlist"
+          href="mailto:contact@example.com?subject=Pro%20Plan%20Inquiry"
           className="btn btnPrimary pricingFundManagerCta"
         >
-          Join the waitlist →
+          Contact us →
         </a>
         <p className="pricingFundManagerFootnote">
           Design partner offer: 6 months free in exchange for weekly feedback calls.
-          Join 50+ fund managers already on the waitlist.
         </p>
       </div>
 
@@ -402,7 +378,7 @@ export default function PricingPage() {
         <div className="pricingCompareTitleRow">
           <h2 className="pricingCompareTitle">Full feature comparison</h2>
           <p className="pricingCompareSub">
-            Everything you need to make the right choice
+            Starter vs Investor — everything you need to choose
           </p>
         </div>
 
@@ -410,17 +386,16 @@ export default function PricingPage() {
           <table className="pricingTable">
             <thead>
               <tr>
-                <th style={{ width: "40%" }}>Feature</th>
+                <th style={{ width: "50%" }}>Feature</th>
                 <th>Starter</th>
                 <th className="pricingTableAccentCol">Investor</th>
-                <th>Pro</th>
               </tr>
             </thead>
             <tbody>
               {TABLE_SECTIONS.map((section) => (
                 <>
                   <tr key={section.label} className="pricingTableSection">
-                    <td colSpan={4}>{section.label}</td>
+                    <td colSpan={3}>{section.label}</td>
                   </tr>
                   {section.rows.map((row) => (
                     <tr key={row.feature}>
@@ -441,15 +416,6 @@ export default function PricingPage() {
                           <span className="pricingTableDash">–</span>
                         ) : (
                           <span className="pricingTableVal">{row.investor}</span>
-                        )}
-                      </td>
-                      <td>
-                        {row.pro === "✓" ? (
-                          <span className="pricingTableCheck">✓</span>
-                        ) : row.pro === "—" ? (
-                          <span className="pricingTableDash">–</span>
-                        ) : (
-                          <span className="pricingTableVal">{row.pro}</span>
                         )}
                       </td>
                     </tr>
@@ -532,11 +498,11 @@ export default function PricingPage() {
           and track their conviction over time.
         </p>
         <div style={{ display: "flex", gap: 20, justifyContent: "center", flexWrap: "wrap", alignItems: "center" }}>
-          <a href="/login?mode=signup" className="pricingNavCta" style={{ padding: "13px 32px", fontSize: "1rem" }}>
-            Start for free
+          <a href="/login?mode=signup&plan=investor" className="pricingNavCta" style={{ padding: "13px 32px", fontSize: "1rem" }}>
+            Start 14-day free trial
           </a>
-          <a href="/login?mode=signup&plan=investor" style={{ fontSize: "0.95rem", fontWeight: 600, color: "var(--muted)", textDecoration: "none" }}>
-            Try Investor free — 14 days →
+          <a href="/login?mode=signup" style={{ fontSize: "0.95rem", fontWeight: 600, color: "var(--muted)", textDecoration: "none" }}>
+            or start free →
           </a>
         </div>
       </div>

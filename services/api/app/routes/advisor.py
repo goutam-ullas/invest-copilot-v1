@@ -156,7 +156,7 @@ def _build_full_user_context(user_id: str) -> str:
         plan_tier = plan.get("tier", "starter")
         if plan.get("status") in ("cancelled", "past_due"):
             plan_tier = "starter"
-        has_deep_analysis = plan_tier in ("investor", "pro", "fund_manager")
+        has_deep_analysis = plan_tier in ("investor", "pro")
     except Exception:
         pass
 

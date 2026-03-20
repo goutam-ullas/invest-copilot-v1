@@ -23,7 +23,7 @@ log = logging.getLogger(__name__)
 
 router = APIRouter(tags=["billing"])
 
-_VALID_TIERS = {"investor", "pro"}
+_VALID_TIERS = {"investor"}  # Pro is contact-us only, no self-serve
 
 
 # ---------------------------------------------------------------------------

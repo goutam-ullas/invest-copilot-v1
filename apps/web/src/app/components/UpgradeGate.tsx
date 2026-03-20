@@ -6,7 +6,6 @@ const TIER_RANK: Record<string, number> = {
   starter: 0,
   investor: 1,
   pro: 2,
-  fund_manager: 3,
 };
 
 function meetsRequirement(currentTier: string, requiredTier: string): boolean {
@@ -22,25 +21,25 @@ type UpgradeFeature =
 
 const UPGRADE_COPY: Record<
   UpgradeFeature,
-  { title: string; body: string; requiredTier: "investor" | "pro"; cta: string }
+  { title: string; body: string; requiredTier: "investor"; cta: string }
 > = {
   active_coverage: {
-    title: "Active Coverage requires Investor",
-    body: "Active Coverage gives you full deep-dive analysis: forward model, comps, forensic signals, thesis management, and conviction scoring on up to 25 positions.",
+    title: "Deep coverage requires Investor",
+    body: "Deep coverage gives you full analysis on up to 75 stocks: forward models, forensic signals, thesis management, conviction scoring, and stock-specific advice from Alex.",
     requiredTier: "investor",
     cta: "Start 14-day free trial",
   },
   forward_model: {
-    title: "Forward Model requires Pro",
+    title: "Forward Model requires Investor",
     body: "The Forward Model builds a scenario-based DCF with bear/base/bull cases, intrinsic value ranges, and WACC sensitivity — the same model sell-side analysts build manually.",
-    requiredTier: "pro",
-    cta: "Upgrade to Pro — $79/mo",
+    requiredTier: "investor",
+    cta: "Start 14-day free trial",
   },
   debate_agent: {
-    title: "Debate Agent requires Pro",
+    title: "Debate Agent requires Investor",
     body: "The Debate Agent runs a structured bull vs. bear analysis, challenges your thesis, and surfaces the key risks and opportunities you might have missed.",
-    requiredTier: "pro",
-    cta: "Upgrade to Pro — $79/mo",
+    requiredTier: "investor",
+    cta: "Start 14-day free trial",
   },
   chat_limit: {
     title: "Unlock unlimited advisor messages",
@@ -81,8 +80,6 @@ export default function UpgradeGate({
 
   if (!gated) return <>{children}</>;
 
-  const isInvestorGate = copy.requiredTier === "investor";
-
   return (
     <>
       {/* Blurred preview — clicking opens modal */}
@@ -107,7 +104,7 @@ export default function UpgradeGate({
           }}
         >
           <span style={{ fontSize: "1.1rem", fontWeight: 700, color: "#fff" }}>
-            {isInvestorGate ? "Investor" : "Pro"} feature
+            Investor feature
           </span>
           <button
             className="btn btnPrimary"
@@ -155,13 +152,11 @@ export default function UpgradeGate({
                 fontSize: "0.75rem",
                 fontWeight: 700,
                 marginBottom: 16,
-                background: isInvestorGate
-                  ? "rgba(106,198,142,0.15)"
-                  : "rgba(10,132,255,0.15)",
-                color: isInvestorGate ? "#6ac68e" : "#4a9eff",
+                background: "rgba(106,198,142,0.15)",
+                color: "#6ac68e",
               }}
             >
-              {isInvestorGate ? "Investor" : "Pro"}
+              Investor
             </div>
 
             <h2 style={{ fontSize: "1.15rem", fontWeight: 700, margin: "0 0 10px", lineHeight: 1.3 }}>
@@ -172,41 +167,26 @@ export default function UpgradeGate({
             </p>
 
             <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-              {isInvestorGate ? (
-                <>
-                  <button
-                    className="btn btnPrimary"
-                    style={{ fontSize: "0.9rem", padding: "10px 0" }}
-                    onClick={() => {
-                      setModalOpen(false);
-                      onTrial?.("investor");
-                    }}
-                  >
-                    Start 14-day free trial — no credit card
-                  </button>
-                  <button
-                    className="btn"
-                    style={{ fontSize: "0.85rem" }}
-                    onClick={() => {
-                      setModalOpen(false);
-                      onUpgrade?.("investor");
-                    }}
-                  >
-                    Upgrade to Investor — $15/mo
-                  </button>
-                </>
-              ) : (
-                <button
-                  className="btn btnPrimary"
-                  style={{ fontSize: "0.9rem", padding: "10px 0" }}
-                  onClick={() => {
-                    setModalOpen(false);
-                    onUpgrade?.("pro");
-                  }}
-                >
-                  Upgrade to Pro — $79/mo
-                </button>
-              )}
+              <button
+                className="btn btnPrimary"
+                style={{ fontSize: "0.9rem", padding: "10px 0" }}
+                onClick={() => {
+                  setModalOpen(false);
+                  onTrial?.("investor");
+                }}
+              >
+                Start 14-day free trial — no credit card
+              </button>
+              <button
+                className="btn"
+                style={{ fontSize: "0.85rem" }}
+                onClick={() => {
+                  setModalOpen(false);
+                  onUpgrade?.("investor");
+                }}
+              >
+                Upgrade to Investor — $15/mo
+              </button>
               <button
                 className="btn"
                 style={{ fontSize: "0.82rem", color: "var(--muted)" }}
