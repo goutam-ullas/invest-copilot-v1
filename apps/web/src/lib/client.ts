@@ -1251,6 +1251,15 @@ export async function portfolioReview(accountId?: string, region = "us") {
     { timeoutMs: 30_000 },
   );
 }
+export async function newMoneyAllocation(amount: number, accountId?: string, region = "us") {
+  const params = new URLSearchParams({ amount: String(amount), region });
+  if (accountId) params.set("account_id", accountId);
+  return fetchJson<import("@/lib/types").NewMoneyResponse>(
+    `/portfolio/new-money?${params}`,
+    undefined,
+    { timeoutMs: 30_000 },
+  );
+}
 
 // ─── Billing API ──────────────────────────────────────────────────────────────
 

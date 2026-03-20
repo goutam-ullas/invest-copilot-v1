@@ -25,7 +25,7 @@ const UPGRADE_COPY: Record<
 > = {
   active_coverage: {
     title: "Deep coverage requires Investor",
-    body: "Deep coverage gives you full analysis on up to 75 stocks: forward models, forensic signals, thesis management, conviction scoring, and stock-specific advice from Alex.",
+    body: "Deep coverage gives you full analysis on up to 75 stocks: forward models, forensic signals, thesis management, conviction scoring, and stock-specific analysis from Alex.",
     requiredTier: "investor",
     cta: "Start 14-day free trial",
   },

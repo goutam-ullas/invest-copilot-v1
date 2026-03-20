@@ -13,7 +13,7 @@ const PLANS = [
     badge: null as string | null,
     desc: "Upload your portfolio and see your true exposure. Free forever, no card required.",
     cta: "Start for free",
-    ctaHref: "/login?mode=signup",
+    ctaHref: "/login",
     featured: false,
     isPro: false,
     features: [
@@ -37,7 +37,7 @@ const PLANS = [
     badge: "Launch offer" as string | null,
     desc: "Everything you need to understand your portfolio deeply and decide what to do about it.",
     cta: "Start 14-day free trial",
-    ctaHref: "/login?mode=signup&plan=investor",
+    ctaHref: "/login?plan=investor",
     featured: true,
     isPro: false,
     features: [
@@ -232,7 +232,7 @@ export default function PricingPage() {
         <div className="pricingNavLinks">
           <a href="/demo" className="pricingNavLink">Live demo</a>
           <a href="/login" className="pricingNavLink">Sign in</a>
-          <a href="/login?mode=signup" className="pricingNavCta">Get started</a>
+          <a href="/login" className="pricingNavCta">Get started</a>
         </div>
       </nav>
 
@@ -478,10 +478,10 @@ export default function PricingPage() {
           Start free. Upgrade when you want deep research on every stock you own.
         </p>
         <div style={{ display: "flex", gap: 20, justifyContent: "center", flexWrap: "wrap", alignItems: "center" }}>
-          <a href="/login?mode=signup&plan=investor" className="pricingNavCta" style={{ padding: "13px 32px", fontSize: "1rem" }}>
+          <a href="/login?plan=investor" className="pricingNavCta" style={{ padding: "13px 32px", fontSize: "1rem" }}>
             Start 14-day free trial
           </a>
-          <a href="/login?mode=signup" style={{ fontSize: "0.95rem", fontWeight: 600, color: "var(--muted)", textDecoration: "none" }}>
+          <a href="/login" style={{ fontSize: "0.95rem", fontWeight: 600, color: "var(--muted)", textDecoration: "none" }}>
             or start free →
           </a>
         </div>
