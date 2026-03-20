@@ -153,7 +153,7 @@ export function LandingPage() {
           <span style={{ color: "var(--accent)" }}>See what needs attention.</span>
         </h1>
         <p className="landingSub">
-          Onyx looks through your ETFs, flags concentration risk, and shows you what to consider — with clear tradeoffs, not black-box advice.
+          Onyx analyzes your holdings, shows you what needs attention, and tells you what to do about it — with clear tradeoffs, not black-box advice.
         </p>
         <div className="landingCtas">
           <a href="/login" className="landingCtaPrimary">Upload portfolio</a>
