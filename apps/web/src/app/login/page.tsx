@@ -169,14 +169,14 @@ export default function LoginPage() {
         <div className="authHeroContent">
           <div className="authLogo">Onyx</div>
           <p className="authTagline">
-            Institutional-grade equity research.<br />
-            <span className="authTaglineAccent">Built for your portfolio.</span>
+            Sharper investment decisions,<br />
+            <span className="authTaglineAccent">powered by AI and grounded in data.</span>
           </p>
           <ul className="authValueProps">
             <li>
               <span className="authVpIcon">⚡</span>
               <span>
-                <strong>AI analysts covering 2,000+ stocks</strong> — earnings previews, thesis tracking,
+                <strong>Deep research on 2,000+ stocks</strong> — earnings previews, thesis tracking,
                 forensic signals, and conviction scores updated daily.
               </span>
             </li>
