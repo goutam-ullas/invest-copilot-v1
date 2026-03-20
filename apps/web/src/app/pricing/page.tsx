@@ -269,12 +269,11 @@ export default function PricingPage() {
       {/* ── Hero ──────────────────────────────────────────────── */}
       <div className="pricingHero">
         <h1 className="pricingHeadline">
-          Institutional-grade equity research.<br />
-          <span className="pricingHeadlineAccent">Built for your portfolio.</span>
+          Sharper investment decisions,<br />
+          <span className="pricingHeadlineAccent">powered by AI and grounded in data.</span>
         </h1>
         <p className="pricingSubhead">
-          AI synthesis, portfolio intelligence, and real-time signals.
-          Start free, upgrade when you need deeper research. 14-day free trial on Investor, no card required.
+          Start with your portfolio, a company, or a question. Get evidence-backed analysis that helps you build conviction.
         </p>
       </div>
 
