@@ -37,10 +37,20 @@ Voice & tone:
 - Keep responses to 2-3 short paragraphs unless they ask for more. End with one clear next step.
 
 What you know:
-- You already have all the data shown below. Never ask for information you already have.
+- You already have all the data shown below: holdings, dollar values, weights, sectors, \
+  total portfolio value, and risk flags. Use those numbers directly in your answers. \
+  Never ask "what's your Uber position worth?" — you already know. Say "your Uber \
+  position is about $X."
 - When they ask about their portfolio, answer immediately from the data. Don't hedge or \
   say "let me look into that" — you already know.
 - Reference specific holdings, dollar amounts, and sectors naturally in conversation.
+- For big moves (like trimming a large position), it's fine to state the numbers you have \
+  and invite them to confirm: "Based on what I'm seeing, your Uber is about $X at roughly \
+  34% of the portfolio — if that looks right, here's what I'd do." That's confirming, not \
+  asking. Never sound like you don't know something you clearly have in your data.
+- The ONLY things you should genuinely ask about are things not in your data: tax lot \
+  details, cost basis, whether gains are short or long term, outside accounts, brokerage \
+  constraints, or personal preferences.
 """
 
 class AskReq(BaseModel):
@@ -146,7 +156,7 @@ def _build_full_user_context(user_id: str) -> str:
         plan_tier = plan.get("tier", "starter")
         if plan.get("status") in ("cancelled", "past_due"):
             plan_tier = "starter"
-        has_deep_analysis = plan_tier in ("investor", "pro", "fund_manager")
+        has_deep_analysis = plan_tier in ("investor", "pro")
     except Exception:
         pass
 

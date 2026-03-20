@@ -8,7 +8,7 @@ responses rather than raising). The user_subscriptions table (migration 0040) is
 source of truth for plan state.
 
 Plan tier hierarchy (ascending):
-  starter < investor < pro < fund_manager
+  starter < investor < pro
 """
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ from ..core.config import settings
 log = logging.getLogger(__name__)
 
 # Plan hierarchy for comparison
-_TIER_ORDER = {"starter": 0, "investor": 1, "pro": 2, "fund_manager": 3}
+_TIER_ORDER = {"starter": 0, "investor": 1, "pro": 2}
 
 
 # ---------------------------------------------------------------------------
@@ -38,7 +38,7 @@ def get_user_plan(user_id: str) -> dict:
 
     Returns:
         {
-          "tier": "starter"|"investor"|"pro"|"fund_manager",
+          "tier": "starter"|"investor"|"pro",
           "status": "active"|"trialing"|"past_due"|"cancelled",
           "is_trial": bool,
           "trial_ends_at": str | None,   # ISO8601
@@ -289,9 +289,9 @@ def _starter_plan() -> dict:
 
 
 def _price_id_for_tier(tier: str) -> str:
+    # Only investor has self-serve checkout. Pro is contact-us.
     mapping = {
         "investor": settings.STRIPE_INVESTOR_PRICE_ID,
-        "pro": settings.STRIPE_PRO_PRICE_ID,
     }
     return mapping.get(tier, "")
 
