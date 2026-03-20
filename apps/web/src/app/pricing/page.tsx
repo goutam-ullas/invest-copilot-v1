@@ -445,7 +445,7 @@ export default function PricingPage() {
         <div className="pricingCompareTitleRow">
           <h2 className="pricingCompareTitle">How we compare</h2>
           <p className="pricingCompareSub">
-            Institutional-depth research at a fraction of the cost
+            Deep research at a fraction of the cost
           </p>
         </div>
 
@@ -507,8 +507,7 @@ export default function PricingPage() {
       <div className="pricingFooterCta">
         <h2 className="pricingFooterCtaTitle">Ready to get started?</h2>
         <p className="pricingFooterCtaSub">
-          Join investors who use Onyx to research smarter, stay aligned,
-          and track their conviction over time.
+          Start free. Upgrade when you want deep research on every stock you own.
         </p>
         <div style={{ display: "flex", gap: 20, justifyContent: "center", flexWrap: "wrap", alignItems: "center" }}>
           <a href="/login?mode=signup&plan=investor" className="pricingNavCta" style={{ padding: "13px 32px", fontSize: "1rem" }}>

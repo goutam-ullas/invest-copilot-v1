@@ -17,7 +17,7 @@ export function useAuth() {
   return useContext(AuthContext);
 }
 
-export function AuthProvider({ children }: { children: ReactNode }) {
+export function AuthProvider({ children, skipRedirect = false }: { children: ReactNode; skipRedirect?: boolean }) {
   const router = useRouter();
   const [ready, setReady] = useState(false);
   const [email, setEmail] = useState<string | null>(null);
@@ -27,12 +27,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     let mounted = true;
     let bootstrapDone = false;
 
+    const maybeRedirect = () => {
+      if (!skipRedirect) router.replace("/login");
+    };
+
     const timeoutId = window.setTimeout(() => {
       if (!mounted || bootstrapDone) return;
       bootstrapDone = true;
       setEmail(null);
       setReady(true);
-      router.replace("/login");
+      maybeRedirect();
     }, 7000);
 
     supabase.auth
@@ -45,7 +49,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (!session) {
           setEmail(null);
           setReady(true);
-          router.replace("/login");
+          maybeRedirect();
           return;
         }
         setEmail(session.user?.email ?? null);
@@ -57,7 +61,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         window.clearTimeout(timeoutId);
         setEmail(null);
         setReady(true);
-        router.replace("/login");
+        maybeRedirect();
       });
 
     const { data: sub } = supabase.auth.onAuthStateChange((_event, session) => {
@@ -67,7 +71,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setReady(true);
       if (!session) {
         setEmail(null);
-        router.replace("/login");
+        maybeRedirect();
         return;
       }
       setEmail(session.user?.email ?? null);
