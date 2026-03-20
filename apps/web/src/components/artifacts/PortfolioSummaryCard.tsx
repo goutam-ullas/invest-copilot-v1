@@ -484,6 +484,57 @@ export function PortfolioSummaryCard() {
               )}
             </div>
 
+            {/* Geography Breakdown */}
+            {(x as any).geography_weights?.length > 0 && (
+              <div style={sectionStyle}>
+                <div style={labelStyle}>Geography</div>
+                <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                  {((x as any).geography_weights as { country: string; weight_pct: number }[]).filter(g => g.weight_pct > 0.5).map((g) => (
+                    <div key={g.country} style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                      <div style={{ width: 110, fontSize: "0.78rem", color: "var(--muted)", flexShrink: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                        {g.country === "Unknown" ? "Unclassified" : g.country}
+                      </div>
+                      <div style={{ flex: 1, height: 8, background: "rgba(255,255,255,0.06)", borderRadius: 4, overflow: "hidden" }}>
+                        <div style={{
+                          width: `${Math.min(g.weight_pct, 100)}%`,
+                          height: "100%", borderRadius: 4,
+                          background: g.weight_pct > 95 ? "var(--tone-warn)" : "var(--accent)",
+                          transition: "width 0.4s ease",
+                        }} />
+                      </div>
+                      <div style={{ width: 42, textAlign: "right", fontSize: "0.78rem", fontWeight: 600, color: g.weight_pct > 95 ? "var(--tone-warn)" : "var(--text)" }}>
+                        {g.weight_pct.toFixed(0)}%
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Theme Exposure */}
+            {(x as any).theme_weights?.length > 0 && (
+              <div style={sectionStyle}>
+                <div style={labelStyle}>Theme Exposure</div>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                  {((x as any).theme_weights as { theme: string; weight_pct: number; top_holdings: string[] }[]).map((t) => (
+                    <div key={t.theme} style={{
+                      padding: "6px 12px",
+                      borderRadius: 8,
+                      background: "rgba(255,255,255,0.04)",
+                      border: "1px solid rgba(255,255,255,0.08)",
+                      fontSize: "0.78rem",
+                    }}>
+                      <span style={{ color: "var(--text)", fontWeight: 600 }}>{t.theme}</span>
+                      <span style={{ color: "var(--muted)", marginLeft: 6 }}>{t.weight_pct.toFixed(0)}%</span>
+                      <div style={{ fontSize: "0.7rem", color: "var(--muted)", marginTop: 2 }}>
+                        {t.top_holdings.slice(0, 3).join(", ")}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
             {/* Concentration + Market Cap + Valuation grid */}
             <div style={sectionStyle}>
               <div style={labelStyle}>Portfolio Profile</div>

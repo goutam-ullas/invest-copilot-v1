@@ -94,8 +94,14 @@ def fetch_todays_insights(user_id: str) -> list[dict]:
 # ---------------------------------------------------------------------------
 
 def _build_insights(eng, user_id: str) -> list[dict]:
-    """Build up to 3 insights from live data."""
+    """Build up to 5 insights from live data. Portfolio pulse comes first."""
     insights: list[dict] = []
+
+    # Portfolio-level pulse (highest priority — appears first)
+    try:
+        insights.extend(_portfolio_pulse_insights(user_id))
+    except Exception as exc:
+        log.warning("portfolio pulse insight build failed: %s", exc)
 
     try:
         insights.extend(_earnings_insights(eng, user_id))
@@ -127,7 +133,67 @@ def _build_insights(eng, user_id: str) -> list[dict]:
         seen.add(key)
         deduped.append(ins)
 
-    return deduped[:3]
+    return deduped[:5]
+
+
+def _portfolio_pulse_insights(user_id: str) -> list[dict]:
+    """
+    Generate portfolio-level pulse insights.
+    Most days: 'Nothing needs attention.' High-urgency items surface when present.
+    """
+    try:
+        from .portfolio_review import generate_portfolio_review
+        result = generate_portfolio_review(user_id)
+        if not result.get("ok") or not result.get("review"):
+            return []
+
+        review = result["review"]
+        attention_items = review.get("attention_items", [])
+        act_now_items = [i for i in attention_items if i.get("urgency") == "act_now"]
+
+        if act_now_items:
+            # Urgent items exist
+            top_item = act_now_items[0]
+            count = len(act_now_items)
+            headline = (
+                f"Your portfolio has {count} item{'s' if count > 1 else ''} needing attention"
+            )
+            detail = top_item.get("title", "Review your portfolio for details.")
+            if count > 1:
+                detail += f" (and {count - 1} more)"
+            return [{
+                "type": "portfolio_pulse",
+                "symbol": None,
+                "headline": headline,
+                "detail": detail,
+                "action": "Open your portfolio review to see what needs attention.",
+                "urgency": "high",
+            }]
+        elif attention_items:
+            # Items exist but none are urgent
+            count = len(attention_items)
+            return [{
+                "type": "portfolio_pulse",
+                "symbol": None,
+                "headline": f"Portfolio has {count} item{'s' if count > 1 else ''} to monitor — no action needed now",
+                "detail": "Everything is within normal range. We'll alert you if anything changes.",
+                "action": "No action required. Check your review anytime for details.",
+                "urgency": "normal",
+            }]
+        else:
+            # All clear
+            return [{
+                "type": "portfolio_all_clear",
+                "symbol": None,
+                "headline": "Your portfolio looks stable. Nothing needs attention today.",
+                "detail": "No concentration issues, no forensic flags, no significant drift.",
+                "action": None,
+                "urgency": "normal",
+            }]
+
+    except Exception as exc:
+        log.warning("portfolio pulse insights failed: %s", exc)
+        return []
 
 
 def _earnings_insights(eng, user_id: str) -> list[dict]:
