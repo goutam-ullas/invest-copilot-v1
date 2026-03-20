@@ -7,8 +7,9 @@ import {
   portfolioMetrics,
   portfolioEnrichedHoldings,
   ideasToday,
+  fetchGoals,
 } from "@/lib/client";
-import type { EnrichedHolding, AnalystIdea } from "@/lib/types";
+import type { EnrichedHolding, AnalystIdea, InvestmentGoal } from "@/lib/types";
 
 type Insight = {
   id: number;
@@ -37,6 +38,7 @@ export function VizPanel({ onClose }: VizPanelProps) {
   const [metrics, setMetrics] = useState<Metrics | null>(null);
   const [trades, setTrades] = useState<EnrichedHolding[]>([]);
   const [ideas, setIdeas] = useState<AnalystIdea[]>([]);
+  const [goals, setGoals] = useState<InvestmentGoal[]>([]);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -46,6 +48,7 @@ export function VizPanel({ onClose }: VizPanelProps) {
         portfolioMetrics(),
         portfolioEnrichedHoldings(),
         ideasToday(5),
+        fetchGoals(),
       ]);
 
       // Insights
@@ -67,6 +70,10 @@ export function VizPanel({ onClose }: VizPanelProps) {
       // Ideas
       if (results[3].status === "fulfilled" && results[3].value?.ideas) {
         setIdeas(results[3].value.ideas.slice(0, 4));
+      }
+      // Goals
+      if (results[4].status === "fulfilled" && results[4].value?.goals) {
+        setGoals(results[4].value.goals);
       }
     } catch {
       // silent — each section handles empty state
@@ -220,6 +227,43 @@ export function VizPanel({ onClose }: VizPanelProps) {
               </div>
             </div>
           )}
+        </div>
+      )}
+
+      {/* Goals */}
+      {!loading && goals.length > 0 && (
+        <div
+          className="vizSection vizSectionClickable"
+          onClick={() => setArtifact({ type: "goal" })}
+        >
+          <div className="vizSectionHeader">
+            <span className="vizSectionTitle">Goals</span>
+            <span className="vizViewLink">View →</span>
+          </div>
+          {goals.map((g) => {
+            const pct = g.pct_progress ?? 0;
+            const onTrack = g.on_track ?? false;
+            return (
+              <div key={g.id} className="vizRow" style={{ flexDirection: "column", alignItems: "stretch", gap: 4 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <span className="vizRowText" style={{ fontWeight: 500 }}>{g.name}</span>
+                  <span
+                    className="vizBadge"
+                    style={{
+                      background: onTrack ? "rgba(74,222,128,0.12)" : "rgba(251,191,36,0.12)",
+                      color: onTrack ? "var(--tone-good)" : "var(--tone-warn)",
+                    }}
+                  >
+                    {onTrack ? "On track" : "Behind"}
+                  </span>
+                </div>
+                <div style={{ width: "100%", height: 4, borderRadius: 2, background: "rgba(255,255,255,0.08)", overflow: "hidden" }}>
+                  <div style={{ width: `${Math.min(pct, 100)}%`, height: "100%", borderRadius: 2, background: onTrack ? "var(--tone-good)" : "var(--tone-warn)" }} />
+                </div>
+                <span style={{ fontSize: "0.7rem", color: "var(--muted)" }}>{pct.toFixed(0)}% of {fmtCurrency(g.target_amount)}</span>
+              </div>
+            );
+          })}
         </div>
       )}
 
