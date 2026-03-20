@@ -5169,6 +5169,8 @@ select.input,
   padding: 28px;
   position: relative;
   transition: border-color 0.2s, transform 0.2s;
+  display: flex;
+  flex-direction: column;
 }
 
 .pricingCardFeatured {
@@ -5245,6 +5247,7 @@ select.input,
   color: var(--muted);
   line-height: 1.5;
   margin: 0 0 20px 0;
+  flex: 1;
 }
 
 .pricingCta {
