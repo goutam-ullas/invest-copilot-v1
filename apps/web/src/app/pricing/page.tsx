@@ -320,8 +320,9 @@ export default function PricingPage() {
                 </>
               ) : (
                 <>
+                  <span className="pricingCurrency">$</span>
                   <span className="pricingAmount">0</span>
-                  <span className="pricingPeriod" style={{ fontSize: "1.4rem", fontWeight: 700 }}>Free</span>
+                  <span className="pricingPeriod">/mo</span>
                 </>
               )}
             </div>
