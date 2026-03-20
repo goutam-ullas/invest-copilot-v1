@@ -194,6 +194,9 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       } else if (lower.includes("brief") || lower.includes("daily update") || lower.includes("what should i")) {
         setArtifact({ type: "daily_brief" });
         artifactSet = true;
+      } else if (lower.includes("goal") || lower.includes("retirement") || lower.includes("saving") || lower.includes("target amount") || lower.includes("financial plan")) {
+        setArtifact({ type: "goal" });
+        artifactSet = true;
       } else if (lower.includes("connect") && (lower.includes("broker") || lower.includes("brokerage") || lower.includes("plaid") || lower.includes("schwab"))) {
         setArtifact({ type: "broker_connect" });
         artifactSet = true;

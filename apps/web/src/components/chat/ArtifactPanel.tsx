@@ -7,6 +7,7 @@ import { DailyBriefCard } from "@/components/artifacts/DailyBriefCard";
 import { BrokerConnectCard } from "@/components/artifacts/BrokerConnectCard";
 import PortfolioReviewCard from "@/components/artifacts/PortfolioReviewCard";
 import ContributionCard from "@/components/artifacts/ContributionCard";
+import GoalCard from "@/components/artifacts/GoalCard";
 
 function artifactTitle(type: string, symbol?: string): string {
   switch (type) {
@@ -16,6 +17,7 @@ function artifactTitle(type: string, symbol?: string): string {
     case "contribution": return "New Money Allocation";
     case "daily_brief": return "Daily Brief";
     case "broker_connect": return "Connect Brokerage";
+    case "goal": return "Investment Goals";
     default: return "Analysis";
   }
 }
@@ -62,6 +64,7 @@ export function ArtifactPanel({ onCollapse }: ArtifactPanelProps) {
       )}
       {artifact.type === "daily_brief" && <DailyBriefCard key={artifact.refreshKey} />}
       {artifact.type === "broker_connect" && <BrokerConnectCard key={artifact.refreshKey} />}
+      {artifact.type === "goal" && <GoalCard key={artifact.refreshKey} />}
     </div>
   );
 }
