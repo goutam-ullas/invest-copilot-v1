@@ -163,59 +163,11 @@ export default function LoginPage() {
     : "Welcome back";
 
   return (
-    <div className="authPage">
-      {/* ── Left: Marketing hero ───────────────────────────────── */}
-      <div className="authHero">
-        <div className="authHeroContent">
-          <div className="authLogo">Onyx</div>
-          <p className="authTagline">
-            Sharper investment decisions,<br />
-            <span className="authTaglineAccent">powered by AI and grounded in data.</span>
-          </p>
-          <ul className="authValueProps">
-            <li>
-              <span className="authVpIcon">⚡</span>
-              <span>
-                <strong>Deep research on 2,000+ stocks</strong> — earnings previews, thesis tracking,
-                forensic signals, and conviction scores updated daily.
-              </span>
-            </li>
-            <li>
-              <span className="authVpIcon">📊</span>
-              <span>
-                <strong>Portfolio intelligence</strong> — alignment scores, factor exposure,
-                rebalance plans, and attribution — all in one place.
-              </span>
-            </li>
-            <li>
-              <span className="authVpIcon">🎯</span>
-              <span>
-                <strong>Outcome-first design</strong> — see your P&amp;L, conviction accuracy,
-                and alpha vs the market at a glance.
-              </span>
-            </li>
-          </ul>
-
-          <div style={{ marginTop: 36, display: "flex", gap: 20, alignItems: "center" }}>
-            <a
-              href="/demo"
-              style={{ fontSize: 13, color: "var(--accent)", textDecoration: "none", fontWeight: 600, borderBottom: "1px solid rgba(91,143,185,0.3)", paddingBottom: 1 }}
-            >
-              Live demo →
-            </a>
-            <a
-              href="/pricing"
-              style={{ fontSize: 13, color: "var(--muted)", textDecoration: "none", borderBottom: "1px solid rgba(166,176,192,0.3)", paddingBottom: 1 }}
-            >
-              View pricing →
-            </a>
-          </div>
-        </div>
-      </div>
-
-      {/* ── Right: Auth form ───────────────────────────────────── */}
+    <div className="authPageCentered">
       <div className="authFormPanel">
         <div className="authFormInner">
+          <a href="/" className="authBackHome">← Back to home</a>
+          <div className="authLogo" style={{ textAlign: "center", marginBottom: 24 }}>Onyx</div>
           <h2 className="authFormTitle">{title}</h2>
 
           {mode !== "reset" && (
