@@ -5,11 +5,13 @@ import { StockResearchCard } from "@/components/artifacts/StockResearchCard";
 import { PortfolioSummaryCard } from "@/components/artifacts/PortfolioSummaryCard";
 import { DailyBriefCard } from "@/components/artifacts/DailyBriefCard";
 import { BrokerConnectCard } from "@/components/artifacts/BrokerConnectCard";
+import PortfolioReviewCard from "@/components/artifacts/PortfolioReviewCard";
 
 function artifactTitle(type: string, symbol?: string): string {
   switch (type) {
     case "stock_research": return symbol ? `${symbol} Research` : "Stock Research";
     case "portfolio_summary": return "Portfolio Summary";
+    case "portfolio_review": return "Portfolio Review";
     case "daily_brief": return "Daily Brief";
     case "broker_connect": return "Connect Brokerage";
     default: return "Analysis";
@@ -21,7 +23,7 @@ interface ArtifactPanelProps {
 }
 
 export function ArtifactPanel({ onCollapse }: ArtifactPanelProps) {
-  const { artifact } = useChat();
+  const { artifact, sendMessage } = useChat();
 
   if (!artifact) return null;
 
@@ -44,6 +46,12 @@ export function ArtifactPanel({ onCollapse }: ArtifactPanelProps) {
         <StockResearchCard key={artifact.refreshKey} symbol={artifact.symbol} />
       )}
       {artifact.type === "portfolio_summary" && <PortfolioSummaryCard key={artifact.refreshKey} />}
+      {artifact.type === "portfolio_review" && (
+        <PortfolioReviewCard
+          key={artifact.refreshKey}
+          onAskQuestion={(q) => sendMessage(q)}
+        />
+      )}
       {artifact.type === "daily_brief" && <DailyBriefCard key={artifact.refreshKey} />}
       {artifact.type === "broker_connect" && <BrokerConnectCard key={artifact.refreshKey} />}
     </div>
