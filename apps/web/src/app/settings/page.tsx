@@ -89,7 +89,6 @@ export default function SettingsPage() {
     if (tier === "starter") return "Starter (Free)";
     if (tier === "investor") return "Investor";
     if (tier === "pro") return "Pro";
-    if (tier === "fund_manager") return "Fund Manager";
     return tier;
   }
 
@@ -192,10 +191,10 @@ export default function SettingsPage() {
                 padding: "3px 10px",
                 borderRadius: 20,
                 fontWeight: 700,
-                background: plan.tier === "pro" || plan.tier === "fund_manager"
+                background: plan.tier === "pro"
                   ? "rgba(10,132,255,0.15)" : plan.tier === "investor"
                   ? "rgba(106,198,142,0.15)" : "rgba(255,255,255,0.07)",
-                color: plan.tier === "pro" || plan.tier === "fund_manager"
+                color: plan.tier === "pro"
                   ? "#4a9eff" : plan.tier === "investor"
                   ? "#6ac68e" : "var(--muted)",
               }}
@@ -236,27 +235,7 @@ export default function SettingsPage() {
                 </button>
               </>
             )}
-            {plan.tier === "investor" && (
-              <>
-                <button
-                  className="btn"
-                  onClick={() => void handleUpgrade("pro")}
-                  disabled={billingBusy}
-                  style={{ fontSize: "0.85rem" }}
-                >
-                  Upgrade to Pro — $79/mo
-                </button>
-                <button
-                  className="btn"
-                  onClick={() => void handleManageBilling()}
-                  disabled={billingBusy}
-                  style={{ fontSize: "0.85rem" }}
-                >
-                  Manage billing
-                </button>
-              </>
-            )}
-            {(plan.tier === "pro" || plan.tier === "fund_manager") && (
+            {(plan.tier === "investor" || plan.tier === "pro") && (
               <button
                 className="btn"
                 onClick={() => void handleManageBilling()}

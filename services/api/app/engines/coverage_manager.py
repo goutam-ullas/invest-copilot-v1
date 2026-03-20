@@ -20,9 +20,8 @@ _VALID_TIERS = {"discovery", "watching", "active_coverage"}
 # Plan-tier → max active_coverage slots
 PLAN_COVERAGE_LIMITS: dict[str, int] = {
     "starter": 0,
-    "investor": 30,
-    "pro": 75,
-    "fund_manager": 75,
+    "investor": 75,
+    "pro": 150,
 }
 
 

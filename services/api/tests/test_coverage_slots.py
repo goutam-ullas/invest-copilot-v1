@@ -67,41 +67,41 @@ def test_starter_can_add_discovery(db_engine, monkeypatch):
 
 
 # -----------------------------------------------------------------------
-# 2. Investor plan: capped at 30 active_coverage
+# 2. Investor plan: capped at 75 active_coverage
 # -----------------------------------------------------------------------
-def test_investor_capped_at_30(db_engine, monkeypatch):
+def test_investor_capped_at_75(db_engine, monkeypatch):
     _patch_engine_and_plan(monkeypatch, db_engine, "investor")
 
-    # Add 30 active_coverage symbols
-    for i in range(30):
+    # Add 75 active_coverage symbols
+    for i in range(75):
         sym = f"SYM{i:02d}"
         r = add_to_coverage("user1", sym, tier="active_coverage")
         assert r["ok"] is True, f"Failed to add {sym}: {r}"
 
-    # 31st should be rejected
-    r31 = add_to_coverage("user1", "EXTRA", tier="active_coverage")
-    assert r31["ok"] is False
-    assert r31["slots_used"] == 30
-    assert r31["slots_max"] == 30
+    # 76th should be rejected
+    r76 = add_to_coverage("user1", "EXTRA", tier="active_coverage")
+    assert r76["ok"] is False
+    assert r76["slots_used"] == 75
+    assert r76["slots_max"] == 75
 
 
 # -----------------------------------------------------------------------
-# 3. Pro plan: capped at 75 active_coverage
+# 3. Pro plan: capped at 150 active_coverage
 # -----------------------------------------------------------------------
-def test_pro_capped_at_75(db_engine, monkeypatch):
+def test_pro_capped_at_150(db_engine, monkeypatch):
     _patch_engine_and_plan(monkeypatch, db_engine, "pro")
 
-    # Add 75 active_coverage symbols
-    for i in range(75):
+    # Add 150 active_coverage symbols
+    for i in range(150):
         sym = f"S{i:03d}"
         r = add_to_coverage("user1", sym, tier="active_coverage")
         assert r["ok"] is True, f"Failed to add {sym}: {r}"
 
-    # 76th should be rejected
-    r76 = add_to_coverage("user1", "OVRLMT", tier="active_coverage")
-    assert r76["ok"] is False
-    assert r76["slots_used"] == 75
-    assert r76["slots_max"] == 75
+    # 151st should be rejected
+    r151 = add_to_coverage("user1", "OVRLMT", tier="active_coverage")
+    assert r151["ok"] is False
+    assert r151["slots_used"] == 150
+    assert r151["slots_max"] == 150
 
 
 # -----------------------------------------------------------------------
@@ -117,7 +117,7 @@ def test_coverage_summary_returns_slot_info(db_engine, monkeypatch):
     summary = get_coverage_summary("user1")
     assert summary["ok"] is True
     assert summary["slots_used"] == 2
-    assert summary["slots_max"] == 30
+    assert summary["slots_max"] == 75
     assert summary["plan_tier"] == "investor"
     assert len(summary["coverage"]) == 3  # 2 active + 1 discovery
 
@@ -148,7 +148,7 @@ def test_add_returns_slot_info_on_success(db_engine, monkeypatch):
     r = add_to_coverage("user1", "AAPL", tier="active_coverage")
     assert r["ok"] is True
     assert r["slots_used"] == 1
-    assert r["slots_max"] == 30
+    assert r["slots_max"] == 75
 
 
 # -----------------------------------------------------------------------
@@ -157,8 +157,8 @@ def test_add_returns_slot_info_on_success(db_engine, monkeypatch):
 def test_downgrade_frees_slot(db_engine, monkeypatch):
     _patch_engine_and_plan(monkeypatch, db_engine, "investor")
 
-    # Fill 30 slots
-    for i in range(30):
+    # Fill 75 slots
+    for i in range(75):
         add_to_coverage("user1", f"SYM{i:02d}", tier="active_coverage")
 
     # Can't add more
@@ -168,13 +168,13 @@ def test_downgrade_frees_slot(db_engine, monkeypatch):
     # Downgrade one to watching
     dr = set_tier("user1", "SYM00", new_tier="watching")
     assert dr["ok"] is True
-    assert dr["slots_used"] == 29
-    assert dr["slots_max"] == 30
+    assert dr["slots_used"] == 74
+    assert dr["slots_max"] == 75
 
     # Now can add one more
     r2 = add_to_coverage("user1", "NEW1", tier="active_coverage")
     assert r2["ok"] is True
-    assert r2["slots_used"] == 30
+    assert r2["slots_used"] == 75
 
 
 # -----------------------------------------------------------------------
