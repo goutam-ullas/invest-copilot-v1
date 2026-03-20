@@ -137,6 +137,7 @@ class Settings:
 
     # Portfolio review
     PORTFOLIO_REVIEW_ENABLED: bool = os.getenv("PORTFOLIO_REVIEW_ENABLED", "1").lower() in {"1", "true", "yes"}
+    NEW_MONEY_ALLOCATOR_ENABLED: bool = os.getenv("NEW_MONEY_ALLOCATOR_ENABLED", "1").lower() in {"1", "true", "yes"}
 
     # Event monitor (Phase 5B)
     EVENT_MONITOR_ENABLED: bool = os.getenv("EVENT_MONITOR_ENABLED", "0").lower() in {"1", "true", "yes"}

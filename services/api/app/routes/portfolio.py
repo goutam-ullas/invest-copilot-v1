@@ -977,3 +977,20 @@ def portfolio_health(
     """Lightweight portfolio alignment summary."""
     from ..engines.portfolio_rebalance import compute_portfolio_alignment
     return compute_portfolio_alignment(user_id, region, account_id)
+
+
+@router.get("/new-money", dependencies=[Depends(require_api_key)])
+def get_new_money_allocation(
+    amount: float = Query(..., gt=0, description="Amount of new money to allocate"),
+    account_id: str | None = None,
+    region: str = "us",
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    """Recommend where new contributions should go to improve portfolio."""
+    from ..engines.portfolio_new_money import compute_new_money_allocation
+    result = compute_new_money_allocation(
+        user_id=user_id, amount=amount, account_id=account_id, region=region,
+    )
+    if not result.get("ok"):
+        raise HTTPException(status_code=500, detail=result.get("error", "New money allocation failed"))
+    return result

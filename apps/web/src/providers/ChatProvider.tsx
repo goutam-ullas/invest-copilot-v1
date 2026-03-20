@@ -182,6 +182,12 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       if (tickerInput && !STOP_WORDS.has(tickerInput[1].toLowerCase())) {
         setArtifact({ type: "stock_research", symbol: tickerInput[1].toUpperCase() });
         artifactSet = true;
+      } else if (lower.includes("portfolio review") || lower.includes("review my portfolio") || lower.includes("what needs attention") || lower.includes("review my holdings")) {
+        setArtifact({ type: "portfolio_review" });
+        artifactSet = true;
+      } else if (lower.includes("new money") || lower.includes("where should i invest") || lower.includes("where to invest") || lower.includes("contribution") || lower.includes("allocate") || lower.includes("where should new") || lower.includes("deploy cash") || lower.includes("put money")) {
+        setArtifact({ type: "contribution" });
+        artifactSet = true;
       } else if (lower.includes("portfolio") || lower.includes("my holdings") || lower.includes("my positions") || lower.includes("summary")) {
         setArtifact({ type: "portfolio_summary" });
         artifactSet = true;

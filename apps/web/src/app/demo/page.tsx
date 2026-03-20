@@ -304,7 +304,7 @@ export default function DemoPage() {
           <div className="demoNavLinks">
             <a href="/pricing" className="demoNavLink">Pricing</a>
             <a href="/login" className="demoNavLink">Sign in</a>
-            <a href="/login?mode=signup" className="demoNavCta">Get started</a>
+            <a href="/login" className="demoNavCta">Get started</a>
           </div>
         </nav>
 

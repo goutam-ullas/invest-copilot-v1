@@ -45,7 +45,7 @@ function LandingHero() {
       </p>
       <div style={{ display: "flex", gap: 16, flexWrap: "wrap", justifyContent: "center", alignItems: "center" }}>
         <a
-          href="/login?mode=signup"
+          href="/login"
           style={{
             padding: "14px 32px",
             borderRadius: 10,
