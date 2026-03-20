@@ -199,6 +199,9 @@ def compute_portfolio_xray(
         # --- Theme exposure ---
         theme_weights = _compute_theme_exposure(positions)
 
+        # --- Asset class breakdown ---
+        asset_class_weights = _compute_asset_class(positions)
+
         # --- Market cap distribution ---
         cap_buckets = {"mega": 0.0, "large": 0.0, "mid": 0.0, "small": 0.0}
         cap_covered_weight = 0.0
@@ -282,6 +285,7 @@ def compute_portfolio_xray(
             "missing_sectors": missing_sectors,
             "geography_weights": geography_weights,
             "theme_weights": theme_weights,
+            "asset_class_weights": asset_class_weights,
             "market_cap_distribution": cap_buckets,
             "valuation": valuation,
             "quality": quality,
@@ -299,6 +303,55 @@ def compute_portfolio_xray(
     except Exception as e:
         log.exception("compute_portfolio_xray failed: %s", e)
         return {"ok": False, "error": str(e)}
+
+
+def _compute_asset_class(positions: list[dict]) -> list[dict]:
+    """Classify holdings into asset classes: Equities, Fixed Income, Cash, Alternatives."""
+    # Known bond/fixed-income ETFs (common tickers)
+    _BOND_ETFS = {
+        "BND", "AGG", "BNDX", "TLT", "IEF", "SHY", "TIP", "LQD", "HYG",
+        "JNK", "MUB", "VCIT", "VCSH", "VGIT", "VGSH", "VGLT", "SCHZ",
+        "SCHO", "SCHR", "BSV", "BIV", "BLV", "GOVT", "MBB", "VMBS",
+        "FLOT", "SHV", "IGSB", "IGIB", "USIG", "SUSC", "TOTL", "BOND",
+        "FBND", "FIXD", "JPST", "MINT", "NEAR", "GSY",
+    }
+    # Known cash / money market / ultra-short
+    _CASH_ETFS = {
+        "BIL", "SGOV", "SHV", "USFR", "TFLO", "GBIL", "CSHI",
+        "PULS", "ICSH", "SPAXX", "FDRXX", "VMFXX", "SWVXX",
+    }
+    # Known alternatives (commodities, real assets, crypto)
+    _ALT_ETFS = {
+        "GLD", "IAU", "SLV", "GLDM", "PDBC", "DJP", "GSG", "DBC",
+        "BITO", "IBIT", "FBTC", "ARKB", "BITB",
+        "VNQ", "VNQI", "XLRE", "IYR", "SCHH",  # REITs as alternatives
+    }
+    # Industries/sectors that indicate non-equity
+    _BOND_INDUSTRIES = {"bond", "fixed income", "treasury", "municipal"}
+
+    classes: dict[str, float] = {"Equities": 0.0, "Fixed Income": 0.0, "Cash": 0.0, "Alternatives": 0.0}
+
+    for p in positions:
+        sym = str(p.get("symbol") or "").upper().strip()
+        sector = str(p.get("sector") or "").lower().strip()
+        industry = str(p.get("industry") or "").lower().strip()
+        w = p["weight"]
+
+        if sym in _CASH_ETFS:
+            classes["Cash"] += w
+        elif sym in _BOND_ETFS or any(kw in industry for kw in _BOND_INDUSTRIES):
+            classes["Fixed Income"] += w
+        elif sym in _ALT_ETFS:
+            classes["Alternatives"] += w
+        else:
+            # Default: individual stocks and equity ETFs are equities
+            classes["Equities"] += w
+
+    return [
+        {"asset_class": ac, "weight_pct": round(w * 100, 1)}
+        for ac, w in classes.items()
+        if w > 0.001  # Only include non-zero classes
+    ]
 
 
 def _compute_theme_exposure(positions: list[dict]) -> list[dict]:

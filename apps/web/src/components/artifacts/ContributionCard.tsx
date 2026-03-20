@@ -80,6 +80,36 @@ function AllocationCard({ alloc }: { alloc: NewMoneyAllocation }) {
         {alloc.rationale}
       </div>
 
+      {/* ETF metadata pills */}
+      {(alloc as any).etf_metadata && (
+        <div style={{ display: "flex", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
+          <span style={{
+            fontSize: "0.72rem", fontWeight: 600, padding: "3px 8px", borderRadius: 5,
+            background: "rgba(255,255,255,0.06)", color: "var(--text)",
+          }}>
+            {(alloc as any).etf_metadata.ticker}
+          </span>
+          <span style={{
+            fontSize: "0.72rem", padding: "3px 8px", borderRadius: 5,
+            background: "rgba(255,255,255,0.04)", color: "var(--muted)",
+          }}>
+            {((alloc as any).etf_metadata.expense_ratio * 100).toFixed(2)}% expense
+          </span>
+          <span style={{
+            fontSize: "0.72rem", padding: "3px 8px", borderRadius: 5,
+            background: "rgba(255,255,255,0.04)", color: "var(--muted)",
+          }}>
+            {(alloc as any).etf_metadata.dividend_yield.toFixed(1)}% yield
+          </span>
+          <span style={{
+            fontSize: "0.72rem", padding: "3px 8px", borderRadius: 5,
+            background: "rgba(255,255,255,0.04)", color: "var(--muted)",
+          }}>
+            {(alloc as any).etf_metadata.risk_level} risk
+          </span>
+        </div>
+      )}
+
       <button
         onClick={() => setExpanded(!expanded)}
         style={{

@@ -258,3 +258,32 @@ def test_pct_of_new_money_sums_close_to_100(patch_engines):
     if allocs:
         total_pct = sum(a["pct_of_new_money"] for a in allocs)
         assert abs(total_pct - 100) < 2.0, f"Percentages sum to {total_pct}, expected ~100"
+
+
+def test_etf_metadata_present_on_empty_portfolio():
+    """Empty portfolio recommendations should include ETF metadata."""
+    result = compute_new_money_allocation(user_id="", amount=10000)
+    # Empty user → empty portfolio recommendation
+    allocs = result.get("allocations", [])
+    if allocs:
+        # At least the first allocation should have ETF metadata
+        meta_alloc = next((a for a in allocs if a.get("etf_metadata")), None)
+        assert meta_alloc is not None, "At least one allocation should have etf_metadata"
+        meta = meta_alloc["etf_metadata"]
+        assert "ticker" in meta
+        assert "expense_ratio" in meta
+        assert "dividend_yield" in meta
+        assert "risk_level" in meta
+        assert meta["expense_ratio"] > 0
+        assert meta["dividend_yield"] > 0
+
+
+def test_etf_metadata_has_correct_values():
+    """ETF metadata values should match known data."""
+    from app.engines.portfolio_new_money import _enrich_allocation_with_etf_metadata
+    alloc = {"suggested_vehicle": "Broad US equity ETF (e.g., VTI, VOO, SPY)"}
+    _enrich_allocation_with_etf_metadata(alloc)
+    assert "etf_metadata" in alloc
+    assert alloc["etf_metadata"]["ticker"] == "VTI"
+    assert alloc["etf_metadata"]["expense_ratio"] == 0.03
+    assert alloc["etf_metadata"]["dividend_yield"] == 1.3
