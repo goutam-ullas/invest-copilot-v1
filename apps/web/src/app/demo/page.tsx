@@ -312,7 +312,7 @@ export default function DemoPage() {
         <div className="demoHero">
           <div className="demoBadge">Sample Research Report</div>
           <h1 className="demoHeadline">
-            Institutional-grade research on{" "}
+            See how Onyx researches{" "}
             <span style={{ color: "var(--accent)" }}>Apple (AAPL)</span>
           </h1>
           <p className="demoSubhead">
