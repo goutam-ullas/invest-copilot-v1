@@ -90,8 +90,25 @@ function AttentionItem({ item }: { item: PortfolioReviewAttentionItem }) {
       background: severityBg(item.severity),
       marginBottom: 8,
     }}>
-      <div style={{ fontSize: "0.9rem", fontWeight: 600, color: "var(--text)", marginBottom: 4 }}>
-        {severityDot(item.severity)} {item.title}
+      <div style={{ fontSize: "0.9rem", fontWeight: 600, color: "var(--text)", marginBottom: 4, display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+        <span>{severityDot(item.severity)} {item.title}</span>
+        {item.urgency && (
+          <span style={{
+            fontSize: "0.65rem",
+            fontWeight: 700,
+            textTransform: "uppercase",
+            letterSpacing: "0.06em",
+            padding: "2px 7px",
+            borderRadius: 4,
+            ...(item.urgency === "act_now"
+              ? { background: "rgba(239,68,68,0.15)", color: "#ef4444" }
+              : item.urgency === "monitor"
+              ? { background: "rgba(234,179,8,0.12)", color: "#eab308" }
+              : { background: "rgba(148,163,184,0.12)", color: "#94a3b8" }),
+          }}>
+            {item.urgency === "act_now" ? "Act now" : item.urgency === "monitor" ? "Monitor" : "When convenient"}
+          </span>
+        )}
       </div>
       <div style={{ fontSize: "0.85rem", color: "var(--muted)", lineHeight: 1.55 }}>
         {item.explanation}
@@ -178,15 +195,20 @@ function AttentionSection({
 function ActionCard({ action }: { action: PortfolioReviewAction }) {
   const [expanded, setExpanded] = useState(false);
   const isContribution = action.action_category === "contribution";
+  const isHold = action.action_category === "hold";
   const hasDetails = action.if_act || action.if_ignore || action.assumptions;
 
-  const borderColor = isContribution
+  const borderColor = isHold
+    ? "rgba(148,163,184,0.15)"
+    : isContribution
     ? "rgba(34,197,94,0.25)"
     : "rgba(255,255,255,0.08)";
   const bgColor = isContribution
     ? "rgba(34,197,94,0.04)"
     : "rgba(255,255,255,0.02)";
-  const badge = isContribution
+  const badge = isHold
+    ? { label: "Hold", color: "rgba(148,163,184,0.7)" }
+    : isContribution
     ? { label: "Buy", color: "rgba(34,197,94,0.8)" }
     : action.action_category === "review"
       ? { label: "Review", color: "rgba(234,179,8,0.8)" }

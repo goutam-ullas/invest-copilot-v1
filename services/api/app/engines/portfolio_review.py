@@ -30,6 +30,8 @@ _LOW_DIVERSIFICATION_COUNT = 8
 _LOW_DIVIDEND_YIELD_PCT = 0.5
 _OVERLAP_HIGH_PCT = 70.0
 _HIDDEN_CONCENTRATION_HIGH_PCT = 8.0
+_DRIFT_HIGH_PP = 5.0
+_DRIFT_MEDIUM_PP = 3.0
 
 # Limits
 _MAX_ATTENTION_ITEMS = 7
@@ -124,13 +126,18 @@ def generate_portfolio_review(
             attention_items, holdings_data, total_value, xray_data,
         )
         sell_actions = _generate_actions(attention_items, holdings_data, total_value)
-        # Merge: contribution actions first, then sell actions (re-number priorities)
+        # Merge: contribution actions first, then sell actions, then leave-as-is
         actions = contribution_actions
         next_priority = len(actions) + 1
         for sa in sell_actions:
             sa["priority"] = next_priority
             next_priority += 1
             actions.append(sa)
+        # Add leave-as-is actions for medium items not already actioned
+        leave_actions = _generate_leave_as_is_actions(
+            attention_items, actions, next_priority,
+        )
+        actions.extend(leave_actions)
         actions = actions[:_MAX_ACTIONS]
 
         # --- Determine overall status ---
@@ -556,7 +563,78 @@ def _detect_attention_items(
                     "uncertainty": "medium",
                 })
 
+    # --- 7. Drift from target allocation ---
+    for h in sorted_holdings:
+        sym = str(h.get("symbol") or "").upper().strip()
+        delta = h.get("delta_weight")
+        target = h.get("analyst_target_weight")
+        if delta is None or target is None:
+            continue
+        target_f = _safe_float(target)
+        if target_f <= 0:
+            continue
+        abs_delta = abs(_safe_float(delta))
+        if abs_delta < _DRIFT_MEDIUM_PP:
+            continue
+        current_w = _safe_float(h.get("current_weight"))
+        severity = "high" if abs_delta > _DRIFT_HIGH_PP else "medium"
+        direction = "overweight" if _safe_float(delta) < 0 else "underweight"
+        items.append({
+            "severity": severity,
+            "type": "drift",
+            "title": f"{sym} has drifted {abs_delta:.1f}pp from target ({direction})",
+            "explanation": (
+                f"{sym} is at {current_w:.1f}% vs your target of {target_f:.1f}%. "
+                f"This {abs_delta:.1f}pp drift may warrant rebalancing."
+            ),
+            "symbol": sym,
+            "data": {
+                "current_weight_pct": round(current_w, 1),
+                "target_weight_pct": round(target_f, 1),
+                "drift_pp": round(abs_delta, 1),
+                "direction": direction,
+            },
+            "if_act": (
+                f"Rebalancing to {target_f:.1f}% aligns with your original thesis and reduces unintended risk."
+            ),
+            "if_ignore": (
+                f"{sym} continues to drift from target. If intentional, update your target weight."
+            ),
+            "assumptions": "Assumes your target weight still reflects your thesis. Update targets if your view changed.",
+            "uncertainty": "low",
+        })
+
+    # --- Assign urgency to all items ---
+    for item in items:
+        item["urgency"] = _assign_urgency(item)
+
     return items
+
+
+def _assign_urgency(item: dict) -> str:
+    """
+    Assign urgency level based on severity and type.
+    Returns 'act_now', 'monitor', or 'when_convenient'.
+    """
+    severity = item.get("severity", "low")
+    item_type = item.get("type", "")
+
+    if severity == "high":
+        # Forensic flags and hidden concentration are urgent
+        if item_type in ("forensic", "hidden_concentration"):
+            return "act_now"
+        # Extreme concentration (>25%) is urgent
+        if item_type == "concentration":
+            weight = _safe_float(item.get("data", {}).get("weight_pct"))
+            if weight > 25:
+                return "act_now"
+        # High drift and high sector concentration should be monitored
+        return "monitor"
+
+    if severity == "medium":
+        return "monitor"
+
+    return "when_convenient"
 
 
 # ---------------------------------------------------------------------------
@@ -847,6 +925,81 @@ def _generate_actions(
                 "current_weight_pct": round(ew, 1),
                 "target_weight_pct": None,
             })
+
+    return actions
+
+
+def _generate_leave_as_is_actions(
+    attention_items: list[dict],
+    existing_actions: list[dict],
+    start_priority: int,
+) -> list[dict]:
+    """
+    Generate 'leave as is' actions for medium-severity items with urgency=monitor
+    that don't already have an action. Capped at 2.
+    """
+    actioned_symbols = {a.get("symbol") for a in existing_actions if a.get("symbol")}
+    actioned_types = {a.get("action") for a in existing_actions}
+    actions: list[dict] = []
+    priority = start_priority
+
+    for item in attention_items:
+        if len(actions) >= 2:
+            break
+        if item["severity"] != "medium":
+            continue
+        if item.get("urgency") != "monitor":
+            continue
+        sym = item.get("symbol")
+        # Skip if this symbol already has an action
+        if sym and sym in actioned_symbols:
+            continue
+
+        weight = _safe_float(item.get("data", {}).get("weight_pct"))
+        item_type = item.get("type", "")
+
+        if item_type == "concentration" and sym and weight > 0:
+            threshold = _CONCENTRATION_HIGH_PCT
+            description = (
+                f"{sym} at {weight:.0f}% — elevated but not critical. "
+                f"No action needed unless it crosses {threshold:.0f}%."
+            )
+        elif item_type == "drift" and sym:
+            drift = _safe_float(item.get("data", {}).get("drift_pp"))
+            description = (
+                f"{sym} has drifted {drift:.1f}pp from target. "
+                f"Monitor but no rebalance needed yet."
+            )
+        elif item_type == "overlap":
+            fa = item.get("data", {}).get("fund_a", "")
+            fb = item.get("data", {}).get("fund_b", "")
+            description = (
+                f"{fa}/{fb} overlap is notable but not extreme. "
+                f"No consolidation needed right now."
+            )
+        elif item_type == "forensic" and sym:
+            description = (
+                f"{sym} has forensic flags worth watching. "
+                f"Review at next earnings but no immediate action required."
+            )
+        else:
+            description = f"{item.get('title', 'Item')} — monitor only, no action needed now."
+
+        priority += 1
+        actions.append({
+            "priority": priority,
+            "action": "leave_as_is",
+            "action_category": "hold",
+            "symbol": sym,
+            "description": description,
+            "tradeoff": "Doing nothing preserves your current allocation and avoids transaction costs.",
+            "if_act": "No action needed — this is within acceptable bounds.",
+            "if_ignore": "Continue monitoring. Escalate if conditions change.",
+            "assumptions": "Current conditions remain stable.",
+            "estimated_tax_impact": None,
+            "current_weight_pct": round(weight, 1) if weight > 0 else None,
+            "target_weight_pct": None,
+        })
 
     return actions
 

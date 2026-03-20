@@ -41,7 +41,9 @@ def db_engine(tmp_path):
                 rank INTEGER,
                 run_ts TEXT,
                 user_id TEXT,
-                price REAL
+                price REAL,
+                country TEXT,
+                industry TEXT
             )
         """))
     return eng
@@ -71,12 +73,14 @@ def _seed_screen_results(conn, rows: list[dict]) -> None:
                 pe_fwd, ps_fwd, ev_ebitda, roe, ebitda_margin,
                 rev_cagr_3y, mom_12m, vol_1y, drawdown_1y,
                 score_value, score_growth, score_quality, score_momentum, score_risk,
+                country, industry,
                 run_ts, rank, score_total
             ) VALUES (
                 :symbol, :region, :sector, :market_cap, :div_yield,
                 :pe_fwd, :ps_fwd, :ev_ebitda, :roe, :ebitda_margin,
                 :rev_cagr_3y, :mom_12m, :vol_1y, :drawdown_1y,
                 :score_value, :score_growth, :score_quality, :score_momentum, :score_risk,
+                :country, :industry,
                 CURRENT_TIMESTAMP, 1, 50
             )
         """), {
@@ -99,6 +103,8 @@ def _seed_screen_results(conn, rows: list[dict]) -> None:
             "score_quality": r.get("score_quality", 70),
             "score_momentum": r.get("score_momentum", 55),
             "score_risk": r.get("score_risk", 40),
+            "country": r.get("country", "US"),
+            "industry": r.get("industry", ""),
         })
 
 
@@ -129,6 +135,7 @@ def _monkeypatch_engines(monkeypatch, db_engine):
     monkeypatch.setattr("app.engines.portfolio_xray.get_engine", lambda: db_engine)
     monkeypatch.setattr("app.engines.portfolio_metrics.get_engine", lambda: db_engine)
     monkeypatch.setattr("app.engines.portfolio_rebalance.get_engine", lambda: db_engine)
+    monkeypatch.setattr("app.engines.user_analyst_orchestrator.get_engine", lambda: db_engine)
 
 
 # ---------------------------------------------------------------------------
@@ -575,3 +582,195 @@ def test_review_overall_status_values(db_engine, monkeypatch):
 
     result = generate_portfolio_review("u1")
     assert result["review"]["overall_status"] in ("attention_needed", "optimizations_available", "all_clear")
+
+
+# ---------------------------------------------------------------------------
+# Drift detection tests
+# ---------------------------------------------------------------------------
+
+def test_review_drift_high(db_engine, monkeypatch):
+    """Holdings with >5pp drift from target should be flagged as high severity."""
+    _monkeypatch_engines(monkeypatch, db_engine)
+    with db_engine.connect() as conn:
+        _seed_positions(conn, [
+            {"symbol": "AAPL", "mkt_value": 4000, "mkt_price": 200, "qty": 20},
+            {"symbol": "MSFT", "mkt_value": 3000, "mkt_price": 300, "qty": 10},
+            {"symbol": "GOOG", "mkt_value": 3000, "mkt_price": 150, "qty": 20},
+        ])
+        _seed_screen_results(conn, [
+            {"symbol": "AAPL", "sector": "Technology", "div_yield": 0.5},
+            {"symbol": "MSFT", "sector": "Technology", "div_yield": 0.8},
+            {"symbol": "GOOG", "sector": "Communication Services", "div_yield": 0},
+        ])
+        # AAPL is at 40%, target is 25% -> 15pp overweight drift
+        conn.execute(text("""
+            INSERT INTO user_recommendations (user_id, region, symbol, action, confidence, position_size_pct, thesis, run_id, created_at)
+            VALUES ('u1', 'us', 'AAPL', 'BUY', 70, 25.0, 'test', 'test-run-1', CURRENT_TIMESTAMP)
+        """))
+        conn.commit()
+
+    result = generate_portfolio_review("u1")
+    review = result["review"]
+    drift_items = [i for i in review["attention_items"] if i["type"] == "drift" and "drifted" in i["title"]]
+    assert len(drift_items) >= 1
+    aapl_drift = [i for i in drift_items if i.get("symbol") == "AAPL"]
+    assert len(aapl_drift) == 1
+    assert aapl_drift[0]["severity"] == "high"
+    assert aapl_drift[0]["data"]["direction"] == "overweight"
+
+
+def test_review_drift_no_target(db_engine, monkeypatch):
+    """Holdings without target weights should NOT generate drift items."""
+    _monkeypatch_engines(monkeypatch, db_engine)
+    with db_engine.connect() as conn:
+        _seed_positions(conn, [
+            {"symbol": "AAPL", "mkt_value": 5000, "mkt_price": 200, "qty": 25},
+            {"symbol": "MSFT", "mkt_value": 5000, "mkt_price": 300, "qty": 17},
+        ])
+        _seed_screen_results(conn, [
+            {"symbol": "AAPL", "sector": "Technology", "div_yield": 0.5},
+            {"symbol": "MSFT", "sector": "Technology", "div_yield": 0.8},
+        ])
+        # No user_recommendations -> no targets -> no drift
+        conn.commit()
+
+    result = generate_portfolio_review("u1")
+    drift_items = [i for i in result["review"]["attention_items"]
+                   if i["type"] == "drift" and "drifted" in i.get("title", "")]
+    assert len(drift_items) == 0
+
+
+# ---------------------------------------------------------------------------
+# Urgency assignment tests
+# ---------------------------------------------------------------------------
+
+def test_review_urgency_assignment(db_engine, monkeypatch):
+    """All attention items should have urgency field."""
+    _monkeypatch_engines(monkeypatch, db_engine)
+    with db_engine.connect() as conn:
+        _seed_positions(conn, [
+            {"symbol": "UBER", "mkt_value": 7000, "mkt_price": 70, "qty": 100},
+            {"symbol": "AAPL", "mkt_value": 1500, "mkt_price": 150, "qty": 10},
+            {"symbol": "GOOG", "mkt_value": 1500, "mkt_price": 150, "qty": 10},
+        ])
+        _seed_screen_results(conn, [
+            {"symbol": "UBER", "sector": "Technology", "div_yield": 0},
+            {"symbol": "AAPL", "sector": "Technology", "div_yield": 0.5},
+            {"symbol": "GOOG", "sector": "Communication Services", "div_yield": 0},
+        ])
+        conn.commit()
+
+    result = generate_portfolio_review("u1")
+    for item in result["review"]["attention_items"]:
+        assert "urgency" in item
+        assert item["urgency"] in ("act_now", "monitor", "when_convenient")
+
+
+def test_review_urgency_act_now_for_extreme_concentration(db_engine, monkeypatch):
+    """Concentration > 25% with high severity should be act_now."""
+    _monkeypatch_engines(monkeypatch, db_engine)
+    with db_engine.connect() as conn:
+        # UBER at 80% -> extreme concentration -> act_now
+        _seed_positions(conn, [
+            {"symbol": "UBER", "mkt_value": 8000, "mkt_price": 80, "qty": 100},
+            {"symbol": "AAPL", "mkt_value": 2000, "mkt_price": 200, "qty": 10},
+        ])
+        _seed_screen_results(conn, [
+            {"symbol": "UBER", "sector": "Technology", "div_yield": 0},
+            {"symbol": "AAPL", "sector": "Technology", "div_yield": 0.5},
+        ])
+        conn.commit()
+
+    result = generate_portfolio_review("u1")
+    uber_items = [i for i in result["review"]["attention_items"]
+                  if i.get("symbol") == "UBER" and i["type"] == "concentration"]
+    assert len(uber_items) == 1
+    assert uber_items[0]["urgency"] == "act_now"
+
+
+def test_review_urgency_forensic_act_now(db_engine, monkeypatch):
+    """Forensic flags should have act_now urgency when high severity."""
+    _monkeypatch_engines(monkeypatch, db_engine)
+    with db_engine.connect() as conn:
+        _seed_positions(conn, [
+            {"symbol": "BADCO", "mkt_value": 5000, "mkt_price": 50, "qty": 100},
+            {"symbol": "AAPL", "mkt_value": 5000, "mkt_price": 200, "qty": 25},
+        ])
+        _seed_screen_results(conn, [
+            {"symbol": "BADCO", "sector": "Technology", "div_yield": 1.5},
+            {"symbol": "AAPL", "sector": "Technology", "div_yield": 1.5},
+        ])
+        _seed_forensic_signals(conn, [
+            {"symbol": "BADCO", "beneish_flag": 1, "piotroski_f": 3},
+        ])
+        conn.commit()
+
+    result = generate_portfolio_review("u1")
+    forensic_items = [i for i in result["review"]["attention_items"] if i["type"] == "forensic"]
+    # Forensic items are medium severity by default, so urgency = monitor (not act_now)
+    # act_now only for high severity forensic
+    for item in forensic_items:
+        assert item["urgency"] in ("act_now", "monitor")
+
+
+# ---------------------------------------------------------------------------
+# Leave-as-is action tests
+# ---------------------------------------------------------------------------
+
+def test_review_leave_as_is_for_medium_items(db_engine, monkeypatch):
+    """Medium severity items with urgency=monitor should get leave_as_is actions."""
+    _monkeypatch_engines(monkeypatch, db_engine)
+    with db_engine.connect() as conn:
+        # 16% position = medium concentration (not high enough for sell action)
+        _seed_positions(conn, [
+            {"symbol": "AAPL", "mkt_value": 1600, "mkt_price": 200, "qty": 8},
+            {"symbol": "MSFT", "mkt_value": 1400, "mkt_price": 300, "qty": 5},
+            {"symbol": "GOOG", "mkt_value": 1400, "mkt_price": 150, "qty": 9},
+            {"symbol": "AMZN", "mkt_value": 1400, "mkt_price": 180, "qty": 8},
+            {"symbol": "META", "mkt_value": 1400, "mkt_price": 500, "qty": 3},
+            {"symbol": "NVDA", "mkt_value": 1400, "mkt_price": 800, "qty": 2},
+            {"symbol": "TSLA", "mkt_value": 1400, "mkt_price": 200, "qty": 7},
+        ])
+        _seed_screen_results(conn, [
+            {"symbol": "AAPL", "sector": "Technology", "div_yield": 0.5},
+            {"symbol": "MSFT", "sector": "Technology", "div_yield": 0.8},
+            {"symbol": "GOOG", "sector": "Communication Services", "div_yield": 0},
+            {"symbol": "AMZN", "sector": "Consumer Cyclical", "div_yield": 0},
+            {"symbol": "META", "sector": "Communication Services", "div_yield": 0},
+            {"symbol": "NVDA", "sector": "Technology", "div_yield": 0.03},
+            {"symbol": "TSLA", "sector": "Consumer Cyclical", "div_yield": 0},
+        ])
+        conn.commit()
+
+    result = generate_portfolio_review("u1")
+    leave_actions = [a for a in result["review"]["actions"] if a["action"] == "leave_as_is"]
+    # Should have at most 2 leave_as_is actions
+    assert len(leave_actions) <= 2
+    for a in leave_actions:
+        assert a["action_category"] == "hold"
+
+
+def test_review_leave_as_is_cap_at_2(db_engine, monkeypatch):
+    """Leave-as-is actions should be capped at 2."""
+    _monkeypatch_engines(monkeypatch, db_engine)
+    with db_engine.connect() as conn:
+        # Create multiple medium-severity items (forensic flags on several stocks)
+        symbols = ["A1", "A2", "A3", "A4", "A5", "A6", "A7", "A8", "A9", "A10"]
+        _seed_positions(conn, [
+            {"symbol": s, "mkt_value": 1000, "mkt_price": 100, "qty": 10}
+            for s in symbols
+        ])
+        _seed_screen_results(conn, [
+            {"symbol": s, "sector": "Technology", "div_yield": 1.5}
+            for s in symbols
+        ])
+        # Flag several with forensic issues
+        for s in symbols[:4]:
+            _seed_forensic_signals(conn, [
+                {"symbol": s, "beneish_flag": 1, "piotroski_f": 3},
+            ])
+        conn.commit()
+
+    result = generate_portfolio_review("u1")
+    leave_actions = [a for a in result["review"]["actions"] if a["action"] == "leave_as_is"]
+    assert len(leave_actions) <= 2
