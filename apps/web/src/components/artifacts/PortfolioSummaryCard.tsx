@@ -484,6 +484,61 @@ export function PortfolioSummaryCard() {
               )}
             </div>
 
+            {/* Asset Class Breakdown */}
+            {(x as any).asset_class_weights?.length > 0 && (
+              <div style={sectionStyle}>
+                <div style={labelStyle}>Asset Allocation</div>
+                {/* Stacked bar */}
+                <div style={{ display: "flex", height: 24, borderRadius: 6, overflow: "hidden", marginBottom: 12 }}>
+                  {((x as any).asset_class_weights as { asset_class: string; weight_pct: number }[]).map((ac) => {
+                    const colors: Record<string, string> = {
+                      "Equities": "var(--accent, #5b8fb9)",
+                      "Fixed Income": "#6bcb77",
+                      "Cash": "#a0a0a0",
+                      "Alternatives": "#d4a853",
+                    };
+                    return (
+                      <div
+                        key={ac.asset_class}
+                        title={`${ac.asset_class}: ${ac.weight_pct.toFixed(1)}%`}
+                        style={{
+                          width: `${ac.weight_pct}%`,
+                          background: colors[ac.asset_class] || "var(--muted)",
+                          minWidth: ac.weight_pct > 0 ? 2 : 0,
+                          transition: "width 0.4s ease",
+                        }}
+                      />
+                    );
+                  })}
+                </div>
+                {/* Legend */}
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 12 }}>
+                  {((x as any).asset_class_weights as { asset_class: string; weight_pct: number }[]).map((ac) => {
+                    const colors: Record<string, string> = {
+                      "Equities": "var(--accent, #5b8fb9)",
+                      "Fixed Income": "#6bcb77",
+                      "Cash": "#a0a0a0",
+                      "Alternatives": "#d4a853",
+                    };
+                    return (
+                      <div key={ac.asset_class} style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                        <div style={{ width: 10, height: 10, borderRadius: 3, background: colors[ac.asset_class] || "var(--muted)" }} />
+                        <span style={{ fontSize: "0.78rem", color: "var(--muted)" }}>{ac.asset_class}</span>
+                        <span style={{ fontSize: "0.82rem", fontWeight: 600, color: "var(--text)" }}>{ac.weight_pct.toFixed(0)}%</span>
+                      </div>
+                    );
+                  })}
+                </div>
+                {/* Warning if 100% equities */}
+                {((x as any).asset_class_weights as { asset_class: string; weight_pct: number }[]).length === 1 &&
+                 (x as any).asset_class_weights[0].asset_class === "Equities" && (
+                  <div style={{ marginTop: 10, fontSize: "0.75rem", color: "var(--tone-warn)", background: "rgba(251,191,36,0.06)", padding: "6px 10px", borderRadius: 6 }}>
+                    100% equities — no fixed income or cash buffer. Consider bonds for stability.
+                  </div>
+                )}
+              </div>
+            )}
+
             {/* Geography Breakdown */}
             {(x as any).geography_weights?.length > 0 && (
               <div style={sectionStyle}>

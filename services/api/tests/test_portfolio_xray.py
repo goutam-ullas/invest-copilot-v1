@@ -565,3 +565,73 @@ def test_xray_theme_multi_theme_stock(db_engine, monkeypatch):
     theme_names = [t["theme"] for t in result["xray"]["theme_weights"]]
     assert "AI & Semiconductors" in theme_names
     assert "High Growth" in theme_names
+
+
+# ── Asset class breakdown tests ──
+
+
+def test_xray_asset_class_all_equities(db_engine, monkeypatch):
+    """Individual stocks should all classify as Equities."""
+    monkeypatch.setattr("app.engines.portfolio_xray.get_engine", lambda: db_engine)
+    with db_engine.connect() as conn:
+        _seed_positions(conn, [
+            {"symbol": "AAPL", "mkt_value": 5000},
+            {"symbol": "MSFT", "mkt_value": 5000},
+        ])
+        _seed_screen_results(conn, [
+            {"symbol": "AAPL", "sector": "Technology"},
+            {"symbol": "MSFT", "sector": "Technology"},
+        ])
+        conn.commit()
+
+    result = compute_portfolio_xray("u1")
+    acw = result["xray"]["asset_class_weights"]
+    assert len(acw) == 1
+    assert acw[0]["asset_class"] == "Equities"
+    assert acw[0]["weight_pct"] == 100.0
+
+
+def test_xray_asset_class_bond_etf(db_engine, monkeypatch):
+    """BND should classify as Fixed Income."""
+    monkeypatch.setattr("app.engines.portfolio_xray.get_engine", lambda: db_engine)
+    with db_engine.connect() as conn:
+        _seed_positions(conn, [
+            {"symbol": "AAPL", "mkt_value": 7000},
+            {"symbol": "BND", "mkt_value": 3000},
+        ])
+        _seed_screen_results(conn, [
+            {"symbol": "AAPL", "sector": "Technology"},
+            {"symbol": "BND", "sector": ""},
+        ])
+        conn.commit()
+
+    result = compute_portfolio_xray("u1")
+    acw = {a["asset_class"]: a["weight_pct"] for a in result["xray"]["asset_class_weights"]}
+    assert acw["Equities"] == 70.0
+    assert acw["Fixed Income"] == 30.0
+
+
+def test_xray_asset_class_mixed(db_engine, monkeypatch):
+    """Mix of equities, bonds, cash, and alternatives."""
+    monkeypatch.setattr("app.engines.portfolio_xray.get_engine", lambda: db_engine)
+    with db_engine.connect() as conn:
+        _seed_positions(conn, [
+            {"symbol": "AAPL", "mkt_value": 5000},
+            {"symbol": "BND", "mkt_value": 3000},
+            {"symbol": "SGOV", "mkt_value": 1000},
+            {"symbol": "GLD", "mkt_value": 1000},
+        ])
+        _seed_screen_results(conn, [
+            {"symbol": "AAPL", "sector": "Technology"},
+            {"symbol": "BND", "sector": ""},
+            {"symbol": "SGOV", "sector": ""},
+            {"symbol": "GLD", "sector": ""},
+        ])
+        conn.commit()
+
+    result = compute_portfolio_xray("u1")
+    acw = {a["asset_class"]: a["weight_pct"] for a in result["xray"]["asset_class_weights"]}
+    assert acw["Equities"] == 50.0
+    assert acw["Fixed Income"] == 30.0
+    assert acw["Cash"] == 10.0
+    assert acw["Alternatives"] == 10.0

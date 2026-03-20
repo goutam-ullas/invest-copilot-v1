@@ -55,6 +55,63 @@ _VEHICLE_SUGGESTIONS: dict[str, str] = {
 }
 
 
+# ── ETF metadata for recommendation cards ──
+# Hardcoded for common ETFs; covers all vehicles we recommend.
+_ETF_METADATA: dict[str, dict] = {
+    "VTI":  {"expense_ratio": 0.03, "dividend_yield": 1.3, "risk": "Moderate", "category": "Broad US Equity"},
+    "VOO":  {"expense_ratio": 0.03, "dividend_yield": 1.3, "risk": "Moderate", "category": "S&P 500"},
+    "SPY":  {"expense_ratio": 0.09, "dividend_yield": 1.3, "risk": "Moderate", "category": "S&P 500"},
+    "VXUS": {"expense_ratio": 0.07, "dividend_yield": 3.1, "risk": "Moderate", "category": "International Equity"},
+    "IXUS": {"expense_ratio": 0.07, "dividend_yield": 2.9, "risk": "Moderate", "category": "International Equity"},
+    "VEA":  {"expense_ratio": 0.05, "dividend_yield": 3.2, "risk": "Moderate", "category": "Developed International"},
+    "BND":  {"expense_ratio": 0.03, "dividend_yield": 4.1, "risk": "Low", "category": "US Bonds"},
+    "AGG":  {"expense_ratio": 0.03, "dividend_yield": 4.0, "risk": "Low", "category": "US Bonds"},
+    "VHT":  {"expense_ratio": 0.10, "dividend_yield": 1.3, "risk": "Moderate-High", "category": "Healthcare"},
+    "XLV":  {"expense_ratio": 0.09, "dividend_yield": 1.5, "risk": "Moderate-High", "category": "Healthcare"},
+    "VFH":  {"expense_ratio": 0.10, "dividend_yield": 1.8, "risk": "Moderate-High", "category": "Financials"},
+    "XLF":  {"expense_ratio": 0.09, "dividend_yield": 1.6, "risk": "Moderate-High", "category": "Financials"},
+    "VCR":  {"expense_ratio": 0.10, "dividend_yield": 0.7, "risk": "High", "category": "Consumer Discretionary"},
+    "XLY":  {"expense_ratio": 0.09, "dividend_yield": 0.8, "risk": "High", "category": "Consumer Discretionary"},
+    "VOX":  {"expense_ratio": 0.10, "dividend_yield": 0.8, "risk": "Moderate-High", "category": "Communication Services"},
+    "XLC":  {"expense_ratio": 0.09, "dividend_yield": 0.7, "risk": "Moderate-High", "category": "Communication Services"},
+    "VIS":  {"expense_ratio": 0.10, "dividend_yield": 1.4, "risk": "Moderate", "category": "Industrials"},
+    "XLI":  {"expense_ratio": 0.09, "dividend_yield": 1.5, "risk": "Moderate", "category": "Industrials"},
+    "VDC":  {"expense_ratio": 0.10, "dividend_yield": 2.5, "risk": "Low-Moderate", "category": "Consumer Staples"},
+    "XLP":  {"expense_ratio": 0.09, "dividend_yield": 2.6, "risk": "Low-Moderate", "category": "Consumer Staples"},
+    "VDE":  {"expense_ratio": 0.10, "dividend_yield": 3.2, "risk": "High", "category": "Energy"},
+    "XLE":  {"expense_ratio": 0.09, "dividend_yield": 3.4, "risk": "High", "category": "Energy"},
+    "VPU":  {"expense_ratio": 0.10, "dividend_yield": 3.0, "risk": "Low-Moderate", "category": "Utilities"},
+    "XLU":  {"expense_ratio": 0.09, "dividend_yield": 3.1, "risk": "Low-Moderate", "category": "Utilities"},
+    "VAW":  {"expense_ratio": 0.10, "dividend_yield": 1.6, "risk": "Moderate-High", "category": "Materials"},
+    "XLB":  {"expense_ratio": 0.09, "dividend_yield": 1.7, "risk": "Moderate-High", "category": "Materials"},
+    "VNQ":  {"expense_ratio": 0.12, "dividend_yield": 3.8, "risk": "Moderate-High", "category": "Real Estate"},
+    "XLRE": {"expense_ratio": 0.09, "dividend_yield": 3.5, "risk": "Moderate-High", "category": "Real Estate"},
+    "VGT":  {"expense_ratio": 0.10, "dividend_yield": 0.6, "risk": "High", "category": "Technology"},
+    "XLK":  {"expense_ratio": 0.09, "dividend_yield": 0.7, "risk": "High", "category": "Technology"},
+}
+
+
+def _extract_primary_ticker(vehicle_str: str) -> str | None:
+    """Extract the first ETF ticker from a vehicle suggestion string like 'Broad US (e.g., VTI, VOO)'."""
+    import re
+    match = re.search(r'\b([A-Z]{2,5})\b', vehicle_str.split("e.g.,")[-1] if "e.g.," in vehicle_str else "")
+    return match.group(1) if match else None
+
+
+def _enrich_allocation_with_etf_metadata(alloc: dict) -> dict:
+    """Add ETF metadata (expense_ratio, dividend_yield, risk) to an allocation dict."""
+    ticker = _extract_primary_ticker(alloc.get("suggested_vehicle", ""))
+    if ticker and ticker in _ETF_METADATA:
+        meta = _ETF_METADATA[ticker]
+        alloc["etf_metadata"] = {
+            "ticker": ticker,
+            "expense_ratio": meta["expense_ratio"],
+            "dividend_yield": meta["dividend_yield"],
+            "risk_level": meta["risk"],
+        }
+    return alloc
+
+
 def _safe_float(v, default: float = 0.0) -> float:
     if v is None:
         return default
@@ -103,26 +160,32 @@ def compute_new_money_allocation(
 
         if not opportunities:
             # Portfolio is well-diversified — default recommendation
+            default_alloc = {
+                "category": "Broad Market",
+                "suggested_vehicle": _VEHICLE_SUGGESTIONS["broad_us"],
+                "amount": round(amount, 2),
+                "pct_of_new_money": 100.0,
+                "rationale": (
+                    "Your portfolio is well-diversified. Adding to a broad market index "
+                    "maintains your current balance."
+                ),
+                "impact": "Maintains existing diversification as portfolio grows.",
+                "tradeoff": "No targeted improvement — maintains status quo.",
+                "assumption": "Current portfolio allocation is close to your target.",
+            }
+            _enrich_allocation_with_etf_metadata(default_alloc)
             return {
                 "ok": True,
-                "allocations": [{
-                    "category": "Broad Market",
-                    "suggested_vehicle": _VEHICLE_SUGGESTIONS["broad_us"],
-                    "amount": round(amount, 2),
-                    "pct_of_new_money": 100.0,
-                    "rationale": (
-                        "Your portfolio is well-diversified. Adding to a broad market index "
-                        "maintains your current balance."
-                    ),
-                    "impact": "Maintains existing diversification as portfolio grows.",
-                    "tradeoff": "No targeted improvement — maintains status quo.",
-                    "assumption": "Current portfolio allocation is close to your target.",
-                }],
+                "allocations": [default_alloc],
                 "summary": _build_summary(xray_data, total_value, amount),
             }
 
         # --- Allocate across top opportunities ---
         allocations = _allocate_amount(opportunities, amount)
+
+        # Enrich with ETF metadata
+        for alloc in allocations:
+            _enrich_allocation_with_etf_metadata(alloc)
 
         return {
             "ok": True,
@@ -347,36 +410,37 @@ def _allocate_amount(opportunities: list[dict], amount: float) -> list[dict]:
 
 def _empty_portfolio_recommendation(amount: float) -> dict:
     """Recommendation for a user with no existing portfolio."""
+    alloc_us = {
+        "category": "Broad Market",
+        "suggested_vehicle": _VEHICLE_SUGGESTIONS["broad_us"],
+        "amount": round(amount * 0.70, 2),
+        "pct_of_new_money": 70.0,
+        "rationale": (
+            "Starting with a broad US equity index gives you diversified "
+            "exposure to the entire market in one position."
+        ),
+        "impact": "Instant diversification across 500+ companies and all sectors.",
+        "tradeoff": "Less targeted than picking individual sectors, but much lower risk of missing.",
+        "assumption": "Long-term equity investing favors broad diversification.",
+    }
+    alloc_intl = {
+        "category": "International Equity",
+        "suggested_vehicle": _VEHICLE_SUGGESTIONS["international"],
+        "amount": round(amount * 0.30, 2),
+        "pct_of_new_money": 30.0,
+        "rationale": (
+            "Adding international exposure from the start avoids "
+            "home-country bias and provides geographic diversification."
+        ),
+        "impact": "Exposure to developed and emerging markets outside the US.",
+        "tradeoff": "International markets may underperform US in any given period.",
+        "assumption": "A diversified portfolio typically has 20-40% international exposure.",
+    }
+    _enrich_allocation_with_etf_metadata(alloc_us)
+    _enrich_allocation_with_etf_metadata(alloc_intl)
     return {
         "ok": True,
-        "allocations": [
-            {
-                "category": "Broad Market",
-                "suggested_vehicle": _VEHICLE_SUGGESTIONS["broad_us"],
-                "amount": round(amount * 0.70, 2),
-                "pct_of_new_money": 70.0,
-                "rationale": (
-                    "Starting with a broad US equity index gives you diversified "
-                    "exposure to the entire market in one position."
-                ),
-                "impact": "Instant diversification across 500+ companies and all sectors.",
-                "tradeoff": "Less targeted than picking individual sectors, but much lower risk of missing.",
-                "assumption": "Long-term equity investing favors broad diversification.",
-            },
-            {
-                "category": "International Equity",
-                "suggested_vehicle": _VEHICLE_SUGGESTIONS["international"],
-                "amount": round(amount * 0.30, 2),
-                "pct_of_new_money": 30.0,
-                "rationale": (
-                    "Adding international exposure from the start avoids "
-                    "home-country bias and provides geographic diversification."
-                ),
-                "impact": "Exposure to developed and emerging markets outside the US.",
-                "tradeoff": "International markets may underperform US in any given period.",
-                "assumption": "A diversified portfolio typically has 20-40% international exposure.",
-            },
-        ],
+        "allocations": [alloc_us, alloc_intl],
         "summary": {
             "total_value": 0,
             "new_money": amount,
