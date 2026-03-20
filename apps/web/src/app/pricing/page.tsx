@@ -30,9 +30,11 @@ const PLANS = [
   {
     id: "investor",
     name: "Investor",
-    monthlyPrice: 19,
-    annualPrice: 15,
-    badge: "Most popular" as string | null,
+    monthlyPrice: 29,
+    annualPrice: 19,
+    launchPrice: true,
+    originalMonthly: 29,
+    badge: "Launch offer" as string | null,
     desc: "Everything you need — deep AI research on up to 75 stocks, forward models, thesis management, and stock-specific advice from Alex.",
     cta: "Start 14-day free trial",
     ctaHref: "/login?mode=signup&plan=investor",
@@ -145,7 +147,7 @@ const TABLE_SECTIONS = [
 const COMPETITOR_ROWS = [
   {
     feature: "Price",
-    onyx: "$19/mo (free tier available)",
+    onyx: "$19/mo launch (free tier available)",
     seekingAlpha: "$239/yr (~$20/mo)",
     koyfin: "$179/yr (~$15/mo)",
     bloomberg: "$25,000+/yr",
@@ -314,6 +316,11 @@ export default function PricingPage() {
                 <span className="pricingAmount" style={{ fontSize: "1.6rem" }}>Custom</span>
               ) : plan.monthlyPrice > 0 ? (
                 <>
+                  {"launchPrice" in plan && plan.launchPrice && annual && (
+                    <span style={{ fontSize: "1.4rem", color: "var(--muted)", textDecoration: "line-through", marginRight: 6, alignSelf: "center" }}>
+                      ${plan.originalMonthly}
+                    </span>
+                  )}
                   <span className="pricingCurrency">$</span>
                   <span className="pricingAmount">{displayPrice(plan)}</span>
                   <span className="pricingPeriod">/mo</span>
@@ -328,10 +335,16 @@ export default function PricingPage() {
             </div>
 
             <div className="pricingPriceAnnual">
-              {plan.monthlyPrice > 0 && annual && (
+              {"launchPrice" in plan && plan.launchPrice && annual && (
+                <>Billed ${plan.annualPrice * 12}/yr · Launch pricing</>
+              )}
+              {"launchPrice" in plan && plan.launchPrice && !annual && (
+                <span style={{ color: "var(--muted)", opacity: 0.7 }}>or ${plan.annualPrice}/mo billed annually</span>
+              )}
+              {!("launchPrice" in plan && plan.launchPrice) && plan.monthlyPrice > 0 && annual && (
                 <>Billed ${plan.annualPrice * 12}/yr · {savingsLabel(plan)}</>
               )}
-              {plan.monthlyPrice > 0 && !annual && (
+              {!("launchPrice" in plan && plan.launchPrice) && plan.monthlyPrice > 0 && !annual && (
                 <span style={{ color: "var(--muted)", opacity: 0.7 }}>or ${plan.annualPrice}/mo billed annually</span>
               )}
               {plan.isPro && (
