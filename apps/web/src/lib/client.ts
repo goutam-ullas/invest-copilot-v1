@@ -1261,6 +1261,43 @@ export async function newMoneyAllocation(amount: number, accountId?: string, reg
   );
 }
 
+// ─── Investment Goals API ─────────────────────────────────────────────────────
+
+export async function fetchGoals() {
+  return fetchJson<import("@/lib/types").InvestmentGoalsResponse>(
+    "/portfolio/goals",
+  );
+}
+
+export async function createGoal(data: {
+  name: string;
+  goal_type?: string;
+  target_amount: number;
+  timeline_years: number;
+  monthly_contribution?: number;
+  current_value?: number;
+  priority?: number;
+}) {
+  return fetchJson<{ ok: boolean; goal: import("@/lib/types").InvestmentGoal }>(
+    "/portfolio/goals",
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) },
+  );
+}
+
+export async function updateGoal(goalId: number, data: Record<string, unknown>) {
+  return fetchJson<{ ok: boolean; goal: import("@/lib/types").InvestmentGoal }>(
+    `/portfolio/goals/${goalId}`,
+    { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) },
+  );
+}
+
+export async function deleteGoal(goalId: number) {
+  return fetchJson<{ ok: boolean }>(
+    `/portfolio/goals/${goalId}`,
+    { method: "DELETE" },
+  );
+}
+
 // ─── Billing API ──────────────────────────────────────────────────────────────
 
 export async function getUserPlan() {

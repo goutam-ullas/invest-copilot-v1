@@ -994,3 +994,81 @@ def get_new_money_allocation(
     if not result.get("ok"):
         raise HTTPException(status_code=500, detail=result.get("error", "New money allocation failed"))
     return result
+
+
+# ---------------------------------------------------------------------------
+# Investment Goals
+# ---------------------------------------------------------------------------
+
+
+class GoalCreateReq(BaseModel):
+    name: str
+    goal_type: str = "custom"
+    target_amount: float
+    timeline_years: float
+    monthly_contribution: float = 0
+    current_value: float = 0
+    priority: int = 1
+
+
+class GoalUpdateReq(BaseModel):
+    name: str | None = None
+    goal_type: str | None = None
+    target_amount: float | None = None
+    timeline_years: float | None = None
+    monthly_contribution: float | None = None
+    current_value: float | None = None
+    priority: int | None = None
+
+
+@router.post("/goals", dependencies=[Depends(require_api_key)])
+async def create_goal(
+    body: GoalCreateReq,
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    """Create a new investment goal."""
+    from ..engines.investment_goals import upsert_goal
+    result = upsert_goal(user_id, body.model_dump())
+    if not result.get("ok"):
+        raise HTTPException(status_code=500, detail=result.get("error", "Failed to create goal"))
+    return result
+
+
+@router.get("/goals", dependencies=[Depends(require_api_key)])
+async def list_goals(
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    """List all investment goals with progress."""
+    from ..engines.investment_goals import compute_goal_progress
+    progress = compute_goal_progress(user_id)
+    return {"ok": True, "goals": progress, "count": len(progress)}
+
+
+@router.patch("/goals/{goal_id}", dependencies=[Depends(require_api_key)])
+async def update_goal(
+    goal_id: int,
+    body: GoalUpdateReq,
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    """Update an existing investment goal."""
+    from ..engines.investment_goals import upsert_goal
+    updates = {k: v for k, v in body.model_dump().items() if v is not None}
+    if not updates:
+        raise HTTPException(status_code=400, detail="No fields to update")
+    result = upsert_goal(user_id, updates, goal_id=goal_id)
+    if not result.get("ok"):
+        raise HTTPException(status_code=500, detail=result.get("error", "Failed to update goal"))
+    return result
+
+
+@router.delete("/goals/{goal_id}", dependencies=[Depends(require_api_key)])
+async def remove_goal(
+    goal_id: int,
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    """Soft-delete an investment goal."""
+    from ..engines.investment_goals import delete_goal
+    result = delete_goal(user_id, goal_id)
+    if not result.get("ok"):
+        raise HTTPException(status_code=500, detail=result.get("error", "Failed to delete goal"))
+    return result
