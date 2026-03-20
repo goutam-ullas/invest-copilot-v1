@@ -119,8 +119,18 @@ def generate_portfolio_review(
         attention_items.sort(key=lambda x: severity_order.get(x["severity"], 3))
         attention_items = attention_items[:_MAX_ATTENTION_ITEMS]
 
-        # --- Generate actions ---
-        actions = _generate_actions(attention_items, holdings_data, total_value)
+        # --- Generate actions (contribution-first, then sell-oriented) ---
+        contribution_actions = _generate_contribution_actions(
+            attention_items, holdings_data, total_value, xray_data,
+        )
+        sell_actions = _generate_actions(attention_items, holdings_data, total_value)
+        # Merge: contribution actions first, then sell actions (re-number priorities)
+        actions = contribution_actions
+        next_priority = len(actions) + 1
+        for sa in sell_actions:
+            sa["priority"] = next_priority
+            next_priority += 1
+            actions.append(sa)
         actions = actions[:_MAX_ACTIONS]
 
         # --- Determine overall status ---
@@ -316,6 +326,7 @@ def _detect_attention_items(
         weight = _safe_float(h.get("current_weight"))
         if weight > _CONCENTRATION_HIGH_PCT:
             impact_30_drop = round(total_value * weight / 100.0 * 0.30, 2)
+            target_w = min(12.5, weight / 2.0)
             items.append({
                 "severity": "high",
                 "type": "concentration",
@@ -329,6 +340,15 @@ def _detect_attention_items(
                     "weight_pct": round(weight, 1),
                     "impact_if_drop_30": -impact_30_drop,
                 },
+                "if_act": (
+                    f"Reducing to {target_w:.0f}% cuts single-stock drawdown risk "
+                    f"from {weight * 0.30:.1f}% to {target_w * 0.30:.1f}% of your portfolio."
+                ),
+                "if_ignore": (
+                    f"If {sym} drops 30%, your portfolio loses ~${impact_30_drop:,.0f}."
+                ),
+                "assumptions": "Uses current portfolio weights; assumes no other changes.",
+                "uncertainty": "low",
             })
         elif weight > _CONCENTRATION_MEDIUM_PCT:
             items.append({
@@ -341,6 +361,10 @@ def _detect_attention_items(
                 ),
                 "symbol": sym,
                 "data": {"weight_pct": round(weight, 1)},
+                "if_act": f"Trimming to ~10% improves diversification and limits single-stock risk.",
+                "if_ignore": f"If intentional, no action needed. Risk stays concentrated in {sym}.",
+                "assumptions": "Assumes equal risk contribution is preferred.",
+                "uncertainty": "low",
             })
         elif weight > _CONCENTRATION_LOW_PCT and i == 0:
             # Only flag >10% if it's the largest position
@@ -354,6 +378,10 @@ def _detect_attention_items(
                 ),
                 "symbol": sym,
                 "data": {"weight_pct": round(weight, 1)},
+                "if_act": "No action needed — this is within normal range.",
+                "if_ignore": "Continue monitoring. Position is within acceptable bounds.",
+                "assumptions": "General diversification guidelines; your risk tolerance may differ.",
+                "uncertainty": "low",
             })
 
     # --- 2. Sector concentration ---
@@ -374,6 +402,10 @@ def _detect_attention_items(
                 ),
                 "symbol": None,
                 "data": {"sector": sector, "weight_pct": round(weight, 1)},
+                "if_act": f"Diversifying into other sectors reduces the portfolio impact of a {sector} downturn.",
+                "if_ignore": f"A {sector}-specific correction (e.g., regulation, rate shifts) could draw down most of your portfolio.",
+                "assumptions": "Sectors behave independently enough that diversification reduces volatility.",
+                "uncertainty": "medium",
             })
         elif weight > _SECTOR_MEDIUM_PCT:
             items.append({
@@ -386,6 +418,10 @@ def _detect_attention_items(
                 ),
                 "symbol": None,
                 "data": {"sector": sector, "weight_pct": round(weight, 1)},
+                "if_act": f"Adding exposure to other sectors reduces concentration risk.",
+                "if_ignore": f"If you have a thesis on {sector}, staying concentrated may be intentional.",
+                "assumptions": "General diversification guidelines.",
+                "uncertainty": "low",
             })
 
     # --- 3. Low diversification ---
@@ -401,6 +437,10 @@ def _detect_attention_items(
             ),
             "symbol": None,
             "data": {"position_count": position_count},
+            "if_act": f"Adding positions in different sectors reduces the impact of any single stock.",
+            "if_ignore": f"Any single-stock event has an outsized effect on your {position_count}-position portfolio.",
+            "assumptions": "More positions generally reduce idiosyncratic risk, assuming low correlation.",
+            "uncertainty": "low",
         })
 
     # --- 4. Forensic flags ---
@@ -431,6 +471,10 @@ def _detect_attention_items(
                     "beneish_flag": beneish_flag,
                     "piotroski_f": _safe_float(piotroski_f) if piotroski_f is not None else None,
                 },
+                "if_act": f"Review {sym}'s recent filings. If flags are confirmed, reducing exposure limits downside.",
+                "if_ignore": f"If the flag is a false positive, no action needed. If real, the stock may face restatement or decline.",
+                "assumptions": "Forensic models are statistical screens, not certainties. False positives occur.",
+                "uncertainty": "medium",
             })
 
     # --- 5. Low income ---
@@ -447,6 +491,10 @@ def _detect_attention_items(
             ),
             "symbol": None,
             "data": {"div_yield": div_yield},
+            "if_act": "Adding dividend-paying holdings provides income without selling positions.",
+            "if_ignore": "If you're focused on growth and don't need income, this is fine.",
+            "assumptions": "Only relevant if you want portfolio income. Growth investors may prefer low yield.",
+            "uncertainty": "low",
         })
 
     # --- 6. ETF overlap / hidden concentration ---
@@ -472,6 +520,10 @@ def _detect_attention_items(
                         "overlap_pct": overlap_pct,
                         "shared_holdings": pair.get("shared_holdings", 0),
                     },
+                    "if_act": f"Consolidating into one fund simplifies your portfolio and may reduce fees.",
+                    "if_ignore": f"You're effectively holding one fund with two tickers. No real diversification benefit.",
+                    "assumptions": "Overlap based on top holdings; actual overlap may be slightly higher or lower.",
+                    "uncertainty": "low",
                 })
 
         # Hidden concentration > 8% effective weight
@@ -498,13 +550,159 @@ def _detect_attention_items(
                         "effective_weight_pct": ew,
                         "sources": hc.get("sources", []),
                     },
+                    "if_act": f"Trimming direct {sym} exposure or switching to a less {sym}-heavy ETF reduces hidden concentration.",
+                    "if_ignore": f"If {sym} drops significantly, the impact is larger than your direct position suggests ({ew:.1f}% total exposure).",
+                    "assumptions": "ETF constituent weights are approximate; actual weights change daily.",
+                    "uncertainty": "medium",
                 })
 
     return items
 
 
 # ---------------------------------------------------------------------------
-# Action generation
+# Contribution-first action generation
+# ---------------------------------------------------------------------------
+
+def _generate_contribution_actions(
+    attention_items: list[dict],
+    holdings: list[dict],
+    total_value: float,
+    xray_data: dict,
+) -> list[dict]:
+    """
+    Generate buy-oriented actions that address attention items via new contributions
+    rather than selling. These run BEFORE sell actions — contribution fixes are
+    preferred over sell fixes per the product philosophy.
+    """
+    actions: list[dict] = []
+    priority = 0
+    addressed_types: set[str] = set()  # Avoid duplicate action types
+
+    for item in attention_items:
+        if item["severity"] not in ("high", "medium"):
+            continue
+
+        item_type = item.get("type", "")
+        symbol = item.get("symbol")
+
+        # --- Single-stock concentration: dilute by adding broad exposure ---
+        if item_type == "concentration" and symbol and "stock_conc" not in addressed_types:
+            weight = _safe_float(item.get("data", {}).get("weight_pct"))
+            if weight > _CONCENTRATION_HIGH_PCT:
+                priority += 1
+                addressed_types.add("stock_conc")
+                actions.append({
+                    "priority": priority,
+                    "action": "contribute",
+                    "action_category": "contribution",
+                    "symbol": None,
+                    "description": (
+                        f"Direct your next contribution toward a broad index ETF "
+                        f"to dilute {symbol}'s {weight:.0f}% weight over time."
+                    ),
+                    "tradeoff": (
+                        f"Takes time to reduce concentration vs. trimming directly. "
+                        f"But avoids triggering taxable gains."
+                    ),
+                    "if_act": f"Each $1K added to a broad index reduces {symbol}'s effective weight without selling.",
+                    "if_ignore": f"{symbol} remains {weight:.0f}% of your portfolio — high single-stock risk.",
+                    "assumptions": "Assumes you have new money to invest periodically.",
+                    "estimated_tax_impact": "None — buying, not selling.",
+                    "current_weight_pct": round(weight, 1),
+                    "target_weight_pct": None,
+                })
+
+        # --- Sector overweight: add underweight sectors ---
+        elif item_type == "concentration" and not symbol and "sector_conc" not in addressed_types:
+            sector = item.get("data", {}).get("sector", "")
+            weight = _safe_float(item.get("data", {}).get("weight_pct"))
+            if weight > _SECTOR_MEDIUM_PCT:
+                # Find underweight sectors
+                all_sectors = xray_data.get("sector_weights", [])
+                under_sectors = [
+                    s["sector"] for s in all_sectors
+                    if _safe_float(s.get("weight")) < 10.0 and s.get("sector") != "Unknown"
+                ]
+                target_sector = under_sectors[0] if under_sectors else "underrepresented sectors"
+                priority += 1
+                addressed_types.add("sector_conc")
+                actions.append({
+                    "priority": priority,
+                    "action": "add_position",
+                    "action_category": "contribution",
+                    "symbol": None,
+                    "description": (
+                        f"Add exposure to {target_sector} with your next contribution "
+                        f"to offset your {weight:.0f}% {sector} tilt."
+                    ),
+                    "tradeoff": (
+                        f"If {sector} continues to outperform, diversification may reduce returns."
+                    ),
+                    "if_act": f"Gradually reduces {sector} concentration without selling existing positions.",
+                    "if_ignore": f"Portfolio remains heavily tilted to {sector} ({weight:.0f}%).",
+                    "assumptions": "Sector diversification reduces volatility; individual sector performance varies.",
+                    "estimated_tax_impact": "None — buying, not selling.",
+                    "current_weight_pct": round(weight, 1),
+                    "target_weight_pct": None,
+                })
+
+        # --- Low diversification: add new positions ---
+        elif item_type == "concentration" and not symbol:
+            pos_count = item.get("data", {}).get("position_count")
+            if pos_count and pos_count < _LOW_DIVERSIFICATION_COUNT and "low_div" not in addressed_types:
+                priority += 1
+                addressed_types.add("low_div")
+                missing = xray_data.get("missing_sectors", [])
+                suggestion = f"in {missing[0]}" if missing else "in sectors you don't own yet"
+                actions.append({
+                    "priority": priority,
+                    "action": "add_position",
+                    "action_category": "contribution",
+                    "symbol": None,
+                    "description": (
+                        f"Add new positions {suggestion} to broaden "
+                        f"your {pos_count}-position portfolio."
+                    ),
+                    "tradeoff": "More positions means more to monitor. Keep it manageable (10-20 positions).",
+                    "if_act": "Reduces the impact of any single stock on your total portfolio.",
+                    "if_ignore": f"A {pos_count}-position portfolio has high idiosyncratic risk.",
+                    "assumptions": "Adding uncorrelated positions reduces overall portfolio volatility.",
+                    "estimated_tax_impact": "None — buying, not selling.",
+                    "current_weight_pct": None,
+                    "target_weight_pct": None,
+                })
+
+        # --- ETF overlap: redirect DCA ---
+        elif item_type == "overlap" and "overlap" not in addressed_types:
+            fa = item.get("data", {}).get("fund_a", "")
+            fb = item.get("data", {}).get("fund_b", "")
+            priority += 1
+            addressed_types.add("overlap")
+            actions.append({
+                "priority": priority,
+                "action": "redirect_contribution",
+                "action_category": "contribution",
+                "symbol": None,
+                "description": (
+                    f"If you're dollar-cost averaging into both {fa} and {fb}, "
+                    f"pick one and redirect contributions to a non-overlapping fund."
+                ),
+                "tradeoff": f"Slightly different tracking between {fa} and {fb}.",
+                "if_act": "Future contributions build real diversification instead of duplicate exposure.",
+                "if_ignore": "New money continues to compound the overlap problem.",
+                "assumptions": f"Assumes you have recurring contributions into {fa} and/or {fb}.",
+                "estimated_tax_impact": "None — redirecting future buys, not selling.",
+                "current_weight_pct": None,
+                "target_weight_pct": None,
+            })
+
+        # Forensic flags cannot be fixed by buying — skip for contribution actions
+
+    return actions
+
+
+# ---------------------------------------------------------------------------
+# Sell-oriented action generation (fallback after contribution actions)
 # ---------------------------------------------------------------------------
 
 def _generate_actions(
@@ -543,6 +741,7 @@ def _generate_actions(
             actions.append({
                 "priority": priority,
                 "action": "trim",
+                "action_category": "sell",
                 "symbol": symbol,
                 "description": (
                     f"Trim {symbol} to {target_weight:.0f}-{target_weight + 2.5:.0f}% "
@@ -550,6 +749,9 @@ def _generate_actions(
                     f"This reduces your single-stock risk significantly."
                 ),
                 "tradeoff": f"You give up upside if {symbol} keeps running.",
+                "if_act": f"Immediately reduces single-stock risk. Freed capital can diversify.",
+                "if_ignore": f"Concentration risk remains at {weight:.0f}%.",
+                "assumptions": "Assumes you can redeploy proceeds into diversified holdings.",
                 "estimated_tax_impact": tax_note,
                 "current_weight_pct": round(weight, 1),
                 "target_weight_pct": round(target_weight, 1),
@@ -562,6 +764,7 @@ def _generate_actions(
             actions.append({
                 "priority": priority,
                 "action": "rebalance",
+                "action_category": "sell",
                 "symbol": None,
                 "description": (
                     f"Reduce {sector} exposure from {weight:.0f}% toward 30-35%. "
@@ -570,6 +773,9 @@ def _generate_actions(
                 "tradeoff": (
                     f"If {sector} outperforms, you'll trail a concentrated portfolio."
                 ),
+                "if_act": f"Reduces sector-specific downside risk immediately.",
+                "if_ignore": f"{sector} remains {weight:.0f}% of your portfolio.",
+                "assumptions": "Sector diversification reduces volatility over time.",
                 "estimated_tax_impact": "Varies by position — review individual lots.",
                 "current_weight_pct": round(weight, 1),
                 "target_weight_pct": 30.0,
@@ -580,12 +786,16 @@ def _generate_actions(
             actions.append({
                 "priority": priority,
                 "action": "investigate",
+                "action_category": "review",
                 "symbol": symbol,
                 "description": (
                     f"Review {symbol} — forensic signals indicate potential quality concerns. "
                     f"Check recent filings before next earnings."
                 ),
                 "tradeoff": "Selling prematurely may miss a recovery if flags are benign.",
+                "if_act": f"Early detection of accounting issues can prevent larger losses.",
+                "if_ignore": f"If the flag is real, you may be holding a declining asset.",
+                "assumptions": "Forensic models flag statistical anomalies, not certainties.",
                 "estimated_tax_impact": None,
                 "current_weight_pct": _safe_float(
                     holdings_map.get(symbol.upper(), {}).get("current_weight")
@@ -600,6 +810,7 @@ def _generate_actions(
             actions.append({
                 "priority": priority,
                 "action": "consolidate",
+                "action_category": "sell",
                 "symbol": None,
                 "description": (
                     f"Consider consolidating {fa} and {fb} into one. "
@@ -607,6 +818,9 @@ def _generate_actions(
                     f"and reduce fees."
                 ),
                 "tradeoff": "Slight tracking differences between the two funds.",
+                "if_act": "Simplifies portfolio and eliminates redundant fees.",
+                "if_ignore": "No real harm, just unnecessary complexity and slightly higher costs.",
+                "assumptions": "Assumes both funds track similar indices.",
                 "estimated_tax_impact": "Review cost basis before selling.",
                 "current_weight_pct": None,
                 "target_weight_pct": None,
@@ -618,6 +832,7 @@ def _generate_actions(
             actions.append({
                 "priority": priority,
                 "action": "reduce_exposure",
+                "action_category": "sell",
                 "symbol": symbol,
                 "description": (
                     f"Your effective {symbol} exposure is {ew:.1f}% across "
@@ -625,6 +840,9 @@ def _generate_actions(
                     f"position or switching to a less concentrated ETF."
                 ),
                 "tradeoff": f"Reduces upside if {symbol} outperforms.",
+                "if_act": f"Reduces hidden single-stock risk from {ew:.1f}% effective exposure.",
+                "if_ignore": f"If {symbol} drops, the impact is larger than your direct position shows.",
+                "assumptions": "ETF constituent weights are approximate and change daily.",
                 "estimated_tax_impact": "Review cost basis before selling.",
                 "current_weight_pct": round(ew, 1),
                 "target_weight_pct": None,

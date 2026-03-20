@@ -79,6 +79,9 @@ function SummarySection({ summary }: { summary: NonNullable<PortfolioReviewRespo
 }
 
 function AttentionItem({ item }: { item: PortfolioReviewAttentionItem }) {
+  const [expanded, setExpanded] = useState(false);
+  const hasDetails = item.if_act || item.if_ignore || item.assumptions;
+
   return (
     <div style={{
       padding: "12px 14px",
@@ -93,6 +96,44 @@ function AttentionItem({ item }: { item: PortfolioReviewAttentionItem }) {
       <div style={{ fontSize: "0.85rem", color: "var(--muted)", lineHeight: 1.55 }}>
         {item.explanation}
       </div>
+      {hasDetails && (
+        <>
+          <button
+            onClick={() => setExpanded(!expanded)}
+            style={{
+              marginTop: 6,
+              padding: 0,
+              border: "none",
+              background: "none",
+              color: "var(--accent)",
+              fontSize: "0.8rem",
+              cursor: "pointer",
+              fontWeight: 500,
+            }}
+          >
+            {expanded ? "Hide details ▴" : "Details ▾"}
+          </button>
+          {expanded && (
+            <div style={{ marginTop: 8, fontSize: "0.82rem", color: "var(--muted)", lineHeight: 1.6 }}>
+              {item.if_act && (
+                <div style={{ marginBottom: 4 }}>
+                  <span style={{ fontWeight: 600, color: "var(--text)" }}>If you act:</span> {item.if_act}
+                </div>
+              )}
+              {item.if_ignore && (
+                <div style={{ marginBottom: 4 }}>
+                  <span style={{ fontWeight: 600, color: "var(--text)" }}>If you don't:</span> {item.if_ignore}
+                </div>
+              )}
+              {item.assumptions && (
+                <div style={{ fontStyle: "italic", opacity: 0.7 }}>
+                  Assumes: {item.assumptions}
+                </div>
+              )}
+            </div>
+          )}
+        </>
+      )}
     </div>
   );
 }
@@ -135,26 +176,94 @@ function AttentionSection({
 }
 
 function ActionCard({ action }: { action: PortfolioReviewAction }) {
+  const [expanded, setExpanded] = useState(false);
+  const isContribution = action.action_category === "contribution";
+  const hasDetails = action.if_act || action.if_ignore || action.assumptions;
+
+  const borderColor = isContribution
+    ? "rgba(34,197,94,0.25)"
+    : "rgba(255,255,255,0.08)";
+  const bgColor = isContribution
+    ? "rgba(34,197,94,0.04)"
+    : "rgba(255,255,255,0.02)";
+  const badge = isContribution
+    ? { label: "Buy", color: "rgba(34,197,94,0.8)" }
+    : action.action_category === "review"
+      ? { label: "Review", color: "rgba(234,179,8,0.8)" }
+      : { label: "Sell", color: "rgba(239,68,68,0.7)" };
+
   return (
     <div style={{
       padding: "14px 16px",
       borderRadius: 8,
-      border: "1px solid rgba(255,255,255,0.08)",
-      background: "rgba(255,255,255,0.02)",
+      border: `1px solid ${borderColor}`,
+      background: bgColor,
       marginBottom: 8,
     }}>
-      <div style={{ fontSize: "0.9rem", fontWeight: 600, color: "var(--text)", marginBottom: 6 }}>
-        {action.priority}. {action.description}
+      <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
+        <span style={{
+          fontSize: "0.65rem",
+          fontWeight: 700,
+          padding: "2px 6px",
+          borderRadius: 4,
+          color: badge.color,
+          border: `1px solid ${badge.color}`,
+          textTransform: "uppercase",
+          letterSpacing: "0.05em",
+        }}>
+          {badge.label}
+        </span>
+        <span style={{ fontSize: "0.9rem", fontWeight: 600, color: "var(--text)" }}>
+          {action.description}
+        </span>
       </div>
       <div style={{ fontSize: "0.85rem", color: "var(--muted)", lineHeight: 1.55 }}>
         <span style={{ fontStyle: "italic" }}>Tradeoff:</span> {action.tradeoff}
       </div>
       {action.estimated_tax_impact != null && (
         <div style={{ fontSize: "0.8rem", color: "var(--muted)", marginTop: 4 }}>
-          Est. tax impact: {typeof action.estimated_tax_impact === "number"
+          Tax impact: {typeof action.estimated_tax_impact === "number"
             ? fmtDollars(action.estimated_tax_impact)
             : action.estimated_tax_impact}
         </div>
+      )}
+      {hasDetails && (
+        <>
+          <button
+            onClick={() => setExpanded(!expanded)}
+            style={{
+              marginTop: 6,
+              padding: 0,
+              border: "none",
+              background: "none",
+              color: "var(--accent)",
+              fontSize: "0.8rem",
+              cursor: "pointer",
+              fontWeight: 500,
+            }}
+          >
+            {expanded ? "Hide details ▴" : "Details ▾"}
+          </button>
+          {expanded && (
+            <div style={{ marginTop: 8, fontSize: "0.82rem", color: "var(--muted)", lineHeight: 1.6 }}>
+              {action.if_act && (
+                <div style={{ marginBottom: 4 }}>
+                  <span style={{ fontWeight: 600, color: "var(--text)" }}>If you act:</span> {action.if_act}
+                </div>
+              )}
+              {action.if_ignore && (
+                <div style={{ marginBottom: 4 }}>
+                  <span style={{ fontWeight: 600, color: "var(--text)" }}>If you don't:</span> {action.if_ignore}
+                </div>
+              )}
+              {action.assumptions && (
+                <div style={{ fontStyle: "italic", opacity: 0.7 }}>
+                  Assumes: {action.assumptions}
+                </div>
+              )}
+            </div>
+          )}
+        </>
       )}
     </div>
   );

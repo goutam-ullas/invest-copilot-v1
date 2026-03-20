@@ -889,17 +889,52 @@ export type PortfolioReviewAttentionItem = {
   explanation: string;
   symbol?: string;
   data?: Record<string, unknown>;
+  if_act?: string;
+  if_ignore?: string;
+  assumptions?: string;
+  uncertainty?: "low" | "medium" | "high";
 };
 
 export type PortfolioReviewAction = {
   priority: number;
   action: string;
+  action_category?: "contribution" | "sell" | "review";
   symbol?: string;
   description: string;
   tradeoff: string;
+  if_act?: string;
+  if_ignore?: string;
+  assumptions?: string;
   estimated_tax_impact?: number | string;
   current_weight_pct?: number;
   target_weight_pct?: number;
+};
+
+// ─── New Money Allocator ────────────────────────────────────────────────────
+
+export type NewMoneyAllocation = {
+  category: string;
+  suggested_vehicle: string;
+  amount: number;
+  pct_of_new_money: number;
+  rationale: string;
+  impact: string;
+  tradeoff: string;
+  assumption: string;
+};
+
+export type NewMoneyResponse = {
+  ok: boolean;
+  allocations?: NewMoneyAllocation[];
+  summary?: {
+    total_value: number;
+    new_money: number;
+    hhi_before: number;
+    hhi_after: number;
+    top_sector_before: string;
+    top_sector_weight_before: number;
+  };
+  error?: string;
 };
 
 export type PortfolioReviewResponse = {
