@@ -98,10 +98,43 @@ def _extract_primary_ticker(vehicle_str: str) -> str | None:
     return match.group(1) if match else None
 
 
+def _load_etf_metadata_from_db(ticker: str) -> dict | None:
+    """Try to load ETF metadata from the etf_reference table."""
+    try:
+        from ..db import get_engine
+        eng = get_engine()
+        with eng.connect() as conn:
+            row = conn.execute(text("""
+                SELECT expense_ratio, dividend_yield, risk_level
+                FROM etf_reference WHERE symbol = :sym
+            """), {"sym": ticker}).first()
+            if row:
+                return {
+                    "ticker": ticker,
+                    "expense_ratio": float(row[0]) if row[0] else 0.0,
+                    "dividend_yield": float(row[1]) if row[1] else 0.0,
+                    "risk_level": str(row[2]) if row[2] else "Moderate",
+                }
+    except Exception as e:
+        log.debug("etf_reference lookup for %s failed: %s", ticker, e)
+    return None
+
+
 def _enrich_allocation_with_etf_metadata(alloc: dict) -> dict:
-    """Add ETF metadata (expense_ratio, dividend_yield, risk) to an allocation dict."""
+    """Add ETF metadata (expense_ratio, dividend_yield, risk) to an allocation dict.
+    Tries DB first, falls back to hardcoded _ETF_METADATA."""
     ticker = _extract_primary_ticker(alloc.get("suggested_vehicle", ""))
-    if ticker and ticker in _ETF_METADATA:
+    if not ticker:
+        return alloc
+
+    # Try DB first
+    db_meta = _load_etf_metadata_from_db(ticker)
+    if db_meta:
+        alloc["etf_metadata"] = db_meta
+        return alloc
+
+    # Fallback to hardcoded
+    if ticker in _ETF_METADATA:
         meta = _ETF_METADATA[ticker]
         alloc["etf_metadata"] = {
             "ticker": ticker,
