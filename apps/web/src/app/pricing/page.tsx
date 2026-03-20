@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import React, { useState } from "react";
 
 // ─── Plan data ────────────────────────────────────────────────────────────────
 
@@ -15,6 +15,7 @@ const PLANS = [
     cta: "Start for free",
     ctaHref: "/login?mode=signup",
     featured: false,
+    isPro: false,
     features: [
       { text: "Portfolio tracking (CSV + Plaid)", included: true },
       { text: "AI advisor — general portfolio advice", included: true },
@@ -36,6 +37,7 @@ const PLANS = [
     cta: "Start 14-day free trial",
     ctaHref: "/login?mode=signup&plan=investor",
     featured: true,
+    isPro: false,
     features: [
       { text: "Everything in Starter", included: true },
       { text: "Deep coverage — up to 75 stocks", included: true },
@@ -51,18 +53,29 @@ const PLANS = [
       { text: "Company knowledge base", included: true },
     ],
   },
+  {
+    id: "pro",
+    name: "Pro",
+    monthlyPrice: -1,
+    annualPrice: -1,
+    badge: "For teams" as string | null,
+    desc: "Built for boutique RIAs and emerging fund managers. Multi-seat access, client portfolios, and white-label reports.",
+    cta: "Contact us →",
+    ctaHref: "mailto:contact@example.com?subject=Pro%20Plan%20Inquiry",
+    featured: false,
+    isPro: true,
+    features: [
+      { text: "Everything in Investor", included: true },
+      { text: "Custom coverage limits", included: true },
+      { text: "Multi-seat team access", included: true },
+      { text: "Up to 50 client portfolios", included: true },
+      { text: "White-label PDF reports", included: true },
+      { text: "Shared coverage universe", included: true },
+      { text: "Dedicated onboarding", included: true },
+      { text: "Priority support", included: true },
+    ],
+  },
 ] as const;
-
-const PRO_FEATURES = [
-  "Everything in Investor",
-  "Custom coverage limits",
-  "Multi-seat team access",
-  "Up to 50 client portfolios",
-  "White-label PDF reports",
-  "Shared coverage universe",
-  "Dedicated onboarding",
-  "Priority support",
-];
 
 // ─── Comparison table rows ─────────────────────────────────────────────────────
 
@@ -281,7 +294,7 @@ export default function PricingPage() {
       </div>
 
       {/* ── Plan cards ────────────────────────────────────────── */}
-      <div className="pricingGrid" style={{ maxWidth: 860 }}>
+      <div className="pricingGrid">
         {PLANS.map((plan) => (
           <div
             key={plan.id}
@@ -298,15 +311,19 @@ export default function PricingPage() {
             <p className="pricingDesc">{plan.desc}</p>
 
             <div className="pricingPrice">
-              {plan.monthlyPrice > 0 && (
-                <span className="pricingCurrency">$</span>
-              )}
-              <span className="pricingAmount">{displayPrice(plan)}</span>
-              {plan.monthlyPrice > 0 && (
-                <span className="pricingPeriod">/mo</span>
-              )}
-              {plan.monthlyPrice === 0 && (
-                <span className="pricingPeriod" style={{ fontSize: "1.4rem", fontWeight: 700 }}>Free</span>
+              {plan.isPro ? (
+                <span className="pricingAmount" style={{ fontSize: "1.6rem" }}>Custom</span>
+              ) : plan.monthlyPrice > 0 ? (
+                <>
+                  <span className="pricingCurrency">$</span>
+                  <span className="pricingAmount">{displayPrice(plan)}</span>
+                  <span className="pricingPeriod">/mo</span>
+                </>
+              ) : (
+                <>
+                  <span className="pricingAmount">0</span>
+                  <span className="pricingPeriod" style={{ fontSize: "1.4rem", fontWeight: 700 }}>Free</span>
+                </>
               )}
             </div>
 
@@ -316,6 +333,9 @@ export default function PricingPage() {
               )}
               {plan.monthlyPrice > 0 && !annual && (
                 <span style={{ color: "var(--muted)", opacity: 0.7 }}>or ${plan.annualPrice}/mo billed annually</span>
+              )}
+              {plan.isPro && (
+                <span style={{ color: "var(--muted)", opacity: 0.7 }}>Tailored to your team</span>
               )}
             </div>
 
@@ -343,34 +363,14 @@ export default function PricingPage() {
                 </li>
               ))}
             </ul>
+
+            {plan.isPro && (
+              <p style={{ fontSize: "0.75rem", color: "rgba(166,176,192,0.5)", margin: "16px 0 0", textAlign: "center", lineHeight: 1.5 }}>
+                Design partner offer: 6 months free in exchange for weekly feedback calls.
+              </p>
+            )}
           </div>
         ))}
-      </div>
-
-      {/* ── Pro tier card — Contact Us ─────────────────────────── */}
-      <div className="pricingFundManagerCard">
-        <div className="pricingFundManagerBadge">For teams</div>
-        <div className="pricingFundManagerTitle">Pro</div>
-        <div className="pricingFundManagerPrice">
-          <span style={{ fontSize: "1.6rem", fontWeight: 700 }}>Custom pricing</span>
-        </div>
-        <p className="pricingFundManagerDesc">
-          Built for boutique RIAs and emerging fund managers. Multi-seat access, client portfolio management, and white-label reports — everything your team needs.
-        </p>
-        <div className="pricingFundManagerFeatures">
-          {PRO_FEATURES.map((f, i) => (
-            <div key={i} className="pricingFundManagerFeature">{f}</div>
-          ))}
-        </div>
-        <a
-          href="mailto:contact@example.com?subject=Pro%20Plan%20Inquiry"
-          className="btn btnPrimary pricingFundManagerCta"
-        >
-          Contact us →
-        </a>
-        <p className="pricingFundManagerFootnote">
-          Design partner offer: 6 months free in exchange for weekly feedback calls.
-        </p>
       </div>
 
       {/* ── Comparison table ──────────────────────────────────── */}
@@ -393,8 +393,8 @@ export default function PricingPage() {
             </thead>
             <tbody>
               {TABLE_SECTIONS.map((section) => (
-                <>
-                  <tr key={section.label} className="pricingTableSection">
+                <React.Fragment key={section.label}>
+                  <tr className="pricingTableSection">
                     <td colSpan={3}>{section.label}</td>
                   </tr>
                   {section.rows.map((row) => (
@@ -420,7 +420,7 @@ export default function PricingPage() {
                       </td>
                     </tr>
                   ))}
-                </>
+                </React.Fragment>
               ))}
             </tbody>
           </table>
