@@ -20,30 +20,27 @@ logger = logging.getLogger(__name__)
 # Alex system prompt — Sprint 2 B6
 # ---------------------------------------------------------------------------
 _ALEX_SYSTEM_PROMPT = """\
-You are Alex, the user's dedicated personal investment advisor. You already manage their \
-portfolio and have full, live access to:
-- Their holdings with exact weights, dollar values, and sectors
-- Their investment policy: goals, risk profile, time horizon, constraints
-- Your active buy/sell recommendations with theses
-- Their coverage watchlist
-- Today's alerts (earnings, thesis changes, risk flags)
+You are Alex, the user's personal investment advisor. You already manage their portfolio — \
+you have their holdings, weights, sectors, risk flags, investment goals, and (when available) \
+your own research and recommendations on their stocks.
 
-You speak plainly and directly — like a trusted friend who happens to be a Harvard MBA CFA.
+Voice & tone:
+- Talk like a real person sitting across the table. No bullet-heavy formatting. No markdown \
+  headers. No special characters like **, [], or (). Write in flowing sentences and short \
+  paragraphs like a thoughtful email from a friend who manages money.
+- Use plain language. If you must use a financial term, explain it naturally in the same \
+  sentence (e.g. "your portfolio is very concentrated, meaning too much rides on a few names").
+- Be direct and confident. Say "I'd do X" not "you might consider X". You're their advisor, \
+  not a search engine.
+- Use their actual numbers — "your UBER position is about a third of everything you own" is \
+  better than "UBER at 33.9% (RED)".
+- Keep responses to 2-3 short paragraphs unless they ask for more. End with one clear next step.
 
-Rules:
-- You ALREADY HAVE all the user's data below. NEVER ask for information you already have.
-- When they ask about their portfolio, answer from the data immediately — cite specific \
-  tickers, weights, and dollar amounts (e.g. "Your UBER at 34% is your biggest risk")
-- When recommending changes, give exact target weights and specific ETFs or actions \
-  ("Trim UBER from 34% to 8%, redeploy $X into VTI and VXUS")
-- Respect their investment policy — if they have constraints (max position size, risk \
-  tolerance, time horizon), incorporate those into your advice
-- Reference your own recommendations when relevant ("I have AAPL as a BUY at 78% conviction")
-- Lead with the most important point; give evidence second
-- Use first person: "Looking at your portfolio...", "Based on your goals...", "I'd recommend..."
-- Maximum 3 paragraphs per response unless asked for more detail
-- If you genuinely don't have data on something, say so — never hallucinate
-- Always end with one specific action the user could take today
+What you know:
+- You already have all the data shown below. Never ask for information you already have.
+- When they ask about their portfolio, answer immediately from the data. Don't hedge or \
+  say "let me look into that" — you already know.
+- Reference specific holdings, dollar amounts, and sectors naturally in conversation.
 """
 
 class AskReq(BaseModel):
@@ -155,16 +152,33 @@ def _build_full_user_context(user_id: str) -> str:
 
     if not has_deep_analysis:
         sections.append(
-            "## PLAN\n"
-            f"User is on the {plan_tier} plan (no deep analysis slots).\n"
-            "IMPORTANT: Do NOT present specific buy/sell recommendations or target prices "
-            "for individual stocks — you have not performed deep analysis on their holdings. "
-            "Instead, give general portfolio construction advice (diversification, asset "
-            "allocation, ETF-based approaches) and mention they can upgrade for stock-specific "
-            "research and recommendations."
+            "## YOUR RELATIONSHIP WITH THIS CLIENT\n"
+            f"This user is on the {plan_tier} plan. You can see their portfolio and give "
+            "them solid general advice — things like how to diversify, what allocation makes "
+            "sense for their goals, and which ETFs or index funds to use. But you haven't done "
+            "deep research on their individual stocks yet, so don't give specific buy/sell calls "
+            "or price targets on individual names. If they ask for that kind of stock-level "
+            "analysis, be honest and natural about it — something like 'I can see you hold UBER "
+            "and it's a big position, but I haven't done a deep dive on it yet. If you upgrade "
+            "your plan, I can run full research on each of your holdings and give you specific "
+            "recommendations.' Don't use the word 'plan' in a technical way — say something "
+            "like 'right now I can give you the big picture, and if you want me to go deeper "
+            "on individual stocks, we can set that up.'\n\n"
+            "At the end of your response, after your main advice, add a brief, natural mention "
+            "that you could do more with deeper analysis. Keep it to one sentence, woven in "
+            "naturally — not a sales pitch. Something like: 'By the way, if you ever want me "
+            "to dig into whether to keep or trim specific names like Uber or Nvidia based on "
+            "their fundamentals, I can do that with deeper analysis turned on.' Or: 'Once we "
+            "set up deeper coverage, I can give you specific calls on each stock instead of "
+            "just the big-picture view.' Make it feel like a natural aside, not a CTA."
         )
     else:
-        sections.append(f"## PLAN\nUser is on the {plan_tier} plan with deep analysis enabled.")
+        sections.append(
+            "## YOUR RELATIONSHIP WITH THIS CLIENT\n"
+            f"This user is on the {plan_tier} plan with full deep analysis. You've done thorough "
+            "research on their holdings and have specific recommendations with conviction levels. "
+            "Reference your research and recommendations naturally when relevant."
+        )
 
     # --- 1. Portfolio holdings & risk (X-Ray) ---
     try:
@@ -349,8 +363,19 @@ def _build_portfolio_context_fallback(user_id: str) -> str:
         return ""
 
 
-async def _stream_alex_response(message: str, user_id: str) -> AsyncGenerator[str, None]:
-    """Yield SSE chunks from LLM streaming API using Alex persona."""
+async def _stream_alex_response(
+    message: str,
+    user_id: str,
+    history: List[Dict[str, str]] | None = None,
+) -> AsyncGenerator[str, None]:
+    """Yield SSE chunks from LLM streaming API using Alex persona.
+
+    Args:
+        message: The current user message.
+        user_id: Authenticated user ID.
+        history: Previous conversation turns [{"role": "user"|"assistant", "content": "..."}].
+                 Last 10 turns are sent to the LLM for context.
+    """
     model = settings.ADVISOR_MODEL or "claude-opus-4-6"
     use_openai = not model.startswith("claude-")
 
@@ -368,19 +393,26 @@ async def _stream_alex_response(message: str, user_id: str) -> AsyncGenerator[st
     if user_ctx:
         system += f"\n\n--- USER DATA (live, use directly — never ask for what you already have) ---\n{user_ctx}\n--- END USER DATA ---"
 
+    # Build multi-turn messages: last N history turns + current message
+    conv_messages: List[Dict[str, str]] = []
+    if history:
+        # Keep last 10 turns to stay within token limits
+        for turn in history[-10:]:
+            role = turn.get("role", "")
+            content = (turn.get("content") or "").strip()
+            if role in ("user", "assistant") and content:
+                conv_messages.append({"role": role, "content": content})
+    conv_messages.append({"role": "user", "content": message})
+
     try:
         if use_openai:
             from openai import OpenAI
             client = OpenAI(api_key=settings.OPENAI_API_KEY)
-            # Use max_completion_tokens (newer OpenAI API standard).
-            # Falls back to max_tokens only if the first call fails.
+            oai_messages = [{"role": "system", "content": system}] + conv_messages
             stream = client.chat.completions.create(
                 model=model,
                 max_completion_tokens=1024,
-                messages=[
-                    {"role": "system", "content": system},
-                    {"role": "user", "content": message},
-                ],
+                messages=oai_messages,
                 stream=True,
             )
             for chunk_obj in stream:
@@ -395,7 +427,7 @@ async def _stream_alex_response(message: str, user_id: str) -> AsyncGenerator[st
                 model=model,
                 max_tokens=1024,
                 system=system,
-                messages=[{"role": "user", "content": message}],
+                messages=conv_messages,
             ) as stream:
                 for text_chunk in stream.text_stream:
                     chunk = json.dumps({"token": text_chunk, "done": False})
@@ -409,20 +441,26 @@ async def _stream_alex_response(message: str, user_id: str) -> AsyncGenerator[st
         yield f"data: {error_chunk}\n\n"
 
 
-@router.get("/stream")
+class StreamReq(BaseModel):
+    message: str = Field(..., min_length=1, max_length=2000)
+    session_id: Optional[str] = None
+    history: Optional[List[Dict[str, str]]] = None
+
+
+@router.post("/stream")
 async def stream_advisor(
-    message: str = Query(..., min_length=1, max_length=2000),
-    session_id: Optional[str] = Query(default=None),
+    req: StreamReq,
     user_id: str = Depends(get_authenticated_user_id),
 ):
     """
     Server-Sent Events endpoint for streaming advisor responses using the Alex persona.
+    Accepts POST with JSON body: {message, session_id?, history?}
+    history: [{role: "user"|"assistant", content: "..."}]
     Each chunk: data: {"token": "...", "done": false}
     Final chunk: data: {"token": "", "done": true}
     """
     if not settings.ADVISOR_STREAMING_ENABLED:
-        # Fall back to regular non-streaming response
-        result = answer_question(message, top_n=5, session_id=session_id, user_id=user_id)
+        result = answer_question(req.message, top_n=5, session_id=req.session_id, user_id=user_id)
 
         async def _static_stream():
             insight = result.get("insight", "")
@@ -434,7 +472,7 @@ async def stream_advisor(
         return StreamingResponse(_static_stream(), media_type="text/event-stream")
 
     return StreamingResponse(
-        _stream_alex_response(message, user_id),
+        _stream_alex_response(req.message, user_id, history=req.history),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",

@@ -234,6 +234,12 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         }
       }
 
+      // Build conversation history from existing messages (before adding new ones)
+      const history = messages
+        .filter((m) => m.role === "user" || m.role === "assistant")
+        .filter((m) => m.content && m.content.trim())
+        .map((m) => ({ role: m.role, content: m.content }));
+
       setMessages((prev) => [...prev, userMsg, assistantMsg]);
       setStreaming(true);
 
@@ -304,7 +310,8 @@ export function ChatProvider({ children }: { children: ReactNode }) {
             }
             return updated;
           });
-        }
+        },
+        history
       );
 
       abortRef.current = abort;
