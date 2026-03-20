@@ -63,7 +63,7 @@ def get_request_user_id(
     return normalize_user_id(settings.DEFAULT_USER_ID)
 
 
-_TIER_ORDER = {"starter": 0, "investor": 1, "pro": 2, "fund_manager": 3}
+_TIER_ORDER = {"starter": 0, "investor": 1, "pro": 2}
 
 
 def require_plan(min_tier: str):
