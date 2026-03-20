@@ -635,3 +635,89 @@ def test_xray_asset_class_mixed(db_engine, monkeypatch):
     assert acw["Fixed Income"] == 30.0
     assert acw["Cash"] == 10.0
     assert acw["Alternatives"] == 10.0
+
+
+# ── ETF reference integration tests ──
+
+
+def test_xray_etf_sector_from_reference(db_engine, monkeypatch):
+    """ETF not in screen_results gets sector from etf_reference (seeded by migration)."""
+    monkeypatch.setattr("app.engines.portfolio_xray.get_engine", lambda: db_engine)
+    with db_engine.connect() as conn:
+        # VTI is in etf_reference (seeded by migration) but NOT in screen_results
+        _seed_positions(conn, [
+            {"symbol": "VTI", "mkt_value": 10000},
+        ])
+        # No screen_results row for VTI — sector should come from etf_reference
+        conn.commit()
+
+    result = compute_portfolio_xray("u1")
+    assert result["ok"] is True
+    xray = result["xray"]
+    # VTI's sector in etf_reference is "Broad Market"
+    sector_names = [s["sector"] for s in xray["sector_weights"]]
+    assert "Broad Market" in sector_names, f"Expected 'Broad Market' from etf_reference, got {sector_names}"
+
+
+def test_xray_etf_bond_sector_and_asset_class(db_engine, monkeypatch):
+    """BND (bond ETF) gets proper sector and asset class from etf_reference."""
+    monkeypatch.setattr("app.engines.portfolio_xray.get_engine", lambda: db_engine)
+    with db_engine.connect() as conn:
+        _seed_positions(conn, [
+            {"symbol": "BND", "mkt_value": 10000},
+        ])
+        conn.commit()
+
+    result = compute_portfolio_xray("u1")
+    assert result["ok"] is True
+    xray = result["xray"]
+    # Sector should be "Fixed Income" from etf_reference
+    sector_names = [s["sector"] for s in xray["sector_weights"]]
+    assert "Fixed Income" in sector_names, f"Expected 'Fixed Income', got {sector_names}"
+    # Asset class should be Fixed Income (from etf_asset_class column)
+    acw = {a["asset_class"]: a["weight_pct"] for a in xray["asset_class_weights"]}
+    assert acw.get("Fixed Income") == 100.0
+
+
+def test_xray_mixed_stocks_and_etfs(db_engine, monkeypatch):
+    """AAPL (from screen_results) + VTI + BND (from etf_reference) all get proper metadata."""
+    monkeypatch.setattr("app.engines.portfolio_xray.get_engine", lambda: db_engine)
+    with db_engine.connect() as conn:
+        _seed_positions(conn, [
+            {"symbol": "AAPL", "mkt_value": 5000},
+            {"symbol": "VTI", "mkt_value": 3000},
+            {"symbol": "BND", "mkt_value": 2000},
+        ])
+        _seed_screen_results(conn, [
+            {"symbol": "AAPL", "sector": "Technology", "country": "United States"},
+        ])
+        conn.commit()
+
+    result = compute_portfolio_xray("u1")
+    assert result["ok"] is True
+    xray = result["xray"]
+    # All three sectors should be present (not "Unknown")
+    sector_names = [s["sector"] for s in xray["sector_weights"]]
+    assert "Technology" in sector_names
+    assert "Broad Market" in sector_names
+    assert "Fixed Income" in sector_names
+    assert "Unknown" not in sector_names
+    # Asset class breakdown
+    acw = {a["asset_class"]: a["weight_pct"] for a in xray["asset_class_weights"]}
+    assert acw["Equities"] == 80.0   # AAPL 50% + VTI 30%
+    assert acw["Fixed Income"] == 20.0  # BND
+
+
+def test_xray_etf_country_from_reference(db_engine, monkeypatch):
+    """ETFs get country from etf_reference when not in screen_results."""
+    monkeypatch.setattr("app.engines.portfolio_xray.get_engine", lambda: db_engine)
+    with db_engine.connect() as conn:
+        _seed_positions(conn, [
+            {"symbol": "VTI", "mkt_value": 10000},
+        ])
+        conn.commit()
+
+    result = compute_portfolio_xray("u1")
+    xray = result["xray"]
+    geo = {g["country"]: g["weight_pct"] for g in xray["geography_weights"]}
+    assert geo.get("United States") == 100.0, f"Expected US from etf_reference, got {geo}"

@@ -42,6 +42,23 @@ _LARGE = 10_000_000_000   # 10B-200B
 _MID = 2_000_000_000      # 2B-10B
 
 
+def _table_exists(conn, table_name: str) -> bool:
+    """Check if a table exists in the database."""
+    try:
+        if conn.engine.dialect.name == "sqlite":
+            row = conn.execute(text(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name=:t"
+            ), {"t": table_name}).first()
+        else:
+            row = conn.execute(text(
+                "SELECT 1 FROM information_schema.tables "
+                "WHERE table_schema='public' AND table_name=:t LIMIT 1"
+            ), {"t": table_name}).first()
+        return bool(row)
+    except Exception:
+        return False
+
+
 def _safe_float(v, default: float = 0.0) -> float:
     if v is None:
         return default
@@ -75,9 +92,37 @@ def compute_portfolio_xray(
     try:
         eng = get_engine()
         with eng.connect() as conn:
-            # --- Load positions + screen_results in one join ---
-            rows = [
-                dict(r) for r in conn.execute(text("""
+            # --- Load positions + screen_results + etf_reference in one query ---
+            # ETFs missing from screen_results get metadata from etf_reference via COALESCE.
+            _has_etf_ref = _table_exists(conn, "etf_reference")
+            if _has_etf_ref:
+                query = text("""
+                    SELECT
+                        p.symbol, p.qty, p.mkt_value, p.mkt_price,
+                        COALESCE(s.sector, e.sector) AS sector,
+                        COALESCE(s.market_cap, e.aum) AS market_cap,
+                        COALESCE(s.div_yield, e.dividend_yield) AS div_yield,
+                        s.pe_fwd, s.ps_fwd, s.ev_ebitda,
+                        s.roe, s.ebitda_margin, s.rev_cagr_3y,
+                        s.mom_12m, s.vol_1y, s.drawdown_1y,
+                        s.score_value, s.score_growth, s.score_quality,
+                        s.score_momentum, s.score_risk,
+                        COALESCE(s.price, e.price) AS price,
+                        COALESCE(s.country, e.country) AS country,
+                        COALESCE(s.industry, e.industry) AS industry,
+                        e.asset_class AS etf_asset_class
+                    FROM portfolio_positions p
+                    LEFT JOIN screen_results s
+                        ON UPPER(p.symbol) = UPPER(s.symbol)
+                        AND s.region = :reg
+                    LEFT JOIN etf_reference e
+                        ON UPPER(p.symbol) = UPPER(e.symbol)
+                    WHERE (p.user_id = :uid OR p.user_id IS NULL)
+                      AND COALESCE(p.qty, 0) <> 0
+                    ORDER BY COALESCE(p.mkt_value, 0) DESC
+                """)
+            else:
+                query = text("""
                     SELECT
                         p.symbol, p.qty, p.mkt_value, p.mkt_price,
                         s.sector, s.market_cap, s.div_yield,
@@ -94,7 +139,9 @@ def compute_portfolio_xray(
                     WHERE (p.user_id = :uid OR p.user_id IS NULL)
                       AND COALESCE(p.qty, 0) <> 0
                     ORDER BY COALESCE(p.mkt_value, 0) DESC
-                """), {"uid": uid, "reg": region}).mappings().all()
+                """)
+            rows = [
+                dict(r) for r in conn.execute(query, {"uid": uid, "reg": region}).mappings().all()
             ]
 
         if not rows:
@@ -306,8 +353,12 @@ def compute_portfolio_xray(
 
 
 def _compute_asset_class(positions: list[dict]) -> list[dict]:
-    """Classify holdings into asset classes: Equities, Fixed Income, Cash, Alternatives."""
-    # Known bond/fixed-income ETFs (common tickers)
+    """Classify holdings into asset classes: Equities, Fixed Income, Cash, Alternatives.
+
+    Uses etf_asset_class from etf_reference (DB-driven) when available,
+    falls back to hardcoded symbol sets for ETFs not in the reference table.
+    """
+    # Fallback sets for ETFs not in etf_reference
     _BOND_ETFS = {
         "BND", "AGG", "BNDX", "TLT", "IEF", "SHY", "TIP", "LQD", "HYG",
         "JNK", "MUB", "VCIT", "VCSH", "VGIT", "VGSH", "VGLT", "SCHZ",
@@ -315,28 +366,39 @@ def _compute_asset_class(positions: list[dict]) -> list[dict]:
         "FLOT", "SHV", "IGSB", "IGIB", "USIG", "SUSC", "TOTL", "BOND",
         "FBND", "FIXD", "JPST", "MINT", "NEAR", "GSY",
     }
-    # Known cash / money market / ultra-short
     _CASH_ETFS = {
         "BIL", "SGOV", "SHV", "USFR", "TFLO", "GBIL", "CSHI",
         "PULS", "ICSH", "SPAXX", "FDRXX", "VMFXX", "SWVXX",
     }
-    # Known alternatives (commodities, real assets, crypto)
     _ALT_ETFS = {
         "GLD", "IAU", "SLV", "GLDM", "PDBC", "DJP", "GSG", "DBC",
         "BITO", "IBIT", "FBTC", "ARKB", "BITB",
-        "VNQ", "VNQI", "XLRE", "IYR", "SCHH",  # REITs as alternatives
+        "VNQ", "VNQI", "XLRE", "IYR", "SCHH",
     }
-    # Industries/sectors that indicate non-equity
     _BOND_INDUSTRIES = {"bond", "fixed income", "treasury", "municipal"}
+
+    # DB asset_class mapping: 'fixed_income' → 'Fixed Income', etc.
+    _AC_MAP = {
+        "fixed_income": "Fixed Income",
+        "cash": "Cash",
+        "alternatives": "Alternatives",
+        "equity": "Equities",
+    }
 
     classes: dict[str, float] = {"Equities": 0.0, "Fixed Income": 0.0, "Cash": 0.0, "Alternatives": 0.0}
 
     for p in positions:
         sym = str(p.get("symbol") or "").upper().strip()
-        sector = str(p.get("sector") or "").lower().strip()
         industry = str(p.get("industry") or "").lower().strip()
         w = p["weight"]
 
+        # Priority 1: DB-driven etf_asset_class from etf_reference JOIN
+        db_ac = str(p.get("etf_asset_class") or "").strip().lower()
+        if db_ac and db_ac in _AC_MAP:
+            classes[_AC_MAP[db_ac]] += w
+            continue
+
+        # Priority 2: Hardcoded fallback sets
         if sym in _CASH_ETFS:
             classes["Cash"] += w
         elif sym in _BOND_ETFS or any(kw in industry for kw in _BOND_INDUSTRIES):
@@ -344,13 +406,12 @@ def _compute_asset_class(positions: list[dict]) -> list[dict]:
         elif sym in _ALT_ETFS:
             classes["Alternatives"] += w
         else:
-            # Default: individual stocks and equity ETFs are equities
             classes["Equities"] += w
 
     return [
         {"asset_class": ac, "weight_pct": round(w * 100, 1)}
         for ac, w in classes.items()
-        if w > 0.001  # Only include non-zero classes
+        if w > 0.001
     ]
 
 
