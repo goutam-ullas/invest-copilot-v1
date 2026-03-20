@@ -956,3 +956,28 @@ export type PortfolioReviewResponse = {
   };
   error?: string;
 };
+
+// ── Investment Goals ────────────────────────────────────────────────────────
+
+export type InvestmentGoal = {
+  id: number;
+  name: string;
+  goal_type: string;
+  target_amount: number;
+  timeline_years: number;
+  monthly_contribution: number;
+  current_value: number;
+  priority: number;
+  pct_progress?: number;
+  on_track?: boolean;
+  monthly_needed?: number;
+  shortfall_pct?: number;
+  created_at?: string;
+  updated_at?: string;
+};
+
+export type InvestmentGoalsResponse = {
+  ok: boolean;
+  goals: InvestmentGoal[];
+  count: number;
+};
