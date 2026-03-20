@@ -4841,6 +4841,364 @@ select.input,
 .authFooter a { color: rgba(166, 176, 192, 0.6); text-decoration: none; }
 .authFooter a:hover { color: var(--muted); }
 
+/* Centered auth layout (replaces split authPage) */
+.authPageCentered {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background:
+    radial-gradient(600px 400px at 50% 30%, rgba(91, 143, 185, 0.08), transparent 70%),
+    var(--bg);
+}
+
+.authPageCentered .authFormPanel {
+  background: rgba(12, 15, 20, 0.6);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  padding: 40px 36px;
+  max-width: 400px;
+  width: 100%;
+  margin: 20px;
+}
+
+.authBackHome {
+  display: block;
+  font-size: 12px;
+  color: var(--muted);
+  text-decoration: none;
+  margin-bottom: 20px;
+}
+.authBackHome:hover { color: var(--text); }
+
+/* ==========================================
+   LANDING PAGE (consolidated)
+   ========================================== */
+
+html { scroll-behavior: smooth; }
+
+.landing {
+  min-height: 100vh;
+  color: var(--text);
+}
+
+.landingNav {
+  position: sticky;
+  top: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 28px;
+  background: rgba(var(--bg-rgb, 10, 12, 16), 0.85);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.landingBrand {
+  font-size: 1.15rem;
+  font-weight: 800;
+  color: var(--text);
+  text-decoration: none;
+  letter-spacing: -0.03em;
+}
+
+.landingNavLinks {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.landingNavLink {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--muted);
+  text-decoration: none;
+  padding: 6px 10px;
+  border-radius: 6px;
+  transition: color 0.15s;
+}
+.landingNavLink:hover { color: var(--text); }
+
+.landingNavCta {
+  font-size: 13px;
+  font-weight: 700;
+  color: white;
+  background: var(--accent);
+  text-decoration: none;
+  padding: 8px 18px;
+  border-radius: 8px;
+  margin-left: 6px;
+  transition: opacity 0.15s;
+}
+.landingNavCta:hover { opacity: 0.88; }
+
+.landingSection {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 80px 24px;
+  scroll-margin-top: 56px;
+}
+
+.landingHero {
+  text-align: center;
+  padding-top: 100px;
+  padding-bottom: 100px;
+}
+
+.landingH1 {
+  font-size: clamp(2rem, 5vw, 3.2rem);
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1.15;
+  margin: 0 0 18px;
+}
+
+.landingSub {
+  font-size: clamp(0.95rem, 2vw, 1.12rem);
+  color: var(--muted);
+  line-height: 1.6;
+  max-width: 560px;
+  margin: 0 auto 36px;
+}
+
+.landingCtas {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+}
+
+.landingCtaPrimary {
+  padding: 13px 30px;
+  border-radius: 10px;
+  background: var(--accent);
+  color: #fff;
+  font-weight: 600;
+  font-size: 0.95rem;
+  text-decoration: none;
+  transition: opacity 0.15s;
+}
+.landingCtaPrimary:hover { opacity: 0.88; }
+
+.landingCtaSecondary {
+  padding: 13px 30px;
+  border-radius: 10px;
+  background: rgba(255,255,255,0.05);
+  border: 1px solid rgba(255,255,255,0.1);
+  color: var(--text);
+  font-weight: 600;
+  font-size: 0.95rem;
+  text-decoration: none;
+}
+.landingCtaSecondary:hover { background: rgba(255,255,255,0.08); }
+
+.landingSectionTitle {
+  font-size: clamp(1.4rem, 3vw, 1.9rem);
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  text-align: center;
+  margin: 0 0 12px;
+}
+
+.landingSectionSub {
+  font-size: 0.95rem;
+  color: var(--muted);
+  text-align: center;
+  margin: 0 auto 40px;
+  max-width: 520px;
+  line-height: 1.6;
+}
+
+/* How it works */
+.landingSteps {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 24px;
+  margin-top: 40px;
+}
+
+.landingStep {
+  text-align: center;
+  padding: 28px 20px;
+  background: var(--card);
+  border: 1px solid var(--border-soft);
+  border-radius: 14px;
+}
+
+.landingStepIcon {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: white;
+  font-weight: 700;
+  font-size: 1.1rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 16px;
+}
+
+.landingStepTitle {
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--text);
+  margin-bottom: 8px;
+}
+
+.landingStepDesc {
+  font-size: 0.85rem;
+  color: var(--muted);
+  line-height: 1.55;
+}
+
+/* Sample report */
+.landingSampleWrap {
+  max-width: 720px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.landingSampleCard {
+  background: var(--card);
+  border: 1px solid var(--border-soft);
+  border-radius: 14px;
+  padding: 20px 22px;
+}
+
+.landingSampleLabel {
+  font-size: 0.7rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+  font-weight: 600;
+  margin-bottom: 12px;
+}
+
+.landingScenarioGrid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+}
+
+/* Pricing (reuses existing pricingCard styles) */
+.landingToggleRow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin-bottom: 32px;
+  font-size: 0.88rem;
+  color: var(--text);
+  font-weight: 500;
+}
+
+.landingPricingGrid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 20px;
+  max-width: 960px;
+}
+
+/* FAQ */
+.landingFaqList {
+  max-width: 640px;
+  margin: 32px auto 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+.landingFaqItem {
+  display: block;
+  width: 100%;
+  background: none;
+  border: none;
+  border-bottom: 1px solid var(--border-soft);
+  padding: 18px 0;
+  cursor: pointer;
+  text-align: left;
+  color: var(--text);
+}
+.landingFaqItem:first-child { border-top: 1px solid var(--border-soft); }
+
+.landingFaqQ {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.95rem;
+  font-weight: 600;
+  gap: 16px;
+}
+
+.landingFaqChevron {
+  font-size: 1.2rem;
+  color: var(--muted);
+  flex-shrink: 0;
+}
+
+.landingFaqA {
+  font-size: 0.88rem;
+  color: var(--muted);
+  line-height: 1.6;
+  margin-top: 10px;
+  padding-right: 32px;
+}
+
+/* Final CTA */
+.landingFinalCta {
+  text-align: center;
+  background: linear-gradient(135deg, rgba(10,132,255,0.08), rgba(10,132,255,0.03));
+  border: 1px solid rgba(10,132,255,0.18);
+  border-radius: 20px;
+  max-width: 720px;
+  padding: 48px 32px;
+}
+
+/* Footer */
+.landingFooter {
+  text-align: center;
+  padding: 24px 20px 32px;
+  border-top: 1px solid var(--border-soft);
+}
+
+.landingFooterLinks {
+  display: flex;
+  gap: 20px;
+  justify-content: center;
+  margin-bottom: 10px;
+}
+
+.landingFooterLinks a {
+  font-size: 12px;
+  color: var(--muted);
+  text-decoration: none;
+}
+.landingFooterLinks a:hover { color: var(--text); }
+
+.landingFooterCopy {
+  font-size: 12px;
+  color: rgba(166,176,192,0.4);
+}
+
+/* Landing responsive */
+@media (max-width: 700px) {
+  .landingNav { padding: 12px 16px; }
+  .landingNavLink { display: none; }
+  .landingNavLinks { gap: 8px; }
+  .landingSteps { grid-template-columns: 1fr; }
+  .landingScenarioGrid { grid-template-columns: 1fr; }
+  .landingPricingGrid { grid-template-columns: 1fr; }
+  .landingSection { padding: 60px 16px; }
+  .landingHero { padding-top: 72px; padding-bottom: 72px; }
+  .landingSampleCard > div[style*="grid-template-columns: 1fr 1fr"] { grid-template-columns: 1fr !important; }
+}
+
 /* ==========================================
    ONBOARDING WIZARD
    ========================================== */

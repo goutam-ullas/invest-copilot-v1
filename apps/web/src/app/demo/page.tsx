@@ -302,7 +302,7 @@ export default function DemoPage() {
         <nav className="demoNav">
           <a href="/" className="demoNavBrand">Onyx</a>
           <div className="demoNavLinks">
-            <a href="/pricing" className="demoNavLink">Pricing</a>
+            <a href="/#pricing" className="demoNavLink">Pricing</a>
             <a href="/login" className="demoNavLink">Sign in</a>
             <a href="/login" className="demoNavCta">Get started</a>
           </div>
@@ -531,7 +531,7 @@ export default function DemoPage() {
         {/* Footer */}
         <div style={{ textAlign: "center", padding: "12px 0 24px", fontSize: 12, color: "#475569" }}>
           <a href="/" style={{ color: "#475569", textDecoration: "none", marginRight: 16 }}>Home</a>
-          <a href="/pricing" style={{ color: "#475569", textDecoration: "none", marginRight: 16 }}>Pricing</a>
+          <a href="/#pricing" style={{ color: "#475569", textDecoration: "none", marginRight: 16 }}>Pricing</a>
           <a href="/privacy" style={{ color: "#475569", textDecoration: "none" }}>Privacy</a>
         </div>
       </div>
