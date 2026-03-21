@@ -13,45 +13,66 @@ function meetsRequirement(currentTier: string, requiredTier: string): boolean {
 }
 
 type UpgradeFeature =
+  | "portfolio_review"
+  | "new_money"
+  | "full_xray"
+  | "action_queue"
+  | "daily_pulse_full"
+  | "deep_research"
   | "active_coverage"
-  | "forward_model"
-  | "debate_agent"
-  | "chat_limit"
-  | "trade_plan";
+  | "chat_limit";
 
 const UPGRADE_COPY: Record<
   UpgradeFeature,
   { title: string; body: string; requiredTier: "investor"; cta: string }
 > = {
+  portfolio_review: {
+    title: "Portfolio Review requires Investor",
+    body: "See what needs attention in your portfolio — with clear explanations of why it matters, what happens if you act or don't, and recommended actions with tradeoffs.",
+    requiredTier: "investor",
+    cta: "Start 14-day free trial",
+  },
+  new_money: {
+    title: "New-Money Allocator requires Investor",
+    body: "Get personalized allocation recommendations based on your actual portfolio — by asset class and sector, with rationale, tradeoffs, and projected impact for each suggestion.",
+    requiredTier: "investor",
+    cta: "Start 14-day free trial",
+  },
+  full_xray: {
+    title: "Full X-Ray requires Investor",
+    body: "See through your ETFs to find hidden concentration and overlapping positions. Your portfolio might be less diversified than it looks.",
+    requiredTier: "investor",
+    cta: "Start 14-day free trial",
+  },
+  action_queue: {
+    title: "Action Queue requires Investor",
+    body: "Track recommended actions, mark them done or skip, and let broker sync auto-detect when you've acted. Never lose track of what your portfolio needs.",
+    requiredTier: "investor",
+    cta: "Start 14-day free trial",
+  },
+  daily_pulse_full: {
+    title: "Full Daily Pulse requires Investor",
+    body: "Get portfolio-specific alerts — earnings for your holdings, thesis changes, forensic flags, and market moves that affect your actual exposure. Not a news feed.",
+    requiredTier: "investor",
+    cta: "Start 14-day free trial",
+  },
+  deep_research: {
+    title: "Deep Research requires Investor",
+    body: "Get the full picture on any holding — 15 quantitative signals, bear/base/bull scenarios, forensic checks, forward model, debate agent, and SEC evidence.",
+    requiredTier: "investor",
+    cta: "Start 14-day free trial",
+  },
   active_coverage: {
-    title: "Deep coverage requires Investor",
-    body: "Deep coverage gives you full analysis on up to 75 stocks: forward models, forensic signals, thesis management, conviction scoring, and stock-specific analysis from Alex.",
-    requiredTier: "investor",
-    cta: "Start 14-day free trial",
-  },
-  forward_model: {
-    title: "Forward Model requires Investor",
-    body: "The Forward Model builds a scenario-based DCF with bear/base/bull cases, intrinsic value ranges, and WACC sensitivity — the same model sell-side analysts build manually.",
-    requiredTier: "investor",
-    cta: "Start 14-day free trial",
-  },
-  debate_agent: {
-    title: "Debate Agent requires Investor",
-    body: "The Debate Agent runs a structured bull vs. bear analysis, challenges your thesis, and surfaces the key risks and opportunities you might have missed.",
+    title: "Deep Coverage requires Investor",
+    body: "Deep coverage gives you a living thesis, earnings previews, catalyst tracking, and conviction updates for up to 5 stocks you care most about.",
     requiredTier: "investor",
     cta: "Start 14-day free trial",
   },
   chat_limit: {
-    title: "Unlock unlimited advisor messages",
-    body: "You've used your free daily messages. Upgrade to Investor for unlimited conversations with your AI equity analyst — portfolio-aware, always context-rich.",
+    title: "Unlock unlimited chat",
+    body: "You've used your 5 free messages for today. Investor gives you unlimited portfolio-aware conversations with Alex.",
     requiredTier: "investor",
-    cta: "Start 14-day free trial",
-  },
-  trade_plan: {
-    title: "Trade Plan requires Investor",
-    body: "The Trade Plan generates a prioritized rebalancing schedule based on your conviction scores, target weights, and portfolio drift — with estimated dollar amounts per trade.",
-    requiredTier: "investor",
-    cta: "Start 14-day free trial",
+    cta: "Unlock unlimited chat",
   },
 };
 

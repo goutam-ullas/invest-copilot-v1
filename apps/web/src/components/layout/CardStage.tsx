@@ -6,7 +6,7 @@ import type { ChatArtifact, ArtifactType } from "@/lib/chat-types";
 
 const PERMANENT_TABS: { type: ArtifactType; label: string }[] = [
   { type: "portfolio_summary", label: "Portfolio" },
-  { type: "daily_brief", label: "Brief" },
+  { type: "daily_brief", label: "Pulse" },
 ];
 
 function tabLabel(a: ChatArtifact): string {
@@ -15,7 +15,7 @@ function tabLabel(a: ChatArtifact): string {
     case "portfolio_summary": return "Portfolio";
     case "portfolio_review": return "Review";
     case "contribution": return "New Money";
-    case "daily_brief": return "Brief";
+    case "daily_brief": return "Pulse";
     case "broker_connect": return "Broker";
     case "goal": return "Goals";
     case "action_queue": return "Actions";

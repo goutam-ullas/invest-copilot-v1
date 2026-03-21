@@ -114,8 +114,8 @@
 
 ## Long-Term Vision
 
-### Horizon 1 — Research Tool (now → 3 months)
-Individual investors get institutional-grade research. Ship Sprints 4–6, acquire first 100 users.
+### Horizon 1 — Portfolio Decision Layer (now → 3 months)
+Self-directed investors get portfolio intelligence + new-money allocation. Ship Sprints 4–6, acquire first 100 users. Success: users identify non-obvious insights and act on contribution recommendations.
 
 ### Horizon 2 — Fund Manager OS (6–12 months)
 Professional tier with multi-portfolio, bulk research, API access, team seats, white-label reports. Target: 20 fund manager accounts.
@@ -130,8 +130,13 @@ Fund managers raise capital from investors on-platform. Requires: 50+ verified f
 
 ## Non-Goals
 
+- Stock picks as the core product (research supports portfolio decisions)
+- Buy/sell price targets as primary output
+- Broad AI advisor / open-ended chatbot as the main product
 - Day trading signals or technical analysis
 - Cryptocurrency coverage
-- Automated trade execution
+- Trading automation
 - Social/community features
+- Daily news / market recap product
+- Alert spam
 - Premature network/marketplace features before regulatory framework

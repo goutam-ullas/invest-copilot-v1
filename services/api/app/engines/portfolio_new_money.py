@@ -20,6 +20,10 @@ NEW_MONEY_ALLOCATOR_ENABLED = os.getenv(
     "NEW_MONEY_ALLOCATOR_ENABLED", "1"
 ).lower() in ("1", "true", "yes")
 
+NEW_MONEY_OVERLAP_AWARE_ENABLED = os.getenv(
+    "NEW_MONEY_OVERLAP_AWARE_ENABLED", "1"
+).lower() in ("1", "true", "yes")
+
 # ── Reference sector weights for a broadly diversified US equity portfolio ──
 # Roughly based on S&P 500 sector weights (approximate).
 _REFERENCE_SECTOR_WEIGHTS: dict[str, float] = {
@@ -241,7 +245,7 @@ def compute_new_money_allocation(
             return {
                 "ok": True,
                 "allocations": allocs,
-                "summary": _build_summary(xray_data, total_value, amount),
+                "summary": _build_summary(xray_data, total_value, amount, allocs),
             }
 
         # --- Allocate across top opportunities ---
@@ -258,7 +262,7 @@ def compute_new_money_allocation(
         return {
             "ok": True,
             "allocations": allocations,
-            "summary": _build_summary(xray_data, total_value, amount),
+            "summary": _build_summary(xray_data, total_value, amount, allocations),
         }
 
     except Exception as e:
@@ -328,18 +332,35 @@ def _identify_opportunities(
         if sw.get("sector") != "Unknown"
     }
 
+    # Build top-holdings context for portfolio-specific rationales
+    conc = xray_data.get("concentration", {})
+    top_holding = conc.get("max_single", {})
+    top_holding_sym = top_holding.get("symbol", "")
+    top_holding_pct = _safe_float(top_holding.get("weight_pct"))
+    top_5_pct = _safe_float(conc.get("top_5_weight"))
+
     # --- 1. Concentration dilution ---
     # If HHI is high, broad index reduces it
     hhi = _safe_float(xray_data.get("hhi"))
     if hhi > 1500:
+        hhi_label = xray_data.get("hhi_label", "High")
         # Estimate HHI reduction from adding broad index
         impact_score = min(100, (hhi - 1500) / 20)  # Scale 0-100
+        # Portfolio-specific rationale
+        conc_detail = ""
+        if top_holding_sym and top_holding_pct > 10:
+            conc_detail = (
+                f" Your largest position ({top_holding_sym}) is {top_holding_pct:.0f}% "
+                f"of your portfolio."
+            )
+        elif top_5_pct > 60:
+            conc_detail = f" Your top 5 holdings are {top_5_pct:.0f}% of your portfolio."
         opportunities.append({
             "category": "Broad Market",
             "suggested_vehicle": _VEHICLE_SUGGESTIONS["broad_us"],
             "impact_score": impact_score,
             "rationale": (
-                f"Your portfolio HHI is {hhi:.0f} (concentrated). "
+                f"Your portfolio concentration is {hhi_label} (HHI {hhi:.0f}).{conc_detail} "
                 f"A broad index dilutes single-stock risk across 500+ companies."
             ),
             "impact": (
@@ -350,32 +371,74 @@ def _identify_opportunities(
             "assumption": "Broad diversification reduces idiosyncratic risk over time.",
         })
 
-    # --- 2. Missing/underweight sectors ---
+    # --- 2. Overlap consolidation (P2.1) ---
+    if NEW_MONEY_OVERLAP_AWARE_ENABLED and overlap_data:
+        pairwise = overlap_data.get("pairwise", [])
+        for pair in pairwise:
+            overlap_pct = _safe_float(pair.get("overlap_pct"))
+            if overlap_pct >= 70:
+                fund_a = pair.get("symbol_a", "")
+                fund_b = pair.get("symbol_b", "")
+                # Pick the lower-expense-ratio fund if we have metadata
+                meta_a = _ETF_METADATA.get(fund_a, {})
+                meta_b = _ETF_METADATA.get(fund_b, {})
+                er_a = meta_a.get("expense_ratio", 999)
+                er_b = meta_b.get("expense_ratio", 999)
+                keep_fund = fund_a if er_a <= er_b else fund_b
+                drop_fund = fund_b if keep_fund == fund_a else fund_a
+                impact_score = overlap_pct * 0.5
+                opportunities.append({
+                    "category": "Consolidate Redundant Holdings",
+                    "suggested_vehicle": f"Redirect contributions to {keep_fund} (instead of {drop_fund})",
+                    "impact_score": impact_score,
+                    "rationale": (
+                        f"You hold {fund_a} and {fund_b} with {overlap_pct:.0f}% overlap. "
+                        f"They provide nearly identical exposure — contributing to both wastes fees and creates false diversification."
+                    ),
+                    "impact": f"Simplifies portfolio, reduces redundancy, same effective exposure.",
+                    "tradeoff": "Slightly less vehicle diversification, but underlying exposure is unchanged.",
+                    "assumption": f"Based on {overlap_pct:.0f}% overlap between {fund_a} and {fund_b}.",
+                })
+                break  # Only one consolidation suggestion at a time
+
+    # --- 3. Missing sectors ---
     missing_sectors = xray_data.get("missing_sectors", [])
     for sector in missing_sectors[:2]:  # Top 2 missing sectors
         ref_weight = _REFERENCE_SECTOR_WEIGHTS.get(sector, 5.0)
         impact_score = ref_weight * 2  # Higher reference weight = more important to add
         vehicle = _VEHICLE_SUGGESTIONS.get(sector, f"{sector} sector ETF")
+        # Portfolio-specific: mention what they DO have
+        top_sector = ""
+        if sector_weights:
+            biggest = max(sector_weights, key=sector_weights.get)
+            biggest_pct = sector_weights[biggest]
+            if biggest_pct > 25:
+                top_sector = f" (your portfolio is {biggest_pct:.0f}% {biggest})"
         opportunities.append({
             "category": sector,
             "suggested_vehicle": vehicle,
             "impact_score": impact_score,
             "rationale": (
-                f"You have no exposure to {sector}, which is typically "
-                f"~{ref_weight:.0f}% of a diversified portfolio."
+                f"You have 0% exposure to {sector}, which is typically "
+                f"~{ref_weight:.0f}% of a diversified portfolio{top_sector}."
             ),
             "impact": f"Adds {sector} exposure, filling a gap in your sector coverage.",
             "tradeoff": f"If {sector} underperforms, this allocation drags returns.",
             "assumption": f"Based on typical market-cap-weighted sector allocation (~{ref_weight:.0f}%).",
         })
 
-    # --- 3. Underweight sectors (have exposure but <50% of reference) ---
+    # --- 4. Underweight sectors (have exposure but <50% of reference) ---
     for sector, ref_weight in _REFERENCE_SECTOR_WEIGHTS.items():
         current_weight = sector_weights.get(sector, 0.0)
         if current_weight > 0 and current_weight < ref_weight * 0.5:
             gap = ref_weight - current_weight
             impact_score = gap * 1.5
             vehicle = _VEHICLE_SUGGESTIONS.get(sector, f"{sector} sector ETF")
+            # Portfolio-specific: projected weight after contribution
+            projected_pct = (
+                (current_weight / 100 * total_value + amount * (gap / 100))
+                / (total_value + amount) * 100
+            ) if total_value > 0 else current_weight
             opportunities.append({
                 "category": sector,
                 "suggested_vehicle": vehicle,
@@ -384,30 +447,36 @@ def _identify_opportunities(
                     f"{sector} is {current_weight:.1f}% of your portfolio vs. "
                     f"~{ref_weight:.0f}% in a typical diversified portfolio."
                 ),
-                "impact": f"Moves {sector} closer to market-weight allocation.",
+                "impact": (
+                    f"Moves {sector} from {current_weight:.1f}% toward "
+                    f"{ref_weight:.0f}% market weight."
+                ),
                 "tradeoff": f"If {sector} continues underperforming, adding more locks in that exposure.",
                 "assumption": f"Reference weight based on market-cap-weighted index (~{ref_weight:.0f}%).",
             })
 
-    # --- 4. International diversification ---
-    # Check if portfolio is heavily US-concentrated
-    # Use position count and sector data as proxy (we don't have geography yet)
-    # If all sector weights sum to ~100% and are all US sectors, suggest international
+    # --- 5. International diversification ---
     total_sector_weight = sum(sector_weights.values())
     if total_sector_weight > 80:
-        # Assume this is a mostly-US portfolio
-        opportunities.append({
-            "category": "International Equity",
-            "suggested_vehicle": _VEHICLE_SUGGESTIONS["international"],
-            "impact_score": 25.0,
-            "rationale": (
-                "Your portfolio appears heavily concentrated in US equities. "
-                "Adding international exposure provides geographic diversification."
-            ),
-            "impact": "Reduces US-only concentration risk.",
-            "tradeoff": "International markets may underperform US in any given period.",
-            "assumption": "A diversified portfolio typically has 20-40% international exposure.",
-        })
+        geo_weights = xray_data.get("geography_weights", [])
+        us_pct = 100.0
+        for gw in geo_weights:
+            if gw.get("country") == "United States":
+                us_pct = _safe_float(gw.get("weight_pct", 100))
+                break
+        if us_pct > 80:
+            opportunities.append({
+                "category": "International Equity",
+                "suggested_vehicle": _VEHICLE_SUGGESTIONS["international"],
+                "impact_score": 25.0,
+                "rationale": (
+                    f"Your portfolio is {us_pct:.0f}% US equities. "
+                    f"Adding international exposure reduces geographic concentration."
+                ),
+                "impact": "Provides exposure to developed and emerging markets outside the US.",
+                "tradeoff": "International markets may underperform US in any given period.",
+                "assumption": "A diversified portfolio typically has 20-40% international exposure.",
+            })
 
     # Sort by impact score (highest first) and take top 4
     opportunities.sort(key=lambda x: x.get("impact_score", 0), reverse=True)
@@ -520,18 +589,80 @@ def _empty_portfolio_recommendation(amount: float) -> dict:
     }
 
 
-def _build_summary(xray_data: dict, total_value: float, amount: float) -> dict:
-    """Build summary stats for the response."""
-    sector_weights = xray_data.get("sector_weights", [])
-    top_sector = sector_weights[0] if sector_weights else {}
+def _build_summary(
+    xray_data: dict,
+    total_value: float,
+    amount: float,
+    allocations: list[dict] | None = None,
+) -> dict:
+    """Build summary stats with before/after impact preview."""
+    sector_weights_list = xray_data.get("sector_weights", [])
+    top_sector = sector_weights_list[0] if sector_weights_list else {}
+    hhi_before = round(_safe_float(xray_data.get("hhi")), 0)
+    top_sector_name = top_sector.get("sector", "N/A")
+    top_sector_weight = _safe_float(top_sector.get("weight"))
 
-    return {
+    summary = {
         "total_value": round(total_value, 2),
         "new_money": round(amount, 2),
-        "hhi_before": round(_safe_float(xray_data.get("hhi")), 0),
-        "hhi_after": 0,  # Would need recalculation — omit for now
-        "top_sector_before": top_sector.get("sector", "N/A"),
-        "top_sector_weight_before": round(
-            _safe_float(top_sector.get("weight")), 1
-        ),
+        "hhi_before": hhi_before,
+        "hhi_after": 0,
+        "top_sector_before": top_sector_name,
+        "top_sector_weight_before": round(top_sector_weight, 1),
+        "top_sector_weight_after": 0.0,
+        "concentration_change": "",
     }
+
+    # --- Post-contribution impact preview (P2.2) ---
+    if total_value > 0 and allocations:
+        portfolio_after = total_value + amount
+
+        # Estimate top-sector weight after contribution
+        # Assume contributions go to categories, not the top sector (unless explicitly)
+        top_sector_value = total_value * top_sector_weight / 100
+        # Check if any allocation goes to the top sector
+        top_sector_addition = 0.0
+        for alloc in allocations:
+            if alloc.get("category", "").lower() == top_sector_name.lower():
+                top_sector_addition += alloc.get("amount", 0)
+        top_sector_after = (top_sector_value + top_sector_addition) / portfolio_after * 100
+        summary["top_sector_weight_after"] = round(top_sector_after, 1)
+
+        # Estimate HHI after: approximate by diluting all positions proportionally
+        # and adding new money to broad categories
+        conc = xray_data.get("concentration", {})
+        position_count = conc.get("position_count", 1) or 1
+        # Rough HHI estimate: existing positions diluted by portfolio growth
+        dilution_factor = (total_value / portfolio_after) ** 2
+        hhi_after = hhi_before * dilution_factor
+        # New position(s) add to HHI
+        n_allocs = len(allocations)
+        if n_allocs > 0:
+            avg_new_pct = (amount / portfolio_after * 100) / n_allocs
+            hhi_after += n_allocs * (avg_new_pct ** 2)
+        hhi_after = round(hhi_after, 0)
+        summary["hhi_after"] = hhi_after
+
+        # Human-readable change description
+        def _hhi_label(hhi: float) -> str:
+            if hhi > 2500:
+                return "Very High"
+            elif hhi > 1500:
+                return "High"
+            elif hhi > 1000:
+                return "Moderate"
+            return "Low"
+
+        label_before = _hhi_label(hhi_before)
+        label_after = _hhi_label(hhi_after)
+        if label_before != label_after:
+            summary["concentration_change"] = (
+                f"Concentration drops from {hhi_before:.0f} ({label_before}) "
+                f"to {hhi_after:.0f} ({label_after})"
+            )
+        elif hhi_after < hhi_before:
+            summary["concentration_change"] = (
+                f"Concentration drops from {hhi_before:.0f} to {hhi_after:.0f} ({label_after})"
+            )
+
+    return summary

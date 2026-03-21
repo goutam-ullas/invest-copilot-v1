@@ -116,6 +116,33 @@ def generate_portfolio_review(
             holdings_data, xray_data, forensic_data, total_value,
             overlap_data=overlap_data,
         )
+        # --- Add allocation drift items ---
+        try:
+            from .allocation_targets import compute_drift
+            drift_result = compute_drift(uid, account_id)
+            if drift_result.get("ok"):
+                for d in drift_result.get("drifts", []):
+                    if d["status"] == "significantly_drifted":
+                        attention_items.append({
+                            "type": "allocation_drift",
+                            "title": f"{d['target_key']} drifted {d['drift_pp']:+.1f}pp from target",
+                            "detail": f"Target: {d['target_pct']:.0f}%, Current: {d['current_pct']:.0f}%",
+                            "severity": "high" if abs(d["drift_pp"]) >= 10 else "medium",
+                            "symbol": None,
+                            "urgency": "monitor" if abs(d["drift_pp"]) < 10 else "act_now",
+                        })
+                    elif d["status"] == "drifted":
+                        attention_items.append({
+                            "type": "allocation_drift",
+                            "title": f"{d['target_key']} slightly drifted from target ({d['drift_pp']:+.1f}pp)",
+                            "detail": f"Target: {d['target_pct']:.0f}%, Current: {d['current_pct']:.0f}%",
+                            "severity": "low",
+                            "symbol": None,
+                            "urgency": "monitor",
+                        })
+        except Exception as e:
+            log.debug("allocation drift check skipped: %s", e)
+
         # Sort by severity: high > medium > low
         severity_order = {"high": 0, "medium": 1, "low": 2}
         attention_items.sort(key=lambda x: severity_order.get(x["severity"], 3))

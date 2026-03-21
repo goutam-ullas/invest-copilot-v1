@@ -5,10 +5,10 @@ import { useChat } from "@/providers/ChatProvider";
 import { portfolioImportCsv } from "@/lib/client";
 
 const SUGGESTIONS = [
-  { label: "Analyze AAPL for me", action: "msg" as const },
-  { label: "What should I buy this week?", action: "msg" as const },
+  { label: "Review my portfolio", action: "msg" as const },
+  { label: "Where should I invest $10K?", action: "msg" as const },
   { label: "Upload my portfolio", action: "upload" as const },
-  { label: "Show my daily brief", action: "msg" as const },
+  { label: "What needs attention?", action: "msg" as const },
 ];
 
 export function EmptyState() {
