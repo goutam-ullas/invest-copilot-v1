@@ -1,78 +1,137 @@
 # Roadmap
 
-Last updated: 2026-03-17.
+*Last updated: 2026-03-21*
 
 ---
 
 ## Current State
 
-**Backend**: Complete. 62+ engines across 7 phases, all tested (477 tests passing). 15 analyst signals per stock. Structured LLM output with bull/bear cases, scenario triggers, monitoring, and why-now catalysts. Debate agent for active coverage symbols.
-
-**Frontend**: Transitioning from 6,787-line monolithic `page.tsx` to chat-first architecture. StockResearchCard artifact component built and data-driven. AppShell, ChatProvider, and streaming infrastructure in progress.
-
-**Data coverage**: S&P 500 (full), Russell 1000 (mostly), Russell 2000 (degraded), micro-cap/international (limited). Top 100 screened stocks get SEC filing ingestion.
-
----
-
-## Active Priorities
-
-### P0 — Chat-First Frontend (in progress)
-The core UX shift: chat with Alex as primary interface, artifact cards in side panel.
-
-- [x] Design system: B&W + steel blue color palette
-- [x] StockResearchCard: data-driven component consuming full API response
-- [x] Backend: structured LLM output schema (bull_cases, bear_cases, scenario_triggers, monitoring)
-- [x] Backend: dual-channel API response with scorecard, forensic, valuation sections
-- [ ] AppShell layout: two-panel split (chat + artifacts)
-- [ ] ChatShell + ChatInput components
-- [ ] useChat hook wrapping streamAdvisorMessage()
-- [ ] SSE streaming with artifact detection
-- [ ] PortfolioSummaryCard artifact
-- [ ] DailyBriefCard artifact
-- [ ] Conversation memory (session context in advisor streaming)
-- [ ] Chat-based portfolio upload (CSV drop)
-- [ ] Mobile responsive (single-column)
-
-### P1 — Data Quality
-- [ ] Re-run analyst pipeline with new structured LLM schema (max_tokens 3500)
-- [ ] Signal population rate: target 11+/15 average (currently ~9/15)
-- [ ] Wire signal detail values in StockResearchCard (show "1.18x" not just "improving")
-- [ ] Evidence letter grade mapping in frontend
-- [ ] Update TypeScript AnalystResearchResponse type for new API shape
-
-### P2 — Tier Gating
-- [ ] Chat-native usage limits (Starter: 5 analyses/month, 10 messages/day)
-- [ ] Stripe checkout initiated from chat conversation
-- [ ] Feature gates: forward models, debate agent, factor attribution (Pro tier)
-
-### P3 — Polish for Pilot
-- [ ] Pre-populate top 100 S&P 500 with new schema data
-- [ ] Error states: timeout messages, missing data handling, streaming retry
-- [ ] Onboarding: wizard → land in chat, Alex greets with context
-- [ ] Delete old monolith code from page.tsx
+- **Backend**: 62+ engines across 7 phases, 612+ tests passing. 15 analyst signals per stock. Debate agent, forward models, thesis management, earnings engine, portfolio intelligence — all complete and running in production on Fly.io.
+- **Frontend**: Panels-first layout live. 8 artifact cards, streaming chat with Alex, mobile-responsive with bottom tab bar. Deployed on Vercel.
+- **Data coverage**: S&P 500 (full), Russell 1000 (mostly), Russell 2000 (degraded). Top 50 screened stocks get daily deep analysis.
+- **Auth + Plans**: Supabase auth, 3-tier pricing (Starter / Investor / Fund Manager).
 
 ---
 
-## What's Built (Backend Phases 1-7)
+## Completed Sprints
 
-All phases complete. See [ARCHITECTURE.md](ARCHITECTURE.md) for full engine inventory.
+### Sprint 1 — Chat-First Foundation
+- AppShell with chat + artifact panel layout
+- ChatProvider with streaming, session management, keyword → artifact detection
+- 5 initial artifact cards (Portfolio Summary, Stock Research, Daily Brief, Portfolio Review, Contribution)
+- VizPanel left sidebar with portfolio summary and navigation
+- Quick actions, conversation history, CSV portfolio upload via drag-and-drop
+- Broker connect (Plaid + Schwab OAuth)
 
-| Phase | Engines |
-|---|---|
-| 1. Data Foundation | Consensus estimates, forensic signals (Beneish/Piotroski), insider engine |
-| 2. Coverage + Comps | 3-tier coverage universe, peer comps with regression fair value |
-| 3. Forward Model + Thesis | 3-scenario DCF, living thesis with versioning |
-| 4. Earnings Engine | Pre-earnings preview, post-earnings review, thesis update trigger |
-| 5. Catalysts + Events | SEC filing catalyst extraction, EDGAR event monitor (15-min poll) |
-| 6. Portfolio Intelligence | Factor exposure, risk budget, Brinson attribution |
-| 7. Agent Evolution | Debate agent (bull/bear/adjudicator), knowledge base, short book |
+### Sprint 2 — Multi-Asset UI + Automation Engines
+**Frontend:**
+- GoalCard, ActionQueueCard, deep research tabs in StockResearchCard
+- VizPanel enrichment (alerts, portfolio metrics, top ideas)
+- Landing page consolidation, pricing page redesign
+
+**Backend:**
+- Action loop engine (buy/sell/rebalance recommendations with urgency scoring)
+- Portfolio new-money allocator (contribution-first recommendations)
+- Investment goals engine (goal tracking, retirement planning)
+- Portfolio X-ray enhancements (geography, themes, drift detection, ETF breakdown)
+- ETF reference table (metadata for X-ray decomposition)
+- Advisor insights engine (proactive daily alerts)
+- 7 CI test failures fixed (monkeypatch chain for migrations runner)
+
+### Sprint 3 — Panels-First Layout Inversion
+- Layout flipped: CardStage (center, 1fr) + ChatDrawer (right, 360px collapsible)
+- CardStage with tab bar (permanent: Portfolio, Brief; dynamic: recent artifacts)
+- MobileTabBar (fixed bottom: Portfolio / Brief / Review / Chat)
+- Chat demoted to collapsible right drawer with "Chat with Alex" header
+- Quick actions bypass chat (open cards directly via setArtifact)
+- ArtifactPanel simplified (no header/collapse — tab bar replaces it)
+- TopBar updated with chat toggle button
 
 ---
 
-## Future (post-pilot)
+## Pending Sprints
 
-- Learned confidence model (logistic regression on historical outcomes)
-- Portfolio-level optimizer (joint selection with correlation/turnover budgets)
-- India region (NSE/BSE data pipeline)
-- Multi-user scale (1,000+ users, shared research reuse)
-- Real-time thesis updates on material 8-K filings
+### Sprint 4 — Data Quality + Conviction Accuracy
+**Goal**: Conviction accuracy ≥ 60%, data freshness ≥ 90%
+
+**Backend:**
+- [ ] Forensic cap on conviction (high Beneish → max HOLD)
+- [ ] Evidence floor (insufficient data → NEUTRAL, not confident BUY)
+- [ ] Sector momentum signal integration into analyst
+- [ ] Consensus disagreement signal (wide estimate spread → lower conviction)
+- [ ] Signal population audit (which signals are actually populated vs empty)
+
+**Ops:**
+- [ ] Data freshness monitoring dashboard
+- [ ] Eval baseline measurement + improvement delta
+- [ ] Alternative consensus data source (Finnhub premium replacement)
+
+### Sprint 5 — Billing + Plan Gating
+**Goal**: Monetization ready for pilot users
+
+**Backend:**
+- [ ] user_subscriptions table + billing engine
+- [ ] Stripe integration (checkout, webhooks, customer portal)
+- [ ] Plan gating middleware (route-level tier checks)
+- [ ] Deep coverage slot limits by plan tier
+
+**Frontend:**
+- [ ] UpgradeGate component (value-led upgrade modals at tier boundaries)
+- [ ] Settings page (plan management, billing info, account)
+- [ ] Onboarding plan picker step
+
+### Sprint 6 — Polish for Pilot
+**Goal**: First 10 paying users
+
+**Backend:**
+- [ ] Morning brief email (daily digest via scheduler)
+- [ ] Earnings countdown alerts (3 days before for held stocks)
+- [ ] Thesis change notifications
+- [ ] Advisor persona refinement + portfolio context injection
+
+**Frontend:**
+- [ ] Chat streaming quality (typing indicator, error retry)
+- [ ] Mobile UX polish (responsive cards, touch interactions)
+- [ ] Error states and loading skeletons across all cards
+- [ ] First-run guided experience
+
+### Sprint 7 — Fund Manager Plan
+**Goal**: $299/mo professional tier
+
+**Backend:**
+- [ ] Multi-portfolio support (client portfolios)
+- [ ] Bulk research (analyze 50+ stocks in batch)
+- [ ] Custom screening criteria per user
+- [ ] Team seats (5-seat plan with shared coverage)
+- [ ] API access for programmatic research
+
+**Frontend:**
+- [ ] Client portfolio dashboard
+- [ ] Export to PDF/CSV
+- [ ] Team management UI
+
+---
+
+## Long-Term Vision
+
+### Horizon 1 — Research Tool (now → 3 months)
+Individual investors get institutional-grade research. Ship Sprints 4–6, acquire first 100 users.
+
+### Horizon 2 — Fund Manager OS (6–12 months)
+Professional tier with multi-portfolio, bulk research, API access, team seats, white-label reports. Target: 20 fund manager accounts.
+
+### Horizon 3 — Category Leadership (12–18 months)
+Alternative data integration (satellite, job postings), advanced debate agent, India region (NSE/BSE), real-time thesis updates on material 8-K filings, learned confidence model, portfolio optimizer.
+
+### Horizon 4 — Investment Network (18+ months)
+Fund managers raise capital from investors on-platform. Requires: 50+ verified fund managers, FCA/SEC regulatory framework, custody/settlement partner. Platform fee on AUM raised.
+
+---
+
+## Non-Goals
+
+- Day trading signals or technical analysis
+- Cryptocurrency coverage
+- Automated trade execution
+- Social/community features
+- Premature network/marketplace features before regulatory framework
