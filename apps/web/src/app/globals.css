@@ -6113,10 +6113,10 @@ html { scroll-behavior: smooth; }
 }
 
 /* ═══════════════════════════════════════════════════════════════════
-   CHAT-FIRST LAYOUT — AppShell, Chat, Artifacts
+   PANELS-FIRST LAYOUT — AppShell, CardStage, ChatDrawer, Artifacts
    ═══════════════════════════════════════════════════════════════════ */
 
-/* ── AppShell: two-panel split ── */
+/* ── AppShell: three-column grid (Viz | CardStage | ChatDrawer) ── */
 .appShell {
   display: grid;
   grid-template-columns: 1fr;
@@ -6135,11 +6135,11 @@ html { scroll-behavior: smooth; }
    Mobile overrides collapse to single column. */
 @media (max-width: 768px) {
   .appShell.withViz,
-  .appShell.withViz.withArtifact,
-  .appShell.withViz.withArtifactCollapsed,
+  .appShell.withViz.withChat,
+  .appShell.withViz.withChatCollapsed,
   .appShell.withVizCollapsed,
-  .appShell.withVizCollapsed.withArtifact,
-  .appShell.withVizCollapsed.withArtifactCollapsed {
+  .appShell.withVizCollapsed.withChat,
+  .appShell.withVizCollapsed.withChatCollapsed {
     grid-template-columns: 1fr !important;
   }
 }
@@ -6317,8 +6317,56 @@ html { scroll-behavior: smooth; }
   opacity: 0.4;
 }
 
-/* Artifact panel resize handle (left edge) */
-.artifactResizeHandle {
+/* ── CardStage (center column) ── */
+.cardStage {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+.cardTabBar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 16px;
+  height: 40px;
+  min-height: 40px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+  overflow-x: auto;
+  flex-shrink: 0;
+}
+.cardTabBar::-webkit-scrollbar { height: 0; }
+.cardTab {
+  background: none;
+  border: none;
+  color: var(--muted);
+  font-size: 0.82rem;
+  font-weight: 600;
+  padding: 8px 14px;
+  border-radius: 8px 8px 0 0;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 0.15s, background 0.15s;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+}
+.cardTab:hover { color: var(--text); background: rgba(255,255,255,0.04); }
+.cardTab.cardTabActive {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
+  background: rgba(91,143,185,0.06);
+}
+.cardStageContent {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* ── Chat drawer resize handle (left edge) ── */
+.chatResizeHandle {
   position: absolute;
   top: 0;
   left: -3px;
@@ -6328,14 +6376,14 @@ html { scroll-behavior: smooth; }
   z-index: 5;
   transition: background 0.15s;
 }
-.artifactResizeHandle:hover,
-.artifactResizeHandle:active {
+.chatResizeHandle:hover,
+.chatResizeHandle:active {
   background: var(--accent);
   opacity: 0.4;
 }
 
-/* Artifact collapsed strip */
-.artifactCollapsedStrip {
+/* ── Chat collapsed strip (right edge) ── */
+.chatCollapsedStrip {
   width: 40px;
   background: var(--card);
   border-left: 1px solid rgba(255, 255, 255, 0.08);
@@ -6345,7 +6393,7 @@ html { scroll-behavior: smooth; }
   padding-top: 12px;
   align-self: stretch;
 }
-.artifactToggleBtn {
+.chatToggleBtn {
   background: none;
   border: none;
   color: var(--muted);
@@ -6357,7 +6405,93 @@ html { scroll-behavior: smooth; }
   justify-content: center;
   transition: color 0.15s, background 0.15s;
 }
-.artifactToggleBtn:hover { color: var(--text); background: rgba(255,255,255,0.06); }
+.chatToggleBtn:hover { color: var(--text); background: rgba(255,255,255,0.06); }
+
+/* ── Chat drawer header ── */
+.chatDrawerHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+  background: var(--bg);
+}
+.chatDrawerTitle {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--text);
+  letter-spacing: -0.01em;
+}
+.chatDrawerCloseBtn {
+  background: none;
+  border: none;
+  color: var(--muted);
+  cursor: pointer;
+  padding: 4px;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: color 0.15s, background 0.15s;
+}
+.chatDrawerCloseBtn:hover { color: var(--text); background: rgba(255,255,255,0.06); }
+
+/* ── TopBar chat toggle ── */
+.topBarChatBtn {
+  background: none;
+  border: none;
+  color: var(--muted);
+  cursor: pointer;
+  padding: 6px;
+  border-radius: 6px;
+  transition: color 0.15s, background 0.15s;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.topBarChatBtn:hover { color: var(--text); background: rgba(255,255,255,0.06); }
+
+/* ── Mobile tab bar ── */
+.mobileTabBar {
+  display: none;
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  height: 56px;
+  background: var(--card);
+  border-top: 1px solid var(--border);
+  z-index: 30;
+  align-items: center;
+  justify-content: space-around;
+  padding: 0 8px;
+}
+.mobileTab {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  background: none;
+  border: none;
+  color: var(--muted);
+  font-size: 0.66rem;
+  font-weight: 600;
+  padding: 6px 12px;
+  cursor: pointer;
+  transition: color 0.15s;
+  letter-spacing: 0.02em;
+}
+.mobileTab:hover { color: var(--text); }
+.mobileTab.mobileTabActive {
+  color: var(--accent);
+}
+
+@media (max-width: 768px) {
+  .mobileTabBar { display: flex; }
+  .chatCollapsedStrip { display: none; }
+  .cardStage { padding-bottom: 56px; }
+}
 
 /* ── Performance chart controls ── */
 .pfChartControls {
@@ -6440,7 +6574,6 @@ html { scroll-behavior: smooth; }
     width: 300px;
   }
   .vizCollapsedStrip { display: none; }
-  .artifactCollapsedStrip { display: none; }
 }
 
 .topBarVizBtn {
@@ -6684,7 +6817,7 @@ html { scroll-behavior: smooth; }
   color: var(--text);
 }
 
-/* ── Chat panel ── */
+/* ── Chat panel (right drawer) ── */
 .chatPanel {
   display: flex;
   flex-direction: column;
@@ -6693,6 +6826,8 @@ html { scroll-behavior: smooth; }
   min-width: 0;
   overflow: hidden;
   box-sizing: border-box;
+  border-left: 1px solid rgba(255, 255, 255, 0.08);
+  background: var(--bg);
 }
 
 .chatMessages {
@@ -6957,17 +7092,15 @@ html { scroll-behavior: smooth; }
   background: rgba(91, 143, 185, 0.05);
 }
 
-/* ── Artifact panel ── */
+/* ── Artifact panel (now renders inside CardStage center column) ── */
 .artifactPanel {
   height: 100%;
   overflow-y: auto;
   overflow-x: hidden;
-  border-left: 1px solid rgba(255, 255, 255, 0.08);
-  background: #0d0e10;
+  background: var(--bg);
   padding: 24px;
   min-width: 0;
   box-sizing: border-box;
-  /* Ensure all child content respects panel width */
   word-wrap: break-word;
   overflow-wrap: break-word;
 }
@@ -6979,35 +7112,6 @@ html { scroll-behavior: smooth; }
 .artifactPanel::-webkit-scrollbar-thumb {
   background: rgba(255, 255, 255, 0.08);
   border-radius: 2px;
-}
-
-.artifactHeader {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 20px;
-}
-
-.artifactCloseBtn {
-  background: none;
-  border: none;
-  color: var(--muted);
-  cursor: pointer;
-  padding: 4px;
-  border-radius: 4px;
-}
-
-.artifactCloseBtn:hover {
-  color: var(--text);
-}
-
-@media (max-width: 768px) {
-  .artifactPanel {
-    position: fixed;
-    inset: 52px 0 0;
-    z-index: 30;
-    border-left: none;
-  }
 }
 
 /* ── Streaming cursor ── */

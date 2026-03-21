@@ -47,10 +47,10 @@ export function EmptyState() {
 
   return (
     <div className="chatEmpty">
-      <div className="chatEmptyTitle">Welcome to Onyx</div>
+      <div className="chatEmptyTitle">Ask Alex anything</div>
       <div className="chatEmptySub">
-        I&apos;m Alex, your portfolio advisor. Ask me about any holding,
-        upload your portfolio, or get your daily investment brief.
+        Your portfolio cards are front and center. Use chat for
+        deeper questions, analysis, or anything else.
       </div>
       <div className="chatSuggestions">
         {SUGGESTIONS.map((s) => (
