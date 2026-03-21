@@ -1,89 +1,102 @@
 # Architecture
 
-Chat-first AI equity research platform. FastAPI backend (`services/api`) + Next.js frontend (`apps/web`).
+## System Overview
+
+```
+Browser ──► Next.js (Vercel) ──► FastAPI (Fly.io) ──► Neon PostgreSQL
+                │                      │
+                │ SSE streaming        ├── Scheduler (APScheduler, 13 jobs)
+                │                      ├── 62+ engines (7 phases)
+                │                      └── LLM (Claude / GPT-4o)
+                │
+                └── Supabase Auth
+```
+
+Data flows asynchronously: shared engines run on a schedule (Fly scheduler process), persist to Neon Postgres, and are consumed at query time. LLM calls happen inside analyst and debate runs.
 
 ---
 
-## 1. System Overview
+## Frontend Architecture (Panels-First)
+
+The layout puts artifact cards center stage with chat as a secondary right drawer.
 
 ```
-User (browser)
-  └─► Chat Interface (Next.js)
-        └─► SSE streaming ──► Advisor Agent          advisor.py
-              └─► Consumer Analyst Agent              analyst_agent.py
-                    ├─► Shared Analyst Engines         stock-level intelligence
-                    └─► Shared Data Agent              freshness + ingestion
+Desktop (3-column grid):
+┌──────────┬──────────────────────────────┬────────────┐
+│ VizPanel │       CardStage (1fr)        │ ChatDrawer │
+│  (240px) │  ┌──────────────────────┐    │  (360px,   │
+│          │  │ TabBar: Portfolio|Brief│   │ collapsible│
+│ Nav +    │  ├──────────────────────┤    │  to 40px)  │
+│ summary  │  │                      │    │            │
+│ data     │  │   Artifact Card      │    │  Messages  │
+│          │  │   (full width)       │    │  + input   │
+└──────────┴──┴──────────────────────┴────┴────────────┘
 
-Artifact Cards (side panel)
-  ├─► StockResearchCard  ← GET /engines/analyst/research?symbol=X
-  ├─► PortfolioSummary   ← GET /portfolio/metrics + /portfolio/enriched
-  └─► DailyBrief         ← GET /advisor/insights + /ideas/today
+Mobile:
+┌──────────────────────────────┐
+│         CardStage            │  ← full width, primary
+│     (active artifact card)   │
+├──────────────────────────────┤
+│ Portfolio | Brief | Review | Chat │  ← bottom tab bar
+└──────────────────────────────┘
 ```
 
-Data flows **asynchronously**: shared engines run on a schedule (Fly scheduler process), persist to Neon Postgres, and are consumed at query time. LLM calls happen inside analyst and debate runs.
+### Key Frontend Components
+
+| Component | File | Purpose |
+|---|---|---|
+| AppShell | `components/layout/AppShell.tsx` | 3-column grid layout, resize handles |
+| CardStage | `components/layout/CardStage.tsx` | Tab bar + ArtifactPanel wrapper |
+| MobileTabBar | `components/layout/MobileTabBar.tsx` | Fixed bottom bar for mobile |
+| ChatShell | `components/chat/ChatShell.tsx` | Chat messages + input (right drawer) |
+| ArtifactPanel | `components/chat/ArtifactPanel.tsx` | Routes artifact type → card component |
+| VizPanel | `components/dashboard/VizPanel.tsx` | Left nav with portfolio summary, alerts, ideas |
+| TopBar | `components/layout/TopBar.tsx` | Logo, sidebar/viz/chat toggles, account menu |
+| ChatProvider | `providers/ChatProvider.tsx` | Chat state, streaming, artifact tracking |
+
+### Artifact Cards (8 types)
+
+| Card | Component | API |
+|---|---|---|
+| Portfolio Summary | `PortfolioSummaryCard` | `portfolioMetrics()` + `portfolioEnrichedHoldings()` |
+| Stock Research | `StockResearchCard` | `analystResearch(symbol)` |
+| Daily Brief | `DailyBriefCard` | `advisorInsights()` + `ideasToday()` |
+| Portfolio Review | `PortfolioReviewCard` | `portfolioReview()` |
+| Contribution | `ContributionCard` | `portfolioNewMoney()` |
+| Goals | `GoalCard` | `investmentGoals()` |
+| Action Queue | `ActionQueueCard` | `actionItems()` |
+| Broker Connect | `BrokerConnectCard` | Plaid / Schwab OAuth |
+
+### State Flow
+
+```
+User action (tab click, VizPanel click, quick action, chat keyword)
+  → setArtifact({ type, symbol? })
+    → CardStage re-renders active card
+    → recentArtifacts updated (tab bar)
+
+Chat message
+  → sendMessage(text)
+    → keyword detection → setArtifact() (if stock/portfolio/brief detected)
+    → streamAdvisorMessage() → SSE tokens → assistant message
+```
 
 ---
 
-## 2. Frontend Architecture (Chat-First)
+## Agent Layer
 
-The UI is a two-panel layout: chat on the left (primary), artifact cards on the right (contextual).
-
-```
-┌──────────────────────────────────────┐
-│ TopBar (logo, settings)              │
-├──────────────┬───────────────────────┤
-│ Chat         │ Artifact Panel        │
-│              │                       │
-│ [Messages]   │ [StockResearchCard]   │
-│ [Input]      │ [PortfolioSummary]    │
-│              │ [DailyBrief]          │
-└──────────────┴───────────────────────┘
-Mobile: single column, artifacts inline
-```
-
-**Key components**:
-- `AppShell` — Layout container with chat + artifact panel
-- `ChatShell` — Message list + input, SSE streaming
-- `StockResearchCard` — Full research display (thesis, scenarios, signals, forensic)
-- `PortfolioSummaryCard` — Holdings, metrics, allocation
-- `DailyBriefCard` — Market context, portfolio alerts, ideas
-
-**State**: AuthProvider (Supabase session), ChatProvider (messages, streaming, artifacts), PortfolioProvider (holdings, metrics).
-
-**Design system**: B&W with steel blue accent (`#5b8fb9`). Signal colors (green/amber/red) for data visualization only.
+| Agent | Role | Code |
+|---|---|---|
+| **Alex** (Consumer Advisor) | Answers user questions via chat, portfolio-aware | `advisor.py`, SSE streaming |
+| **Analyst Agent** | Deep equity research (15 signals, LLM synthesis) | `analyst.py` (5,000 LOC) |
+| **Debate Agent** | Bull/bear thesis challenge for active_coverage | `debate_agent.py` |
+| **Data Agent** | SEC EDGAR ingestion, market data sync | `docloader.py`, `backfill.py` |
 
 ---
 
-## 3. Agent Layer
+## Research Engine Pipeline
 
-### 3.1 Consumer Advisor Agent (sole user interface)
-- **Code**: `app/engines/advisor.py`, `app/engines/advisor_intent.py`
-- Routes: `POST /advisor/ask`, `POST /advisor/set-screener`
-- Parses intent (deterministic rules + constrained LLM), answers grounded queries, delegates to Analyst Agent for research, enforces recommendation policy gate before returning BUY/HOLD/SELL.
-
-### 3.2 Consumer Analyst Agent (per-user orchestrator)
-- **Code**: `app/engines/analyst_agent.py`
-- Routes: `POST /engines/analyst-agent/session`, `.../message`, `.../run`, `.../artifact`
-- Translates user IPS (goals, constraints, risk) into research plans. Selects strategy parameters per user. Invokes shared engines and returns tailored artifacts.
-
-### 3.3 Shared Analyst Engines (stock-centric, reusable)
-- **Core**: `app/engines/analyst.py` — 5,000-line pipeline; 15 signals; LLM synthesis
-- **Industry**: `app/engines/industry_analyst.py`
-- **Deep Dive**: `app/engines/analyst_deep_dive.py`
-- **Quality Eval**: `app/engines/quality_eval.py`
-- Outputs: `analyst_research`, `analyst_rankings`
-
-### 3.4 Shared Data Agent (freshness + ingestion)
-- **Discovery**: `app/engines/screener.py` (`discovery_task`)
-- **Screener**: `app/engines/screener.py` (`run_hybrid_screener_configurable`)
-- **Doc Loader**: `app/engines/docloader.py`
-- **Market Data**: `app/engines/backfill.py`
-
----
-
-## 4. Research Engine Layer (Phase 1–7)
-
-All engines follow the same pattern: batch entry point returns `{"ok": bool, ...}`, per-symbol fetch returns `dict | None`. All are guarded by env-var feature flags.
+All engines follow the same pattern: batch entry point returns `{"ok": bool, ...}`, per-symbol fetch returns `dict | None`. All guarded by env-var feature flags with safe defaults.
 
 ### Phase 1 — Data Foundation
 | Engine | File | DB Table | Schedule |
@@ -107,64 +120,42 @@ All engines follow the same pattern: batch entry point returns `{"ok": bool, ...
 ### Phase 4 — Earnings Engine
 | Engine | File | DB Table | Schedule |
 |---|---|---|---|
-| Earnings Engine (preview + review) | `earnings_engine.py` | `earnings_calendar`, `earnings_events` | Daily 07:00 (calendar), 08:00 (preview) |
+| Earnings Engine (preview + review) | `earnings_engine.py` | `earnings_calendar`, `earnings_events` | Daily 07:00 / 08:00 |
 
 ### Phase 5 — Catalysts + Events
 | Engine | File | DB Table | Schedule |
 |---|---|---|---|
 | Catalyst Engine (SEC filing text) | `catalyst_engine.py` | `catalyst_events` | After analyst runs |
-| Event Monitor (SEC EDGAR poll, price moves) | `event_monitor.py` | `market_events`, `sec_filing_processed` | Every 15 min |
+| Event Monitor (EDGAR poll, price moves) | `event_monitor.py` | `market_events` | Every 15 min |
 
 ### Phase 6 — Portfolio Intelligence
 | Engine | File | DB Table | Schedule |
 |---|---|---|---|
 | Factor Exposure (beta, size, value, momentum) | `factor_exposure.py` | `portfolio_factor_exposure` | Sunday 03:00 UTC |
-| Risk Budget (conviction-weighted position sizing) | `risk_budget.py` | `user_recommendations.position_size_pct` | After recommendations |
-| Attribution (Brinson-Hood-Beebower, factor, thesis) | `attribution.py` | `performance_attribution` | Sunday 08:00 UTC |
+| Risk Budget (conviction-weighted sizing) | `risk_budget.py` | `user_recommendations` | After recommendations |
+| Attribution (Brinson-Hood-Beebower) | `attribution.py` | `performance_attribution` | Sunday 08:00 UTC |
 
 ### Phase 7 — Agent Evolution
 | Engine | File | DB Table | Schedule |
 |---|---|---|---|
-| Debate Agent (bull/bear/adjudicator) | `debate_agent.py` | (checklist_json in analyst_research) | During analyst runs |
-| Knowledge Base (per-company persistent memory) | `knowledge_base.py` | `company_knowledge` | During analyst + earnings runs |
-| Short Book (inverted screener signals) | `short_book.py` | `user_recommendations` (action=SELL) | Sunday 07:00 UTC |
+| Debate Agent (bull/bear/adjudicator) | `debate_agent.py` | (in `analyst_research`) | During analyst runs |
+| Knowledge Base (per-company memory) | `knowledge_base.py` | `company_knowledge` | During analyst + earnings |
+| Short Book (inverted screener signals) | `short_book.py` | `user_recommendations` | Sunday 07:00 UTC |
+
+### User-Scoped Engines
+| Engine | File | Purpose |
+|---|---|---|
+| User Rankings | `user_rankings.py` | Personalized screener rankings per methodology |
+| Portfolio Review | `portfolio_review.py` | Holdings analysis, drift detection, urgency scoring |
+| New Money Allocator | `portfolio_new_money.py` | Contribution recommendations |
+| Investment Goals | `investment_goals.py` | Goal tracking, retirement planning |
+| Action Loop | `action_loop.py` | Buy/sell/rebalance action items |
+| Portfolio X-Ray | `portfolio_xray.py` | Sector/geography/theme exposure, ETF breakdown |
+| Advisor Insights | `advisor_insights.py` | Proactive daily alerts (earnings, conviction changes) |
 
 ---
 
-## 5. Data Flow
-
-```
-External Sources
-  SEC EDGAR / XBRL  ──► Doc Loader ──────────────────────► company_docs, company_facts
-  Finnhub / Polygon ──► Market Data Sync ─────────────────► market_price_daily
-  SEC EDGAR         ──► Insider Engine ───────────────────► insider_signals
-  Finnhub           ──► Consensus Engine ─────────────────► consensus_estimates
-  SEC EDGAR EFTS    ──► Event Monitor ────────────────────► market_events
-
-Screener Pipeline
-  company_facts + market_price_daily ──► Screener ────────► screen_results, screen_scores
-
-Analyst Pipeline (daily)
-  screen_results + company_docs + company_facts
-    + consensus_estimates + insider_signals
-    + forward_models + comps_results
-    + knowledge_base
-    ──► analyst.py (15 signals + LLM + debate)
-    ──► analyst_research, analyst_rankings
-    ──► thesis_manager → thesis_versions
-    ──► knowledge_base → company_knowledge
-
-User Pipeline (on demand)
-  analyst_rankings + risk_budget + portfolio_constructor
-    ──► user_recommendations
-    ──► attribution (weekly)
-```
-
----
-
-## 6. Analyst Signal Pipeline
-
-The core analyst produces 15 signals per symbol, merged from LLM output and deterministic data:
+## Analyst Signal Pipeline (15 signals per stock)
 
 | Signal | Source |
 |---|---|
@@ -191,48 +182,58 @@ For `active_coverage` symbols: Debate Agent runs (bull → bear → adjudicator)
 
 ---
 
-## 7. Holistic Eval System
+## Data Flow
+
+```
+Daily (scheduler):
+  SEC EDGAR → company_facts, company_docs
+  Market Data → market_price_daily
+  Screener → screen_results, screen_scores (2,000+ stocks)
+  Analyst → analyst_rankings (top 50 symbols)
+  Consensus → consensus_estimates, earnings_actuals
+  Forensic → forensic_signals
+  Insider → insider_signals
+
+Weekly (Sunday):
+  Comps → comps_results
+  Forward Model → forward_models (active_coverage)
+  Factor Exposure → portfolio_factor_exposure
+  Attribution → performance_attribution
+  Short Book → user_recommendations (SELL)
+
+Per-user (on demand):
+  User rankings → user_screener_rankings
+  Portfolio sync → portfolio_holdings
+  Advisor chat → streaming SSE response
+  Coverage mgmt → coverage_universe
+```
+
+---
+
+## Holistic Eval System
 
 Five weighted dimensions → 0–100 score → 5 launch gates:
 
-| Dimension | Weight | Key Evals |
-|---|---|---|
-| Portfolio Outcomes | 30% | rec P&L, short alpha, conviction calibration |
-| Signal Alpha | 25% | forensic accuracy, insider alpha, revision momentum, forward model, options flow, news sentiment |
-| Output Quality | 20% | narrative grounding, thesis consistency, debate quality, thesis update responsiveness |
-| System Health | 15% | data freshness (all 20 coverage symbols), coverage tier routing, scheduler stability |
-| Coverage & Data | 10% | coverage completeness, signal population rate |
+| Dimension | Weight |
+|---|---|
+| Portfolio Outcomes | 30% |
+| Signal Alpha | 25% |
+| Output Quality | 20% |
+| System Health | 15% |
+| Coverage & Data | 10% |
 
-**Launch Gates (all must pass):**
-- G1: Conviction hit rate ≥ 50%
-- G2: Data freshness ≥ 90% of active_coverage symbols
-- G3: Narrative grounding ≥ 80%
-- G4: API p95 latency < 3s
-- G5: Scheduler zero failures in last 24h
-
-API: `GET /engines/ops/eval/holistic?quick=true` (header: `X-API-Key`)
+Launch Gates: G1 (conviction ≥ 50%), G2 (data freshness ≥ 90%), G3 (narrative grounding ≥ 80%), G4 (API p95 < 3s), G5 (scheduler zero failures 24h).
 
 ---
 
-## 8. Infrastructure
+## Infrastructure
 
 | Component | Host | Config |
 |---|---|---|
-| API (FastAPI) | Fly.io `api-morning-silence-6501` | `services/api/fly.toml` |
-| Worker (durable jobs) | Fly.io (process group `worker`) | 2 instances |
-| Scheduler (cron jobs) | Fly.io (process group `scheduler`) | 1 instance |
-| Database | Neon Postgres | `NEON_CONN_STR` secret |
+| API (FastAPI) | Fly.io `api-morning-silence-6501` | 2 app instances |
+| Worker | Fly.io (process group `worker`) | 2 instances |
+| Scheduler | Fly.io (process group `scheduler`) | 1 instance |
+| Database | Neon PostgreSQL | `NEON_CONN_STR` |
 | Frontend | Vercel | `apps/web` |
 
-Fly process groups: `app=2`, `worker=2`, `scheduler=1`.
 Migrations run automatically via Fly `release_command` on each deploy.
-
----
-
-## 9. Naming Conventions
-
-- **Agent**: decision-making / orchestration entity (Advisor Agent, Analyst Agent)
-- **Engine** / **Tool**: deterministic callable workload (screener, analyst, comps engine)
-- **Consumer**: user-scoped behavior and tunables
-- **Shared**: consumer-agnostic reusable outputs
-- **Ops**: operator/service-scope controls (prefix on routes and scheduler jobs)

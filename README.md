@@ -1,79 +1,77 @@
-# Onyx
+# Onyx — AI Equity Research Platform
 
-AI-native equity research platform. Talk to Alex, your personal research analyst. Get institutional-grade stock analysis grounded in SEC filings, market data, and 15 quantitative signals — delivered through conversation.
-
----
+AI-native equity research for individual investors. Institutional-grade stock analysis grounded in SEC filings, market data, and 15 quantitative signals — accessible through an intuitive panels-first interface with conversational AI support.
 
 ## Vision
 
-Invert the traditional investment dashboard. Instead of tabs, charts, and buttons, the primary interface is a conversation with Alex (the AI advisor). Rich visualizations — stock research cards, portfolio summaries, daily briefs — render as artifact cards alongside the chat, like Claude's artifact panel.
+Give individual investors the same caliber of equity research that institutional desks get — deep, structured, transparent — powered by AI and grounded in real data. Long-term: a two-sided platform where individual investors and boutique fund managers both use the same research engine.
 
-```
-┌─────────────────────────────────────┐
-│ AppShell                            │
-│ ┌──────────────┬──────────────────┐ │
-│ │ Chat         │ Artifact Panel   │ │
-│ │ (primary)    │ (contextual)     │ │
-│ │              │                  │ │
-│ │ Messages     │ StockResearch    │ │
-│ │ + input      │ PortfolioSummary │ │
-│ │              │ DailyBrief       │ │
-│ └──────────────┴──────────────────┘ │
-└─────────────────────────────────────┘
-```
+## Product Principles
 
-**Core loop**: Sign up → upload portfolio → Alex analyzes holdings → daily updates → interactive research on any stock.
+1. **Panels first, chat second.** All core functionality is accessible through UI cards (portfolio, research, briefs). Chat supports everything but is the power-user path, not the primary one.
+2. **Transparent, not black-box.** Every recommendation shows its reasoning: bull/bear cases, conviction level, evidence grade, scenario analysis. Users can challenge and debate.
+3. **Research quality over speed.** 15 independent signals per stock, forensic accounting checks, consensus estimates, forward models. No shortcuts.
+4. **Additive architecture.** New engines, signals, and cards are additive. Nothing is removed or broken when extending. All features gated by env vars with safe defaults.
+5. **Guardrails everywhere.** Not financial advice. Disclaimers on every card. No automated execution.
 
----
+## What's Built
 
-## Stack
+### Backend (62+ engines, 612+ tests)
+- **7-phase research pipeline**: SEC XBRL filings + market data → screener (2,000+ stocks) → analyst (15 signals + LLM synthesis + debate agent) → user-scoped recommendations
+- **Phase 1 — Data Foundation**: Consensus estimates (Finnhub), forensic signals (Beneish M-score, Piotroski F-score), insider activity (SEC Form 4)
+- **Phase 2 — Coverage + Comps**: 3-tier coverage universe (active_coverage / watching / discovery), peer comps with regression fair value
+- **Phase 3 — Forward Model + Thesis**: 3-scenario DCF (bull/base/bear), living thesis with conviction tracking and versioning
+- **Phase 4 — Earnings Engine**: Pre-earnings preview, post-earnings review, thesis update triggers
+- **Phase 5 — Catalysts + Events**: SEC filing catalyst extraction, EDGAR event monitor (15-min poll)
+- **Phase 6 — Portfolio Intelligence**: Factor exposure (beta, size, value, momentum, quality), risk budget (conviction-weighted sizing), Brinson attribution
+- **Phase 7 — Agent Evolution**: Structured debate agent (bull/bear/adjudicator), knowledge base (per-company memory), short book (forensic-driven short candidates)
+- **User-scoped engines**: Screener rankings per user methodology, investment goals, action queue, portfolio X-ray (sector/geography/theme), new-money allocator
+- **Advisor**: Streaming chat (SSE) with Alex persona, portfolio context injection, keyword → artifact detection
 
-| Layer | Tech | Location |
-|---|---|---|
-| Backend | FastAPI, Python 3.12, SQLAlchemy | `services/api/` |
-| Frontend | Next.js 14, React, TypeScript, Tailwind | `apps/web/` |
-| Database | Neon Postgres (prod), SQLite (tests) | Fly.io secrets |
-| LLM | Claude / GPT via API | analyst.py, advisor.py |
-| Infra | Fly.io (API + workers), Vercel (frontend) | fly.toml |
+### Frontend (live, panels-first)
+- **Layout**: CardStage (center) + ChatDrawer (right, collapsible) + VizPanel (left nav)
+- **8 artifact cards**: Portfolio Summary, Stock Research, Daily Brief, Portfolio Review, Contribution, Goals, Action Queue, Broker Connect
+- **Mobile**: Full-width cards + bottom tab bar (Portfolio / Brief / Review / Chat)
+- **Auth**: Supabase, tiered plans (Starter / Investor / Fund Manager)
 
----
+## Tech Stack
+
+| Layer | Stack |
+|---|---|
+| Backend API | Python 3.12, FastAPI, SQLAlchemy, APScheduler |
+| Database | Neon PostgreSQL (prod), SQLite (tests) |
+| LLM | Claude (Anthropic) + GPT-4o (OpenAI) |
+| Data Sources | SEC EDGAR (filings), Finnhub (estimates, insider), Polygon (options) |
+| Frontend | Next.js 15, TypeScript, React |
+| Auth | Supabase |
+| Hosting | Fly.io (API + scheduler + workers), Vercel (web) |
+| CI | GitHub Actions (612+ tests, auto-deploy) |
 
 ## Quick Start
 
 ```bash
-# Backend
-cd services/api && source .venv/bin/activate
+# Backend (from services/api/)
+source .venv/bin/activate
 PYTHONPATH=. uvicorn app.main:app --host 0.0.0.0 --port 8080 --reload
 
-# Frontend
-cd apps/web && npm run dev
+# Tests (612+ passing)
+./scripts/test_local.sh                         # full suite
+./scripts/test_local.sh tests/test_X.py -v      # single file
 
-# Tests (477 passing)
-cd services/api && ./scripts/test_local.sh
+# Frontend (from apps/web/)
+npm run dev
 ```
-
----
 
 ## Documentation
 
-| File | Purpose |
+| Doc | Purpose |
 |---|---|
-| [ARCHITECTURE.md](ARCHITECTURE.md) | System design, engine topology, data flow, signal pipeline |
-| [ROADMAP.md](ROADMAP.md) | Current priorities and what's next |
-| [OPS_GUIDE.md](OPS_GUIDE.md) | Deployment, secrets, scheduler jobs, incidents |
+| [CLAUDE.md](CLAUDE.md) | Developer guide — coding patterns, engine/migration/test templates |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | System architecture, engine pipeline, data flow |
+| [ROADMAP.md](ROADMAP.md) | Completed sprints and upcoming work |
+| [OPS_GUIDE.md](OPS_GUIDE.md) | Production operations, deployment, monitoring |
 | [USER_GUIDE.md](USER_GUIDE.md) | End-user experience guide |
-| [CLAUDE.md](CLAUDE.md) | Developer guide — engine/migration/test patterns, coding conventions |
-
----
-
-## What's Built
-
-**Backend (complete)**: 62+ engines across 7 phases. 15 signals per stock. Debate agent, knowledge base, forward models, forensic signals, earnings engine, catalyst tracking, portfolio intelligence. Full analyst pipeline with structured LLM output (bull/bear cases, scenario triggers, monitoring, why-now catalysts).
-
-**Frontend (in progress)**: Transitioning from monolithic dashboard to chat-first architecture with artifact cards.
-
----
 
 ## Disclosures
 
-Research software, not personalized financial advice. Signals combine deterministic SEC/XBRL fundamentals with LLM-synthesized narrative evidence. Price targets are scenario ranges, not guarantees. For informational purposes only.
+Onyx is research software. It is not a registered investment advisor and does not provide personalized financial advice. All research is for informational purposes only. Past performance does not guarantee future results.
