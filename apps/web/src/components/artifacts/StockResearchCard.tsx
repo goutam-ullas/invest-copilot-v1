@@ -582,7 +582,7 @@ function DeepSection({
       {open && (
         <div style={{ padding: "0 24px 18px" }}>
           {loading && <div style={{ color: "var(--muted)", fontSize: "0.84rem" }}>Loading...</div>}
-          {error && <div style={{ color: "var(--tone-bad)", fontSize: "0.84rem" }}>Data unavailable for this stock.</div>}
+          {error && <div style={{ color: "var(--tone-bad)", fontSize: "0.84rem" }}>Data unavailable for this holding.</div>}
           {!loading && !error && data != null && renderFn(data)}
           {!loading && !error && data != null && (typeof data === "object") && Object.keys(data).length === 0 && (
             <div style={{ color: "var(--muted)", fontSize: "0.84rem" }}>No data available.</div>

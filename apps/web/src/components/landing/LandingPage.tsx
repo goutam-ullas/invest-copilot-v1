@@ -34,7 +34,7 @@ const PLANS = [
     launchPrice: true,
     originalMonthly: 19,
     badge: "Launch offer" as string | null,
-    desc: "Full portfolio intelligence with deep research on every stock you own.",
+    desc: "Full portfolio intelligence with deep research on every holding you own.",
     cta: "Start 14-day free trial",
     ctaHref: "/login?plan=investor",
     featured: true,
@@ -45,7 +45,7 @@ const PLANS = [
       { text: "Overlap detection across all holdings", included: true },
       { text: "Prioritized action recommendations with tradeoffs", included: true },
       { text: "Tax impact estimates", included: true },
-      { text: "Deep stock research on individual holdings", included: true },
+      { text: "Deep research on individual holdings", included: true },
       { text: "Forward models + scenario analysis", included: true },
       { text: "Forensic signal checks", included: true },
       { text: "Earnings previews + thesis tracking", included: true },
@@ -195,7 +195,7 @@ export function LandingPage() {
       <section id="sample" className="landingSection">
         <h2 className="landingSectionTitle">Sample research report</h2>
         <p className="landingSectionSub">
-          This is what Onyx produces for every stock in your portfolio. Here&apos;s a condensed view for Apple.
+          This is what Onyx produces for every holding in your portfolio. Here&apos;s a condensed view for Apple.
         </p>
 
         <div className="landingSampleWrap">
@@ -285,7 +285,7 @@ export function LandingPage() {
 
           <div style={{ textAlign: "center", marginTop: 4 }}>
             <a href="/login" style={{ fontSize: "0.88rem", color: "var(--accent)", textDecoration: "none", fontWeight: 600 }}>
-              Get this for every stock you own →
+              Get this for every holding you own →
             </a>
           </div>
         </div>
@@ -294,7 +294,7 @@ export function LandingPage() {
       {/* ── Pricing ─────────────────────────────────────────────── */}
       <section id="pricing" className="landingSection">
         <h2 className="landingSectionTitle">Simple pricing</h2>
-        <p className="landingSectionSub">Start free. Upgrade when you want deep research on every stock you own.</p>
+        <p className="landingSectionSub">Start free. Upgrade when you want deep research on every holding you own.</p>
 
         {/* Billing toggle */}
         <div className="landingToggleRow">
