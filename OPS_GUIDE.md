@@ -77,7 +77,7 @@ pip install -r requirements.txt
 PYTHONPATH=. python scripts/migrate.py
 PYTHONPATH=. uvicorn app.main:app --host 0.0.0.0 --port 8080 --reload
 
-# Tests
+# Tests (612+ passing)
 ./scripts/test_local.sh                          # full suite
 ./scripts/test_local.sh tests/test_X.py -v       # single file
 
