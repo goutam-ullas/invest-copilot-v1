@@ -110,6 +110,7 @@ def test_enrich_holdings_no_analyst_coverage(db_engine, monkeypatch):
 def test_enrich_holdings_with_analyst_views(db_engine, monkeypatch):
     monkeypatch.setattr("app.engines.portfolio_rebalance.get_engine", lambda: db_engine)
     monkeypatch.setattr("app.engines.user_analyst_orchestrator.get_engine", lambda: db_engine)
+    monkeypatch.setattr("app.migrations.runner.get_engine", lambda: db_engine)
     with db_engine.connect() as conn:
         _seed_position(conn, user_id="u1", symbol="AAPL", qty=10, mkt_price=100)
         _seed_recommendation(conn, user_id="u1", symbol="AAPL",
@@ -131,6 +132,7 @@ def test_enrich_holdings_with_analyst_views(db_engine, monkeypatch):
 def test_compute_rebalance_plan_sell_signal(db_engine, monkeypatch):
     monkeypatch.setattr("app.engines.portfolio_rebalance.get_engine", lambda: db_engine)
     monkeypatch.setattr("app.engines.user_analyst_orchestrator.get_engine", lambda: db_engine)
+    monkeypatch.setattr("app.migrations.runner.get_engine", lambda: db_engine)
     with db_engine.connect() as conn:
         _seed_position(conn, user_id="u1", symbol="TSLA", qty=5, mkt_price=200)
         _seed_recommendation(conn, user_id="u1", symbol="TSLA",
@@ -152,6 +154,7 @@ def test_compute_rebalance_plan_sell_signal(db_engine, monkeypatch):
 def test_compute_rebalance_plan_new_buy(db_engine, monkeypatch):
     monkeypatch.setattr("app.engines.portfolio_rebalance.get_engine", lambda: db_engine)
     monkeypatch.setattr("app.engines.user_analyst_orchestrator.get_engine", lambda: db_engine)
+    monkeypatch.setattr("app.migrations.runner.get_engine", lambda: db_engine)
     with db_engine.connect() as conn:
         # Have one holding
         _seed_position(conn, user_id="u1", symbol="AAPL", qty=10, mkt_price=100)
@@ -174,6 +177,7 @@ def test_compute_rebalance_plan_new_buy(db_engine, monkeypatch):
 def test_compute_portfolio_alignment_full(db_engine, monkeypatch):
     monkeypatch.setattr("app.engines.portfolio_rebalance.get_engine", lambda: db_engine)
     monkeypatch.setattr("app.engines.user_analyst_orchestrator.get_engine", lambda: db_engine)
+    monkeypatch.setattr("app.migrations.runner.get_engine", lambda: db_engine)
     with db_engine.connect() as conn:
         _seed_position(conn, user_id="u2", symbol="AAPL", qty=10, mkt_price=100)
         _seed_position(conn, user_id="u2", symbol="MSFT", qty=5, mkt_price=200)
