@@ -288,15 +288,121 @@ def expire_stale_actions(days: int = 30) -> dict:
     """Expire pending action items older than `days`."""
     try:
         eng = get_engine()
+        is_sqlite = eng.dialect.name == "sqlite"
+        if is_sqlite:
+            age_expr = "created_at < datetime('now', :offset)"
+        else:
+            age_expr = f"created_at < now() - interval '{days} days'"
+        params = {"offset": f"-{days} days"} if is_sqlite else {}
         with eng.connect() as conn:
-            result = conn.execute(text("""
+            result = conn.execute(text(f"""
                 UPDATE action_items
                 SET status = 'expired'
                 WHERE status = 'pending'
-                  AND created_at < datetime('now', :offset)
-            """), {"offset": f"-{days} days"})
+                  AND {age_expr}
+            """), params)
             conn.commit()
             return {"ok": True, "expired": result.rowcount}
     except Exception as e:
         log.exception("expire_stale_actions failed: %s", e)
+        return {"ok": False, "error": str(e)}
+
+
+# ---------------------------------------------------------------------------
+# Broker sync reconciliation
+# ---------------------------------------------------------------------------
+
+def reconcile_broker_sync(
+    user_id: str,
+    old_positions: list[dict],
+    new_positions: list[dict],
+) -> dict:
+    """
+    Compare positions before/after broker sync and auto-complete matching
+    pending action items.
+
+    old_positions / new_positions: [{"symbol": str, "qty": float}, ...]
+    Returns {"ok": True, "auto_completed": int, "details": [...]}.
+    """
+    if not ACTION_LOOP_ENABLED:
+        return {"ok": True, "skipped": True, "reason": "feature_disabled"}
+
+    try:
+        old_map = {p["symbol"].upper(): float(p.get("qty") or 0) for p in old_positions}
+        new_map = {p["symbol"].upper(): float(p.get("qty") or 0) for p in new_positions}
+
+        # Detect changes
+        changes: list[dict] = []
+        all_syms = set(old_map.keys()) | set(new_map.keys())
+        for sym in all_syms:
+            old_qty = old_map.get(sym, 0)
+            new_qty = new_map.get(sym, 0)
+            delta = new_qty - old_qty
+            if abs(delta) < 0.01:
+                continue
+            if delta < 0:
+                changes.append({"symbol": sym, "direction": "sell", "qty_delta": delta})
+            else:
+                changes.append({"symbol": sym, "direction": "buy", "qty_delta": delta})
+
+        if not changes:
+            return {"ok": True, "auto_completed": 0, "details": []}
+
+        # Look up pending actions for matched symbols
+        eng = get_engine()
+        completed: list[dict] = []
+        now = _now_iso()
+
+        with eng.begin() as conn:
+            for change in changes:
+                sym = change["symbol"]
+                direction = change["direction"]
+
+                # Map direction to action_type patterns
+                if direction == "sell":
+                    action_types = ("trim", "sell", "reduce", "exit")
+                else:
+                    action_types = ("add_position", "buy", "increase", "contribution")
+
+                ph = ", ".join(f":at{i}" for i in range(len(action_types)))
+                params: dict = {f"at{i}": at for i, at in enumerate(action_types)}
+                params["uid"] = user_id
+                params["sym"] = sym
+
+                row = conn.execute(
+                    text(f"""
+                        SELECT action_id FROM action_items
+                        WHERE user_id = :uid
+                          AND UPPER(COALESCE(symbol, '')) = :sym
+                          AND status = 'pending'
+                          AND action_type IN ({ph})
+                        ORDER BY created_at DESC
+                        LIMIT 1
+                    """),
+                    params,
+                ).first()
+
+                if row:
+                    action_id = str(row[0])
+                    conn.execute(text("""
+                        UPDATE action_items
+                        SET status = 'auto_detected',
+                            completed_at = :now
+                        WHERE action_id = :aid AND user_id = :uid
+                    """), {"now": now, "aid": action_id, "uid": user_id})
+                    completed.append({
+                        "action_id": action_id,
+                        "symbol": sym,
+                        "direction": direction,
+                        "qty_delta": change["qty_delta"],
+                    })
+
+        log.info(
+            "reconcile_broker_sync: user=%s auto_completed=%d",
+            user_id, len(completed),
+        )
+        return {"ok": True, "auto_completed": len(completed), "details": completed}
+
+    except Exception as e:
+        log.exception("reconcile_broker_sync failed: %s", e)
         return {"ok": False, "error": str(e)}

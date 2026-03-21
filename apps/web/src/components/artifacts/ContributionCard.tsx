@@ -328,12 +328,83 @@ export default function ContributionCard({
         </div>
       </div>
 
-      {/* Allocations */}
+      {/* Asset class split summary */}
+      {(() => {
+        const acMap: Record<string, number> = {};
+        for (const alloc of allocations) {
+          const cat = (alloc.category || "").toLowerCase();
+          const cls = cat.includes("bond") || cat.includes("fixed") || cat.includes("income")
+            ? "Fixed Income"
+            : cat.includes("cash") || cat.includes("money market")
+            ? "Cash"
+            : cat.includes("alternative") || cat.includes("commodity") || cat.includes("gold") || cat.includes("crypto")
+            ? "Alternatives"
+            : "Equities";
+          acMap[cls] = (acMap[cls] || 0) + alloc.pct_of_new_money;
+        }
+        const entries = Object.entries(acMap).sort((a, b) => b[1] - a[1]);
+        const acColors: Record<string, string> = {
+          "Equities": "var(--accent, #5b8fb9)",
+          "Fixed Income": "#6bcb77",
+          "Cash": "#a0a0a0",
+          "Alternatives": "#d4a853",
+        };
+        return entries.length > 1 ? (
+          <div style={{ marginBottom: 16 }}>
+            <div style={{ display: "flex", height: 14, borderRadius: 4, overflow: "hidden", marginBottom: 8 }}>
+              {entries.map(([cls, pct]) => (
+                <div key={cls} style={{ width: `${pct}%`, background: acColors[cls] || "var(--muted)", minWidth: pct > 0 ? 2 : 0 }} />
+              ))}
+            </div>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 12, fontSize: "0.78rem" }}>
+              {entries.map(([cls, pct]) => (
+                <span key={cls} style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                  <span style={{ width: 8, height: 8, borderRadius: 2, background: acColors[cls] || "var(--muted)", display: "inline-block" }} />
+                  <span style={{ color: "var(--muted)" }}>{cls}</span>
+                  <span style={{ fontWeight: 600, color: "var(--text)" }}>{pct.toFixed(0)}%</span>
+                </span>
+              ))}
+            </div>
+          </div>
+        ) : null;
+      })()}
+
+      {/* Allocations grouped by asset class */}
       <div style={{ marginBottom: 16 }}>
         <SectionHeader>Recommended allocation</SectionHeader>
-        {allocations.map((alloc, i) => (
-          <AllocationCard key={i} alloc={alloc} />
-        ))}
+        {(() => {
+          // Group allocations by asset class
+          const groups: Record<string, NewMoneyAllocation[]> = {};
+          for (const alloc of allocations) {
+            const cat = (alloc.category || "").toLowerCase();
+            const cls = cat.includes("bond") || cat.includes("fixed") || cat.includes("income")
+              ? "Fixed Income"
+              : cat.includes("cash") || cat.includes("money market")
+              ? "Cash"
+              : cat.includes("alternative") || cat.includes("commodity") || cat.includes("gold") || cat.includes("crypto")
+              ? "Alternatives"
+              : "Equities";
+            (groups[cls] ||= []).push(alloc);
+          }
+          const classOrder = ["Equities", "Fixed Income", "Cash", "Alternatives"];
+          const sortedGroups = classOrder.filter(c => groups[c]?.length);
+          // If all same class, don't show group headers
+          if (sortedGroups.length <= 1) {
+            return allocations.map((alloc, i) => <AllocationCard key={i} alloc={alloc} />);
+          }
+          return sortedGroups.map(cls => (
+            <div key={cls}>
+              <div style={{
+                fontSize: "0.68rem", fontWeight: 600, textTransform: "uppercase",
+                letterSpacing: "0.06em", color: "var(--muted)", marginTop: 12, marginBottom: 6,
+                paddingBottom: 4, borderBottom: "1px solid rgba(255,255,255,0.04)",
+              }}>
+                {cls}
+              </div>
+              {groups[cls].map((alloc, i) => <AllocationCard key={`${cls}-${i}`} alloc={alloc} />)}
+            </div>
+          ));
+        })()}
       </div>
 
       {/* Follow-up CTA */}
