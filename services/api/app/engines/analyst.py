@@ -61,7 +61,7 @@ _FACTS_FCF_CONCEPTS_ENV = (os.getenv("ANALYST_FACTS_FCF_CONCEPTS", "") or "").st
 # Model
 ANALYST_MODEL = os.getenv("ANALYST_MODEL", "") or getattr(settings, "ANALYST_MODEL", None) or "claude-opus-4-6"
 ANALYST_DISABLE_LLM = os.getenv("ANALYST_DISABLE_LLM", "0").lower() in ("1", "true", "yes")
-ANALYST_TIMEOUT_SECONDS = float(os.getenv("ANALYST_TIMEOUT_SECONDS", "40"))
+ANALYST_TIMEOUT_SECONDS = float(os.getenv("ANALYST_TIMEOUT_SECONDS", "90"))
 ANALYST_COVERAGE_AWARE = os.getenv("ANALYST_COVERAGE_AWARE", "1").lower() in ("1", "true", "yes")
 ANALYST_INSIDER_ENABLED = os.getenv("ANALYST_INSIDER_ENABLED", "1").lower() in ("1", "true", "yes")
 ANALYST_OPTIONS_FLOW_ENABLED = os.getenv("ANALYST_OPTIONS_FLOW_ENABLED", "1").lower() in ("1", "true", "yes")
@@ -3058,7 +3058,10 @@ def _llm_analyze_symbol_claude(*, system: str, user: dict) -> dict[str, Any]:
     """Claude path: tool_use for structured output + prompt caching (MCP improvement 2)."""
     import anthropic
 
-    client = anthropic.Anthropic(api_key=settings.ANTHROPIC_API_KEY)
+    client = anthropic.Anthropic(
+        api_key=settings.ANTHROPIC_API_KEY,
+        timeout=ANALYST_TIMEOUT_SECONDS * 2,  # Claude tool_use needs more time than OpenAI JSON mode
+    )
 
     analysis_tool = {
         "name": "submit_analysis",

@@ -368,7 +368,7 @@ export function VizPanel({ onClose }: VizPanelProps) {
                   <span className="vizRowSymbol">{idea.symbol}</span>
                   <span className="vizRowText">
                     {idea.conviction != null
-                      ? `Conv ${idea.conviction}/5`
+                      ? `Conv ${Math.round(idea.conviction / 20)}/5`
                       : ""}
                   </span>
                   <span
