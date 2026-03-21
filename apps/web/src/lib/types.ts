@@ -981,3 +981,31 @@ export type InvestmentGoalsResponse = {
   goals: InvestmentGoal[];
   count: number;
 };
+
+// ── Action Items ─────────────────────────────────────────────────────────────
+
+export type ActionItem = {
+  action_id: string;
+  user_id: string;
+  source: string;
+  source_hash: string | null;
+  action_type: string;
+  symbol: string | null;
+  description: string;
+  action_data: Record<string, any>;
+  urgency: "act_now" | "monitor" | "when_convenient";
+  status: "pending" | "completed" | "skipped" | "auto_detected" | "expired";
+  completed_at: string | null;
+  skipped_at: string | null;
+  skip_reason: string | null;
+  lot_id: string | null;
+  price_at_creation: number | null;
+  price_at_action: number | null;
+  outcome_pct: number | null;
+  created_at: string;
+};
+
+export type ActionItemsResponse = {
+  ok: boolean;
+  items: ActionItem[];
+};

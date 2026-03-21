@@ -8,8 +8,9 @@ import {
   portfolioEnrichedHoldings,
   ideasToday,
   fetchGoals,
+  listActionItems,
 } from "@/lib/client";
-import type { EnrichedHolding, AnalystIdea, InvestmentGoal } from "@/lib/types";
+import type { EnrichedHolding, AnalystIdea, InvestmentGoal, ActionItem } from "@/lib/types";
 
 type Insight = {
   id: number;
@@ -39,6 +40,7 @@ export function VizPanel({ onClose }: VizPanelProps) {
   const [trades, setTrades] = useState<EnrichedHolding[]>([]);
   const [ideas, setIdeas] = useState<AnalystIdea[]>([]);
   const [goals, setGoals] = useState<InvestmentGoal[]>([]);
+  const [actionItems, setActionItems] = useState<ActionItem[]>([]);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -49,6 +51,7 @@ export function VizPanel({ onClose }: VizPanelProps) {
         portfolioEnrichedHoldings(),
         ideasToday(5),
         fetchGoals(),
+        listActionItems("pending"),
       ]);
 
       // Insights
@@ -74,6 +77,10 @@ export function VizPanel({ onClose }: VizPanelProps) {
       // Goals
       if (results[4].status === "fulfilled" && results[4].value?.goals) {
         setGoals(results[4].value.goals);
+      }
+      // Action items
+      if (results[5].status === "fulfilled" && results[5].value?.items) {
+        setActionItems(results[5].value.items);
       }
     } catch {
       // silent — each section handles empty state
@@ -264,6 +271,45 @@ export function VizPanel({ onClose }: VizPanelProps) {
               </div>
             );
           })}
+        </div>
+      )}
+
+      {/* Action Queue */}
+      {!loading && actionItems.length > 0 && (
+        <div
+          className="vizSection vizSectionClickable"
+          onClick={() => setArtifact({ type: "action_queue" })}
+        >
+          <div className="vizSectionHeader">
+            <span className="vizSectionTitle">Action Queue</span>
+            <span className="vizViewLink">View →</span>
+          </div>
+          <div className="vizRow" style={{ justifyContent: "space-between" }}>
+            <span className="vizRowText" style={{ fontWeight: 500 }}>
+              {actionItems.length} pending
+            </span>
+            <span
+              className="vizBadge"
+              style={{
+                background: actionItems.some(a => a.urgency === "act_now")
+                  ? "rgba(248,113,113,0.12)" : "rgba(251,191,36,0.12)",
+                color: actionItems.some(a => a.urgency === "act_now")
+                  ? "var(--tone-bad)" : "var(--tone-warn)",
+              }}
+            >
+              {actionItems.filter(a => a.urgency === "act_now").length > 0
+                ? `${actionItems.filter(a => a.urgency === "act_now").length} urgent`
+                : "No urgent"}
+            </span>
+          </div>
+          {actionItems.slice(0, 2).map((item) => (
+            <div key={item.action_id} className="vizRow">
+              <span className={`vizDot ${item.urgency === "act_now" ? "vizDotHigh" : item.urgency === "monitor" ? "vizDotMedium" : "vizDotLow"}`} />
+              <span className="vizRowText" style={{ fontSize: "0.78rem" }}>
+                {item.symbol ? `${item.symbol}: ` : ""}{item.description.slice(0, 35)}{item.description.length > 35 ? "..." : ""}
+              </span>
+            </div>
+          ))}
         </div>
       )}
 

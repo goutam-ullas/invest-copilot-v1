@@ -249,6 +249,11 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260321_0046",
         module="app.migrations.versions.v20260321_0047_investment_goals",
     ),
+    Migration(
+        revision="20260321_0048",
+        down_revision="20260321_0047",
+        module="app.migrations.versions.v20260321_0048_action_items",
+    ),
 ]
 
 
