@@ -802,6 +802,7 @@ export type EnrichedHolding = {
   why_now?: string | null;
   covered?: boolean;
   coverage_tier?: "active_coverage" | "watching" | "discovery" | null;
+  asset_class?: "Equities" | "Fixed Income" | "Cash" | "Alternatives" | string | null;
 };
 
 export type CoverageSummaryResponse = {
@@ -877,6 +878,9 @@ export type PortfolioXrayResponse = {
     benchmarks: Record<string, number>;
     risk_flags: { level: "red" | "yellow" | "green"; category: string; message: string }[];
     coverage_pct: number;
+    asset_class_weights?: { asset_class: string; weight_pct: number }[];
+    geography_weights?: { country: string; weight_pct: number }[];
+    theme_weights?: { theme: string; weight_pct: number; top_holdings: string[] }[];
   } | null;
 };
 

@@ -396,6 +396,84 @@ def _build_portfolio_context_fallback(user_id: str) -> str:
         return ""
 
 
+def _detect_trade_confirmation(message: str, user_id: str) -> str | None:
+    """
+    Detect if user is confirming a trade and auto-complete matching pending action.
+    Returns a context string for the LLM, or None.
+    """
+    import re
+    lower = message.lower().strip()
+
+    # Patterns: "I sold AAPL", "I trimmed 10 AAPL", "I bought 50 VTI at $200", "just traded MSFT"
+    patterns = [
+        r"(?:i\s+)?(?:sold|trimmed|exited|dumped|reduced)\s+(?:(\d+)\s+(?:shares?\s+(?:of\s+)?)?)?([A-Za-z]{1,5})",
+        r"(?:i\s+)?(?:bought|added|purchased|increased)\s+(?:(\d+)\s+(?:shares?\s+(?:of\s+)?)?)?([A-Za-z]{1,5})",
+        r"(?:just\s+)?(?:traded|executed)\s+(?:the\s+)?([A-Za-z]{1,5})\s+(?:trade|position)?",
+    ]
+
+    for pattern in patterns:
+        m = re.search(pattern, lower)
+        if not m:
+            continue
+        groups = m.groups()
+        # Extract symbol (last alpha group)
+        symbol = None
+        qty = None
+        for g in groups:
+            if g is None:
+                continue
+            if g.isdigit():
+                qty = int(g)
+            elif g.isalpha() and len(g) <= 5:
+                symbol = g.upper()
+
+        if not symbol:
+            continue
+
+        # Skip common words
+        stop = {"THE", "AND", "FOR", "MY", "ALL", "IT", "A", "AN", "AT", "TO", "IN", "ON", "UP", "SO"}
+        if symbol in stop:
+            continue
+
+        # Determine direction
+        is_sell = any(w in lower for w in ("sold", "trimmed", "exited", "dumped", "reduced"))
+
+        try:
+            from ..engines.action_loop import list_actions, complete_action
+            actions_resp = list_actions(user_id, status="pending", limit=50)
+            items = actions_resp.get("items", [])
+
+            # Find matching pending action
+            for item in items:
+                item_sym = (item.get("symbol") or "").upper()
+                item_type = (item.get("action_type") or "").lower()
+                if item_sym != symbol:
+                    continue
+                # Match sell actions to sell confirmations and buy to buy
+                sell_types = ("trim", "sell", "reduce", "exit")
+                buy_types = ("add_position", "buy", "increase", "contribution")
+                if is_sell and item_type in sell_types:
+                    lot_data = {"qty": qty} if qty else None
+                    complete_action(user_id, item["action_id"], lot_data=lot_data)
+                    return (
+                        f"Auto-completed action: {item.get('description', item_type)} for {symbol}. "
+                        f"The user confirmed they {'sold' if is_sell else 'bought'} "
+                        f"{f'{qty} shares of ' if qty else ''}{symbol}."
+                    )
+                elif not is_sell and item_type in buy_types:
+                    lot_data = {"qty": qty} if qty else None
+                    complete_action(user_id, item["action_id"], lot_data=lot_data)
+                    return (
+                        f"Auto-completed action: {item.get('description', item_type)} for {symbol}. "
+                        f"The user confirmed they bought "
+                        f"{f'{qty} shares of ' if qty else ''}{symbol}."
+                    )
+        except Exception as exc:
+            logger.warning("_detect_trade_confirmation failed: %s", exc)
+
+    return None
+
+
 async def _stream_alex_response(
     message: str,
     user_id: str,
@@ -421,10 +499,15 @@ async def _stream_alex_response(
         yield f"data: {error_chunk}\n\n"
         return
 
+    # --- B1: Detect trade confirmations and auto-complete pending actions ---
+    action_confirmation = _detect_trade_confirmation(message, user_id)
+
     user_ctx = _build_full_user_context(user_id)
     system = _ALEX_SYSTEM_PROMPT
     if user_ctx:
         system += f"\n\n--- USER DATA (live, use directly — never ask for what you already have) ---\n{user_ctx}\n--- END USER DATA ---"
+    if action_confirmation:
+        system += f"\n\n--- ACTION COMPLETED ---\n{action_confirmation}\nAcknowledge this naturally in your response.\n--- END ACTION ---"
 
     # Build multi-turn messages: last N history turns + current message
     conv_messages: List[Dict[str, str]] = []

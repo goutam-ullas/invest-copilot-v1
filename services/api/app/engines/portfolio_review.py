@@ -604,6 +604,119 @@ def _detect_attention_items(
             "uncertainty": "low",
         })
 
+    # --- 8. Asset class imbalance ---
+    asset_class_weights = xray_data.get("asset_class_weights", [])
+    if asset_class_weights:
+        equity_pct = 0.0
+        bond_pct = 0.0
+        for acw in asset_class_weights:
+            cls = acw.get("asset_class", "")
+            w = _safe_float(acw.get("weight_pct"))
+            if cls == "Equities":
+                equity_pct = w
+            elif cls == "Fixed Income":
+                bond_pct = w
+
+        # Check user goals for horizon context
+        shortest_horizon = 99
+        try:
+            eng = get_engine()
+            with eng.connect() as conn:
+                goal_rows = conn.execute(
+                    text("""
+                        SELECT target_date FROM investment_goals
+                        WHERE user_id = :uid AND status = 'active'
+                    """),
+                    {"uid": holdings[0].get("user_id", "") if holdings else ""},
+                ).mappings().all()
+            now_year = __import__("datetime").datetime.now().year
+            for gr in goal_rows:
+                td = str(gr.get("target_date") or "")
+                if td:
+                    try:
+                        target_year = int(td[:4])
+                        horizon = target_year - now_year
+                        if horizon < shortest_horizon:
+                            shortest_horizon = horizon
+                    except (ValueError, IndexError):
+                        pass
+        except Exception:
+            pass
+
+        if equity_pct > 90 and shortest_horizon < 7:
+            items.append({
+                "severity": "medium",
+                "type": "asset_class_imbalance",
+                "title": f"Portfolio is {equity_pct:.0f}% equities with a <{shortest_horizon}yr goal",
+                "explanation": (
+                    f"Your portfolio is nearly all equities, but you have a goal within "
+                    f"{shortest_horizon} years. Fixed income can reduce volatility as you approach your target."
+                ),
+                "symbol": None,
+                "data": {
+                    "equity_pct": round(equity_pct, 1),
+                    "bond_pct": round(bond_pct, 1),
+                    "shortest_horizon_yrs": shortest_horizon,
+                },
+                "if_act": (
+                    f"Shifting 10-20% to bond ETFs (e.g. BND, AGG) reduces drawdown risk "
+                    f"as your goal approaches."
+                ),
+                "if_ignore": (
+                    f"If your goal date is flexible, staying equity-heavy maximizes expected returns "
+                    f"but with higher volatility."
+                ),
+                "assumptions": "Based on general asset allocation guidelines. Your risk tolerance may differ.",
+                "uncertainty": "medium",
+            })
+        elif equity_pct > 90:
+            # No short-term goal, but still flag 100% equities
+            items.append({
+                "severity": "low",
+                "type": "asset_class_imbalance",
+                "title": f"Portfolio is {equity_pct:.0f}% equities",
+                "explanation": (
+                    "Your portfolio has no fixed income or cash buffer. "
+                    "A small bond allocation can reduce drawdowns during market stress."
+                ),
+                "symbol": None,
+                "data": {
+                    "equity_pct": round(equity_pct, 1),
+                    "bond_pct": round(bond_pct, 1),
+                },
+                "if_act": "Adding 10-15% bonds reduces portfolio volatility by ~15-20% historically.",
+                "if_ignore": "If you're a long-term growth investor, 100% equities may be appropriate.",
+                "assumptions": "General diversification principles. Your situation may warrant a different allocation.",
+                "uncertainty": "low",
+            })
+
+        if bond_pct > 50 and shortest_horizon > 15:
+            items.append({
+                "severity": "medium",
+                "type": "asset_class_imbalance",
+                "title": f"Portfolio is {bond_pct:.0f}% fixed income with a 15+ year horizon",
+                "explanation": (
+                    f"With a {shortest_horizon}+ year horizon, a {bond_pct:.0f}% bond allocation "
+                    f"may be too conservative. Equities historically outperform over long periods."
+                ),
+                "symbol": None,
+                "data": {
+                    "equity_pct": round(equity_pct, 1),
+                    "bond_pct": round(bond_pct, 1),
+                    "shortest_horizon_yrs": shortest_horizon,
+                },
+                "if_act": (
+                    f"Shifting 20-30% from bonds to equity ETFs (e.g. VTI, VXUS) "
+                    f"increases expected returns over your long horizon."
+                ),
+                "if_ignore": (
+                    f"Conservative allocation is fine if you prioritize capital preservation "
+                    f"over growth."
+                ),
+                "assumptions": "Historical equity premium of ~5% over bonds. Past performance doesn't guarantee future results.",
+                "uncertainty": "medium",
+            })
+
     # --- Assign urgency to all items ---
     for item in items:
         item["urgency"] = _assign_urgency(item)

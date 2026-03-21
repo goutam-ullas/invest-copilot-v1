@@ -1342,6 +1342,29 @@ export async function getBillingPortalUrl() {
   );
 }
 
+// ─── ETF Reference ───────────────────────────────────────────────────────────
+
+export type EtfReference = {
+  symbol: string;
+  name: string;
+  asset_class: string;
+  sector: string | null;
+  country: string | null;
+  industry: string | null;
+  expense_ratio: number | null;
+  dividend_yield: number | null;
+  aum: number | null;
+  risk_level: string | null;
+};
+
+export async function fetchEtfReference(symbol: string): Promise<EtfReference | null> {
+  try {
+    return await fetchJson<EtfReference>(`/engines/etf-reference/${symbol.toUpperCase()}`);
+  } catch {
+    return null;
+  }
+}
+
 // ─── Advisor streaming ────────────────────────────────────────────────────────
 
 export function streamAdvisorMessage(
