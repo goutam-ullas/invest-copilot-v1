@@ -45,6 +45,8 @@ def client(db_engine, monkeypatch):
     """TestClient with SQLite DB, auth bypassed, enrich stubbed out."""
     monkeypatch.setattr(portfolio_routes, "get_engine", lambda: db_engine)
     monkeypatch.setattr(portfolio_routes, "_run_enrich", lambda uid, acct: None)
+    # Ensure has_table() / require_table() in migrations.runner also use the test DB
+    monkeypatch.setattr("app.migrations.runner.get_engine", lambda: db_engine)
 
     app.dependency_overrides[get_authenticated_user_id] = lambda: TEST_USER
     yield TestClient(app)
