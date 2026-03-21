@@ -1072,3 +1072,82 @@ async def remove_goal(
     if not result.get("ok"):
         raise HTTPException(status_code=500, detail=result.get("error", "Failed to delete goal"))
     return result
+
+
+# ── Action Items ──────────────────────────────────────────────────────────────
+
+
+@router.post("/portfolio/actions/sync")
+async def sync_action_items(
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    """Generate action items from the latest portfolio review."""
+    from ..engines.portfolio_review import generate_portfolio_review
+    from ..engines.action_loop import create_action_items_from_review
+
+    review = generate_portfolio_review(user_id=user_id)
+    if not review.get("ok"):
+        raise HTTPException(status_code=500, detail="Portfolio review failed")
+    result = create_action_items_from_review(user_id, review)
+    if not result.get("ok"):
+        raise HTTPException(status_code=500, detail=result.get("error", "Failed to create action items"))
+    return result
+
+
+@router.get("/portfolio/actions")
+async def get_action_items(
+    status: str | None = None,
+    limit: int = 20,
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    """List action items, optionally filtered by status."""
+    from ..engines.action_loop import list_actions
+    result = list_actions(user_id, status=status, limit=limit)
+    if not result.get("ok"):
+        raise HTTPException(status_code=500, detail=result.get("error", "Failed to list actions"))
+    return result
+
+
+@router.post("/portfolio/actions/{action_id}/complete")
+async def complete_action_item(
+    action_id: str,
+    body: dict | None = None,
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    """Mark an action item as completed, optionally recording a lot."""
+    from ..engines.action_loop import complete_action
+    lot_data = None
+    if body:
+        lot_data = {
+            "symbol": body.get("symbol"),
+            "action": body.get("action", "sell"),
+            "qty": body.get("qty"),
+            "price": body.get("price"),
+            "trade_date": body.get("trade_date"),
+            "account_id": body.get("account_id", "default"),
+        }
+    result = complete_action(user_id, action_id, lot_data=lot_data)
+    if not result.get("ok"):
+        raise HTTPException(
+            status_code=404 if result.get("error") == "action_not_found" else 400,
+            detail=result.get("error", "Failed to complete action"),
+        )
+    return result
+
+
+@router.post("/portfolio/actions/{action_id}/skip")
+async def skip_action_item(
+    action_id: str,
+    body: dict | None = None,
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    """Mark an action item as skipped."""
+    from ..engines.action_loop import skip_action
+    reason = body.get("reason") if body else None
+    result = skip_action(user_id, action_id, reason=reason)
+    if not result.get("ok"):
+        raise HTTPException(
+            status_code=404 if result.get("error") == "action_not_found" else 400,
+            detail=result.get("error", "Failed to skip action"),
+        )
+    return result

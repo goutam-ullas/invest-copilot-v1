@@ -393,7 +393,7 @@ export function PortfolioSummaryCard() {
             <div style={{ textAlign: "center" }}
               title={isFreeUser
                 ? "Upgrade to Investor plan to unlock deep coverage slots — daily thesis updates, forward models, earnings analysis, and catalyst tracking"
-                : "Stocks in deep coverage get daily thesis updates, forward models, earnings analysis, and catalyst tracking"
+                : "Holdings in deep coverage get daily thesis updates, forward models, earnings analysis, and catalyst tracking"
               }
             >
               <div style={{ fontSize: "1.3rem", fontWeight: 700, color: "var(--accent, #6b9bd2)" }}>
@@ -893,7 +893,7 @@ export function PortfolioSummaryCard() {
               </a>
             ) : covSlots ? (
               <div style={{ fontSize: "0.68rem", color: "var(--muted)", letterSpacing: "0.04em" }}
-                   title="Stocks in deep coverage get daily thesis updates, forward models, earnings analysis, and catalyst tracking">
+                   title="Holdings in deep coverage get daily thesis updates, forward models, earnings analysis, and catalyst tracking">
                 Deep Coverage: <span style={{ color: "var(--accent, #6b9bd2)", fontWeight: 700 }}>{covSlots.slots_used}/{covSlots.slots_max}</span>
               </div>
             ) : null}

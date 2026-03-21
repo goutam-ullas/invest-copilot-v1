@@ -1434,3 +1434,39 @@ export async function getAdvisorInsights() {
     count: number;
   }>("/advisor/insights");
 }
+
+// ── Action Items ─────────────────────────────────────────────────────────────
+
+export async function syncActionItems() {
+  return fetchJson<{ ok: boolean; created: number; skipped_duplicates: number }>(
+    "/portfolio/actions/sync",
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({}) },
+  );
+}
+
+export async function listActionItems(status?: string) {
+  const params = new URLSearchParams();
+  if (status) params.set("status", status);
+  const qs = params.toString();
+  return fetchJson<{ ok: boolean; items: any[] }>(`/portfolio/actions${qs ? `?${qs}` : ""}`);
+}
+
+export async function completeAction(actionId: string, lotData?: {
+  symbol?: string;
+  action?: string;
+  qty?: number;
+  price?: number;
+  trade_date?: string;
+}) {
+  return fetchJson<{ ok: boolean; action_id: string; lot_id: string | null }>(
+    `/portfolio/actions/${actionId}/complete`,
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(lotData || {}) },
+  );
+}
+
+export async function skipAction(actionId: string, reason?: string) {
+  return fetchJson<{ ok: boolean; action_id: string }>(
+    `/portfolio/actions/${actionId}/skip`,
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ reason }) },
+  );
+}

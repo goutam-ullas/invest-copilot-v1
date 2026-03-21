@@ -49,7 +49,7 @@ export function EmptyState() {
     <div className="chatEmpty">
       <div className="chatEmptyTitle">Welcome to Onyx</div>
       <div className="chatEmptySub">
-        I&apos;m Alex, your equity research analyst. Ask me about any stock,
+        I&apos;m Alex, your portfolio advisor. Ask me about any holding,
         upload your portfolio, or get your daily investment brief.
       </div>
       <div className="chatSuggestions">

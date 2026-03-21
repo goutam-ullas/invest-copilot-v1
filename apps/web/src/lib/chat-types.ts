@@ -2,7 +2,7 @@
 
 export type ChatRole = "user" | "assistant";
 
-export type ArtifactType = "stock_research" | "portfolio_summary" | "portfolio_review" | "contribution" | "daily_brief" | "broker_connect" | "goal";
+export type ArtifactType = "stock_research" | "portfolio_summary" | "portfolio_review" | "contribution" | "daily_brief" | "broker_connect" | "goal" | "action_queue";
 
 export type ChatArtifact = {
   type: ArtifactType;

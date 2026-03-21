@@ -5,7 +5,7 @@ import { useChat } from "@/providers/ChatProvider";
 import { portfolioImportCsv } from "@/lib/client";
 
 const QUICK_ACTIONS = [
-  { label: "Analyze a stock", msg: "Analyze AAPL for me" },
+  { label: "Analyze a holding", msg: "Analyze AAPL for me" },
   { label: "Daily brief", msg: "Show my daily brief" },
   { label: "My portfolio", msg: "Show my portfolio summary" },
   { label: "Connect brokerage", msg: "Connect my brokerage account" },
@@ -108,7 +108,7 @@ export function ChatInput() {
         <textarea
           ref={textareaRef}
           className="chatInputField"
-          placeholder={dragging ? "Drop your CSV here..." : "Ask Alex about any stock, or drop a portfolio CSV..."}
+          placeholder={dragging ? "Drop your CSV here..." : "Ask Alex about any holding, or drop a portfolio CSV..."}
           value={text}
           onChange={(e) => {
             setText(e.target.value);
