@@ -74,7 +74,7 @@ TARGET_RANGE_ENABLED = os.getenv("ANALYST_TARGET_RANGE_ENABLED", "1").lower() in
 TARGET_GATE_MAX_DISPERSION = float(os.getenv("ANALYST_TARGET_GATE_MAX_DISPERSION", "0.9"))
 TARGET_GATE_MIN_ANCHORS = int(os.getenv("ANALYST_TARGET_GATE_MIN_ANCHORS", "2"))
 TARGET_GATE_MIN_SINGLE_ANCHOR_CONF = float(os.getenv("ANALYST_TARGET_GATE_MIN_SINGLE_ANCHOR_CONF", "0.6"))
-TARGET_UNCERTAINTY_REASONS = {"high_anchor_disagreement", "insufficient_anchors"}
+TARGET_UNCERTAINTY_REASONS = {"high_anchor_disagreement", "insufficient_anchors", "implied_move_exceeds_vol_cap"}
 TARGET_DCF_YEARS = int(os.getenv("ANALYST_TARGET_DCF_YEARS", "5"))
 TARGET_DCF_MIN_GROWTH = float(os.getenv("ANALYST_TARGET_DCF_MIN_GROWTH", "-0.03"))
 TARGET_DCF_MAX_GROWTH = float(os.getenv("ANALYST_TARGET_DCF_MAX_GROWTH", "0.10"))
@@ -584,6 +584,48 @@ def _fetch_screen_universe(
             params,
         ).mappings().all()
     return [dict(r) for r in rows]
+
+
+def _enrich_universe_multiples(universe: list[dict[str, Any]]) -> None:
+    """Batch-enrich universe with Finnhub basic-financials for pe_fwd/ps_fwd/ev_ebitda.
+
+    Mutates universe rows in-place. Skips symbols that already have data.
+    Capped to avoid excessive API calls — Finnhub caches results so subsequent
+    per-symbol calls in _compute_valuation_signals will be instant.
+    """
+    try:
+        from ..integrations.finnhub import get_basic_financials
+    except Exception:
+        return
+
+    enriched = 0
+    max_enrich = 60  # cap to avoid rate-limit issues; covers top symbols for medians
+    for row in universe:
+        if enriched >= max_enrich:
+            break
+        pe = _safe_float(row.get("pe_fwd"))
+        ev = _safe_float(row.get("ev_ebitda"))
+        if pe and ev:
+            continue  # already has data
+        sym = row.get("symbol", "")
+        if not sym:
+            continue
+        try:
+            bm = get_basic_financials(sym)
+            if not bm:
+                continue
+            if not pe:
+                row["pe_fwd"] = _safe_float(bm.get("forwardPE")) or _safe_float(bm.get("peNormalizedAnnual"))
+            if not ev:
+                row["ev_ebitda"] = _safe_float(bm.get("evEbitdaTTM"))
+            if not _safe_float(row.get("ps_fwd")):
+                row["ps_fwd"] = _safe_float(bm.get("psTTM"))
+            enriched += 1
+        except Exception:
+            continue
+
+    if enriched:
+        log.info("enriched %d/%d universe symbols with Finnhub basic-financials", enriched, len(universe))
 
 
 def _compute_sector_medians(universe: list[dict[str, Any]]) -> dict[str, dict[str, float | None]]:
@@ -2206,7 +2248,13 @@ def _compute_target_range(
     elif len(methods) < min_anchors_req and conf < TARGET_GATE_MIN_SINGLE_ANCHOR_CONF:
         gate_fail_reason = "insufficient_anchors"
     elif implied_upside_raw is not None and abs(implied_upside_raw) > max_dev:
-        gate_fail_reason = "implied_move_exceeds_vol_cap"
+        # Soft gate: use the capped target with reduced confidence instead of rejecting
+        conf = _clamp(conf - 0.15, 0.25, 0.50)
+        cap_flag = True
+        log.info(
+            "vol_cap soft gate: raw_move=%.3f max_dev=%.3f → using capped target (conf=%.2f)",
+            implied_upside_raw, max_dev, conf,
+        )
 
     if gate_fail_reason:
         gate_class = "uncertainty" if gate_fail_reason in TARGET_UNCERTAINTY_REASONS else "hard_fail"
@@ -3351,6 +3399,11 @@ def run_analyst_latest(
     )
     if not universe:
         return {"ok": False, "error": "No symbols found in latest screener run."}
+
+    # Enrich universe with Finnhub basic-financials for sector median computation.
+    # Without this, pe_fwd/ps_fwd/ev_ebitda are NULL in screen_results → sector medians
+    # are NULL → all valuation anchors fail → every stock defaults to NEUTRAL.
+    _enrich_universe_multiples(universe)
 
     sector_medians = _compute_sector_medians(universe)
 
