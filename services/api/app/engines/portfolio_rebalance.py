@@ -309,6 +309,28 @@ def enrich_holdings(
         except Exception as e:
             log.debug("coverage_tiers_batch failed: %s", e)
 
+        # --- Batch-load asset class from etf_reference ---
+        asset_class_map: dict[str, str] = {}
+        try:
+            if syms:
+                ph_ac = ", ".join(f":ac{i}" for i in range(len(syms)))
+                ac_params = {f"ac{i}": s for i, s in enumerate(syms)}
+                with eng.connect() as conn:
+                    ac_rows = conn.execute(
+                        text(f"""
+                            SELECT symbol, asset_class
+                            FROM etf_reference
+                            WHERE symbol IN ({ph_ac})
+                        """),
+                        ac_params,
+                    ).mappings().all()
+                for r in ac_rows:
+                    s = str(r["symbol"] or "").upper()
+                    if s:
+                        asset_class_map[s] = str(r["asset_class"] or "Equities")
+        except Exception as e:
+            log.debug("Batch asset_class load failed: %s", e)
+
         # --- Enrich each position ---
         results: list[dict] = []
         for pos in positions:
@@ -366,6 +388,7 @@ def enrich_holdings(
                 "why_now": why_now_text,
                 "covered": covered,
                 "coverage_tier": cov_tier,
+                "asset_class": asset_class_map.get(sym, "Equities"),
             })
 
         return results

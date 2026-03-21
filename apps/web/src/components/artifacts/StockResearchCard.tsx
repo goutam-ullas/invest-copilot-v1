@@ -1,8 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { analystResearch, stockForensic, stockCatalysts, stockComps, stockInsider, stockForwardModel, stockThesisHistory } from "@/lib/client";
+import { analystResearch, stockForensic, stockCatalysts, stockComps, stockInsider, stockForwardModel, stockThesisHistory, fetchEtfReference } from "@/lib/client";
 import type { ForensicSignalsResponse, CatalystItem } from "@/lib/types";
+import type { EtfReference } from "@/lib/client";
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -147,6 +148,7 @@ export function StockResearchCard({ symbol }: { symbol: string }) {
   const [data, setData] = useState<ResearchResponse | null>(null);
   const [forensic, setForensic] = useState<ForensicSignalsResponse | null>(null);
   const [catalysts, setCatalysts] = useState<CatalystItem[]>([]);
+  const [etfRef, setEtfRef] = useState<EtfReference | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -155,10 +157,12 @@ export function StockResearchCard({ symbol }: { symbol: string }) {
       analystResearch(symbol),
       stockForensic(symbol),
       stockCatalysts(symbol),
-    ]).then(([r, f, c]) => {
+      fetchEtfReference(symbol),
+    ]).then(([r, f, c, e]) => {
       setData(r.status === "fulfilled" ? r.value as any : null);
       setForensic(f.status === "fulfilled" ? f.value : null);
       setCatalysts(c.status === "fulfilled" ? (Array.isArray(c.value) ? c.value : []) : []);
+      setEtfRef(e.status === "fulfilled" ? e.value : null);
       setLoading(false);
     });
   }, [symbol]);
@@ -237,6 +241,89 @@ export function StockResearchCard({ symbol }: { symbol: string }) {
 
   // Forensic — prefer inline from API, fallback to separate fetch
   const forensicData = data.forensic || (forensic ? { beneish_m: forensic.beneish_m, beneish_flag: forensic.beneish_flag, piotroski_f: forensic.piotroski_f, accruals_ratio: forensic.accruals_ratio } : null);
+
+  // Detect non-equity ETFs for simplified view
+  const isBondEtf = etfRef && (etfRef.asset_class === "fixed_income" || etfRef.asset_class === "Fixed Income");
+  const isAltEtf = etfRef && (etfRef.asset_class === "alternatives" || etfRef.asset_class === "Alternatives" || etfRef.asset_class === "commodity");
+  const isNonEquityEtf = isBondEtf || isAltEtf;
+
+  // Simplified view for non-equity ETFs
+  if (isNonEquityEtf && etfRef) {
+    return (
+      <div>
+        {/* Header */}
+        <Section title="">
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 20, alignItems: "flex-start", justifyContent: "space-between" }}>
+            <div>
+              <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 6 }}>
+                <div style={{ fontSize: "1.5rem", fontWeight: 700, letterSpacing: "-0.02em" }}>{etfRef.name || symbol}</div>
+                <div style={{ fontSize: "0.85rem", color: "var(--muted)", fontWeight: 500 }}>{symbol}</div>
+              </div>
+              {price && (
+                <div style={{ fontSize: "2rem", fontWeight: 700, letterSpacing: "-0.03em", marginBottom: 8 }}>
+                  ${Number(price).toFixed(2)}
+                </div>
+              )}
+              <span style={{
+                display: "inline-flex", padding: "5px 14px", borderRadius: 20, fontSize: "0.82rem", fontWeight: 600,
+                background: isBondEtf ? "rgba(107,203,119,0.12)" : "rgba(212,168,83,0.12)",
+                color: isBondEtf ? "#6bcb77" : "#d4a853",
+                border: `1px solid ${isBondEtf ? "rgba(107,203,119,0.3)" : "rgba(212,168,83,0.3)"}`,
+              }}>
+                {isBondEtf ? "Bond ETF" : "Alternative ETF"}
+              </span>
+            </div>
+          </div>
+        </Section>
+
+        {/* Key ETF Metrics */}
+        <Section title="Key metrics">
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 12 }}>
+            <MetricCell label="Yield" value={etfRef.dividend_yield != null ? `${(etfRef.dividend_yield * 100).toFixed(2)}%` : "\u2014"} />
+            <MetricCell label="Expense Ratio" value={etfRef.expense_ratio != null ? `${(etfRef.expense_ratio * 100).toFixed(2)}%` : "\u2014"} />
+            <MetricCell label="Risk Level" value={etfRef.risk_level || "\u2014"} />
+            <MetricCell label="AUM" value={etfRef.aum ? fmtMktCap(etfRef.aum) : "\u2014"} />
+          </div>
+          {etfRef.sector && (
+            <div style={{ marginTop: 12, fontSize: "0.82rem", color: "var(--muted)" }}>
+              <span style={{ fontWeight: 600, color: "var(--text)" }}>Category:</span> {etfRef.sector}
+              {etfRef.country && etfRef.country !== "us" ? ` · ${etfRef.country}` : ""}
+            </div>
+          )}
+        </Section>
+
+        {/* Thesis if available from analyst */}
+        {thesisText && (
+          <Section title="Analyst notes">
+            {thesisText.split("\n").map((line: string, i: number) => (
+              <p key={i} style={{ fontSize: "0.91rem", lineHeight: 1.7, color: "var(--text)", margin: "0 0 10px" }}>
+                {line}
+              </p>
+            ))}
+          </Section>
+        )}
+
+        {/* Info banner */}
+        <Section title="">
+          <div style={{
+            padding: "14px 18px", borderRadius: 10,
+            background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.08)",
+            fontSize: "0.85rem", color: "var(--muted)", lineHeight: 1.6,
+          }}>
+            {isBondEtf
+              ? "This is a bond ETF. Detailed equity research (forensic checks, insider activity, forward models) is available for individual stock holdings."
+              : "This is an alternative asset ETF. Detailed research sections are designed for equity holdings."}
+          </div>
+        </Section>
+
+        {/* Disclosure */}
+        <div style={{ fontSize: "0.72rem", color: "rgba(107,114,128,0.5)", padding: "16px 0", lineHeight: 1.5 }}>
+          AI-generated research for informational purposes only. Not financial advice.
+          Past results do not guarantee future returns. All investments involve risk.
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div>

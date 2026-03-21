@@ -434,6 +434,81 @@ def job_advisor_insights():
         log.exception("scheduler: advisor_insights failed: %s", e)
 
 
+def job_broker_auto_sync():
+    """Sprint 2 — B3: Auto-sync broker connections every 4 hours during market hours."""
+    log.info("scheduler: starting broker_auto_sync")
+    try:
+        from ..db import get_engine
+        from sqlalchemy import text
+        from ..engines.action_loop import reconcile_broker_sync
+
+        eng = get_engine()
+        with eng.connect() as conn:
+            rows = conn.execute(text("""
+                SELECT DISTINCT user_id, connection_id, provider
+                FROM broker_connections
+                WHERE status = 'active'
+                  AND (last_sync_at IS NULL OR last_sync_at < datetime('now', '-4 hours'))
+                LIMIT 100
+            """)).fetchall()
+
+        synced = 0
+        for r in rows:
+            uid = str(r[0])
+            conn_id = str(r[1])
+            provider = str(r[2] or "")
+            try:
+                # Snapshot current positions before sync
+                with eng.connect() as conn:
+                    old_pos = [
+                        dict(p) for p in conn.execute(text(
+                            "SELECT symbol, qty FROM portfolio_positions "
+                            "WHERE user_id = :uid AND removed_at IS NULL"
+                        ), {"uid": uid}).mappings().all()
+                    ]
+
+                # Run sync based on provider
+                if provider == "plaid":
+                    from ..engines.broker_plaid import sync_plaid_connection
+                    sync_plaid_connection(uid, conn_id)
+                elif provider == "schwab":
+                    from ..engines.broker_schwab import sync_schwab_connection
+                    sync_schwab_connection(uid, conn_id)
+                else:
+                    log.debug("broker_auto_sync: unknown provider %s for user %s", provider, uid)
+                    continue
+
+                # Snapshot new positions after sync
+                with eng.connect() as conn:
+                    new_pos = [
+                        dict(p) for p in conn.execute(text(
+                            "SELECT symbol, qty FROM portfolio_positions "
+                            "WHERE user_id = :uid AND removed_at IS NULL"
+                        ), {"uid": uid}).mappings().all()
+                    ]
+
+                # Reconcile pending actions
+                reconcile_broker_sync(uid, old_pos, new_pos)
+                synced += 1
+            except Exception as e:
+                log.warning("broker_auto_sync: sync failed for user %s conn %s: %s", uid, conn_id, e)
+
+        log.info("scheduler: broker_auto_sync done, synced %d connections", synced)
+    except Exception as e:
+        log.exception("scheduler: broker_auto_sync failed: %s", e)
+
+
+def job_expire_stale_actions():
+    """Sprint 2 — B4: Expire pending actions older than 30 days."""
+    log.info("scheduler: starting expire_stale_actions")
+    try:
+        from ..engines.action_loop import expire_stale_actions
+        result = expire_stale_actions(days=30)
+        log.info("scheduler: expire_stale_actions done: %s", result)
+    except Exception as e:
+        log.exception("scheduler: expire_stale_actions failed: %s", e)
+
+
 def start_scheduler():
     global _scheduler
     if _scheduler is not None:
@@ -690,11 +765,31 @@ def start_scheduler():
             coalesce=True,
         )
 
+    # Broker auto-sync — every 4 hours (10, 14, 18, 22 UTC)
+    sched.add_job(
+        job_broker_auto_sync,
+        CronTrigger(hour="10,14,18,22", minute=0),
+        id="broker.auto_sync",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+
+    # Expire stale actions — daily at 03:00 UTC
+    sched.add_job(
+        job_expire_stale_actions,
+        CronTrigger(hour=3, minute=0),
+        id="action.expire_stale",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+
     sched.start()
     _scheduler = sched
 
     log.info(
         "Scheduler started (weekly core jobs + daily phase1 ingestion/validation"
-        " + eval backfill pipeline + shadow/offline evals)."
+        " + eval backfill pipeline + shadow/offline evals + broker auto-sync)."
     )
     return sched
