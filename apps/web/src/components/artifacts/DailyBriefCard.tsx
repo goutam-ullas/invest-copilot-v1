@@ -48,9 +48,9 @@ export function DailyBriefCard() {
     );
   }
 
-  // Separate portfolio pulse from stock-level insights
+  // Separate portfolio pulse from holding-level insights
   const pulseInsights = insights.filter(ins => ins.type === "portfolio_pulse" || ins.type === "portfolio_all_clear");
-  const stockInsights = insights.filter(ins => ins.type !== "portfolio_pulse" && ins.type !== "portfolio_all_clear");
+  const holdingInsights = insights.filter(ins => ins.type !== "portfolio_pulse" && ins.type !== "portfolio_all_clear");
   const isAllClear = pulseInsights.length > 0 && pulseInsights.every(p => p.type === "portfolio_all_clear");
 
   return (
@@ -79,11 +79,11 @@ export function DailyBriefCard() {
         </div>
       )}
 
-      {/* Stock-level alerts */}
-      {stockInsights.length > 0 && (
+      {/* Holding-level alerts */}
+      {holdingInsights.length > 0 && (
         <div style={{ background: "var(--card)", border: "1px solid var(--border)", borderRadius: 14, padding: "22px 24px", marginBottom: 14 }}>
           <div style={{ fontSize: "0.7rem", letterSpacing: "0.12em", textTransform: "uppercase", color: "var(--muted)", fontWeight: 600, marginBottom: 14 }}>Alerts</div>
-          {stockInsights.slice(0, 5).map((ins) => (
+          {holdingInsights.slice(0, 5).map((ins) => (
             <div key={ins.id} style={{ padding: "10px 0", borderBottom: "1px solid var(--border)" }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                 <span style={{ fontSize: "0.88rem", fontWeight: 600, color: "var(--text)" }}>{ins.headline}</span>
@@ -123,16 +123,21 @@ export function DailyBriefCard() {
         </div>
       )}
 
-      {/* Upcoming Earnings */}
-      {earnings.length > 0 && (
+      {/* Upcoming Events */}
+      {earnings.length > 0 ? (
         <div style={{ background: "var(--card)", border: "1px solid var(--border)", borderRadius: 14, padding: "22px 24px" }}>
-          <div style={{ fontSize: "0.7rem", letterSpacing: "0.12em", textTransform: "uppercase", color: "var(--muted)", fontWeight: 600, marginBottom: 14 }}>Upcoming earnings</div>
+          <div style={{ fontSize: "0.7rem", letterSpacing: "0.12em", textTransform: "uppercase", color: "var(--muted)", fontWeight: 600, marginBottom: 14 }}>Upcoming events</div>
           {earnings.slice(0, 6).map((e, i) => (
             <div key={i} style={{ display: "flex", justifyContent: "space-between", padding: "8px 0", borderBottom: i < Math.min(earnings.length, 6) - 1 ? "1px solid var(--border)" : "none" }}>
               <span style={{ fontSize: "0.84rem", fontWeight: 500, color: "var(--text)" }}>{e.symbol}</span>
               <span style={{ fontSize: "0.78rem", color: "var(--muted)" }}>{e.report_date || "TBD"}</span>
             </div>
           ))}
+        </div>
+      ) : ideas.length === 0 && holdingInsights.length === 0 ? null : (
+        <div style={{ background: "var(--card)", border: "1px solid var(--border)", borderRadius: 14, padding: "22px 24px" }}>
+          <div style={{ fontSize: "0.7rem", letterSpacing: "0.12em", textTransform: "uppercase", color: "var(--muted)", fontWeight: 600, marginBottom: 14 }}>Upcoming events</div>
+          <div style={{ fontSize: "0.84rem", color: "var(--muted)", padding: "8px 0" }}>No upcoming events for your holdings.</div>
         </div>
       )}
     </div>

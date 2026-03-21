@@ -6215,3 +6215,36 @@ def stock_demo(symbol: str, request: _Request):
 
     return shaped
 
+
+# ---------------------------------------------------------------------------
+# ETF Reference lookup
+# ---------------------------------------------------------------------------
+
+@router.get("/etf-reference/{symbol}")
+async def get_etf_reference(symbol: str):
+    """Return ETF metadata from etf_reference table, or 404 if not an ETF."""
+    sym = (symbol or "").upper().strip()
+    if not sym:
+        raise HTTPException(status_code=400, detail="symbol required")
+    try:
+        from app.db import get_engine as _get_engine
+        eng = _get_engine()
+        with eng.connect() as conn:
+            row = conn.execute(
+                text("""
+                    SELECT symbol, name, asset_class, sector, country, industry,
+                           expense_ratio, dividend_yield, aum, risk_level
+                    FROM etf_reference
+                    WHERE symbol = :sym
+                    LIMIT 1
+                """),
+                {"sym": sym},
+            ).mappings().first()
+        if not row:
+            raise HTTPException(status_code=404, detail=f"{sym} not found in ETF reference")
+        return dict(row)
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+

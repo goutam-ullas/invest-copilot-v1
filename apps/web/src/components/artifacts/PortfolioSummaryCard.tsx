@@ -454,97 +454,101 @@ export function PortfolioSummaryCard() {
               </div>
             )}
 
-            {/* Sector Breakdown */}
-            <div style={sectionStyle}>
-              <div style={labelStyle}>Sector Breakdown</div>
-              <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                {x.sector_weights.filter(s => s.weight > 0.5).map((s) => (
-                  <div key={s.sector} style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                    <div style={{ width: 110, fontSize: "0.78rem", color: "var(--muted)", flexShrink: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                      {s.sector}
-                    </div>
-                    <div style={{ flex: 1, height: 8, background: "rgba(255,255,255,0.06)", borderRadius: 4, overflow: "hidden" }}>
-                      <div style={{
-                        width: `${Math.min(s.weight, 100)}%`,
-                        height: "100%", borderRadius: 4,
-                        background: s.weight > 40 ? "var(--tone-bad)" : s.weight > 25 ? "var(--tone-warn)" : "var(--accent)",
-                        transition: "width 0.4s ease",
-                      }} />
-                    </div>
-                    <div style={{ width: 42, textAlign: "right", fontSize: "0.78rem", fontWeight: 600, color: s.weight > 40 ? "var(--tone-bad)" : s.weight > 25 ? "var(--tone-warn)" : "var(--text)" }}>
-                      {s.weight.toFixed(0)}%
-                    </div>
-                  </div>
-                ))}
-              </div>
-              {x.missing_sectors.length > 0 && (
-                <div style={{ marginTop: 10, fontSize: "0.75rem", color: "var(--muted)" }}>
-                  Missing: {x.missing_sectors.join(", ")}
-                </div>
-              )}
-            </div>
-
-            {/* Asset Class Breakdown */}
-            {(x as any).asset_class_weights?.length > 0 && (
-              <div style={sectionStyle}>
-                <div style={labelStyle}>Asset Allocation</div>
-                {/* Stacked bar */}
-                <div style={{ display: "flex", height: 24, borderRadius: 6, overflow: "hidden", marginBottom: 12 }}>
-                  {((x as any).asset_class_weights as { asset_class: string; weight_pct: number }[]).map((ac) => {
-                    const colors: Record<string, string> = {
-                      "Equities": "var(--accent, #5b8fb9)",
-                      "Fixed Income": "#6bcb77",
-                      "Cash": "#a0a0a0",
-                      "Alternatives": "#d4a853",
-                    };
-                    return (
+            {/* Asset Class Breakdown — always first in X-ray */}
+            {x.asset_class_weights && x.asset_class_weights.length > 0 && (() => {
+              const acColors: Record<string, string> = {
+                "Equities": "var(--accent, #5b8fb9)",
+                "Fixed Income": "#6bcb77",
+                "Cash": "#a0a0a0",
+                "Alternatives": "#d4a853",
+              };
+              const equityPct = x.asset_class_weights?.find(a => a.asset_class === "Equities")?.weight_pct ?? 0;
+              const bondPct = x.asset_class_weights?.find(a => a.asset_class === "Fixed Income")?.weight_pct ?? 0;
+              return (
+                <div style={sectionStyle}>
+                  <div style={labelStyle}>Asset Allocation</div>
+                  {/* Stacked bar */}
+                  <div style={{ display: "flex", height: 24, borderRadius: 6, overflow: "hidden", marginBottom: 12 }}>
+                    {x.asset_class_weights!.map((ac) => (
                       <div
                         key={ac.asset_class}
                         title={`${ac.asset_class}: ${ac.weight_pct.toFixed(1)}%`}
                         style={{
                           width: `${ac.weight_pct}%`,
-                          background: colors[ac.asset_class] || "var(--muted)",
+                          background: acColors[ac.asset_class] || "var(--muted)",
                           minWidth: ac.weight_pct > 0 ? 2 : 0,
                           transition: "width 0.4s ease",
                         }}
                       />
-                    );
-                  })}
-                </div>
-                {/* Legend */}
-                <div style={{ display: "flex", flexWrap: "wrap", gap: 12 }}>
-                  {((x as any).asset_class_weights as { asset_class: string; weight_pct: number }[]).map((ac) => {
-                    const colors: Record<string, string> = {
-                      "Equities": "var(--accent, #5b8fb9)",
-                      "Fixed Income": "#6bcb77",
-                      "Cash": "#a0a0a0",
-                      "Alternatives": "#d4a853",
-                    };
-                    return (
+                    ))}
+                  </div>
+                  {/* Legend */}
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 12 }}>
+                    {x.asset_class_weights!.map((ac) => (
                       <div key={ac.asset_class} style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                        <div style={{ width: 10, height: 10, borderRadius: 3, background: colors[ac.asset_class] || "var(--muted)" }} />
+                        <div style={{ width: 10, height: 10, borderRadius: 3, background: acColors[ac.asset_class] || "var(--muted)" }} />
                         <span style={{ fontSize: "0.78rem", color: "var(--muted)" }}>{ac.asset_class}</span>
                         <span style={{ fontSize: "0.82rem", fontWeight: 600, color: "var(--text)" }}>{ac.weight_pct.toFixed(0)}%</span>
                       </div>
-                    );
-                  })}
-                </div>
-                {/* Warning if 100% equities */}
-                {((x as any).asset_class_weights as { asset_class: string; weight_pct: number }[]).length === 1 &&
-                 (x as any).asset_class_weights[0].asset_class === "Equities" && (
-                  <div style={{ marginTop: 10, fontSize: "0.75rem", color: "var(--tone-warn)", background: "rgba(251,191,36,0.06)", padding: "6px 10px", borderRadius: 6 }}>
-                    100% equities — no fixed income or cash buffer. Consider bonds for stability.
+                    ))}
                   </div>
-                )}
-              </div>
-            )}
+                  {/* Warning if 100% equities */}
+                  {x.asset_class_weights!.length === 1 && x.asset_class_weights![0].asset_class === "Equities" && (
+                    <div style={{ marginTop: 10, fontSize: "0.75rem", color: "var(--tone-warn)", background: "rgba(251,191,36,0.06)", padding: "6px 10px", borderRadius: 6 }}>
+                      100% equities — no fixed income or cash buffer. Consider bonds for stability.
+                    </div>
+                  )}
+                  {/* Tip if heavy bonds */}
+                  {bondPct > 50 && equityPct < 30 && (
+                    <div style={{ marginTop: 10, fontSize: "0.75rem", color: "var(--accent)", background: "rgba(91,143,185,0.06)", padding: "6px 10px", borderRadius: 6 }}>
+                      {bondPct.toFixed(0)}% fixed income — conservative allocation. If your horizon is 10+ years, consider more equities for growth.
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+
+            {/* Sector Breakdown — only show if equities > 30% */}
+            {(() => {
+              const eqPct = x.asset_class_weights?.find(a => a.asset_class === "Equities")?.weight_pct ?? 100;
+              return eqPct > 30 ? (
+                <div style={sectionStyle}>
+                  <div style={labelStyle}>Sector Breakdown</div>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                    {x.sector_weights.filter(s => s.weight > 0.5).map((s) => (
+                      <div key={s.sector} style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                        <div style={{ width: 110, fontSize: "0.78rem", color: "var(--muted)", flexShrink: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                          {s.sector}
+                        </div>
+                        <div style={{ flex: 1, height: 8, background: "rgba(255,255,255,0.06)", borderRadius: 4, overflow: "hidden" }}>
+                          <div style={{
+                            width: `${Math.min(s.weight, 100)}%`,
+                            height: "100%", borderRadius: 4,
+                            background: s.weight > 40 ? "var(--tone-bad)" : s.weight > 25 ? "var(--tone-warn)" : "var(--accent)",
+                            transition: "width 0.4s ease",
+                          }} />
+                        </div>
+                        <div style={{ width: 42, textAlign: "right", fontSize: "0.78rem", fontWeight: 600, color: s.weight > 40 ? "var(--tone-bad)" : s.weight > 25 ? "var(--tone-warn)" : "var(--text)" }}>
+                          {s.weight.toFixed(0)}%
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                  {x.missing_sectors.length > 0 && (
+                    <div style={{ marginTop: 10, fontSize: "0.75rem", color: "var(--muted)" }}>
+                      Missing: {x.missing_sectors.join(", ")}
+                    </div>
+                  )}
+                </div>
+              ) : null;
+            })()}
 
             {/* Geography Breakdown */}
-            {(x as any).geography_weights?.length > 0 && (
+            {x.geography_weights && x.geography_weights.length > 0 && (
               <div style={sectionStyle}>
                 <div style={labelStyle}>Geography</div>
                 <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                  {((x as any).geography_weights as { country: string; weight_pct: number }[]).filter(g => g.weight_pct > 0.5).map((g) => (
+                  {x.geography_weights.filter(g => g.weight_pct > 0.5).map((g) => (
                     <div key={g.country} style={{ display: "flex", alignItems: "center", gap: 10 }}>
                       <div style={{ width: 110, fontSize: "0.78rem", color: "var(--muted)", flexShrink: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                         {g.country === "Unknown" ? "Unclassified" : g.country}
@@ -566,12 +570,12 @@ export function PortfolioSummaryCard() {
               </div>
             )}
 
-            {/* Theme Exposure */}
-            {(x as any).theme_weights?.length > 0 && (
+            {/* Theme Exposure — only show if equities > 30% */}
+            {x.theme_weights && x.theme_weights.length > 0 && (x.asset_class_weights?.find(a => a.asset_class === "Equities")?.weight_pct ?? 100) > 30 && (
               <div style={sectionStyle}>
                 <div style={labelStyle}>Theme Exposure</div>
                 <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-                  {((x as any).theme_weights as { theme: string; weight_pct: number; top_holdings: string[] }[]).map((t) => (
+                  {x.theme_weights.map((t) => (
                     <div key={t.theme} style={{
                       padding: "6px 12px",
                       borderRadius: 8,
@@ -937,6 +941,16 @@ export function PortfolioSummaryCard() {
                 >
                   <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                     <span style={{ fontWeight: 700, fontSize: "0.88rem", color: "var(--text)" }}>{h.symbol}</span>
+                    {h.asset_class && h.asset_class !== "Equities" && (
+                      <span style={{
+                        fontSize: "0.58rem", fontWeight: 600, padding: "1px 5px", borderRadius: 4,
+                        background: h.asset_class === "Fixed Income" ? "rgba(107,203,119,0.15)" : h.asset_class === "Cash" ? "rgba(160,160,160,0.15)" : "rgba(212,168,83,0.15)",
+                        color: h.asset_class === "Fixed Income" ? "#6bcb77" : h.asset_class === "Cash" ? "#a0a0a0" : "#d4a853",
+                        textTransform: "uppercase", letterSpacing: "0.04em",
+                      }}>
+                        {h.asset_class === "Fixed Income" ? "Bond" : h.asset_class === "Alternatives" ? "Alt" : h.asset_class}
+                      </span>
+                    )}
                     {h.forensic_flag && <span style={{ color: "var(--tone-bad)", fontSize: "0.72rem" }}>⚠</span>}
                   </div>
                   <div>
@@ -957,14 +971,19 @@ export function PortfolioSummaryCard() {
                   </div>
                   {showDcColumn && (
                     <div style={{ textAlign: "center" }}
-                      onClick={(e) => { e.stopPropagation(); handleCoverageToggle(h.symbol, h.coverage_tier); }}
-                      title={isDeep ? "Remove from deep coverage" : "Add to deep coverage"}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (!h.asset_class || h.asset_class === "Equities") handleCoverageToggle(h.symbol, h.coverage_tier);
+                      }}
+                      title={h.asset_class && h.asset_class !== "Equities" ? "Deep coverage available for equities only" : isDeep ? "Remove from deep coverage" : "Add to deep coverage"}
                     >
                       <span style={{
                         display: "inline-block", width: 18, height: 18, borderRadius: "50%",
                         border: isDeep ? "none" : "1.5px solid var(--muted)",
                         background: isDeep ? "var(--accent, #6b9bd2)" : "transparent",
-                        cursor: "pointer", transition: "all 0.2s",
+                        cursor: (!h.asset_class || h.asset_class === "Equities") ? "pointer" : "default",
+                        opacity: (!h.asset_class || h.asset_class === "Equities") ? 1 : 0.3,
+                        transition: "all 0.2s",
                         fontSize: "0.6rem", lineHeight: "18px", color: isDeep ? "#fff" : "var(--muted)",
                         textAlign: "center",
                       }}>

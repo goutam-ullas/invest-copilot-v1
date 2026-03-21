@@ -129,6 +129,12 @@ def _build_insights(eng, user_id: str) -> list[dict]:
     except Exception as exc:
         log.warning("conviction insight build failed: %s", exc)
 
+    # Pending action reminders
+    try:
+        insights.extend(_pending_action_reminders(eng, user_id))
+    except Exception as exc:
+        log.warning("pending action reminder build failed: %s", exc)
+
     # Deduplicate by symbol+type, keep highest urgency first
     seen: set[tuple[str, str]] = set()
     deduped: list[dict] = []
@@ -437,6 +443,46 @@ def _conviction_change_insights(eng, user_id: str) -> list[dict]:
         )
         if len(insights) >= 2:
             break
+    return insights
+
+
+def _pending_action_reminders(eng, user_id: str) -> list[dict]:
+    """Generate reminder insight if user has pending actions older than 3 days."""
+    insights: list[dict] = []
+    try:
+        is_sqlite = eng.dialect.name == "sqlite"
+        if is_sqlite:
+            age_filter = "created_at <= datetime('now', '-3 days')"
+        else:
+            age_filter = "created_at <= now() - interval '3 days'"
+
+        with eng.connect() as conn:
+            row = conn.execute(
+                text(f"""
+                    SELECT COUNT(*) AS cnt
+                    FROM action_items
+                    WHERE user_id = :uid
+                      AND status = 'pending'
+                      AND {age_filter}
+                """),
+                {"uid": user_id},
+            ).first()
+        count = int(row[0]) if row else 0  # type: ignore[index]
+        if count > 0:
+            insights.append({
+                "type": "action_reminder",
+                "symbol": None,
+                "headline": f"You have {count} pending action{'s' if count > 1 else ''} from your last review",
+                "detail": (
+                    f"{count} recommended action{'s' if count > 1 else ''} "
+                    f"{'have' if count > 1 else 'has'} been waiting for more than 3 days. "
+                    "Open your action queue to act on or dismiss them."
+                ),
+                "action": "Open action queue to review pending items.",
+                "urgency": "normal" if count <= 2 else "high",
+            })
+    except Exception as exc:
+        log.warning("_pending_action_reminders failed for %s: %s", user_id, exc)
     return insights
 
 
