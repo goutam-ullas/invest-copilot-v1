@@ -129,6 +129,7 @@ export function PortfolioSummaryCard() {
   const [covSlots, setCovSlots] = useState<{ slots_used: number; slots_max: number; plan_tier: string } | null>(null);
   const [covToast, setCovToast] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [showAdvanced, setShowAdvanced] = useState(false);
 
   // Account selector
   const [accounts, setAccounts] = useState<string[]>([]);
@@ -350,6 +351,144 @@ export function PortfolioSummaryCard() {
         )}
       </div>
 
+      {/* ── Key Facts (Summary View) ── */}
+      <div style={sectionStyle}>
+        <div style={labelStyle}>Key Facts</div>
+        <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+          {/* Position count + accounts */}
+          <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.82rem" }}>
+            <span style={{ color: "var(--muted)" }}>Positions</span>
+            <span style={{ fontWeight: 600, color: "var(--text)" }}>
+              {sortedHoldings.length}{accounts.length > 1 ? ` across ${accounts.length} accounts` : ""}
+            </span>
+          </div>
+          {/* Top holding */}
+          {sortedHoldings.length > 0 && sortedHoldings[0].current_weight != null && (
+            <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.82rem" }}>
+              <span style={{ color: "var(--muted)" }}>Top Holding</span>
+              <span style={{ fontWeight: 600, color: "var(--text)" }}>
+                {sortedHoldings[0].symbol} ({sortedHoldings[0].current_weight.toFixed(1)}%)
+              </span>
+            </div>
+          )}
+          {/* Biggest sector tilt */}
+          {xray?.xray?.sector_weights && xray.xray.sector_weights.length > 0 && (() => {
+            const topSector = [...xray.xray.sector_weights].sort((a, b) => b.weight - a.weight)[0];
+            return (
+              <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.82rem" }}>
+                <span style={{ color: "var(--muted)" }}>Biggest Sector</span>
+                <span style={{ fontWeight: 600, color: topSector.weight > 40 ? "var(--tone-warn)" : "var(--text)" }}>
+                  {topSector.sector} ({topSector.weight.toFixed(0)}%)
+                </span>
+              </div>
+            );
+          })()}
+          {/* Concentration (HHI) */}
+          {xray?.xray?.concentration && (
+            <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.82rem" }}>
+              <span style={{ color: "var(--muted)" }}>Concentration</span>
+              <span style={{
+                fontWeight: 600,
+                color: xray.xray.concentration.hhi > 2500 ? "var(--tone-bad)" : xray.xray.concentration.hhi > 1500 ? "var(--tone-warn)" : "var(--text)",
+              }}>
+                {xray.xray.concentration.hhi_label} (HHI {xray.xray.concentration.hhi})
+              </span>
+            </div>
+          )}
+          {/* Dividend yield */}
+          {xray?.xray?.income?.div_yield != null && xray.xray.income.div_yield > 0 && (
+            <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.82rem" }}>
+              <span style={{ color: "var(--muted)" }}>Dividend Yield</span>
+              <span style={{ fontWeight: 600, color: "var(--text)" }}>
+                {xray.xray.income.div_yield.toFixed(1)}%
+              </span>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* ── Risk Flags (Summary View — max 3) ── */}
+      {xray?.xray?.risk_flags && xray.xray.risk_flags.length > 0 && (() => {
+        const flags = xray.xray.risk_flags.slice(0, 3);
+        const flagBgMap: Record<string, string> = {
+          red: "rgba(248,113,113,0.10)", yellow: "rgba(251,191,36,0.10)", green: "rgba(74,222,128,0.10)",
+        };
+        const flagColorMap: Record<string, string> = {
+          red: "var(--tone-bad)", yellow: "var(--tone-warn)", green: "var(--tone-good)",
+        };
+        return (
+          <div style={sectionStyle}>
+            <div style={labelStyle}>Key Insights</div>
+            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              {flags.map((f, i) => (
+                <div key={i} style={{
+                  display: "flex", alignItems: "flex-start", gap: 8,
+                  padding: "8px 12px", borderRadius: 8,
+                  background: flagBgMap[f.level] || flagBgMap.yellow,
+                  fontSize: "0.82rem", lineHeight: 1.4,
+                }}>
+                  <span style={{ color: flagColorMap[f.level], flexShrink: 0, fontSize: "0.7rem", marginTop: 2 }}>{"\u25cf"}</span>
+                  <span style={{ color: "var(--text)" }}>{f.message}</span>
+                </div>
+              ))}
+              {xray.xray.risk_flags.length > 3 && (
+                <div style={{ fontSize: "0.75rem", color: "var(--muted)", paddingLeft: 4 }}>
+                  +{xray.xray.risk_flags.length - 3} more — expand Advanced Details to see all
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* ── CTA Buttons (Summary View) ── */}
+      <div style={{ display: "flex", gap: 10, marginBottom: 14 }}>
+        <button
+          onClick={() => setArtifact({ type: "portfolio_review" })}
+          style={{
+            flex: 1, padding: "10px 16px", borderRadius: 10, fontSize: "0.82rem", fontWeight: 600,
+            background: "rgba(91,143,185,0.12)", border: "1px solid rgba(91,143,185,0.25)",
+            color: "var(--accent, #6b9bd2)", cursor: "pointer", transition: "all 0.15s",
+          }}
+          onMouseEnter={(e) => { (e.currentTarget as HTMLElement).style.background = "rgba(91,143,185,0.20)"; }}
+          onMouseLeave={(e) => { (e.currentTarget as HTMLElement).style.background = "rgba(91,143,185,0.12)"; }}
+        >
+          Review Portfolio
+        </button>
+        <button
+          onClick={() => setArtifact({ type: "contribution" })}
+          style={{
+            flex: 1, padding: "10px 16px", borderRadius: 10, fontSize: "0.82rem", fontWeight: 600,
+            background: "rgba(91,143,185,0.12)", border: "1px solid rgba(91,143,185,0.25)",
+            color: "var(--accent, #6b9bd2)", cursor: "pointer", transition: "all 0.15s",
+          }}
+          onMouseEnter={(e) => { (e.currentTarget as HTMLElement).style.background = "rgba(91,143,185,0.20)"; }}
+          onMouseLeave={(e) => { (e.currentTarget as HTMLElement).style.background = "rgba(91,143,185,0.12)"; }}
+        >
+          Where to invest?
+        </button>
+      </div>
+
+      {/* ── Advanced Details Toggle ── */}
+      <button
+        onClick={() => setShowAdvanced((v) => !v)}
+        style={{
+          width: "100%", padding: "10px 0", marginBottom: 14, borderRadius: 10,
+          fontSize: "0.78rem", fontWeight: 600, letterSpacing: "0.04em",
+          background: "transparent", border: "1px solid var(--border)",
+          color: "var(--accent, #6b9bd2)", cursor: "pointer", transition: "all 0.15s",
+          display: "flex", alignItems: "center", justifyContent: "center", gap: 6,
+        }}
+        onMouseEnter={(e) => { (e.currentTarget as HTMLElement).style.borderColor = "var(--accent, #6b9bd2)"; }}
+        onMouseLeave={(e) => { (e.currentTarget as HTMLElement).style.borderColor = "var(--border)"; }}
+      >
+        <span>{showAdvanced ? "Hide" : "Show"} Advanced Details</span>
+        <span style={{ fontSize: "0.68rem", transition: "transform 0.2s", transform: showAdvanced ? "rotate(180deg)" : "rotate(0deg)" }}>
+          {"\u25bc"}
+        </span>
+      </button>
+
+      {showAdvanced && (<>
       {/* ── 2. Portfolio Health ── */}
       {health && (
         <div style={sectionStyle}>
@@ -1102,6 +1241,7 @@ export function PortfolioSummaryCard() {
           ))}
         </div>
       )}
+      </>)}
 
       {/* ── Footer ── */}
       <div style={{ fontSize: "0.72rem", color: "rgba(107,114,128,0.5)", padding: "16px 0", lineHeight: 1.5 }}>

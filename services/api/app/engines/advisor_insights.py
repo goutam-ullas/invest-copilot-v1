@@ -129,6 +129,12 @@ def _build_insights(eng, user_id: str) -> list[dict]:
     except Exception as exc:
         log.warning("conviction insight build failed: %s", exc)
 
+    # Market context (Layer 3 — max 2 items)
+    try:
+        insights.extend(_market_context_insights(user_id))
+    except Exception as exc:
+        log.warning("market context insight build failed: %s", exc)
+
     # Pending action reminders
     try:
         insights.extend(_pending_action_reminders(eng, user_id))
@@ -444,6 +450,19 @@ def _conviction_change_insights(eng, user_id: str) -> list[dict]:
         if len(insights) >= 2:
             break
     return insights
+
+
+def _market_context_insights(user_id: str) -> list[dict]:
+    """Generate market context insights from the market_context engine."""
+    try:
+        from .market_context import compute_market_context
+        result = compute_market_context(user_id)
+        if not result.get("ok"):
+            return []
+        return result.get("insights", [])
+    except Exception as exc:
+        log.warning("market context insights failed: %s", exc)
+        return []
 
 
 def _pending_action_reminders(eng, user_id: str) -> list[dict]:

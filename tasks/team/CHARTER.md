@@ -2,23 +2,22 @@
 
 ## Mission
 
-Build the category-defining AI-native equity research platform for individual investors.
-The product promise: a retail investor using this platform achieves better risk-adjusted
-returns than most institutional investors — not through luck, but through systematic,
-institutional-grade research that is continuously synthesized, personalised, and actionable.
+Build a portfolio intelligence and new-money allocation tool for self-directed investors.
+The product promise: a busy DIY investor using this platform quickly understands their
+true exposure, knows what needs attention, and can confidently decide where new money
+should go — grounded in real data, not guesswork.
 
 ## The Category We Are Creating
 
 **Not** a trading app (Robinhood). **Not** static research (Morningstar). **Not** a
-financial terminal (Bloomberg, $25k/year). We are creating a new category:
+financial terminal (Bloomberg, $25k/year). **Not** a robo-advisor. We are creating:
 
-> **AI Research Partner** — a system that knows your portfolio, thinks like a buy-side
-> analyst team, and gives you the same quality of insight as a $2M/year research desk,
-> for $15/month.
+> **Portfolio Decision Layer** — a system that knows your portfolio, shows what you actually
+> own, flags what needs attention, and helps you allocate new money intelligently, for $15/month.
 
-The unlock: AI can synthesise SEC filings, earnings transcripts, forensic accounting
-signals, consensus estimates, and market data into conviction-ranked investment decisions
-faster and more consistently than any human analyst. We make that accessible.
+The unlock: AI can synthesise SEC filings, forensic accounting signals, consensus estimates,
+and market data into portfolio-specific insights faster than any human analyst. We make that
+accessible as a decision tool, not a research terminal.
 
 ---
 
@@ -89,8 +88,9 @@ tasks/team/artifacts/
 - **Scheduler**: 13 jobs — daily analyst, daily consensus/insider/earnings, weekly screener/comps/forward model/attribution.
 
 ### North Star Metric
-**Conviction accuracy** (% of analyst buy calls that outperform the S&P 500 over 90 days).
-Target: ≥55% hit rate. Current baseline: being established.
+**Portfolio decision quality**: user identifies a non-obvious portfolio insight, understands why it matters, and agrees with the recommended contribution direction.
+
+Supporting metrics: conviction accuracy (≥55% analyst buy calls outperform S&P 500 over 90 days), data freshness (≥90%), explanation completeness (every recommendation includes why/impact/tradeoff).
 
 ### Tech Stack
 - Backend: Python 3.12, FastAPI, SQLAlchemy, APScheduler, OpenAI API

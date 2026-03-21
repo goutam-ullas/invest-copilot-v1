@@ -251,6 +251,42 @@ export default function ContributionCard({
             )}
           </div>
         )}
+        {/* Impact preview — before/after */}
+        {summary && (summary.concentration_change || (summary.hhi_after > 0 && summary.top_sector_weight_after > 0)) && (
+          <div style={{
+            display: "flex",
+            flexWrap: "wrap",
+            gap: 10,
+            marginTop: 10,
+            padding: "10px 14px",
+            borderRadius: 8,
+            background: "rgba(34,197,94,0.04)",
+            border: "1px solid rgba(34,197,94,0.15)",
+            fontSize: "0.78rem",
+          }}>
+            {summary.hhi_after > 0 && summary.hhi_before > 0 && (
+              <span style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                <span style={{ color: "var(--muted)" }}>Concentration:</span>
+                <span style={{ color: "var(--text)", fontWeight: 600 }}>{summary.hhi_before}</span>
+                <span style={{ color: "var(--tone-good)" }}>&rarr;</span>
+                <span style={{ color: "var(--tone-good)", fontWeight: 600 }}>{summary.hhi_after}</span>
+              </span>
+            )}
+            {summary.top_sector_weight_after > 0 && summary.top_sector_weight_before > 0 && (
+              <span style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                <span style={{ color: "var(--muted)" }}>{summary.top_sector_before}:</span>
+                <span style={{ color: "var(--text)", fontWeight: 600 }}>{summary.top_sector_weight_before}%</span>
+                <span style={{ color: "var(--tone-good)" }}>&rarr;</span>
+                <span style={{ color: "var(--tone-good)", fontWeight: 600 }}>{summary.top_sector_weight_after}%</span>
+              </span>
+            )}
+            {summary.concentration_change && (
+              <div style={{ width: "100%", color: "var(--tone-good)", fontSize: "0.75rem" }}>
+                {summary.concentration_change}
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Amount input */}
