@@ -51,6 +51,8 @@ TOP_K_SCORE_ROWS = MAX_UNIVERSE_ROWS
 SCREENER_SKIP_HISTORY_ENRICH = os.getenv("SCREENER_SKIP_HISTORY_ENRICH", "1").lower() in {"1", "true", "yes"}
 SCREENER_SKIP_SEC_FACTS = os.getenv("SCREENER_SKIP_SEC_FACTS", "1").lower() in {"1", "true", "yes"}
 SCREENER_DB_INSERT_CHUNK_SIZE = max(50, min(int(os.getenv("SCREENER_DB_INSERT_CHUNK_SIZE", "200") or "200"), 1000))
+SCREENER_FINNHUB_ENRICH = os.getenv("SCREENER_FINNHUB_ENRICH", "1").lower() in {"1", "true", "yes"}
+SCREENER_FINNHUB_ENRICH_MAX = int(os.getenv("SCREENER_FINNHUB_ENRICH_MAX", "500") or "500")
 
 # Winsorization
 WINSOR_P_LO = 0.05
@@ -1448,6 +1450,41 @@ def run_hybrid_screener_configurable(
                     pe_fwd = market_cap / net_income
                 if (ps_fwd is None or np.isnan(ps_fwd)) and revenue_last is not None and revenue_last > 0:
                     ps_fwd = market_cap / revenue_last
+
+            # --- Finnhub basic-financials enrichment ---
+            if SCREENER_FINNHUB_ENRICH and processed_symbols <= SCREENER_FINNHUB_ENRICH_MAX:
+                _needs_fh = (
+                    (pe_fwd is None or (isinstance(pe_fwd, float) and np.isnan(pe_fwd)))
+                    or (ev_ebitda is None or (isinstance(ev_ebitda, float) and np.isnan(ev_ebitda)))
+                )
+                if _needs_fh:
+                    try:
+                        from ..integrations import finnhub as _fh
+
+                        _bm = _fh.get_basic_financials(sym)
+                        if _bm:
+                            if pe_fwd is None or (isinstance(pe_fwd, float) and np.isnan(pe_fwd)):
+                                _v = _to_float(_bm.get("forwardPE")) or _to_float(_bm.get("peNormalizedAnnual"))
+                                if _v is not None:
+                                    pe_fwd = _v
+                            if ev_ebitda is None or (isinstance(ev_ebitda, float) and np.isnan(ev_ebitda)):
+                                _v = _to_float(_bm.get("evEbitdaTTM"))
+                                if _v is not None:
+                                    ev_ebitda = _v
+                            if ps_fwd is None or (isinstance(ps_fwd, float) and np.isnan(ps_fwd)):
+                                _v = _to_float(_bm.get("psTTM"))
+                                if _v is not None:
+                                    ps_fwd = _v
+                            if div_yield is None or (isinstance(div_yield, float) and np.isnan(div_yield)):
+                                _v = _to_float(_bm.get("currentDividendYieldTTM"))
+                                if _v is not None:
+                                    div_yield = _v / 100.0 if _v > 1.0 else _v
+                            if roe is None or (isinstance(roe, float) and np.isnan(roe)):
+                                _v = _to_float(_bm.get("roeTTM"))
+                                if _v is not None:
+                                    roe = _v / 100.0 if abs(_v) > 2.0 else _v
+                    except Exception as e:
+                        log.debug("screener finnhub enrich failed for %s: %s", sym, e)
 
             # Ensure label fields are never null-ish.
             name = name or sym

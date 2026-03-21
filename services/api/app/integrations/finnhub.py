@@ -262,6 +262,29 @@ def get_earnings_calendar(symbol: str) -> list[dict[str, Any]]:
     return rows
 
 
+def get_basic_financials(symbol: str) -> dict[str, Any] | None:
+    """GET /stock/metric?metric=all — basic financial metrics (forward PE, EV/EBITDA, etc.).
+
+    Returns the ``metric`` sub-dict on success, or *None* on any failure.
+    Free-tier friendly — no premium endpoint required.
+    """
+    sym = (symbol or "").strip().upper()
+    if not sym:
+        return None
+    key = ("basic_financials", sym)
+    cached = _get_cached(key)
+    if cached:
+        return cached
+    data = _fetch_json("/stock/metric", {"symbol": sym, "metric": "all"})
+    if not isinstance(data, dict):
+        return None
+    metrics = data.get("metric")
+    if not isinstance(metrics, dict):
+        return None
+    _set_cached(key, metrics)
+    return metrics
+
+
 def search_symbol(query: str, limit: int = 8) -> list[dict[str, Any]]:
     q = (query or "").strip()
     if not q:
