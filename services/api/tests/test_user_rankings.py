@@ -270,6 +270,7 @@ def test_run_user_analyst_uses_user_symbols(db_engine, monkeypatch):
         fake_list_packets,
     )
     monkeypatch.setattr("app.engines.user_analyst_orchestrator.get_engine", lambda: db_engine)
+    monkeypatch.setattr("app.engines.user_strategy_agent.get_engine", lambda: db_engine)
     monkeypatch.setattr("app.migrations.runner.get_engine", lambda: db_engine)
 
     from app.engines.user_analyst_orchestrator import run_user_analyst
