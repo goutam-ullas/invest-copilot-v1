@@ -11,7 +11,7 @@ const PLANS = [
     monthlyPrice: 0,
     annualPrice: 0,
     badge: null as string | null,
-    desc: "Upload your portfolio and see your true exposure. Free forever, no card required.",
+    desc: "See what you actually own. Upload your portfolio and get basic concentration flags — free forever.",
     cta: "Start for free",
     ctaHref: "/login",
     featured: false,
@@ -20,10 +20,12 @@ const PLANS = [
       { text: "Portfolio upload (CSV + Plaid)", included: true },
       { text: "Holdings view with sector breakdown", included: true },
       { text: "Basic concentration flags", included: true },
-      { text: "AI portfolio chat (general questions)", included: true },
-      { text: "Full look-through analysis", included: false },
-      { text: "Overlap detection", included: false },
-      { text: "Prioritized action recommendations", included: false },
+      { text: "Daily pulse — portfolio status", included: true },
+      { text: "AI chat (5 messages/day)", included: true },
+      { text: "Portfolio review + actions", included: false },
+      { text: "New-money allocator", included: false },
+      { text: "Overlap + hidden concentration detection", included: false },
+      { text: "Daily pulse — events + market context", included: false },
     ],
   },
   {
@@ -34,21 +36,21 @@ const PLANS = [
     launchPrice: true,
     originalMonthly: 19,
     badge: "Launch offer" as string | null,
-    desc: "Full portfolio intelligence with deep research on every holding you own.",
+    desc: "Full portfolio intelligence — know what needs attention and where new money should go.",
     cta: "Start 14-day free trial",
     ctaHref: "/login?plan=investor",
     featured: true,
     isPro: false,
     features: [
       { text: "Everything in Starter", included: true },
-      { text: "Full look-through analysis (see through ETFs)", included: true },
-      { text: "Overlap detection across all holdings", included: true },
-      { text: "Prioritized action recommendations with tradeoffs", included: true },
-      { text: "Tax impact estimates", included: true },
-      { text: "Deep research on individual holdings", included: true },
-      { text: "Forward models + scenario analysis", included: true },
-      { text: "Forensic signal checks", included: true },
-      { text: "Earnings previews + thesis tracking", included: true },
+      { text: "Portfolio review with explanations + actions", included: true },
+      { text: "New-money allocator with tradeoffs", included: true },
+      { text: "Overlap + hidden concentration detection", included: true },
+      { text: "Action queue with broker sync", included: true },
+      { text: "Full daily pulse (events + market context)", included: true },
+      { text: "Investment goals + progress tracking", included: true },
+      { text: "Deep research (15 signals, scenarios, forensics)", included: true },
+      { text: "Unlimited AI chat — portfolio-aware", included: true },
     ],
   },
   {
@@ -57,18 +59,18 @@ const PLANS = [
     monthlyPrice: -1,
     annualPrice: -1,
     badge: "For teams" as string | null,
-    desc: "Multi-seat access, client portfolios, and white-label reports for RIAs.",
+    desc: "Unlimited coverage, API access, multi-seat teams, and client portfolios for RIAs.",
     cta: "Contact us",
     ctaHref: "mailto:contact@example.com?subject=Pro%20Plan%20Inquiry",
     featured: false,
     isPro: true,
     features: [
       { text: "Everything in Investor", included: true },
+      { text: "Unlimited active coverage", included: true },
       { text: "Multi-seat team access", included: true },
       { text: "Up to 50 client portfolios", included: true },
       { text: "White-label PDF reports", included: true },
-      { text: "Shared coverage universe", included: true },
-      { text: "Priority support", included: true },
+      { text: "API access (1,000 calls/day)", included: true },
     ],
   },
 ] as const;
@@ -79,20 +81,24 @@ const FAQS = [
     a: "Yes. The Investor trial runs for 14 days with full access — no credit card required. We'll remind you before it ends.",
   },
   {
-    q: "What is \"active coverage\"?",
-    a: "Active coverage stocks get the full treatment: earnings previews, thesis updates, forward models, and debate agent analysis. Starter users get portfolio tracking and general advice.",
+    q: "What can I do on the free plan?",
+    a: "Upload your portfolio and see what you own — holdings, sectors, concentration flags. You'll see if anything needs attention, but the full review, new-money allocator, and action recommendations require Investor.",
   },
   {
     q: "Can I import my existing portfolio?",
     a: "Yes — connect via Plaid (10,000+ brokers including Fidelity, Vanguard, Schwab), direct Schwab OAuth, or upload a CSV.",
   },
   {
+    q: "Will Onyx tell me what stocks to buy?",
+    a: "Onyx is not a stock-picking tool. It analyzes your existing portfolio, flags what needs attention, and recommends where new contributions should go — by asset class and sector, not individual stock picks. Deep research on holdings helps you understand what you already own.",
+  },
+  {
     q: "Can I cancel anytime?",
     a: "Absolutely. Cancel from Settings at any time. You keep access until the end of your billing period.",
   },
   {
-    q: "Will this actually help me beat the market?",
-    a: "Onyx gives you buy-side quality research — systematic, bias-reduced, grounded in SEC filings and forensic accounting. We track conviction accuracy and target a hit rate above 55% on buy calls vs the S&P. No system guarantees returns, but Onyx improves your decision process.",
+    q: "What makes this different from my broker's dashboard?",
+    a: "Your broker shows you what you hold. Onyx shows you what your portfolio actually looks like — hidden concentration, overlapping ETFs, false diversification — and tells you what to do about it with clear tradeoffs.",
   },
 ];
 
@@ -294,7 +300,7 @@ export function LandingPage() {
       {/* ── Pricing ─────────────────────────────────────────────── */}
       <section id="pricing" className="landingSection">
         <h2 className="landingSectionTitle">Simple pricing</h2>
-        <p className="landingSectionSub">Start free. Upgrade when you want deep research on every holding you own.</p>
+        <p className="landingSectionSub">Start free. Upgrade when you want the full picture — reviews, actions, and new-money guidance.</p>
 
         {/* Billing toggle */}
         <div className="landingToggleRow">

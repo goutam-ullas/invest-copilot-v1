@@ -1,6 +1,16 @@
 # Product Tiers — Definitive Feature Map
-_Owned by: Business (Role 05). Last updated: 2026-03-14._
+_Owned by: Business (Role 05). Last updated: 2026-03-21._
 _Read by: UX (to build upgrade gates), Backend (to enforce limits), Strategy (to review)._
+
+---
+
+## Tier Philosophy
+
+The free tier answers **"What do I own?"** well enough to hook users. The upgrade moment is when users see concentration, overlap, or risk — and want to know **"What should I do about it?"** and **"Where should new money go?"**
+
+The upgrade wall sits between awareness and action:
+- **Starter** = see the problem (portfolio look-through, basic flags)
+- **Investor** = get the solution (full review, new-money allocator, action queue, daily pulse)
 
 ---
 
@@ -8,7 +18,7 @@ _Read by: UX (to build upgrade gates), Backend (to enforce limits), Strategy (to
 
 | Layer | What it is | When |
 |---|---|---|
-| **Layer 1** | Research tool for individuals + fund managers as power users | Now |
+| **Layer 1** | Portfolio intelligence for self-directed investors | Now |
 | **Layer 2** | Fund Manager OS: team seats, client portfolios, white-label reports | H2 (6–12 months) |
 | **Layer 3** | Investment network: fund managers raise from investors on-platform | H4 (18+ months, needs regulatory framework first) |
 
@@ -18,142 +28,119 @@ _Read by: UX (to build upgrade gates), Backend (to enforce limits), Strategy (to
 
 | Plan | Price | Annual | Target user | Layer |
 |---|---|---|---|---|
-| **Starter** | Free | Free | Curious retail investor — discovery phase | 1 |
-| **Investor** | $29/mo | $23/mo (~20% off) | Active self-directed investor with a real portfolio | 1 |
-| **Pro** | $79/mo | $63/mo (~20% off) | Power user, semi-professional, high-conviction investor | 1 |
-| **Fund Manager** | $299/mo | $239/mo (~20% off) | Boutique fund manager, emerging RIA, 20–50 client accounts | 2 |
-| **Fund Manager — Scale** | $599/mo | $479/mo (~20% off) | Growing RIA, 20-seat team, 100+ client portfolios | 2 |
+| **Starter** | Free | Free | DIY investor exploring what they actually own | 1 |
+| **Investor** | $19/mo | $15/mo (~20% off) | Active self-directed investor who wants portfolio guidance | 1 |
+| **Pro** | Contact us | — | Teams, RIAs, power users needing API + unlimited coverage | 1/2 |
 
 ---
 
 ## Feature-to-Tier Map
 
-### Research & Analysis
+### Portfolio Intelligence (Core Product)
 
-| Feature | Starter | Investor | Pro |
-|---|---|---|---|
-| Stock screener (top ideas) | ✓ Top 20 only | ✓ Full list | ✓ Full list |
-| Personalised screener rankings | ✗ | ✓ | ✓ |
-| Analyst conviction score | ✓ View score | ✓ Full detail | ✓ Full detail |
-| Analyst thesis summary | ✓ 1 paragraph | ✓ Full thesis | ✓ Full thesis |
-| Key signals (forensic, insider, momentum) | ✓ 3 signals | ✓ All signals | ✓ All signals |
-| Forensic health check (Beneish, Piotroski) | ✓ Summary only | ✓ Full detail | ✓ Full detail |
-| Consensus estimates (EPS, revenue) | ✗ | ✓ | ✓ |
-| Forward model (DCF, 3-scenario) | ✗ | ✗ | ✓ |
-| Debate agent (bull vs bear) | ✗ | ✗ | ✓ |
-| Comps analysis (peer multiples) | ✗ | ✓ | ✓ |
-| Short book (short ideas) | ✗ | ✗ | ✓ |
+| Feature | Starter | Investor |
+|---|---|---|
+| Portfolio upload (CSV) | ✓ | ✓ |
+| Broker connection (Plaid / Schwab OAuth) | 1 account | 3 accounts |
+| **Portfolio Summary** (holdings, P&L, sector breakdown) | ✓ | ✓ |
+| Basic concentration flags (HHI, top holding %) | ✓ | ✓ |
+| **Full Portfolio X-Ray** (ETF see-through, geography, themes, overlap, hidden concentration) | ✗ | ✓ |
+| **Portfolio Review** (attention items, severity/urgency, explanation layer, if-act/if-don't) | ✗ | ✓ |
+| **New-Money Allocator** (where contributions should go, rationale, tradeoffs, impact preview) | ✗ | ✓ |
+| **Action Queue** (prioritized actions, Done/Skip tracking, broker sync auto-detection) | ✗ | ✓ |
+| **Investment Goals** (goal tracking, bond carve-out, progress alerts) | ✗ | ✓ |
+| Target allocation model (set desired allocation, drift detection) | ✗ | ✓ (planned) |
 
-### Portfolio
+### Daily Pulse
 
-| Feature | Starter | Investor | Pro |
-|---|---|---|---|
-| Portfolio connect (broker OAuth) | 1 account | 3 accounts | Unlimited |
-| CSV portfolio upload | ✓ | ✓ | ✓ |
-| Holdings enrichment (alignment, conviction) | ✓ Basic | ✓ Full | ✓ Full |
-| Trade plan (rebalance suggestions) | ✗ | ✓ | ✓ |
-| Factor exposure analysis | ✗ | ✓ | ✓ |
-| Brinson attribution | ✗ | ✓ | ✓ |
-| Risk budget | ✗ | ✓ | ✓ |
-| Performance vs benchmark | ✗ | ✓ | ✓ |
-| Lot tracking (cost basis, P&L) | ✗ | ✓ | ✓ |
+| Feature | Starter | Investor |
+|---|---|---|
+| **Layer 1 — Portfolio Status** ("all clear" or "X items need attention") | ✓ | ✓ |
+| **Layer 2 — Portfolio Events** (earnings upcoming, thesis changes, forensic flags, conviction shifts) | ✗ | ✓ |
+| **Layer 3 — Market Context That Matters** (sector/macro moves that intersect with your exposure) | ✗ | ✓ |
+| Morning pulse email (daily digest) | ✗ | ✓ (planned) |
+
+### Stock Research (Supporting Layer)
+
+| Feature | Starter | Investor |
+|---|---|---|
+| Stock research (verdict + 1-paragraph thesis) | ✓ | ✓ Full detail |
+| Conviction score | ✓ View score | ✓ Full breakdown |
+| Key signals (forensic, insider, momentum) | 3 signals | All 15 signals |
+| Forensic health check (Beneish, Piotroski) | Summary only | Full detail |
+| Consensus estimates (EPS, revenue) | ✗ | ✓ |
+| Scenarios (bear/base/bull with price targets) | ✗ | ✓ |
+| Forward model (3-scenario DCF) | ✗ | ✓ |
+| Debate agent (structured bull vs bear) | ✗ | ✓ |
+| Comps analysis (peer multiples, regression) | ✗ | ✓ |
+| Screener (top ideas) | Top 20 | Full list |
+| Personalised screener rankings | ✗ | ✓ |
 
 ### Coverage Universe (Deep Monitoring)
 
-| Feature | Starter | Investor | Pro |
-|---|---|---|---|
-| Active coverage (deep monitoring) | ✗ | 5 stocks | Unlimited |
-| Watching tier | ✗ | 20 stocks | Unlimited |
-| Thesis versioning (living document) | ✗ | ✓ | ✓ |
-| Earnings preview (AI brief before earnings) | ✗ | ✓ | ✓ |
-| Earnings review (post-earnings thesis update) | ✗ | ✓ | ✓ |
-| Catalyst tracking | ✗ | ✓ | ✓ |
-| Event monitor (8-K, material events) | ✗ | ✓ | ✓ |
+| Feature | Starter | Investor |
+|---|---|---|
+| Active coverage (deep monitoring) | ✗ | 5 stocks |
+| Watching tier | ✗ | 20 stocks |
+| Thesis versioning (living document) | ✗ | ✓ |
+| Earnings preview + review | ✗ | ✓ |
+| Catalyst tracking | ✗ | ✓ |
+| Event monitor (8-K, material events) | ✗ | ✓ |
 
-### Analyst Chat
+### Portfolio Analytics (Advanced)
 
-| Feature | Starter | Investor | Pro |
-|---|---|---|---|
-| Analyst chat (AI assistant) | 5 messages/day | Unlimited | Unlimited |
-| Context-aware (knows your portfolio) | ✗ | ✓ | ✓ |
-| Chat history | Last 24h | Full history | Full history |
+| Feature | Starter | Investor |
+|---|---|---|
+| Performance vs benchmark (TWR/MWR) | ✗ | ✓ |
+| Factor exposure (beta, size, value, momentum, quality) | ✗ | ✓ |
+| Brinson attribution | ✗ | ✓ |
+| Risk budget (conviction-weighted sizing) | ✗ | ✓ |
+| Lot tracking (cost basis, P&L) | ✗ | ✓ |
 
-### Notifications & Alerts
+### Chat
 
-| Feature | Starter | Investor | Pro |
-|---|---|---|---|
-| Morning brief (daily email digest) | ✗ | ✓ | ✓ |
-| Earnings countdown alert (3d before) | ✗ | ✓ | ✓ |
-| Thesis update notification | ✗ | ✓ | ✓ |
-| Price alert (custom threshold) | ✗ | ✗ | ✓ |
+| Feature | Starter | Investor |
+|---|---|---|
+| Chat with Alex (AI advisor) | 5 messages/day | Unlimited |
+| Portfolio-aware context | ✗ | ✓ |
+| Chat history | Last 24h | Full history |
 
-### Power / API
+---
 
-| Feature | Starter | Investor | Pro |
-|---|---|---|---|
-| API access (programmatic) | ✗ | ✗ | ✓ (future) |
-| CSV export of research reports | ✗ | ✗ | ✓ (future) |
-| Watchlist sharing | ✗ | ✗ | ✓ (future) |
-| Priority support | ✗ | Email | Priority email |
+## Pro Tier (Contact Us)
+
+Everything in Investor, plus:
+- Unlimited active coverage stocks
+- Unlimited broker connections
+- Short book (short ideas)
+- API access (1,000 calls/day)
+- CSV export of research reports
+- Priority support
+
+Pro is contact-us only (no self-serve checkout). Designed for power users, semi-professionals, and small teams who need the Fund Manager path isn't ready yet.
 
 ---
 
 ## Fund Manager Tiers (Layer 2 — H2)
 
-_These tiers share all Pro research features and add multi-portfolio, team, and client-facing capabilities._
+_These tiers include all Pro features and add multi-portfolio, team, and client-facing capabilities._
 
-### Fund Manager ($299/mo) — "The Analyst Desk"
+### Fund Manager ($299/mo) — "The Portfolio Desk"
 
-**Research**: Everything in Pro (forward models, debate agent, short book, API access)
-
-**Team**:
-- 5 analyst seats (each with full Pro access)
-- Shared coverage universe across team
-- Shared watchlist and thesis library
-
-**Client Portfolios**:
-- Manage up to 50 client portfolios (each enriched independently)
-- Portfolio dashboard: all clients scored by conviction alignment, one view
-- Per-client trade plan and factor exposure
-- Per-client one-page PDF summary (exportable, firm-branded)
-
-**White-Label**:
-- Research reports with firm name + logo
-- Client-facing portfolio health summary (no Onyx branding)
-
-**Support**: Dedicated onboarding call + priority support channel
-
----
+**Portfolio Intelligence**: Everything in Pro
+**Team**: 5 seats, shared coverage universe, shared thesis library
+**Client Portfolios**: Up to 50 client portfolios (each with independent X-ray, review, actions)
+**White-Label**: Reports with firm branding, client-facing portfolio health summary
+**Support**: Dedicated onboarding call + priority channel
 
 ### Fund Manager Scale ($599/mo) — "The Research Firm"
 
-**Everything in Fund Manager, plus**:
-- 20 analyst seats
-- 200 client portfolios
-- Custom sector model weights (tune the screener for your strategy)
-- Compliance audit trail (timestamped decisions, exportable for FCA/SEC record-keeping)
-- Multi-strategy support: separate model portfolios per strategy (long-only, long/short, sector)
-- Verified Fund badge: public profile showing strategy, track record, thesis examples
-  (read-only — no capital raising until Layer 3 is live)
-
-**Support**: Dedicated account manager + SLA
-
----
-
-### Fund Manager Feature Comparison
-
-| Feature | Fund Manager | Fund Manager Scale |
-|---|---|---|
-| Analyst seats | 5 | 20 |
-| Client portfolios | 50 | 200 |
-| White-label reports | ✓ | ✓ |
-| Client PDF exports | ✓ | ✓ |
-| Shared coverage universe | ✓ | ✓ |
-| Custom screener weights | ✗ | ✓ |
-| Compliance audit trail | ✗ | ✓ |
-| Multi-strategy support | ✗ | ✓ |
-| Verified Fund badge | ✗ | ✓ |
-| Dedicated account manager | ✗ | ✓ |
+Everything in Fund Manager, plus:
+- 20 seats, 200 client portfolios
+- Custom screener weights
+- Compliance audit trail
+- Multi-strategy model portfolios
+- Verified Fund public profile
 
 ---
 
@@ -161,11 +148,12 @@ _These tiers share all Pro research features and add multi-portfolio, team, and 
 
 | Limit | Starter | Investor | Pro | Fund Mgr | Fund Mgr Scale |
 |---|---|---|---|---|---|
-| Analyst chat messages / day | 5 | Unlimited | Unlimited | Unlimited | Unlimited |
+| Chat messages / day | 5 | Unlimited | Unlimited | Unlimited | Unlimited |
 | Active coverage stocks | 0 | 5 | Unlimited | Unlimited | Unlimited |
 | Watching tier stocks | 0 | 20 | Unlimited | Unlimited | Unlimited |
 | Broker account connections | 1 | 3 | Unlimited | Unlimited | Unlimited |
 | Screener results visible | Top 20 | Full | Full | Full | Full |
+| Daily Pulse layers | 1 only | All 3 | All 3 | All 3 | All 3 |
 | API calls / day | 0 | 0 | 1,000 | 5,000 | 20,000 |
 | Analyst seats | 1 | 1 | 1 | 5 | 20 |
 | Client portfolios | 0 | 0 | 0 | 50 | 200 |
@@ -174,84 +162,85 @@ _These tiers share all Pro research features and add multi-portfolio, team, and 
 
 ## Upgrade Triggers (Must Be Implemented in UX)
 
-These are the 4 moments where Starter users must see a smooth, value-led upgrade prompt.
-Do NOT show a hard wall — show them what they're missing and why it matters.
+These are the moments where Starter users see what they're missing. Each trigger shows the value, not a hard wall.
 
-### Trigger 1: Active Coverage
-**When**: User tries to add a stock to "Active Coverage" (deep monitoring)
-**Message**: "Active coverage gives you a living thesis, earnings previews, and thesis update alerts for this stock. Available on Investor."
+### Trigger 1: Portfolio Review
+**When**: Starter user opens Portfolio Review card (or clicks "What needs attention?")
+**What they see**: Blurred preview of attention items + actions
+**Message**: "See what needs attention in your portfolio — with clear explanations of why it matters and what to do about it."
 **CTA**: "Start 14-day free trial →"
 
-### Trigger 2: Forward Model
-**When**: User clicks to see "Forward Model" or "3-scenario DCF"
-**Message**: "See how this stock performs across bull, base, and bear scenarios. Get the intrinsic value range and what would need to be true for each outcome."
-**CTA**: "Upgrade to Pro →"
+### Trigger 2: New-Money Allocator
+**When**: Starter user opens Contribution card (or asks "Where should I invest $X?")
+**What they see**: Blurred allocation suggestions
+**Message**: "Get personalized allocation recommendations based on your actual portfolio — with rationale, tradeoffs, and impact preview for each suggestion."
+**CTA**: "Start 14-day free trial →"
 
-### Trigger 3: Debate Agent
-**When**: User tries to access "Debate" tab in stock panel
-**Message**: "The debate agent runs a structured bull-vs-bear argument for every thesis. It surfaces the strongest counterargument to your conviction."
-**CTA**: "Upgrade to Pro →"
+### Trigger 3: Full X-Ray (Overlap + Hidden Concentration)
+**When**: Starter user sees basic concentration flags and clicks for more detail
+**What they see**: Basic sector weights visible; overlap detection, hidden concentration, ETF see-through blurred
+**Message**: "See through your ETFs to find hidden concentration and overlapping positions. Your portfolio might be less diversified than it looks."
+**CTA**: "Start 14-day free trial →"
 
-### Trigger 4: Chat Limit
+### Trigger 4: Action Queue
+**When**: Starter user tries to open Action Queue
+**Message**: "Track recommended actions, mark them done, and let broker sync auto-detect when you've acted. Never lose track of what your portfolio needs."
+**CTA**: "Start 14-day free trial →"
+
+### Trigger 5: Daily Pulse (Layers 2+3)
+**When**: Starter user sees Layer 1 ("all clear" or "needs attention") and taps for more
+**Message**: "Get portfolio-specific alerts — earnings for your holdings, thesis changes, forensic flags, and market moves that affect your actual exposure."
+**CTA**: "Start 14-day free trial →"
+
+### Trigger 6: Chat Limit
 **When**: Free user sends their 5th chat message in a day
-**Message**: "You've used your 5 free messages for today. Investor plan gives you unlimited analyst chat — get answers whenever you need them."
+**Message**: "You've used your 5 free messages for today. Investor gives you unlimited portfolio-aware conversations with Alex."
 **CTA**: "Unlock unlimited chat →"
 
-### Trigger 5: Trade Plan
-**When**: Starter user views Portfolio tab and trade plan is empty
-**Message**: "Your trade plan tells you exactly what to buy, sell, or trim — sized to your portfolio and aligned with analyst conviction. Investor plan unlocks it."
+### Trigger 7: Deep Research
+**When**: Starter user views a stock and tries to access full signals, scenarios, or forward model
+**What they see**: Basic verdict + thesis visible; deep signals, scenarios, forensic detail blurred
+**Message**: "Get the full picture — 15 quantitative signals, bear/base/bull scenarios, forensic checks, and SEC evidence for every stock."
 **CTA**: "Start 14-day free trial →"
 
 ---
 
 ## Trial & Billing
 
-- **Investor**: 14-day full-access trial (no credit card required — pending Stripe setup)
-- **Pro**: No trial (premium tier — direct billing)
-- **Fund Manager**: 14-day trial; onboarding call included in trial period
-- **Fund Manager Scale**: No trial — requires sales call; quoted annually
-- **Annual discount**: ~20% (monthly × 10 = annual price; users pay for 10 months, get 12)
+- **Investor**: 14-day full-access trial (no credit card required)
+- **Pro**: No trial (contact-sales, custom pricing)
+- **Fund Manager**: 14-day trial; onboarding call included
+- **Fund Manager Scale**: No trial — sales call required; quoted annually
+- **Annual discount**: ~20% (pay for 10 months, get 12)
 - **Cancellation**: Downgrade to Starter at end of billing period; data preserved for 90 days
-- **Fund Manager data**: Client portfolios preserved for 180 days after cancellation (compliance)
+- **Fund Manager data**: Client portfolios preserved for 180 days (compliance)
 
 ---
 
 ## What Is NOT in Any Tier (Non-Goals)
 
-- Technical analysis / chart patterns / price alerts based on technicals
+- Stock picks as the core product (research supports portfolio decisions)
+- Buy/sell price targets as primary output
+- Technical analysis / chart patterns
 - Crypto analysis
 - Automated trade execution
 - Social features (tips sharing, following other users)
-- Generic financial news feed
+- Generic financial news feed / market recap
+- Alert spam
 - Options trading tools
 
 ---
 
-## Planned Future Features (Not Yet Committed to a Tier)
+## Key Design Decisions
 
-### Individual Tiers (Layer 1)
-| Feature | Likely Tier | ETA |
-|---|---|---|
-| Morning brief email | Investor | H2 |
-| Earnings countdown alert | Investor | H2 |
-| Thesis update push notification | Investor | H2 |
-| API access | Pro | H3 |
-| CSV research export | Pro | H3 |
-| Watchlist sharing | Pro | H3 |
+### Why Portfolio Review is paid, not free
+The free tier answers "What do I own?" — that's enough to hook users. When they see concentration flags and think "what should I do about this?", that's the upgrade moment. Giving away the full review + actions would eliminate the primary conversion trigger.
 
-### Fund Manager Tiers (Layer 2)
-| Feature | Likely Tier | ETA |
-|---|---|---|
-| Team seats + shared coverage | Fund Manager | H2 |
-| Client portfolio dashboard | Fund Manager | H2 |
-| White-label PDF reports | Fund Manager | H2 |
-| Compliance audit trail | Fund Mgr Scale | H3 |
-| Verified Fund public profile | Fund Mgr Scale | H3 |
-| Multi-strategy model portfolios | Fund Mgr Scale | H3 |
+### Why Daily Pulse Layer 1 is free
+Layer 1 ("all clear" / "needs attention") is the anxiety reducer that drives daily engagement. A user who checks daily and sees green is a user who trusts the product. When they want to know *why* something needs attention or *what* market events affect them, that's Layers 2+3 → Investor.
 
-### Investment Network (Layer 3 — needs regulatory clearance first)
-| Feature | Notes | ETA |
-|---|---|---|
-| Investor → Fund commitment flow | FCA/SEC authorisation required | H4 |
-| AUM-based platform fee | Revenue share on raised capital | H4 |
-| Fund performance public track record | Audited, not self-reported | H4 |
+### Why Forward Model + Debate Agent moved from Pro to Investor
+The old tiers reserved these for Pro ($79/mo). But these features support portfolio decisions about holdings — they're not power-user extras. Including them in Investor ($19/mo) makes the tier more compelling and eliminates the awkward middle tier. Pro is now contact-us for teams/API.
+
+### Why Pro is contact-us only
+Three self-serve tiers is one too many for a startup. Two tiers (free + paid) with a contact-us enterprise path is simpler to message, simpler to build, and avoids the "which paid plan?" decision paralysis. The Fund Manager tier eventually replaces Pro for professional users.

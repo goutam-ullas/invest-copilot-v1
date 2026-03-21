@@ -11,10 +11,10 @@ type QuickAction = {
 };
 
 const QUICK_ACTIONS: QuickAction[] = [
-  { label: "Analyze a holding", msg: "Analyze AAPL for me" },
-  { label: "Daily brief", artifact: { type: "daily_brief" } },
+  { label: "Review portfolio", artifact: { type: "portfolio_review" } },
+  { label: "Where to invest?", artifact: { type: "contribution" } },
+  { label: "Daily pulse", artifact: { type: "daily_brief" } },
   { label: "My portfolio", artifact: { type: "portfolio_summary" } },
-  { label: "Connect brokerage", artifact: { type: "broker_connect" } },
 ];
 
 export function ChatInput() {

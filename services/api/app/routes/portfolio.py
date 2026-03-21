@@ -1151,3 +1151,62 @@ async def skip_action_item(
             detail=result.get("error", "Failed to skip action"),
         )
     return result
+
+
+# ---------------------------------------------------------------------------
+# Allocation Targets
+# ---------------------------------------------------------------------------
+
+@router.get("/portfolio/allocation-targets")
+async def get_allocation_targets_route(
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    from ..engines.allocation_targets import get_allocation_targets
+    uid = user_id or "default"
+    return {"ok": True, "targets": get_allocation_targets(uid)}
+
+
+@router.post("/portfolio/allocation-targets")
+async def set_allocation_target_route(
+    body: dict,
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    from ..engines.allocation_targets import set_allocation_target
+    uid = user_id or "default"
+    return set_allocation_target(
+        uid,
+        body.get("target_type", ""),
+        body.get("target_key", ""),
+        body.get("target_pct", 0),
+    )
+
+
+@router.post("/portfolio/allocation-targets/bulk")
+async def set_allocation_targets_bulk_route(
+    body: dict,
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    from ..engines.allocation_targets import set_allocation_targets_bulk
+    uid = user_id or "default"
+    return set_allocation_targets_bulk(uid, body.get("targets", []))
+
+
+@router.delete("/portfolio/allocation-targets/{target_type}/{target_key}")
+async def delete_allocation_target_route(
+    target_type: str,
+    target_key: str,
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    from ..engines.allocation_targets import delete_allocation_target
+    uid = user_id or "default"
+    return delete_allocation_target(uid, target_type, target_key)
+
+
+@router.get("/portfolio/allocation-drift")
+async def get_allocation_drift_route(
+    account_id: str | None = None,
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    from ..engines.allocation_targets import compute_drift
+    uid = user_id or "default"
+    return compute_drift(uid, account_id)

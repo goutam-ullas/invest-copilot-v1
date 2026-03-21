@@ -938,6 +938,8 @@ export type NewMoneyResponse = {
     hhi_after: number;
     top_sector_before: string;
     top_sector_weight_before: number;
+    top_sector_weight_after: number;
+    concentration_change: string;
   };
   error?: string;
 };
