@@ -6,23 +6,22 @@ All bash commands are pre-approved. Run tests, builds, deploys, and any other sh
 
 ## Project Overview
 
-Chat-first AI equity research platform. FastAPI backend (Python 3.12) + Next.js frontend.
+Panels-first AI equity research platform. FastAPI backend (Python 3.12) + Next.js frontend.
 Backend lives in `services/api/`. Frontend lives in `apps/web/`.
 
-**Backend**: 62+ engines across 7 phases. SEC filings + market data → screener → analyst (15 signals + LLM synthesis + debate agent) → user recommendations. All phases complete and tested (477+ tests).
+**Backend**: 62+ engines across 7 phases. SEC filings + market data → screener → analyst (15 signals + LLM synthesis + debate agent) → user recommendations. All phases complete and tested (612+ tests).
 
-**Frontend**: Transitioning to chat-first architecture. User talks to Alex (AI advisor) as primary interface. Stock research, portfolio summaries, and daily briefs render as artifact cards in a side panel (Claude artifact pattern).
+**Frontend**: Panels-first layout. Artifact cards (portfolio, research, briefs) are center stage. Chat with Alex (AI advisor) is a collapsible right drawer. VizPanel is the left nav sidebar.
 
 ```
-┌─────────────────────────────────┐
-│ AppShell                        │
-│ ┌────────────┬────────────────┐ │
-│ │ Chat       │ Artifact Panel │ │
-│ │ (primary)  │ (contextual)   │ │
-│ │ Messages   │ StockResearch  │ │
-│ │ + input    │ Portfolio      │ │
-│ └────────────┴────────────────┘ │
-└─────────────────────────────────┘
+┌──────────┬──────────────────────────────┬────────────┐
+│ VizPanel │       CardStage (1fr)        │ ChatDrawer │
+│  (240px) │  TabBar: Portfolio | Brief   │  (360px,   │
+│  Nav +   │  ┌──────────────────────┐    │ collapsible│
+│  summary │  │   Artifact Card      │    │  to 40px)  │
+│          │  │   (full width)       │    │  Messages  │
+│          │  └──────────────────────┘    │  + input   │
+└──────────┴──────────────────────────────┴────────────┘
 ```
 
 ---
@@ -417,29 +416,38 @@ Phase 7 (Agent Evolution)
 
 ---
 
-## Frontend Architecture (Chat-First)
+## Frontend Architecture (Panels-First)
 
-The frontend is transitioning from a monolithic dashboard (`page.tsx`) to a chat-first layout.
+Three-column layout: VizPanel (left nav) | CardStage (center, 1fr) | ChatDrawer (right, collapsible).
 
 ### Key Frontend Files
 
 | File | Purpose |
 |---|---|
-| `apps/web/src/app/page.tsx` | Main page (being replaced with AppShell) |
+| `apps/web/src/app/page.tsx` | Main page, AuthGate → AppShell |
 | `apps/web/src/app/globals.css` | Design system (B&W + steel blue) |
-| `apps/web/src/lib/client.ts` | All API functions (1,335 lines, keep as-is) |
+| `apps/web/src/lib/client.ts` | All API functions (1,400+ lines, keep as-is) |
 | `apps/web/src/lib/types.ts` | TypeScript type definitions |
-| `apps/web/src/components/artifacts/StockResearchCard.tsx` | Stock research artifact card |
-| `apps/web/src/app/demo/page.tsx` | Quality benchmark (hardcoded AAPL demo) |
+| `apps/web/src/providers/ChatProvider.tsx` | Chat state, streaming, artifact tracking, panel toggles |
+| `apps/web/src/components/layout/AppShell.tsx` | 3-column grid layout |
+| `apps/web/src/components/layout/CardStage.tsx` | Tab bar + ArtifactPanel wrapper |
+| `apps/web/src/components/layout/MobileTabBar.tsx` | Fixed bottom bar for mobile |
+| `apps/web/src/components/chat/ArtifactPanel.tsx` | Routes artifact type → card component |
+| `apps/web/src/components/dashboard/VizPanel.tsx` | Left nav sidebar |
 
-### Artifact Cards
-Artifact cards render in the side panel (desktop) or inline (mobile). They consume existing API responses:
+### Artifact Cards (8 types)
+Cards render in the center CardStage. They consume existing API responses:
 - **StockResearchCard**: `analystResearch(symbol)` → full structured research
 - **PortfolioSummaryCard**: `portfolioMetrics()` + `portfolioEnrichedHoldings()`
 - **DailyBriefCard**: `advisorInsights()` + `ideasToday()` + `earningsCalendar()`
+- **PortfolioReviewCard**: `portfolioReview()` → holdings analysis + urgency
+- **ContributionCard**: `portfolioNewMoney()` → new money allocation
+- **GoalCard**: `investmentGoals()` → goal tracking
+- **ActionQueueCard**: `actionItems()` → prioritized actions
+- **BrokerConnectCard**: Plaid / Schwab OAuth flow
 
 ### Streaming
-`streamAdvisorMessage()` in `lib/client.ts` uses SSE. The backend emits artifact instructions in the stream to trigger card rendering.
+`streamAdvisorMessage()` in `lib/client.ts` uses SSE. ChatProvider detects keywords in messages and calls `setArtifact()` to open relevant cards.
 
 ### API Response Shape
 `GET /engines/analyst/research?symbol=X` returns a dual-channel response:

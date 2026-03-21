@@ -14,7 +14,7 @@ financial terminal (Bloomberg, $25k/year). We are creating a new category:
 
 > **AI Research Partner** — a system that knows your portfolio, thinks like a buy-side
 > analyst team, and gives you the same quality of insight as a $2M/year research desk,
-> for $29/month.
+> for $15/month.
 
 The unlock: AI can synthesise SEC filings, earnings transcripts, forensic accounting
 signals, consensus estimates, and market data into conviction-ranked investment decisions
@@ -76,16 +76,17 @@ tasks/team/artifacts/
 
 ## Product Context
 
-### Current State (as of 2026-03-14)
-- **Backend**: FastAPI on Fly.io, PostgreSQL on Neon. 18 phases complete (7 phase groups).
-  - Screener (2,000+ US stocks), Analyst engine (LLM synthesis), Forensic signals,
+### Current State (as of 2026-03-21)
+- **Backend**: FastAPI on Fly.io, PostgreSQL on Neon. 62+ engines across 7 phase groups.
+  - Screener (2,000+ US stocks), Analyst engine (15 signals + LLM synthesis), Forensic signals,
     Consensus estimates, Coverage universe, Comps engine, Forward models, Thesis manager,
     Earnings engine, Catalyst tracking, Portfolio intelligence (attribution, risk budget,
-    rebalance), Debate agent, Knowledge base, Short book, User rankings.
-- **Frontend**: Next.js on Vercel. Auth (Supabase), 4-tab dashboard, analyst chat rail,
-  stock research panel, portfolio view. Login, onboarding, pricing, settings pages done.
-- **Test suite**: 426 tests passing.
-- **Scheduler**: Daily analyst (03:00 UTC), weekly screener (Sat 02:00 UTC).
+    factor exposure), Debate agent, Knowledge base, Short book, User rankings,
+    Action loop, Investment goals, New-money allocator, Portfolio X-ray, Advisor insights.
+- **Frontend**: Next.js on Vercel. Panels-first layout (CardStage center, ChatDrawer right, VizPanel left).
+  8 artifact cards, streaming chat with Alex, mobile tab bar. Auth (Supabase), pricing, settings, onboarding.
+- **Test suite**: 612+ tests passing.
+- **Scheduler**: 13 jobs — daily analyst, daily consensus/insider/earnings, weekly screener/comps/forward model/attribution.
 
 ### North Star Metric
 **Conviction accuracy** (% of analyst buy calls that outperform the S&P 500 over 90 days).
