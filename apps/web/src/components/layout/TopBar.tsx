@@ -9,9 +9,11 @@ type TopBarProps = {
   onToggleSidebar: () => void;
   onToggleViz?: () => void;
   vizOpen?: boolean;
+  onToggleChat?: () => void;
+  chatOpen?: boolean;
 };
 
-export function TopBar({ onToggleSidebar, onToggleViz, vizOpen }: TopBarProps) {
+export function TopBar({ onToggleSidebar, onToggleViz, vizOpen, onToggleChat, chatOpen }: TopBarProps) {
   const { email, planTier } = useAuth();
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -79,6 +81,18 @@ export function TopBar({ onToggleSidebar, onToggleViz, vizOpen }: TopBarProps) {
         )}
       </div>
       <div className="topBarActions" ref={menuRef}>
+        {onToggleChat && (
+          <button
+            className="topBarChatBtn"
+            onClick={onToggleChat}
+            aria-label={chatOpen ? "Close chat" : "Open chat"}
+            title={chatOpen ? "Close chat" : "Chat with Alex"}
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+            </svg>
+          </button>
+        )}
         <button
           className="topBarAvatar"
           onClick={() => setMenuOpen((p) => !p)}
