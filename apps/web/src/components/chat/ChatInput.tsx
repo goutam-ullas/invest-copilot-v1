@@ -4,11 +4,17 @@ import { useRef, useState, useCallback, type KeyboardEvent, type DragEvent } fro
 import { useChat } from "@/providers/ChatProvider";
 import { portfolioImportCsv } from "@/lib/client";
 
-const QUICK_ACTIONS = [
+type QuickAction = {
+  label: string;
+  msg?: string;
+  artifact?: { type: string; symbol?: string };
+};
+
+const QUICK_ACTIONS: QuickAction[] = [
   { label: "Analyze a holding", msg: "Analyze AAPL for me" },
-  { label: "Daily brief", msg: "Show my daily brief" },
-  { label: "My portfolio", msg: "Show my portfolio summary" },
-  { label: "Connect brokerage", msg: "Connect my brokerage account" },
+  { label: "Daily brief", artifact: { type: "daily_brief" } },
+  { label: "My portfolio", artifact: { type: "portfolio_summary" } },
+  { label: "Connect brokerage", artifact: { type: "broker_connect" } },
 ];
 
 export function ChatInput() {
@@ -86,7 +92,17 @@ export function ChatInput() {
       {showQuickActions && (
         <div className="quickActions">
           {QUICK_ACTIONS.map((a) => (
-            <button key={a.label} className="quickActionBtn" onClick={() => sendMessage(a.msg)}>
+            <button
+              key={a.label}
+              className="quickActionBtn"
+              onClick={() => {
+                if (a.artifact) {
+                  setArtifact(a.artifact as any);
+                } else if (a.msg) {
+                  sendMessage(a.msg);
+                }
+              }}
+            >
               {a.label}
             </button>
           ))}
