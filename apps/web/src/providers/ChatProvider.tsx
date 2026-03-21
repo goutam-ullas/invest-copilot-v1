@@ -21,13 +21,14 @@ type ChatContextValue = {
   currentSessionId: string;
   streaming: boolean;
   artifact: ChatArtifact | null;
+  recentArtifacts: ChatArtifact[];
   vizPanelOpen: boolean;
-  artifactPanelOpen: boolean;
+  chatDrawerOpen: boolean;
   sendMessage: (text: string) => void | Promise<void>;
   stopStreaming: () => void;
   setArtifact: (a: ChatArtifact | null) => void;
   toggleVizPanel: () => void;
-  toggleArtifactPanel: () => void;
+  toggleChatDrawer: () => void;
   newSession: () => void;
   switchSession: (id: string) => void;
   deleteSession: (id: string) => void;
@@ -79,16 +80,17 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const [streaming, setStreaming] = useState(false);
   const [artifact, setArtifactRaw] = useState<ChatArtifact | null>(null);
   const [vizPanelOpen, setVizPanelOpen] = useState(false);
-  const [artifactPanelOpen, setArtifactPanelOpen] = useState(false);
+  const [chatDrawerOpen, setChatDrawerOpen] = useState(false);
+  const [recentArtifacts, setRecentArtifacts] = useState<ChatArtifact[]>([]);
   const abortRef = useRef<(() => void) | null>(null);
 
-  // Initialize viz + artifact panels from localStorage (default open on desktop)
+  // Initialize viz + chat drawer panels from localStorage (default open on desktop)
   useEffect(() => {
     const isMobile = window.innerWidth < 768;
     const storedViz = localStorage.getItem("onyx_viz_panel");
     setVizPanelOpen(storedViz !== null ? storedViz === "1" : !isMobile);
-    const storedArt = localStorage.getItem("onyx_artifact_panel");
-    setArtifactPanelOpen(storedArt !== null ? storedArt === "1" : !isMobile);
+    const storedChat = localStorage.getItem("onyx_chat_drawer");
+    setChatDrawerOpen(storedChat !== null ? storedChat === "1" : !isMobile);
   }, []);
 
   const toggleVizPanel = useCallback(() => {
@@ -99,20 +101,25 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
-  const toggleArtifactPanel = useCallback(() => {
-    setArtifactPanelOpen((prev) => {
+  const toggleChatDrawer = useCallback(() => {
+    setChatDrawerOpen((prev) => {
       const next = !prev;
-      localStorage.setItem("onyx_artifact_panel", next ? "1" : "0");
+      localStorage.setItem("onyx_chat_drawer", next ? "1" : "0");
       return next;
     });
   }, []);
 
-  // Wrapper: when setting an artifact, also ensure panel is open
+  // Wrapper: when setting an artifact, also track in recent artifacts
   const setArtifact = useCallback((a: ChatArtifact | null) => {
-    setArtifactRaw(a ? { ...a, refreshKey: Date.now() } : null);
-    if (a) {
-      setArtifactPanelOpen(true);
-      localStorage.setItem("onyx_artifact_panel", "1");
+    const enriched = a ? { ...a, refreshKey: Date.now() } : null;
+    setArtifactRaw(enriched);
+    if (enriched) {
+      setRecentArtifacts((prev) => {
+        // Dedup by type+symbol, keep most recent at front
+        const key = enriched.type + (enriched.symbol || "");
+        const filtered = prev.filter((p) => (p.type + (p.symbol || "")) !== key);
+        return [enriched, ...filtered].slice(0, 8);
+      });
     }
   }, []);
 
@@ -137,13 +144,10 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  // Default: always show portfolio panel on app init
+  // Default: always show portfolio card on app init (panels-first)
   useEffect(() => {
     if (currentSessionId && !artifact) {
-      const isMobile = typeof window !== "undefined" && window.innerWidth < 768;
-      if (!isMobile) {
-        setArtifactRaw({ type: "portfolio_summary" });
-      }
+      setArtifact({ type: "portfolio_summary" });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentSessionId]);
@@ -407,13 +411,14 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         currentSessionId,
         streaming,
         artifact,
+        recentArtifacts,
         vizPanelOpen,
-        artifactPanelOpen,
+        chatDrawerOpen,
         sendMessage,
         stopStreaming,
         setArtifact,
         toggleVizPanel,
-        toggleArtifactPanel,
+        toggleChatDrawer,
         newSession,
         switchSession,
         deleteSession,

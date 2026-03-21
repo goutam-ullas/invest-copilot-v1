@@ -7,7 +7,7 @@ import { ChatInput } from "./ChatInput";
 import { EmptyState } from "./EmptyState";
 
 export function ChatShell() {
-  const { messages } = useChat();
+  const { messages, toggleChatDrawer } = useChat();
   const bottomRef = useRef<HTMLDivElement>(null);
 
   // Auto-scroll to bottom on new messages
@@ -17,6 +17,15 @@ export function ChatShell() {
 
   return (
     <div className="chatPanel">
+      <div className="chatDrawerHeader">
+        <span className="chatDrawerTitle">Chat with Alex</span>
+        <button className="chatDrawerCloseBtn" onClick={toggleChatDrawer} aria-label="Collapse chat">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <polyline points="9 18 15 12 9 6" />
+            <line x1="4" y1="6" x2="4" y2="18" />
+          </svg>
+        </button>
+      </div>
       {messages.length === 0 ? (
         <EmptyState />
       ) : (
