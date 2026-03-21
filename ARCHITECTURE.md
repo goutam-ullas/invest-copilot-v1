@@ -60,7 +60,7 @@ Mobile:
 |---|---|---|
 | Portfolio Summary | `PortfolioSummaryCard` | `portfolioMetrics()` + `portfolioEnrichedHoldings()` |
 | Stock Research | `StockResearchCard` | `analystResearch(symbol)` |
-| Daily Brief | `DailyBriefCard` | `advisorInsights()` + `ideasToday()` |
+| Daily Pulse | `DailyBriefCard` | `advisorInsights()` (threshold-based alerts) |
 | Portfolio Review | `PortfolioReviewCard` | `portfolioReview()` |
 | Contribution | `ContributionCard` | `portfolioNewMoney()` |
 | Goals | `GoalCard` | `investmentGoals()` |
@@ -142,16 +142,37 @@ All engines follow the same pattern: batch entry point returns `{"ok": bool, ...
 | Knowledge Base (per-company memory) | `knowledge_base.py` | `company_knowledge` | During analyst + earnings |
 | Short Book (inverted screener signals) | `short_book.py` | `user_recommendations` | Sunday 07:00 UTC |
 
-### User-Scoped Engines
+### User-Scoped Engines (Core Product)
 | Engine | File | Purpose |
 |---|---|---|
+| Portfolio X-Ray | `portfolio_xray.py` | True exposure: sector/geography/theme, ETF decomposition, HHI, risk flags |
+| Portfolio Review | `portfolio_review.py` | What needs attention: severity/urgency scoring, contribution-first actions, explanation layer |
+| New Money Allocator | `portfolio_new_money.py` | Where contributions should go: impact-weighted allocation, rationale/tradeoff per suggestion |
+| Action Loop | `action_loop.py` | Persistent action items: dedup, Done/Skip tracking, broker sync auto-detection |
+| Advisor Insights | `advisor_insights.py` | Daily pulse: (1) portfolio status, (2) portfolio-relevant events, (3) market context that matters to holdings |
+| Investment Goals | `investment_goals.py` | Goal tracking, retirement planning, bond carve-out for near-term goals |
 | User Rankings | `user_rankings.py` | Personalized screener rankings per methodology |
-| Portfolio Review | `portfolio_review.py` | Holdings analysis, drift detection, urgency scoring |
-| New Money Allocator | `portfolio_new_money.py` | Contribution recommendations |
-| Investment Goals | `investment_goals.py` | Goal tracking, retirement planning |
-| Action Loop | `action_loop.py` | Buy/sell/rebalance action items |
-| Portfolio X-Ray | `portfolio_xray.py` | Sector/geography/theme exposure, ETF breakdown |
-| Advisor Insights | `advisor_insights.py` | Proactive daily alerts (earnings, conviction changes) |
+
+### Explanation Layer Pattern
+
+All user-facing engines follow a consistent explanation pattern. Every attention item or recommendation includes:
+
+| Field | Purpose | Example |
+|---|---|---|
+| `explanation` | Why this is flagged | "AAPL is 22% of your portfolio — extreme single-stock concentration" |
+| `if_act` | What improves if user acts | "Directing contributions to a broad index dilutes concentration over time" |
+| `if_ignore` | What stays at risk | "A 20% drawdown in AAPL would cost 4.4% of total portfolio value" |
+| `assumptions` | What this analysis assumes | "Assumes no planned sale of AAPL for tax reasons" |
+| `uncertainty` | Confidence level | "low" / "medium" |
+| `tradeoff` | Cost of acting | "Broad index has lower growth potential than concentrated tech" |
+
+### Simplicity-First Output Pattern
+
+Cards follow a consistent structure to minimize cognitive load:
+- **1 summary**: Overall status ("all clear" / "needs attention" / "optimizations available")
+- **3-5 findings**: Attention items ranked by severity, with expandable detail
+- **1-3 actions**: Priority-ranked, contribution-first, with "no action needed" as a valid output
+- Max 5 actions, max 7 attention items — enforced at the engine level
 
 ---
 

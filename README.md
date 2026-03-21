@@ -1,37 +1,71 @@
-# Onyx — AI Equity Research Platform
+# Onyx — Portfolio Intelligence for Self-Directed Investors
 
-AI-native equity research for individual investors. Institutional-grade stock analysis grounded in SEC filings, market data, and 15 quantitative signals — accessible through an intuitive panels-first interface with conversational AI support.
+Portfolio intelligence and new-money allocation for busy DIY investors. Shows what you actually own, flags what needs attention, and helps you allocate new money more intelligently — grounded in SEC filings, market data, and quantitative signals.
 
 ## Vision
 
-Give individual investors the same caliber of equity research that institutional desks get — deep, structured, transparent — powered by AI and grounded in real data. Long-term: a two-sided platform where individual investors and boutique fund managers both use the same research engine.
+A decision layer for self-directed investors who manage their own investments, want to stay in control, and need help understanding their portfolio and deciding where new money should go. Not a broker dashboard, not a robo-advisor, not a generic AI wrapper — a tool that helps users know what matters and what to do next.
+
+Long-term: a two-sided platform where individual investors and boutique fund managers both use the same portfolio intelligence engine.
+
+## Core User Problems
+
+1. I do not fully understand what I actually own across funds and stocks.
+2. I am not sure if I am unintentionally concentrated or overlapping positions.
+3. I do not know if my portfolio needs action now.
+4. I do not know where to put new money without making my portfolio worse.
+5. I check my portfolio too often and struggle to separate noise from what actually matters.
 
 ## Product Principles
 
-1. **Panels first, chat second.** All core functionality is accessible through UI cards (portfolio, research, briefs). Chat supports everything but is the power-user path, not the primary one.
-2. **Transparent, not black-box.** Every recommendation shows its reasoning: bull/bear cases, conviction level, evidence grade, scenario analysis. Users can challenge and debate.
-3. **Research quality over speed.** 15 independent signals per stock, forensic accounting checks, consensus estimates, forward models. No shortcuts.
-4. **Additive architecture.** New engines, signals, and cards are additive. Nothing is removed or broken when extending. All features gated by env vars with safe defaults.
-5. **Guardrails everywhere.** Not financial advice. Disclaimers on every card. No automated execution.
+1. **Portfolio-specific, not generic.** Every output is grounded in the user's actual holdings, not boilerplate advice.
+2. **Utility first, AI second.** The value is the insight, not the technology. AI is the engine, not the product.
+3. **Numerically trustworthy.** All numbers come from verifiable sources (SEC XBRL, market data). No hallucinated figures.
+4. **Explainable by default.** Every recommendation includes: why flagged, why it matters, consequences of acting vs not, assumptions used, and where uncertainty exists.
+5. **Reduce cognitive load.** One summary, 3-5 findings, 1-3 actions. Plain English. No dashboard bloat.
+6. **Surface only what is decision-relevant.** Don't show data for data's sake. If it doesn't change a decision, omit it.
+7. **Prefer simplification over sophistication.** A clear recommendation beats a comprehensive dashboard.
+8. **Prefer contribution guidance over forced selling.** When portfolio issues can be fixed by directing new money, prefer that over triggering taxable sales.
+9. **Prefer "no action needed" over forced recommendations.** Most days, the right answer is "everything is fine." Say so.
+10. **Show tradeoffs, not certainty theater.** Every action has a cost. Show it.
+
+## Trust Requirements
+
+**Must include**: transparent calculations, visible portfolio context, recommendation reasoning, acknowledgment of uncertainty, clear distinction between insight and advice, clear rationale for action vs non-action.
+
+**Must avoid**: generic recommendations, unsupported claims, hallucinated numbers, overconfident language, opaque scoring, unnecessary complexity, constant noisy alerts.
+
+## Competitive Position
+
+**We are not building**: another broker dashboard, another overlap checker, another generic AI wrapper, a robo-advisor.
+
+**We are building**: a decision layer for self-directed investors — portfolio intelligence plus new-money allocation. A product that helps users know what matters and what to do next.
 
 ## What's Built
 
-### Backend (62+ engines, 612+ tests)
-- **7-phase research pipeline**: SEC XBRL filings + market data → screener (2,000+ stocks) → analyst (15 signals + LLM synthesis + debate agent) → user-scoped recommendations
-- **Phase 1 — Data Foundation**: Consensus estimates (Finnhub), forensic signals (Beneish M-score, Piotroski F-score), insider activity (SEC Form 4)
-- **Phase 2 — Coverage + Comps**: 3-tier coverage universe (active_coverage / watching / discovery), peer comps with regression fair value
-- **Phase 3 — Forward Model + Thesis**: 3-scenario DCF (bull/base/bear), living thesis with conviction tracking and versioning
-- **Phase 4 — Earnings Engine**: Pre-earnings preview, post-earnings review, thesis update triggers
-- **Phase 5 — Catalysts + Events**: SEC filing catalyst extraction, EDGAR event monitor (15-min poll)
-- **Phase 6 — Portfolio Intelligence**: Factor exposure (beta, size, value, momentum, quality), risk budget (conviction-weighted sizing), Brinson attribution
-- **Phase 7 — Agent Evolution**: Structured debate agent (bull/bear/adjudicator), knowledge base (per-company memory), short book (forensic-driven short candidates)
-- **User-scoped engines**: Screener rankings per user methodology, investment goals, action queue, portfolio X-ray (sector/geography/theme), new-money allocator
-- **Advisor**: Streaming chat (SSE) with Alex persona, portfolio context injection, keyword → artifact detection
+### Portfolio Intelligence (the core product)
+- **Portfolio Look-Through**: ETF/fund decomposition, true exposure by company/sector/geography/theme, overlap detection, false diversification flagging, HHI concentration scoring
+- **Risk & Concentration Detection**: Hidden concentration (e.g., AAPL at 6% direct + 3% via VTI), sector overexposure, drift from target allocation, forensic quality flags (Beneish M-score, Piotroski F-score)
+- **New-Money Allocator**: Contribution-first recommendations by asset class/sector (not stock picks). Goal-aware bond carve-out. Impact-weighted allocation with rationale, tradeoffs, and assumptions per suggestion
+- **Action Engine**: Priority-ranked actions (max 5), contribution-first before sell-based. Includes "no action needed" / "leave as is" states. Broker sync auto-detects executed trades
+- **Daily Pulse**: Three layers — (1) Portfolio status: "all clear" or "X items need attention" (anxiety reducer, always present), (2) Portfolio-relevant events: earnings for held stocks, thesis changes, forensic flags, goal progress (threshold-triggered), (3) Market context that matters: sector/macro moves that intersect with user's actual exposure (filtered, not a news feed)
+- **Explanation Layer**: Every attention item includes: why flagged, why it matters, if-you-act, if-you-don't, assumptions, uncertainty level, tradeoff
 
-### Frontend (live, panels-first)
+### Research Engine (supporting layer)
+- **7-phase pipeline**: SEC XBRL filings + market data → screener (2,000+ stocks) → analyst (15 signals + LLM synthesis + debate agent) → structured research output
+- **Data Foundation**: Consensus estimates, forensic signals, insider activity (SEC Form 4)
+- **Coverage + Comps**: 3-tier coverage universe, peer comps with regression fair value
+- **Forward Model + Thesis**: 3-scenario DCF, living thesis with conviction tracking
+- **Earnings + Events**: Pre/post-earnings analysis, SEC filing catalyst extraction, EDGAR event monitor
+- **Portfolio Analytics**: Factor exposure, risk budget, Brinson attribution
+- **Debate Agent**: Structured bull/bear/adjudicator for active coverage stocks
+
+### Frontend (panels-first)
 - **Layout**: CardStage (center) + ChatDrawer (right, collapsible) + VizPanel (left nav)
-- **8 artifact cards**: Portfolio Summary, Stock Research, Daily Brief, Portfolio Review, Contribution, Goals, Action Queue, Broker Connect
+- **Core cards**: Portfolio Summary, Portfolio Review, New Money, Action Queue, Daily Pulse, Goals
+- **Supporting cards**: Stock Research, Broker Connect
 - **Mobile**: Full-width cards + bottom tab bar (Portfolio / Brief / Review / Chat)
+- **Chat**: Collapsible right drawer for follow-up questions and deeper analysis (power-user path, not primary)
 - **Auth**: Supabase, tiered plans (Starter / Investor / Fund Manager)
 
 ## Tech Stack
@@ -72,6 +106,23 @@ npm run dev
 | [OPS_GUIDE.md](OPS_GUIDE.md) | Production operations, deployment, monitoring |
 | [USER_GUIDE.md](USER_GUIDE.md) | End-user experience guide |
 
+## Non-Goals
+
+- Stock picks as the core product (research supports portfolio decisions, not standalone)
+- Buy/sell price targets as primary output
+- Broad AI advisor / open-ended chatbot as the main product
+- Full financial planning
+- Trading automation
+- Social/community features
+- Daily news / market recap product
+- Alert spam
+
+## Success Metric
+
+User says: "This helped me understand something important about my portfolio and decide what to do with my next money."
+
+**Behavioral signals**: User identifies a non-obvious portfolio insight, understands why it matters, agrees with the contribution direction, can explain back the recommended action, says the product simplified a real decision.
+
 ## Disclosures
 
-Onyx is research software. It is not a registered investment advisor and does not provide personalized financial advice. All research is for informational purposes only. Past performance does not guarantee future results.
+Onyx is portfolio analysis software. It is not a registered investment advisor and does not provide personalized financial advice. All analysis is for informational purposes only. Past performance does not guarantee future results.
