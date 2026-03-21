@@ -1633,6 +1633,22 @@ def _compute_valuation_signals(
     ev_ebitda = _safe_float(screen_row.get("ev_ebitda"))
     ps_fwd = _safe_float(screen_row.get("ps_fwd"))
 
+    # Fallback: enrich from Finnhub basic-financials when screen_row lacks forward multiples
+    if not pe_fwd or not ev_ebitda:
+        try:
+            from ..integrations import finnhub as _fh
+
+            bm = _fh.get_basic_financials(screen_row.get("symbol", ""))
+            if bm:
+                if not pe_fwd:
+                    pe_fwd = _safe_float(bm.get("forwardPE")) or _safe_float(bm.get("peNormalizedAnnual"))
+                if not ev_ebitda:
+                    ev_ebitda = _safe_float(bm.get("evEbitdaTTM"))
+                if not ps_fwd:
+                    ps_fwd = _safe_float(bm.get("psTTM"))
+        except Exception as e:
+            log.debug("basic-financials fallback failed for %s: %s", screen_row.get("symbol"), e)
+
     latest_fcf = None
     latest_profit = None
     facts_latest = (facts_out.get("facts") or {}).get("latest") if isinstance(facts_out, dict) else None
