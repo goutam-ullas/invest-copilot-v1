@@ -136,6 +136,7 @@ def _monkeypatch_engines(monkeypatch, db_engine):
     monkeypatch.setattr("app.engines.portfolio_metrics.get_engine", lambda: db_engine)
     monkeypatch.setattr("app.engines.portfolio_rebalance.get_engine", lambda: db_engine)
     monkeypatch.setattr("app.engines.user_analyst_orchestrator.get_engine", lambda: db_engine)
+    monkeypatch.setattr("app.migrations.runner.get_engine", lambda: db_engine)
 
 
 # ---------------------------------------------------------------------------
