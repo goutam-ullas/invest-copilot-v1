@@ -1515,3 +1515,14 @@ export async function skipAction(actionId: string, reason?: string) {
     { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ reason }) },
   );
 }
+
+// Filing sentiment (NLP from SEC filings)
+export async function filingSentiment(symbol: string) {
+  return fetchJson<import("./types").FilingSentimentResponse>(`/engines/filing-sentiment/${symbol}`);
+}
+
+// Portfolio risk analytics (VaR, CVaR, correlation, diversification)
+export async function portfolioRiskAnalytics(accountId?: string) {
+  const q = accountId ? `?account_id=${accountId}` : "";
+  return fetchJson<import("./types").PortfolioRiskAnalyticsResponse>(`/portfolio/risk-analytics${q}`);
+}
