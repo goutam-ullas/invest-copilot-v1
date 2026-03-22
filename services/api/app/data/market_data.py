@@ -1268,12 +1268,15 @@ def compute_price_signals(history: list[dict[str, Any]]) -> dict[str, Any]:
     if not history:
         return {"available": False}
     closes = [r.get("close") for r in history if isinstance(r, dict) and r.get("close") is not None]
+    volumes = [r.get("volume") for r in history if isinstance(r, dict) and r.get("close") is not None]
     if len(closes) < 5:
         return {"available": False}
 
     latest = closes[-1]
     one_month = closes[-21] if len(closes) >= 21 else None
     three_month = closes[-63] if len(closes) >= 63 else None
+    six_month = closes[-126] if len(closes) >= 126 else None
+    twelve_month = closes[-252] if len(closes) >= 252 else None
     high_52w = max(closes[-252:]) if len(closes) >= 252 else max(closes)
     low_52w = min(closes[-252:]) if len(closes) >= 252 else min(closes)
 
@@ -1284,9 +1287,11 @@ def compute_price_signals(history: list[dict[str, Any]]) -> dict[str, Any]:
 
     mom_1m = pct(latest, one_month)
     mom_3m = pct(latest, three_month)
+    mom_6m = pct(latest, six_month)
+    mom_12m = pct(latest, twelve_month)
     drawdown_52w = pct(latest, high_52w)
 
-    # RSI(14) — computed from the last 15+ closes
+    # RSI(14) — Wilder's smoothed RSI
     def _rsi14(c: list[float]) -> float | None:
         if len(c) < 15:
             return None
@@ -1299,6 +1304,12 @@ def compute_price_signals(history: list[dict[str, Any]]) -> dict[str, Any]:
         return round(100.0 - 100.0 / (1.0 + avg_gain / avg_loss), 1)
 
     rsi_14 = _rsi14(closes)
+    rsi_signal = "neutral"
+    if rsi_14 is not None:
+        if rsi_14 < 30:
+            rsi_signal = "oversold"
+        elif rsi_14 > 70:
+            rsi_signal = "overbought"
 
     # 50/200 day moving average crossover
     ma50 = (sum(closes[-50:]) / 50.0) if len(closes) >= 50 else None
@@ -1310,31 +1321,119 @@ def compute_price_signals(history: list[dict[str, Any]]) -> dict[str, Any]:
     else:
         ma_cross = "neutral"
 
-    # Annualised volatility-based beta proxy (vs. market assumed vol of ~16%)
-    # Uses trailing 252-day daily returns; result is approximate but directionally correct.
+    # Days since last MA cross (look back up to 120 days)
+    ma_cross_days: int | None = None
+    if len(closes) >= 200 and ma50 is not None and ma200 is not None:
+        for i in range(1, min(120, len(closes) - 200)):
+            prev_ma50 = sum(closes[-(50 + i):-(i)]) / 50.0 if len(closes) >= 50 + i else None
+            prev_ma200 = sum(closes[-(200 + i):-(i)]) / 200.0 if len(closes) >= 200 + i else None
+            if prev_ma50 is not None and prev_ma200 is not None:
+                cur_above = ma50 > ma200
+                prev_above = prev_ma50 > prev_ma200
+                if cur_above != prev_above:
+                    ma_cross_days = i
+                    break
+
+    # Mean reversion z-score: (price - SMA50) / std_20d
+    mean_reversion_z: float | None = None
+    if ma50 is not None and len(closes) >= 20:
+        recent = closes[-20:]
+        mean_r = sum(recent) / len(recent)
+        std_20d = (sum((c - mean_r) ** 2 for c in recent) / len(recent)) ** 0.5
+        if std_20d > 0:
+            mean_reversion_z = round((latest - ma50) / std_20d, 2)
+
+    # Volume analysis: current volume vs 20-day average
+    volume_ratio_20d: float | None = None
+    volume_signal = "normal"
+    valid_volumes = [v for v in volumes if v is not None and v > 0]
+    if len(valid_volumes) >= 20:
+        avg_vol_20d = sum(valid_volumes[-20:]) / 20.0
+        current_vol = valid_volumes[-1] if valid_volumes else None
+        if current_vol and avg_vol_20d > 0:
+            volume_ratio_20d = round(current_vol / avg_vol_20d, 2)
+            if volume_ratio_20d > 2.0:
+                # High volume + price up = accumulation, price down = distribution
+                if mom_1m is not None and mom_1m > 0:
+                    volume_signal = "unusual_accumulation"
+                else:
+                    volume_signal = "unusual_distribution"
+
+    # Annualised volatility + beta proxy (vs. market assumed vol of ~16%)
     beta: float | None = None
+    ann_vol: float | None = None
     if len(closes) >= 63:
         rets = [closes[i] / closes[i - 1] - 1.0 for i in range(max(1, len(closes) - 252), len(closes))]
         if len(rets) >= 20:
             mean_r = sum(rets) / len(rets)
             variance = sum((r - mean_r) ** 2 for r in rets) / len(rets)
-            ann_vol = (variance ** 0.5) * (252 ** 0.5)
-            # Approximate beta = stock_vol / market_vol; cap at 4.0 to avoid outliers
+            ann_vol = round((variance ** 0.5) * (252 ** 0.5), 4)
             market_vol = 0.16
             beta = round(min(ann_vol / market_vol, 4.0), 2) if market_vol > 0 else None
+
+    # VaR(95%) and CVaR(95%) — 1-day, historical simulation
+    var_95_1d: float | None = None
+    cvar_95_1d: float | None = None
+    if len(closes) >= 63:
+        rets = [closes[i] / closes[i - 1] - 1.0 for i in range(max(1, len(closes) - 252), len(closes))]
+        if len(rets) >= 30:
+            sorted_rets = sorted(rets)
+            idx_5pct = max(0, int(len(sorted_rets) * 0.05) - 1)
+            var_95_1d = round(-sorted_rets[idx_5pct], 4)
+            tail = sorted_rets[:idx_5pct + 1]
+            cvar_95_1d = round(-sum(tail) / len(tail), 4) if tail else var_95_1d
+
+    # Downside/upside capture ratio (approximate: fraction of down/up days)
+    downside_capture: float | None = None
+    upside_capture: float | None = None
+    if len(closes) >= 126:
+        rets = [closes[i] / closes[i - 1] - 1.0 for i in range(max(1, len(closes) - 252), len(closes))]
+        if len(rets) >= 60:
+            up_rets = [r for r in rets if r > 0]
+            down_rets = [r for r in rets if r < 0]
+            # Compare avg magnitude of stock's up/down moves to market assumption (~0.6% daily)
+            mkt_avg_daily = 0.006
+            if up_rets:
+                upside_capture = round((sum(up_rets) / len(up_rets)) / mkt_avg_daily, 2)
+            if down_rets:
+                downside_capture = round((sum(down_rets) / len(down_rets)) / (-mkt_avg_daily), 2)
+
+    # Tail risk: % of days with moves > 2 standard deviations
+    tail_risk_pct: float | None = None
+    if len(closes) >= 63:
+        rets = [closes[i] / closes[i - 1] - 1.0 for i in range(max(1, len(closes) - 252), len(closes))]
+        if len(rets) >= 30:
+            mean_r = sum(rets) / len(rets)
+            std_r = (sum((r - mean_r) ** 2 for r in rets) / len(rets)) ** 0.5
+            if std_r > 0:
+                tail_days = sum(1 for r in rets if abs(r - mean_r) > 2 * std_r)
+                tail_risk_pct = round(tail_days / len(rets), 4)
 
     return {
         "available": True,
         "price_momentum_1m": mom_1m,
         "price_momentum_3m": mom_3m,
+        "price_momentum_6m": mom_6m,
+        "price_momentum_12m": mom_12m,
         "drawdown_from_52w_high": drawdown_52w,
         "high_52w": high_52w,
         "low_52w": low_52w,
         "beta": beta,
+        "ann_vol": ann_vol,
         "rsi_14": rsi_14,
+        "rsi_signal": rsi_signal,
         "ma50": ma50,
         "ma200": ma200,
         "ma_cross": ma_cross,
+        "ma_cross_days": ma_cross_days,
+        "mean_reversion_z": mean_reversion_z,
+        "volume_ratio_20d": volume_ratio_20d,
+        "volume_signal": volume_signal,
+        "var_95_1d": var_95_1d,
+        "cvar_95_1d": cvar_95_1d,
+        "downside_capture": downside_capture,
+        "upside_capture": upside_capture,
+        "tail_risk_pct": tail_risk_pct,
     }
 
 
