@@ -23,7 +23,7 @@ log = logging.getLogger(__name__)
 
 router = APIRouter(tags=["billing"])
 
-_VALID_TIERS = {"investor"}  # Pro is contact-us only, no self-serve
+_VALID_TIERS = {"investor", "pro"}  # "pro" is the canonical name; "investor" is legacy alias
 
 
 # ---------------------------------------------------------------------------
