@@ -174,16 +174,17 @@ def get_advisor_insights(user_id: str = Depends(get_authenticated_user_id)):
     from ..engines.advisor_insights import fetch_todays_insights
     insights = fetch_todays_insights(user_id)
 
-    # Starter users get count-only teaser
+    # Starter users get limited preview (STARTER_INSIGHTS_VISIBLE), rest gated
     if settings.PLAN_GATING_ENABLED:
         try:
             from ..engines.billing import is_plan_at_least
             if not is_plan_at_least(user_id, "pro"):
+                visible = settings.STARTER_INSIGHTS_VISIBLE
                 return {
                     "ok": True,
-                    "insights": [],
+                    "insights": insights[:visible],
                     "count": len(insights),
-                    "gated": True,
+                    "gated": len(insights) > visible,
                     "upgrade_feature": "daily_insights",
                 }
         except Exception:

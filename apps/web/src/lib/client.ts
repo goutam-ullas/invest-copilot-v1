@@ -1409,6 +1409,15 @@ export function streamAdvisorMessage(
         signal: controller.signal,
       });
       if (!res.ok || !res.body) {
+        if (res.status === 429) {
+          try {
+            const detail = await res.json();
+            if (detail?.detail?.detail === "upgrade_required") {
+              onError("__UPGRADE_REQUIRED__:" + JSON.stringify(detail.detail));
+              return;
+            }
+          } catch { /* fall through */ }
+        }
         onError(`Advisor stream error ${res.status}`);
         return;
       }
