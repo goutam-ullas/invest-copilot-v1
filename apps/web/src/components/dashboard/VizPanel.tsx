@@ -220,7 +220,7 @@ export function VizPanel({ onClose }: VizPanelProps) {
               </div>
             </div>
           ) : insights.length === 0 ? (
-            <div className="vizEmpty">No alerts today</div>
+            <div className="vizEmpty">All clear — nothing needs attention today</div>
           ) : (
             insights.map((ins) => (
               <div key={ins.id} className="vizRow">

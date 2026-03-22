@@ -68,7 +68,7 @@ const FAQS = [
   },
   {
     q: "What can I do on the free plan?",
-    a: "Upload your portfolio and see what you own — holdings, sectors, concentration flags. You'll see if anything needs attention, but the full review, new-money allocator, and action recommendations require Pro.",
+    a: "Everything you need to get started: upload your portfolio, see your holdings with sector breakdown and risk flags, get basic research on 5 stocks a day, see 3 daily stock ideas, and chat with Alex 10 times a day. When you want the full picture — deep research, portfolio review, new-money allocation, and unlimited access — that's Pro.",
   },
   {
     q: "Can I import my existing portfolio?",
@@ -84,7 +84,7 @@ const FAQS = [
   },
   {
     q: "What makes this different from my broker's dashboard?",
-    a: "Your broker shows you what you hold. Onyx shows you what your portfolio actually looks like — hidden concentration, overlapping ETFs, false diversification — and tells you what to do about it with clear tradeoffs.",
+    a: "Your broker shows you positions and P&L. Onyx runs deep research on every holding — forensic quality checks, valuation models, insider activity — then tells you what needs attention and what to do about it. It's the difference between a spreadsheet and an analyst.",
   },
 ];
 
@@ -141,14 +141,14 @@ export function LandingPage() {
       {/* ── Hero ────────────────────────────────────────────────── */}
       <section id="hero" className="landingSection landingHero">
         <h1 className="landingH1">
-          Upload your portfolio.<br />
-          <span style={{ color: "var(--accent)" }}>See what needs attention.</span>
+          Your portfolio, fully understood.<br />
+          <span style={{ color: "var(--accent)" }}>Alex finds what needs attention — and what to do about it.</span>
         </h1>
         <p className="landingSub">
-          Onyx analyzes your holdings, shows you what needs attention, and tells you what to do about it — with clear tradeoffs, not black-box advice.
+          Connect your brokerage. Get deep research on every holding, concentration alerts, and clear next steps — from an AI analyst that knows your actual portfolio.
         </p>
         <div className="landingCtas">
-          <a href="/login" className="landingCtaPrimary">Upload portfolio</a>
+          <a href="/login" className="landingCtaPrimary">Get started — it's free</a>
           <a href="/login" className="landingCtaSecondary">Sign in</a>
         </div>
       </section>
@@ -160,18 +160,18 @@ export function LandingPage() {
           {[
             {
               icon: "1",
-              title: "Upload your portfolio",
-              desc: "Connect via Plaid (10,000+ brokers), Schwab OAuth, or upload a CSV. Takes 30 seconds.",
+              title: "Connect your portfolio",
+              desc: "Plaid, Schwab, or CSV. Your holdings sync in 30 seconds — Onyx sees exactly what you own.",
             },
             {
               icon: "2",
-              title: "AI analyses everything",
-              desc: "Deep research on every holding — thesis, scenarios, forensic checks, concentration flags, and overlap detection.",
+              title: "Alex researches every holding",
+              desc: "15 quantitative signals per stock. Forensic quality checks, valuation models, and sector-relative positioning — across your entire portfolio.",
             },
             {
               icon: "3",
-              title: "See what needs attention",
-              desc: "Prioritized actions with clear tradeoffs. What to do, what to monitor, and what to leave alone — with explanations.",
+              title: "Get a clear action plan",
+              desc: "What to trim, what to hold, where new money should go. Every recommendation comes with tradeoffs, not just a verdict.",
             },
           ].map((step) => (
             <div key={step.icon} className="landingStep">
@@ -185,9 +185,9 @@ export function LandingPage() {
 
       {/* ── Sample report ───────────────────────────────────────── */}
       <section id="sample" className="landingSection">
-        <h2 className="landingSectionTitle">Sample research report</h2>
+        <h2 className="landingSectionTitle">What Alex finds on every stock you own</h2>
         <p className="landingSectionSub">
-          This is what Onyx produces for every holding in your portfolio. Here&apos;s a condensed view for Apple.
+          Deep research, conviction scoring, and price scenarios — generated for each of your holdings automatically.
         </p>
 
         <div className="landingSampleWrap">
@@ -285,8 +285,8 @@ export function LandingPage() {
 
       {/* ── Pricing ─────────────────────────────────────────────── */}
       <section id="pricing" className="landingSection">
-        <h2 className="landingSectionTitle">Simple pricing</h2>
-        <p className="landingSectionSub">Start free. Upgrade when you want the full picture — reviews, actions, and new-money guidance.</p>
+        <h2 className="landingSectionTitle">Simple, transparent pricing</h2>
+        <p className="landingSectionSub">Start free. Upgrade when you want full portfolio intelligence — reviews, actions, and deep research on every holding.</p>
 
         {/* Billing toggle */}
         <div className="landingToggleRow">
@@ -390,10 +390,10 @@ export function LandingPage() {
       {/* ── Final CTA ───────────────────────────────────────────── */}
       <section className="landingSection landingFinalCta">
         <h2 style={{ fontSize: "clamp(1.3rem, 3vw, 1.8rem)", fontWeight: 700, letterSpacing: "-0.02em", marginBottom: 10 }}>
-          Ready to see what your portfolio really looks like?
+          Your portfolio deserves better than a spreadsheet.
         </h2>
         <p style={{ fontSize: "0.95rem", color: "var(--muted)", marginBottom: 28, lineHeight: 1.6 }}>
-          Start free. No credit card required.
+          Get deep research on every holding. Free to start, no credit card.
         </p>
         <div className="landingCtas">
           <a href="/login?plan=pro" className="landingCtaPrimary">Start 14-day free trial</a>
