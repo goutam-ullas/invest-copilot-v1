@@ -128,10 +128,8 @@ export function LandingPage() {
       {/* ── Nav ─────────────────────────────────────────────────── */}
       <nav className="landingNav">
         <a href="/" className="landingBrand">
-          <svg className="brandMark" viewBox="0 0 52 44" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <path d="M7 30 A20 20 0 1 1 45 30" stroke="currentColor" strokeWidth="7" strokeLinecap="round"/>
-            <line x1="16" y1="39" x2="36" y2="39" stroke="currentColor" strokeWidth="7" strokeLinecap="round"/>
-          </svg>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/dawo-mark.png" alt="" className="brandMark" />
           Dawo
         </a>
         <div className="landingNavLinks">
