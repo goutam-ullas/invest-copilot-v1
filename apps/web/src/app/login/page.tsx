@@ -167,7 +167,13 @@ export default function LoginPage() {
       <div className="authFormPanel">
         <div className="authFormInner">
           <a href="/" className="authBackHome">← Back to home</a>
-          <div className="authLogo" style={{ textAlign: "center", marginBottom: 24 }}>Dawo</div>
+          <div className="authLogo" style={{ textAlign: "center", marginBottom: 24, display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}>
+            <svg viewBox="28 33 64 40" fill="none" xmlns="http://www.w3.org/2000/svg" style={{ height: 28, width: "auto" }}>
+              <line x1="30" y1="70" x2="90" y2="70" stroke="currentColor" strokeWidth="4" strokeLinecap="round"/>
+              <path d="M40 55 Q60 35 80 55" stroke="currentColor" strokeWidth="4" strokeLinecap="round"/>
+            </svg>
+            Dawo
+          </div>
           <h2 className="authFormTitle">{title}</h2>
 
           {mode !== "reset" && (
