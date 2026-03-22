@@ -1,8 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { analystResearch, stockForensic, stockCatalysts, stockComps, stockInsider, stockForwardModel, stockThesisHistory, fetchEtfReference } from "@/lib/client";
-import type { ForensicSignalsResponse, CatalystItem } from "@/lib/types";
+import { analystResearch, stockForensic, stockCatalysts, stockComps, stockInsider, stockForwardModel, stockThesisHistory, fetchEtfReference, filingSentiment } from "@/lib/client";
+import type { ForensicSignalsResponse, CatalystItem, FilingSentimentResponse } from "@/lib/types";
 import type { EtfReference } from "@/lib/client";
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
@@ -149,6 +149,7 @@ export function StockResearchCard({ symbol }: { symbol: string }) {
   const [forensic, setForensic] = useState<ForensicSignalsResponse | null>(null);
   const [catalysts, setCatalysts] = useState<CatalystItem[]>([]);
   const [etfRef, setEtfRef] = useState<EtfReference | null>(null);
+  const [sentiment, setSentiment] = useState<FilingSentimentResponse | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -158,11 +159,13 @@ export function StockResearchCard({ symbol }: { symbol: string }) {
       stockForensic(symbol),
       stockCatalysts(symbol),
       fetchEtfReference(symbol),
-    ]).then(([r, f, c, e]) => {
+      filingSentiment(symbol),
+    ]).then(([r, f, c, e, s]) => {
       setData(r.status === "fulfilled" ? r.value as any : null);
       setForensic(f.status === "fulfilled" ? f.value : null);
       setCatalysts(c.status === "fulfilled" ? (Array.isArray(c.value) ? c.value : []) : []);
       setEtfRef(e.status === "fulfilled" ? e.value : null);
+      setSentiment(s.status === "fulfilled" ? s.value : null);
       setLoading(false);
     });
   }, [symbol]);
@@ -549,6 +552,97 @@ export function StockResearchCard({ symbol }: { symbol: string }) {
                   {(forensicData.piotroski_f ?? 0) >= 7 ? "Strong" : (forensicData.piotroski_f ?? 0) >= 4 ? "Moderate" : "Weak"}
                 </div>
               </div>
+            </div>
+          </div>
+        </Section>
+      )}
+
+      {/* Management Sentiment */}
+      {sentiment && sentiment.management_tone && (
+        <Section title="Management sentiment">
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
+            <div style={{ padding: "14px 16px", background: "rgba(255,255,255,0.03)", border: "1px solid var(--border)", borderRadius: 10 }}>
+              <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginBottom: 6 }}>Tone</div>
+              <div style={{ fontSize: "1.1rem", fontWeight: 700, color: sentiment.management_tone === "confident" ? "var(--tone-good)" : sentiment.management_tone === "defensive" ? "var(--tone-bad)" : "var(--text)", textTransform: "capitalize" }}>
+                {sentiment.management_tone}
+              </div>
+            </div>
+            <div style={{ padding: "14px 16px", background: "rgba(255,255,255,0.03)", border: "1px solid var(--border)", borderRadius: 10 }}>
+              <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginBottom: 6 }}>Guidance</div>
+              <div style={{ fontSize: "1.1rem", fontWeight: 700, color: sentiment.guidance_direction === "raised" ? "var(--tone-good)" : sentiment.guidance_direction === "lowered" ? "var(--tone-bad)" : "var(--text)", textTransform: "capitalize" }}>
+                {sentiment.guidance_direction === "raised" ? "Raised \u2191" : sentiment.guidance_direction === "lowered" ? "Lowered \u2193" : sentiment.guidance_direction === "maintained" ? "Maintained \u2192" : "Not given"}
+              </div>
+            </div>
+          </div>
+          {sentiment.key_themes && sentiment.key_themes.length > 0 && (
+            <div style={{ marginTop: 12, display: "flex", gap: 8, flexWrap: "wrap" }}>
+              {sentiment.key_themes.map((t, i) => (
+                <span key={i} style={{ padding: "4px 12px", borderRadius: 16, background: "rgba(51,136,204,0.1)", border: "1px solid rgba(51,136,204,0.2)", color: "var(--accent)", fontSize: "0.78rem", fontWeight: 500 }}>
+                  {t}
+                </span>
+              ))}
+            </div>
+          )}
+          {sentiment.sentiment_score != null && (
+            <div style={{ marginTop: 12, display: "flex", alignItems: "center", gap: 12 }}>
+              <div style={{ flex: 1, background: "rgba(255,255,255,0.06)", borderRadius: 6, height: 6, overflow: "hidden", position: "relative" }}>
+                <div style={{ position: "absolute", left: `${((sentiment.sentiment_score + 1) / 2) * 100}%`, top: -2, width: 10, height: 10, borderRadius: "50%", background: sentiment.sentiment_score > 0.2 ? "var(--tone-good)" : sentiment.sentiment_score < -0.2 ? "var(--tone-bad)" : "var(--accent)", transform: "translateX(-50%)" }} />
+              </div>
+              <span style={{ fontSize: "0.82rem", fontWeight: 600, color: sentiment.sentiment_score > 0.2 ? "var(--tone-good)" : sentiment.sentiment_score < -0.2 ? "var(--tone-bad)" : "var(--text)" }}>
+                {sentiment.sentiment_score > 0 ? "+" : ""}{sentiment.sentiment_score.toFixed(2)}
+              </span>
+            </div>
+          )}
+        </Section>
+      )}
+
+      {/* Sell-Side Consensus */}
+      {ck?.sell_side_pt != null && (
+        <Section title="Sell-side consensus">
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 14 }}>
+            {[
+              { label: "Low", v: ck.sell_side_pt_low, color: "var(--tone-bad)" },
+              { label: "Consensus", v: ck.sell_side_pt, color: "var(--accent)" },
+              { label: "High", v: ck.sell_side_pt_high, color: "var(--tone-good)" },
+            ].map((t) => (
+              <div key={t.label} style={{ textAlign: "center", padding: "10px 0" }}>
+                <div style={{ fontSize: "0.68rem", color: "var(--muted)", marginBottom: 4 }}>{t.label}</div>
+                <div style={{ fontSize: "1.2rem", fontWeight: 700, color: t.color }}>
+                  {t.v != null ? `$${Number(t.v).toFixed(0)}` : "\u2014"}
+                </div>
+              </div>
+            ))}
+          </div>
+          <div style={{ display: "flex", gap: 16, marginTop: 10, justifyContent: "center" }}>
+            {ck.num_analysts != null && (
+              <span style={{ fontSize: "0.78rem", color: "var(--muted)" }}>{ck.num_analysts} analysts</span>
+            )}
+            {ck.analyst_buy_pct != null && (
+              <span style={{ fontSize: "0.78rem", color: "var(--muted)" }}>{Math.round(ck.analyst_buy_pct * 100)}% Buy</span>
+            )}
+            {ck.sell_side_dispersion != null && (
+              <span style={{ fontSize: "0.78rem", color: ck.sell_side_dispersion > 0.5 ? "var(--tone-warn)" : "var(--muted)" }}>
+                Dispersion: {ck.sell_side_dispersion > 0.5 ? "High" : ck.sell_side_dispersion > 0.25 ? "Moderate" : "Low"}
+              </span>
+            )}
+          </div>
+        </Section>
+      )}
+
+      {/* Implied Growth (Reverse DCF) */}
+      {val?.reverse_dcf_implied_growth != null && (
+        <Section title="What the market expects">
+          <div style={{ padding: "14px 16px", background: "rgba(255,255,255,0.03)", border: "1px solid var(--border)", borderRadius: 10, display: "flex", alignItems: "center", gap: 16 }}>
+            <div>
+              <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginBottom: 4 }}>Implied annual growth</div>
+              <div style={{ fontSize: "1.8rem", fontWeight: 700, color: val.reverse_dcf_implied_growth > 0.15 ? "var(--tone-warn)" : "var(--accent)" }}>
+                {(val.reverse_dcf_implied_growth * 100).toFixed(1)}%
+              </div>
+            </div>
+            <div style={{ fontSize: "0.8rem", color: "var(--muted)", lineHeight: 1.5, flex: 1 }}>
+              Based on current price and free cash flow, the market is pricing in {(val.reverse_dcf_implied_growth * 100).toFixed(1)}% annual growth for the next 5 years.
+              {val.reverse_dcf_implied_growth > 0.20 && " This is aggressive — any growth slowdown could pressure the stock."}
+              {val.reverse_dcf_implied_growth < 0.05 && " This is conservative — upside if growth exceeds expectations."}
             </div>
           </div>
         </Section>

@@ -52,9 +52,9 @@ const PLANS = [
       { text: "Action queue with broker sync tracking", included: true },
       { text: "All daily insights + market context", included: true },
       { text: "All stock ideas with conviction + rationale", included: true },
-      { text: "Deep research: 15 signals, forensics, DCF, debate", included: true },
+      { text: "Deep research: forensics, valuation, sell-side consensus, management sentiment", included: true },
       { text: "Active coverage (75 stocks, living thesis)", included: true },
-      { text: "Factor exposure + performance attribution", included: true },
+      { text: "Risk analytics (VaR, correlation, diversification) + factor exposure", included: true },
       { text: "Unlimited AI chat — deep portfolio-aware", included: true },
       { text: "CSV export + 3 broker connections", included: true },
     ],
@@ -84,7 +84,7 @@ const FAQS = [
   },
   {
     q: "What makes this different from my broker's dashboard?",
-    a: "Your broker shows you positions and P&L. Dawo runs deep research on every holding — forensic quality checks, valuation models, insider activity — then tells you what needs attention and what to do about it. It's the difference between a spreadsheet and an analyst.",
+    a: "Your broker shows positions and P&L. Dawo runs institutional-grade research on every holding — forensic quality checks, valuation models, sell-side consensus, management sentiment from SEC filings, portfolio-level risk analytics — then tells you what needs attention and what to do about it.",
   },
 ];
 
@@ -158,6 +158,8 @@ export function LandingPage() {
           <div className="landingStat"><span className="landingStatNum">60+</span> research engines</div>
           <div className="landingStatDot" />
           <div className="landingStat"><span className="landingStatNum">2,500+</span> stocks scored daily</div>
+          <div className="landingStatDot" />
+          <div className="landingStat"><span className="landingStatNum">95%</span> institutional signal coverage</div>
         </div>
       </section>
 
@@ -174,7 +176,7 @@ export function LandingPage() {
             {
               icon: "2",
               title: "Dawo researches every holding",
-              desc: "15 quantitative signals per stock. Forensic quality checks, valuation models, and sector-relative positioning — across your entire portfolio.",
+              desc: "Forensic quality checks, valuation models, sell-side consensus, management sentiment, and scenario analysis — the same signals institutional analysts use.",
             },
             {
               icon: "3",
@@ -280,6 +282,48 @@ export function LandingPage() {
                   <span style={{ fontSize: "0.85rem", fontWeight: 600, color: "var(--tone-good)" }}>{DEMO.forensic.piotroskiLabel}</span>
                 </div>
               </div>
+            </div>
+          </div>
+
+          {/* Management Sentiment */}
+          <div className="landingSampleCard">
+            <div className="landingSampleLabel">Management sentiment</div>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+              <div style={{ padding: "12px 14px", background: "rgba(74,222,128,0.06)", border: "1px solid rgba(74,222,128,0.2)", borderRadius: 8 }}>
+                <div style={{ fontSize: "0.7rem", color: "var(--muted)", marginBottom: 6 }}>Tone</div>
+                <div style={{ fontSize: "1.1rem", fontWeight: 700, color: "var(--tone-good)" }}>Confident</div>
+              </div>
+              <div style={{ padding: "12px 14px", background: "rgba(74,222,128,0.06)", border: "1px solid rgba(74,222,128,0.2)", borderRadius: 8 }}>
+                <div style={{ fontSize: "0.7rem", color: "var(--muted)", marginBottom: 6 }}>Guidance</div>
+                <div style={{ fontSize: "1.1rem", fontWeight: 700, color: "var(--tone-good)" }}>Raised ↑</div>
+              </div>
+            </div>
+            <div style={{ marginTop: 10, display: "flex", gap: 8, flexWrap: "wrap" }}>
+              {["AI investment", "Services growth", "Margin expansion"].map((t) => (
+                <span key={t} style={{ padding: "4px 12px", borderRadius: 16, background: "rgba(51,136,204,0.1)", border: "1px solid rgba(51,136,204,0.2)", color: "var(--accent)", fontSize: "0.78rem", fontWeight: 500 }}>{t}</span>
+              ))}
+            </div>
+          </div>
+
+          {/* Sell-Side Consensus */}
+          <div className="landingSampleCard">
+            <div className="landingSampleLabel">Sell-side consensus</div>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 12 }}>
+              {[
+                { label: "Low", val: "$185", color: "var(--tone-bad)" },
+                { label: "Consensus", val: "$265", color: "var(--accent)" },
+                { label: "High", val: "$320", color: "var(--tone-good)" },
+              ].map((t) => (
+                <div key={t.label} style={{ textAlign: "center" }}>
+                  <div style={{ fontSize: "0.68rem", color: "var(--muted)", marginBottom: 2 }}>{t.label}</div>
+                  <div style={{ fontSize: "1.1rem", fontWeight: 700, color: t.color }}>{t.val}</div>
+                </div>
+              ))}
+            </div>
+            <div style={{ display: "flex", gap: 16, marginTop: 10, justifyContent: "center", fontSize: "0.78rem", color: "var(--muted)" }}>
+              <span>32 analysts</span>
+              <span>78% Buy</span>
+              <span>Dispersion: Low</span>
             </div>
           </div>
 
@@ -401,7 +445,7 @@ export function LandingPage() {
           Your portfolio deserves better than a spreadsheet.
         </h2>
         <p style={{ fontSize: "0.95rem", color: "var(--muted)", marginBottom: 28, lineHeight: 1.6 }}>
-          Get deep research on every holding. Free to start, no credit card.
+          Institutional-grade research on every holding. Free to start, no credit card.
         </p>
         <div className="landingCtas">
           <a href="/login?plan=pro" className="landingCtaPrimary">Start 14-day free trial</a>
