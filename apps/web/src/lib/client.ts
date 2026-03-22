@@ -234,6 +234,10 @@ async function fetchJson<T>(
     ...normalizeHeaders(init?.headers),
     ...auth,
   };
+  // Auto-set Content-Type for JSON string bodies
+  if (init?.body && typeof init.body === "string" && !mergedHeaders["content-type"] && !mergedHeaders["Content-Type"]) {
+    mergedHeaders["Content-Type"] = "application/json";
+  }
   let res = await fetchWithTimeout(`${API_BASE}${path}`, {
     ...init,
     headers: mergedHeaders,
