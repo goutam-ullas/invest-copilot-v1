@@ -81,14 +81,15 @@ export function VizPanel({ onClose }: VizPanelProps) {
           .slice(0, 4);
         setTrades(sorted);
       }
-      // Ideas
+      // Ideas — Starter users get first 3 with gated=true and total count
       if (results[3].status === "fulfilled") {
         const ideasRes = results[3].value as any;
+        if (ideasRes?.ideas) {
+          setIdeas(ideasRes.ideas.slice(0, 4));
+        }
         if (ideasRes?.gated) {
           setIdeasGated({ gated: true, count: ideasRes.count ?? 0 });
-          setIdeas([]);
-        } else if (ideasRes?.ideas) {
-          setIdeas(ideasRes.ideas.slice(0, 4));
+        } else {
           setIdeasGated({ gated: false, count: 0 });
         }
       }
@@ -386,54 +387,58 @@ export function VizPanel({ onClose }: VizPanelProps) {
       {!loading && (
         <div className="vizSection">
           <div className="vizSectionTitle">Top Ideas</div>
-          {ideasGated.gated ? (
-            <div style={{ position: "relative" }}>
-              <div style={{ filter: "blur(4px)", pointerEvents: "none", userSelect: "none" }}>
-                {[1,2,3,4].map(i => (
-                  <div key={i} className="vizRow">
-                    <span className="vizRowSymbol">XXXX</span>
-                    <span className="vizRowText">Conv ?/5</span>
-                    <span className="vizBadge" style={{ background: "rgba(255,255,255,0.1)", color: "var(--muted)" }}>—</span>
-                  </div>
-                ))}
-              </div>
-              <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(10,14,24,0.5)", borderRadius: 6 }}>
-                <span style={{ fontSize: "0.82rem", fontWeight: 600, color: "rgba(255,255,255,0.9)" }}>
-                  {ideasGated.count} idea{ideasGated.count !== 1 ? "s" : ""} today
-                </span>
-              </div>
-            </div>
-          ) : ideas.length === 0 ? (
+          {ideas.length === 0 && !ideasGated.gated ? (
             <div className="vizEmpty">No ideas yet</div>
           ) : (
-            ideas.map((idea) => {
-              const vc = viewColor(idea.view);
-              return (
-                <div
-                  key={idea.symbol}
-                  className="vizRow"
-                  onClick={() =>
-                    setArtifact({
-                      type: "stock_research",
-                      symbol: idea.symbol,
-                    })
-                  }
-                >
-                  <span className="vizRowSymbol">{idea.symbol}</span>
-                  <span className="vizRowText">
-                    {idea.conviction != null
-                      ? `Conv ${Math.round(idea.conviction / 20)}/5`
-                      : ""}
-                  </span>
-                  <span
-                    className="vizBadge"
-                    style={{ background: vc.bg, color: vc.color }}
+            <>
+              {ideas.map((idea) => {
+                const vc = viewColor(idea.view);
+                return (
+                  <div
+                    key={idea.symbol}
+                    className="vizRow"
+                    onClick={() =>
+                      setArtifact({
+                        type: "stock_research",
+                        symbol: idea.symbol,
+                      })
+                    }
                   >
-                    {idea.view ?? "—"}
+                    <span className="vizRowSymbol">{idea.symbol}</span>
+                    <span className="vizRowText">
+                      {idea.conviction != null
+                        ? `Conv ${Math.round(idea.conviction / 20)}/5`
+                        : ""}
+                    </span>
+                    <span
+                      className="vizBadge"
+                      style={{ background: vc.bg, color: vc.color }}
+                    >
+                      {idea.view ?? "—"}
+                    </span>
+                  </div>
+                );
+              })}
+              {ideasGated.gated && ideasGated.count > ideas.length && (
+                <div
+                  className="vizRow"
+                  style={{
+                    justifyContent: "center",
+                    cursor: "pointer",
+                    padding: "6px 8px",
+                    borderRadius: 6,
+                    background: "rgba(106,198,142,0.08)",
+                    border: "1px dashed rgba(106,198,142,0.3)",
+                    marginTop: 4,
+                  }}
+                  onClick={() => window.location.href = "/pricing"}
+                >
+                  <span style={{ fontSize: "0.8rem", fontWeight: 600, color: "#6ac68e" }}>
+                    +{ideasGated.count - ideas.length} more idea{ideasGated.count - ideas.length !== 1 ? "s" : ""} — upgrade to Pro
                   </span>
                 </div>
-              );
-            })
+              )}
+            </>
           )}
         </div>
       )}

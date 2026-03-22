@@ -1,16 +1,16 @@
 # Product Tiers — Definitive Feature Map
-_Owned by: Business (Role 05). Last updated: 2026-03-21._
+_Owned by: Business (Role 05). Last updated: 2026-03-22._
 _Read by: UX (to build upgrade gates), Backend (to enforce limits), Strategy (to review)._
 
 ---
 
-## Tier Philosophy
+## Tier Philosophy (2-Tier: Starter + Pro)
 
-The free tier answers **"What do I own?"** well enough to hook users. The upgrade moment is when users see concentration, overlap, or risk — and want to know **"What should I do about it?"** and **"Where should new money go?"**
+The free tier delivers **real daily value** — portfolio awareness, basic research, a few daily stock ideas, and AI chat with Alex. Users build a habit. The upgrade moment is when they want **depth and action**: full research signals, portfolio review with recommendations, new-money allocation, and unlimited access.
 
-The upgrade wall sits between awareness and action:
-- **Starter** = see the problem (portfolio look-through, basic flags)
-- **Investor** = get the solution (full review, new-money allocator, action queue, daily pulse)
+The upgrade wall sits between **awareness and action**:
+- **Starter** = see what you own + basic research + limited ideas (genuinely useful)
+- **Pro** = full intelligence suite: what to do, where to invest, deep research on every stock
 
 ---
 
@@ -26,11 +26,10 @@ The upgrade wall sits between awareness and action:
 
 ## Summary
 
-| Plan | Price | Annual | Target user | Layer |
-|---|---|---|---|---|
-| **Starter** | Free | Free | DIY investor exploring what they actually own | 1 |
-| **Investor** | $19/mo | $15/mo (~20% off) | Active self-directed investor who wants portfolio guidance | 1 |
-| **Pro** | Contact us | — | Teams, RIAs, power users needing API + unlimited coverage | 1/2 |
+| Plan | Price | Annual | Target user |
+|---|---|---|---|
+| **Starter** | Free | Free | DIY investor who wants to understand what they own + basic research |
+| **Pro** | $19/mo | $15/mo ($180/yr) | Self-directed investor who wants full portfolio intelligence + deep research |
 
 ---
 
@@ -146,17 +145,22 @@ Everything in Fund Manager, plus:
 
 ## Hard Limits by Tier
 
-| Limit | Starter | Investor | Pro | Fund Mgr | Fund Mgr Scale |
-|---|---|---|---|---|---|
-| Chat messages / day | 5 | Unlimited | Unlimited | Unlimited | Unlimited |
-| Active coverage stocks | 0 | 5 | Unlimited | Unlimited | Unlimited |
-| Watching tier stocks | 0 | 20 | Unlimited | Unlimited | Unlimited |
-| Broker account connections | 1 | 3 | Unlimited | Unlimited | Unlimited |
-| Screener results visible | Top 20 | Full | Full | Full | Full |
-| Daily Pulse layers | 1 only | All 3 | All 3 | All 3 | All 3 |
-| API calls / day | 0 | 0 | 1,000 | 5,000 | 20,000 |
-| Analyst seats | 1 | 1 | 1 | 5 | 20 |
-| Client portfolios | 0 | 0 | 0 | 50 | 200 |
+| Limit | Starter | Pro |
+|---|---|---|
+| Chat messages / day | 10 | Unlimited |
+| Stock research lookups / day | 5 (basic: verdict + 3 signals) | Unlimited (full 15-signal depth) |
+| Top ideas visible | 3 of N | All |
+| Daily insights | 1 preview + count | All |
+| Active coverage stocks | 0 | 75 |
+| Broker account connections | 1 | 3 |
+| Screener results visible | Top 25 | Full 2,500+ |
+| Investment goals | 2 | Unlimited |
+| Portfolio review | Count + blurred | Full detail + actions |
+| New money allocator | Blurred | Full recommendations |
+| Action queue | Badge count | Full interactive list |
+| Factor exposure + attribution | Blurred | Full |
+| Deep research (forensic, DCF, debate) | No | Yes |
+| CSV export | No | Yes |
 
 ---
 
