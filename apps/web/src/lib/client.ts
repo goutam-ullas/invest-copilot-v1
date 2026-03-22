@@ -1312,6 +1312,15 @@ export async function getUserPlan() {
   }>("/billing/plan");
 }
 
+export async function getAdvisorUsage() {
+  return fetchJson<{
+    ok: boolean;
+    chat: { used: number; limit: number; remaining: number };
+    research: { used: number; limit: number; remaining: number };
+    date: string;
+  }>("/advisor/usage");
+}
+
 export async function activateTrial(tier: string) {
   return fetchJson<{ ok: boolean; tier: string; trial_ends_at: string }>(
     "/billing/trial/activate",
