@@ -86,22 +86,22 @@ def test_investor_capped_at_75(db_engine, monkeypatch):
 
 
 # -----------------------------------------------------------------------
-# 3. Pro plan: capped at 150 active_coverage
+# 3. Pro plan: capped at 75 active_coverage (2-tier model)
 # -----------------------------------------------------------------------
-def test_pro_capped_at_150(db_engine, monkeypatch):
+def test_pro_capped_at_75(db_engine, monkeypatch):
     _patch_engine_and_plan(monkeypatch, db_engine, "pro")
 
-    # Add 150 active_coverage symbols
-    for i in range(150):
+    # Add 75 active_coverage symbols
+    for i in range(75):
         sym = f"S{i:03d}"
         r = add_to_coverage("user1", sym, tier="active_coverage")
         assert r["ok"] is True, f"Failed to add {sym}: {r}"
 
-    # 151st should be rejected
-    r151 = add_to_coverage("user1", "OVRLMT", tier="active_coverage")
-    assert r151["ok"] is False
-    assert r151["slots_used"] == 150
-    assert r151["slots_max"] == 150
+    # 76th should be rejected
+    r76 = add_to_coverage("user1", "OVRLMT", tier="active_coverage")
+    assert r76["ok"] is False
+    assert r76["slots_used"] == 75
+    assert r76["slots_max"] == 75
 
 
 # -----------------------------------------------------------------------
@@ -118,7 +118,7 @@ def test_coverage_summary_returns_slot_info(db_engine, monkeypatch):
     assert summary["ok"] is True
     assert summary["slots_used"] == 2
     assert summary["slots_max"] == 75
-    assert summary["plan_tier"] == "investor"
+    assert summary["plan_tier"] in ("investor", "pro")  # investor maps to pro in 2-tier model
     assert len(summary["coverage"]) == 3  # 2 active + 1 discovery
 
 

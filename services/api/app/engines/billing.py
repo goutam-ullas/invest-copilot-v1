@@ -8,7 +8,9 @@ responses rather than raising). The user_subscriptions table (migration 0040) is
 source of truth for plan state.
 
 Plan tier hierarchy (ascending):
-  starter < investor < pro
+  starter < pro
+
+Legacy 'investor' tier is treated as 'pro' for backward compatibility.
 """
 from __future__ import annotations
 
@@ -25,7 +27,13 @@ from ..core.config import settings
 log = logging.getLogger(__name__)
 
 # Plan hierarchy for comparison
-_TIER_ORDER = {"starter": 0, "investor": 1, "pro": 2}
+# 2-tier model: starter and pro. Legacy 'investor' maps to 'pro'.
+_TIER_ORDER = {"starter": 0, "investor": 1, "pro": 1}
+
+
+def _normalize_tier(tier: str) -> str:
+    """Map legacy 'investor' tier to 'pro'."""
+    return "pro" if tier == "investor" else tier
 
 
 # ---------------------------------------------------------------------------
@@ -65,7 +73,7 @@ def get_user_plan(user_id: str) -> dict:
             return _starter_plan()
 
         d = dict(row._mapping)
-        tier = d.get("plan_tier", "starter")
+        tier = _normalize_tier(d.get("plan_tier", "starter"))
         status = d.get("status", "active")
         trial_ends_at = d.get("trial_ends_at")
         period_end = d.get("current_period_end")
@@ -121,15 +129,16 @@ def is_plan_at_least(user_id: str, required_tier: str) -> bool:
 # Trial management
 # ---------------------------------------------------------------------------
 
-def create_trial(user_id: str, tier: str = "investor", days: int = None) -> dict:
+def create_trial(user_id: str, tier: str = "pro", days: int = None) -> dict:
     """
     Activate a free trial for a user. Upserts user_subscriptions.
     No Stripe call — trial is tracked locally until user adds payment.
 
     Returns: {"ok": True, "tier": ..., "trial_ends_at": ...}
     """
+    tier = _normalize_tier(tier)  # investor → pro
     if days is None:
-        days = settings.TRIAL_DAYS_INVESTOR
+        days = settings.TRIAL_DAYS_PRO
     try:
         trial_end = datetime.now(timezone.utc) + timedelta(days=days)
         is_sqlite = _is_sqlite()
@@ -289,9 +298,10 @@ def _starter_plan() -> dict:
 
 
 def _price_id_for_tier(tier: str) -> str:
-    # Only investor has self-serve checkout. Pro is contact-us.
+    # Pro is the only self-serve paid tier.
     mapping = {
-        "investor": settings.STRIPE_INVESTOR_PRICE_ID,
+        "pro": settings.STRIPE_PRO_PRICE_ID,
+        "investor": settings.STRIPE_PRO_PRICE_ID,  # legacy compat
     }
     return mapping.get(tier, "")
 
@@ -373,7 +383,7 @@ def _upsert_subscription_from_stripe(obj: dict) -> dict:
         stripe_customer_id = obj.get("customer", "")
         status = obj.get("status", "active")
         user_id = obj.get("metadata", {}).get("user_id")
-        tier = obj.get("metadata", {}).get("tier", "investor")
+        tier = _normalize_tier(obj.get("metadata", {}).get("tier", "pro"))
 
         period_end_ts = obj.get("current_period_end")
         period_end = None
