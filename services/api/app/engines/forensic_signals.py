@@ -39,8 +39,21 @@ NET_INCOME_CONCEPTS = ["NetIncomeLoss", "ProfitLoss"]
 GROSS_PROFIT_CONCEPTS = ["GrossProfit"]
 CAPEX_CONCEPTS = ["PaymentsToAcquirePropertyPlantAndEquipment"]
 SHARES_CONCEPTS = ["CommonStockSharesOutstanding", "WeightedAverageNumberOfSharesOutstandingBasic"]
+DILUTED_SHARES_CONCEPTS = [
+    "WeightedAverageNumberOfDilutedSharesOutstanding",
+    "WeightedAverageNumberOfSharesOutstandingDiluted",
+]
 CASH_CONCEPTS = ["CashAndCashEquivalentsAtCarryingValue"]
 SHORT_DEBT_CONCEPTS = ["ShortTermBorrowings"]
+GOODWILL_CONCEPTS = ["Goodwill"]
+INVENTORY_CONCEPTS = ["InventoryNet"]
+DEFERRED_REVENUE_CONCEPTS = ["ContractWithCustomerLiabilityCurrent", "DeferredRevenueCurrent"]
+DIVIDENDS_CONCEPTS = ["PaymentsOfDividendsCommonStock", "PaymentsOfDividends"]
+BUYBACK_CONCEPTS = [
+    "PaymentsForRepurchaseOfCommonStock",
+    "PaymentsForRepurchaseOfEquity",
+]
+CAPEX_CONCEPTS = ["PaymentsToAcquirePropertyPlantAndEquipment"]
 
 
 # ---------------------------------------------------------------------------
@@ -98,8 +111,15 @@ def _extract_facts(conn, symbol: str) -> dict:
     _load("ni", NET_INCOME_CONCEPTS)
     _load("gross_profit", GROSS_PROFIT_CONCEPTS)
     _load("shares", SHARES_CONCEPTS)
+    _load("diluted_shares", DILUTED_SHARES_CONCEPTS)
     _load("cash", CASH_CONCEPTS)
     _load("std", SHORT_DEBT_CONCEPTS)
+    _load("goodwill", GOODWILL_CONCEPTS)
+    _load("inventory", INVENTORY_CONCEPTS)
+    _load("deferred_revenue", DEFERRED_REVENUE_CONCEPTS)
+    _load("dividends_paid", DIVIDENDS_CONCEPTS)
+    _load("buybacks", BUYBACK_CONCEPTS)
+    _load("capex", CAPEX_CONCEPTS)
 
     # Require at minimum: revenue, assets, ni for two years
     if (
@@ -412,6 +432,166 @@ def compute_accruals(facts: dict) -> dict | None:
 
 
 # ---------------------------------------------------------------------------
+# Extended earnings quality signals
+# ---------------------------------------------------------------------------
+
+def compute_earnings_quality_extended(facts: dict) -> dict | None:
+    """
+    Compute extended earnings quality signals from XBRL data.
+    Returns dict with cash_conversion, receivables, inventory, goodwill,
+    dilution signals. Returns None if critical data missing.
+    """
+    try:
+        ni_t = facts.get("ni_t")
+        cfo_t = facts.get("cfo_t")
+        revenue_t = facts.get("revenue_t")
+        revenue_t1 = facts.get("revenue_t1")
+        assets_t = facts.get("assets_t")
+        receivables_t = facts.get("receivables_t")
+        receivables_t1 = facts.get("receivables_t1")
+        cogs_t = facts.get("cogs_t")
+        inventory_t = facts.get("inventory_t")
+        inventory_t1 = facts.get("inventory_t1")
+        goodwill_t = facts.get("goodwill_t")
+        shares_t = facts.get("diluted_shares_t") or facts.get("shares_t")
+        shares_t1 = facts.get("diluted_shares_t1") or facts.get("shares_t1")
+        deferred_rev_t = facts.get("deferred_revenue_t")
+        deferred_rev_t1 = facts.get("deferred_revenue_t1")
+
+        result: dict = {}
+
+        # Cash conversion ratio: CFO / Net Income (>1.0 = high quality earnings)
+        if ni_t and cfo_t and abs(ni_t) > 0:
+            result["cash_conversion_ratio"] = round(cfo_t / ni_t, 3)
+        else:
+            result["cash_conversion_ratio"] = None
+
+        # Receivables growth vs revenue growth (positive = revenue recognition concern)
+        if receivables_t and receivables_t1 and revenue_t and revenue_t1:
+            if receivables_t1 > 0 and revenue_t1 > 0:
+                ar_growth = (receivables_t / receivables_t1) - 1.0
+                rev_growth = (revenue_t / revenue_t1) - 1.0
+                result["receivables_vs_revenue_growth"] = round(ar_growth - rev_growth, 4)
+            else:
+                result["receivables_vs_revenue_growth"] = None
+        else:
+            result["receivables_vs_revenue_growth"] = None
+
+        # Inventory days: inventory / (COGS / 365)
+        if inventory_t and cogs_t and cogs_t > 0:
+            result["inventory_days"] = round(inventory_t / (cogs_t / 365.0), 1)
+        else:
+            result["inventory_days"] = None
+
+        # Inventory trend
+        if inventory_t and inventory_t1 and inventory_t1 > 0:
+            inv_change = (inventory_t / inventory_t1) - 1.0
+            if inv_change > 0.10:
+                result["inventory_trend"] = "building"
+            elif inv_change < -0.10:
+                result["inventory_trend"] = "declining"
+            else:
+                result["inventory_trend"] = "stable"
+        else:
+            result["inventory_trend"] = None
+
+        # Goodwill % of total assets (>30% = impairment risk)
+        if goodwill_t and assets_t and assets_t > 0:
+            result["goodwill_pct_assets"] = round(goodwill_t / assets_t, 4)
+        else:
+            result["goodwill_pct_assets"] = None
+
+        # Share dilution: YoY change in diluted shares
+        if shares_t and shares_t1 and shares_t1 > 0:
+            result["share_dilution_1y"] = round((shares_t / shares_t1) - 1.0, 4)
+        else:
+            result["share_dilution_1y"] = None
+
+        # Deferred revenue growth (positive = healthy backlog for SaaS/subscription)
+        if deferred_rev_t and deferred_rev_t1 and deferred_rev_t1 > 0:
+            result["deferred_revenue_growth"] = round((deferred_rev_t / deferred_rev_t1) - 1.0, 4)
+        else:
+            result["deferred_revenue_growth"] = None
+
+        return result
+
+    except Exception as e:
+        log.warning("compute_earnings_quality_extended failed: %s", e)
+        return None
+
+
+# ---------------------------------------------------------------------------
+# Capital allocation signals
+# ---------------------------------------------------------------------------
+
+def compute_capital_allocation(facts: dict, market_cap: float | None = None) -> dict | None:
+    """
+    Compute capital allocation quality signals from XBRL data.
+    Returns buyback yield, dividend sustainability, capex intensity, etc.
+    """
+    try:
+        cfo_t = facts.get("cfo_t")
+        ni_t = facts.get("ni_t")
+        revenue_t = facts.get("revenue_t")
+        capex_t = facts.get("capex_t")
+        dividends_t = facts.get("dividends_paid_t")
+        buybacks_t = facts.get("buybacks_t")
+
+        # FCF = CFO - CapEx (CapEx is stored as positive in SEC filings)
+        fcf_t = None
+        if cfo_t is not None and capex_t is not None:
+            fcf_t = cfo_t - abs(capex_t)
+
+        result: dict = {}
+
+        # Buyback yield: net repurchases / market cap
+        if buybacks_t and market_cap and market_cap > 0:
+            result["buyback_yield"] = round(abs(buybacks_t) / market_cap, 4)
+        else:
+            result["buyback_yield"] = None
+
+        # Dividend sustainability: FCF / dividends paid (>1.5 = safe)
+        if fcf_t is not None and dividends_t and abs(dividends_t) > 0:
+            result["dividend_sustainability"] = round(fcf_t / abs(dividends_t), 2)
+        else:
+            result["dividend_sustainability"] = None
+
+        # CapEx intensity: CapEx / Revenue
+        if capex_t and revenue_t and revenue_t > 0:
+            result["capex_intensity"] = round(abs(capex_t) / revenue_t, 4)
+        else:
+            result["capex_intensity"] = None
+
+        # CapEx trend
+        capex_t1 = facts.get("capex_t1")
+        if capex_t and capex_t1 and abs(capex_t1) > 0:
+            capex_change = (abs(capex_t) / abs(capex_t1)) - 1.0
+            if capex_change > 0.15:
+                result["capex_trend"] = "investing"
+            elif capex_change < -0.15:
+                result["capex_trend"] = "cutting"
+            else:
+                result["capex_trend"] = "maintaining"
+        else:
+            result["capex_trend"] = None
+
+        # Total shareholder return components
+        result["tsr_components"] = {}
+        if result.get("buyback_yield") is not None:
+            result["tsr_components"]["buyback_yield"] = result["buyback_yield"]
+        if dividends_t and market_cap and market_cap > 0:
+            result["tsr_components"]["dividend_yield"] = round(abs(dividends_t) / market_cap, 4)
+        if ni_t and revenue_t and revenue_t > 0:
+            result["tsr_components"]["net_margin"] = round(ni_t / revenue_t, 4)
+
+        return result
+
+    except Exception as e:
+        log.warning("compute_capital_allocation failed: %s", e)
+        return None
+
+
+# ---------------------------------------------------------------------------
 # Interpretation
 # ---------------------------------------------------------------------------
 
@@ -470,13 +650,16 @@ def run_forensic_signals(symbols: list[str], region: str = "us") -> dict:
                 beneish = compute_beneish(facts)
                 piotroski = compute_piotroski(facts)
                 accruals = compute_accruals(facts)
+                extended = compute_earnings_quality_extended(facts)
+                cap_alloc = compute_capital_allocation(facts)
 
                 data_quality = _assess_data_quality(beneish, piotroski, accruals)
 
                 with eng.connect() as conn:
                     _upsert_row(conn, symbol, region, run_ts,
                                 beneish=beneish, piotroski=piotroski,
-                                accruals=accruals, data_quality=data_quality)
+                                accruals=accruals, data_quality=data_quality,
+                                extended=extended, cap_alloc=cap_alloc)
                     conn.commit()
                 count += 1
 
@@ -509,6 +692,8 @@ def _upsert_row(
     piotroski: dict | None,
     accruals: dict | None,
     data_quality: str,
+    extended: dict | None = None,
+    cap_alloc: dict | None = None,
 ) -> None:
     beneish_flag = beneish.get("beneish_flag") if beneish else None
     piotroski_f_val = piotroski.get("piotroski_f") if piotroski else None
@@ -524,15 +709,26 @@ def _upsert_row(
     beneish_inputs_json = json.dumps(beneish.get("inputs") or {}) if beneish else None
     piotroski_signals_json = json.dumps(piotroski.get("signals") or {}) if piotroski else None
 
+    ext = extended or {}
+    cap = cap_alloc or {}
+
     conn.execute(text("""
         INSERT INTO forensic_signals
             (symbol, region, run_ts, beneish_m, beneish_flag, beneish_inputs,
              piotroski_f, piotroski_signals, accruals_ratio, sloan_ratio,
-             interpretation, data_quality)
+             interpretation, data_quality,
+             cash_conversion_ratio, receivables_vs_revenue_growth,
+             inventory_days, inventory_trend, goodwill_pct_assets,
+             share_dilution_1y, deferred_revenue_growth,
+             buyback_yield, dividend_sustainability, capex_intensity, capex_trend)
         VALUES
             (:symbol, :region, :run_ts, :beneish_m, :beneish_flag, :beneish_inputs,
              :piotroski_f, :piotroski_signals, :accruals_ratio, :sloan_ratio,
-             :interpretation, :data_quality)
+             :interpretation, :data_quality,
+             :cash_conversion_ratio, :receivables_vs_revenue_growth,
+             :inventory_days, :inventory_trend, :goodwill_pct_assets,
+             :share_dilution_1y, :deferred_revenue_growth,
+             :buyback_yield, :dividend_sustainability, :capex_intensity, :capex_trend)
     """), {
         "symbol": symbol,
         "region": region,
@@ -546,6 +742,17 @@ def _upsert_row(
         "sloan_ratio": sloan_ratio,
         "interpretation": interpretation,
         "data_quality": data_quality,
+        "cash_conversion_ratio": ext.get("cash_conversion_ratio"),
+        "receivables_vs_revenue_growth": ext.get("receivables_vs_revenue_growth"),
+        "inventory_days": ext.get("inventory_days"),
+        "inventory_trend": ext.get("inventory_trend"),
+        "goodwill_pct_assets": ext.get("goodwill_pct_assets"),
+        "share_dilution_1y": ext.get("share_dilution_1y"),
+        "deferred_revenue_growth": ext.get("deferred_revenue_growth"),
+        "buyback_yield": cap.get("buyback_yield"),
+        "dividend_sustainability": cap.get("dividend_sustainability"),
+        "capex_intensity": cap.get("capex_intensity"),
+        "capex_trend": cap.get("capex_trend"),
     })
 
 
