@@ -10,11 +10,13 @@ from sqlalchemy import text
 
 from ..db import get_engine
 from ..integrations import finnhub
+from ..integrations import fmp as fmp_client
 
 log = logging.getLogger(__name__)
 
 CONSENSUS_ENABLED = os.getenv("CONSENSUS_ENABLED", "1").lower() in ("1", "true", "yes")
 CONSENSUS_TOP_N = int(os.getenv("CONSENSUS_TOP_N", "100"))
+CONSENSUS_SOURCE = os.getenv("CONSENSUS_SOURCE", "fmp").lower()  # "fmp" or "finnhub"
 
 
 # ---------------------------------------------------------------------------
@@ -63,13 +65,133 @@ def _now_str() -> str:
 # Fetch + persist (internal)
 # ---------------------------------------------------------------------------
 
-def _fetch_and_store(symbol: str, conn) -> bool:
-    """Fetch Finnhub consensus data for symbol and upsert into DB tables."""
+def _fetch_and_store_fmp(symbol: str, conn) -> bool:
+    """Fetch FMP analyst estimates + price targets and upsert into DB tables."""
     sym = (symbol or "").strip().upper()
     if not sym:
         return False
     try:
-        # --- EPS estimates → consensus_estimates ---
+        is_sqlite = conn.engine.dialect.name == "sqlite"
+        today_str = datetime.now(tz=timezone.utc).strftime("%Y-%m-%d")
+
+        # --- Forward estimates → consensus_estimates ---
+        estimates = fmp_client.get_analyst_estimates(sym, period="annual", limit=5)
+        if estimates:
+            for row in estimates:
+                period_end = str(row.get("date") or "").strip()
+                if not period_end:
+                    continue
+                eps_mean = row.get("epsAvg")
+                eps_high = row.get("epsHigh")
+                eps_low = row.get("epsLow")
+                rev_mean = row.get("revenueAvg")
+                num_analysts = row.get("numAnalystsEps")
+
+                # Revision tracking: check previous value
+                prev_row = conn.execute(text("""
+                    SELECT eps_est_mean FROM consensus_estimates
+                    WHERE symbol = :sym AND region = 'us' AND period_end = :pe
+                    ORDER BY fetched_at DESC LIMIT 1
+                """), {"sym": sym, "pe": period_end}).fetchone()
+                prev_mean = prev_row[0] if prev_row else None
+
+                fa = _now_str() if is_sqlite else None
+                conn.execute(text("""
+                    INSERT INTO consensus_estimates
+                      (symbol, region, period_type, period_end, eps_est_mean,
+                       eps_est_high, eps_est_low, rev_est_mean, num_analysts, fetched_at)
+                    VALUES (:sym, 'us', 'annual', :pe, :em, :eh, :el, :rm, :na,
+                            """ + (":fa" if is_sqlite else "now()") + """)
+                """), {
+                    "sym": sym, "pe": period_end,
+                    "em": eps_mean, "eh": eps_high, "el": eps_low,
+                    "rm": rev_mean, "na": num_analysts,
+                    **({"fa": fa} if is_sqlite else {}),
+                })
+
+                # Track revision
+                if prev_mean is not None and eps_mean is not None:
+                    rev_pct = _revision_pct(prev_mean, eps_mean)
+                    direction = _revision_direction(prev_mean, eps_mean)
+                    if direction != "flat" and rev_pct is not None:
+                        try:
+                            conn.execute(text("""
+                                INSERT OR IGNORE INTO estimate_revisions
+                                  (symbol, period_end, revision_date, eps_est_before,
+                                   eps_est_after, revision_pct, direction)
+                                VALUES (:sym, :pe, :rd, :before, :after, :rpct, :dir)
+                            """ if is_sqlite else """
+                                INSERT INTO estimate_revisions
+                                  (symbol, period_end, revision_date, eps_est_before,
+                                   eps_est_after, revision_pct, direction)
+                                VALUES (:sym, :pe, :rd, :before, :after, :rpct, :dir)
+                                ON CONFLICT (symbol, period_end, revision_date) DO NOTHING
+                            """), {
+                                "sym": sym, "pe": period_end, "rd": today_str,
+                                "before": prev_mean, "after": eps_mean,
+                                "rpct": rev_pct, "dir": direction,
+                            })
+                        except Exception as e:
+                            log.debug("estimate_revisions insert skip %s %s: %s", sym, period_end, e)
+
+        # --- Earnings surprises from Finnhub (FMP doesn't have surprise endpoint on free) ---
+        surprise_rows = finnhub.get_earnings_surprises(sym, limit=8)
+        for row in (surprise_rows or []):
+            period_end = str(row.get("period") or "").strip()
+            if not period_end:
+                continue
+            actual = row.get("actual")
+            estimate = row.get("estimate")
+            surprise_pct_val = None
+            if actual is not None and estimate is not None:
+                denom = abs(estimate) if estimate != 0 else 1.0
+                surprise_pct_val = (actual - estimate) / denom * 100
+            s_dir = _surprise_dir(actual, estimate)
+            try:
+                conn.execute(text("""
+                    INSERT OR IGNORE INTO earnings_actuals
+                      (symbol, period_end, actual_eps, estimated_eps,
+                       surprise_pct, surprise_dir, reported_at, source)
+                    VALUES (:sym, :pe, :ae, :ee, :sp, :sd, NULL, 'fmp+finnhub')
+                """ if is_sqlite else """
+                    INSERT INTO earnings_actuals
+                      (symbol, period_end, actual_eps, estimated_eps,
+                       surprise_pct, surprise_dir, reported_at, source)
+                    VALUES (:sym, :pe, :ae, :ee, :sp, :sd, NULL, 'fmp+finnhub')
+                    ON CONFLICT (symbol, period_end) DO UPDATE SET
+                      actual_eps = EXCLUDED.actual_eps,
+                      estimated_eps = EXCLUDED.estimated_eps,
+                      surprise_pct = EXCLUDED.surprise_pct,
+                      surprise_dir = EXCLUDED.surprise_dir
+                """), {
+                    "sym": sym, "pe": period_end,
+                    "ae": actual, "ee": estimate,
+                    "sp": surprise_pct_val, "sd": s_dir,
+                })
+            except Exception as e:
+                log.debug("earnings_actuals insert skip %s %s: %s", sym, period_end, e)
+
+        return bool(estimates)
+    except Exception as e:
+        log.warning("_fetch_and_store_fmp(%s) failed: %s", sym, e)
+        return False
+
+
+def _fetch_and_store(symbol: str, conn) -> bool:
+    """Fetch consensus data for symbol. Uses FMP by default, Finnhub as fallback."""
+    sym = (symbol or "").strip().upper()
+    if not sym:
+        return False
+
+    # Try FMP first (free tier, richer data with revenue estimates)
+    if CONSENSUS_SOURCE != "finnhub":
+        ok = _fetch_and_store_fmp(sym, conn)
+        if ok:
+            return True
+        log.info("FMP fetch failed for %s, falling back to Finnhub", sym)
+
+    try:
+        # --- Finnhub fallback: EPS estimates → consensus_estimates ---
         eps_rows = finnhub.get_eps_estimates(sym, freq="annual")
         is_sqlite = conn.engine.dialect.name == "sqlite"
         today_str = datetime.now(tz=timezone.utc).strftime("%Y-%m-%d")
@@ -348,14 +470,27 @@ def fetch_consensus_signals(symbol: str) -> dict[str, Any] | None:
             ntm_rev_est = est_row[3]
             num_analysts = est_row[4]
 
-            # Sell-side price target from Finnhub (live, not stored)
+            # Sell-side price target — try FMP first, Finnhub fallback
             sell_side_pt_mean: float | None = None
+            sell_side_pt_high: float | None = None
+            sell_side_pt_low: float | None = None
             try:
-                pt = finnhub.get_price_target(sym)
-                if isinstance(pt, dict):
-                    sell_side_pt_mean = pt.get("targetMean")
+                pt = fmp_client.get_price_target_consensus(sym)
+                if isinstance(pt, dict) and pt.get("targetConsensus"):
+                    sell_side_pt_mean = pt.get("targetConsensus")
+                    sell_side_pt_high = pt.get("targetHigh")
+                    sell_side_pt_low = pt.get("targetLow")
             except Exception:
                 pass
+            if sell_side_pt_mean is None:
+                try:
+                    pt = finnhub.get_price_target(sym)
+                    if isinstance(pt, dict):
+                        sell_side_pt_mean = pt.get("targetMean")
+                        sell_side_pt_high = pt.get("targetHigh")
+                        sell_side_pt_low = pt.get("targetLow")
+                except Exception:
+                    pass
 
             revision_momentum = compute_revision_momentum(sym, conn)
             beat_info = compute_beat_streak(sym, conn)
@@ -366,6 +501,13 @@ def fetch_consensus_signals(symbol: str) -> dict[str, Any] | None:
             "ntm_rev_est": ntm_rev_est,
             "num_analysts": num_analysts,
             "sell_side_pt_mean": sell_side_pt_mean,
+            "sell_side_pt_high": sell_side_pt_high,
+            "sell_side_pt_low": sell_side_pt_low,
+            "sell_side_dispersion": (
+                round((sell_side_pt_high - sell_side_pt_low) / sell_side_pt_mean, 3)
+                if sell_side_pt_mean and sell_side_pt_high and sell_side_pt_low and sell_side_pt_mean > 0
+                else None
+            ),
             "revision_momentum_90d": revision_momentum,
             "beat_streak": beat_info["streak"],
             "beat_rate_8q": beat_info["beat_rate_8q"],
