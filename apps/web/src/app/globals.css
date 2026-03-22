@@ -1,6 +1,6 @@
 /* apps/web/src/app/globals.css */
 :root {
-  /* ── Core palette: minimalist B&W + steel blue ── */
+  /* ── Core palette: minimalist B&W + Pantone 648 C lightened ── */
   --bg: #0a0b0d;
   --card: #111214;
   --card2: #161719;
@@ -8,11 +8,12 @@
   --border-soft: rgba(255, 255, 255, 0.04);
   --text: #e8eaed;
   --muted: #6b7280;
-  --accent: #5b8fb9;
-  --accent-2: #5b8fb9;
-  --accent-subtle: rgba(91, 143, 185, 0.10);
-  --brand-blue: #5b8fb9;
-  --status-green: #5b8fb9;
+  --accent: #1A5A96;
+  --accent-2: #1A5A96;
+  --accent-subtle: rgba(26, 90, 150, 0.12);
+  --accent-text: #4A8EC9;
+  --brand-blue: #1A5A96;
+  --status-green: #1A5A96;
   /* ── Signal colors (kept for data viz) ── */
   --tone-good: #4ade80;
   --tone-warn: #fbbf24;
@@ -198,8 +199,8 @@ input[type="number"]::-webkit-inner-spin-button {
 }
 
 .btnPrimary:hover {
-  background: #4c718f;
-  border-color: #4c718f;
+  background: #154A7A;
+  border-color: #154A7A;
 }
 
 .btnTopSecondary {
@@ -3974,7 +3975,7 @@ select.input,
 }
 .csvFormatColTag.csvRequired {
   background: rgba(91,143,185,0.15);
-  color: var(--accent);
+  color: var(--accent-text);
 }
 .csvFormatColTag.csvOptional {
   background: rgba(255,255,255,0.06);
@@ -3986,7 +3987,7 @@ select.input,
   gap: 6px;
   font-size: 0.78rem;
   font-weight: 600;
-  color: var(--accent);
+  color: var(--accent-text);
   background: none;
   border: 1px solid rgba(91,143,185,0.25);
   border-radius: 8px;
@@ -4821,7 +4822,7 @@ select.input,
 .authSwitchRow button {
   background: none;
   border: none;
-  color: var(--accent);
+  color: var(--accent-text);
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
@@ -5282,7 +5283,7 @@ html { scroll-behavior: smooth; }
   font-size: 11px;
   letter-spacing: 0.14em;
   text-transform: uppercase;
-  color: var(--accent);
+  color: var(--accent-text);
   margin-bottom: 8px;
   font-weight: 700;
 }
@@ -5457,7 +5458,7 @@ html { scroll-behavior: smooth; }
   font-weight: 700;
   letter-spacing: 0.14em;
   text-transform: uppercase;
-  color: var(--accent);
+  color: var(--accent-text);
   background: rgba(91, 143, 185, 0.1);
   border: 1px solid rgba(91, 143, 185, 0.22);
   border-radius: 999px;
@@ -5567,7 +5568,7 @@ html { scroll-behavior: smooth; }
   left: 50%;
   transform: translateX(-50%);
   background: var(--bg);
-  color: var(--accent);
+  color: var(--accent-text);
   border: 1px solid var(--accent);
   font-size: 11px;
   font-weight: 700;
@@ -5696,7 +5697,7 @@ html { scroll-behavior: smooth; }
 .pricingCheckFeatured {
   background: rgba(91,143,185,0.12);
   border-color: rgba(91,143,185,0.28);
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .pricingDash {
@@ -5765,7 +5766,7 @@ html { scroll-behavior: smooth; }
   font-weight: 700;
   letter-spacing: 0.14em;
   text-transform: uppercase;
-  color: var(--accent);
+  color: var(--accent-text);
   border-bottom: none;
   background: transparent !important;
 }
@@ -6248,7 +6249,7 @@ html { scroll-behavior: smooth; }
 .vizViewLink {
   font-size: 0.66rem;
   font-weight: 600;
-  color: var(--accent);
+  color: var(--accent-text);
   opacity: 0;
   transition: opacity 0.15s;
 }
@@ -6383,7 +6384,7 @@ html { scroll-behavior: smooth; }
 }
 .cardTab:hover { color: var(--text); background: rgba(255,255,255,0.04); }
 .cardTab.cardTabActive {
-  color: var(--accent);
+  color: var(--accent-text);
   border-bottom-color: var(--accent);
   background: rgba(91,143,185,0.06);
 }
@@ -6519,7 +6520,7 @@ html { scroll-behavior: smooth; }
 }
 .mobileTab:hover { color: var(--text); }
 .mobileTab.mobileTabActive {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 @media (max-width: 768px) {
@@ -6683,7 +6684,7 @@ html { scroll-behavior: smooth; }
   padding: 3px 8px;
   border-radius: 4px;
   background: var(--accent-subtle);
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .topBarAvatar {
@@ -6782,7 +6783,7 @@ html { scroll-behavior: smooth; }
 
 .convNewBtn {
   background: var(--accent-subtle);
-  color: var(--accent);
+  color: var(--accent-text);
   border: none;
   border-radius: 6px;
   padding: 6px 12px;
@@ -6930,7 +6931,7 @@ html { scroll-behavior: smooth; }
   padding: 5px 12px;
   font-size: 0.78rem;
   font-weight: 600;
-  color: var(--accent);
+  color: var(--accent-text);
   background: var(--accent-subtle);
   border: 1px solid rgba(100, 149, 185, 0.2);
   border-radius: 16px;
