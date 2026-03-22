@@ -67,7 +67,8 @@ def test_fetch_consensus_signals_missing(db_engine, monkeypatch):
 def test_fetch_consensus_signals_found(db_engine, monkeypatch):
     """Seeded consensus_estimates row → fetch returns correct dict with ntm_eps_est populated."""
     monkeypatch.setattr("app.engines.consensus_engine.get_engine", lambda: db_engine)
-    monkeypatch.setattr("app.engines.consensus_engine.finnhub.get_price_target", lambda *a, **kw: {"targetMean": 195.0})
+    monkeypatch.setattr("app.engines.consensus_engine.fmp_client.get_price_target_consensus", lambda *a, **kw: None)
+    monkeypatch.setattr("app.engines.consensus_engine.finnhub.get_price_target", lambda *a, **kw: {"targetMean": 195.0, "targetHigh": 220.0, "targetLow": 170.0})
 
     with db_engine.connect() as conn:
         conn.execute(text("""

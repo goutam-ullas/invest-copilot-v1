@@ -20,6 +20,7 @@ class Settings:
     ALPHAVANTAGE_API_KEY: str = os.getenv("ALPHAVANTAGE_API_KEY", "")
     # Polygon rebranded to Massive for a period; keep both env names supported.
     POLYGON_API_KEY: str = os.getenv("POLYGON_API_KEY", os.getenv("MASSIVE_API_KEY", ""))
+    FMP_API_KEY: str = os.getenv("FMP_API_KEY", "")
 
     # Engine defaults
     EMBED_MODEL: str = os.getenv("EMBED_MODEL", "text-embedding-3-small")
