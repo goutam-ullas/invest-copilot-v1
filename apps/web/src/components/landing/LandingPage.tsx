@@ -143,8 +143,8 @@ export function LandingPage() {
       {/* ── Hero ────────────────────────────────────────────────── */}
       <section id="hero" className="landingSection landingHero">
         <h1 className="landingH1">
-          Make smarter investment decisions.<br />
-          <span style={{ color: "var(--accent)" }}>Deep research, conviction scoring, and price scenarios — on every stock you own.</span>
+          Sharper investment decisions,<br />
+          <span style={{ color: "var(--accent)" }}>powered by AI and grounded in data.</span>
         </h1>
         <p className="landingSub">
           Dawo runs 15 quantitative signals on every holding — forensic quality checks, valuation models, and scenario analysis — so you know exactly what to act on and why.
