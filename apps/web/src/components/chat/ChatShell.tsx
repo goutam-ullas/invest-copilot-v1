@@ -18,7 +18,7 @@ export function ChatShell() {
   return (
     <div className="chatPanel">
       <div className="chatDrawerHeader">
-        <span className="chatDrawerTitle">Chat with Alex</span>
+        <span className="chatDrawerTitle">Chat with Dawo</span>
         <button className="chatDrawerCloseBtn" onClick={toggleChatDrawer} aria-label="Collapse chat">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
             <polyline points="9 18 15 12 9 6" />

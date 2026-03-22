@@ -184,7 +184,7 @@ export function StockResearchCard({ symbol }: { symbol: string }) {
     return (
       <div style={{ padding: 40, textAlign: "center", color: "var(--muted)" }}>
         <div style={{ fontSize: "1.1rem", fontWeight: 600, marginBottom: 8 }}>No research available</div>
-        <div style={{ fontSize: "0.88rem" }}>Analysis for {symbol} hasn't been generated yet. Ask Alex to analyze it.</div>
+        <div style={{ fontSize: "0.88rem" }}>Analysis for {symbol} hasn't been generated yet. Ask Dawo to analyze it.</div>
       </div>
     );
   }

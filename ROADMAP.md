@@ -7,7 +7,7 @@
 ## Current State
 
 - **Backend**: 62+ engines across 7 phases, 612+ tests passing. 15 analyst signals per stock. Debate agent, forward models, thesis management, earnings engine, portfolio intelligence — all complete and running in production on Fly.io.
-- **Frontend**: Panels-first layout live. 8 artifact cards, streaming chat with Alex, mobile-responsive with bottom tab bar. Deployed on Vercel.
+- **Frontend**: Panels-first layout live. 8 artifact cards, streaming chat with Dawo, mobile-responsive with bottom tab bar. Deployed on Vercel.
 - **Data coverage**: S&P 500 (full), Russell 1000 (mostly), Russell 2000 (degraded). Top 50 screened stocks get daily deep analysis.
 - **Auth + Plans**: Supabase auth, 3-tier pricing (Starter / Investor / Fund Manager).
 
@@ -42,7 +42,7 @@
 - Layout flipped: CardStage (center, 1fr) + ChatDrawer (right, 360px collapsible)
 - CardStage with tab bar (permanent: Portfolio, Brief; dynamic: recent artifacts)
 - MobileTabBar (fixed bottom: Portfolio / Brief / Review / Chat)
-- Chat demoted to collapsible right drawer with "Chat with Alex" header
+- Chat demoted to collapsible right drawer with "Chat with Dawo" header
 - Quick actions bypass chat (open cards directly via setArtifact)
 - ArtifactPanel simplified (no header/collapse — tab bar replaces it)
 - TopBar updated with chat toggle button

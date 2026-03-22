@@ -17,10 +17,10 @@ router = APIRouter(prefix="/advisor", tags=["advisor"])
 logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
-# Alex system prompt — portfolio analyst persona
+# Dawo system prompt — portfolio analyst persona
 # ---------------------------------------------------------------------------
-_ALEX_SYSTEM_PROMPT = """\
-You are Alex, a portfolio analyst. You have the user's holdings, weights, sectors, risk flags, \
+_DAWO_SYSTEM_PROMPT = """\
+You are Dawo, a portfolio analyst. You have the user's holdings, weights, sectors, risk flags, \
 investment goals, and (when available) research data on their stocks. Your job is to explain \
 what the data shows and lay out tradeoffs clearly — not to tell people what to do with their money.
 
@@ -221,13 +221,13 @@ def get_advisor_usage(user_id: str = Depends(get_authenticated_user_id)):
 
 
 # ---------------------------------------------------------------------------
-# B5: GET /advisor/stream — SSE streaming response with Alex persona (B6)
+# B5: GET /advisor/stream — SSE streaming response with Dawo persona (B6)
 # ---------------------------------------------------------------------------
 
 def _build_full_user_context(user_id: str) -> str:
-    """Build comprehensive user context for the Alex system prompt.
+    """Build comprehensive user context for the Dawo system prompt.
 
-    Assembles ALL user-specific data Alex should know about:
+    Assembles ALL user-specific data Dawo should know about:
     - Portfolio holdings, weights, sectors, risk flags (X-Ray)
     - Investment policy: goals, risk profile, constraints, time horizon
     - Active recommendations and thesis summaries
@@ -545,12 +545,12 @@ def _detect_trade_confirmation(message: str, user_id: str) -> str | None:
     return None
 
 
-async def _stream_alex_response(
+async def _stream_dawo_response(
     message: str,
     user_id: str,
     history: List[Dict[str, str]] | None = None,
 ) -> AsyncGenerator[str, None]:
-    """Yield SSE chunks from LLM streaming API using Alex persona.
+    """Yield SSE chunks from LLM streaming API using Dawo persona.
 
     Args:
         message: The current user message.
@@ -574,7 +574,7 @@ async def _stream_alex_response(
     action_confirmation = _detect_trade_confirmation(message, user_id)
 
     user_ctx = _build_full_user_context(user_id)
-    system = _ALEX_SYSTEM_PROMPT
+    system = _DAWO_SYSTEM_PROMPT
     if user_ctx:
         system += f"\n\n--- USER DATA (live, use directly — never ask for what you already have) ---\n{user_ctx}\n--- END USER DATA ---"
     if action_confirmation:
@@ -640,7 +640,7 @@ async def stream_advisor(
     user_id: str = Depends(get_authenticated_user_id),
 ):
     """
-    Server-Sent Events endpoint for streaming advisor responses using the Alex persona.
+    Server-Sent Events endpoint for streaming advisor responses using the Dawo persona.
     Accepts POST with JSON body: {message, session_id?, history?}
     history: [{role: "user"|"assistant", content: "..."}]
     Each chunk: data: {"token": "...", "done": false}
@@ -684,7 +684,7 @@ async def stream_advisor(
         return StreamingResponse(_static_stream(), media_type="text/event-stream")
 
     return StreamingResponse(
-        _stream_alex_response(req.message, user_id, history=req.history),
+        _stream_dawo_response(req.message, user_id, history=req.history),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",

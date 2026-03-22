@@ -91,7 +91,7 @@ Track these events via `user_events` table (existing infrastructure):
 | `upgrade_gate_shown` | UpgradeGate component rendered | feature, required_tier |
 | `upgrade_clicked` | User clicks "Upgrade" in gate | feature, from_tier, to_tier |
 | `portfolio_uploaded` | CSV or broker connect | source (csv/plaid/schwab) |
-| `advisor_chat_sent` | Message sent to Alex | message_length, streaming |
+| `advisor_chat_sent` | Message sent to Dawo | message_length, streaming |
 | `conviction_viewed` | User opens stock panel | symbol, conviction_score |
 | `thesis_viewed` | User opens thesis tab | symbol |
 | `insights_viewed` | User sees advisor brief | insight_count |

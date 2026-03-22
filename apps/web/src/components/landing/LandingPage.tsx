@@ -11,7 +11,7 @@ const PLANS = [
     monthlyPrice: 0,
     annualPrice: 0,
     badge: null as string | null,
-    desc: "See what you own, get basic research, and talk to Alex — free forever.",
+    desc: "See what you own, get basic research, and talk to Dawo — free forever.",
     cta: "Start for free",
     ctaHref: "/login",
     featured: false,
@@ -22,7 +22,7 @@ const PLANS = [
       { text: "Concentration flags + risk alerts", included: true },
       { text: "Stock research (5/day — verdict + 3 signals)", included: true },
       { text: "Top 3 daily stock ideas", included: true },
-      { text: "AI chat with Alex (10 messages/day)", included: true },
+      { text: "AI chat with Dawo (10 messages/day)", included: true },
       { text: "Earnings calendar + 1 daily insight", included: true },
       { text: "Screener (top 25 results)", included: true },
       { text: "2 investment goals", included: true },
@@ -68,7 +68,7 @@ const FAQS = [
   },
   {
     q: "What can I do on the free plan?",
-    a: "Everything you need to get started: upload your portfolio, see your holdings with sector breakdown and risk flags, get basic research on 5 stocks a day, see 3 daily stock ideas, and chat with Alex 10 times a day. When you want the full picture — deep research, portfolio review, new-money allocation, and unlimited access — that's Pro.",
+    a: "Everything you need to get started: upload your portfolio, see your holdings with sector breakdown and risk flags, get basic research on 5 stocks a day, see 3 daily stock ideas, and chat with Dawo 10 times a day. When you want the full picture — deep research, portfolio review, new-money allocation, and unlimited access — that's Pro.",
   },
   {
     q: "Can I import my existing portfolio?",
@@ -142,7 +142,7 @@ export function LandingPage() {
       <section id="hero" className="landingSection landingHero">
         <h1 className="landingH1">
           Your portfolio, fully understood.<br />
-          <span style={{ color: "var(--accent)" }}>Alex finds what needs attention — and what to do about it.</span>
+          <span style={{ color: "var(--accent)" }}>Dawo finds what needs attention — and what to do about it.</span>
         </h1>
         <p className="landingSub">
           Connect your brokerage. Get deep research on every holding, concentration alerts, and clear next steps — from an AI analyst that knows your actual portfolio.
@@ -173,7 +173,7 @@ export function LandingPage() {
             },
             {
               icon: "2",
-              title: "Alex researches every holding",
+              title: "Dawo researches every holding",
               desc: "15 quantitative signals per stock. Forensic quality checks, valuation models, and sector-relative positioning — across your entire portfolio.",
             },
             {
@@ -193,7 +193,7 @@ export function LandingPage() {
 
       {/* ── Sample report ───────────────────────────────────────── */}
       <section id="sample" className="landingSection">
-        <h2 className="landingSectionTitle">What Alex finds on every stock you own</h2>
+        <h2 className="landingSectionTitle">What Dawo finds on every stock you own</h2>
         <p className="landingSectionSub">
           Deep research, conviction scoring, and price scenarios — generated for each of your holdings automatically.
         </p>
