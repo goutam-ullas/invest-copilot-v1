@@ -164,3 +164,14 @@ def get_ratios(symbol: str, period: str = "annual", limit: int = 5) -> list[dict
     if not data or not isinstance(data, list):
         return None
     return data
+
+
+# ── Institutional Holders ────────────────────────────────────────────────────
+
+
+def get_institutional_holders(symbol: str) -> list[dict[str, Any]] | None:
+    """Fetch top institutional holders for a symbol (may require paid plan)."""
+    data = _get("institutional-holder", {"symbol": symbol})
+    if not data or not isinstance(data, list):
+        return None
+    return data
