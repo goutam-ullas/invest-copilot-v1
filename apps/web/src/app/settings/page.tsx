@@ -32,6 +32,7 @@ export default function SettingsPage() {
   const [connections, setConnections] = useState<BrokerConnection[]>([]);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
+  const [billingMsg, setBillingMsg] = useState<string | null>(null);
   const [plaidToken, setPlaidToken] = useState<string | null>(null);
   const [plan, setPlan] = useState<PlanInfo | null>(null);
   const [billingBusy, setBillingBusy] = useState(false);
@@ -60,7 +61,7 @@ export default function SettingsPage() {
       const res = await createCheckoutSession(tier);
       if (res.checkout_url) window.location.href = res.checkout_url;
     } catch (e: any) {
-      setMsg(`Billing error: ${e?.message || "unknown"}`);
+      setBillingMsg(`Billing error: ${e?.message || "unknown"}`);
     } finally { setBillingBusy(false); }
   }
 
@@ -70,7 +71,7 @@ export default function SettingsPage() {
       const res = await getBillingPortalUrl();
       if (res.portal_url) window.location.href = res.portal_url;
     } catch (e: any) {
-      setMsg(`Billing portal error: ${e?.message || "unknown"}`);
+      setBillingMsg(`Billing portal error: ${e?.message || "unknown"}`);
     } finally { setBillingBusy(false); }
   }
 
@@ -79,15 +80,14 @@ export default function SettingsPage() {
     try {
       await activateTrial(tier);
       await loadPlan();
-      setMsg(`${tier.charAt(0).toUpperCase() + tier.slice(1)} trial activated! 14 days free.`);
+      setBillingMsg(`Pro trial activated! 14 days free.`);
     } catch (e: any) {
-      setMsg(`Trial error: ${e?.message || "unknown"}`);
+      setBillingMsg(`Trial error: ${e?.message || "unknown"}`);
     } finally { setBillingBusy(false); }
   }
 
   function tierLabel(tier: string) {
     if (tier === "starter") return "Starter (Free)";
-    if (tier === "pro") return "Pro";
     if (tier === "pro") return "Pro";
     return tier;
   }
@@ -192,11 +192,9 @@ export default function SettingsPage() {
                 borderRadius: 20,
                 fontWeight: 700,
                 background: plan.tier === "pro"
-                  ? "rgba(10,132,255,0.15)" : plan.tier === "pro"
-                  ? "rgba(106,198,142,0.15)" : "rgba(255,255,255,0.07)",
+                  ? "rgba(10,132,255,0.15)" : "rgba(255,255,255,0.07)",
                 color: plan.tier === "pro"
-                  ? "#4a9eff" : plan.tier === "pro"
-                  ? "#6ac68e" : "var(--muted)",
+                  ? "#4a9eff" : "var(--muted)",
               }}
             >
               {tierLabel(plan.tier)}
@@ -235,7 +233,7 @@ export default function SettingsPage() {
                 </button>
               </>
             )}
-            {(plan.tier === "pro" || plan.tier === "pro") && (
+            {plan.tier === "pro" && (
               <button
                 className="btn"
                 onClick={() => void handleManageBilling()}
@@ -256,6 +254,12 @@ export default function SettingsPage() {
               </button>
             )}
           </div>
+
+          {billingMsg && (
+            <div className="small" style={{ marginTop: 10, color: billingMsg.includes("error") || billingMsg.includes("Error") ? "#e05c5c" : "#6ac68e" }}>
+              {billingMsg}
+            </div>
+          )}
         </div>
       )}
 
