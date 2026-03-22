@@ -1735,6 +1735,37 @@ def _compute_valuation_signals(
     if market_cap and normalized_earnings and market_cap > 0:
         earnings_yield = normalized_earnings / market_cap
 
+    # Reverse DCF: what growth rate does the market imply?
+    # Solve for g where: price = FCF * (1+g) / (wacc - g) * [1 - ((1+g)/(1+wacc))^5] + terminal
+    # Simplified: implied_growth = (price * wacc - FCF) / (price + FCF * 5) approximately
+    reverse_dcf_implied_growth: float | None = None
+    if price and latest_fcf and latest_fcf > 0 and market_cap and market_cap > 0:
+        try:
+            fcf_per_share = latest_fcf / (market_cap / price) if market_cap / price > 0 else None
+            if fcf_per_share and fcf_per_share > 0:
+                wacc = 0.10  # 10% default discount rate
+                # Iterative solve: find g where NPV of 5yr FCF + terminal = price
+                best_g = 0.0
+                best_err = abs(price)
+                for g_bp in range(-500, 3000, 25):  # -5% to 30% in 0.25% steps
+                    g = g_bp / 10000.0
+                    if g >= wacc:
+                        continue
+                    npv = 0.0
+                    fcf_t = fcf_per_share
+                    for yr in range(1, 6):
+                        fcf_t *= (1.0 + g)
+                        npv += fcf_t / ((1.0 + wacc) ** yr)
+                    terminal = fcf_t * (1.0 + min(g, 0.025)) / (wacc - min(g, 0.025))
+                    npv += terminal / ((1.0 + wacc) ** 5)
+                    err = abs(npv - price)
+                    if err < best_err:
+                        best_err = err
+                        best_g = g
+                reverse_dcf_implied_growth = round(best_g, 4)
+        except Exception:
+            pass
+
     valuation = {
         "pe_fwd": pe_fwd,
         "ps_fwd": ps_fwd,
@@ -1747,6 +1778,7 @@ def _compute_valuation_signals(
         "market_cap": market_cap,
         "price": price,
         "vol_1y": _safe_float(screen_row.get("vol_1y")),
+        "reverse_dcf_implied_growth": reverse_dcf_implied_growth,
         "source": "screen_results+company_facts",
     }
 
@@ -3741,9 +3773,31 @@ def run_analyst_latest(
                         checklist["revision_momentum"] = consensus_signals.get("revision_momentum_90d")
                         checklist["beat_streak"] = consensus_signals.get("beat_streak")
                         checklist["sell_side_pt"] = consensus_signals.get("sell_side_pt_mean")
+                        checklist["sell_side_pt_high"] = consensus_signals.get("sell_side_pt_high")
+                        checklist["sell_side_pt_low"] = consensus_signals.get("sell_side_pt_low")
+                        checklist["sell_side_dispersion"] = consensus_signals.get("sell_side_dispersion")
+                        checklist["ntm_eps_est"] = consensus_signals.get("ntm_eps_est")
+                        checklist["ntm_rev_est"] = consensus_signals.get("ntm_rev_est")
+                        checklist["num_analysts"] = consensus_signals.get("num_analysts")
                         checklist["consensus"] = consensus_signals
                 except Exception as e:
                     log.warning("consensus fetch failed for %s: %s", sym, e)
+
+            # FMP upgrades/downgrades consensus
+            if ANALYST_CONSENSUS_ENABLED:
+                try:
+                    from ..integrations import fmp as _fmp
+                    ud = _fmp.get_upgrades_downgrades_consensus(sym)
+                    if ud:
+                        checklist["analyst_buy_pct"] = (
+                            round(ud.get("buy", 0) / max(1, ud.get("buy", 0) + ud.get("hold", 0) + ud.get("sell", 0) + ud.get("strongBuy", 0) + ud.get("strongSell", 0)), 3)
+                            if any(ud.get(k) for k in ("buy", "hold", "sell", "strongBuy", "strongSell"))
+                            else None
+                        )
+                        checklist["analyst_strong_buy_count"] = ud.get("strongBuy")
+                        checklist["analyst_consensus_rating"] = ud.get("consensus")
+                except Exception as e:
+                    log.debug("upgrades_downgrades fetch failed for %s: %s", sym, e)
             # Forward model (Phase 3A): 3-scenario DCF for active_coverage stocks
             if ANALYST_USE_FORWARD_MODEL and coverage_tier == "active_coverage":
                 try:

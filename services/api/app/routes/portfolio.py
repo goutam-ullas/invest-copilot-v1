@@ -1210,3 +1210,13 @@ async def get_allocation_drift_route(
     from ..engines.allocation_targets import compute_drift
     uid = user_id or "default"
     return compute_drift(uid, account_id)
+
+
+@router.get("/portfolio/risk-analytics")
+async def get_portfolio_risk_analytics(
+    account_id: str | None = None,
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    from ..engines.risk_analytics import compute_portfolio_risk
+    uid = user_id or "default"
+    return compute_portfolio_risk(uid, account_id)
