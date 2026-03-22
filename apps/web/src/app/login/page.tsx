@@ -168,9 +168,9 @@ export default function LoginPage() {
         <div className="authFormInner">
           <a href="/" className="authBackHome">← Back to home</a>
           <div className="authLogo" style={{ textAlign: "center", marginBottom: 24, display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}>
-            <svg viewBox="28 33 64 40" fill="none" xmlns="http://www.w3.org/2000/svg" style={{ height: 28, width: "auto" }}>
-              <line x1="30" y1="70" x2="90" y2="70" stroke="currentColor" strokeWidth="4" strokeLinecap="round"/>
-              <path d="M40 55 Q60 35 80 55" stroke="currentColor" strokeWidth="4" strokeLinecap="round"/>
+            <svg viewBox="0 0 40 32" fill="currentColor" xmlns="http://www.w3.org/2000/svg" style={{ height: 32, width: "auto" }}>
+              <path d="M6.5 22C6.5 12.6 12.9 5 20 5s13.5 7.6 13.5 17h-5.2c0-6.8-3.7-12.2-8.3-12.2S11.7 15.2 11.7 22H6.5z"/>
+              <rect x="12" y="25" width="16" height="4.5" rx="2.25"/>
             </svg>
             Dawo
           </div>
