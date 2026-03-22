@@ -143,7 +143,7 @@ export function LandingPage() {
       {/* ── Hero ────────────────────────────────────────────────── */}
       <section id="hero" className="landingSection landingHero">
         <h1 className="landingH1">
-          Sharper investment decisions,<br />
+          Make sharper investment decisions,<br />
           <span style={{ color: "var(--accent)" }}>powered by AI and grounded in data.</span>
         </h1>
         <p className="landingSub">
