@@ -264,6 +264,11 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260321_0049",
         module="app.migrations.versions.v20260322_0050_usage_tracker_and_tier_collapse",
     ),
+    Migration(
+        revision="20260322_0051",
+        down_revision="20260322_0050",
+        module="app.migrations.versions.v20260322_0051_forensic_extended_signals",
+    ),
 ]
 
 
