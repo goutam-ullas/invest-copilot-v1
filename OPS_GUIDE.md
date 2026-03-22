@@ -1,6 +1,6 @@
 # Ops Guide
 
-Operations reference for running Onyx in production.
+Operations reference for running Dawo in production.
 
 ---
 
