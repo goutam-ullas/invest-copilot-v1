@@ -12,7 +12,7 @@ from pydantic import BaseModel
 from sqlalchemy import text
 
 from ..core.auth import require_api_key
-from ..core.user_scope import get_authenticated_user_id
+from ..core.user_scope import get_authenticated_user_id, require_plan
 from ..core.config import settings
 from ..db import get_engine
 from ..migrations import has_table
@@ -835,7 +835,7 @@ def watchlist_remove(
 def get_factor_exposure(
     account_id: str | None = None,
     region: str = "us",
-    user_id: str = Depends(get_authenticated_user_id),
+    user_id: str = Depends(require_plan("pro")),
 ):
     from ..engines.factor_exposure import run_factor_exposure, fetch_factor_exposure
     from ..migrations import has_table
@@ -857,7 +857,7 @@ def get_factor_exposure(
 def get_portfolio_xray(
     account_id: str | None = None,
     region: str = "us",
-    user_id: str = Depends(get_authenticated_user_id),
+    user_id: str = Depends(require_plan("pro")),
 ):
     from ..engines.portfolio_xray import compute_portfolio_xray
     result = compute_portfolio_xray(user_id=user_id, account_id=account_id, region=region)
@@ -958,7 +958,7 @@ def portfolio_rebalance_plan(
 def get_portfolio_review(
     account_id: str | None = None,
     region: str = "us",
-    user_id: str = Depends(get_authenticated_user_id),
+    user_id: str = Depends(require_plan("pro")),
 ):
     """Structured portfolio review with attention items and action recommendations."""
     from ..engines.portfolio_review import generate_portfolio_review
@@ -984,7 +984,7 @@ def get_new_money_allocation(
     amount: float = Query(..., gt=0, description="Amount of new money to allocate"),
     account_id: str | None = None,
     region: str = "us",
-    user_id: str = Depends(get_authenticated_user_id),
+    user_id: str = Depends(require_plan("pro")),
 ):
     """Recommend where new contributions should go to improve portfolio."""
     from ..engines.portfolio_new_money import compute_new_money_allocation
@@ -1098,7 +1098,7 @@ async def sync_action_items(
 async def get_action_items(
     status: str | None = None,
     limit: int = 20,
-    user_id: str = Depends(get_authenticated_user_id),
+    user_id: str = Depends(require_plan("pro")),
 ):
     """List action items, optionally filtered by status."""
     from ..engines.action_loop import list_actions

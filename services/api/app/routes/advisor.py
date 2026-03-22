@@ -100,6 +100,30 @@ class AdvisorResponse(BaseModel):
 
 @router.post("/ask", response_model=AdvisorResponse, dependencies=[Depends(require_api_key)])
 def ask_advisor(req: AskReq, user_id: str = Depends(get_authenticated_user_id)):
+    # --- Chat usage limit for Starter users ---
+    if settings.PLAN_GATING_ENABLED:
+        try:
+            from ..engines.usage_tracker import check_limit, increment
+            limit_check = check_limit(user_id, "chat")
+            if not limit_check["allowed"]:
+                from fastapi import HTTPException
+                raise HTTPException(
+                    status_code=429,
+                    detail={
+                        "detail": "upgrade_required",
+                        "feature": "chat_limit",
+                        "used": limit_check["used"],
+                        "limit": limit_check["limit"],
+                        "upgrade_url": "/pricing",
+                    },
+                )
+            if limit_check["limit"] != -1:
+                increment(user_id, "chat")
+        except HTTPException:
+            raise
+        except Exception as exc:
+            logger.warning("chat usage check failed (allowing): %s", exc)
+
     try:
         return answer_question(req.question, top_n=req.top_n, session_id=req.session_id, user_id=user_id)
     except Exception:
@@ -143,10 +167,56 @@ def set_screener(req: SetScreenerReq, user_id: str = Depends(get_authenticated_u
 
 @router.get("/insights")
 def get_advisor_insights(user_id: str = Depends(get_authenticated_user_id)):
-    """Return today's non-dismissed proactive advisor insights for the user."""
+    """Return today's non-dismissed proactive advisor insights for the user.
+
+    Starter users receive only the count (no content) as a blurred teaser.
+    """
     from ..engines.advisor_insights import fetch_todays_insights
     insights = fetch_todays_insights(user_id)
+
+    # Starter users get count-only teaser
+    if settings.PLAN_GATING_ENABLED:
+        try:
+            from ..engines.billing import is_plan_at_least
+            if not is_plan_at_least(user_id, "pro"):
+                return {
+                    "ok": True,
+                    "insights": [],
+                    "count": len(insights),
+                    "gated": True,
+                    "upgrade_feature": "daily_insights",
+                }
+        except Exception:
+            pass  # On error, show full insights
+
     return {"ok": True, "insights": insights, "count": len(insights)}
+
+
+# ---------------------------------------------------------------------------
+# GET /advisor/usage — daily usage counters for Starter limits
+# ---------------------------------------------------------------------------
+
+@router.get("/usage")
+def get_advisor_usage(user_id: str = Depends(get_authenticated_user_id)):
+    """Return daily usage counters and limits for the current user."""
+    from ..engines.usage_tracker import get_usage, check_limit
+    usage = get_usage(user_id)
+    chat_check = check_limit(user_id, "chat")
+    research_check = check_limit(user_id, "research")
+    return {
+        "ok": True,
+        "chat": {
+            "used": usage["chat_count"],
+            "limit": chat_check["limit"],
+            "remaining": max(0, chat_check["limit"] - usage["chat_count"]) if chat_check["limit"] > 0 else -1,
+        },
+        "research": {
+            "used": usage["research_count"],
+            "limit": research_check["limit"],
+            "remaining": max(0, research_check["limit"] - usage["research_count"]) if research_check["limit"] > 0 else -1,
+        },
+        "date": usage["date"],
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -180,7 +250,7 @@ def _build_full_user_context(user_id: str) -> str:
         plan_tier = plan.get("tier", "starter")
         if plan.get("status") in ("cancelled", "past_due"):
             plan_tier = "starter"
-        has_deep_analysis = plan_tier in ("investor", "pro")
+        has_deep_analysis = plan_tier in ("investor", "pro")  # investor is legacy compat
     except Exception:
         pass
 
@@ -575,6 +645,31 @@ async def stream_advisor(
     Each chunk: data: {"token": "...", "done": false}
     Final chunk: data: {"token": "", "done": true}
     """
+    # --- Chat usage limit for Starter users ---
+    if settings.PLAN_GATING_ENABLED:
+        try:
+            from ..engines.usage_tracker import check_limit, increment
+            limit_check = check_limit(user_id, "chat")
+            if not limit_check["allowed"]:
+                from fastapi import HTTPException
+                raise HTTPException(
+                    status_code=429,
+                    detail={
+                        "detail": "upgrade_required",
+                        "feature": "chat_limit",
+                        "used": limit_check["used"],
+                        "limit": limit_check["limit"],
+                        "upgrade_url": "/pricing",
+                    },
+                )
+            # Increment usage count (only for non-Pro users)
+            if limit_check["limit"] != -1:  # -1 = unlimited (Pro)
+                increment(user_id, "chat")
+        except HTTPException:
+            raise
+        except Exception as exc:
+            logger.warning("chat usage check failed (allowing): %s", exc)
+
     if not settings.ADVISOR_STREAMING_ENABLED:
         result = answer_question(req.message, top_n=5, session_id=req.session_id, user_id=user_id)
 
