@@ -8,12 +8,12 @@
   --border-soft: rgba(255, 255, 255, 0.04);
   --text: #e8eaed;
   --muted: #6b7280;
-  --accent: #1A5A96;
-  --accent-2: #1A5A96;
-  --accent-subtle: rgba(26, 90, 150, 0.12);
-  --accent-text: #4A8EC9;
-  --brand-blue: #1A5A96;
-  --status-green: #1A5A96;
+  --accent: #3388CC;
+  --accent-2: #3388CC;
+  --accent-subtle: rgba(51, 136, 204, 0.12);
+  --accent-text: #3388CC;
+  --brand-blue: #3388CC;
+  --status-green: #3388CC;
   /* ── Signal colors (kept for data viz) ── */
   --tone-good: #4ade80;
   --tone-warn: #fbbf24;
@@ -199,8 +199,8 @@ input[type="number"]::-webkit-inner-spin-button {
 }
 
 .btnPrimary:hover {
-  background: #154A7A;
-  border-color: #154A7A;
+  background: #2A70A8;
+  border-color: #2A70A8;
 }
 
 .btnTopSecondary {

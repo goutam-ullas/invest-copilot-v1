@@ -380,7 +380,7 @@ export default function ContributionCard({
         }
         const entries = Object.entries(acMap).sort((a, b) => b[1] - a[1]);
         const acColors: Record<string, string> = {
-          "Equities": "var(--accent, #1A5A96)",
+          "Equities": "var(--accent, #3388CC)",
           "Fixed Income": "#6bcb77",
           "Cash": "#a0a0a0",
           "Alternatives": "#d4a853",
