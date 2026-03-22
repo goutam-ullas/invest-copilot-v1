@@ -76,8 +76,6 @@ export function TopBar({ onToggleSidebar, onToggleViz, vizOpen, onToggleChat, ch
           </button>
         )}
         <span className="topBarLogo">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/dawo-mark.png" alt="" className="brandMark brandMarkSm" />
           Dawo
         </span>
         {planTier !== "starter" && (
