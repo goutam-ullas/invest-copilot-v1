@@ -136,18 +136,18 @@ def test_check_limit_starter_under(db_engine, monkeypatch):
     monkeypatch.setattr("app.engines.billing.get_engine", lambda: db_engine)
     result = check_limit("starter_user", "chat")
     assert result["allowed"] is True
-    assert result["limit"] == 5
+    assert result["limit"] == 10  # STARTER_CHAT_LIMIT_PER_DAY
 
 
 def test_check_limit_starter_exceeded(db_engine, monkeypatch):
     monkeypatch.setattr("app.engines.usage_tracker.get_engine", lambda: db_engine)
     monkeypatch.setattr("app.engines.billing.get_engine", lambda: db_engine)
-    # Burn through the 5-message limit
-    for _ in range(5):
+    # Burn through the 10-message limit (STARTER_CHAT_LIMIT_PER_DAY)
+    for _ in range(10):
         increment("limited_user", "chat")
     result = check_limit("limited_user", "chat")
     assert result["allowed"] is False
-    assert result["used"] == 5
+    assert result["used"] == 10
 
 
 def test_check_limit_pro_bypasses(db_engine, monkeypatch):
