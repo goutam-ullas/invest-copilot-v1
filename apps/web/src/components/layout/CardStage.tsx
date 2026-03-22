@@ -28,7 +28,7 @@ function tabKey(a: ChatArtifact): string {
 }
 
 export function CardStage() {
-  const { artifact, recentArtifacts, setArtifact } = useChat();
+  const { artifact, recentArtifacts, setArtifact, removeArtifact } = useChat();
   const activeKey = artifact ? tabKey(artifact) : "";
 
   // Build tab list: permanent tabs + dynamic (non-permanent) recent artifacts
@@ -54,6 +54,12 @@ export function CardStage() {
             onClick={() => setArtifact({ type: a.type, symbol: a.symbol })}
           >
             {tabLabel(a)}
+            <span
+              className="cardTabClose"
+              onClick={(e) => { e.stopPropagation(); removeArtifact(tabKey(a)); }}
+            >
+              ×
+            </span>
           </button>
         ))}
       </div>

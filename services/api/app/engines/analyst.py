@@ -2640,9 +2640,9 @@ def _final_action_from_components(
         return ("NEGATIVE", "negative_upside_gate")
     if up < 0.0:
         return ("NEUTRAL", "slightly_negative_upside")
-    if up >= 0.15 and composite_score >= 60.0:
+    if up >= 0.10 and composite_score >= 55.0:
         return ("POSITIVE", None)
-    if composite_score >= 70.0 and up >= 0.08:
+    if composite_score >= 65.0 and up >= 0.05:
         return ("POSITIVE", None)
     if composite_score < 45.0:
         return ("NEGATIVE", "low_composite")
@@ -3569,6 +3569,24 @@ def run_analyst_latest(
                 price_snapshot["52w_high"] = price_signals.get("high_52w")
                 price_snapshot["52w_low"] = price_signals.get("low_52w")
                 price_snapshot["beta"] = price_signals.get("beta")
+
+                # Finnhub fallback for missing market data
+                if not price_snapshot.get("52w_high") or not price_snapshot.get("beta"):
+                    try:
+                        from ..integrations.finnhub import get_basic_financials
+                        bm = get_basic_financials(symbol)
+                        if bm:
+                            if not price_snapshot.get("52w_high"):
+                                price_snapshot["52w_high"] = _safe_float(bm.get("52WeekHigh"))
+                            if not price_snapshot.get("52w_low"):
+                                price_snapshot["52w_low"] = _safe_float(bm.get("52WeekLow"))
+                            if not price_snapshot.get("beta"):
+                                price_snapshot["beta"] = _safe_float(bm.get("beta"))
+                            if not price_snapshot.get("div_yield"):
+                                price_snapshot["div_yield"] = _safe_float(bm.get("dividendYieldIndicatedAnnual"))
+                    except Exception:
+                        pass
+
                 # Market cap: prefer screener row, fall back to price × shares from company_facts
                 mkt_cap = _safe_float(row.get("market_cap"))
                 if mkt_cap is None:

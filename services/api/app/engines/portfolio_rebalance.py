@@ -206,6 +206,42 @@ def enrich_holdings(
         except Exception as e:
             log.debug("Failed to load recommendations for enrichment: %s", e)
 
+        # --- Fallback: if no user recs, use analyst_rankings for actions ---
+        ranking_map: dict[str, dict] = {}
+        if not rec_map:
+            try:
+                syms_list = [str(p.get("symbol") or "").upper().strip() for p in positions]
+                syms_list = [s for s in syms_list if s]
+                if syms_list:
+                    ph = ", ".join(f":r{i}" for i in range(len(syms_list)))
+                    rp = {f"r{i}": s for i, s in enumerate(syms_list)}
+                    is_sqlite = eng.dialect.name == "sqlite"
+                    with eng.connect() as conn:
+                        if is_sqlite:
+                            rrows = conn.execute(text(f"""
+                                SELECT symbol, analyst_view, conviction, upside_pct
+                                FROM analyst_rankings
+                                WHERE symbol IN ({ph})
+                                GROUP BY symbol
+                                HAVING run_ts = MAX(run_ts)
+                            """), rp).fetchall()
+                        else:
+                            rrows = conn.execute(text(f"""
+                                SELECT DISTINCT ON (symbol) symbol, analyst_view, conviction, upside_pct
+                                FROM analyst_rankings
+                                WHERE symbol IN ({ph})
+                                ORDER BY symbol, run_ts DESC
+                            """), rp).fetchall()
+                        for rr in rrows:
+                            rd = dict(rr._mapping)
+                            s = rd.get("symbol", "")
+                            view = rd.get("analyst_view", "")
+                            action = "BUY" if view == "POSITIVE" else "SELL" if view == "NEGATIVE" else "HOLD"
+                            ranking_map[s] = {"action": action, "view": view, "conviction": rd.get("conviction")}
+                    log.info("Loaded %d analyst_rankings as fallback for holdings", len(ranking_map))
+            except Exception as e:
+                log.debug("analyst_rankings fallback failed: %s", e)
+
         # --- Batch load forensic signals (1 query for all symbols) ---
         forensic_map: dict[str, dict] = {}
         syms = [str(pos.get("symbol") or "").upper().strip() for pos in positions]
@@ -339,6 +375,7 @@ def enrich_holdings(
                 continue
 
             rec = rec_map.get(sym, {})
+            rank = ranking_map.get(sym, {})
             target_weight = _safe_float(rec.get("position_size_pct"), 0.0)
             current_weight = pos["current_weight"]
             delta_weight = round(target_weight - current_weight, 4) if rec else None
@@ -368,7 +405,7 @@ def enrich_holdings(
                 thesis_text = (tj.get("thesis") or tj.get("summary") or "")[:200] or None
                 why_now_text = (tj.get("why_now") or "")[:200] or None
 
-            covered = bool(rec)
+            covered = bool(rec) or bool(rank)
             cov_tier = coverage_tier_map.get(sym)
             results.append({
                 "symbol": sym,
@@ -378,8 +415,8 @@ def enrich_holdings(
                 "mkt_value": _safe_float(pos.get("mkt_value")),
                 "account_id": str(pos.get("account_id") or "") or None,  # may be from first-seen account after dedup
                 "current_weight": current_weight,
-                "analyst_action": rec.get("action") if rec else None,
-                "analyst_confidence": _safe_float(rec.get("confidence"), 0.0) if rec else None,
+                "analyst_action": rec.get("action") if rec else rank.get("action"),
+                "analyst_confidence": _safe_float(rec.get("confidence"), 0.0) if rec else _safe_float(rank.get("conviction"), 0.0),
                 "analyst_target_weight": target_weight if rec else None,
                 "delta_weight": delta_weight,
                 "forensic_flag": forensic_flag,

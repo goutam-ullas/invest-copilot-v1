@@ -33,6 +33,7 @@ type ChatContextValue = {
   newSession: () => void;
   switchSession: (id: string) => void;
   deleteSession: (id: string) => void;
+  removeArtifact: (key: string) => void;
 };
 
 const ChatContext = createContext<ChatContextValue>(null!);
@@ -124,6 +125,17 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       });
     }
   }, []);
+
+  const removeArtifact = useCallback((key: string) => {
+    setRecentArtifacts((prev) => {
+      const filtered = prev.filter((p) => (p.type + (p.symbol || "")) !== key);
+      return filtered;
+    });
+    // If the removed tab was active, switch to the first permanent tab
+    if (artifact && (artifact.type + (artifact.symbol || "")) === key) {
+      setArtifactRaw({ type: "portfolio_summary" as any });
+    }
+  }, [artifact]);
 
   // Initialize sessions from localStorage
   useEffect(() => {
@@ -444,6 +456,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         newSession,
         switchSession,
         deleteSession,
+        removeArtifact,
       }}
     >
       {children}
