@@ -4971,6 +4971,31 @@ html { scroll-behavior: smooth; }
   align-items: center;
 }
 
+.landingStats {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  margin-top: 40px;
+  flex-wrap: wrap;
+}
+.landingStat {
+  font-size: 0.82rem;
+  color: rgba(240,244,248,0.45);
+  letter-spacing: 0.01em;
+}
+.landingStatNum {
+  font-weight: 700;
+  color: rgba(240,244,248,0.7);
+  font-size: 0.88rem;
+}
+.landingStatDot {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: rgba(240,244,248,0.2);
+}
+
 .landingCtaPrimary {
   padding: 13px 30px;
   border-radius: 10px;
