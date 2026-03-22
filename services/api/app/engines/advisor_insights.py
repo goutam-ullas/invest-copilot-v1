@@ -83,6 +83,15 @@ def fetch_todays_insights(user_id: str) -> list[dict]:
                 except Exception:
                     pass
             out.append(d)
+
+        # Fallback: if no saved insights, build them live from portfolio review
+        if not out:
+            try:
+                out = _build_insights(eng, user_id)[:5]
+                log.info("Built %d live insights for %s (no saved insights found)", len(out), user_id)
+            except Exception as exc2:
+                log.warning("Live insight build fallback failed: %s", exc2)
+
         return out
     except Exception as exc:
         log.warning("fetch_todays_insights failed for %s: %s", user_id, exc)

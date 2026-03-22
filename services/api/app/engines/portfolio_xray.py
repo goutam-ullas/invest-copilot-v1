@@ -289,8 +289,8 @@ def compute_portfolio_xray(
             "ps": _weighted_avg("ps_fwd"),
         }
         quality = {
-            "roe": _weighted_avg("roe"),
-            "ebitda_margin": _weighted_avg("ebitda_margin"),
+            "roe": _weighted_avg("roe") or None,
+            "ebitda_margin": _weighted_avg("ebitda_margin") or None,
         }
         income = {
             "div_yield": _weighted_avg("div_yield"),
