@@ -1015,3 +1015,34 @@ export type ActionItemsResponse = {
   ok: boolean;
   items: ActionItem[];
 };
+
+// Filing sentiment (NLP from SEC filings)
+export type FilingSentimentResponse = {
+  management_tone: "confident" | "cautious" | "defensive" | "neutral" | null;
+  guidance_direction: "raised" | "maintained" | "lowered" | "not_given" | null;
+  forward_language_score: number | null;
+  risk_language_score: number | null;
+  key_themes: string[];
+  sentiment_score: number | null;
+  confidence: number | null;
+  reasoning: string | null;
+  doc_type: string | null;
+  analyzed_at: string | null;
+};
+
+// Portfolio risk analytics
+export type PortfolioRiskAnalyticsResponse = {
+  available: boolean;
+  reason?: string;
+  portfolio_var_95: number | null;
+  portfolio_cvar_95: number | null;
+  diversification_ratio: number | null;
+  concentration_hhi: number | null;
+  max_correlated_pair: {
+    pair: [string, string];
+    correlation: number;
+  } | null;
+  correlation_matrix: Record<string, Record<string, number | null>> | null;
+  symbols_analyzed: number;
+  days_used: number;
+};

@@ -14,6 +14,7 @@ import {
   coverageSummary,
   addCoverage,
   removeCoverage,
+  portfolioRiskAnalytics,
 } from "@/lib/client";
 import type {
   PortfolioMetricsResponse,
@@ -24,6 +25,7 @@ import type {
   FactorExposureResponse,
   PortfolioPerfResponse,
   CoverageSummaryResponse,
+  PortfolioRiskAnalyticsResponse,
 } from "@/lib/types";
 import {
   LineChart,
@@ -126,6 +128,7 @@ export function PortfolioSummaryCard() {
   const [factors, setFactors] = useState<FactorExposureResponse | null>(null);
   const [perf, setPerf] = useState<PortfolioPerfResponse | null>(null);
   const [xray, setXray] = useState<PortfolioXrayResponse | null>(null);
+  const [riskAnalytics, setRiskAnalytics] = useState<PortfolioRiskAnalyticsResponse | null>(null);
   const [covSlots, setCovSlots] = useState<{ slots_used: number; slots_max: number; plan_tier: string } | null>(null);
   const [covToast, setCovToast] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -154,10 +157,11 @@ export function PortfolioSummaryCard() {
       portfolioFactorExposure(aid),
       portfolioPerformance("year", aid, null, ["SPY"]),
       portfolioXray(aid),
+      portfolioRiskAnalytics(aid || undefined),
       coverageSummary(),
       ...(opts?.initial ? [portfolioAccounts()] : []),
     ]).then((results) => {
-      const [m, h, hc, rb, fe, pf, xr, cs, ...rest] = results;
+      const [m, h, hc, rb, fe, pf, xr, ra, cs, ...rest] = results;
       setMetrics(m.status === "fulfilled" ? m.value : null);
       setHoldings(
         h.status === "fulfilled"
@@ -169,6 +173,7 @@ export function PortfolioSummaryCard() {
       setFactors(fe.status === "fulfilled" ? fe.value : null);
       setPerf(pf.status === "fulfilled" ? pf.value : null);
       setXray(xr.status === "fulfilled" ? xr.value : null);
+      setRiskAnalytics(ra.status === "fulfilled" ? ra.value : null);
       if (cs.status === "fulfilled" && (cs.value as any)?.ok) {
         const v = cs.value as any;
         setCovSlots({ slots_used: v.slots_used, slots_max: v.slots_max, plan_tier: v.plan_tier });
@@ -489,6 +494,47 @@ export function PortfolioSummaryCard() {
       </button>
 
       {showAdvanced && (<>
+      {/* ── Risk Analytics ── */}
+      {riskAnalytics?.available && (
+        <div style={sectionStyle}>
+          <div style={labelStyle}>Risk Analytics</div>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 12, marginTop: 10 }}>
+            {riskAnalytics.portfolio_var_95 != null && (
+              <div style={{ padding: "12px 14px", background: "rgba(248,113,113,0.06)", border: "1px solid rgba(248,113,113,0.15)", borderRadius: 10 }}>
+                <div style={{ fontSize: "0.68rem", color: "var(--muted)", marginBottom: 4 }}>1-Day VaR (95%)</div>
+                <div style={{ fontSize: "1.4rem", fontWeight: 700, color: "var(--tone-bad)" }}>
+                  {(riskAnalytics.portfolio_var_95 * 100).toFixed(2)}%
+                </div>
+                <div style={{ fontSize: "0.7rem", color: "var(--muted)", marginTop: 2 }}>Max likely daily loss</div>
+              </div>
+            )}
+            {riskAnalytics.portfolio_cvar_95 != null && (
+              <div style={{ padding: "12px 14px", background: "rgba(248,113,113,0.06)", border: "1px solid rgba(248,113,113,0.15)", borderRadius: 10 }}>
+                <div style={{ fontSize: "0.68rem", color: "var(--muted)", marginBottom: 4 }}>CVaR (95%)</div>
+                <div style={{ fontSize: "1.4rem", fontWeight: 700, color: "var(--tone-bad)" }}>
+                  {(riskAnalytics.portfolio_cvar_95 * 100).toFixed(2)}%
+                </div>
+                <div style={{ fontSize: "0.7rem", color: "var(--muted)", marginTop: 2 }}>Avg loss on bad days</div>
+              </div>
+            )}
+            {riskAnalytics.diversification_ratio != null && (
+              <div style={{ padding: "12px 14px", background: riskAnalytics.diversification_ratio >= 1.2 ? "rgba(74,222,128,0.06)" : "rgba(248,113,113,0.06)", border: `1px solid ${riskAnalytics.diversification_ratio >= 1.2 ? "rgba(74,222,128,0.15)" : "rgba(248,113,113,0.15)"}`, borderRadius: 10 }}>
+                <div style={{ fontSize: "0.68rem", color: "var(--muted)", marginBottom: 4 }}>Diversification</div>
+                <div style={{ fontSize: "1.4rem", fontWeight: 700, color: riskAnalytics.diversification_ratio >= 1.2 ? "var(--tone-good)" : "var(--tone-warn)" }}>
+                  {riskAnalytics.diversification_ratio.toFixed(2)}x
+                </div>
+                <div style={{ fontSize: "0.7rem", color: "var(--muted)", marginTop: 2 }}>{riskAnalytics.diversification_ratio >= 1.2 ? "Well diversified" : "Could diversify more"}</div>
+              </div>
+            )}
+          </div>
+          {riskAnalytics.max_correlated_pair && (
+            <div style={{ marginTop: 10, fontSize: "0.78rem", color: "var(--muted)", padding: "8px 12px", background: "rgba(255,255,255,0.03)", borderRadius: 8 }}>
+              Most correlated: <strong style={{ color: "var(--text)" }}>{riskAnalytics.max_correlated_pair.pair[0]}</strong> and <strong style={{ color: "var(--text)" }}>{riskAnalytics.max_correlated_pair.pair[1]}</strong> ({(riskAnalytics.max_correlated_pair.correlation * 100).toFixed(0)}% correlation)
+            </div>
+          )}
+        </div>
+      )}
+
       {/* ── 2. Portfolio Health ── */}
       {health && (
         <div style={sectionStyle}>
