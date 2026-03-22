@@ -2789,17 +2789,18 @@ def analyst_latest_bundle(
 @router.get("/ideas/today")
 def ideas_today(limit: int = 10, region: str | None = None, user_id: str = Depends(get_request_user_id)):
     result = get_ideas_today(limit=limit, region=region, user_id=user_id)
-    # Starter users get count-only teaser (no ticker/view/conviction details)
+    # Starter users see first N ideas (STARTER_IDEAS_VISIBLE), rest gated
     if settings.PLAN_GATING_ENABLED:
         try:
             from app.engines.billing import is_plan_at_least
             if not is_plan_at_least(user_id, "pro"):
                 ideas = result.get("ideas", []) if isinstance(result, dict) else []
+                visible = settings.STARTER_IDEAS_VISIBLE
                 return {
                     "ok": True,
-                    "ideas": [],
+                    "ideas": ideas[:visible],
                     "count": len(ideas),
-                    "gated": True,
+                    "gated": len(ideas) > visible,
                     "upgrade_feature": "top_ideas",
                 }
         except Exception:
@@ -4595,6 +4596,73 @@ def analyst_research(
     shaped = _shape_research_dual_channel(serialize_row(row))
     shaped["deep_dive"] = serialize_row(deep) if deep else None
     shaped["disclosure"] = DISCLOSURE_TEXT
+
+    # --- Starter users: track research usage + return basic card only ---
+    if settings.PLAN_GATING_ENABLED:
+        try:
+            from app.engines.billing import is_plan_at_least
+            if not is_plan_at_least(user_id, "pro"):
+                # Track research usage
+                from app.engines.usage_tracker import check_limit, increment
+                limit_check = check_limit(user_id, "research")
+                if not limit_check["allowed"]:
+                    from fastapi import HTTPException
+                    raise HTTPException(
+                        status_code=429,
+                        detail={
+                            "detail": "upgrade_required",
+                            "feature": "research_limit",
+                            "used": limit_check["used"],
+                            "limit": limit_check["limit"],
+                            "upgrade_url": "/pricing",
+                        },
+                    )
+                if limit_check["limit"] != -1:
+                    increment(user_id, "research")
+
+                # Return basic card: verdict + thesis + 3 signals + price snapshot
+                signals_all = shaped.get("signals") or {}
+                top_3_signals = dict(list(signals_all.items())[:3]) if signals_all else {}
+                research = shaped.get("research") or {}
+                return {
+                    "research": {
+                        "symbol": research.get("symbol"),
+                        "analyst_view": research.get("analyst_view"),
+                        "conviction": research.get("conviction"),
+                        "thesis": research.get("thesis"),
+                        "run_ts": research.get("run_ts"),
+                    },
+                    "facts": None,
+                    "narrative": {
+                        "summary": (shaped.get("narrative") or {}).get("summary"),
+                        "thesis": (shaped.get("narrative") or {}).get("thesis"),
+                        "risks": None,
+                        "quotes": None,
+                        "catalysts": None,
+                        "red_flags": None,
+                        "bull_cases": None,
+                        "bear_cases": None,
+                    },
+                    "signals": top_3_signals,
+                    "price_snapshot": shaped.get("price_snapshot"),
+                    "target_range": None,
+                    "upside_pct": None,
+                    "why_now": None,
+                    "scenarios": None,
+                    "monitoring": None,
+                    "scorecard": None,
+                    "forensic": None,
+                    "valuation": None,
+                    "deep_dive": None,
+                    "disclosure": DISCLOSURE_TEXT,
+                    "gated": True,
+                    "upgrade_feature": "research_deep",
+                }
+        except HTTPException:
+            raise
+        except Exception:
+            pass  # On error, show full research
+
     return shaped
 
 

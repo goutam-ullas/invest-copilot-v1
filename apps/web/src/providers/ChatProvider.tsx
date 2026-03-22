@@ -24,6 +24,7 @@ type ChatContextValue = {
   recentArtifacts: ChatArtifact[];
   vizPanelOpen: boolean;
   chatDrawerOpen: boolean;
+  chatLimitReached: boolean;
   sendMessage: (text: string) => void | Promise<void>;
   stopStreaming: () => void;
   setArtifact: (a: ChatArtifact | null) => void;
@@ -78,6 +79,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const [currentSessionId, setCurrentSessionId] = useState<string>("");
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [streaming, setStreaming] = useState(false);
+  const [chatLimitReached, setChatLimitReached] = useState(false);
   const [artifact, setArtifactRaw] = useState<ChatArtifact | null>(null);
   const [vizPanelOpen, setVizPanelOpen] = useState(false);
   const [chatDrawerOpen, setChatDrawerOpen] = useState(false);
@@ -314,6 +316,25 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         },
         (err) => {
           setStreaming(false);
+
+          // Detect chat limit / upgrade gate
+          if (typeof err === "string" && err.startsWith("__UPGRADE_REQUIRED__:")) {
+            setChatLimitReached(true);
+            setMessages((prev) => {
+              const updated = [...prev];
+              const last = updated[updated.length - 1];
+              if (last.role === "assistant") {
+                updated[updated.length - 1] = {
+                  ...last,
+                  content: "You've used your 10 free messages today. Upgrade to Pro for unlimited conversations with Alex, or try again tomorrow.",
+                  streaming: false,
+                };
+              }
+              return updated;
+            });
+            return;
+          }
+
           setMessages((prev) => {
             const updated = [...prev];
             const last = updated[updated.length - 1];
@@ -410,6 +431,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         sessions,
         currentSessionId,
         streaming,
+        chatLimitReached,
         artifact,
         recentArtifacts,
         vizPanelOpen,

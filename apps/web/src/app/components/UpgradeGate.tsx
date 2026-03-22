@@ -19,6 +19,8 @@ type UpgradeFeature =
   | "action_queue"
   | "daily_pulse_full"
   | "deep_research"
+  | "research_deep"
+  | "research_limit"
   | "active_coverage"
   | "chat_limit"
   | "top_ideas"
@@ -74,10 +76,22 @@ const UPGRADE_COPY: Record<
     cta: "Start deep coverage",
   },
   chat_limit: {
-    title: "You've used your 5 free messages today",
-    body: "Alex can do much more — unlimited conversations with deep portfolio analysis. Messages reset tomorrow, or unlock now.",
+    title: "You've used your 10 free messages today",
+    body: "Alex can do much more — unlimited conversations with deep portfolio analysis, price targets, and conviction scores. Messages reset tomorrow, or unlock now.",
     requiredTier: "pro",
     cta: "Unlock unlimited chat",
+  },
+  research_deep: {
+    title: "Full research available",
+    body: "We've analyzed this stock across 15 signals including forensic quality, insider activity, and forward valuation. Pro unlocks scenarios, target range, and the bear case.",
+    requiredTier: "pro",
+    cta: "Unlock full research",
+  },
+  research_limit: {
+    title: "You've used your 5 free research lookups today",
+    body: "Pro gives you unlimited stock research with full 15-signal depth, bear/bull scenarios, and price targets. Resets tomorrow, or unlock now.",
+    requiredTier: "pro",
+    cta: "Unlock unlimited research",
   },
   top_ideas: {
     title: "Top ideas available",
