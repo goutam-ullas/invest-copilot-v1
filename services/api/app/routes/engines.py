@@ -12,7 +12,7 @@ from functools import lru_cache
 from ..core.auth import require_api_key
 from ..core.config import settings
 from ..core.ops_control import DEFAULT_OPS_CONFIG, get_ops_control_config, set_ops_control_config
-from ..core.user_scope import get_authenticated_user_id, get_request_user_id, normalize_user_id
+from ..core.user_scope import get_authenticated_user_id, get_request_user_id, normalize_user_id, require_plan
 from ..db import get_engine
 from ..utils.serialize import serialize_row
 from ..data import market_data
@@ -2788,7 +2788,23 @@ def analyst_latest_bundle(
 
 @router.get("/ideas/today")
 def ideas_today(limit: int = 10, region: str | None = None, user_id: str = Depends(get_request_user_id)):
-    return get_ideas_today(limit=limit, region=region, user_id=user_id)
+    result = get_ideas_today(limit=limit, region=region, user_id=user_id)
+    # Starter users get count-only teaser (no ticker/view/conviction details)
+    if settings.PLAN_GATING_ENABLED:
+        try:
+            from app.engines.billing import is_plan_at_least
+            if not is_plan_at_least(user_id, "pro"):
+                ideas = result.get("ideas", []) if isinstance(result, dict) else []
+                return {
+                    "ok": True,
+                    "ideas": [],
+                    "count": len(ideas),
+                    "gated": True,
+                    "upgrade_feature": "top_ideas",
+                }
+        except Exception:
+            pass
+    return result
 
 
 @router.get("/analyst/changes")
@@ -6077,7 +6093,7 @@ def _days_since_year_start() -> int:
 @router.get("/portfolio/attribution")
 async def get_portfolio_attribution(
     period: str = "1y",
-    user_id: str = Depends(get_request_user_id),
+    user_id: str = Depends(require_plan("pro")),
 ):
     from app.engines.attribution import run_attribution, fetch_attribution
     from app.core.config import settings
