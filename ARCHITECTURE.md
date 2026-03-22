@@ -87,7 +87,7 @@ Chat message
 
 | Agent | Role | Code |
 |---|---|---|
-| **Alex** (Consumer Advisor) | Answers user questions via chat, portfolio-aware | `advisor.py`, SSE streaming |
+| **Dawo** (Consumer Advisor) | Answers user questions via chat, portfolio-aware | `advisor.py`, SSE streaming |
 | **Analyst Agent** | Deep equity research (15 signals, LLM synthesis) | `analyst.py` (5,000 LOC) |
 | **Debate Agent** | Bull/bear thesis challenge for active_coverage | `debate_agent.py` |
 | **Data Agent** | SEC EDGAR ingestion, market data sync | `docloader.py`, `backfill.py` |
