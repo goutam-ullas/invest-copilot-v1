@@ -106,6 +106,7 @@ ANALYST_FORENSIC_ENABLED = os.getenv("ANALYST_FORENSIC_ENABLED", "1").lower() in
 ANALYST_COMPS_ENABLED = os.getenv("ANALYST_COMPS_ENABLED", "1").lower() in ("1", "true", "yes")
 ANALYST_USE_FORWARD_MODEL = os.getenv("ANALYST_USE_FORWARD_MODEL", "1").lower() in ("1", "true", "yes")
 ANALYST_THESIS_ENABLED = os.getenv("ANALYST_THESIS_ENABLED", "1").lower() in ("1", "true", "yes")
+ANALYST_FILING_SENTIMENT_ENABLED = os.getenv("ANALYST_FILING_SENTIMENT_ENABLED", "1").lower() in ("1", "true", "yes")
 ANALYST_CATALYST_ENABLED = os.getenv("ANALYST_CATALYST_ENABLED", "1").lower() in ("1", "true", "yes")
 ANALYST_KNOWLEDGE_BASE_ENABLED = os.getenv("ANALYST_KNOWLEDGE_BASE_ENABLED", "1").lower() in ("1", "true", "yes")
 
@@ -3798,6 +3799,20 @@ def run_analyst_latest(
                         checklist["analyst_consensus_rating"] = ud.get("consensus")
                 except Exception as e:
                     log.debug("upgrades_downgrades fetch failed for %s: %s", sym, e)
+
+            # Filing sentiment (NLP from 8-K/10-K text)
+            if ANALYST_FILING_SENTIMENT_ENABLED:
+                try:
+                    from .filing_sentiment import fetch_filing_sentiment
+                    fs = fetch_filing_sentiment(sym)
+                    if fs:
+                        checklist["management_tone"] = fs.get("management_tone")
+                        checklist["guidance_direction"] = fs.get("guidance_direction")
+                        checklist["filing_sentiment_score"] = fs.get("sentiment_score")
+                        checklist["key_themes"] = fs.get("key_themes")
+                except Exception as e:
+                    log.debug("filing_sentiment fetch failed for %s: %s", sym, e)
+
             # Forward model (Phase 3A): 3-scenario DCF for active_coverage stocks
             if ANALYST_USE_FORWARD_MODEL and coverage_tier == "active_coverage":
                 try:
