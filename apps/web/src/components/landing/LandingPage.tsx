@@ -151,6 +151,14 @@ export function LandingPage() {
           <a href="/login" className="landingCtaPrimary">Get started — it's free</a>
           <a href="/login" className="landingCtaSecondary">Sign in</a>
         </div>
+        {/* Stats bar */}
+        <div className="landingStats">
+          <div className="landingStat"><span className="landingStatNum">62+</span> research engines</div>
+          <div className="landingStatDot" />
+          <div className="landingStat"><span className="landingStatNum">15</span> signals per stock</div>
+          <div className="landingStatDot" />
+          <div className="landingStat"><span className="landingStatNum">2,500+</span> stocks scored daily</div>
+        </div>
       </section>
 
       {/* ── How it works ────────────────────────────────────────── */}
@@ -277,7 +285,7 @@ export function LandingPage() {
 
           <div style={{ textAlign: "center", marginTop: 4 }}>
             <a href="/login" style={{ fontSize: "0.88rem", color: "var(--accent)", textDecoration: "none", fontWeight: 600 }}>
-              Get this for every holding you own →
+              Get this for every stock you own — free →
             </a>
           </div>
         </div>
