@@ -87,7 +87,7 @@ export default function SettingsPage() {
 
   function tierLabel(tier: string) {
     if (tier === "starter") return "Starter (Free)";
-    if (tier === "investor") return "Investor";
+    if (tier === "pro") return "Pro";
     if (tier === "pro") return "Pro";
     return tier;
   }
@@ -192,10 +192,10 @@ export default function SettingsPage() {
                 borderRadius: 20,
                 fontWeight: 700,
                 background: plan.tier === "pro"
-                  ? "rgba(10,132,255,0.15)" : plan.tier === "investor"
+                  ? "rgba(10,132,255,0.15)" : plan.tier === "pro"
                   ? "rgba(106,198,142,0.15)" : "rgba(255,255,255,0.07)",
                 color: plan.tier === "pro"
-                  ? "#4a9eff" : plan.tier === "investor"
+                  ? "#4a9eff" : plan.tier === "pro"
                   ? "#6ac68e" : "var(--muted)",
               }}
             >
@@ -219,23 +219,23 @@ export default function SettingsPage() {
               <>
                 <button
                   className="btn btnPrimary"
-                  onClick={() => void handleStartTrial("investor")}
+                  onClick={() => void handleStartTrial("pro")}
                   disabled={billingBusy}
                   style={{ fontSize: "0.85rem" }}
                 >
-                  Start 14-day Investor trial (free)
+                  Start 14-day Pro trial (free)
                 </button>
                 <button
                   className="btn"
-                  onClick={() => void handleUpgrade("investor")}
+                  onClick={() => void handleUpgrade("pro")}
                   disabled={billingBusy}
                   style={{ fontSize: "0.85rem" }}
                 >
-                  Upgrade to Investor — $15/mo
+                  Upgrade to Pro — $15/mo
                 </button>
               </>
             )}
-            {(plan.tier === "investor" || plan.tier === "pro") && (
+            {(plan.tier === "pro" || plan.tier === "pro") && (
               <button
                 className="btn"
                 onClick={() => void handleManageBilling()}
@@ -248,7 +248,7 @@ export default function SettingsPage() {
             {(plan.status === "past_due" || plan.status === "cancelled") && (
               <button
                 className="btn btnPrimary"
-                onClick={() => void handleUpgrade("investor")}
+                onClick={() => void handleUpgrade("pro")}
                 disabled={billingBusy}
                 style={{ fontSize: "0.85rem" }}
               >

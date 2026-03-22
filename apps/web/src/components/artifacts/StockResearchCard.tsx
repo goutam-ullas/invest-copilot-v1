@@ -600,6 +600,40 @@ export function StockResearchCard({ symbol }: { symbol: string }) {
       <DeepSection title="Forward model" symbol={symbol} loader={stockForwardModel} renderFn={renderForwardModel} />
       <DeepSection title="Thesis history" symbol={symbol} loader={stockThesisHistory} renderFn={renderThesisHistory} />
 
+      {/* Upgrade CTA for Starter users */}
+      {(data as any)?.gated && (
+        <div style={{
+          margin: "16px 0",
+          padding: "20px 24px",
+          background: "rgba(106,198,142,0.06)",
+          border: "1px solid rgba(106,198,142,0.2)",
+          borderRadius: 10,
+          textAlign: "center",
+        }}>
+          <div style={{ fontSize: "0.95rem", fontWeight: 700, marginBottom: 6 }}>
+            Full research available for {symbol}
+          </div>
+          <div style={{ fontSize: "0.82rem", color: "var(--muted)", marginBottom: 14, lineHeight: 1.5 }}>
+            15 quantitative signals, bear/bull scenarios, forensic checks, DCF valuation, and the full debate agent analysis.
+          </div>
+          <a
+            href="/pricing"
+            style={{
+              display: "inline-block",
+              padding: "9px 24px",
+              background: "var(--accent)",
+              color: "#fff",
+              borderRadius: 8,
+              fontSize: "0.85rem",
+              fontWeight: 600,
+              textDecoration: "none",
+            }}
+          >
+            Unlock full research — start 14-day free trial
+          </a>
+        </div>
+      )}
+
       {/* Disclosure */}
       <div style={{ fontSize: "0.72rem", color: "rgba(107,114,128,0.5)", padding: "16px 0", lineHeight: 1.5 }}>
         AI-generated research for informational purposes only. Not financial advice.

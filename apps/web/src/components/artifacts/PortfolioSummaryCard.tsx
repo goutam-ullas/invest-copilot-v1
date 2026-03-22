@@ -221,7 +221,7 @@ export function PortfolioSummaryCard() {
           // Enhanced error for free users
           const err = res.error || "Could not add to deep coverage";
           if (err.toLowerCase().includes("starter") || (covSlots && covSlots.slots_max === 0)) {
-            setCovToast("Deep coverage requires an Investor plan. Start a free trial to unlock.");
+            setCovToast("Deep coverage requires an Pro plan. Start a free trial to unlock.");
           } else {
             setCovToast(err);
           }
@@ -531,7 +531,7 @@ export function PortfolioSummaryCard() {
             </div>
             <div style={{ textAlign: "center" }}
               title={isFreeUser
-                ? "Upgrade to Investor plan to unlock deep coverage slots — daily thesis updates, forward models, earnings analysis, and catalyst tracking"
+                ? "Upgrade to Pro plan to unlock deep coverage slots — daily thesis updates, forward models, earnings analysis, and catalyst tracking"
                 : "Holdings in deep coverage get daily thesis updates, forward models, earnings analysis, and catalyst tracking"
               }
             >
@@ -1032,7 +1032,7 @@ export function PortfolioSummaryCard() {
             <div style={labelStyle}>Holdings ({sortedHoldings.length})</div>
             {isFreeUser ? (
               <a href="/pricing" style={{ fontSize: "0.68rem", color: "var(--accent, #6b9bd2)", textDecoration: "none", letterSpacing: "0.04em" }}>
-                Deep analysis available on Investor plan →
+                Deep analysis available on Pro plan →
               </a>
             ) : covSlots ? (
               <div style={{ fontSize: "0.68rem", color: "var(--muted)", letterSpacing: "0.04em" }}
