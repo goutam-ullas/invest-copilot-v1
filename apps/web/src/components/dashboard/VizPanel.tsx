@@ -41,6 +41,10 @@ export function VizPanel({ onClose }: VizPanelProps) {
   const [ideas, setIdeas] = useState<AnalystIdea[]>([]);
   const [goals, setGoals] = useState<InvestmentGoal[]>([]);
   const [actionItems, setActionItems] = useState<ActionItem[]>([]);
+  // Gated state for Starter users — backend returns count but no content
+  const [insightsGated, setInsightsGated] = useState<{ gated: boolean; count: number }>({ gated: false, count: 0 });
+  const [ideasGated, setIdeasGated] = useState<{ gated: boolean; count: number }>({ gated: false, count: 0 });
+  const [actionsGated, setActionsGated] = useState(false);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -55,8 +59,15 @@ export function VizPanel({ onClose }: VizPanelProps) {
       ]);
 
       // Insights
-      if (results[0].status === "fulfilled" && results[0].value?.insights) {
-        setInsights(results[0].value.insights.slice(0, 4));
+      if (results[0].status === "fulfilled") {
+        const insRes = results[0].value as any;
+        if (insRes?.gated) {
+          setInsightsGated({ gated: true, count: insRes.count ?? 0 });
+          setInsights([]);
+        } else if (insRes?.insights) {
+          setInsights(insRes.insights.slice(0, 4));
+          setInsightsGated({ gated: false, count: 0 });
+        }
       }
       // Metrics
       if (results[1].status === "fulfilled" && results[1].value) {
@@ -71,16 +82,26 @@ export function VizPanel({ onClose }: VizPanelProps) {
         setTrades(sorted);
       }
       // Ideas
-      if (results[3].status === "fulfilled" && results[3].value?.ideas) {
-        setIdeas(results[3].value.ideas.slice(0, 4));
+      if (results[3].status === "fulfilled") {
+        const ideasRes = results[3].value as any;
+        if (ideasRes?.gated) {
+          setIdeasGated({ gated: true, count: ideasRes.count ?? 0 });
+          setIdeas([]);
+        } else if (ideasRes?.ideas) {
+          setIdeas(ideasRes.ideas.slice(0, 4));
+          setIdeasGated({ gated: false, count: 0 });
+        }
       }
       // Goals
       if (results[4].status === "fulfilled" && results[4].value?.goals) {
         setGoals(results[4].value.goals);
       }
-      // Action items
+      // Action items (may be 403 for Starter — handled by allSettled)
       if (results[5].status === "fulfilled" && results[5].value?.items) {
         setActionItems(results[5].value.items);
+        setActionsGated(false);
+      } else {
+        setActionsGated(true);
       }
     } catch {
       // silent — each section handles empty state
@@ -181,7 +202,23 @@ export function VizPanel({ onClose }: VizPanelProps) {
             <span className="vizSectionTitle">Today&apos;s Updates</span>
             <span className="vizViewLink">View →</span>
           </div>
-          {insights.length === 0 ? (
+          {insightsGated.gated ? (
+            <div style={{ position: "relative" }}>
+              <div style={{ filter: "blur(4px)", pointerEvents: "none", userSelect: "none" }}>
+                {[1,2,3].map(i => (
+                  <div key={i} className="vizRow">
+                    <span className="vizDot dotMedium" />
+                    <span className="vizRowText">Portfolio alert placeholder</span>
+                  </div>
+                ))}
+              </div>
+              <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(10,14,24,0.5)", borderRadius: 6 }}>
+                <span style={{ fontSize: "0.82rem", fontWeight: 600, color: "rgba(255,255,255,0.9)" }}>
+                  {insightsGated.count} alert{insightsGated.count !== 1 ? "s" : ""} today
+                </span>
+              </div>
+            </div>
+          ) : insights.length === 0 ? (
             <div className="vizEmpty">No alerts today</div>
           ) : (
             insights.map((ins) => (
@@ -349,7 +386,24 @@ export function VizPanel({ onClose }: VizPanelProps) {
       {!loading && (
         <div className="vizSection">
           <div className="vizSectionTitle">Top Ideas</div>
-          {ideas.length === 0 ? (
+          {ideasGated.gated ? (
+            <div style={{ position: "relative" }}>
+              <div style={{ filter: "blur(4px)", pointerEvents: "none", userSelect: "none" }}>
+                {[1,2,3,4].map(i => (
+                  <div key={i} className="vizRow">
+                    <span className="vizRowSymbol">XXXX</span>
+                    <span className="vizRowText">Conv ?/5</span>
+                    <span className="vizBadge" style={{ background: "rgba(255,255,255,0.1)", color: "var(--muted)" }}>—</span>
+                  </div>
+                ))}
+              </div>
+              <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(10,14,24,0.5)", borderRadius: 6 }}>
+                <span style={{ fontSize: "0.82rem", fontWeight: 600, color: "rgba(255,255,255,0.9)" }}>
+                  {ideasGated.count} idea{ideasGated.count !== 1 ? "s" : ""} today
+                </span>
+              </div>
+            </div>
+          ) : ideas.length === 0 ? (
             <div className="vizEmpty">No ideas yet</div>
           ) : (
             ideas.map((idea) => {

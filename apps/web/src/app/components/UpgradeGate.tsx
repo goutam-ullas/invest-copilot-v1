@@ -4,8 +4,8 @@ import { useState } from "react";
 
 const TIER_RANK: Record<string, number> = {
   starter: 0,
-  investor: 1,
-  pro: 2,
+  investor: 1, // legacy compat — same as pro
+  pro: 1,
 };
 
 function meetsRequirement(currentTier: string, requiredTier: string): boolean {
@@ -20,59 +20,94 @@ type UpgradeFeature =
   | "daily_pulse_full"
   | "deep_research"
   | "active_coverage"
-  | "chat_limit";
+  | "chat_limit"
+  | "top_ideas"
+  | "daily_insights"
+  | "screener_full"
+  | "factor_exposure"
+  | "attribution";
 
 const UPGRADE_COPY: Record<
   UpgradeFeature,
-  { title: string; body: string; requiredTier: "investor"; cta: string }
+  { title: string; body: string; requiredTier: "pro"; cta: string }
 > = {
   portfolio_review: {
-    title: "Portfolio Review requires Investor",
-    body: "See what needs attention in your portfolio — with clear explanations of why it matters, what happens if you act or don't, and recommended actions with tradeoffs.",
-    requiredTier: "investor",
-    cta: "Start 14-day free trial",
+    title: "Your portfolio has items that need attention",
+    body: "We found concentration risk and potential issues in your portfolio. Pro shows you exactly what needs attention, why it matters, and what to do about it.",
+    requiredTier: "pro",
+    cta: "See what needs attention",
   },
   new_money: {
-    title: "New-Money Allocator requires Investor",
-    body: "Get personalized allocation recommendations based on your actual portfolio — by asset class and sector, with rationale, tradeoffs, and projected impact for each suggestion.",
-    requiredTier: "investor",
-    cta: "Start 14-day free trial",
+    title: "Personalized allocation ready",
+    body: "Based on your portfolio gaps and goals, we've built a specific plan for your new money — which sectors, which ETFs, and why.",
+    requiredTier: "pro",
+    cta: "See your allocation",
   },
   full_xray: {
-    title: "Full X-Ray requires Investor",
+    title: "Full X-Ray available",
     body: "See through your ETFs to find hidden concentration and overlapping positions. Your portfolio might be less diversified than it looks.",
-    requiredTier: "investor",
-    cta: "Start 14-day free trial",
+    requiredTier: "pro",
+    cta: "Unlock full X-Ray",
   },
   action_queue: {
-    title: "Action Queue requires Investor",
+    title: "Actions recommended for your portfolio",
     body: "Track recommended actions, mark them done or skip, and let broker sync auto-detect when you've acted. Never lose track of what your portfolio needs.",
-    requiredTier: "investor",
-    cta: "Start 14-day free trial",
+    requiredTier: "pro",
+    cta: "See your actions",
   },
   daily_pulse_full: {
-    title: "Full Daily Pulse requires Investor",
-    body: "Get portfolio-specific alerts — earnings for your holdings, thesis changes, forensic flags, and market moves that affect your actual exposure. Not a news feed.",
-    requiredTier: "investor",
-    cta: "Start 14-day free trial",
+    title: "Portfolio alerts available",
+    body: "Get portfolio-specific alerts — earnings for your holdings, thesis changes, forensic flags, and market moves that affect your actual exposure.",
+    requiredTier: "pro",
+    cta: "See your alerts",
   },
   deep_research: {
-    title: "Deep Research requires Investor",
-    body: "Get the full picture on any holding — 15 quantitative signals, bear/base/bull scenarios, forensic checks, forward model, debate agent, and SEC evidence.",
-    requiredTier: "investor",
-    cta: "Start 14-day free trial",
+    title: "Full research available",
+    body: "We've analyzed this stock across 15 signals including forensic quality, insider activity, and forward valuation. Pro unlocks scenarios, target range, and the bear case.",
+    requiredTier: "pro",
+    cta: "Unlock full research",
   },
   active_coverage: {
-    title: "Deep Coverage requires Investor",
-    body: "Deep coverage gives you a living thesis, earnings previews, catalyst tracking, and conviction updates for up to 5 stocks you care most about.",
-    requiredTier: "investor",
-    cta: "Start 14-day free trial",
+    title: "Deep coverage available",
+    body: "Deep coverage gives you a living thesis, earnings previews, catalyst tracking, and conviction updates for up to 75 stocks you care most about.",
+    requiredTier: "pro",
+    cta: "Start deep coverage",
   },
   chat_limit: {
-    title: "Unlock unlimited chat",
-    body: "You've used your 5 free messages for today. Investor gives you unlimited portfolio-aware conversations with Alex.",
-    requiredTier: "investor",
+    title: "You've used your 5 free messages today",
+    body: "Alex can do much more — unlimited conversations with deep portfolio analysis. Messages reset tomorrow, or unlock now.",
+    requiredTier: "pro",
     cta: "Unlock unlimited chat",
+  },
+  top_ideas: {
+    title: "Top ideas available",
+    body: "Our analyst has ranked today's best stock ideas with conviction scores and detailed rationale. Pro unlocks the full list.",
+    requiredTier: "pro",
+    cta: "See today's ideas",
+  },
+  daily_insights: {
+    title: "Portfolio alerts today",
+    body: "We've detected events affecting your portfolio — earnings dates, forensic flags, conviction changes. Pro shows you the details.",
+    requiredTier: "pro",
+    cta: "See your alerts",
+  },
+  screener_full: {
+    title: "2,500+ stocks scored and ranked",
+    body: "Our screener scores every stock across value, growth, quality, and momentum. Pro unlocks the full universe plus custom filters.",
+    requiredTier: "pro",
+    cta: "Unlock full screener",
+  },
+  factor_exposure: {
+    title: "Factor exposure analysis available",
+    body: "See what style factors drive your portfolio — value, growth, momentum, quality, volatility. Pro unlocks full factor analysis and attribution.",
+    requiredTier: "pro",
+    cta: "Unlock factor analysis",
+  },
+  attribution: {
+    title: "Performance attribution available",
+    body: "Understand what drove your gains and losses — factor-based attribution breaks down your returns into explainable components.",
+    requiredTier: "pro",
+    cta: "Unlock attribution",
   },
 };
 
@@ -80,6 +115,8 @@ interface UpgradeGateProps {
   feature: UpgradeFeature;
   currentTier: string;
   children: React.ReactNode;
+  /** Optional teaser text shown above the blur (e.g. "3 items need attention") */
+  teaserText?: string;
   /** If true, always show the gate regardless of tier (for chat limit case) */
   forceGate?: boolean;
   onUpgrade?: (tier: string) => void;
@@ -90,6 +127,7 @@ export default function UpgradeGate({
   feature,
   currentTier,
   children,
+  teaserText,
   forceGate = false,
   onUpgrade,
   onTrial,
@@ -108,7 +146,7 @@ export default function UpgradeGate({
         style={{ position: "relative", cursor: "pointer" }}
         onClick={() => setModalOpen(true)}
       >
-        <div style={{ filter: "blur(3px)", pointerEvents: "none", userSelect: "none" }}>
+        <div style={{ filter: "blur(4px)", pointerEvents: "none", userSelect: "none" }}>
           {children}
         </div>
         <div
@@ -119,20 +157,23 @@ export default function UpgradeGate({
             flexDirection: "column",
             alignItems: "center",
             justifyContent: "center",
-            background: "rgba(10,14,24,0.6)",
+            background: "rgba(10,14,24,0.65)",
             borderRadius: 8,
             gap: 8,
+            padding: 16,
           }}
         >
-          <span style={{ fontSize: "1.1rem", fontWeight: 700, color: "#fff" }}>
-            Investor feature
-          </span>
+          {teaserText && (
+            <span style={{ fontSize: "0.95rem", fontWeight: 600, color: "rgba(255,255,255,0.9)" }}>
+              {teaserText}
+            </span>
+          )}
           <button
             className="btn btnPrimary"
             style={{ fontSize: "0.85rem" }}
             onClick={(e) => { e.stopPropagation(); setModalOpen(true); }}
           >
-            {copy.cta}
+            {copy.cta} — start free trial
           </button>
         </div>
       </div>
@@ -177,7 +218,7 @@ export default function UpgradeGate({
                 color: "#6ac68e",
               }}
             >
-              Investor
+              Pro
             </div>
 
             <h2 style={{ fontSize: "1.15rem", fontWeight: 700, margin: "0 0 10px", lineHeight: 1.3 }}>
@@ -193,7 +234,7 @@ export default function UpgradeGate({
                 style={{ fontSize: "0.9rem", padding: "10px 0" }}
                 onClick={() => {
                   setModalOpen(false);
-                  onTrial?.("investor");
+                  onTrial?.("pro");
                 }}
               >
                 Start 14-day free trial — no credit card
@@ -203,10 +244,10 @@ export default function UpgradeGate({
                 style={{ fontSize: "0.85rem" }}
                 onClick={() => {
                   setModalOpen(false);
-                  onUpgrade?.("investor");
+                  onUpgrade?.("pro");
                 }}
               >
-                Upgrade to Investor — $15/mo
+                Upgrade to Pro — $19/mo
               </button>
               <button
                 className="btn"
@@ -219,7 +260,7 @@ export default function UpgradeGate({
 
             <p style={{ fontSize: "0.75rem", color: "var(--muted)", marginTop: 16, textAlign: "center" }}>
               <a href="/pricing" style={{ color: "var(--muted)", textDecoration: "underline" }}>
-                Compare all plans →
+                Compare plans →
               </a>
             </p>
           </div>
@@ -228,3 +269,5 @@ export default function UpgradeGate({
     </>
   );
 }
+
+export type { UpgradeFeature };
