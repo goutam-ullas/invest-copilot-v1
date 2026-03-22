@@ -94,10 +94,10 @@ const UPGRADE_COPY: Record<
     cta: "Unlock unlimited research",
   },
   top_ideas: {
-    title: "Top ideas available",
-    body: "Our analyst has ranked today's best stock ideas with conviction scores and detailed rationale. Pro unlocks the full list.",
+    title: "More ideas scored today",
+    body: "Alex has ranked today's top stock ideas with conviction scores, valuation targets, and rationale. Pro shows all of them.",
     requiredTier: "pro",
-    cta: "See today's ideas",
+    cta: "See all ideas",
   },
   daily_insights: {
     title: "Portfolio alerts today",

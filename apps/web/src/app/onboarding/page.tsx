@@ -31,7 +31,7 @@ const PLAN_OPTIONS = [
     label: "Starter",
     price: "Free",
     badge: null as string | null,
-    features: ["5 analyst coverage slots", "Daily brief & ideas", "Basic conviction scoring", "Portfolio upload"],
+    features: ["Portfolio upload + broker sync", "Basic research (5 stocks/day)", "3 daily stock ideas", "AI chat with Alex (10/day)"],
   },
   {
     tier: "pro",
@@ -377,21 +377,21 @@ function Step3({ email, onFinish }: { email: string | null; onFinish: () => void
           <div className="onboardingReadyIcon">⚡</div>
           <div className="onboardingReadyTitle">Daily brief</div>
           <div className="onboardingReadySub">
-            Earnings this week, thesis updates, and new ideas — every morning.
+            Earnings alerts, stock ideas, and portfolio insights — refreshed every morning.
           </div>
         </div>
         <div className="onboardingReadyCard">
           <div className="onboardingReadyIcon">📊</div>
-          <div className="onboardingReadyTitle">Portfolio health</div>
+          <div className="onboardingReadyTitle">Portfolio intelligence</div>
           <div className="onboardingReadySub">
-            Alignment score, forensic flags, and a ranked rebalance plan.
+            Concentration alerts, forensic checks, and what needs attention — always up to date.
           </div>
         </div>
         <div className="onboardingReadyCard">
-          <div className="onboardingReadyIcon">🎯</div>
-          <div className="onboardingReadyTitle">Conviction tracking</div>
+          <div className="onboardingReadyIcon">🔍</div>
+          <div className="onboardingReadyTitle">Deep research</div>
           <div className="onboardingReadySub">
-            See how accurate your conviction scores are over time.
+            15-signal analysis on every holding — thesis, scenarios, and conviction scores.
           </div>
         </div>
       </div>

@@ -5,10 +5,10 @@ import { useChat } from "@/providers/ChatProvider";
 import { portfolioImportCsv } from "@/lib/client";
 
 const SUGGESTIONS = [
-  { label: "Review my portfolio", action: "msg" as const },
+  { label: "What needs attention in my portfolio?", action: "msg" as const },
   { label: "Where should I invest $10K?", action: "msg" as const },
+  { label: "How diversified am I really?", action: "msg" as const },
   { label: "Upload my portfolio", action: "upload" as const },
-  { label: "What needs attention?", action: "msg" as const },
 ];
 
 export function EmptyState() {
@@ -47,10 +47,10 @@ export function EmptyState() {
 
   return (
     <div className="chatEmpty">
-      <div className="chatEmptyTitle">Ask Alex anything</div>
+      <div className="chatEmptyTitle">Talk to Alex</div>
       <div className="chatEmptySub">
-        Your portfolio cards are front and center. Use chat for
-        deeper questions, analysis, or anything else.
+        Alex knows your portfolio — every holding, weight, and risk flag.
+        Ask about any position, or get the big picture.
       </div>
       <div className="chatSuggestions">
         {SUGGESTIONS.map((s) => (
