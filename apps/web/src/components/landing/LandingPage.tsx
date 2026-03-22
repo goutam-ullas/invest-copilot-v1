@@ -127,7 +127,13 @@ export function LandingPage() {
     <div className="landing">
       {/* ── Nav ─────────────────────────────────────────────────── */}
       <nav className="landingNav">
-        <a href="/" className="landingBrand">Dawo</a>
+        <a href="/" className="landingBrand">
+          <svg className="brandMark" viewBox="28 33 64 40" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <line x1="30" y1="70" x2="90" y2="70" stroke="currentColor" strokeWidth="4" strokeLinecap="round"/>
+            <path d="M40 55 Q60 35 80 55" stroke="currentColor" strokeWidth="4" strokeLinecap="round"/>
+          </svg>
+          Dawo
+        </a>
         <div className="landingNavLinks">
           <a href="#how" className="landingNavLink">How it works</a>
           <a href="#sample" className="landingNavLink">Sample</a>
