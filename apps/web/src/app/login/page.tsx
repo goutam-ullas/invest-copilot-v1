@@ -168,10 +168,8 @@ export default function LoginPage() {
         <div className="authFormInner">
           <a href="/" className="authBackHome">← Back to home</a>
           <div className="authLogo" style={{ textAlign: "center", marginBottom: 24, display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}>
-            <svg viewBox="0 0 52 44" fill="none" xmlns="http://www.w3.org/2000/svg" style={{ height: 32, width: "auto" }}>
-              <path d="M7 30 A20 20 0 1 1 45 30" stroke="currentColor" strokeWidth="7" strokeLinecap="round"/>
-              <line x1="16" y1="39" x2="36" y2="39" stroke="currentColor" strokeWidth="7" strokeLinecap="round"/>
-            </svg>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/dawo-mark.png" alt="" style={{ height: 32, width: "auto" }} />
             Dawo
           </div>
           <h2 className="authFormTitle">{title}</h2>
