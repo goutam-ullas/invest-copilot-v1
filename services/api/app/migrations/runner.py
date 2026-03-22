@@ -269,6 +269,11 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260322_0050",
         module="app.migrations.versions.v20260322_0051_forensic_extended_signals",
     ),
+    Migration(
+        revision="20260322_0052",
+        down_revision="20260322_0051",
+        module="app.migrations.versions.v20260322_0052_filing_sentiment",
+    ),
 ]
 
 

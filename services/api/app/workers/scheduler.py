@@ -509,9 +509,44 @@ def job_expire_stale_actions():
         log.exception("scheduler: expire_stale_actions failed: %s", e)
 
 
+FILING_SENTIMENT_ENABLED = os.getenv("FILING_SENTIMENT_ENABLED", "1").lower() in ("1", "true", "yes")
+FILING_SENTIMENT_TOP_N = int(os.getenv("FILING_SENTIMENT_TOP_N", "50"))
 PRICE_HISTORY_ENABLED = os.getenv("PRICE_HISTORY_REFRESH_ENABLED", "1").lower() in ("1", "true", "yes")
 PRICE_HISTORY_TOP_N = int(os.getenv("PRICE_HISTORY_TOP_N", "100"))
 PRICE_HISTORY_LOOKBACK = int(os.getenv("PRICE_HISTORY_LOOKBACK_DAYS", "400"))
+
+
+def job_filing_sentiment():
+    """Run NLP sentiment analysis on recent SEC filings."""
+    if not FILING_SENTIMENT_ENABLED:
+        log.info("filing_sentiment: disabled")
+        return {"ok": True, "skipped": True}
+    log.info("filing_sentiment: starting (top_n=%d)", FILING_SENTIMENT_TOP_N)
+    try:
+        from ..engines.filing_sentiment import run_filing_sentiment
+        from ..db import get_engine
+        from sqlalchemy import text as sa_text
+
+        eng = get_engine()
+        with eng.connect() as conn:
+            rows = conn.execute(sa_text("""
+                SELECT DISTINCT symbol FROM company_docs
+                WHERE doc_type IN ('8-K', '10-K', '20-F', '10-Q', 'financial_results')
+                ORDER BY symbol
+                LIMIT :n
+            """), {"n": FILING_SENTIMENT_TOP_N}).fetchall()
+        symbols = [r[0] for r in rows if r[0]]
+
+        if not symbols:
+            log.info("filing_sentiment: no symbols with filings")
+            return {"ok": True, "count": 0}
+
+        result = run_filing_sentiment(symbols=symbols, region="us")
+        log.info("filing_sentiment: done %s", result)
+        return result
+    except Exception as e:
+        log.exception("filing_sentiment: failed: %s", e)
+        return {"ok": False, "error": str(e)}
 
 
 def job_price_history_refresh():
@@ -822,6 +857,16 @@ def start_scheduler():
         job_broker_auto_sync,
         CronTrigger(hour="10,14,18,22", minute=0),
         id="broker.auto_sync",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+
+    # Filing sentiment NLP — weekly Sunday 04:30 UTC (after doc_loader at 02:00)
+    sched.add_job(
+        job_filing_sentiment,
+        CronTrigger(day_of_week="sun", hour=4, minute=30),
+        id="filing_sentiment",
         replace_existing=True,
         max_instances=1,
         coalesce=True,

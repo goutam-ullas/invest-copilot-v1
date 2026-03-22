@@ -6336,6 +6336,30 @@ async def get_etf_reference(symbol: str):
 # ── Price history batch sync ─────────────────────────────────────────────────
 
 
+@router.post("/ops/filing-sentiment/run")
+async def ops_filing_sentiment_run(
+    background_tasks: BackgroundTasks,
+    top_n: int = 50,
+    _api_key=Depends(require_api_key),
+):
+    from app.workers.scheduler import job_filing_sentiment
+    import os
+    os.environ["FILING_SENTIMENT_TOP_N"] = str(top_n)
+    background_tasks.add_task(job_filing_sentiment)
+    return {"ok": True, "message": f"Filing sentiment analysis started (top_n={top_n})"}
+
+
+@router.get("/engines/filing-sentiment/{symbol}")
+async def get_filing_sentiment(
+    symbol: str,
+):
+    from app.engines.filing_sentiment import fetch_filing_sentiment
+    result = fetch_filing_sentiment(symbol.upper())
+    if result is None:
+        raise HTTPException(status_code=404, detail=f"No sentiment data for {symbol}")
+    return result
+
+
 @router.post("/ops/price-history/refresh")
 async def ops_price_history_refresh(
     background_tasks: BackgroundTasks,
