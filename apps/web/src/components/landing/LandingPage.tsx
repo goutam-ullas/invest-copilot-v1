@@ -11,7 +11,7 @@ const PLANS = [
     monthlyPrice: 0,
     annualPrice: 0,
     badge: null as string | null,
-    desc: "See what you own, get basic research, and talk to Dawo — free forever.",
+    desc: "Portfolio insights, basic research, and AI chat with Dawo — free.",
     cta: "Start for free",
     ctaHref: "/login",
     featured: false,
@@ -38,8 +38,8 @@ const PLANS = [
     annualPrice: 15,
     launchPrice: true,
     originalMonthly: 19,
-    badge: "Most popular" as string | null,
-    desc: "Full portfolio intelligence — know what needs attention, where new money should go, and which stocks to watch.",
+    badge: "Recommended" as string | null,
+    desc: "Full portfolio intelligence — know what needs attention, where money could grow, and which stocks to watch.",
     cta: "Start 14-day free trial",
     ctaHref: "/login?plan=pro",
     featured: true,
@@ -143,11 +143,11 @@ export function LandingPage() {
       {/* ── Hero ────────────────────────────────────────────────── */}
       <section id="hero" className="landingSection landingHero">
         <h1 className="landingH1">
-          Your portfolio, fully understood.<br />
-          <span style={{ color: "var(--accent)" }}>Dawo finds what needs attention — and what to do about it.</span>
+          Make smarter investment decisions.<br />
+          <span style={{ color: "var(--accent)" }}>Deep research, conviction scoring, and price scenarios — on every stock you own.</span>
         </h1>
         <p className="landingSub">
-          Connect your brokerage. Get deep research on every holding, concentration alerts, and clear next steps — from an AI analyst that knows your actual portfolio.
+          Dawo runs 15 quantitative signals on every holding — forensic quality checks, valuation models, and scenario analysis — so you know exactly what to act on and why.
         </p>
         <div className="landingCtas">
           <a href="/login" className="landingCtaPrimary">Get started — it's free</a>
@@ -170,8 +170,8 @@ export function LandingPage() {
           {[
             {
               icon: "1",
-              title: "Connect your portfolio",
-              desc: "Plaid, Schwab, or CSV. Your holdings sync in 30 seconds — Dawo sees exactly what you own.",
+              title: "Import your portfolio",
+              desc: "Plaid, Schwab, or CSV. Your holdings sync in 30 seconds — no manual entry, no spreadsheets.",
             },
             {
               icon: "2",
@@ -195,9 +195,9 @@ export function LandingPage() {
 
       {/* ── Sample report ───────────────────────────────────────── */}
       <section id="sample" className="landingSection">
-        <h2 className="landingSectionTitle">What Dawo finds on every stock you own</h2>
+        <h2 className="landingSectionTitle">See what Dawo finds on Apple</h2>
         <p className="landingSectionSub">
-          Deep research, conviction scoring, and price scenarios — generated for each of your holdings automatically.
+          This is a real sample — the same analysis Dawo generates for every stock in your portfolio, automatically.
         </p>
 
         <div className="landingSampleWrap">
