@@ -128,9 +128,9 @@ export function LandingPage() {
       {/* ── Nav ─────────────────────────────────────────────────── */}
       <nav className="landingNav">
         <a href="/" className="landingBrand">
-          <svg className="brandMark" viewBox="0 0 40 32" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
-            <path d="M6.5 22C6.5 12.6 12.9 5 20 5s13.5 7.6 13.5 17h-5.2c0-6.8-3.7-12.2-8.3-12.2S11.7 15.2 11.7 22H6.5z"/>
-            <rect x="12" y="25" width="16" height="4.5" rx="2.25"/>
+          <svg className="brandMark" viewBox="0 0 52 44" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <path d="M7 30 A20 20 0 1 1 45 30" stroke="currentColor" strokeWidth="7" strokeLinecap="round"/>
+            <line x1="16" y1="39" x2="36" y2="39" stroke="currentColor" strokeWidth="7" strokeLinecap="round"/>
           </svg>
           Dawo
         </a>
