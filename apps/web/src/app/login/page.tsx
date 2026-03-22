@@ -167,7 +167,7 @@ export default function LoginPage() {
       <div className="authFormPanel">
         <div className="authFormInner">
           <a href="/" className="authBackHome">← Back to home</a>
-          <div className="authLogo" style={{ textAlign: "center", marginBottom: 24 }}>Onyx</div>
+          <div className="authLogo" style={{ textAlign: "center", marginBottom: 24 }}>Dawo</div>
           <h2 className="authFormTitle">{title}</h2>
 
           {mode !== "reset" && (
@@ -269,7 +269,7 @@ export default function LoginPage() {
 
           <div className="authSwitchRow">
             {mode === "signin" ? (
-              <>New to Onyx?{" "}
+              <>New to Dawo?{" "}
                 <button onClick={() => { setMode("signup"); setMsg(""); }}>Create account</button>
               </>
             ) : mode === "signup" ? (

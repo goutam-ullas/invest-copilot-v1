@@ -1,4 +1,4 @@
-# Onyx User Guide
+# Dawo User Guide
 
 Portfolio intelligence for self-directed investors — shows what you actually own, flags what needs attention, and helps you allocate new money more intelligently.
 
@@ -80,7 +80,7 @@ When you research a stock, the card shows verdict (BUY/HOLD/SELL), conviction sc
 
 ## Important Notes
 
-- Onyx is portfolio analysis software, not personalized financial advice.
+- Dawo is portfolio analysis software, not personalized financial advice.
 - All analysis is grounded in SEC filings and market data, but outputs are informational.
 - Recommendations prefer contribution-based fixes over selling when possible.
 - "No action needed" is a valid and common recommendation.

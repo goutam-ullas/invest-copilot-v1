@@ -185,7 +185,7 @@ def run_analyst(top_n: int = 500, process_limit: int | None = None, batch_size: 
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Run Onyx data pipeline")
+    parser = argparse.ArgumentParser(description="Run Dawo data pipeline")
     parser.add_argument("--phase", choices=["screener", "docloader", "signals", "analyst", "all"],
                         default="all", help="Which phase to run (default: all)")
     parser.add_argument("--top-n", type=int, default=500, help="Number of stocks (default: 500)")

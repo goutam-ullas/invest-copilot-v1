@@ -75,7 +75,7 @@ export function TopBar({ onToggleSidebar, onToggleViz, vizOpen, onToggleChat, ch
             </svg>
           </button>
         )}
-        <span className="topBarLogo">Onyx</span>
+        <span className="topBarLogo">Dawo</span>
         {planTier !== "starter" && (
           <span className="topBarPlanBadge">{planTier}</span>
         )}
