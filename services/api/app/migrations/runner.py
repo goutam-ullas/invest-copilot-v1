@@ -259,6 +259,11 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260321_0048",
         module="app.migrations.versions.v20260321_0049_user_allocation_targets",
     ),
+    Migration(
+        revision="20260322_0050",
+        down_revision="20260321_0049",
+        module="app.migrations.versions.v20260322_0050_usage_tracker_and_tier_collapse",
+    ),
 ]
 
 

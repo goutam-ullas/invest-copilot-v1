@@ -147,11 +147,19 @@ class Settings:
     # Billing & subscriptions (Stripe)
     STRIPE_SECRET_KEY: str = os.getenv("STRIPE_SECRET_KEY", "")
     STRIPE_WEBHOOK_SECRET: str = os.getenv("STRIPE_WEBHOOK_SECRET", "")
-    STRIPE_INVESTOR_PRICE_ID: str = os.getenv("STRIPE_INVESTOR_PRICE_ID", "")
-    STRIPE_PRO_PRICE_ID: str = os.getenv("STRIPE_PRO_PRICE_ID", "")
+    STRIPE_INVESTOR_PRICE_ID: str = os.getenv("STRIPE_INVESTOR_PRICE_ID", "")  # legacy compat
+    STRIPE_PRO_PRICE_ID: str = os.getenv("STRIPE_PRO_PRICE_ID", os.getenv("STRIPE_INVESTOR_PRICE_ID", ""))
     BILLING_ENABLED: bool = os.getenv("BILLING_ENABLED", "1").lower() in {"1", "true", "yes"}
-    TRIAL_DAYS_INVESTOR: int = int(os.getenv("TRIAL_DAYS_INVESTOR", "14"))
+    TRIAL_DAYS_INVESTOR: int = int(os.getenv("TRIAL_DAYS_INVESTOR", "14"))  # legacy name
+    TRIAL_DAYS_PRO: int = int(os.getenv("TRIAL_DAYS_PRO", os.getenv("TRIAL_DAYS_INVESTOR", "14")))
     PLAN_GATING_ENABLED: bool = os.getenv("PLAN_GATING_ENABLED", "1").lower() in {"1", "true", "yes"}
+
+    # Starter tier usage limits
+    STARTER_CHAT_LIMIT_PER_DAY: int = int(os.getenv("STARTER_CHAT_LIMIT_PER_DAY", "5"))
+    STARTER_RESEARCH_LIMIT_PER_DAY: int = int(os.getenv("STARTER_RESEARCH_LIMIT_PER_DAY", "3"))
+    STARTER_SCREENER_VISIBLE: int = int(os.getenv("STARTER_SCREENER_VISIBLE", "25"))
+    STARTER_MAX_GOALS: int = int(os.getenv("STARTER_MAX_GOALS", "2"))
+    STARTER_MAX_BROKER_CONNECTIONS: int = int(os.getenv("STARTER_MAX_BROKER_CONNECTIONS", "1"))
 
     # Analyst quality improvements (conviction calibration)
     ANALYST_FORENSIC_CAP_ENABLED: bool = os.getenv("ANALYST_FORENSIC_CAP_ENABLED", "1").lower() in {"1", "true", "yes"}

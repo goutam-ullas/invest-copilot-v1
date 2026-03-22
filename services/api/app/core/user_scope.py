@@ -63,7 +63,8 @@ def get_request_user_id(
     return normalize_user_id(settings.DEFAULT_USER_ID)
 
 
-_TIER_ORDER = {"starter": 0, "investor": 1, "pro": 2}
+# 2-tier model: starter and pro. Legacy 'investor' maps to 'pro' (rank 1).
+_TIER_ORDER = {"starter": 0, "investor": 1, "pro": 1}
 
 
 def require_plan(min_tier: str):
