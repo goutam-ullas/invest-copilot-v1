@@ -4678,9 +4678,13 @@ select.input,
 .authHeroContent { max-width: 520px; }
 
 .authLogo {
-  font-size: 2.2rem;
-  font-weight: 800;
-  letter-spacing: -0.05em;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  font-size: 1.4rem;
+  font-weight: 500;
+  letter-spacing: 0;
   color: var(--text);
   margin-bottom: 24px;
 }

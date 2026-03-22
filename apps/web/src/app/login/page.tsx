@@ -167,9 +167,9 @@ export default function LoginPage() {
       <div className="authFormPanel">
         <div className="authFormInner">
           <a href="/" className="authBackHome">← Back to home</a>
-          <div className="authLogo" style={{ textAlign: "center", marginBottom: 24, display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}>
+          <div className="authLogo">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/dawo-mark.png" alt="" style={{ height: 32, width: "auto" }} />
+            <img src="/dawo-mark.png" alt="" className="brandMark" />
             Dawo
           </div>
           <h2 className="authFormTitle">{title}</h2>
