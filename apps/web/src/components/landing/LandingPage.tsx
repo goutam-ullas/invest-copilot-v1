@@ -147,7 +147,7 @@ export function LandingPage() {
           <span style={{ color: "var(--accent)" }}>powered by AI and grounded in data.</span>
         </h1>
         <p className="landingSub">
-          Deep research, conviction scoring, and price scenarios — generated for each of your holdings automatically.
+          Deep research, forensic quality checks, and scenario analysis — generated for each of your holdings automatically.
         </p>
         <div className="landingCtas">
           <a href="/login" className="landingCtaPrimary">Get started — it's free</a>
