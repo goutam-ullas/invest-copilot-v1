@@ -168,8 +168,6 @@ export default function LoginPage() {
         <div className="authFormInner">
           <a href="/" className="authBackHome">← Back to home</a>
           <div className="authLogo">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/dawo-mark.png" alt="" className="brandMark" />
             Dawo
           </div>
           <h2 className="authFormTitle">{title}</h2>

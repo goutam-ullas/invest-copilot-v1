@@ -128,8 +128,6 @@ export function LandingPage() {
       {/* ── Nav ─────────────────────────────────────────────────── */}
       <nav className="landingNav">
         <a href="/" className="landingBrand">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/dawo-mark.png" alt="" className="brandMark" />
           Dawo
         </a>
         <div className="landingNavLinks">
