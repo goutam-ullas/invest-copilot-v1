@@ -34,18 +34,11 @@ const PLAN_OPTIONS = [
     features: ["5 analyst coverage slots", "Daily brief & ideas", "Basic conviction scoring", "Portfolio upload"],
   },
   {
-    tier: "investor",
-    label: "Investor",
-    price: "$19/mo",
-    badge: "Most popular",
-    features: ["75 analyst coverage slots", "Trade plan & rebalance", "Forensic quality signals", "Unlimited analyst chat", "14-day free trial"],
-  },
-  {
     tier: "pro",
     label: "Pro",
-    price: "Custom",
-    badge: null as string | null,
-    features: ["Unlimited coverage", "Forward model (DCF)", "Debate agent", "Factor exposure & attribution", "Priority analysis"],
+    price: "$19/mo",
+    badge: "Most popular",
+    features: ["Full portfolio review + actions", "Deep research (15 signals, DCF)", "New-money allocator", "Unlimited AI chat", "14-day free trial"],
   },
 ] as const;
 
@@ -63,7 +56,7 @@ function Step0({
       <div className="onboardingStepLabel">Step 1 of 4</div>
       <h1 className="onboardingTitle">Choose your plan</h1>
       <p className="onboardingSubtitle">
-        Investor is pre-selected with a 14-day free trial — no credit card required.
+        Pro is pre-selected with a 14-day free trial — no credit card required.
         You can upgrade or downgrade any time.
       </p>
 
@@ -96,11 +89,11 @@ function Step0({
                       {plan.badge}
                     </span>
                   )}
-                  {plan.tier === "investor" && (
+                  {plan.tier === "pro" && (
                     <span style={{ fontSize: "0.7rem", color: "var(--muted)" }}>14-day free trial</span>
                   )}
                 </div>
-                <span style={{ fontWeight: 700, fontSize: "0.95rem", color: plan.tier === "investor" ? "#6ac68e" : "#f0f4f8" }}>
+                <span style={{ fontWeight: 700, fontSize: "0.95rem", color: plan.tier === "pro" ? "#6ac68e" : "#f0f4f8" }}>
                   {plan.price}
                 </span>
               </div>
@@ -122,7 +115,7 @@ function Step0({
           onClick={onNext}
           style={{ padding: "11px 28px" }}
         >
-          {selectedTier === "investor" ? "Start free trial →" : "Continue →"}
+          {selectedTier === "pro" ? "Start free trial →" : "Continue →"}
         </button>
       </div>
 
@@ -425,7 +418,7 @@ export default function OnboardingPage() {
   const [userId, setUserId] = useState<string | null>(null);
   const [userEmail, setUserEmail] = useState<string | null>(null);
   const [savingProfile, setSavingProfile] = useState(false);
-  const [selectedTier, setSelectedTier] = useState("investor");
+  const [selectedTier, setSelectedTier] = useState("pro");
 
   const [profile, setProfile] = useState<Step1Data>({
     objective: "Long-term risk-adjusted equity growth",

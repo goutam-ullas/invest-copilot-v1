@@ -16,6 +16,7 @@ type InsightItem = {
 
 export function DailyBriefCard() {
   const [insights, setInsights] = useState<InsightItem[]>([]);
+  const [insightsGated, setInsightsGated] = useState<{ gated: boolean; count: number }>({ gated: false, count: 0 });
   const [earnings, setEarnings] = useState<EarningsCalendarItem[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -24,7 +25,9 @@ export function DailyBriefCard() {
       getAdvisorInsights(),
       earningsCalendar(),
     ]).then(([ins, earn]) => {
-      setInsights(ins.status === "fulfilled" && Array.isArray((ins.value as any)?.insights) ? (ins.value as any).insights : []);
+      const insVal = ins.status === "fulfilled" ? (ins.value as any) : null;
+      setInsights(insVal && Array.isArray(insVal.insights) ? insVal.insights : []);
+      if (insVal?.gated) setInsightsGated({ gated: true, count: insVal.count ?? 0 });
       setEarnings(earn.status === "fulfilled" && Array.isArray(earn.value) ? earn.value : []);
       setLoading(false);
     });
@@ -122,6 +125,25 @@ export function DailyBriefCard() {
               {ins.action && <div style={{ fontSize: "0.8rem", color: "var(--accent)", marginTop: 4 }}>{ins.action}</div>}
             </div>
           ))}
+        </div>
+      )}
+
+      {/* Gated insights CTA for Starter */}
+      {insightsGated.gated && insightsGated.count > insights.length && (
+        <div style={{
+          textAlign: "center",
+          padding: "14px 20px",
+          marginBottom: 14,
+          background: "rgba(106,198,142,0.06)",
+          border: "1px dashed rgba(106,198,142,0.25)",
+          borderRadius: 10,
+        }}>
+          <span style={{ fontSize: "0.84rem", fontWeight: 600, color: "#6ac68e" }}>
+            +{insightsGated.count - insights.length} more alert{insightsGated.count - insights.length !== 1 ? "s" : ""} today
+          </span>
+          <span style={{ fontSize: "0.8rem", color: "var(--muted)", marginLeft: 8 }}>
+            — <a href="/pricing" style={{ color: "#6ac68e", textDecoration: "underline" }}>upgrade to Pro</a>
+          </span>
         </div>
       )}
 
