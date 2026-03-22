@@ -155,9 +155,7 @@ export function LandingPage() {
         </div>
         {/* Stats bar */}
         <div className="landingStats">
-          <div className="landingStat"><span className="landingStatNum">62+</span> research engines</div>
-          <div className="landingStatDot" />
-          <div className="landingStat"><span className="landingStatNum">15</span> signals per stock</div>
+          <div className="landingStat"><span className="landingStatNum">60+</span> research engines</div>
           <div className="landingStatDot" />
           <div className="landingStat"><span className="landingStatNum">2,500+</span> stocks scored daily</div>
         </div>
