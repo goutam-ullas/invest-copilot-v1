@@ -338,7 +338,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
               if (last.role === "assistant") {
                 updated[updated.length - 1] = {
                   ...last,
-                  content: "You've used your 10 free messages today. Upgrade to Pro for unlimited conversations with Alex, or try again tomorrow.",
+                  content: "You've used your 10 free messages today. Upgrade to Pro for unlimited conversations with Dawo, or try again tomorrow.",
                   streaming: false,
                 };
               }

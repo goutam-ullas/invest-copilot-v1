@@ -11,7 +11,7 @@ Backend lives in `services/api/`. Frontend lives in `apps/web/`.
 
 **Backend**: 62+ engines across 7 phases. SEC filings + market data → screener → analyst (15 signals + LLM synthesis + debate agent) → user recommendations. All phases complete and tested (612+ tests).
 
-**Frontend**: Panels-first layout. Artifact cards (portfolio, research, briefs) are center stage. Chat with Alex (AI advisor) is a collapsible right drawer. VizPanel is the left nav sidebar.
+**Frontend**: Panels-first layout. Artifact cards (portfolio, research, briefs) are center stage. Chat with Dawo (AI advisor) is a collapsible right drawer. VizPanel is the left nav sidebar.
 
 ```
 ┌──────────┬──────────────────────────────┬────────────┐

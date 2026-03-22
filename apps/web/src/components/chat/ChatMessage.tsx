@@ -37,7 +37,7 @@ export function ChatMessage({ msg }: { msg: ChatMessageType }) {
               <span className="thinkingDot" />
               <span className="thinkingDot" />
               <span className="thinkingDot" />
-              <span className="thinkingLabel">Alex is thinking...</span>
+              <span className="thinkingLabel">Dawo is thinking...</span>
             </div>
           ) : (
             <>

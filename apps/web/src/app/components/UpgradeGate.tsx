@@ -77,7 +77,7 @@ const UPGRADE_COPY: Record<
   },
   chat_limit: {
     title: "You've used your 10 free messages today",
-    body: "Alex can do much more — unlimited conversations with deep portfolio analysis, price targets, and conviction scores. Messages reset tomorrow, or unlock now.",
+    body: "Dawo can do much more — unlimited conversations with deep portfolio analysis, price targets, and conviction scores. Messages reset tomorrow, or unlock now.",
     requiredTier: "pro",
     cta: "Unlock unlimited chat",
   },
@@ -95,7 +95,7 @@ const UPGRADE_COPY: Record<
   },
   top_ideas: {
     title: "More ideas scored today",
-    body: "Alex has ranked today's top stock ideas with conviction scores, valuation targets, and rationale. Pro shows all of them.",
+    body: "Dawo has ranked today's top stock ideas with conviction scores, valuation targets, and rationale. Pro shows all of them.",
     requiredTier: "pro",
     cta: "See all ideas",
   },

@@ -6,7 +6,7 @@ _Read by: UX (to build upgrade gates), Backend (to enforce limits), Strategy (to
 
 ## Tier Philosophy (2-Tier: Starter + Pro)
 
-The free tier delivers **real daily value** — portfolio awareness, basic research, a few daily stock ideas, and AI chat with Alex. Users build a habit. The upgrade moment is when they want **depth and action**: full research signals, portfolio review with recommendations, new-money allocation, and unlimited access.
+The free tier delivers **real daily value** — portfolio awareness, basic research, a few daily stock ideas, and AI chat with Dawo. Users build a habit. The upgrade moment is when they want **depth and action**: full research signals, portfolio review with recommendations, new-money allocation, and unlimited access.
 
 The upgrade wall sits between **awareness and action**:
 - **Starter** = see what you own + basic research + limited ideas (genuinely useful)
@@ -100,7 +100,7 @@ The upgrade wall sits between **awareness and action**:
 
 | Feature | Starter | Investor |
 |---|---|---|
-| Chat with Alex (AI advisor) | 5 messages/day | Unlimited |
+| Chat with Dawo (AI advisor) | 5 messages/day | Unlimited |
 | Portfolio-aware context | ✗ | ✓ |
 | Chat history | Last 24h | Full history |
 
@@ -198,7 +198,7 @@ These are the moments where Starter users see what they're missing. Each trigger
 
 ### Trigger 6: Chat Limit
 **When**: Free user sends their 5th chat message in a day
-**Message**: "You've used your 5 free messages for today. Investor gives you unlimited portfolio-aware conversations with Alex."
+**Message**: "You've used your 5 free messages for today. Investor gives you unlimited portfolio-aware conversations with Dawo."
 **CTA**: "Unlock unlimited chat →"
 
 ### Trigger 7: Deep Research

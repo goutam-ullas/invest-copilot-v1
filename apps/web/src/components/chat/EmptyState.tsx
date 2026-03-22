@@ -47,9 +47,9 @@ export function EmptyState() {
 
   return (
     <div className="chatEmpty">
-      <div className="chatEmptyTitle">Talk to Alex</div>
+      <div className="chatEmptyTitle">Talk to Dawo</div>
       <div className="chatEmptySub">
-        Alex knows your portfolio — every holding, weight, and risk flag.
+        Dawo knows your portfolio — every holding, weight, and risk flag.
         Ask about any position, or get the big picture.
       </div>
       <div className="chatSuggestions">
