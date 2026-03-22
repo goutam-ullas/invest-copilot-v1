@@ -124,7 +124,7 @@ export function ChatInput() {
         <textarea
           ref={textareaRef}
           className="chatInputField"
-          placeholder={dragging ? "Drop your CSV here..." : "Ask Alex anything about your portfolio..."}
+          placeholder={dragging ? "Drop your CSV here..." : "Ask Dawo anything about your portfolio..."}
           value={text}
           onChange={(e) => {
             setText(e.target.value);

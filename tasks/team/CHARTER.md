@@ -83,7 +83,7 @@ tasks/team/artifacts/
     factor exposure), Debate agent, Knowledge base, Short book, User rankings,
     Action loop, Investment goals, New-money allocator, Portfolio X-ray, Advisor insights.
 - **Frontend**: Next.js on Vercel. Panels-first layout (CardStage center, ChatDrawer right, VizPanel left).
-  8 artifact cards, streaming chat with Alex, mobile tab bar. Auth (Supabase), pricing, settings, onboarding.
+  8 artifact cards, streaming chat with Dawo, mobile tab bar. Auth (Supabase), pricing, settings, onboarding.
 - **Test suite**: 612+ tests passing.
 - **Scheduler**: 13 jobs — daily analyst, daily consensus/insider/earnings, weekly screener/comps/forward model/attribution.
 

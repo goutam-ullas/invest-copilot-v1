@@ -14,7 +14,7 @@ Stop guessing. Start investing like a top-10% fund manager — with AI that does
 ### 3 Proof Points
 1. **30+ signals per stock** — Beneish M-score, Piotroski F-score, insider flow, sell-side consensus, earnings surprise acceleration, sector momentum, and more. The same framework used by buy-side analysts at top-tier funds.
 2. **Portfolio-level intelligence** — Factor exposure, risk budget, performance attribution, and rebalancing signals across your entire book. Not just stock picking — portfolio management.
-3. **Alex, your AI advisor** — Ask anything in plain English. Get a direct answer with evidence, not hedged disclaimers. "I'd add NVDA here — guidance raised margins 200bps with no multiple expansion yet."
+3. **Dawo, your AI advisor** — Ask anything in plain English. Get a direct answer with evidence, not hedged disclaimers. "I'd add NVDA here — guidance raised margins 200bps with no multiple expansion yet."
 
 ---
 
@@ -46,7 +46,7 @@ Purpose-built for boutique RIAs and emerging fund managers. Five analyst-grade r
 | Factor exposure | — | ✓ | ✓ | ✓ |
 | Performance attribution | — | — | ✓ | ✓ |
 | Short book | — | — | ✓ | ✓ |
-| Alex advisor chat | 5 msg/day | Unlimited | Unlimited | Unlimited |
+| Dawo advisor chat | 5 msg/day | Unlimited | Unlimited | Unlimited |
 | Streaming responses | — | ✓ | ✓ | ✓ |
 | Proactive advisor insights | — | ✓ | ✓ | ✓ |
 | Team seats | 1 | 1 | 1 | 5 |

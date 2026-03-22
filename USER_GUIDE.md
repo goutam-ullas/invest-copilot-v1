@@ -30,7 +30,7 @@ The main area shows cards — each focused on one decision or one question:
 Switch between cards using the **tab bar** (Portfolio | Brief + dynamic tabs) or the **VizPanel** sidebar.
 
 ### Chat (Right Drawer)
-Chat with Alex is a collapsible right drawer — a power-user tool for follow-up questions, deeper analysis, or anything the cards don't cover. Click the speech bubble icon to expand/collapse.
+Chat with Dawo is a collapsible right drawer — a power-user tool for follow-up questions, deeper analysis, or anything the cards don't cover. Click the speech bubble icon to expand/collapse.
 
 > "Review my portfolio" → opens Portfolio Review card
 > "Where should I invest $10K?" → opens New Money card
