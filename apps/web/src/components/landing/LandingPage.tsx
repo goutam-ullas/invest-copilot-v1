@@ -64,11 +64,11 @@ const PLANS = [
 const FAQS = [
   {
     q: "Is the free trial really free?",
-    a: "Yes. The Investor trial runs for 14 days with full access — no credit card required. We'll remind you before it ends.",
+    a: "Yes. The Pro trial runs for 14 days with full access — no credit card required. We'll remind you before it ends.",
   },
   {
     q: "What can I do on the free plan?",
-    a: "Upload your portfolio and see what you own — holdings, sectors, concentration flags. You'll see if anything needs attention, but the full review, new-money allocator, and action recommendations require Investor.",
+    a: "Upload your portfolio and see what you own — holdings, sectors, concentration flags. You'll see if anything needs attention, but the full review, new-money allocator, and action recommendations require Pro.",
   },
   {
     q: "Can I import my existing portfolio?",
@@ -396,7 +396,7 @@ export function LandingPage() {
           Start free. No credit card required.
         </p>
         <div className="landingCtas">
-          <a href="/login?plan=investor" className="landingCtaPrimary">Start 14-day free trial</a>
+          <a href="/login?plan=pro" className="landingCtaPrimary">Start 14-day free trial</a>
           <a href="/login" className="landingCtaSecondary">or start free</a>
         </div>
       </section>
