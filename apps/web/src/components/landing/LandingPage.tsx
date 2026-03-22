@@ -75,8 +75,8 @@ const FAQS = [
     a: "Yes — connect via Plaid (10,000+ brokers including Fidelity, Vanguard, Schwab), direct Schwab OAuth, or upload a CSV.",
   },
   {
-    q: "Will Onyx tell me what stocks to buy?",
-    a: "Onyx is not a stock-picking tool. It analyzes your existing portfolio, flags what needs attention, and recommends where new contributions should go — by asset class and sector, not individual stock picks. Deep research on holdings helps you understand what you already own.",
+    q: "Will Dawo tell me what stocks to buy?",
+    a: "Dawo is not a stock-picking tool. It analyzes your existing portfolio, flags what needs attention, and recommends where new contributions should go — by asset class and sector, not individual stock picks. Deep research on holdings helps you understand what you already own.",
   },
   {
     q: "Can I cancel anytime?",
@@ -84,7 +84,7 @@ const FAQS = [
   },
   {
     q: "What makes this different from my broker's dashboard?",
-    a: "Your broker shows you positions and P&L. Onyx runs deep research on every holding — forensic quality checks, valuation models, insider activity — then tells you what needs attention and what to do about it. It's the difference between a spreadsheet and an analyst.",
+    a: "Your broker shows you positions and P&L. Dawo runs deep research on every holding — forensic quality checks, valuation models, insider activity — then tells you what needs attention and what to do about it. It's the difference between a spreadsheet and an analyst.",
   },
 ];
 
@@ -127,7 +127,7 @@ export function LandingPage() {
     <div className="landing">
       {/* ── Nav ─────────────────────────────────────────────────── */}
       <nav className="landingNav">
-        <a href="/" className="landingBrand">Onyx</a>
+        <a href="/" className="landingBrand">Dawo</a>
         <div className="landingNavLinks">
           <a href="#how" className="landingNavLink">How it works</a>
           <a href="#sample" className="landingNavLink">Sample</a>
@@ -169,7 +169,7 @@ export function LandingPage() {
             {
               icon: "1",
               title: "Connect your portfolio",
-              desc: "Plaid, Schwab, or CSV. Your holdings sync in 30 seconds — Onyx sees exactly what you own.",
+              desc: "Plaid, Schwab, or CSV. Your holdings sync in 30 seconds — Dawo sees exactly what you own.",
             },
             {
               icon: "2",
@@ -416,7 +416,7 @@ export function LandingPage() {
           <a href="/terms">Terms</a>
           <a href="/privacy">Privacy</a>
         </div>
-        <div className="landingFooterCopy">© 2026 Onyx</div>
+        <div className="landingFooterCopy">© 2026 Dawo</div>
       </footer>
     </div>
   );

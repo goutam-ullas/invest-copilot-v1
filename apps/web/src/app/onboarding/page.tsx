@@ -153,7 +153,7 @@ function Step1({
       <div className="onboardingStepLabel">Step 2 of 4</div>
       <h1 className="onboardingTitle">Your investment profile</h1>
       <p className="onboardingSubtitle">
-        Tell Onyx what you&apos;re trying to achieve. This shapes your personalized research
+        Tell Dawo what you&apos;re trying to achieve. This shapes your personalized research
         and portfolio recommendations.
       </p>
 
@@ -369,7 +369,7 @@ function Step3({ email, onFinish }: { email: string | null; onFinish: () => void
       <h1 className="onboardingTitle">You&apos;re all set{email ? ` 👋` : "!"}</h1>
       <p className="onboardingSubtitle">
         {email ? `Welcome, ${email.split("@")[0]}.` : "Welcome."}{" "}
-        Your AI analysts are ready. Here&apos;s what Onyx will do for you every day:
+        Your AI analysts are ready. Here&apos;s what Dawo will do for you every day:
       </p>
 
       <div className="onboardingReadyGrid">
@@ -479,7 +479,7 @@ export default function OnboardingPage() {
   return (
     <div className="onboardingPage">
       <div className="onboardingHeader">
-        <div className="onboardingBrand">Onyx</div>
+        <div className="onboardingBrand">Dawo</div>
         <div className="onboardingProgress">
           {dots.map((d) => (
             <div

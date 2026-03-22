@@ -42,8 +42,8 @@ export function useChat() {
   return useContext(ChatContext);
 }
 
-const SESSIONS_KEY = "onyx_chat_sessions";
-const MESSAGES_PREFIX = "onyx_chat_msgs_";
+const SESSIONS_KEY = "dawo_chat_sessions";
+const MESSAGES_PREFIX = "dawo_chat_msgs_";
 
 function loadSessions(): ChatSession[] {
   try {
@@ -90,16 +90,16 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   // Initialize viz + chat drawer panels from localStorage (default open on desktop)
   useEffect(() => {
     const isMobile = window.innerWidth < 768;
-    const storedViz = localStorage.getItem("onyx_viz_panel");
+    const storedViz = localStorage.getItem("dawo_viz_panel");
     setVizPanelOpen(storedViz !== null ? storedViz === "1" : !isMobile);
-    const storedChat = localStorage.getItem("onyx_chat_drawer");
+    const storedChat = localStorage.getItem("dawo_chat_drawer");
     setChatDrawerOpen(storedChat !== null ? storedChat === "1" : !isMobile);
   }, []);
 
   const toggleVizPanel = useCallback(() => {
     setVizPanelOpen((prev) => {
       const next = !prev;
-      localStorage.setItem("onyx_viz_panel", next ? "1" : "0");
+      localStorage.setItem("dawo_viz_panel", next ? "1" : "0");
       return next;
     });
   }, []);
@@ -107,7 +107,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const toggleChatDrawer = useCallback(() => {
     setChatDrawerOpen((prev) => {
       const next = !prev;
-      localStorage.setItem("onyx_chat_drawer", next ? "1" : "0");
+      localStorage.setItem("dawo_chat_drawer", next ? "1" : "0");
       return next;
     });
   }, []);

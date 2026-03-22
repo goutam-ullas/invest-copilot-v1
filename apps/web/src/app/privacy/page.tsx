@@ -1,6 +1,6 @@
 // apps/web/src/app/privacy/page.tsx
 export const metadata = {
-  title: "Privacy Policy – Onyx",
+  title: "Privacy Policy – Dawo",
 };
 
 const EFFECTIVE_DATE = "February 25, 2026";
@@ -10,7 +10,7 @@ export default function PrivacyPage() {
   return (
     <main className="legalPage">
       <nav className="legalNav">
-        <a href="/" className="legalNavBrand">Onyx</a>
+        <a href="/" className="legalNavBrand">Dawo</a>
         <div className="legalNavLinks">
           <a href="/#sample" className="legalNavLink">Sample</a>
           <a href="/#pricing" className="legalNavLink">Pricing</a>
@@ -24,8 +24,8 @@ export default function PrivacyPage() {
 
       <Section title="1. Who we are">
         <p>
-          Onyx ("we", "us", or "our") is an AI-powered investment analysis platform. This Privacy Policy
-          explains how we collect, use, store, and share information about you when you use Onyx.
+          Dawo ("we", "us", or "our") is an AI-powered investment analysis platform. This Privacy Policy
+          explains how we collect, use, store, and share information about you when you use Dawo.
         </p>
         <p>
           For privacy questions, contact us at <a href={`mailto:${CONTACT_EMAIL}`} className="legalLink">{CONTACT_EMAIL}</a>.
@@ -150,14 +150,14 @@ export default function PrivacyPage() {
 
       <Section title="9. Cookies and local storage">
         <p>
-          Onyx uses browser local storage to cache your authentication session token (managed by Supabase).
+          Dawo uses browser local storage to cache your authentication session token (managed by Supabase).
           We do not use third-party advertising cookies or tracking pixels.
         </p>
       </Section>
 
       <Section title="10. Children">
         <p>
-          Onyx is not directed at children under 16. We do not knowingly collect personal data from
+          Dawo is not directed at children under 16. We do not knowingly collect personal data from
           children. If you believe a child has provided us data, contact us and we will delete it promptly.
         </p>
       </Section>
@@ -165,7 +165,7 @@ export default function PrivacyPage() {
       <Section title="11. Changes to this policy">
         <p>
           We may update this Privacy Policy. When we do, we will update the effective date at the top and,
-          for material changes, notify you by email or in-app notice. Continued use of Onyx after changes
+          for material changes, notify you by email or in-app notice. Continued use of Dawo after changes
           constitutes acceptance.
         </p>
       </Section>

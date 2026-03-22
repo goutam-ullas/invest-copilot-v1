@@ -1,4 +1,4 @@
-# Onyx — Portfolio Intelligence for Self-Directed Investors
+# Dawo — Portfolio Intelligence for Self-Directed Investors
 
 Portfolio intelligence and new-money allocation for busy DIY investors. Shows what you actually own, flags what needs attention, and helps you allocate new money more intelligently — grounded in SEC filings, market data, and quantitative signals.
 
@@ -125,4 +125,4 @@ User says: "This helped me understand something important about my portfolio and
 
 ## Disclosures
 
-Onyx is portfolio analysis software. It is not a registered investment advisor and does not provide personalized financial advice. All analysis is for informational purposes only. Past performance does not guarantee future results.
+Dawo is portfolio analysis software. It is not a registered investment advisor and does not provide personalized financial advice. All analysis is for informational purposes only. Past performance does not guarantee future results.
