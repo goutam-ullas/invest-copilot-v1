@@ -3,7 +3,7 @@ import "./globals.css";
 
 export const metadata = {
   title: "Onyx",
-  description: "Sharper investment decisions, powered by AI and grounded in data. Deep equity research on 2,000+ stocks.",
+  description: "AI-powered portfolio intelligence. Deep research on every holding, concentration alerts, and clear next steps — from Alex, your AI analyst.",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
