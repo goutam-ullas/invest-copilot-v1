@@ -4908,11 +4908,15 @@ html { scroll-behavior: smooth; }
   letter-spacing: 0;
 }
 .brandMark {
-  height: 22px;
+  height: 72px;
   width: auto;
+  margin: -24px -20px;
+  object-fit: contain;
+  mix-blend-mode: lighten;
 }
 .brandMarkSm {
-  height: 18px;
+  height: 60px;
+  margin: -20px -16px;
 }
 
 .landingNavLinks {
