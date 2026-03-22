@@ -844,7 +844,7 @@ export function PortfolioSummaryCard() {
               <div style={subLabelStyle}>
                 {returnType === "twr" ? "Time-Weighted" : "Money-Weighted"} Return:{" "}
                 <span style={{ color: pnlColor(perfMetrics?.[returnType] ?? null), fontWeight: 700 }}>
-                  {perfMetrics?.[returnType] != null ? fmtPct(perfMetrics[returnType]!) : "—"}
+                  {perfMetrics?.[returnType] != null ? fmtPct(perfMetrics[returnType]!) : "Coming soon"}
                 </span>
               </div>
             </div>

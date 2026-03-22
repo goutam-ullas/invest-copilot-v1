@@ -23,7 +23,7 @@ function viewBadge(view: string) {
 }
 
 function convictionBar(pct: number) {
-  const color = pct >= 70 ? "var(--tone-good)" : pct >= 50 ? "var(--tone-warn)" : "var(--tone-bad)";
+  const color = pct >= 60 ? "var(--tone-good)" : pct >= 40 ? "var(--tone-warn)" : "var(--tone-bad)";
   const label = pct >= 75 ? "Very High" : pct >= 60 ? "High" : pct >= 40 ? "Moderate" : "Low";
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 6 }}>
