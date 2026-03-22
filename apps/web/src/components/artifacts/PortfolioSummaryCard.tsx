@@ -596,7 +596,7 @@ export function PortfolioSummaryCard() {
             {/* Asset Class Breakdown — always first in X-ray */}
             {x.asset_class_weights && x.asset_class_weights.length > 0 && (() => {
               const acColors: Record<string, string> = {
-                "Equities": "var(--accent, #1A5A96)",
+                "Equities": "var(--accent, #3388CC)",
                 "Fixed Income": "#6bcb77",
                 "Cash": "#a0a0a0",
                 "Alternatives": "#d4a853",
@@ -942,10 +942,10 @@ export function PortfolioSummaryCard() {
                 <Line
                   type="monotone"
                   dataKey="portfolio"
-                  stroke="#1A5A96"
+                  stroke="#3388CC"
                   strokeWidth={2}
                   dot={false}
-                  activeDot={{ r: 4, strokeWidth: 0, fill: "#1A5A96" }}
+                  activeDot={{ r: 4, strokeWidth: 0, fill: "#3388CC" }}
                 />
                 {selectedBenchmarks.map((bm) => {
                   const colors: Record<string, string> = { SPY: "#8884d8", QQQ: "#82ca9d", IWM: "#ffc658" };
