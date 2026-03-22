@@ -199,7 +199,7 @@ export function BrokerConnectCard() {
         </div>
         <div style={{ fontSize: "0.72rem", color: "rgba(107,114,128,0.5)", marginTop: 14, lineHeight: 1.5 }}>
           Plaid supports 10,000+ institutions including Fidelity, Vanguard, E*TRADE, and more.
-          Your credentials are never stored by Onyx.
+          Your credentials are never stored by Dawo.
         </div>
       </div>
     </div>

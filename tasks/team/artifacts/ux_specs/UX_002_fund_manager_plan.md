@@ -93,7 +93,7 @@ Begin Fund Manager backend development when:
 ## Waitlist Email Capture
 
 Simple approach (no new backend needed):
-- Pricing page "Join waitlist" CTA → mailto:hi@useonyx.com with subject pre-filled
+- Pricing page "Join waitlist" CTA → mailto:hi@usedawo.com with subject pre-filled
   - OR: simple Typeform embed (3 questions: name, firm, AUM)
 - Manually track in Notion until ≥25 reach threshold
 - No new migrations or routes needed until build begins

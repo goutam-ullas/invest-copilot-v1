@@ -2,7 +2,7 @@
 import "./globals.css";
 
 export const metadata = {
-  title: "Onyx",
+  title: "Dawo",
   description: "AI-powered portfolio intelligence. Deep research on every holding, concentration alerts, and clear next steps — from Alex, your AI analyst.",
 };
 

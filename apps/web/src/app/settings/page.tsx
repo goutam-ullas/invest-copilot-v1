@@ -351,7 +351,7 @@ export default function SettingsPage() {
           Found a bug, have a suggestion, or want to share what&apos;s working? We read every message.
         </p>
         <a
-          href={`mailto:goutam.ullas@gmail.com?subject=Onyx feedback${email ? `&body=Account: ${email}%0A%0A` : ""}`}
+          href={`mailto:goutam.ullas@gmail.com?subject=Dawo feedback${email ? `&body=Account: ${email}%0A%0A` : ""}`}
           className="btn"
           style={{ display: "inline-block", textDecoration: "none" }}
         >
