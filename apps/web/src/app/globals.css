@@ -4912,7 +4912,6 @@ html { scroll-behavior: smooth; }
   width: auto;
   margin: -24px -20px;
   object-fit: contain;
-  mix-blend-mode: lighten;
 }
 .brandMarkSm {
   height: 60px;
