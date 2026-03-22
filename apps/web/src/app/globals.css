@@ -6159,6 +6159,7 @@ html { scroll-behavior: smooth; }
 /* Grid columns are set via inline style in AppShell.tsx.
    Mobile overrides collapse to single column. */
 @media (max-width: 768px) {
+  .appShell,
   .appShell.withViz,
   .appShell.withViz.withChat,
   .appShell.withViz.withChatCollapsed,
@@ -6167,6 +6168,8 @@ html { scroll-behavior: smooth; }
   .appShell.withVizCollapsed.withChatCollapsed {
     grid-template-columns: 1fr !important;
   }
+  .vizPanel { display: none !important; }
+  .chatDrawer { display: none !important; }
 }
 
 /* ── Viz Panel ── */
@@ -6384,6 +6387,13 @@ html { scroll-behavior: smooth; }
   border-bottom-color: var(--accent);
   background: rgba(91,143,185,0.06);
 }
+.cardTabClose {
+  margin-left: 6px;
+  font-size: 0.9rem;
+  opacity: 0.35;
+  line-height: 1;
+}
+.cardTabClose:hover { opacity: 1; color: var(--tone-bad); }
 .cardStageContent {
   flex: 1;
   min-height: 0;

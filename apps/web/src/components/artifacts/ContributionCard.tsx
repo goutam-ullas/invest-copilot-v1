@@ -93,7 +93,7 @@ function AllocationCard({ alloc }: { alloc: NewMoneyAllocation }) {
             fontSize: "0.72rem", padding: "3px 8px", borderRadius: 5,
             background: "rgba(255,255,255,0.04)", color: "var(--muted)",
           }}>
-            {((alloc as any).etf_metadata.expense_ratio * 100).toFixed(2)}% expense
+            {(alloc as any).etf_metadata.expense_ratio.toFixed(2)}% expense
           </span>
           <span style={{
             fontSize: "0.72rem", padding: "3px 8px", borderRadius: 5,
