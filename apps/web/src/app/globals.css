@@ -4682,7 +4682,7 @@ select.input,
   align-items: center;
   justify-content: center;
   gap: 7px;
-  font-size: 1.4rem;
+  font-size: 1.8rem;
   font-weight: 500;
   letter-spacing: 0;
   color: var(--text);
@@ -4905,7 +4905,7 @@ html { scroll-behavior: smooth; }
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  font-size: 1.15rem;
+  font-size: 1.35rem;
   font-weight: 500;
   color: var(--text);
   text-decoration: none;
@@ -6659,7 +6659,7 @@ html { scroll-behavior: smooth; }
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 1.05rem;
+  font-size: 1.25rem;
   font-weight: 500;
   letter-spacing: 0;
   color: var(--text);
