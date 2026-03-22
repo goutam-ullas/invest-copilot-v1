@@ -6332,3 +6332,21 @@ async def get_etf_reference(symbol: str):
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
+
+# ── Price history batch sync ─────────────────────────────────────────────────
+
+
+@router.post("/ops/price-history/refresh")
+async def ops_price_history_refresh(
+    background_tasks: BackgroundTasks,
+    top_n: int = 100,
+    lookback_days: int = 400,
+    _api_key=Depends(require_api_key),
+):
+    from app.workers.scheduler import job_price_history_refresh
+    import os
+    os.environ["PRICE_HISTORY_TOP_N"] = str(top_n)
+    os.environ["PRICE_HISTORY_LOOKBACK_DAYS"] = str(lookback_days)
+    background_tasks.add_task(job_price_history_refresh)
+    return {"ok": True, "message": f"Price history refresh started (top_n={top_n}, lookback={lookback_days}d)"}
+

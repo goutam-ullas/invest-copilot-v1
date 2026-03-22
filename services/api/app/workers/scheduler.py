@@ -509,6 +509,58 @@ def job_expire_stale_actions():
         log.exception("scheduler: expire_stale_actions failed: %s", e)
 
 
+PRICE_HISTORY_ENABLED = os.getenv("PRICE_HISTORY_REFRESH_ENABLED", "1").lower() in ("1", "true", "yes")
+PRICE_HISTORY_TOP_N = int(os.getenv("PRICE_HISTORY_TOP_N", "100"))
+PRICE_HISTORY_LOOKBACK = int(os.getenv("PRICE_HISTORY_LOOKBACK_DAYS", "400"))
+
+
+def job_price_history_refresh():
+    """Batch-sync daily OHLCV for top screened symbols via Polygon/Finnhub/Stooq."""
+    if not PRICE_HISTORY_ENABLED:
+        log.info("price_history_refresh: disabled")
+        return {"ok": True, "skipped": True}
+
+    log.info("price_history_refresh: starting (top_n=%d, lookback=%dd)", PRICE_HISTORY_TOP_N, PRICE_HISTORY_LOOKBACK)
+    try:
+        from ..data.market_data import sync_daily_history
+        from ..db import get_engine
+        from sqlalchemy import text as sa_text
+
+        eng = get_engine()
+        with eng.connect() as conn:
+            rows = conn.execute(sa_text("""
+                SELECT symbol FROM screen_results
+                WHERE region = 'us'
+                ORDER BY score_total DESC NULLS LAST
+                LIMIT :n
+            """), {"n": PRICE_HISTORY_TOP_N}).fetchall()
+        symbols = [r[0] for r in rows if r[0]]
+
+        if not symbols:
+            log.warning("price_history_refresh: no symbols in screen_results")
+            return {"ok": True, "count": 0}
+
+        synced = 0
+        errors = 0
+        for sym in symbols:
+            try:
+                result = sync_daily_history(sym, lookback_days=PRICE_HISTORY_LOOKBACK, region="us")
+                if result.get("ok"):
+                    synced += 1
+                else:
+                    errors += 1
+            except Exception as e:
+                log.warning("price_history_refresh: %s failed: %s", sym, e)
+                errors += 1
+
+        log.info("price_history_refresh: done synced=%d errors=%d total=%d", synced, errors, len(symbols))
+        return {"ok": True, "count": synced, "errors": errors}
+
+    except Exception as e:
+        log.exception("price_history_refresh: failed: %s", e)
+        return {"ok": False, "error": str(e)}
+
+
 def start_scheduler():
     global _scheduler
     if _scheduler is not None:
@@ -770,6 +822,16 @@ def start_scheduler():
         job_broker_auto_sync,
         CronTrigger(hour="10,14,18,22", minute=0),
         id="broker.auto_sync",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+
+    # Price history refresh — daily 22:00 UTC (6pm ET, after US market close)
+    sched.add_job(
+        job_price_history_refresh,
+        CronTrigger(hour=22, minute=0),
+        id="price_history_refresh",
         replace_existing=True,
         max_instances=1,
         coalesce=True,
