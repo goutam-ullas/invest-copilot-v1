@@ -231,15 +231,9 @@ def _diagnose_portfolio(user_id: str, account_id: str | None, region: str) -> di
             if len(missing) >= 5:
                 risk_flags.append(f"Missing {len(missing)} of 11 sectors")
 
-            # Portfolio VaR (if available)
+            # Portfolio VaR — skip in action plan to keep response fast.
+            # Users can access VaR via the dedicated risk-analytics endpoint.
             portfolio_var = None
-            try:
-                from .risk_analytics import compute_portfolio_risk
-                risk = compute_portfolio_risk(user_id, account_id=account_id, region=region)
-                if risk and risk.get("available"):
-                    portfolio_var = risk.get("portfolio_var_95")
-            except Exception:
-                pass
 
             return {
                 "holdings": holdings,
