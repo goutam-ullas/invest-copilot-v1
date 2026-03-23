@@ -1526,3 +1526,12 @@ export async function portfolioRiskAnalytics(accountId?: string) {
   const q = accountId ? `?account_id=${accountId}` : "";
   return fetchJson<import("./types").PortfolioRiskAnalyticsResponse>(`/portfolio/risk-analytics${q}`);
 }
+
+export async function portfolioActionPlan(accountId?: string) {
+  const q = accountId ? `?account_id=${accountId}` : "";
+  return fetchJson<any>(`/portfolio/action-plan${q}`);
+}
+
+export async function portfolioIdeas(limit = 5) {
+  return fetchJson<any>(`/portfolio/ideas?limit=${limit}`);
+}
