@@ -3117,7 +3117,12 @@ def _llm_analyze_symbol(
     }
 
     if _is_claude_analyst:
-        return _llm_analyze_symbol_claude(system=system, user=user)
+        result = _llm_analyze_symbol_claude(system=system, user=user)
+        # Fallback to OpenAI if Claude fails (e.g. no credits, rate limit)
+        if result.get("_error") and bool(getattr(settings, "OPENAI_API_KEY", "")):
+            log.info("Claude LLM failed, falling back to OpenAI: %s", result.get("_error", "")[:80])
+            result = _llm_analyze_symbol_openai(system=system, user=user)
+        return result
     else:
         return _llm_analyze_symbol_openai(system=system, user=user)
 
