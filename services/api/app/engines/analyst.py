@@ -3572,10 +3572,18 @@ def run_analyst_latest(
     upside_map: dict[str, float | None] = {}
     why_now_map: dict[str, str | None] = {}
 
+    # Cap processing to process_limit symbols. The universe may be larger (holdings merged
+    # for sector median context) but we only analyze up to process_limit symbols.
+    _process_cap = process_limit or len(universe)
+    _processed_count = 0
+
     for i, row in enumerate(universe, start=1):
+        if _processed_count >= _process_cap:
+            break
         sym = (row.get("symbol") or "").upper().strip()
         if not sym:
             continue
+        _processed_count += 1
 
         name = row.get("name")
         sector = row.get("sector")
