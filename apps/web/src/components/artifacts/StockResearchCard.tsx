@@ -202,17 +202,23 @@ export function StockResearchCard({ symbol }: { symbol: string }) {
   const signals = data.signals || ck.signals_merged || {};
   const scorecard = data.scorecard || {};
 
-  // Valuation metrics — prefer top-level, fallback to checklist
+  // Valuation metrics — prefer top-level, fallback to checklist, then price_snapshot
   const val = data.valuation || ck.valuation || {};
+  const ps = data.price_snapshot || research.price_snapshot || {};
+  const mktCap = val.market_cap || ck.market_cap || ps.market_cap;
+  const beta = ck.beta || ps.beta;
+  const high52 = ck["52w_high"] || ps["52w_high"];
+  const low52 = ck["52w_low"] || ps["52w_low"];
+  const divYield = val.div_yield || ps.div_yield;
   const metrics = [
     { label: "Fwd P/E", value: val.pe_fwd ? `${Number(val.pe_fwd).toFixed(1)}x` : "\u2014" },
     { label: "EV/EBITDA", value: val.ev_ebitda ? `${Number(val.ev_ebitda).toFixed(1)}x` : "\u2014" },
     { label: "FCF Yield", value: val.fcf_yield && Number(val.fcf_yield) !== 0 ? `${Number(val.fcf_yield).toFixed(1)}%` : "\u2014" },
-    { label: "Mkt Cap", value: fmtMktCap(ck.market_cap) },
-    { label: "Beta", value: ck.beta ? Number(ck.beta).toFixed(2) : "\u2014" },
-    { label: "52w High", value: ck["52w_high"] ? `$${Number(ck["52w_high"]).toFixed(2)}` : "\u2014" },
-    { label: "52w Low", value: ck["52w_low"] ? `$${Number(ck["52w_low"]).toFixed(2)}` : "\u2014" },
-    { label: "Div Yield", value: val.div_yield ? `${Number(val.div_yield).toFixed(1)}%` : "\u2014" },
+    { label: "Mkt Cap", value: fmtMktCap(mktCap) },
+    { label: "Beta", value: beta ? Number(beta).toFixed(2) : "\u2014" },
+    { label: "52w High", value: high52 ? `$${Number(high52).toFixed(2)}` : "\u2014" },
+    { label: "52w Low", value: low52 ? `$${Number(low52).toFixed(2)}` : "\u2014" },
+    { label: "Div Yield", value: divYield ? `${Number(divYield).toFixed(1)}%` : "\u2014" },
   ];
 
   // Signal rows
