@@ -27,7 +27,7 @@ const PLANS = [
       { text: "Screener (top 25 results)", included: true },
       { text: "2 investment goals", included: true },
       { text: "Full portfolio review + actions", included: false },
-      { text: "Deep research (15 signals, DCF, scenarios)", included: false },
+      { text: "Deep research (forensics, valuation, sell-side, sentiment)", included: false },
       { text: "New-money allocator", included: false },
     ],
   },
