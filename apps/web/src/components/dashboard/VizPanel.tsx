@@ -9,6 +9,7 @@ import {
   ideasToday,
   fetchGoals,
   listActionItems,
+  portfolioRiskAnalytics,
 } from "@/lib/client";
 import type { EnrichedHolding, AnalystIdea, InvestmentGoal, ActionItem } from "@/lib/types";
 
@@ -45,6 +46,7 @@ export function VizPanel({ onClose }: VizPanelProps) {
   const [insightsGated, setInsightsGated] = useState<{ gated: boolean; count: number }>({ gated: false, count: 0 });
   const [ideasGated, setIdeasGated] = useState<{ gated: boolean; count: number }>({ gated: false, count: 0 });
   const [actionsGated, setActionsGated] = useState(false);
+  const [portfolioVaR, setPortfolioVaR] = useState<number | null>(null);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -56,6 +58,7 @@ export function VizPanel({ onClose }: VizPanelProps) {
         ideasToday(5),
         fetchGoals(),
         listActionItems("pending"),
+        portfolioRiskAnalytics(),
       ]);
 
       // Insights
@@ -103,6 +106,10 @@ export function VizPanel({ onClose }: VizPanelProps) {
         setActionsGated(false);
       } else {
         setActionsGated(true);
+      }
+      // Risk analytics
+      if (results[6]?.status === "fulfilled" && (results[6].value as any)?.portfolio_var_95 != null) {
+        setPortfolioVaR((results[6].value as any).portfolio_var_95);
       }
     } catch {
       // silent — each section handles empty state
@@ -270,6 +277,17 @@ export function VizPanel({ onClose }: VizPanelProps) {
                   {fmtPct(metrics.total_pnl_pct)}
                 </span>
               </div>
+              {portfolioVaR != null && (
+                <div className="vizMetricItem" style={{ gridColumn: "1 / -1" }}>
+                  <span className="vizMetricLabel">1-Day Risk (VaR 95%)</span>
+                  <span
+                    className="vizMetricValue"
+                    style={{ color: Math.abs(portfolioVaR) > 0.03 ? "var(--tone-bad)" : Math.abs(portfolioVaR) > 0.02 ? "var(--tone-warn)" : "var(--muted)" }}
+                  >
+                    {(Math.abs(portfolioVaR) * 100).toFixed(1)}%
+                  </span>
+                </div>
+              )}
             </div>
           )}
         </div>
