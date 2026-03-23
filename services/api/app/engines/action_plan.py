@@ -167,12 +167,20 @@ def _diagnose_portfolio(user_id: str, account_id: str | None, region: str) -> di
         eng = get_engine()
         with eng.connect() as conn:
             # Holdings with market value
-            rows = conn.execute(text("""
+            # user_id may be UUID in Postgres — use IS NULL fallback for non-UUID values
+            try:
+                import uuid as _uuid
+                _uuid.UUID(str(user_id))
+                _uid_clause = "(p.user_id = :uid OR p.user_id IS NULL)"
+            except (ValueError, AttributeError):
+                _uid_clause = "p.user_id IS NULL"
+
+            rows = conn.execute(text(f"""
                 SELECT p.symbol, p.mkt_value,
                        COALESCE(s.sector, 'Unknown') as sector
                 FROM portfolio_positions p
                 LEFT JOIN screen_results s ON s.symbol = p.symbol AND s.region = :region
-                WHERE (p.user_id = :uid OR p.user_id IS NULL) AND p.symbol IS NOT NULL
+                WHERE {_uid_clause} AND p.symbol IS NOT NULL
             """), {"uid": user_id, "region": region}).fetchall()
 
             if not rows:
