@@ -3481,10 +3481,10 @@ def run_analyst_latest(
     except Exception as e:
         log.warning("analyst: failed to merge user holdings: %s", e)
 
-    # Enrich universe with Finnhub basic-financials for sector median computation.
-    # Without this, pe_fwd/ps_fwd/ev_ebitda are NULL in screen_results → sector medians
-    # are NULL → all valuation anchors fail → every stock defaults to NEUTRAL.
-    _enrich_universe_multiples(universe)
+    # Finnhub enrichment disabled — was rate-limited and blocking the entire run for 60s+.
+    # FMP consensus data now provides forward estimates directly.
+    # Sector medians computed from whatever pe_fwd/ps_fwd exists in screen_results.
+    # _enrich_universe_multiples(universe)  # TODO: re-enable with async/batched approach
 
     sector_medians = _compute_sector_medians(universe)
 
