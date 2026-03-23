@@ -3468,6 +3468,7 @@ def run_analyst_latest(
     # Portfolio-first: merge user holdings into universe so they're always analyzed.
     # Without this, the analyst only processes random screener top-N symbols.
     # Always try — even for "default" scope — CSV uploads may have NULL user_id.
+    held_symbols: set[str] = set()
     try:
         eng = get_engine()
         with eng.connect() as conn:
@@ -3487,17 +3488,61 @@ def run_analyst_latest(
             missing = held_symbols - universe_symbols
             if missing:
                 log.info("analyst: merging %d user holdings into universe (were missing from screener)", len(missing))
+                # Fetch price + sector from screen_results for merged holdings
+                _placeholders = ", ".join(f":s{i}" for i in range(len(missing)))
+                _params = {f"s{i}": s for i, s in enumerate(missing)}
+                _sr_rows = conn.execute(text(f"""
+                    SELECT DISTINCT ON (symbol) symbol, price, market_cap, sector
+                    FROM screen_results
+                    WHERE symbol IN ({_placeholders})
+                    ORDER BY symbol, run_ts DESC
+                """), _params).fetchall()
+                _sr_map = {r[0]: {"price": r[1], "market_cap": r[2], "sector": r[3]} for r in _sr_rows}
                 for sym in missing:
-                    universe.append({"symbol": sym, "rank": len(universe) + 1, "region": region or "us"})
+                    sr = _sr_map.get(sym, {})
+                    universe.append({
+                        "symbol": sym,
+                        "rank": len(universe) + 1,
+                        "region": region or "us",
+                        "price": sr.get("price"),
+                        "market_cap": sr.get("market_cap"),
+                        "sector": sr.get("sector"),
+                    })
     except Exception as e:
         log.warning("analyst: failed to merge user holdings: %s", e)
 
-    # Finnhub enrichment disabled — was rate-limited and blocking the entire run for 60s+.
-    # FMP consensus data now provides forward estimates directly.
-    # Sector medians computed from whatever pe_fwd/ps_fwd exists in screen_results.
-    _enrich_universe_multiples(universe)  # Uses FMP consensus from DB, no API calls
+    # Prioritize user holdings: move them to the front of the processing list
+    # so they're analyzed first within the process_limit.
+    if held_symbols:
+        held_rows = [r for r in universe if r.get("symbol") in held_symbols]
+        non_held = [r for r in universe if r.get("symbol") not in held_symbols]
+        universe = held_rows + non_held
+        log.info("analyst: prioritized %d user holdings to front of universe", len(held_rows))
+
+    # Enrich universe with FMP consensus (pe_fwd from DB, no API calls).
+    _enrich_universe_multiples(universe)
 
     sector_medians = _compute_sector_medians(universe)
+
+    # Pre-screen non-holdings: skip symbols that are clearly overvalued
+    # (saves expensive LLM calls). Holdings are always analyzed.
+    _pre_screened: list[dict[str, Any]] = []
+    _skipped_overvalued = 0
+    for row in universe:
+        sym = row.get("symbol", "")
+        if sym in held_symbols:
+            _pre_screened.append(row)
+            continue
+        pe = _safe_float(row.get("pe_fwd"))
+        sector = (row.get("sector") or "Unknown").strip() or "Unknown"
+        med = (sector_medians.get(sector) or {}).get("pe_fwd")
+        if pe and med and pe > 2.5 * med:
+            _skipped_overvalued += 1
+            continue  # clearly overvalued — skip for ideas
+        _pre_screened.append(row)
+    if _skipped_overvalued:
+        log.info("analyst: pre-screen skipped %d obviously overvalued non-holdings", _skipped_overvalued)
+    universe = _pre_screened
 
     config_snapshot = {
         "top_n": top_n,
@@ -4851,15 +4896,18 @@ def get_ideas_today(
 
         has_region_research = _table_has_column("analyst_research", "region")
         has_user_research = _table_has_column("analyst_research", "user_id")
+        # Look at last 7 days of rankings (not just latest run_ts) to accumulate POSITIVE ideas.
+        # Use latest ranking per symbol via DISTINCT ON.
         sql = """
-            SELECT r.*, a.rank
+            SELECT DISTINCT ON (r.symbol) r.*, a.rank
             FROM analyst_research r
             JOIN analyst_rankings a
               ON a.run_ts = r.run_ts
              AND a.symbol = r.symbol
-            WHERE r.run_ts = :rt
+            WHERE r.run_ts >= :cutoff
         """
-        params = {"rt": rt}
+        from datetime import timedelta
+        params = {"cutoff": rt - timedelta(days=7) if rt else rt}
         if region and has_region_research:
             sql += " AND r.region = :region"
             params["region"] = region
@@ -4876,7 +4924,7 @@ def get_ideas_today(
         # SELL/HOLD recommendations belong on the portfolio holdings card, not ideas.
         # Users can't act on SELL for stocks they don't own.
         sql += " AND a.analyst_view = 'POSITIVE'"
-        sql += " ORDER BY a.rank ASC LIMIT :lim"
+        sql += " ORDER BY a.conviction DESC, a.rank ASC LIMIT :lim"
         params["lim"] = int(limit)
 
         rows = conn.execute(text(sql), params).mappings().all()
