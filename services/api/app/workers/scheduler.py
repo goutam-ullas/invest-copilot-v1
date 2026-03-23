@@ -202,22 +202,33 @@ def job_eval_offline_calibration():
 
 
 def job_consensus_refresh():
-    """Phase 1A: Refresh sell-side consensus estimates daily."""
-    log.info("scheduler: starting consensus_refresh")
+    """Phase 1A: Refresh sell-side consensus estimates daily.
+
+    Demand-driven: user holdings first, then active coverage, then top screened.
+    Never wastes API calls on symbols nobody cares about.
+    """
+    log.info("scheduler: starting consensus_refresh (demand-driven)")
     try:
         from ..engines.consensus_engine import run_consensus_refresh
-        # Phase 2A coverage manager not yet available; fall back to top screener symbols
-        symbols: list[str] = []
-        try:
-            from ..db import get_engine as _get_engine
-            from sqlalchemy import text as _text
-            with _get_engine().connect() as _conn:
-                rows = _conn.execute(_text(
-                    "SELECT symbol FROM screen_results ORDER BY rank ASC LIMIT 100"
-                )).fetchall()
-                symbols = [str(r[0]) for r in rows if r[0]]
-        except Exception as _e:
-            log.warning("scheduler: consensus_refresh symbol fetch failed: %s", _e)
+        from ..engines.symbol_priority import get_hot_symbols, get_warm_symbols
+        # Hot symbols = user holdings + active coverage (highest priority)
+        symbols = get_hot_symbols(region="us")
+        # Add warm symbols if budget allows
+        warm = get_warm_symbols(region="us")
+        symbols = list(dict.fromkeys(symbols + warm))[:100]  # dedupe, cap at 100
+        if not symbols:
+            # Fallback: top screener symbols if no user data yet
+            try:
+                from ..db import get_engine as _get_engine
+                from sqlalchemy import text as _text
+                with _get_engine().connect() as _conn:
+                    rows = _conn.execute(_text(
+                        "SELECT DISTINCT symbol FROM portfolio_positions WHERE symbol IS NOT NULL LIMIT 50"
+                    )).fetchall()
+                    symbols = [str(r[0]) for r in rows if r[0]]
+            except Exception as _e:
+                log.warning("scheduler: consensus_refresh symbol fetch failed: %s", _e)
+        log.info("scheduler: consensus_refresh for %d symbols (demand-driven)", len(symbols))
         result = run_consensus_refresh(symbols=symbols, region="us")
         log.info("scheduler: consensus_refresh done: %s", result)
     except Exception as e:
