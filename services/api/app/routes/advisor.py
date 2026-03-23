@@ -675,30 +675,21 @@ async def stream_advisor(
     Each chunk: data: {"token": "...", "done": false}
     Final chunk: data: {"token": "", "done": true}
     """
-    # --- Chat usage limit for Starter users ---
+    # --- Chat usage limit for Starter users (non-blocking on error) ---
     if settings.PLAN_GATING_ENABLED:
         try:
             from ..engines.usage_tracker import check_limit, increment
             limit_check = check_limit(user_id, "chat")
-            if not limit_check["allowed"]:
-                from fastapi import HTTPException
-                raise HTTPException(
-                    status_code=429,
-                    detail={
-                        "detail": "upgrade_required",
-                        "feature": "chat_limit",
-                        "used": limit_check["used"],
-                        "limit": limit_check["limit"],
-                        "upgrade_url": "/pricing",
-                    },
+            if not limit_check.get("allowed", True):
+                return StreamingResponse(
+                    iter([f"data: {json.dumps({'token': 'You have reached your daily chat limit. Upgrade to Pro for unlimited conversations.', 'done': True})}\n\n"]),
+                    media_type="text/event-stream",
                 )
             # Increment usage count (only for non-Pro users)
-            if limit_check["limit"] != -1:  # -1 = unlimited (Pro)
+            if limit_check.get("limit", -1) != -1:  # -1 = unlimited (Pro)
                 increment(user_id, "chat")
-        except HTTPException:
-            raise
         except Exception as exc:
-            logger.warning("chat usage check failed (allowing): %s", exc)
+            logger.warning("chat stream usage check failed (allowing): %s", exc)
 
     if not settings.ADVISOR_STREAMING_ENABLED:
         result = answer_question(req.message, top_n=5, session_id=req.session_id, user_id=user_id)
