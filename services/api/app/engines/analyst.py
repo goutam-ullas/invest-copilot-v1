@@ -3454,6 +3454,26 @@ def run_analyst_latest(
     if not universe:
         return {"ok": False, "error": "No symbols found in latest screener run."}
 
+    # Portfolio-first: merge user holdings into universe so they're always analyzed.
+    # Without this, the analyst only processes random screener top-N symbols.
+    if scope_user_id != "default":
+        try:
+            eng = get_engine()
+            with eng.connect() as conn:
+                held = conn.execute(text(
+                    "SELECT DISTINCT symbol FROM portfolio_positions "
+                    "WHERE user_id = :uid AND symbol IS NOT NULL"
+                ), {"uid": scope_user_id}).fetchall()
+                held_symbols = {r[0] for r in held}
+                universe_symbols = {r.get("symbol") for r in universe}
+                missing = held_symbols - universe_symbols
+                if missing:
+                    log.info("analyst: merging %d user holdings into universe (were missing from screener)", len(missing))
+                    for sym in missing:
+                        universe.append({"symbol": sym, "rank": len(universe) + 1, "region": region or "us"})
+        except Exception as e:
+            log.warning("analyst: failed to merge user holdings: %s", e)
+
     # Enrich universe with Finnhub basic-financials for sector median computation.
     # Without this, pe_fwd/ps_fwd/ev_ebitda are NULL in screen_results → sector medians
     # are NULL → all valuation anchors fail → every stock defaults to NEUTRAL.

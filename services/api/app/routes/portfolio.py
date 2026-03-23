@@ -1220,3 +1220,23 @@ async def get_portfolio_risk_analytics(
     from ..engines.risk_analytics import compute_portfolio_risk
     uid = user_id or "default"
     return compute_portfolio_risk(uid, account_id)
+
+
+@router.get("/portfolio/action-plan")
+async def get_portfolio_action_plan(
+    account_id: str | None = None,
+    region: str = "us",
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    from ..engines.action_plan import generate_action_plan
+    return generate_action_plan(user_id, account_id=account_id, region=region)
+
+
+@router.get("/portfolio/ideas")
+async def get_portfolio_ideas(
+    limit: int = 5,
+    region: str = "us",
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    from ..engines.portfolio_ideas import generate_portfolio_ideas
+    return generate_portfolio_ideas(user_id, region=region, limit=limit)
