@@ -608,17 +608,39 @@ async def _stream_dawo_response(
                     chunk = json.dumps({"token": delta.content, "done": False})
                     yield f"data: {chunk}\n\n"
         else:
-            import anthropic
-            client = anthropic.Anthropic(api_key=settings.ANTHROPIC_API_KEY)
-            with client.messages.stream(
-                model=model,
-                max_tokens=1024,
-                system=system,
-                messages=conv_messages,
-            ) as stream:
-                for text_chunk in stream.text_stream:
-                    chunk = json.dumps({"token": text_chunk, "done": False})
-                    yield f"data: {chunk}\n\n"
+            try:
+                import anthropic
+                client = anthropic.Anthropic(api_key=settings.ANTHROPIC_API_KEY)
+                with client.messages.stream(
+                    model=model,
+                    max_tokens=1024,
+                    system=system,
+                    messages=conv_messages,
+                ) as stream:
+                    for text_chunk in stream.text_stream:
+                        chunk = json.dumps({"token": text_chunk, "done": False})
+                        yield f"data: {chunk}\n\n"
+            except Exception as claude_err:
+                # Fallback to OpenAI when Claude fails (no credits, rate limit, etc.)
+                if settings.OPENAI_API_KEY:
+                    logger.info("advisor stream: Claude failed (%s), falling back to OpenAI", str(claude_err)[:60])
+                    from openai import OpenAI
+                    client = OpenAI(api_key=settings.OPENAI_API_KEY)
+                    fallback_model = getattr(settings, "OPENAI_FALLBACK_MODEL", "gpt-4o")
+                    oai_messages = [{"role": "system", "content": system}] + conv_messages
+                    stream = client.chat.completions.create(
+                        model=fallback_model,
+                        max_completion_tokens=1024,
+                        messages=oai_messages,
+                        stream=True,
+                    )
+                    for chunk_obj in stream:
+                        delta = chunk_obj.choices[0].delta if chunk_obj.choices else None
+                        if delta and delta.content:
+                            chunk = json.dumps({"token": delta.content, "done": False})
+                            yield f"data: {chunk}\n\n"
+                else:
+                    raise claude_err
 
         done_chunk = json.dumps({"token": "", "done": True})
         yield f"data: {done_chunk}\n\n"
