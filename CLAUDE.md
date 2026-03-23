@@ -1,4 +1,4 @@
-# Invest Copilot — Claude Code Guide
+# Dawo — Claude Code Guide
 
 ## Permissions
 
@@ -6,10 +6,10 @@ All bash commands are pre-approved. Run tests, builds, deploys, and any other sh
 
 ## Project Overview
 
-Panels-first AI equity research platform. FastAPI backend (Python 3.12) + Next.js frontend.
+**Dawo** is an AI-powered portfolio intelligence platform. FastAPI backend (Python 3.12) + Next.js frontend.
 Backend lives in `services/api/`. Frontend lives in `apps/web/`.
 
-**Backend**: 62+ engines across 7 phases. SEC filings + market data → screener → analyst (15 signals + LLM synthesis + debate agent) → user recommendations. All phases complete and tested (612+ tests).
+**Backend**: 71 engines, 52 migrations, 755+ tests across 66 test files. Demand-driven data pipeline with ~95% institutional signal coverage. SEC filings + FMP estimates + Polygon price history → screener → analyst (valuation, forensic, technical, sell-side, sentiment + LLM synthesis + debate agent) → user recommendations.
 
 **Frontend**: Panels-first layout. Artifact cards (portfolio, research, briefs) are center stage. Chat with Dawo (AI advisor) is a collapsible right drawer. VizPanel is the left nav sidebar.
 
@@ -26,6 +26,46 @@ Backend lives in `services/api/`. Frontend lives in `apps/web/`.
 
 ---
 
+## Design Principles
+
+1. **Demand-driven data**: Only fetch/analyze symbols users actually hold or research. Never waste API calls on random screener symbols.
+2. **Freshness-aware**: Check data age before API calls. If fresh enough → skip. Pipeline orchestrator runs every 15 min with Hot/Warm/Cold priority tiers.
+3. **Additive only**: Never remove existing logic. All new code paths guarded by env vars defaulting to safe/disabled state.
+4. **Fail gracefully**: All engines return `{"ok": bool, ...}`, never raise. All per-symbol fetches return `dict | None`, never raise.
+5. **Two-tier pricing**: Starter (free) gets real value to convert. Pro ($19/mo) is truly differentiated with unlimited research, risk analytics, and portfolio intelligence.
+
+---
+
+## Architecture: Data Flow
+
+```
+External Sources (FMP, Polygon, SEC EDGAR, Finnhub)
+        │
+        ▼
+Pipeline Orchestrator (every 15 min)
+  ├── Hot:  user holdings → daily refresh
+  ├── Warm: watchlist → 3-day refresh
+  └── Cold: top screened → weekly refresh
+        │
+        ▼
+Data Tables (consensus, price, technical, ratings, sentiment)
+        │
+        ▼
+Analyst Pipeline (LLM synthesis)
+  ├── Valuation (sector PE/PS/EV, reverse DCF, FCF yield)
+  ├── Forensic (Beneish, Piotroski, accruals, earnings quality)
+  ├── Technical (RSI, SMA, momentum, volume, VaR)
+  ├── Sell-side (ratings, upgrades, price targets)
+  ├── Sentiment (filing NLP, management tone)
+  ├── Capital allocation (buyback, dividend, capex)
+  └── Insider + institutional (Form 4, 13F flow)
+        │
+        ▼
+Ideas + Research Cards + Chat (via Research Planner)
+```
+
+---
+
 ## How to Run
 
 ```bash
@@ -34,7 +74,7 @@ source .venv/bin/activate
 PYTHONPATH=. uvicorn app.main:app --host 0.0.0.0 --port 8080 --reload
 
 # Tests (from services/api/)
-./scripts/test_local.sh                         # full suite (477+ tests)
+./scripts/test_local.sh                         # full suite (755+ tests)
 ./scripts/test_local.sh tests/test_X.py -v      # single file, verbose
 PYTHONPATH=. pytest tests/test_X.py -v          # manual pytest invocation
 
@@ -115,8 +155,8 @@ def fetch_my_signal(symbol: str) -> dict | None:
 **Location**: `services/api/app/migrations/versions/`
 **After writing**: append to `MIGRATIONS` list in `services/api/app/migrations/runner.py`
 
-Current migration count: 39 (v20260213_0001 through v20260301_0039).
-Next migration: **v20260317_0040**. Use today's date for the version prefix.
+Current migration count: 53 (v20260213_0001 through v20260323_0053).
+Next migration: **v20260324_0054**. Use today's date for the version prefix.
 
 ```python
 # app/migrations/versions/v20260228_0025_my_table.py
@@ -207,25 +247,44 @@ def test_fetch_my_signal_missing(db_engine, monkeypatch):
     monkeypatch.setattr("app.engines.my_engine.get_engine", lambda: db_engine)
     result = fetch_my_signal("AAPL")
     assert result is None
-
-
-def test_run_my_engine_basic(db_engine, monkeypatch):
-    monkeypatch.setattr("app.engines.my_engine.get_engine", lambda: db_engine)
-    # Seed prerequisite data if needed
-    with db_engine.connect() as conn:
-        conn.execute(text("INSERT INTO screen_results(symbol, ...) VALUES ('AAPL', ...)"))
-        conn.commit()
-    result = run_my_engine(["AAPL"])
-    assert result["ok"] is True
-    assert result.get("count", 0) > 0
-
-
-def test_my_engine_disabled(db_engine, monkeypatch):
-    monkeypatch.setattr("app.engines.my_engine.get_engine", lambda: db_engine)
-    monkeypatch.setattr("app.engines.my_engine.MY_FEATURE_ENABLED", False)
-    result = run_my_engine(["AAPL"])
-    assert result.get("skipped") is True
 ```
+
+---
+
+## Pipeline Orchestration (Demand-Driven)
+
+The pipeline orchestrator (`app/engines/pipeline_orchestrator.py`) replaces blind cron with demand-driven scheduling:
+
+**Symbol priority tiers** (`app/engines/symbol_priority.py`):
+- **Hot** (daily): User holdings + active coverage + symbols with earnings within 5 days
+- **Warm** (3-day): Watchlist + recently researched symbols
+- **Cold** (weekly): Top 50 screened symbols, consensus only
+
+**Freshness tracking** (`data_freshness` table):
+- Each (symbol, source) has a `last_refreshed` timestamp
+- Sources: consensus (24h), price (2h), technical (4h), sentiment (7d), ratings (24h)
+- `is_fresh()` checks age, `mark_refreshed()` updates timestamp
+
+**On-demand refresh** (`ensure_fresh()`):
+- Called by advisor chat and research routes before analysis
+- Only fetches stale sources — fresh data is served immediately
+- Non-blocking: returns stale data if refresh fails
+
+**Scheduler**: `job_orchestrated_refresh` runs every 15 min, processes Hot→Warm→Cold.
+
+---
+
+## Research Planner (Agentic)
+
+The research planner (`app/engines/research_planner.py`) is a lightweight LLM call (~200 tokens via Haiku) that decides what data to assemble for each user query.
+
+**When**: Called before the main advisor LLM to select relevant signal categories.
+**Input**: User question + symbols mentioned + portfolio context.
+**Output**: `ResearchPlan` with symbols, signals (max 6), peers, depth, framing.
+
+**Example**: "Should I buy TSLA?" → signals: [consensus, valuation, technical, sell_side], peers: [RIVN, GM], framing: buy_decision.
+
+Cached for 5 min. Falls back to generic plan if LLM fails.
 
 ---
 
@@ -274,7 +333,7 @@ Use `coverage_manager.is_active_coverage(user_id, symbol)` and
 
 ## Scheduler Job Pattern
 
-Add to `services/api/app/workers/scheduler.py` inside `setup_scheduler(scheduler)`:
+Add to `services/api/app/workers/scheduler.py`:
 
 ```python
 def job_my_feature():
@@ -288,10 +347,14 @@ def job_my_feature():
     except Exception as e:
         log.exception("scheduler: my_feature failed: %s", e)
 
-# Inside setup_scheduler():
-scheduler.add_job(job_my_feature, "cron", hour=2, minute=30,
-                  id="my_feature", replace_existing=True)
+# Inside start_scheduler():
+sched.add_job(job_my_feature, CronTrigger(hour=2, minute=30),
+              id="my_feature", replace_existing=True, max_instances=1, coalesce=True)
 ```
+
+**Note**: Prefer demand-driven via `pipeline_orchestrator` over new cron jobs.
+New data sources should register in `symbol_priority.FRESHNESS_HOURS` and
+add a refresher function in `pipeline_orchestrator._REFRESHERS`.
 
 ---
 
@@ -335,21 +398,60 @@ Features that only run for `active_coverage` symbols can default to `True`
 
 | Table | Key Columns | Used For |
 |---|---|---|
-| `screen_results` | symbol, rank, score_total, sector, market_cap, price | Stock universe, peer group selection |
-| `screen_universe` | symbol, mom_12m, vol_1y, drawdown_1y, rev_cagr_3y, roe | Enriched metadata |
-| `screen_scores` | symbol, score_value, score_growth, score_quality, score_momentum | Factor scores per symbol |
+| `portfolio_positions` | account_id, symbol, user_id, qty, avg_cost, mkt_value | User holdings |
+| `user_screener_rankings` | symbol, rank, score_total, sector, market_cap | Screened universe |
 | `company_facts` | symbol, concept, unit, value, period_end, fy, fp, form | XBRL fundamentals |
 | `company_docs` | symbol, doc_type, content, published_at, metadata_json | SEC filing text |
 | `analyst_rankings` | symbol, analyst_view, conviction, upside_pct, target_range, run_ts | Analyst outputs |
-| `market_price_daily` | symbol, region, ts, close, volume | OHLCV history |
-| `user_recommendations` | user_id, symbol, action, confidence, thesis | User-scoped recs |
-| `coverage_universe` | user_id, symbol, tier, removed_at | Curated coverage (Phase 2A+) |
-| `consensus_estimates` | symbol, period_end, eps_est_mean, rev_est_mean | Estimates (Phase 1A+) |
-| `earnings_actuals` | symbol, period_end, actual_eps, surprise_pct | Beat/miss history (Phase 1A+) |
-| `forensic_signals` | symbol, beneish_m, beneish_flag, piotroski_f, accruals_ratio | Quality flags (Phase 1B+) |
-| `insider_signals` | symbol, net_buy_90d_usd, exec_buy_count | Insider activity (Phase 1C+) |
-| `forward_models` | symbol, scenario_json, intrinsic_value_json, wacc | Forward projections (Phase 3A+) |
-| `thesis_versions` | symbol, user_id, view, conviction, thesis_json | Living thesis (Phase 3B+) |
+| `market_price_daily` | symbol, region, ts, close, volume | OHLCV history (2.3M+ rows) |
+| `consensus_estimates` | symbol, period_end, eps_est_mean, rev_est_mean | FMP forward estimates |
+| `sell_side_ratings` | symbol, buy_count, hold_count, sell_count, consensus_rating | Analyst ratings |
+| `filing_sentiment` | symbol, management_tone, guidance_direction, sentiment_score | Filing NLP |
+| `data_freshness` | symbol, source, last_refreshed, next_due | Pipeline orchestrator tracking |
+| `coverage_universe` | user_id, symbol, tier, removed_at | Curated coverage |
+| `forensic_signals` | symbol, beneish_m, beneish_flag, piotroski_f, accruals_ratio | Quality flags |
+| `insider_signals` | symbol, net_buy_90d_usd, exec_buy_count | Insider activity |
+| `forward_models` | symbol, scenario_json, intrinsic_value_json, wacc | Forward projections |
+| `thesis_versions` | symbol, user_id, view, conviction, thesis_json | Living thesis |
+| `user_daily_usage` | user_id, usage_date, chat_count, research_count | Tier rate limiting |
+| `user_subscriptions` | user_id, tier, trial_ends_at, stripe_subscription_id | Billing state |
+
+---
+
+## External Data Sources
+
+| Source | Purpose | Tier | Status |
+|---|---|---|---|
+| FMP | Forward estimates, price targets, ratings, upgrades | Starter ($22/mo) | **Active** |
+| Polygon | Daily OHLCV, options flow | Massive (paid) | **Active** — 2.3M rows |
+| Finnhub | Basic financials (fallback), quotes | Free | **Active** |
+| SEC EDGAR | 10-K/10-Q/8-K filings, Form 4, XBRL | Free (gov) | **Active** |
+| Anthropic Claude | LLM synthesis, debate agent, filing NLP | Usage-based | **Active** |
+| OpenAI | LLM fallback | Usage-based | **Active** (fallback) |
+| Supabase | Auth/JWT | Free tier | **Active** |
+| Neon | PostgreSQL database | Free tier | **Active** |
+| Stripe | Billing/subscriptions | Per-transaction | **Active** |
+| Plaid | Broker sync | Sandbox | **Gated** — needs production access |
+
+---
+
+## Pricing Tiers
+
+| Feature | Starter (Free) | Pro ($19/mo) |
+|---|---|---|
+| Portfolio upload (CSV + brokers) | Yes | Yes |
+| Holdings, P&L, sectors | Yes | Yes |
+| Concentration flags | Yes | Yes |
+| Stock research | 5/day (verdict + 3 signals) | Unlimited (full depth) |
+| AI chat with Dawo | 10 messages/day | Unlimited |
+| Daily stock ideas | Top 3 | All with conviction |
+| Portfolio review + actions | No | Yes |
+| Risk analytics (VaR, correlation) | No | Yes |
+| New-money allocator | No | Yes |
+| Management sentiment, sell-side | No | Yes |
+
+Usage tracking: `app/engines/usage_tracker.py` with `check_limit()` / `increment()`.
+Billing state: `app/engines/billing.py` with `is_plan_at_least()`.
 
 ---
 
@@ -365,6 +467,8 @@ Features that only run for `active_coverage` symbols can default to `True`
 - SQLite + PostgreSQL compatibility in all migrations (check `conn.engine.dialect.name == "sqlite"`)
 - Use `AUTOINCREMENT` for SQLite, `GENERATED ALWAYS AS IDENTITY` for PostgreSQL on PK columns
 - JSONB columns in PostgreSQL → TEXT columns in SQLite (use `json_type` variable)
+- Brand name is **Dawo** everywhere (company and AI advisor are the same entity)
+- Accent color: `#3388CC` (vivid navy)
 
 ---
 
@@ -373,46 +477,11 @@ Features that only run for `active_coverage` symbols can default to `True`
 | File | Size | Rule |
 |---|---|---|
 | `app/engines/analyst.py` | ~5000 LOC | Read all 5000 lines before touching. Additive edits only. |
-| `app/routes/engines.py` | ~5700 LOC | Append new endpoints only. Never remove existing routes. |
-| `app/migrations/runner.py` | ~263 LOC | Only append to MIGRATIONS list. Never reorder. |
-| `app/workers/scheduler.py` | — | Only add jobs. Never remove existing scheduled jobs. |
+| `app/routes/engines.py` | ~6000 LOC | Append new endpoints only. Never remove existing routes. |
+| `app/migrations/runner.py` | ~290 LOC | Only append to MIGRATIONS list. Never reorder. |
+| `app/workers/scheduler.py` | ~900 LOC | Only add jobs. Never remove existing scheduled jobs. |
 | `app/core/config.py` | — | Only add new Settings fields. Never remove or rename existing. |
-
----
-
-## Dependency Chain (Phase Prerequisites)
-
-```
-Phase 1 (Data Foundation)
-  1A consensus_engine    → no prerequisites
-  1B forensic_signals    → no prerequisites (reads company_facts, already populated)
-  1C insider_engine      → no prerequisites (reads SEC EDGAR directly)
-
-Phase 2 (Coverage + Comps)
-  2A coverage_universe   → no prerequisites (users can add stocks immediately)
-  2B comps_engine        → 1A recommended (NTM multiples use consensus_estimates)
-
-Phase 3 (Forward Model + Thesis)
-  3A forward_model       → 1A required (consensus anchor), 2A required (gated to active_coverage)
-  3B thesis_manager      → 3A required (thesis uses forward model output)
-
-Phase 4 (Earnings Engine)
-  4A earnings_engine     → 1A required (consensus), 3B required (updates thesis on review)
-
-Phase 5 (Catalysts + Events)
-  5A catalyst_engine     → 3B required (thesis_relevance assessment)
-  5B event_monitor       → 4A required (earnings 8-K → earnings_review)
-
-Phase 6 (Portfolio Intelligence)
-  6A factor_exposure     → 2A recommended (coverage universe for symbol list)
-  6B risk_budget         → 6A recommended (uses factor data)
-  6C attribution         → 6A required (uses factor exposure for factor attribution)
-
-Phase 7 (Agent Evolution)
-  7A debate_agent        → 3B required (debate output feeds thesis structure)
-  7B knowledge_base      → 4A required (earnings reviews are primary knowledge source)
-  7C short_book          → 1B required (forensic flags are primary short signal)
-```
+| `app/engines/advisor.py` | ~700 LOC | Chat logic. Additive only. |
 
 ---
 
@@ -425,37 +494,87 @@ Three-column layout: VizPanel (left nav) | CardStage (center, 1fr) | ChatDrawer 
 | File | Purpose |
 |---|---|
 | `apps/web/src/app/page.tsx` | Main page, AuthGate → AppShell |
-| `apps/web/src/app/globals.css` | Design system (B&W + steel blue) |
-| `apps/web/src/lib/client.ts` | All API functions (1,400+ lines, keep as-is) |
+| `apps/web/src/app/globals.css` | Design system (dark theme + #3388CC accent) |
+| `apps/web/src/lib/client.ts` | All API functions (1,500+ lines) |
 | `apps/web/src/lib/types.ts` | TypeScript type definitions |
 | `apps/web/src/providers/ChatProvider.tsx` | Chat state, streaming, artifact tracking, panel toggles |
 | `apps/web/src/components/layout/AppShell.tsx` | 3-column grid layout |
 | `apps/web/src/components/layout/CardStage.tsx` | Tab bar + ArtifactPanel wrapper |
 | `apps/web/src/components/layout/MobileTabBar.tsx` | Fixed bottom bar for mobile |
 | `apps/web/src/components/chat/ArtifactPanel.tsx` | Routes artifact type → card component |
-| `apps/web/src/components/dashboard/VizPanel.tsx` | Left nav sidebar |
+| `apps/web/src/components/dashboard/VizPanel.tsx` | Left nav sidebar + VaR badge |
+| `apps/web/src/components/landing/LandingPage.tsx` | Marketing landing page |
 
 ### Artifact Cards (8 types)
 Cards render in the center CardStage. They consume existing API responses:
-- **StockResearchCard**: `analystResearch(symbol)` → full structured research
-- **PortfolioSummaryCard**: `portfolioMetrics()` + `portfolioEnrichedHoldings()`
-- **DailyBriefCard**: `advisorInsights()` + `ideasToday()` + `earningsCalendar()`
-- **PortfolioReviewCard**: `portfolioReview()` → holdings analysis + urgency
-- **ContributionCard**: `portfolioNewMoney()` → new money allocation
-- **GoalCard**: `investmentGoals()` → goal tracking
-- **ActionQueueCard**: `actionItems()` → prioritized actions
+- **StockResearchCard**: Full research with forensic, sell-side, sentiment, scenarios
+- **PortfolioSummaryCard**: Portfolio health + risk analytics (VaR, correlation) in advanced view
+- **DailyBriefCard**: Today's insights + ideas + earnings calendar
+- **PortfolioReviewCard**: Holdings analysis + attention items
+- **ContributionCard**: New money allocation with impact preview
+- **GoalCard**: Investment goal tracking
+- **ActionQueueCard**: Prioritized actions with broker sync tracking
 - **BrokerConnectCard**: Plaid / Schwab OAuth flow
 
 ### Streaming
 `streamAdvisorMessage()` in `lib/client.ts` uses SSE. ChatProvider detects keywords in messages and calls `setArtifact()` to open relevant cards.
 
-### API Response Shape
-`GET /engines/analyst/research?symbol=X` returns a dual-channel response:
+---
+
+## Deployment
+
+| Component | Platform | URL |
+|---|---|---|
+| Backend API | Fly.io (5 machines, fra region) | `https://api-morning-silence-6501.fly.dev/` |
+| Frontend | Vercel | `https://invest-copilot-v1.vercel.app/` |
+| Database | Neon PostgreSQL | (via NEON_CONN_STR secret) |
+| Auth | Supabase | (via SUPABASE_URL secret) |
+
+```bash
+# Deploy backend
+cd services/api && fly deploy --remote-only --wait-timeout 600
+
+# Deploy frontend
+cd apps/web && npx vercel --prod
+
+# Set secrets
+fly secrets set KEY=VALUE
+npx vercel env add KEY production
 ```
-{ research, narrative (with bull_cases/bear_cases), signals, facts,
-  price_snapshot, target_range, upside_pct, why_now, scenarios,
-  monitoring, scorecard, forensic, valuation }
-```
+
+---
+
+## What's Done vs To Do
+
+### Done (95% signal coverage)
+- Valuation: PE, PS, EV/EBITDA, FCF yield, DCF-lite, reverse DCF, sector medians
+- Forensic: Beneish M, Piotroski F, accruals, cash conversion, receivables, inventory, goodwill, dilution
+- Capital allocation: Buyback yield, dividend sustainability, capex intensity/trend, TSR
+- Technical: RSI-14, SMA 50/200, golden/death cross, momentum (1m/3m/6m/12m), volume, mean reversion, VaR, CVaR, beta, capture ratios
+- Sell-side: Analyst ratings, upgrades/downgrades, price targets (via FMP)
+- Sentiment: Filing NLP via Claude (management tone, guidance direction, key themes)
+- Consensus: Forward EPS/revenue estimates via FMP Starter
+- Insider: Form 4 net buys, exec vs director activity
+- Institutional: 13F flow, top holders (via SEC EDGAR)
+- Portfolio: Risk analytics (VaR, CVaR, diversification, correlation matrix)
+- Pipeline: Demand-driven orchestrator with freshness tracking
+- Pricing: 2-tier (Starter/Pro) with usage tracking and rate limiting
+- Frontend: 8 artifact cards, VizPanel with VaR, landing page, onboarding
+
+### To Do (Launch Readiness)
+- **Custom domain**: Buy dawo.ai, point to Vercel + update CORS
+- **Plaid production**: Apply for production access (1-2 week approval)
+- **PostHog/Sentry**: Keys set, verify events flowing
+- **Transactional emails**: Welcome, trial expiry, weekly digest (need Resend integration)
+- **Mobile polish**: Touch targets 48px, test 375px layout
+- **Demo mode**: Sample portfolio without signup
+- **Content/SEO**: Blog, public research pages for top 50 stocks
+
+### Signal Gaps (5% remaining)
+- Earnings call transcripts NLP (needs FMP Premium)
+- Options flow sentiment scoring (Polygon data exists, scoring engine needed)
+- Social sentiment (no source integrated)
+- ESG/governance (no source integrated)
 
 ---
 
@@ -466,12 +585,13 @@ Cards render in the center CardStage. They consume existing API responses:
 2. Read relevant engine files and tests
 3. Write migration → register in runner.py → write engine → write tests
 4. Integration edits (analyst.py, scheduler.py, routes) — additive only
-5. Run: `cd services/api && ./scripts/test_local.sh tests/test_[name].py -v`
-6. Fix failures, then full suite: `./scripts/test_local.sh`
+5. Register in `symbol_priority.FRESHNESS_HOURS` and `pipeline_orchestrator._REFRESHERS`
+6. Run: `cd services/api && ./scripts/test_local.sh tests/test_[name].py -v`
+7. Fix failures, then full suite: `./scripts/test_local.sh`
 
 ### For frontend work:
 1. Read this CLAUDE.md
 2. Read `lib/client.ts` (API functions), `lib/types.ts` (types)
 3. Read existing component being modified
-4. Check `demo/page.tsx` for quality reference
-5. Make changes, verify with `npm run dev`
+4. Make changes, verify with `npm run dev`
+5. Type check: `npx tsc --noEmit`
