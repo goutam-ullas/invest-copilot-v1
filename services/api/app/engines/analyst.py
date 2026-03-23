@@ -3460,10 +3460,17 @@ def run_analyst_latest(
     try:
         eng = get_engine()
         with eng.connect() as conn:
-            held = conn.execute(text(
-                "SELECT DISTINCT symbol FROM portfolio_positions "
-                "WHERE (user_id = :uid OR user_id IS NULL) AND symbol IS NOT NULL"
-            ), {"uid": scope_user_id}).fetchall()
+            # user_id is UUID in Postgres — "default" is not valid UUID, query NULL only.
+            if scope_user_id and scope_user_id != "default":
+                held = conn.execute(text(
+                    "SELECT DISTINCT symbol FROM portfolio_positions "
+                    "WHERE (user_id = :uid OR user_id IS NULL) AND symbol IS NOT NULL"
+                ), {"uid": scope_user_id}).fetchall()
+            else:
+                held = conn.execute(text(
+                    "SELECT DISTINCT symbol FROM portfolio_positions "
+                    "WHERE user_id IS NULL AND symbol IS NOT NULL"
+                )).fetchall()
             held_symbols = {r[0] for r in held}
             universe_symbols = {r.get("symbol") for r in universe}
             missing = held_symbols - universe_symbols
