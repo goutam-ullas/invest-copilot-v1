@@ -588,45 +588,50 @@ def _fetch_screen_universe(
 
 
 def _enrich_universe_multiples(universe: list[dict[str, Any]]) -> None:
-    """Batch-enrich universe with Finnhub basic-financials for pe_fwd/ps_fwd/ev_ebitda.
+    """Batch-enrich universe with forward multiples from consensus_estimates (FMP).
 
-    Mutates universe rows in-place. Skips symbols that already have data.
-    Capped to avoid excessive API calls — Finnhub caches results so subsequent
-    per-symbol calls in _compute_valuation_signals will be instant.
+    Computes pe_fwd = price / next-year EPS from consensus_estimates table.
+    No external API calls — pure DB lookup, instant.
     """
     try:
-        from ..integrations.finnhub import get_basic_financials
-    except Exception:
-        return
+        eng = get_engine()
+        with eng.connect() as conn:
+            # Get nearest forward EPS for all symbols in one query
+            syms = [r.get("symbol", "") for r in universe if r.get("symbol")]
+            if not syms:
+                return
+            rows = conn.execute(text("""
+                SELECT DISTINCT ON (symbol)
+                    symbol, eps_est_mean, rev_est_mean
+                FROM consensus_estimates
+                WHERE eps_est_mean IS NOT NULL AND eps_est_mean > 0
+                ORDER BY symbol, period_end ASC
+            """)).fetchall()
+            est_map = {r[0]: {"eps": r[1], "rev": r[2]} for r in rows}
 
-    enriched = 0
-    max_enrich = 60  # cap to avoid rate-limit issues; covers top symbols for medians
-    for row in universe:
-        if enriched >= max_enrich:
-            break
-        pe = _safe_float(row.get("pe_fwd"))
-        ev = _safe_float(row.get("ev_ebitda"))
-        if pe and ev:
-            continue  # already has data
-        sym = row.get("symbol", "")
-        if not sym:
-            continue
-        try:
-            bm = get_basic_financials(sym)
-            if not bm:
+        enriched = 0
+        for row in universe:
+            sym = row.get("symbol", "")
+            pe = _safe_float(row.get("pe_fwd"))
+            if pe:
                 continue
-            if not pe:
-                row["pe_fwd"] = _safe_float(bm.get("forwardPE")) or _safe_float(bm.get("peNormalizedAnnual"))
-            if not ev:
-                row["ev_ebitda"] = _safe_float(bm.get("evEbitdaTTM"))
-            if not _safe_float(row.get("ps_fwd")):
-                row["ps_fwd"] = _safe_float(bm.get("psTTM"))
-            enriched += 1
-        except Exception:
-            continue
+            est = est_map.get(sym)
+            if not est:
+                continue
+            price = _safe_float(row.get("price"))
+            mktcap = _safe_float(row.get("market_cap"))
+            eps = _safe_float(est.get("eps"))
+            rev = _safe_float(est.get("rev"))
+            if eps and eps > 0 and price and price > 0:
+                row["pe_fwd"] = price / eps
+                enriched += 1
+            if rev and rev > 0 and mktcap and mktcap > 0 and not _safe_float(row.get("ps_fwd")):
+                row["ps_fwd"] = mktcap / rev
 
-    if enriched:
-        log.info("enriched %d/%d universe symbols with Finnhub basic-financials", enriched, len(universe))
+        if enriched:
+            log.info("enriched %d/%d universe with FMP consensus (pe_fwd)", enriched, len(universe))
+    except Exception as e:
+        log.warning("_enrich_universe_multiples failed: %s", e)
 
 
 def _compute_sector_medians(universe: list[dict[str, Any]]) -> dict[str, dict[str, float | None]]:
@@ -1692,21 +1697,27 @@ def _compute_valuation_signals(
     ev_ebitda = _safe_float(screen_row.get("ev_ebitda"))
     ps_fwd = _safe_float(screen_row.get("ps_fwd"))
 
-    # Fallback: enrich from Finnhub basic-financials when screen_row lacks forward multiples
-    if not pe_fwd or not ev_ebitda:
+    # Fallback: compute forward PE from consensus_estimates (FMP data)
+    if not pe_fwd and price and price > 0:
         try:
-            from ..integrations import finnhub as _fh
-
-            bm = _fh.get_basic_financials(screen_row.get("symbol", ""))
-            if bm:
-                if not pe_fwd:
-                    pe_fwd = _safe_float(bm.get("forwardPE")) or _safe_float(bm.get("peNormalizedAnnual"))
-                if not ev_ebitda:
-                    ev_ebitda = _safe_float(bm.get("evEbitdaTTM"))
-                if not ps_fwd:
-                    ps_fwd = _safe_float(bm.get("psTTM"))
+            sym = screen_row.get("symbol", "")
+            eng = get_engine()
+            with eng.connect() as _conn:
+                _row = _conn.execute(text("""
+                    SELECT eps_est_mean, rev_est_mean FROM consensus_estimates
+                    WHERE symbol = :sym AND eps_est_mean IS NOT NULL AND eps_est_mean > 0
+                    ORDER BY period_end ASC LIMIT 1
+                """), {"sym": sym}).fetchone()
+                if _row:
+                    _eps = _safe_float(_row[0])
+                    _rev = _safe_float(_row[1])
+                    if _eps and _eps > 0:
+                        pe_fwd = price / _eps
+                        log.debug("pe_fwd from consensus: %s = %.1f / %.2f = %.1f", sym, price, _eps, pe_fwd)
+                    if not ps_fwd and _rev and _rev > 0 and market_cap and market_cap > 0:
+                        ps_fwd = market_cap / _rev
         except Exception as e:
-            log.debug("basic-financials fallback failed for %s: %s", screen_row.get("symbol"), e)
+            log.debug("consensus fallback failed for %s: %s", screen_row.get("symbol"), e)
 
     latest_fcf = None
     latest_profit = None
@@ -3484,7 +3495,7 @@ def run_analyst_latest(
     # Finnhub enrichment disabled — was rate-limited and blocking the entire run for 60s+.
     # FMP consensus data now provides forward estimates directly.
     # Sector medians computed from whatever pe_fwd/ps_fwd exists in screen_results.
-    # _enrich_universe_multiples(universe)  # TODO: re-enable with async/batched approach
+    _enrich_universe_multiples(universe)  # Uses FMP consensus from DB, no API calls
 
     sector_medians = _compute_sector_medians(universe)
 
