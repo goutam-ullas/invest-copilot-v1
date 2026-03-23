@@ -94,15 +94,18 @@ def _payload_handlers() -> dict[str, Callable[[dict[str, Any]], Any]]:
         doc_limit = payload.get("doc_limit")
         target_run_ts = payload.get("target_run_ts")
 
-        data_out = run_shared_data_refresh(
-            region=region,
-            discovery=True,
-            docloader=True,
-            market_data_sync=False,
-            doc_limit=doc_limit,
-            target_run_ts=target_run_ts,
-            doc_mode="missing_only",
-        )
+        skip_docloader = payload.get("skip_docloader", False)
+        data_out = None
+        if not skip_docloader:
+            data_out = run_shared_data_refresh(
+                region=region,
+                discovery=True,
+                docloader=True,
+                market_data_sync=False,
+                doc_limit=doc_limit,
+                target_run_ts=target_run_ts,
+                doc_mode="missing_only",
+            )
 
         shared_out = run_shared_analyst_refresh(
             region=region,
