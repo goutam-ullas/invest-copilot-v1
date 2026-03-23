@@ -48,7 +48,7 @@ import type {
 } from "@/lib/types";
 import { supabase } from "@/lib/supabase";
 
-const API_BASE = "/api";
+const API_BASE = process.env.NEXT_PUBLIC_API_URL || "/api";
 const FETCH_TIMEOUT_MS = 20_000;
 const OPS_SUMMARY_TIMEOUT_MS = 180_000;
 const ADVISOR_FETCH_TIMEOUT_MS = 120_000;
