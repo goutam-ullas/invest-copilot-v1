@@ -571,9 +571,16 @@ async def _stream_dawo_response(
         return
 
     # --- B1: Detect trade confirmations and auto-complete pending actions ---
-    action_confirmation = _detect_trade_confirmation(message, user_id)
+    try:
+        action_confirmation = _detect_trade_confirmation(message, user_id)
+    except Exception:
+        action_confirmation = None
 
-    user_ctx = _build_full_user_context(user_id)
+    try:
+        user_ctx = _build_full_user_context(user_id)
+    except Exception as ctx_err:
+        logger.warning("advisor stream: user context build failed (non-blocking): %s", ctx_err)
+        user_ctx = None
     system = _DAWO_SYSTEM_PROMPT
     if user_ctx:
         system += f"\n\n--- USER DATA (live, use directly — never ask for what you already have) ---\n{user_ctx}\n--- END USER DATA ---"
