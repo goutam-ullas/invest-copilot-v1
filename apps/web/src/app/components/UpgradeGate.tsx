@@ -65,7 +65,7 @@ const UPGRADE_COPY: Record<
   },
   deep_research: {
     title: "Full research available",
-    body: "We've analyzed this stock across 15 signals including forensic quality, insider activity, and forward valuation. Pro unlocks scenarios, target range, and the bear case.",
+    body: "We've analyzed this stock with forensic quality checks, valuation models, sell-side consensus, and management sentiment. Pro unlocks scenarios, target range, and the bear case.",
     requiredTier: "pro",
     cta: "Unlock full research",
   },
@@ -83,13 +83,13 @@ const UPGRADE_COPY: Record<
   },
   research_deep: {
     title: "Full research available",
-    body: "We've analyzed this stock across 15 signals including forensic quality, insider activity, and forward valuation. Pro unlocks scenarios, target range, and the bear case.",
+    body: "We've analyzed this stock with forensic quality checks, valuation models, sell-side consensus, and management sentiment. Pro unlocks scenarios, target range, and the bear case.",
     requiredTier: "pro",
     cta: "Unlock full research",
   },
   research_limit: {
     title: "You've used your 5 free research lookups today",
-    body: "Pro gives you unlimited stock research with full 15-signal depth, bear/bull scenarios, and price targets. Resets tomorrow, or unlock now.",
+    body: "Pro gives you unlimited stock research with full institutional-grade depth, bear/bull scenarios, and price targets. Resets tomorrow, or unlock now.",
     requiredTier: "pro",
     cta: "Unlock unlimited research",
   },
