@@ -48,7 +48,9 @@ import type {
 } from "@/lib/types";
 import { supabase } from "@/lib/supabase";
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || "/api";
+const API_BASE = "/api";
+// Direct backend URL for streaming (Vercel proxy has 10s timeout that kills SSE)
+const STREAM_BASE = process.env.NEXT_PUBLIC_API_URL || "/api";
 const FETCH_TIMEOUT_MS = 20_000;
 const OPS_SUMMARY_TIMEOUT_MS = 180_000;
 const ADVISOR_FETCH_TIMEOUT_MS = 120_000;
@@ -1406,7 +1408,7 @@ export function streamAdvisorMessage(
         session_id: sessionId,
         history: history || [],
       });
-      const res = await fetch(`${API_BASE}/advisor/stream`, {
+      const res = await fetch(`${STREAM_BASE}/advisor/stream`, {
         method: "POST",
         headers,
         body,
