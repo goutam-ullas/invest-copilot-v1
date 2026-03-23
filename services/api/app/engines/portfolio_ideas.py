@@ -123,7 +123,7 @@ def _get_user_holdings(user_id: str) -> list[dict[str, Any]]:
                        COALESCE(s.sector, 'Unknown') as sector
                 FROM portfolio_positions p
                 LEFT JOIN screen_results s ON s.symbol = p.symbol AND s.region = 'us'
-                WHERE p.user_id = :uid AND p.symbol IS NOT NULL
+                WHERE (p.user_id = :uid OR p.user_id IS NULL) AND p.symbol IS NOT NULL
             """), {"uid": user_id}).fetchall()
 
             if not rows:
