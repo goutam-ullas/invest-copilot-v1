@@ -2664,6 +2664,7 @@ def ops_analyst_run_with_ideas_start(
         "ideas_limit": req.ideas_limit,
         "region": region,
         "user_id": user_id,
+        "skip_docloader": True,  # Skip SEC filing fetch — use existing company_docs
     }
     state = queue.submit(
         job_name="analyst.run_with_ideas",
