@@ -1626,6 +1626,22 @@ def _compute_price_bundle(
             "source": snapshot_obj.source,
         }
 
+    # Enrich price_snapshot with market metrics from Finnhub basic-financials
+    # This populates beta, 52w high/low, div yield, market cap for the research card
+    try:
+        from ..integrations.finnhub import get_basic_financials as _get_bf
+        bf = _get_bf(symbol)
+        if bf and price_snapshot:
+            price_snapshot["beta"] = _safe_float(bf.get("beta"))
+            price_snapshot["52w_high"] = _safe_float(bf.get("52WeekHigh"))
+            price_snapshot["52w_low"] = _safe_float(bf.get("52WeekLow"))
+            price_snapshot["div_yield"] = _safe_float(bf.get("dividendYieldIndicatedAnnual"))
+            price_snapshot["market_cap"] = _safe_float(bf.get("marketCapitalization"))
+            if price_snapshot["market_cap"]:
+                price_snapshot["market_cap"] *= 1_000_000  # Finnhub returns in millions
+    except Exception:
+        pass  # non-blocking
+
     price_signals = market_data.compute_price_signals(history)
     stale = market_data.price_is_stale(
         price_snapshot.get("asof_ts") if price_snapshot else None,
@@ -4810,6 +4826,10 @@ def get_ideas_today(
         if has_user:
             sql += " AND a.user_id = :user_id"
             params["user_id"] = effective_user_id
+        # Ideas feed = BUY ideas only (POSITIVE view).
+        # SELL/HOLD recommendations belong on the portfolio holdings card, not ideas.
+        # Users can't act on SELL for stocks they don't own.
+        sql += " AND a.analyst_view = 'POSITIVE'"
         sql += " ORDER BY a.rank ASC LIMIT :lim"
         params["lim"] = int(limit)
 
