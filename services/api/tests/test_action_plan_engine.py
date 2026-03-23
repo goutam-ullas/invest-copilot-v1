@@ -16,7 +16,7 @@ def db_engine(tmp_path):
     return eng
 
 
-def _seed_portfolio(eng, user_id="u1"):
+def _seed_portfolio(eng, user_id=None):
     with eng.connect() as conn:
         conn.execute(text(
             "INSERT INTO portfolio_positions (account_id, symbol, user_id, qty, avg_cost, mkt_value) "
