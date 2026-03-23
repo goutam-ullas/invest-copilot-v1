@@ -3462,7 +3462,7 @@ def run_analyst_latest(
             with eng.connect() as conn:
                 held = conn.execute(text(
                     "SELECT DISTINCT symbol FROM portfolio_positions "
-                    "WHERE user_id = :uid AND symbol IS NOT NULL"
+                    "WHERE (user_id = :uid OR user_id IS NULL) AND symbol IS NOT NULL"
                 ), {"uid": scope_user_id}).fetchall()
                 held_symbols = {r[0] for r in held}
                 universe_symbols = {r.get("symbol") for r in universe}
