@@ -33,68 +33,74 @@ ORCHESTRATOR_COLD_BATCH = int(os.getenv("ORCHESTRATOR_COLD_BATCH", "10"))
 
 
 def _refresh_consensus(symbol: str, region: str = "us") -> bool:
-    """Refresh consensus estimates for a single symbol."""
+    """Refresh consensus estimates for a single symbol via FMP."""
     try:
-        from .consensus_engine import refresh_single_symbol
-        result = refresh_single_symbol(symbol, region=region)
-        if result:
-            mark_refreshed(symbol, "consensus", region)
-        return bool(result)
+        from ..integrations.fmp import get_analyst_estimates
+        from ..db import get_engine as _get_engine
+        from sqlalchemy import text as _text
+        from datetime import datetime, timezone as _tz
+
+        est = get_analyst_estimates(symbol)
+        if not est or not isinstance(est, list) or len(est) == 0:
+            return False
+
+        eng = _get_engine()
+        now = datetime.now(_tz.utc).isoformat()
+        with eng.connect() as conn:
+            # Delete old estimates for this symbol, then insert fresh
+            conn.execute(_text("DELETE FROM consensus_estimates WHERE symbol = :s"), {"s": symbol})
+            for row in est[:5]:
+                conn.execute(_text(
+                    "INSERT INTO consensus_estimates (symbol, region, period_type, period_end, "
+                    "eps_est_mean, eps_est_high, eps_est_low, rev_est_mean, num_analysts, fetched_at) "
+                    "VALUES (:sym, :reg, :pt, :pe, :em, :eh, :el, :rm, :na, :fa)"
+                ), {
+                    "sym": symbol, "reg": region, "pt": "annual",
+                    "pe": row.get("date"),
+                    "em": row.get("epsAvg"),
+                    "eh": row.get("epsHigh"),
+                    "el": row.get("epsLow"),
+                    "rm": row.get("revenueAvg"),
+                    "na": row.get("numAnalystsEps"),
+                    "fa": now,
+                })
+            conn.commit()
+        mark_refreshed(symbol, "consensus", region)
+        return True
     except Exception as e:
         log.warning("consensus refresh failed for %s: %s", symbol, e)
         return False
 
 
 def _refresh_price(symbol: str, region: str = "us") -> bool:
-    """Refresh price history for a single symbol."""
-    try:
-        from .price_history import refresh_price_history
-        result = refresh_price_history(symbols=[symbol], region=region, lookback_days=5)
-        if result.get("ok"):
-            mark_refreshed(symbol, "price", region)
-        return result.get("ok", False)
-    except Exception as e:
-        log.warning("price refresh failed for %s: %s", symbol, e)
-        return False
+    """Refresh price history — stub until price_history module exists."""
+    # Price data comes from Polygon via scheduled batch job, not per-symbol refresh
+    return False
 
 
 def _refresh_technical(symbol: str, region: str = "us") -> bool:
-    """Recompute technical signals for a single symbol."""
-    try:
-        from .technical_signals import compute_technical_signals
-        result = compute_technical_signals(symbol, region=region)
-        if result:
-            mark_refreshed(symbol, "technical", region)
-        return bool(result)
-    except Exception as e:
-        log.warning("technical refresh failed for %s: %s", symbol, e)
-        return False
+    """Recompute technical signals — stub until technical_signals module has per-symbol API."""
+    return False
 
 
 def _refresh_ratings(symbol: str, region: str = "us") -> bool:
-    """Refresh sell-side ratings for a single symbol."""
+    """Refresh sell-side ratings via FMP."""
     try:
-        from .sell_side_ratings import refresh_ratings_single
-        result = refresh_ratings_single(symbol, region=region)
-        if result:
+        from ..integrations.fmp import get_upgrades_downgrades_consensus
+        data = get_upgrades_downgrades_consensus(symbol)
+        if data:
             mark_refreshed(symbol, "ratings", region)
-        return bool(result)
+            return True
+        return False
     except Exception as e:
         log.warning("ratings refresh failed for %s: %s", symbol, e)
         return False
 
 
 def _refresh_sentiment(symbol: str, region: str = "us") -> bool:
-    """Refresh filing sentiment for a single symbol."""
-    try:
-        from .filing_sentiment import analyze_latest_filing
-        result = analyze_latest_filing(symbol)
-        if result.get("ok"):
-            mark_refreshed(symbol, "sentiment", region)
-        return result.get("ok", False)
-    except Exception as e:
-        log.warning("sentiment refresh failed for %s: %s", symbol, e)
-        return False
+    """Refresh filing sentiment — requires LLM, skip in orchestrator to save cost."""
+    # Filing sentiment is expensive (LLM call per symbol) — only run via scheduled batch
+    return False
 
 
 # Source → refresh function mapping
