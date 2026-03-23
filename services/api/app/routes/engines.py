@@ -4581,6 +4581,13 @@ def analyst_research(
     region: str | None = None,
     user_id: str = Depends(get_authenticated_user_id),
 ):
+    # Demand-driven: ensure this symbol has fresh data before returning research
+    try:
+        from app.engines.pipeline_orchestrator import ensure_fresh
+        ensure_fresh(symbol.upper(), sources=["consensus", "price"], region=region or "us")
+    except Exception:
+        pass  # non-blocking — return stale data if refresh fails
+
     row = get_analyst_research(symbol=symbol, run_ts=run_ts, region=region, user_id=user_id)
     deep = get_latest_deep_insight(symbol=symbol, user_id=user_id, region=region)
     if not row:
