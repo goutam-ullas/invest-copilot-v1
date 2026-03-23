@@ -1806,6 +1806,7 @@ def _compute_valuation_signals(
         "market_cap": market_cap,
         "price": price,
         "vol_1y": _safe_float(screen_row.get("vol_1y")),
+        "rev_cagr_3y": _safe_float(screen_row.get("rev_cagr_3y")),
         "reverse_dcf_implied_growth": reverse_dcf_implied_growth,
         "source": "screen_results+company_facts",
     }
@@ -2124,6 +2125,21 @@ def _compute_target_range(
                         0.55 * float(method_weight_mul.get("sector_ev_ebitda_proxy", 1.0)),
                     )
                 )
+
+    # Growth-adjusted PE (PEG-like) anchor: adjusts sector PE for growth differential.
+    # Stocks growing much faster than peers deserve a higher PE.
+    rev_growth = _safe_float(valuation.get("rev_cagr_3y"))
+    sector_growth = _safe_float(sector_medians.get("median_rev_cagr_3y"))
+    if pe_fwd and sector_pe and rev_growth and rev_growth > 0.05:
+        # PEG approach: fair PE = sector_pe * (company_growth / sector_growth)
+        # Capped at 2x sector PE to avoid runaway valuations
+        growth_ref = max(sector_growth or 0.05, 0.05)  # floor at 5%
+        growth_premium = min(rev_growth / growth_ref, 2.5)
+        growth_adj_pe = sector_pe * growth_premium
+        ratio = growth_adj_pe / pe_fwd
+        if 0.50 <= ratio <= 2.00:
+            if "sector_pe" in allowed_methods:  # uses same policy gate
+                anchors.append(("growth_adj_pe", price * ratio, 0.85 * float(method_weight_mul.get("sector_pe", 1.0))))
 
     # Earnings yield anchor: fair value ratio = company_earnings_yield / sector_earnings_yield.
     earnings_yield = _safe_float(valuation.get("earnings_yield"))
