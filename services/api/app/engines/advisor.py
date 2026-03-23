@@ -347,6 +347,19 @@ def answer_question(
     style = _advisor_response_style(question)
     intent_packet = parse_intent_packet(question)
     execution_plan = build_execution_plan(intent_packet, region=region, top_n=top_n)
+
+    # Demand-driven data freshness: ensure symbols mentioned in the question
+    # have fresh data before analysis. This prevents stale valuation/consensus.
+    try:
+        from .pipeline_orchestrator import ensure_fresh
+        symbols_in_question = [
+            s.upper() for s in (intent_packet.get("symbols") or [])
+            if isinstance(s, str) and len(s) <= 6
+        ]
+        for sym in symbols_in_question[:5]:  # cap at 5 to avoid latency
+            ensure_fresh(sym, sources=["consensus", "price", "technical"], region=region)
+    except Exception as _ef_err:
+        logger.debug("ensure_fresh in advisor failed (non-blocking): %s", _ef_err)
     is_reco_plan = str(execution_plan.get("plan_type") or "") == "direct_recommendation_with_policy_gate"
 
     if str(execution_plan.get("plan_type") or "") == "delegate_consumer_analyst":
