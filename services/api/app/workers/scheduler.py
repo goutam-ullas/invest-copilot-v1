@@ -498,6 +498,17 @@ def job_broker_auto_sync():
         log.exception("scheduler: broker_auto_sync failed: %s", e)
 
 
+def job_orchestrated_refresh():
+    """Demand-driven data refresh — processes user holdings first, then watchlist, then cold."""
+    log.info("scheduler: starting orchestrated_refresh")
+    try:
+        from ..engines.pipeline_orchestrator import run_orchestrated_refresh
+        result = run_orchestrated_refresh(region="us")
+        log.info("scheduler: orchestrated_refresh done: %s", result)
+    except Exception as e:
+        log.exception("scheduler: orchestrated_refresh failed: %s", e)
+
+
 def job_expire_stale_actions():
     """Sprint 2 — B4: Expire pending actions older than 30 days."""
     log.info("scheduler: starting expire_stale_actions")
@@ -892,11 +903,25 @@ def start_scheduler():
         coalesce=True,
     )
 
+    # ── Demand-driven pipeline orchestrator ──────────────────────────────────
+    # Runs every 15 min: checks which user-held symbols have stale data,
+    # refreshes only what's needed. Replaces blind cron for data freshness.
+    sched.add_job(
+        job_orchestrated_refresh,
+        "interval",
+        minutes=15,
+        id="orchestrated_refresh",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+
     sched.start()
     _scheduler = sched
 
     log.info(
         "Scheduler started (weekly core jobs + daily phase1 ingestion/validation"
-        " + eval backfill pipeline + shadow/offline evals + broker auto-sync)."
+        " + eval backfill pipeline + shadow/offline evals + broker auto-sync"
+        " + demand-driven orchestrated refresh every 15 min)."
     )
     return sched
