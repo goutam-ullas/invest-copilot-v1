@@ -708,7 +708,7 @@ export function StockResearchCard({ symbol }: { symbol: string }) {
             Full research available for {symbol}
           </div>
           <div style={{ fontSize: "0.82rem", color: "var(--muted)", marginBottom: 14, lineHeight: 1.5 }}>
-            15 quantitative signals, bear/bull scenarios, forensic checks, DCF valuation, and the full debate agent analysis.
+            Forensic checks, valuation models, sell-side consensus, management sentiment, bear/bull scenarios, and price targets.
           </div>
           <a
             href="/pricing"

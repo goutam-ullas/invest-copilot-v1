@@ -37,8 +37,8 @@ const PLAN_OPTIONS = [
     tier: "pro",
     label: "Pro",
     price: "$19/mo",
-    badge: "Most popular",
-    features: ["Full portfolio review + actions", "Deep research (15 signals, DCF)", "New-money allocator", "Unlimited AI chat", "14-day free trial"],
+    badge: "Recommended",
+    features: ["Full portfolio review + actions", "Deep research (forensics, valuation, sell-side, sentiment)", "New-money allocator", "Unlimited AI chat", "14-day free trial"],
   },
 ] as const;
 
