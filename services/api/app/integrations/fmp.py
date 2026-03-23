@@ -120,30 +120,26 @@ def get_price_targets(symbol: str, limit: int = 20) -> list[dict[str, Any]] | No
 
 
 def get_analyst_recommendations(symbol: str) -> list[dict[str, Any]] | None:
-    """Fetch analyst buy/sell/hold recommendations over time."""
-    data = _get("analyst-stock-recommendations", {"symbol": symbol})
-    if not data or not isinstance(data, list):
-        return None
-    return data
+    """Fetch analyst buy/sell/hold recommendations over time.
+    NOTE: 'analyst-stock-recommendations' returns 404 on FMP stable API (Starter tier).
+    Disabled to avoid spamming 404s that slow down the analyst run.
+    """
+    return None
 
 
 def get_upgrades_downgrades(symbol: str, limit: int = 20) -> list[dict[str, Any]] | None:
-    """Fetch recent analyst upgrades/downgrades with firm names."""
-    data = _get("upgrades-downgrades", {"symbol": symbol, "limit": limit})
-    if not data or not isinstance(data, list):
-        return None
-    return data
+    """Fetch recent analyst upgrades/downgrades with firm names.
+    NOTE: 'upgrades-downgrades' returns 404 on FMP stable API (Starter tier).
+    Disabled to avoid spamming 404s that slow down the analyst run.
+    """
+    return None
 
 
 def get_upgrades_downgrades_consensus(symbol: str) -> dict[str, Any] | None:
-    """Fetch consensus upgrade/downgrade summary."""
-    data = _get("upgrades-downgrades-consensus", {"symbol": symbol})
-    if not data:
-        return None
-    if isinstance(data, list) and data:
-        return data[0]
-    if isinstance(data, dict):
-        return data
+    """Fetch consensus upgrade/downgrade summary.
+    NOTE: 'upgrades-downgrades-consensus' returns 404 on FMP stable API (Starter tier).
+    Disabled to avoid spamming 404s that slow down the analyst run.
+    """
     return None
 
 
