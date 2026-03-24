@@ -280,10 +280,24 @@ def _compute_target_weights(
     for h in holdings:
         h["target_weight"] = h["raw_weight"] / total_raw
 
-    SOFT_POSITION_CAP = 0.15
-    HARD_POSITION_CAP = 0.20
+    SOFT_POSITION_CAP = 0.12
+    HARD_POSITION_CAP = 0.15
     MIN_POSITION = 0.005  # 0.5% min
-    MAX_RISK_CONTRIBUTION_CAP = 0.30  # 30% of portfolio risk per sector
+
+    # Adaptive sector cap: scales with number of sectors held
+    # If portfolio spans 3 sectors: 45% max per sector (need room)
+    # If portfolio spans 8 sectors: 25% max per sector (well diversified)
+    # If portfolio spans 11 sectors: 20% max per sector
+    sector_counts: dict[str, int] = defaultdict(int)
+    for h in holdings:
+        sector_counts[h.get("sector") or "Unknown"] += 1
+    num_sectors = max(1, len(sector_counts))
+
+    # Formula: cap = max(0.20, min(0.50, 1.2 / num_sectors))
+    # 3 sectors → 40%, 5 → 24%, 8 → 15% (but floor at 20%)
+    adaptive_sector_cap = max(0.20, min(0.50, 1.2 / num_sectors))
+    log.info("strategy sizing: %d sectors, adaptive sector cap=%.0f%%",
+             num_sectors, adaptive_sector_cap * 100)
 
     for _iteration in range(5):
         changed = False
@@ -307,15 +321,15 @@ def _compute_target_weights(
                 h["target_weight"] = 0
                 changed = True
 
-        # Sector risk budget: no sector > MAX_RISK_CONTRIBUTION_CAP of portfolio
+        # Adaptive sector cap: scale with portfolio diversity
         sector_totals: dict[str, float] = defaultdict(float)
         for h in holdings:
             sector = h.get("sector") or "Unknown"
             sector_totals[sector] += h["target_weight"]
 
         for sector, total in sector_totals.items():
-            if total > MAX_RISK_CONTRIBUTION_CAP + 0.001:
-                scale = MAX_RISK_CONTRIBUTION_CAP / total
+            if total > adaptive_sector_cap + 0.001:
+                scale = adaptive_sector_cap / total
                 for h in holdings:
                     if (h.get("sector") or "Unknown") == sector:
                         h["target_weight"] *= scale
