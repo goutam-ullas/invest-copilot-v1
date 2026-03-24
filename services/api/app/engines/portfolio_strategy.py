@@ -169,11 +169,10 @@ def _compute_target_weights(
     if not holdings:
         return []
 
-    # Compute raw weights
+    # Compute raw weights (use pre-fetched conviction/vol if available)
     for h in holdings:
-        sym = h.get("symbol", "")
-        conviction = _get_conviction(sym)
-        vol = _get_volatility(sym)
+        conviction = _safe_float(h.get("conviction", 0)) or _get_conviction(h.get("symbol", ""))
+        vol = _safe_float(h.get("volatility", 0)) or _get_volatility(h.get("symbol", ""))
 
         # Risk parity-lite: conviction / volatility
         # Higher conviction + lower vol → more weight
@@ -878,32 +877,43 @@ def generate_portfolio_strategy(user_id: str, region: str = "us") -> dict:
         from .coverage_slots import get_user_holdings_by_weight
         holdings = get_user_holdings_by_weight(user_id, region=region)
 
-        # Enrich with sector + analyst view from DB
+        # Batch enrich with sector + analyst view (2 queries instead of 98)
         try:
+            syms = [h["symbol"] for h in holdings]
             eng = get_engine()
             with eng.connect() as conn:
-                for h in holdings:
-                    row = conn.execute(text(
-                        "SELECT sector, industry, market_cap, div_yield FROM screen_results "
-                        "WHERE symbol = :sym ORDER BY run_ts DESC LIMIT 1"
-                    ), {"sym": h["symbol"]}).fetchone()
-                    if row:
-                        h["sector"] = row[0]
-                        h["industry"] = row[1]
-                        h["market_cap"] = row[2]
-                        h["div_yield"] = row[3]
+                # Batch: screen_results
+                sr_rows = conn.execute(text(
+                    "SELECT DISTINCT ON (symbol) symbol, sector, industry, market_cap, div_yield, vol_1y "
+                    "FROM screen_results WHERE symbol = ANY(:syms) ORDER BY symbol, run_ts DESC"
+                ), {"syms": syms}).fetchall()
+                sr_map = {r[0]: r for r in sr_rows}
 
-                    # Get analyst view + upside
-                    ar = conn.execute(text(
-                        "SELECT analyst_view, conviction, upside_pct FROM analyst_rankings "
-                        "WHERE symbol = :sym ORDER BY run_ts DESC LIMIT 1"
-                    ), {"sym": h["symbol"]}).fetchone()
-                    if ar:
-                        h["analyst_view"] = ar[0]
-                        h["conviction"] = ar[1] or 50
-                        h["upside_pct"] = ar[2]
-        except Exception:
-            pass
+                # Batch: analyst_rankings
+                ar_rows = conn.execute(text(
+                    "SELECT DISTINCT ON (symbol) symbol, analyst_view, conviction, upside_pct "
+                    "FROM analyst_rankings WHERE symbol = ANY(:syms) ORDER BY symbol, run_ts DESC"
+                ), {"syms": syms}).fetchall()
+                ar_map = {r[0]: r for r in ar_rows}
+
+            for h in holdings:
+                sym = h["symbol"]
+                sr = sr_map.get(sym)
+                if sr:
+                    h["sector"] = sr[1]
+                    h["industry"] = sr[2]
+                    h["market_cap"] = sr[3]
+                    h["div_yield"] = sr[4]
+                    h["volatility"] = float(sr[5]) if sr[5] else 0.30
+                ar = ar_map.get(sym)
+                if ar:
+                    h["analyst_view"] = ar[1]
+                    h["conviction"] = ar[2] or 50
+                    h["upside_pct"] = ar[3]
+                else:
+                    h["conviction"] = 50
+        except Exception as e:
+            log.warning("strategy: batch enrich failed: %s", e)
 
         target_weights = _compute_target_weights(
             holdings=holdings,
