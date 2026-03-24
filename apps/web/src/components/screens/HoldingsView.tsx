@@ -1,7 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { portfolioMetrics, portfolioEnrichedHoldings } from "@/lib/client";
+import {
+  portfolioMetrics, portfolioEnrichedHoldings,
+  portfolioHealthCheck, portfolioRiskAnalytics, portfolioFactorExposure,
+} from "@/lib/client";
 
 type Props = {
   onOpenResearch: (symbol: string) => void;
@@ -10,16 +13,23 @@ type Props = {
 export function HoldingsView({ onOpenResearch }: Props) {
   const [metrics, setMetrics] = useState<any>(null);
   const [holdings, setHoldings] = useState<any[]>([]);
+  const [health, setHealth] = useState<any>(null);
+  const [risk, setRisk] = useState<any>(null);
+  const [factors, setFactors] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [sortBy, setSortBy] = useState<string>("weight");
+  const [showInsights, setShowInsights] = useState(true);
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
-        const [m, h] = await Promise.allSettled([
+        const [m, h, hc, ra, fe] = await Promise.allSettled([
           portfolioMetrics(),
           portfolioEnrichedHoldings(),
+          portfolioHealthCheck().catch(() => null),
+          portfolioRiskAnalytics().catch(() => null),
+          portfolioFactorExposure().catch(() => null),
         ]);
         if (cancelled) return;
         if (m.status === "fulfilled") setMetrics(m.value);
@@ -27,6 +37,9 @@ export function HoldingsView({ onOpenResearch }: Props) {
           const list = h.value?.holdings || h.value || [];
           setHoldings(list);
         }
+        if (hc.status === "fulfilled" && hc.value) setHealth(hc.value);
+        if (ra.status === "fulfilled" && ra.value) setRisk(ra.value);
+        if (fe.status === "fulfilled" && fe.value) setFactors(fe.value);
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -73,6 +86,55 @@ export function HoldingsView({ onOpenResearch }: Props) {
           </span>
         </div>
       </div>
+
+      {/* Portfolio Insights (collapsible) */}
+      <div className="holdingsInsightsToggle">
+        <button onClick={() => setShowInsights((p) => !p)} className="holdingsSortBtn holdingsSortActive">
+          {showInsights ? "Hide insights ▾" : "Show insights ▸"}
+        </button>
+      </div>
+
+      {showInsights && (
+        <div className="holdingsInsights">
+          {/* Risk Metrics */}
+          {risk && risk.available && (
+            <div className="holdingsInsightRow">
+              <div className="holdingsInsightCard">
+                <span className="holdingsInsightLabel">1-Day VaR (95%)</span>
+                <span className={`holdingsInsightValue ${(risk.portfolio_var_95 || 0) > 0.03 ? "negative" : ""}`}>
+                  {((risk.portfolio_var_95 || 0) * 100).toFixed(1)}%
+                </span>
+              </div>
+              <div className="holdingsInsightCard">
+                <span className="holdingsInsightLabel">Diversification</span>
+                <span className="holdingsInsightValue">
+                  {(risk.diversification_ratio || 0).toFixed(2)}x
+                </span>
+              </div>
+              <div className="holdingsInsightCard">
+                <span className="holdingsInsightLabel">Portfolio Beta</span>
+                <span className="holdingsInsightValue">
+                  {(factors?.beta || factors?.tilts_json?.beta?.portfolio || 1.0).toFixed(2)}
+                </span>
+              </div>
+            </div>
+          )}
+
+          {/* Health Checks */}
+          {health && health.checks && (
+            <div className="holdingsHealthChecks">
+              {(health.checks || []).slice(0, 4).map((c: any, i: number) => (
+                <div key={i} className={`holdingsHealthItem holdingsHealth${c.status || "info"}`}>
+                  <span className="holdingsHealthIcon">
+                    {c.status === "pass" ? "✓" : c.status === "warn" ? "⚠" : c.status === "fail" ? "✗" : "•"}
+                  </span>
+                  <span className="holdingsHealthText">{c.label || c.name}: {c.detail || c.value}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Sector Breakdown */}
       <div className="holdingsSectors">
