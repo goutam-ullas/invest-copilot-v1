@@ -114,6 +114,30 @@ def prepare_symbol_inputs(
                     ps["market_cap"] = mktcap
         except Exception:
             pass
+        # Compute real momentum from market_price_daily if available
+        mom_3m = None
+        mom_6m = None
+        try:
+            from ...db import get_engine as _get_engine
+            from sqlalchemy import text as _text
+            _eng = _get_engine()
+            with _eng.connect() as _conn:
+                _rows = _conn.execute(_text(
+                    "SELECT ts, close FROM market_price_daily "
+                    "WHERE symbol = :sym AND close IS NOT NULL "
+                    "ORDER BY ts DESC LIMIT 180"
+                ), {"sym": symbol}).fetchall()
+                if len(_rows) >= 63:
+                    latest_close = float(_rows[0][1])
+                    close_3m = float(_rows[min(62, len(_rows)-1)][1])
+                    if latest_close and close_3m > 0:
+                        mom_3m = (latest_close / close_3m) - 1.0
+                if len(_rows) >= 126:
+                    close_6m = float(_rows[min(125, len(_rows)-1)][1])
+                    if latest_close and close_6m > 0:
+                        mom_6m = (latest_close / close_6m) - 1.0
+        except Exception:
+            pass
         price_bundle = {
             "price_snapshot": ps,
             "price_signals": {
@@ -121,6 +145,9 @@ def prepare_symbol_inputs(
                 "vol_1y": row_vol,
                 "drawdown_1y": row_drawdown,
                 "mom_12m": row_mom,
+                "price_momentum_3m": mom_3m,
+                "price_momentum_6m": mom_6m,
+                "price_momentum_12m": row_mom,
             },
             "price_sanity": "ok",
             "price_sanity_detail": "cached_screen_price",
