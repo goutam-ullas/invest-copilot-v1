@@ -99,7 +99,7 @@ def prepare_symbol_inputs(
         }
         # Enrich with FMP profile for beta, 52w range, div yield
         try:
-            from ..integrations.fmp import get_company_profile
+            from ...integrations.fmp import get_company_profile
             prof = get_company_profile(symbol)
             if prof:
                 ps["beta"] = safe_float(prof.get("beta"))
