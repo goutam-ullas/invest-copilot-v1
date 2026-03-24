@@ -198,6 +198,7 @@ def enrich_holdings(
         try:
             syms_all = [str(p.get("symbol") or "").upper().strip() for p in positions]
             syms_all = [s for s in syms_all if s]
+            log.warning("enrich_holdings: enriching %d symbols with sector/conviction", len(syms_all))
             if syms_all:
                 is_pg = eng.dialect.name != "sqlite"
                 with eng.connect() as conn2:
@@ -249,8 +250,12 @@ def enrich_holdings(
                     if avg_cost > 0 and mkt_price > 0 and qty > 0:
                         p["unrealized_pnl"] = round((mkt_price - avg_cost) * qty, 2)
                         p["unrealized_pnl_pct"] = round((mkt_price / avg_cost - 1) * 100, 2)
+            enriched_count = sum(1 for p in positions if p.get("sector"))
+            log.warning("enrich_holdings: enriched %d/%d with sector", enriched_count, len(positions))
         except Exception as e:
             log.warning("enrich_holdings: sector/conviction enrichment failed: %s", e)
+            import traceback
+            traceback.print_exc()
 
         # --- Load latest analyst recommendations ---
         rec_map: dict[str, dict] = {}
