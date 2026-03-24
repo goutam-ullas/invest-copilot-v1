@@ -3983,24 +3983,32 @@ def run_analyst_latest(
                 # Build a minimal snapshot from price history when API was unavailable
                 price_snapshot = {"source": "db_history", "currency": currency}
             if price_snapshot is not None and isinstance(price_signals, dict):
-                price_snapshot["52w_high"] = price_signals.get("high_52w")
-                price_snapshot["52w_low"] = price_signals.get("low_52w")
-                price_snapshot["beta"] = price_signals.get("beta")
+                # Only overwrite with price_signals if they have real values
+                # (don't clobber FMP-sourced data with None)
+                if price_signals.get("high_52w"):
+                    price_snapshot["52w_high"] = price_signals["high_52w"]
+                if price_signals.get("low_52w"):
+                    price_snapshot["52w_low"] = price_signals["low_52w"]
+                if price_signals.get("beta"):
+                    price_snapshot["beta"] = price_signals["beta"]
 
-                # Finnhub fallback for missing market data
+                # FMP profile fallback for missing market data (primary paid source)
                 if not price_snapshot.get("52w_high") or not price_snapshot.get("beta"):
                     try:
-                        from ..integrations.finnhub import get_basic_financials
-                        bm = get_basic_financials(symbol)
-                        if bm:
-                            if not price_snapshot.get("52w_high"):
-                                price_snapshot["52w_high"] = _safe_float(bm.get("52WeekHigh"))
-                            if not price_snapshot.get("52w_low"):
-                                price_snapshot["52w_low"] = _safe_float(bm.get("52WeekLow"))
+                        from ..integrations.fmp import get_company_profile
+                        prof = get_company_profile(symbol)
+                        if prof:
                             if not price_snapshot.get("beta"):
-                                price_snapshot["beta"] = _safe_float(bm.get("beta"))
+                                price_snapshot["beta"] = _safe_float(prof.get("beta"))
+                            rng = prof.get("range", "")
+                            if rng and "-" in rng:
+                                parts = rng.split("-")
+                                if not price_snapshot.get("52w_low"):
+                                    price_snapshot["52w_low"] = _safe_float(parts[0].strip())
+                                if not price_snapshot.get("52w_high"):
+                                    price_snapshot["52w_high"] = _safe_float(parts[1].strip())
                             if not price_snapshot.get("div_yield"):
-                                price_snapshot["div_yield"] = _safe_float(bm.get("dividendYieldIndicatedAnnual"))
+                                price_snapshot["div_yield"] = _safe_float(prof.get("lastDiv"))
                     except Exception:
                         pass
 
