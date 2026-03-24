@@ -48,7 +48,7 @@ def upsert_goal(user_id: str, goal_data: dict, goal_id: int | None = None) -> di
                         params[col] = goal_data[col]
                 if not sets:
                     return {"ok": False, "error": "no_fields_to_update"}
-                sql = f"UPDATE user_goals SET {', '.join(sets)} WHERE id = :gid AND user_id = :uid AND (archived = 0 OR archived = false)"
+                sql = f"UPDATE user_goals SET {', '.join(sets)} WHERE id = :gid AND user_id = :uid AND (archived IS NOT true)"
                 conn.execute(text(sql), params)
                 conn.commit()
                 row = conn.execute(
@@ -94,7 +94,7 @@ def fetch_goals(user_id: str) -> list[dict]:
         with eng.connect() as conn:
             rows = conn.execute(text("""
                 SELECT * FROM user_goals
-                WHERE user_id = :uid AND (archived = 0 OR archived = false)
+                WHERE user_id = :uid AND (archived IS NOT true)
                 ORDER BY priority ASC, id ASC
             """), {"uid": user_id}).fetchall()
         return [dict(r._mapping) for r in rows]
@@ -111,7 +111,7 @@ def delete_goal(user_id: str, goal_id: int) -> dict:
         eng = get_engine()
         with eng.connect() as conn:
             conn.execute(text("""
-                UPDATE user_goals SET archived = 1
+                UPDATE user_goals SET archived = true
                 WHERE id = :gid AND user_id = :uid
             """), {"gid": goal_id, "uid": user_id})
             conn.commit()
