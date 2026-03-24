@@ -1,13 +1,16 @@
 """Portfolio Strategy Engine — Professional-grade portfolio construction.
 
-Orchestrates 9 existing engines into a unified 5-step pipeline:
+Orchestrates existing engines into a unified 7-step pipeline:
   1. DIAGNOSE  → risk profile, factor exposures, concentration, gaps
-  2. SIZE      → target weights (conviction × 1/vol × 1/corr, capped)
-  3. SOURCE    → gap-filling opportunities (from coverage_slots)
-  4. CONSTRUCT → specific trades with dollar amounts
-  5. MONITOR   → drift alerts, regime vulnerability
+  2. SIZE      → target weights (conviction × 1/vol, capped)
+  3. QUALITY   → rank holdings vs sector alternatives → propose swaps
+  4. ALIGN     → check portfolio vs goal profiles → identify gaps
+  5. SYNTHESIZE→ LLM validates swaps, sequences trades, adds judgment (agentic)
+  6. CONSTRUCT → dollar-amount trades including SWAPs
+  7. MONITOR   → drift alerts, regime vulnerability
 
 Same pipeline for every user. Parameters (goals, risk tolerance, cap) differ.
+Steps 1-4, 6-7 are deterministic. Step 5 is agentic (Haiku LLM).
 """
 from __future__ import annotations
 
@@ -28,6 +31,12 @@ MAX_SECTOR_PCT = float(os.getenv("STRATEGY_MAX_SECTOR_PCT", "0.25"))
 MIN_TRADE_DELTA_PCT = float(os.getenv("STRATEGY_MIN_TRADE_DELTA_PCT", "0.01"))
 MAX_NEW_POSITION_PCT = float(os.getenv("STRATEGY_MAX_NEW_POSITION_PCT", "0.05"))
 MAX_TRADES = int(os.getenv("STRATEGY_MAX_TRADES", "15"))
+STRATEGY_QUALITY_ENABLED = os.getenv("STRATEGY_QUALITY_ENABLED", "1").lower() in ("1", "true", "yes")
+STRATEGY_GOALS_ENABLED = os.getenv("STRATEGY_GOALS_ENABLED", "1").lower() in ("1", "true", "yes")
+STRATEGY_SYNTH_ENABLED = os.getenv("STRATEGY_SYNTH_ENABLED", "1").lower() in ("1", "true", "yes")
+STRATEGY_SYNTH_MODEL = os.getenv("STRATEGY_SYNTH_MODEL", "claude-3-5-haiku-latest")
+MIN_SWAP_COMPOSITE_DELTA = float(os.getenv("STRATEGY_MIN_SWAP_DELTA", "20.0"))
+MAX_SWAPS = int(os.getenv("STRATEGY_MAX_SWAPS", "5"))
 
 
 def _safe_float(v: Any) -> float:
@@ -394,6 +403,437 @@ def _assess_regime_vulnerability(tilts: dict) -> list[dict]:
     return vulnerabilities
 
 
+# ── Step 3: QUALITY — Swap Recommendations ───────────────────────────────────
+
+def _get_sector_alternatives(
+    sector: str,
+    exclude_symbols: set[str],
+    region: str = "us",
+    limit: int = 5,
+) -> list[dict]:
+    """Get POSITIVE-rated symbols in a sector from analyst_rankings + screen_results."""
+    try:
+        eng = get_engine()
+        with eng.connect() as conn:
+            rows = conn.execute(text("""
+                SELECT DISTINCT ON (ar.symbol)
+                    ar.symbol, ar.analyst_view, ar.conviction, ar.upside_pct,
+                    sr.sector, sr.industry, sr.market_cap, sr.vol_1y
+                FROM analyst_rankings ar
+                JOIN screen_results sr ON sr.symbol = ar.symbol
+                WHERE ar.analyst_view = 'POSITIVE'
+                  AND sr.sector = :sector
+                  AND sr.region = :region
+                  AND sr.market_cap > 5000000000
+                ORDER BY ar.symbol, ar.run_ts DESC
+            """), {"sector": sector, "region": region}).fetchall()
+            return [
+                {
+                    "symbol": r[0], "view": r[1], "conviction": r[2] or 50,
+                    "upside_pct": r[3], "sector": r[4], "industry": r[5],
+                    "market_cap": r[6], "vol_1y": r[7],
+                }
+                for r in rows
+                if r[0] not in exclude_symbols
+            ][:limit]
+    except Exception as e:
+        log.warning("_get_sector_alternatives(%s) failed: %s", sector, e)
+        return []
+
+
+def _score_quality_swaps(
+    holdings: list[dict],
+    max_swaps: int = MAX_SWAPS,
+    min_delta: float = MIN_SWAP_COMPOSITE_DELTA,
+) -> list[dict]:
+    """
+    Step 3: For each weak holding, find a better alternative in the same sector.
+    Deterministic scoring — no LLM.
+    """
+    held_symbols = {h["symbol"] for h in holdings}
+    swaps: list[dict] = []
+
+    for h in holdings:
+        view = h.get("analyst_view", "NEUTRAL")
+        conv = h.get("conviction", 50)
+
+        # Only consider swaps for non-POSITIVE holdings
+        if view == "POSITIVE" and conv >= 55:
+            continue
+
+        sector = h.get("sector")
+        if not sector:
+            continue
+
+        candidates = _get_sector_alternatives(sector, held_symbols)
+        if not candidates:
+            continue
+
+        h_upside = _safe_float(h.get("upside_pct"))
+        h_mktcap = _safe_float(h.get("market_cap"))
+
+        best_candidate = None
+        best_score = 0.0
+
+        for c in candidates:
+            c_conv = _safe_float(c.get("conviction"))
+            c_upside = _safe_float(c.get("upside_pct"))
+            c_mktcap = _safe_float(c.get("market_cap"))
+
+            # Composite delta scoring
+            conviction_delta = max(0, c_conv - conv)  # 0-50 range
+            upside_delta = max(0, (c_upside - h_upside) * 100)  # 0-50 range
+
+            # Forensic clean (assume clean if in POSITIVE list)
+            forensic_score = 15.0
+
+            # Liquidity match: penalize if candidate is much smaller
+            liquidity_score = 15.0
+            if h_mktcap > 0 and c_mktcap > 0 and c_mktcap < 0.3 * h_mktcap:
+                liquidity_score = 0.0
+
+            composite = (
+                0.40 * conviction_delta +
+                0.30 * upside_delta +
+                0.15 * forensic_score +
+                0.15 * liquidity_score
+            )
+
+            if composite > best_score:
+                best_score = composite
+                best_candidate = c
+
+        if best_candidate and best_score >= min_delta:
+            swaps.append({
+                "sell_symbol": h["symbol"],
+                "sell_view": view,
+                "sell_conviction": conv,
+                "sell_upside_pct": h_upside,
+                "buy_symbol": best_candidate["symbol"],
+                "buy_view": best_candidate["view"],
+                "buy_conviction": best_candidate["conviction"],
+                "buy_upside_pct": _safe_float(best_candidate.get("upside_pct")),
+                "sector": sector,
+                "industry": best_candidate.get("industry"),
+                "composite_delta": round(best_score, 1),
+                "dollar_amount": round(h.get("mkt_value", 0), 0),
+            })
+
+    # Sort by composite delta (best swaps first), limit
+    swaps.sort(key=lambda s: s["composite_delta"], reverse=True)
+    return swaps[:max_swaps]
+
+
+# ── Step 4: ALIGN — Goal Profile Matching ────────────────────────────────────
+
+GOAL_PROFILES: dict[str, dict] = {
+    "income": {
+        "min_div_yield": 0.02,
+        "max_beta": 0.9,
+        "preferred_sectors": {"Utilities", "Real Estate", "Consumer Defensive", "Financial Services"},
+        "min_piotroski_avg": 5,
+    },
+    "growth": {
+        "min_conviction_avg": 55,
+        "min_upside_avg": 0.10,
+        "preferred_sectors": {"Technology", "Healthcare", "Communication Services"},
+    },
+    "preservation": {
+        "max_vol": 0.15,
+        "max_beta": 0.7,
+        "max_hhi": 1200,
+        "min_piotroski_avg": 6,
+        "preferred_sectors": {"Utilities", "Consumer Defensive", "Healthcare"},
+    },
+    "retirement": {
+        "min_div_yield": 0.015,
+        "max_beta": 1.0,
+        "min_conviction_avg": 50,
+    },
+}
+
+
+def _compute_portfolio_metrics(holdings: list[dict]) -> dict:
+    """Compute portfolio-level weighted averages for goal alignment."""
+    total_value = sum(h.get("mkt_value", 0) for h in holdings) or 1.0
+    avg_conviction = 0.0
+    avg_beta = 0.0
+    avg_vol = 0.0
+    avg_div_yield = 0.0
+
+    for h in holdings:
+        w = h.get("mkt_value", 0) / total_value
+        avg_conviction += w * _safe_float(h.get("conviction", 50))
+        avg_beta += w * _safe_float(h.get("beta", 1.0))
+        avg_vol += w * _safe_float(h.get("volatility", 0.3))
+        avg_div_yield += w * _safe_float(h.get("div_yield", 0))
+
+    # Sector exposure in preferred sectors
+    sector_weights: dict[str, float] = defaultdict(float)
+    for h in holdings:
+        s = h.get("sector") or "Unknown"
+        sector_weights[s] += h.get("mkt_value", 0) / total_value
+
+    return {
+        "avg_conviction": round(avg_conviction, 1),
+        "avg_beta": round(avg_beta, 2),
+        "avg_vol": round(avg_vol, 3),
+        "avg_div_yield": round(avg_div_yield, 4),
+        "sector_weights": dict(sector_weights),
+    }
+
+
+def _check_goal_alignment(
+    holdings: list[dict],
+    goals: list[dict],
+    diagnosis: dict,
+) -> list[dict]:
+    """Step 4: Check portfolio metrics against goal profile requirements."""
+    if not goals:
+        return []
+
+    metrics = _compute_portfolio_metrics(holdings)
+    results: list[dict] = []
+
+    for goal in goals:
+        goal_type = (goal.get("goal_type") or goal.get("type") or "custom").lower()
+        profile = GOAL_PROFILES.get(goal_type, {})
+        if not profile:
+            continue
+
+        gaps: list[dict] = []
+        alignment_score = 100
+
+        # Check each metric in the profile
+        if "min_div_yield" in profile and metrics["avg_div_yield"] < profile["min_div_yield"]:
+            gap = profile["min_div_yield"] - metrics["avg_div_yield"]
+            gaps.append({
+                "metric": "dividend_yield",
+                "current": metrics["avg_div_yield"],
+                "target": profile["min_div_yield"],
+                "fix": "Add dividend-paying stocks in Utilities, REITs, or Consumer Staples",
+            })
+            alignment_score -= min(30, int(gap / profile["min_div_yield"] * 100))
+
+        if "max_beta" in profile and metrics["avg_beta"] > profile["max_beta"]:
+            gaps.append({
+                "metric": "beta",
+                "current": metrics["avg_beta"],
+                "target": profile["max_beta"],
+                "fix": "Reduce high-beta positions, add defensive stocks",
+            })
+            alignment_score -= 15
+
+        if "min_conviction_avg" in profile and metrics["avg_conviction"] < profile["min_conviction_avg"]:
+            gaps.append({
+                "metric": "avg_conviction",
+                "current": metrics["avg_conviction"],
+                "target": profile["min_conviction_avg"],
+                "fix": "Swap low-conviction holdings for higher-rated alternatives",
+            })
+            alignment_score -= 15
+
+        if "min_upside_avg" in profile:
+            # Compute avg upside from holdings
+            avg_up = 0.0
+            count = 0
+            for h in holdings:
+                up = h.get("upside_pct")
+                if up is not None:
+                    avg_up += up
+                    count += 1
+            avg_up = avg_up / count if count else 0
+            if avg_up < profile["min_upside_avg"]:
+                gaps.append({
+                    "metric": "avg_upside",
+                    "current": round(avg_up, 3),
+                    "target": profile["min_upside_avg"],
+                    "fix": "Replace low-upside holdings with higher-conviction growth stocks",
+                })
+                alignment_score -= 15
+
+        if "max_vol" in profile and metrics["avg_vol"] > profile["max_vol"]:
+            gaps.append({
+                "metric": "portfolio_volatility",
+                "current": metrics["avg_vol"],
+                "target": profile["max_vol"],
+                "fix": "Reduce volatile positions, add low-vol defensive stocks",
+            })
+            alignment_score -= 15
+
+        if "max_hhi" in profile:
+            current_hhi = diagnosis.get("concentration", {}).get("hhi", 0)
+            if current_hhi > profile["max_hhi"]:
+                gaps.append({
+                    "metric": "concentration_hhi",
+                    "current": current_hhi,
+                    "target": profile["max_hhi"],
+                    "fix": "Spread positions more evenly — trim concentrated positions",
+                })
+                alignment_score -= 20
+
+        results.append({
+            "goal": goal.get("name") or goal.get("goal_type") or goal_type,
+            "goal_type": goal_type,
+            "alignment_score": max(0, alignment_score),
+            "gaps": gaps,
+            "metrics": metrics,
+        })
+
+    return results
+
+
+# ── Step 5: SYNTHESIZE — Agentic LLM Validation ─────────────────────────────
+
+def _build_synth_prompt(
+    diagnosis: dict,
+    swaps: list[dict],
+    rebalances: list[dict],
+    goal_gaps: list[dict],
+    total_value: float,
+) -> str:
+    """Assemble context for the synthesis LLM."""
+    lines = [
+        f"PORTFOLIO: ${total_value:,.0f}, {diagnosis.get('position_count', 0)} positions, "
+        f"HHI {diagnosis.get('concentration', {}).get('hhi', 'N/A')}",
+    ]
+
+    # Sector gaps
+    gaps = diagnosis.get("sector_gaps", [])
+    if gaps:
+        lines.append(f"MISSING SECTORS: {', '.join(gaps[:5])}")
+
+    # Goals
+    for ga in goal_gaps:
+        if ga.get("gaps"):
+            gap_strs = [f"{g['metric']}: {g['current']}→{g['target']}" for g in ga["gaps"][:3]]
+            lines.append(f"GOAL '{ga['goal']}' GAPS: {'; '.join(gap_strs)}")
+
+    # Proposed swaps
+    if swaps:
+        lines.append("\nPROPOSED SWAPS:")
+        for s in swaps:
+            lines.append(
+                f"  SELL {s['sell_symbol']} ({s['sell_view']}, conv={s['sell_conviction']}, "
+                f"up={s['sell_upside_pct']:+.0%}) → "
+                f"BUY {s['buy_symbol']} ({s['buy_view']}, conv={s['buy_conviction']}, "
+                f"up={s['buy_upside_pct']:+.0%}) in {s['sector']} [${s['dollar_amount']:,.0f}]"
+            )
+
+    # Proposed rebalances (top 5)
+    rebal = [r for r in rebalances if abs(r.get("delta_pct", 0)) >= 2][:5]
+    if rebal:
+        lines.append("\nPROPOSED REBALANCES:")
+        for r in rebal:
+            lines.append(
+                f"  {r['action']} {r['symbol']}: {r['current_weight_pct']}%→{r['target_weight_pct']}% "
+                f"[${r['dollar_amount']:,.0f}]"
+            )
+
+    return "\n".join(lines)
+
+
+def _parse_synth_response(raw: str) -> dict:
+    """Parse LLM JSON with fallback."""
+    import json
+    try:
+        # Try to extract JSON from response
+        text = raw.strip()
+        if text.startswith("```"):
+            text = text.split("```")[1]
+            if text.startswith("json"):
+                text = text[4:]
+        return json.loads(text)
+    except Exception:
+        return {}
+
+
+def _fallback_synthesis(swaps: list[dict], rebalances: list[dict]) -> dict:
+    """Deterministic fallback if LLM fails."""
+    validated = [
+        {
+            "sell": s["sell_symbol"],
+            "buy": s["buy_symbol"],
+            "approved": True,
+            "reasoning": f"Quality upgrade: {s['buy_symbol']} (conv={s['buy_conviction']}) replaces "
+                        f"{s['sell_symbol']} (conv={s['sell_conviction']}) in {s['sector']}",
+            "priority": i + 1,
+        }
+        for i, s in enumerate(swaps) if s.get("composite_delta", 0) >= 30
+    ]
+
+    sequence = []
+    # Trims first (frees capital)
+    for r in rebalances:
+        if r["action"] == "TRIM":
+            sequence.append(f"TRIM {r['symbol']} to {r['target_weight_pct']}%")
+    # Then swaps
+    for v in validated:
+        sequence.append(f"SWAP {v['sell']} → {v['buy']}")
+    # Then adds
+    for r in rebalances:
+        if r["action"] in ("ADD MORE", "BUY NEW"):
+            sequence.append(f"{r['action']} {r['symbol']} to {r['target_weight_pct']}%")
+
+    return {
+        "validated_swaps": validated,
+        "trade_sequence": sequence[:8],
+        "goal_actions": [],
+        "cautions": [],
+    }
+
+
+def _synthesize_strategy(
+    diagnosis: dict,
+    swaps: list[dict],
+    rebalances: list[dict],
+    goal_gaps: list[dict],
+    total_value: float,
+) -> dict:
+    """
+    Step 5: Agentic synthesis — LLM validates swaps and sequences trades.
+    Uses Haiku for speed (~1-2s, ~$0.001).
+    Falls back to deterministic if LLM fails.
+    """
+    if not STRATEGY_SYNTH_ENABLED:
+        return _fallback_synthesis(swaps, rebalances)
+
+    context = _build_synth_prompt(diagnosis, swaps, rebalances, goal_gaps, total_value)
+
+    system = (
+        "You are a portfolio strategist. Given a portfolio summary, proposed swaps, "
+        "and rebalances, validate and sequence the actions.\n\n"
+        "Rules:\n"
+        "- Approve or reject each swap with a one-sentence reasoning\n"
+        "- Reject swaps where replacement has materially different risk profile\n"
+        "- Sequence trades: highest-impact, lowest-risk first\n"
+        "- Suggest goal-specific actions using freed capital\n"
+        "- Never recommend more than 8 total actions\n"
+        "- Return JSON only: {validated_swaps: [{sell, buy, approved, reasoning, priority}], "
+        "trade_sequence: [strings], goal_actions: [{goal, action}], cautions: [strings]}"
+    )
+
+    try:
+        import anthropic
+        client = anthropic.Anthropic(timeout=15)
+        resp = client.messages.create(
+            model=STRATEGY_SYNTH_MODEL,
+            max_tokens=600,
+            system=system,
+            messages=[{"role": "user", "content": context}],
+        )
+        raw = resp.content[0].text if resp.content else ""
+        parsed = _parse_synth_response(raw)
+        if parsed.get("validated_swaps") or parsed.get("trade_sequence"):
+            log.info("strategy synthesis: LLM approved %d swaps, %d sequence steps",
+                     len(parsed.get("validated_swaps", [])), len(parsed.get("trade_sequence", [])))
+            return parsed
+    except Exception as e:
+        log.warning("strategy synthesis LLM failed, using fallback: %s", e)
+
+    return _fallback_synthesis(swaps, rebalances)
+
+
 # ── MAIN ENTRY POINT ──────────────────────────────────────────────────────────
 
 def generate_portfolio_strategy(user_id: str, region: str = "us") -> dict:
@@ -413,31 +853,44 @@ def generate_portfolio_strategy(user_id: str, region: str = "us") -> dict:
         }
     """
     try:
-        # Step 1: Diagnose
+        # ── Step 1: DIAGNOSE ─────────────────────────────────────────
         diagnosis = _diagnose(user_id, region=region)
         total_value = diagnosis.get("portfolio_value", 0)
 
         if not total_value or diagnosis.get("position_count", 0) == 0:
             return {"ok": True, "diagnosis": diagnosis, "target_weights": [], "trades": [],
+                    "swaps": [], "goal_alignment": [], "trade_sequence": [],
                     "impact": {}, "regime": diagnosis.get("regime_vulnerability", []),
                     "coverage": {}, "reason": "no_portfolio"}
 
-        # Step 2: Target weights
+        # ── Step 2: SIZE (target weights) ────────────────────────────
         from .coverage_slots import get_user_holdings_by_weight
         holdings = get_user_holdings_by_weight(user_id, region=region)
 
-        # Enrich with sector from screen_results
+        # Enrich with sector + analyst view from DB
         try:
             eng = get_engine()
             with eng.connect() as conn:
                 for h in holdings:
                     row = conn.execute(text(
-                        "SELECT sector, industry FROM screen_results "
+                        "SELECT sector, industry, market_cap, div_yield FROM screen_results "
                         "WHERE symbol = :sym ORDER BY run_ts DESC LIMIT 1"
                     ), {"sym": h["symbol"]}).fetchone()
                     if row:
                         h["sector"] = row[0]
                         h["industry"] = row[1]
+                        h["market_cap"] = row[2]
+                        h["div_yield"] = row[3]
+
+                    # Get analyst view + upside
+                    ar = conn.execute(text(
+                        "SELECT analyst_view, conviction, upside_pct FROM analyst_rankings "
+                        "WHERE symbol = :sym ORDER BY run_ts DESC LIMIT 1"
+                    ), {"sym": h["symbol"]}).fetchone()
+                    if ar:
+                        h["analyst_view"] = ar[0]
+                        h["conviction"] = ar[1] or 50
+                        h["upside_pct"] = ar[2]
         except Exception:
             pass
 
@@ -447,19 +900,100 @@ def generate_portfolio_strategy(user_id: str, region: str = "us") -> dict:
             goals=diagnosis.get("goals", []),
         )
 
-        # Step 3: Source opportunities
+        # ── Step 3: QUALITY (swap recommendations) ───────────────────
+        swaps: list[dict] = []
+        if STRATEGY_QUALITY_ENABLED:
+            try:
+                swaps = _score_quality_swaps(holdings)
+                log.info("strategy: %d swap candidates found", len(swaps))
+            except Exception as e:
+                log.warning("strategy quality step failed: %s", e)
+
+        # ── Step 4: ALIGN (goal profile matching) ────────────────────
+        goal_alignment: list[dict] = []
+        if STRATEGY_GOALS_ENABLED:
+            try:
+                goal_alignment = _check_goal_alignment(
+                    holdings, diagnosis.get("goals", []), diagnosis
+                )
+            except Exception as e:
+                log.warning("strategy goal alignment failed: %s", e)
+
+        # ── Step 5: SYNTHESIZE (agentic LLM validation) ─────────────
+        # Build preliminary rebalances for the LLM to sequence
+        prelim_trades = _construct_trades(
+            holdings=target_weights,
+            opportunities=[],
+            total_value=total_value,
+        )
+
+        synthesis: dict = {}
+        if (swaps or goal_alignment) and STRATEGY_SYNTH_ENABLED:
+            try:
+                synthesis = _synthesize_strategy(
+                    diagnosis, swaps, prelim_trades, goal_alignment, total_value
+                )
+            except Exception as e:
+                log.warning("strategy synthesis failed: %s", e)
+                synthesis = _fallback_synthesis(swaps, prelim_trades)
+        elif swaps:
+            synthesis = _fallback_synthesis(swaps, prelim_trades)
+
+        # ── Step 6: CONSTRUCT (trades with SWAPs) ────────────────────
         from .coverage_slots import compute_user_coverage
         coverage = compute_user_coverage(user_id, region=region)
 
-        # Step 4: Construct trades
+        # Add validated swaps to trades
+        validated_swaps = synthesis.get("validated_swaps", [])
         trades = _construct_trades(
             holdings=target_weights,
             opportunities=coverage.get("opportunities", []),
             total_value=total_value,
         )
 
-        # Step 5: Impact projection
+        # Insert SWAP trades for approved swaps
+        for vs in validated_swaps:
+            if not vs.get("approved", True):
+                continue
+            # Find the original swap data
+            orig = next((s for s in swaps if s["sell_symbol"] == vs.get("sell")), None)
+            if orig:
+                trades.append({
+                    "symbol": orig["sell_symbol"],
+                    "action": "SWAP",
+                    "swap_to": orig["buy_symbol"],
+                    "current_weight_pct": round(orig["dollar_amount"] / total_value * 100, 1) if total_value else 0,
+                    "target_weight_pct": round(orig["dollar_amount"] / total_value * 100, 1) if total_value else 0,
+                    "delta_pct": 0,
+                    "dollar_amount": orig["dollar_amount"],
+                    "sector": orig["sector"],
+                    "conviction_before": orig["sell_conviction"],
+                    "conviction_after": orig["buy_conviction"],
+                    "reason": vs.get("reasoning", f"Quality upgrade in {orig['sector']}"),
+                    "priority": vs.get("priority", 99),
+                })
+
+        # Sort: swaps by priority, then other trades by delta
+        trades.sort(key=lambda t: (
+            0 if t["action"] == "SWAP" else 1,
+            t.get("priority", 99) if t["action"] == "SWAP" else 99,
+            -abs(t.get("delta_pct", 0)),
+        ))
+        trades = trades[:MAX_TRADES]
+
+        # ── Step 7: IMPACT + MONITOR ─────────────────────────────────
         impact = _project_impact(diagnosis, trades)
+
+        # Add quality + goal metrics to impact
+        if swaps:
+            impact["swap_count"] = len(validated_swaps)
+            impact["avg_conviction_uplift"] = round(
+                sum(s["buy_conviction"] - s["sell_conviction"] for s in swaps) / len(swaps), 1
+            )
+        if goal_alignment:
+            impact["goal_alignment_scores"] = {
+                ga["goal"]: ga["alignment_score"] for ga in goal_alignment
+            }
 
         # Clean up internal fields
         diagnosis.pop("_xray", None)
@@ -477,16 +1011,21 @@ def generate_portfolio_strategy(user_id: str, region: str = "us") -> dict:
                     "conviction": h.get("conviction"),
                     "volatility": round(h.get("volatility", 0.3), 3),
                     "sector": h.get("sector"),
+                    "analyst_view": h.get("analyst_view"),
                 }
                 for h in target_weights
             ],
+            "swaps": swaps,
+            "goal_alignment": goal_alignment,
             "trades": trades,
+            "trade_sequence": synthesis.get("trade_sequence", []),
             "impact": impact,
             "regime": diagnosis.get("regime_vulnerability", []),
             "coverage": {
                 "used": coverage.get("used", 0),
                 "cap": coverage.get("cap", 0),
             },
+            "cautions": synthesis.get("cautions", []),
         }
     except Exception as e:
         log.exception("generate_portfolio_strategy failed: %s", e)
