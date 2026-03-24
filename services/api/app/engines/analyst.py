@@ -1832,6 +1832,57 @@ def _compute_valuation_signals(
         except Exception:
             pass
 
+    # ── Forward EPS growth (for PEG anchor) ──────────────────────────────
+    fwd_eps_growth = None
+    try:
+        sym = screen_row.get("symbol", "")
+        eng = get_engine()
+        with eng.connect() as _conn:
+            _eps_rows = _conn.execute(text("""
+                SELECT DISTINCT ON (period_end) period_end, eps_est_mean
+                FROM consensus_estimates
+                WHERE symbol = :sym AND eps_est_mean IS NOT NULL AND eps_est_mean > 0
+                ORDER BY period_end ASC LIMIT 3
+            """), {"sym": sym}).fetchall()
+            if len(_eps_rows) >= 2:
+                _eps_now = _safe_float(_eps_rows[0][1])
+                _eps_fwd = _safe_float(_eps_rows[1][1])
+                if _eps_now and _eps_fwd and _eps_now > 0:
+                    fwd_eps_growth = (_eps_fwd / _eps_now) - 1.0
+                    log.debug("fwd_eps_growth %s: %.1f%%", sym, fwd_eps_growth * 100)
+    except Exception as e:
+        log.debug("fwd_eps_growth failed for %s: %s", screen_row.get("symbol"), e)
+
+    # ── Historical PE median (for self-relative anchor) ────────────────
+    # Use trailing 3-year price + latest EPS to estimate historical PE range.
+    historical_pe_median = None
+    try:
+        sym = screen_row.get("symbol", "")
+        if pe_fwd and pe_fwd > 0:
+            eng = get_engine()
+            with eng.connect() as _conn:
+                # Get 3-year price history: monthly close (sample ~36 points)
+                _price_rows = _conn.execute(text("""
+                    SELECT close FROM market_price_daily
+                    WHERE symbol = :sym AND close > 0
+                      AND ts > now() - interval '3 years'
+                    ORDER BY ts ASC
+                """), {"sym": sym}).fetchall()
+                if len(_price_rows) >= 60:
+                    # Sample every ~20 trading days (monthly) to get ~36 points
+                    _closes = [_safe_float(r[0]) for r in _price_rows[::20] if _safe_float(r[0])]
+                    if _closes and price and price > 0:
+                        # Estimate historical PEs: scale each price by current PE/price ratio
+                        # hist_pe_i ≈ close_i × (pe_fwd / current_price)
+                        pe_price_ratio = pe_fwd / price
+                        _hist_pes = [c * pe_price_ratio for c in _closes if c > 0]
+                        _hist_pes = [p for p in _hist_pes if 3.0 <= p <= 150.0]
+                        if len(_hist_pes) >= 10:
+                            historical_pe_median = _median(_hist_pes)
+                            log.debug("hist_pe_median %s: %.1f (from %d points)", sym, historical_pe_median, len(_hist_pes))
+    except Exception as e:
+        log.debug("historical_pe_median failed for %s: %s", screen_row.get("symbol"), e)
+
     valuation = {
         "pe_fwd": pe_fwd,
         "ps_fwd": ps_fwd,
@@ -1846,7 +1897,9 @@ def _compute_valuation_signals(
         "vol_1y": _safe_float(screen_row.get("vol_1y")),
         "rev_cagr_3y": _safe_float(screen_row.get("rev_cagr_3y")),
         "reverse_dcf_implied_growth": reverse_dcf_implied_growth,
-        "source": "screen_results+company_facts",
+        "fwd_eps_growth": fwd_eps_growth,
+        "historical_pe_median": historical_pe_median,
+        "source": "screen_results+company_facts+consensus",
     }
 
     return valuation
@@ -1910,11 +1963,15 @@ def _normalized_fcf_and_growth(
                         rev_vals.append(val)
         growth = _estimate_series_growth(rev_vals)
 
-    # Blend in consensus forward EPS growth when available (65% consensus + 35% historical)
-    if fwd_growth_pct is not None and growth is not None:
-        growth = 0.65 * fwd_growth_pct + 0.35 * growth
-    elif fwd_growth_pct is not None:
-        growth = fwd_growth_pct
+    # Use consensus forward EPS growth when available.
+    # Priority: fwd_growth_pct (passed in) > fwd_eps_growth (from valuation dict)
+    _fwd = fwd_growth_pct
+    if _fwd is None:
+        _fwd = _safe_float(valuation.get("fwd_eps_growth"))
+    if _fwd is not None and growth is not None:
+        growth = 0.65 * _fwd + 0.35 * growth
+    elif _fwd is not None:
+        growth = _fwd
     if growth is not None:
         growth = _clamp(growth, TARGET_DCF_MIN_GROWTH, TARGET_DCF_MAX_GROWTH)
 
@@ -2164,20 +2221,44 @@ def _compute_target_range(
                     )
                 )
 
-    # Growth-adjusted PE (PEG-like) anchor: adjusts sector PE for growth differential.
-    # Stocks growing much faster than peers deserve a higher PE.
+    # ── PEG ratio anchor (forward EPS growth from consensus) ──────────────
+    # Fair PE = PEG_fair × growth_rate.  PEG_fair ~1.5 for quality growth stocks.
+    # This is the primary growth-adjusted anchor — more reliable than trailing rev growth.
+    fwd_eps_growth = _safe_float(valuation.get("fwd_eps_growth")) or _safe_float(fwd_growth_pct)
+    if pe_fwd and fwd_eps_growth and fwd_eps_growth > 0.03 and pe_fwd > 0:
+        peg = pe_fwd / (fwd_eps_growth * 100)  # fwd_eps_growth is decimal, PEG uses %
+        # Fair PEG for quality growth stocks: 1.0-2.0 depending on quality
+        fair_peg = 1.5
+        fair_pe = fair_peg * (fwd_eps_growth * 100)
+        peg_target = price * (fair_pe / pe_fwd)
+        ratio = peg_target / price
+        if 0.50 <= ratio <= 2.00:
+            if "sector_pe" in allowed_methods:
+                # Higher weight than sector_pe — growth-adjusted is more meaningful
+                anchors.append(("peg_ratio", peg_target, 1.1 * float(method_weight_mul.get("sector_pe", 1.0))))
+
+    # ── Growth-adjusted PE (sector-relative) ───────────────────────────────
+    # Fallback if PEG can't fire: use trailing revenue growth vs peers.
     rev_growth = _safe_float(valuation.get("rev_cagr_3y"))
     sector_growth = _safe_float(sector_medians.get("median_rev_cagr_3y"))
     if pe_fwd and sector_pe and rev_growth and rev_growth > 0.05:
-        # PEG approach: fair PE = sector_pe * (company_growth / sector_growth)
-        # Capped at 2x sector PE to avoid runaway valuations
-        growth_ref = max(sector_growth or 0.05, 0.05)  # floor at 5%
+        growth_ref = max(sector_growth or 0.05, 0.05)
         growth_premium = min(rev_growth / growth_ref, 2.5)
         growth_adj_pe = sector_pe * growth_premium
         ratio = growth_adj_pe / pe_fwd
         if 0.50 <= ratio <= 2.00:
-            if "sector_pe" in allowed_methods:  # uses same policy gate
+            if "sector_pe" in allowed_methods:
                 anchors.append(("growth_adj_pe", price * ratio, 0.85 * float(method_weight_mul.get("sector_pe", 1.0))))
+
+    # ── Self-relative PE anchor (mean reversion) ───────────────────────────
+    # Compare current forward PE to the stock's own historical PE median.
+    # If trading below own history → undervalued vs itself.
+    hist_pe_median = _safe_float(valuation.get("historical_pe_median"))
+    if pe_fwd and hist_pe_median and 3.0 <= hist_pe_median <= 100.0 and 2.0 <= pe_fwd <= 120.0:
+        ratio = hist_pe_median / pe_fwd
+        if 0.50 <= ratio <= 2.00:
+            if "sector_pe" in allowed_methods:
+                anchors.append(("self_relative_pe", price * ratio, 0.9 * float(method_weight_mul.get("sector_pe", 1.0))))
 
     # Earnings yield anchor: fair value ratio = company_earnings_yield / sector_earnings_yield.
     earnings_yield = _safe_float(valuation.get("earnings_yield"))
