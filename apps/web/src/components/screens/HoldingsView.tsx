@@ -188,7 +188,11 @@ export function HoldingsView({ onOpenResearch }: Props) {
             >
               <div className="holdingsRowLeft">
                 <span className="holdingsSymbol">{h.symbol}</span>
-                <span className="holdingsName">{h.name || h.company_name || ""}</span>
+                <span className="holdingsName">
+                  {h.name || h.company_name || h.sector || ""}
+                  {weight > 0.15 && " · High concentration"}
+                  {h.forensic_flag && " · Forensic flag"}
+                </span>
               </div>
               <div className="holdingsRowCenter">
                 <span className="holdingsWeight">{(weight * 100).toFixed(1)}%</span>

@@ -14,7 +14,7 @@ type Props = {
 
 const NAV_ITEMS: { key: Screen; label: string }[] = [
   { key: "today", label: "Today" },
-  { key: "strategy", label: "Strategy" },
+  { key: "insights", label: "Insights" },
   { key: "holdings", label: "Holdings" },
 ];
 

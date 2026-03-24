@@ -7531,6 +7531,95 @@ html { scroll-behavior: smooth; }
 
 /* ── Strategy View ─────────────────────────────────────────────────── */
 .strategyView { max-width: 760px; margin: 0 auto; }
+/* Diagnosis card */
+.diagnosisCard {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 20px;
+}
+.diagnosisText {
+  font-size: 0.92rem;
+  line-height: 1.7;
+  color: var(--text);
+  margin-bottom: 12px;
+}
+.diagnosisToggle {
+  background: none;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 14px;
+  color: var(--accent);
+  font-size: 0.78rem;
+  cursor: pointer;
+  margin-bottom: 12px;
+}
+.diagnosisToggle:hover { background: var(--accent-subtle); }
+.diagnosisData { margin-top: 12px; }
+
+/* Insight cards */
+.insightCard {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  margin-bottom: 8px;
+  overflow: hidden;
+}
+.insightHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 16px;
+  cursor: pointer;
+}
+.insightHeader:hover { background: var(--card2); }
+.insightHeadline { font-weight: 600; font-size: 0.9rem; display: block; }
+.insightSub { font-size: 0.8rem; color: var(--muted); display: block; margin-top: 2px; }
+.insightExpand { font-size: 0.9rem; color: var(--muted); flex-shrink: 0; padding-left: 12px; }
+.insightBody { padding: 0 16px 16px; }
+.insightDetail { font-size: 0.85rem; color: var(--muted); line-height: 1.5; margin-bottom: 12px; }
+.insightOptions { margin-bottom: 12px; }
+.insightOptionsTitle { font-size: 0.78rem; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 6px; }
+.insightOption {
+  display: flex;
+  justify-content: space-between;
+  padding: 8px 12px;
+  background: var(--card2);
+  border-radius: 6px;
+  margin-bottom: 4px;
+  font-size: 0.85rem;
+}
+.insightOptionImpact { color: var(--muted); font-size: 0.8rem; }
+.insightActions { display: flex; gap: 8px; flex-wrap: wrap; }
+.insightActionBtn {
+  padding: 6px 14px;
+  border-radius: 6px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  border: 1px solid var(--border);
+  background: none;
+  color: var(--text);
+  cursor: pointer;
+}
+.insightActionBtn:hover { background: var(--accent-subtle); border-color: var(--accent); }
+.insightActionDone { border-color: var(--tone-good); color: var(--tone-good); }
+.insightActionDone:hover { background: rgba(74, 222, 128, 0.1); }
+
+/* Opportunity grid */
+.opportunityGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px; }
+.opportunityCard {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 14px;
+  cursor: pointer;
+  transition: border-color 0.15s;
+}
+.opportunityCard:hover { border-color: var(--accent); }
+.opportunityTicker { font-weight: 700; font-size: 1rem; display: block; }
+.opportunitySector { font-size: 0.78rem; color: var(--muted); display: block; margin: 4px 0; text-transform: capitalize; }
+.opportunityAction { font-size: 0.75rem; color: var(--accent); }
+
 .strategyHealth {
   display: flex;
   align-items: center;
