@@ -40,8 +40,8 @@ export function HoldingsView({ onOpenResearch }: Props) {
 
   // Sort holdings
   const sorted = [...holdings].sort((a, b) => {
-    if (sortBy === "weight") return (b.weight || 0) - (a.weight || 0);
-    if (sortBy === "pnl") return (b.pnl || 0) - (a.pnl || 0);
+    if (sortBy === "weight") return (b.current_weight || b.weight || 0) - (a.current_weight || a.weight || 0);
+    if (sortBy === "pnl") return (b.unrealized_pnl || b.pnl || 0) - (a.unrealized_pnl || a.pnl || 0);
     if (sortBy === "conviction") return (b.conviction || 0) - (a.conviction || 0);
     return 0;
   });
@@ -50,7 +50,7 @@ export function HoldingsView({ onOpenResearch }: Props) {
   const sectors: Record<string, number> = {};
   for (const h of holdings) {
     const s = h.sector || "Unknown";
-    sectors[s] = (sectors[s] || 0) + (h.weight || 0);
+    sectors[s] = (sectors[s] || 0) + ((h.current_weight || 0) / 100);
   }
   const sectorEntries = Object.entries(sectors).sort((a, b) => b[1] - a[1]);
 
@@ -110,11 +110,13 @@ export function HoldingsView({ onOpenResearch }: Props) {
       {/* Holdings Table */}
       <div className="holdingsTable">
         {sorted.map((h: any) => {
-          const weight = h.weight || 0;
-          const pnl = h.pnl || h.unrealized_pnl || 0;
+          const weight = (h.current_weight || h.weight || 0) / 100; // API returns percentage
+          const pnl = h.unrealized_pnl || h.pnl || 0;
           const conviction = h.conviction || 0;
-          const view = h.analyst_view || h.view || "";
-          const verdictClass = view === "POSITIVE" ? "verdictBuy" : view === "NEGATIVE" ? "verdictTrim" : "verdictHold";
+          const action = h.analyst_action || ""; // BUY, SELL, HOLD
+          const view = h.analyst_view_raw || h.analyst_view || "";
+          const verdictLabel = action === "BUY" ? "BUY MORE" : action === "SELL" ? "TRIM" : action === "HOLD" ? "HOLD" : "";
+          const verdictClass = action === "BUY" ? "verdictBuy" : action === "SELL" ? "verdictTrim" : "verdictHold";
 
           return (
             <div
@@ -133,9 +135,9 @@ export function HoldingsView({ onOpenResearch }: Props) {
                 </span>
               </div>
               <div className="holdingsRowRight">
-                {view && (
+                {verdictLabel && (
                   <span className={`holdingsVerdict ${verdictClass}`}>
-                    {view === "POSITIVE" ? "BUY MORE" : view === "NEGATIVE" ? "TRIM" : "HOLD"}
+                    {verdictLabel}
                   </span>
                 )}
                 {conviction > 0 && (
