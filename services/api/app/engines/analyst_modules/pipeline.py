@@ -157,10 +157,15 @@ def prepare_symbol_inputs(
             "availability": facts_out.get("availability"),
         }
     sector_key = (sector or "Unknown").strip() or "Unknown"
+    industry_key = (row.get("industry") or "").strip()
+    # Prefer industry-level medians (more accurate comps), fall back to sector
+    peer_medians = sector_medians.get(industry_key, {}) if industry_key else {}
+    if not peer_medians.get("pe_fwd"):
+        peer_medians = sector_medians.get(sector_key, {})
     target_range = compute_target_range(
         price_snapshot=price_for_targets,
         valuation=valuation,
-        sector_medians=sector_medians.get(sector_key, {}),
+        sector_medians=peer_medians,
         facts_out=facts_out if isinstance(facts_out, dict) else None,
         sector=sector_key,
         ticker=str(row.get("symbol") or "").upper() or None,
