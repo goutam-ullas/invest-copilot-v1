@@ -326,7 +326,7 @@ def _latest_docloader_meta_fast() -> dict[str, Any]:
     return out
 
 
-router = APIRouter(prefix="/engines", tags=["engines"], dependencies=[Depends(require_api_key)])
+router = APIRouter(prefix="/engines", tags=["engines"])
 
 
 def _universe_table_for_region(region: str | None) -> str:
