@@ -90,13 +90,32 @@ def prepare_symbol_inputs(
     row_drawdown = safe_float(row.get("drawdown_1y"))
     row_mom = safe_float(row.get("mom_12m"))
     if fast_price_mode and row_price is not None:
+        ps = {
+            "price": row_price,
+            "currency": currency or "USD",
+            "asof_ts": datetime.now(timezone.utc),
+            "source": "screen_results_cached",
+            "market_cap": safe_float(row.get("market_cap")),
+        }
+        # Enrich with FMP profile for beta, 52w range, div yield
+        try:
+            from ..integrations.fmp import get_company_profile
+            prof = get_company_profile(symbol)
+            if prof:
+                ps["beta"] = safe_float(prof.get("beta"))
+                rng = prof.get("range", "")
+                if rng and "-" in rng:
+                    parts = rng.split("-")
+                    ps["52w_low"] = safe_float(parts[0].strip())
+                    ps["52w_high"] = safe_float(parts[1].strip())
+                ps["div_yield"] = safe_float(prof.get("lastDiv"))
+                mktcap = safe_float(prof.get("mktCap"))
+                if mktcap:
+                    ps["market_cap"] = mktcap
+        except Exception:
+            pass
         price_bundle = {
-            "price_snapshot": {
-                "price": row_price,
-                "currency": currency or "USD",
-                "asof_ts": datetime.now(timezone.utc),
-                "source": "screen_results_cached",
-            },
+            "price_snapshot": ps,
             "price_signals": {
                 "available": True,
                 "vol_1y": row_vol,
