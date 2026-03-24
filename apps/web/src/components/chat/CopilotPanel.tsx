@@ -37,7 +37,11 @@ const QUICK_ACTIONS: Record<Screen, { label: string; message: string }[]> = {
 };
 
 export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose }: Props) {
-  const { messages, streaming, sendMessage, stopStreaming } = useChat();
+  const {
+    messages, streaming, sendMessage, stopStreaming,
+    sessions, currentSessionId, newSession, switchSession, deleteSession,
+  } = useChat();
+  const [showSessions, setShowSessions] = useState(false);
   const [input, setInput] = useState("");
   const bottomRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -83,11 +87,52 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose }: Pr
   return (
     <div className="copilotPanel">
       <div className="copilotHeader">
-        <span className="copilotTitle">Dawo Copilot</span>
+        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <span className="copilotTitle">Dawo Copilot</span>
+          <button
+            className="copilotChip"
+            onClick={() => setShowSessions((p) => !p)}
+            style={{ fontSize: "0.7rem", padding: "2px 8px" }}
+          >
+            {showSessions ? "Hide" : "History"}
+          </button>
+          <button
+            className="copilotChip"
+            onClick={() => { newSession(); setShowSessions(false); }}
+            style={{ fontSize: "0.7rem", padding: "2px 8px" }}
+          >
+            + New
+          </button>
+        </div>
         <button className="copilotClose" onClick={onClose} aria-label="Close">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
         </button>
       </div>
+
+      {/* Session list */}
+      {showSessions && (
+        <div className="copilotSessions">
+          {sessions.map((s) => (
+            <div
+              key={s.id}
+              className={`copilotSession ${s.id === currentSessionId ? "copilotSessionActive" : ""}`}
+              onClick={() => { switchSession(s.id); setShowSessions(false); }}
+            >
+              <span className="copilotSessionTitle">{s.title || "Chat"}</span>
+              <button
+                className="copilotSessionDelete"
+                onClick={(e) => { e.stopPropagation(); deleteSession(s.id); }}
+                aria-label="Delete"
+              >
+                ×
+              </button>
+            </div>
+          ))}
+          {sessions.length === 0 && (
+            <div style={{ padding: "8px 12px", fontSize: "0.78rem", color: "var(--muted)" }}>No conversations yet</div>
+          )}
+        </div>
+      )}
 
       {/* Input at TOP */}
       <div className="copilotInputArea">
