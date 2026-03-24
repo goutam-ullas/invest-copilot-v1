@@ -60,8 +60,7 @@ def _diagnose(user_id: str, region: str = "us") -> dict:
 
     try:
         from .factor_exposure import fetch_factor_exposure
-        # factor_exposure needs account_id — use default
-        factor_result = fetch_factor_exposure(account_id="default", user_id=user_id) or {}
+        factor_result = fetch_factor_exposure(account_id="default") or {}
     except Exception as e:
         log.warning("strategy diagnose: factors failed: %s", e)
 
@@ -76,8 +75,17 @@ def _diagnose(user_id: str, region: str = "us") -> dict:
     concentration = xray.get("concentration", {})
     tilts = factor_result.get("tilts_json") or {}
 
+    # Get total portfolio value from holdings (xray may not include it)
+    total_value = 0.0
+    try:
+        from .coverage_slots import get_user_holdings_by_weight
+        _holdings = get_user_holdings_by_weight(user_id, region=region)
+        total_value = sum(h.get("mkt_value", 0) for h in _holdings)
+    except Exception:
+        pass
+
     return {
-        "portfolio_value": _safe_float(concentration.get("total_value")),
+        "portfolio_value": total_value,
         "position_count": concentration.get("position_count", 0),
         "concentration": concentration,
         "sector_weights": xray.get("sector_weights", []),
