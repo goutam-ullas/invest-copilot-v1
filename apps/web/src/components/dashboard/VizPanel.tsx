@@ -39,6 +39,7 @@ export function VizPanel({ onClose }: VizPanelProps) {
   const [insights, setInsights] = useState<Insight[]>([]);
   const [metrics, setMetrics] = useState<Metrics | null>(null);
   const [trades, setTrades] = useState<EnrichedHolding[]>([]);
+  const [allHoldings, setAllHoldings] = useState<EnrichedHolding[]>([]);
   const [ideas, setIdeas] = useState<AnalystIdea[]>([]);
   const [goals, setGoals] = useState<InvestmentGoal[]>([]);
   const [actionItems, setActionItems] = useState<ActionItem[]>([]);
@@ -76,9 +77,11 @@ export function VizPanel({ onClose }: VizPanelProps) {
       if (results[1].status === "fulfilled" && results[1].value) {
         setMetrics(results[1].value);
       }
-      // Trades — sort by |delta_weight|, take top 4
+      // Holdings — store all for held-symbol filtering, filter trades subset
       if (results[2].status === "fulfilled" && results[2].value?.holdings) {
-        const sorted = [...results[2].value.holdings]
+        const all = results[2].value.holdings as EnrichedHolding[];
+        setAllHoldings(all);
+        const sorted = [...all]
           .filter((h) => h.delta_weight != null && h.analyst_action)
           .sort((a, b) => Math.abs(b.delta_weight ?? 0) - Math.abs(a.delta_weight ?? 0))
           .slice(0, 4);
@@ -385,8 +388,8 @@ export function VizPanel({ onClose }: VizPanelProps) {
         <div className="vizSection">
           <div className="vizSectionTitle">Opportunities</div>
           {(() => {
-            // Filter out stocks user already owns
-            const heldSymbols = new Set(trades.map(t => t.symbol));
+            // Filter out stocks user already owns (use allHoldings, not just trades)
+            const heldSymbols = new Set(allHoldings.map(h => h.symbol));
             const newIdeas = ideas.filter(i => !heldSymbols.has(i.symbol) && (i.view || "").toUpperCase() === "POSITIVE");
             // Also show POSITIVE holdings separately as "Strong Convictions"
             const strongHoldings = ideas.filter(i => heldSymbols.has(i.symbol) && (i.view || "").toUpperCase() === "POSITIVE");
