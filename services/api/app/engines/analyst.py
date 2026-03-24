@@ -1854,32 +1854,68 @@ def _compute_valuation_signals(
         log.debug("fwd_eps_growth failed for %s: %s", screen_row.get("symbol"), e)
 
     # ── Historical PE median (for self-relative anchor) ────────────────
-    # Use trailing 3-year price + latest EPS to estimate historical PE range.
+    # Method 1: Use actual historical EPS from SEC filings paired with price history.
+    # Method 2 (fallback): Scale current PE by historical price range.
     historical_pe_median = None
     try:
         sym = screen_row.get("symbol", "")
         if pe_fwd and pe_fwd > 0:
             eng = get_engine()
             with eng.connect() as _conn:
-                # Get 3-year price history: monthly close (sample ~36 points)
-                _price_rows = _conn.execute(text("""
-                    SELECT close FROM market_price_daily
-                    WHERE symbol = :sym AND close > 0
-                      AND ts > now() - interval '3 years'
-                    ORDER BY ts ASC
+                # Try Method 1: actual historical EPS from company_facts_canonical
+                _eps_rows = _conn.execute(text("""
+                    SELECT value, period_end FROM company_facts_canonical
+                    WHERE symbol = :sym
+                      AND concept IN ('EarningsPerShareDiluted', 'EarningsPerShareBasicAndDiluted')
+                      AND fp = 'FY'
+                      AND value IS NOT NULL AND value > 0
+                    ORDER BY period_end DESC
+                    LIMIT 5
                 """), {"sym": sym}).fetchall()
-                if len(_price_rows) >= 60:
-                    # Sample every ~20 trading days (monthly) to get ~36 points
-                    _closes = [_safe_float(r[0]) for r in _price_rows[::20] if _safe_float(r[0])]
-                    if _closes and price and price > 0:
-                        # Estimate historical PEs: scale each price by current PE/price ratio
-                        # hist_pe_i ≈ close_i × (pe_fwd / current_price)
-                        pe_price_ratio = pe_fwd / price
-                        _hist_pes = [c * pe_price_ratio for c in _closes if c > 0]
-                        _hist_pes = [p for p in _hist_pes if 3.0 <= p <= 150.0]
-                        if len(_hist_pes) >= 10:
-                            historical_pe_median = _median(_hist_pes)
-                            log.debug("hist_pe_median %s: %.1f (from %d points)", sym, historical_pe_median, len(_hist_pes))
+
+                if len(_eps_rows) >= 2:
+                    # Get price at each fiscal year end
+                    _actual_pes = []
+                    for eps_row in _eps_rows:
+                        _eps_val = _safe_float(eps_row[0])
+                        _pe_date = eps_row[1]
+                        if not _eps_val or _eps_val <= 0:
+                            continue
+                        _hist_price = _conn.execute(text("""
+                            SELECT close FROM market_price_daily
+                            WHERE symbol = :sym AND close > 0
+                              AND ts >= :dt - interval '7 days'
+                              AND ts <= :dt + interval '30 days'
+                            ORDER BY ts ASC LIMIT 1
+                        """), {"sym": sym, "dt": _pe_date}).fetchone()
+                        if _hist_price:
+                            _hp = _safe_float(_hist_price[0])
+                            if _hp and _hp > 0:
+                                _pe = _hp / _eps_val
+                                if 3.0 <= _pe <= 150.0:
+                                    _actual_pes.append(_pe)
+                    if len(_actual_pes) >= 2:
+                        historical_pe_median = _median(_actual_pes)
+                        log.debug("hist_pe_median %s: %.1f (actual EPS, %d FY)", sym, historical_pe_median, len(_actual_pes))
+
+                # Method 2 fallback: scale by price range
+                if historical_pe_median is None:
+                    _price_rows = _conn.execute(text("""
+                        SELECT close FROM market_price_daily
+                        WHERE symbol = :sym AND close > 0
+                          AND ts > now() - interval '3 years'
+                        ORDER BY ts ASC
+                    """), {"sym": sym}).fetchall()
+                    if len(_price_rows) >= 30:
+                        _step = max(1, len(_price_rows) // 36)
+                        _closes = [_safe_float(r[0]) for r in _price_rows[::_step] if _safe_float(r[0])]
+                        if _closes and price and price > 0:
+                            pe_price_ratio = pe_fwd / price
+                            _hist_pes = [c * pe_price_ratio for c in _closes if c > 0]
+                            _hist_pes = [p for p in _hist_pes if 3.0 <= p <= 150.0]
+                            if len(_hist_pes) >= 5:
+                                historical_pe_median = _median(_hist_pes)
+                                log.debug("hist_pe_median %s: %.1f (price-scaled, %d pts)", sym, historical_pe_median, len(_hist_pes))
     except Exception as e:
         log.debug("historical_pe_median failed for %s: %s", screen_row.get("symbol"), e)
 
