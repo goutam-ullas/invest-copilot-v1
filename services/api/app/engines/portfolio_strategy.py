@@ -34,7 +34,7 @@ MAX_TRADES = int(os.getenv("STRATEGY_MAX_TRADES", "15"))
 STRATEGY_QUALITY_ENABLED = os.getenv("STRATEGY_QUALITY_ENABLED", "1").lower() in ("1", "true", "yes")
 STRATEGY_GOALS_ENABLED = os.getenv("STRATEGY_GOALS_ENABLED", "1").lower() in ("1", "true", "yes")
 STRATEGY_SYNTH_ENABLED = os.getenv("STRATEGY_SYNTH_ENABLED", "1").lower() in ("1", "true", "yes")
-STRATEGY_SYNTH_MODEL = os.getenv("STRATEGY_SYNTH_MODEL", "claude-3-5-haiku-latest")
+STRATEGY_SYNTH_MODEL = os.getenv("STRATEGY_SYNTH_MODEL", "claude-haiku-4-20250414")
 MIN_SWAP_COMPOSITE_DELTA = float(os.getenv("STRATEGY_MIN_SWAP_DELTA", "20.0"))
 MAX_SWAPS = int(os.getenv("STRATEGY_MAX_SWAPS", "5"))
 
@@ -55,17 +55,28 @@ def _diagnose(user_id: str, region: str = "us") -> dict:
     factor_result: dict = {}
     goals: list = []
 
+    # Use lightweight xray — skip slow full computation, just get concentration + sectors
     try:
-        from .portfolio_xray import compute_portfolio_xray
-        xray_result = compute_portfolio_xray(user_id, region=region)
+        from .coverage_slots import diagnose_portfolio_gaps
+        gaps_result = diagnose_portfolio_gaps(user_id, region=region)
+        xray_result = {"ok": True, "xray": {
+            "concentration": {
+                "hhi": gaps_result.get("hhi", 0),
+                "position_count": len(gaps_result.get("held_symbols", [])),
+            },
+            "missing_sectors": gaps_result.get("missing", []),
+            "risk_flags": [],
+        }}
     except Exception as e:
-        log.warning("strategy diagnose: xray failed: %s", e)
+        log.warning("strategy diagnose: gaps failed: %s", e)
+        try:
+            from .portfolio_xray import compute_portfolio_xray
+            xray_result = compute_portfolio_xray(user_id, region=region)
+        except Exception as e2:
+            log.warning("strategy diagnose: xray failed: %s", e2)
 
-    try:
-        from .risk_analytics import compute_portfolio_risk
-        risk_result = compute_portfolio_risk(user_id, region=region)
-    except Exception as e:
-        log.warning("strategy diagnose: risk failed: %s", e)
+    # Skip slow risk analytics for strategy — use factor tilts instead
+    risk_result: dict = {}
 
     try:
         from .factor_exposure import fetch_factor_exposure
