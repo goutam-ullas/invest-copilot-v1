@@ -227,10 +227,11 @@ export type AnalystAgentArtifact = {
 async function fetchJson<T>(
   path: string,
   init?: RequestInit,
-  opts?: { requireAuth?: boolean; timeoutMs?: number; _retry?: boolean }
+  opts?: { requireAuth?: boolean; timeoutMs?: number; _retry?: boolean; direct?: boolean }
 ): Promise<T> {
   const requireAuth = opts?.requireAuth !== false;
   const timeoutMs = Number.isFinite(opts?.timeoutMs) ? Number(opts?.timeoutMs) : FETCH_TIMEOUT_MS;
+  const base = opts?.direct ? STREAM_BASE : API_BASE;
   const auth = await authHeadersWithOptions({ required: requireAuth });
   const mergedHeaders: Record<string, string> = {
     ...normalizeHeaders(init?.headers),
@@ -240,7 +241,7 @@ async function fetchJson<T>(
   if (init?.body && typeof init.body === "string" && !mergedHeaders["content-type"] && !mergedHeaders["Content-Type"]) {
     mergedHeaders["Content-Type"] = "application/json";
   }
-  let res = await fetchWithTimeout(`${API_BASE}${path}`, {
+  let res = await fetchWithTimeout(`${base}${path}`, {
     ...init,
     headers: mergedHeaders,
     cache: "no-store",
@@ -254,7 +255,7 @@ async function fetchJson<T>(
       ...normalizeHeaders(init?.headers),
       ...retryAuth,
     };
-    res = await fetchWithTimeout(`${API_BASE}${path}`, {
+    res = await fetchWithTimeout(`${base}${path}`, {
       ...init,
       headers: retryHeaders,
       cache: "no-store",
@@ -1263,7 +1264,7 @@ export async function newMoneyAllocation(amount: number, accountId?: string, reg
   return fetchJson<import("@/lib/types").NewMoneyResponse>(
     `/portfolio/new-money?${params}`,
     undefined,
-    { timeoutMs: 30_000 },
+    { timeoutMs: 30_000, direct: true },
   );
 }
 
@@ -1479,7 +1480,7 @@ export async function getAdvisorInsights() {
       urgency: string;
     }>;
     count: number;
-  }>("/advisor/insights");
+  }>("/advisor/insights", undefined, { direct: true, timeoutMs: 30_000 });
 }
 
 // ── Action Items ─────────────────────────────────────────────────────────────
