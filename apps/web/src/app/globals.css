@@ -7795,6 +7795,80 @@ html { scroll-behavior: smooth; }
 .holdingsMetricValue { font-size: 1.3rem; font-weight: 700; }
 .holdingsMetricValue.positive { color: var(--tone-good); }
 .holdingsMetricValue.negative { color: var(--tone-bad); }
+/* Key Facts */
+.holdingsKeyFacts { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
+.holdingsKeyFact {
+  font-size: 0.82rem; color: var(--muted);
+  padding: 4px 12px; background: var(--card); border: 1px solid var(--border);
+  border-radius: 16px;
+}
+.holdingsKeyFactWarn { border-color: var(--tone-warn); color: var(--tone-warn); }
+
+/* Risk Flags */
+.holdingsRiskFlags { display: flex; flex-direction: column; gap: 4px; margin-bottom: 16px; }
+.holdingsRiskFlag {
+  display: flex; align-items: center; gap: 8px;
+  padding: 8px 12px; font-size: 0.82rem; color: var(--muted);
+  background: var(--card); border: 1px solid var(--border); border-radius: 6px;
+}
+.holdingsRiskFlagwarn, .holdingsRiskFlagyellow { border-left: 3px solid var(--tone-warn); }
+.holdingsRiskFlagred, .holdingsRiskFlaghigh { border-left: 3px solid var(--tone-bad); }
+.holdingsRiskFlagDot { width: 6px; height: 6px; border-radius: 50%; background: var(--tone-warn); flex-shrink: 0; }
+.holdingsRiskFlagMore { font-size: 0.78rem; color: var(--muted); padding-left: 12px; }
+
+/* Missing sectors */
+.holdingsMissingSectors { font-size: 0.78rem; color: var(--muted); margin-top: 6px; }
+
+/* Expandable sections */
+.holdingsExpandable { margin-bottom: 8px; }
+.holdingsExpandBtn {
+  width: 100%; text-align: left;
+  padding: 10px 16px; font-size: 0.85rem; font-weight: 600;
+  background: var(--card); border: 1px solid var(--border); border-radius: 8px;
+  color: var(--text); cursor: pointer;
+}
+.holdingsExpandBtn:hover { background: var(--card2); }
+.holdingsExpandBtnWarn { color: var(--tone-warn); border-color: rgba(251, 191, 36, 0.3); }
+
+/* Factor bars */
+.holdingsFactors { padding: 12px 0; }
+.holdingsFactorRow { display: flex; align-items: center; gap: 12px; padding: 6px 0; }
+.holdingsFactorName { font-size: 0.82rem; width: 80px; flex-shrink: 0; }
+.holdingsFactorBar {
+  flex: 1; height: 8px; background: var(--card2); border-radius: 4px;
+  position: relative; overflow: hidden;
+}
+.holdingsFactorCenter {
+  position: absolute; left: 50%; top: 0; bottom: 0;
+  width: 1px; background: var(--border);
+}
+.holdingsFactorFill {
+  position: absolute; top: 0; bottom: 0; border-radius: 4px;
+}
+.holdingsFactorPos { background: var(--accent); }
+.holdingsFactorNeg { background: var(--tone-warn); }
+.holdingsFactorValue { font-size: 0.78rem; width: 50px; text-align: right; }
+.holdingsFactorWarn { color: var(--tone-warn); }
+.holdingsFactorDesc { font-size: 0.75rem; color: var(--muted); margin-top: 8px; }
+
+/* Insight card descriptions */
+.holdingsInsightDesc { font-size: 0.7rem; color: var(--muted); display: block; margin-top: 2px; }
+
+/* Forensic alerts */
+.holdingsForensicList { padding: 8px 0; }
+.holdingsForensicItem {
+  display: flex; align-items: center; gap: 8px;
+  padding: 8px 12px; cursor: pointer;
+  background: rgba(248, 113, 113, 0.05);
+  border: 1px solid rgba(248, 113, 113, 0.15);
+  border-radius: 6px; margin-bottom: 4px;
+  font-size: 0.82rem;
+}
+.holdingsForensicItem:hover { background: rgba(248, 113, 113, 0.1); }
+.holdingsForensicIcon { font-size: 0.9rem; }
+.holdingsForensicSymbol { font-weight: 700; }
+.holdingsForensicDetail { color: var(--muted); }
+
 .holdingsInsightsToggle { margin-bottom: 12px; }
 .holdingsInsights { margin-bottom: 24px; }
 .holdingsInsightRow { display: flex; gap: 12px; margin-bottom: 12px; }
