@@ -4962,8 +4962,11 @@ def get_ideas_today(
         has_user_research = _table_has_column("analyst_research", "user_id")
         # Look at last 7 days of rankings (not just latest run_ts) to accumulate POSITIVE ideas.
         # Use latest ranking per symbol via DISTINCT ON.
-        sql = """
-            SELECT DISTINCT ON (r.symbol) r.*, a.rank
+        # Use subquery to get latest ranking per symbol, then sort by conviction.
+        # DISTINCT ON requires ORDER BY symbol first, so we wrap and re-sort.
+        inner_sql = """
+            SELECT DISTINCT ON (r.symbol) r.*, a.analyst_view AS a_view,
+                   a.conviction AS a_conv, a.upside_pct AS a_upside
             FROM analyst_research r
             JOIN analyst_rankings a
               ON a.run_ts = r.run_ts
@@ -4973,22 +4976,23 @@ def get_ideas_today(
         from datetime import timedelta
         params = {"cutoff": rt - timedelta(days=7) if rt else rt}
         if region and has_region_research:
-            sql += " AND r.region = :region"
+            inner_sql += " AND r.region = :region"
             params["region"] = region
         if region and has_region:
-            sql += " AND a.region = :region"
+            inner_sql += " AND a.region = :region"
             params["region"] = region
         if has_user_research:
-            sql += " AND r.user_id = :user_id"
+            inner_sql += " AND r.user_id = :user_id"
             params["user_id"] = effective_user_id
         if has_user:
-            sql += " AND a.user_id = :user_id"
+            inner_sql += " AND a.user_id = :user_id"
             params["user_id"] = effective_user_id
         # Ideas feed = BUY ideas only (POSITIVE view).
         # SELL/HOLD recommendations belong on the portfolio holdings card, not ideas.
         # Users can't act on SELL for stocks they don't own.
-        sql += " AND a.analyst_view = 'POSITIVE'"
-        sql += " ORDER BY a.conviction DESC, a.rank ASC LIMIT :lim"
+        inner_sql += " AND a.analyst_view = 'POSITIVE'"
+        inner_sql += " ORDER BY r.symbol, r.run_ts DESC"
+        sql = f"SELECT * FROM ({inner_sql}) sub ORDER BY a_conv DESC LIMIT :lim"
         params["lim"] = int(limit)
 
         rows = conn.execute(text(sql), params).mappings().all()
