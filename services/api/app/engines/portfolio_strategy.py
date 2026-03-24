@@ -163,64 +163,202 @@ def _compute_target_weights(
     max_sector_pct: float = MAX_SECTOR_PCT,
 ) -> list[dict]:
     """
-    Professional position sizing: conviction × (1/vol) × sector balance.
-    Returns holdings with 'target_weight' added.
+    Correlation-aware position sizing using risk parity + conviction tilts.
+
+    Formula:
+      1. Compute vol + correlation matrix for all holdings
+      2. Base weights = inverse-vol (risk parity lite)
+      3. Tilt by conviction: weight *= (conviction/50)^alpha
+      4. Tilt by goals: boost positions matching user's investment objective
+      5. Apply stressed correlation floor (min 0.6 for any pair)
+      6. Enforce soft/hard constraints via iterative capping
+      7. Normalize to sum to 100%
+
+    Falls back to simple conviction/vol formula if correlation matrix unavailable.
     """
     if not holdings:
         return []
 
-    # Compute raw weights (use pre-fetched conviction/vol if available)
+    symbols = [h["symbol"] for h in holdings if h.get("symbol")]
+    if not symbols:
+        return holdings
+
+    # ── Step 1: Compute volatilities + correlation matrix ────────────
+    vols: dict[str, float] = {}
+    corr_matrix: dict[tuple[str, str], float] | None = None
+
+    try:
+        from .risk_budget import compute_volatility, compute_correlation_matrix
+        eng = get_engine()
+        with eng.connect() as conn:
+            for sym in symbols:
+                v = compute_volatility(sym, conn)
+                vols[sym] = v if v is not None else 0.30
+
+            if len(symbols) >= 2:
+                corr_matrix = compute_correlation_matrix(symbols, conn)
+    except Exception as e:
+        log.warning("strategy: correlation computation failed, using fallback: %s", e)
+
+    use_correlation = corr_matrix is not None and len(corr_matrix) > 0
+
+    # ── Step 2: Base weights (inverse-vol, risk parity lite) ─────────
     for h in holdings:
-        conviction = _safe_float(h.get("conviction", 0)) or _get_conviction(h.get("symbol", ""))
-        vol = _safe_float(h.get("volatility", 0)) or _get_volatility(h.get("symbol", ""))
-
-        # Risk parity-lite: conviction / volatility
-        # Higher conviction + lower vol → more weight
-        raw = (conviction / 100.0) * (1.0 / max(vol, 0.10))
-        h["conviction"] = conviction
+        sym = h.get("symbol", "")
+        vol = vols.get(sym) or _safe_float(h.get("volatility")) or 0.30
+        conviction = _safe_float(h.get("conviction")) or 50.0
         h["volatility"] = vol
-        h["raw_weight"] = raw
+        h["conviction"] = conviction
 
-    # Normalize to sum to 1.0
+        # Inverse vol: lower vol → higher base weight
+        h["raw_weight"] = 1.0 / max(vol, 0.05)
+
+    # ── Step 3: Conviction tilt ──────────────────────────────────────
+    CONVICTION_ALPHA = 0.5  # 0 = pure risk parity, 1 = strong conviction tilt
+    for h in holdings:
+        conv = h.get("conviction", 50)
+        tilt = (conv / 50.0) ** CONVICTION_ALPHA
+        h["raw_weight"] *= tilt
+
+    # ── Step 4: Goal-aware tilts ─────────────────────────────────────
+    goal_type = None
+    if goals:
+        for g in goals:
+            gt = (g.get("goal_type") or g.get("type") or "").lower()
+            if gt in GOAL_PROFILES:
+                goal_type = gt
+                break
+
+    if goal_type == "income":
+        for h in holdings:
+            if _safe_float(h.get("div_yield")) > 0.02:
+                h["raw_weight"] *= 1.3
+    elif goal_type == "growth":
+        for h in holdings:
+            if _safe_float(h.get("upside_pct")) > 0.15:
+                h["raw_weight"] *= 1.2
+    elif goal_type == "preservation":
+        for h in holdings:
+            if h.get("volatility", 0.3) < 0.20:
+                h["raw_weight"] *= 1.3
+
+    # ── Step 5: Correlation penalty for clustered positions ──────────
+    if use_correlation:
+        # Apply stressed correlation floor: min 0.6 for any pair
+        stressed_corr = {}
+        for (s1, s2), rho in corr_matrix.items():
+            stressed_corr[(s1, s2)] = max(rho, 0.6) if s1 != s2 else 1.0
+
+        # Identify correlated clusters (ρ > 0.7)
+        # Penalize weight of positions in large correlated clusters
+        cluster_sizes: dict[str, int] = defaultdict(int)
+        for h in holdings:
+            sym = h.get("symbol", "")
+            count = 0
+            for h2 in holdings:
+                s2 = h2.get("symbol", "")
+                if s2 != sym and stressed_corr.get((sym, s2), 0) > 0.7:
+                    count += 1
+            cluster_sizes[sym] = count
+
+        for h in holdings:
+            sym = h.get("symbol", "")
+            cluster = cluster_sizes.get(sym, 0)
+            if cluster >= 3:
+                # In a cluster of 4+ correlated stocks → reduce weight by 30%
+                h["raw_weight"] *= 0.7
+                h["correlation_penalty"] = "large_cluster"
+            elif cluster >= 1:
+                # In a cluster of 2-3 → reduce by 15%
+                h["raw_weight"] *= 0.85
+                h["correlation_penalty"] = "small_cluster"
+    else:
+        stressed_corr = None
+
+    # ── Step 6: Normalize + enforce soft/hard constraints ────────────
     total_raw = sum(h["raw_weight"] for h in holdings) or 1.0
     for h in holdings:
         h["target_weight"] = h["raw_weight"] / total_raw
 
-    # Iterative cap enforcement (position + sector)
-    # Run multiple passes since capping one redistributes to others
+    SOFT_POSITION_CAP = 0.15
+    HARD_POSITION_CAP = 0.20
+    MIN_POSITION = 0.005  # 0.5% min
+    MAX_RISK_CONTRIBUTION_CAP = 0.30  # 30% of portfolio risk per sector
+
     for _iteration in range(5):
         changed = False
 
-        # Position cap: no single position > max_position_pct
+        # Hard position cap
         for h in holdings:
-            if h["target_weight"] > max_position_pct + 0.001:
-                h["target_weight"] = max_position_pct
+            if h["target_weight"] > HARD_POSITION_CAP + 0.001:
+                h["target_weight"] = HARD_POSITION_CAP
+                h["guardrail"] = "hard_cap"
+                changed = True
+            elif h["target_weight"] > SOFT_POSITION_CAP + 0.001:
+                # Soft cap: only enforce if conviction < 70
+                if h.get("conviction", 50) < 70:
+                    h["target_weight"] = SOFT_POSITION_CAP
+                    h["guardrail"] = "soft_cap"
+                    changed = True
+
+        # Min position: drop positions below 0.5% to 0
+        for h in holdings:
+            if 0 < h["target_weight"] < MIN_POSITION:
+                h["target_weight"] = 0
                 changed = True
 
-        # Sector cap: no sector total > max_sector_pct
+        # Sector risk budget: no sector > MAX_RISK_CONTRIBUTION_CAP of portfolio
         sector_totals: dict[str, float] = defaultdict(float)
         for h in holdings:
             sector = h.get("sector") or "Unknown"
             sector_totals[sector] += h["target_weight"]
 
         for sector, total in sector_totals.items():
-            if total > max_sector_pct + 0.001:
-                scale = max_sector_pct / total
+            if total > MAX_RISK_CONTRIBUTION_CAP + 0.001:
+                scale = MAX_RISK_CONTRIBUTION_CAP / total
                 for h in holdings:
                     if (h.get("sector") or "Unknown") == sector:
                         h["target_weight"] *= scale
                 changed = True
 
-        # Re-normalize (don't inflate capped positions — just scale uncapped)
+        # Re-normalize
         current_total = sum(h["target_weight"] for h in holdings)
         if current_total > 0 and abs(current_total - 1.0) > 0.001:
-            # Scale all proportionally — caps may slightly exceed after this
             for h in holdings:
                 h["target_weight"] /= current_total
             changed = True
 
         if not changed:
             break
+
+    # ── Compute risk contribution for output ─────────────────────────
+    if use_correlation:
+        total_port_risk = 0.0
+        weights = {h["symbol"]: h["target_weight"] for h in holdings}
+        for h1 in holdings:
+            for h2 in holdings:
+                s1, s2 = h1["symbol"], h2["symbol"]
+                w1, w2 = weights.get(s1, 0), weights.get(s2, 0)
+                v1, v2 = vols.get(s1, 0.3), vols.get(s2, 0.3)
+                rho = stressed_corr.get((s1, s2), 0.3) if stressed_corr else 0.3
+                total_port_risk += w1 * w2 * v1 * v2 * rho
+
+        import math
+        port_vol = math.sqrt(max(total_port_risk, 1e-10))
+        for h in holdings:
+            sym = h["symbol"]
+            w = h["target_weight"]
+            v = vols.get(sym, 0.3)
+            marginal = sum(
+                weights.get(s2, 0) * vols.get(s2, 0.3) * (stressed_corr.get((sym, s2), 0.3) if stressed_corr else 0.3)
+                for s2 in weights
+            )
+            h["risk_contribution"] = round(w * v * marginal / max(port_vol, 1e-10), 4)
+
+        # Portfolio-level stats
+        log.info("strategy sizing: %d holdings, port_vol=%.1f%%, correlation=%s, clusters=%d",
+                 len(holdings), port_vol * 100, "real" if use_correlation else "fallback",
+                 sum(1 for h in holdings if h.get("correlation_penalty")))
 
     return holdings
 
