@@ -275,10 +275,22 @@ def _compute_target_weights(
     else:
         stressed_corr = None
 
-    # ── Step 6: Normalize + enforce soft/hard constraints ────────────
+    # ── Step 6: Blend optimal with current (gradual rebalance) ────────
+    # Don't fully optimize — move 60% toward optimal from current position.
+    # This prevents "sell everything and rebuild" recommendations.
+    REBALANCE_SPEED = 0.6  # 0 = keep current, 1 = full optimization
     total_raw = sum(h["raw_weight"] for h in holdings) or 1.0
     for h in holdings:
-        h["target_weight"] = h["raw_weight"] / total_raw
+        optimal_weight = h["raw_weight"] / total_raw
+        current_weight = h.get("weight", 0)
+        # Blend: move 60% of the way from current toward optimal
+        h["target_weight"] = current_weight + REBALANCE_SPEED * (optimal_weight - current_weight)
+        h["optimal_weight"] = optimal_weight  # store for reference
+
+    # Re-normalize after blending (weights may not sum to 1.0)
+    blend_total = sum(h["target_weight"] for h in holdings) or 1.0
+    for h in holdings:
+        h["target_weight"] /= blend_total
 
     SOFT_POSITION_CAP = 0.12
     HARD_POSITION_CAP = 0.15
