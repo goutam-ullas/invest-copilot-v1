@@ -1682,7 +1682,6 @@ def _compute_price_bundle(
             region=region,
         )
 
-    price_snapshot = None
     if snapshot_obj:
         price_snapshot = {
             "price": snapshot_obj.price,
@@ -1690,10 +1689,12 @@ def _compute_price_bundle(
             "asof_ts": snapshot_obj.asof_ts,
             "source": snapshot_obj.source,
         }
+    else:
+        price_snapshot = {"price": None, "currency": currency, "source": "none"}
 
     # Enrich price_snapshot with market metrics from FMP profile (primary) + Finnhub (fallback)
     # This populates beta, 52w high/low, div yield, market cap for the research card
-    if price_snapshot:
+    if True:
         try:
             from ..integrations.fmp import get_company_profile as _get_fmp_profile
             prof = _get_fmp_profile(symbol)
