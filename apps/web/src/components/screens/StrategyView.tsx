@@ -130,6 +130,19 @@ export function StrategyView({ onOpenResearch }: Props) {
       </section>
 
       {/* Goal Alignment */}
+      {(!goal_alignment || goal_alignment.length === 0) && (
+        <section className="strategySection">
+          <h2 className="strategySectionTitle">Goal alignment</h2>
+          <div className="todayCard">
+            <p className="todayCardDetail">
+              Set an investment goal so Dawo can align your strategy to what matters to you — retirement income, capital growth, or wealth preservation.
+            </p>
+            <a href="/settings" className="todayCardBtn" style={{ display: "inline-block", textDecoration: "none" }}>
+              Set goals in Settings →
+            </a>
+          </div>
+        </section>
+      )}
       {goal_alignment && goal_alignment.length > 0 && (
         <section className="strategySection">
           <h2 className="strategySectionTitle">Goal alignment</h2>

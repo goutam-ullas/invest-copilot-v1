@@ -50,6 +50,21 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose }: Pr
     const text = input.trim();
     if (!text || streaming) return;
     setInput("");
+
+    // Detect navigation/slide-over triggers before sending
+    const lower = text.toLowerCase();
+    const STOP_WORDS = new Set(["a","an","the","at","me","my","it","is","on","to","do","in","up","if","or","so","no","of","for"]);
+    const tickerMatch = lower.match(/(?:analy[sz]e|research|look at|tell me about)\s+([a-z]{1,5})\b/i);
+    if (tickerMatch && !STOP_WORDS.has(tickerMatch[1])) {
+      onOpenResearch(tickerMatch[1].toUpperCase());
+    } else if (lower.includes("strategy") || lower.includes("rebalance") || lower.includes("what should i do") || lower.includes("action plan")) {
+      onNavigate("strategy");
+    } else if (lower.includes("my holdings") || lower.includes("my positions") || lower.includes("my portfolio")) {
+      onNavigate("holdings");
+    } else if (lower.includes("new money") || lower.includes("where to invest") || lower.includes("where should i invest") || lower.includes("deploy cash")) {
+      // Could open contribution slide-over in future
+    }
+
     sendMessage(text);
   };
 
