@@ -701,6 +701,19 @@ export async function runAnalystAgent(
 }
 
 /* Portfolio */
+export async function portfolioStrategy(region?: string) {
+  const qs = region ? `?region=${region}` : "";
+  return fetchJson<{
+    ok: boolean;
+    diagnosis: Record<string, unknown>;
+    target_weights: { symbol: string; current_weight_pct: number; target_weight_pct: number; delta_pct: number; conviction: number; sector: string }[];
+    trades: { symbol: string; action: string; current_weight_pct: number; target_weight_pct: number; delta_pct: number; dollar_amount: number; reason: string; sector: string }[];
+    impact: { current_hhi: number; estimated_hhi_after: number; capital_freed: number; new_positions: number; gaps_filled: string[] };
+    regime: { regime: string; exposure: string; reason: string; hedge?: string }[];
+    coverage: { used: number; cap: number };
+  }>(`/portfolio/strategy${qs}`);
+}
+
 export async function portfolioCoverage(region?: string) {
   const qs = region ? `?region=${region}` : "";
   return fetchJson<{

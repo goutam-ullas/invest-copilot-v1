@@ -1061,6 +1061,19 @@ async def update_goal(
     return result
 
 
+@router.get("/strategy")
+def get_strategy(
+    region: str = "us",
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    """Professional portfolio strategy: diagnose → size → source → construct → monitor."""
+    from ..engines.portfolio_strategy import generate_portfolio_strategy
+    result = generate_portfolio_strategy(user_id, region=region)
+    if not result.get("ok"):
+        raise HTTPException(status_code=500, detail=result.get("error", "Strategy generation failed"))
+    return result
+
+
 @router.get("/coverage")
 def get_coverage(
     region: str = "us",
