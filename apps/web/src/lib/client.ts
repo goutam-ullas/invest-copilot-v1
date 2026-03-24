@@ -48,10 +48,11 @@ import type {
 } from "@/lib/types";
 import { supabase } from "@/lib/supabase";
 
-// Use direct backend URL when available (Vercel proxy has 10s timeout).
-// Falls back to /api proxy for local dev or when env var isn't set.
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || "/api";
-const STREAM_BASE = API_BASE;
+// All API calls go through /api proxy (Vercel rewrites to Fly backend).
+// Same-origin = no CORS issues, auth headers pass naturally.
+const API_BASE = "/api";
+// Streaming goes direct to Fly to avoid Vercel's 10s proxy timeout.
+const STREAM_BASE = process.env.NEXT_PUBLIC_STREAM_URL || "/api";
 const FETCH_TIMEOUT_MS = 20_000;
 const OPS_SUMMARY_TIMEOUT_MS = 180_000;
 const ADVISOR_FETCH_TIMEOUT_MS = 120_000;
