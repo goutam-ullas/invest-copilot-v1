@@ -69,10 +69,17 @@ def get_user_holdings_by_weight(user_id: str, region: str = "us") -> list[dict]:
     try:
         eng = get_engine()
         with eng.connect() as conn:
-            # Build query defensively — removed_at column may not exist in SQLite tests
-            has_removed = conn.execute(text(
-                "SELECT COUNT(*) FROM pragma_table_info('portfolio_positions') WHERE name = 'removed_at'"
-            )).scalar() if conn.engine.dialect.name == "sqlite" else True
+            # Check if removed_at column exists (may not on older schemas)
+            is_sqlite = conn.engine.dialect.name == "sqlite"
+            if is_sqlite:
+                has_removed = conn.execute(text(
+                    "SELECT COUNT(*) FROM pragma_table_info('portfolio_positions') WHERE name = 'removed_at'"
+                )).scalar() > 0
+            else:
+                has_removed = conn.execute(text(
+                    "SELECT COUNT(*) FROM information_schema.columns "
+                    "WHERE table_name = 'portfolio_positions' AND column_name = 'removed_at'"
+                )).scalar() > 0
             where_removed = " AND (removed_at IS NULL OR removed_at = '')" if has_removed else ""
             rows = conn.execute(text(f"""
                 SELECT symbol, mkt_value, qty, avg_cost
