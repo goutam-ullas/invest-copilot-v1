@@ -283,13 +283,42 @@ def compute_user_coverage(user_id: str, region: str = "us") -> dict:
         user_id, cap, len(holding_slots), len(opportunity_slots), used,
     )
 
+    # Tier 3: Watchlist symbols get remaining slots after holdings + opportunities
+    watchlist_slots: list[dict] = []
+    final_remaining = cap - used
+    if final_remaining > 0:
+        try:
+            eng = get_engine()
+            with eng.connect() as conn:
+                wl_rows = conn.execute(text(
+                    "SELECT DISTINCT symbol FROM watchlist "
+                    "WHERE user_id = :uid AND symbol IS NOT NULL"
+                ), {"uid": user_id}).fetchall()
+                filled = {s["symbol"] for s in holding_slots + opportunity_slots}
+                for r in wl_rows:
+                    if r[0] not in filled and len(watchlist_slots) < final_remaining:
+                        watchlist_slots.append({
+                            "symbol": r[0],
+                            "slot_type": "watchlist",
+                        })
+        except Exception:
+            pass  # watchlist table may not exist
+
+    total_used = len(holding_slots) + len(opportunity_slots) + len(watchlist_slots)
+
+    log.info(
+        "coverage(%s): cap=%d holdings=%d opportunities=%d watchlist=%d used=%d",
+        user_id, cap, len(holding_slots), len(opportunity_slots), len(watchlist_slots), total_used,
+    )
+
     return {
         "ok": True,
         "holdings": holding_slots,
         "opportunities": opportunity_slots,
+        "watchlist": watchlist_slots,
         "cap": cap,
-        "used": used,
-        "remaining": cap - used,
+        "used": total_used,
+        "remaining": cap - total_used,
         "overflow_holdings": len(holdings) - len(holding_slots) if len(holdings) > cap else 0,
     }
 
@@ -302,7 +331,7 @@ def get_coverage_symbols_for_batch(
     Rotates through the full coverage universe across multiple runs.
     """
     coverage = compute_user_coverage(user_id, region=region)
-    all_symbols = coverage["holdings"] + coverage["opportunities"]
+    all_symbols = coverage["holdings"] + coverage["opportunities"] + coverage.get("watchlist", [])
 
     if not all_symbols:
         return []
