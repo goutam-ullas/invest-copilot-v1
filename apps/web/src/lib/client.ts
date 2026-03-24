@@ -711,7 +711,7 @@ export async function portfolioStrategy(region?: string) {
     impact: { current_hhi: number; estimated_hhi_after: number; capital_freed: number; new_positions: number; gaps_filled: string[] };
     regime: { regime: string; exposure: string; reason: string; hedge?: string }[];
     coverage: { used: number; cap: number };
-  }>(`/portfolio/strategy${qs}`);
+  }>(`/portfolio/strategy${qs}`, undefined, { timeoutMs: 90_000 });
 }
 
 export async function portfolioCoverage(region?: string) {
