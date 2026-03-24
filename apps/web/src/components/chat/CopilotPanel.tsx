@@ -1,0 +1,125 @@
+"use client";
+
+import { useRef, useEffect, useState } from "react";
+import { useChat } from "@/providers/ChatProvider";
+import { ChatMessage } from "./ChatMessage";
+import type { Screen } from "@/components/layout/AppLayout";
+
+type Props = {
+  screen: Screen;
+  onOpenResearch: (symbol: string) => void;
+  onNavigate: (s: Screen) => void;
+  onClose: () => void;
+};
+
+const PLACEHOLDERS: Record<Screen, string> = {
+  today: "Ask about today's alerts...",
+  strategy: "Ask why Dawo recommends this...",
+  holdings: "Ask about any holding...",
+};
+
+const QUICK_ACTIONS: Record<Screen, { label: string; message: string }[]> = {
+  today: [
+    { label: "Review my portfolio", message: "Review my portfolio" },
+    { label: "What's risky?", message: "What are my biggest risks right now?" },
+    { label: "Where to invest?", message: "Where should I invest new money?" },
+  ],
+  strategy: [
+    { label: "Explain the trades", message: "Explain why you recommend these trades" },
+    { label: "What if I skip?", message: "What happens if I don't rebalance?" },
+    { label: "Run again", message: "Re-run the strategy analysis" },
+  ],
+  holdings: [
+    { label: "Biggest risk?", message: "Which holding is my biggest risk?" },
+    { label: "What to trim?", message: "Which positions should I trim?" },
+    { label: "Sector gaps", message: "What sectors am I missing?" },
+  ],
+};
+
+export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose }: Props) {
+  const { messages, streaming, sendMessage, stopStreaming } = useChat();
+  const [input, setInput] = useState("");
+  const bottomRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages]);
+
+  const handleSend = () => {
+    const text = input.trim();
+    if (!text || streaming) return;
+    setInput("");
+    sendMessage(text);
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      handleSend();
+    }
+  };
+
+  const handleQuickAction = (msg: string) => {
+    setInput("");
+    sendMessage(msg);
+  };
+
+  return (
+    <div className="copilotPanel">
+      <div className="copilotHeader">
+        <span className="copilotTitle">Dawo Copilot</span>
+        <button className="copilotClose" onClick={onClose} aria-label="Close">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+
+      {/* Input at TOP */}
+      <div className="copilotInputArea">
+        <textarea
+          ref={inputRef}
+          className="copilotInput"
+          placeholder={PLACEHOLDERS[screen]}
+          value={input}
+          onChange={(e) => setInput(e.target.value)}
+          onKeyDown={handleKeyDown}
+          rows={1}
+        />
+        <button
+          className="copilotSendBtn"
+          onClick={streaming ? stopStreaming : handleSend}
+          disabled={!streaming && !input.trim()}
+        >
+          {streaming ? "Stop" : "Send"}
+        </button>
+      </div>
+
+      {/* Quick Actions */}
+      <div className="copilotChips">
+        {QUICK_ACTIONS[screen]?.map((a) => (
+          <button
+            key={a.label}
+            className="copilotChip"
+            onClick={() => handleQuickAction(a.message)}
+            disabled={streaming}
+          >
+            {a.label}
+          </button>
+        ))}
+      </div>
+
+      {/* Messages */}
+      <div className="copilotMessages">
+        {messages.length === 0 && (
+          <div className="copilotEmpty">
+            Ask Dawo anything about your portfolio, strategy, or any stock.
+          </div>
+        )}
+        {messages.map((m) => (
+          <ChatMessage key={m.id} msg={m} />
+        ))}
+        <div ref={bottomRef} />
+      </div>
+    </div>
+  );
+}

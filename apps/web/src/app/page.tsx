@@ -3,7 +3,7 @@
 import { Suspense } from "react";
 import { AuthProvider, useAuth } from "@/providers/AuthProvider";
 import { ChatProvider } from "@/providers/ChatProvider";
-import { AppShell } from "@/components/layout/AppShell";
+import { AppLayout } from "@/components/layout/AppLayout";
 import { LandingPage } from "@/components/landing/LandingPage";
 
 function LoadingScreen() {
@@ -30,7 +30,7 @@ function AuthGate() {
 
   return (
     <ChatProvider>
-      <AppShell />
+      <AppLayout />
     </ChatProvider>
   );
 }
