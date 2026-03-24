@@ -291,9 +291,9 @@ def _earnings_insights(eng, user_id: str) -> list[dict]:
                 SELECT e.symbol, e.report_date
                 FROM earnings_calendar e
                 JOIN portfolio_positions p ON p.symbol = e.symbol AND p.user_id = :uid
-                WHERE e.report_date >= CURRENT_DATE
-                  AND e.report_date <= CURRENT_DATE + interval '3 days'
-                  AND (p.removed_at IS NULL OR p.removed_at = '')
+                WHERE e.report_date::date >= CURRENT_DATE
+                  AND e.report_date::date <= CURRENT_DATE + interval '3 days'
+                  AND COALESCE(p.qty, 0) <> 0
                 ORDER BY e.report_date ASC
                 LIMIT 3
                 """
@@ -334,7 +334,7 @@ def _thesis_update_insights(eng, user_id: str) -> list[dict]:
                 JOIN portfolio_positions p ON p.symbol = t.symbol AND p.user_id = :uid
                 WHERE t.user_id = :uid
                   AND t.created_at >= (now() - interval '1 day')
-                  AND (p.removed_at IS NULL OR p.removed_at = '')
+                  AND COALESCE(p.qty, 0) <> 0
                 ORDER BY t.created_at DESC
                 LIMIT 3
                 """
@@ -376,7 +376,7 @@ def _forensic_flag_insights(eng, user_id: str) -> list[dict]:
                 JOIN portfolio_positions p ON p.symbol = f.symbol AND p.user_id = :uid
                 WHERE f.beneish_flag = true
                   AND f.run_ts >= (now() - interval '7 days')
-                  AND (p.removed_at IS NULL OR p.removed_at = '')
+                  AND COALESCE(p.qty, 0) <> 0
                 ORDER BY f.run_ts DESC
                 LIMIT 3
                 """
@@ -420,7 +420,7 @@ def _conviction_change_insights(eng, user_id: str) -> list[dict]:
                 FROM analyst_rankings a
                 JOIN portfolio_positions p ON p.symbol = a.symbol AND p.user_id = :uid
                 WHERE a.run_ts >= (now() - interval '2 days')
-                  AND (p.removed_at IS NULL OR p.removed_at = '')
+                  AND COALESCE(p.qty, 0) <> 0
                 ORDER BY a.run_ts DESC
                 """
             ),
