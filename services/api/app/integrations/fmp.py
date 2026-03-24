@@ -63,6 +63,17 @@ def _get(path: str, params: dict[str, Any] | None = None) -> Any:
         return None
 
 
+# ── Company Profile ──────────────────────────────────────────────────────────
+
+
+def get_company_profile(symbol: str) -> dict[str, Any] | None:
+    """Fetch company profile: beta, 52w range, mktCap, price, sector, industry."""
+    data = _call(f"/stable/profile?symbol={symbol}")
+    if isinstance(data, list) and data:
+        return data[0]
+    return data if isinstance(data, dict) else None
+
+
 # ── Forward Estimates ────────────────────────────────────────────────────────
 
 
