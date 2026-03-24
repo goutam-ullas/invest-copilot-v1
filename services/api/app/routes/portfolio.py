@@ -83,7 +83,7 @@ def portfolio_performance(
 _MAX_CSV_BYTES = 5 * 1024 * 1024  # 5 MB
 
 
-@router.post("/import/csv", dependencies=[Depends(require_api_key)])
+@router.post("/import/csv")
 async def import_csv(
     file: UploadFile = File(...),
     account_id: str | None = None,
@@ -122,7 +122,7 @@ def _run_enrich(user_id: str, account_id: str) -> None:
         log.warning("post-import enrich_holdings failed for %s: %s", user_id, e)
 
 
-@router.post("/import-csv", dependencies=[Depends(require_api_key)])
+@router.post("/import-csv")
 async def import_csv_v2(
     request: Request,
     background_tasks: BackgroundTasks,
