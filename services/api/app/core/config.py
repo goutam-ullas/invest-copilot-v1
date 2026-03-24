@@ -164,6 +164,10 @@ class Settings:
     STARTER_MAX_GOALS: int = int(os.getenv("STARTER_MAX_GOALS", "2"))
     STARTER_MAX_BROKER_CONNECTIONS: int = int(os.getenv("STARTER_MAX_BROKER_CONNECTIONS", "1"))
 
+    # Coverage slots: total symbols analyzed per user (holdings + opportunities)
+    COVERAGE_CAP_STARTER: int = int(os.getenv("COVERAGE_CAP_STARTER", "30"))
+    COVERAGE_CAP_PRO: int = int(os.getenv("COVERAGE_CAP_PRO", "75"))
+
     # Analyst quality improvements (conviction calibration)
     ANALYST_FORENSIC_CAP_ENABLED: bool = os.getenv("ANALYST_FORENSIC_CAP_ENABLED", "1").lower() in {"1", "true", "yes"}
     ANALYST_SECTOR_MOMENTUM_PENALTY_ENABLED: bool = os.getenv("ANALYST_SECTOR_MOMENTUM_PENALTY_ENABLED", "1").lower() in {"1", "true", "yes"}

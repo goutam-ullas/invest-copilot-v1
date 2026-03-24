@@ -1061,6 +1061,16 @@ async def update_goal(
     return result
 
 
+@router.get("/coverage")
+def get_coverage(
+    region: str = "us",
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    """Return the user's coverage universe: holdings + opportunity slots."""
+    from ..engines.coverage_slots import compute_user_coverage
+    return compute_user_coverage(user_id, region=region)
+
+
 @router.delete("/goals/{goal_id}", dependencies=[])
 async def remove_goal(
     goal_id: int,

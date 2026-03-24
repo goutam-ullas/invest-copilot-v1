@@ -701,6 +701,19 @@ export async function runAnalystAgent(
 }
 
 /* Portfolio */
+export async function portfolioCoverage(region?: string) {
+  const qs = region ? `?region=${region}` : "";
+  return fetchJson<{
+    ok: boolean;
+    holdings: { symbol: string; weight: number; slot_type: string }[];
+    opportunities: { symbol: string; gap_reason: string; slot_type: string }[];
+    cap: number;
+    used: number;
+    remaining: number;
+    overflow_holdings: number;
+  }>(`/portfolio/coverage${qs}`);
+}
+
 export async function portfolioMetrics(
   window: PortfolioMetricsResponse["window"] = "year",
   accountId?: string | null,
