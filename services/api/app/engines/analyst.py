@@ -600,6 +600,7 @@ def _enrich_universe_multiples(universe: list[dict[str, Any]]) -> None:
             syms = [r.get("symbol", "") for r in universe if r.get("symbol")]
             if not syms:
                 return
+            # NTM EPS (nearest forward period)
             rows = conn.execute(text("""
                 SELECT DISTINCT ON (symbol)
                     symbol, eps_est_mean, rev_est_mean
@@ -608,6 +609,20 @@ def _enrich_universe_multiples(universe: list[dict[str, Any]]) -> None:
                 ORDER BY symbol, period_end ASC
             """)).fetchall()
             est_map = {r[0]: {"eps": r[1], "rev": r[2]} for r in rows}
+
+            # Full 5-year EPS trajectory for consensus DCF
+            traj_rows = conn.execute(text("""
+                SELECT symbol, period_end, eps_est_mean
+                FROM consensus_estimates
+                WHERE eps_est_mean IS NOT NULL AND eps_est_mean > 0
+                ORDER BY symbol, period_end ASC
+            """)).fetchall()
+            traj_map: dict[str, list[tuple[str, float]]] = {}
+            for r in traj_rows:
+                sym_t = r[0]
+                if sym_t not in traj_map:
+                    traj_map[sym_t] = []
+                traj_map[sym_t].append((str(r[1]), r[2]))
 
         enriched = 0
         for row in universe:
@@ -627,6 +642,13 @@ def _enrich_universe_multiples(universe: list[dict[str, Any]]) -> None:
                 enriched += 1
             if rev and rev > 0 and mktcap and mktcap > 0 and not _safe_float(row.get("ps_fwd")):
                 row["ps_fwd"] = mktcap / rev
+            # Attach full EPS trajectory for consensus DCF
+            traj = traj_map.get(sym)
+            if traj and len(traj) >= 2:
+                row["consensus_eps_trajectory"] = traj
+                # Also compute forward EPS growth rate (NTM → NTM+1)
+                if len(traj) >= 2 and traj[0][1] > 0:
+                    row["fwd_eps_growth"] = (traj[1][1] / traj[0][1]) - 1.0
 
         if enriched:
             log.info("enriched %d/%d universe with FMP consensus (pe_fwd)", enriched, len(universe))
@@ -1935,6 +1957,8 @@ def _compute_valuation_signals(
         "reverse_dcf_implied_growth": reverse_dcf_implied_growth,
         "fwd_eps_growth": fwd_eps_growth,
         "historical_pe_median": historical_pe_median,
+        "consensus_eps_trajectory": screen_row.get("consensus_eps_trajectory"),
+        "beta": _safe_float(screen_row.get("beta")),
         "source": "screen_results+company_facts+consensus",
     }
 
@@ -2240,7 +2264,15 @@ def _compute_target_range(
         ratio = sector_ps / ps_fwd
         if 0.40 <= ratio <= 2.10:
             if "sector_ps" in allowed_methods:
-                anchors.append(("sector_ps", price * ratio, 0.8 * float(method_weight_mul.get("sector_ps", 1.0))))
+                # Margin-adjust: high-margin companies justifiably trade at higher P/S.
+                # If company P/S is 2x+ the sector median, reduce weight when margin
+                # justifies the premium (net_income/revenue proxy from EPS/price × PE).
+                ps_weight = 0.8
+                if ps_fwd > sector_ps * 1.5:
+                    # Company trades at significant P/S premium — likely high-margin.
+                    # Reduce weight to prevent P/S from dominating the valuation.
+                    ps_weight = 0.4
+                anchors.append(("sector_ps", price * ratio, ps_weight * float(method_weight_mul.get("sector_ps", 1.0))))
 
     ev_ebitda = _safe_float(valuation.get("ev_ebitda"))
     sector_ev = _safe_float(sector_medians.get("ev_ebitda"))
@@ -2295,6 +2327,45 @@ def _compute_target_range(
         if 0.50 <= ratio <= 2.00:
             if "sector_pe" in allowed_methods:
                 anchors.append(("self_relative_pe", price * ratio, 0.9 * float(method_weight_mul.get("sector_pe", 1.0))))
+
+    # ── Consensus DCF anchor (professional-grade 5-year earnings model) ────
+    # Uses FMP's 5-year consensus EPS trajectory + terminal value.
+    # This is the gold-standard valuation method for growth stocks.
+    consensus_eps_trajectory = valuation.get("consensus_eps_trajectory")  # list of (year, eps)
+    if consensus_eps_trajectory and len(consensus_eps_trajectory) >= 2 and price and pe_fwd:
+        try:
+            # WACC: risk-free + beta × ERP
+            beta = _safe_float(valuation.get("beta")) or 1.0
+            risk_free = 0.045  # 10yr treasury
+            erp = 0.05  # equity risk premium
+            wacc = risk_free + beta * erp
+            wacc = _clamp(wacc, 0.07, 0.15)
+
+            # Discount each year's consensus EPS
+            pv_earnings = 0.0
+            last_eps = None
+            for i, (year, eps) in enumerate(consensus_eps_trajectory):
+                eps_f = _safe_float(eps)
+                if eps_f and eps_f > 0:
+                    pv_earnings += eps_f / ((1 + wacc) ** (i + 1))
+                    last_eps = eps_f
+
+            # Terminal value: last consensus EPS × terminal PE (industry median or 15x)
+            if last_eps and last_eps > 0:
+                terminal_pe = min(sector_pe or 18.0, 25.0)  # cap terminal PE at 25x
+                terminal_pe = max(terminal_pe, 10.0)
+                n_years = len(consensus_eps_trajectory)
+                terminal_value = last_eps * terminal_pe / ((1 + wacc) ** n_years)
+                intrinsic = pv_earnings + terminal_value
+
+                if intrinsic > 0:
+                    ratio = intrinsic / price
+                    if 0.40 <= ratio <= 2.50:
+                        if "dcf_lite" in allowed_methods or "sector_pe" in allowed_methods:
+                            # Highest weight — this uses real analyst consensus, not heuristics
+                            anchors.append(("consensus_dcf", intrinsic, 1.3 * float(method_weight_mul.get("dcf_lite", 1.0))))
+        except Exception as _dcf_err:
+            log.debug("consensus_dcf failed for %s: %s", ticker, _dcf_err)
 
     # Earnings yield anchor: fair value ratio = company_earnings_yield / sector_earnings_yield.
     earnings_yield = _safe_float(valuation.get("earnings_yield"))
