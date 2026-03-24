@@ -89,15 +89,15 @@ export function TodayFeed({ onOpenResearch, onNavigate }: Props) {
         </section>
       )}
 
-      {/* Strategy Summary */}
+      {/* Insights Summary */}
       <section className="todaySection">
-        <h2 className="todaySectionTitle">Your strategy</h2>
-        <div className="todayCard todayCardStrategy" onClick={() => onNavigate("strategy")}>
+        <h2 className="todaySectionTitle">Portfolio analysis</h2>
+        <div className="todayCard todayCardStrategy" onClick={() => onNavigate("insights")}>
           <p className="todayCardDetail">
-            Dawo has analyzed your portfolio and prepared a personalized action plan.
+            Dawo has analyzed your portfolio and found insights about concentration, sector exposure, and opportunities you may be missing.
           </p>
-          <button className="todayCardBtn" onClick={() => onNavigate("strategy")}>
-            View full strategy →
+          <button className="todayCardBtn" onClick={() => onNavigate("insights")}>
+            See what Dawo found →
           </button>
         </div>
       </section>
