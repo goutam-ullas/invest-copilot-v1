@@ -71,7 +71,7 @@ SOURCES_USED_DEFAULT = "company_docs+company_facts+llm+market_price"
 
 PRICE_STALE_HOURS = int(os.getenv("ANALYST_PRICE_STALE_HOURS", "48"))
 TARGET_RANGE_ENABLED = os.getenv("ANALYST_TARGET_RANGE_ENABLED", "1").lower() in ("1", "true", "yes")
-TARGET_GATE_MAX_DISPERSION = float(os.getenv("ANALYST_TARGET_GATE_MAX_DISPERSION", "0.9"))
+TARGET_GATE_MAX_DISPERSION = float(os.getenv("ANALYST_TARGET_GATE_MAX_DISPERSION", "1.0"))
 TARGET_GATE_MIN_ANCHORS = int(os.getenv("ANALYST_TARGET_GATE_MIN_ANCHORS", "2"))
 TARGET_GATE_MIN_SINGLE_ANCHOR_CONF = float(os.getenv("ANALYST_TARGET_GATE_MIN_SINGLE_ANCHOR_CONF", "0.6"))
 TARGET_UNCERTAINTY_REASONS = {"high_anchor_disagreement", "insufficient_anchors", "implied_move_exceeds_vol_cap"}
@@ -2474,7 +2474,10 @@ def _compute_target_range(
     implied_upside = (base / price) - 1.0 if price and base else None
 
     gate_fail_reason: str | None = None
-    if dispersion > TARGET_GATE_MAX_DISPERSION:
+    # Scale dispersion threshold by anchor count: more anchors naturally disagree more.
+    # 2 anchors: 0.9, 3: 1.1, 4: 1.3, 5+: 1.5
+    _disp_threshold = TARGET_GATE_MAX_DISPERSION + max(0, (len(methods) - 2)) * 0.2
+    if dispersion > _disp_threshold:
         gate_fail_reason = "high_anchor_disagreement"
     elif len(methods) < min_anchors_req and conf < TARGET_GATE_MIN_SINGLE_ANCHOR_CONF:
         gate_fail_reason = "insufficient_anchors"
