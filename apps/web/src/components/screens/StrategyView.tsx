@@ -32,8 +32,11 @@ export function StrategyView({ onOpenResearch }: Props) {
   if (!strategy?.ok) return <div className="screenError">Strategy unavailable. {strategy?.error || ""}</div>;
 
   const { diagnosis, trades, swaps, goal_alignment, trade_sequence, impact, regime, cautions } = strategy;
-  const tradesList = trades || [];
   const swapsList = swaps || [];
+
+  // Deduplicate: remove trades that conflict with swaps
+  const swapSymbols = new Set(swapsList.map((s: any) => s.sell_symbol));
+  const tradesList = (trades || []).filter((t: any) => !swapSymbols.has(t.symbol) || t.action === "SWAP");
 
   // Compute health score (simple: 100 - penalties)
   const hhi = diagnosis?.concentration?.hhi || 0;
@@ -57,6 +60,57 @@ export function StrategyView({ onOpenResearch }: Props) {
           </p>
         </div>
       </div>
+
+      {/* Goal Alignment (moved up — tells user WHY) */}
+      {(!goal_alignment || goal_alignment.length === 0) && (
+        <section className="strategySection">
+          <h2 className="strategySectionTitle">Goal alignment</h2>
+          <div className="todayCard">
+            <p className="todayCardDetail">
+              Set an investment goal so Dawo can align your strategy to what matters to you — retirement income, capital growth, or wealth preservation.
+            </p>
+            <a href="/settings" className="todayCardBtn" style={{ display: "inline-block", textDecoration: "none" }}>
+              Set goals in Settings →
+            </a>
+          </div>
+        </section>
+      )}
+      {goal_alignment && goal_alignment.length > 0 && (
+        <section className="strategySection">
+          <h2 className="strategySectionTitle">Goal alignment</h2>
+          {goal_alignment.map((ga: any, i: number) => (
+            <div key={`ga-top-${i}`} className="goalAlignCard">
+              <div className="goalAlignHeader">
+                <span className="goalAlignName">{ga.goal}</span>
+                <span className={`goalAlignScore ${ga.alignment_score >= 70 ? "goalAlignGood" : ga.alignment_score >= 40 ? "goalAlignWarn" : "goalAlignBad"}`}>
+                  {ga.alignment_score}/100
+                </span>
+              </div>
+              {(ga.gaps || []).map((gap: any, j: number) => (
+                <div key={j} className="goalAlignGap">
+                  <span className="goalAlignMetric">{gap.metric}: {gap.current} → {gap.target}</span>
+                  <span className="goalAlignFix">{gap.fix}</span>
+                </div>
+              ))}
+            </div>
+          ))}
+        </section>
+      )}
+
+      {/* Regime Exposure (moved up — context for trades) */}
+      {regime && regime.length > 0 && (
+        <section className="strategySection">
+          <h2 className="strategySectionTitle">Regime exposure</h2>
+          {regime.map((r: any, i: number) => (
+            <div key={`reg-top-${i}`} className={`regimeCard regimeCard${r.exposure}`}>
+              <span className="regimeLabel">{r.regime}</span>
+              <span className={`regimeBadge regimeBadge${r.exposure}`}>{r.exposure}</span>
+              <p className="regimeReason">{r.reason}</p>
+              {r.hedge && <p className="regimeHedge">Hedge: {r.hedge}</p>}
+            </div>
+          ))}
+        </section>
+      )}
 
       {/* Trade Sequence (from LLM) */}
       {trade_sequence && trade_sequence.length > 0 && (
@@ -128,57 +182,6 @@ export function StrategyView({ onOpenResearch }: Props) {
           </div>
         ))}
       </section>
-
-      {/* Goal Alignment */}
-      {(!goal_alignment || goal_alignment.length === 0) && (
-        <section className="strategySection">
-          <h2 className="strategySectionTitle">Goal alignment</h2>
-          <div className="todayCard">
-            <p className="todayCardDetail">
-              Set an investment goal so Dawo can align your strategy to what matters to you — retirement income, capital growth, or wealth preservation.
-            </p>
-            <a href="/settings" className="todayCardBtn" style={{ display: "inline-block", textDecoration: "none" }}>
-              Set goals in Settings →
-            </a>
-          </div>
-        </section>
-      )}
-      {goal_alignment && goal_alignment.length > 0 && (
-        <section className="strategySection">
-          <h2 className="strategySectionTitle">Goal alignment</h2>
-          {goal_alignment.map((ga: any, i: number) => (
-            <div key={i} className="goalAlignCard">
-              <div className="goalAlignHeader">
-                <span className="goalAlignName">{ga.goal}</span>
-                <span className={`goalAlignScore ${ga.alignment_score >= 70 ? "goalAlignGood" : ga.alignment_score >= 40 ? "goalAlignWarn" : "goalAlignBad"}`}>
-                  {ga.alignment_score}/100
-                </span>
-              </div>
-              {(ga.gaps || []).map((gap: any, j: number) => (
-                <div key={j} className="goalAlignGap">
-                  <span className="goalAlignMetric">{gap.metric}: {gap.current} → {gap.target}</span>
-                  <span className="goalAlignFix">{gap.fix}</span>
-                </div>
-              ))}
-            </div>
-          ))}
-        </section>
-      )}
-
-      {/* Regime Vulnerability */}
-      {regime && regime.length > 0 && (
-        <section className="strategySection">
-          <h2 className="strategySectionTitle">Regime exposure</h2>
-          {regime.map((r: any, i: number) => (
-            <div key={i} className={`regimeCard regimeCard${r.exposure}`}>
-              <span className="regimeLabel">{r.regime}</span>
-              <span className={`regimeBadge regimeBadge${r.exposure}`}>{r.exposure}</span>
-              <p className="regimeReason">{r.reason}</p>
-              {r.hedge && <p className="regimeHedge">Hedge: {r.hedge}</p>}
-            </div>
-          ))}
-        </section>
-      )}
 
       {/* Impact Preview */}
       {impact && (

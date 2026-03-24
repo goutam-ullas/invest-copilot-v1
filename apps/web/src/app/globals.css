@@ -7381,6 +7381,28 @@ html { scroll-behavior: smooth; }
 }
 .copilotChip:hover { color: var(--text); border-color: var(--accent); }
 .copilotChip:disabled { opacity: 0.4; }
+.copilotSessions {
+  border-bottom: 1px solid var(--border);
+  max-height: 200px;
+  overflow-y: auto;
+}
+.copilotSession {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 16px;
+  cursor: pointer;
+  font-size: 0.82rem;
+  border-bottom: 1px solid var(--border-soft);
+}
+.copilotSession:hover { background: var(--card2); }
+.copilotSessionActive { background: var(--accent-subtle); }
+.copilotSessionTitle { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.copilotSessionDelete {
+  background: none; border: none; color: var(--muted); cursor: pointer;
+  font-size: 1rem; padding: 0 4px; opacity: 0;
+}
+.copilotSession:hover .copilotSessionDelete { opacity: 1; }
 .copilotMessages {
   flex: 1;
   overflow-y: auto;
