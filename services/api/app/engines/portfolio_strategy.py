@@ -61,10 +61,10 @@ def _diagnose(user_id: str, region: str = "us") -> dict:
         gaps_result = diagnose_portfolio_gaps(user_id, region=region)
         xray_result = {"ok": True, "xray": {
             "concentration": {
-                "hhi": gaps_result.get("hhi", 0),
+                "hhi": gaps_result.get("concentration_hhi", 0),
                 "position_count": len(gaps_result.get("held_symbols", [])),
             },
-            "missing_sectors": gaps_result.get("missing", []),
+            "missing_sectors": gaps_result.get("missing_sectors", []),
             "risk_flags": [],
         }}
     except Exception as e:
