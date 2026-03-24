@@ -1691,21 +1691,41 @@ def _compute_price_bundle(
             "source": snapshot_obj.source,
         }
 
-    # Enrich price_snapshot with market metrics from Finnhub basic-financials
+    # Enrich price_snapshot with market metrics from FMP profile (primary) + Finnhub (fallback)
     # This populates beta, 52w high/low, div yield, market cap for the research card
-    try:
-        from ..integrations.finnhub import get_basic_financials as _get_bf
-        bf = _get_bf(symbol)
-        if bf and price_snapshot:
-            price_snapshot["beta"] = _safe_float(bf.get("beta"))
-            price_snapshot["52w_high"] = _safe_float(bf.get("52WeekHigh"))
-            price_snapshot["52w_low"] = _safe_float(bf.get("52WeekLow"))
-            price_snapshot["div_yield"] = _safe_float(bf.get("dividendYieldIndicatedAnnual"))
-            price_snapshot["market_cap"] = _safe_float(bf.get("marketCapitalization"))
-            if price_snapshot["market_cap"]:
-                price_snapshot["market_cap"] *= 1_000_000  # Finnhub returns in millions
-    except Exception:
-        pass  # non-blocking
+    if price_snapshot:
+        try:
+            from ..integrations.fmp import get_company_profile as _get_fmp_profile
+            prof = _get_fmp_profile(symbol)
+            if prof:
+                price_snapshot["beta"] = _safe_float(prof.get("beta"))
+                rng = prof.get("range", "")
+                if rng and "-" in rng:
+                    parts = rng.split("-")
+                    price_snapshot["52w_low"] = _safe_float(parts[0].strip())
+                    price_snapshot["52w_high"] = _safe_float(parts[1].strip())
+                price_snapshot["div_yield"] = _safe_float(prof.get("lastDiv"))
+                mktcap = _safe_float(prof.get("mktCap"))
+                if mktcap:
+                    price_snapshot["market_cap"] = mktcap
+        except Exception:
+            pass
+        # Finnhub fallback for any still-missing fields
+        if not price_snapshot.get("beta"):
+            try:
+                from ..integrations.finnhub import get_basic_financials as _get_bf
+                bf = _get_bf(symbol)
+                if bf:
+                    if not price_snapshot.get("beta"):
+                        price_snapshot["beta"] = _safe_float(bf.get("beta"))
+                    if not price_snapshot.get("52w_high"):
+                        price_snapshot["52w_high"] = _safe_float(bf.get("52WeekHigh"))
+                    if not price_snapshot.get("52w_low"):
+                        price_snapshot["52w_low"] = _safe_float(bf.get("52WeekLow"))
+                    if not price_snapshot.get("div_yield"):
+                        price_snapshot["div_yield"] = _safe_float(bf.get("dividendYieldIndicatedAnnual"))
+            except Exception:
+                pass
 
     price_signals = market_data.compute_price_signals(history)
     stale = market_data.price_is_stale(
