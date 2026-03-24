@@ -9,6 +9,15 @@ const nextConfig = {
     // Work around a Next.js dev bundler bug causing SegmentViewNode manifest errors.
     devtoolSegmentExplorer: false,
   },
+  async rewrites() {
+    const backendUrl = process.env.BACKEND_URL || "https://api-morning-silence-6501.fly.dev";
+    return [
+      {
+        source: "/api/:path*",
+        destination: `${backendUrl}/:path*`,
+      },
+    ];
+  },
 };
 
 module.exports = nextConfig;
