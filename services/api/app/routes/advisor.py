@@ -98,7 +98,7 @@ class AdvisorResponse(BaseModel):
     no_recommendation_reason: Optional[str] = None
     execution_verified: Optional[Dict[str, Any]] = None
 
-@router.post("/ask", response_model=AdvisorResponse, dependencies=[Depends(require_api_key)])
+@router.post("/ask", response_model=AdvisorResponse, dependencies=[])
 def ask_advisor(req: AskReq, user_id: str = Depends(get_authenticated_user_id)):
     # --- Chat usage limit for Starter users ---
     if settings.PLAN_GATING_ENABLED:
@@ -156,7 +156,7 @@ class SetScreenerResp(BaseModel):
     explanation: str
     next_step: str = "Config saved. Run Screener to apply."
 
-@router.post("/set-screener", response_model=SetScreenerResp, dependencies=[Depends(require_api_key)])
+@router.post("/set-screener", response_model=SetScreenerResp, dependencies=[])
 def set_screener(req: SetScreenerReq, user_id: str = Depends(get_authenticated_user_id)):
     return set_screener_from_prompt(req.prompt, user_id=user_id)
 
