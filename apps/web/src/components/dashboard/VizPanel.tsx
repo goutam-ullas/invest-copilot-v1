@@ -330,134 +330,127 @@ export function VizPanel({ onClose }: VizPanelProps) {
         </div>
       )}
 
-      {/* Action Queue */}
-      {!loading && actionItems.length > 0 && (
-        <div
-          className="vizSection vizSectionClickable"
-          onClick={() => setArtifact({ type: "action_queue" })}
-        >
-          <div className="vizSectionHeader">
-            <span className="vizSectionTitle">Action Queue</span>
-            <span className="vizViewLink">View →</span>
-          </div>
-          <div className="vizRow" style={{ justifyContent: "space-between" }}>
-            <span className="vizRowText" style={{ fontWeight: 500 }}>
-              {actionItems.length} pending
-            </span>
-            <span
-              className="vizBadge"
-              style={{
-                background: actionItems.some(a => a.urgency === "act_now")
-                  ? "rgba(248,113,113,0.12)" : "rgba(251,191,36,0.12)",
-                color: actionItems.some(a => a.urgency === "act_now")
-                  ? "var(--tone-bad)" : "var(--tone-warn)",
-              }}
-            >
-              {actionItems.filter(a => a.urgency === "act_now").length > 0
-                ? `${actionItems.filter(a => a.urgency === "act_now").length} urgent`
-                : "No urgent"}
-            </span>
-          </div>
-          {actionItems.slice(0, 2).map((item) => (
-            <div key={item.action_id} className="vizRow">
-              <span className={`vizDot ${item.urgency === "act_now" ? "vizDotHigh" : item.urgency === "monitor" ? "vizDotMedium" : "vizDotLow"}`} />
-              <span className="vizRowText" style={{ fontSize: "0.78rem" }}>
-                {item.symbol ? `${item.symbol}: ` : ""}{item.description.slice(0, 35)}{item.description.length > 35 ? "..." : ""}
-              </span>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* Suggested Trades */}
+      {/* Holdings Review — conviction status for what you own */}
       {!loading && trades.length > 0 && (
         <div className="vizSection">
-          <div className="vizSectionTitle">Suggested Trades</div>
-          {trades.map((t) => {
-            const ac = actionColor(t.analyst_action);
+          <div className="vizSectionTitle">Holdings Review</div>
+          {(() => {
+            const trimItems = trades.filter(t => {
+              const a = (t.analyst_action || "").toLowerCase();
+              return a.includes("sell") || a.includes("reduce") || a.includes("trim");
+            });
+            const holdItems = trades.filter(t => {
+              const a = (t.analyst_action || "").toLowerCase();
+              return !a.includes("sell") && !a.includes("reduce") && !a.includes("trim") && !a.includes("buy") && !a.includes("add");
+            });
+            const addItems = trades.filter(t => {
+              const a = (t.analyst_action || "").toLowerCase();
+              return a.includes("buy") || a.includes("add") || a.includes("increase");
+            });
             return (
-              <div
-                key={t.symbol}
-                className="vizRow"
-                onClick={() =>
-                  setArtifact({ type: "stock_research", symbol: t.symbol })
-                }
-              >
-                <span className="vizRowSymbol">{t.symbol}</span>
-                <span className="vizRowText">
-                  {t.delta_weight != null
-                    ? `${t.delta_weight > 0 ? "+" : ""}${t.delta_weight.toFixed(1)}%`
-                    : ""}
-                </span>
-                <span
-                  className="vizBadge"
-                  style={{ background: ac.bg, color: ac.color }}
-                >
-                  {t.analyst_action}
-                </span>
-              </div>
+              <>
+                {trimItems.slice(0, 2).map((t) => (
+                  <div key={t.symbol} className="vizRow" onClick={() => setArtifact({ type: "stock_research", symbol: t.symbol })}>
+                    <span className="vizRowSymbol">{t.symbol}</span>
+                    <span className="vizRowText" style={{ fontSize: "0.75rem" }}>
+                      {t.delta_weight != null ? `${t.delta_weight > 0 ? "+" : ""}${t.delta_weight.toFixed(1)}%` : ""}
+                    </span>
+                    <span className="vizBadge" style={{ background: "rgba(248,113,113,0.12)", color: "var(--tone-bad)" }}>TRIM</span>
+                  </div>
+                ))}
+                {addItems.slice(0, 2).map((t) => (
+                  <div key={t.symbol} className="vizRow" onClick={() => setArtifact({ type: "stock_research", symbol: t.symbol })}>
+                    <span className="vizRowSymbol">{t.symbol}</span>
+                    <span className="vizRowText" style={{ fontSize: "0.75rem" }}>
+                      {t.delta_weight != null ? `${t.delta_weight > 0 ? "+" : ""}${t.delta_weight.toFixed(1)}%` : ""}
+                    </span>
+                    <span className="vizBadge" style={{ background: "rgba(74,222,128,0.12)", color: "var(--tone-good)" }}>ADD</span>
+                  </div>
+                ))}
+                {holdItems.length > 0 && (
+                  <div className="vizRow" style={{ justifyContent: "center" }}>
+                    <span className="vizRowText" style={{ fontSize: "0.75rem", color: "var(--muted)" }}>
+                      {holdItems.length} holding{holdItems.length !== 1 ? "s" : ""} at target weight
+                    </span>
+                  </div>
+                )}
+              </>
             );
-          })}
+          })()}
         </div>
       )}
 
-      {/* Top Ideas */}
+      {/* Opportunities — BUY ideas for stocks you DON'T own */}
       {!loading && (
         <div className="vizSection">
-          <div className="vizSectionTitle">Top Ideas</div>
-          {ideas.length === 0 && !ideasGated.gated ? (
-            <div className="vizEmpty">No ideas yet</div>
-          ) : (
-            <>
-              {ideas.map((idea) => {
-                const vc = viewColor(idea.view);
-                return (
+          <div className="vizSectionTitle">Opportunities</div>
+          {(() => {
+            // Filter out stocks user already owns
+            const heldSymbols = new Set(trades.map(t => t.symbol));
+            const newIdeas = ideas.filter(i => !heldSymbols.has(i.symbol) && (i.view || "").toUpperCase() === "POSITIVE");
+            // Also show POSITIVE holdings separately as "Strong Convictions"
+            const strongHoldings = ideas.filter(i => heldSymbols.has(i.symbol) && (i.view || "").toUpperCase() === "POSITIVE");
+
+            if (newIdeas.length === 0 && strongHoldings.length === 0 && !ideasGated.gated) {
+              return <div className="vizEmpty">Analyzing your portfolio...</div>;
+            }
+            return (
+              <>
+                {newIdeas.slice(0, 3).map((idea) => (
                   <div
                     key={idea.symbol}
                     className="vizRow"
-                    onClick={() =>
-                      setArtifact({
-                        type: "stock_research",
-                        symbol: idea.symbol,
-                      })
-                    }
+                    onClick={() => setArtifact({ type: "stock_research", symbol: idea.symbol })}
                   >
                     <span className="vizRowSymbol">{idea.symbol}</span>
                     <span className="vizRowText">
-                      {idea.conviction != null
-                        ? `Conv ${Math.round(idea.conviction / 20)}/5`
-                        : ""}
+                      {idea.upside_pct != null ? `+${(idea.upside_pct * 100).toFixed(0)}%` : ""}
                     </span>
-                    <span
-                      className="vizBadge"
-                      style={{ background: vc.bg, color: vc.color }}
-                    >
-                      {idea.view ?? "—"}
+                    <span className="vizBadge" style={{ background: "rgba(74,222,128,0.12)", color: "var(--tone-good)" }}>
+                      BUY
                     </span>
                   </div>
-                );
-              })}
-              {ideasGated.gated && ideasGated.count > ideas.length && (
-                <div
-                  className="vizRow"
-                  style={{
-                    justifyContent: "center",
-                    cursor: "pointer",
-                    padding: "6px 8px",
-                    borderRadius: 6,
-                    background: "rgba(106,198,142,0.08)",
-                    border: "1px dashed rgba(106,198,142,0.3)",
-                    marginTop: 4,
-                  }}
-                  onClick={() => window.location.href = "/pricing"}
-                >
-                  <span style={{ fontSize: "0.8rem", fontWeight: 600, color: "#6ac68e" }}>
-                    +{ideasGated.count - ideas.length} more idea{ideasGated.count - ideas.length !== 1 ? "s" : ""} — upgrade to Pro
-                  </span>
-                </div>
-              )}
-            </>
-          )}
+                ))}
+                {strongHoldings.length > 0 && (
+                  <>
+                    <div style={{ fontSize: "0.7rem", color: "var(--muted)", padding: "4px 0 2px", textTransform: "uppercase", letterSpacing: "0.05em" }}>
+                      Strong convictions (you own)
+                    </div>
+                    {strongHoldings.slice(0, 3).map((idea) => (
+                      <div
+                        key={idea.symbol}
+                        className="vizRow"
+                        onClick={() => setArtifact({ type: "stock_research", symbol: idea.symbol })}
+                      >
+                        <span className="vizRowSymbol">{idea.symbol}</span>
+                        <span className="vizRowText">
+                          {idea.conviction != null ? `Conv ${Math.round(idea.conviction / 20)}/5` : ""}
+                        </span>
+                        <span className="vizBadge" style={{ background: "rgba(74,222,128,0.12)", color: "var(--tone-good)" }}>
+                          HOLD
+                        </span>
+                      </div>
+                    ))}
+                  </>
+                )}
+                {ideasGated.gated && ideasGated.count > ideas.length && (
+                  <div
+                    className="vizRow"
+                    style={{
+                      justifyContent: "center", cursor: "pointer", padding: "6px 8px",
+                      borderRadius: 6, background: "rgba(106,198,142,0.08)",
+                      border: "1px dashed rgba(106,198,142,0.3)", marginTop: 4,
+                    }}
+                    onClick={() => window.location.href = "/pricing"}
+                  >
+                    <span style={{ fontSize: "0.8rem", fontWeight: 600, color: "#6ac68e" }}>
+                      +{ideasGated.count - ideas.length} more — upgrade to Pro
+                    </span>
+                  </div>
+                )}
+              </>
+            );
+          })()}
         </div>
       )}
 
