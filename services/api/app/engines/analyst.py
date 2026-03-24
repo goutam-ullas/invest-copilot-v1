@@ -634,27 +634,65 @@ def _enrich_universe_multiples(universe: list[dict[str, Any]]) -> None:
         log.warning("_enrich_universe_multiples failed: %s", e)
 
 
+def _compute_group_medians(rows: list[dict[str, Any]]) -> dict[str, float | None]:
+    """Compute valuation medians for a group of comparable rows."""
+    pe_vals = [v for v in (_safe_float(r.get("pe_fwd")) for r in rows) if v and v > 0]
+    ps_vals = [v for v in (_safe_float(r.get("ps_fwd")) for r in rows) if v and v > 0]
+    ev_vals = [v for v in (_safe_float(r.get("ev_ebitda")) for r in rows) if v and v > 0]
+    earnings_yields = [1.0 / v for v in pe_vals if v > 0]
+    cagr_vals = [v for v in (_safe_float(r.get("rev_cagr_3y")) for r in rows) if v is not None]
+    return {
+        "pe_fwd": _median(_winsorize(pe_vals)),
+        "ps_fwd": _median(_winsorize(ps_vals)),
+        "ev_ebitda": _median(_winsorize(ev_vals)),
+        "earnings_yield": _median(_winsorize(earnings_yields)),
+        "fcf_yield": None,
+        "median_rev_cagr_3y": _median(cagr_vals) if cagr_vals else None,
+        "peer_count": len(pe_vals),
+    }
+
+
+MIN_INDUSTRY_PEERS = int(os.getenv("ANALYST_MIN_INDUSTRY_PEERS", "3"))
+
+
 def _compute_sector_medians(universe: list[dict[str, Any]]) -> dict[str, dict[str, float | None]]:
+    """Compute valuation medians at industry level (preferred) with sector fallback.
+
+    Returns a dict keyed by BOTH industry name and sector name.
+    Industry-level medians are more accurate (MSFT compared to software peers,
+    not all tech). When an industry has fewer than MIN_INDUSTRY_PEERS symbols
+    with data, we fall back to the broader sector median.
+    """
+    # Group by industry (granular)
+    industry_groups: dict[str, list[dict[str, Any]]] = {}
     sector_groups: dict[str, list[dict[str, Any]]] = {}
     for r in universe:
+        industry = (r.get("industry") or "").strip()
         sector = (r.get("sector") or "Unknown").strip() or "Unknown"
+        if industry:
+            industry_groups.setdefault(industry, []).append(r)
         sector_groups.setdefault(sector, []).append(r)
 
     medians: dict[str, dict[str, float | None]] = {}
+
+    # Compute sector-level medians (broad fallback)
     for sector, rows in sector_groups.items():
-        pe_vals = [v for v in (_safe_float(r.get("pe_fwd")) for r in rows) if v and v > 0]
-        ps_vals = [v for v in (_safe_float(r.get("ps_fwd")) for r in rows) if v and v > 0]
-        ev_vals = [v for v in (_safe_float(r.get("ev_ebitda")) for r in rows) if v and v > 0]
-        earnings_yields = [1.0 / v for v in pe_vals if v > 0]
-        cagr_vals = [v for v in (_safe_float(r.get("rev_cagr_3y")) for r in rows) if v is not None]
-        medians[sector] = {
-            "pe_fwd": _median(_winsorize(pe_vals)),
-            "ps_fwd": _median(_winsorize(ps_vals)),
-            "ev_ebitda": _median(_winsorize(ev_vals)),
-            "earnings_yield": _median(_winsorize(earnings_yields)),
-            "fcf_yield": None,
-            "median_rev_cagr_3y": _median(cagr_vals) if cagr_vals else None,
-        }
+        medians[sector] = _compute_group_medians(rows)
+
+    # Compute industry-level medians (precise, preferred)
+    # Only use if enough peers have data
+    for industry, rows in industry_groups.items():
+        ind_medians = _compute_group_medians(rows)
+        if (ind_medians.get("peer_count") or 0) >= MIN_INDUSTRY_PEERS:
+            medians[industry] = ind_medians
+        # else: industry too small, symbol will fall back to sector key
+
+    log.info(
+        "peer medians: %d industries (>=%d peers) + %d sectors",
+        sum(1 for k, v in medians.items() if k in industry_groups and (v.get("peer_count") or 0) >= MIN_INDUSTRY_PEERS),
+        MIN_INDUSTRY_PEERS,
+        len(sector_groups),
+    )
     return medians
 
 
@@ -3508,12 +3546,12 @@ def run_analyst_latest(
                 _placeholders = ", ".join(f":s{i}" for i in range(len(missing)))
                 _params = {f"s{i}": s for i, s in enumerate(missing)}
                 _sr_rows = conn.execute(text(f"""
-                    SELECT DISTINCT ON (symbol) symbol, price, market_cap, sector
+                    SELECT DISTINCT ON (symbol) symbol, price, market_cap, sector, industry
                     FROM screen_results
                     WHERE symbol IN ({_placeholders})
                     ORDER BY symbol, run_ts DESC
                 """), _params).fetchall()
-                _sr_map = {r[0]: {"price": r[1], "market_cap": r[2], "sector": r[3]} for r in _sr_rows}
+                _sr_map = {r[0]: {"price": r[1], "market_cap": r[2], "sector": r[3], "industry": r[4]} for r in _sr_rows}
                 for sym in missing:
                     sr = _sr_map.get(sym, {})
                     universe.append({
@@ -3523,6 +3561,7 @@ def run_analyst_latest(
                         "price": sr.get("price"),
                         "market_cap": sr.get("market_cap"),
                         "sector": sr.get("sector"),
+                        "industry": sr.get("industry"),
                     })
     except Exception as e:
         log.warning("analyst: failed to merge user holdings: %s", e)
@@ -3550,8 +3589,13 @@ def run_analyst_latest(
             _pre_screened.append(row)
             continue
         pe = _safe_float(row.get("pe_fwd"))
+        industry = (row.get("industry") or "").strip()
         sector = (row.get("sector") or "Unknown").strip() or "Unknown"
-        med = (sector_medians.get(sector) or {}).get("pe_fwd")
+        # Prefer industry-level median for pre-screening
+        med_dict = sector_medians.get(industry, {}) if industry else {}
+        if not med_dict.get("pe_fwd"):
+            med_dict = sector_medians.get(sector, {})
+        med = med_dict.get("pe_fwd")
         if pe and med and pe > 2.5 * med:
             _skipped_overvalued += 1
             continue  # clearly overvalued — skip for ideas
@@ -3776,7 +3820,11 @@ def run_analyst_latest(
             valuation_gap_conf = prepared["valuation_gap_conf"]
             checklist = prepared["checklist"]
             history_points = int(prepared.get("history_points") or 0)
-            comp_growth = _compute_competitive_growth(row, sector_medians.get(sector or "Unknown", {}))
+            _ind = (row.get("industry") or "").strip()
+            _peer_med = sector_medians.get(_ind, {}) if _ind else {}
+            if not _peer_med.get("median_rev_cagr_3y"):
+                _peer_med = sector_medians.get(sector or "Unknown", {})
+            comp_growth = _compute_competitive_growth(row, _peer_med)
             checklist["competitive_growth"] = comp_growth
             try:
                 eq_raw = market_data.fetch_earnings_quality(sym, region=region)
