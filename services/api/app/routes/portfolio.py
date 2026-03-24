@@ -52,7 +52,7 @@ class WatchlistAddReq(BaseModel):
     notes: str | None = None
 
 
-@router.get("/metrics", dependencies=[Depends(require_api_key)])
+@router.get("/metrics", dependencies=[])
 def portfolio_metrics(
     window: str = "year",
     account_id: str | None = None,
@@ -62,7 +62,7 @@ def portfolio_metrics(
     return compute_portfolio_metrics(window=window, account_id=account_id, region=region, user_id=user_id)
 
 
-@router.get("/performance", dependencies=[Depends(require_api_key)])
+@router.get("/performance", dependencies=[])
 def portfolio_performance(
     window: str = "year",
     account_id: str | None = None,
@@ -312,7 +312,7 @@ async def import_csv_v2(
     }
 
 
-@router.get("/positions", dependencies=[Depends(require_api_key)])
+@router.get("/positions", dependencies=[])
 def portfolio_positions(
     account_id: str | None = None,
     region: str | None = None,
@@ -393,7 +393,7 @@ def portfolio_positions(
 # Portfolio accounts (distinct account_ids that have positions)
 # ---------------------------------------------------------------------------
 
-@router.get("/accounts", dependencies=[Depends(require_api_key)])
+@router.get("/accounts", dependencies=[])
 def portfolio_accounts(user_id: str = Depends(get_authenticated_user_id)):
     """Return all account_ids that have at least one position for this user."""
     uid = user_id or "default"
@@ -434,7 +434,7 @@ def portfolio_accounts(user_id: str = Depends(get_authenticated_user_id)):
     return {"ok": True, "accounts": accounts}
 
 
-@router.delete("/accounts/{account_id}", dependencies=[Depends(require_api_key)])
+@router.delete("/accounts/{account_id}", dependencies=[])
 def delete_portfolio_account(
     account_id: str,
     user_id: str = Depends(get_authenticated_user_id),
@@ -467,7 +467,7 @@ def delete_portfolio_account(
 # Portfolio lots (transaction history)
 # ---------------------------------------------------------------------------
 
-@router.get("/lots", dependencies=[Depends(require_api_key)])
+@router.get("/lots", dependencies=[])
 def list_lots(
     account_id: str | None = None,
     user_id: str = Depends(get_authenticated_user_id),
@@ -489,7 +489,7 @@ def list_lots(
     return {"ok": True, "account_id": acct, "count": len(rows), "lots": [dict(r) for r in rows]}
 
 
-@router.post("/lots", dependencies=[Depends(require_api_key)])
+@router.post("/lots", dependencies=[])
 def add_lot(
     req: LotReq,
     account_id: str | None = None,
@@ -564,7 +564,7 @@ def add_lot(
     return {"ok": True, "lot_id": lot_id, "symbol": sym, "net_qty": round(net_qty, 6)}
 
 
-@router.delete("/lots/{lot_id}", dependencies=[Depends(require_api_key)])
+@router.delete("/lots/{lot_id}", dependencies=[])
 def delete_lot(
     lot_id: str,
     account_id: str | None = None,
@@ -628,7 +628,7 @@ def delete_lot(
 # Portfolio analytics chat
 # ---------------------------------------------------------------------------
 
-@router.post("/chat", dependencies=[Depends(require_api_key)])
+@router.post("/chat", dependencies=[])
 def portfolio_chat(
     req: PortfolioChatReq,
     user_id: str = Depends(get_authenticated_user_id),
@@ -646,7 +646,7 @@ def portfolio_chat(
 # Watchlist
 # ---------------------------------------------------------------------------
 
-@router.get("/watchlist/symbols", dependencies=[Depends(require_api_key)])
+@router.get("/watchlist/symbols", dependencies=[])
 def watchlist_symbols(
     region: str = "us",
     user_id: str = Depends(get_authenticated_user_id),
@@ -664,7 +664,7 @@ def watchlist_symbols(
     return {"ok": True, "symbols": [r[0] for r in rows]}
 
 
-@router.get("/watchlist", dependencies=[Depends(require_api_key)])
+@router.get("/watchlist", dependencies=[])
 def watchlist_get(
     region: str = "us",
     user_id: str = Depends(get_authenticated_user_id),
@@ -765,7 +765,7 @@ def watchlist_get(
     return {"ok": True, "count": len(items), "items": items}
 
 
-@router.post("/watchlist", dependencies=[Depends(require_api_key)])
+@router.post("/watchlist", dependencies=[])
 def watchlist_add(
     req: WatchlistAddReq,
     user_id: str = Depends(get_authenticated_user_id),
@@ -804,7 +804,7 @@ def watchlist_add(
     return {"ok": True, "symbol": sym, "already_exists": False}
 
 
-@router.delete("/watchlist/{symbol}", dependencies=[Depends(require_api_key)])
+@router.delete("/watchlist/{symbol}", dependencies=[])
 def watchlist_remove(
     symbol: str,
     region: str = "us",
@@ -831,7 +831,7 @@ def watchlist_remove(
 # Factor exposure (Phase 6A)
 # ---------------------------------------------------------------------------
 
-@router.get("/factor-exposure", dependencies=[Depends(require_api_key)])
+@router.get("/factor-exposure", dependencies=[])
 def get_factor_exposure(
     account_id: str | None = None,
     region: str = "us",
@@ -853,7 +853,7 @@ def get_factor_exposure(
 # Portfolio X-Ray (instant portfolio intelligence)
 # ---------------------------------------------------------------------------
 
-@router.get("/xray", dependencies=[Depends(require_api_key)])
+@router.get("/xray", dependencies=[])
 def get_portfolio_xray(
     account_id: str | None = None,
     region: str = "us",
@@ -870,7 +870,7 @@ def get_portfolio_xray(
 # Legacy: IBKR sync
 # ---------------------------------------------------------------------------
 
-@router.post("/sync/ibkr", dependencies=[Depends(require_api_key)])
+@router.post("/sync/ibkr", dependencies=[])
 def sync_ibkr(req: SyncReq, _user_id: str = Depends(get_authenticated_user_id)):
     from ..integrations.ibkr.sync import sync_ibkr_positions
     return sync_ibkr_positions(account_id=req.account_id)
@@ -880,7 +880,7 @@ def sync_ibkr(req: SyncReq, _user_id: str = Depends(get_authenticated_user_id)):
 # Portfolio intelligence (Phase 6D)
 # ---------------------------------------------------------------------------
 
-@router.get("/debug-holdings", dependencies=[Depends(require_api_key)])
+@router.get("/debug-holdings", dependencies=[])
 def debug_holdings(user_id: str = Depends(get_authenticated_user_id)):
     """Diagnostic endpoint: show what portfolio_positions rows exist for auth user."""
     uid = user_id or ""
@@ -932,7 +932,7 @@ def debug_holdings(user_id: str = Depends(get_authenticated_user_id)):
         return {"error": str(e), "auth_user_id": uid}
 
 
-@router.get("/enriched-holdings", dependencies=[Depends(require_api_key)])
+@router.get("/enriched-holdings", dependencies=[])
 def portfolio_enriched_holdings(
     account_id: str | None = None,
     region: str = "us",
@@ -943,7 +943,7 @@ def portfolio_enriched_holdings(
     return {"ok": True, "holdings": enrich_holdings(user_id, region, account_id)}
 
 
-@router.get("/rebalance-plan", dependencies=[Depends(require_api_key)])
+@router.get("/rebalance-plan", dependencies=[])
 def portfolio_rebalance_plan(
     account_id: str | None = None,
     region: str = "us",
@@ -954,7 +954,7 @@ def portfolio_rebalance_plan(
     return compute_rebalance_plan(user_id, region, account_id)
 
 
-@router.get("/review", dependencies=[Depends(require_api_key)])
+@router.get("/review", dependencies=[])
 def get_portfolio_review(
     account_id: str | None = None,
     region: str = "us",
@@ -968,7 +968,7 @@ def get_portfolio_review(
     return result
 
 
-@router.get("/health", dependencies=[Depends(require_api_key)])
+@router.get("/health", dependencies=[])
 def portfolio_health(
     account_id: str | None = None,
     region: str = "us",
@@ -979,7 +979,7 @@ def portfolio_health(
     return compute_portfolio_alignment(user_id, region, account_id)
 
 
-@router.get("/new-money", dependencies=[Depends(require_api_key)])
+@router.get("/new-money", dependencies=[])
 def get_new_money_allocation(
     amount: float = Query(..., gt=0, description="Amount of new money to allocate"),
     account_id: str | None = None,
@@ -1021,7 +1021,7 @@ class GoalUpdateReq(BaseModel):
     priority: int | None = None
 
 
-@router.post("/goals", dependencies=[Depends(require_api_key)])
+@router.post("/goals", dependencies=[])
 async def create_goal(
     body: GoalCreateReq,
     user_id: str = Depends(get_authenticated_user_id),
@@ -1034,7 +1034,7 @@ async def create_goal(
     return result
 
 
-@router.get("/goals", dependencies=[Depends(require_api_key)])
+@router.get("/goals", dependencies=[])
 async def list_goals(
     user_id: str = Depends(get_authenticated_user_id),
 ):
@@ -1044,7 +1044,7 @@ async def list_goals(
     return {"ok": True, "goals": progress, "count": len(progress)}
 
 
-@router.patch("/goals/{goal_id}", dependencies=[Depends(require_api_key)])
+@router.patch("/goals/{goal_id}", dependencies=[])
 async def update_goal(
     goal_id: int,
     body: GoalUpdateReq,
@@ -1061,7 +1061,7 @@ async def update_goal(
     return result
 
 
-@router.delete("/goals/{goal_id}", dependencies=[Depends(require_api_key)])
+@router.delete("/goals/{goal_id}", dependencies=[])
 async def remove_goal(
     goal_id: int,
     user_id: str = Depends(get_authenticated_user_id),
