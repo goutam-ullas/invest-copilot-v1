@@ -288,11 +288,11 @@ def _earnings_insights(eng, user_id: str) -> list[dict]:
         rows = conn.execute(
             text(
                 """
-                SELECT e.symbol, e.report_date, e.fiscal_quarter
+                SELECT e.symbol, e.report_date
                 FROM earnings_calendar e
                 JOIN portfolio_positions p ON p.symbol = e.symbol AND p.user_id = :uid
-                WHERE e.report_date >= date('now')
-                  AND e.report_date <= date('now', '+3 days')
+                WHERE e.report_date >= CURRENT_DATE
+                  AND e.report_date <= CURRENT_DATE + interval '3 days'
                   AND (p.removed_at IS NULL OR p.removed_at = '')
                 ORDER BY e.report_date ASC
                 LIMIT 3
@@ -329,13 +329,13 @@ def _thesis_update_insights(eng, user_id: str) -> list[dict]:
         rows = conn.execute(
             text(
                 """
-                SELECT t.symbol, t.view, t.conviction, t.updated_at
+                SELECT t.symbol, t.view, t.conviction, t.created_at
                 FROM thesis_versions t
                 JOIN portfolio_positions p ON p.symbol = t.symbol AND p.user_id = :uid
                 WHERE t.user_id = :uid
-                  AND t.updated_at >= datetime('now', '-1 day')
+                  AND t.created_at >= (now() - interval '1 day')
                   AND (p.removed_at IS NULL OR p.removed_at = '')
-                ORDER BY t.updated_at DESC
+                ORDER BY t.created_at DESC
                 LIMIT 3
                 """
             ),
@@ -374,8 +374,8 @@ def _forensic_flag_insights(eng, user_id: str) -> list[dict]:
                 SELECT f.symbol, f.beneish_m, f.piotroski_f, f.interpretation
                 FROM forensic_signals f
                 JOIN portfolio_positions p ON p.symbol = f.symbol AND p.user_id = :uid
-                WHERE (f.beneish_flag = 1 OR f.beneish_flag = true)
-                  AND f.run_ts >= datetime('now', '-7 days')
+                WHERE f.beneish_flag = true
+                  AND f.run_ts >= (now() - interval '7 days')
                   AND (p.removed_at IS NULL OR p.removed_at = '')
                 ORDER BY f.run_ts DESC
                 LIMIT 3
@@ -419,7 +419,7 @@ def _conviction_change_insights(eng, user_id: str) -> list[dict]:
                        ) AS prior_conviction
                 FROM analyst_rankings a
                 JOIN portfolio_positions p ON p.symbol = a.symbol AND p.user_id = :uid
-                WHERE a.run_ts >= datetime('now', '-2 days')
+                WHERE a.run_ts >= (now() - interval '2 days')
                   AND (p.removed_at IS NULL OR p.removed_at = '')
                 ORDER BY a.run_ts DESC
                 """
