@@ -194,6 +194,64 @@ def enrich_holdings(
             mv = _safe_float(p["mkt_value"])
             p["current_weight"] = round((mv / total_value * 100.0) if total_value > 0 else 0.0, 4)
 
+        # --- Enrich with sector + conviction from screen_results + analyst_rankings ---
+        try:
+            syms_all = [str(p.get("symbol") or "").upper().strip() for p in positions]
+            syms_all = [s for s in syms_all if s]
+            if syms_all:
+                is_pg = eng.dialect.name != "sqlite"
+                with eng.connect() as conn2:
+                    # Batch: sector from screen_results
+                    if is_pg:
+                        sr_rows = conn2.execute(text(
+                            "SELECT DISTINCT ON (symbol) symbol, sector, industry "
+                            "FROM screen_results WHERE symbol = ANY(:syms) "
+                            "ORDER BY symbol, run_ts DESC"
+                        ), {"syms": syms_all}).fetchall()
+                    else:
+                        ph = ", ".join(f":s{i}" for i in range(len(syms_all)))
+                        rp = {f"s{i}": s for i, s in enumerate(syms_all)}
+                        sr_rows = conn2.execute(text(
+                            f"SELECT symbol, sector, industry FROM screen_results "
+                            f"WHERE symbol IN ({ph}) GROUP BY symbol HAVING run_ts = MAX(run_ts)"
+                        ), rp).fetchall()
+                    sr_map = {r[0]: {"sector": r[1], "industry": r[2]} for r in sr_rows}
+
+                    # Batch: conviction from analyst_rankings
+                    if is_pg:
+                        ar_rows = conn2.execute(text(
+                            "SELECT DISTINCT ON (symbol) symbol, analyst_view, conviction, upside_pct "
+                            "FROM analyst_rankings WHERE symbol = ANY(:syms) "
+                            "ORDER BY symbol, run_ts DESC"
+                        ), {"syms": syms_all}).fetchall()
+                    else:
+                        ar_rows = conn2.execute(text(
+                            f"SELECT symbol, analyst_view, conviction, upside_pct FROM analyst_rankings "
+                            f"WHERE symbol IN ({ph}) GROUP BY symbol HAVING run_ts = MAX(run_ts)"
+                        ), rp).fetchall()
+                    ar_map2 = {r[0]: {"analyst_view": r[1], "conviction": r[2], "upside_pct": r[3]} for r in ar_rows}
+
+                for p in positions:
+                    sym = str(p.get("symbol") or "").upper().strip()
+                    sr = sr_map.get(sym)
+                    if sr:
+                        p["sector"] = sr["sector"]
+                        p["industry"] = sr["industry"]
+                    ar = ar_map2.get(sym)
+                    if ar:
+                        p["analyst_view_raw"] = ar["analyst_view"]
+                        p["conviction"] = ar["conviction"]
+                        p["upside_pct"] = ar["upside_pct"]
+                    # Compute unrealized PNL
+                    avg_cost = _safe_float(p.get("avg_cost"))
+                    mkt_price = _safe_float(p.get("mkt_price"))
+                    qty = _safe_float(p.get("qty"))
+                    if avg_cost > 0 and mkt_price > 0 and qty > 0:
+                        p["unrealized_pnl"] = round((mkt_price - avg_cost) * qty, 2)
+                        p["unrealized_pnl_pct"] = round((mkt_price / avg_cost - 1) * 100, 2)
+        except Exception as e:
+            log.warning("enrich_holdings: sector/conviction enrichment failed: %s", e)
+
         # --- Load latest analyst recommendations ---
         rec_map: dict[str, dict] = {}
         try:

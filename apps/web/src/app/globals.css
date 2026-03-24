@@ -7706,6 +7706,33 @@ html { scroll-behavior: smooth; }
 .holdingsMetricValue { font-size: 1.3rem; font-weight: 700; }
 .holdingsMetricValue.positive { color: var(--tone-good); }
 .holdingsMetricValue.negative { color: var(--tone-bad); }
+.holdingsInsightsToggle { margin-bottom: 12px; }
+.holdingsInsights { margin-bottom: 24px; }
+.holdingsInsightRow { display: flex; gap: 12px; margin-bottom: 12px; }
+.holdingsInsightCard {
+  flex: 1;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 12px;
+}
+.holdingsInsightLabel { font-size: 0.75rem; color: var(--muted); display: block; margin-bottom: 4px; }
+.holdingsInsightValue { font-size: 1.1rem; font-weight: 700; }
+.holdingsInsightValue.negative { color: var(--tone-bad); }
+.holdingsHealthChecks { display: flex; flex-direction: column; gap: 6px; }
+.holdingsHealthItem {
+  display: flex; align-items: center; gap: 8px;
+  padding: 8px 12px;
+  border-radius: 6px;
+  font-size: 0.82rem;
+  background: var(--card);
+  border: 1px solid var(--border);
+}
+.holdingsHealthpass { border-left: 3px solid var(--tone-good); }
+.holdingsHealthwarn { border-left: 3px solid var(--tone-warn); }
+.holdingsHealthfail { border-left: 3px solid var(--tone-bad); }
+.holdingsHealthIcon { font-size: 0.9rem; width: 18px; text-align: center; flex-shrink: 0; }
+.holdingsHealthText { color: var(--muted); }
 .holdingsSectors { margin-bottom: 24px; }
 .holdingsSectorsTitle { font-size: 0.82rem; font-weight: 600; color: var(--muted); margin-bottom: 8px; }
 .holdingsSectorBar { display: flex; height: 28px; border-radius: 6px; overflow: hidden; }
