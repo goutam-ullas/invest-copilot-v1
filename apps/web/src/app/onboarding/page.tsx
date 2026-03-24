@@ -452,6 +452,27 @@ export default function OnboardingPage() {
         horizonYears: profile.horizonYears,
         useLlm: false,
       });
+
+      // Auto-create an investment goal based on the profile
+      // This feeds the strategy engine's goal alignment layer
+      try {
+        const { createGoal } = await import("@/lib/client");
+        const goalType = profile.objective.toLowerCase().includes("income")
+          ? "income"
+          : profile.objective.toLowerCase().includes("preserv")
+          ? "preservation"
+          : profile.objective.toLowerCase().includes("retire")
+          ? "retirement"
+          : "growth";
+        await createGoal({
+          name: profile.objective.slice(0, 50),
+          goal_type: goalType,
+          target_amount: 0, // User can set later
+          timeline_years: profile.horizonYears,
+        });
+      } catch {
+        // Non-blocking
+      }
     } catch {
       // Non-blocking — user can update IPS from Settings later
     } finally {
