@@ -5,6 +5,7 @@ import { useChat } from "@/providers/ChatProvider";
 import {
   getAdvisorInsights,
   portfolioMetrics,
+  portfolioCoverage,
   portfolioEnrichedHoldings,
   ideasToday,
   fetchGoals,
@@ -48,6 +49,8 @@ export function VizPanel({ onClose }: VizPanelProps) {
   const [ideasGated, setIdeasGated] = useState<{ gated: boolean; count: number }>({ gated: false, count: 0 });
   const [actionsGated, setActionsGated] = useState(false);
   const [portfolioVaR, setPortfolioVaR] = useState<number | null>(null);
+  const [coverageUsed, setCoverageUsed] = useState<number | null>(null);
+  const [coverageCap, setCoverageCap] = useState<number | null>(null);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -114,6 +117,14 @@ export function VizPanel({ onClose }: VizPanelProps) {
       if (results[6]?.status === "fulfilled" && (results[6].value as any)?.portfolio_var_95 != null) {
         setPortfolioVaR((results[6].value as any).portfolio_var_95);
       }
+      // Coverage slots
+      try {
+        const cov = await portfolioCoverage();
+        if (cov?.ok) {
+          setCoverageUsed(cov.used);
+          setCoverageCap(cov.cap);
+        }
+      } catch { /* silent */ }
     } catch {
       // silent — each section handles empty state
     } finally {
@@ -280,6 +291,14 @@ export function VizPanel({ onClose }: VizPanelProps) {
                   {fmtPct(metrics.total_pnl_pct)}
                 </span>
               </div>
+              {coverageUsed != null && coverageCap != null && (
+                <div className="vizMetricItem" style={{ gridColumn: "1 / -1" }}>
+                  <span className="vizMetricLabel">Coverage</span>
+                  <span className="vizMetricValue" style={{ fontSize: "0.82rem", color: coverageUsed >= coverageCap ? "var(--tone-warn)" : "var(--muted)" }}>
+                    {coverageUsed}/{coverageCap} slots
+                  </span>
+                </div>
+              )}
               {portfolioVaR != null && (
                 <div className="vizMetricItem" style={{ gridColumn: "1 / -1" }}>
                   <span className="vizMetricLabel">1-Day Risk (VaR 95%)</span>
