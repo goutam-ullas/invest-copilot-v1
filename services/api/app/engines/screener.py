@@ -36,6 +36,7 @@ SEC_EQUITY_KEYS = [
     "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest",
 ]
 SEC_SHARES_KEYS = ["CommonStockSharesOutstanding", "EntityCommonStockSharesOutstanding"]
+SEC_OPERATING_INCOME_KEYS = ["OperatingIncomeLoss"]
 
 # Universe gates (Discovery)
 MIN_PRICE = 5.0
@@ -1345,8 +1346,14 @@ def run_hybrid_screener_configurable(
                     if roe_v is not None:
                         roe = roe_v
 
-                # No EBITDA in thin provider path: use net margin proxy as quality signal.
-                if revenue_last is not None and revenue_last > 0 and np.isfinite(net_income):
+                # Prefer operating income (EBIT ≈ EBITDA proxy) over net income for margin
+                op_income = _sec_last_annual_series_value_any(facts, SEC_OPERATING_INCOME_KEYS)
+                if op_income is not None and np.isfinite(op_income) and revenue_last is not None and revenue_last > 0:
+                    margin_v = _safe_div(op_income, revenue_last)
+                    if margin_v is not None:
+                        ebitda_margin = margin_v
+                elif revenue_last is not None and revenue_last > 0 and np.isfinite(net_income):
+                    # Fall back to net margin if no operating income
                     margin_v = _safe_div(net_income, revenue_last)
                     if margin_v is not None:
                         ebitda_margin = margin_v
@@ -1483,6 +1490,10 @@ def run_hybrid_screener_configurable(
                                 _v = _to_float(_bm.get("roeTTM"))
                                 if _v is not None:
                                     roe = _v / 100.0 if abs(_v) > 2.0 else _v
+                            if ebitda_margin is None or (isinstance(ebitda_margin, float) and np.isnan(ebitda_margin)):
+                                _v = _to_float(_bm.get("operatingMarginTTM"))
+                                if _v is not None:
+                                    ebitda_margin = _v / 100.0 if abs(_v) > 2.0 else _v
                     except Exception as e:
                         log.debug("screener finnhub enrich failed for %s: %s", sym, e)
 
