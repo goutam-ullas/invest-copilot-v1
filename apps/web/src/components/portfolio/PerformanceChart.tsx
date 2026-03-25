@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, useMemo } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import {
   LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Legend,
 } from "recharts";
@@ -36,18 +36,24 @@ export function PerformanceChart({ onUploadCSV }: Props) {
   const [returnMode, setReturnMode] = useState<ReturnMode>("twr");
   const [activeBenchmarks, setActiveBenchmarks] = useState<Set<string>>(new Set(["SPY"]));
   const [data, setData] = useState<any>(null);
-  const [loading, setLoading] = useState(true);
+  const [initialLoading, setInitialLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
 
   const load = useCallback(async (w: WindowKey, benchmarks: string[]) => {
-    setLoading(true);
+    const isInitial = !data;
+    if (isInitial) setInitialLoading(true);
+    else setRefreshing(true);
     try {
       const resp = await portfolioPerformance(w, null, null, benchmarks);
       setData(resp);
     } catch {
-      setData(null);
+      // On error during refresh, keep old data; on initial load, leave null
+      if (isInitial) setData(null);
     } finally {
-      setLoading(false);
+      setInitialLoading(false);
+      setRefreshing(false);
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Re-fetch when window or active benchmarks change
@@ -76,7 +82,6 @@ export function PerformanceChart({ onUploadCSV }: Props) {
       if (chartMode === "value") {
         const nav: number[] = data.portfolio_nav || [];
         point.portfolio = nav[i] ?? null;
-        // Add each active benchmark's NAV
         for (const sym of Array.from(activeBenchmarks)) {
           const benchNav = data.benchmark_nav?.[sym] || [];
           point[sym] = benchNav[i] ?? null;
@@ -115,9 +120,12 @@ export function PerformanceChart({ onUploadCSV }: Props) {
   // Displayed return value based on toggle
   const displayReturn = returnMode === "twr" ? (twr ?? lastReturn) : mwr;
 
+  // MWR mode with no data — show empty state instead of chart
+  const showMwrEmpty = returnMode === "mwr" && mwr == null;
+
   return (
     <section className="perfChartSection">
-      {/* Header: title + mode toggle + window pills */}
+      {/* Header: title + toggles + window pills */}
       <div className="perfChartHeader">
         <h3 className="perfChartTitle">Performance</h3>
         <div className="perfChartControls">
@@ -132,6 +140,18 @@ export function PerformanceChart({ onUploadCSV }: Props) {
               onClick={() => setChartMode("growth")}
               title="Show cumulative return (%)"
             >%</button>
+          </div>
+          <div className="chartModeToggle">
+            <button
+              className={`chartModeBtn ${returnMode === "twr" ? "chartModeBtnActive" : ""}`}
+              onClick={() => setReturnMode("twr")}
+              title="Time-Weighted Return — measures portfolio performance independent of cash flows"
+            >TWR</button>
+            <button
+              className={`chartModeBtn ${returnMode === "mwr" ? "chartModeBtnActive" : ""}`}
+              onClick={() => setReturnMode("mwr")}
+              title="Money-Weighted Return — accounts for timing of deposits and withdrawals"
+            >MWR</button>
           </div>
           <div className="perfChartWindows">
             {WINDOWS.map((w) => (
@@ -161,40 +181,17 @@ export function PerformanceChart({ onUploadCSV }: Props) {
         ))}
       </div>
 
-      {/* Key metrics row */}
-      {!loading && (displayReturn != null || metrics.sharpe_ratio != null) && (
+      {/* Key metrics row — hidden when MWR empty state is shown */}
+      {!initialLoading && !showMwrEmpty && (displayReturn != null || metrics.sharpe_ratio != null) && (
         <div className="perfChartMetrics">
-          {/* TWR / MWR toggle + value */}
-          <div className="perfChartMetric">
-            <span className="perfChartMetricLabel">
-              <span className="returnModeToggle">
-                <button
-                  className={`returnModeBtn ${returnMode === "twr" ? "returnModeBtnActive" : ""}`}
-                  onClick={() => setReturnMode("twr")}
-                  title="Time-Weighted Return — measures portfolio performance independent of cash flows"
-                >TWR</button>
-                <button
-                  className={`returnModeBtn ${returnMode === "mwr" ? "returnModeBtnActive" : ""}`}
-                  onClick={() => setReturnMode("mwr")}
-                  title="Money-Weighted Return — accounts for timing of deposits and withdrawals"
-                >MWR</button>
-              </span>
-            </span>
-            {returnMode === "mwr" && mwr == null ? (
-              <span className="mwrUploadHint">
-                Need transaction history
-                {onUploadCSV && (
-                  <button className="mwrUploadBtn" onClick={onUploadCSV}>Upload CSV</button>
-                )}
-              </span>
-            ) : displayReturn != null ? (
+          {displayReturn != null && (
+            <div className="perfChartMetric">
+              <span className="perfChartMetricLabel">{returnMode === "twr" ? "Return (TWR)" : "Return (MWR)"}</span>
               <span className={`perfChartMetricValue ${displayReturn >= 0 ? "positive" : "negative"}`}>
                 {displayReturn >= 0 ? "+" : ""}{(displayReturn * 100).toFixed(1)}%
               </span>
-            ) : (
-              <span className="perfChartMetricValue">—</span>
-            )}
-          </div>
+            </div>
+          )}
           {metrics.sharpe_ratio != null && (
             <div className="perfChartMetric">
               <span className="perfChartMetricLabel" title="Risk-adjusted return. Above 1.0 is good, above 2.0 is excellent">Sharpe</span>
@@ -219,9 +216,18 @@ export function PerformanceChart({ onUploadCSV }: Props) {
       )}
 
       {/* Chart */}
-      <div className="perfChartContainer">
-        {loading ? (
+      <div className={`perfChartContainer ${refreshing ? "perfChartRefreshing" : ""}`}>
+        {initialLoading ? (
           <div className="perfChartLoading">Loading...</div>
+        ) : showMwrEmpty ? (
+          <div className="perfChartEmpty">
+            <div>No transaction data available for MWR calculation</div>
+            {onUploadCSV && (
+              <button className="mwrUploadBtn perfChartUploadLink" onClick={onUploadCSV}>
+                Upload transaction history
+              </button>
+            )}
+          </div>
         ) : chartData.length === 0 ? (
           <div className="perfChartEmpty">Not enough price history for this range</div>
         ) : (
