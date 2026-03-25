@@ -7787,40 +7787,6 @@ html { scroll-behavior: smooth; }
   color: var(--tone-warn);
 }
 
-/* What's Working grid */
-.workingGrid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
-  gap: 8px;
-}
-.workingCard {
-  padding: 12px;
-  background: rgba(74, 222, 128, 0.04);
-  border: 1px solid rgba(74, 222, 128, 0.12);
-  border-radius: 8px;
-  cursor: pointer;
-  transition: border-color 0.15s;
-}
-.workingCard:hover { border-color: rgba(74, 222, 128, 0.3); }
-.workingCardTop {
-  display: flex; justify-content: space-between; align-items: center;
-  margin-bottom: 4px;
-}
-.workingCardSymbol { font-weight: 700; font-size: 0.9rem; }
-.workingCardUpside { font-size: 0.78rem; font-weight: 600; }
-.workingCardBottom { font-size: 0.78rem; color: var(--muted); display: flex; gap: 8px; }
-.workingCardConv { color: var(--accent); }
-
-/* Strategy Goal CTA */
-.strategyGoalCta {
-  padding: 16px;
-  background: rgba(51, 136, 204, 0.06);
-  border: 1px solid rgba(51, 136, 204, 0.15);
-  border-radius: 8px;
-  font-size: 0.85rem;
-  color: var(--muted);
-}
-
 /* ── Holdings View ─────────────────────────────────────────────────── */
 .holdingsView { max-width: 900px; margin: 0 auto; }
 .holdingsMetrics { display: flex; gap: 24px; margin-bottom: 24px; }
@@ -8084,19 +8050,42 @@ html { scroll-behavior: smooth; }
 .perfChartMetricValue.negative { color: var(--tone-bad); }
 .perfChartMetricLabel[title] { cursor: help; }
 
+/* Benchmark picker pills */
+.benchmarkPills { display: flex; gap: 4px; margin-top: 8px; }
+.benchmarkPill {
+  padding: 3px 10px; border-radius: 12px; font-size: 0.7rem; font-weight: 600;
+  background: var(--card); border: 1px solid var(--border); color: var(--muted); cursor: pointer;
+  transition: all 0.15s;
+}
+.benchmarkPill:hover { border-color: var(--muted); color: var(--text); }
+.benchmarkPillActive { border-color: var(--accent); color: var(--accent); background: var(--accent-subtle); }
+
+/* Return mode toggle (TWR/MWR) */
+.returnModeToggle { display: inline-flex; gap: 2px; background: var(--card); border-radius: 4px; padding: 1px; margin-left: 4px; vertical-align: middle; }
+.returnModeBtn {
+  padding: 2px 6px; border-radius: 3px; font-size: 0.65rem; font-weight: 600;
+  background: none; border: none; color: var(--muted); cursor: pointer;
+}
+.returnModeBtn:hover { color: var(--text); }
+.returnModeBtnActive { background: var(--accent-subtle); color: var(--accent); }
+.mwrUploadHint { font-size: 0.7rem; color: var(--muted); margin-top: 2px; }
+.mwrUploadBtn {
+  background: none; border: none; color: var(--accent); cursor: pointer;
+  font-size: 0.7rem; text-decoration: underline; padding: 0; margin-left: 4px;
+}
+
 /* ── Portfolio Section Tabs (sticky sub-nav) ──────────────────── */
 .portfolioSectionTabs {
   display: flex;
   gap: 4px;
   padding: 8px 16px;
   position: sticky;
-  top: 48px;
+  top: 0;
   z-index: 10;
   background: var(--bg);
   border-bottom: 1px solid var(--border);
 }
-.portfolioScreen > section { scroll-margin-top: 92px; }
-.portfolioScreen > nav { scroll-margin-top: 48px; }
+.portfolioScreen > section { scroll-margin-top: 44px; }
 .portfolioSectionTab {
   padding: 6px 16px;
   border-radius: 6px;

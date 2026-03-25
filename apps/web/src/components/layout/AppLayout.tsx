@@ -54,6 +54,7 @@ export function AppLayout() {
             <PortfolioScreen
               onOpenResearch={openResearch}
               onOpenHoldingDetail={openHoldingDetail}
+              onUploadCSV={() => setSlideOver({ type: "broker_connect" })}
             />
           )}
           {screen === "strategy" && (

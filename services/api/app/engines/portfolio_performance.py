@@ -185,6 +185,97 @@ def _benchmark_return_series(
 
 
 # ---------------------------------------------------------------------------
+# MWR (Money-Weighted Return) via XIRR
+# ---------------------------------------------------------------------------
+
+def _xirr(cashflows: list[tuple[datetime, float]], guess: float = 0.1) -> float | None:
+    """Compute XIRR (annualized IRR) via Newton's method.
+    cashflows = [(date, amount), ...] where outflows are negative.
+    """
+    if len(cashflows) < 2:
+        return None
+    t0 = cashflows[0][0]
+    rate = guess
+    for _ in range(200):
+        npv = 0.0
+        dnpv = 0.0
+        for d, cf in cashflows:
+            t = (d - t0).days / 365.25
+            denom = (1 + rate) ** t
+            if abs(denom) < 1e-15:
+                return None
+            npv += cf / denom
+            if t != 0:
+                dnpv += -t * cf / ((1 + rate) ** (t + 1))
+        if abs(dnpv) < 1e-12:
+            return None
+        new_rate = rate - npv / dnpv
+        if abs(new_rate - rate) < 1e-7:
+            # Sanity check: reject absurd rates
+            if abs(new_rate) > 100:
+                return None
+            return new_rate
+        rate = new_rate
+    return None  # didn't converge
+
+
+def _compute_mwr_from_rows(
+    lots_rows: list,
+    start_nav: float,
+    end_nav: float,
+    start_date_str: str,
+    end_date_str: str,
+) -> float | None:
+    """Compute MWR using pre-fetched portfolio_lots rows + start/end NAV."""
+    if not lots_rows and start_nav == 0:
+        return None
+
+    cashflows: list[tuple[datetime, float]] = []
+
+    # Initial investment: portfolio value at start of period (outflow)
+    start_dt = datetime.strptime(start_date_str, "%Y-%m-%d")
+    if start_nav > 0:
+        cashflows.append((start_dt, -start_nav))
+
+    # Intermediate cash flows from trades
+    for row in lots_rows:
+        action = str(row.get("action", "")).upper()
+        try:
+            qty = float(row["qty"] or 0)
+            px = float(row["price"] or 0)
+            td = row["trade_date"]
+            if isinstance(td, str):
+                td = datetime.strptime(td[:10], "%Y-%m-%d")
+            amount = qty * px
+        except Exception:
+            continue
+        if amount <= 0:
+            continue
+        if action == "BUY":
+            cashflows.append((td, -amount))  # cash outflow
+        elif action == "SELL":
+            cashflows.append((td, amount))   # cash inflow
+
+    # Terminal value: portfolio value at end of period (inflow)
+    end_dt = datetime.strptime(end_date_str, "%Y-%m-%d")
+    if end_nav > 0:
+        cashflows.append((end_dt, end_nav))
+
+    if len(cashflows) < 2:
+        return None
+
+    # Sort by date
+    cashflows.sort(key=lambda x: x[0])
+
+    # Try multiple guesses for robustness
+    for g in [0.1, 0.0, -0.1, 0.3, -0.3]:
+        result = _xirr(cashflows, guess=g)
+        if result is not None:
+            return round(result, 4)
+    return None
+
+
+# ---------------------------------------------------------------------------
 # Risk metric computations
 # ---------------------------------------------------------------------------
 
@@ -396,6 +487,20 @@ def compute_portfolio_performance(
 
         price_series = _fetch_price_series(conn, symbols=all_symbols, region=reg, since_date=since_date)
 
+        # Pre-fetch lots for MWR (while conn is open)
+        _lots_rows = []
+        try:
+            _lots_rows = conn.execute(text("""
+                SELECT action, qty, price, trade_date
+                FROM portfolio_lots
+                WHERE account_id = :acct
+                  AND (user_id = :uid OR user_id IS NULL)
+                  AND trade_date >= :since
+                ORDER BY trade_date ASC
+            """), {"acct": acct, "uid": uid, "since": since_date}).mappings().all()
+        except Exception:
+            pass  # table may not exist
+
     # Build portfolio NAV series
     port_prices = {sym: price_series.get(sym, {}) for sym in port_symbols}
     dates, nav_values = _build_nav_series(positions, port_prices)
@@ -440,6 +545,16 @@ def compute_portfolio_performance(
         bench_series=primary_bench,
         n_days=max(len(dates), 1),
     )
+
+    # Compute MWR from lots + NAV
+    mwr = _compute_mwr_from_rows(
+        lots_rows=_lots_rows,
+        start_nav=nav_values[0] if nav_values else 0,
+        end_nav=nav_values[-1] if nav_values else 0,
+        start_date_str=dates[0] if dates else since_date,
+        end_date_str=dates[-1] if dates else since_date,
+    )
+    metrics["mwr"] = round(mwr, 4) if mwr is not None else None
 
     plain_english = _plain_english_summary(metrics, positions, window, bench_found)
 
