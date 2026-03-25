@@ -281,7 +281,7 @@ def _compute_metrics(
         "beta": _r(beta, 2),
         "alpha": _r(alpha),
         "mwr": None,
-        "twr": None,
+        "twr": _r(total_return),
     }
 
 
@@ -443,6 +443,12 @@ def compute_portfolio_performance(
 
     plain_english = _plain_english_summary(metrics, positions, window, bench_found)
 
+    # Build benchmark NAV series (scale return series to portfolio starting NAV)
+    benchmark_nav: dict[str, list[float]] = {}
+    start_nav = nav_values[0] if nav_values else 0
+    for bsym, ret_series in benchmark_series.items():
+        benchmark_nav[bsym] = [round(start_nav * (1 + r), 2) for r in ret_series]
+
     return {
         "ok": True,
         "window": window,
@@ -451,6 +457,7 @@ def compute_portfolio_performance(
         "portfolio_nav": nav_values,
         "portfolio_return_series": port_return_series,
         "benchmarks": benchmark_series,
+        "benchmark_nav": benchmark_nav,
         "metrics": metrics,
         "benchmark_symbols_found": bench_found,
         "plain_english": plain_english,
