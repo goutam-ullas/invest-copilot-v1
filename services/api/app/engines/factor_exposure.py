@@ -66,11 +66,12 @@ def _get_position_factor_scores(symbol: str, conn) -> dict | None:
             scores = dict(row)
             # score_risk may or may not exist; default to 0 if absent
             scores.setdefault("score_risk", 0.0)
-            # Normalize all scores to [-1, 1] range (assume they are 0-100 scale)
+            # Screener stores z-scores (centered at 0, range ~[-2, +2]).
+            # Clip to [-1, 1] for factor tilt computation.
             for k in ("score_value", "score_growth", "score_quality", "score_momentum", "score_risk"):
                 v = scores.get(k)
                 if v is not None:
-                    scores[k] = (float(v) - 50.0) / 50.0  # center around 0
+                    scores[k] = max(-1.0, min(1.0, float(v)))
                 else:
                     scores[k] = 0.0
             return scores
