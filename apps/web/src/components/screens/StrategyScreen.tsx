@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import { portfolioStrategy, portfolioXray } from "@/lib/client";
+import { MetricTile } from "@/components/shared/MetricTile";
 import { ExplanationBlock } from "@/components/shared/ExplanationBlock";
 import ContributionCard from "@/components/artifacts/ContributionCard";
 
@@ -10,13 +11,70 @@ type Props = {
   onOpenHoldingDetail?: (symbol: string) => void;
 };
 
+type SectionId = "overview" | "actions" | "opportunities" | "goals";
+
+const SECTIONS: { id: SectionId; label: string }[] = [
+  { id: "overview", label: "Overview" },
+  { id: "actions", label: "Actions" },
+  { id: "opportunities", label: "Opportunities" },
+  { id: "goals", label: "Goals" },
+];
+
 export function StrategyScreen({ onOpenResearch, onOpenHoldingDetail }: Props) {
   const [strategy, setStrategy] = useState<any>(null);
   const [xray, setXray] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [activeSection, setActiveSection] = useState<SectionId>("overview");
   const [expandedItem, setExpandedItem] = useState<string | null>(null);
-  const [showHoldTrades, setShowHoldTrades] = useState(false);
+  const [tradeSortKey, setTradeSortKey] = useState<string>("action");
+
+  const overviewRef = useRef<HTMLElement>(null);
+  const actionsRef = useRef<HTMLElement>(null);
+  const opportunitiesRef = useRef<HTMLElement>(null);
+  const goalsRef = useRef<HTMLElement>(null);
+
+  const scrollToSection = (id: SectionId) => {
+    const refMap: Record<SectionId, React.RefObject<HTMLElement | null>> = {
+      overview: overviewRef, actions: actionsRef,
+      opportunities: opportunitiesRef, goals: goalsRef,
+    };
+    const el = refMap[id].current;
+    if (!el) return;
+    const scrollParent = el.closest(".contentZone") as HTMLElement | null;
+    if (scrollParent) {
+      const elRect = el.getBoundingClientRect();
+      const parentRect = scrollParent.getBoundingClientRect();
+      scrollParent.scrollTo({
+        top: scrollParent.scrollTop + (elRect.top - parentRect.top) - 48,
+        behavior: "smooth",
+      });
+    } else {
+      el.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  };
+
+  // IntersectionObserver for active section tracking
+  useEffect(() => {
+    const refs = [overviewRef, actionsRef, opportunitiesRef, goalsRef];
+    const ids: SectionId[] = ["overview", "actions", "opportunities", "goals"];
+    const root = overviewRef.current?.closest(".contentZone") as Element | null;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) {
+            const idx = refs.findIndex((r) => r.current === entry.target);
+            if (idx >= 0) setActiveSection(ids[idx]);
+          }
+        }
+      },
+      { root, rootMargin: "-80px 0px -60% 0px", threshold: 0.1 }
+    );
+    for (const ref of refs) {
+      if (ref.current) observer.observe(ref.current);
+    }
+    return () => observer.disconnect();
+  }, [loading]);
 
   useEffect(() => {
     let cancelled = false;
@@ -47,14 +105,10 @@ export function StrategyScreen({ onOpenResearch, onOpenHoldingDetail }: Props) {
 
   if (loading) return <div className="screenLoading">Building your strategy...</div>;
   if (error || !strategy?.ok) {
-    return (
-      <div className="screenError">
-        {error || strategy?.error || "Unable to generate strategy. Ensure you have a portfolio."}
-      </div>
-    );
+    return <div className="screenError">{error || strategy?.error || "Unable to generate strategy."}</div>;
   }
 
-  // ── Extract all data from strategy response ──────────────────────────
+  // ── Extract data ──────────────────────────────────────────────────
   const diagnosis = strategy.diagnosis || {};
   const targetWeights: any[] = strategy.target_weights || [];
   const allTrades: any[] = strategy.trades || [];
@@ -64,375 +118,323 @@ export function StrategyScreen({ onOpenResearch, onOpenHoldingDetail }: Props) {
   const cautions: string[] = strategy.cautions || [];
   const impact = strategy.impact || {};
 
-  // Attention: TRIM trades with high weight
   const trimTrades = allTrades.filter((t: any) => t.action === "TRIM");
-  const addTrades = allTrades.filter((t: any) => t.action === "ADD MORE");
-  const buyTrades = allTrades.filter((t: any) => t.action === "BUY NEW");
+  const addTrades = allTrades.filter((t: any) => t.action === "ADD MORE" || t.action === "BUY NEW");
   const swapTrades = allTrades.filter((t: any) => t.action === "SWAP");
+  const allActionTrades = [...trimTrades, ...addTrades, ...swapTrades];
 
-  // What's working: POSITIVE holdings or targets with upside
   const workingHoldings = targetWeights
-    .filter((t: any) => {
-      const view = t.analyst_view || "";
-      const upside = t.upside_pct || 0;
-      return view === "POSITIVE" || (upside > 0.05 && t.current_weight_pct > 0.5);
-    })
+    .filter((t: any) => (t.analyst_view === "POSITIVE" || (t.upside_pct && t.upside_pct > 0.05)) && t.current_weight_pct > 0.5)
     .sort((a: any, b: any) => (b.upside_pct || 0) - (a.upside_pct || 0))
-    .slice(0, 8);
+    .slice(0, 6);
 
-  // Concentration flags from diagnosis
   const hhi = diagnosis.concentration?.hhi || 0;
   const sectorGaps = diagnosis.sector_gaps || [];
-  const posCount = diagnosis.position_count || 0;
-  const totalValue = diagnosis.portfolio_value || 0;
-
-  // Risk flags from xray
-  const riskFlags = xray?.risk_flags || [];
-
-  // Status
-  const hasAttention = trimTrades.length > 0 || riskFlags.length > 0;
   const regimeExposed = regime.filter((r: any) => r.exposure !== "low");
+  const hasAttention = trimTrades.length > 0 || regimeExposed.length > 0;
+
+  // MetricTile status helpers
+  const hhiStatus = hhi < 1000 ? "good" as const : hhi < 2000 ? "caution" as const : "concern" as const;
+  const swapStatus = swaps.length === 0 ? "good" as const : "caution" as const;
+  const regimeStatus = regimeExposed.length === 0 ? "good" as const : regimeExposed.some((r: any) => r.exposure === "high") ? "concern" as const : "caution" as const;
+  const overallStatus = !hasAttention ? "good" as const : trimTrades.length > 1 ? "concern" as const : "caution" as const;
+
+  // Trade sort
+  const sortedTrades = [...allActionTrades].sort((a, b) => {
+    if (tradeSortKey === "action") {
+      const order: Record<string, number> = { TRIM: 0, SWAP: 1, "ADD MORE": 2, "BUY NEW": 3 };
+      return (order[a.action] || 9) - (order[b.action] || 9);
+    }
+    if (tradeSortKey === "amount") return Math.abs(b.dollar_amount || 0) - Math.abs(a.dollar_amount || 0);
+    if (tradeSortKey === "weight") return Math.abs(b.delta_pct || b.current_weight_pct || 0) - Math.abs(a.delta_pct || a.current_weight_pct || 0);
+    return 0;
+  });
 
   return (
     <div className="strategyScreenRoot">
+      {/* Sticky section tabs */}
+      <nav className="portfolioSectionTabs">
+        {SECTIONS.map((s) => (
+          <button
+            key={s.id}
+            className={`portfolioSectionTab ${activeSection === s.id ? "portfolioSectionTabActive" : ""}`}
+            onClick={() => scrollToSection(s.id)}
+          >
+            {s.label}
+          </button>
+        ))}
+      </nav>
 
       {/* ══════════════════════════════════════════
-          1. STATUS BANNER
+          SECTION 1: OVERVIEW
           ══════════════════════════════════════════ */}
-      <section className="strategyBanner">
-        {!hasAttention ? (
-          <div className="strategyBannerContent strategyBannerClear">
-            <span className="strategyBannerIcon">✓</span>
-            <div>
-              <strong>Portfolio looks healthy</strong>
-              <p>No urgent actions needed. {posCount} positions worth ${totalValue.toLocaleString(undefined, { maximumFractionDigits: 0 })}.</p>
+      <section ref={overviewRef} style={{ paddingTop: 8 }}>
+        <div className="healthGrid">
+          <MetricTile
+            label="Strategy Fit"
+            value={overallStatus === "good" ? "Healthy" : overallStatus === "caution" ? "Needs work" : "Action needed"}
+            status={overallStatus}
+            statusLabel={!hasAttention ? "Portfolio aligned" : `${trimTrades.length} trims, ${addTrades.length} adds`}
+            explanation={!hasAttention
+              ? "Your portfolio is well-balanced. No urgent actions recommended."
+              : `${trimTrades.length > 0 ? `${trimTrades[0].symbol} at ${trimTrades[0].current_weight_pct?.toFixed(0)}% needs trimming. ` : ""}${sectorGaps.length > 0 ? `Missing ${sectorGaps.length} sectors.` : ""}`
+            }
+          />
+          <MetricTile
+            label="Concentration"
+            value={`HHI: ${hhi.toLocaleString()}`}
+            status={hhiStatus}
+            statusLabel={hhi > 2500 ? "Very concentrated" : hhi > 1500 ? "Concentrated" : hhi > 1000 ? "Moderate" : "Well diversified"}
+            benchmark="S&P 500: ~50"
+            explanation={trimTrades.length > 0
+              ? `Top position: ${trimTrades[0].symbol} at ${trimTrades[0].current_weight_pct?.toFixed(1)}%. Top 2 positions are ${trimTrades.slice(0, 2).reduce((s: number, t: any) => s + (t.current_weight_pct || 0), 0).toFixed(0)}% of portfolio.`
+              : `${diagnosis.position_count || 0} positions across ${(11 - sectorGaps.length)} sectors.`
+            }
+          />
+          <MetricTile
+            label="Quality"
+            value={swaps.length > 0 ? `${swaps.length} upgrade${swaps.length > 1 ? "s" : ""}` : "No upgrades"}
+            status={swapStatus}
+            statusLabel={swaps.length > 0 ? "Swaps available" : "Holdings look solid"}
+            explanation={swaps.length > 0
+              ? `Found higher-conviction alternatives in ${[...new Set(swaps.map((s: any) => s.sector))].join(", ")}.`
+              : "All holdings score well relative to sector peers."
+            }
+          />
+          <MetricTile
+            label="Risk Exposure"
+            value={regimeExposed.length > 0 ? `${regimeExposed.length} regime${regimeExposed.length > 1 ? "s" : ""}` : "Low"}
+            status={regimeStatus}
+            statusLabel={regimeExposed.length > 0
+              ? regimeExposed.map((r: any) => r.regime).join(", ")
+              : "No elevated exposure"
+            }
+            explanation={regimeExposed.length > 0
+              ? regimeExposed[0].reason
+              : "Your portfolio doesn't have outsized exposure to any single market regime."
+            }
+            detail={regimeExposed.length > 0 && regimeExposed[0].hedge ? `Hedge: ${regimeExposed[0].hedge}` : undefined}
+          />
+        </div>
+      </section>
+
+      {/* ══════════════════════════════════════════
+          SECTION 2: ACTIONS
+          ══════════════════════════════════════════ */}
+      <section ref={actionsRef}>
+        {/* What's Working */}
+        {workingHoldings.length > 0 && (
+          <div style={{ marginBottom: 24 }}>
+            <h3 className="strategySectionLabel">WHAT&apos;S WORKING</h3>
+            <div className="htGrid strategyWorkingGrid">
+              <div className="htRow htRowHeader">
+                <span className="htCell" style={{ flex: 2 }}>Symbol</span>
+                <span className="htCell htRight">Weight</span>
+                <span className="htCell htRight">Upside</span>
+                <span className="htCell htRight">Conv</span>
+              </div>
+              {workingHoldings.map((h: any) => (
+                <div key={h.symbol} className="htRow htRowClickable" onClick={() => onSymbolClick(h.symbol)}>
+                  <span className="htCell htCellSymbol" style={{ flex: 2 }}>{h.symbol}</span>
+                  <span className="htCell htRight">{h.current_weight_pct?.toFixed(1)}%</span>
+                  <span className="htCell htRight positive">
+                    {h.upside_pct != null ? `+${(h.upside_pct * 100).toFixed(0)}%` : "—"}
+                  </span>
+                  <span className="htCell htRight">{Math.round(h.conviction || 0)}</span>
+                </div>
+              ))}
             </div>
           </div>
-        ) : (
-          <div className="strategyBannerContent strategyBannerAttention">
-            <span className="strategyBannerIcon">!</span>
-            <div>
-              <strong>{trimTrades.length + riskFlags.length} {trimTrades.length + riskFlags.length === 1 ? "item needs" : "items need"} attention</strong>
-              <p>
-                {hhi > 2000 && "High concentration risk. "}
-                {sectorGaps.length > 0 && `Missing ${sectorGaps.length} sectors. `}
-                Review below and decide what action to take.
-              </p>
+        )}
+
+        {/* Attention Items */}
+        {trimTrades.length > 0 && (
+          <div style={{ marginBottom: 24 }}>
+            <h3 className="strategySectionLabel">NEEDS ATTENTION</h3>
+            {trimTrades.map((t: any) => {
+              const id = `trim-${t.symbol}`;
+              const expanded = expandedItem === id;
+              return (
+                <div key={id} className="metricTile metricTile--concern" style={{ marginBottom: 8, cursor: "pointer" }} onClick={() => toggle(id)}>
+                  <div className="metricTileHeader">
+                    <span className="metricTileDot metricTileDot--concern" />
+                    <span className="metricTileLabel">{t.symbol} · Concentration</span>
+                    <span style={{ marginLeft: "auto", fontSize: "0.78rem", color: "var(--muted)" }}>{expanded ? "▾" : "▸"}</span>
+                  </div>
+                  <div className="metricTileValue">{t.current_weight_pct?.toFixed(1)}% of portfolio</div>
+                  <div className="metricTileStatus">
+                    {t.current_weight_pct > 20 ? "Significant single-stock risk" : "Above typical position size"}
+                  </div>
+                  {expanded && (
+                    <div style={{ marginTop: 8 }}>
+                      <ExplanationBlock
+                        explanation={t.reason || `${t.symbol} is ${t.current_weight_pct?.toFixed(1)}% of your portfolio. If it drops 30%, you lose ${(t.current_weight_pct * 0.3).toFixed(1)}%.`}
+                        if_act={`Trim to ${t.target_weight_pct?.toFixed(1)}% — frees $${Number(t.dollar_amount).toLocaleString(undefined, { maximumFractionDigits: 0 })} for diversification.`}
+                        if_ignore="You accept the concentration risk at current levels."
+                        uncertainty="medium"
+                      />
+                      <button className="insightActionBtn" style={{ marginTop: 8 }} onClick={(e) => { e.stopPropagation(); onOpenResearch(t.symbol); }}>
+                        Research {t.symbol} ▸
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Rebalance Trade Grid */}
+        {sortedTrades.length > 0 && (
+          <div>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+              <h3 className="strategySectionLabel">REBALANCE PLAN</h3>
+              {impact.capital_freed > 0 && (
+                <span style={{ fontSize: "0.78rem", color: "var(--muted)" }}>
+                  ${impact.capital_freed.toLocaleString(undefined, { maximumFractionDigits: 0 })} freed from trims
+                </span>
+              )}
+            </div>
+            <div className="htGrid">
+              <div className="htRow htRowHeader">
+                <span className="htCell" style={{ flex: 2, cursor: "pointer" }} onClick={() => setTradeSortKey("action")}>Action{tradeSortKey === "action" ? " ▾" : ""}</span>
+                <span className="htCell" style={{ flex: 2 }}>Symbol</span>
+                <span className="htCell htRight">Current</span>
+                <span className="htCell htRight">Target</span>
+                <span className="htCell htRight" style={{ cursor: "pointer" }} onClick={() => setTradeSortKey("amount")}>Amount{tradeSortKey === "amount" ? " ▾" : ""}</span>
+              </div>
+              {sortedTrades.map((t: any, i: number) => {
+                const isTrim = t.action === "TRIM";
+                const isBuyNew = t.action === "BUY NEW";
+                return (
+                  <div key={`${t.action}-${t.symbol}-${i}`} className="htRow htRowClickable" onClick={() => onSymbolClick(t.swap_to || t.symbol)}>
+                    <span className="htCell" style={{ flex: 2 }}>
+                      <span className={`tradeBadge tradeBadge${isTrim ? "Trim" : isBuyNew ? "Buy" : t.action === "SWAP" ? "Swap" : "Add"}`}>
+                        {t.action === "ADD MORE" ? "ADD" : t.action === "BUY NEW" ? "NEW" : t.action}
+                      </span>
+                    </span>
+                    <span className="htCell htCellSymbol" style={{ flex: 2 }}>
+                      {t.symbol}
+                      {t.action === "SWAP" && t.swap_to && <span style={{ color: "var(--accent)", fontSize: "0.78rem" }}> → {t.swap_to}</span>}
+                    </span>
+                    <span className="htCell htRight">{t.current_weight_pct?.toFixed(1) ?? "0.0"}%</span>
+                    <span className="htCell htRight">{t.target_weight_pct?.toFixed(1) ?? "—"}%</span>
+                    <span className={`htCell htRight ${isTrim ? "negative" : "positive"}`}>
+                      {isTrim ? "-" : "+"}${Math.abs(t.dollar_amount || 0).toLocaleString(undefined, { maximumFractionDigits: 0 })}
+                    </span>
+                  </div>
+                );
+              })}
             </div>
           </div>
         )}
       </section>
 
       {/* ══════════════════════════════════════════
-          2. WHAT'S WORKING
+          SECTION 3: OPPORTUNITIES
           ══════════════════════════════════════════ */}
-      {workingHoldings.length > 0 && (
-        <section className="strategySection">
-          <h2 className="strategySectionTitle">What&apos;s working</h2>
-          <p className="strategySectionDesc">Your strongest positions based on valuation and quality analysis.</p>
-          <div className="workingGrid">
-            {workingHoldings.map((h: any) => (
-              <div key={h.symbol} className="workingCard" onClick={() => onSymbolClick(h.symbol)}>
-                <div className="workingCardTop">
-                  <span className="workingCardSymbol">{h.symbol}</span>
-                  {h.upside_pct != null && (
-                    <span className="workingCardUpside positive">
-                      +{(h.upside_pct * 100).toFixed(0)}% upside
-                    </span>
-                  )}
+      <section ref={opportunitiesRef}>
+        {/* Quality Swaps */}
+        {swaps.length > 0 && (
+          <div style={{ marginBottom: 24 }}>
+            <h3 className="strategySectionLabel">QUALITY UPGRADES</h3>
+            <p className="strategySectionDesc">
+              Higher-conviction stocks in the same sector. Not recommendations — alternatives worth exploring.
+            </p>
+            {swaps.map((s: any, i: number) => (
+              <div key={i} className="swapPairRow">
+                <div className="swapPairCard swapPairSell" onClick={() => onOpenResearch(s.sell_symbol)}>
+                  <span className="swapPairLabel">Current</span>
+                  <span className="swapPairSymbol">{s.sell_symbol}</span>
+                  <span className="swapPairConv">Conv {Math.round(s.sell_conviction)}</span>
+                  <span className="swapPairView">{s.sell_view}</span>
                 </div>
-                <div className="workingCardBottom">
-                  <span className="workingCardWeight">{h.current_weight_pct?.toFixed(1)}% of portfolio</span>
-                  {h.conviction > 0 && (
-                    <span className="workingCardConv">Conv {Math.round(h.conviction)}</span>
-                  )}
+                <span className="swapPairArrow">→</span>
+                <div className="swapPairCard swapPairBuy" onClick={() => onOpenResearch(s.buy_symbol)}>
+                  <span className="swapPairLabel">Alternative</span>
+                  <span className="swapPairSymbol">{s.buy_symbol}</span>
+                  <span className="swapPairConv">Conv {Math.round(s.buy_conviction)}</span>
+                  <span className="swapPairView">{s.buy_view}</span>
                 </div>
               </div>
             ))}
           </div>
-        </section>
-      )}
+        )}
 
-      {/* ══════════════════════════════════════════
-          3. ATTENTION ITEMS (concentration + risk)
-          ══════════════════════════════════════════ */}
-      {trimTrades.length > 0 && (
-        <section className="strategySection">
-          <h2 className="strategySectionTitle">Concentration risk</h2>
-          {trimTrades.map((t: any) => {
-            const id = `trim-${t.symbol}`;
-            const expanded = expandedItem === id;
-            return (
-              <div key={id} className="insightCard attnHigh">
-                <div className="insightHeader" onClick={() => toggle(id)}>
-                  <div>
-                    <span className="insightHeadline">
-                      <span className="insightSymbol">{t.symbol}</span> is {t.current_weight_pct?.toFixed(1)}% of your portfolio
-                    </span>
-                    <span className="insightSub">
-                      {t.current_weight_pct > 20 ? "Significant single-stock risk" :
-                       t.current_weight_pct > 10 ? "Above typical position size" : "Moderate concentration"}
-                    </span>
-                  </div>
-                  <span className="insightExpand">{expanded ? "▾" : "▸"}</span>
-                </div>
-                {expanded && (
-                  <div className="insightBody">
-                    <ExplanationBlock
-                      explanation={t.reason}
-                      if_act={`Trimming to ${t.target_weight_pct?.toFixed(1)}% frees $${Number(t.dollar_amount).toLocaleString(undefined, { maximumFractionDigits: 0 })} for diversification.`}
-                      if_ignore={`You accept concentration risk — if ${t.symbol} drops 30%, your portfolio loses ${(t.current_weight_pct * 0.3).toFixed(1)}%.`}
-                      uncertainty="medium"
-                    />
-                    <div className="insightActions">
-                      <button className="insightActionBtn" onClick={() => onOpenResearch(t.symbol)}>
-                        Research {t.symbol} ▸
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </section>
-      )}
-
-      {/* Risk flags from xray */}
-      {riskFlags.length > 0 && (
-        <div className="holdingsRiskFlags" style={{ margin: "0 0 16px" }}>
-          {riskFlags.slice(0, 4).map((flag: any, i: number) => (
-            <div key={i} className={`holdingsRiskFlag holdingsRiskFlag${flag.level || "info"}`}>
-              <span className="holdingsRiskFlagDot" />
-              <span>{typeof flag === "string" ? flag : flag.message || flag.label || JSON.stringify(flag)}</span>
+        {/* Sector Gaps */}
+        {sectorGaps.length > 0 && (
+          <div>
+            <h3 className="strategySectionLabel">MISSING SECTORS</h3>
+            <p className="strategySectionDesc">
+              Your portfolio has no exposure to {sectorGaps.slice(0, 3).join(", ")}{sectorGaps.length > 3 ? ` and ${sectorGaps.length - 3} more` : ""}.
+              The rebalance plan above includes top-rated stocks to fill these gaps.
+            </p>
+            <div className="sectorGapPills">
+              {sectorGaps.map((s: string) => (
+                <span key={s} className="sectorGapPill">{s}</span>
+              ))}
             </div>
-          ))}
-        </div>
-      )}
-
-      {/* ══════════════════════════════════════════
-          4. RISK EXPOSURE (regime vulnerability)
-          ══════════════════════════════════════════ */}
-      {regimeExposed.length > 0 && (
-        <section className="strategySection">
-          <h2 className="strategySectionTitle">Risk exposure</h2>
-          {regimeExposed.map((r: any, i: number) => (
-            <div key={i} className={`regimeCard regimeCard${r.exposure}`}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                <span style={{ fontWeight: 600, fontSize: "0.9rem" }}>{r.regime}</span>
-                <span className={`regimeBadge regimeBadge${r.exposure}`}>{r.exposure}</span>
-              </div>
-              <p style={{ fontSize: "0.82rem", color: "var(--muted)", margin: "4px 0 0" }}>{r.reason}</p>
-              {r.hedge && <p style={{ fontSize: "0.82rem", color: "var(--accent)", marginTop: 4 }}>Hedge: {r.hedge}</p>}
-            </div>
-          ))}
-        </section>
-      )}
-
-      {/* ══════════════════════════════════════════
-          5. REBALANCE PLAN
-          ══════════════════════════════════════════ */}
-      {(addTrades.length > 0 || buyTrades.length > 0 || swapTrades.length > 0) && (
-        <section className="strategySection">
-          <div className="rebalanceHeader">
-            <h2 className="strategySectionTitle">Rebalance plan</h2>
-            {impact.capital_freed > 0 && (
-              <span style={{ fontSize: "0.82rem", color: "var(--muted)" }}>
-                ${impact.capital_freed.toLocaleString(undefined, { maximumFractionDigits: 0 })} available from trims
-              </span>
-            )}
           </div>
-
-          {/* Add to existing holdings */}
-          {addTrades.length > 0 && (
-            <div className="rebalanceGroup">
-              <h3 className="rebalanceGroupTitle rebalanceGroupAdd">Add to existing</h3>
-              {addTrades.map((t: any) => (
-                <StrategyTradeCard key={`add-${t.symbol}`} trade={t} onClick={() => onSymbolClick(t.symbol)} />
-              ))}
-            </div>
-          )}
-
-          {/* New positions */}
-          {buyTrades.length > 0 && (
-            <div className="rebalanceGroup">
-              <h3 className="rebalanceGroupTitle rebalanceGroupAdd">New positions (fill sector gaps)</h3>
-              {buyTrades.map((t: any) => (
-                <StrategyTradeCard key={`buy-${t.symbol}`} trade={t} onClick={() => onSymbolClick(t.symbol)} />
-              ))}
-            </div>
-          )}
-
-          {/* Swaps from trades list */}
-          {swapTrades.length > 0 && (
-            <div className="rebalanceGroup">
-              <h3 className="rebalanceGroupTitle rebalanceGroupReview">Quality upgrades</h3>
-              {swapTrades.map((t: any) => (
-                <StrategyTradeCard key={`swap-${t.symbol}`} trade={t} onClick={() => onSymbolClick(t.swap_to || t.symbol)} />
-              ))}
-            </div>
-          )}
-        </section>
-      )}
-
-      {/* ══════════════════════════════════════════
-          6. QUALITY ALTERNATIVES (swaps)
-          ══════════════════════════════════════════ */}
-      {swaps.length > 0 && (
-        <section className="strategySection">
-          <h2 className="strategySectionTitle">Alternatives worth considering</h2>
-          <p className="strategySectionDesc">
-            Higher-conviction stocks in the same sector as some of your holdings.
-            Not recommendations to sell — alternatives worth exploring.
-          </p>
-          {swaps.map((s: any, i: number) => {
-            const id = `swap-${i}`;
-            const expanded = expandedItem === id;
-            return (
-              <div key={id} className="insightCard">
-                <div className="insightHeader" onClick={() => toggle(id)}>
-                  <div>
-                    <span className="insightHeadline">
-                      {s.buy_symbol} scores higher than {s.sell_symbol} in {s.sector}
-                    </span>
-                    <span className="insightSub">
-                      Conviction: {s.sell_symbol} ({Math.round(s.sell_conviction)}) vs {s.buy_symbol} ({Math.round(s.buy_conviction)})
-                    </span>
-                  </div>
-                  <span className="insightExpand">{expanded ? "▾" : "▸"}</span>
-                </div>
-                {expanded && (
-                  <div className="insightBody">
-                    <div className="swapCard">
-                      <div className="swapSide swapSell" onClick={() => onOpenResearch(s.sell_symbol)}>
-                        <span className="swapLabel">Current</span>
-                        <span className="swapTicker">{s.sell_symbol}</span>
-                        <span className="swapConv">Conv {Math.round(s.sell_conviction)}</span>
-                        <span className="swapView">{s.sell_view}</span>
-                      </div>
-                      <div className="swapArrow">→</div>
-                      <div className="swapSide swapBuy" onClick={() => onOpenResearch(s.buy_symbol)}>
-                        <span className="swapLabel">Alternative</span>
-                        <span className="swapTicker">{s.buy_symbol}</span>
-                        <span className="swapConv">Conv {Math.round(s.buy_conviction)}</span>
-                        <span className="swapView">{s.buy_view}</span>
-                      </div>
-                    </div>
-                    <div className="insightActions">
-                      <button className="insightActionBtn" onClick={() => onOpenResearch(s.buy_symbol)}>
-                        Research {s.buy_symbol} ▸
-                      </button>
-                      <button className="insightActionBtn" onClick={() => onOpenResearch(s.sell_symbol)}>
-                        Compare {s.sell_symbol} ▸
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </section>
-      )}
-
-      {/* ══════════════════════════════════════════
-          7. GOAL PROGRESS
-          ══════════════════════════════════════════ */}
-      {goalAlignment.length > 0 ? (
-        <section className="strategySection">
-          <h2 className="strategySectionTitle">Goal progress</h2>
-          {goalAlignment.map((ga: any, i: number) => (
-            <div key={i} className="goalAlignCard">
-              <div className="goalAlignHeader">
-                <span className="goalAlignName">{ga.goal}</span>
-                <span className={`goalAlignScore ${ga.alignment_score >= 70 ? "goalAlignGood" : ga.alignment_score >= 40 ? "goalAlignWarn" : "goalAlignBad"}`}>
-                  {ga.alignment_score}/100
-                </span>
-              </div>
-              {(ga.gaps || []).map((gap: any, j: number) => (
-                <div key={j} className="goalAlignGap">
-                  <span className="goalAlignMetric">{gap.metric}: {gap.current} → {gap.target}</span>
-                  <span className="goalAlignFix">{gap.fix}</span>
-                </div>
-              ))}
-            </div>
-          ))}
-        </section>
-      ) : (
-        <section className="strategySection">
-          <div className="strategyGoalCta">
-            <p>Set an investment goal so Dawo can check whether your portfolio is aligned with what you&apos;re investing for.</p>
-            <a href="/settings" className="insightActionBtn" style={{ display: "inline-block", textDecoration: "none", marginTop: 8 }}>
-              Set goals →
-            </a>
-          </div>
-        </section>
-      )}
-
-      {/* ══════════════════════════════════════════
-          8. PUT MONEY TO WORK
-          ══════════════════════════════════════════ */}
-      <section className="strategySection">
-        <h2 className="strategySectionTitle">Put money to work</h2>
-        <ContributionCard />
+        )}
       </section>
 
       {/* ══════════════════════════════════════════
-          9. CAUTIONS
+          SECTION 4: GOALS
           ══════════════════════════════════════════ */}
-      {cautions.length > 0 && (
-        <section className="strategySection">
-          <h2 className="strategySectionTitle">Things to keep in mind</h2>
-          {cautions.map((c: string, i: number) => (
-            <div key={i} className="cautionCard">
-              <span>⚠ {c}</span>
+      <section ref={goalsRef}>
+        {goalAlignment.length > 0 ? (
+          <div style={{ marginBottom: 24 }}>
+            <h3 className="strategySectionLabel">GOAL PROGRESS</h3>
+            <div className="healthGrid">
+              {goalAlignment.map((ga: any, i: number) => (
+                <MetricTile
+                  key={i}
+                  label={ga.goal}
+                  value={`${ga.alignment_score}/100`}
+                  status={ga.alignment_score >= 70 ? "good" : ga.alignment_score >= 40 ? "caution" : "concern"}
+                  statusLabel={ga.alignment_score >= 70 ? "On track" : ga.alignment_score >= 40 ? "Needs adjustment" : "Off track"}
+                  explanation={(ga.gaps || []).map((g: any) => `${g.metric}: ${g.current} → ${g.target}`).join(". ") || "Goal alignment analysis."}
+                />
+              ))}
             </div>
-          ))}
-        </section>
-      )}
-    </div>
-  );
-}
-
-/* ═══════════════════════════════════════════════
-   TRADE CARD SUB-COMPONENT
-   ═══════════════════════════════════════════════ */
-
-function StrategyTradeCard({ trade, onClick }: { trade: any; onClick: () => void }) {
-  const isTrim = trade.action === "TRIM";
-  const isBuyNew = trade.action === "BUY NEW";
-  const cardClass = isTrim ? "rebalanceCardTrim" : isBuyNew ? "rebalanceCardAdd" : trade.action === "SWAP" ? "rebalanceCardReview" : "rebalanceCardAdd";
-
-  const gapReason = isBuyNew
-    ? (trade.reason || "").replace("fills_", "").replace("_gap", "").replace(/_/g, " ")
-    : null;
-
-  return (
-    <div className={`rebalanceCard ${cardClass}`} onClick={onClick}>
-      <div className="rebalanceCardTop">
-        <span className="rebalanceCardSymbol">{trade.symbol}</span>
-        {trade.action === "SWAP" && trade.swap_to && (
-          <span style={{ fontSize: "0.82rem", color: "var(--accent)" }}>→ {trade.swap_to}</span>
+          </div>
+        ) : (
+          <div style={{ marginBottom: 24 }}>
+            <h3 className="strategySectionLabel">GOALS</h3>
+            <div className="metricTile metricTile--caution" style={{ textAlign: "center", padding: 24 }}>
+              <p className="metricTileExplain" style={{ marginBottom: 12 }}>
+                Set an investment goal so Dawo can personalize your strategy — income, growth, retirement, or a custom target.
+              </p>
+              <a href="/settings" className="insightActionBtn" style={{ display: "inline-block", textDecoration: "none" }}>
+                Set goals →
+              </a>
+            </div>
+          </div>
         )}
-        {trade.dollar_amount != null && (
-          <span className={`rebalanceCardDollars ${isTrim ? "negative" : "positive"}`}>
-            {isTrim ? "-" : "+"}${Math.abs(trade.dollar_amount).toLocaleString(undefined, { maximumFractionDigits: 0 })}
-          </span>
+
+        {/* New Money */}
+        <div style={{ marginBottom: 24 }}>
+          <h3 className="strategySectionLabel">PUT MONEY TO WORK</h3>
+          <ContributionCard />
+        </div>
+
+        {/* Cautions */}
+        {cautions.length > 0 && (
+          <div>
+            <h3 className="strategySectionLabel">THINGS TO KEEP IN MIND</h3>
+            {cautions.map((c: string, i: number) => (
+              <MetricTile
+                key={i}
+                label="Caution"
+                value=""
+                status="caution"
+                statusLabel=""
+                explanation={c}
+              />
+            ))}
+          </div>
         )}
-      </div>
-      <div className="rebalanceCardWeights">
-        {trade.current_weight_pct != null && trade.target_weight_pct != null && (
-          <span className="rebalanceCardWeight">
-            {trade.current_weight_pct.toFixed(1)}% → {trade.target_weight_pct.toFixed(1)}%
-          </span>
-        )}
-        {isBuyNew && gapReason && (
-          <span className="rebalanceCardWeight" style={{ textTransform: "capitalize" }}>
-            {gapReason}
-          </span>
-        )}
-      </div>
-      {trade.reason && !isBuyNew && (
-        <p className="rebalanceCardRationale">{trade.reason}</p>
-      )}
+      </section>
     </div>
   );
 }

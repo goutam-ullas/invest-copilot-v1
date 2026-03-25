@@ -7787,6 +7787,72 @@ html { scroll-behavior: smooth; }
   color: var(--tone-warn);
 }
 
+/* ── Strategy Screen (matching Portfolio visual language) ──────────── */
+.strategySectionLabel {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  color: var(--muted);
+  margin: 0 0 10px;
+}
+.strategyWorkingGrid { margin-bottom: 8px; }
+
+/* Trade action badges */
+.tradeBadge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+}
+.tradeBadgeTrim { background: rgba(248, 113, 113, 0.15); color: var(--tone-bad); }
+.tradeBadgeAdd { background: rgba(74, 222, 128, 0.15); color: var(--tone-good); }
+.tradeBadgeBuy { background: rgba(51, 136, 204, 0.15); color: var(--accent); }
+.tradeBadgeSwap { background: rgba(251, 191, 36, 0.15); color: var(--tone-warn); }
+
+/* Swap pair cards */
+.swapPairRow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+.swapPairCard {
+  flex: 1;
+  padding: 12px;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: border-color 0.15s;
+}
+.swapPairSell {
+  background: rgba(248, 113, 113, 0.04);
+  border: 1px solid rgba(248, 113, 113, 0.12);
+}
+.swapPairSell:hover { border-color: rgba(248, 113, 113, 0.3); }
+.swapPairBuy {
+  background: rgba(74, 222, 128, 0.04);
+  border: 1px solid rgba(74, 222, 128, 0.12);
+}
+.swapPairBuy:hover { border-color: rgba(74, 222, 128, 0.3); }
+.swapPairArrow { font-size: 1.2rem; color: var(--muted); flex-shrink: 0; }
+.swapPairLabel { display: block; font-size: 0.68rem; text-transform: uppercase; color: var(--muted); letter-spacing: 0.5px; margin-bottom: 2px; }
+.swapPairSymbol { display: block; font-weight: 700; font-size: 0.95rem; }
+.swapPairConv { font-size: 0.78rem; color: var(--accent); margin-right: 8px; }
+.swapPairView { font-size: 0.75rem; color: var(--muted); }
+
+/* Sector gap pills */
+.sectorGapPills { display: flex; flex-wrap: wrap; gap: 6px; }
+.sectorGapPill {
+  padding: 4px 12px;
+  border-radius: 12px;
+  font-size: 0.78rem;
+  background: rgba(251, 191, 36, 0.08);
+  border: 1px solid rgba(251, 191, 36, 0.15);
+  color: var(--tone-warn);
+}
+
 /* ── Holdings View ─────────────────────────────────────────────────── */
 .holdingsView { max-width: 900px; margin: 0 auto; }
 .holdingsMetrics { display: flex; gap: 24px; margin-bottom: 24px; }
