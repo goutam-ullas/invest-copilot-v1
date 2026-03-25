@@ -223,12 +223,20 @@ export function StrategyScreen({ onOpenResearch, onOpenHoldingDetail }: Props) {
               </div>
             ) : (
               <div className="metricTile metricTile--good" style={{ padding: 16 }}>
-                <div className="metricTileHeader">
-                  <span className="metricTileDot metricTileDot--good" />
-                  <span className="metricTileLabel">Goal set</span>
+                <div className="metricTileHeader" style={{ justifyContent: "space-between" }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                    <span className="metricTileDot metricTileDot--good" />
+                    <span className="metricTileLabel">Goal</span>
+                  </div>
+                  <button
+                    style={{ background: "none", border: "none", color: "var(--accent)", cursor: "pointer", fontSize: "0.75rem" }}
+                    onClick={() => { setSelectedGoal(null); setGoalPickerOpen(true); }}
+                  >
+                    Change
+                  </button>
                 </div>
                 <div className="metricTileValue" style={{ textTransform: "capitalize" }}>{selectedGoal}</div>
-                <p className="metricTileExplain">Dawo will tailor your strategy to this objective. Save in <a href="/settings" style={{ color: "var(--accent)" }}>Settings</a> to persist.</p>
+                <p className="metricTileExplain">Strategy recommendations are tailored to this objective.</p>
               </div>
             )}
           </div>
