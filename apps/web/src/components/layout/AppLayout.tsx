@@ -4,28 +4,33 @@ import { useState, useCallback } from "react";
 import { useChat } from "@/providers/ChatProvider";
 import { TopNav } from "./TopNav";
 import { CopilotPanel } from "@/components/chat/CopilotPanel";
-import { TodayScreen } from "@/components/screens/TodayScreen";
 import { PortfolioScreen } from "@/components/screens/PortfolioScreen";
+import { StrategyScreen } from "@/components/screens/StrategyScreen";
+import { ResearchScreen } from "@/components/screens/ResearchScreen";
 import { SlideOver } from "@/components/shared/SlideOver";
 import { StockResearchCard } from "@/components/artifacts/StockResearchCard";
-import ContributionCard from "@/components/artifacts/ContributionCard";
 import { BrokerConnectCard } from "@/components/artifacts/BrokerConnectCard";
+import { HoldingDetail } from "@/components/portfolio/HoldingDetail";
 
-export type Screen = "today" | "portfolio";
+export type Screen = "portfolio" | "strategy" | "research";
 export type SlideOverContent =
   | { type: "research"; symbol: string }
-  | { type: "contribution" }
+  | { type: "holding_detail"; symbol: string }
   | { type: "broker_connect" }
   | null;
 
 export function AppLayout() {
-  const [screen, setScreen] = useState<Screen>("today");
+  const [screen, setScreen] = useState<Screen>("portfolio");
   const [slideOver, setSlideOver] = useState<SlideOverContent>(null);
   const { chatDrawerOpen, toggleChatDrawer } = useChat();
   const [copilotOpen, setCopilotOpen] = useState(true);
 
   const openResearch = useCallback((symbol: string) => {
     setSlideOver({ type: "research", symbol });
+  }, []);
+
+  const openHoldingDetail = useCallback((symbol: string) => {
+    setSlideOver({ type: "holding_detail", symbol });
   }, []);
 
   const navigate = useCallback((s: Screen) => {
@@ -45,39 +50,46 @@ export function AppLayout() {
       <div className="appLayoutBody">
         {/* Content Zone */}
         <main className="contentZone">
-          {screen === "today" && (
-            <TodayScreen
-              onOpenResearch={openResearch}
-              onNavigate={navigate}
-            />
-          )}
           {screen === "portfolio" && (
             <PortfolioScreen
               onOpenResearch={openResearch}
+              onOpenHoldingDetail={openHoldingDetail}
             />
+          )}
+          {screen === "strategy" && (
+            <StrategyScreen
+              onOpenResearch={openResearch}
+              onOpenHoldingDetail={openHoldingDetail}
+            />
+          )}
+          {screen === "research" && (
+            <ResearchScreen onOpenResearch={openResearch} />
           )}
         </main>
 
-        {/* Copilot Panel (desktop) */}
-        {copilotOpen && (
-          <aside className="copilotZone">
-            <CopilotPanel
-              screen={screen}
-              onOpenResearch={openResearch}
-              onNavigate={navigate}
-              onClose={() => setCopilotOpen(false)}
-            />
-          </aside>
-        )}
+        {/* Ask Dawo Panel (always visible on desktop) */}
+        <aside className="copilotZone">
+          <CopilotPanel
+            screen={screen}
+            onOpenResearch={openResearch}
+            onNavigate={navigate}
+            onClose={() => setCopilotOpen(false)}
+          />
+        </aside>
       </div>
 
-      {/* Slide-over for Research / Contribution / Broker */}
+      {/* Slide-over for Research / HoldingDetail / Broker */}
       {slideOver && (
         <SlideOver onClose={() => setSlideOver(null)}>
           {slideOver.type === "research" && (
             <StockResearchCard symbol={slideOver.symbol} />
           )}
-          {slideOver.type === "contribution" && <ContributionCard />}
+          {slideOver.type === "holding_detail" && (
+            <HoldingDetail
+              symbol={slideOver.symbol}
+              onOpenResearch={openResearch}
+            />
+          )}
           {slideOver.type === "broker_connect" && <BrokerConnectCard />}
         </SlideOver>
       )}
@@ -86,7 +98,7 @@ export function AppLayout() {
       <button
         className="mobileChatFab"
         onClick={toggleChatDrawer}
-        aria-label="Chat with Dawo"
+        aria-label="Ask Dawo"
       >
         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
           <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
@@ -95,17 +107,20 @@ export function AppLayout() {
 
       {/* Mobile: Bottom Tab Bar */}
       <nav className="mobileBottomBar">
-        {(["today", "portfolio"] as Screen[]).map((s) => (
+        {(["portfolio", "strategy", "research"] as Screen[]).map((s) => (
           <button
             key={s}
             className={`mobileTab ${screen === s ? "mobileTabActive" : ""}`}
             onClick={() => navigate(s)}
           >
-            {s === "today" && (
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>
-            )}
             {s === "portfolio" && (
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
+            )}
+            {s === "strategy" && (
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 20V10"/><path d="M18 20V4"/><path d="M6 20v-4"/></svg>
+            )}
+            {s === "research" && (
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
             )}
             <span>{s.charAt(0).toUpperCase() + s.slice(1)}</span>
           </button>

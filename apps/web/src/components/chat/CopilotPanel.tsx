@@ -13,21 +13,26 @@ type Props = {
 };
 
 const PLACEHOLDERS: Record<Screen, string> = {
-  today: "Ask about today's changes...",
   portfolio: "Ask about your portfolio...",
+  strategy: "Ask about what to do next...",
+  research: "Ask about any stock or ETF...",
 };
 
 const QUICK_ACTIONS: Record<Screen, { label: string; message: string }[]> = {
-  today: [
-    { label: "What changed?", message: "What changed in my portfolio since yesterday?" },
-    { label: "Any risks?", message: "Are there any risks I should know about?" },
-    { label: "Market impact?", message: "How would a market downturn affect my portfolio?" },
-  ],
   portfolio: [
     { label: "Biggest risk?", message: "Which holding is my biggest risk and why?" },
     { label: "What if tech crashes?", message: "What would happen to my portfolio if tech stocks drop 30%?" },
     { label: "Missing sectors?", message: "What sectors am I missing and does it matter?" },
-    { label: "Show alternatives", message: "What are some alternatives to diversify my portfolio?" },
+  ],
+  strategy: [
+    { label: "What changed?", message: "What changed in my portfolio since yesterday?" },
+    { label: "Where to invest?", message: "Where should I put new money right now?" },
+    { label: "Rebalance?", message: "Should I rebalance my portfolio? What trades do you recommend?" },
+  ],
+  research: [
+    { label: "Compare holdings", message: "Compare my top 3 holdings — which is strongest?" },
+    { label: "Best opportunity?", message: "Which stock in my portfolio has the most upside?" },
+    { label: "Any red flags?", message: "Are there any forensic or quality red flags in my holdings?" },
   ],
 };
 
@@ -81,7 +86,7 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose }: Pr
     <div className="copilotPanel">
       <div className="copilotHeader">
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-          <span className="copilotTitle">Dawo Copilot</span>
+          <span className="copilotTitle">Ask Dawo</span>
           <button
             className="copilotChip"
             onClick={() => setShowSessions((p) => !p)}
