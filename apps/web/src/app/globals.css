@@ -7787,6 +7787,40 @@ html { scroll-behavior: smooth; }
   color: var(--tone-warn);
 }
 
+/* What's Working grid */
+.workingGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 8px;
+}
+.workingCard {
+  padding: 12px;
+  background: rgba(74, 222, 128, 0.04);
+  border: 1px solid rgba(74, 222, 128, 0.12);
+  border-radius: 8px;
+  cursor: pointer;
+  transition: border-color 0.15s;
+}
+.workingCard:hover { border-color: rgba(74, 222, 128, 0.3); }
+.workingCardTop {
+  display: flex; justify-content: space-between; align-items: center;
+  margin-bottom: 4px;
+}
+.workingCardSymbol { font-weight: 700; font-size: 0.9rem; }
+.workingCardUpside { font-size: 0.78rem; font-weight: 600; }
+.workingCardBottom { font-size: 0.78rem; color: var(--muted); display: flex; gap: 8px; }
+.workingCardConv { color: var(--accent); }
+
+/* Strategy Goal CTA */
+.strategyGoalCta {
+  padding: 16px;
+  background: rgba(51, 136, 204, 0.06);
+  border: 1px solid rgba(51, 136, 204, 0.15);
+  border-radius: 8px;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
 /* ── Holdings View ─────────────────────────────────────────────────── */
 .holdingsView { max-width: 900px; margin: 0 auto; }
 .holdingsMetrics { display: flex; gap: 24px; margin-bottom: 24px; }
