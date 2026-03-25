@@ -257,6 +257,39 @@ def enrich_holdings(
             import traceback
             traceback.print_exc()
 
+        # --- Day change % from previous close ---
+        try:
+            syms_for_dc = [str(p.get("symbol") or "").upper().strip() for p in positions if p.get("symbol")]
+            if syms_for_dc:
+                is_pg = eng.dialect.name != "sqlite"
+                with eng.connect() as conn:
+                    if is_pg:
+                        ph_dc = ", ".join(f":d{i}" for i in range(len(syms_for_dc)))
+                        dp = {f"d{i}": s for i, s in enumerate(syms_for_dc)}
+                        dc_rows = conn.execute(text(f"""
+                            SELECT DISTINCT ON (symbol) symbol, close
+                            FROM market_price_daily
+                            WHERE symbol IN ({ph_dc}) AND ts < CURRENT_DATE
+                            ORDER BY symbol, ts DESC
+                        """), dp).fetchall()
+                    else:
+                        ph_dc = ", ".join(f":d{i}" for i in range(len(syms_for_dc)))
+                        dp = {f"d{i}": s for i, s in enumerate(syms_for_dc)}
+                        dc_rows = conn.execute(text(f"""
+                            SELECT symbol, close FROM market_price_daily
+                            WHERE symbol IN ({ph_dc}) AND ts < date('now')
+                            GROUP BY symbol HAVING ts = MAX(ts)
+                        """), dp).fetchall()
+                prev_map = {r[0]: r[1] for r in dc_rows if r[1]}
+                for p in positions:
+                    sym_dc = str(p.get("symbol") or "").upper().strip()
+                    prev = prev_map.get(sym_dc)
+                    mp = _safe_float(p.get("mkt_price"))
+                    if prev and mp and prev > 0:
+                        p["day_change_pct"] = round((mp - prev) / prev * 100, 2)
+        except Exception as e:
+            log.debug("day_change enrichment failed: %s", e)
+
         # --- Load latest analyst recommendations ---
         rec_map: dict[str, dict] = {}
         try:
@@ -495,6 +528,7 @@ def enrich_holdings(
                 "unrealized_pnl_pct": pos.get("unrealized_pnl_pct"),
                 "covered": covered,
                 "coverage_tier": cov_tier,
+                "day_change_pct": pos.get("day_change_pct"),
                 "asset_class": asset_class_map.get(sym, "Equities"),
             })
 
