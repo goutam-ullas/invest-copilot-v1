@@ -618,6 +618,17 @@ def job_price_history_refresh():
         return {"ok": False, "error": str(e)}
 
 
+def job_universe_scoring():
+    """Score the full stock universe quantitatively (no LLM)."""
+    log.info("scheduler: starting universe_scoring")
+    try:
+        from app.engines.universe_scorer import run_universe_scoring
+        result = run_universe_scoring(region="us")
+        log.info("scheduler: universe_scoring done: %s", result)
+    except Exception as e:
+        log.exception("scheduler: universe_scoring failed: %s", e)
+
+
 def start_scheduler():
     global _scheduler
     if _scheduler is not None:
@@ -922,6 +933,16 @@ def start_scheduler():
         "interval",
         minutes=15,
         id="orchestrated_refresh",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+
+    # --- Universe scoring: daily at 02:30 UTC (after consensus, before analyst) ---
+    sched.add_job(
+        job_universe_scoring,
+        CronTrigger(hour=2, minute=30),
+        id="universe_scoring",
         replace_existing=True,
         max_instances=1,
         coalesce=True,
