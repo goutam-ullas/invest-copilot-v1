@@ -7226,6 +7226,9 @@ html { scroll-behavior: smooth; }
   border-bottom: 1px solid var(--border);
   background: var(--card);
   flex-shrink: 0;
+  position: sticky;
+  top: 0;
+  z-index: 100;
 }
 .topNavLeft { display: flex; align-items: center; gap: 8px; }
 .topNavLogo {
@@ -7852,6 +7855,61 @@ html { scroll-behavior: smooth; }
   border: 1px solid rgba(251, 191, 36, 0.15);
   color: var(--tone-warn);
 }
+
+/* Investment option pills + cards */
+.optionPills { display: flex; gap: 8px; margin-bottom: 16px; flex-wrap: wrap; }
+.optionPill {
+  flex: 1; min-width: 140px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: transparent;
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.15s, background 0.15s;
+}
+.optionPill:hover { border-color: var(--accent); }
+.optionPillActive { border-color: var(--accent); background: rgba(51,136,204,0.08); }
+.optionPillLabel { display: block; font-size: 0.82rem; font-weight: 600; color: var(--fg); }
+.optionPillDesc { display: block; font-size: 0.72rem; color: var(--muted); margin-top: 2px; }
+
+.optionCard {
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--card);
+  margin-bottom: 16px;
+}
+.optionCardHeader { margin-bottom: 12px; }
+.optionCardTitle { font-size: 0.95rem; font-weight: 700; margin: 0 0 4px; }
+.optionCardDesc { font-size: 0.82rem; color: var(--muted); margin: 0; line-height: 1.4; }
+
+.optionAmountInput { margin: 12px 0; }
+.optionAmountLabel { font-size: 0.78rem; color: var(--muted); display: block; margin-bottom: 6px; }
+.optionAmountRow { display: flex; align-items: center; gap: 4px; }
+.optionAmountPrefix { font-size: 1rem; font-weight: 600; color: var(--muted); }
+.optionAmountField {
+  width: 160px; padding: 8px 12px;
+  border: 1px solid var(--border); border-radius: 6px;
+  background: var(--bg); color: var(--fg);
+  font-size: 0.95rem; font-weight: 600;
+}
+.optionAmountField:focus { outline: none; border-color: var(--accent); }
+
+.optionImpact {
+  margin-top: 12px; padding: 8px 12px;
+  background: rgba(51,136,204,0.06); border-radius: 6px;
+  font-size: 0.78rem; color: var(--accent);
+}
+
+.optionProCon {
+  display: flex; gap: 16px; margin-top: 12px;
+  font-size: 0.75rem;
+}
+.optionPro { color: var(--tone-good); }
+.optionPro::before { content: "✓ "; }
+.optionCon { color: var(--tone-warn); }
+.optionCon::before { content: "⚠ "; }
 
 /* ── Holdings View ─────────────────────────────────────────────────── */
 .holdingsView { max-width: 900px; margin: 0 auto; }
