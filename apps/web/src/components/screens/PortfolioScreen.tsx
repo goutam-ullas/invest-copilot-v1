@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useMemo } from "react";
+import { useEffect, useState, useMemo, useRef, useCallback } from "react";
 import {
   portfolioMetrics, portfolioEnrichedHoldings, portfolioPositions,
   portfolioRiskAnalytics, portfolioFactorExposure,
@@ -18,6 +18,15 @@ type Props = {
 
 type SortKey = "weight" | "pnl" | "dayChange" | "value" | "symbol";
 type SortDir = "asc" | "desc";
+type SectionId = "overview" | "health" | "allocation" | "holdings";
+type HoldingsView = "all" | "day";
+
+const SECTIONS: { id: SectionId; label: string }[] = [
+  { id: "overview", label: "Overview" },
+  { id: "health", label: "Health" },
+  { id: "allocation", label: "Allocation" },
+  { id: "holdings", label: "Holdings" },
+];
 
 export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail }: Props) {
   const [metrics, setMetrics] = useState<any>(null);
@@ -29,6 +38,57 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail }: Props) 
   const [sortKey, setSortKey] = useState<SortKey>("weight");
   const [sortDir, setSortDir] = useState<SortDir>("desc");
   const [searchQuery, setSearchQuery] = useState("");
+  const [activeSection, setActiveSection] = useState<SectionId>("overview");
+  const [holdingsView, setHoldingsView] = useState<HoldingsView>("all");
+
+  // Section refs for scroll-to and IntersectionObserver
+  const overviewRef = useRef<HTMLElement>(null);
+  const healthRef = useRef<HTMLElement>(null);
+  const allocationRef = useRef<HTMLElement>(null);
+  const holdingsRef = useRef<HTMLElement>(null);
+  // Scroll to section on tab click — find the scrollable .contentZone ancestor
+  const scrollToSection = (id: SectionId) => {
+    const refMap: Record<SectionId, React.RefObject<HTMLElement | null>> = {
+      overview: overviewRef, health: healthRef,
+      allocation: allocationRef, holdings: holdingsRef,
+    };
+    const el = refMap[id].current;
+    if (!el) return;
+    const scrollParent = el.closest(".contentZone") as HTMLElement | null;
+    if (scrollParent) {
+      const tabsHeight = 48;
+      const elRect = el.getBoundingClientRect();
+      const parentRect = scrollParent.getBoundingClientRect();
+      scrollParent.scrollTo({
+        top: scrollParent.scrollTop + (elRect.top - parentRect.top) - tabsHeight,
+        behavior: "smooth",
+      });
+    } else {
+      el.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  };
+
+  // IntersectionObserver to track active section
+  useEffect(() => {
+    const refs = [overviewRef, healthRef, allocationRef, holdingsRef];
+    const ids: SectionId[] = ["overview", "health", "allocation", "holdings"];
+    const root = overviewRef.current?.closest(".contentZone") as Element | null;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) {
+            const idx = refs.findIndex((r) => r.current === entry.target);
+            if (idx >= 0) setActiveSection(ids[idx]);
+          }
+        }
+      },
+      { root, rootMargin: "-80px 0px -60% 0px", threshold: 0.1 }
+    );
+    for (const ref of refs) {
+      if (ref.current) observer.observe(ref.current);
+    }
+    return () => observer.disconnect();
+  }, [loading]);
 
   useEffect(() => {
     let cancelled = false;
@@ -204,10 +264,23 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail }: Props) 
 
   return (
     <div className="portfolioScreen">
+      {/* Sticky section tabs */}
+      <nav className="portfolioSectionTabs">
+        {SECTIONS.map((s) => (
+          <button
+            key={s.id}
+            className={`portfolioSectionTab ${activeSection === s.id ? "portfolioSectionTabActive" : ""}`}
+            onClick={() => scrollToSection(s.id)}
+          >
+            {s.label}
+          </button>
+        ))}
+      </nav>
+
       {/* ══════════════════════════════════════════
           SECTION 1: PORTFOLIO SUMMARY
           ══════════════════════════════════════════ */}
-      <section className="portfolioSummary">
+      <section className="portfolioSummary" ref={overviewRef}>
         <div className="holdingsMetrics">
           <div className="holdingsMetric">
             <span className="holdingsMetricLabel">Total Value</span>
@@ -242,7 +315,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail }: Props) 
       {/* ══════════════════════════════════════════
           SECTION 3: PORTFOLIO HEALTH SCORECARD
           ══════════════════════════════════════════ */}
-      <section className="strategySection">
+      <section className="strategySection" ref={healthRef}>
         <h2 className="strategySectionTitle">Portfolio health</h2>
         <div className="healthScorecard">
           <MetricTile
@@ -327,7 +400,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail }: Props) 
       {/* ══════════════════════════════════════════
           SECTION 4: ALLOCATION CHARTS
           ══════════════════════════════════════════ */}
-      <section className="strategySection allocationSection">
+      <section className="strategySection allocationSection" ref={allocationRef}>
         <div className="allocationGrid">
           <SectorDonut data={sectorEntries} />
           <AssetClassDonut data={xray?.asset_class_weights || []} />
@@ -338,16 +411,28 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail }: Props) 
       {/* ══════════════════════════════════════════
           SECTION 5: HOLDINGS TABLE
           ══════════════════════════════════════════ */}
-      <section className="strategySection">
+      <section className="strategySection" ref={holdingsRef}>
         <div className="holdingsTableHeader">
           <h2 className="strategySectionTitle">All holdings</h2>
-          <input
-            type="text"
-            className="holdingsSearch"
-            placeholder="Filter by symbol or sector..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-          />
+          <div className="holdingsHeaderRight">
+            <div className="holdingsViewToggle">
+              <button
+                className={`holdingsViewBtn ${holdingsView === "all" ? "holdingsViewBtnActive" : ""}`}
+                onClick={() => { setHoldingsView("all"); setSortKey("weight"); }}
+              >All</button>
+              <button
+                className={`holdingsViewBtn ${holdingsView === "day" ? "holdingsViewBtnActive" : ""}`}
+                onClick={() => { setHoldingsView("day"); setSortKey("dayChange"); setSortDir("desc"); }}
+              >Day</button>
+            </div>
+            <input
+              type="text"
+              className="holdingsSearch"
+              placeholder="Filter by symbol or sector..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+            />
+          </div>
         </div>
 
         {/* Desktop table */}
@@ -362,8 +447,8 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail }: Props) 
             <button className="htHeaderCell htCellNum" onClick={() => handleSort("value")}>
               Value{sortIndicator("value")}
             </button>
-            <button className="htHeaderCell htCellNum" onClick={() => handleSort("pnl")}>
-              P&L{sortIndicator("pnl")}
+            <button className="htHeaderCell htCellNum" onClick={() => handleSort(holdingsView === "day" ? "dayChange" : "pnl")}>
+              {holdingsView === "day" ? "Day P&L" : "P&L"}{sortIndicator(holdingsView === "day" ? "dayChange" : "pnl")}
             </button>
             <button className="htHeaderCell htCellNum" onClick={() => handleSort("weight")}>
               Weight{sortIndicator("weight")}
@@ -407,12 +492,25 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail }: Props) 
                 </div>
 
                 <div className="htCellNum">
-                  <span className={`htPnl ${pnl >= 0 ? "positive" : "negative"}`}>
-                    {pnl >= 0 ? "+" : ""}${Math.abs(pnl).toLocaleString(undefined, { maximumFractionDigits: 0 })}
-                  </span>
-                  <span className={`htPnlPct ${pnlPct >= 0 ? "positive" : "negative"}`}>
-                    {pnlPct >= 0 ? "+" : ""}{pnlPct.toFixed(1)}%
-                  </span>
+                  {holdingsView === "day" ? (
+                    <>
+                      <span className={`htPnl ${dayDollar >= 0 ? "positive" : "negative"}`}>
+                        {dayDollar >= 0 ? "+" : ""}${Math.abs(dayDollar * (h.qty || 0)).toLocaleString(undefined, { maximumFractionDigits: 0 })}
+                      </span>
+                      <span className={`htPnlPct ${(dayPct || 0) >= 0 ? "positive" : "negative"}`}>
+                        {hasDayChange ? `${(dayPct || 0) >= 0 ? "+" : ""}${(dayPct || 0).toFixed(2)}%` : "—"}
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <span className={`htPnl ${pnl >= 0 ? "positive" : "negative"}`}>
+                        {pnl >= 0 ? "+" : ""}${Math.abs(pnl).toLocaleString(undefined, { maximumFractionDigits: 0 })}
+                      </span>
+                      <span className={`htPnlPct ${pnlPct >= 0 ? "positive" : "negative"}`}>
+                        {pnlPct >= 0 ? "+" : ""}{pnlPct.toFixed(1)}%
+                      </span>
+                    </>
+                  )}
                 </div>
 
                 <div className="htCellNum">
