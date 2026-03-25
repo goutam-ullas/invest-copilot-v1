@@ -19,10 +19,12 @@ from ..integrations.openai_llm import call_openai_json, LLMError
 
 logger = logging.getLogger(__name__)
 
-Window = Literal["month", "year", "3y", "5y", "all"]
+Window = Literal["week", "month", "quarter", "ytd", "year", "3y", "5y", "all"]
 
 WINDOW_DAYS: dict[str, int] = {
+    "week": 7,
     "month": 30,
+    "quarter": 90,
     "year": 365,
     "3y": 1095,
     "5y": 1825,
@@ -37,6 +39,10 @@ BENCHMARK_SYMBOLS = ["SPY"]
 # ---------------------------------------------------------------------------
 
 def _window_days(window: str) -> int:
+    if window == "ytd":
+        now = datetime.now(timezone.utc)
+        jan1 = datetime(now.year, 1, 1, tzinfo=timezone.utc)
+        return max((now - jan1).days, 7)  # at least 7 days
     return WINDOW_DAYS.get(window, 365)
 
 

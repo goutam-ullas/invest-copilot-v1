@@ -8040,8 +8040,88 @@ html { scroll-behavior: smooth; }
 .perfChartMetricValue { font-size: 1rem; font-weight: 600; }
 .perfChartMetricValue.positive { color: var(--tone-good); }
 .perfChartMetricValue.negative { color: var(--tone-bad); }
-.perfChartMetricLabel[title] { cursor: help; border-bottom: 1px dotted var(--muted); }
-.perfChartMwrNote { font-size: 0.7rem; color: var(--muted); margin-top: 6px; font-style: italic; }
+.perfChartMetricLabel[title] { cursor: help; }
+
+/* ── Portfolio Section Tabs (sticky sub-nav) ──────────────────── */
+.portfolioSectionTabs {
+  display: flex;
+  gap: 4px;
+  padding: 8px 16px;
+  position: sticky;
+  top: 48px;
+  z-index: 10;
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
+}
+.portfolioScreen > section { scroll-margin-top: 48px; }
+.portfolioSectionTab {
+  padding: 6px 16px;
+  border-radius: 6px;
+  font-size: 0.8rem;
+  font-weight: 500;
+  background: none;
+  border: none;
+  color: var(--muted);
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.portfolioSectionTab:hover { color: var(--text); background: var(--card); }
+.portfolioSectionTabActive {
+  color: var(--text);
+  background: var(--card);
+  font-weight: 600;
+}
+
+/* ── Copilot Header Icons ──────────────────────────────────────── */
+.copilotHeaderActions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.copilotIconBtn {
+  background: none;
+  border: none;
+  color: var(--muted);
+  cursor: pointer;
+  padding: 4px;
+  border-radius: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: color 0.15s, background 0.15s;
+}
+.copilotIconBtn:hover { color: var(--text); background: var(--card2); }
+
+/* ── Holdings View Toggle ──────────────────────────────────────── */
+.holdingsHeaderRight {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.holdingsViewToggle {
+  display: flex;
+  gap: 2px;
+  background: var(--card);
+  border-radius: 6px;
+  padding: 2px;
+}
+.holdingsViewBtn {
+  padding: 4px 12px;
+  border-radius: 5px;
+  font-size: 0.76rem;
+  font-weight: 500;
+  background: none;
+  border: none;
+  color: var(--muted);
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.holdingsViewBtn:hover { color: var(--text); }
+.holdingsViewBtnActive {
+  color: var(--text);
+  background: var(--card2);
+  font-weight: 600;
+}
 
 /* ── Hybrid Holdings Table (desktop grid) ──────────────────────── */
 .holdingsTableHeader {
@@ -8509,4 +8589,9 @@ html { scroll-behavior: smooth; }
   .researchGrid { grid-template-columns: 1fr; }
   .researchSearchForm { flex-direction: column; }
   .rebalanceHeader { flex-direction: column; align-items: flex-start; }
+  .portfolioSectionTabs { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .portfolioSectionTab { white-space: nowrap; flex-shrink: 0; }
+  .holdingsTableHeader { flex-direction: column; align-items: flex-start; }
+  .holdingsHeaderRight { width: 100%; }
+  .holdingsSearch { flex: 1; width: auto; }
 }
