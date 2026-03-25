@@ -7941,6 +7941,7 @@ html { scroll-behavior: smooth; }
 .verdictBuy { background: rgba(74, 222, 128, 0.15); color: var(--tone-good); }
 .verdictTrim { background: rgba(248, 113, 113, 0.15); color: var(--tone-bad); }
 .verdictHold { background: var(--card2); color: var(--muted); }
+.verdictNA { background: none; color: var(--muted); opacity: 0.4; font-style: italic; }
 .holdingsConvBar {
   width: 60px; height: 6px; background: var(--card2); border-radius: 3px;
   position: relative; overflow: hidden;
@@ -8010,10 +8011,10 @@ html { scroll-behavior: smooth; }
    ══════════════════════════════════════════════════════════════════ */
 
 /* ── Performance Chart ─────────────────────────────────────────── */
-.perfChartSection { margin-bottom: 28px; }
+.perfChartSection { margin-bottom: 28px; padding-top: 4px; }
 .perfChartHeader {
   display: flex; align-items: center; justify-content: space-between;
-  margin-bottom: 12px;
+  margin-bottom: 6px; gap: 12px;
 }
 .perfChartTitle {
   font-size: 0.82rem; font-weight: 600; text-transform: uppercase;
@@ -8040,10 +8041,15 @@ html { scroll-behavior: smooth; }
 }
 .perfChartLoading, .perfChartEmpty {
   display: flex; align-items: center; justify-content: center;
+  flex-direction: column; gap: 4px;
   height: 200px; font-size: 0.85rem; color: var(--muted);
 }
-.perfChartMetrics { display: flex; gap: 24px; margin-top: 12px; }
-.perfChartMetric { }
+.perfChartMetricsRow {
+  display: flex; align-items: center; justify-content: space-between;
+  margin-top: 8px; margin-bottom: 10px;
+}
+.perfChartMetrics { display: flex; gap: 24px; }
+.perfChartMetric { text-align: center; }
 .perfChartMetricLabel { font-size: 0.72rem; color: var(--muted); display: block; }
 .perfChartMetricValue { font-size: 1rem; font-weight: 600; }
 .perfChartMetricValue.positive { color: var(--tone-good); }
@@ -8051,7 +8057,7 @@ html { scroll-behavior: smooth; }
 .perfChartMetricLabel[title] { cursor: help; }
 
 /* Benchmark picker pills */
-.benchmarkPills { display: flex; gap: 4px; margin-top: 8px; }
+.benchmarkPills { display: flex; gap: 4px; }
 .benchmarkPill {
   padding: 3px 10px; border-radius: 12px; font-size: 0.7rem; font-weight: 600;
   background: var(--card); border: 1px solid var(--border); color: var(--muted); cursor: pointer;
@@ -8060,7 +8066,7 @@ html { scroll-behavior: smooth; }
 .benchmarkPill:hover { border-color: var(--muted); color: var(--text); }
 .benchmarkPillActive { border-color: var(--accent); color: var(--accent); background: var(--accent-subtle); }
 
-/* Return mode toggle (TWR/MWR) */
+/* Return mode toggle (TWR/MWR) — now uses chartModeToggle styles */
 .returnModeToggle { display: inline-flex; gap: 2px; background: var(--card); border-radius: 4px; padding: 1px; margin-left: 4px; vertical-align: middle; }
 .returnModeBtn {
   padding: 2px 6px; border-radius: 3px; font-size: 0.65rem; font-weight: 600;
@@ -8074,18 +8080,34 @@ html { scroll-behavior: smooth; }
   font-size: 0.7rem; text-decoration: underline; padding: 0; margin-left: 4px;
 }
 
-/* ── Portfolio Section Tabs (sticky sub-nav) ──────────────────── */
+/* ── Portfolio Sticky Header (summary + tabs) ─────────────────── */
+.portfolioStickyHeader {
+  position: sticky;
+  top: -24px;
+  z-index: 10;
+  background: var(--bg);
+  padding-top: 24px;
+  margin-top: -24px;
+}
+.portfolioStickyHeader .portfolioSummary {
+  padding: 0 0 8px;
+}
+/* ── Portfolio Section Tabs (inside sticky header) ────────────── */
 .portfolioSectionTabs {
   display: flex;
   gap: 4px;
   padding: 8px 16px;
-  position: sticky;
-  top: 0;
-  z-index: 10;
-  background: var(--bg);
   border-bottom: 1px solid var(--border);
 }
-.portfolioScreen > section { scroll-margin-top: 44px; }
+.portfolioScreen > section { scroll-margin-top: 120px; }
+/* Refreshing state: dim chart while loading new data */
+.perfChartRefreshing { opacity: 0.5; transition: opacity 0.2s; }
+/* MWR upload link in chart empty state */
+.perfChartUploadLink {
+  display: inline-block; margin-top: 8px; font-size: 0.85rem;
+  color: var(--accent); background: none; border: none; cursor: pointer;
+  text-decoration: underline; padding: 0;
+}
 .portfolioSectionTab {
   padding: 6px 16px;
   border-radius: 6px;
@@ -8204,6 +8226,8 @@ html { scroll-behavior: smooth; }
 .htCellNum { display: flex; flex-direction: column; gap: 1px; }
 .htValue { font-size: 0.85rem; }
 .htShares { font-size: 0.72rem; color: var(--muted); }
+.htAvgCost { font-size: 0.7rem; color: var(--muted); opacity: 0.7; }
+.htCostBasis { font-size: 0.7rem; color: var(--muted); opacity: 0.7; }
 .htPnl { font-size: 0.85rem; }
 .htPnl.positive { color: var(--tone-good); }
 .htPnl.negative { color: var(--tone-bad); }
