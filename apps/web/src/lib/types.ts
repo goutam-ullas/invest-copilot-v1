@@ -441,9 +441,10 @@ export type PortfolioPositionRow = {
 
 export type PortfolioPositionsResponse = {
   ok: boolean;
-  account_id: string;
+  account_id?: string;
   count: number;
-  positions: PortfolioPositionRow[];
+  positions?: PortfolioPositionRow[];
+  items?: (PortfolioPositionRow & { price?: number | null; day_change_pct?: number | null; analyst_view?: string | null; conviction?: number | null })[];
 };
 
 export type PortfolioLot = {
@@ -800,9 +801,19 @@ export type EnrichedHolding = {
   forensic_detail?: string | null;
   thesis?: string | null;
   why_now?: string | null;
+  sector?: string | null;
+  industry?: string | null;
+  conviction?: number | null;
+  analyst_view_raw?: string | null;
+  upside_pct?: number | null;
+  unrealized_pnl?: number | null;
+  unrealized_pnl_pct?: number | null;
   covered?: boolean;
   coverage_tier?: "active_coverage" | "watching" | "discovery" | null;
   asset_class?: "Equities" | "Fixed Income" | "Cash" | "Alternatives" | string | null;
+  // Merged from positions endpoint at runtime
+  day_change_pct?: number | null;
+  price?: number | null;
 };
 
 export type CoverageSummaryResponse = {
