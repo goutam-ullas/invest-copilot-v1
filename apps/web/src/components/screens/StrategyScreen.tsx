@@ -31,6 +31,8 @@ export function StrategyScreen({ onOpenResearch, onOpenHoldingDetail }: Props) {
   const [newMoneyData, setNewMoneyData] = useState<any>(null);
   const [newMoneyLoading, setNewMoneyLoading] = useState(false);
   const [activeOption, setActiveOption] = useState<string>("A");
+  const [goalPickerOpen, setGoalPickerOpen] = useState(false);
+  const [selectedGoal, setSelectedGoal] = useState<string | null>(null);
 
   const overviewRef = useRef<HTMLElement>(null);
   const actionsRef = useRef<HTMLElement>(null);
@@ -194,16 +196,41 @@ export function StrategyScreen({ onOpenResearch, onOpenHoldingDetail }: Props) {
             </div>
           </div>
         ) : (
-          <div style={{ marginBottom: 24 }}>
+          <div style={{ marginBottom: 16 }}>
             <h3 className="strategySectionLabel">GOALS</h3>
-            <div className="metricTile metricTile--caution" style={{ textAlign: "center", padding: 24 }}>
-              <p className="metricTileExplain" style={{ marginBottom: 12 }}>
-                Set an investment goal so Dawo can personalize your strategy — income, growth, retirement, or a custom target.
-              </p>
-              <a href="/settings" className="insightActionBtn" style={{ display: "inline-block", textDecoration: "none" }}>
-                Set goals →
-              </a>
-            </div>
+            {!goalPickerOpen && !selectedGoal ? (
+              <div className="metricTile metricTile--caution" style={{ padding: 16 }}>
+                <p className="metricTileExplain" style={{ marginBottom: 10 }}>
+                  Set an investment goal so Dawo can personalize your strategy.
+                </p>
+                <button className="insightActionBtn" onClick={() => setGoalPickerOpen(true)}>
+                  Set a goal →
+                </button>
+              </div>
+            ) : goalPickerOpen && !selectedGoal ? (
+              <div className="goalPickerGrid">
+                {[
+                  { id: "growth", label: "Growth", desc: "Maximize long-term returns" },
+                  { id: "income", label: "Income", desc: "Generate steady cash flow" },
+                  { id: "retirement", label: "Retirement", desc: "Build a nest egg for later" },
+                  { id: "preserve", label: "Preserve", desc: "Protect what I have" },
+                ].map((g) => (
+                  <button key={g.id} className="goalPickerCard" onClick={() => { setSelectedGoal(g.id); setGoalPickerOpen(false); }}>
+                    <span className="goalPickerLabel">{g.label}</span>
+                    <span className="goalPickerDesc">{g.desc}</span>
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <div className="metricTile metricTile--good" style={{ padding: 16 }}>
+                <div className="metricTileHeader">
+                  <span className="metricTileDot metricTileDot--good" />
+                  <span className="metricTileLabel">Goal set</span>
+                </div>
+                <div className="metricTileValue" style={{ textTransform: "capitalize" }}>{selectedGoal}</div>
+                <p className="metricTileExplain">Dawo will tailor your strategy to this objective. Save in <a href="/settings" style={{ color: "var(--accent)" }}>Settings</a> to persist.</p>
+              </div>
+            )}
           </div>
         )}
       </section>
@@ -211,18 +238,8 @@ export function StrategyScreen({ onOpenResearch, onOpenHoldingDetail }: Props) {
       {/* ══════════════════════════════════════════
           INSIGHTS (was OVERVIEW)
           ══════════════════════════════════════════ */}
-      <section ref={overviewRef} style={{ paddingTop: 8 }}>
+      <section ref={overviewRef}>
         <div className="healthGrid">
-          <MetricTile
-            label="Strategy Fit"
-            value={overallStatus === "good" ? "Healthy" : overallStatus === "caution" ? "Needs work" : "Action needed"}
-            status={overallStatus}
-            statusLabel={!hasAttention ? "Portfolio aligned" : `${trimTrades.length} trims, ${addTrades.length} adds`}
-            explanation={!hasAttention
-              ? "Your portfolio is well-balanced. No urgent actions recommended."
-              : `${trimTrades.length > 0 ? `${trimTrades[0].symbol} at ${trimTrades[0].current_weight_pct?.toFixed(0)}% needs trimming. ` : ""}${sectorGaps.length > 0 ? `Missing ${sectorGaps.length} sectors.` : ""}`
-            }
-          />
           <MetricTile
             label="Concentration"
             value={`HHI: ${hhi.toLocaleString()}`}
@@ -258,7 +275,37 @@ export function StrategyScreen({ onOpenResearch, onOpenHoldingDetail }: Props) {
             }
             detail={regimeExposed.length > 0 && regimeExposed[0].hedge ? `Hedge: ${regimeExposed[0].hedge}` : undefined}
           />
+          <MetricTile
+            label="Sector Exposure"
+            value={`${11 - sectorGaps.length}/11 sectors`}
+            status={sectorGaps.length <= 2 ? "good" : sectorGaps.length <= 4 ? "caution" : "concern"}
+            statusLabel={sectorGaps.length === 0 ? "Full coverage" : `Missing ${sectorGaps.length}`}
+            explanation={sectorGaps.length > 0
+              ? `No exposure to ${sectorGaps.slice(0, 3).join(", ")}${sectorGaps.length > 3 ? ` +${sectorGaps.length - 3} more` : ""}. Sector diversification protects against industry-specific downturns.`
+              : "Your portfolio covers all major sectors."
+            }
+          />
         </div>
+
+        {/* Missing sectors */}
+        {sectorGaps.length > 0 && (
+          <div style={{ marginTop: 12 }}>
+            <p className="metricTileExplain">
+              No exposure to: {sectorGaps.join(", ")}
+            </p>
+          </div>
+        )}
+
+        {/* Cautions */}
+        {cautions.length > 0 && (
+          <div style={{ marginTop: 12 }}>
+            {cautions.map((c: string, i: number) => (
+              <div key={i} className="cautionCard" style={{ marginBottom: 4 }}>
+                <span>⚠ {c}</span>
+              </div>
+            ))}
+          </div>
+        )}
       </section>
 
       {/* ══════════════════════════════════════════
@@ -537,39 +584,7 @@ export function StrategyScreen({ onOpenResearch, onOpenHoldingDetail }: Props) {
           </div>
         )}
 
-        {/* Sector Gaps */}
-        {sectorGaps.length > 0 && (
-          <div>
-            <h3 className="strategySectionLabel">MISSING SECTORS</h3>
-            <p className="strategySectionDesc">
-              Your portfolio has no exposure to {sectorGaps.slice(0, 3).join(", ")}{sectorGaps.length > 3 ? ` and ${sectorGaps.length - 3} more` : ""}.
-              The rebalance plan above includes top-rated stocks to fill these gaps.
-            </p>
-            <div className="sectorGapPills">
-              {sectorGaps.map((s: string) => (
-                <span key={s} className="sectorGapPill">{s}</span>
-              ))}
-            </div>
-          </div>
-        )}
       </section>
-
-      {/* Cautions */}
-      {cautions.length > 0 && (
-        <section>
-          <h3 className="strategySectionLabel">THINGS TO KEEP IN MIND</h3>
-          {cautions.map((c: string, i: number) => (
-            <MetricTile
-              key={i}
-              label="Caution"
-              value=""
-              status="caution"
-              statusLabel=""
-              explanation={c}
-            />
-          ))}
-        </section>
-      )}
     </div>
   );
 }
