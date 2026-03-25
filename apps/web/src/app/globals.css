@@ -8040,6 +8040,8 @@ html { scroll-behavior: smooth; }
 .perfChartMetricValue { font-size: 1rem; font-weight: 600; }
 .perfChartMetricValue.positive { color: var(--tone-good); }
 .perfChartMetricValue.negative { color: var(--tone-bad); }
+.perfChartMetricLabel[title] { cursor: help; border-bottom: 1px dotted var(--muted); }
+.perfChartMwrNote { font-size: 0.7rem; color: var(--muted); margin-top: 6px; font-style: italic; }
 
 /* ── Hybrid Holdings Table (desktop grid) ──────────────────────── */
 .holdingsTableHeader {
@@ -8101,7 +8103,8 @@ html { scroll-behavior: smooth; }
 .htCellConv { display: flex; align-items: center; gap: 6px; }
 .htConvLabel { font-size: 0.72rem; color: var(--muted); }
 
-.htCellVerdict { display: flex; align-items: center; }
+.htCellVerdict { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+.htConviction { font-size: 0.7rem; color: var(--muted); }
 
 /* Mobile card layout (hidden on desktop) */
 .htMobileList { display: none; flex-direction: column; gap: 4px; }
@@ -8291,8 +8294,8 @@ html { scroll-behavior: smooth; }
 .allocationSection { }
 .allocationGrid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 20px;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 16px;
 }
 .allocationChart {
   background: var(--card);
