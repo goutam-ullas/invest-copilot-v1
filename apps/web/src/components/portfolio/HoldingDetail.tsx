@@ -1,0 +1,231 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import {
+  LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer,
+} from "recharts";
+import { stockPriceHistory, analystResearch } from "@/lib/client";
+
+type Props = {
+  symbol: string;
+  onOpenResearch: (symbol: string) => void;
+  holdingData?: any;
+};
+
+const RANGES = [
+  { key: "1m", label: "1M", days: 30 },
+  { key: "3m", label: "3M", days: 90 },
+  { key: "6m", label: "6M", days: 180 },
+  { key: "1y", label: "1Y", days: 365 },
+] as const;
+
+export function HoldingDetail({ symbol, onOpenResearch, holdingData }: Props) {
+  const [priceData, setPriceData] = useState<any[]>([]);
+  const [research, setResearch] = useState<any>(null);
+  const [range, setRange] = useState<string>("3m");
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      setLoading(true);
+      try {
+        const [priceResp, researchResp] = await Promise.allSettled([
+          stockPriceHistory(symbol),
+          analystResearch(symbol),
+        ]);
+        if (cancelled) return;
+        if (priceResp.status === "fulfilled" && priceResp.value) {
+          const resp = priceResp.value;
+          // Convert dates + price_series arrays to objects
+          const dates = resp.dates || [];
+          const prices = resp.price_series || [];
+          setPriceData(dates.map((d: string, i: number) => ({ date: d, close: prices[i] })));
+        }
+        if (researchResp.status === "fulfilled") {
+          setResearch(researchResp.value);
+        }
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [symbol]);
+
+  // Filter price data by range
+  const rangeDays = RANGES.find(r => r.key === range)?.days || 90;
+  const cutoff = new Date();
+  cutoff.setDate(cutoff.getDate() - rangeDays);
+  const filteredPrices = priceData
+    .filter((p: any) => new Date(p.date || p.ts) >= cutoff)
+    .map((p: any) => ({
+      date: p.date || p.ts,
+      close: p.close || p.price,
+    }));
+
+  const lastPrice = filteredPrices.length > 0 ? filteredPrices[filteredPrices.length - 1].close : null;
+  const firstPrice = filteredPrices.length > 0 ? filteredPrices[0].close : null;
+  const priceChange = lastPrice && firstPrice ? lastPrice - firstPrice : 0;
+  const priceChangePct = firstPrice ? (priceChange / firstPrice) * 100 : 0;
+
+  // Research data
+  const thesis = research?.thesis || research?.summary || null;
+  const view = research?.analyst_view || research?.view || null;
+  const conviction = research?.conviction || null;
+  const signals = research?.signals || {};
+
+  return (
+    <div className="holdingDetail">
+      {/* Header */}
+      <div className="hdHeader">
+        <div>
+          <h2 className="hdSymbol">{symbol}</h2>
+          {research?.company_name && <span className="hdCompany">{research.company_name}</span>}
+          {research?.sector && <span className="hdSectorTag">{research.sector}</span>}
+        </div>
+        {lastPrice && (
+          <div className="hdPriceBlock">
+            <span className="hdPrice">${lastPrice.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+            <span className={`hdPriceChange ${priceChange >= 0 ? "positive" : "negative"}`}>
+              {priceChange >= 0 ? "+" : ""}{priceChangePct.toFixed(1)}% ({range})
+            </span>
+          </div>
+        )}
+      </div>
+
+      {/* Position context (if holding data available) */}
+      {holdingData && (
+        <div className="hdPositionGrid">
+          <div className="hdPositionItem">
+            <span className="hdPositionLabel">Shares</span>
+            <span className="hdPositionValue">{(holdingData.qty || 0).toLocaleString()}</span>
+          </div>
+          <div className="hdPositionItem">
+            <span className="hdPositionLabel">Avg Cost</span>
+            <span className="hdPositionValue">${(holdingData.avg_cost || 0).toFixed(2)}</span>
+          </div>
+          <div className="hdPositionItem">
+            <span className="hdPositionLabel">Mkt Value</span>
+            <span className="hdPositionValue">${(holdingData.mkt_value || 0).toLocaleString(undefined, { maximumFractionDigits: 0 })}</span>
+          </div>
+          <div className="hdPositionItem">
+            <span className="hdPositionLabel">P&L</span>
+            <span className={`hdPositionValue ${(holdingData.unrealized_pnl || 0) >= 0 ? "positive" : "negative"}`}>
+              {(holdingData.unrealized_pnl || 0) >= 0 ? "+" : ""}${Math.abs(holdingData.unrealized_pnl || 0).toLocaleString(undefined, { maximumFractionDigits: 0 })}
+            </span>
+          </div>
+          <div className="hdPositionItem">
+            <span className="hdPositionLabel">Weight</span>
+            <span className="hdPositionValue">{(holdingData.current_weight || 0).toFixed(1)}%</span>
+          </div>
+        </div>
+      )}
+
+      {/* Mini chart */}
+      <div className="hdChartSection">
+        <div className="hdChartRanges">
+          {RANGES.map(r => (
+            <button
+              key={r.key}
+              className={`perfChartWindowBtn ${range === r.key ? "perfChartWindowActive" : ""}`}
+              onClick={() => setRange(r.key)}
+            >
+              {r.label}
+            </button>
+          ))}
+        </div>
+        <div className="hdChart">
+          {loading ? (
+            <div className="perfChartLoading">Loading...</div>
+          ) : filteredPrices.length < 2 ? (
+            <div className="perfChartEmpty">Not enough data</div>
+          ) : (
+            <ResponsiveContainer width="100%" height={180}>
+              <LineChart data={filteredPrices} margin={{ top: 8, right: 8, bottom: 0, left: 8 }}>
+                <XAxis
+                  dataKey="date"
+                  tick={{ fontSize: 10, fill: "#6b7280" }}
+                  tickFormatter={(v: string) => {
+                    const d = new Date(v);
+                    return `${d.getMonth() + 1}/${d.getDate()}`;
+                  }}
+                  axisLine={false}
+                  tickLine={false}
+                  minTickGap={40}
+                />
+                <YAxis
+                  tick={{ fontSize: 10, fill: "#6b7280" }}
+                  tickFormatter={(v: number) => `$${v.toFixed(0)}`}
+                  axisLine={false}
+                  tickLine={false}
+                  width={50}
+                  domain={["auto", "auto"]}
+                />
+                <Tooltip
+                  contentStyle={{
+                    background: "#111214",
+                    border: "1px solid rgba(255,255,255,0.1)",
+                    borderRadius: 8,
+                    fontSize: 12,
+                  }}
+                  labelFormatter={(v: string) => new Date(v).toLocaleDateString()}
+                  formatter={(v: number) => [`$${v.toFixed(2)}`, "Price"]}
+                />
+                <Line
+                  type="monotone"
+                  dataKey="close"
+                  stroke={priceChange >= 0 ? "#4ade80" : "#f87171"}
+                  strokeWidth={2}
+                  dot={false}
+                />
+              </LineChart>
+            </ResponsiveContainer>
+          )}
+        </div>
+      </div>
+
+      {/* Analyst snapshot */}
+      {(view || conviction || thesis) && (
+        <div className="hdAnalyst">
+          <h3 className="hdSectionTitle">Dawo&apos;s view</h3>
+          <div className="hdAnalystRow">
+            {view && (
+              <span className={`holdingsVerdict ${view === "POSITIVE" ? "verdictBuy" : view === "NEGATIVE" ? "verdictTrim" : "verdictHold"}`}>
+                {view === "POSITIVE" ? "BUY" : view === "NEGATIVE" ? "TRIM" : "HOLD"}
+              </span>
+            )}
+            {conviction && (
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <div className="holdingsConvBar" style={{ width: 80 }}>
+                  <div className="holdingsConvFill" style={{ width: `${conviction}%` }} />
+                </div>
+                <span style={{ fontSize: "0.78rem", color: "var(--muted)" }}>{conviction}/100</span>
+              </div>
+            )}
+          </div>
+          {thesis && <p className="hdThesis">{typeof thesis === "string" ? thesis : thesis.thesis || thesis.summary || ""}</p>}
+        </div>
+      )}
+
+      {/* Key stats */}
+      {signals && Object.keys(signals).length > 0 && (
+        <div className="hdStats">
+          <h3 className="hdSectionTitle">Key signals</h3>
+          <div className="hdStatsGrid">
+            {Object.entries(signals).slice(0, 8).map(([key, val]) => (
+              <div key={key} className="hdStatItem">
+                <span className="hdStatLabel">{key.replace(/_/g, " ")}</span>
+                <span className="hdStatValue">{typeof val === "number" ? val.toFixed(2) : String(val)}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Deep research CTA */}
+      <button className="hdResearchBtn" onClick={() => onOpenResearch(symbol)}>
+        Full deep research on {symbol} →
+      </button>
+    </div>
+  );
+}
