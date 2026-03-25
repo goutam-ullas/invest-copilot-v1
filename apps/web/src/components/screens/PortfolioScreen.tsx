@@ -14,6 +14,7 @@ import { SectorDonut, AssetClassDonut, FactorRadar } from "@/components/portfoli
 type Props = {
   onOpenResearch: (symbol: string) => void;
   onOpenHoldingDetail?: (symbol: string) => void;
+  onUploadCSV?: () => void;
 };
 
 type SortKey = "weight" | "pnl" | "dayChange" | "value" | "symbol";
@@ -28,7 +29,7 @@ const SECTIONS: { id: SectionId; label: string }[] = [
   { id: "holdings", label: "Holdings" },
 ];
 
-export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail }: Props) {
+export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadCSV }: Props) {
   const [metrics, setMetrics] = useState<any>(null);
   const [holdings, setHoldings] = useState<EnrichedHolding[]>([]);
   const [risk, setRisk] = useState<any>(null);
@@ -334,7 +335,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail }: Props) 
       {/* ══════════════════════════════════════════
           SECTION 2: PERFORMANCE CHART
           ══════════════════════════════════════════ */}
-      <PerformanceChart />
+      <PerformanceChart onUploadCSV={onUploadCSV} />
 
       {/* ══════════════════════════════════════════
           SECTION 3: PORTFOLIO HEALTH SCORECARD

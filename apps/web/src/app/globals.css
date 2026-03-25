@@ -8050,19 +8050,42 @@ html { scroll-behavior: smooth; }
 .perfChartMetricValue.negative { color: var(--tone-bad); }
 .perfChartMetricLabel[title] { cursor: help; }
 
+/* Benchmark picker pills */
+.benchmarkPills { display: flex; gap: 4px; margin-top: 8px; }
+.benchmarkPill {
+  padding: 3px 10px; border-radius: 12px; font-size: 0.7rem; font-weight: 600;
+  background: var(--card); border: 1px solid var(--border); color: var(--muted); cursor: pointer;
+  transition: all 0.15s;
+}
+.benchmarkPill:hover { border-color: var(--muted); color: var(--text); }
+.benchmarkPillActive { border-color: var(--accent); color: var(--accent); background: var(--accent-subtle); }
+
+/* Return mode toggle (TWR/MWR) */
+.returnModeToggle { display: inline-flex; gap: 2px; background: var(--card); border-radius: 4px; padding: 1px; margin-left: 4px; vertical-align: middle; }
+.returnModeBtn {
+  padding: 2px 6px; border-radius: 3px; font-size: 0.65rem; font-weight: 600;
+  background: none; border: none; color: var(--muted); cursor: pointer;
+}
+.returnModeBtn:hover { color: var(--text); }
+.returnModeBtnActive { background: var(--accent-subtle); color: var(--accent); }
+.mwrUploadHint { font-size: 0.7rem; color: var(--muted); margin-top: 2px; }
+.mwrUploadBtn {
+  background: none; border: none; color: var(--accent); cursor: pointer;
+  font-size: 0.7rem; text-decoration: underline; padding: 0; margin-left: 4px;
+}
+
 /* ── Portfolio Section Tabs (sticky sub-nav) ──────────────────── */
 .portfolioSectionTabs {
   display: flex;
   gap: 4px;
   padding: 8px 16px;
   position: sticky;
-  top: 48px;
+  top: 0;
   z-index: 10;
   background: var(--bg);
   border-bottom: 1px solid var(--border);
 }
-.portfolioScreen > section { scroll-margin-top: 92px; }
-.portfolioScreen > nav { scroll-margin-top: 48px; }
+.portfolioScreen > section { scroll-margin-top: 44px; }
 .portfolioSectionTab {
   padding: 6px 16px;
   border-radius: 6px;
