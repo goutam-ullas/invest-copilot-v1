@@ -16,9 +16,11 @@ const WINDOWS = [
 ] as const;
 
 type WindowKey = typeof WINDOWS[number]["key"];
+type ChartMode = "value" | "growth";
 
 export function PerformanceChart() {
   const [window, setWindow] = useState<WindowKey>("ytd");
+  const [chartMode, setChartMode] = useState<ChartMode>("value");
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
 
@@ -40,57 +42,94 @@ export function PerformanceChart() {
     setWindow(w);
   };
 
-  // Build chart data from response
+  // Build chart data based on mode
   const chartData = useMemo(() => {
-    if (!data?.dates || !data?.portfolio_nav) return [];
+    if (!data?.dates) return [];
     const dates: string[] = data.dates;
-    const nav: number[] = data.portfolio_nav;
-    const bench = data.benchmarks?.SPY || data.benchmarks?.spy || [];
-    return dates.map((d: string, i: number) => ({
-      date: d,
-      portfolio: nav[i],
-      spy: bench[i] || null,
-    }));
-  }, [data]);
+
+    if (chartMode === "value") {
+      // Value mode: portfolio NAV + benchmark NAV (both in dollars)
+      const nav: number[] = data.portfolio_nav || [];
+      const benchNav = data.benchmark_nav?.SPY || data.benchmark_nav?.spy || [];
+      return dates.map((d: string, i: number) => ({
+        date: d,
+        portfolio: nav[i] ?? null,
+        spy: benchNav[i] ?? null,
+      }));
+    } else {
+      // Growth mode: cumulative return series (both as %)
+      const retSeries: number[] = data.portfolio_return_series || [];
+      const benchRet = data.benchmarks?.SPY || data.benchmarks?.spy || [];
+      return dates.map((d: string, i: number) => ({
+        date: d,
+        portfolio: retSeries[i] != null ? retSeries[i] * 100 : null,
+        spy: benchRet[i] != null ? benchRet[i] * 100 : null,
+      }));
+    }
+  }, [data, chartMode]);
+
+  const hasSpy = chartData.length > 0 && chartData.some((d) => d.spy != null);
 
   const metrics = data?.metrics || {};
+  const twr = data?.twr;
   const totalReturn = data?.portfolio_return_series;
   const lastReturn = Array.isArray(totalReturn) && totalReturn.length > 0
     ? totalReturn[totalReturn.length - 1]
     : null;
 
-  // Compute SPY benchmark return from the return series
+  // SPY benchmark return
   const benchReturnSeries = data?.benchmarks?.SPY || data?.benchmarks?.spy || [];
   const spyReturn = Array.isArray(benchReturnSeries) && benchReturnSeries.length > 0
     ? benchReturnSeries[benchReturnSeries.length - 1]
     : null;
-  // benchReturnSeries may be price series not return series — detect by checking if first value is near 0
   const spyIsReturnSeries = Array.isArray(benchReturnSeries) && benchReturnSeries.length > 1
     && Math.abs(benchReturnSeries[0]) < 0.5;
   const spyReturnPct = spyIsReturnSeries && spyReturn != null ? spyReturn : null;
 
   return (
     <section className="perfChartSection">
-      {/* Window selector pills */}
+      {/* Header: title + mode toggle + window pills */}
       <div className="perfChartHeader">
         <h3 className="perfChartTitle">Performance</h3>
-        <div className="perfChartWindows">
-          {WINDOWS.map((w) => (
+        <div className="perfChartControls">
+          <div className="chartModeToggle">
             <button
-              key={w.key}
-              className={`perfChartWindowBtn ${window === w.key ? "perfChartWindowActive" : ""}`}
-              onClick={() => handleWindowChange(w.key)}
-            >
-              {w.label}
-            </button>
-          ))}
+              className={`chartModeBtn ${chartMode === "value" ? "chartModeBtnActive" : ""}`}
+              onClick={() => setChartMode("value")}
+              title="Show portfolio value ($)"
+            >$</button>
+            <button
+              className={`chartModeBtn ${chartMode === "growth" ? "chartModeBtnActive" : ""}`}
+              onClick={() => setChartMode("growth")}
+              title="Show cumulative return (%)"
+            >%</button>
+          </div>
+          <div className="perfChartWindows">
+            {WINDOWS.map((w) => (
+              <button
+                key={w.key}
+                className={`perfChartWindowBtn ${window === w.key ? "perfChartWindowActive" : ""}`}
+                onClick={() => handleWindowChange(w.key)}
+              >
+                {w.label}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
-      {/* Key metrics row — ABOVE the chart */}
+      {/* Key metrics row */}
       {!loading && (lastReturn != null || metrics.sharpe_ratio != null) && (
         <div className="perfChartMetrics">
-          {lastReturn != null && (
+          {twr != null && (
+            <div className="perfChartMetric">
+              <span className="perfChartMetricLabel" title="Time-weighted return — measures portfolio performance independent of cash flows">TWR</span>
+              <span className={`perfChartMetricValue ${twr >= 0 ? "positive" : "negative"}`}>
+                {twr >= 0 ? "+" : ""}{(twr * 100).toFixed(1)}%
+              </span>
+            </div>
+          )}
+          {twr == null && lastReturn != null && (
             <div className="perfChartMetric">
               <span className="perfChartMetricLabel" title="Total return over the selected period">Return</span>
               <span className={`perfChartMetricValue ${lastReturn >= 0 ? "positive" : "negative"}`}>
@@ -152,7 +191,10 @@ export function PerformanceChart() {
               />
               <YAxis
                 tick={{ fontSize: 11, fill: "#6b7280" }}
-                tickFormatter={(v: number) => `$${(v / 1000).toFixed(0)}k`}
+                tickFormatter={chartMode === "value"
+                  ? (v: number) => `$${(v / 1000).toFixed(0)}k`
+                  : (v: number) => `${v >= 0 ? "+" : ""}${v.toFixed(1)}%`
+                }
                 axisLine={false}
                 tickLine={false}
                 width={55}
@@ -167,7 +209,9 @@ export function PerformanceChart() {
                 }}
                 labelFormatter={(v: string) => new Date(v).toLocaleDateString()}
                 formatter={(v: number, name: string) => [
-                  `$${v.toLocaleString(undefined, { maximumFractionDigits: 0 })}`,
+                  chartMode === "value"
+                    ? `$${v.toLocaleString(undefined, { maximumFractionDigits: 0 })}`
+                    : `${v >= 0 ? "+" : ""}${v.toFixed(2)}%`,
                   name === "portfolio" ? "Portfolio" : "S&P 500",
                 ]}
               />
@@ -179,7 +223,7 @@ export function PerformanceChart() {
                 dot={false}
                 name="portfolio"
               />
-              {chartData[0]?.spy != null && (
+              {hasSpy && (
                 <Line
                   type="monotone"
                   dataKey="spy"

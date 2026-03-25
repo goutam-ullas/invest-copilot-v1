@@ -244,9 +244,33 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail }: Props) 
     ? (betaNum >= 0.8 && betaNum <= 1.3 ? "good" as const : betaNum > 2 ? "concern" as const : "caution" as const)
     : "good" as const;
 
+  // Quality fallback chain: ROE → EBITDA margin → quality_score
   const roeRaw = xray?.quality?.roe;
-  const roe = roeRaw && roeRaw > 1 ? roeRaw : null; // treat <1% as likely data gap
-  const roeStatus = roe ? (roe > 15 ? "good" as const : roe > 10 ? "caution" as const : "concern" as const) : "good" as const;
+  const roe = roeRaw && roeRaw > 1 ? roeRaw : null;
+  const ebitdaMargin = xray?.quality?.ebitda_margin || null;
+  const qualityScore = xray?.style?.quality_score || null;
+
+  const qualityValue = roe
+    ? `ROE: ${roe.toFixed(1)}%`
+    : ebitdaMargin
+      ? `Margin: ${ebitdaMargin.toFixed(0)}%`
+      : qualityScore
+        ? `Score: ${qualityScore.toFixed(0)}/100`
+        : "—";
+  const qualityStatus = roe
+    ? (roe > 15 ? "good" as const : roe > 10 ? "caution" as const : "concern" as const)
+    : ebitdaMargin
+      ? (ebitdaMargin > 20 ? "good" as const : ebitdaMargin > 15 ? "caution" as const : "concern" as const)
+      : qualityScore
+        ? (qualityScore > 60 ? "good" as const : qualityScore > 40 ? "caution" as const : "concern" as const)
+        : "good" as const;
+  const qualityStatusLabel = roe
+    ? (roe > 20 ? "Excellent" : roe > 15 ? "Strong" : roe > 10 ? "Moderate" : "Weak")
+    : ebitdaMargin
+      ? (ebitdaMargin > 25 ? "Excellent" : ebitdaMargin > 20 ? "Strong" : ebitdaMargin > 15 ? "Moderate" : "Thin")
+      : qualityScore
+        ? (qualityScore > 70 ? "Strong" : qualityScore > 50 ? "Moderate" : "Weak")
+        : "No data";
 
   // Risk fallback: use xray risk_profile when VaR unavailable
   // Backend returns vol_1y/drawdown_1y as decimals (e.g. 0.42 = 42%)
@@ -264,19 +288,6 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail }: Props) 
 
   return (
     <div className="portfolioScreen">
-      {/* Sticky section tabs */}
-      <nav className="portfolioSectionTabs">
-        {SECTIONS.map((s) => (
-          <button
-            key={s.id}
-            className={`portfolioSectionTab ${activeSection === s.id ? "portfolioSectionTabActive" : ""}`}
-            onClick={() => scrollToSection(s.id)}
-          >
-            {s.label}
-          </button>
-        ))}
-      </nav>
-
       {/* ══════════════════════════════════════════
           SECTION 1: PORTFOLIO SUMMARY
           ══════════════════════════════════════════ */}
@@ -306,6 +317,19 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail }: Props) 
           </div>
         </div>
       </section>
+
+      {/* Sticky section tabs — below summary so summary is always visible */}
+      <nav className="portfolioSectionTabs">
+        {SECTIONS.map((s) => (
+          <button
+            key={s.id}
+            className={`portfolioSectionTab ${activeSection === s.id ? "portfolioSectionTabActive" : ""}`}
+            onClick={() => scrollToSection(s.id)}
+          >
+            {s.label}
+          </button>
+        ))}
+      </nav>
 
       {/* ══════════════════════════════════════════
           SECTION 2: PERFORMANCE CHART
@@ -360,13 +384,17 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail }: Props) 
           />
           <MetricTile
             label="Quality"
-            value={roe ? `ROE: ${roe.toFixed(1)}%` : "—"}
-            status={roeStatus}
-            statusLabel={roe ? (roe > 20 ? "Excellent" : roe > 15 ? "Strong" : roe > 10 ? "Moderate" : "Weak") : "No data"}
-            benchmark="Strong: >15%"
+            value={qualityValue}
+            status={qualityStatus}
+            statusLabel={qualityStatusLabel}
+            benchmark={roe ? "Strong: >15% ROE" : ebitdaMargin ? "Strong: >20% margin" : qualityScore ? "Strong: >60/100" : "—"}
             explanation={roe
               ? `Weighted avg return on equity: ${roe.toFixed(1)}%. Measures how efficiently your holdings generate profits from shareholders' capital.`
-              : "Quality metrics not yet available."}
+              : ebitdaMargin
+                ? `Weighted avg EBITDA margin: ${ebitdaMargin.toFixed(0)}%. Measures operational profitability before interest, taxes, depreciation.`
+                : qualityScore
+                  ? `Composite quality score: ${qualityScore.toFixed(0)}/100. Combines profitability, stability, and balance sheet strength.`
+                  : "Quality metrics not yet available."}
           />
           <MetricTile
             label="Risk"
