@@ -46,28 +46,27 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail }: Props) 
   const healthRef = useRef<HTMLElement>(null);
   const allocationRef = useRef<HTMLElement>(null);
   const holdingsRef = useRef<HTMLElement>(null);
-  const sectionRefsMap = useRef<Record<SectionId, React.RefObject<HTMLElement | null>>>({
-    overview: overviewRef,
-    health: healthRef,
-    allocation: allocationRef,
-    holdings: holdingsRef,
-  });
-
   // Scroll to section on tab click — find the scrollable .contentZone ancestor
-  const scrollToSection = useCallback((id: SectionId) => {
-    const el = sectionRefsMap.current[id].current;
+  const scrollToSection = (id: SectionId) => {
+    const refMap: Record<SectionId, React.RefObject<HTMLElement | null>> = {
+      overview: overviewRef, health: healthRef,
+      allocation: allocationRef, holdings: holdingsRef,
+    };
+    const el = refMap[id].current;
     if (!el) return;
     const scrollParent = el.closest(".contentZone") as HTMLElement | null;
     if (scrollParent) {
       const tabsHeight = 48;
       const elRect = el.getBoundingClientRect();
       const parentRect = scrollParent.getBoundingClientRect();
-      const scrollTop = scrollParent.scrollTop + (elRect.top - parentRect.top) - tabsHeight;
-      scrollParent.scrollTo({ top: scrollTop, behavior: "smooth" });
+      scrollParent.scrollTo({
+        top: scrollParent.scrollTop + (elRect.top - parentRect.top) - tabsHeight,
+        behavior: "smooth",
+      });
     } else {
       el.scrollIntoView({ behavior: "smooth", block: "start" });
     }
-  }, []);
+  };
 
   // IntersectionObserver to track active section
   useEffect(() => {
