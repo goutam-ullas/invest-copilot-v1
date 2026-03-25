@@ -7912,6 +7912,29 @@ html { scroll-behavior: smooth; }
 .optionCon { color: var(--tone-warn); }
 .optionCon::before { content: "⚠ "; }
 
+/* Health/Insights tile grid (2x2) */
+.healthGrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.healthGrid .metricTile {
+  padding: 12px;
+}
+.healthGrid .metricTileValue {
+  font-size: 1rem;
+}
+.healthGrid .metricTileExplain {
+  font-size: 0.72rem;
+  -webkit-line-clamp: 3;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+@media (max-width: 480px) {
+  .healthGrid { grid-template-columns: 1fr; }
+}
+
 /* Goal picker */
 .goalPickerGrid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .goalPickerCard {
@@ -8624,7 +8647,19 @@ html { scroll-behavior: smooth; }
 }
 
 /* ── Strategy Screen ─────────────────────────────────────── */
-.strategyScreenRoot { display: flex; flex-direction: column; gap: 8px; padding-top: 4px; }
+.strategyScreenRoot {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: -24px -32px 0;
+  padding: 0 32px;
+}
+.strategyScreenRoot > nav.portfolioSectionTabs {
+  margin: 0 -32px;
+  padding: 12px 32px 8px;
+  /* Cover the gap above tabs when content scrolls behind */
+  box-shadow: 0 -20px 0 0 #0a0f14;
+}
 
 .strategyBanner { }
 .strategyBannerContent {
