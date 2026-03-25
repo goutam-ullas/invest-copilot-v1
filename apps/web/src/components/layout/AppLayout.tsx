@@ -10,10 +10,12 @@ import { SlideOver } from "@/components/shared/SlideOver";
 import { StockResearchCard } from "@/components/artifacts/StockResearchCard";
 import ContributionCard from "@/components/artifacts/ContributionCard";
 import { BrokerConnectCard } from "@/components/artifacts/BrokerConnectCard";
+import { HoldingDetail } from "@/components/portfolio/HoldingDetail";
 
 export type Screen = "today" | "portfolio";
 export type SlideOverContent =
   | { type: "research"; symbol: string }
+  | { type: "holding_detail"; symbol: string }
   | { type: "contribution" }
   | { type: "broker_connect" }
   | null;
@@ -22,10 +24,18 @@ export function AppLayout() {
   const [screen, setScreen] = useState<Screen>("today");
   const [slideOver, setSlideOver] = useState<SlideOverContent>(null);
   const { chatDrawerOpen, toggleChatDrawer } = useChat();
-  const [copilotOpen, setCopilotOpen] = useState(true);
+  const [copilotOpen, setCopilotOpen] = useState(false);
 
   const openResearch = useCallback((symbol: string) => {
     setSlideOver({ type: "research", symbol });
+  }, []);
+
+  const openHoldingDetail = useCallback((symbol: string) => {
+    setSlideOver({ type: "holding_detail", symbol });
+  }, []);
+
+  const openContribution = useCallback(() => {
+    setSlideOver({ type: "contribution" });
   }, []);
 
   const navigate = useCallback((s: Screen) => {
@@ -49,11 +59,15 @@ export function AppLayout() {
             <TodayScreen
               onOpenResearch={openResearch}
               onNavigate={navigate}
+              onOpenContribution={openContribution}
+              onToggleCopilot={() => setCopilotOpen(true)}
             />
           )}
           {screen === "portfolio" && (
             <PortfolioScreen
               onOpenResearch={openResearch}
+              onOpenHoldingDetail={openHoldingDetail}
+              onOpenContribution={openContribution}
             />
           )}
         </main>
@@ -77,6 +91,12 @@ export function AppLayout() {
           {slideOver.type === "research" && (
             <StockResearchCard symbol={slideOver.symbol} />
           )}
+          {slideOver.type === "holding_detail" && (
+            <HoldingDetail
+              symbol={slideOver.symbol}
+              onOpenResearch={openResearch}
+            />
+          )}
           {slideOver.type === "contribution" && <ContributionCard />}
           {slideOver.type === "broker_connect" && <BrokerConnectCard />}
         </SlideOver>
@@ -86,7 +106,7 @@ export function AppLayout() {
       <button
         className="mobileChatFab"
         onClick={toggleChatDrawer}
-        aria-label="Chat with Dawo"
+        aria-label="Ask Dawo"
       >
         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
           <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />

@@ -1,45 +1,49 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { portfolioMetrics, getAdvisorInsights, earningsCalendar, portfolioStrategy } from "@/lib/client";
+import { portfolioMetrics, getAdvisorInsights, earningsCalendar, portfolioPositions } from "@/lib/client";
 import type { Screen } from "@/components/layout/AppLayout";
 
 type Props = {
   onOpenResearch: (symbol: string) => void;
   onNavigate: (s: Screen) => void;
+  onOpenContribution?: () => void;
+  onToggleCopilot?: () => void;
 };
 
-/**
- * TodayScreen — 30-second daily check-in.
- *
- * Designed for a quick morning glance:
- * 1. Portfolio value + day change (reassurance)
- * 2. Status: "All clear" or "N items need attention" (anxiety-reducing)
- * 3. New opportunities tied to portfolio gaps (not random picks)
- * 4. Since yesterday: conviction changes, upcoming earnings
- */
-export function TodayScreen({ onOpenResearch, onNavigate }: Props) {
+export function TodayScreen({ onOpenResearch, onNavigate, onOpenContribution, onToggleCopilot }: Props) {
   const [metrics, setMetrics] = useState<any>(null);
   const [insights, setInsights] = useState<any[]>([]);
   const [earnings, setEarnings] = useState<any[]>([]);
-  const [strategy, setStrategy] = useState<any>(null);
+  const [movers, setMovers] = useState<{ gainers: any[]; losers: any[] }>({ gainers: [], losers: [] });
   const [loading, setLoading] = useState(true);
+  const [lastUpdated] = useState(new Date());
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
-        const [m, ins, earn, strat] = await Promise.allSettled([
+        const [m, ins, earn, pos] = await Promise.allSettled([
           portfolioMetrics(),
           getAdvisorInsights(),
           earningsCalendar(),
-          portfolioStrategy().catch(() => null),
+          portfolioPositions(),
         ]);
         if (cancelled) return;
         if (m.status === "fulfilled") setMetrics(m.value);
         if (ins.status === "fulfilled") setInsights(ins.value?.insights || []);
         if (earn.status === "fulfilled") setEarnings(earn.value?.items || earn.value || []);
-        if (strat.status === "fulfilled" && strat.value) setStrategy(strat.value);
+
+        // Compute movers from positions
+        if (pos.status === "fulfilled") {
+          const items = (pos.value?.items || [])
+            .filter((p: any) => p.day_change_pct != null)
+            .sort((a: any, b: any) => (b.day_change_pct || 0) - (a.day_change_pct || 0));
+          setMovers({
+            gainers: items.filter((p: any) => p.day_change_pct > 0).slice(0, 3),
+            losers: items.filter((p: any) => p.day_change_pct < 0).slice(-3).reverse(),
+          });
+        }
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -54,12 +58,11 @@ export function TodayScreen({ onOpenResearch, onNavigate }: Props) {
   const urgentInsights = insights.filter((i: any) => i.urgency === "high" || i.urgency === "medium");
   const normalInsights = insights.filter((i: any) => i.urgency !== "high" && i.urgency !== "medium");
 
-  // Opportunities from strategy (sector gap fills)
-  const opportunities = (strategy?.trades || [])
-    .filter((t: any) => t.action === "BUY NEW")
-    .slice(0, 2);
-
   const greeting = new Date().getHours() < 12 ? "morning" : new Date().getHours() < 17 ? "afternoon" : "evening";
+  const timeAgo = () => {
+    const mins = Math.floor((Date.now() - lastUpdated.getTime()) / 60000);
+    return mins < 1 ? "Just now" : `${mins}m ago`;
+  };
 
   if (loading) {
     return <div className="screenLoading">Loading your portfolio...</div>;
@@ -97,17 +100,38 @@ export function TodayScreen({ onOpenResearch, onNavigate }: Props) {
             {dayChange.toLocaleString(undefined, { maximumFractionDigits: 0 })}
             {" "}({dayChangePct >= 0 ? "+" : ""}{(dayChangePct * 100).toFixed(1)}%)
           </span>
+          <span className="todayTimestamp">Updated {timeAgo()}</span>
         </div>
+      </div>
+
+      {/* ── Quick-Access Row ───────────────────────────────────── */}
+      <div className="todayQuickAccess">
+        <button className="todayQuickBtn" onClick={() => onNavigate("portfolio")}>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
+          Review portfolio
+        </button>
+        {onOpenContribution && (
+          <button className="todayQuickBtn todayQuickBtnAccent" onClick={onOpenContribution}>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            Put money to work
+          </button>
+        )}
+        {onToggleCopilot && (
+          <button className="todayQuickBtn" onClick={onToggleCopilot}>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+            Ask Dawo
+          </button>
+        )}
       </div>
 
       {/* ── Status: All Clear or Needs Attention ──────────────── */}
       {urgentInsights.length === 0 ? (
         <div className="todayCard todayCardAllClear">
-          <div className="todayStatusIcon">✅</div>
+          <div className="todayStatusIcon">✓</div>
           <div>
             <h3 className="todayCardTitle">Your portfolio looks fine</h3>
             <p className="todayCardDetail">
-              Nothing needs urgent attention. Dawo is monitoring all your positions.
+              All positions reviewed — nothing needs urgent attention. Dawo is monitoring continuously.
             </p>
           </div>
           <button className="todayTextBtn" onClick={() => onNavigate("portfolio")}>
@@ -136,34 +160,28 @@ export function TodayScreen({ onOpenResearch, onNavigate }: Props) {
         </section>
       )}
 
-      {/* ── New Opportunities (portfolio-relevant, not random) ── */}
-      {opportunities.length > 0 && (
+      {/* ── Portfolio Movers ───────────────────────────────────── */}
+      {(movers.gainers.length > 0 || movers.losers.length > 0) && (
         <section className="todaySection">
-          <h2 className="todaySectionTitle">
-            <span className="todayDot todayDotBlue" />
-            New opportunity
-          </h2>
-          {opportunities.map((opp: any, i: number) => {
-            const gapReason = (opp.reason || "")
-              .replace("fills_", "")
-              .replace("_gap", "")
-              .replace(/_/g, " ");
-            return (
-              <div key={i} className="todayCard todayCardOpportunity" onClick={() => onOpenResearch(opp.symbol)}>
-                <div className="todayCardHeader">
-                  <span className="todayCardTicker">{opp.symbol}</span>
-                  <span className="todayCardHeadline">
-                    Would add {gapReason} exposure you&apos;re missing
-                  </span>
-                </div>
-                <span className="todayCardAction">Research {opp.symbol} →</span>
+          <h2 className="todaySectionTitle">Today&apos;s movers</h2>
+          <div className="todayMoversGrid">
+            {movers.gainers.map((p: any) => (
+              <div key={p.symbol} className="todayMover todayMoverUp" onClick={() => onOpenResearch(p.symbol)}>
+                <span className="todayMoverSymbol">{p.symbol}</span>
+                <span className="todayMoverChange positive">+{p.day_change_pct.toFixed(1)}%</span>
               </div>
-            );
-          })}
+            ))}
+            {movers.losers.map((p: any) => (
+              <div key={p.symbol} className="todayMover todayMoverDown" onClick={() => onOpenResearch(p.symbol)}>
+                <span className="todayMoverSymbol">{p.symbol}</span>
+                <span className="todayMoverChange negative">{p.day_change_pct.toFixed(1)}%</span>
+              </div>
+            ))}
+          </div>
         </section>
       )}
 
-      {/* ── Since Yesterday ────────────────────────────────────── */}
+      {/* ── Updates ────────────────────────────────────────────── */}
       {(normalInsights.length > 0 || earnings.length > 0) && (
         <section className="todaySection">
           <h2 className="todaySectionTitle">Updates</h2>
@@ -190,7 +208,7 @@ export function TodayScreen({ onOpenResearch, onNavigate }: Props) {
       {/* ── Full Review CTA ────────────────────────────────────── */}
       <div className="todayCard todayCardReview" onClick={() => onNavigate("portfolio")}>
         <p className="todayCardDetail">
-          Dawo has analyzed your portfolio and found insights about concentration, exposure, and opportunities.
+          Dawo has analyzed your portfolio — see concentration, exposure, and opportunities.
         </p>
         <button className="todayPrimaryBtn" onClick={() => onNavigate("portfolio")}>
           See full portfolio review →

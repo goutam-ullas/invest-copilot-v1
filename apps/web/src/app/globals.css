@@ -7989,4 +7989,254 @@ html { scroll-behavior: smooth; }
   }
   .mobileTabActive { color: var(--accent); }
   .slideOverPanel { width: 100% !important; }
+  /* Mobile holdings: hide desktop grid, show mobile list */
+  .htGrid { display: none !important; }
+  .htMobileList { display: flex !important; }
+  .holdingsMetrics { flex-wrap: wrap; gap: 12px; }
+  .holdingsMetric { min-width: 45%; }
+  .portfolioSummaryTop { flex-direction: column; gap: 12px; }
+  .portfolioContributeBtn { width: 100%; }
+  .perfChartContainer { height: 180px; }
+  .holdingsInsightRow { flex-direction: column; }
+  .todayQuickAccess { flex-direction: column; }
+  .todayQuickBtn { width: 100%; justify-content: center; }
+  .todayMoversGrid { grid-template-columns: repeat(2, 1fr); }
+  .hdPositionGrid { grid-template-columns: repeat(2, 1fr); }
 }
+
+/* ══════════════════════════════════════════════════════════════════
+   NEW COMPONENTS: Performance Chart, Holdings Table, Explanation,
+   HoldingDetail, Today enhancements
+   ══════════════════════════════════════════════════════════════════ */
+
+/* ── Performance Chart ─────────────────────────────────────────── */
+.perfChartSection { margin-bottom: 28px; }
+.perfChartHeader {
+  display: flex; align-items: center; justify-content: space-between;
+  margin-bottom: 12px;
+}
+.perfChartTitle {
+  font-size: 0.82rem; font-weight: 600; text-transform: uppercase;
+  letter-spacing: 0.05em; color: var(--muted); margin: 0;
+}
+.perfChartWindows { display: flex; gap: 4px; }
+.perfChartWindowBtn {
+  padding: 4px 10px; border-radius: 6px; font-size: 0.75rem;
+  background: none; border: 1px solid var(--border); color: var(--muted); cursor: pointer;
+}
+.perfChartWindowBtn:hover { background: var(--card2); }
+.perfChartWindowActive { background: var(--accent-subtle); color: var(--text); border-color: var(--accent); }
+.perfChartContainer {
+  background: var(--card); border: 1px solid var(--border); border-radius: 10px;
+  padding: 16px 8px 8px; min-height: 220px;
+}
+.perfChartLoading, .perfChartEmpty {
+  display: flex; align-items: center; justify-content: center;
+  height: 200px; font-size: 0.85rem; color: var(--muted);
+}
+.perfChartMetrics { display: flex; gap: 24px; margin-top: 12px; }
+.perfChartMetric { }
+.perfChartMetricLabel { font-size: 0.72rem; color: var(--muted); display: block; }
+.perfChartMetricValue { font-size: 1rem; font-weight: 600; }
+.perfChartMetricValue.positive { color: var(--tone-good); }
+.perfChartMetricValue.negative { color: var(--tone-bad); }
+
+/* ── Hybrid Holdings Table (desktop grid) ──────────────────────── */
+.holdingsTableHeader {
+  display: flex; align-items: center; justify-content: space-between;
+  margin-bottom: 12px; gap: 12px;
+}
+.holdingsSearch {
+  padding: 6px 12px; border-radius: 8px; font-size: 0.82rem;
+  background: var(--card); border: 1px solid var(--border); color: var(--text);
+  width: 220px; outline: none;
+}
+.holdingsSearch:focus { border-color: var(--accent); }
+
+.htGrid { display: flex; flex-direction: column; gap: 2px; }
+.htHeaderRow {
+  display: grid;
+  grid-template-columns: minmax(100px, 1.5fr) 100px 100px 100px 70px 100px 70px;
+  gap: 8px; padding: 8px 16px;
+  font-size: 0.72rem; font-weight: 600; text-transform: uppercase;
+  letter-spacing: 0.04em; color: var(--muted);
+}
+.htHeaderCell {
+  background: none; border: none; color: var(--muted); cursor: pointer;
+  font-size: 0.72rem; font-weight: 600; text-transform: uppercase;
+  letter-spacing: 0.04em; text-align: left; padding: 0;
+}
+.htHeaderCell:hover { color: var(--text); }
+
+.htRow {
+  display: grid;
+  grid-template-columns: minmax(100px, 1.5fr) 100px 100px 100px 70px 100px 70px;
+  gap: 8px; padding: 10px 16px;
+  background: var(--card); border: 1px solid var(--border); border-radius: 8px;
+  cursor: pointer; transition: border-color 0.15s; align-items: center;
+}
+.htRow:hover { border-color: var(--accent); }
+
+.htCellSymbol { display: flex; flex-direction: column; gap: 1px; }
+.htSymbol { font-weight: 700; font-size: 0.88rem; }
+.htSector { font-size: 0.72rem; color: var(--muted); }
+
+.htCellPrice { display: flex; flex-direction: column; gap: 1px; }
+.htPrice { font-size: 0.85rem; font-weight: 500; }
+.htDayChange { font-size: 0.75rem; }
+.htDayChange.positive { color: var(--tone-good); }
+.htDayChange.negative { color: var(--tone-bad); }
+
+.htCellNum { display: flex; flex-direction: column; gap: 1px; }
+.htValue { font-size: 0.85rem; }
+.htShares { font-size: 0.72rem; color: var(--muted); }
+.htPnl { font-size: 0.85rem; }
+.htPnl.positive { color: var(--tone-good); }
+.htPnl.negative { color: var(--tone-bad); }
+.htPnlPct { font-size: 0.72rem; }
+.htPnlPct.positive { color: var(--tone-good); }
+.htPnlPct.negative { color: var(--tone-bad); }
+.htWeight { font-size: 0.85rem; font-weight: 600; }
+
+.htCellConv { display: flex; align-items: center; gap: 6px; }
+.htConvLabel { font-size: 0.72rem; color: var(--muted); }
+
+.htCellVerdict { display: flex; align-items: center; }
+
+/* Mobile card layout (hidden on desktop) */
+.htMobileList { display: none; flex-direction: column; gap: 4px; }
+.htMobileCard {
+  background: var(--card); border: 1px solid var(--border); border-radius: 8px;
+  padding: 12px 14px; cursor: pointer; transition: border-color 0.15s;
+}
+.htMobileCard:hover { border-color: var(--accent); }
+.htMobileTop { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 6px; }
+.htMobileLeft { display: flex; flex-direction: column; gap: 2px; }
+.htMobileRight { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+.htMobileBottom { display: flex; align-items: center; gap: 8px; font-size: 0.78rem; }
+
+/* ── Portfolio Summary Top Row ─────────────────────────────────── */
+.portfolioSummaryTop {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 16px;
+  margin-bottom: 16px;
+}
+.portfolioContributeBtn {
+  padding: 8px 20px; border-radius: 8px; font-size: 0.85rem; font-weight: 600;
+  background: var(--accent); color: #fff; border: none; cursor: pointer;
+  white-space: nowrap; flex-shrink: 0;
+}
+.portfolioContributeBtn:hover { opacity: 0.9; }
+
+/* ── Explanation Block ─────────────────────────────────────────── */
+.explainBlock {
+  display: flex; flex-direction: column; gap: 8px;
+  padding: 12px; background: var(--card2); border-radius: 8px; margin-bottom: 12px;
+}
+.explainRow { }
+.explainLabel {
+  font-size: 0.72rem; font-weight: 600; text-transform: uppercase;
+  letter-spacing: 0.04em; color: var(--muted); display: block; margin-bottom: 2px;
+}
+.explainText { font-size: 0.85rem; color: var(--text); margin: 0; line-height: 1.5; }
+.explainUncertainty {
+  font-size: 0.78rem; font-weight: 600; padding: 2px 8px; border-radius: 4px;
+  display: inline-block;
+}
+.explainUncertaintylow { background: rgba(74, 222, 128, 0.15); color: var(--tone-good); }
+.explainUncertaintymedium { background: rgba(251, 191, 36, 0.15); color: var(--tone-warn); }
+.explainUncertaintyhigh { background: rgba(248, 113, 113, 0.15); color: var(--tone-bad); }
+
+/* ── Attention severity borders ────────────────────────────────── */
+.attnHigh { border-left: 3px solid var(--tone-bad); }
+.attnMedium { border-left: 3px solid var(--tone-warn); }
+.attnLow { border-left: 3px solid var(--accent); }
+.insightSymbol { color: var(--accent); font-weight: 700; }
+
+/* ── Holding Detail (SlideOver) ────────────────────────────────── */
+.holdingDetail { padding: 8px 0; }
+.hdHeader {
+  display: flex; justify-content: space-between; align-items: flex-start;
+  margin-bottom: 20px; gap: 16px;
+}
+.hdSymbol { font-size: 1.5rem; font-weight: 700; margin: 0; }
+.hdCompany { font-size: 0.85rem; color: var(--muted); display: block; margin-top: 2px; }
+.hdSectorTag {
+  font-size: 0.72rem; padding: 2px 8px; background: var(--card2);
+  border-radius: 4px; color: var(--muted); display: inline-block; margin-top: 4px;
+}
+.hdPriceBlock { text-align: right; }
+.hdPrice { font-size: 1.5rem; font-weight: 700; display: block; }
+.hdPriceChange { font-size: 0.85rem; }
+.hdPriceChange.positive { color: var(--tone-good); }
+.hdPriceChange.negative { color: var(--tone-bad); }
+
+.hdPositionGrid {
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px;
+  margin-bottom: 20px;
+}
+.hdPositionItem {
+  background: var(--card); border: 1px solid var(--border); border-radius: 8px;
+  padding: 10px 12px;
+}
+.hdPositionLabel { font-size: 0.72rem; color: var(--muted); display: block; margin-bottom: 2px; }
+.hdPositionValue { font-size: 0.95rem; font-weight: 600; }
+.hdPositionValue.positive { color: var(--tone-good); }
+.hdPositionValue.negative { color: var(--tone-bad); }
+
+.hdChartSection { margin-bottom: 20px; }
+.hdChartRanges { display: flex; gap: 4px; margin-bottom: 8px; }
+.hdChart {
+  background: var(--card); border: 1px solid var(--border); border-radius: 10px;
+  padding: 12px 8px 8px; min-height: 180px;
+}
+
+.hdAnalyst { margin-bottom: 20px; }
+.hdSectionTitle {
+  font-size: 0.78rem; font-weight: 600; text-transform: uppercase;
+  letter-spacing: 0.04em; color: var(--muted); margin-bottom: 8px;
+}
+.hdAnalystRow { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+.hdThesis { font-size: 0.85rem; color: var(--muted); line-height: 1.5; margin: 0; }
+
+.hdStats { margin-bottom: 20px; }
+.hdStatsGrid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
+.hdStatItem {
+  background: var(--card); border: 1px solid var(--border); border-radius: 6px;
+  padding: 8px 10px;
+}
+.hdStatLabel { font-size: 0.72rem; color: var(--muted); text-transform: capitalize; display: block; }
+.hdStatValue { font-size: 0.88rem; font-weight: 600; }
+
+.hdResearchBtn {
+  width: 100%; padding: 12px; border-radius: 8px; font-size: 0.88rem; font-weight: 600;
+  background: var(--accent-subtle); color: var(--accent); border: 1px solid var(--accent);
+  cursor: pointer;
+}
+.hdResearchBtn:hover { background: var(--accent); color: #fff; }
+
+/* ── Today Screen Enhancements ─────────────────────────────────── */
+.todayTimestamp { font-size: 0.75rem; color: var(--muted); display: block; margin-top: 4px; }
+
+.todayQuickAccess { display: flex; gap: 8px; margin-bottom: 20px; }
+.todayQuickBtn {
+  display: flex; align-items: center; gap: 6px;
+  padding: 8px 16px; border-radius: 8px; font-size: 0.82rem; font-weight: 500;
+  background: var(--card); border: 1px solid var(--border); color: var(--text); cursor: pointer;
+}
+.todayQuickBtn:hover { border-color: var(--accent); }
+.todayQuickBtnAccent {
+  background: var(--accent-subtle); border-color: var(--accent); color: var(--accent);
+}
+.todayQuickBtnAccent:hover { background: var(--accent); color: #fff; }
+
+.todayMoversGrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.todayMover {
+  background: var(--card); border: 1px solid var(--border); border-radius: 8px;
+  padding: 10px 12px; cursor: pointer; display: flex; justify-content: space-between;
+  align-items: center;
+}
+.todayMover:hover { border-color: var(--accent); }
+.todayMoverUp { border-left: 3px solid var(--tone-good); }
+.todayMoverDown { border-left: 3px solid var(--tone-bad); }
+.todayMoverSymbol { font-weight: 700; font-size: 0.88rem; }
+.todayMoverChange { font-size: 0.85rem; font-weight: 600; }
