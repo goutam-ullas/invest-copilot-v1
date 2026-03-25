@@ -83,7 +83,7 @@ def run_universe_scoring(region: str = "us") -> dict:
 
             rows = conn.execute(text("""
                 SELECT symbol, sector, industry, market_cap, price,
-                       pe_fwd, ps_fwd, ev_ebitda, vol_1y, beta,
+                       pe_fwd, ps_fwd, ev_ebitda, vol_1y,
                        score_value, score_quality, score_growth,
                        score_momentum, score_risk
                 FROM screen_results
