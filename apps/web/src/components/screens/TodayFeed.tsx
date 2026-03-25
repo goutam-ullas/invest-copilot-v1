@@ -64,7 +64,7 @@ export function TodayFeed({ onOpenResearch, onNavigate }: Props) {
         ) : (
           <p className="todayEmpty">
             Connect your portfolio to get started.{" "}
-            <button className="todayLink" onClick={() => onNavigate("holdings")}>Upload CSV or connect broker</button>
+            <button className="todayLink" onClick={() => onNavigate("portfolio")}>Upload CSV or connect broker</button>
           </p>
         )}
       </div>
@@ -92,11 +92,11 @@ export function TodayFeed({ onOpenResearch, onNavigate }: Props) {
       {/* Insights Summary */}
       <section className="todaySection">
         <h2 className="todaySectionTitle">Portfolio analysis</h2>
-        <div className="todayCard todayCardStrategy" onClick={() => onNavigate("insights")}>
+        <div className="todayCard todayCardStrategy" onClick={() => onNavigate("portfolio")}>
           <p className="todayCardDetail">
             Dawo has analyzed your portfolio and found insights about concentration, sector exposure, and opportunities you may be missing.
           </p>
-          <button className="todayCardBtn" onClick={() => onNavigate("insights")}>
+          <button className="todayCardBtn" onClick={() => onNavigate("portfolio")}>
             See what Dawo found →
           </button>
         </div>
