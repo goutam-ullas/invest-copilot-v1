@@ -96,7 +96,7 @@ def test_compute_tilts_neutral():
     """When portfolio matches benchmark exactly, all tilts should be ~0."""
     portfolio_factors = {
         "beta": 1.0,
-        "size": 0.0,
+        "growth": 0.0,
         "value": 0.0,
         "momentum": 0.0,
         "quality": 0.0,
@@ -118,7 +118,7 @@ def test_compute_tilts_momentum_overweight():
     """High momentum score → positive momentum tilt → overweight label."""
     portfolio_factors = {
         "beta": 1.0,
-        "size": 0.0,
+        "growth": 0.0,
         "value": 0.0,
         "momentum": 0.8,   # significantly above benchmark 0.0
         "quality": 0.0,
@@ -184,10 +184,11 @@ def test_run_factor_exposure_basic(db_engine, monkeypatch):
     with db_engine.begin() as conn:
         _seed_position(conn, "acct_basic", "AAPL", 10.0, 150.0)
         _seed_position(conn, "acct_basic", "GOOGL", 3.0, 200.0)
-        _seed_scores(conn, "AAPL",  score_value=70.0, score_growth=60.0,
-                     score_quality=80.0, score_momentum=75.0)
-        _seed_scores(conn, "GOOGL", score_value=55.0, score_growth=65.0,
-                     score_quality=70.0, score_momentum=60.0)
+        # Screener stores z-scores (centered at 0, range ~[-2, +2])
+        _seed_scores(conn, "AAPL",  score_value=0.8, score_growth=0.5,
+                     score_quality=1.2, score_momentum=0.9)
+        _seed_scores(conn, "GOOGL", score_value=0.3, score_growth=0.7,
+                     score_quality=0.6, score_momentum=0.4)
 
     result = run_factor_exposure(account_id="acct_basic", user_id="default")
 
