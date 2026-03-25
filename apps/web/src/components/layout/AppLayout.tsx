@@ -24,7 +24,7 @@ export function AppLayout() {
   const [screen, setScreen] = useState<Screen>("today");
   const [slideOver, setSlideOver] = useState<SlideOverContent>(null);
   const { chatDrawerOpen, toggleChatDrawer } = useChat();
-  const [copilotOpen, setCopilotOpen] = useState(false);
+  const [copilotOpen, setCopilotOpen] = useState(true);
 
   const openResearch = useCallback((symbol: string) => {
     setSlideOver({ type: "research", symbol });
@@ -72,17 +72,15 @@ export function AppLayout() {
           )}
         </main>
 
-        {/* Copilot Panel (desktop) */}
-        {copilotOpen && (
-          <aside className="copilotZone">
-            <CopilotPanel
-              screen={screen}
-              onOpenResearch={openResearch}
-              onNavigate={navigate}
-              onClose={() => setCopilotOpen(false)}
-            />
-          </aside>
-        )}
+        {/* Ask Dawo Panel (always visible on desktop) */}
+        <aside className="copilotZone">
+          <CopilotPanel
+            screen={screen}
+            onOpenResearch={openResearch}
+            onNavigate={navigate}
+            onClose={() => setCopilotOpen(false)}
+          />
+        </aside>
       </div>
 
       {/* Slide-over for Research / Contribution / Broker */}
