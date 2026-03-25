@@ -147,7 +147,13 @@ def diagnose_portfolio_gaps(user_id: str, region: str = "us") -> dict:
 def source_gap_filling_candidates(
     gaps: dict, limit: int, region: str = "us"
 ) -> list[dict]:
-    """Source stocks that fill specific portfolio gaps from the screener universe."""
+    """Source POSITIVE-rated stocks from universe_scores that fill portfolio gaps.
+
+    Uses the quantitative universe scoring engine (2,500 stocks scored without LLM)
+    to find high-conviction candidates that address specific portfolio weaknesses:
+    missing sectors, underweight sectors, and concentration risk.
+    Falls back to screen_results if universe_scores is empty.
+    """
     if limit <= 0:
         return []
 
@@ -157,77 +163,126 @@ def source_gap_filling_candidates(
     try:
         eng = get_engine()
         with eng.connect() as conn:
-            # Per missing sector: top stocks by composite score
-            for sector in gaps.get("missing_sectors", [])[:8]:
-                rows = conn.execute(text("""
-                    SELECT symbol, sector, industry, score_total, market_cap, price
-                    FROM screen_results
-                    WHERE sector = :sec AND region = :reg
-                      AND score_total IS NOT NULL AND market_cap > 5000000000
-                    ORDER BY score_total DESC
-                    LIMIT :lim
-                """), {"sec": sector, "reg": region, "lim": GAP_PICKS_PER_SECTOR}).fetchall()
-                for r in rows:
-                    sym = r[0]
-                    if sym not in held_set:
-                        candidates.append({
-                            "symbol": sym,
-                            "sector": r[1],
-                            "industry": r[2],
-                            "score": float(r[3] or 0),
-                            "market_cap": float(r[4] or 0),
-                            "slot_type": "opportunity",
-                            "gap_reason": f"fills_{sector.lower().replace(' ', '_')}_gap",
-                        })
+            # Check if universe_scores has data
+            has_scores = False
+            try:
+                cnt = conn.execute(text(
+                    "SELECT COUNT(*) FROM universe_scores WHERE view = 'POSITIVE'"
+                )).fetchone()[0]
+                has_scores = cnt > 0
+            except Exception:
+                pass
 
-            # Per underweight sector: top 2 stocks
-            for sector in gaps.get("underweight_sectors", [])[:5]:
-                rows = conn.execute(text("""
-                    SELECT symbol, sector, industry, score_total, market_cap
-                    FROM screen_results
-                    WHERE sector = :sec AND region = :reg
-                      AND score_total IS NOT NULL AND market_cap > 5000000000
-                    ORDER BY score_total DESC
-                    LIMIT 2
-                """), {"sec": sector, "reg": region}).fetchall()
-                for r in rows:
-                    sym = r[0]
-                    if sym not in held_set:
-                        candidates.append({
-                            "symbol": sym,
-                            "sector": r[1],
-                            "industry": r[2],
-                            "score": float(r[3] or 0),
-                            "market_cap": float(r[4] or 0),
-                            "slot_type": "opportunity",
-                            "gap_reason": f"underweight_{sector.lower().replace(' ', '_')}",
-                        })
+            if has_scores:
+                # ── Primary: use universe_scores (POSITIVE-rated only) ──
+                latest_run = conn.execute(text(
+                    "SELECT MAX(run_ts) FROM universe_scores"
+                )).fetchone()[0]
 
-            # For high concentration: top diversifiers (large-cap, different sectors)
-            if gaps.get("concentration_hhi", 0) > 1500:
-                rows = conn.execute(text("""
-                    SELECT symbol, sector, industry, score_total, market_cap
-                    FROM screen_results
-                    WHERE region = :reg
-                      AND score_total IS NOT NULL
-                      AND market_cap > 50000000000
-                    ORDER BY score_total DESC
-                    LIMIT :lim
-                """), {"reg": region, "lim": DIVERSIFIER_PICKS * 3}).fetchall()
+                # Per missing sector: top POSITIVE stocks by composite score
+                for sector in gaps.get("missing_sectors", [])[:8]:
+                    rows = conn.execute(text("""
+                        SELECT symbol, sector, industry, score_composite, market_cap,
+                               upside_pct, conviction
+                        FROM universe_scores
+                        WHERE sector = :sec AND region = :reg AND run_ts = :rts
+                          AND view = 'POSITIVE' AND market_cap > 5000000000
+                        ORDER BY score_composite DESC
+                        LIMIT :lim
+                    """), {"sec": sector, "reg": region, "rts": latest_run,
+                           "lim": GAP_PICKS_PER_SECTOR}).fetchall()
+                    for r in rows:
+                        sym = r[0]
+                        if sym not in held_set:
+                            candidates.append({
+                                "symbol": sym,
+                                "sector": r[1],
+                                "industry": r[2],
+                                "score": float(r[3] or 0),
+                                "market_cap": float(r[4] or 0),
+                                "upside_pct": float(r[5]) if r[5] else None,
+                                "conviction": float(r[6]) if r[6] else None,
+                                "slot_type": "opportunity",
+                                "gap_reason": f"fills_{sector.lower().replace(' ', '_')}_gap",
+                            })
 
-                # Pick from sectors NOT already heavily held
-                for r in rows:
-                    sym = r[0]
-                    if sym not in held_set and len([c for c in candidates if c.get("gap_reason", "").startswith("reduces")]) < DIVERSIFIER_PICKS:
-                        candidates.append({
-                            "symbol": sym,
-                            "sector": r[1],
-                            "industry": r[2],
-                            "score": float(r[3] or 0),
-                            "market_cap": float(r[4] or 0),
-                            "slot_type": "opportunity",
-                            "gap_reason": "reduces_concentration",
-                        })
+                # Per underweight sector: top 2 POSITIVE stocks
+                for sector in gaps.get("underweight_sectors", [])[:5]:
+                    rows = conn.execute(text("""
+                        SELECT symbol, sector, industry, score_composite, market_cap,
+                               upside_pct, conviction
+                        FROM universe_scores
+                        WHERE sector = :sec AND region = :reg AND run_ts = :rts
+                          AND view = 'POSITIVE' AND market_cap > 5000000000
+                        ORDER BY score_composite DESC
+                        LIMIT 2
+                    """), {"sec": sector, "reg": region, "rts": latest_run}).fetchall()
+                    for r in rows:
+                        sym = r[0]
+                        if sym not in held_set:
+                            candidates.append({
+                                "symbol": sym,
+                                "sector": r[1],
+                                "industry": r[2],
+                                "score": float(r[3] or 0),
+                                "market_cap": float(r[4] or 0),
+                                "upside_pct": float(r[5]) if r[5] else None,
+                                "conviction": float(r[6]) if r[6] else None,
+                                "slot_type": "opportunity",
+                                "gap_reason": f"underweight_{sector.lower().replace(' ', '_')}",
+                            })
+
+                # For high concentration: top POSITIVE diversifiers (large-cap, different sectors)
+                if gaps.get("concentration_hhi", 0) > 1500:
+                    rows = conn.execute(text("""
+                        SELECT symbol, sector, industry, score_composite, market_cap,
+                               upside_pct, conviction
+                        FROM universe_scores
+                        WHERE region = :reg AND run_ts = :rts
+                          AND view = 'POSITIVE'
+                          AND market_cap > 50000000000
+                        ORDER BY score_composite DESC
+                        LIMIT :lim
+                    """), {"reg": region, "rts": latest_run,
+                           "lim": DIVERSIFIER_PICKS * 3}).fetchall()
+
+                    for r in rows:
+                        sym = r[0]
+                        if sym not in held_set and len([c for c in candidates if c.get("gap_reason", "").startswith("reduces")]) < DIVERSIFIER_PICKS:
+                            candidates.append({
+                                "symbol": sym,
+                                "sector": r[1],
+                                "industry": r[2],
+                                "score": float(r[3] or 0),
+                                "market_cap": float(r[4] or 0),
+                                "upside_pct": float(r[5]) if r[5] else None,
+                                "conviction": float(r[6]) if r[6] else None,
+                                "slot_type": "opportunity",
+                                "gap_reason": "reduces_concentration",
+                            })
+            else:
+                # ── Fallback: use screen_results if no universe_scores ──
+                for sector in gaps.get("missing_sectors", [])[:8]:
+                    rows = conn.execute(text("""
+                        SELECT symbol, sector, industry, score_total, market_cap
+                        FROM screen_results
+                        WHERE sector = :sec AND region = :reg
+                          AND score_total IS NOT NULL AND market_cap > 5000000000
+                        ORDER BY score_total DESC
+                        LIMIT :lim
+                    """), {"sec": sector, "reg": region, "lim": GAP_PICKS_PER_SECTOR}).fetchall()
+                    for r in rows:
+                        sym = r[0]
+                        if sym not in held_set:
+                            candidates.append({
+                                "symbol": sym,
+                                "sector": r[1],
+                                "industry": r[2],
+                                "score": float(r[3] or 0),
+                                "market_cap": float(r[4] or 0),
+                                "slot_type": "opportunity",
+                                "gap_reason": f"fills_{sector.lower().replace(' ', '_')}_gap",
+                            })
     except Exception as e:
         log.warning("source_gap_filling_candidates failed: %s", e)
 
