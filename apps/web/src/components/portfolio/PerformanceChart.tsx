@@ -17,17 +17,31 @@ const WINDOWS = [
 
 type WindowKey = typeof WINDOWS[number]["key"];
 type ChartMode = "value" | "growth";
+type ReturnMode = "twr" | "mwr";
 
-export function PerformanceChart() {
+const AVAILABLE_BENCHMARKS = [
+  { sym: "SPY", label: "S&P 500", color: "#6b7280" },
+  { sym: "QQQ", label: "Nasdaq", color: "#a78bfa" },
+  { sym: "IWM", label: "Russell 2K", color: "#f59e0b" },
+  { sym: "AGG", label: "Bonds", color: "#34d399" },
+];
+
+interface Props {
+  onUploadCSV?: () => void;
+}
+
+export function PerformanceChart({ onUploadCSV }: Props) {
   const [window, setWindow] = useState<WindowKey>("ytd");
   const [chartMode, setChartMode] = useState<ChartMode>("value");
+  const [returnMode, setReturnMode] = useState<ReturnMode>("twr");
+  const [activeBenchmarks, setActiveBenchmarks] = useState<Set<string>>(new Set(["SPY"]));
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
 
-  const load = useCallback(async (w: WindowKey) => {
+  const load = useCallback(async (w: WindowKey, benchmarks: string[]) => {
     setLoading(true);
     try {
-      const resp = await portfolioPerformance(w);
+      const resp = await portfolioPerformance(w, null, null, benchmarks);
       setData(resp);
     } catch {
       setData(null);
@@ -36,55 +50,70 @@ export function PerformanceChart() {
     }
   }, []);
 
-  useEffect(() => { load(window); }, [window, load]);
+  // Re-fetch when window or active benchmarks change
+  const benchArray = useMemo(() => Array.from(activeBenchmarks), [activeBenchmarks]);
+  useEffect(() => {
+    load(window, benchArray);
+  }, [window, benchArray, load]);
 
-  const handleWindowChange = (w: WindowKey) => {
-    setWindow(w);
+  const toggleBenchmark = (sym: string) => {
+    setActiveBenchmarks((prev) => {
+      const next = new Set(prev);
+      if (next.has(sym)) next.delete(sym);
+      else next.add(sym);
+      return next;
+    });
   };
 
-  // Build chart data based on mode
+  // Build chart data based on mode — dynamic benchmarks
   const chartData = useMemo(() => {
     if (!data?.dates) return [];
     const dates: string[] = data.dates;
 
-    if (chartMode === "value") {
-      // Value mode: portfolio NAV + benchmark NAV (both in dollars)
-      const nav: number[] = data.portfolio_nav || [];
-      const benchNav = data.benchmark_nav?.SPY || data.benchmark_nav?.spy || [];
-      return dates.map((d: string, i: number) => ({
-        date: d,
-        portfolio: nav[i] ?? null,
-        spy: benchNav[i] ?? null,
-      }));
-    } else {
-      // Growth mode: cumulative return series (both as %)
-      const retSeries: number[] = data.portfolio_return_series || [];
-      const benchRet = data.benchmarks?.SPY || data.benchmarks?.spy || [];
-      return dates.map((d: string, i: number) => ({
-        date: d,
-        portfolio: retSeries[i] != null ? retSeries[i] * 100 : null,
-        spy: benchRet[i] != null ? benchRet[i] * 100 : null,
-      }));
-    }
-  }, [data, chartMode]);
+    return dates.map((d: string, i: number) => {
+      const point: Record<string, any> = { date: d };
 
-  const hasSpy = chartData.length > 0 && chartData.some((d) => d.spy != null);
+      if (chartMode === "value") {
+        const nav: number[] = data.portfolio_nav || [];
+        point.portfolio = nav[i] ?? null;
+        // Add each active benchmark's NAV
+        for (const sym of Array.from(activeBenchmarks)) {
+          const benchNav = data.benchmark_nav?.[sym] || [];
+          point[sym] = benchNav[i] ?? null;
+        }
+      } else {
+        const retSeries: number[] = data.portfolio_return_series || [];
+        point.portfolio = retSeries[i] != null ? retSeries[i] * 100 : null;
+        for (const sym of Array.from(activeBenchmarks)) {
+          const benchRet = data.benchmarks?.[sym] || [];
+          point[sym] = benchRet[i] != null ? benchRet[i] * 100 : null;
+        }
+      }
+      return point;
+    });
+  }, [data, chartMode, activeBenchmarks]);
+
+  // Check which benchmarks have data
+  const benchmarksWithData = useMemo(() => {
+    if (!chartData.length) return new Set<string>();
+    const result = new Set<string>();
+    for (const sym of Array.from(activeBenchmarks)) {
+      if (chartData.some((d) => d[sym] != null)) result.add(sym);
+    }
+    return result;
+  }, [chartData, activeBenchmarks]);
 
   const metrics = data?.metrics || {};
-  const twr = data?.twr;
+  const twr = data?.twr ?? metrics.twr;
+  const mwr = metrics.mwr;
+
   const totalReturn = data?.portfolio_return_series;
   const lastReturn = Array.isArray(totalReturn) && totalReturn.length > 0
     ? totalReturn[totalReturn.length - 1]
     : null;
 
-  // SPY benchmark return
-  const benchReturnSeries = data?.benchmarks?.SPY || data?.benchmarks?.spy || [];
-  const spyReturn = Array.isArray(benchReturnSeries) && benchReturnSeries.length > 0
-    ? benchReturnSeries[benchReturnSeries.length - 1]
-    : null;
-  const spyIsReturnSeries = Array.isArray(benchReturnSeries) && benchReturnSeries.length > 1
-    && Math.abs(benchReturnSeries[0]) < 0.5;
-  const spyReturnPct = spyIsReturnSeries && spyReturn != null ? spyReturn : null;
+  // Displayed return value based on toggle
+  const displayReturn = returnMode === "twr" ? (twr ?? lastReturn) : mwr;
 
   return (
     <section className="perfChartSection">
@@ -109,7 +138,7 @@ export function PerformanceChart() {
               <button
                 key={w.key}
                 className={`perfChartWindowBtn ${window === w.key ? "perfChartWindowActive" : ""}`}
-                onClick={() => handleWindowChange(w.key)}
+                onClick={() => setWindow(w.key)}
               >
                 {w.label}
               </button>
@@ -118,33 +147,54 @@ export function PerformanceChart() {
         </div>
       </div>
 
+      {/* Benchmark picker pills */}
+      <div className="benchmarkPills">
+        {AVAILABLE_BENCHMARKS.map((b) => (
+          <button
+            key={b.sym}
+            className={`benchmarkPill ${activeBenchmarks.has(b.sym) ? "benchmarkPillActive" : ""}`}
+            onClick={() => toggleBenchmark(b.sym)}
+            title={b.label}
+          >
+            {b.sym}
+          </button>
+        ))}
+      </div>
+
       {/* Key metrics row */}
-      {!loading && (lastReturn != null || metrics.sharpe_ratio != null) && (
+      {!loading && (displayReturn != null || metrics.sharpe_ratio != null) && (
         <div className="perfChartMetrics">
-          {twr != null && (
-            <div className="perfChartMetric">
-              <span className="perfChartMetricLabel" title="Time-weighted return — measures portfolio performance independent of cash flows">TWR</span>
-              <span className={`perfChartMetricValue ${twr >= 0 ? "positive" : "negative"}`}>
-                {twr >= 0 ? "+" : ""}{(twr * 100).toFixed(1)}%
+          {/* TWR / MWR toggle + value */}
+          <div className="perfChartMetric">
+            <span className="perfChartMetricLabel">
+              <span className="returnModeToggle">
+                <button
+                  className={`returnModeBtn ${returnMode === "twr" ? "returnModeBtnActive" : ""}`}
+                  onClick={() => setReturnMode("twr")}
+                  title="Time-Weighted Return — measures portfolio performance independent of cash flows"
+                >TWR</button>
+                <button
+                  className={`returnModeBtn ${returnMode === "mwr" ? "returnModeBtnActive" : ""}`}
+                  onClick={() => setReturnMode("mwr")}
+                  title="Money-Weighted Return — accounts for timing of deposits and withdrawals"
+                >MWR</button>
               </span>
-            </div>
-          )}
-          {twr == null && lastReturn != null && (
-            <div className="perfChartMetric">
-              <span className="perfChartMetricLabel" title="Total return over the selected period">Return</span>
-              <span className={`perfChartMetricValue ${lastReturn >= 0 ? "positive" : "negative"}`}>
-                {lastReturn >= 0 ? "+" : ""}{(lastReturn * 100).toFixed(1)}%
+            </span>
+            {returnMode === "mwr" && mwr == null ? (
+              <span className="mwrUploadHint">
+                Need transaction history
+                {onUploadCSV && (
+                  <button className="mwrUploadBtn" onClick={onUploadCSV}>Upload CSV</button>
+                )}
               </span>
-            </div>
-          )}
-          {spyReturnPct != null && (
-            <div className="perfChartMetric">
-              <span className="perfChartMetricLabel" title="S&P 500 return over the same period">vs S&P 500</span>
-              <span className={`perfChartMetricValue ${spyReturnPct >= 0 ? "positive" : "negative"}`}>
-                {spyReturnPct >= 0 ? "+" : ""}{(spyReturnPct * 100).toFixed(1)}%
+            ) : displayReturn != null ? (
+              <span className={`perfChartMetricValue ${displayReturn >= 0 ? "positive" : "negative"}`}>
+                {displayReturn >= 0 ? "+" : ""}{(displayReturn * 100).toFixed(1)}%
               </span>
-            </div>
-          )}
+            ) : (
+              <span className="perfChartMetricValue">—</span>
+            )}
+          </div>
           {metrics.sharpe_ratio != null && (
             <div className="perfChartMetric">
               <span className="perfChartMetricLabel" title="Risk-adjusted return. Above 1.0 is good, above 2.0 is excellent">Sharpe</span>
@@ -208,12 +258,15 @@ export function PerformanceChart() {
                   fontSize: 12,
                 }}
                 labelFormatter={(v: string) => new Date(v).toLocaleDateString()}
-                formatter={(v: number, name: string) => [
-                  chartMode === "value"
+                formatter={(v: number, name: string) => {
+                  const formatted = chartMode === "value"
                     ? `$${v.toLocaleString(undefined, { maximumFractionDigits: 0 })}`
-                    : `${v >= 0 ? "+" : ""}${v.toFixed(2)}%`,
-                  name === "portfolio" ? "Portfolio" : "S&P 500",
-                ]}
+                    : `${v >= 0 ? "+" : ""}${v.toFixed(2)}%`;
+                  const label = name === "portfolio"
+                    ? "Portfolio"
+                    : AVAILABLE_BENCHMARKS.find((b) => b.sym === name)?.label || name;
+                  return [formatted, label];
+                }}
               />
               <Line
                 type="monotone"
@@ -223,19 +276,26 @@ export function PerformanceChart() {
                 dot={false}
                 name="portfolio"
               />
-              {hasSpy && (
-                <Line
-                  type="monotone"
-                  dataKey="spy"
-                  stroke="#6b7280"
-                  strokeWidth={1}
-                  strokeDasharray="4 4"
-                  dot={false}
-                  name="spy"
-                />
+              {AVAILABLE_BENCHMARKS.map((b) =>
+                benchmarksWithData.has(b.sym) ? (
+                  <Line
+                    key={b.sym}
+                    type="monotone"
+                    dataKey={b.sym}
+                    stroke={b.color}
+                    strokeWidth={1}
+                    strokeDasharray="4 4"
+                    dot={false}
+                    name={b.sym}
+                  />
+                ) : null
               )}
               <Legend
-                formatter={(value: string) => value === "portfolio" ? "Portfolio" : "S&P 500"}
+                formatter={(value: string) =>
+                  value === "portfolio"
+                    ? "Portfolio"
+                    : AVAILABLE_BENCHMARKS.find((b) => b.sym === value)?.label || value
+                }
                 wrapperStyle={{ fontSize: 11, color: "#6b7280" }}
               />
             </LineChart>
