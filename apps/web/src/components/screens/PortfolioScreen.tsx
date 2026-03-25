@@ -523,11 +523,13 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
                   <span className={`htDayChange ${hasDayChange ? ((dayPct || 0) >= 0 ? "positive" : "negative") : ""}`}>
                     {hasDayChange ? `${(dayPct || 0) >= 0 ? "+" : ""}${(dayPct || 0).toFixed(2)}%` : "—"}
                   </span>
+                  {h.avg_cost ? <span className="htAvgCost">Avg ${h.avg_cost.toFixed(2)}</span> : null}
                 </div>
 
                 <div className="htCellNum">
                   <span className="htValue">${(h.mkt_value || 0).toLocaleString(undefined, { maximumFractionDigits: 0 })}</span>
                   <span className="htShares">{(h.qty || 0).toLocaleString(undefined, { maximumFractionDigits: 1 })} shares</span>
+                  {h.avg_cost && h.qty ? <span className="htCostBasis">Cost ${(h.avg_cost * h.qty).toLocaleString(undefined, { maximumFractionDigits: 0 })}</span> : null}
                 </div>
 
                 <div className="htCellNum">
@@ -557,8 +559,10 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
                 </div>
 
                 <div className="htCellVerdict">
-                  {verdict && (
+                  {verdict ? (
                     <span className={`holdingsVerdict ${verdictClass(verdict)}`}>{verdict}</span>
+                  ) : (
+                    <span className="holdingsVerdict verdictNA">--</span>
                   )}
                   {h.conviction != null && h.conviction > 0 && (
                     <span className="htConviction">{h.conviction}%</span>
@@ -594,12 +598,13 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
                 </div>
                 <div className="htMobileBottom">
                   <span className="htShares">${(h.mkt_value || 0).toLocaleString(undefined, { maximumFractionDigits: 0 })} · {(h.qty || 0).toFixed(1)} shares</span>
+                  {h.avg_cost ? <span className="htAvgCost">Avg ${h.avg_cost.toFixed(2)}</span> : null}
                   <span className={`htPnl ${pnl >= 0 ? "positive" : "negative"}`}>
                     {pnl >= 0 ? "+" : ""}${Math.abs(pnl).toLocaleString(undefined, { maximumFractionDigits: 0 })}
                   </span>
-                  {verdict && (
-                    <span className={`holdingsVerdict ${verdictClass(verdict)}`}>{verdict}</span>
-                  )}
+                  <span className={`holdingsVerdict ${verdict ? verdictClass(verdict) : "verdictNA"}`}>
+                    {verdict || "--"}
+                  </span>
                 </div>
               </div>
             );

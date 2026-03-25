@@ -12,6 +12,7 @@ const WINDOWS = [
   { key: "quarter", label: "3M" },
   { key: "ytd", label: "YTD" },
   { key: "year", label: "1Y" },
+  { key: "5y", label: "5Y" },
   { key: "all", label: "All" },
 ] as const;
 
@@ -123,6 +124,33 @@ export function PerformanceChart({ onUploadCSV }: Props) {
   // MWR mode with no data — show empty state instead of chart
   const showMwrEmpty = returnMode === "mwr" && mwr == null;
 
+  // Window-aware tick formatting
+  const tickFormatter = useMemo(() => {
+    switch (window) {
+      case "week":
+      case "month":
+        return (v: string) => {
+          const d = new Date(v);
+          return `${d.getMonth() + 1}/${d.getDate()}`;
+        };
+      case "quarter":
+      case "ytd":
+        return (v: string) => {
+          const d = new Date(v);
+          return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+        };
+      default: // year, 5y, all
+        return (v: string) => {
+          const d = new Date(v);
+          return d.toLocaleDateString("en-US", { month: "short", year: "2-digit" });
+        };
+    }
+  }, [window]);
+
+  const minTickGap = ["week", "month"].includes(window) ? 25
+    : ["3y", "5y", "all"].includes(window) ? 60
+    : 40;
+
   return (
     <section className="perfChartSection">
       {/* Header: title + toggles + window pills */}
@@ -228,8 +256,8 @@ export function PerformanceChart({ onUploadCSV }: Props) {
               </button>
             )}
           </div>
-        ) : chartData.length === 0 ? (
-          <div className="perfChartEmpty">Not enough price history for this range</div>
+        ) : chartData.length <= 1 ? (
+          <div className="perfChartEmpty">Not enough price history for this window</div>
         ) : (
           <ResponsiveContainer width="100%" height={220}>
             <LineChart data={chartData} margin={{ top: 8, right: 8, bottom: 0, left: 8 }}>
@@ -237,13 +265,10 @@ export function PerformanceChart({ onUploadCSV }: Props) {
               <XAxis
                 dataKey="date"
                 tick={{ fontSize: 11, fill: "#6b7280" }}
-                tickFormatter={(v: string) => {
-                  const d = new Date(v);
-                  return `${d.getMonth() + 1}/${d.getDate()}`;
-                }}
+                tickFormatter={tickFormatter}
                 axisLine={false}
                 tickLine={false}
-                minTickGap={40}
+                minTickGap={minTickGap}
               />
               <YAxis
                 tick={{ fontSize: 11, fill: "#6b7280" }}
