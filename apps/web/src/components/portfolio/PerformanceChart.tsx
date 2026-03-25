@@ -152,21 +152,37 @@ export function PerformanceChart() {
         <div className="perfChartMetrics">
           {lastReturn != null && (
             <div className="perfChartMetric">
-              <span className="perfChartMetricLabel">Return</span>
+              <span className="perfChartMetricLabel" title="Total return over the selected period">Return</span>
               <span className={`perfChartMetricValue ${lastReturn >= 0 ? "positive" : "negative"}`}>
                 {lastReturn >= 0 ? "+" : ""}{(lastReturn * 100).toFixed(1)}%
               </span>
             </div>
           )}
+          {metrics.mwr != null && (
+            <div className="perfChartMetric">
+              <span className="perfChartMetricLabel" title="Money-weighted return accounts for the timing and size of your deposits/withdrawals">MWR</span>
+              <span className={`perfChartMetricValue ${metrics.mwr >= 0 ? "positive" : "negative"}`}>
+                {metrics.mwr >= 0 ? "+" : ""}{(metrics.mwr * 100).toFixed(1)}%
+              </span>
+            </div>
+          )}
+          {metrics.twr != null && (
+            <div className="perfChartMetric">
+              <span className="perfChartMetricLabel" title="Time-weighted return removes the effect of cash flows — measures pure investment performance">TWR</span>
+              <span className={`perfChartMetricValue ${metrics.twr >= 0 ? "positive" : "negative"}`}>
+                {metrics.twr >= 0 ? "+" : ""}{(metrics.twr * 100).toFixed(1)}%
+              </span>
+            </div>
+          )}
           {metrics.sharpe_ratio != null && (
             <div className="perfChartMetric">
-              <span className="perfChartMetricLabel">Sharpe</span>
+              <span className="perfChartMetricLabel" title="Risk-adjusted return. Above 1.0 is good, above 2.0 is excellent">Sharpe</span>
               <span className="perfChartMetricValue">{Number(metrics.sharpe_ratio).toFixed(2)}</span>
             </div>
           )}
           {metrics.max_drawdown != null && (
             <div className="perfChartMetric">
-              <span className="perfChartMetricLabel">Max Drawdown</span>
+              <span className="perfChartMetricLabel" title="Largest peak-to-trough decline. Measures worst-case loss">Max Drawdown</span>
               <span className={`perfChartMetricValue ${metrics.max_drawdown < -0.1 ? "negative" : ""}`}>
                 {(metrics.max_drawdown * 100).toFixed(1)}%
               </span>
@@ -174,11 +190,15 @@ export function PerformanceChart() {
           )}
           {metrics.volatility != null && (
             <div className="perfChartMetric">
-              <span className="perfChartMetricLabel">Volatility</span>
+              <span className="perfChartMetricLabel" title="Annualized standard deviation of daily returns. Lower = smoother ride">Volatility</span>
               <span className="perfChartMetricValue">{(metrics.volatility * 100).toFixed(1)}%</span>
             </div>
           )}
         </div>
+      )}
+      {/* MWR/TWR note when not available */}
+      {!loading && metrics.mwr == null && metrics.twr == null && lastReturn != null && (
+        <div className="perfChartMwrNote">MWR / TWR coming soon</div>
       )}
     </section>
   );

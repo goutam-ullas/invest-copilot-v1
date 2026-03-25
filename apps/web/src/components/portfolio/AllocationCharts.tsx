@@ -45,14 +45,14 @@ export function SectorDonut({ data }: { data: SectorEntry[] }) {
     <div className="allocationChart">
       <h3 className="allocationChartTitle">Sector allocation</h3>
       <div className="donutContainer">
-        <ResponsiveContainer width="100%" height={200}>
+        <ResponsiveContainer width="100%" height={160}>
           <PieChart>
             <Pie
               data={chartData}
               cx="50%"
               cy="50%"
-              innerRadius={55}
-              outerRadius={80}
+              innerRadius={42}
+              outerRadius={65}
               dataKey="value"
               stroke="none"
             >
@@ -125,14 +125,14 @@ export function AssetClassDonut({ data }: { data: AssetClassEntry[] }) {
     <div className="allocationChart">
       <h3 className="allocationChartTitle">Asset class breakdown</h3>
       <div className="donutContainer">
-        <ResponsiveContainer width="100%" height={180}>
+        <ResponsiveContainer width="100%" height={150}>
           <PieChart>
             <Pie
               data={chartData}
               cx="50%"
               cy="50%"
-              innerRadius={45}
-              outerRadius={70}
+              innerRadius={35}
+              outerRadius={55}
               dataKey="value"
               stroke="none"
             >
@@ -208,7 +208,7 @@ export function FactorRadar({ tilts }: { tilts: FactorTilts }) {
         Your portfolio tilts {tiltDirection} <strong>{dominant.factor.toLowerCase()}</strong>
       </p>
       <div className="radarContainer">
-        <ResponsiveContainer width="100%" height={220}>
+        <ResponsiveContainer width="100%" height={180}>
           <RadarChart data={data} cx="50%" cy="50%" outerRadius="70%">
             <PolarGrid stroke="rgba(255,255,255,0.1)" />
             <PolarAngleAxis
