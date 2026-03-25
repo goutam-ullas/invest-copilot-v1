@@ -13,8 +13,9 @@ type Props = {
 };
 
 const NAV_ITEMS: { key: Screen; label: string }[] = [
-  { key: "today", label: "Today" },
   { key: "portfolio", label: "Portfolio" },
+  { key: "strategy", label: "Strategy" },
+  { key: "research", label: "Research" },
 ];
 
 export function TopNav({ screen, onNavigate, copilotOpen, onToggleCopilot }: Props) {
@@ -27,7 +28,7 @@ export function TopNav({ screen, onNavigate, copilotOpen, onToggleCopilot }: Pro
   return (
     <header className="topNav">
       <div className="topNavLeft">
-        <span className="topNavLogo" onClick={() => onNavigate("today")}>
+        <span className="topNavLogo" onClick={() => onNavigate("portfolio")}>
           Dawo
         </span>
         {planTier && planTier !== "starter" && (

@@ -4,33 +4,30 @@ import { useEffect, useState, useMemo } from "react";
 import {
   portfolioMetrics, portfolioEnrichedHoldings, portfolioPositions,
   portfolioRiskAnalytics, portfolioFactorExposure,
-  portfolioXray, portfolioReview,
+  portfolioXray,
 } from "@/lib/client";
-import type { EnrichedHolding, PortfolioReviewAttentionItem } from "@/lib/types";
+import type { EnrichedHolding } from "@/lib/types";
 import { PerformanceChart } from "@/components/portfolio/PerformanceChart";
-import { ExplanationBlock } from "@/components/shared/ExplanationBlock";
+import { MetricTile } from "@/components/shared/MetricTile";
+import { SectorDonut, AssetClassDonut, FactorRadar } from "@/components/portfolio/AllocationCharts";
 
 type Props = {
   onOpenResearch: (symbol: string) => void;
   onOpenHoldingDetail?: (symbol: string) => void;
-  onOpenContribution?: () => void;
 };
 
-type SortKey = "weight" | "pnl" | "dayChange" | "value" | "conviction" | "symbol";
+type SortKey = "weight" | "pnl" | "dayChange" | "value" | "symbol";
 type SortDir = "asc" | "desc";
 
-export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onOpenContribution }: Props) {
+export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail }: Props) {
   const [metrics, setMetrics] = useState<any>(null);
   const [holdings, setHoldings] = useState<EnrichedHolding[]>([]);
   const [risk, setRisk] = useState<any>(null);
   const [factors, setFactors] = useState<any>(null);
   const [xray, setXray] = useState<any>(null);
-  const [review, setReview] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [sortKey, setSortKey] = useState<SortKey>("weight");
   const [sortDir, setSortDir] = useState<SortDir>("desc");
-  const [expandedSection, setExpandedSection] = useState<string | null>(null);
-  const [expandedFlag, setExpandedFlag] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
 
   useEffect(() => {
@@ -44,7 +41,6 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onOpenCon
           portfolioRiskAnalytics().catch(() => null),
           portfolioFactorExposure().catch(() => null),
           portfolioXray().catch(() => null),
-          portfolioReview().catch(() => null),
         ]);
         if (cancelled) return;
         if (results[0].status === "fulfilled") setMetrics(results[0].value);
@@ -73,7 +69,6 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onOpenCon
         if (results[3].status === "fulfilled" && results[3].value) setRisk(results[3].value);
         if (results[4].status === "fulfilled" && results[4].value) setFactors(results[4].value);
         if (results[5].status === "fulfilled" && results[5].value) setXray(results[5].value?.xray || results[5].value);
-        if (results[6].status === "fulfilled" && results[6].value) setReview(results[6].value?.review || null);
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -93,24 +88,15 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onOpenCon
   }, 0);
   const dayChangePct = totalValue > 0 ? (dayChange / (totalValue - dayChange)) * 100 : 0;
 
-  const riskFlags = xray?.risk_flags || [];
   const concentration = xray?.concentration || {};
   const missingSectors = xray?.missing_sectors || [];
   const factorTilts = factors?.tilts_json || factors || {};
   const beta = factorTilts?.beta?.portfolio || factorTilts?.beta || null;
 
-  // Attention items from review endpoint
-  const attentionItems: PortfolioReviewAttentionItem[] = review?.attention_items || [];
-  const overallStatus = review?.overall_status || (attentionItems.length > 0 ? "attention_needed" : "all_clear");
-
-  // Sort + filter holdings
+  // Sort + filter
   const handleSort = (key: SortKey) => {
-    if (key === sortKey) {
-      setSortDir(sortDir === "desc" ? "asc" : "desc");
-    } else {
-      setSortKey(key);
-      setSortDir("desc");
-    }
+    if (key === sortKey) setSortDir(sortDir === "desc" ? "asc" : "desc");
+    else { setSortKey(key); setSortDir("desc"); }
   };
 
   const filtered = useMemo(() => {
@@ -133,24 +119,23 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onOpenCon
         case "pnl": av = a.unrealized_pnl || 0; bv = b.unrealized_pnl || 0; break;
         case "dayChange": av = a.day_change_pct || 0; bv = b.day_change_pct || 0; break;
         case "value": av = a.mkt_value || 0; bv = b.mkt_value || 0; break;
-        case "conviction": av = a.conviction || 0; bv = b.conviction || 0; break;
       }
       return (av - bv) * mult;
     });
   }, [filtered, sortKey, sortDir]);
 
-  // Sector breakdown
+  // Sector breakdown for donut
   const sectorEntries = useMemo(() => {
     const sectors: Record<string, number> = {};
     for (const h of holdings) {
       const s = h.sector || "Unknown";
       sectors[s] = (sectors[s] || 0) + ((h.current_weight || 0) / 100);
     }
-    return Object.entries(sectors).sort((a, b) => b[1] - a[1]);
+    return Object.entries(sectors)
+      .sort((a, b) => b[1] - a[1])
+      .map(([sector, weight]) => ({ sector, weight }));
   }, [holdings]);
 
-  const toggle = (id: string) => setExpandedSection(expandedSection === id ? null : id);
-  const toggleFlag = (id: string) => setExpandedFlag(expandedFlag === id ? null : id);
   const onHoldingClick = (symbol: string) => {
     if (onOpenHoldingDetail) onOpenHoldingDetail(symbol);
     else onOpenResearch(symbol);
@@ -163,266 +148,165 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onOpenCon
     return sortDir === "desc" ? " ▾" : " ▴";
   };
 
+  // Verdict helper: fall back to analyst_view_raw if analyst_action is empty
+  const getVerdict = (h: EnrichedHolding) => {
+    const action = h.analyst_action || "";
+    if (action === "BUY" || action === "SELL" || action === "HOLD") return action;
+    const view = h.analyst_view_raw || "";
+    if (view === "POSITIVE") return "BUY";
+    if (view === "NEGATIVE") return "TRIM";
+    if (view === "NEUTRAL") return "HOLD";
+    return "";
+  };
+
+  const verdictClass = (v: string) =>
+    v === "BUY" ? "verdictBuy" : v === "TRIM" || v === "SELL" ? "verdictTrim" : "verdictHold";
+
+  // Health scorecard data
+  const hhi = concentration.hhi || 0;
+  const hhiStatus = hhi < 1000 ? "good" as const : hhi < 2000 ? "caution" as const : "concern" as const;
+  const maxSingle = concentration.max_single;
+  const maxSingleStr = typeof maxSingle === "object" && maxSingle
+    ? `${maxSingle.symbol} at ${maxSingle.weight > 1 ? maxSingle.weight.toFixed(1) : (maxSingle.weight * 100).toFixed(1)}%`
+    : "";
+
+  const missCount = missingSectors.length;
+  const missStatus = missCount <= 1 ? "good" as const : missCount <= 3 ? "caution" as const : "concern" as const;
+
+  const portfolioPe = xray?.valuation?.pe;
+  const benchmarkPe = xray?.benchmarks?.pe_fwd || 21.5;
+  const peStatus = portfolioPe
+    ? (Math.abs(portfolioPe - benchmarkPe) / benchmarkPe < 0.2 ? "good" as const : "caution" as const)
+    : "good" as const;
+
+  const betaNum = beta ? Number(beta) : null;
+  const betaStatus = betaNum
+    ? (betaNum >= 0.8 && betaNum <= 1.3 ? "good" as const : betaNum > 2 ? "concern" as const : "caution" as const)
+    : "good" as const;
+
+  const roe = xray?.quality?.roe;
+  const roeStatus = roe ? (roe > 15 ? "good" as const : roe > 10 ? "caution" as const : "concern" as const) : "good" as const;
+
+  const var95 = risk?.portfolio_var_95 || 0;
+  const varStatus = var95 < 0.03 ? "good" as const : var95 < 0.05 ? "caution" as const : "concern" as const;
+
   return (
     <div className="portfolioScreen">
-      {/* ══════════════════════════════════════════════════════════
+      {/* ══════════════════════════════════════════
           SECTION 1: PORTFOLIO SUMMARY
-          ══════════════════════════════════════════════════════════ */}
+          ══════════════════════════════════════════ */}
       <section className="portfolioSummary">
-        <div className="portfolioSummaryTop">
-          <div className="holdingsMetrics">
-            <div className="holdingsMetric">
-              <span className="holdingsMetricLabel">Total Value</span>
-              <span className="holdingsMetricValue">${totalValue.toLocaleString(undefined, { maximumFractionDigits: 0 })}</span>
-            </div>
-            <div className="holdingsMetric">
-              <span className="holdingsMetricLabel">Day Change</span>
-              <span className={`holdingsMetricValue ${dayChange >= 0 ? "positive" : "negative"}`}>
-                {dayChange >= 0 ? "+" : ""}{dayChange.toLocaleString(undefined, { maximumFractionDigits: 0 })}
-                {" "}({dayChangePct >= 0 ? "+" : ""}{dayChangePct.toFixed(1)}%)
-              </span>
-            </div>
-            <div className="holdingsMetric">
-              <span className="holdingsMetricLabel">Unrealized P&L</span>
-              <span className={`holdingsMetricValue ${totalPnl >= 0 ? "positive" : "negative"}`}>
-                {totalPnl >= 0 ? "+" : ""}${Math.abs(totalPnl).toLocaleString(undefined, { maximumFractionDigits: 0 })}
-              </span>
-            </div>
-            <div className="holdingsMetric">
-              <span className="holdingsMetricLabel">Positions</span>
-              <span className="holdingsMetricValue">{holdings.length}</span>
-            </div>
-            {beta && (
-              <div className="holdingsMetric">
-                <span className="holdingsMetricLabel">Beta</span>
-                <span className="holdingsMetricValue">{Number(beta).toFixed(2)}</span>
-              </div>
-            )}
+        <div className="holdingsMetrics">
+          <div className="holdingsMetric">
+            <span className="holdingsMetricLabel">Total Value</span>
+            <span className="holdingsMetricValue">${totalValue.toLocaleString(undefined, { maximumFractionDigits: 0 })}</span>
           </div>
-
-          {/* Contribution CTA */}
-          {onOpenContribution && (
-            <button className="portfolioContributeBtn" onClick={onOpenContribution}>
-              Put money to work →
-            </button>
-          )}
-        </div>
-
-        {/* Key Facts */}
-        <div className="holdingsKeyFacts">
-          {concentration.max_single && (
-            <span className="holdingsKeyFact">Top: <strong>
-              {typeof concentration.max_single === "object"
-                ? `${concentration.max_single.symbol} (${concentration.max_single.weight > 1 ? concentration.max_single.weight.toFixed(1) : (concentration.max_single.weight * 100).toFixed(1)}%)`
-                : String(concentration.max_single)}
-            </strong></span>
-          )}
-          {concentration.hhi && (
-            <span className={`holdingsKeyFact ${concentration.hhi > 2000 ? "holdingsKeyFactWarn" : ""}`}>
-              Concentration: <strong>{concentration.hhi > 2500 ? "Very high" : concentration.hhi > 1500 ? "High" : "Moderate"}</strong>
+          <div className="holdingsMetric">
+            <span className="holdingsMetricLabel">Day Change</span>
+            <span className={`holdingsMetricValue ${dayChange >= 0 ? "positive" : "negative"}`}>
+              {dayChange >= 0 ? "+" : ""}{dayChange.toLocaleString(undefined, { maximumFractionDigits: 0 })}
+              {" "}({dayChangePct >= 0 ? "+" : ""}{dayChangePct.toFixed(1)}%)
             </span>
-          )}
-          {missingSectors.length > 0 && (
-            <span className="holdingsKeyFact">Missing {missingSectors.length} sectors</span>
-          )}
-        </div>
-
-        {/* Sector Allocation Bar */}
-        <div className="holdingsSectors">
-          <h3 className="holdingsSectorsTitle">Sector allocation</h3>
-          <div className="holdingsSectorBar">
-            {sectorEntries.map(([sector, weight]) => (
-              <div
-                key={sector}
-                className={`holdingsSectorSegment ${weight > 0.40 ? "holdingsSectorHigh" : ""}`}
-                style={{ flex: weight }}
-                title={`${sector}: ${(weight * 100).toFixed(1)}%`}
-              >
-                <span className="holdingsSectorLabel">
-                  {weight > 0.08 ? `${sector.split(" ")[0]} ${(weight * 100).toFixed(0)}%` : ""}
-                </span>
-              </div>
-            ))}
           </div>
-          {missingSectors.length > 0 && (
-            <p className="holdingsMissingSectors">
-              No exposure: {missingSectors.slice(0, 5).join(", ")}{missingSectors.length > 5 ? ` +${missingSectors.length - 5} more` : ""}
-            </p>
-          )}
+          <div className="holdingsMetric">
+            <span className="holdingsMetricLabel">Unrealized P&L</span>
+            <span className={`holdingsMetricValue ${totalPnl >= 0 ? "positive" : "negative"}`}>
+              {totalPnl >= 0 ? "+" : ""}${Math.abs(totalPnl).toLocaleString(undefined, { maximumFractionDigits: 0 })}
+            </span>
+          </div>
+          <div className="holdingsMetric">
+            <span className="holdingsMetricLabel">Positions</span>
+            <span className="holdingsMetricValue">{holdings.length}</span>
+          </div>
         </div>
       </section>
 
-      {/* ══════════════════════════════════════════════════════════
+      {/* ══════════════════════════════════════════
           SECTION 2: PERFORMANCE CHART
-          ══════════════════════════════════════════════════════════ */}
+          ══════════════════════════════════════════ */}
       <PerformanceChart />
 
-      {/* ══════════════════════════════════════════════════════════
-          SECTION 3: ATTENTION FLAGS
-          ══════════════════════════════════════════════════════════ */}
-      {attentionItems.length > 0 ? (
-        <section className="strategySection">
-          <h2 className="strategySectionTitle">
-            <span className="todayDot todayDotRed" />
-            {attentionItems.length === 1 ? "1 item needs attention" : `${attentionItems.length} items need attention`}
-          </h2>
-
-          {attentionItems.map((item, i) => {
-            const id = `attn-${i}`;
-            const expanded = expandedFlag === id;
-            const severityClass = item.severity === "high" ? "attnHigh" : item.severity === "medium" ? "attnMedium" : "attnLow";
-            return (
-              <div key={id} className={`insightCard ${severityClass}`}>
-                <div className="insightHeader" onClick={() => toggleFlag(id)}>
-                  <div>
-                    <span className="insightHeadline">
-                      {item.symbol && <span className="insightSymbol">{item.symbol} — </span>}
-                      {item.title}
-                    </span>
-                    <span className="insightSub">
-                      {item.severity === "high" ? "Needs attention" : item.severity === "medium" ? "Worth reviewing" : "Monitor"}
-                      {item.urgency === "act_now" && " · Act now"}
-                    </span>
-                  </div>
-                  <span className="insightExpand">{expanded ? "▾" : "▸"}</span>
-                </div>
-                {expanded && (
-                  <div className="insightBody">
-                    <ExplanationBlock
-                      explanation={item.explanation}
-                      if_act={item.if_act}
-                      if_ignore={item.if_ignore}
-                      assumptions={item.assumptions}
-                      uncertainty={item.uncertainty}
-                    />
-                    <div className="insightActions">
-                      {item.symbol && (
-                        <button className="insightActionBtn" onClick={() => onOpenResearch(item.symbol!)}>
-                          Research {item.symbol} ▸
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </section>
-      ) : (
-        /* Fallback: use xray risk flags if no review data */
-        riskFlags.length > 0 ? (
-          <section className="strategySection">
-            <h2 className="strategySectionTitle">
-              <span className="todayDot todayDotRed" />
-              Needs attention
-            </h2>
-            <div className="holdingsRiskFlags">
-              {riskFlags.slice(0, 4).map((flag: any, i: number) => (
-                <div key={i} className={`holdingsRiskFlag holdingsRiskFlag${flag.level || "info"}`}>
-                  <span className="holdingsRiskFlagDot" />
-                  <span>{typeof flag === "string" ? flag : flag.message || flag.label || JSON.stringify(flag)}</span>
-                </div>
-              ))}
-            </div>
-          </section>
-        ) : (
-          <section className="strategySection">
-            <div className="todayCard todayCardAllClear">
-              <div className="todayStatusIcon">✓</div>
-              <div>
-                <h3 className="todayCardTitle">All {holdings.length} positions reviewed — nothing needs attention</h3>
-                <p className="todayCardDetail">
-                  Dawo monitors concentration, quality signals, and exposure continuously.
-                </p>
-              </div>
-            </div>
-          </section>
-        )
-      )}
-
-      {/* ══════════════════════════════════════════════════════════
-          SECTION 4: EXPANDABLE ANALYTICS
-          ══════════════════════════════════════════════════════════ */}
-      {risk && risk.available && (
-        <div className="holdingsExpandable">
-          <button className="holdingsExpandBtn" onClick={() => toggle("risk")}>
-            Risk Analytics {expandedSection === "risk" ? "▾" : "▸"}
-          </button>
-          {expandedSection === "risk" && (
-            <div className="holdingsInsightRow">
-              <div className="holdingsInsightCard">
-                <span className="holdingsInsightLabel">1-Day VaR (95%)</span>
-                <span className={`holdingsInsightValue ${(risk.portfolio_var_95 || 0) > 0.03 ? "negative" : ""}`}>
-                  {((risk.portfolio_var_95 || 0) * 100).toFixed(1)}%
-                </span>
-                <span className="holdingsInsightDesc">Max expected daily loss</span>
-              </div>
-              <div className="holdingsInsightCard">
-                <span className="holdingsInsightLabel">CVaR (95%)</span>
-                <span className="holdingsInsightValue">
-                  {((risk.portfolio_cvar_95 || 0) * 100).toFixed(1)}%
-                </span>
-                <span className="holdingsInsightDesc">Avg loss on bad days</span>
-              </div>
-              <div className="holdingsInsightCard">
-                <span className="holdingsInsightLabel">Diversification</span>
-                <span className={`holdingsInsightValue ${(risk.diversification_ratio || 0) >= 1.2 ? "positive" : ""}`}>
-                  {(risk.diversification_ratio || 0).toFixed(2)}x
-                </span>
-                <span className="holdingsInsightDesc">{(risk.diversification_ratio || 0) >= 1.2 ? "Well diversified" : "Could improve"}</span>
-              </div>
-              {risk.max_correlated_pair && (
-                <div className="holdingsInsightCard">
-                  <span className="holdingsInsightLabel">Most Correlated</span>
-                  <span className="holdingsInsightValue">
-                    {risk.max_correlated_pair.pair?.join(" + ")}
-                  </span>
-                  <span className="holdingsInsightDesc">{((risk.max_correlated_pair.correlation || 0) * 100).toFixed(0)}% correlation</span>
-                </div>
-              )}
-            </div>
-          )}
+      {/* ══════════════════════════════════════════
+          SECTION 3: PORTFOLIO HEALTH SCORECARD
+          ══════════════════════════════════════════ */}
+      <section className="strategySection">
+        <h2 className="strategySectionTitle">Portfolio health</h2>
+        <div className="healthScorecard">
+          <MetricTile
+            label="Concentration"
+            value={hhi ? `HHI: ${hhi.toLocaleString()}` : "—"}
+            status={hhiStatus}
+            statusLabel={hhi > 2500 ? "Very concentrated" : hhi > 1500 ? "Concentrated" : hhi > 1000 ? "Moderate" : "Well diversified"}
+            benchmark={`S&P 500: ~50`}
+            explanation={`HHI measures how spread out your money is. Below 1,000 = well diversified. Above 2,500 = very concentrated.`}
+            detail={maxSingleStr ? `Top position: ${maxSingleStr}. Top 5 hold ${(concentration.top_5_weight || 0).toFixed(1)}% of your portfolio.` : undefined}
+          />
+          <MetricTile
+            label="Sector coverage"
+            value={`${11 - missCount}/11 sectors`}
+            status={missStatus}
+            statusLabel={missCount === 0 ? "Full coverage" : `Missing ${missCount}`}
+            explanation={missCount > 0
+              ? `No exposure to: ${missingSectors.slice(0, 4).join(", ")}${missCount > 4 ? ` +${missCount - 4} more` : ""}. Sector diversification reduces impact when one industry faces headwinds.`
+              : "You have exposure across all major sectors — good diversification."}
+          />
+          <MetricTile
+            label="Valuation"
+            value={portfolioPe ? `P/E: ${portfolioPe.toFixed(1)}` : "—"}
+            status={peStatus}
+            statusLabel={portfolioPe ? (portfolioPe > benchmarkPe * 1.2 ? "Premium" : portfolioPe < benchmarkPe * 0.8 ? "Discount" : "Fair") : "No data"}
+            benchmark={`S&P 500: ${benchmarkPe}`}
+            explanation={portfolioPe
+              ? `Your portfolio's average P/E is ${portfolioPe.toFixed(1)} vs S&P 500 at ${benchmarkPe}. ${portfolioPe > benchmarkPe ? "You're paying a premium for growth." : "Trading at a discount to the market."}`
+              : "Valuation data not yet available for your holdings."}
+          />
+          <MetricTile
+            label="Beta"
+            value={betaNum ? `${betaNum.toFixed(2)}×` : "—"}
+            status={betaStatus}
+            statusLabel={betaNum ? (betaNum > 1.5 ? "High volatility" : betaNum > 1.1 ? "Above market" : betaNum >= 0.9 ? "Market-like" : "Defensive") : "No data"}
+            benchmark="Market: 1.00×"
+            explanation={betaNum
+              ? `${betaNum.toFixed(2)}× market sensitivity. If S&P drops 10%, expect ~${(betaNum * 10).toFixed(0)}% drop. ${betaNum > 1.5 ? "Consider if this matches your risk tolerance." : ""}`
+              : "Beta measures how much your portfolio moves relative to the market."}
+          />
+          <MetricTile
+            label="Quality"
+            value={roe ? `ROE: ${roe.toFixed(1)}%` : "—"}
+            status={roeStatus}
+            statusLabel={roe ? (roe > 20 ? "Excellent" : roe > 15 ? "Strong" : roe > 10 ? "Moderate" : "Weak") : "No data"}
+            benchmark="Strong: >15%"
+            explanation={roe
+              ? `Weighted avg return on equity: ${roe.toFixed(1)}%. Measures how efficiently your holdings generate profits from shareholders' capital.`
+              : "Quality metrics not yet available."}
+          />
+          <MetricTile
+            label="Risk (VaR)"
+            value={var95 ? `${(var95 * 100).toFixed(1)}%` : "—"}
+            status={varStatus}
+            statusLabel={var95 > 0.05 ? "Elevated risk" : var95 > 0.03 ? "Moderate" : "Contained"}
+            explanation={var95 && totalValue
+              ? `On a bad day (5% chance), you could lose up to $${Math.round(var95 * totalValue).toLocaleString()}. This is your 1-day Value at Risk.`
+              : "Risk analytics require sufficient price history."}
+            detail={risk?.portfolio_cvar_95 ? `Average loss on worst days: ${(risk.portfolio_cvar_95 * 100).toFixed(1)}%. ${risk.diversification_ratio ? `Diversification ratio: ${risk.diversification_ratio.toFixed(2)}×.` : ""}` : undefined}
+          />
         </div>
-      )}
+      </section>
 
-      {factorTilts && Object.keys(factorTilts).length > 0 && (
-        <div className="holdingsExpandable">
-          <button className="holdingsExpandBtn" onClick={() => toggle("factors")}>
-            Factor Profile {expandedSection === "factors" ? "▾" : "▸"}
-          </button>
-          {expandedSection === "factors" && (
-            <div className="holdingsFactors">
-              {["momentum", "value", "quality", "growth", "size"].map((f) => {
-                const data = factorTilts[f];
-                const tilt = typeof data === "object" ? (data?.tilt || data?.portfolio || 0) : (data || 0);
-                const absT = Math.abs(Number(tilt));
-                return (
-                  <div key={f} className="holdingsFactorRow">
-                    <span className="holdingsFactorName">{f.charAt(0).toUpperCase() + f.slice(1)}</span>
-                    <div className="holdingsFactorBar">
-                      <div className="holdingsFactorCenter" />
-                      <div
-                        className={`holdingsFactorFill ${Number(tilt) >= 0 ? "holdingsFactorPos" : "holdingsFactorNeg"}`}
-                        style={{
-                          width: `${Math.min(absT * 100, 50)}%`,
-                          [Number(tilt) >= 0 ? "left" : "right"]: "50%",
-                        }}
-                      />
-                    </div>
-                    <span className={`holdingsFactorValue ${absT > 0.15 ? "holdingsFactorWarn" : ""}`}>
-                      {Number(tilt) >= 0 ? "+" : ""}{Number(tilt).toFixed(2)}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-          )}
+      {/* ══════════════════════════════════════════
+          SECTION 4: ALLOCATION CHARTS
+          ══════════════════════════════════════════ */}
+      <section className="strategySection allocationSection">
+        <div className="allocationGrid">
+          <SectorDonut data={sectorEntries} />
+          <AssetClassDonut data={xray?.asset_class_weights || []} />
         </div>
-      )}
+        <FactorRadar tilts={factorTilts} />
+      </section>
 
-      {/* ══════════════════════════════════════════════════════════
-          SECTION 5: HOLDINGS TABLE (hybrid broker + analyst)
-          ══════════════════════════════════════════════════════════ */}
+      {/* ══════════════════════════════════════════
+          SECTION 5: HOLDINGS TABLE
+          ══════════════════════════════════════════ */}
       <section className="strategySection">
         <div className="holdingsTableHeader">
           <h2 className="strategySectionTitle">All holdings</h2>
@@ -437,7 +321,6 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onOpenCon
 
         {/* Desktop table */}
         <div className="htGrid">
-          {/* Header row */}
           <div className="htHeaderRow">
             <button className="htHeaderCell htCellSymbol" onClick={() => handleSort("symbol")}>
               Symbol{sortIndicator("symbol")}
@@ -454,51 +337,44 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onOpenCon
             <button className="htHeaderCell htCellNum" onClick={() => handleSort("weight")}>
               Weight{sortIndicator("weight")}
             </button>
-            <button className="htHeaderCell htCellConv" onClick={() => handleSort("conviction")}>
-              Conviction{sortIndicator("conviction")}
-            </button>
             <div className="htHeaderCell htCellVerdict">Verdict</div>
           </div>
 
-          {/* Data rows */}
           {sorted.map((h) => {
             const price = h.price || h.mkt_price || 0;
-            const dayPct = h.day_change_pct || 0;
-            const dayDollar = price && dayPct ? price - price / (1 + dayPct / 100) : 0;
+            const dayPct = h.day_change_pct;
+            const hasDayChange = dayPct != null && dayPct !== 0;
+            const dayDollar = price && hasDayChange ? price - price / (1 + (dayPct || 0) / 100) : 0;
             const pnl = h.unrealized_pnl || 0;
             const pnlPct = h.unrealized_pnl_pct || 0;
-            const weight = (h.current_weight || 0);
-            const conviction = h.conviction || 0;
-            const action = h.analyst_action || "";
-            const verdictLabel = action === "BUY" ? "BUY" : action === "SELL" ? "TRIM" : action === "HOLD" ? "HOLD" : "";
-            const verdictClass = action === "BUY" ? "verdictBuy" : action === "SELL" ? "verdictTrim" : "verdictHold";
+            const weight = h.current_weight || 0;
+            const verdict = getVerdict(h);
+            const assetClass = h.asset_class || "";
+            const isNonEquity = assetClass && assetClass !== "Equities" && assetClass !== "equity";
 
             return (
               <div key={h.symbol} className="htRow" onClick={() => onHoldingClick(h.symbol)}>
-                {/* Symbol + sector */}
                 <div className="htCellSymbol">
                   <span className="htSymbol">{h.symbol}</span>
                   <span className="htSector">
                     {h.sector || ""}
+                    {isNonEquity && <span className="htAssetClassPill">{assetClass}</span>}
                     {h.forensic_flag && " · ⚠"}
                   </span>
                 </div>
 
-                {/* Price + day change */}
                 <div className="htCellPrice">
                   <span className="htPrice">${price.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
-                  <span className={`htDayChange ${dayPct >= 0 ? "positive" : "negative"}`}>
-                    {dayPct >= 0 ? "+" : ""}{dayPct.toFixed(2)}%
+                  <span className={`htDayChange ${hasDayChange ? ((dayPct || 0) >= 0 ? "positive" : "negative") : ""}`}>
+                    {hasDayChange ? `${(dayPct || 0) >= 0 ? "+" : ""}${(dayPct || 0).toFixed(2)}%` : "—"}
                   </span>
                 </div>
 
-                {/* Market Value */}
                 <div className="htCellNum">
                   <span className="htValue">${(h.mkt_value || 0).toLocaleString(undefined, { maximumFractionDigits: 0 })}</span>
                   <span className="htShares">{(h.qty || 0).toLocaleString(undefined, { maximumFractionDigits: 1 })} shares</span>
                 </div>
 
-                {/* P&L */}
                 <div className="htCellNum">
                   <span className={`htPnl ${pnl >= 0 ? "positive" : "negative"}`}>
                     {pnl >= 0 ? "+" : ""}${Math.abs(pnl).toLocaleString(undefined, { maximumFractionDigits: 0 })}
@@ -508,27 +384,13 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onOpenCon
                   </span>
                 </div>
 
-                {/* Weight */}
                 <div className="htCellNum">
                   <span className="htWeight">{weight.toFixed(1)}%</span>
                 </div>
 
-                {/* Conviction bar */}
-                <div className="htCellConv">
-                  {conviction > 0 && (
-                    <>
-                      <div className="holdingsConvBar">
-                        <div className="holdingsConvFill" style={{ width: `${conviction}%` }} />
-                      </div>
-                      <span className="htConvLabel">{conviction}</span>
-                    </>
-                  )}
-                </div>
-
-                {/* Verdict */}
                 <div className="htCellVerdict">
-                  {verdictLabel && (
-                    <span className={`holdingsVerdict ${verdictClass}`}>{verdictLabel}</span>
+                  {verdict && (
+                    <span className={`holdingsVerdict ${verdictClass(verdict)}`}>{verdict}</span>
                   )}
                 </div>
               </div>
@@ -536,15 +398,14 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onOpenCon
           })}
         </div>
 
-        {/* Mobile card layout (visible below 768px via CSS) */}
+        {/* Mobile card layout */}
         <div className="htMobileList">
           {sorted.map((h) => {
             const price = h.price || h.mkt_price || 0;
-            const dayPct = h.day_change_pct || 0;
+            const dayPct = h.day_change_pct;
+            const hasDayChange = dayPct != null && dayPct !== 0;
             const pnl = h.unrealized_pnl || 0;
-            const action = h.analyst_action || "";
-            const verdictLabel = action === "BUY" ? "BUY" : action === "SELL" ? "TRIM" : action === "HOLD" ? "HOLD" : "";
-            const verdictClass = action === "BUY" ? "verdictBuy" : action === "SELL" ? "verdictTrim" : "verdictHold";
+            const verdict = getVerdict(h);
 
             return (
               <div key={h.symbol} className="htMobileCard" onClick={() => onHoldingClick(h.symbol)}>
@@ -555,8 +416,8 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onOpenCon
                   </div>
                   <div className="htMobileRight">
                     <span className="htPrice">${price.toFixed(2)}</span>
-                    <span className={`htDayChange ${dayPct >= 0 ? "positive" : "negative"}`}>
-                      {dayPct >= 0 ? "+" : ""}{dayPct.toFixed(2)}%
+                    <span className={`htDayChange ${hasDayChange ? ((dayPct || 0) >= 0 ? "positive" : "negative") : ""}`}>
+                      {hasDayChange ? `${(dayPct || 0) >= 0 ? "+" : ""}${(dayPct || 0).toFixed(2)}%` : "—"}
                     </span>
                   </div>
                 </div>
@@ -565,8 +426,8 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onOpenCon
                   <span className={`htPnl ${pnl >= 0 ? "positive" : "negative"}`}>
                     {pnl >= 0 ? "+" : ""}${Math.abs(pnl).toLocaleString(undefined, { maximumFractionDigits: 0 })}
                   </span>
-                  {verdictLabel && (
-                    <span className={`holdingsVerdict ${verdictClass}`}>{verdictLabel}</span>
+                  {verdict && (
+                    <span className={`holdingsVerdict ${verdictClass(verdict)}`}>{verdict}</span>
                   )}
                 </div>
               </div>
