@@ -7912,6 +7912,22 @@ html { scroll-behavior: smooth; }
 .optionCon { color: var(--tone-warn); }
 .optionCon::before { content: "⚠ "; }
 
+/* Goal picker */
+.goalPickerGrid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.goalPickerCard {
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--fg);
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.15s, background 0.15s;
+}
+.goalPickerCard:hover { border-color: var(--accent); background: rgba(51,136,204,0.06); }
+.goalPickerLabel { display: block; font-weight: 600; font-size: 0.9rem; margin-bottom: 2px; }
+.goalPickerDesc { display: block; font-size: 0.75rem; color: var(--muted); }
+
 /* ── Holdings View ─────────────────────────────────────────────────── */
 .holdingsView { max-width: 900px; margin: 0 auto; }
 .holdingsMetrics { display: flex; gap: 24px; margin-bottom: 24px; }
@@ -8607,7 +8623,7 @@ html { scroll-behavior: smooth; }
 }
 
 /* ── Strategy Screen ─────────────────────────────────────── */
-.strategyScreenRoot { display: flex; flex-direction: column; gap: 20px; }
+.strategyScreenRoot { display: flex; flex-direction: column; gap: 8px; padding-top: 4px; }
 
 .strategyBanner { }
 .strategyBannerContent {
