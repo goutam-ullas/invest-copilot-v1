@@ -9,8 +9,10 @@ import {
   schwabGetAuthUrl,
   syncBrokerConnection,
   deleteBrokerConnection,
+  portfolioImportCsv,
 } from "@/lib/client";
 import type { BrokerConnection } from "@/lib/types";
+import CsvUploadModal from "@/app/portfolio/CsvUploadModal";
 
 export function BrokerConnectCard() {
   const [connections, setConnections] = useState<BrokerConnection[]>([]);
@@ -18,6 +20,7 @@ export function BrokerConnectCard() {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [plaidToken, setPlaidToken] = useState<string | null>(null);
+  const [showCsvUpload, setShowCsvUpload] = useState(false);
 
   useEffect(() => {
     loadConnections();
@@ -94,6 +97,22 @@ export function BrokerConnectCard() {
       await loadConnections();
     } catch (e: any) {
       setMsg(`Error: ${e?.message || "unknown"}`);
+    } finally { setBusy(false); }
+  }
+
+  async function handleCsvUpload(file: File) {
+    setBusy(true); setMsg(null);
+    try {
+      const res = await portfolioImportCsv(file);
+      if (res.ok) {
+        setMsg(`Imported ${res.rows_upserted || res.rows_inserted || 0} holdings from CSV.`);
+        setShowCsvUpload(false);
+        await loadConnections();
+      } else {
+        setMsg(`Import error: ${res.error || "unknown"}`);
+      }
+    } catch (e: any) {
+      setMsg(`CSV import failed: ${e?.message || "unknown"}`);
     } finally { setBusy(false); }
   }
 
@@ -196,12 +215,32 @@ export function BrokerConnectCard() {
           >
             Connect Schwab
           </button>
+          <button
+            onClick={() => setShowCsvUpload(true)}
+            disabled={busy}
+            style={{
+              background: "rgba(255,255,255,0.06)", color: "var(--text)", border: "1px solid var(--border)",
+              borderRadius: 8, padding: "10px 20px", fontSize: "0.88rem", fontWeight: 600,
+              cursor: busy ? "wait" : "pointer", opacity: busy ? 0.6 : 1,
+            }}
+          >
+            Upload CSV
+          </button>
         </div>
         <div style={{ fontSize: "0.72rem", color: "rgba(107,114,128,0.5)", marginTop: 14, lineHeight: 1.5 }}>
           Plaid supports 10,000+ institutions including Fidelity, Vanguard, E*TRADE, and more.
-          Your credentials are never stored by Dawo.
+          Or upload a CSV with your holdings or transaction history. Your credentials are never stored by Dawo.
         </div>
       </div>
+
+      {/* CSV Upload Modal */}
+      {showCsvUpload && (
+        <CsvUploadModal
+          busy={busy}
+          onUpload={handleCsvUpload}
+          onClose={() => setShowCsvUpload(false)}
+        />
+      )}
     </div>
   );
 }
