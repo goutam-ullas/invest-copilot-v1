@@ -28,7 +28,7 @@ export function PerformanceChart({ accountId, region }: Props) {
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
-    portfolioPerformance(window, accountId, region, "SPY")
+    portfolioPerformance(window, accountId, region, ["SPY"])
       .then((r) => {
         if (!cancelled) setData(r);
       })
