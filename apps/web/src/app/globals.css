@@ -8014,7 +8014,7 @@ html { scroll-behavior: smooth; }
 .perfChartSection { margin-bottom: 28px; padding-top: 4px; }
 .perfChartHeader {
   display: flex; align-items: center; justify-content: space-between;
-  margin-bottom: 12px; gap: 12px;
+  margin-bottom: 6px; gap: 12px;
 }
 .perfChartTitle {
   font-size: 0.82rem; font-weight: 600; text-transform: uppercase;
@@ -8044,8 +8044,12 @@ html { scroll-behavior: smooth; }
   flex-direction: column; gap: 4px;
   height: 200px; font-size: 0.85rem; color: var(--muted);
 }
-.perfChartMetrics { display: flex; gap: 24px; margin-top: 12px; }
-.perfChartMetric { }
+.perfChartMetricsRow {
+  display: flex; align-items: center; justify-content: space-between;
+  margin-top: 8px; margin-bottom: 10px;
+}
+.perfChartMetrics { display: flex; gap: 24px; }
+.perfChartMetric { text-align: center; }
 .perfChartMetricLabel { font-size: 0.72rem; color: var(--muted); display: block; }
 .perfChartMetricValue { font-size: 1rem; font-weight: 600; }
 .perfChartMetricValue.positive { color: var(--tone-good); }
@@ -8053,7 +8057,7 @@ html { scroll-behavior: smooth; }
 .perfChartMetricLabel[title] { cursor: help; }
 
 /* Benchmark picker pills */
-.benchmarkPills { display: flex; gap: 4px; margin-top: 4px; margin-bottom: 4px; }
+.benchmarkPills { display: flex; gap: 4px; }
 .benchmarkPill {
   padding: 3px 10px; border-radius: 12px; font-size: 0.7rem; font-weight: 600;
   background: var(--card); border: 1px solid var(--border); color: var(--muted); cursor: pointer;

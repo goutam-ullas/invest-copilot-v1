@@ -195,53 +195,53 @@ export function PerformanceChart({ onUploadCSV }: Props) {
         </div>
       </div>
 
-      {/* Benchmark picker pills */}
-      <div className="benchmarkPills">
-        {AVAILABLE_BENCHMARKS.map((b) => (
-          <button
-            key={b.sym}
-            className={`benchmarkPill ${activeBenchmarks.has(b.sym) ? "benchmarkPillActive" : ""}`}
-            onClick={() => toggleBenchmark(b.sym)}
-            title={b.label}
-          >
-            {b.sym}
-          </button>
-        ))}
-      </div>
-
-      {/* Key metrics row — hidden when MWR empty state is shown */}
-      {!initialLoading && !showMwrEmpty && (displayReturn != null || metrics.sharpe_ratio != null) && (
-        <div className="perfChartMetrics">
-          {displayReturn != null && (
-            <div className="perfChartMetric">
-              <span className="perfChartMetricLabel">{returnMode === "twr" ? "Return (TWR)" : "Return (MWR)"}</span>
-              <span className={`perfChartMetricValue ${displayReturn >= 0 ? "positive" : "negative"}`}>
-                {displayReturn >= 0 ? "+" : ""}{(displayReturn * 100).toFixed(1)}%
-              </span>
-            </div>
-          )}
-          {metrics.sharpe_ratio != null && (
-            <div className="perfChartMetric">
-              <span className="perfChartMetricLabel" title="Risk-adjusted return. Above 1.0 is good, above 2.0 is excellent">Sharpe</span>
-              <span className="perfChartMetricValue">{Number(metrics.sharpe_ratio).toFixed(2)}</span>
-            </div>
-          )}
-          {metrics.max_drawdown != null && (
-            <div className="perfChartMetric">
-              <span className="perfChartMetricLabel" title="Largest peak-to-trough decline. Measures worst-case loss">Max DD</span>
-              <span className={`perfChartMetricValue ${metrics.max_drawdown < -0.1 ? "negative" : ""}`}>
-                {(metrics.max_drawdown * 100).toFixed(1)}%
-              </span>
-            </div>
-          )}
-          {metrics.volatility != null && (
-            <div className="perfChartMetric">
-              <span className="perfChartMetricLabel" title="Annualized standard deviation of daily returns. Lower = smoother ride">Volatility</span>
-              <span className="perfChartMetricValue">{(metrics.volatility * 100).toFixed(1)}%</span>
-            </div>
-          )}
+      {/* Metrics (left) + benchmark pills (right) — single row */}
+      <div className="perfChartMetricsRow" style={{ minHeight: 38, visibility: initialLoading ? "hidden" : "visible" }}>
+        {!showMwrEmpty && (
+          <div className="perfChartMetrics">
+            {displayReturn != null && (
+              <div className="perfChartMetric">
+                <span className="perfChartMetricLabel">{returnMode === "twr" ? "Return (TWR)" : "Return (MWR)"}</span>
+                <span className={`perfChartMetricValue ${displayReturn >= 0 ? "positive" : "negative"}`}>
+                  {displayReturn >= 0 ? "+" : ""}{(displayReturn * 100).toFixed(1)}%
+                </span>
+              </div>
+            )}
+            {metrics.sharpe_ratio != null && (
+              <div className="perfChartMetric">
+                <span className="perfChartMetricLabel" title="Risk-adjusted return. Above 1.0 is good, above 2.0 is excellent">Sharpe</span>
+                <span className="perfChartMetricValue">{Number(metrics.sharpe_ratio).toFixed(2)}</span>
+              </div>
+            )}
+            {metrics.max_drawdown != null && (
+              <div className="perfChartMetric">
+                <span className="perfChartMetricLabel" title="Largest peak-to-trough decline. Measures worst-case loss">Max DD</span>
+                <span className={`perfChartMetricValue ${metrics.max_drawdown < -0.1 ? "negative" : ""}`}>
+                  {(metrics.max_drawdown * 100).toFixed(1)}%
+                </span>
+              </div>
+            )}
+            {metrics.volatility != null && (
+              <div className="perfChartMetric">
+                <span className="perfChartMetricLabel" title="Annualized standard deviation of daily returns. Lower = smoother ride">Volatility</span>
+                <span className="perfChartMetricValue">{(metrics.volatility * 100).toFixed(1)}%</span>
+              </div>
+            )}
+          </div>
+        )}
+        <div className="benchmarkPills">
+          {AVAILABLE_BENCHMARKS.map((b) => (
+            <button
+              key={b.sym}
+              className={`benchmarkPill ${activeBenchmarks.has(b.sym) ? "benchmarkPillActive" : ""}`}
+              onClick={() => toggleBenchmark(b.sym)}
+              title={b.label}
+            >
+              {b.sym}
+            </button>
+          ))}
         </div>
-      )}
+      </div>
 
       {/* Chart */}
       <div className={`perfChartContainer ${refreshing ? "perfChartRefreshing" : ""}`}>
