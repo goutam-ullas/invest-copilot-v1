@@ -229,11 +229,11 @@ export type AnalystAgentArtifact = {
 async function fetchJson<T>(
   path: string,
   init?: RequestInit,
-  opts?: { requireAuth?: boolean; timeoutMs?: number; _retry?: boolean }
+  opts?: { requireAuth?: boolean; timeoutMs?: number; _retry?: boolean; directBackend?: boolean }
 ): Promise<T> {
   const requireAuth = opts?.requireAuth !== false;
   const timeoutMs = Number.isFinite(opts?.timeoutMs) ? Number(opts?.timeoutMs) : FETCH_TIMEOUT_MS;
-  const base = API_BASE;
+  const base = opts?.directBackend ? STREAM_BASE : API_BASE;
   const auth = await authHeadersWithOptions({ required: requireAuth });
   const mergedHeaders: Record<string, string> = {
     ...normalizeHeaders(init?.headers),
@@ -711,7 +711,7 @@ export async function portfolioStrategy(region?: string) {
     impact: { current_hhi: number; estimated_hhi_after: number; capital_freed: number; new_positions: number; gaps_filled: string[] };
     regime: { regime: string; exposure: string; reason: string; hedge?: string }[];
     coverage: { used: number; cap: number };
-  }>(`/portfolio/strategy${qs}`, undefined, { timeoutMs: 90_000 });
+  }>(`/portfolio/strategy${qs}`, undefined, { timeoutMs: 90_000, directBackend: true });
 }
 
 export async function portfolioCoverage(region?: string) {
