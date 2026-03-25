@@ -8019,7 +8019,15 @@ html { scroll-behavior: smooth; }
   font-size: 0.82rem; font-weight: 600; text-transform: uppercase;
   letter-spacing: 0.05em; color: var(--muted); margin: 0;
 }
+.perfChartControls { display: flex; align-items: center; gap: 12px; }
 .perfChartWindows { display: flex; gap: 4px; }
+.chartModeToggle { display: flex; gap: 2px; background: var(--card); border-radius: 6px; padding: 2px; }
+.chartModeBtn {
+  padding: 4px 10px; border-radius: 4px; font-size: 0.75rem; font-weight: 600;
+  background: none; border: none; color: var(--muted); cursor: pointer;
+}
+.chartModeBtn:hover { color: var(--text); }
+.chartModeBtnActive { background: var(--accent-subtle); color: var(--accent); }
 .perfChartWindowBtn {
   padding: 4px 10px; border-radius: 6px; font-size: 0.75rem;
   background: none; border: 1px solid var(--border); color: var(--muted); cursor: pointer;
@@ -8053,7 +8061,8 @@ html { scroll-behavior: smooth; }
   background: var(--bg);
   border-bottom: 1px solid var(--border);
 }
-.portfolioScreen > section { scroll-margin-top: 48px; }
+.portfolioScreen > section { scroll-margin-top: 92px; }
+.portfolioScreen > nav { scroll-margin-top: 48px; }
 .portfolioSectionTab {
   padding: 6px 16px;
   border-radius: 6px;
