@@ -7990,3 +7990,116 @@ html { scroll-behavior: smooth; }
   .mobileTabActive { color: var(--accent); }
   .slideOverPanel { width: 100% !important; }
 }
+
+/* ══════════════════════════════════════════════════════════════
+   PERFORMANCE CHART
+   ══════════════════════════════════════════════════════════════ */
+.perfChart { margin-bottom: 24px; }
+.perfWindowBar { display: flex; gap: 4px; margin-bottom: 12px; }
+.perfWindowBtn {
+  background: transparent; border: 1px solid var(--border); color: var(--muted);
+  padding: 4px 12px; border-radius: 6px; cursor: pointer; font-size: 0.78rem; font-weight: 500;
+  transition: all 0.15s;
+}
+.perfWindowBtn:hover { border-color: var(--accent); color: var(--text); }
+.perfWindowBtnActive { background: var(--accent); color: #fff; border-color: var(--accent); }
+.perfChartArea { min-height: 280px; }
+.perfChartLoading, .perfChartEmpty { display: flex; align-items: center; justify-content: center; min-height: 280px; color: var(--muted); font-size: 0.85rem; }
+.perfMetrics { display: flex; flex-wrap: wrap; gap: 16px; margin-top: 12px; padding: 12px 0; border-top: 1px solid var(--border); }
+.perfMetricItem { display: flex; flex-direction: column; gap: 2px; min-width: 80px; }
+.perfMetricLabel { font-size: 0.7rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+.perfMetricValue { font-size: 0.9rem; font-weight: 600; color: var(--text); }
+.perfLegend { display: flex; gap: 16px; margin-top: 8px; }
+.perfLegendItem { display: flex; align-items: center; gap: 6px; font-size: 0.75rem; color: var(--muted); }
+.perfLegendLine { display: inline-block; width: 20px; height: 2px; }
+.perfLegendSolid { background: var(--accent); }
+.perfLegendDashed { background: repeating-linear-gradient(90deg, var(--muted) 0, var(--muted) 4px, transparent 4px, transparent 8px); }
+
+/* ══════════════════════════════════════════════════════════════
+   SECTOR CHART (DONUT)
+   ══════════════════════════════════════════════════════════════ */
+.sectorChart { margin-bottom: 24px; }
+.sectorChartTitle { font-size: 0.85rem; font-weight: 600; color: var(--text); margin-bottom: 12px; }
+.sectorChartBody { display: flex; align-items: flex-start; gap: 24px; flex-wrap: wrap; }
+.sectorChartPie { flex-shrink: 0; }
+.sectorChartEmpty { color: var(--muted); font-size: 0.85rem; padding: 24px 0; }
+.sectorLegend { display: flex; flex-direction: column; gap: 6px; flex: 1; min-width: 180px; }
+.sectorPill { display: flex; align-items: center; gap: 8px; font-size: 0.8rem; }
+.sectorDot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+.sectorPillName { flex: 1; color: var(--text); }
+.sectorPillWeight { color: var(--muted); font-weight: 500; font-variant-numeric: tabular-nums; }
+.sectorMissing { font-size: 0.78rem; color: var(--muted); margin-top: 8px; }
+
+/* ══════════════════════════════════════════════════════════════
+   HOLDINGS TABLE (Yahoo Finance style)
+   ══════════════════════════════════════════════════════════════ */
+.holdingsTableWrap { margin-bottom: 24px; }
+.holdingsTableScroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.holdingsTableFull {
+  width: 100%; border-collapse: collapse; font-size: 0.82rem;
+  font-variant-numeric: tabular-nums;
+}
+.htTh {
+  padding: 8px 10px; text-align: left; font-weight: 600; color: var(--muted);
+  border-bottom: 1px solid var(--border); cursor: pointer; white-space: nowrap;
+  font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.04em;
+  user-select: none; position: sticky; top: 0; background: var(--bg);
+}
+.htThRight { text-align: right; }
+.htThCenter { text-align: center; }
+.htThLeft { text-align: left; }
+.htRow {
+  cursor: pointer; transition: background 0.12s;
+  border-bottom: 1px solid rgba(255,255,255,0.03);
+}
+.htRow:hover { background: rgba(255,255,255,0.03); }
+.htTd { padding: 10px 10px; white-space: nowrap; }
+.htTdRight { text-align: right; }
+.htTdCenter { text-align: center; }
+.htTdSymbol { display: flex; flex-direction: column; gap: 1px; }
+.htSymbol { font-weight: 600; color: var(--text); font-size: 0.85rem; }
+.htSector { font-size: 0.7rem; color: var(--muted); }
+.htWeightHigh { color: var(--tone-warn); font-weight: 600; }
+.htPnlPct { font-size: 0.72rem; color: var(--muted); }
+
+.htConvBar { position: relative; width: 50px; height: 6px; background: rgba(255,255,255,0.08); border-radius: 3px; display: inline-flex; }
+.htConvFill { height: 100%; border-radius: 3px; background: var(--accent); }
+.htConvLabel { position: absolute; right: -24px; top: -3px; font-size: 0.68rem; color: var(--muted); }
+
+.htAction {
+  font-size: 0.68rem; font-weight: 600; padding: 2px 8px; border-radius: 4px;
+  text-transform: uppercase; letter-spacing: 0.04em;
+}
+.actionBuy { background: rgba(74,222,128,0.15); color: #4ade80; }
+.actionTrim { background: rgba(248,113,113,0.15); color: #f87171; }
+.actionHold { background: rgba(255,255,255,0.08); color: var(--muted); }
+
+.htAddLot {
+  background: transparent; border: 1px solid var(--border); color: var(--muted);
+  width: 24px; height: 24px; border-radius: 4px; cursor: pointer; font-size: 0.9rem;
+  display: flex; align-items: center; justify-content: center;
+  transition: all 0.12s;
+}
+.htAddLot:hover { border-color: var(--accent); color: var(--accent); }
+
+.htSummary { font-size: 0.75rem; color: var(--muted); padding: 8px 0; text-align: right; }
+
+/* ── Portfolio Value Header ──────────────────────────────── */
+.portfolioValueHeader {
+  display: flex; flex-wrap: wrap; gap: 24px; align-items: baseline;
+  margin-bottom: 20px; padding-bottom: 16px; border-bottom: 1px solid var(--border);
+}
+.portfolioTotalValue { font-size: 1.8rem; font-weight: 700; color: var(--text); }
+.portfolioMetricPair { display: flex; flex-direction: column; gap: 2px; }
+.portfolioMetricPairLabel { font-size: 0.7rem; color: var(--muted); }
+.portfolioMetricPairValue { font-size: 0.95rem; font-weight: 600; }
+
+@media (max-width: 768px) {
+  .perfMetrics { gap: 10px; }
+  .perfMetricItem { min-width: 60px; }
+  .sectorChartBody { flex-direction: column; align-items: center; }
+  .holdingsTableFull { font-size: 0.75rem; }
+  .htTd, .htTh { padding: 6px 6px; }
+  .portfolioValueHeader { gap: 12px; }
+  .portfolioTotalValue { font-size: 1.4rem; }
+}
