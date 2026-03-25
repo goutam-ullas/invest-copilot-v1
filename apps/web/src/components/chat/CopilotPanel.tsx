@@ -14,8 +14,7 @@ type Props = {
 
 const PLACEHOLDERS: Record<Screen, string> = {
   today: "Ask about today's changes...",
-  insights: "Ask about any finding...",
-  holdings: "Ask about any holding...",
+  portfolio: "Ask about your portfolio...",
 };
 
 const QUICK_ACTIONS: Record<Screen, { label: string; message: string }[]> = {
@@ -24,15 +23,11 @@ const QUICK_ACTIONS: Record<Screen, { label: string; message: string }[]> = {
     { label: "Any risks?", message: "Are there any risks I should know about?" },
     { label: "Market impact?", message: "How would a market downturn affect my portfolio?" },
   ],
-  insights: [
-    { label: "Why is this risky?", message: "Why is my portfolio concentration risky?" },
-    { label: "What if tech crashes?", message: "What would happen to my portfolio if tech stocks drop 30%?" },
-    { label: "Show alternatives", message: "What are some alternatives to diversify my portfolio?" },
-  ],
-  holdings: [
+  portfolio: [
     { label: "Biggest risk?", message: "Which holding is my biggest risk and why?" },
-    { label: "Best performer?", message: "Which holdings have performed best and why?" },
+    { label: "What if tech crashes?", message: "What would happen to my portfolio if tech stocks drop 30%?" },
     { label: "Missing sectors?", message: "What sectors am I missing and does it matter?" },
+    { label: "Show alternatives", message: "What are some alternatives to diversify my portfolio?" },
   ],
 };
 
@@ -61,10 +56,8 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose }: Pr
     const tickerMatch = lower.match(/(?:analy[sz]e|research|look at|tell me about)\s+([a-z]{1,5})\b/i);
     if (tickerMatch && !STOP_WORDS.has(tickerMatch[1])) {
       onOpenResearch(tickerMatch[1].toUpperCase());
-    } else if (lower.includes("insight") || lower.includes("analysis") || lower.includes("what did dawo find") || lower.includes("what should i do") || lower.includes("strategy")) {
-      onNavigate("insights");
-    } else if (lower.includes("my holdings") || lower.includes("my positions") || lower.includes("my portfolio")) {
-      onNavigate("holdings");
+    } else if (lower.includes("insight") || lower.includes("analysis") || lower.includes("what did dawo find") || lower.includes("what should i do") || lower.includes("strategy") || lower.includes("my holdings") || lower.includes("my positions") || lower.includes("my portfolio") || lower.includes("review")) {
+      onNavigate("portfolio");
     } else if (lower.includes("new money") || lower.includes("where to invest") || lower.includes("where should i invest") || lower.includes("deploy cash")) {
       // Could open contribution slide-over in future
     }
