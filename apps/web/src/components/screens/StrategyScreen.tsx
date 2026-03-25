@@ -13,10 +13,10 @@ type Props = {
 type SectionId = "overview" | "actions" | "opportunities" | "goals";
 
 const SECTIONS: { id: SectionId; label: string }[] = [
-  { id: "overview", label: "Overview" },
-  { id: "actions", label: "Actions" },
-  { id: "opportunities", label: "Opportunities" },
   { id: "goals", label: "Goals" },
+  { id: "overview", label: "Insights" },
+  { id: "opportunities", label: "Opportunities" },
+  { id: "actions", label: "Actions" },
 ];
 
 export function StrategyScreen({ onOpenResearch, onOpenHoldingDetail }: Props) {
@@ -136,11 +136,6 @@ export function StrategyScreen({ onOpenResearch, onOpenHoldingDetail }: Props) {
   const swapTrades = allTrades.filter((t: any) => t.action === "SWAP");
   const allActionTrades = [...trimTrades, ...addTrades, ...swapTrades];
 
-  const workingHoldings = targetWeights
-    .filter((t: any) => (t.analyst_view === "POSITIVE" || (t.upside_pct && t.upside_pct > 0.05)) && t.current_weight_pct > 0.5)
-    .sort((a: any, b: any) => (b.upside_pct || 0) - (a.upside_pct || 0))
-    .slice(0, 6);
-
   const hhi = diagnosis.concentration?.hhi || 0;
   const sectorGaps = diagnosis.sector_gaps || [];
   const regimeExposed = regime.filter((r: any) => r.exposure !== "low");
@@ -179,7 +174,42 @@ export function StrategyScreen({ onOpenResearch, onOpenHoldingDetail }: Props) {
       </nav>
 
       {/* ══════════════════════════════════════════
-          SECTION 1: OVERVIEW
+          GOALS (first — sets context for everything below)
+          ══════════════════════════════════════════ */}
+      <section ref={goalsRef}>
+        {goalAlignment.length > 0 ? (
+          <div style={{ marginBottom: 24 }}>
+            <h3 className="strategySectionLabel">GOAL PROGRESS</h3>
+            <div className="healthGrid">
+              {goalAlignment.map((ga: any, i: number) => (
+                <MetricTile
+                  key={i}
+                  label={ga.goal}
+                  value={`${ga.alignment_score}/100`}
+                  status={ga.alignment_score >= 70 ? "good" : ga.alignment_score >= 40 ? "caution" : "concern"}
+                  statusLabel={ga.alignment_score >= 70 ? "On track" : ga.alignment_score >= 40 ? "Needs adjustment" : "Off track"}
+                  explanation={(ga.gaps || []).map((g: any) => `${g.metric}: ${g.current} → ${g.target}`).join(". ") || "Goal alignment analysis."}
+                />
+              ))}
+            </div>
+          </div>
+        ) : (
+          <div style={{ marginBottom: 24 }}>
+            <h3 className="strategySectionLabel">GOALS</h3>
+            <div className="metricTile metricTile--caution" style={{ textAlign: "center", padding: 24 }}>
+              <p className="metricTileExplain" style={{ marginBottom: 12 }}>
+                Set an investment goal so Dawo can personalize your strategy — income, growth, retirement, or a custom target.
+              </p>
+              <a href="/settings" className="insightActionBtn" style={{ display: "inline-block", textDecoration: "none" }}>
+                Set goals →
+              </a>
+            </div>
+          </div>
+        )}
+      </section>
+
+      {/* ══════════════════════════════════════════
+          INSIGHTS (was OVERVIEW)
           ══════════════════════════════════════════ */}
       <section ref={overviewRef} style={{ paddingTop: 8 }}>
         <div className="healthGrid">
@@ -235,31 +265,6 @@ export function StrategyScreen({ onOpenResearch, onOpenHoldingDetail }: Props) {
           SECTION 2: ACTIONS
           ══════════════════════════════════════════ */}
       <section ref={actionsRef}>
-        {/* What's Working */}
-        {workingHoldings.length > 0 && (
-          <div style={{ marginBottom: 24 }}>
-            <h3 className="strategySectionLabel">WHAT&apos;S WORKING</h3>
-            <div className="htGrid strategyWorkingGrid">
-              <div className="htRow htRowHeader">
-                <span className="htCell" style={{ flex: 2 }}>Symbol</span>
-                <span className="htCell htRight">Weight</span>
-                <span className="htCell htRight">Upside</span>
-                <span className="htCell htRight">Conv</span>
-              </div>
-              {workingHoldings.map((h: any) => (
-                <div key={h.symbol} className="htRow htRowClickable" onClick={() => onSymbolClick(h.symbol)}>
-                  <span className="htCell htCellSymbol" style={{ flex: 2 }}>{h.symbol}</span>
-                  <span className="htCell htRight">{h.current_weight_pct?.toFixed(1)}%</span>
-                  <span className="htCell htRight positive">
-                    {h.upside_pct != null ? `+${(h.upside_pct * 100).toFixed(0)}%` : "—"}
-                  </span>
-                  <span className="htCell htRight">{Math.round(h.conviction || 0)}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
         {/* Attention Items */}
         {trimTrades.length > 0 && (
           <div style={{ marginBottom: 24 }}>
@@ -549,59 +554,22 @@ export function StrategyScreen({ onOpenResearch, onOpenHoldingDetail }: Props) {
         )}
       </section>
 
-      {/* ══════════════════════════════════════════
-          SECTION 4: GOALS
-          ══════════════════════════════════════════ */}
-      <section ref={goalsRef}>
-        {goalAlignment.length > 0 ? (
-          <div style={{ marginBottom: 24 }}>
-            <h3 className="strategySectionLabel">GOAL PROGRESS</h3>
-            <div className="healthGrid">
-              {goalAlignment.map((ga: any, i: number) => (
-                <MetricTile
-                  key={i}
-                  label={ga.goal}
-                  value={`${ga.alignment_score}/100`}
-                  status={ga.alignment_score >= 70 ? "good" : ga.alignment_score >= 40 ? "caution" : "concern"}
-                  statusLabel={ga.alignment_score >= 70 ? "On track" : ga.alignment_score >= 40 ? "Needs adjustment" : "Off track"}
-                  explanation={(ga.gaps || []).map((g: any) => `${g.metric}: ${g.current} → ${g.target}`).join(". ") || "Goal alignment analysis."}
-                />
-              ))}
-            </div>
-          </div>
-        ) : (
-          <div style={{ marginBottom: 24 }}>
-            <h3 className="strategySectionLabel">GOALS</h3>
-            <div className="metricTile metricTile--caution" style={{ textAlign: "center", padding: 24 }}>
-              <p className="metricTileExplain" style={{ marginBottom: 12 }}>
-                Set an investment goal so Dawo can personalize your strategy — income, growth, retirement, or a custom target.
-              </p>
-              <a href="/settings" className="insightActionBtn" style={{ display: "inline-block", textDecoration: "none" }}>
-                Set goals →
-              </a>
-            </div>
-          </div>
-        )}
-
-        {/* (New money is now part of Investment Options above) */}
-
-        {/* Cautions */}
-        {cautions.length > 0 && (
-          <div>
-            <h3 className="strategySectionLabel">THINGS TO KEEP IN MIND</h3>
-            {cautions.map((c: string, i: number) => (
-              <MetricTile
-                key={i}
-                label="Caution"
-                value=""
-                status="caution"
-                statusLabel=""
-                explanation={c}
-              />
-            ))}
-          </div>
-        )}
-      </section>
+      {/* Cautions */}
+      {cautions.length > 0 && (
+        <section>
+          <h3 className="strategySectionLabel">THINGS TO KEEP IN MIND</h3>
+          {cautions.map((c: string, i: number) => (
+            <MetricTile
+              key={i}
+              label="Caution"
+              value=""
+              status="caution"
+              statusLabel=""
+              explanation={c}
+            />
+          ))}
+        </section>
+      )}
     </div>
   );
 }
