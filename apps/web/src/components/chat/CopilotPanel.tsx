@@ -81,7 +81,7 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose }: Pr
     <div className="copilotPanel">
       <div className="copilotHeader">
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-          <span className="copilotTitle">Dawo Copilot</span>
+          <span className="copilotTitle">Ask Dawo</span>
           <button
             className="copilotChip"
             onClick={() => setShowSessions((p) => !p)}
