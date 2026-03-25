@@ -6382,3 +6382,59 @@ async def ops_price_history_refresh(
     background_tasks.add_task(job_price_history_refresh)
     return {"ok": True, "message": f"Price history refresh started (top_n={top_n}, lookback={lookback_days}d)"}
 
+
+# ─── Universe Scores ──────────────────────────────────────────────────────────
+
+
+@router.get("/universe/top")
+def universe_top(
+    view: str = "POSITIVE",
+    sector: str | None = None,
+    industry: str | None = None,
+    limit: int = 20,
+    user_id: str = Depends(get_request_user_id),
+):
+    """Top-scored stocks from the quantitative universe scoring engine."""
+    from ..db import get_engine
+    eng = get_engine()
+    with eng.connect() as conn:
+        filters = ["view = :view"]
+        params: dict = {"view": view.upper(), "limit": min(limit, 100)}
+        if sector:
+            filters.append("sector = :sector")
+            params["sector"] = sector
+        if industry:
+            filters.append("industry = :industry")
+            params["industry"] = industry
+        where = " AND ".join(filters)
+        rows = conn.execute(text(f"""
+            SELECT DISTINCT ON (symbol)
+                symbol, view, conviction, upside_pct, score_composite,
+                target_base, confidence, sector, industry, market_cap,
+                pe_fwd, growth_rate, vol_1y
+            FROM universe_scores
+            WHERE {where}
+            ORDER BY symbol, run_ts DESC
+        """), params).fetchall()
+
+    # Sort by composite and limit
+    results = sorted(
+        [dict(r._mapping) for r in rows],
+        key=lambda x: x.get("score_composite") or 0,
+        reverse=True,
+    )[:params["limit"]]
+
+    return {"ok": True, "count": len(results), "results": results}
+
+
+@router.post("/ops/universe/score")
+def trigger_universe_scoring(
+    background_tasks: BackgroundTasks,
+    region: str = "us",
+    _api_key=Depends(require_api_key),
+):
+    """Trigger batch quantitative scoring of the full stock universe."""
+    from ..engines.universe_scorer import run_universe_scoring
+    background_tasks.add_task(run_universe_scoring, region)
+    return {"ok": True, "message": "Universe scoring started"}
+
