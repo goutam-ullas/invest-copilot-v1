@@ -47,8 +47,15 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   const healthRef = useRef<HTMLElement>(null);
   const allocationRef = useRef<HTMLElement>(null);
   const holdingsRef = useRef<HTMLElement>(null);
+  const stickyHeaderRef = useRef<HTMLDivElement>(null);
   // Scroll to section on tab click — find the scrollable .contentZone ancestor
   const scrollToSection = (id: SectionId) => {
+    if (id === "overview") {
+      // Overview = scroll to top of content zone
+      const scrollParent = stickyHeaderRef.current?.closest(".contentZone") as HTMLElement | null;
+      if (scrollParent) scrollParent.scrollTo({ top: 0, behavior: "smooth" });
+      return;
+    }
     const refMap: Record<SectionId, React.RefObject<HTMLElement | null>> = {
       overview: overviewRef, health: healthRef,
       allocation: allocationRef, holdings: holdingsRef,
@@ -57,11 +64,11 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
     if (!el) return;
     const scrollParent = el.closest(".contentZone") as HTMLElement | null;
     if (scrollParent) {
-      const tabsHeight = 48;
+      const headerHeight = stickyHeaderRef.current?.getBoundingClientRect().height || 110;
       const elRect = el.getBoundingClientRect();
       const parentRect = scrollParent.getBoundingClientRect();
       scrollParent.scrollTo({
-        top: scrollParent.scrollTop + (elRect.top - parentRect.top) - tabsHeight,
+        top: scrollParent.scrollTop + (elRect.top - parentRect.top) - headerHeight,
         behavior: "smooth",
       });
     } else {
@@ -83,7 +90,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
           }
         }
       },
-      { root, rootMargin: "-80px 0px -60% 0px", threshold: 0.1 }
+      { root, rootMargin: "-120px 0px -60% 0px", threshold: 0.1 }
     );
     for (const ref of refs) {
       if (ref.current) observer.observe(ref.current);
@@ -290,52 +297,55 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   return (
     <div className="portfolioScreen">
       {/* ══════════════════════════════════════════
-          SECTION 1: PORTFOLIO SUMMARY
+          STICKY HEADER: Summary + Section Tabs
           ══════════════════════════════════════════ */}
-      <section className="portfolioSummary" ref={overviewRef}>
-        <div className="holdingsMetrics">
-          <div className="holdingsMetric">
-            <span className="holdingsMetricLabel">Total Value</span>
-            <span className="holdingsMetricValue">${totalValue.toLocaleString(undefined, { maximumFractionDigits: 0 })}</span>
+      <div className="portfolioStickyHeader" ref={stickyHeaderRef}>
+        <section className="portfolioSummary">
+          <div className="holdingsMetrics">
+            <div className="holdingsMetric">
+              <span className="holdingsMetricLabel">Total Value</span>
+              <span className="holdingsMetricValue">${totalValue.toLocaleString(undefined, { maximumFractionDigits: 0 })}</span>
+            </div>
+            <div className="holdingsMetric">
+              <span className="holdingsMetricLabel">Day Change</span>
+              <span className={`holdingsMetricValue ${dayChange >= 0 ? "positive" : "negative"}`}>
+                {dayChange >= 0 ? "+" : ""}{dayChange.toLocaleString(undefined, { maximumFractionDigits: 0 })}
+                {" "}({dayChangePct >= 0 ? "+" : ""}{dayChangePct.toFixed(1)}%)
+              </span>
+            </div>
+            <div className="holdingsMetric">
+              <span className="holdingsMetricLabel">Unrealized P&L</span>
+              <span className={`holdingsMetricValue ${totalPnl >= 0 ? "positive" : "negative"}`}>
+                {totalPnl >= 0 ? "+" : ""}${Math.abs(totalPnl).toLocaleString(undefined, { maximumFractionDigits: 0 })}
+                {" "}({totalPnl >= 0 ? "+" : ""}{totalValue > Math.abs(totalPnl) ? ((totalPnl / (totalValue - totalPnl)) * 100).toFixed(1) : "0.0"}%)
+              </span>
+            </div>
+            <div className="holdingsMetric">
+              <span className="holdingsMetricLabel">Positions</span>
+              <span className="holdingsMetricValue">{holdings.length}</span>
+            </div>
           </div>
-          <div className="holdingsMetric">
-            <span className="holdingsMetricLabel">Day Change</span>
-            <span className={`holdingsMetricValue ${dayChange >= 0 ? "positive" : "negative"}`}>
-              {dayChange >= 0 ? "+" : ""}{dayChange.toLocaleString(undefined, { maximumFractionDigits: 0 })}
-              {" "}({dayChangePct >= 0 ? "+" : ""}{dayChangePct.toFixed(1)}%)
-            </span>
-          </div>
-          <div className="holdingsMetric">
-            <span className="holdingsMetricLabel">Unrealized P&L</span>
-            <span className={`holdingsMetricValue ${totalPnl >= 0 ? "positive" : "negative"}`}>
-              {totalPnl >= 0 ? "+" : ""}${Math.abs(totalPnl).toLocaleString(undefined, { maximumFractionDigits: 0 })}
-              {" "}({totalPnl >= 0 ? "+" : ""}{totalValue > Math.abs(totalPnl) ? ((totalPnl / (totalValue - totalPnl)) * 100).toFixed(1) : "0.0"}%)
-            </span>
-          </div>
-          <div className="holdingsMetric">
-            <span className="holdingsMetricLabel">Positions</span>
-            <span className="holdingsMetricValue">{holdings.length}</span>
-          </div>
-        </div>
-      </section>
+        </section>
 
-      {/* Sticky section tabs — below summary so summary is always visible */}
-      <nav className="portfolioSectionTabs">
-        {SECTIONS.map((s) => (
-          <button
-            key={s.id}
-            className={`portfolioSectionTab ${activeSection === s.id ? "portfolioSectionTabActive" : ""}`}
-            onClick={() => scrollToSection(s.id)}
-          >
-            {s.label}
-          </button>
-        ))}
-      </nav>
+        <nav className="portfolioSectionTabs">
+          {SECTIONS.map((s) => (
+            <button
+              key={s.id}
+              className={`portfolioSectionTab ${activeSection === s.id ? "portfolioSectionTabActive" : ""}`}
+              onClick={() => scrollToSection(s.id)}
+            >
+              {s.label}
+            </button>
+          ))}
+        </nav>
+      </div>
 
       {/* ══════════════════════════════════════════
-          SECTION 2: PERFORMANCE CHART
+          SECTION 2: PERFORMANCE CHART (Overview)
           ══════════════════════════════════════════ */}
-      <PerformanceChart onUploadCSV={onUploadCSV} />
+      <section ref={overviewRef}>
+        <PerformanceChart onUploadCSV={onUploadCSV} />
+      </section>
 
       {/* ══════════════════════════════════════════
           SECTION 3: PORTFOLIO HEALTH SCORECARD
