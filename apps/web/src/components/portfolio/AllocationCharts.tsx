@@ -186,7 +186,7 @@ export function FactorRadar({ tilts }: { tilts: FactorTilts }) {
   const data = FACTOR_KEYS.map((f) => {
     const raw = tilts[f];
     const tilt = typeof raw === "object" ? (raw?.tilt || raw?.portfolio || 0) : (raw || 0);
-    const normalized = 50 + Number(tilt) * 100; // e.g. tilt=0.15 → 65
+    const normalized = 50 + Number(tilt) * 50; // e.g. tilt=0.5 → 75, tilt=-0.5 → 25
     return {
       factor: f.charAt(0).toUpperCase() + f.slice(1),
       value: Math.max(0, Math.min(100, normalized)),
