@@ -4,15 +4,14 @@ import { useState, useCallback } from "react";
 import { useChat } from "@/providers/ChatProvider";
 import { TopNav } from "./TopNav";
 import { CopilotPanel } from "@/components/chat/CopilotPanel";
-import { TodayFeed } from "@/components/screens/TodayFeed";
-import { StrategyView } from "@/components/screens/StrategyView";
-import { HoldingsView } from "@/components/screens/HoldingsView";
+import { TodayScreen } from "@/components/screens/TodayScreen";
+import { PortfolioScreen } from "@/components/screens/PortfolioScreen";
 import { SlideOver } from "@/components/shared/SlideOver";
 import { StockResearchCard } from "@/components/artifacts/StockResearchCard";
 import ContributionCard from "@/components/artifacts/ContributionCard";
 import { BrokerConnectCard } from "@/components/artifacts/BrokerConnectCard";
 
-export type Screen = "today" | "insights" | "holdings";
+export type Screen = "today" | "portfolio";
 export type SlideOverContent =
   | { type: "research"; symbol: string }
   | { type: "contribution" }
@@ -47,18 +46,13 @@ export function AppLayout() {
         {/* Content Zone */}
         <main className="contentZone">
           {screen === "today" && (
-            <TodayFeed
+            <TodayScreen
               onOpenResearch={openResearch}
               onNavigate={navigate}
             />
           )}
-          {screen === "insights" && (
-            <StrategyView
-              onOpenResearch={openResearch}
-            />
-          )}
-          {screen === "holdings" && (
-            <HoldingsView
+          {screen === "portfolio" && (
+            <PortfolioScreen
               onOpenResearch={openResearch}
             />
           )}
@@ -101,7 +95,7 @@ export function AppLayout() {
 
       {/* Mobile: Bottom Tab Bar */}
       <nav className="mobileBottomBar">
-        {(["today", "insights", "holdings"] as Screen[]).map((s) => (
+        {(["today", "portfolio"] as Screen[]).map((s) => (
           <button
             key={s}
             className={`mobileTab ${screen === s ? "mobileTabActive" : ""}`}
@@ -110,11 +104,8 @@ export function AppLayout() {
             {s === "today" && (
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>
             )}
-            {s === "insights" && (
+            {s === "portfolio" && (
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
-            )}
-            {s === "holdings" && (
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 7V5a4 4 0 0 0-8 0v2"/></svg>
             )}
             <span>{s.charAt(0).toUpperCase() + s.slice(1)}</span>
           </button>

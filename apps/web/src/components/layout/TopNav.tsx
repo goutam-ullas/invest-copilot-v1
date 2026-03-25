@@ -14,8 +14,7 @@ type Props = {
 
 const NAV_ITEMS: { key: Screen; label: string }[] = [
   { key: "today", label: "Today" },
-  { key: "insights", label: "Insights" },
-  { key: "holdings", label: "Holdings" },
+  { key: "portfolio", label: "Portfolio" },
 ];
 
 export function TopNav({ screen, onNavigate, copilotOpen, onToggleCopilot }: Props) {
