@@ -835,18 +835,33 @@ def watchlist_remove(
 def get_factor_exposure(
     account_id: str | None = None,
     region: str = "us",
+    force: bool = False,
     user_id: str = Depends(require_plan("pro")),
 ):
+    from datetime import datetime, timezone
     from ..engines.factor_exposure import run_factor_exposure, fetch_factor_exposure
     from ..migrations import has_table
     if not has_table("portfolio_factor_exposure"):
         raise HTTPException(status_code=503, detail="Factor exposure not available — run migrations first")
     acct_id = account_id or settings.DEFAULT_ACCOUNT_ID
     existing = fetch_factor_exposure(acct_id)
-    if existing is None:
-        result = run_factor_exposure(account_id=acct_id, user_id=user_id, region=region)
-        return result
-    return existing
+    if existing is not None and not force:
+        # Auto-refresh if older than 24h
+        run_ts = existing.get("run_ts")
+        if run_ts:
+            if isinstance(run_ts, str):
+                try:
+                    run_ts = datetime.fromisoformat(run_ts.replace("Z", "+00:00"))
+                except Exception:
+                    run_ts = None
+            if run_ts and hasattr(run_ts, "tzinfo"):
+                if run_ts.tzinfo is None:
+                    run_ts = run_ts.replace(tzinfo=timezone.utc)
+                age = (datetime.now(timezone.utc) - run_ts).total_seconds()
+                if age < 86400:
+                    return existing
+    result = run_factor_exposure(account_id=acct_id, user_id=user_id, region=region)
+    return result
 
 
 # ---------------------------------------------------------------------------

@@ -1,6 +1,6 @@
 """
 factor_exposure.py
-Computes portfolio-level factor loadings (market beta, size, value, momentum, quality, risk)
+Computes portfolio-level factor loadings (market beta, growth, value, momentum, quality, risk)
 and compares to an S&P 500 benchmark to identify unintended factor tilts.
 """
 from __future__ import annotations
@@ -22,7 +22,7 @@ FACTOR_EXPOSURE_ENABLED = os.getenv("FACTOR_EXPOSURE_ENABLED", "1").lower() in (
 # S&P 500 benchmark factor profile
 BENCHMARK_FACTORS: dict[str, float] = {
     "beta": 1.0,
-    "size": 0.0,       # S&P 500 is large-cap neutral
+    "growth": 0.0,
     "value": 0.0,
     "momentum": 0.0,
     "quality": 0.0,
@@ -32,7 +32,7 @@ BENCHMARK_FACTORS: dict[str, float] = {
 # Factor volatilities for active risk approximation
 _FACTOR_VOLS: dict[str, float] = {
     "beta": 0.15,
-    "size": 0.07,
+    "growth": 0.07,
     "value": 0.08,
     "momentum": 0.10,
     "quality": 0.06,
@@ -90,8 +90,9 @@ def _get_position_factor_scores(symbol: str, conn) -> dict | None:
         """), {"sym": symbol}).mappings().first()
 
         if row:
-            score_total = float(row["score_total"] or 50.0)
-            normalized = (score_total - 50.0) / 50.0
+            # score_total is a weighted sum of z-scores (centered ~0, range ~[-3,+3])
+            score_total = float(row["score_total"] or 0.0)
+            normalized = max(-1.0, min(1.0, score_total))
             return {
                 "score_value": normalized,
                 "score_growth": normalized,
@@ -219,9 +220,9 @@ def compute_portfolio_factor_loadings(account_id: str, conn) -> dict | None:
             pos_factors["momentum"] = factor_scores.get("score_momentum", 0.0)
             pos_factors["quality"] = factor_scores.get("score_quality", 0.0)
             pos_factors["risk"] = factor_scores.get("score_risk", 0.0)
-            pos_factors["size"] = factor_scores.get("score_growth", 0.0)  # proxy for size (growth tilt)
+            pos_factors["growth"] = factor_scores.get("score_growth", 0.0)
         else:
-            for f in ("value", "momentum", "quality", "risk", "size"):
+            for f in ("value", "momentum", "quality", "risk", "growth"):
                 pos_factors[f] = 0.0
 
         position_factors[sym] = pos_factors
@@ -232,11 +233,11 @@ def compute_portfolio_factor_loadings(account_id: str, conn) -> dict | None:
         weighted["momentum"] += weight * pos_factors["momentum"]
         weighted["quality"] += weight * pos_factors["quality"]
         weighted["risk"] += weight * pos_factors["risk"]
-        weighted["size"] += weight * pos_factors["size"]
+        weighted["growth"] += weight * pos_factors["growth"]
 
     return {
         "beta": round(weighted["beta"], 4),
-        "size": round(weighted["size"], 4),
+        "growth": round(weighted["growth"], 4),
         "value": round(weighted["value"], 4),
         "momentum": round(weighted["momentum"], 4),
         "quality": round(weighted["quality"], 4),
