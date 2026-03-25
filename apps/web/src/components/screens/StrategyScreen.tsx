@@ -1,10 +1,9 @@
 "use client";
 
-import { useEffect, useState, useRef } from "react";
-import { portfolioStrategy, portfolioXray } from "@/lib/client";
+import { useEffect, useState, useRef, useCallback } from "react";
+import { portfolioStrategy, portfolioXray, newMoneyAllocation } from "@/lib/client";
 import { MetricTile } from "@/components/shared/MetricTile";
 import { ExplanationBlock } from "@/components/shared/ExplanationBlock";
-import ContributionCard from "@/components/artifacts/ContributionCard";
 
 type Props = {
   onOpenResearch: (symbol: string) => void;
@@ -28,6 +27,10 @@ export function StrategyScreen({ onOpenResearch, onOpenHoldingDetail }: Props) {
   const [activeSection, setActiveSection] = useState<SectionId>("overview");
   const [expandedItem, setExpandedItem] = useState<string | null>(null);
   const [tradeSortKey, setTradeSortKey] = useState<string>("action");
+  const [newMoneyAmount, setNewMoneyAmount] = useState<string>("");
+  const [newMoneyData, setNewMoneyData] = useState<any>(null);
+  const [newMoneyLoading, setNewMoneyLoading] = useState(false);
+  const [activeOption, setActiveOption] = useState<string>("A");
 
   const overviewRef = useRef<HTMLElement>(null);
   const actionsRef = useRef<HTMLElement>(null);
@@ -94,6 +97,16 @@ export function StrategyScreen({ onOpenResearch, onOpenHoldingDetail }: Props) {
       }
     })();
     return () => { cancelled = true; };
+  }, []);
+
+  const fetchNewMoney = useCallback(async (amount: number) => {
+    if (amount < 100) return;
+    setNewMoneyLoading(true);
+    try {
+      const data = await newMoneyAllocation(amount);
+      setNewMoneyData(data);
+    } catch { /* ignore */ }
+    finally { setNewMoneyLoading(false); }
   }, []);
 
   const onSymbolClick = (symbol: string) => {
@@ -284,48 +297,206 @@ export function StrategyScreen({ onOpenResearch, onOpenHoldingDetail }: Props) {
           </div>
         )}
 
-        {/* Rebalance Trade Grid */}
-        {sortedTrades.length > 0 && (
+        {/* ── INVESTMENT OPTIONS ─────────────────────────────────── */}
+        {(sortedTrades.length > 0 || true) && (
           <div>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
-              <h3 className="strategySectionLabel">REBALANCE PLAN</h3>
-              {impact.capital_freed > 0 && (
-                <span style={{ fontSize: "0.78rem", color: "var(--muted)" }}>
-                  ${impact.capital_freed.toLocaleString(undefined, { maximumFractionDigits: 0 })} freed from trims
-                </span>
-              )}
+            <h3 className="strategySectionLabel">INVESTMENT OPTIONS</h3>
+            <p className="strategySectionDesc">
+              Three approaches to improve your portfolio. Each has different tradeoffs — pick what works for you.
+            </p>
+
+            {/* Option selector pills */}
+            <div className="optionPills">
+              {[
+                { id: "A", label: "Rebalance", desc: "No new money needed" },
+                { id: "B", label: "New money", desc: "Deploy fresh capital" },
+                { id: "C", label: "Hybrid", desc: "Rebalance + new money" },
+              ].map((opt) => (
+                <button
+                  key={opt.id}
+                  className={`optionPill ${activeOption === opt.id ? "optionPillActive" : ""}`}
+                  onClick={() => setActiveOption(opt.id)}
+                >
+                  <span className="optionPillLabel">Option {opt.id}: {opt.label}</span>
+                  <span className="optionPillDesc">{opt.desc}</span>
+                </button>
+              ))}
             </div>
-            <div className="htGrid">
-              <div className="htRow htRowHeader">
-                <span className="htCell" style={{ flex: 2, cursor: "pointer" }} onClick={() => setTradeSortKey("action")}>Action{tradeSortKey === "action" ? " ▾" : ""}</span>
-                <span className="htCell" style={{ flex: 2 }}>Symbol</span>
-                <span className="htCell htRight">Current</span>
-                <span className="htCell htRight">Target</span>
-                <span className="htCell htRight" style={{ cursor: "pointer" }} onClick={() => setTradeSortKey("amount")}>Amount{tradeSortKey === "amount" ? " ▾" : ""}</span>
-              </div>
-              {sortedTrades.map((t: any, i: number) => {
-                const isTrim = t.action === "TRIM";
-                const isBuyNew = t.action === "BUY NEW";
-                return (
-                  <div key={`${t.action}-${t.symbol}-${i}`} className="htRow htRowClickable" onClick={() => onSymbolClick(t.swap_to || t.symbol)}>
-                    <span className="htCell" style={{ flex: 2 }}>
-                      <span className={`tradeBadge tradeBadge${isTrim ? "Trim" : isBuyNew ? "Buy" : t.action === "SWAP" ? "Swap" : "Add"}`}>
-                        {t.action === "ADD MORE" ? "ADD" : t.action === "BUY NEW" ? "NEW" : t.action}
-                      </span>
-                    </span>
-                    <span className="htCell htCellSymbol" style={{ flex: 2 }}>
-                      {t.symbol}
-                      {t.action === "SWAP" && t.swap_to && <span style={{ color: "var(--accent)", fontSize: "0.78rem" }}> → {t.swap_to}</span>}
-                    </span>
-                    <span className="htCell htRight">{t.current_weight_pct?.toFixed(1) ?? "0.0"}%</span>
-                    <span className="htCell htRight">{t.target_weight_pct?.toFixed(1) ?? "—"}%</span>
-                    <span className={`htCell htRight ${isTrim ? "negative" : "positive"}`}>
-                      {isTrim ? "-" : "+"}${Math.abs(t.dollar_amount || 0).toLocaleString(undefined, { maximumFractionDigits: 0 })}
-                    </span>
+
+            {/* Option A: Rebalance only */}
+            {activeOption === "A" && sortedTrades.length > 0 && (
+              <div className="optionCard">
+                <div className="optionCardHeader">
+                  <div>
+                    <h4 className="optionCardTitle">Rebalance existing positions</h4>
+                    <p className="optionCardDesc">
+                      Trim concentrated positions, redeploy into underweight holdings and gap-filling stocks.
+                      {impact.capital_freed > 0 && ` Frees $${impact.capital_freed.toLocaleString(undefined, { maximumFractionDigits: 0 })} from trims.`}
+                    </p>
                   </div>
-                );
-              })}
-            </div>
+                </div>
+                <div className="htGrid">
+                  <div className="htRow htRowHeader">
+                    <span className="htCell" style={{ flex: 2 }}>Action</span>
+                    <span className="htCell" style={{ flex: 2 }}>Symbol</span>
+                    <span className="htCell htRight">Current</span>
+                    <span className="htCell htRight">Target</span>
+                    <span className="htCell htRight">Amount</span>
+                  </div>
+                  {sortedTrades.map((t: any, i: number) => {
+                    const isTrim = t.action === "TRIM";
+                    const isBuyNew = t.action === "BUY NEW";
+                    return (
+                      <div key={`${t.action}-${t.symbol}-${i}`} className="htRow htRowClickable" onClick={() => onSymbolClick(t.swap_to || t.symbol)}>
+                        <span className="htCell" style={{ flex: 2 }}>
+                          <span className={`tradeBadge tradeBadge${isTrim ? "Trim" : isBuyNew ? "Buy" : t.action === "SWAP" ? "Swap" : "Add"}`}>
+                            {t.action === "ADD MORE" ? "ADD" : t.action === "BUY NEW" ? "NEW" : t.action}
+                          </span>
+                        </span>
+                        <span className="htCell htCellSymbol" style={{ flex: 2 }}>
+                          {t.symbol}
+                          {t.action === "SWAP" && t.swap_to && <span style={{ color: "var(--accent)", fontSize: "0.78rem" }}> → {t.swap_to}</span>}
+                        </span>
+                        <span className="htCell htRight">{t.current_weight_pct?.toFixed(1) ?? "0.0"}%</span>
+                        <span className="htCell htRight">{t.target_weight_pct?.toFixed(1) ?? "—"}%</span>
+                        <span className={`htCell htRight ${isTrim ? "negative" : "positive"}`}>
+                          {isTrim ? "-" : "+"}${Math.abs(t.dollar_amount || 0).toLocaleString(undefined, { maximumFractionDigits: 0 })}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+                <div className="optionProCon">
+                  <span className="optionPro">No new capital needed</span>
+                  <span className="optionCon">Selling may trigger taxes</span>
+                </div>
+              </div>
+            )}
+
+            {/* Option B: New money */}
+            {activeOption === "B" && (
+              <div className="optionCard">
+                <div className="optionCardHeader">
+                  <div>
+                    <h4 className="optionCardTitle">Deploy new capital</h4>
+                    <p className="optionCardDesc">
+                      Keep current positions unchanged. Add fresh money to fill sector gaps and reduce concentration through dilution.
+                    </p>
+                  </div>
+                </div>
+                <div className="optionAmountInput">
+                  <label className="optionAmountLabel">How much to invest?</label>
+                  <div className="optionAmountRow">
+                    <span className="optionAmountPrefix">$</span>
+                    <input
+                      type="number"
+                      className="optionAmountField"
+                      placeholder="10,000"
+                      value={newMoneyAmount}
+                      onChange={(e) => {
+                        setNewMoneyAmount(e.target.value);
+                        const amt = parseFloat(e.target.value);
+                        if (amt >= 1000) fetchNewMoney(amt);
+                      }}
+                    />
+                  </div>
+                </div>
+                {newMoneyLoading && <p className="strategySectionDesc">Calculating allocation...</p>}
+                {newMoneyData?.allocations && (
+                  <div className="htGrid" style={{ marginTop: 12 }}>
+                    <div className="htRow htRowHeader">
+                      <span className="htCell" style={{ flex: 3 }}>Investment</span>
+                      <span className="htCell htRight">Amount</span>
+                      <span className="htCell htRight">%</span>
+                    </div>
+                    {(newMoneyData.allocations || []).map((a: any, i: number) => (
+                      <div key={i} className="htRow">
+                        <span className="htCell" style={{ flex: 3 }}>
+                          <span className="htCellSymbol">{a.suggested_vehicle || a.category}</span>
+                          <span style={{ fontSize: "0.72rem", color: "var(--muted)", display: "block" }}>{a.rationale?.slice(0, 60)}</span>
+                        </span>
+                        <span className="htCell htRight positive">${a.amount?.toLocaleString(undefined, { maximumFractionDigits: 0 })}</span>
+                        <span className="htCell htRight">{a.pct_of_new_money?.toFixed(0)}%</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {newMoneyData?.summary && (
+                  <div className="optionImpact">
+                    HHI: {newMoneyData.summary.hhi_before} → {newMoneyData.summary.hhi_after}
+                    {newMoneyData.summary.concentration_change && ` · ${newMoneyData.summary.concentration_change}`}
+                  </div>
+                )}
+                {!newMoneyData && !newMoneyLoading && (
+                  <p className="strategySectionDesc" style={{ textAlign: "center", padding: 16 }}>
+                    Enter an amount above to see your personalized allocation plan.
+                  </p>
+                )}
+                <div className="optionProCon">
+                  <span className="optionPro">No selling — no tax impact</span>
+                  <span className="optionCon">Requires fresh capital</span>
+                </div>
+              </div>
+            )}
+
+            {/* Option C: Hybrid */}
+            {activeOption === "C" && (
+              <div className="optionCard">
+                <div className="optionCardHeader">
+                  <div>
+                    <h4 className="optionCardTitle">Rebalance + new money</h4>
+                    <p className="optionCardDesc">
+                      Partially trim the most concentrated positions AND add new capital. Best of both approaches — maximizes diversification with less extreme selling.
+                    </p>
+                  </div>
+                </div>
+                {/* Show half-trims from rebalance */}
+                {trimTrades.length > 0 && (
+                  <div style={{ marginBottom: 12 }}>
+                    <span className="strategySectionLabel" style={{ fontSize: "0.68rem" }}>PARTIAL TRIMS</span>
+                    {trimTrades.map((t: any) => {
+                      const halfTarget = ((t.current_weight_pct || 0) + (t.target_weight_pct || 0)) / 2;
+                      const halfAmount = (t.dollar_amount || 0) / 2;
+                      return (
+                        <div key={t.symbol} className="htRow htRowClickable" onClick={() => onSymbolClick(t.symbol)}>
+                          <span className="htCell htCellSymbol">{t.symbol}</span>
+                          <span className="htCell htRight">{t.current_weight_pct?.toFixed(1)}% → {halfTarget.toFixed(1)}%</span>
+                          <span className="htCell htRight negative">-${halfAmount.toLocaleString(undefined, { maximumFractionDigits: 0 })}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+                {/* New money input */}
+                <div className="optionAmountInput">
+                  <label className="optionAmountLabel">Plus new capital:</label>
+                  <div className="optionAmountRow">
+                    <span className="optionAmountPrefix">$</span>
+                    <input
+                      type="number"
+                      className="optionAmountField"
+                      placeholder="50,000"
+                      value={newMoneyAmount}
+                      onChange={(e) => {
+                        setNewMoneyAmount(e.target.value);
+                        const amt = parseFloat(e.target.value);
+                        if (amt >= 1000) fetchNewMoney(amt);
+                      }}
+                    />
+                  </div>
+                </div>
+                {newMoneyData?.summary && (
+                  <div className="optionImpact">
+                    Combined: ${((impact.capital_freed || 0) / 2 + parseFloat(newMoneyAmount || "0")).toLocaleString(undefined, { maximumFractionDigits: 0 })} to deploy
+                    {" · "}HHI: {hhi} → ~{Math.max(200, Math.round(hhi * 0.4))}
+                  </div>
+                )}
+                <div className="optionProCon">
+                  <span className="optionPro">Best diversification outcome</span>
+                  <span className="optionCon">Some selling + new capital needed</span>
+                </div>
+              </div>
+            )}
           </div>
         )}
       </section>
@@ -412,11 +583,7 @@ export function StrategyScreen({ onOpenResearch, onOpenHoldingDetail }: Props) {
           </div>
         )}
 
-        {/* New Money */}
-        <div style={{ marginBottom: 24 }}>
-          <h3 className="strategySectionLabel">PUT MONEY TO WORK</h3>
-          <ContributionCard />
-        </div>
+        {/* (New money is now part of Investment Options above) */}
 
         {/* Cautions */}
         {cautions.length > 0 && (
