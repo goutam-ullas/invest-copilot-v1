@@ -52,7 +52,7 @@ import { supabase } from "@/lib/supabase";
 // Same-origin = no CORS issues, auth headers pass naturally.
 const API_BASE = "/api";
 // Streaming goes direct to Fly to avoid Vercel's 10s proxy timeout.
-const STREAM_BASE = process.env.NEXT_PUBLIC_STREAM_URL || "/api";
+const STREAM_BASE = process.env.NEXT_PUBLIC_STREAM_URL || "https://api-morning-silence-6501.fly.dev";
 const FETCH_TIMEOUT_MS = 20_000;
 const OPS_SUMMARY_TIMEOUT_MS = 180_000;
 const ADVISOR_FETCH_TIMEOUT_MS = 120_000;
