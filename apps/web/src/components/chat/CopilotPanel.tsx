@@ -85,26 +85,28 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose }: Pr
   return (
     <div className="copilotPanel">
       <div className="copilotHeader">
-        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-          <span className="copilotTitle">Ask Dawo</span>
+        <span className="copilotTitle">Ask Dawo</span>
+        <div className="copilotHeaderActions">
           <button
-            className="copilotChip"
-            onClick={() => setShowSessions((p) => !p)}
-            style={{ fontSize: "0.7rem", padding: "2px 8px" }}
+            className="copilotIconBtn"
+            onClick={() => { newSession(); setShowSessions(false); }}
+            aria-label="New chat"
+            title="New chat"
           >
-            {showSessions ? "Hide" : "History"}
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
           </button>
           <button
-            className="copilotChip"
-            onClick={() => { newSession(); setShowSessions(false); }}
-            style={{ fontSize: "0.7rem", padding: "2px 8px" }}
+            className="copilotIconBtn"
+            onClick={() => setShowSessions((p) => !p)}
+            aria-label={showSessions ? "Hide history" : "Chat history"}
+            title={showSessions ? "Hide history" : "Chat history"}
           >
-            + New
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+          </button>
+          <button className="copilotIconBtn" onClick={onClose} aria-label="Close" title="Close">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
           </button>
         </div>
-        <button className="copilotClose" onClick={onClose} aria-label="Close">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-        </button>
       </div>
 
       {/* Session list */}

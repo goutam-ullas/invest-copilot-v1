@@ -67,15 +67,17 @@ export function AppLayout() {
           )}
         </main>
 
-        {/* Ask Dawo Panel (always visible on desktop) */}
-        <aside className="copilotZone">
-          <CopilotPanel
-            screen={screen}
-            onOpenResearch={openResearch}
-            onNavigate={navigate}
-            onClose={() => setCopilotOpen(false)}
-          />
-        </aside>
+        {/* Ask Dawo Panel (toggleable) */}
+        {copilotOpen && (
+          <aside className="copilotZone">
+            <CopilotPanel
+              screen={screen}
+              onOpenResearch={openResearch}
+              onNavigate={navigate}
+              onClose={() => setCopilotOpen(false)}
+            />
+          </aside>
+        )}
       </div>
 
       {/* Slide-over for Research / HoldingDetail / Broker */}
