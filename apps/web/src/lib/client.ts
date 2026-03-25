@@ -1437,7 +1437,11 @@ export function streamAdvisorMessage(
         session_id: sessionId,
         history: history || [],
       });
-      const res = await fetch(`${STREAM_BASE}/advisor/stream`, {
+      // IMPORTANT: Stream MUST go direct to Fly — NOT through /api proxy (Vercel 10s timeout kills SSE)
+      const streamUrl = typeof window !== "undefined" && window.location.hostname !== "localhost"
+        ? "https://api-morning-silence-6501.fly.dev/advisor/stream"
+        : `${STREAM_BASE}/advisor/stream`;
+      const res = await fetch(streamUrl, {
         method: "POST",
         headers,
         body,
