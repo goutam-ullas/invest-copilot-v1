@@ -184,8 +184,20 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail }: Props) 
     ? (betaNum >= 0.8 && betaNum <= 1.3 ? "good" as const : betaNum > 2 ? "concern" as const : "caution" as const)
     : "good" as const;
 
-  const roe = xray?.quality?.roe;
+  const roeRaw = xray?.quality?.roe;
+  const roe = roeRaw && roeRaw > 1 ? roeRaw : null; // treat <1% as likely data gap
   const roeStatus = roe ? (roe > 15 ? "good" as const : roe > 10 ? "caution" as const : "concern" as const) : "good" as const;
+
+  // Risk fallback: use xray risk_profile when VaR unavailable
+  // Backend returns vol_1y/drawdown_1y as decimals (e.g. 0.42 = 42%)
+  const xrayVolRaw = xray?.risk_profile?.vol_1y;
+  const xrayDDRaw = xray?.risk_profile?.drawdown_1y;
+  const xrayVol = xrayVolRaw ? xrayVolRaw * 100 : null;
+  const xrayDD = xrayDDRaw ? xrayDDRaw * 100 : null;
+
+  // Top sector for concentration card
+  const topSector = sectorEntries.length > 0 ? sectorEntries[0] : null;
+  const topSectorPct = topSector ? (topSector.weight * 100).toFixed(1) : null;
 
   const var95 = risk?.portfolio_var_95 || 0;
   const varStatus = var95 < 0.03 ? "good" as const : var95 < 0.05 ? "caution" as const : "concern" as const;
@@ -212,6 +224,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail }: Props) 
             <span className="holdingsMetricLabel">Unrealized P&L</span>
             <span className={`holdingsMetricValue ${totalPnl >= 0 ? "positive" : "negative"}`}>
               {totalPnl >= 0 ? "+" : ""}${Math.abs(totalPnl).toLocaleString(undefined, { maximumFractionDigits: 0 })}
+              {" "}({totalPnl >= 0 ? "+" : ""}{totalValue > Math.abs(totalPnl) ? ((totalPnl / (totalValue - totalPnl)) * 100).toFixed(1) : "0.0"}%)
             </span>
           </div>
           <div className="holdingsMetric">
@@ -238,8 +251,10 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail }: Props) 
             status={hhiStatus}
             statusLabel={hhi > 2500 ? "Very concentrated" : hhi > 1500 ? "Concentrated" : hhi > 1000 ? "Moderate" : "Well diversified"}
             benchmark={`S&P 500: ~50`}
-            explanation={`HHI measures how spread out your money is. Below 1,000 = well diversified. Above 2,500 = very concentrated.`}
-            detail={maxSingleStr ? `Top position: ${maxSingleStr}. Top 5 hold ${(concentration.top_5_weight || 0).toFixed(1)}% of your portfolio.` : undefined}
+            explanation={maxSingleStr
+              ? `Top position: ${maxSingleStr}. Top 5 hold ${(concentration.top_5_weight || 0).toFixed(1)}% of your portfolio.${topSectorPct && Number(topSectorPct) > 50 ? ` ${topSector!.sector} is ${topSectorPct}% of portfolio.` : ""}`
+              : "Concentration data not yet available."}
+            detail={`HHI measures how spread out your money is. Below 1,000 = well diversified. Above 2,500 = very concentrated. Your HHI: ${hhi.toLocaleString()} vs S&P 500: ~50.`}
           />
           <MetricTile
             label="Sector coverage"
@@ -281,14 +296,30 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail }: Props) 
               : "Quality metrics not yet available."}
           />
           <MetricTile
-            label="Risk (VaR)"
-            value={var95 ? `${(var95 * 100).toFixed(1)}%` : "—"}
-            status={varStatus}
-            statusLabel={var95 > 0.05 ? "Elevated risk" : var95 > 0.03 ? "Moderate" : "Contained"}
+            label="Risk"
+            value={var95
+              ? `VaR: ${(var95 * 100).toFixed(1)}%`
+              : xrayVol
+                ? `Vol: ${xrayVol.toFixed(0)}%`
+                : "—"}
+            status={var95
+              ? varStatus
+              : xrayVol
+                ? (xrayVol > 30 ? "concern" as const : xrayVol > 20 ? "caution" as const : "good" as const)
+                : "good" as const}
+            statusLabel={var95
+              ? (var95 > 0.05 ? "Elevated" : var95 > 0.03 ? "Moderate" : "Contained")
+              : xrayVol
+                ? (xrayVol > 30 ? "High volatility" : xrayVol > 20 ? "Above average" : "Moderate")
+                : "No data"}
             explanation={var95 && totalValue
               ? `On a bad day (5% chance), you could lose up to $${Math.round(var95 * totalValue).toLocaleString()}. This is your 1-day Value at Risk.`
-              : "Risk analytics require sufficient price history."}
-            detail={risk?.portfolio_cvar_95 ? `Average loss on worst days: ${(risk.portfolio_cvar_95 * 100).toFixed(1)}%. ${risk.diversification_ratio ? `Diversification ratio: ${risk.diversification_ratio.toFixed(2)}×.` : ""}` : undefined}
+              : xrayVol
+                ? `Your portfolio's 1-year volatility is ${xrayVol.toFixed(1)}%.${xrayDD ? ` Max drawdown over the past year: ${xrayDD.toFixed(1)}%.` : ""} Higher volatility means bigger daily swings.`
+                : "Risk analytics require sufficient price history."}
+            detail={risk?.portfolio_cvar_95
+              ? `Average loss on worst days: ${(risk.portfolio_cvar_95 * 100).toFixed(1)}%. ${risk.diversification_ratio ? `Diversification ratio: ${risk.diversification_ratio.toFixed(2)}×.` : ""}`
+              : undefined}
           />
         </div>
       </section>
@@ -300,8 +331,8 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail }: Props) 
         <div className="allocationGrid">
           <SectorDonut data={sectorEntries} />
           <AssetClassDonut data={xray?.asset_class_weights || []} />
+          <FactorRadar tilts={factorTilts} />
         </div>
-        <FactorRadar tilts={factorTilts} />
       </section>
 
       {/* ══════════════════════════════════════════
@@ -391,6 +422,9 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail }: Props) 
                 <div className="htCellVerdict">
                   {verdict && (
                     <span className={`holdingsVerdict ${verdictClass(verdict)}`}>{verdict}</span>
+                  )}
+                  {h.conviction != null && h.conviction > 0 && (
+                    <span className="htConviction">{h.conviction}%</span>
                   )}
                 </div>
               </div>
