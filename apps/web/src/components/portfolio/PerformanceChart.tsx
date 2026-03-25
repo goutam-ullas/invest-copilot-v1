@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
 import {
   LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Legend,
 } from "recharts";
@@ -41,7 +41,7 @@ export function PerformanceChart() {
   };
 
   // Build chart data from response
-  const chartData = (() => {
+  const chartData = useMemo(() => {
     if (!data?.dates || !data?.portfolio_nav) return [];
     const dates: string[] = data.dates;
     const nav: number[] = data.portfolio_nav;
@@ -51,13 +51,23 @@ export function PerformanceChart() {
       portfolio: nav[i],
       spy: bench[i] || null,
     }));
-  })();
+  }, [data]);
 
   const metrics = data?.metrics || {};
   const totalReturn = data?.portfolio_return_series;
   const lastReturn = Array.isArray(totalReturn) && totalReturn.length > 0
     ? totalReturn[totalReturn.length - 1]
     : null;
+
+  // Compute SPY benchmark return from the return series
+  const benchReturnSeries = data?.benchmarks?.SPY || data?.benchmarks?.spy || [];
+  const spyReturn = Array.isArray(benchReturnSeries) && benchReturnSeries.length > 0
+    ? benchReturnSeries[benchReturnSeries.length - 1]
+    : null;
+  // benchReturnSeries may be price series not return series — detect by checking if first value is near 0
+  const spyIsReturnSeries = Array.isArray(benchReturnSeries) && benchReturnSeries.length > 1
+    && Math.abs(benchReturnSeries[0]) < 0.5;
+  const spyReturnPct = spyIsReturnSeries && spyReturn != null ? spyReturn : null;
 
   return (
     <section className="perfChartSection">
@@ -76,6 +86,48 @@ export function PerformanceChart() {
           ))}
         </div>
       </div>
+
+      {/* Key metrics row — ABOVE the chart */}
+      {!loading && (lastReturn != null || metrics.sharpe_ratio != null) && (
+        <div className="perfChartMetrics">
+          {lastReturn != null && (
+            <div className="perfChartMetric">
+              <span className="perfChartMetricLabel" title="Total return over the selected period">Return</span>
+              <span className={`perfChartMetricValue ${lastReturn >= 0 ? "positive" : "negative"}`}>
+                {lastReturn >= 0 ? "+" : ""}{(lastReturn * 100).toFixed(1)}%
+              </span>
+            </div>
+          )}
+          {spyReturnPct != null && (
+            <div className="perfChartMetric">
+              <span className="perfChartMetricLabel" title="S&P 500 return over the same period">vs S&P 500</span>
+              <span className={`perfChartMetricValue ${spyReturnPct >= 0 ? "positive" : "negative"}`}>
+                {spyReturnPct >= 0 ? "+" : ""}{(spyReturnPct * 100).toFixed(1)}%
+              </span>
+            </div>
+          )}
+          {metrics.sharpe_ratio != null && (
+            <div className="perfChartMetric">
+              <span className="perfChartMetricLabel" title="Risk-adjusted return. Above 1.0 is good, above 2.0 is excellent">Sharpe</span>
+              <span className="perfChartMetricValue">{Number(metrics.sharpe_ratio).toFixed(2)}</span>
+            </div>
+          )}
+          {metrics.max_drawdown != null && (
+            <div className="perfChartMetric">
+              <span className="perfChartMetricLabel" title="Largest peak-to-trough decline. Measures worst-case loss">Max DD</span>
+              <span className={`perfChartMetricValue ${metrics.max_drawdown < -0.1 ? "negative" : ""}`}>
+                {(metrics.max_drawdown * 100).toFixed(1)}%
+              </span>
+            </div>
+          )}
+          {metrics.volatility != null && (
+            <div className="perfChartMetric">
+              <span className="perfChartMetricLabel" title="Annualized standard deviation of daily returns. Lower = smoother ride">Volatility</span>
+              <span className="perfChartMetricValue">{(metrics.volatility * 100).toFixed(1)}%</span>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Chart */}
       <div className="perfChartContainer">
@@ -146,60 +198,6 @@ export function PerformanceChart() {
           </ResponsiveContainer>
         )}
       </div>
-
-      {/* Key metrics row */}
-      {!loading && (lastReturn != null || metrics.sharpe_ratio != null) && (
-        <div className="perfChartMetrics">
-          {lastReturn != null && (
-            <div className="perfChartMetric">
-              <span className="perfChartMetricLabel" title="Total return over the selected period">Return</span>
-              <span className={`perfChartMetricValue ${lastReturn >= 0 ? "positive" : "negative"}`}>
-                {lastReturn >= 0 ? "+" : ""}{(lastReturn * 100).toFixed(1)}%
-              </span>
-            </div>
-          )}
-          {metrics.mwr != null && (
-            <div className="perfChartMetric">
-              <span className="perfChartMetricLabel" title="Money-weighted return accounts for the timing and size of your deposits/withdrawals">MWR</span>
-              <span className={`perfChartMetricValue ${metrics.mwr >= 0 ? "positive" : "negative"}`}>
-                {metrics.mwr >= 0 ? "+" : ""}{(metrics.mwr * 100).toFixed(1)}%
-              </span>
-            </div>
-          )}
-          {metrics.twr != null && (
-            <div className="perfChartMetric">
-              <span className="perfChartMetricLabel" title="Time-weighted return removes the effect of cash flows — measures pure investment performance">TWR</span>
-              <span className={`perfChartMetricValue ${metrics.twr >= 0 ? "positive" : "negative"}`}>
-                {metrics.twr >= 0 ? "+" : ""}{(metrics.twr * 100).toFixed(1)}%
-              </span>
-            </div>
-          )}
-          {metrics.sharpe_ratio != null && (
-            <div className="perfChartMetric">
-              <span className="perfChartMetricLabel" title="Risk-adjusted return. Above 1.0 is good, above 2.0 is excellent">Sharpe</span>
-              <span className="perfChartMetricValue">{Number(metrics.sharpe_ratio).toFixed(2)}</span>
-            </div>
-          )}
-          {metrics.max_drawdown != null && (
-            <div className="perfChartMetric">
-              <span className="perfChartMetricLabel" title="Largest peak-to-trough decline. Measures worst-case loss">Max Drawdown</span>
-              <span className={`perfChartMetricValue ${metrics.max_drawdown < -0.1 ? "negative" : ""}`}>
-                {(metrics.max_drawdown * 100).toFixed(1)}%
-              </span>
-            </div>
-          )}
-          {metrics.volatility != null && (
-            <div className="perfChartMetric">
-              <span className="perfChartMetricLabel" title="Annualized standard deviation of daily returns. Lower = smoother ride">Volatility</span>
-              <span className="perfChartMetricValue">{(metrics.volatility * 100).toFixed(1)}%</span>
-            </div>
-          )}
-        </div>
-      )}
-      {/* MWR/TWR note when not available */}
-      {!loading && metrics.mwr == null && metrics.twr == null && lastReturn != null && (
-        <div className="perfChartMwrNote">MWR / TWR coming soon</div>
-      )}
     </section>
   );
 }
