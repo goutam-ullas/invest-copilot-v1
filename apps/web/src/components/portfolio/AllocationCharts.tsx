@@ -177,7 +177,7 @@ export function AssetClassDonut({ data }: { data: AssetClassEntry[] }) {
 
 type FactorTilts = Record<string, any>;
 
-const FACTOR_KEYS = ["momentum", "value", "quality", "growth", "size"] as const;
+const FACTOR_KEYS = ["momentum", "value", "quality", "growth", "risk"] as const;
 
 export function FactorRadar({ tilts }: { tilts: FactorTilts }) {
   if (!tilts || !Object.keys(tilts).length) return null;
