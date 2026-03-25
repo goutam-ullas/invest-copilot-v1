@@ -116,7 +116,7 @@ export function HoldingsView({ onOpenResearch }: Props) {
         {concentration.max_single && (
           <span className="holdingsKeyFact">Top holding: <strong>
             {typeof concentration.max_single === "object"
-              ? `${concentration.max_single.symbol} (${(concentration.max_single.weight * 100).toFixed(0)}%)`
+              ? `${concentration.max_single.symbol} (${concentration.max_single.weight > 1 ? concentration.max_single.weight.toFixed(1) : (concentration.max_single.weight * 100).toFixed(1)}%)`
               : String(concentration.max_single)}
           </strong></span>
         )}
