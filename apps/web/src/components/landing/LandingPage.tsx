@@ -355,6 +355,12 @@ export function LandingPage() {
           <a href="/privacy">Privacy</a>
         </div>
         <div className="landingFooterCopy">© 2026 Dawo</div>
+        <p className="landingDisclaimer">
+          Dawo provides data-driven portfolio analysis for informational and educational purposes only.
+          Nothing on this site constitutes investment advice, financial advice, or any form of professional guidance.
+          Always conduct your own research and consult a qualified financial advisor before making investment decisions.
+          Past performance does not guarantee future results. Investing involves risk, including possible loss of principal.
+        </p>
       </footer>
     </div>
   );

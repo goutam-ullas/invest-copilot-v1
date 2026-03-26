@@ -10,6 +10,7 @@ import type { EnrichedHolding } from "@/lib/types";
 import { PerformanceChart } from "@/components/portfolio/PerformanceChart";
 import { MetricTile } from "@/components/shared/MetricTile";
 import { SectorDonut, AssetClassDonut, FactorRadar } from "@/components/portfolio/AllocationCharts";
+import { Disclaimer } from "@/components/shared/Disclaimer";
 
 type Props = {
   onOpenResearch: (symbol: string) => void;

@@ -5,6 +5,7 @@ import { portfolioStrategy, portfolioXray, fetchGoals } from "@/lib/client";
 import type { InvestmentGoal } from "@/lib/types";
 import { useChat } from "@/providers/ChatProvider";
 import { ExplanationBlock } from "@/components/shared/ExplanationBlock";
+import { Disclaimer } from "@/components/shared/Disclaimer";
 import ContributionCard from "@/components/artifacts/ContributionCard";
 
 type Props = {
@@ -205,6 +206,8 @@ export function StrategyScreen({ onOpenResearch, onOpenHoldingDetail, onOpenGoal
           )}
         </div>
       </div>
+
+      <Disclaimer variant="full" />
 
       {/* ══════════════════════════════════════════════
           DIAGNOSIS SECTION
