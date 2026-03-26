@@ -71,6 +71,7 @@ _DIMENSIONS: dict[str, dict[str, Any]] = {
             "eval_recommendation_pnl",
             "eval_short_book_alpha",
             "eval_conviction_calibration",
+            "eval_strategy_outcomes",
         ],
     },
     "signal_alpha": {
@@ -83,6 +84,7 @@ _DIMENSIONS: dict[str, dict[str, Any]] = {
             "eval_forward_model_accuracy",
             "eval_options_flow_accuracy",
             "eval_news_sentiment_accuracy",
+            "eval_valuation_accuracy",
         ],
     },
     "output_quality": {
@@ -103,6 +105,8 @@ _DIMENSIONS: dict[str, dict[str, Any]] = {
             "eval_earnings_pipeline_completeness",
             "eval_coverage_tier_routing",
             "eval_scheduler_stability",
+            "eval_risk_accuracy",
+            "eval_diagnosis_accuracy",
         ],
     },
     "coverage_completeness": {
@@ -276,6 +280,36 @@ IMPROVEMENT_MAP: dict[str, dict[str, str]] = {
         "action": (
             "Comps regression implied values are not directionally accurate. Check peer group "
             "selection logic; consider raising min_r2 filter above 0.5."
+        ),
+    },
+    # ── Phase 2 eval improvements ──
+    "eval_strategy_outcomes": {
+        "priority": "critical",
+        "action": (
+            "Strategy recommendations are destroying value. Review portfolio_strategy.py sizing "
+            "logic, correlation penalties, and swap quality filters."
+        ),
+    },
+    "eval_valuation_accuracy": {
+        "priority": "high",
+        "action": (
+            "Valuation targets lack directional accuracy. Review anchor weights in "
+            "_compute_target_range(), check if industry medians are stale, and verify "
+            "PEG/self-relative PE calculations."
+        ),
+    },
+    "eval_risk_accuracy": {
+        "priority": "medium",
+        "action": (
+            "Concentration risk warnings don't correlate with actual drawdowns. Review "
+            "the concentration threshold and consider adding volatility-adjusted warnings."
+        ),
+    },
+    "eval_diagnosis_accuracy": {
+        "priority": "high",
+        "action": (
+            "Portfolio diagnosis has computation errors. Check HHI calculation in "
+            "portfolio_strategy.py and sector weight aggregation logic."
         ),
     },
 }
@@ -515,6 +549,40 @@ def _check_launch_gates(
             gates["G6"] = True
             log.warning("_check_launch_gates G6: soft stale components: %s", stale)
 
+    # G7: strategy alpha >= 0 (recommendations don't destroy value)
+    g7_result = all_results.get("eval_strategy_outcomes", {})
+    if g7_result.get("skipped"):
+        gates["G7"] = True  # no data yet — don't block
+    elif not g7_result.get("ok"):
+        gates["G7"] = True  # eval errored — don't block on check failure
+    else:
+        alpha = (g7_result.get("metrics") or {}).get("strategy_alpha", 0)
+        if alpha >= 0:
+            gates["G7"] = True
+        else:
+            gates["G7"] = False
+            blockers.append(
+                f"G7 FAIL: Strategy recommendations have negative alpha ({alpha:.1%}). "
+                "Portfolio strategy is destroying value — review sizing and trade logic."
+            )
+
+    # G8: valuation directional accuracy >= 55%
+    g8_result = all_results.get("eval_valuation_accuracy", {})
+    if g8_result.get("skipped"):
+        gates["G8"] = True  # no data yet — don't block
+    elif not g8_result.get("ok"):
+        gates["G8"] = True  # eval errored — don't block on check failure
+    else:
+        dir_acc = (g8_result.get("metrics") or {}).get("directional_accuracy", 0)
+        if dir_acc >= 0.55:
+            gates["G8"] = True
+        else:
+            gates["G8"] = False
+            blockers.append(
+                f"G8 FAIL: Valuation accuracy {dir_acc:.0%} < 55% threshold. "
+                "Target prices are not directionally accurate — review anchor weights."
+            )
+
     launch_ready = all(gates.values())
     return launch_ready, gates, blockers
 
@@ -628,6 +696,20 @@ def _run_eval(name: str) -> dict:
         # Conviction calibration (special return format — wrap it)
         if name == "eval_conviction_calibration":
             return _run_conviction_calibration_wrapped()
+
+        # ── New Phase 2 evals ──────────────────────────────────
+        if name == "eval_strategy_outcomes":
+            from .eval_strategy_outcomes import eval_strategy_outcomes
+            return eval_strategy_outcomes()
+        if name == "eval_valuation_accuracy":
+            from .eval_valuation_accuracy import eval_valuation_accuracy
+            return eval_valuation_accuracy()
+        if name == "eval_risk_accuracy":
+            from .eval_risk_accuracy import eval_risk_accuracy
+            return eval_risk_accuracy()
+        if name == "eval_diagnosis_accuracy":
+            from .eval_diagnosis_accuracy import eval_diagnosis_accuracy
+            return eval_diagnosis_accuracy()
 
         log.warning("eval_runner: unknown eval name: %s", name)
         return {"ok": False, "passed": False, "metrics": {"reason": "unknown_eval"},

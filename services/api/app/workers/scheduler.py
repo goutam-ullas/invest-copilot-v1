@@ -201,6 +201,26 @@ def job_eval_offline_calibration():
     return {"ok": True, "queued": True, "run_id": state.run_id, "status": state.status}
 
 
+def job_strategy_eval_snapshot():
+    """Record strategy recommendations for eval cohort users.
+
+    Runs daily after analyst pipeline. Records trades + prices into
+    strategy_eval_snapshots table for later outcome evaluation.
+    """
+    log.info("scheduler: strategy_eval_snapshot starting")
+    try:
+        from app.evals.eval_strategy_outcomes import record_strategy_snapshot
+        eval_user_ids = get_eval_cohort_user_ids()
+        results = []
+        for uid in eval_user_ids[:3]:  # limit to 3 users to stay fast
+            r = record_strategy_snapshot(uid, "us")
+            results.append(r)
+            log.info("strategy_eval_snapshot %s: %s", uid, r.get("recorded", r.get("error", "?")))
+        log.info("scheduler: strategy_eval_snapshot done: %d users", len(results))
+    except Exception as e:
+        log.exception("scheduler: strategy_eval_snapshot failed: %s", e)
+
+
 def job_consensus_refresh():
     """Phase 1A: Refresh sell-side consensus estimates daily.
 
@@ -768,6 +788,16 @@ def start_scheduler():
         job_eval_offline_calibration,
         CronTrigger(hour=3, minute=15),
         id="offline_eval_calibration",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+
+    # Strategy eval snapshot (daily 5:30 AM UTC — after analyst pipeline)
+    sched.add_job(
+        job_strategy_eval_snapshot,
+        CronTrigger(hour=5, minute=30),
+        id="strategy_eval_snapshot",
         replace_existing=True,
         max_instances=1,
         coalesce=True,
