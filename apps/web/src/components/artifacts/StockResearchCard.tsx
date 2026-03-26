@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { analystResearch, stockForensic, stockCatalysts, stockComps, stockInsider, stockForwardModel, stockThesisHistory, fetchEtfReference, filingSentiment } from "@/lib/client";
-import type { ForensicSignalsResponse, CatalystItem, FilingSentimentResponse } from "@/lib/types";
+import type { ForensicSignalsResponse, CatalystItem, FilingSentimentResponse, DebateOutput } from "@/lib/types";
 import type { EtfReference } from "@/lib/client";
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
@@ -140,6 +140,7 @@ interface ResearchResponse {
   scorecard: any;
   forensic: any;
   valuation: any;
+  debate: DebateOutput | null;
 }
 
 // ── Main Component ───────────────────────────────────────────────────────────
@@ -241,6 +242,9 @@ export function StockResearchCard({ symbol }: { symbol: string }) {
   // Bull/bear cases — prefer narrative (from API), fallback to checklist
   const bullCases: BullBearCase[] = (narrative.bull_cases || ck.bull_cases || []).filter((c: any) => c?.title || c?.body);
   const bearCases: BullBearCase[] = (narrative.bear_cases || ck.bear_cases || []).filter((c: any) => c?.title || c?.body);
+
+  // Debate agent output (active_coverage only)
+  const debate: DebateOutput | null = data.debate || ck.debate || null;
 
   // Scenarios
   const scenarios = data.scenarios || ck.scenarios;
@@ -463,6 +467,70 @@ export function StockResearchCard({ symbol }: { symbol: string }) {
               </div>
             )}
           </div>
+        </Section>
+      )}
+
+      {/* Debate Analysis — only renders for active_coverage symbols */}
+      {debate && debate.adjudication && (
+        <Section title="Debate analysis">
+          {/* Probability gauge */}
+          {debate.adjudication.probability_bull != null && (() => {
+            const pct = Math.round(debate.adjudication.probability_bull * 100);
+            const bearPct = 100 - pct;
+            return (
+              <div style={{ marginBottom: 18 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 6 }}>
+                  <span style={{ fontSize: "0.72rem", color: "var(--tone-bad)", fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase" as const }}>Bear {bearPct}%</span>
+                  <span style={{ fontSize: "0.72rem", color: "var(--tone-good)", fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase" as const }}>Bull {pct}%</span>
+                </div>
+                <div style={{ height: 10, borderRadius: 5, background: "rgba(248,113,113,0.25)", overflow: "hidden", position: "relative" as const }}>
+                  <div style={{ position: "absolute" as const, right: 0, top: 0, bottom: 0, width: `${pct}%`, background: "linear-gradient(90deg, rgba(74,222,128,0.3), rgba(74,222,128,0.7))", borderRadius: 5 }} />
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* Verdict reasoning — why bull/bear wins */}
+          {(debate.adjudication.why_bull_wins || debate.adjudication.why_bear_wins) && (
+            <div style={{ display: "grid", gridTemplateColumns: debate.adjudication.why_bull_wins && debate.adjudication.why_bear_wins ? "1fr 1fr" : "1fr", gap: 12, marginBottom: 18 }}>
+              {debate.adjudication.why_bull_wins && (
+                <div style={{ padding: "12px 14px", background: "rgba(74,222,128,0.05)", border: "1px solid rgba(74,222,128,0.15)", borderRadius: 10 }}>
+                  <div style={{ fontSize: "0.72rem", color: "var(--tone-good)", fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase" as const, marginBottom: 8 }}>Why bull wins</div>
+                  <div style={{ fontSize: "0.82rem", color: "var(--muted)", lineHeight: 1.55 }}>{debate.adjudication.why_bull_wins}</div>
+                </div>
+              )}
+              {debate.adjudication.why_bear_wins && (
+                <div style={{ padding: "12px 14px", background: "rgba(248,113,113,0.05)", border: "1px solid rgba(248,113,113,0.15)", borderRadius: 10 }}>
+                  <div style={{ fontSize: "0.72rem", color: "var(--tone-bad)", fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase" as const, marginBottom: 8 }}>Why bear wins</div>
+                  <div style={{ fontSize: "0.82rem", color: "var(--muted)", lineHeight: 1.55 }}>{debate.adjudication.why_bear_wins}</div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Key disagreements */}
+          {debate.adjudication.key_disagreements && debate.adjudication.key_disagreements.length > 0 && (
+            <div style={{ marginBottom: 18 }}>
+              <div style={{ fontSize: "0.72rem", color: "var(--accent)", fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase" as const, marginBottom: 10 }}>Key disagreements</div>
+              {debate.adjudication.key_disagreements.map((d, i) => (
+                <div key={i} style={{ display: "flex", gap: 8, alignItems: "flex-start", marginBottom: 8 }}>
+                  <span style={{ color: "var(--accent)", fontSize: "0.65rem", marginTop: 4, flexShrink: 0 }}>{"\u25c6"}</span>
+                  <span style={{ fontSize: "0.82rem", color: "var(--muted)", lineHeight: 1.55 }}>{d}</span>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Primary risk callout */}
+          {debate.adjudication.primary_risk && (
+            <div style={{ padding: "10px 14px", background: "rgba(248,113,113,0.06)", border: "1px solid rgba(248,113,113,0.15)", borderRadius: 8, display: "flex", gap: 8, alignItems: "flex-start" }}>
+              <span style={{ fontSize: "0.9rem", flexShrink: 0 }}>{"\u26a0\ufe0f"}</span>
+              <div>
+                <div style={{ fontSize: "0.72rem", color: "var(--tone-bad)", fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase" as const, marginBottom: 4 }}>Key risk to thesis</div>
+                <div style={{ fontSize: "0.82rem", color: "var(--muted)", lineHeight: 1.55 }}>{debate.adjudication.primary_risk}</div>
+              </div>
+            </div>
+          )}
         </Section>
       )}
 

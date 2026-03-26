@@ -37,6 +37,7 @@ STRATEGY_SYNTH_ENABLED = os.getenv("STRATEGY_SYNTH_ENABLED", "1").lower() in ("1
 STRATEGY_SYNTH_MODEL = os.getenv("STRATEGY_SYNTH_MODEL", "claude-sonnet-4-20250514")
 MIN_SWAP_COMPOSITE_DELTA = float(os.getenv("STRATEGY_MIN_SWAP_DELTA", "20.0"))
 MAX_SWAPS = int(os.getenv("STRATEGY_MAX_SWAPS", "5"))
+STRATEGY_DEBATE_SCORING = os.getenv("STRATEGY_DEBATE_SCORING", "1").lower() in ("1", "true", "yes")
 
 
 def _safe_float(v: Any) -> float:
@@ -104,12 +105,44 @@ def _diagnose(user_id: str, region: str = "us") -> dict:
     except Exception:
         pass
 
+    # ── Compute health pillar scores (0-100) ──────────────────────
+    hhi = concentration.get("hhi", 0)
+    concentration_score = max(0, min(100, 100 - int(hhi / 40)))  # HHI 0→100, 4000→0
+
+    missing_sectors = xray.get("missing_sectors", [])
+    n_sectors = len(xray.get("sector_weights", [])) if isinstance(xray.get("sector_weights"), list) else 0
+    diversification_score = max(0, min(100, int((1 - len(missing_sectors) / 11) * 80) + min(20, n_sectors * 4)))
+
+    # Risk score: penalise high beta, regime vulnerability
+    beta_val = _safe_float(
+        tilts.get("beta", {}).get("portfolio") if isinstance(tilts.get("beta"), dict) else tilts.get("beta")
+    ) or 1.0
+    regime_vulns = _assess_regime_vulnerability(tilts)
+    regime_penalty = sum(20 if v.get("exposure") == "high" else 8 if v.get("exposure") == "moderate" else 0
+                        for v in regime_vulns)
+    risk_score = max(0, min(100, 100 - abs(int((beta_val - 1.0) * 60)) - regime_penalty))
+
+    # Quality score placeholder — will be enriched when holdings are available
+    quality_score = 70  # default, updated below with actual conviction data
+
+    # Goal alignment score — computed fully in step 4, use placeholder
+    goal_alignment_avg = 0
+
+    pillar_scores = {
+        "concentration": concentration_score,
+        "quality": quality_score,
+        "risk": risk_score,
+        "diversification": diversification_score,
+        "goal_alignment": goal_alignment_avg,
+        "composite": 0,  # computed after all pillars are final
+    }
+
     return {
         "portfolio_value": total_value,
         "position_count": concentration.get("position_count", 0),
         "concentration": concentration,
         "sector_weights": xray.get("sector_weights", []),
-        "sector_gaps": xray.get("missing_sectors", []),
+        "sector_gaps": missing_sectors,
         "factor_tilts": tilts,
         "risk_profile": {
             "var_95": risk_result.get("portfolio_var_95"),
@@ -118,7 +151,8 @@ def _diagnose(user_id: str, region: str = "us") -> dict:
         },
         "risk_flags": xray.get("risk_flags", []),
         "goals": goals,
-        "regime_vulnerability": _assess_regime_vulnerability(tilts),
+        "regime_vulnerability": regime_vulns,
+        "pillar_scores": pillar_scores,
         "_xray": xray,
         "_risk": risk_result,
     }
@@ -513,6 +547,9 @@ def _project_impact(diagnosis: dict, trades: list[dict]) -> dict:
             new_w = t["target_weight_pct"] / 100
             estimated_hhi_reduction += int((old_w ** 2 - new_w ** 2) * 10000)
 
+    sectors_current = 11 - len(sector_gaps)
+    sectors_after = sectors_current + len(set(gaps_filled))
+
     return {
         "current_hhi": current_hhi,
         "estimated_hhi_after": max(0, current_hhi - estimated_hhi_reduction),
@@ -522,6 +559,8 @@ def _project_impact(diagnosis: dict, trades: list[dict]) -> dict:
         "gaps_filled": gaps_filled,
         "gaps_remaining": [g for g in sector_gaps if g not in gaps_filled],
         "trade_count": len(trades),
+        "sectors_current": sectors_current,
+        "sectors_after": min(11, sectors_after),
     }
 
 
@@ -592,7 +631,8 @@ def _get_sector_alternatives(
             rows = conn.execute(text("""
                 SELECT DISTINCT ON (ar.symbol)
                     ar.symbol, ar.analyst_view, ar.conviction, ar.upside_pct,
-                    sr.sector, sr.industry, sr.market_cap, sr.vol_1y
+                    sr.sector, sr.industry, sr.market_cap, sr.vol_1y,
+                    ar.probability_bull, ar.primary_risk
                 FROM analyst_rankings ar
                 JOIN screen_results sr ON sr.symbol = ar.symbol
                 WHERE ar.analyst_view = 'POSITIVE'
@@ -606,6 +646,7 @@ def _get_sector_alternatives(
                     "symbol": r[0], "view": r[1], "conviction": r[2] or 50,
                     "upside_pct": r[3], "sector": r[4], "industry": r[5],
                     "market_cap": r[6], "vol_1y": r[7],
+                    "probability_bull": r[8], "primary_risk": r[9],
                 }
                 for r in rows
                 if r[0] not in exclude_symbols
@@ -658,8 +699,12 @@ def _score_quality_swaps(
             conviction_delta = max(0, c_conv - conv)  # 0-50 range
             upside_delta = max(0, (c_upside - h_upside) * 100)  # 0-50 range
 
-            # Forensic clean (assume clean if in POSITIVE list)
+            # Forensic clean — modulated by debate probability_bull when available
             forensic_score = 15.0
+            c_prob = _safe_float(c.get("probability_bull"))
+            if STRATEGY_DEBATE_SCORING and c_prob and c_prob > 0:
+                # 0.5 = neutral (15pts), 0.8 = +9pts, 0.3 = -6pts
+                forensic_score = max(0.0, min(30.0, 15.0 + (c_prob - 0.5) * 30.0))
 
             # Liquidity match: penalize if candidate is much smaller
             liquidity_score = 15.0
@@ -683,10 +728,13 @@ def _score_quality_swaps(
                 "sell_view": view,
                 "sell_conviction": conv,
                 "sell_upside_pct": h_upside,
+                "sell_primary_risk": h.get("primary_risk"),
                 "buy_symbol": best_candidate["symbol"],
                 "buy_view": best_candidate["view"],
                 "buy_conviction": best_candidate["conviction"],
                 "buy_upside_pct": _safe_float(best_candidate.get("upside_pct")),
+                "buy_probability_bull": best_candidate.get("probability_bull"),
+                "buy_primary_risk": best_candidate.get("primary_risk"),
                 "sector": sector,
                 "industry": best_candidate.get("industry"),
                 "composite_delta": round(best_score, 1),
@@ -887,11 +935,17 @@ def _build_synth_prompt(
     if swaps:
         lines.append("\nPROPOSED SWAPS:")
         for s in swaps:
+            risk_note = ""
+            if s.get("buy_primary_risk"):
+                risk_note = f" [RISK: {s['buy_primary_risk']}]"
+            prob_note = ""
+            if s.get("buy_probability_bull") is not None:
+                prob_note = f" prob_bull={s['buy_probability_bull']:.0%}"
             lines.append(
                 f"  SELL {s['sell_symbol']} ({s['sell_view']}, conv={s['sell_conviction']}, "
                 f"up={s['sell_upside_pct']:+.0%}) → "
                 f"BUY {s['buy_symbol']} ({s['buy_view']}, conv={s['buy_conviction']}, "
-                f"up={s['buy_upside_pct']:+.0%}) in {s['sector']} [${s['dollar_amount']:,.0f}]"
+                f"up={s['buy_upside_pct']:+.0%}{prob_note}) in {s['sector']} [${s['dollar_amount']:,.0f}]{risk_note}"
             )
 
     # Proposed rebalances (top 5)
@@ -1085,6 +1139,11 @@ def generate_portfolio_strategy(user_id: str, region: str = "us") -> dict:
             goals=diagnosis.get("goals", []),
         )
 
+        # Update quality pillar score with actual conviction data
+        avg_conv = sum(h.get("conviction", 50) for h in holdings) / max(len(holdings), 1)
+        positive_pct = sum(1 for h in holdings if h.get("analyst_view") == "POSITIVE") / max(len(holdings), 1)
+        diagnosis["pillar_scores"]["quality"] = max(0, min(100, int(avg_conv * 0.7 + positive_pct * 100 * 0.3)))
+
         # ── Step 3: QUALITY (swap recommendations) ───────────────────
         swaps: list[dict] = []
         if STRATEGY_QUALITY_ENABLED:
@@ -1103,6 +1162,21 @@ def generate_portfolio_strategy(user_id: str, region: str = "us") -> dict:
                 )
             except Exception as e:
                 log.warning("strategy goal alignment failed: %s", e)
+
+        # Finalize pillar scores
+        if goal_alignment:
+            diagnosis["pillar_scores"]["goal_alignment"] = round(
+                sum(ga["alignment_score"] for ga in goal_alignment) / len(goal_alignment)
+            )
+        else:
+            diagnosis["pillar_scores"]["goal_alignment"] = 50  # no goals set = neutral
+
+        ps = diagnosis["pillar_scores"]
+        ps["composite"] = round(
+            ps["concentration"] * 0.25 + ps["quality"] * 0.25 +
+            ps["risk"] * 0.20 + ps["diversification"] * 0.15 +
+            ps["goal_alignment"] * 0.15
+        )
 
         # ── Step 5: SYNTHESIZE (agentic LLM validation) ─────────────
         # Build preliminary rebalances for the LLM to sequence
@@ -1180,87 +1254,6 @@ def generate_portfolio_strategy(user_id: str, region: str = "us") -> dict:
                 ga["goal"]: ga["alignment_score"] for ga in goal_alignment
             }
 
-        # ── Build transparency data ─────────────────────────────────
-        # Correlation clusters: which stocks move together
-        correlation_clusters: list[dict] = []
-        cluster_symbols: dict[str, list[str]] = defaultdict(list)
-        for h in target_weights:
-            sym = h.get("symbol", "")
-            penalty = h.get("correlation_penalty")
-            if penalty:
-                # Group correlated symbols
-                for h2 in target_weights:
-                    s2 = h2.get("symbol", "")
-                    if s2 != sym and h2.get("correlation_penalty"):
-                        if h.get("sector") == h2.get("sector"):
-                            cluster_symbols[h.get("sector", "Unknown")].append(sym)
-        # Deduplicate clusters
-        seen_clusters: set[str] = set()
-        for sector, syms in cluster_symbols.items():
-            unique = sorted(set(syms))
-            key = ",".join(unique)
-            if key not in seen_clusters and len(unique) >= 2:
-                seen_clusters.add(key)
-                correlation_clusters.append({
-                    "symbols": unique,
-                    "sector": sector,
-                    "cluster_size": len(unique),
-                    "note": f"{len(unique)} holdings in {sector} are highly correlated (>70%). "
-                            f"If {sector} drops, all move together.",
-                })
-
-        # Factor summary from diagnosis
-        factor_tilts = diagnosis.get("factor_tilts", {})
-        beta_val = None
-        if isinstance(factor_tilts, dict):
-            beta_raw = factor_tilts.get("beta")
-            if isinstance(beta_raw, dict):
-                beta_val = beta_raw.get("portfolio") or beta_raw.get("tilt")
-            elif beta_raw is not None:
-                beta_val = float(beta_raw)
-
-        factor_summary = {
-            "beta": round(float(beta_val), 2) if beta_val else None,
-            "growth": round(float(factor_tilts.get("growth", {}).get("tilt", 0) if isinstance(factor_tilts.get("growth"), dict) else factor_tilts.get("growth", 0)), 2),
-            "value": round(float(factor_tilts.get("value", {}).get("tilt", 0) if isinstance(factor_tilts.get("value"), dict) else factor_tilts.get("value", 0)), 2),
-            "momentum": round(float(factor_tilts.get("momentum", {}).get("tilt", 0) if isinstance(factor_tilts.get("momentum"), dict) else factor_tilts.get("momentum", 0)), 2),
-            "quality": round(float(factor_tilts.get("quality", {}).get("tilt", 0) if isinstance(factor_tilts.get("quality"), dict) else factor_tilts.get("quality", 0)), 2),
-        }
-        # Generate headline
-        tilts = []
-        if factor_summary.get("beta") and factor_summary["beta"] > 1.2:
-            tilts.append(f"high-beta ({factor_summary['beta']}×)")
-        if factor_summary.get("growth", 0) > 0.2:
-            tilts.append("growth-tilted")
-        if factor_summary.get("value", 0) < -0.2:
-            tilts.append("underweight value")
-        factor_summary["headline"] = (
-            f"Your portfolio is {', '.join(tilts)}. "
-            f"This outperforms in bull markets but amplifies downturns."
-            if tilts else "Your portfolio has balanced factor exposure."
-        )
-
-        # Per-trade reasoning
-        tw_map = {h["symbol"]: h for h in target_weights}
-        for t in trades:
-            sym = t["symbol"]
-            tw = tw_map.get(sym, {})
-            reasoning = {}
-            reasoning["conviction"] = tw.get("conviction")
-            reasoning["volatility_pct"] = round(tw.get("volatility", 0.3) * 100, 0)
-            reasoning["correlation_cluster"] = tw.get("correlation_penalty")
-            reasoning["sector"] = tw.get("sector")
-            if t["action"] == "TRIM":
-                reasoning["rationale"] = (
-                    f"{sym} at {t['current_weight_pct']}% is over-concentrated. "
-                    f"Vol: {reasoning['volatility_pct']:.0f}%, Conviction: {reasoning['conviction']}/100."
-                    + (f" Part of a correlated cluster — effective exposure is higher than weight suggests."
-                       if reasoning["correlation_cluster"] else "")
-                )
-            elif t["action"] in ("ADD MORE", "BUY NEW"):
-                reasoning["rationale"] = t.get("reason", "")
-            t["reasoning"] = reasoning
-
         # Clean up internal fields
         diagnosis.pop("_xray", None)
         diagnosis.pop("_risk", None)
@@ -1278,7 +1271,7 @@ def generate_portfolio_strategy(user_id: str, region: str = "us") -> dict:
                     "volatility": round(h.get("volatility", 0.3), 3),
                     "sector": h.get("sector"),
                     "analyst_view": h.get("analyst_view"),
-                    "correlation_penalty": h.get("correlation_penalty"),
+                    "upside_pct": h.get("upside_pct"),
                 }
                 for h in target_weights
             ],
@@ -1293,9 +1286,6 @@ def generate_portfolio_strategy(user_id: str, region: str = "us") -> dict:
                 "cap": coverage.get("cap", 0),
             },
             "cautions": synthesis.get("cautions", []),
-            # ── Transparency data ──────────────────────────────
-            "correlation_clusters": correlation_clusters,
-            "factor_summary": factor_summary,
         }
     except Exception as e:
         log.exception("generate_portfolio_strategy failed: %s", e)

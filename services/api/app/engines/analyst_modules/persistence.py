@@ -212,6 +212,7 @@ def write_rankings(
     target_range_map: dict[str, dict[str, Any] | None] | None,
     upside_map: dict[str, float | None] | None,
     why_now_map: dict[str, str | None] | None,
+    debate_map: dict[str, dict[str, Any]] | None = None,
     sources_used_default: str,
     sanitize_pg_text: Callable[[str | None], str | None],
     sanitize_obj: Callable[[Any], Any],
@@ -227,6 +228,14 @@ def write_rankings(
             eids_obj = sanitize_obj(json_safe(r.evidence_ids)) or []
 
             explanation_short = sanitize_pg_text((r.explanation_short or "")[:400]) or ""
+
+            # Extract debate fields for this symbol (if available)
+            _debate = (debate_map or {}).get(r.symbol) or {}
+            _adj = _debate.get("adjudication") or {}
+            _prob_bull = safe_float(_debate.get("probability_bull") or _adj.get("probability_bull"))
+            _primary_risk = sanitize_pg_text(str(_adj.get("primary_risk", "")))[:500] if _adj.get("primary_risk") else None
+            _key_dis = _adj.get("key_disagreements")
+            _key_dis_json = json.dumps(_key_dis, ensure_ascii=True) if isinstance(_key_dis, list) else None
 
             payload: dict[str, Any] = {
                 "run_ts": run_ts,
@@ -247,6 +256,9 @@ def write_rankings(
                 "target_range": json.dumps(json_safe((target_range_map or {}).get(r.symbol) or {}), ensure_ascii=True),
                 "upside_pct": safe_float((upside_map or {}).get(r.symbol)),
                 "why_now": sanitize_pg_text((why_now_map or {}).get(r.symbol)) if (why_now_map or {}).get(r.symbol) else None,
+                "probability_bull": _prob_bull,
+                "primary_risk": _primary_risk,
+                "key_disagreements": _key_dis_json,
             }
 
             sql = """
@@ -268,7 +280,10 @@ def write_rankings(
                 price_snapshot,
                 target_range,
                 upside_pct,
-                why_now
+                why_now,
+                probability_bull,
+                primary_risk,
+                key_disagreements
               )
               VALUES (
                 :run_ts,
@@ -288,7 +303,10 @@ def write_rankings(
                 CAST(:price_snapshot AS jsonb),
                 CAST(:target_range AS jsonb),
                 :upside_pct,
-                :why_now
+                :why_now,
+                :probability_bull,
+                :primary_risk,
+                :key_disagreements
               )
               ON CONFLICT (run_ts, symbol) DO UPDATE SET
                 screener_run_ts = EXCLUDED.screener_run_ts,
@@ -306,6 +324,9 @@ def write_rankings(
                 price_snapshot = EXCLUDED.price_snapshot,
                 target_range = EXCLUDED.target_range,
                 upside_pct = EXCLUDED.upside_pct,
-                why_now = EXCLUDED.why_now
+                why_now = EXCLUDED.why_now,
+                probability_bull = EXCLUDED.probability_bull,
+                primary_risk = EXCLUDED.primary_risk,
+                key_disagreements = EXCLUDED.key_disagreements
             """
             conn.execute(text(sql), payload)
