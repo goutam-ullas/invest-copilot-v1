@@ -36,6 +36,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   const [factors, setFactors] = useState<any>(null);
   const [xray, setXray] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [metricsReady, setMetricsReady] = useState(false);
   const [sortKey, setSortKey] = useState<SortKey>("weight");
   const [sortDir, setSortDir] = useState<SortDir>("desc");
   const [searchQuery, setSearchQuery] = useState("");
@@ -111,7 +112,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
           portfolioXray().catch(() => null),
         ]);
         if (cancelled) return;
-        if (results[0].status === "fulfilled") setMetrics(results[0].value);
+        if (results[0].status === "fulfilled") { setMetrics(results[0].value); setMetricsReady(true); }
 
         // Merge enriched holdings with positions day_change data
         let enriched: EnrichedHolding[] = [];
@@ -209,7 +210,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
     else onOpenResearch(symbol);
   };
 
-  if (loading) return <div className="screenLoading">Analyzing your portfolio...</div>;
+  if (loading && !metricsReady) return <div className="screenLoading">Analyzing your portfolio...</div>;
 
   const sortIndicator = (key: SortKey) => {
     if (sortKey !== key) return "";
