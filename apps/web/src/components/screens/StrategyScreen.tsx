@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { portfolioStrategy, portfolioXray } from "@/lib/client";
+import { portfolioStrategy, portfolioXray, fetchGoals, createGoal, deleteGoal } from "@/lib/client";
+import type { InvestmentGoal } from "@/lib/types";
 import { useChat } from "@/providers/ChatProvider";
 import { ExplanationBlock } from "@/components/shared/ExplanationBlock";
 import ContributionCard from "@/components/artifacts/ContributionCard";
@@ -25,7 +26,13 @@ export function StrategyScreen({ onOpenResearch, onOpenHoldingDetail }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [expandedItem, setExpandedItem] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState("diagnosis");
-  const [showGoalPicker, setShowGoalPicker] = useState(false);
+  const [userGoals, setUserGoals] = useState<InvestmentGoal[]>([]);
+  const [showGoalForm, setShowGoalForm] = useState(false);
+  const [goalName, setGoalName] = useState("");
+  const [goalType, setGoalType] = useState("growth");
+  const [goalAmount, setGoalAmount] = useState("");
+  const [goalTimeline, setGoalTimeline] = useState("");
+  const [goalSaving, setGoalSaving] = useState(false);
   const { sendMessage } = useChat();
 
   // Section refs for scroll tracking
@@ -39,12 +46,15 @@ export function StrategyScreen({ onOpenResearch, onOpenHoldingDetail }: Props) {
         const results = await Promise.allSettled([
           portfolioStrategy(),
           portfolioXray().catch(() => null),
+          fetchGoals().catch(() => null),
         ]);
         if (cancelled) return;
         if (results[0].status === "fulfilled") setStrategy(results[0].value);
         else setError("Failed to load strategy");
         if (results[1].status === "fulfilled" && results[1].value)
           setXray(results[1].value?.xray || results[1].value);
+        if (results[2].status === "fulfilled" && results[2].value)
+          setUserGoals(results[2].value?.goals || []);
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -188,53 +198,98 @@ export function StrategyScreen({ onOpenResearch, onOpenHoldingDetail }: Props) {
       {/* ── GOAL CONTEXT BAR (always visible) ───────── */}
       <div className="strategyGoalBar">
         <div className="strategyGoalBarLeft">
-          {goals.length > 0 ? (
+          {userGoals.length > 0 ? (
             <>
-              <span className="strategyGoalBarLabel">Your goals:</span>
-              {goals.map((g: any, i: number) => (
-                <span key={i} className="strategyGoalPill">
-                  {g.name || g.goal_type || "Custom"}
+              <span className="strategyGoalBarLabel">Goal:</span>
+              {userGoals.map((g) => (
+                <span key={g.id} className="strategyGoalPill">
+                  {g.name}
+                  {g.target_amount > 0 && ` · $${(g.target_amount / 1000).toFixed(0)}K`}
+                  {g.timeline_years > 0 && ` · ${g.timeline_years}y`}
                 </span>
               ))}
+              <button className="strategyGoalEditBtn" onClick={() => { setShowGoalForm(true); const g = userGoals[0]; setGoalName(g.name); setGoalType(g.goal_type); setGoalAmount(g.target_amount > 0 ? String(g.target_amount) : ""); setGoalTimeline(g.timeline_years > 0 ? String(g.timeline_years) : ""); }}>Edit</button>
+              <button className="strategyGoalDeleteBtn" onClick={async () => { if (userGoals[0]) { await deleteGoal(userGoals[0].id); setUserGoals([]); } }}>×</button>
             </>
           ) : (
             <>
               <span className="strategyGoalBarLabel">Goal:</span>
-              <button
-                className="strategyGoalSetBtn"
-                onClick={() => setShowGoalPicker(!showGoalPicker)}
-              >
-                Set a goal →
+              <span style={{ fontSize: "0.78rem", color: "var(--muted)" }}>Not set</span>
+              <button className="strategyGoalSetBtn" onClick={() => setShowGoalForm(!showGoalForm)}>
+                Set a goal
               </button>
-              {showGoalPicker && (
-                <div className="strategyGoalPickerInline">
-                  {["Growth", "Income", "Retirement", "Preservation"].map((g) => (
-                    <button
-                      key={g}
-                      className="strategyGoalPickerBtn"
-                      onClick={() => {
-                        sendMessage(`Set my investment goal to ${g}`);
-                        setShowGoalPicker(false);
-                      }}
-                    >
-                      {g}
-                    </button>
-                  ))}
-                </div>
-              )}
             </>
           )}
         </div>
-        {goalAlignment.length > 0 ? (
-          <span className="strategyGoalBarScore">
-            Alignment: {Math.round(goalAlignment.reduce((s: number, g: any) => s + g.alignment_score, 0) / goalAlignment.length)}/100
-          </span>
-        ) : composite > 0 ? (
+        {composite > 0 && (
           <span className="strategyGoalBarScore">
             Health: {composite}/100
           </span>
-        ) : null}
+        )}
       </div>
+
+      {/* ── INLINE GOAL FORM ──────────────────────────── */}
+      {showGoalForm && (
+        <div className="strategyGoalForm">
+          <h4 className="goalFormTitle">What are you investing for?</h4>
+          <div className="goalPresets">
+            {[
+              { key: "growth", label: "Growth", timeline: 10 },
+              { key: "income", label: "Income", timeline: 5 },
+              { key: "retirement", label: "Retirement", timeline: 20 },
+              { key: "house", label: "House", timeline: 5 },
+            ].map((p) => (
+              <button
+                key={p.key}
+                className={`goalPresetBtn ${goalType === p.key ? "goalPresetBtnActive" : ""}`}
+                onClick={() => { setGoalType(p.key); setGoalName(p.label); if (!goalTimeline) setGoalTimeline(String(p.timeline)); }}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+          <div className="goalFormFields">
+            <div className="goalFormField">
+              <label className="goalFormLabel">Target amount</label>
+              <div className="goalFormInputWrap">
+                <span className="goalFormPrefix">$</span>
+                <input type="number" className="goalFormInput" placeholder="500,000" value={goalAmount} onChange={(e) => setGoalAmount(e.target.value)} />
+              </div>
+            </div>
+            <div className="goalFormField">
+              <label className="goalFormLabel">Timeline</label>
+              <div className="goalFormInputWrap">
+                <input type="number" className="goalFormInput" placeholder="10" value={goalTimeline} onChange={(e) => setGoalTimeline(e.target.value)} />
+                <span className="goalFormSuffix">years</span>
+              </div>
+            </div>
+          </div>
+          <div className="goalFormActions">
+            <button
+              className="goalFormSave"
+              disabled={goalSaving || !goalName}
+              onClick={async () => {
+                setGoalSaving(true);
+                try {
+                  const result = await createGoal({
+                    name: goalName || "Growth",
+                    goal_type: goalType,
+                    target_amount: parseFloat(goalAmount) || 0,
+                    timeline_years: parseFloat(goalTimeline) || 10,
+                  });
+                  if (result?.ok && result.goal) {
+                    setUserGoals([result.goal]);
+                    setShowGoalForm(false);
+                  }
+                } finally { setGoalSaving(false); }
+              }}
+            >
+              {goalSaving ? "Saving..." : "Save goal"}
+            </button>
+            <button className="goalFormCancel" onClick={() => setShowGoalForm(false)}>Cancel</button>
+          </div>
+        </div>
+      )}
 
       {/* ══════════════════════════════════════════════
           DIAGNOSIS SECTION
