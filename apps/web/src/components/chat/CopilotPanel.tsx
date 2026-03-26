@@ -1,8 +1,9 @@
 "use client";
 
-import { useRef, useEffect, useState } from "react";
+import { useRef, useEffect, useState, useCallback } from "react";
 import { useChat } from "@/providers/ChatProvider";
 import { ChatMessage } from "./ChatMessage";
+import { portfolioImportCsv } from "@/lib/client";
 import type { Screen } from "@/components/layout/AppLayout";
 
 type Props = {
@@ -18,33 +19,71 @@ const PLACEHOLDERS: Record<Screen, string> = {
   research: "Ask about any stock or ETF...",
 };
 
-const QUICK_ACTIONS: Record<Screen, { label: string; message: string }[]> = {
+type QuickAction = {
+  label: string;
+  message?: string;
+  action?: "upload";
+};
+
+const QUICK_ACTIONS: Record<Screen, QuickAction[]> = {
   portfolio: [
     { label: "Biggest risk?", message: "Which holding is my biggest risk and why?" },
     { label: "What if tech crashes?", message: "What would happen to my portfolio if tech stocks drop 30%?" },
     { label: "Missing sectors?", message: "What sectors am I missing and does it matter?" },
+    { label: "Review holdings", message: "Review my portfolio — what needs attention?" },
+    { label: "Daily brief", message: "Show me today's brief" },
+    { label: "Upload CSV", action: "upload" },
   ],
   strategy: [
-    { label: "What changed?", message: "What changed in my portfolio since yesterday?" },
-    { label: "Where to invest?", message: "Where should I put new money right now?" },
+    { label: "Where to invest?", message: "Where should I invest new money right now?" },
     { label: "Rebalance?", message: "Should I rebalance my portfolio? What trades do you recommend?" },
+    { label: "What changed?", message: "What changed in my portfolio since yesterday?" },
+    { label: "Set a goal", message: "Help me set an investment goal for retirement" },
+    { label: "Pending actions", message: "What actions are pending in my portfolio?" },
+    { label: "Connect broker", message: "Connect my brokerage account via Plaid" },
   ],
   research: [
     { label: "Compare holdings", message: "Compare my top 3 holdings — which is strongest?" },
     { label: "Best opportunity?", message: "Which stock in my portfolio has the most upside?" },
     { label: "Any red flags?", message: "Are there any forensic or quality red flags in my holdings?" },
+    { label: "Analyze NVDA", message: "Analyze NVDA — give me the full research" },
+    { label: "Earnings this week", message: "What earnings are coming up this week for my holdings?" },
+    { label: "Top ideas today", message: "Show me today's brief with top stock ideas" },
   ],
 };
 
 export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose }: Props) {
   const {
-    messages, streaming, sendMessage, stopStreaming,
+    messages, streaming, sendMessage, stopStreaming, setArtifact,
     sessions, currentSessionId, newSession, switchSession, deleteSession,
   } = useChat();
   const [showSessions, setShowSessions] = useState(false);
   const [input, setInput] = useState("");
+  const [uploading, setUploading] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const handleFile = useCallback(async (file: File) => {
+    if (!file.name.toLowerCase().endsWith(".csv")) {
+      sendMessage("I tried to upload a file but it wasn't a CSV. Please upload a .csv portfolio file.");
+      return;
+    }
+    setUploading(true);
+    try {
+      const result = await portfolioImportCsv(file);
+      if ((result as any)?.ok) {
+        sendMessage(`I've uploaded my portfolio (${file.name}). Show me a summary.`);
+        setArtifact({ type: "portfolio_summary" });
+      } else {
+        sendMessage(`Portfolio upload failed for ${file.name}. Can you help me fix the format?`);
+      }
+    } catch {
+      sendMessage(`Portfolio upload failed for ${file.name}. Can you help me troubleshoot?`);
+    } finally {
+      setUploading(false);
+    }
+  }, [sendMessage, setArtifact]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -77,9 +116,15 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose }: Pr
     }
   };
 
-  const handleQuickAction = (msg: string) => {
-    setInput("");
-    sendMessage(msg);
+  const handleQuickAction = (a: QuickAction) => {
+    if (a.action === "upload") {
+      fileInputRef.current?.click();
+      return;
+    }
+    if (a.message) {
+      setInput("");
+      sendMessage(a.message);
+    }
   };
 
   return (
@@ -160,13 +205,24 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose }: Pr
           <button
             key={a.label}
             className="copilotChip"
-            onClick={() => handleQuickAction(a.message)}
-            disabled={streaming}
+            onClick={() => handleQuickAction(a)}
+            disabled={streaming || (uploading && a.action === "upload")}
           >
-            {a.label}
+            {uploading && a.action === "upload" ? "Uploading..." : a.label}
           </button>
         ))}
       </div>
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept=".csv"
+        style={{ display: "none" }}
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) handleFile(f);
+          e.target.value = "";
+        }}
+      />
 
       {/* Messages */}
       <div className="copilotMessages">
