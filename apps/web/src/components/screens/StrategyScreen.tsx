@@ -113,14 +113,17 @@ export function StrategyScreen({ onOpenResearch, onOpenHoldingDetail }: Props) {
   const buyTrades = allTrades.filter((t: any) => t.action === "BUY NEW");
   const swapTrades = allTrades.filter((t: any) => t.action === "SWAP");
 
-  const workingHoldings = targetWeights
-    .filter((t: any) => {
-      const view = t.analyst_view || "";
-      const upside = t.upside_pct || 0;
-      return view === "POSITIVE" || (upside > 0.05 && t.current_weight_pct > 0.5);
-    })
+  // Strong performers: top 3 by unrealized P&L (backward-looking)
+  const strongPerformers = [...targetWeights]
+    .filter((t: any) => (t.unrealized_pnl || 0) > 0)
+    .sort((a: any, b: any) => (b.unrealized_pnl || 0) - (a.unrealized_pnl || 0))
+    .slice(0, 3);
+
+  // Highest upside: top 3 by forward upside where view = POSITIVE (forward-looking)
+  const highestUpside = [...targetWeights]
+    .filter((t: any) => t.analyst_view === "POSITIVE" && (t.upside_pct || 0) > 0)
     .sort((a: any, b: any) => (b.upside_pct || 0) - (a.upside_pct || 0))
-    .slice(0, 8);
+    .slice(0, 3);
 
   const hhi = diagnosis.concentration?.hhi || 0;
   const sectorGaps = diagnosis.sector_gaps || [];
@@ -256,22 +259,49 @@ export function StrategyScreen({ onOpenResearch, onOpenHoldingDetail }: Props) {
           {sectorGaps.length > 0 && ` · missing ${sectorGaps.length} sector${sectorGaps.length > 1 ? "s" : ""}`}
         </p>
 
-        {/* What's working */}
-        {workingHoldings.length > 0 && (
+        {/* Strong performers (backward-looking: best P&L) */}
+        {strongPerformers.length > 0 && (
           <div style={{ marginTop: 20 }}>
-            <h3 className="strategySectionSubtitle">What&apos;s working</h3>
+            <h3 className="strategySectionSubtitle">Strong performers</h3>
+            <p className="advisorSubtext" style={{ margin: "0 0 8px" }}>Your best investments by return</p>
             <div className="workingGrid">
-              {workingHoldings.map((h: any) => (
+              {strongPerformers.map((h: any) => (
                 <div key={h.symbol} className="workingCard" onClick={() => onSymbolClick(h.symbol)}>
                   <div className="workingCardTop">
                     <span className="workingCardSymbol">{h.symbol}</span>
-                    {h.upside_pct != null && (
-                      <span className="workingCardUpside positive">+{(h.upside_pct * 100).toFixed(0)}%</span>
-                    )}
+                    <span className="workingCardUpside positive">
+                      +${Math.abs(h.unrealized_pnl || 0).toLocaleString(undefined, { maximumFractionDigits: 0 })}
+                    </span>
                   </div>
                   <div className="workingCardBottom">
                     <span className="workingCardWeight">{h.current_weight_pct?.toFixed(1)}%</span>
+                    {h.unrealized_pnl_pct != null && (
+                      <span className="workingCardConv">+{(h.unrealized_pnl_pct * 100).toFixed(0)}%</span>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Highest upside (forward-looking: best analyst view) */}
+        {highestUpside.length > 0 && (
+          <div style={{ marginTop: 16 }}>
+            <h3 className="strategySectionSubtitle">Highest upside potential</h3>
+            <p className="advisorSubtext" style={{ margin: "0 0 8px" }}>Where Dawo sees the most potential from here</p>
+            <div className="workingGrid">
+              {highestUpside.map((h: any) => (
+                <div key={h.symbol} className="workingCard" onClick={() => onSymbolClick(h.symbol)}>
+                  <div className="workingCardTop">
+                    <span className="workingCardSymbol">{h.symbol}</span>
+                    <span className="workingCardUpside positive">
+                      +{((h.upside_pct || 0) * 100).toFixed(0)}% upside
+                    </span>
+                  </div>
+                  <div className="workingCardBottom">
                     {h.conviction > 0 && <span className="workingCardConv">Conv {Math.round(h.conviction)}</span>}
+                    {h.industry && <span className="workingCardWeight">{h.industry.split(" ")[0]}</span>}
                   </div>
                 </div>
               ))}
