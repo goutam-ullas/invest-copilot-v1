@@ -14,10 +14,9 @@ type Props = {
 };
 
 const NAV_TABS = [
-  { key: "diagnosis", label: "Diagnosis" },
-  { key: "plan", label: "Plan" },
+  { key: "assessment", label: "Assessment" },
+  { key: "strategy", label: "Strategy" },
   { key: "actions", label: "Actions" },
-  { key: "deploy", label: "Deploy" },
 ] as const;
 
 export function StrategyScreen({ onOpenResearch, onOpenHoldingDetail, onOpenGoalForm }: Props) {
@@ -213,7 +212,7 @@ export function StrategyScreen({ onOpenResearch, onOpenHoldingDetail, onOpenGoal
           ══════════════════════════════════════════════ */}
       <section
         className="strategySection"
-        data-section="diagnosis"
+        data-section="assessment"
         ref={(el) => { sectionRefs.current["diagnosis"] = el; }}
         style={{ scrollMarginTop: 96 }}
       >
@@ -257,51 +256,53 @@ export function StrategyScreen({ onOpenResearch, onOpenHoldingDetail, onOpenGoal
           {sectorGaps.length > 0 && ` · missing ${sectorGaps.length} sector${sectorGaps.length > 1 ? "s" : ""}`}
         </p>
 
-        {/* Strong performers (backward-looking: best P&L) */}
-        {strongPerformers.length > 0 && (
-          <div style={{ marginTop: 20 }}>
-            <h3 className="strategySectionSubtitle">Strong performers</h3>
-            <div className="workingGrid">
-              {strongPerformers.map((h: any) => (
-                <div key={h.symbol} className="workingCard" onClick={() => onSymbolClick(h.symbol)}>
-                  <div className="workingCardTop">
-                    <span className="workingCardSymbol">{h.symbol}</span>
-                    <span className="workingCardUpside positive">
-                      +${Math.abs(h.unrealized_pnl || 0).toLocaleString(undefined, { maximumFractionDigits: 0 })}
-                    </span>
-                  </div>
-                  <div className="workingCardBottom">
-                    <span className="workingCardWeight">{h.current_weight_pct?.toFixed(1)}%</span>
-                    {h.unrealized_pnl_pct != null && (
-                      <span className="workingCardConv">+{(h.unrealized_pnl_pct * 100).toFixed(0)}%</span>
-                    )}
-                  </div>
+        {/* Strong performers + Highest upside — side by side */}
+        {(strongPerformers.length > 0 || highestUpside.length > 0) && (
+          <div className="sideBySideGrid" style={{ marginTop: 20 }}>
+            {strongPerformers.length > 0 && (
+              <div>
+                <h3 className="strategySectionSubtitle">Strong performers</h3>
+                <div className="workingGrid">
+                  {strongPerformers.map((h: any) => (
+                    <div key={h.symbol} className="workingCard" onClick={() => onSymbolClick(h.symbol)}>
+                      <div className="workingCardTop">
+                        <span className="workingCardSymbol">{h.symbol}</span>
+                        <span className="workingCardUpside positive">
+                          +${Math.abs(h.unrealized_pnl || 0).toLocaleString(undefined, { maximumFractionDigits: 0 })}
+                        </span>
+                      </div>
+                      <div className="workingCardBottom">
+                        <span className="workingCardWeight">{h.current_weight_pct?.toFixed(1)}%</span>
+                        {h.unrealized_pnl_pct != null && (
+                          <span className="workingCardConv">+{(h.unrealized_pnl_pct * 100).toFixed(0)}%</span>
+                        )}
+                      </div>
+                    </div>
+                  ))}
                 </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* Highest upside (forward-looking: best analyst view) */}
-        {highestUpside.length > 0 && (
-          <div style={{ marginTop: 16 }}>
-            <h3 className="strategySectionSubtitle">Highest upside potential</h3>
-            <div className="workingGrid">
-              {highestUpside.map((h: any) => (
-                <div key={h.symbol} className="workingCard" onClick={() => onSymbolClick(h.symbol)}>
-                  <div className="workingCardTop">
-                    <span className="workingCardSymbol">{h.symbol}</span>
-                    <span className="workingCardUpside positive">
-                      +{((h.upside_pct || 0) * 100).toFixed(0)}% upside
-                    </span>
-                  </div>
-                  <div className="workingCardBottom">
-                    {h.conviction > 0 && <span className="workingCardConv">Conv {Math.round(h.conviction)}</span>}
-                    {h.industry && <span className="workingCardWeight">{h.industry.split(" ")[0]}</span>}
-                  </div>
+              </div>
+            )}
+            {highestUpside.length > 0 && (
+              <div>
+                <h3 className="strategySectionSubtitle">Highest upside</h3>
+                <div className="workingGrid">
+                  {highestUpside.map((h: any) => (
+                    <div key={h.symbol} className="workingCard" onClick={() => onSymbolClick(h.symbol)}>
+                      <div className="workingCardTop">
+                        <span className="workingCardSymbol">{h.symbol}</span>
+                        <span className="workingCardUpside positive">
+                          +{((h.upside_pct || 0) * 100).toFixed(0)}%
+                        </span>
+                      </div>
+                      <div className="workingCardBottom">
+                        {h.conviction > 0 && <span className="workingCardConv">Conv {Math.round(h.conviction)}</span>}
+                        {h.industry && <span className="workingCardWeight">{h.industry.split(" ")[0]}</span>}
+                      </div>
+                    </div>
+                  ))}
                 </div>
-              ))}
-            </div>
+              </div>
+            )}
           </div>
         )}
 
@@ -370,11 +371,11 @@ export function StrategyScreen({ onOpenResearch, onOpenHoldingDetail, onOpenGoal
           ══════════════════════════════════════════════ */}
       <section
         className="strategySection"
-        data-section="plan"
+        data-section="strategy"
         ref={(el) => { sectionRefs.current["plan"] = el; }}
         style={{ scrollMarginTop: 96 }}
       >
-        <h2 className="strategySectionTitle">Your options</h2>
+        <h2 className="strategySectionTitle">Strategic options</h2>
         {goals.length > 0 && (
           <p className="strategySectionDesc">
             Based on your {goals.map((g: any) => g.name || g.goal_type).join(", ")} goal{goals.length > 1 ? "s" : ""} and current diagnosis:
@@ -384,7 +385,7 @@ export function StrategyScreen({ onOpenResearch, onOpenHoldingDetail, onOpenGoal
         {/* Quality swap alternatives */}
         {swaps.length > 0 && (
           <div style={{ marginTop: 16 }}>
-            <h3 className="strategySectionSubtitle">Quality upgrades to consider</h3>
+            <h3 className="strategySectionSubtitle">Consider upgrading</h3>
             <p className="strategySectionDesc">
               Higher-conviction alternatives in the same sector. Not orders — options worth exploring.
             </p>
@@ -548,18 +549,7 @@ export function StrategyScreen({ onOpenResearch, onOpenHoldingDetail, onOpenGoal
         )}
       </section>
 
-      {/* ══════════════════════════════════════════════
-          DEPLOY SECTION — Put money to work
-          ══════════════════════════════════════════════ */}
-      <section
-        className="strategySection"
-        data-section="deploy"
-        ref={(el) => { sectionRefs.current["deploy"] = el; }}
-        style={{ scrollMarginTop: 96 }}
-      >
-        <h2 className="strategySectionTitle">Deploy new capital</h2>
-        <ContributionCard />
-      </section>
+      {/* Deploy section removed — new capital handled inline in Strategy */}
 
       {/* Cautions */}
       {cautions.length > 0 && (

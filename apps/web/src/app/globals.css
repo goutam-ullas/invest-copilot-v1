@@ -8692,9 +8692,15 @@ html { scroll-behavior: smooth; }
 .strategyImpactAfter.negative { color: var(--tone-bad); }
 
 /* Working holdings grid */
+.sideBySideGrid {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 16px;
+}
+@media (max-width: 640px) {
+  .sideBySideGrid { grid-template-columns: 1fr; }
+}
 .workingGrid {
-  display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
-  gap: 8px;
+  display: grid; grid-template-columns: 1fr;
+  gap: 6px;
 }
 .workingCard {
   background: var(--card); border: 1px solid var(--border);
