@@ -3,6 +3,39 @@
 export type RiskBand = "low" | "medium" | "high" | string;
 export type ScreenerMode = "market_leaders" | "category_winners" | string;
 
+// ── Debate agent types ──────────────────────────────────────────────────────
+
+export type DebateSide = {
+  narrative: string;
+  conviction_score: number;
+  key_arguments?: string[];
+  key_risks?: string[];
+  key_risks_acknowledged?: string[];
+  target_upside_pct?: number;
+  downside_target_pct?: number;
+  bull_arguments_rebutted?: string[];
+};
+
+export type DebateAdjudication = {
+  net_view: string;
+  conviction: number;
+  net_thesis: string;
+  key_disagreements: string[];
+  probability_bull: number;
+  why_bull_wins: string | null;
+  why_bear_wins: string | null;
+  action: string;
+  target_upside_pct: number;
+  primary_risk: string;
+};
+
+export type DebateOutput = {
+  bull: DebateSide;
+  bear: DebateSide;
+  adjudication: DebateAdjudication;
+  probability_bull: number;
+};
+
 export type ScreenerConfig = {
   [k: string]: any; // allow id, updated_at, etc.
 

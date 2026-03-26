@@ -1199,6 +1199,9 @@ def _shape_research_dual_channel(row: dict[str, Any]) -> dict[str, Any]:
     # Valuation metrics for key metrics grid
     valuation = checklist.get("valuation") if isinstance(checklist.get("valuation"), dict) else None
 
+    # Debate agent output (bull/bear/adjudication) — only present for active_coverage
+    debate = checklist.get("debate") if isinstance(checklist.get("debate"), dict) else None
+
     # Return the same dual channel blocks, plus preserve raw checklist_json
     return {
         "research": out,  # keep your existing shape expectation compatible
@@ -1228,6 +1231,7 @@ def _shape_research_dual_channel(row: dict[str, Any]) -> dict[str, Any]:
         "scorecard": scorecard,
         "forensic": forensic,
         "valuation": valuation,
+        "debate": debate,
     }
 
 
