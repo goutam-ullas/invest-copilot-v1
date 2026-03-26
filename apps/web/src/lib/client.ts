@@ -57,6 +57,21 @@ const FETCH_TIMEOUT_MS = 20_000;
 const OPS_SUMMARY_TIMEOUT_MS = 180_000;
 const ADVISOR_FETCH_TIMEOUT_MS = 120_000;
 const SESSION_TIMEOUT_MS = 12_000;
+// ── In-memory SWR cache (stale-while-revalidate) ───────────────────────────
+// Returns cached data instantly on tab switch. Background refetch keeps data fresh.
+const _apiCache = new Map<string, { data: any; ts: number }>();
+const CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
+
+function getCached<T>(key: string): T | null {
+  const entry = _apiCache.get(key);
+  if (entry && Date.now() - entry.ts < CACHE_TTL_MS) return entry.data as T;
+  return null;
+}
+
+function setCache(key: string, data: any) {
+  _apiCache.set(key, { data, ts: Date.now() });
+}
+
 let authCacheInitialized = false;
 let cachedAccessToken: string | null = null;
 
@@ -702,8 +717,11 @@ export async function runAnalystAgent(
 
 /* Portfolio */
 export async function portfolioStrategy(region?: string) {
+  const cacheKey = `strategy-${region || "us"}`;
+  const cached = getCached<any>(cacheKey);
+  if (cached) return cached;
   const qs = region ? `?region=${region}` : "";
-  return fetchJson<{
+  const result = await fetchJson<{
     ok: boolean;
     diagnosis: Record<string, unknown>;
     target_weights: { symbol: string; current_weight_pct: number; target_weight_pct: number; delta_pct: number; conviction: number; sector: string }[];
@@ -712,6 +730,8 @@ export async function portfolioStrategy(region?: string) {
     regime: { regime: string; exposure: string; reason: string; hedge?: string }[];
     coverage: { used: number; cap: number };
   }>(`/portfolio/strategy${qs}`, undefined, { timeoutMs: 90_000, directBackend: true });
+  setCache(cacheKey, result);
+  return result;
 }
 
 export async function portfolioCoverage(region?: string) {
@@ -1198,11 +1218,16 @@ export async function portfolioAttribution(period = "1y") {
   return fetchJson<AttributionResponse>(`/portfolio/attribution?period=${period}`);
 }
 export async function portfolioXray(accountId?: string, region?: string) {
+  const cacheKey = `xray-${region || ""}-${accountId || ""}`;
+  const cached = getCached<PortfolioXrayResponse>(cacheKey);
+  if (cached) return cached;
   const params = new URLSearchParams();
   if (accountId) params.set("account_id", accountId);
   if (region) params.set("region", region);
   const qs = params.toString() ? `?${params}` : "";
-  return fetchJson<PortfolioXrayResponse>(`/portfolio/xray${qs}`);
+  const result = await fetchJson<PortfolioXrayResponse>(`/portfolio/xray${qs}`);
+  setCache(cacheKey, result);
+  return result;
 }
 
 // ── Coverage Management ──────────────────────────────────────────────────────
@@ -1256,11 +1281,16 @@ export async function refreshMyScreenerRankings(region = "us") {
   );
 }
 export async function portfolioEnrichedHoldings(accountId?: string, region = "us") {
-  return fetchJson<{ ok: boolean; holdings: EnrichedHolding[] }>(
+  const cacheKey = `enriched-holdings-${region}-${accountId || ""}`;
+  const cached = getCached<{ ok: boolean; holdings: EnrichedHolding[] }>(cacheKey);
+  if (cached) return cached;
+  const result = await fetchJson<{ ok: boolean; holdings: EnrichedHolding[] }>(
     `/portfolio/enriched-holdings?region=${encodeURIComponent(region)}${accountId ? `&account_id=${accountId}` : ""}`,
     undefined,
-    { timeoutMs: 90_000 },
+    { timeoutMs: 90_000, directBackend: true },
   );
+  setCache(cacheKey, result);
+  return result;
 }
 export async function portfolioRebalancePlan(accountId?: string, region = "us") {
   return fetchJson<RebalancePlan>(

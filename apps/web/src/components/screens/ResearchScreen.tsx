@@ -147,7 +147,8 @@ export function ResearchScreen({ onOpenResearch }: Props) {
     return groups;
   }, [sorted, sortMode]);
 
-  if (loading) return <div className="screenLoading">Loading research...</div>;
+  // Progressive: show search immediately, cards load in background
+  if (loading && holdings.length === 0) return <div className="screenLoading">Loading research...</div>;
 
   const totalSlots = 75; // Pro cap
   const analyzedCount = analyzed.length;
