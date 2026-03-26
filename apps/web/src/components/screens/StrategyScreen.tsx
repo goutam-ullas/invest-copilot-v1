@@ -1,76 +1,35 @@
 "use client";
 
-import { useEffect, useState, useCallback, useRef } from "react";
-import { portfolioStrategy, portfolioXray, newMoneyAllocation } from "@/lib/client";
-import { MetricTile } from "@/components/shared/MetricTile";
+import { useEffect, useRef, useState } from "react";
+import { portfolioStrategy, portfolioXray } from "@/lib/client";
+import { useChat } from "@/providers/ChatProvider";
 import { ExplanationBlock } from "@/components/shared/ExplanationBlock";
+import ContributionCard from "@/components/artifacts/ContributionCard";
 
 type Props = {
   onOpenResearch: (symbol: string) => void;
   onOpenHoldingDetail?: (symbol: string) => void;
 };
 
-const GOALS = [
-  { id: "growth", label: "Growth", desc: "Maximize long-term capital appreciation", icon: "📈" },
-  { id: "income", label: "Income", desc: "Generate steady cash flow from dividends", icon: "💰" },
-  { id: "retirement", label: "Retirement", desc: "Build a nest egg for later years", icon: "🏖️" },
-  { id: "preserve", label: "Preserve", desc: "Protect capital, minimize downside", icon: "🛡️" },
-];
-
-// Goal-based allocation weights for new money / freed capital
-const GOAL_MIX: Record<string, { stocks: number; etfs: number; bonds: number; label: string }> = {
-  growth:     { stocks: 0.70, etfs: 0.25, bonds: 0.05, label: "70% stocks, 25% ETFs, 5% bonds" },
-  income:     { stocks: 0.30, etfs: 0.30, bonds: 0.40, label: "30% stocks, 30% div ETFs, 40% bonds" },
-  retirement: { stocks: 0.50, etfs: 0.35, bonds: 0.15, label: "50% stocks, 35% ETFs, 15% bonds" },
-  preserve:   { stocks: 0.20, etfs: 0.40, bonds: 0.40, label: "20% stocks, 40% broad ETFs, 40% bonds" },
-};
+const NAV_TABS = [
+  { key: "diagnosis", label: "Diagnosis" },
+  { key: "plan", label: "Plan" },
+  { key: "actions", label: "Actions" },
+  { key: "deploy", label: "Deploy" },
+] as const;
 
 export function StrategyScreen({ onOpenResearch, onOpenHoldingDetail }: Props) {
   const [strategy, setStrategy] = useState<any>(null);
   const [xray, setXray] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [expandedItem, setExpandedItem] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState("diagnosis");
+  const { sendMessage } = useChat();
 
-  // Step state
-  const [selectedGoal, setSelectedGoal] = useState<string | null>(() => {
-    if (typeof window !== "undefined") return localStorage.getItem("dawo_goal") || null;
-    return null;
-  });
-  const [selectedOption, setSelectedOption] = useState<"A" | "B" | "C" | null>(null);
-  const [newMoneyAmount, setNewMoneyAmount] = useState<string>("");
-  const [newMoneyData, setNewMoneyData] = useState<any>(null);
-  const [newMoneyLoading, setNewMoneyLoading] = useState(false);
-  const [completedTrades, setCompletedTrades] = useState<Set<string>>(() => {
-    if (typeof window !== "undefined") {
-      try { return new Set(JSON.parse(localStorage.getItem("dawo_completed_trades") || "[]")); }
-      catch { return new Set(); }
-    }
-    return new Set();
-  });
-  const [expandedTrim, setExpandedTrim] = useState<string | null>(null);
-
-  const step1Ref = useRef<HTMLElement>(null);
-  const step2Ref = useRef<HTMLElement>(null);
-  const step3Ref = useRef<HTMLElement>(null);
-  const step4Ref = useRef<HTMLElement>(null);
-
-  const scrollToStep = (n: number) => {
-    const refs = [step1Ref, step2Ref, step3Ref, step4Ref];
-    const ref = refs[n - 1];
-    if (ref?.current) {
-      const scrollParent = ref.current.closest(".contentZone") as HTMLElement | null;
-      if (scrollParent) {
-        const elRect = ref.current.getBoundingClientRect();
-        const parentRect = scrollParent.getBoundingClientRect();
-        scrollParent.scrollTo({
-          top: scrollParent.scrollTop + (elRect.top - parentRect.top) - 20,
-          behavior: "smooth",
-        });
-      } else {
-        ref.current.scrollIntoView({ behavior: "smooth", block: "start" });
-      }
-    }
-  };
+  // Section refs for scroll tracking
+  const sectionRefs = useRef<Record<string, HTMLElement | null>>({});
+  const navRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -92,44 +51,54 @@ export function StrategyScreen({ onOpenResearch, onOpenHoldingDetail }: Props) {
     return () => { cancelled = true; };
   }, []);
 
-  const fetchNewMoney = useCallback(async (amount: number) => {
-    if (amount < 100) return;
-    setNewMoneyLoading(true);
-    try {
-      const data = await newMoneyAllocation(amount);
-      setNewMoneyData(data);
-    } catch { /* ignore */ }
-    finally { setNewMoneyLoading(false); }
-  }, []);
+  // Intersection observer for active tab tracking
+  useEffect(() => {
+    const scrollParent = navRef.current?.closest(".contentZone") as HTMLElement | null;
+    if (!scrollParent) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) {
+            const id = entry.target.getAttribute("data-section");
+            if (id) setActiveTab(id);
+          }
+        }
+      },
+      { root: scrollParent, rootMargin: "-80px 0px -70% 0px", threshold: 0 }
+    );
+    Object.values(sectionRefs.current).forEach((el) => {
+      if (el) observer.observe(el);
+    });
+    return () => observer.disconnect();
+  }, [strategy]);
+
+  const scrollTo = (key: string) => {
+    sectionRefs.current[key]?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
 
   const onSymbolClick = (symbol: string) => {
     if (onOpenHoldingDetail) onOpenHoldingDetail(symbol);
     else onOpenResearch(symbol);
   };
 
-  const selectGoal = (goalId: string) => {
-    setSelectedGoal(goalId);
-    if (typeof window !== "undefined") localStorage.setItem("dawo_goal", goalId);
-    setTimeout(() => step2Ref.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 100);
+  const askDawo = (msg: string) => {
+    sendMessage(msg);
   };
 
-  const toggleTrade = (tradeKey: string) => {
-    setCompletedTrades(prev => {
-      const next = new Set(prev);
-      if (next.has(tradeKey)) next.delete(tradeKey);
-      else next.add(tradeKey);
-      if (typeof window !== "undefined") localStorage.setItem("dawo_completed_trades", JSON.stringify([...next]));
-      return next;
-    });
-  };
+  const toggle = (id: string) => setExpandedItem(expandedItem === id ? null : id);
 
   if (loading) return <div className="screenLoading">Building your strategy...</div>;
   if (error || !strategy?.ok) {
-    return <div className="screenError">{error || strategy?.error || "Unable to generate strategy."}</div>;
+    return (
+      <div className="screenError">
+        {error || strategy?.error || "Unable to generate strategy. Ensure you have a portfolio."}
+      </div>
+    );
   }
 
-  // ── Extract data ──────────────────────────────────────────────────
+  // ── Extract all data ────────────────────────────────────────────
   const diagnosis = strategy.diagnosis || {};
+  const pillarScores = diagnosis.pillar_scores || {};
   const targetWeights: any[] = strategy.target_weights || [];
   const allTrades: any[] = strategy.trades || [];
   const swaps: any[] = strategy.swaps || [];
@@ -137,501 +106,511 @@ export function StrategyScreen({ onOpenResearch, onOpenHoldingDetail }: Props) {
   const regime: any[] = strategy.regime || [];
   const cautions: string[] = strategy.cautions || [];
   const impact = strategy.impact || {};
-  const tradeSequence: string[] = strategy.trade_sequence || [];
-
-  // Transparency data (NEW — surfaces hidden intelligence)
-  const correlationClusters: any[] = strategy.correlation_clusters || [];
-  const factorSummary = strategy.factor_summary || {};
+  const goals: any[] = diagnosis.goals || [];
 
   const trimTrades = allTrades.filter((t: any) => t.action === "TRIM");
-  const addTrades = allTrades.filter((t: any) => t.action === "ADD MORE" || t.action === "BUY NEW");
+  const addTrades = allTrades.filter((t: any) => t.action === "ADD MORE");
+  const buyTrades = allTrades.filter((t: any) => t.action === "BUY NEW");
   const swapTrades = allTrades.filter((t: any) => t.action === "SWAP");
+
+  const workingHoldings = targetWeights
+    .filter((t: any) => {
+      const view = t.analyst_view || "";
+      const upside = t.upside_pct || 0;
+      return view === "POSITIVE" || (upside > 0.05 && t.current_weight_pct > 0.5);
+    })
+    .sort((a: any, b: any) => (b.upside_pct || 0) - (a.upside_pct || 0))
+    .slice(0, 8);
 
   const hhi = diagnosis.concentration?.hhi || 0;
   const sectorGaps = diagnosis.sector_gaps || [];
-  const regimeExposed = regime.filter((r: any) => r.exposure !== "low");
-  const totalValue = diagnosis.portfolio_value || 0;
   const posCount = diagnosis.position_count || 0;
+  const totalValue = diagnosis.portfolio_value || 0;
+  const riskFlags: any[] = (xray?.risk_flags || []).concat(diagnosis.risk_flags || []);
+  const regimeExposed = regime.filter((r: any) => r.exposure !== "low");
 
-  // Key insight
-  const topTrim = trimTrades[0];
-  const keyInsight = topTrim
-    ? `Your biggest risk is concentration — ${topTrim.symbol} is ${topTrim.current_weight_pct?.toFixed(0)}% of your portfolio. If it drops 30%, you lose ${(topTrim.current_weight_pct * 0.3).toFixed(0)}%.`
-    : sectorGaps.length > 3
-      ? `You're missing ${sectorGaps.length} sectors, leaving your portfolio vulnerable to industry-specific downturns.`
-      : "Your portfolio is reasonably balanced. Minor optimizations available.";
+  // Attention items: merge trim trades + risk flags into unified list
+  const attentionItems: { type: string; label: string; detail: string; symbol?: string; trade?: any }[] = [];
+  for (const t of trimTrades) {
+    attentionItems.push({
+      type: "concentration",
+      label: `${t.symbol} is ${t.current_weight_pct?.toFixed(1)}% of portfolio`,
+      detail: t.reason || (t.current_weight_pct > 15 ? "Significant single-stock risk" : "Above typical position size"),
+      symbol: t.symbol,
+      trade: t,
+    });
+  }
+  for (const flag of riskFlags.slice(0, 4)) {
+    const msg = typeof flag === "string" ? flag : flag.message || flag.label || "";
+    if (msg) attentionItems.push({ type: flag.level || "info", label: msg, detail: "" });
+  }
 
-  // Step completion
-  const currentStep = !selectedGoal ? 1 : !selectedOption ? 3 : 4;
+  // Composite score
+  const composite = pillarScores.composite || 0;
 
-  // MetricTile helpers
-  const hhiStatus = hhi < 1000 ? "good" as const : hhi < 2000 ? "caution" as const : "concern" as const;
-  const swapStatus = swaps.length === 0 ? "good" as const : "caution" as const;
-  const regimeStatus = regimeExposed.length === 0 ? "good" as const : regimeExposed.some((r: any) => r.exposure === "high") ? "concern" as const : "caution" as const;
-  const sectorStatus = sectorGaps.length <= 2 ? "good" as const : sectorGaps.length <= 4 ? "caution" as const : "concern" as const;
-
-  // Action plan trades based on selected option
-  const actionTrades = selectedOption === "A" ? [...trimTrades, ...addTrades, ...swapTrades]
-    : selectedOption === "B" ? [] // new money only, no existing trades
-    : selectedOption === "C" ? trimTrades // hybrid: partial trims only
-    : [];
-
-  const goalMix = GOAL_MIX[selectedGoal || "growth"];
+  // All action trades (non-trim) for the Actions section
+  const actionTrades = [...swapTrades, ...addTrades, ...buyTrades];
 
   return (
-    <div className="advisorSession">
-      {/* ── Step Indicator ────────────────────────────────────── */}
-      <div className="stepIndicator">
-        {[
-          { n: 1, label: "Goal" },
-          { n: 2, label: "Diagnosis" },
-          { n: 3, label: "Options" },
-          { n: 4, label: "Action Plan" },
-        ].map((s, i) => (
-          <div key={s.n} className={`stepDot ${currentStep >= s.n ? "stepDotActive" : ""} ${currentStep === s.n ? "stepDotCurrent" : ""}`} onClick={() => scrollToStep(s.n)} style={{ cursor: "pointer" }}>
-            <span className="stepDotNum">{s.n}</span>
-            <span className="stepDotLabel">{s.label}</span>
-            {i < 3 && <span className="stepDotLine" />}
-          </div>
-        ))}
-      </div>
+    <div className="strategyScreenRoot">
 
-      {/* ══════════════════════════════════════════════════════
-          STEP 1: YOUR GOAL
-          ══════════════════════════════════════════════════════ */}
-      <section className="advisorStep" ref={step1Ref}>
-        <h2 className="advisorNarrative">What are you investing for?</h2>
-        <p className="advisorSubtext">This shapes all recommendations below.</p>
-
-        <div className="goalPickerGrid">
-          {GOALS.map((g) => (
+      {/* ── STICKY NAV ──────────────────────────────── */}
+      <div className="strategyStickyNav" ref={navRef}>
+        <div className="strategyNavTabs">
+          {NAV_TABS.map((tab) => (
             <button
-              key={g.id}
-              className={`goalCard ${selectedGoal === g.id ? "goalCardSelected" : ""}`}
-              onClick={() => selectGoal(g.id)}
+              key={tab.key}
+              className={`strategyNavTab ${activeTab === tab.key ? "strategyNavTabActive" : ""}`}
+              onClick={() => scrollTo(tab.key)}
             >
-              <span className="goalCardIcon">{g.icon}</span>
-              <span className="goalCardLabel">{g.label}</span>
-              <span className="goalCardDesc">{g.desc}</span>
+              {tab.label}
             </button>
           ))}
         </div>
-      </section>
+      </div>
 
-      {/* ══════════════════════════════════════════════════════
-          STEP 2: YOUR PORTFOLIO TODAY
-          ══════════════════════════════════════════════════════ */}
-      {selectedGoal && (
-        <section className="advisorStep" ref={step2Ref}>
-          <h2 className="advisorNarrative">Here&apos;s what Dawo sees in your portfolio.</h2>
-
-          {/* Key insight callout */}
-          <div className="keyInsight">
-            <p>{keyInsight}</p>
+      {/* ── GOAL CONTEXT BAR ───────────────────────── */}
+      {goals.length > 0 && (
+        <div className="strategyGoalBar">
+          <div className="strategyGoalBarLeft">
+            <span className="strategyGoalBarLabel">Your goals:</span>
+            {goals.map((g: any, i: number) => (
+              <span key={i} className="strategyGoalPill">
+                {g.name || g.goal_type || "Custom"}
+              </span>
+            ))}
           </div>
-
-          {/* 2x2 MetricTile grid */}
-          <div className="healthGrid">
-            <MetricTile
-              label="Concentration"
-              value={`HHI: ${hhi.toLocaleString()}`}
-              status={hhiStatus}
-              statusLabel={hhi > 2500 ? "Very concentrated" : hhi > 1500 ? "Concentrated" : hhi > 1000 ? "Moderate" : "Diversified"}
-              benchmark="S&P 500: ~50"
-              explanation={topTrim ? `${topTrim.symbol} at ${topTrim.current_weight_pct?.toFixed(1)}%. ${posCount} positions.` : `${posCount} positions.`}
-            />
-            <MetricTile
-              label="Quality"
-              value={swaps.length > 0 ? `${swaps.length} upgrade${swaps.length > 1 ? "s" : ""}` : "Solid"}
-              status={swapStatus}
-              statusLabel={swaps.length > 0 ? "Swaps available" : "Holdings look good"}
-              explanation={swaps.length > 0 ? `Better alternatives in ${[...new Set(swaps.map((s: any) => s.sector))].join(", ")}.` : "All holdings score well vs peers."}
-            />
-            <MetricTile
-              label="Risk"
-              value={regimeExposed.length > 0 ? `${regimeExposed.length} regime${regimeExposed.length > 1 ? "s" : ""}` : "Low"}
-              status={regimeStatus}
-              statusLabel={regimeExposed.length > 0 ? regimeExposed[0].regime : "No elevated exposure"}
-              explanation={regimeExposed.length > 0 ? regimeExposed[0].reason : "No outsized regime exposure."}
-            />
-            <MetricTile
-              label="Sectors"
-              value={`${11 - sectorGaps.length}/11`}
-              status={sectorStatus}
-              statusLabel={sectorGaps.length === 0 ? "Full coverage" : `Missing ${sectorGaps.length}`}
-              explanation={sectorGaps.length > 0 ? `No: ${sectorGaps.slice(0, 3).join(", ")}${sectorGaps.length > 3 ? ` +${sectorGaps.length - 3}` : ""}.` : "All sectors covered."}
-            />
-          </div>
-
-          {/* ── Regime Vulnerability ─────────────────────────── */}
-          {regimeExposed.length > 0 && (
-            <div className="insightBlock">
-              <h3 className="insightBlockTitle">What could go wrong</h3>
-              {regimeExposed.map((r: any, i: number) => (
-                <div key={i} className={`regimeCard regimeExposure${r.exposure === "high" ? "High" : "Mod"}`}>
-                  <div className="regimeCardHeader">
-                    <span className="regimeCardName">{r.regime === "recession" ? "📉 Recession" : r.regime === "rate_spike" ? "📊 Rate Spike" : r.regime === "credit_stress" ? "💳 Credit Stress" : r.regime}</span>
-                    <span className={`regimeBadge regimeBadge${r.exposure}`}>{r.exposure}</span>
-                  </div>
-                  <p className="regimeCardReason">{r.reason}</p>
-                  {r.hedge && <p className="regimeCardHedge">💡 {r.hedge}</p>}
-                </div>
-              ))}
-            </div>
+          {goalAlignment.length > 0 && (
+            <span className="strategyGoalBarScore">
+              Alignment: {Math.round(goalAlignment.reduce((s: number, g: any) => s + g.alignment_score, 0) / goalAlignment.length)}/100
+            </span>
           )}
-
-          {/* ── Correlation Insight ──────────────────────────── */}
-          {correlationClusters.length > 0 && (
-            <div className="insightBlock">
-              <h3 className="insightBlockTitle">Hidden correlation risk</h3>
-              {correlationClusters.slice(0, 2).map((cl: any, i: number) => (
-                <div key={i} className="correlationCard">
-                  <div className="correlationSymbols">
-                    {cl.symbols.map((s: string) => (
-                      <span key={s} className="correlationChip" onClick={() => onOpenResearch(s)}>{s}</span>
-                    ))}
-                  </div>
-                  <p className="correlationNote">{cl.note}</p>
-                </div>
-              ))}
-              <p className="insightBlockFooter">
-                Your {posCount} positions may have fewer independent bets than you think.
-              </p>
-            </div>
-          )}
-
-          {/* ── Factor Profile ───────────────────────────────── */}
-          {factorSummary.beta && (
-            <div className="insightBlock">
-              <h3 className="insightBlockTitle">Your portfolio style</h3>
-              <div className="factorBars">
-                {[
-                  { label: "Beta", value: factorSummary.beta, baseline: 1.0, format: (v: number) => `${v.toFixed(1)}×` },
-                  { label: "Growth", value: factorSummary.growth, baseline: 0, format: (v: number) => `${v >= 0 ? "+" : ""}${v.toFixed(1)}` },
-                  { label: "Value", value: factorSummary.value, baseline: 0, format: (v: number) => `${v >= 0 ? "+" : ""}${v.toFixed(1)}` },
-                  { label: "Momentum", value: factorSummary.momentum, baseline: 0, format: (v: number) => `${v >= 0 ? "+" : ""}${v.toFixed(1)}` },
-                  { label: "Quality", value: factorSummary.quality, baseline: 0, format: (v: number) => `${v >= 0 ? "+" : ""}${v.toFixed(1)}` },
-                ].map((f) => {
-                  const normalized = f.label === "Beta"
-                    ? Math.min((f.value - 0.5) / 2, 1) // 0.5-2.5 → 0-1
-                    : (f.value + 1) / 2; // -1 to +1 → 0 to 1
-                  const barPct = Math.max(5, Math.min(95, normalized * 100));
-                  const isOverweight = f.label === "Beta" ? f.value > 1.2 : f.value > 0.15;
-                  const isUnderweight = f.label === "Beta" ? f.value < 0.8 : f.value < -0.15;
-                  return (
-                    <div key={f.label} className="factorBarRow">
-                      <span className="factorBarLabel">{f.label}</span>
-                      <div className="factorBarTrack">
-                        <div className="factorBarCenter" />
-                        <div
-                          className={`factorBarFill ${isOverweight ? "factorBarHigh" : isUnderweight ? "factorBarLow" : "factorBarNeutral"}`}
-                          style={{ left: `${Math.min(barPct, 50)}%`, width: `${Math.abs(barPct - 50)}%` }}
-                        />
-                      </div>
-                      <span className={`factorBarValue ${isOverweight ? "factorBarValueHigh" : isUnderweight ? "factorBarValueLow" : ""}`}>
-                        {f.format(f.value)}
-                      </span>
-                    </div>
-                  );
-                })}
-              </div>
-              <p className="insightBlockFooter">{factorSummary.headline}</p>
-            </div>
-          )}
-
-          {/* Cautions */}
-          {cautions.length > 0 && (
-            <div style={{ marginTop: 12 }}>
-              {cautions.map((c: string, i: number) => (
-                <div key={i} className="cautionCard" style={{ marginBottom: 4 }}>
-                  <span>⚠ {c}</span>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
+        </div>
       )}
 
-      {/* ══════════════════════════════════════════════════════
-          STEP 3: YOUR OPTIONS
-          ══════════════════════════════════════════════════════ */}
-      {selectedGoal && (
-        <section className="advisorStep" ref={step3Ref}>
-          <h2 className="advisorNarrative">Here are your options.</h2>
-          <p className="advisorSubtext">Three approaches, each with different tradeoffs. Pick the one that fits.</p>
-
-          {/* Option A: Rebalance */}
-          <div
-            className={`optionBlock ${selectedOption === "A" ? "optionBlockSelected" : ""}`}
-            onClick={() => { setSelectedOption("A"); setTimeout(() => step4Ref.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 100); }}
-          >
-            <div className="optionBlockHeader">
-              <div className="optionBlockBadge">A</div>
-              <div>
-                <h3 className="optionBlockTitle">Rebalance existing positions</h3>
-                <p className="optionBlockDesc">
-                  Trim concentrated positions, redeploy into underweight holdings and gap-filling stocks.
-                  {impact.capital_freed > 0 && ` Frees $${impact.capital_freed.toLocaleString(undefined, { maximumFractionDigits: 0 })}.`}
-                </p>
-              </div>
+      {/* ══════════════════════════════════════════════
+          DIAGNOSIS SECTION
+          ══════════════════════════════════════════════ */}
+      <section
+        className="strategySection"
+        data-section="diagnosis"
+        ref={(el) => { sectionRefs.current["diagnosis"] = el; }}
+        style={{ scrollMarginTop: 56 }}
+      >
+        {/* Health score + pillars */}
+        <div className="strategyHealthHeader">
+          <div className="strategyHealthScore">
+            <div className="strategyHealthNumber" style={{ color: composite >= 70 ? "var(--tone-good)" : composite >= 45 ? "var(--tone-warn)" : "var(--tone-bad)" }}>
+              {composite}
             </div>
-            {/* Impact preview — always visible */}
-            <div className="optionImpactPreview">
-              {hhi > 0 && <span>HHI: {hhi.toLocaleString()} → ~{impact.estimated_hhi_after || "—"}</span>}
-              {factorSummary.beta && <span>Beta: {factorSummary.beta}× → ~1.1×</span>}
-              {sectorGaps.length > 0 && <span>Missing: {sectorGaps.length} → {impact.gaps_remaining || "—"}</span>}
-              {impact.capital_freed > 0 && <span>Freed: ${impact.capital_freed.toLocaleString(undefined, { maximumFractionDigits: 0 })}</span>}
-            </div>
-            {selectedOption === "A" && (
-              <div className="optionBlockBody">
-                <p className="optionBlockMix">Allocation: {goalMix.label}</p>
-                <div className="optionProCon">
-                  <span className="optionPro">✓ No new capital needed</span>
-                  <span className="optionCon">✗ Selling may trigger taxes</span>
-                </div>
-              </div>
-            )}
+            <div className="strategyHealthLabel">Health score</div>
           </div>
-
-          {/* Option B: New Money */}
-          <div
-            className={`optionBlock ${selectedOption === "B" ? "optionBlockSelected" : ""}`}
-            onClick={() => { setSelectedOption("B"); setTimeout(() => step4Ref.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 100); }}
-          >
-            <div className="optionBlockHeader">
-              <div className="optionBlockBadge">B</div>
-              <div>
-                <h3 className="optionBlockTitle">Deploy new capital</h3>
-                <p className="optionBlockDesc">Keep current positions, add fresh money to fill gaps and dilute concentration.</p>
-              </div>
-            </div>
-            {selectedOption === "B" && (
-              <div className="optionBlockBody">
-                <div className="optionAmountInput">
-                  <label className="optionAmountLabel">How much?</label>
-                  <div className="optionAmountRow">
-                    <span className="optionAmountPrefix">$</span>
-                    <input
-                      type="number"
-                      className="optionAmountField"
-                      placeholder="10,000"
-                      value={newMoneyAmount}
-                      onClick={(e) => e.stopPropagation()}
-                      onChange={(e) => {
-                        setNewMoneyAmount(e.target.value);
-                        const amt = parseFloat(e.target.value);
-                        if (amt >= 1000) fetchNewMoney(amt);
-                      }}
-                    />
+          <div className="strategyPillars">
+            {(["concentration", "quality", "risk", "diversification", "goal_alignment"] as const).map((key) => {
+              const score = pillarScores[key] || 0;
+              const labels: Record<string, string> = {
+                concentration: "Concentration",
+                quality: "Quality",
+                risk: "Risk",
+                diversification: "Diversification",
+                goal_alignment: "Goal fit",
+              };
+              const color = score >= 70 ? "var(--tone-good)" : score >= 45 ? "var(--tone-warn)" : "var(--tone-bad)";
+              return (
+                <div key={key} className="strategyPillar">
+                  <div className="strategyPillarBar">
+                    <div className="strategyPillarFill" style={{ width: `${score}%`, background: color }} />
                   </div>
-                  <div className="quickAmounts">
-                    {[10000, 25000, 50000, 100000].map((a) => (
-                      <button key={a} className="quickAmountBtn" onClick={(e) => { e.stopPropagation(); setNewMoneyAmount(String(a)); fetchNewMoney(a); }}>
-                        ${(a / 1000).toFixed(0)}K
-                      </button>
-                    ))}
+                  <div className="strategyPillarMeta">
+                    <span className="strategyPillarLabel">{labels[key]}</span>
+                    <span className="strategyPillarScore" style={{ color }}>{score}</span>
                   </div>
                 </div>
-                <p className="optionBlockMix">Allocation: {goalMix.label}</p>
-                <div className="optionProCon">
-                  <span className="optionPro">No selling — no tax impact</span>
-                  <span className="optionCon">Requires fresh capital</span>
-                </div>
-              </div>
-            )}
+              );
+            })}
           </div>
+        </div>
 
-          {/* Option C: Hybrid */}
-          <div
-            className={`optionBlock ${selectedOption === "C" ? "optionBlockSelected" : ""}`}
-            onClick={() => { setSelectedOption("C"); setTimeout(() => step4Ref.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 100); }}
-          >
-            <div className="optionBlockHeader">
-              <div className="optionBlockBadge optionBlockBadgeRecommended">C</div>
-              <div>
-                <h3 className="optionBlockTitle">Hybrid <span className="optionRecommended">Recommended</span></h3>
-                <p className="optionBlockDesc">Partially trim the most concentrated positions AND add new capital. Best diversification outcome.</p>
-              </div>
-            </div>
-            {selectedOption === "C" && (
-              <div className="optionBlockBody">
-                <div className="optionAmountInput">
-                  <label className="optionAmountLabel">New capital to add:</label>
-                  <div className="optionAmountRow">
-                    <span className="optionAmountPrefix">$</span>
-                    <input
-                      type="number"
-                      className="optionAmountField"
-                      placeholder="50,000"
-                      value={newMoneyAmount}
-                      onClick={(e) => e.stopPropagation()}
-                      onChange={(e) => {
-                        setNewMoneyAmount(e.target.value);
-                        const amt = parseFloat(e.target.value);
-                        if (amt >= 1000) fetchNewMoney(amt);
-                      }}
-                    />
-                  </div>
-                </div>
-                <p className="optionBlockMix">Allocation: {goalMix.label}</p>
-                <div className="optionProCon">
-                  <span className="optionPro">Best overall diversification</span>
-                  <span className="optionCon">Some selling + new capital</span>
-                </div>
-              </div>
-            )}
-          </div>
-        </section>
-      )}
+        {/* Portfolio summary line */}
+        <p className="strategySectionDesc" style={{ marginTop: 16 }}>
+          {posCount} positions worth ${totalValue.toLocaleString(undefined, { maximumFractionDigits: 0 })}
+          {sectorGaps.length > 0 && ` · missing ${sectorGaps.length} sector${sectorGaps.length > 1 ? "s" : ""}`}
+        </p>
 
-      {/* ══════════════════════════════════════════════════════
-          STEP 4: YOUR ACTION PLAN
-          ══════════════════════════════════════════════════════ */}
-      {selectedOption && (
-        <section className="advisorStep" ref={step4Ref}>
-          <h2 className="advisorNarrative">
-            Your action plan{selectedOption === "A" ? " (Rebalance)" : selectedOption === "B" ? " (New Money)" : " (Hybrid)"}.
-          </h2>
-          <p className="advisorSubtext">Execute these in order. Check off as you complete them.</p>
-
-          {/* Option A: Full rebalance trades */}
-          {selectedOption === "A" && (
-            <div className="actionList">
-              {[...trimTrades, ...addTrades, ...swapTrades].map((t: any, i: number) => {
-                const key = `${t.action}-${t.symbol}`;
-                const done = completedTrades.has(key);
-                const isTrim = t.action === "TRIM";
-                const isBuyNew = t.action === "BUY NEW";
-                return (
-                  <div key={key} className={`actionItem ${done ? "actionItemDone" : ""}`}>
-                    <button className="actionCheckbox" onClick={() => toggleTrade(key)}>
-                      {done ? "✓" : i + 1}
-                    </button>
-                    <div className="actionContent" onClick={() => onSymbolClick(t.swap_to || t.symbol)}>
-                      <span className={`tradeBadge tradeBadge${isTrim ? "Trim" : isBuyNew ? "Buy" : t.action === "SWAP" ? "Swap" : "Add"}`}>
-                        {t.action === "ADD MORE" ? "ADD" : t.action === "BUY NEW" ? "NEW" : t.action}
-                      </span>
-                      <span className="actionSymbol">{t.symbol}</span>
-                      {t.action === "SWAP" && t.swap_to && <span style={{ color: "var(--accent)" }}> → {t.swap_to}</span>}
-                      <span className={`actionAmount ${isTrim ? "negative" : "positive"}`}>
-                        {isTrim ? "-" : "+"}${Math.abs(t.dollar_amount || 0).toLocaleString(undefined, { maximumFractionDigits: 0 })}
-                      </span>
-                    </div>
-                    {t.reasoning?.rationale && <p className="actionRationale">{t.reasoning.rationale}</p>}
-                    {!t.reasoning?.rationale && t.reason && <p className="actionRationale">{t.reason}</p>}
-                    {t.reasoning && (
-                      <div className="actionReasoningChips">
-                        {t.reasoning.conviction && <span className="reasoningChip">Conv: {t.reasoning.conviction}/100</span>}
-                        {t.reasoning.volatility_pct > 0 && <span className="reasoningChip">Vol: {t.reasoning.volatility_pct}%</span>}
-                        {t.reasoning.correlation_cluster && <span className="reasoningChip reasoningChipWarn">Correlated cluster</span>}
-                      </div>
+        {/* What's working */}
+        {workingHoldings.length > 0 && (
+          <div style={{ marginTop: 20 }}>
+            <h3 className="strategySectionSubtitle">What&apos;s working</h3>
+            <div className="workingGrid">
+              {workingHoldings.map((h: any) => (
+                <div key={h.symbol} className="workingCard" onClick={() => onSymbolClick(h.symbol)}>
+                  <div className="workingCardTop">
+                    <span className="workingCardSymbol">{h.symbol}</span>
+                    {h.upside_pct != null && (
+                      <span className="workingCardUpside positive">+{(h.upside_pct * 100).toFixed(0)}%</span>
                     )}
                   </div>
-                );
-              })}
+                  <div className="workingCardBottom">
+                    <span className="workingCardWeight">{h.current_weight_pct?.toFixed(1)}%</span>
+                    {h.conviction > 0 && <span className="workingCardConv">Conv {Math.round(h.conviction)}</span>}
+                  </div>
+                </div>
+              ))}
             </div>
-          )}
+          </div>
+        )}
 
-          {/* Option B: New money allocation */}
-          {selectedOption === "B" && (
-            <div>
-              {newMoneyLoading && <p className="advisorSubtext">Calculating allocation...</p>}
-              {newMoneyData?.allocations ? (
-                <div className="actionList">
-                  {(newMoneyData.allocations || []).map((a: any, i: number) => {
-                    const key = `buy-${a.suggested_vehicle || a.category}`;
-                    const done = completedTrades.has(key);
-                    return (
-                      <div key={key} className={`actionItem ${done ? "actionItemDone" : ""}`}>
-                        <button className="actionCheckbox" onClick={() => toggleTrade(key)}>
-                          {done ? "✓" : i + 1}
+        {/* Attention items */}
+        {attentionItems.length > 0 && (
+          <div style={{ marginTop: 20 }}>
+            <h3 className="strategySectionSubtitle">
+              Needs attention <span className="strategyBadgeCount">{attentionItems.length}</span>
+            </h3>
+            {attentionItems.map((item, i) => {
+              const id = `attn-${i}`;
+              const expanded = expandedItem === id;
+              return (
+                <div key={id} className={`insightCard ${item.type === "concentration" ? "attnHigh" : ""}`}>
+                  <div className="insightHeader" onClick={() => toggle(id)}>
+                    <div>
+                      <span className="insightHeadline">
+                        {item.symbol && <span className="insightSymbol">{item.symbol}</span>}
+                        {item.label}
+                      </span>
+                      {item.detail && <span className="insightSub">{item.detail}</span>}
+                    </div>
+                    <span className="insightExpand">{expanded ? "\u25be" : "\u25b8"}</span>
+                  </div>
+                  {expanded && item.trade && (
+                    <div className="insightBody">
+                      <ExplanationBlock
+                        explanation={item.trade.reason}
+                        if_act={`Trimming to ${item.trade.target_weight_pct?.toFixed(1)}% frees $${Number(item.trade.dollar_amount).toLocaleString(undefined, { maximumFractionDigits: 0 })} for diversification.`}
+                        if_ignore={`If ${item.symbol} drops 30%, your portfolio loses ${(item.trade.current_weight_pct * 0.3).toFixed(1)}%.`}
+                        uncertainty="medium"
+                      />
+                      <div className="insightActions">
+                        <button className="insightActionBtn" onClick={() => onOpenResearch(item.symbol!)}>Research {item.symbol} &#9656;</button>
+                        <button className="insightActionBtn strategyAskBtn" onClick={() => askDawo(`Should I trim ${item.symbol} from ${item.trade.current_weight_pct?.toFixed(1)}% to ${item.trade.target_weight_pct?.toFixed(1)}%? ${item.trade.reason || ""}`)}>
+                          Ask Dawo
                         </button>
-                        <div className="actionContent">
-                          <span className="tradeBadge tradeBadgeBuy">BUY</span>
-                          <span className="actionSymbol">{a.suggested_vehicle || a.category}</span>
-                          <span className="actionAmount positive">
-                            +${a.amount?.toLocaleString(undefined, { maximumFractionDigits: 0 })}
-                          </span>
-                        </div>
-                        {a.rationale && <p className="actionRationale">{a.rationale}</p>}
-                      </div>
-                    );
-                  })}
-                </div>
-              ) : !newMoneyLoading && (
-                <p className="advisorSubtext" style={{ textAlign: "center", padding: 24 }}>
-                  Enter an amount in Step 3 to see your personalized allocation.
-                </p>
-              )}
-              {newMoneyData?.summary && (
-                <div className="optionImpact">
-                  Concentration: {newMoneyData.summary.hhi_before} → {newMoneyData.summary.hhi_after} HHI
-                  {newMoneyData.summary.concentration_change && ` · ${newMoneyData.summary.concentration_change}`}
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* Option C: Hybrid — partial trims + new money */}
-          {selectedOption === "C" && (
-            <div>
-              <h4 className="actionGroupLabel">Trim these positions</h4>
-              <div className="actionList">
-                {trimTrades.map((t: any, i: number) => {
-                  const key = `trim-${t.symbol}`;
-                  const done = completedTrades.has(key);
-                  const halfAmount = (t.dollar_amount || 0) / 2;
-                  return (
-                    <div key={key} className={`actionItem ${done ? "actionItemDone" : ""}`}>
-                      <button className="actionCheckbox" onClick={() => toggleTrade(key)}>
-                        {done ? "✓" : i + 1}
-                      </button>
-                      <div className="actionContent" onClick={() => onSymbolClick(t.symbol)}>
-                        <span className="tradeBadge tradeBadgeTrim">TRIM</span>
-                        <span className="actionSymbol">{t.symbol}</span>
-                        <span className="actionAmount negative">
-                          -${halfAmount.toLocaleString(undefined, { maximumFractionDigits: 0 })}
-                        </span>
                       </div>
                     </div>
-                  );
-                })}
-              </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
 
-              {newMoneyData?.allocations && (
-                <>
-                  <h4 className="actionGroupLabel" style={{ marginTop: 16 }}>Deploy capital into</h4>
-                  <div className="actionList">
-                    {(newMoneyData.allocations || []).map((a: any, i: number) => {
-                      const key = `buy-${a.suggested_vehicle || a.category}`;
-                      const done = completedTrades.has(key);
-                      return (
-                        <div key={key} className={`actionItem ${done ? "actionItemDone" : ""}`}>
-                          <button className="actionCheckbox" onClick={() => toggleTrade(key)}>
-                            {done ? "✓" : trimTrades.length + i + 1}
-                          </button>
-                          <div className="actionContent">
-                            <span className="tradeBadge tradeBadgeBuy">BUY</span>
-                            <span className="actionSymbol">{a.suggested_vehicle || a.category}</span>
-                            <span className="actionAmount positive">+${a.amount?.toLocaleString(undefined, { maximumFractionDigits: 0 })}</span>
-                          </div>
-                        </div>
-                      );
-                    })}
+        {/* Regime exposure */}
+        {regimeExposed.length > 0 && (
+          <div style={{ marginTop: 20 }}>
+            <h3 className="strategySectionSubtitle">Macro risk exposure</h3>
+            {regimeExposed.map((r: any, i: number) => (
+              <div key={i} className={`regimeCard regimeCard${r.exposure}`} onClick={() => toggle(`regime-${i}`)}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <span style={{ fontWeight: 600, fontSize: "0.9rem" }}>{r.regime}</span>
+                  <span className={`regimeBadge regimeBadge${r.exposure}`}>{r.exposure}</span>
+                </div>
+                <p style={{ fontSize: "0.82rem", color: "var(--muted)", margin: "4px 0 0" }}>{r.reason}</p>
+                {r.hedge && <p style={{ fontSize: "0.82rem", color: "var(--accent)", marginTop: 4 }}>Hedge: {r.hedge}</p>}
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* ══════════════════════════════════════════════
+          PLAN SECTION — Strategic options
+          ══════════════════════════════════════════════ */}
+      <section
+        className="strategySection"
+        data-section="plan"
+        ref={(el) => { sectionRefs.current["plan"] = el; }}
+        style={{ scrollMarginTop: 56 }}
+      >
+        <h2 className="strategySectionTitle">Your options</h2>
+        {goals.length > 0 && (
+          <p className="strategySectionDesc">
+            Based on your {goals.map((g: any) => g.name || g.goal_type).join(", ")} goal{goals.length > 1 ? "s" : ""} and current diagnosis:
+          </p>
+        )}
+
+        {/* Quality swap alternatives */}
+        {swaps.length > 0 && (
+          <div style={{ marginTop: 16 }}>
+            <h3 className="strategySectionSubtitle">Quality upgrades to consider</h3>
+            <p className="strategySectionDesc">
+              Higher-conviction alternatives in the same sector. Not orders — options worth exploring.
+            </p>
+            {swaps.map((s: any, i: number) => {
+              const id = `swap-${i}`;
+              const expanded = expandedItem === id;
+              return (
+                <div key={id} className="insightCard">
+                  <div className="insightHeader" onClick={() => toggle(id)}>
+                    <div>
+                      <span className="insightHeadline">
+                        {s.buy_symbol} scores higher than {s.sell_symbol} in {s.sector}
+                      </span>
+                      <span className="insightSub">
+                        Conviction: {s.sell_symbol} ({Math.round(s.sell_conviction)}) vs {s.buy_symbol} ({Math.round(s.buy_conviction)})
+                        {s.buy_probability_bull != null && ` · ${Math.round(s.buy_probability_bull * 100)}% bull probability`}
+                      </span>
+                    </div>
+                    <span className="insightExpand">{expanded ? "\u25be" : "\u25b8"}</span>
                   </div>
-                </>
+                  {expanded && (
+                    <div className="insightBody">
+                      <div className="swapCard">
+                        <div className="swapSide swapSell" onClick={() => onOpenResearch(s.sell_symbol)}>
+                          <span className="swapLabel">Current</span>
+                          <span className="swapTicker">{s.sell_symbol}</span>
+                          <span className="swapConv">Conv {Math.round(s.sell_conviction)}</span>
+                          <span className="swapView">{s.sell_view}</span>
+                        </div>
+                        <div className="swapArrow">&rarr;</div>
+                        <div className="swapSide swapBuy" onClick={() => onOpenResearch(s.buy_symbol)}>
+                          <span className="swapLabel">Alternative</span>
+                          <span className="swapTicker">{s.buy_symbol}</span>
+                          <span className="swapConv">Conv {Math.round(s.buy_conviction)}</span>
+                          <span className="swapView">{s.buy_view}</span>
+                        </div>
+                      </div>
+                      {s.buy_primary_risk && (
+                        <p style={{ fontSize: "0.78rem", color: "var(--tone-warn)", margin: "8px 0 0", fontStyle: "italic" }}>
+                          Key risk: {s.buy_primary_risk}
+                        </p>
+                      )}
+                      <div className="insightActions">
+                        <button className="insightActionBtn" onClick={() => onOpenResearch(s.buy_symbol)}>Research {s.buy_symbol} &#9656;</button>
+                        <button className="insightActionBtn" onClick={() => onOpenResearch(s.sell_symbol)}>Compare {s.sell_symbol} &#9656;</button>
+                        <button className="insightActionBtn strategyAskBtn" onClick={() => askDawo(`Compare ${s.sell_symbol} vs ${s.buy_symbol} in ${s.sector}. Why is ${s.buy_symbol} a better fit for my portfolio?`)}>
+                          Ask Dawo
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Goal alignment details */}
+        {goalAlignment.length > 0 && (
+          <div style={{ marginTop: 20 }}>
+            <h3 className="strategySectionSubtitle">Goal alignment</h3>
+            {goalAlignment.map((ga: any, i: number) => (
+              <div key={i} className="goalAlignCard" onClick={() => toggle(`goal-${i}`)} style={{ cursor: "pointer" }}>
+                <div className="goalAlignHeader">
+                  <span className="goalAlignName">{ga.goal}</span>
+                  <span className={`goalAlignScore ${ga.alignment_score >= 70 ? "goalAlignGood" : ga.alignment_score >= 40 ? "goalAlignWarn" : "goalAlignBad"}`}>
+                    {ga.alignment_score}/100
+                  </span>
+                </div>
+                {(expandedItem === `goal-${i}` || ga.gaps?.length <= 2) && (ga.gaps || []).map((gap: any, j: number) => (
+                  <div key={j} className="goalAlignGap">
+                    <span className="goalAlignMetric">{gap.metric}: {typeof gap.current === "number" ? gap.current.toFixed?.(2) ?? gap.current : gap.current} &rarr; {typeof gap.target === "number" ? gap.target.toFixed?.(2) ?? gap.target : gap.target}</span>
+                    <span className="goalAlignFix">{gap.fix}</span>
+                  </div>
+                ))}
+              </div>
+            ))}
+          </div>
+        )}
+
+        {goalAlignment.length === 0 && (
+          <div className="strategyGoalCta">
+            <p>Set an investment goal so Dawo can align your strategy to what you&apos;re investing for.</p>
+            <button className="insightActionBtn" onClick={() => askDawo("Help me set an investment goal for my portfolio")}>
+              Set goals with Dawo &rarr;
+            </button>
+          </div>
+        )}
+      </section>
+
+      {/* ══════════════════════════════════════════════
+          ACTIONS SECTION — Specific trades
+          ══════════════════════════════════════════════ */}
+      <section
+        className="strategySection"
+        data-section="actions"
+        ref={(el) => { sectionRefs.current["actions"] = el; }}
+        style={{ scrollMarginTop: 56 }}
+      >
+        <h2 className="strategySectionTitle">Action plan</h2>
+        {allTrades.length === 0 ? (
+          <p className="strategySectionDesc">No trades recommended right now. Your portfolio is well-positioned.</p>
+        ) : (
+          <p className="strategySectionDesc">
+            {allTrades.length} trade{allTrades.length > 1 ? "s" : ""} recommended
+            {impact.capital_freed > 0 && ` · $${impact.capital_freed.toLocaleString(undefined, { maximumFractionDigits: 0 })} freed from trims`}
+          </p>
+        )}
+
+        {/* Step 1: Trim (if any) */}
+        {trimTrades.length > 0 && (
+          <div className="rebalanceGroup">
+            <h3 className="rebalanceGroupTitle rebalanceGroupTrim">Step 1: Reduce overweight</h3>
+            {trimTrades.map((t: any) => (
+              <StrategyTradeCard key={`trim-${t.symbol}`} trade={t} onClick={() => onSymbolClick(t.symbol)} onAsk={askDawo} />
+            ))}
+          </div>
+        )}
+
+        {/* Step 2: Swaps */}
+        {swapTrades.length > 0 && (
+          <div className="rebalanceGroup">
+            <h3 className="rebalanceGroupTitle rebalanceGroupReview">Step {trimTrades.length > 0 ? "2" : "1"}: Quality upgrades</h3>
+            {swapTrades.map((t: any) => (
+              <StrategyTradeCard key={`swap-${t.symbol}`} trade={t} onClick={() => onSymbolClick(t.swap_to || t.symbol)} onAsk={askDawo} />
+            ))}
+          </div>
+        )}
+
+        {/* Step 3: Add / Buy new */}
+        {(addTrades.length > 0 || buyTrades.length > 0) && (
+          <div className="rebalanceGroup">
+            <h3 className="rebalanceGroupTitle rebalanceGroupAdd">
+              Step {(trimTrades.length > 0 ? 1 : 0) + (swapTrades.length > 0 ? 1 : 0) + 1}: Reinvest &amp; fill gaps
+            </h3>
+            {addTrades.map((t: any) => (
+              <StrategyTradeCard key={`add-${t.symbol}`} trade={t} onClick={() => onSymbolClick(t.symbol)} onAsk={askDawo} />
+            ))}
+            {buyTrades.map((t: any) => (
+              <StrategyTradeCard key={`buy-${t.symbol}`} trade={t} onClick={() => onSymbolClick(t.symbol)} onAsk={askDawo} />
+            ))}
+          </div>
+        )}
+
+        {/* Impact summary — before → after */}
+        {allTrades.length > 0 && (
+          <div className="strategyImpactBox">
+            <h3 className="strategySectionSubtitle" style={{ marginBottom: 12 }}>If you execute this plan</h3>
+            <div className="strategyImpactGrid">
+              <ImpactMetric label="Concentration (HHI)" before={impact.current_hhi} after={impact.estimated_hhi_after} lower />
+              <ImpactMetric label="Sectors covered" before={impact.sectors_current} after={impact.sectors_after} suffix="/11" />
+              <ImpactMetric label="Trades" before={null} after={impact.trade_count} />
+              {impact.capital_freed > 0 && (
+                <ImpactMetric label="Capital freed" before={null} after={`$${impact.capital_freed.toLocaleString(undefined, { maximumFractionDigits: 0 })}`} />
+              )}
+              {impact.avg_conviction_uplift != null && (
+                <ImpactMetric label="Avg conviction uplift" before={null} after={`+${impact.avg_conviction_uplift}`} />
               )}
             </div>
-          )}
+          </div>
+        )}
+      </section>
 
-          {/* Completion message */}
-          {completedTrades.size > 0 && completedTrades.size >= actionTrades.length && actionTrades.length > 0 && (
-            <div className="strategyComplete">
-              <span>✓</span> All actions completed. Dawo will re-analyze your portfolio.
+      {/* ══════════════════════════════════════════════
+          DEPLOY SECTION — Put money to work
+          ══════════════════════════════════════════════ */}
+      <section
+        className="strategySection"
+        data-section="deploy"
+        ref={(el) => { sectionRefs.current["deploy"] = el; }}
+        style={{ scrollMarginTop: 56 }}
+      >
+        <h2 className="strategySectionTitle">Deploy new capital</h2>
+        <ContributionCard />
+      </section>
+
+      {/* Cautions */}
+      {cautions.length > 0 && (
+        <section className="strategySection">
+          <h2 className="strategySectionTitle">Keep in mind</h2>
+          {cautions.map((c: string, i: number) => (
+            <div key={i} className="cautionCard">
+              <span style={{ marginRight: 8 }}>&#9888;&#65039;</span>
+              <span>{c}</span>
             </div>
-          )}
+          ))}
         </section>
       )}
+    </div>
+  );
+}
+
+/* ═══════════════════════════════════════════════
+   TRADE CARD SUB-COMPONENT (enhanced)
+   ═══════════════════════════════════════════════ */
+
+function StrategyTradeCard({ trade, onClick, onAsk }: { trade: any; onClick: () => void; onAsk: (msg: string) => void }) {
+  const isTrim = trade.action === "TRIM";
+  const isBuyNew = trade.action === "BUY NEW";
+  const isSwap = trade.action === "SWAP";
+  const cardClass = isTrim ? "rebalanceCardTrim" : isBuyNew ? "rebalanceCardAdd" : isSwap ? "rebalanceCardReview" : "rebalanceCardAdd";
+
+  const gapReason = isBuyNew
+    ? (trade.reason || "").replace("fills_", "").replace("_gap", "").replace(/_/g, " ")
+    : null;
+
+  return (
+    <div className={`rebalanceCard ${cardClass}`}>
+      <div className="rebalanceCardTop" onClick={onClick} style={{ cursor: "pointer" }}>
+        <span className="rebalanceCardSymbol">{trade.symbol}</span>
+        {isSwap && trade.swap_to && (
+          <span style={{ fontSize: "0.82rem", color: "var(--accent)" }}>&rarr; {trade.swap_to}</span>
+        )}
+        {trade.dollar_amount != null && (
+          <span className={`rebalanceCardDollars ${isTrim ? "negative" : "positive"}`}>
+            {isTrim ? "-" : "+"}${Math.abs(trade.dollar_amount).toLocaleString(undefined, { maximumFractionDigits: 0 })}
+          </span>
+        )}
+      </div>
+      <div className="rebalanceCardWeights">
+        {trade.current_weight_pct != null && trade.target_weight_pct != null && (
+          <span className="rebalanceCardWeight">
+            {trade.current_weight_pct.toFixed(1)}% &rarr; {trade.target_weight_pct.toFixed(1)}%
+          </span>
+        )}
+        {isBuyNew && gapReason && (
+          <span className="rebalanceCardWeight" style={{ textTransform: "capitalize" }}>{gapReason}</span>
+        )}
+      </div>
+      {trade.reason && !isBuyNew && (
+        <p className="rebalanceCardRationale">{trade.reason}</p>
+      )}
+      <div className="rebalanceCardActions">
+        <button className="insightActionBtn" onClick={onClick} style={{ fontSize: "0.72rem" }}>
+          Research &#9656;
+        </button>
+        <button className="insightActionBtn strategyAskBtn" onClick={() => onAsk(
+          `Tell me more about the recommendation to ${trade.action.toLowerCase()} ${trade.symbol}${trade.swap_to ? ` for ${trade.swap_to}` : ""}. ${trade.reason || ""}`
+        )} style={{ fontSize: "0.72rem" }}>
+          Ask Dawo
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/* ═══════════════════════════════════════════════
+   IMPACT METRIC — before → after
+   ═══════════════════════════════════════════════ */
+
+function ImpactMetric({ label, before, after, lower, suffix }: {
+  label: string; before: any; after: any; lower?: boolean; suffix?: string;
+}) {
+  const improved = before != null && after != null && typeof before === "number" && typeof after === "number"
+    ? (lower ? after < before : after > before)
+    : null;
+  return (
+    <div className="strategyImpactMetric">
+      <div className="strategyImpactLabel">{label}</div>
+      <div className="strategyImpactValues">
+        {before != null && (
+          <>
+            <span className="strategyImpactBefore">{typeof before === "number" ? before.toLocaleString() : before}{suffix || ""}</span>
+            <span className="strategyImpactArrow">&rarr;</span>
+          </>
+        )}
+        <span className={`strategyImpactAfter ${improved === true ? "positive" : improved === false ? "negative" : ""}`}>
+          {typeof after === "number" ? after.toLocaleString() : after}{suffix || ""}
+        </span>
+      </div>
     </div>
   );
 }

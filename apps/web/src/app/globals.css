@@ -7226,9 +7226,6 @@ html { scroll-behavior: smooth; }
   border-bottom: 1px solid var(--border);
   background: var(--card);
   flex-shrink: 0;
-  position: sticky;
-  top: 0;
-  z-index: 100;
 }
 .topNavLeft { display: flex; align-items: center; gap: 8px; }
 .topNavLogo {
@@ -7790,167 +7787,6 @@ html { scroll-behavior: smooth; }
   color: var(--tone-warn);
 }
 
-/* ── Strategy Screen (matching Portfolio visual language) ──────────── */
-.strategySectionLabel {
-  font-size: 0.72rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 1px;
-  color: var(--muted);
-  margin: 0 0 10px;
-}
-.strategyWorkingGrid { margin-bottom: 8px; }
-
-/* Trade action badges */
-.tradeBadge {
-  display: inline-block;
-  padding: 2px 8px;
-  border-radius: 4px;
-  font-size: 0.72rem;
-  font-weight: 700;
-  letter-spacing: 0.3px;
-}
-.tradeBadgeTrim { background: rgba(248, 113, 113, 0.15); color: var(--tone-bad); }
-.tradeBadgeAdd { background: rgba(74, 222, 128, 0.15); color: var(--tone-good); }
-.tradeBadgeBuy { background: rgba(51, 136, 204, 0.15); color: var(--accent); }
-.tradeBadgeSwap { background: rgba(251, 191, 36, 0.15); color: var(--tone-warn); }
-
-/* Swap pair cards */
-.swapPairRow {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 8px;
-}
-.swapPairCard {
-  flex: 1;
-  padding: 12px;
-  border-radius: 8px;
-  cursor: pointer;
-  transition: border-color 0.15s;
-}
-.swapPairSell {
-  background: rgba(248, 113, 113, 0.04);
-  border: 1px solid rgba(248, 113, 113, 0.12);
-}
-.swapPairSell:hover { border-color: rgba(248, 113, 113, 0.3); }
-.swapPairBuy {
-  background: rgba(74, 222, 128, 0.04);
-  border: 1px solid rgba(74, 222, 128, 0.12);
-}
-.swapPairBuy:hover { border-color: rgba(74, 222, 128, 0.3); }
-.swapPairArrow { font-size: 1.2rem; color: var(--muted); flex-shrink: 0; }
-.swapPairLabel { display: block; font-size: 0.68rem; text-transform: uppercase; color: var(--muted); letter-spacing: 0.5px; margin-bottom: 2px; }
-.swapPairSymbol { display: block; font-weight: 700; font-size: 0.95rem; }
-.swapPairConv { font-size: 0.78rem; color: var(--accent); margin-right: 8px; }
-.swapPairView { font-size: 0.75rem; color: var(--muted); }
-
-/* Sector gap pills */
-.sectorGapPills { display: flex; flex-wrap: wrap; gap: 6px; }
-.sectorGapPill {
-  padding: 4px 12px;
-  border-radius: 12px;
-  font-size: 0.78rem;
-  background: rgba(251, 191, 36, 0.08);
-  border: 1px solid rgba(251, 191, 36, 0.15);
-  color: var(--tone-warn);
-}
-
-/* Investment option pills + cards */
-.optionPills { display: flex; gap: 8px; margin-bottom: 16px; flex-wrap: wrap; }
-.optionPill {
-  flex: 1; min-width: 140px;
-  padding: 10px 14px;
-  border-radius: 8px;
-  border: 1px solid var(--border);
-  background: transparent;
-  color: var(--fg);
-  cursor: pointer;
-  text-align: left;
-  transition: border-color 0.15s, background 0.15s;
-}
-.optionPill:hover { border-color: var(--accent); }
-.optionPillActive { border-color: var(--accent); background: rgba(51,136,204,0.08); }
-.optionPillLabel { display: block; font-size: 0.82rem; font-weight: 600; color: var(--fg); }
-.optionPillDesc { display: block; font-size: 0.72rem; color: var(--muted); margin-top: 2px; }
-
-.optionCard {
-  padding: 16px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--card);
-  margin-bottom: 16px;
-}
-.optionCardHeader { margin-bottom: 12px; }
-.optionCardTitle { font-size: 0.95rem; font-weight: 700; margin: 0 0 4px; }
-.optionCardDesc { font-size: 0.82rem; color: var(--muted); margin: 0; line-height: 1.4; }
-
-.optionAmountInput { margin: 12px 0; }
-.optionAmountLabel { font-size: 0.78rem; color: var(--muted); display: block; margin-bottom: 6px; }
-.optionAmountRow { display: flex; align-items: center; gap: 4px; }
-.optionAmountPrefix { font-size: 1rem; font-weight: 600; color: var(--muted); }
-.optionAmountField {
-  width: 160px; padding: 8px 12px;
-  border: 1px solid var(--border); border-radius: 6px;
-  background: var(--bg); color: var(--fg);
-  font-size: 0.95rem; font-weight: 600;
-}
-.optionAmountField:focus { outline: none; border-color: var(--accent); }
-
-.optionImpact {
-  margin-top: 12px; padding: 8px 12px;
-  background: rgba(51,136,204,0.06); border-radius: 6px;
-  font-size: 0.78rem; color: var(--accent);
-}
-
-.optionProCon {
-  display: flex; gap: 16px; margin-top: 12px;
-  font-size: 0.75rem;
-}
-.optionPro { color: var(--tone-good); }
-.optionPro::before { content: "✓ "; }
-.optionCon { color: var(--tone-warn); }
-.optionCon::before { content: "⚠ "; }
-
-/* Health/Insights tile grid (2x2) */
-.healthGrid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-}
-.healthGrid .metricTile {
-  padding: 12px;
-}
-.healthGrid .metricTileValue {
-  font-size: 1rem;
-}
-.healthGrid .metricTileExplain {
-  font-size: 0.72rem;
-  -webkit-line-clamp: 3;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-@media (max-width: 480px) {
-  .healthGrid { grid-template-columns: 1fr; }
-}
-
-/* Goal picker */
-.goalPickerGrid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.goalPickerCard {
-  padding: 14px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: transparent;
-  color: var(--fg);
-  cursor: pointer;
-  text-align: left;
-  transition: border-color 0.15s, background 0.15s;
-}
-.goalPickerCard:hover { border-color: var(--accent); background: rgba(51,136,204,0.06); }
-.goalPickerLabel { display: block; font-weight: 600; font-size: 0.9rem; margin-bottom: 2px; }
-.goalPickerDesc { display: block; font-size: 0.75rem; color: var(--muted); }
-
 /* ── Holdings View ─────────────────────────────────────────────────── */
 .holdingsView { max-width: 900px; margin: 0 auto; }
 .holdingsMetrics { display: flex; gap: 24px; margin-bottom: 24px; }
@@ -8262,11 +8098,6 @@ html { scroll-behavior: smooth; }
   gap: 4px;
   padding: 8px 16px;
   border-bottom: 1px solid var(--border);
-  position: sticky;
-  top: 0;
-  z-index: 50;
-  background: #0a0f14;
-  backdrop-filter: none;
 }
 .portfolioScreen > section { scroll-margin-top: 120px; }
 /* Refreshing state: dim chart while loading new data */
@@ -8647,362 +8478,163 @@ html { scroll-behavior: smooth; }
 }
 
 /* ── Strategy Screen ─────────────────────────────────────── */
-/* ── Advisor Session (Strategy Tab) ─────────────────────────── */
-.advisorSession {
-  max-width: 720px;
-  margin: 0 auto;
-  padding-bottom: 40px;
-}
+.strategyScreenRoot { display: flex; flex-direction: column; gap: 0; }
 
-/* Step indicator */
-.stepIndicator {
-  display: flex;
-  align-items: flex-start;
-  justify-content: center;
-  gap: 32px;
-  padding: 12px 0 24px;
+/* Sticky section nav */
+.strategyStickyNav {
+  position: sticky; top: 0; z-index: 10;
+  background: var(--bg); border-bottom: 1px solid var(--border);
+  padding: 0 4px;
 }
-.stepDot {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  position: relative;
-  min-width: 56px;
+.strategyNavTabs {
+  display: flex; gap: 0;
 }
-.stepDotNum {
-  width: 28px; height: 28px;
-  border-radius: 50%;
-  display: flex; align-items: center; justify-content: center;
-  font-size: 0.75rem; font-weight: 700;
-  border: 2px solid var(--border);
-  color: var(--muted);
-  background: var(--bg);
-  transition: all 0.2s;
-}
-.stepDotActive .stepDotNum {
-  border-color: var(--accent);
-  color: var(--accent);
-}
-.stepDotCurrent .stepDotNum {
-  background: var(--accent);
-  color: #fff;
-  border-color: var(--accent);
-}
-.stepDotLabel {
-  font-size: 0.62rem;
-  color: var(--muted);
-  margin-top: 6px;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
+.strategyNavTab {
+  background: none; border: none; border-bottom: 2px solid transparent;
+  color: var(--muted); font-size: 0.82rem; font-weight: 600;
+  padding: 10px 16px; cursor: pointer; transition: all 0.15s;
   white-space: nowrap;
 }
-.stepDotActive .stepDotLabel { color: var(--fg); }
-.stepDotLine {
-  position: absolute;
-  top: 14px;
-  left: calc(50% + 18px);
-  width: 52px;
-  height: 2px;
-  background: var(--border);
-}
-.stepDotActive .stepDotLine { background: var(--accent); }
-
-/* Advisor narrative */
-.advisorStep { margin-bottom: 8px; }
-.advisorNarrative {
-  font-size: 1.1rem;
-  font-weight: 700;
-  color: var(--fg);
-  margin: 0 0 4px;
-}
-.advisorSubtext {
-  font-size: 0.82rem;
-  color: var(--muted);
-  margin: 0 0 16px;
-  line-height: 1.4;
+.strategyNavTab:hover { color: var(--fg); }
+.strategyNavTabActive {
+  color: var(--accent); border-bottom-color: var(--accent);
 }
 
-/* Key insight callout */
-.keyInsight {
-  padding: 14px 16px;
-  background: rgba(51, 136, 204, 0.08);
-  border-left: 3px solid var(--accent);
-  border-radius: 0 8px 8px 0;
-  margin-bottom: 16px;
+/* Goal context bar */
+.strategyGoalBar {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 12px; padding: 10px 16px;
+  background: rgba(51, 136, 204, 0.06);
+  border: 1px solid rgba(51, 136, 204, 0.15);
+  border-radius: 8px; margin-top: 12px; flex-wrap: wrap;
 }
-.keyInsight p {
-  font-size: 0.88rem;
-  color: var(--fg);
-  margin: 0;
-  line-height: 1.5;
-  font-weight: 500;
+.strategyGoalBarLeft { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.strategyGoalBarLabel { font-size: 0.78rem; color: var(--muted); font-weight: 600; }
+.strategyGoalPill {
+  font-size: 0.72rem; font-weight: 600;
+  background: rgba(51, 136, 204, 0.12); color: var(--accent);
+  padding: 3px 10px; border-radius: 12px;
+}
+.strategyGoalBarScore {
+  font-size: 0.78rem; font-weight: 700; color: var(--accent);
+  white-space: nowrap;
 }
 
-/* Goal cards (bigger than picker) */
-.goalCard {
-  padding: 16px;
-  border: 2px solid var(--border);
-  border-radius: 10px;
-  background: transparent;
-  color: var(--fg);
-  cursor: pointer;
-  text-align: center;
-  transition: all 0.2s;
+/* Health score header with pillars */
+.strategyHealthHeader {
+  display: flex; align-items: flex-start; gap: 24px;
+  padding: 16px 0 8px;
 }
-.goalCard:hover { border-color: var(--accent); background: rgba(51,136,204,0.04); }
-.goalCardSelected {
-  border-color: var(--accent);
-  background: rgba(51,136,204,0.1);
+.strategyHealthScore {
+  display: flex; flex-direction: column; align-items: center;
+  min-width: 72px; flex-shrink: 0;
 }
-.goalCardIcon { display: block; font-size: 1.5rem; margin-bottom: 6px; }
-.goalCardLabel { display: block; font-weight: 700; font-size: 0.95rem; }
-.goalCardDesc { display: block; font-size: 0.72rem; color: var(--muted); margin-top: 2px; }
+.strategyHealthNumber {
+  font-size: 2.2rem; font-weight: 800; line-height: 1;
+}
+.strategyHealthLabel {
+  font-size: 0.65rem; color: var(--muted); margin-top: 4px;
+  text-transform: uppercase; letter-spacing: 0.5px; font-weight: 600;
+}
 
-/* Option blocks */
-.optionBlock {
-  padding: 16px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  cursor: pointer;
-  margin-bottom: 8px;
-  transition: all 0.2s;
+/* 5 pillar bars */
+.strategyPillars {
+  flex: 1; display: flex; flex-direction: column; gap: 6px;
+  min-width: 0;
 }
-.optionBlock:hover { border-color: rgba(51,136,204,0.4); }
-.optionBlockSelected {
-  border-color: var(--accent);
-  background: rgba(51,136,204,0.04);
+.strategyPillar { display: flex; flex-direction: column; gap: 2px; }
+.strategyPillarBar {
+  height: 6px; background: var(--border); border-radius: 3px;
+  overflow: hidden; width: 100%;
 }
-.optionBlockHeader {
-  display: flex;
+.strategyPillarFill {
+  height: 100%; border-radius: 3px; transition: width 0.4s ease;
+}
+.strategyPillarMeta {
+  display: flex; justify-content: space-between; align-items: center;
+}
+.strategyPillarLabel { font-size: 0.7rem; color: var(--muted); }
+.strategyPillarScore { font-size: 0.7rem; font-weight: 700; }
+
+/* Section styling */
+.strategySection { margin-top: 24px; padding-top: 8px; }
+.strategySectionTitle {
+  font-size: 1.1rem; font-weight: 700; margin-bottom: 4px;
+}
+.strategySectionDesc { font-size: 0.85rem; color: var(--muted); margin-bottom: 12px; }
+.strategySectionSubtitle {
+  font-size: 0.88rem; font-weight: 700; margin-bottom: 8px;
+  display: flex; align-items: center; gap: 8px;
+}
+.strategyBadgeCount {
+  font-size: 0.68rem; font-weight: 700;
+  background: rgba(248, 113, 113, 0.15); color: var(--tone-bad);
+  padding: 1px 7px; border-radius: 10px;
+}
+
+/* Goal CTA */
+.strategyGoalCta {
+  padding: 20px; text-align: center;
+  border: 1px dashed var(--border); border-radius: 10px;
+  margin-top: 16px;
+}
+.strategyGoalCta p { font-size: 0.85rem; color: var(--muted); margin-bottom: 12px; }
+
+/* Impact summary box */
+.strategyImpactBox {
+  background: var(--card); border: 1px solid var(--border);
+  border-radius: 10px; padding: 16px 18px; margin-top: 16px;
+}
+.strategyImpactGrid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
   gap: 14px;
-  align-items: flex-start;
 }
-.optionBlockBadge {
-  width: 32px; height: 32px;
-  border-radius: 50%;
-  display: flex; align-items: center; justify-content: center;
-  font-weight: 800; font-size: 0.85rem;
-  background: var(--border); color: var(--fg);
-  flex-shrink: 0;
+.strategyImpactMetric { }
+.strategyImpactLabel {
+  font-size: 0.7rem; color: var(--muted); font-weight: 600;
+  text-transform: uppercase; letter-spacing: 0.3px; margin-bottom: 4px;
 }
-.optionBlockSelected .optionBlockBadge { background: var(--accent); color: #fff; }
-.optionBlockBadgeRecommended { background: var(--accent); color: #fff; }
-.optionBlockTitle { font-size: 0.95rem; font-weight: 700; margin: 0 0 4px; }
-.optionBlockDesc { font-size: 0.82rem; color: var(--muted); margin: 0; line-height: 1.4; }
-.optionRecommended {
-  font-size: 0.65rem;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  color: var(--accent);
-  font-weight: 600;
-  margin-left: 6px;
-}
-.optionBlockBody { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
-.optionBlockMix { font-size: 0.78rem; color: var(--muted); margin: 8px 0; }
+.strategyImpactValues { display: flex; align-items: baseline; gap: 6px; }
+.strategyImpactBefore { font-size: 0.88rem; color: var(--muted); }
+.strategyImpactArrow { font-size: 0.82rem; color: var(--muted); }
+.strategyImpactAfter { font-size: 0.95rem; font-weight: 700; color: var(--fg); }
+.strategyImpactAfter.positive { color: var(--tone-good); }
+.strategyImpactAfter.negative { color: var(--tone-bad); }
 
-/* Quick amount buttons */
-.quickAmounts { display: flex; gap: 6px; margin-top: 8px; }
-.quickAmountBtn {
-  padding: 4px 12px;
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  background: transparent;
-  color: var(--fg);
-  font-size: 0.75rem;
-  cursor: pointer;
-}
-.quickAmountBtn:hover { border-color: var(--accent); }
-
-/* Action list */
-.actionGroupLabel {
-  font-size: 0.72rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.8px;
-  color: var(--muted);
-  margin: 0 0 8px;
-}
-.actionList { display: flex; flex-direction: column; gap: 6px; }
-.actionItem {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  transition: opacity 0.2s;
-}
-.actionItemDone { opacity: 0.5; }
-.actionItemDone .actionContent { text-decoration: line-through; }
-.actionCheckbox {
-  width: 28px; height: 28px;
-  border-radius: 50%;
-  border: 2px solid var(--border);
-  background: transparent;
-  color: var(--muted);
-  font-size: 0.75rem; font-weight: 700;
-  cursor: pointer;
-  flex-shrink: 0;
-  display: flex; align-items: center; justify-content: center;
-  transition: all 0.15s;
-}
-.actionItemDone .actionCheckbox {
-  background: var(--tone-good);
-  border-color: var(--tone-good);
-  color: #000;
-}
-.actionContent {
-  display: flex;
-  align-items: center;
+/* Working holdings grid */
+.workingGrid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
   gap: 8px;
-  flex-wrap: wrap;
-  cursor: pointer;
-  flex: 1;
 }
-.actionSymbol { font-weight: 700; font-size: 0.9rem; }
-.actionAmount { font-size: 0.82rem; font-weight: 600; margin-left: auto; }
-.actionRationale {
-  font-size: 0.72rem;
-  color: var(--muted);
-  margin: 4px 0 0 38px;
-  line-height: 1.4;
+.workingCard {
+  background: var(--card); border: 1px solid var(--border);
+  border-radius: 8px; padding: 10px 12px; cursor: pointer;
+  transition: border-color 0.15s;
+}
+.workingCard:hover { border-color: var(--accent); }
+.workingCardTop {
+  display: flex; align-items: center; justify-content: space-between; gap: 6px;
+}
+.workingCardSymbol { font-weight: 700; font-size: 0.88rem; }
+.workingCardUpside { font-size: 0.78rem; font-weight: 600; }
+.workingCardBottom {
+  display: flex; align-items: center; gap: 8px; margin-top: 4px;
+}
+.workingCardWeight { font-size: 0.75rem; color: var(--muted); }
+.workingCardConv { font-size: 0.72rem; color: var(--muted); opacity: 0.8; }
+
+/* Ask Dawo button */
+.strategyAskBtn {
+  color: var(--accent) !important; border-color: rgba(51, 136, 204, 0.3) !important;
+}
+.strategyAskBtn:hover { background: rgba(51, 136, 204, 0.1) !important; }
+
+/* Rebalance card actions row */
+.rebalanceCardActions {
+  display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap;
 }
 
-/* ── Transparency: Insight blocks ────────────────────────────── */
-.insightBlock {
-  margin-top: 16px;
-  padding: 14px 16px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: rgba(255,255,255,0.02);
-}
-.insightBlockTitle {
-  font-size: 0.78rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  color: var(--muted);
-  margin: 0 0 10px;
-}
-.insightBlockFooter {
-  font-size: 0.78rem;
-  color: var(--muted);
-  margin: 10px 0 0;
-  line-height: 1.4;
-  font-style: italic;
-}
-
-/* Regime cards */
-.regimeCard {
-  padding: 10px 12px;
-  border-radius: 8px;
-  border-left: 3px solid var(--tone-caution);
-  background: rgba(234, 179, 8, 0.04);
-  margin-bottom: 8px;
-}
-.regimeExposureHigh { border-left-color: var(--tone-concern); background: rgba(239, 68, 68, 0.04); }
-.regimeCardHeader { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
-.regimeCardName { font-weight: 700; font-size: 0.88rem; }
-.regimeBadge {
-  font-size: 0.6rem; font-weight: 700; text-transform: uppercase;
-  padding: 2px 6px; border-radius: 3px; letter-spacing: 0.5px;
-}
-.regimeBadgehigh { background: rgba(239,68,68,0.15); color: #ef4444; }
-.regimeBadgemoderate { background: rgba(234,179,8,0.15); color: #eab308; }
-.regimeCardReason { font-size: 0.82rem; color: var(--fg); margin: 0 0 4px; line-height: 1.4; }
-.regimeCardHedge { font-size: 0.78rem; color: var(--accent); margin: 0; }
-
-/* Correlation cards */
-.correlationCard {
-  padding: 10px 12px;
-  border: 1px solid rgba(239, 68, 68, 0.15);
-  border-radius: 8px;
-  margin-bottom: 8px;
-}
-.correlationSymbols { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
-.correlationChip {
-  padding: 2px 8px;
-  background: rgba(51, 136, 204, 0.1);
-  border-radius: 4px;
-  font-size: 0.75rem;
-  font-weight: 700;
-  color: var(--accent);
-  cursor: pointer;
-}
-.correlationChip:hover { background: rgba(51, 136, 204, 0.2); }
-.correlationNote { font-size: 0.78rem; color: var(--muted); margin: 0; line-height: 1.4; }
-
-/* Factor bars */
-.factorBars { display: flex; flex-direction: column; gap: 6px; }
-.factorBarRow { display: flex; align-items: center; gap: 8px; }
-.factorBarLabel { width: 72px; font-size: 0.75rem; color: var(--muted); text-align: right; }
-.factorBarTrack {
-  flex: 1; height: 8px; background: var(--border); border-radius: 4px;
-  position: relative; overflow: hidden;
-}
-.factorBarCenter {
-  position: absolute; left: 50%; top: 0; bottom: 0; width: 1px;
-  background: var(--muted);
-}
-.factorBarFill {
-  position: absolute; top: 0; bottom: 0; border-radius: 4px;
-  transition: width 0.3s;
-}
-.factorBarHigh { background: var(--accent); }
-.factorBarLow { background: var(--tone-caution); }
-.factorBarNeutral { background: rgba(255,255,255,0.15); }
-.factorBarValue { width: 40px; font-size: 0.72rem; font-weight: 600; }
-.factorBarValueHigh { color: var(--accent); }
-.factorBarValueLow { color: var(--tone-caution); }
-
-/* Option impact preview */
-.optionImpactPreview {
-  display: flex; flex-wrap: wrap; gap: 8px 16px;
-  margin-top: 8px; padding-top: 8px;
-  border-top: 1px solid var(--border);
-  font-size: 0.72rem; color: var(--muted);
-}
-.optionImpactPreview span { white-space: nowrap; }
-
-/* Trade reasoning chips */
-.actionReasoningChips {
-  display: flex; flex-wrap: wrap; gap: 4px;
-  margin: 4px 0 0 38px;
-}
-.reasoningChip {
-  padding: 1px 6px;
-  background: rgba(255,255,255,0.05);
-  border: 1px solid var(--border);
-  border-radius: 3px;
-  font-size: 0.65rem;
-  color: var(--muted);
-}
-.reasoningChipWarn {
-  border-color: rgba(234,179,8,0.3);
-  color: var(--tone-caution);
-}
-
-/* Strategy complete */
-.strategyComplete {
-  margin-top: 16px;
-  padding: 14px;
-  background: rgba(74, 222, 128, 0.08);
-  border: 1px solid rgba(74, 222, 128, 0.2);
-  border-radius: 8px;
-  color: var(--tone-good);
-  font-size: 0.88rem;
-  font-weight: 600;
-  text-align: center;
-}
-
-@media (max-width: 640px) {
-  .stepIndicator { gap: 16px; }
-  .stepDot { min-width: 44px; }
-  .stepDotLine { width: 28px; left: calc(50% + 14px); }
-  .stepDotLabel { font-size: 0.58rem; }
-  .advisorSession { padding-bottom: 80px; }
-}
-
+/* Legacy banner classes kept for backwards compat */
 .strategyBanner { }
 .strategyBannerContent {
   display: flex; align-items: center; gap: 14px;
@@ -9076,127 +8708,66 @@ html { scroll-behavior: smooth; }
 .rebalanceHoldToggle:hover { color: var(--fg); }
 
 /* ── Research Screen ─────────────────────────────────────── */
-/* ── Research Tab ─────────────────────────────────────────────── */
-.researchScreen { display: flex; flex-direction: column; gap: 16px; max-width: 900px; margin: 0 auto; }
+.researchScreen { display: flex; flex-direction: column; gap: 20px; }
 
-.researchHeader { display: flex; align-items: baseline; justify-content: space-between; }
-.researchTitle { font-size: 1.2rem; font-weight: 800; margin: 0; }
-.researchCoverage { font-size: 0.82rem; color: var(--muted); }
-.researchCoveragePro { color: var(--accent); }
-
-/* Search */
-.researchSearchForm {
-  display: flex; align-items: center; gap: 0;
-  background: var(--card); border: 1px solid var(--border);
-  border-radius: 8px; padding: 0 4px; transition: border-color 0.15s;
+.researchUsage { }
+.usageBarPro {
+  display: flex; align-items: center; gap: 10px;
+  padding: 10px 16px; background: rgba(51, 136, 204, 0.08);
+  border: 1px solid rgba(51, 136, 204, 0.2);
+  border-radius: 8px; font-size: 0.88rem; color: var(--fg);
 }
-.researchSearchForm:focus-within { border-color: var(--accent); }
-.researchSearchIcon { margin: 0 8px; color: var(--muted); flex-shrink: 0; }
+.usageBarProBadge {
+  background: var(--accent); color: #fff; font-size: 0.68rem;
+  font-weight: 800; padding: 2px 6px; border-radius: 4px;
+}
+.usageBarStarter {
+  display: flex; flex-direction: column; gap: 6px;
+  padding: 12px 16px; background: var(--card);
+  border: 1px solid var(--border); border-radius: 8px;
+}
+.usageBarTrack { height: 6px; background: var(--border); border-radius: 3px; overflow: hidden; }
+.usageBarFill { height: 100%; background: var(--accent); border-radius: 3px; transition: width 0.3s; }
+.usageBarLabel { font-size: 0.82rem; color: var(--muted); }
+.usageBarUpgrade { font-size: 0.78rem; color: var(--accent); text-decoration: none; font-weight: 600; }
+.usageBarUpgrade:hover { text-decoration: underline; }
+
+.researchSearchSection { }
+.researchSearchForm { display: flex; gap: 8px; }
 .researchSearchInput {
-  flex: 1; background: none; border: none; padding: 10px 8px;
-  color: var(--fg); font-size: 0.88rem; outline: none;
+  flex: 1; background: var(--card); border: 1px solid var(--border);
+  border-radius: 8px; padding: 10px 14px; color: var(--fg);
+  font-size: 0.9rem;
 }
+.researchSearchInput:focus { border-color: var(--accent); outline: none; }
 .researchSearchInput::placeholder { color: var(--muted); }
 .researchSearchBtn {
   background: var(--accent); color: #fff; border: none;
-  border-radius: 6px; padding: 6px 14px; font-weight: 700;
-  cursor: pointer; font-size: 0.78rem; white-space: nowrap;
+  border-radius: 8px; padding: 10px 18px; font-weight: 700;
+  cursor: pointer; font-size: 0.88rem; white-space: nowrap;
 }
+.researchSearchBtn:hover { opacity: 0.9; }
+.researchSearchBtn:disabled { opacity: 0.4; cursor: not-allowed; }
 
-/* Usage bar (Starter) */
-.researchUsageBar {
-  display: flex; align-items: center; justify-content: space-between;
-  padding: 8px 14px; background: var(--card); border: 1px solid var(--border);
-  border-radius: 6px; font-size: 0.78rem; color: var(--muted);
-}
-.researchUpgradeLink { color: var(--accent); text-decoration: none; font-weight: 600; }
-
-/* Sort bar */
-.researchSortBar {
-  display: flex; align-items: center; gap: 6px;
-}
-.researchSortLabel { font-size: 0.72rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; }
-.researchSortBtn {
-  padding: 4px 12px; border: 1px solid var(--border); border-radius: 4px;
-  background: transparent; color: var(--muted); font-size: 0.75rem;
-  cursor: pointer; transition: all 0.15s;
-}
-.researchSortBtn:hover { border-color: var(--accent); color: var(--fg); }
-.researchSortBtnActive { background: var(--accent); color: #fff; border-color: var(--accent); }
-
-/* Group headers */
-.researchGroup { margin-bottom: 4px; }
-.researchGroupHeader {
-  display: flex; align-items: center; gap: 8px;
-  font-size: 0.78rem; font-weight: 700; text-transform: uppercase;
-  letter-spacing: 0.8px; color: var(--muted); margin: 0 0 8px;
-}
-.researchGroupDot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
-.researchDotGreen { background: var(--tone-good); }
-.researchDotYellow { background: var(--tone-caution); }
-.researchDotRed { background: var(--tone-concern); }
-.researchDotGray { background: var(--muted); }
-.researchDotBlue { background: var(--accent); }
-.researchGroupCount { font-weight: 400; color: var(--muted); }
-
-/* Card grid */
-.researchCardGrid {
+.researchGrid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-  gap: 8px;
-  margin-bottom: 12px;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 10px;
 }
-
-/* Report preview card */
-.researchReportCard {
-  background: var(--card); border: 1px solid var(--border);
-  border-radius: 8px; padding: 12px 14px; cursor: pointer;
-  display: flex; flex-direction: column; gap: 6px;
+.researchCard {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 14px 16px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
   transition: border-color 0.15s;
 }
-.researchReportCard:hover { border-color: var(--accent); }
-.researchReportCardOpp { border-left: 3px solid var(--accent); }
-
-.reportCardTop { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
-.reportCardSymbol { font-weight: 800; font-size: 0.95rem; }
-.reportCardIndustry { font-size: 0.72rem; color: var(--muted); margin-left: 8px; }
-
-.reportCardThesis {
-  font-size: 0.78rem; color: rgba(240,244,248,0.6); line-height: 1.4;
-  margin: 0; display: -webkit-box; -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical; overflow: hidden;
-}
-
-.reportCardMeta {
-  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
-}
-.reportCardMetaItem { font-size: 0.72rem; color: var(--muted); }
-.reportCardMetaLabel { font-weight: 600; }
-
-.reportCardAction {
-  font-size: 0.72rem; color: var(--accent); font-weight: 600;
-  margin-top: auto;
-}
-
-/* Pending pills */
-.researchPendingDesc { font-size: 0.78rem; color: var(--muted); margin: 0 0 8px; }
-.researchPendingGrid { display: flex; flex-wrap: wrap; gap: 6px; }
-.researchPendingPill {
-  display: flex; align-items: center; gap: 6px;
-  padding: 5px 12px; background: var(--card); border: 1px solid var(--border);
-  border-radius: 16px; font-size: 0.78rem; font-weight: 700;
-  color: var(--fg); cursor: pointer; transition: border-color 0.15s;
-}
-.researchPendingPill:hover { border-color: var(--accent); }
-.researchPendingSector { font-size: 0.65rem; color: var(--muted); font-weight: 400; }
-
-.researchEmpty {
-  text-align: center; padding: 40px 20px; color: var(--muted); font-size: 0.88rem;
-}
-
-@media (max-width: 640px) {
-  .researchCardGrid { grid-template-columns: 1fr; }
-}
+.researchCard:hover { border-color: var(--accent); }
+.researchCardTop { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.researchCardSymbol { display: flex; align-items: center; gap: 8px; }
 .researchCardMeta { display: flex; gap: 8px; flex-wrap: wrap; }
 .researchCardSector { font-size: 0.75rem; color: var(--muted); }
 .researchCardWeight { font-size: 0.75rem; color: var(--muted); }
