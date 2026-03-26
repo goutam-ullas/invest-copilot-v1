@@ -10,6 +10,8 @@ type Props = {
   onNavigate: (s: Screen) => void;
   copilotOpen: boolean;
   onToggleCopilot: () => void;
+  onImportCsv?: () => void;
+  onConnectBroker?: () => void;
 };
 
 const NAV_ITEMS: { key: Screen; label: string }[] = [
@@ -18,7 +20,7 @@ const NAV_ITEMS: { key: Screen; label: string }[] = [
   { key: "research", label: "Research" },
 ];
 
-export function TopNav({ screen, onNavigate, copilotOpen, onToggleCopilot }: Props) {
+export function TopNav({ screen, onNavigate, copilotOpen, onToggleCopilot, onImportCsv, onConnectBroker }: Props) {
   const { email, planTier } = useAuth();
   const [menuOpen, setMenuOpen] = useState(false);
   const initials = email
@@ -49,6 +51,25 @@ export function TopNav({ screen, onNavigate, copilotOpen, onToggleCopilot }: Pro
       </nav>
 
       <div className="topNavRight">
+        {/* Import CSV + Connect Broker — always visible */}
+        {onImportCsv && (
+          <button className="topNavActionBtn" onClick={onImportCsv} title="Import portfolio CSV">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>
+            </svg>
+            <span className="topNavActionLabel">Import</span>
+          </button>
+        )}
+        {onConnectBroker && (
+          <button className="topNavActionBtn" onClick={onConnectBroker} title="Connect brokerage account">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/>
+              <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>
+            </svg>
+            <span className="topNavActionLabel">Connect</span>
+          </button>
+        )}
+
         <button
           className="topNavCopilotBtn"
           onClick={onToggleCopilot}

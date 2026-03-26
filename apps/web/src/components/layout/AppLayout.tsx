@@ -12,12 +12,14 @@ import { StockResearchCard } from "@/components/artifacts/StockResearchCard";
 import { BrokerConnectCard } from "@/components/artifacts/BrokerConnectCard";
 import { GoalFormPanel } from "@/components/strategy/GoalFormPanel";
 import { HoldingDetail } from "@/components/portfolio/HoldingDetail";
+import { CsvImportPanel } from "@/components/portfolio/CsvImportPanel";
 
 export type Screen = "portfolio" | "strategy" | "research";
 export type SlideOverContent =
   | { type: "research"; symbol: string }
   | { type: "holding_detail"; symbol: string }
   | { type: "broker_connect" }
+  | { type: "csv_import" }
   | { type: "goal_form"; onSave?: () => void }
   | null;
 
@@ -62,6 +64,8 @@ export function AppLayout() {
         onNavigate={navigate}
         copilotOpen={copilotOpen}
         onToggleCopilot={() => setCopilotOpen((p) => !p)}
+        onImportCsv={() => setSlideOver({ type: "csv_import" })}
+        onConnectBroker={() => setSlideOver({ type: "broker_connect" })}
       />
 
       <div className="appLayoutBody">
@@ -112,6 +116,9 @@ export function AppLayout() {
             />
           )}
           {slideOver.type === "broker_connect" && <BrokerConnectCard />}
+          {slideOver.type === "csv_import" && (
+            <CsvImportPanel onDone={() => { setSlideOver(null); window.location.reload(); }} />
+          )}
           {slideOver.type === "goal_form" && (
             <GoalFormPanel onClose={() => { setSlideOver(null); slideOver.onSave?.(); }} />
           )}

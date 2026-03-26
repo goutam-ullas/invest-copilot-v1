@@ -8411,6 +8411,17 @@ html { scroll-behavior: smooth; }
 .addPositionInput::placeholder { color: var(--muted); }
 .addPositionBtn { padding: 7px 14px; border-radius: 6px; font-size: 0.78rem; font-weight: 700; background: var(--accent); color: #fff; border: none; cursor: pointer; white-space: nowrap; }
 .addPositionBtn:disabled { opacity: 0.5; }
+/* Top nav action buttons (Import, Connect) */
+.topNavActionBtn {
+  display: flex; align-items: center; gap: 5px; padding: 5px 10px;
+  border-radius: 6px; font-size: 0.75rem; font-weight: 600;
+  background: none; border: 1px solid var(--border); color: var(--muted);
+  cursor: pointer; transition: all 0.15s; white-space: nowrap;
+}
+.topNavActionBtn:hover { border-color: var(--accent); color: var(--accent); }
+.topNavActionLabel { }
+@media (max-width: 768px) { .topNavActionLabel { display: none; } }
+
 .portfolioActionBtns { display: flex; gap: 6px; align-items: center; }
 .portfolioActionBtn { padding: 6px 12px; border-radius: 6px; font-size: 0.75rem; font-weight: 600; background: none; border: 1px solid var(--border); color: var(--muted); cursor: pointer; display: flex; align-items: center; gap: 4px; }
 .portfolioActionBtn:hover { border-color: var(--accent); color: var(--accent); }
