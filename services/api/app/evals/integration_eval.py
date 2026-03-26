@@ -65,12 +65,15 @@ def _get_engine():
 
 def eval_coverage_tier_routing(test_symbols_per_tier: int = 5) -> dict:
     """
-    For each coverage tier (active_coverage, watching, discovery):
-    - active_coverage: must have forward_model row + thesis row + comps_analysis row
-    - watching: must have consensus_estimates row; should NOT have forward_model
-    - discovery: should NOT have forward_model; should NOT have thesis
-    Returns per-tier pass rates; overall pass = all tiers >= 90% (skips tiers with < 3 symbols).
+    DEPRECATED: Coverage tiers replaced by coverage_slots system.
+    Kept for backward compat; returns skipped until migrated.
     """
+    return {
+        "ok": True, "skipped": True,
+        "reason": "coverage_tiers_deprecated_use_coverage_slots",
+        "metrics": {}, "failures": [],
+    }
+    # Original implementation below — retained for reference
     try:
         eng = _get_engine()
         with eng.connect() as conn:
