@@ -49,9 +49,28 @@ export function StrategyScreen({ onOpenResearch, onOpenHoldingDetail }: Props) {
   });
   const [expandedTrim, setExpandedTrim] = useState<string | null>(null);
 
+  const step1Ref = useRef<HTMLElement>(null);
   const step2Ref = useRef<HTMLElement>(null);
   const step3Ref = useRef<HTMLElement>(null);
   const step4Ref = useRef<HTMLElement>(null);
+
+  const scrollToStep = (n: number) => {
+    const refs = [step1Ref, step2Ref, step3Ref, step4Ref];
+    const ref = refs[n - 1];
+    if (ref?.current) {
+      const scrollParent = ref.current.closest(".contentZone") as HTMLElement | null;
+      if (scrollParent) {
+        const elRect = ref.current.getBoundingClientRect();
+        const parentRect = scrollParent.getBoundingClientRect();
+        scrollParent.scrollTo({
+          top: scrollParent.scrollTop + (elRect.top - parentRect.top) - 20,
+          behavior: "smooth",
+        });
+      } else {
+        ref.current.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+    }
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -169,7 +188,7 @@ export function StrategyScreen({ onOpenResearch, onOpenHoldingDetail }: Props) {
           { n: 3, label: "Options" },
           { n: 4, label: "Action Plan" },
         ].map((s, i) => (
-          <div key={s.n} className={`stepDot ${currentStep >= s.n ? "stepDotActive" : ""} ${currentStep === s.n ? "stepDotCurrent" : ""}`}>
+          <div key={s.n} className={`stepDot ${currentStep >= s.n ? "stepDotActive" : ""} ${currentStep === s.n ? "stepDotCurrent" : ""}`} onClick={() => scrollToStep(s.n)} style={{ cursor: "pointer" }}>
             <span className="stepDotNum">{s.n}</span>
             <span className="stepDotLabel">{s.label}</span>
             {i < 3 && <span className="stepDotLine" />}
@@ -180,7 +199,7 @@ export function StrategyScreen({ onOpenResearch, onOpenHoldingDetail }: Props) {
       {/* ══════════════════════════════════════════════════════
           STEP 1: YOUR GOAL
           ══════════════════════════════════════════════════════ */}
-      <section className="advisorStep">
+      <section className="advisorStep" ref={step1Ref}>
         <h2 className="advisorNarrative">What are you investing for?</h2>
         <p className="advisorSubtext">This shapes all recommendations below.</p>
 
