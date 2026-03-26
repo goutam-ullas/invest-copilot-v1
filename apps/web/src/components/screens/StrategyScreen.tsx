@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { portfolioStrategy, portfolioXray, fetchGoals, createGoal, deleteGoal } from "@/lib/client";
+import { portfolioStrategy, portfolioXray, fetchGoals } from "@/lib/client";
 import type { InvestmentGoal } from "@/lib/types";
 import { useChat } from "@/providers/ChatProvider";
 import { ExplanationBlock } from "@/components/shared/ExplanationBlock";
@@ -10,6 +10,7 @@ import ContributionCard from "@/components/artifacts/ContributionCard";
 type Props = {
   onOpenResearch: (symbol: string) => void;
   onOpenHoldingDetail?: (symbol: string) => void;
+  onOpenGoalForm?: (onSave?: () => void) => void;
 };
 
 const NAV_TABS = [
@@ -19,7 +20,7 @@ const NAV_TABS = [
   { key: "deploy", label: "Deploy" },
 ] as const;
 
-export function StrategyScreen({ onOpenResearch, onOpenHoldingDetail }: Props) {
+export function StrategyScreen({ onOpenResearch, onOpenHoldingDetail, onOpenGoalForm }: Props) {
   const [strategy, setStrategy] = useState<any>(null);
   const [xray, setXray] = useState<any>(null);
   const [loading, setLoading] = useState(true);
@@ -27,12 +28,6 @@ export function StrategyScreen({ onOpenResearch, onOpenHoldingDetail }: Props) {
   const [expandedItem, setExpandedItem] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState("diagnosis");
   const [userGoals, setUserGoals] = useState<InvestmentGoal[]>([]);
-  const [showGoalForm, setShowGoalForm] = useState(false);
-  const [goalName, setGoalName] = useState("");
-  const [goalType, setGoalType] = useState("growth");
-  const [goalAmount, setGoalAmount] = useState("");
-  const [goalTimeline, setGoalTimeline] = useState("");
-  const [goalSaving, setGoalSaving] = useState(false);
   const { sendMessage } = useChat();
 
   // Section refs for scroll tracking
@@ -204,19 +199,17 @@ export function StrategyScreen({ onOpenResearch, onOpenHoldingDetail }: Props) {
               {userGoals.map((g) => (
                 <span key={g.id} className="strategyGoalPill">
                   {g.name}
-                  {g.target_amount > 0 && ` · $${(g.target_amount / 1000).toFixed(0)}K`}
+                  {g.target_amount > 0 && ` · $${g.target_amount >= 1000 ? `${(g.target_amount / 1000).toFixed(0)}K` : g.target_amount.toFixed(0)}`}
                   {g.timeline_years > 0 && ` · ${g.timeline_years}y`}
                 </span>
               ))}
-              <button className="strategyGoalEditBtn" onClick={() => { setShowGoalForm(true); const g = userGoals[0]; setGoalName(g.name); setGoalType(g.goal_type); setGoalAmount(g.target_amount > 0 ? String(g.target_amount) : ""); setGoalTimeline(g.timeline_years > 0 ? String(g.timeline_years) : ""); }}>Edit</button>
-              <button className="strategyGoalDeleteBtn" onClick={async () => { if (userGoals[0]) { await deleteGoal(userGoals[0].id); setUserGoals([]); } }}>×</button>
+              <button className="strategyGoalEditBtn" onClick={() => onOpenGoalForm?.(() => { fetchGoals().then(r => setUserGoals(r?.goals || [])).catch(() => {}); })}>Edit</button>
             </>
           ) : (
             <>
               <span className="strategyGoalBarLabel">Goal:</span>
-              <span style={{ fontSize: "0.78rem", color: "var(--muted)" }}>Not set</span>
-              <button className="strategyGoalSetBtn" onClick={() => setShowGoalForm(!showGoalForm)}>
-                Set a goal
+              <button className="strategyGoalSetBtn" onClick={() => onOpenGoalForm?.(() => { fetchGoals().then(r => setUserGoals(r?.goals || [])).catch(() => {}); })}>
+                Set a goal →
               </button>
             </>
           )}
@@ -228,68 +221,7 @@ export function StrategyScreen({ onOpenResearch, onOpenHoldingDetail }: Props) {
         )}
       </div>
 
-      {/* ── INLINE GOAL FORM ──────────────────────────── */}
-      {showGoalForm && (
-        <div className="strategyGoalForm">
-          <h4 className="goalFormTitle">What are you investing for?</h4>
-          <div className="goalPresets">
-            {[
-              { key: "growth", label: "Growth", timeline: 10 },
-              { key: "income", label: "Income", timeline: 5 },
-              { key: "retirement", label: "Retirement", timeline: 20 },
-              { key: "house", label: "House", timeline: 5 },
-            ].map((p) => (
-              <button
-                key={p.key}
-                className={`goalPresetBtn ${goalType === p.key ? "goalPresetBtnActive" : ""}`}
-                onClick={() => { setGoalType(p.key); setGoalName(p.label); if (!goalTimeline) setGoalTimeline(String(p.timeline)); }}
-              >
-                {p.label}
-              </button>
-            ))}
-          </div>
-          <div className="goalFormFields">
-            <div className="goalFormField">
-              <label className="goalFormLabel">Target amount</label>
-              <div className="goalFormInputWrap">
-                <span className="goalFormPrefix">$</span>
-                <input type="number" className="goalFormInput" placeholder="500,000" value={goalAmount} onChange={(e) => setGoalAmount(e.target.value)} />
-              </div>
-            </div>
-            <div className="goalFormField">
-              <label className="goalFormLabel">Timeline</label>
-              <div className="goalFormInputWrap">
-                <input type="number" className="goalFormInput" placeholder="10" value={goalTimeline} onChange={(e) => setGoalTimeline(e.target.value)} />
-                <span className="goalFormSuffix">years</span>
-              </div>
-            </div>
-          </div>
-          <div className="goalFormActions">
-            <button
-              className="goalFormSave"
-              disabled={goalSaving || !goalName}
-              onClick={async () => {
-                setGoalSaving(true);
-                try {
-                  const result = await createGoal({
-                    name: goalName || "Growth",
-                    goal_type: goalType,
-                    target_amount: parseFloat(goalAmount) || 0,
-                    timeline_years: parseFloat(goalTimeline) || 10,
-                  });
-                  if (result?.ok && result.goal) {
-                    setUserGoals([result.goal]);
-                    setShowGoalForm(false);
-                  }
-                } finally { setGoalSaving(false); }
-              }}
-            >
-              {goalSaving ? "Saving..." : "Save goal"}
-            </button>
-            <button className="goalFormCancel" onClick={() => setShowGoalForm(false)}>Cancel</button>
-          </div>
-        </div>
-      )}
+      {/* Goal form opens as slide-over via onOpenGoalForm */}
 
       {/* ══════════════════════════════════════════════
           DIAGNOSIS SECTION
