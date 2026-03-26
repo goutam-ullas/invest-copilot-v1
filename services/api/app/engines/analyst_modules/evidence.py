@@ -393,6 +393,7 @@ def analyze_narrative_and_facts(
                         result["analyst_view"] = debate_result["analyst_view"]
                     checklist["debate_used"] = True
                     checklist["debate_probability_bull"] = debate_result["debate"].get("probability_bull")
+                    checklist["debate"] = debate_result["debate"]
                     log.info(
                         "debate_agent: used for %s (prob_bull=%.2f)",
                         symbol,

@@ -8478,8 +8478,163 @@ html { scroll-behavior: smooth; }
 }
 
 /* ── Strategy Screen ─────────────────────────────────────── */
-.strategyScreenRoot { display: flex; flex-direction: column; gap: 20px; }
+.strategyScreenRoot { display: flex; flex-direction: column; gap: 0; }
 
+/* Sticky section nav */
+.strategyStickyNav {
+  position: sticky; top: 0; z-index: 10;
+  background: var(--bg); border-bottom: 1px solid var(--border);
+  padding: 0 4px;
+}
+.strategyNavTabs {
+  display: flex; gap: 0;
+}
+.strategyNavTab {
+  background: none; border: none; border-bottom: 2px solid transparent;
+  color: var(--muted); font-size: 0.82rem; font-weight: 600;
+  padding: 10px 16px; cursor: pointer; transition: all 0.15s;
+  white-space: nowrap;
+}
+.strategyNavTab:hover { color: var(--fg); }
+.strategyNavTabActive {
+  color: var(--accent); border-bottom-color: var(--accent);
+}
+
+/* Goal context bar */
+.strategyGoalBar {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 12px; padding: 10px 16px;
+  background: rgba(51, 136, 204, 0.06);
+  border: 1px solid rgba(51, 136, 204, 0.15);
+  border-radius: 8px; margin-top: 12px; flex-wrap: wrap;
+}
+.strategyGoalBarLeft { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.strategyGoalBarLabel { font-size: 0.78rem; color: var(--muted); font-weight: 600; }
+.strategyGoalPill {
+  font-size: 0.72rem; font-weight: 600;
+  background: rgba(51, 136, 204, 0.12); color: var(--accent);
+  padding: 3px 10px; border-radius: 12px;
+}
+.strategyGoalBarScore {
+  font-size: 0.78rem; font-weight: 700; color: var(--accent);
+  white-space: nowrap;
+}
+
+/* Health score header with pillars */
+.strategyHealthHeader {
+  display: flex; align-items: flex-start; gap: 24px;
+  padding: 16px 0 8px;
+}
+.strategyHealthScore {
+  display: flex; flex-direction: column; align-items: center;
+  min-width: 72px; flex-shrink: 0;
+}
+.strategyHealthNumber {
+  font-size: 2.2rem; font-weight: 800; line-height: 1;
+}
+.strategyHealthLabel {
+  font-size: 0.65rem; color: var(--muted); margin-top: 4px;
+  text-transform: uppercase; letter-spacing: 0.5px; font-weight: 600;
+}
+
+/* 5 pillar bars */
+.strategyPillars {
+  flex: 1; display: flex; flex-direction: column; gap: 6px;
+  min-width: 0;
+}
+.strategyPillar { display: flex; flex-direction: column; gap: 2px; }
+.strategyPillarBar {
+  height: 6px; background: var(--border); border-radius: 3px;
+  overflow: hidden; width: 100%;
+}
+.strategyPillarFill {
+  height: 100%; border-radius: 3px; transition: width 0.4s ease;
+}
+.strategyPillarMeta {
+  display: flex; justify-content: space-between; align-items: center;
+}
+.strategyPillarLabel { font-size: 0.7rem; color: var(--muted); }
+.strategyPillarScore { font-size: 0.7rem; font-weight: 700; }
+
+/* Section styling */
+.strategySection { margin-top: 24px; padding-top: 8px; }
+.strategySectionTitle {
+  font-size: 1.1rem; font-weight: 700; margin-bottom: 4px;
+}
+.strategySectionDesc { font-size: 0.85rem; color: var(--muted); margin-bottom: 12px; }
+.strategySectionSubtitle {
+  font-size: 0.88rem; font-weight: 700; margin-bottom: 8px;
+  display: flex; align-items: center; gap: 8px;
+}
+.strategyBadgeCount {
+  font-size: 0.68rem; font-weight: 700;
+  background: rgba(248, 113, 113, 0.15); color: var(--tone-bad);
+  padding: 1px 7px; border-radius: 10px;
+}
+
+/* Goal CTA */
+.strategyGoalCta {
+  padding: 20px; text-align: center;
+  border: 1px dashed var(--border); border-radius: 10px;
+  margin-top: 16px;
+}
+.strategyGoalCta p { font-size: 0.85rem; color: var(--muted); margin-bottom: 12px; }
+
+/* Impact summary box */
+.strategyImpactBox {
+  background: var(--card); border: 1px solid var(--border);
+  border-radius: 10px; padding: 16px 18px; margin-top: 16px;
+}
+.strategyImpactGrid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 14px;
+}
+.strategyImpactMetric { }
+.strategyImpactLabel {
+  font-size: 0.7rem; color: var(--muted); font-weight: 600;
+  text-transform: uppercase; letter-spacing: 0.3px; margin-bottom: 4px;
+}
+.strategyImpactValues { display: flex; align-items: baseline; gap: 6px; }
+.strategyImpactBefore { font-size: 0.88rem; color: var(--muted); }
+.strategyImpactArrow { font-size: 0.82rem; color: var(--muted); }
+.strategyImpactAfter { font-size: 0.95rem; font-weight: 700; color: var(--fg); }
+.strategyImpactAfter.positive { color: var(--tone-good); }
+.strategyImpactAfter.negative { color: var(--tone-bad); }
+
+/* Working holdings grid */
+.workingGrid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+  gap: 8px;
+}
+.workingCard {
+  background: var(--card); border: 1px solid var(--border);
+  border-radius: 8px; padding: 10px 12px; cursor: pointer;
+  transition: border-color 0.15s;
+}
+.workingCard:hover { border-color: var(--accent); }
+.workingCardTop {
+  display: flex; align-items: center; justify-content: space-between; gap: 6px;
+}
+.workingCardSymbol { font-weight: 700; font-size: 0.88rem; }
+.workingCardUpside { font-size: 0.78rem; font-weight: 600; }
+.workingCardBottom {
+  display: flex; align-items: center; gap: 8px; margin-top: 4px;
+}
+.workingCardWeight { font-size: 0.75rem; color: var(--muted); }
+.workingCardConv { font-size: 0.72rem; color: var(--muted); opacity: 0.8; }
+
+/* Ask Dawo button */
+.strategyAskBtn {
+  color: var(--accent) !important; border-color: rgba(51, 136, 204, 0.3) !important;
+}
+.strategyAskBtn:hover { background: rgba(51, 136, 204, 0.1) !important; }
+
+/* Rebalance card actions row */
+.rebalanceCardActions {
+  display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap;
+}
+
+/* Legacy banner classes kept for backwards compat */
 .strategyBanner { }
 .strategyBannerContent {
   display: flex; align-items: center; gap: 14px;
