@@ -257,19 +257,19 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
     return sortDir === "desc" ? " ▾" : " ▴";
   };
 
-  // Verdict helper: fall back to analyst_view_raw if analyst_action is empty
+  // Analytical label helper — regulatory-safe framing
   const getVerdict = (h: EnrichedHolding) => {
     const action = h.analyst_action || "";
-    if (action === "BUY" || action === "SELL" || action === "HOLD") return action;
     const view = h.analyst_view_raw || "";
-    if (view === "POSITIVE") return "BUY";
-    if (view === "NEGATIVE") return "TRIM";
-    if (view === "NEUTRAL") return "HOLD";
-    return "";
+    // Use centralized labels
+    const { analyticalLabel } = require("@/lib/labels");
+    return analyticalLabel(action, view);
   };
 
-  const verdictClass = (v: string) =>
-    v === "BUY" ? "verdictBuy" : v === "TRIM" || v === "SELL" ? "verdictTrim" : "verdictHold";
+  const verdictClass = (v: string) => {
+    const { analyticalClass } = require("@/lib/labels");
+    return analyticalClass(v);
+  };
 
   // Health scorecard data
   const hhi = concentration.hhi || 0;

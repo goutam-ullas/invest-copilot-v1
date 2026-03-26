@@ -7963,10 +7963,11 @@ html { scroll-behavior: smooth; }
   font-size: 0.7rem; font-weight: 700; text-transform: uppercase;
   padding: 3px 8px; border-radius: 4px;
 }
-.verdictBuy { background: rgba(74, 222, 128, 0.15); color: var(--tone-good); }
-.verdictTrim { background: rgba(248, 113, 113, 0.15); color: var(--tone-bad); }
-.verdictHold { background: var(--card2); color: var(--muted); }
+.verdictBuy, .verdictPositive { background: rgba(74, 222, 128, 0.15); color: var(--tone-good); }
+.verdictTrim, .verdictNegative { background: rgba(248, 113, 113, 0.15); color: var(--tone-bad); }
+.verdictHold, .verdictNeutral { background: var(--card2); color: var(--muted); }
 .verdictNA { background: none; color: var(--muted); opacity: 0.4; font-style: italic; }
+.verdictAlternative { background: rgba(51, 136, 204, 0.15); color: var(--accent); }
 .holdingsConvBar {
   width: 60px; height: 6px; background: var(--card2); border-radius: 3px;
   position: relative; overflow: hidden;
