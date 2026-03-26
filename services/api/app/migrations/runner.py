@@ -284,6 +284,11 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260323_0053",
         module="app.migrations.versions.v20260325_0054_universe_scores",
     ),
+    Migration(
+        revision="20260327_0055",
+        down_revision="20260325_0054",
+        module="app.migrations.versions.v20260327_0055_strategy_eval_snapshots",
+    ),
 ]
 
 
