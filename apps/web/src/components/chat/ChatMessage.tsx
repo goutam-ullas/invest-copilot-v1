@@ -7,20 +7,26 @@ const STOP_WORDS = new Set(["a", "an", "the", "at", "me", "my", "it", "is", "on"
 
 function detectArtifact(text: string): { type: string; symbol?: string; label: string } | null {
   const lower = text.toLowerCase();
+  // Deep link: stock research (user can't easily reach this from tab bar)
   const tickerMatch = lower.match(/(?:analy[sz]e|research|look at|tell me about)\s+([a-z]{1,5})\b/i);
   if (tickerMatch && !STOP_WORDS.has(tickerMatch[1].toLowerCase())) {
     const sym = tickerMatch[1].toUpperCase();
     return { type: "stock_research", symbol: sym, label: `${sym} Research` };
   }
-  if (lower.includes("portfolio") || lower.includes("my holdings") || lower.includes("my positions") || lower.includes("summary")) {
-    return { type: "portfolio_summary", label: "Portfolio" };
+  // Deep link: goal setting
+  if (lower.includes("goal") || lower.includes("objective") || lower.includes("target return")) {
+    return { type: "goal", label: "Set Goal" };
   }
-  if (lower.includes("brief") || lower.includes("daily update") || lower.includes("what should i")) {
-    return { type: "daily_brief", label: "Daily Brief" };
+  // Deep link: portfolio review (deeper than the summary tab)
+  if (lower.includes("review") || lower.includes("rebalance") || lower.includes("check my holdings") || lower.includes("what's wrong")) {
+    return { type: "portfolio_review", label: "Portfolio Review" };
   }
-  if (lower.includes("connect") && (lower.includes("broker") || lower.includes("brokerage") || lower.includes("plaid") || lower.includes("schwab"))) {
-    return { type: "broker_connect", label: "Brokerage" };
+  // Deep link: contribution / new money
+  if (lower.includes("contribute") || lower.includes("new money") || lower.includes("add funds") || lower.includes("invest more") || lower.includes("deploy cash")) {
+    return { type: "contribution", label: "New Money" };
   }
+  // Removed: portfolio_summary, daily_brief, broker_connect — these are
+  // top-level tabs the user can already reach with one click
   return null;
 }
 
