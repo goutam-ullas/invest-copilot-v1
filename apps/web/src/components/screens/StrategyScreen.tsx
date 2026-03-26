@@ -188,40 +188,25 @@ export function StrategyScreen({ onOpenResearch, onOpenHoldingDetail, onOpenGoal
             </button>
           ))}
         </div>
-      </div>
-
-      {/* ── GOAL CONTEXT BAR (always visible) ───────── */}
-      <div className="strategyGoalBar">
-        <div className="strategyGoalBarLeft">
+        <div className="strategyNavRight">
           {userGoals.length > 0 ? (
             <>
-              <span className="strategyGoalBarLabel">Goal:</span>
-              {userGoals.map((g) => (
-                <span key={g.id} className="strategyGoalPill">
-                  {g.name}
-                  {g.target_amount > 0 && ` · $${g.target_amount >= 1000 ? `${(g.target_amount / 1000).toFixed(0)}K` : g.target_amount.toFixed(0)}`}
-                  {g.timeline_years > 0 && ` · ${g.timeline_years}y`}
-                </span>
-              ))}
+              <span className="strategyGoalPill">
+                {userGoals[0].name}
+                {userGoals[0].timeline_years > 0 && ` · ${userGoals[0].timeline_years}y`}
+              </span>
               <button className="strategyGoalEditBtn" onClick={() => onOpenGoalForm?.(() => { fetchGoals().then(r => setUserGoals(r?.goals || [])).catch(() => {}); })}>Edit</button>
             </>
           ) : (
-            <>
-              <span className="strategyGoalBarLabel">Goal:</span>
-              <button className="strategyGoalSetBtn" onClick={() => onOpenGoalForm?.(() => { fetchGoals().then(r => setUserGoals(r?.goals || [])).catch(() => {}); })}>
-                Set a goal →
-              </button>
-            </>
+            <button className="strategyGoalSetBtn" onClick={() => onOpenGoalForm?.(() => { fetchGoals().then(r => setUserGoals(r?.goals || [])).catch(() => {}); })}>
+              Set a goal →
+            </button>
+          )}
+          {composite > 0 && (
+            <span className="strategyNavHealth">{composite}</span>
           )}
         </div>
-        {composite > 0 && (
-          <span className="strategyGoalBarScore">
-            Health: {composite}/100
-          </span>
-        )}
       </div>
-
-      {/* Goal form opens as slide-over via onOpenGoalForm */}
 
       {/* ══════════════════════════════════════════════
           DIAGNOSIS SECTION
