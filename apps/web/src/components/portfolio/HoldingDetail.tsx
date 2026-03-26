@@ -4,12 +4,14 @@ import { useEffect, useState } from "react";
 import {
   LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer,
 } from "recharts";
-import { stockPriceHistory, analystResearch } from "@/lib/client";
+import { stockPriceHistory, analystResearch, updatePosition, deletePosition } from "@/lib/client";
 
 type Props = {
   symbol: string;
   onOpenResearch: (symbol: string) => void;
   holdingData?: any;
+  onClose?: () => void;
+  onRefresh?: () => void;
 };
 
 const RANGES = [
@@ -19,11 +21,47 @@ const RANGES = [
   { key: "1y", label: "1Y", days: 365 },
 ] as const;
 
-export function HoldingDetail({ symbol, onOpenResearch, holdingData }: Props) {
+export function HoldingDetail({ symbol, onOpenResearch, holdingData, onClose, onRefresh }: Props) {
   const [priceData, setPriceData] = useState<any[]>([]);
   const [research, setResearch] = useState<any>(null);
   const [range, setRange] = useState<string>("3m");
   const [loading, setLoading] = useState(true);
+
+  // Edit form state
+  const [editing, setEditing] = useState(false);
+  const [editQty, setEditQty] = useState<string>("");
+  const [editCost, setEditCost] = useState<string>("");
+  const [saving, setSaving] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+
+  const handleSave = async () => {
+    setSaving(true);
+    try {
+      const updates: { qty?: number; avg_cost?: number } = {};
+      if (editQty) updates.qty = parseFloat(editQty);
+      if (editCost) updates.avg_cost = parseFloat(editCost);
+      await updatePosition(symbol, updates);
+      setEditing(false);
+      onRefresh?.();
+    } catch (e) {
+      alert("Failed to update position");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    setSaving(true);
+    try {
+      await deletePosition(symbol);
+      onClose?.();
+      onRefresh?.();
+    } catch (e) {
+      alert("Failed to delete position");
+    } finally {
+      setSaving(false);
+    }
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -118,6 +156,49 @@ export function HoldingDetail({ symbol, onOpenResearch, holdingData }: Props) {
             <span className="hdPositionLabel">Weight</span>
             <span className="hdPositionValue">{(holdingData.current_weight || 0).toFixed(1)}%</span>
           </div>
+        </div>
+      )}
+
+      {/* Edit / Delete controls */}
+      {holdingData && (
+        <div className="hdEditSection">
+          {!editing ? (
+            <div className="hdEditActions">
+              <button className="hdEditBtn" onClick={() => {
+                setEditQty(String(holdingData.qty || ""));
+                setEditCost(String(holdingData.avg_cost || ""));
+                setEditing(true);
+              }}>
+                Edit position
+              </button>
+              {!confirmDelete ? (
+                <button className="hdDeleteBtn" onClick={() => setConfirmDelete(true)}>
+                  Remove
+                </button>
+              ) : (
+                <span className="hdDeleteConfirm">
+                  <span>Remove {symbol}?</span>
+                  <button className="hdDeleteYes" onClick={handleDelete} disabled={saving}>Yes</button>
+                  <button className="hdDeleteNo" onClick={() => setConfirmDelete(false)}>No</button>
+                </span>
+              )}
+            </div>
+          ) : (
+            <div className="hdEditForm">
+              <div className="hdEditRow">
+                <label className="hdEditLabel">Shares</label>
+                <input type="number" className="hdEditInput" value={editQty} onChange={e => setEditQty(e.target.value)} />
+              </div>
+              <div className="hdEditRow">
+                <label className="hdEditLabel">Avg cost</label>
+                <input type="number" className="hdEditInput" value={editCost} onChange={e => setEditCost(e.target.value)} step="0.01" />
+              </div>
+              <div className="hdEditBtns">
+                <button className="hdSaveBtn" onClick={handleSave} disabled={saving}>{saving ? "Saving..." : "Save"}</button>
+                <button className="hdCancelBtn" onClick={() => setEditing(false)}>Cancel</button>
+              </div>
+            </div>
+          )}
         </div>
       )}
 

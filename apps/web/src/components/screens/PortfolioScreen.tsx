@@ -43,6 +43,13 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   const [activeSection, setActiveSection] = useState<SectionId>("overview");
   const [holdingsView, setHoldingsView] = useState<HoldingsView>("all");
 
+  // Add position form
+  const [showAddForm, setShowAddForm] = useState(false);
+  const [addSymbol, setAddSymbol] = useState("");
+  const [addQty, setAddQty] = useState("");
+  const [addCost, setAddCost] = useState("");
+  const [addingSaving, setAddingSaving] = useState(false);
+
   // Section refs for scroll-to and IntersectionObserver
   const overviewRef = useRef<HTMLElement>(null);
   const healthRef = useRef<HTMLElement>(null);
@@ -208,6 +215,28 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   const onHoldingClick = (symbol: string) => {
     if (onOpenHoldingDetail) onOpenHoldingDetail(symbol);
     else onOpenResearch(symbol);
+  };
+
+  const handleAddPosition = async () => {
+    if (!addSymbol || !addQty) return;
+    setAddingSaving(true);
+    try {
+      const { addPosition } = await import("@/lib/client");
+      await addPosition(addSymbol, parseFloat(addQty), parseFloat(addCost) || 0);
+      setShowAddForm(false);
+      setAddSymbol("");
+      setAddQty("");
+      setAddCost("");
+      window.location.reload(); // simplest refresh
+    } catch { alert("Failed to add position"); }
+    finally { setAddingSaving(false); }
+  };
+
+  const handleExport = async () => {
+    try {
+      const { exportPortfolioCsv } = await import("@/lib/client");
+      await exportPortfolioCsv();
+    } catch { alert("Failed to export"); }
   };
 
   if (loading && !metricsReady) return <div className="screenLoading">Analyzing your portfolio...</div>;
@@ -455,6 +484,16 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
         <div className="holdingsTableHeader">
           <h2 className="strategySectionTitle">All holdings</h2>
           <div className="holdingsHeaderRight">
+            <div className="portfolioActionBtns">
+              <button className="portfolioActionBtn" onClick={() => setShowAddForm(p => !p)}>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                Add
+              </button>
+              <button className="portfolioActionBtn" onClick={handleExport}>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                Export
+              </button>
+            </div>
             <div className="holdingsViewToggle">
               <button
                 className={`holdingsViewBtn ${holdingsView === "all" ? "holdingsViewBtnActive" : ""}`}
@@ -474,6 +513,19 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
             />
           </div>
         </div>
+
+        {/* Inline add position form */}
+        {showAddForm && (
+          <div className="addPositionRow">
+            <input className="addPositionInput" placeholder="Symbol" value={addSymbol} onChange={e => setAddSymbol(e.target.value.toUpperCase())} style={{ width: 80 }} />
+            <input className="addPositionInput" placeholder="Shares" type="number" value={addQty} onChange={e => setAddQty(e.target.value)} />
+            <input className="addPositionInput" placeholder="Avg cost" type="number" step="0.01" value={addCost} onChange={e => setAddCost(e.target.value)} />
+            <button className="addPositionBtn" disabled={!addSymbol || !addQty || addingSaving} onClick={handleAddPosition}>
+              {addingSaving ? "..." : "Add"}
+            </button>
+            <button className="hdCancelBtn" onClick={() => setShowAddForm(false)} style={{ padding: "6px 10px", fontSize: "0.75rem" }}>Cancel</button>
+          </div>
+        )}
 
         {/* Desktop table */}
         <div className="htGrid">
