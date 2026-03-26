@@ -8422,6 +8422,15 @@ html { scroll-behavior: smooth; }
 .topNavActionLabel { }
 @media (max-width: 768px) { .topNavActionLabel { display: none; } }
 
+/* Account filter + tab row */
+.portfolioTabRow { display: flex; align-items: center; justify-content: space-between; }
+.accountFilter {
+  padding: 5px 10px; border-radius: 6px; font-size: 0.75rem;
+  background: var(--card2); border: 1px solid var(--border); color: var(--fg);
+  cursor: pointer; appearance: auto;
+}
+.accountFilter:focus { border-color: var(--accent); outline: none; }
+
 .portfolioActionBtns { display: flex; gap: 6px; align-items: center; }
 .portfolioActionBtn { padding: 6px 12px; border-radius: 6px; font-size: 0.75rem; font-weight: 600; background: none; border: 1px solid var(--border); color: var(--muted); cursor: pointer; display: flex; align-items: center; gap: 4px; }
 .portfolioActionBtn:hover { border-color: var(--accent); color: var(--accent); }

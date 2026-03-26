@@ -43,9 +43,11 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   const [activeSection, setActiveSection] = useState<SectionId>("overview");
   const [holdingsView, setHoldingsView] = useState<HoldingsView>("all");
 
-  // Add position form + CSV import
+  // Add position form + CSV import + account filter
   const [showAddForm, setShowAddForm] = useState(false);
   const [showCsvImport, setShowCsvImport] = useState(false);
+  const [accounts, setAccounts] = useState<string[]>([]);
+  const [selectedAccount, setSelectedAccount] = useState<string | null>(null);
   const [addSymbol, setAddSymbol] = useState("");
   const [addQty, setAddQty] = useState("");
   const [addCost, setAddCost] = useState("");
@@ -111,6 +113,13 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
     let cancelled = false;
     (async () => {
       try {
+        // Fetch accounts list (non-blocking)
+        import("@/lib/client").then(({ portfolioAccounts }) =>
+          portfolioAccounts().then(r => {
+            if (!cancelled) setAccounts(r?.accounts || []);
+          }).catch(() => {})
+        );
+
         const results = await Promise.allSettled([
           portfolioMetrics(),
           portfolioEnrichedHoldings(),
@@ -358,17 +367,31 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
           </div>
         </section>
 
-        <nav className="portfolioSectionTabs">
-          {SECTIONS.map((s) => (
-            <button
-              key={s.id}
-              className={`portfolioSectionTab ${activeSection === s.id ? "portfolioSectionTabActive" : ""}`}
-              onClick={() => scrollToSection(s.id)}
+        <div className="portfolioTabRow">
+          <nav className="portfolioSectionTabs">
+            {SECTIONS.map((s) => (
+              <button
+                key={s.id}
+                className={`portfolioSectionTab ${activeSection === s.id ? "portfolioSectionTabActive" : ""}`}
+                onClick={() => scrollToSection(s.id)}
+              >
+                {s.label}
+              </button>
+            ))}
+          </nav>
+          {accounts.length > 1 && (
+            <select
+              className="accountFilter"
+              value={selectedAccount || ""}
+              onChange={e => setSelectedAccount(e.target.value || null)}
             >
-              {s.label}
-            </button>
-          ))}
-        </nav>
+              <option value="">All accounts</option>
+              {accounts.map(a => (
+                <option key={a} value={a}>{a === "MAIN" ? "My Holdings" : a}</option>
+              ))}
+            </select>
+          )}
+        </div>
       </div>
 
       {/* ══════════════════════════════════════════
