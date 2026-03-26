@@ -94,7 +94,6 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose }: Pr
     if (!text || streaming) return;
     setInput("");
 
-    // Detect navigation/slide-over triggers before sending
     const lower = text.toLowerCase();
     const STOP_WORDS = new Set(["a","an","the","at","me","my","it","is","on","to","do","in","up","if","or","so","no","of","for"]);
     const tickerMatch = lower.match(/(?:analy[sz]e|research|look at|tell me about)\s+([a-z]{1,5})\b/i);
@@ -102,8 +101,6 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose }: Pr
       onOpenResearch(tickerMatch[1].toUpperCase());
     } else if (lower.includes("insight") || lower.includes("analysis") || lower.includes("what did dawo find") || lower.includes("what should i do") || lower.includes("strategy") || lower.includes("my holdings") || lower.includes("my positions") || lower.includes("my portfolio") || lower.includes("review")) {
       onNavigate("portfolio");
-    } else if (lower.includes("new money") || lower.includes("where to invest") || lower.includes("where should i invest") || lower.includes("deploy cash")) {
-      // Could open contribution slide-over in future
     }
 
     sendMessage(text);
@@ -129,6 +126,7 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose }: Pr
 
   return (
     <div className="copilotPanel">
+      {/* ── Header ──────────────────────────────────────────── */}
       <div className="copilotHeader">
         <span className="copilotTitle">Ask Dawo</span>
         <div className="copilotHeaderActions">
@@ -146,15 +144,17 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose }: Pr
             aria-label={showSessions ? "Hide history" : "Chat history"}
             title={showSessions ? "Hide history" : "Chat history"}
           >
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+            {/* Clock / history icon */}
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
           </button>
-          <button className="copilotIconBtn" onClick={onClose} aria-label="Close" title="Close">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          <button className="copilotIconBtn" onClick={onClose} aria-label="Minimize" title="Minimize">
+            {/* Chevron-right / minimize icon */}
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
           </button>
         </div>
       </div>
 
-      {/* Session list */}
+      {/* ── Session list ────────────────────────────────────── */}
       {showSessions && (
         <div className="copilotSessions">
           {sessions.map((s) => (
@@ -179,27 +179,20 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose }: Pr
         </div>
       )}
 
-      {/* Input at TOP */}
-      <div className="copilotInputArea">
-        <textarea
-          ref={inputRef}
-          className="copilotInput"
-          placeholder={PLACEHOLDERS[screen]}
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          onKeyDown={handleKeyDown}
-          rows={1}
-        />
-        <button
-          className="copilotSendBtn"
-          onClick={streaming ? stopStreaming : handleSend}
-          disabled={!streaming && !input.trim()}
-        >
-          {streaming ? "Stop" : "Send"}
-        </button>
+      {/* ── Messages (flex: 1, scrollable) ──────────────────── */}
+      <div className="copilotMessages">
+        {messages.length === 0 && (
+          <div className="copilotEmpty">
+            Ask Dawo anything about your portfolio, strategy, or any stock.
+          </div>
+        )}
+        {messages.map((m) => (
+          <ChatMessage key={m.id} msg={m} />
+        ))}
+        <div ref={bottomRef} />
       </div>
 
-      {/* Quick Actions */}
+      {/* ── Quick Actions (between messages and input) ───────── */}
       <div className="copilotChips">
         {QUICK_ACTIONS[screen]?.map((a) => (
           <button
@@ -212,6 +205,8 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose }: Pr
           </button>
         ))}
       </div>
+
+      {/* Hidden file input */}
       <input
         ref={fileInputRef}
         type="file"
@@ -224,17 +219,42 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose }: Pr
         }}
       />
 
-      {/* Messages */}
-      <div className="copilotMessages">
-        {messages.length === 0 && (
-          <div className="copilotEmpty">
-            Ask Dawo anything about your portfolio, strategy, or any stock.
-          </div>
-        )}
-        {messages.map((m) => (
-          <ChatMessage key={m.id} msg={m} />
-        ))}
-        <div ref={bottomRef} />
+      {/* ── Input at BOTTOM ─────────────────────────────────── */}
+      <div className="copilotInputArea copilotInputBottom">
+        <button
+          className="copilotAttachBtn"
+          onClick={() => fileInputRef.current?.click()}
+          aria-label="Attach file"
+          title="Attach CSV"
+          disabled={uploading}
+        >
+          {/* Paperclip icon */}
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.19 9.19a2 2 0 01-2.83-2.83l8.49-8.49"/></svg>
+        </button>
+        <textarea
+          ref={inputRef}
+          className="copilotInput"
+          placeholder={PLACEHOLDERS[screen]}
+          value={input}
+          onChange={(e) => setInput(e.target.value)}
+          onKeyDown={handleKeyDown}
+          rows={1}
+        />
+        <button
+          className="copilotSendBtn copilotSendIcon"
+          onClick={streaming ? stopStreaming : handleSend}
+          disabled={!streaming && !input.trim()}
+          aria-label={streaming ? "Stop" : "Send"}
+          title={streaming ? "Stop generating" : "Send message"}
+        >
+          {streaming ? (
+            /* Stop icon (square) */
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="1"/></svg>
+          ) : (
+            /* Send arrow icon */
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+          )}
+        </button>
       </div>
     </div>
   );

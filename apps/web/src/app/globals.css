@@ -7335,15 +7335,20 @@ html { scroll-behavior: smooth; }
 .copilotClose { background: none; border: none; color: var(--muted); cursor: pointer; padding: 4px; }
 .copilotInputArea {
   display: flex;
-  gap: 8px;
+  align-items: flex-end;
+  gap: 6px;
   padding: 12px 16px 4px;
+}
+.copilotInputBottom {
+  padding: 4px 16px 12px;
+  border-top: 1px solid var(--border);
 }
 .copilotInput {
   flex: 1;
   background: var(--card2);
   border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 10px 12px;
+  border-radius: 20px;
+  padding: 9px 14px;
   color: var(--text);
   font-size: 0.85rem;
   resize: none;
@@ -7363,7 +7368,27 @@ html { scroll-behavior: smooth; }
   cursor: pointer;
   white-space: nowrap;
 }
+.copilotSendIcon {
+  padding: 8px;
+  border-radius: 50%;
+  width: 34px; height: 34px;
+  display: flex; align-items: center; justify-content: center;
+  flex-shrink: 0;
+}
 .copilotSendBtn:disabled { opacity: 0.4; cursor: default; }
+.copilotAttachBtn {
+  background: none;
+  border: none;
+  color: var(--muted);
+  padding: 6px;
+  cursor: pointer;
+  border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  flex-shrink: 0;
+  transition: color 0.15s;
+}
+.copilotAttachBtn:hover { color: var(--accent); }
+.copilotAttachBtn:disabled { opacity: 0.4; cursor: default; }
 .copilotChips {
   display: flex;
   gap: 6px;
