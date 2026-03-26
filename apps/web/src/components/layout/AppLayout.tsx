@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useCallback } from "react";
+import { useState, useCallback, useEffect } from "react";
 import { useChat } from "@/providers/ChatProvider";
 import { TopNav } from "./TopNav";
 import { CopilotPanel } from "@/components/chat/CopilotPanel";
@@ -19,11 +19,25 @@ export type SlideOverContent =
   | { type: "broker_connect" }
   | null;
 
+function screenFromHash(): Screen {
+  if (typeof window === "undefined") return "portfolio";
+  const h = window.location.hash.replace("#", "");
+  if (h === "strategy" || h === "research") return h;
+  return "portfolio";
+}
+
 export function AppLayout() {
-  const [screen, setScreen] = useState<Screen>("portfolio");
+  const [screen, setScreen] = useState<Screen>(screenFromHash);
   const [slideOver, setSlideOver] = useState<SlideOverContent>(null);
   const { chatDrawerOpen, toggleChatDrawer } = useChat();
   const [copilotOpen, setCopilotOpen] = useState(true);
+
+  // Sync hash → state on popstate (browser back/forward)
+  useEffect(() => {
+    const onHash = () => setScreen(screenFromHash());
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
 
   const openResearch = useCallback((symbol: string) => {
     setSlideOver({ type: "research", symbol });
@@ -36,6 +50,7 @@ export function AppLayout() {
   const navigate = useCallback((s: Screen) => {
     setScreen(s);
     setSlideOver(null);
+    window.location.hash = s === "portfolio" ? "" : s;
   }, []);
 
   return (
