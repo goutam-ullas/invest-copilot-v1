@@ -372,7 +372,7 @@ export function StrategyScreen({ onOpenResearch, onOpenHoldingDetail, onOpenGoal
       <section
         className="strategySection"
         data-section="strategy"
-        ref={(el) => { sectionRefs.current["plan"] = el; }}
+        ref={(el) => { sectionRefs.current["strategy"] = el; }}
         style={{ scrollMarginTop: 96 }}
       >
         <h2 className="strategySectionTitle">Strategic options</h2>
@@ -443,6 +443,37 @@ export function StrategyScreen({ onOpenResearch, onOpenHoldingDetail, onOpenGoal
           </div>
         )}
 
+        {/* Sector gap opportunities */}
+        {buyTrades.length > 0 && sectorGaps.length > 0 && (
+          <div style={{ marginTop: 20 }}>
+            <h3 className="strategySectionSubtitle">Fill sector gaps</h3>
+            <p className="strategySectionDesc">
+              Your portfolio has no exposure to {sectorGaps.slice(0, 3).join(", ")}
+              {sectorGaps.length > 3 ? ` and ${sectorGaps.length - 3} more` : ""}.
+              These stocks scored well in Dawo&apos;s analysis and would add missing diversification.
+            </p>
+            <div className="workingGrid" style={{ marginTop: 8 }}>
+              {buyTrades.map((t: any) => {
+                const gapLabel = (t.reason || "").replace("fills_", "").replace("_gap", "").replace(/_/g, " ");
+                return (
+                  <div key={t.symbol} className="workingCard" onClick={() => onOpenResearch(t.symbol)}>
+                    <div className="workingCardTop">
+                      <span className="workingCardSymbol">{t.symbol}</span>
+                      <span style={{ fontSize: "0.72rem", color: "var(--accent)", fontWeight: 600 }}>
+                        +${(t.dollar_amount || 0).toLocaleString(undefined, { maximumFractionDigits: 0 })}
+                      </span>
+                    </div>
+                    <div className="workingCardBottom">
+                      <span className="workingCardWeight" style={{ textTransform: "capitalize" }}>{gapLabel}</span>
+                      <span style={{ fontSize: "0.68rem", color: "var(--accent)" }}>Research →</span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
         {/* Goal alignment details */}
         {goalAlignment.length > 0 && (
           <div style={{ marginTop: 20 }}>
@@ -469,8 +500,11 @@ export function StrategyScreen({ onOpenResearch, onOpenHoldingDetail, onOpenGoal
         {goalAlignment.length === 0 && (
           <div className="strategyGoalCta">
             <p>Set an investment goal so Dawo can align your strategy to what you&apos;re investing for.</p>
-            <button className="insightActionBtn" onClick={() => askDawo("Help me set an investment goal for my portfolio")}>
-              Set goals with Dawo &rarr;
+            <button className="insightActionBtn" onClick={() => {
+              if (onOpenGoalForm) onOpenGoalForm();
+              else askDawo("Help me set an investment goal for my portfolio");
+            }}>
+              Set a goal &rarr;
             </button>
           </div>
         )}
