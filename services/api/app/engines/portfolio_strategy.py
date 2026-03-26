@@ -1180,6 +1180,87 @@ def generate_portfolio_strategy(user_id: str, region: str = "us") -> dict:
                 ga["goal"]: ga["alignment_score"] for ga in goal_alignment
             }
 
+        # ── Build transparency data ─────────────────────────────────
+        # Correlation clusters: which stocks move together
+        correlation_clusters: list[dict] = []
+        cluster_symbols: dict[str, list[str]] = defaultdict(list)
+        for h in target_weights:
+            sym = h.get("symbol", "")
+            penalty = h.get("correlation_penalty")
+            if penalty:
+                # Group correlated symbols
+                for h2 in target_weights:
+                    s2 = h2.get("symbol", "")
+                    if s2 != sym and h2.get("correlation_penalty"):
+                        if h.get("sector") == h2.get("sector"):
+                            cluster_symbols[h.get("sector", "Unknown")].append(sym)
+        # Deduplicate clusters
+        seen_clusters: set[str] = set()
+        for sector, syms in cluster_symbols.items():
+            unique = sorted(set(syms))
+            key = ",".join(unique)
+            if key not in seen_clusters and len(unique) >= 2:
+                seen_clusters.add(key)
+                correlation_clusters.append({
+                    "symbols": unique,
+                    "sector": sector,
+                    "cluster_size": len(unique),
+                    "note": f"{len(unique)} holdings in {sector} are highly correlated (>70%). "
+                            f"If {sector} drops, all move together.",
+                })
+
+        # Factor summary from diagnosis
+        factor_tilts = diagnosis.get("factor_tilts", {})
+        beta_val = None
+        if isinstance(factor_tilts, dict):
+            beta_raw = factor_tilts.get("beta")
+            if isinstance(beta_raw, dict):
+                beta_val = beta_raw.get("portfolio") or beta_raw.get("tilt")
+            elif beta_raw is not None:
+                beta_val = float(beta_raw)
+
+        factor_summary = {
+            "beta": round(float(beta_val), 2) if beta_val else None,
+            "growth": round(float(factor_tilts.get("growth", {}).get("tilt", 0) if isinstance(factor_tilts.get("growth"), dict) else factor_tilts.get("growth", 0)), 2),
+            "value": round(float(factor_tilts.get("value", {}).get("tilt", 0) if isinstance(factor_tilts.get("value"), dict) else factor_tilts.get("value", 0)), 2),
+            "momentum": round(float(factor_tilts.get("momentum", {}).get("tilt", 0) if isinstance(factor_tilts.get("momentum"), dict) else factor_tilts.get("momentum", 0)), 2),
+            "quality": round(float(factor_tilts.get("quality", {}).get("tilt", 0) if isinstance(factor_tilts.get("quality"), dict) else factor_tilts.get("quality", 0)), 2),
+        }
+        # Generate headline
+        tilts = []
+        if factor_summary.get("beta") and factor_summary["beta"] > 1.2:
+            tilts.append(f"high-beta ({factor_summary['beta']}×)")
+        if factor_summary.get("growth", 0) > 0.2:
+            tilts.append("growth-tilted")
+        if factor_summary.get("value", 0) < -0.2:
+            tilts.append("underweight value")
+        factor_summary["headline"] = (
+            f"Your portfolio is {', '.join(tilts)}. "
+            f"This outperforms in bull markets but amplifies downturns."
+            if tilts else "Your portfolio has balanced factor exposure."
+        )
+
+        # Per-trade reasoning
+        tw_map = {h["symbol"]: h for h in target_weights}
+        for t in trades:
+            sym = t["symbol"]
+            tw = tw_map.get(sym, {})
+            reasoning = {}
+            reasoning["conviction"] = tw.get("conviction")
+            reasoning["volatility_pct"] = round(tw.get("volatility", 0.3) * 100, 0)
+            reasoning["correlation_cluster"] = tw.get("correlation_penalty")
+            reasoning["sector"] = tw.get("sector")
+            if t["action"] == "TRIM":
+                reasoning["rationale"] = (
+                    f"{sym} at {t['current_weight_pct']}% is over-concentrated. "
+                    f"Vol: {reasoning['volatility_pct']:.0f}%, Conviction: {reasoning['conviction']}/100."
+                    + (f" Part of a correlated cluster — effective exposure is higher than weight suggests."
+                       if reasoning["correlation_cluster"] else "")
+                )
+            elif t["action"] in ("ADD MORE", "BUY NEW"):
+                reasoning["rationale"] = t.get("reason", "")
+            t["reasoning"] = reasoning
+
         # Clean up internal fields
         diagnosis.pop("_xray", None)
         diagnosis.pop("_risk", None)
@@ -1197,6 +1278,7 @@ def generate_portfolio_strategy(user_id: str, region: str = "us") -> dict:
                     "volatility": round(h.get("volatility", 0.3), 3),
                     "sector": h.get("sector"),
                     "analyst_view": h.get("analyst_view"),
+                    "correlation_penalty": h.get("correlation_penalty"),
                 }
                 for h in target_weights
             ],
@@ -1211,6 +1293,9 @@ def generate_portfolio_strategy(user_id: str, region: str = "us") -> dict:
                 "cap": coverage.get("cap", 0),
             },
             "cautions": synthesis.get("cautions", []),
+            # ── Transparency data ──────────────────────────────
+            "correlation_clusters": correlation_clusters,
+            "factor_summary": factor_summary,
         }
     except Exception as e:
         log.exception("generate_portfolio_strategy failed: %s", e)
