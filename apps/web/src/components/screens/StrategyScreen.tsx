@@ -120,6 +120,10 @@ export function StrategyScreen({ onOpenResearch, onOpenHoldingDetail }: Props) {
   const impact = strategy.impact || {};
   const tradeSequence: string[] = strategy.trade_sequence || [];
 
+  // Transparency data (NEW — surfaces hidden intelligence)
+  const correlationClusters: any[] = strategy.correlation_clusters || [];
+  const factorSummary = strategy.factor_summary || {};
+
   const trimTrades = allTrades.filter((t: any) => t.action === "TRIM");
   const addTrades = allTrades.filter((t: any) => t.action === "ADD MORE" || t.action === "BUY NEW");
   const swapTrades = allTrades.filter((t: any) => t.action === "SWAP");
@@ -240,6 +244,82 @@ export function StrategyScreen({ onOpenResearch, onOpenHoldingDetail }: Props) {
             />
           </div>
 
+          {/* ── Regime Vulnerability ─────────────────────────── */}
+          {regimeExposed.length > 0 && (
+            <div className="insightBlock">
+              <h3 className="insightBlockTitle">What could go wrong</h3>
+              {regimeExposed.map((r: any, i: number) => (
+                <div key={i} className={`regimeCard regimeExposure${r.exposure === "high" ? "High" : "Mod"}`}>
+                  <div className="regimeCardHeader">
+                    <span className="regimeCardName">{r.regime === "recession" ? "📉 Recession" : r.regime === "rate_spike" ? "📊 Rate Spike" : r.regime === "credit_stress" ? "💳 Credit Stress" : r.regime}</span>
+                    <span className={`regimeBadge regimeBadge${r.exposure}`}>{r.exposure}</span>
+                  </div>
+                  <p className="regimeCardReason">{r.reason}</p>
+                  {r.hedge && <p className="regimeCardHedge">💡 {r.hedge}</p>}
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* ── Correlation Insight ──────────────────────────── */}
+          {correlationClusters.length > 0 && (
+            <div className="insightBlock">
+              <h3 className="insightBlockTitle">Hidden correlation risk</h3>
+              {correlationClusters.slice(0, 2).map((cl: any, i: number) => (
+                <div key={i} className="correlationCard">
+                  <div className="correlationSymbols">
+                    {cl.symbols.map((s: string) => (
+                      <span key={s} className="correlationChip" onClick={() => onOpenResearch(s)}>{s}</span>
+                    ))}
+                  </div>
+                  <p className="correlationNote">{cl.note}</p>
+                </div>
+              ))}
+              <p className="insightBlockFooter">
+                Your {posCount} positions may have fewer independent bets than you think.
+              </p>
+            </div>
+          )}
+
+          {/* ── Factor Profile ───────────────────────────────── */}
+          {factorSummary.beta && (
+            <div className="insightBlock">
+              <h3 className="insightBlockTitle">Your portfolio style</h3>
+              <div className="factorBars">
+                {[
+                  { label: "Beta", value: factorSummary.beta, baseline: 1.0, format: (v: number) => `${v.toFixed(1)}×` },
+                  { label: "Growth", value: factorSummary.growth, baseline: 0, format: (v: number) => `${v >= 0 ? "+" : ""}${v.toFixed(1)}` },
+                  { label: "Value", value: factorSummary.value, baseline: 0, format: (v: number) => `${v >= 0 ? "+" : ""}${v.toFixed(1)}` },
+                  { label: "Momentum", value: factorSummary.momentum, baseline: 0, format: (v: number) => `${v >= 0 ? "+" : ""}${v.toFixed(1)}` },
+                  { label: "Quality", value: factorSummary.quality, baseline: 0, format: (v: number) => `${v >= 0 ? "+" : ""}${v.toFixed(1)}` },
+                ].map((f) => {
+                  const normalized = f.label === "Beta"
+                    ? Math.min((f.value - 0.5) / 2, 1) // 0.5-2.5 → 0-1
+                    : (f.value + 1) / 2; // -1 to +1 → 0 to 1
+                  const barPct = Math.max(5, Math.min(95, normalized * 100));
+                  const isOverweight = f.label === "Beta" ? f.value > 1.2 : f.value > 0.15;
+                  const isUnderweight = f.label === "Beta" ? f.value < 0.8 : f.value < -0.15;
+                  return (
+                    <div key={f.label} className="factorBarRow">
+                      <span className="factorBarLabel">{f.label}</span>
+                      <div className="factorBarTrack">
+                        <div className="factorBarCenter" />
+                        <div
+                          className={`factorBarFill ${isOverweight ? "factorBarHigh" : isUnderweight ? "factorBarLow" : "factorBarNeutral"}`}
+                          style={{ left: `${Math.min(barPct, 50)}%`, width: `${Math.abs(barPct - 50)}%` }}
+                        />
+                      </div>
+                      <span className={`factorBarValue ${isOverweight ? "factorBarValueHigh" : isUnderweight ? "factorBarValueLow" : ""}`}>
+                        {f.format(f.value)}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+              <p className="insightBlockFooter">{factorSummary.headline}</p>
+            </div>
+          )}
+
           {/* Cautions */}
           {cautions.length > 0 && (
             <div style={{ marginTop: 12 }}>
@@ -276,12 +356,19 @@ export function StrategyScreen({ onOpenResearch, onOpenHoldingDetail }: Props) {
                 </p>
               </div>
             </div>
+            {/* Impact preview — always visible */}
+            <div className="optionImpactPreview">
+              {hhi > 0 && <span>HHI: {hhi.toLocaleString()} → ~{impact.estimated_hhi_after || "—"}</span>}
+              {factorSummary.beta && <span>Beta: {factorSummary.beta}× → ~1.1×</span>}
+              {sectorGaps.length > 0 && <span>Missing: {sectorGaps.length} → {impact.gaps_remaining || "—"}</span>}
+              {impact.capital_freed > 0 && <span>Freed: ${impact.capital_freed.toLocaleString(undefined, { maximumFractionDigits: 0 })}</span>}
+            </div>
             {selectedOption === "A" && (
               <div className="optionBlockBody">
                 <p className="optionBlockMix">Allocation: {goalMix.label}</p>
                 <div className="optionProCon">
-                  <span className="optionPro">No new capital needed</span>
-                  <span className="optionCon">Selling may trigger taxes</span>
+                  <span className="optionPro">✓ No new capital needed</span>
+                  <span className="optionCon">✗ Selling may trigger taxes</span>
                 </div>
               </div>
             )}
@@ -411,7 +498,15 @@ export function StrategyScreen({ onOpenResearch, onOpenHoldingDetail }: Props) {
                         {isTrim ? "-" : "+"}${Math.abs(t.dollar_amount || 0).toLocaleString(undefined, { maximumFractionDigits: 0 })}
                       </span>
                     </div>
-                    {t.reason && <p className="actionRationale">{t.reason}</p>}
+                    {t.reasoning?.rationale && <p className="actionRationale">{t.reasoning.rationale}</p>}
+                    {!t.reasoning?.rationale && t.reason && <p className="actionRationale">{t.reason}</p>}
+                    {t.reasoning && (
+                      <div className="actionReasoningChips">
+                        {t.reasoning.conviction && <span className="reasoningChip">Conv: {t.reasoning.conviction}/100</span>}
+                        {t.reasoning.volatility_pct > 0 && <span className="reasoningChip">Vol: {t.reasoning.volatility_pct}%</span>}
+                        {t.reasoning.correlation_cluster && <span className="reasoningChip reasoningChipWarn">Correlated cluster</span>}
+                      </div>
+                    )}
                   </div>
                 );
               })}
