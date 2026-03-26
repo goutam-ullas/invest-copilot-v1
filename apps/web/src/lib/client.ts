@@ -767,25 +767,70 @@ export async function portfolioPositions(accountId?: string | null, region?: str
   return fetchJson<PortfolioPositionsResponse>(`/portfolio/positions${qs}`);
 }
 
-export async function portfolioImportCsv(file: File, accountId?: string | null) {
-  const qs = accountId ? `?account_id=${encodeURIComponent(accountId)}` : "";
+export async function portfolioImportCsv(file: File, accountId?: string | null, mode?: string) {
+  const q = new URLSearchParams();
+  if (accountId) q.set("account_id", accountId);
+  if (mode) q.set("mode", mode);
+  const qs = q.toString() ? `?${q.toString()}` : "";
   const form = new FormData();
   form.append("file", file);
   return fetchJson<{
     ok: boolean;
+    imported?: number;
+    mode?: string;
+    skipped?: string[];
+    errors?: string[];
+    warnings?: string[];
     format?: string;
     rows_upserted?: number;
     rows_inserted?: number;
     error?: string;
-    cost_basis_missing_rows?: number;
-    cost_basis_missing_symbols?: string[];
   }>(
-    `/portfolio/import/csv${qs}`,
+    `/portfolio/import-csv${qs}`,
     {
       method: "POST",
       body: form,
     }
   );
+}
+
+export async function addPosition(symbol: string, qty: number, avgCost: number, accountId?: string) {
+  const q = accountId ? `?account_id=${encodeURIComponent(accountId)}` : "";
+  return fetchJson(`/portfolio/positions${q}`, {
+    method: "POST",
+    body: JSON.stringify({ symbol, qty, avg_cost: avgCost }),
+  });
+}
+
+export async function updatePosition(symbol: string, updates: { qty?: number; avg_cost?: number }, accountId?: string) {
+  const q = accountId ? `?account_id=${encodeURIComponent(accountId)}` : "";
+  return fetchJson(`/portfolio/positions/${encodeURIComponent(symbol)}${q}`, {
+    method: "PATCH",
+    body: JSON.stringify(updates),
+  });
+}
+
+export async function deletePosition(symbol: string, accountId?: string) {
+  const q = accountId ? `?account_id=${encodeURIComponent(accountId)}` : "";
+  return fetchJson(`/portfolio/positions/${encodeURIComponent(symbol)}${q}`, {
+    method: "DELETE",
+  });
+}
+
+export async function exportPortfolioCsv(accountId?: string) {
+  const q = accountId ? `?account_id=${encodeURIComponent(accountId)}` : "";
+  const { data: { session } } = await supabase.auth.getSession();
+  const headers: Record<string, string> = {};
+  if (session?.access_token) headers["Authorization"] = `Bearer ${session.access_token}`;
+  const res = await fetch(`${API_BASE}/portfolio/export-csv${q}`, { headers });
+  if (!res.ok) throw new Error(`Export failed: ${res.status}`);
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "portfolio.csv";
+  a.click();
+  URL.revokeObjectURL(url);
 }
 
 export async function portfolioPerformance(

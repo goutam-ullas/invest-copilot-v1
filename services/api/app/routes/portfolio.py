@@ -127,6 +127,7 @@ async def import_csv_v2(
     request: Request,
     background_tasks: BackgroundTasks,
     account_id: Optional[str] = Query(None),
+    mode: Optional[str] = Query(None),
     user_id: str = Depends(get_authenticated_user_id),
 ):
     """
@@ -138,10 +139,18 @@ async def import_csv_v2(
     JSON body (application/json):
         [{\"symbol\": \"AAPL\", \"quantity\": 10, \"avg_cost_usd\": 150.0}, ...]
 
+    Mode:
+        merge (default) — upsert existing, add new
+        replace — delete all existing positions first, then import
+        append — only add symbols not already in portfolio
+
     Returns {imported, skipped, errors, warnings}.
     """
     acct = account_id or settings.DEFAULT_ACCOUNT_ID
     uid = user_id or "default"
+    import_mode = (mode or "merge").strip().lower()
+    if import_mode not in ("merge", "replace", "append"):
+        raise HTTPException(status_code=422, detail=f"Invalid mode '{import_mode}'. Use: merge, replace, append")
     content_type = request.headers.get("content-type", "")
 
     # --- parse rows from request --------------------------------------------
@@ -263,7 +272,25 @@ async def import_csv_v2(
     skipped: list[str] = []
     warnings: list[str] = []
 
+    # Pre-load existing symbols for append mode
+    existing_symbols: set[str] = set()
+    if import_mode == "append":
+        with engine.connect() as conn:
+            existing_rows = conn.execute(text(
+                "SELECT UPPER(symbol) FROM portfolio_positions "
+                "WHERE account_id = :acct AND (user_id = :uid OR user_id IS NULL) "
+                "AND COALESCE(qty, 0) <> 0"
+            ), {"acct": acct, "uid": uid}).all()
+            existing_symbols = {r[0] for r in existing_rows}
+
     with engine.begin() as conn:
+        # Replace mode: delete all existing positions first
+        if import_mode == "replace":
+            conn.execute(text(
+                "DELETE FROM portfolio_positions WHERE account_id = :acct "
+                "AND (user_id = :uid OR user_id IS NULL)"
+            ), {"acct": acct, "uid": uid})
+
         for row in rows:
             sym = row["symbol"]
             qty = row["quantity"]
@@ -275,6 +302,11 @@ async def import_csv_v2(
 
             if qty == 0:
                 skipped.append(f"{sym}: zero quantity skipped")
+                continue
+
+            # Append mode: skip symbols that already exist
+            if import_mode == "append" and sym in existing_symbols:
+                skipped.append(f"{sym}: already in portfolio (append mode)")
                 continue
 
             if known_symbols and sym not in known_symbols:
@@ -306,6 +338,7 @@ async def import_csv_v2(
     return {
         "ok": True,
         "imported": imported,
+        "mode": import_mode,
         "skipped": skipped + parse_errors,
         "errors": [],
         "warnings": warnings,
@@ -387,6 +420,134 @@ def portfolio_positions(
     with engine.connect() as conn:
         rows = [dict(r) for r in conn.execute(sql, params).mappings().all()]
     return {"ok": True, "account_id": acct, "count": len(rows), "positions": rows}
+
+
+# ---------------------------------------------------------------------------
+# Position management — add, edit, delete individual positions
+# ---------------------------------------------------------------------------
+
+@router.post("/positions")
+def add_position(
+    body: dict,
+    account_id: str | None = None,
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    """Add a single position. Upserts if symbol already exists."""
+    sym = str(body.get("symbol", "")).strip().upper()
+    if not sym:
+        raise HTTPException(status_code=422, detail="symbol is required")
+    qty = float(body.get("qty", body.get("quantity", 0)))
+    avg_cost = float(body.get("avg_cost", body.get("avg_cost_usd", 0)))
+    acct = account_id or body.get("account_id") or settings.DEFAULT_ACCOUNT_ID
+    uid = user_id or "default"
+    now = datetime.now(timezone.utc)
+    engine = get_engine()
+    with engine.begin() as conn:
+        conn.execute(text("""
+            INSERT INTO portfolio_positions (account_id, symbol, user_id, qty, avg_cost, updated_at)
+            VALUES (:acct, :sym, :uid, :qty, :cost, :ts)
+            ON CONFLICT (account_id, symbol) DO UPDATE SET
+                qty = EXCLUDED.qty, avg_cost = EXCLUDED.avg_cost, updated_at = EXCLUDED.updated_at
+        """), {"acct": acct, "sym": sym, "uid": uid, "qty": qty, "cost": avg_cost, "ts": now})
+    return {"ok": True, "symbol": sym, "qty": qty, "avg_cost": avg_cost}
+
+
+@router.patch("/positions/{symbol}")
+def update_position(
+    symbol: str,
+    body: dict,
+    account_id: str | None = None,
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    """Update qty and/or avg_cost for a single position."""
+    sym = symbol.strip().upper()
+    acct = account_id or settings.DEFAULT_ACCOUNT_ID
+    uid = user_id or "default"
+    now = datetime.now(timezone.utc)
+
+    updates = []
+    params: dict = {"acct": acct, "sym": sym, "uid": uid, "ts": now}
+    if "qty" in body:
+        updates.append("qty = :qty")
+        params["qty"] = float(body["qty"])
+    if "avg_cost" in body:
+        updates.append("avg_cost = :cost")
+        params["cost"] = float(body["avg_cost"])
+    if not updates:
+        raise HTTPException(status_code=422, detail="nothing to update (provide qty and/or avg_cost)")
+    updates.append("updated_at = :ts")
+
+    engine = get_engine()
+    with engine.begin() as conn:
+        result = conn.execute(text(f"""
+            UPDATE portfolio_positions SET {', '.join(updates)}
+            WHERE account_id = :acct AND UPPER(symbol) = :sym
+              AND (user_id = :uid OR user_id IS NULL)
+        """), params)
+        if result.rowcount == 0:
+            raise HTTPException(status_code=404, detail=f"Position {sym} not found")
+    return {"ok": True, "symbol": sym, "updated": list(body.keys())}
+
+
+@router.delete("/positions/{symbol}")
+def delete_position(
+    symbol: str,
+    account_id: str | None = None,
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    """Delete a single position (and its lots)."""
+    sym = symbol.strip().upper()
+    acct = account_id or settings.DEFAULT_ACCOUNT_ID
+    uid = user_id or "default"
+    engine = get_engine()
+    with engine.begin() as conn:
+        result = conn.execute(text("""
+            DELETE FROM portfolio_positions
+            WHERE account_id = :acct AND UPPER(symbol) = :sym
+              AND (user_id = :uid OR user_id IS NULL)
+        """), {"acct": acct, "sym": sym, "uid": uid})
+        # Also delete lots
+        if has_table("portfolio_lots"):
+            conn.execute(text("""
+                DELETE FROM portfolio_lots
+                WHERE UPPER(symbol) = :sym AND (user_id = :uid OR user_id IS NULL)
+            """), {"sym": sym, "uid": uid})
+    if result.rowcount == 0:
+        raise HTTPException(status_code=404, detail=f"Position {sym} not found")
+    return {"ok": True, "deleted": sym}
+
+
+@router.get("/export-csv")
+def export_csv(
+    account_id: str | None = None,
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    """Export portfolio positions as a CSV download."""
+    import io as _io
+    acct = account_id or settings.DEFAULT_ACCOUNT_ID
+    uid = user_id or "default"
+    engine = get_engine()
+    with engine.connect() as conn:
+        rows = conn.execute(text("""
+            SELECT symbol, qty, avg_cost
+            FROM portfolio_positions
+            WHERE account_id = :acct AND (user_id = :uid OR user_id IS NULL)
+              AND COALESCE(qty, 0) <> 0
+            ORDER BY symbol ASC
+        """), {"acct": acct, "uid": uid}).all()
+
+    buf = _io.StringIO()
+    buf.write("symbol,qty,avg_cost\n")
+    for r in rows:
+        buf.write(f"{r[0]},{r[1]},{r[2] or 0}\n")
+
+    from starlette.responses import StreamingResponse
+    buf.seek(0)
+    return StreamingResponse(
+        iter([buf.getvalue()]),
+        media_type="text/csv",
+        headers={"Content-Disposition": "attachment; filename=portfolio.csv"},
+    )
 
 
 # ---------------------------------------------------------------------------
