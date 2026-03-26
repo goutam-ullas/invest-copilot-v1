@@ -8512,7 +8512,8 @@ html { scroll-behavior: smooth; }
   gap: 12px; padding: 10px 16px;
   background: rgba(51, 136, 204, 0.06);
   border: 1px solid rgba(51, 136, 204, 0.15);
-  border-radius: 8px; margin-top: 12px; flex-wrap: wrap;
+  border-radius: 0 0 8px 8px; margin-top: 0; flex-wrap: wrap;
+  position: sticky; top: 41px; z-index: 9;
 }
 .strategyGoalBarLeft { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .strategyGoalBarLabel { font-size: 0.78rem; color: var(--muted); font-weight: 600; }
