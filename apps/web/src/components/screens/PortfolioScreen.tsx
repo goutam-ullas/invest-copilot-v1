@@ -43,8 +43,9 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   const [activeSection, setActiveSection] = useState<SectionId>("overview");
   const [holdingsView, setHoldingsView] = useState<HoldingsView>("all");
 
-  // Add position form
+  // Add position form + CSV import
   const [showAddForm, setShowAddForm] = useState(false);
+  const [showCsvImport, setShowCsvImport] = useState(false);
   const [addSymbol, setAddSymbol] = useState("");
   const [addQty, setAddQty] = useState("");
   const [addCost, setAddCost] = useState("");
@@ -489,6 +490,10 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
                 Add
               </button>
+              <button className="portfolioActionBtn" onClick={() => setShowCsvImport(true)}>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                Import CSV
+              </button>
               <button className="portfolioActionBtn" onClick={handleExport}>
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
                 Export
@@ -664,6 +669,100 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
           })}
         </div>
       </section>
+
+      {/* CSV Import Modal */}
+      {showCsvImport && (
+        <div className="csvImportOverlay" onClick={() => setShowCsvImport(false)}>
+          <div className="csvImportModal" onClick={e => e.stopPropagation()}>
+            <div className="csvImportHeader">
+              <h3>Import portfolio CSV</h3>
+              <button className="csvImportClose" onClick={() => setShowCsvImport(false)}>×</button>
+            </div>
+            <CsvImportForm onDone={() => { setShowCsvImport(false); window.location.reload(); }} />
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ── Inline CSV Import Form ───────────────────────────────────── */
+function CsvImportForm({ onDone }: { onDone: () => void }) {
+  const [mode, setMode] = useState<"merge" | "replace" | "append">("merge");
+  const [file, setFile] = useState<File | null>(null);
+  const [importing, setImporting] = useState(false);
+  const [result, setResult] = useState<any>(null);
+
+  const handleImport = async () => {
+    if (!file) return;
+    setImporting(true);
+    try {
+      const { portfolioImportCsv } = await import("@/lib/client");
+      const r = await portfolioImportCsv(file, null, mode);
+      setResult(r);
+      if (r.ok && (r.imported || 0) > 0) {
+        setTimeout(onDone, 1500);
+      }
+    } catch (e) {
+      setResult({ ok: false, error: String(e) });
+    } finally {
+      setImporting(false);
+    }
+  };
+
+  return (
+    <div className="csvImportBody">
+      {/* Mode selector */}
+      <div className="csvModeSelector">
+        {([
+          { id: "merge" as const, label: "Merge", desc: "Update existing positions, add new ones" },
+          { id: "replace" as const, label: "Replace", desc: "Delete all existing, start fresh with this CSV" },
+          { id: "append" as const, label: "Append", desc: "Only add positions not already in portfolio" },
+        ]).map(m => (
+          <label key={m.id} className={`csvModeOption ${mode === m.id ? "csvModeOptionSelected" : ""}`}>
+            <input type="radio" className="csvModeRadio" checked={mode === m.id} onChange={() => setMode(m.id)} />
+            <div>
+              <span className="csvModeLabel">{m.label}</span>
+              <span className="csvModeDesc">{m.desc}</span>
+            </div>
+          </label>
+        ))}
+      </div>
+
+      {mode === "replace" && (
+        <div className="csvModeWarning">This will remove all existing positions before importing.</div>
+      )}
+
+      {/* File input */}
+      <div style={{ margin: "12px 0" }}>
+        <input
+          type="file"
+          accept=".csv"
+          onChange={e => { if (e.target.files?.[0]) setFile(e.target.files[0]); }}
+          style={{ fontSize: "0.82rem" }}
+        />
+        {file && <span style={{ fontSize: "0.75rem", color: "var(--muted)", marginLeft: 8 }}>{file.name}</span>}
+      </div>
+
+      <p style={{ fontSize: "0.72rem", color: "var(--muted)", margin: "8px 0" }}>
+        CSV format: symbol, qty, avg_cost (one row per position)
+      </p>
+
+      <button className="addPositionBtn" onClick={handleImport} disabled={!file || importing} style={{ width: "100%" }}>
+        {importing ? "Importing..." : `Import (${mode})`}
+      </button>
+
+      {result && (
+        <div style={{ marginTop: 12, fontSize: "0.78rem", color: result.ok ? "var(--tone-good)" : "#f87171" }}>
+          {result.ok ? `Imported ${result.imported} positions (${result.mode})` : `Error: ${result.error}`}
+          {result.skipped?.length > 0 && (
+            <div style={{ color: "var(--muted)", marginTop: 4 }}>
+              Skipped: {result.skipped.slice(0, 3).join(", ")}
+              {result.skipped.length > 3 && ` +${result.skipped.length - 3} more`}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }
