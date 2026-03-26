@@ -41,3 +41,6 @@ services/api/postdeploy_*.json
 # Local backups
 copies/
 .vercel
+.claude/worktrees/
+data.db
+* 2.*
