@@ -7,23 +7,33 @@ type Props = {
   onDone: () => void;
 };
 
-const MODES = [
-  { id: "merge" as const, label: "Merge", desc: "Update existing positions, add new ones" },
-  { id: "replace" as const, label: "Replace", desc: "Delete all existing, start fresh with this CSV" },
-  { id: "append" as const, label: "Append", desc: "Only add positions not already in portfolio" },
+type ImportMode = "merge" | "replace" | "append" | "new_account";
+
+const MODES: { id: ImportMode; label: string; desc: string }[] = [
+  { id: "merge", label: "Merge", desc: "Update existing positions, add new ones" },
+  { id: "replace", label: "Replace", desc: "Delete all existing, start fresh" },
+  { id: "append", label: "Append", desc: "Only add positions not already in portfolio" },
+  { id: "new_account", label: "New account", desc: "Import as a separate investment account" },
 ];
 
 export function CsvImportPanel({ onDone }: Props) {
-  const [mode, setMode] = useState<"merge" | "replace" | "append">("merge");
+  const [mode, setMode] = useState<ImportMode>("merge");
+  const [accountName, setAccountName] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [importing, setImporting] = useState(false);
   const [result, setResult] = useState<any>(null);
 
   const handleImport = async () => {
     if (!file) return;
+    if (mode === "new_account" && !accountName.trim()) return;
+
     setImporting(true);
     try {
-      const r = await portfolioImportCsv(file, null, mode);
+      // For new_account mode, pass the account name as account_id and use "merge" as the backend mode
+      const backendMode = mode === "new_account" ? "merge" : mode;
+      const accountId = mode === "new_account" ? accountName.trim().toUpperCase().replace(/\s+/g, "_") : null;
+
+      const r = await portfolioImportCsv(file, accountId, backendMode);
       setResult(r);
       if (r.ok && (r.imported || 0) > 0) {
         setTimeout(onDone, 1500);
@@ -63,6 +73,26 @@ export function CsvImportPanel({ onDone }: Props) {
         </div>
       )}
 
+      {/* Account name input (only for new_account mode) */}
+      {mode === "new_account" && (
+        <div style={{ margin: "12px 0" }}>
+          <label style={{ fontSize: "0.78rem", color: "var(--muted)", display: "block", marginBottom: 6 }}>
+            Account name
+          </label>
+          <input
+            type="text"
+            className="hdEditInput"
+            placeholder="e.g. Schwab, Robinhood, Roth IRA"
+            value={accountName}
+            onChange={e => setAccountName(e.target.value)}
+            style={{ width: "100%" }}
+          />
+          <p style={{ fontSize: "0.68rem", color: "var(--muted)", marginTop: 4 }}>
+            This creates a separate investment account. You can view it individually or combined with your other holdings.
+          </p>
+        </div>
+      )}
+
       {/* File input */}
       <div style={{ margin: "16px 0" }}>
         <label
@@ -95,10 +125,12 @@ export function CsvImportPanel({ onDone }: Props) {
       <button
         className="addPositionBtn"
         onClick={handleImport}
-        disabled={!file || importing}
+        disabled={!file || importing || (mode === "new_account" && !accountName.trim())}
         style={{ width: "100%", padding: "12px" }}
       >
-        {importing ? "Importing..." : `Import portfolio (${mode})`}
+        {importing ? "Importing..." : mode === "new_account"
+          ? `Import to "${accountName || "..."}" account`
+          : `Import portfolio (${mode})`}
       </button>
 
       {/* Result feedback */}
@@ -109,7 +141,7 @@ export function CsvImportPanel({ onDone }: Props) {
           color: result.ok ? "var(--tone-good)" : "#f87171",
         }}>
           {result.ok
-            ? `✓ Imported ${result.imported} positions (${result.mode})`
+            ? `✓ Imported ${result.imported} positions${mode === "new_account" ? ` to ${accountName}` : ""} (${result.mode})`
             : `✗ ${result.error}`}
           {result.skipped?.length > 0 && (
             <div style={{ color: "var(--muted)", marginTop: 4, fontSize: "0.75rem" }}>
