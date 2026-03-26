@@ -243,7 +243,7 @@ export function StrategyScreen({ onOpenResearch, onOpenHoldingDetail }: Props) {
         className="strategySection"
         data-section="diagnosis"
         ref={(el) => { sectionRefs.current["diagnosis"] = el; }}
-        style={{ scrollMarginTop: 56 }}
+        style={{ scrollMarginTop: 96 }}
       >
         {/* Health score + pillars */}
         <div className="strategyHealthHeader">
@@ -400,7 +400,7 @@ export function StrategyScreen({ onOpenResearch, onOpenHoldingDetail }: Props) {
         className="strategySection"
         data-section="plan"
         ref={(el) => { sectionRefs.current["plan"] = el; }}
-        style={{ scrollMarginTop: 56 }}
+        style={{ scrollMarginTop: 96 }}
       >
         <h2 className="strategySectionTitle">Your options</h2>
         {goals.length > 0 && (
@@ -510,7 +510,7 @@ export function StrategyScreen({ onOpenResearch, onOpenHoldingDetail }: Props) {
         className="strategySection"
         data-section="actions"
         ref={(el) => { sectionRefs.current["actions"] = el; }}
-        style={{ scrollMarginTop: 56 }}
+        style={{ scrollMarginTop: 96 }}
       >
         <h2 className="strategySectionTitle">Action plan</h2>
         {allTrades.length === 0 ? (
@@ -583,7 +583,7 @@ export function StrategyScreen({ onOpenResearch, onOpenHoldingDetail }: Props) {
         className="strategySection"
         data-section="deploy"
         ref={(el) => { sectionRefs.current["deploy"] = el; }}
-        style={{ scrollMarginTop: 56 }}
+        style={{ scrollMarginTop: 96 }}
       >
         <h2 className="strategySectionTitle">Deploy new capital</h2>
         <ContributionCard />
