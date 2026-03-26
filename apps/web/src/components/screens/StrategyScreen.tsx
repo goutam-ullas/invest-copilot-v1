@@ -15,8 +15,7 @@ type Props = {
 
 const NAV_TABS = [
   { key: "assessment", label: "Assessment" },
-  { key: "strategy", label: "Strategy" },
-  { key: "actions", label: "Actions" },
+  { key: "recommendations", label: "Recommendations" },
 ] as const;
 
 export function StrategyScreen({ onOpenResearch, onOpenHoldingDetail, onOpenGoalForm }: Props) {
@@ -367,114 +366,169 @@ export function StrategyScreen({ onOpenResearch, onOpenHoldingDetail, onOpenGoal
       </section>
 
       {/* ══════════════════════════════════════════════
-          PLAN SECTION — Strategic options
+          RECOMMENDATIONS — One unified, prioritized list
           ══════════════════════════════════════════════ */}
       <section
         className="strategySection"
-        data-section="strategy"
-        ref={(el) => { sectionRefs.current["strategy"] = el; }}
+        data-section="recommendations"
+        ref={(el) => { sectionRefs.current["recommendations"] = el; }}
         style={{ scrollMarginTop: 96 }}
       >
-        <h2 className="strategySectionTitle">Strategic options</h2>
-        {goals.length > 0 && (
-          <p className="strategySectionDesc">
-            Based on your {goals.map((g: any) => g.name || g.goal_type).join(", ")} goal{goals.length > 1 ? "s" : ""} and current diagnosis:
-          </p>
-        )}
-
-        {/* Quality swap alternatives */}
-        {swaps.length > 0 && (
-          <div style={{ marginTop: 16 }}>
-            <h3 className="strategySectionSubtitle">Consider upgrading</h3>
-            <p className="strategySectionDesc">
-              Higher-conviction alternatives in the same sector. Not orders — options worth exploring.
-            </p>
-            {swaps.map((s: any, i: number) => {
-              const id = `swap-${i}`;
-              const expanded = expandedItem === id;
-              return (
-                <div key={id} className="insightCard">
-                  <div className="insightHeader" onClick={() => toggle(id)}>
-                    <div>
-                      <span className="insightHeadline">
-                        {s.buy_symbol} scores higher than {s.sell_symbol} in {s.sector}
-                      </span>
-                      <span className="insightSub">
-                        Conviction: {s.sell_symbol} ({Math.round(s.sell_conviction)}) vs {s.buy_symbol} ({Math.round(s.buy_conviction)})
-                        {s.buy_probability_bull != null && ` · ${Math.round(s.buy_probability_bull * 100)}% bull probability`}
-                      </span>
-                    </div>
-                    <span className="insightExpand">{expanded ? "\u25be" : "\u25b8"}</span>
-                  </div>
-                  {expanded && (
-                    <div className="insightBody">
-                      <div className="swapCard">
-                        <div className="swapSide swapSell" onClick={() => onOpenResearch(s.sell_symbol)}>
-                          <span className="swapLabel">Current</span>
-                          <span className="swapTicker">{s.sell_symbol}</span>
-                          <span className="swapConv">Conv {Math.round(s.sell_conviction)}</span>
-                          <span className="swapView">{s.sell_view}</span>
-                        </div>
-                        <div className="swapArrow">&rarr;</div>
-                        <div className="swapSide swapBuy" onClick={() => onOpenResearch(s.buy_symbol)}>
-                          <span className="swapLabel">Alternative</span>
-                          <span className="swapTicker">{s.buy_symbol}</span>
-                          <span className="swapConv">Conv {Math.round(s.buy_conviction)}</span>
-                          <span className="swapView">{s.buy_view}</span>
-                        </div>
-                      </div>
-                      {s.buy_primary_risk && (
-                        <p style={{ fontSize: "0.78rem", color: "var(--tone-warn)", margin: "8px 0 0", fontStyle: "italic" }}>
-                          Key risk: {s.buy_primary_risk}
-                        </p>
-                      )}
-                      <div className="insightActions">
-                        <button className="insightActionBtn" onClick={() => onOpenResearch(s.buy_symbol)}>Research {s.buy_symbol} &#9656;</button>
-                        <button className="insightActionBtn" onClick={() => onOpenResearch(s.sell_symbol)}>Compare {s.sell_symbol} &#9656;</button>
-                        <button className="insightActionBtn strategyAskBtn" onClick={() => askDawo(`Compare ${s.sell_symbol} vs ${s.buy_symbol} in ${s.sector}. Why is ${s.buy_symbol} a better fit for my portfolio?`)}>
-                          Ask Dawo
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        )}
-
-        {/* Sector gap opportunities */}
-        {buyTrades.length > 0 && sectorGaps.length > 0 && (
-          <div style={{ marginTop: 20 }}>
-            <h3 className="strategySectionSubtitle">Fill sector gaps</h3>
-            <p className="strategySectionDesc">
-              Your portfolio has no exposure to {sectorGaps.slice(0, 3).join(", ")}
-              {sectorGaps.length > 3 ? ` and ${sectorGaps.length - 3} more` : ""}.
-              These stocks scored well in Dawo&apos;s analysis and would add missing diversification.
-            </p>
-            <div className="workingGrid" style={{ marginTop: 8 }}>
-              {buyTrades.map((t: any) => {
-                const gapLabel = (t.reason || "").replace("fills_", "").replace("_gap", "").replace(/_/g, " ");
-                return (
-                  <div key={t.symbol} className="workingCard" onClick={() => onOpenResearch(t.symbol)}>
-                    <div className="workingCardTop">
-                      <span className="workingCardSymbol">{t.symbol}</span>
-                      <span style={{ fontSize: "0.72rem", color: "var(--accent)", fontWeight: 600 }}>
-                        +${(t.dollar_amount || 0).toLocaleString(undefined, { maximumFractionDigits: 0 })}
-                      </span>
-                    </div>
-                    <div className="workingCardBottom">
-                      <span className="workingCardWeight" style={{ textTransform: "capitalize" }}>{gapLabel}</span>
-                      <span style={{ fontSize: "0.68rem", color: "var(--accent)" }}>Research →</span>
-                    </div>
-                  </div>
-                );
-              })}
+        {allTrades.length === 0 && swaps.length === 0 ? (
+          <div className="todayCard todayCardAllClear" style={{ marginTop: 8 }}>
+            <div className="todayStatusIcon">✓</div>
+            <div>
+              <h3 className="todayCardTitle">No changes recommended</h3>
+              <p className="todayCardDetail">Your portfolio is well-positioned. Dawo will notify you when something needs attention.</p>
             </div>
           </div>
+        ) : (
+          <>
+            <p className="strategySectionDesc" style={{ marginBottom: 16 }}>
+              {allTrades.length} recommendation{allTrades.length !== 1 ? "s" : ""}, ordered by impact.
+              {impact.capital_freed > 0 && ` Executing all would free $${impact.capital_freed.toLocaleString(undefined, { maximumFractionDigits: 0 })}.`}
+            </p>
+
+            {/* Priority 1: Reduce concentration */}
+            {trimTrades.length > 0 && (
+              <div className="recommendationGroup">
+                <div className="recommendationGroupHeader">
+                  <span className="priorityBadge priorityBadge1">1</span>
+                  <div>
+                    <h3 className="recommendationGroupTitle">Reduce concentration</h3>
+                    <p className="recommendationGroupDesc">
+                      {trimTrades.length === 1
+                        ? `${trimTrades[0].symbol} is ${trimTrades[0].current_weight_pct?.toFixed(0)}% of your portfolio — significant single-stock risk.`
+                        : `Your top ${trimTrades.length} positions are overweight. Trimming reduces single-stock risk.`}
+                    </p>
+                  </div>
+                </div>
+                {trimTrades.map((t: any) => (
+                  <StrategyTradeCard key={`trim-${t.symbol}`} trade={t} onClick={() => onSymbolClick(t.symbol)} onAsk={askDawo} />
+                ))}
+              </div>
+            )}
+
+            {/* Priority 2: Quality upgrades (swaps) */}
+            {swaps.length > 0 && (
+              <div className="recommendationGroup">
+                <div className="recommendationGroupHeader">
+                  <span className="priorityBadge priorityBadge2">{trimTrades.length > 0 ? 2 : 1}</span>
+                  <div>
+                    <h3 className="recommendationGroupTitle">Upgrade holdings</h3>
+                    <p className="recommendationGroupDesc">
+                      {swaps.length} holding{swaps.length > 1 ? "s have" : " has"} higher-conviction alternatives in the same sector.
+                    </p>
+                  </div>
+                </div>
+                {swaps.map((s: any, i: number) => {
+                  const id = `swap-${i}`;
+                  const expanded = expandedItem === id;
+                  return (
+                    <div key={id} className="insightCard">
+                      <div className="insightHeader" onClick={() => toggle(id)}>
+                        <div>
+                          <span className="insightHeadline">
+                            Consider {s.buy_symbol} instead of {s.sell_symbol}
+                          </span>
+                          <span className="insightSub">
+                            {s.sector} · Conv {Math.round(s.sell_conviction)} → {Math.round(s.buy_conviction)}
+                          </span>
+                        </div>
+                        <span className="insightExpand">{expanded ? "\u25be" : "\u25b8"}</span>
+                      </div>
+                      {expanded && (
+                        <div className="insightBody">
+                          <div className="swapCard">
+                            <div className="swapSide swapSell" onClick={() => onOpenResearch(s.sell_symbol)}>
+                              <span className="swapLabel">Current</span>
+                              <span className="swapTicker">{s.sell_symbol}</span>
+                              <span className="swapConv">Conv {Math.round(s.sell_conviction)}</span>
+                            </div>
+                            <div className="swapArrow">&rarr;</div>
+                            <div className="swapSide swapBuy" onClick={() => onOpenResearch(s.buy_symbol)}>
+                              <span className="swapLabel">Alternative</span>
+                              <span className="swapTicker">{s.buy_symbol}</span>
+                              <span className="swapConv">Conv {Math.round(s.buy_conviction)}</span>
+                            </div>
+                          </div>
+                          {s.buy_primary_risk && (
+                            <p style={{ fontSize: "0.78rem", color: "var(--tone-warn)", margin: "8px 0 0", fontStyle: "italic" }}>
+                              Trade-off: {s.buy_primary_risk}
+                            </p>
+                          )}
+                          <div className="insightActions">
+                            <button className="insightActionBtn" onClick={() => onOpenResearch(s.buy_symbol)}>Research {s.buy_symbol} &#9656;</button>
+                            <button className="insightActionBtn" onClick={() => onOpenResearch(s.sell_symbol)}>Compare &#9656;</button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Priority 3: Fill sector gaps */}
+            {buyTrades.length > 0 && (
+              <div className="recommendationGroup">
+                <div className="recommendationGroupHeader">
+                  <span className="priorityBadge priorityBadge3">
+                    {(trimTrades.length > 0 ? 1 : 0) + (swaps.length > 0 ? 1 : 0) + 1}
+                  </span>
+                  <div>
+                    <h3 className="recommendationGroupTitle">Fill sector gaps</h3>
+                    <p className="recommendationGroupDesc">
+                      Missing {sectorGaps.slice(0, 3).join(", ")}{sectorGaps.length > 3 ? ` +${sectorGaps.length - 3} more` : ""}.
+                      These scored well and add diversification.
+                    </p>
+                  </div>
+                </div>
+                {buyTrades.map((t: any) => (
+                  <StrategyTradeCard key={`buy-${t.symbol}`} trade={t} onClick={() => onSymbolClick(t.symbol)} onAsk={askDawo} />
+                ))}
+              </div>
+            )}
+
+            {/* Priority 4: Grow underweight */}
+            {addTrades.length > 0 && (
+              <div className="recommendationGroup">
+                <div className="recommendationGroupHeader">
+                  <span className="priorityBadge priorityBadge4">
+                    {(trimTrades.length > 0 ? 1 : 0) + (swaps.length > 0 ? 1 : 0) + (buyTrades.length > 0 ? 1 : 0) + 1}
+                  </span>
+                  <div>
+                    <h3 className="recommendationGroupTitle">Grow underweight positions</h3>
+                    <p className="recommendationGroupDesc">
+                      These holdings score well but are too small to make a difference.
+                    </p>
+                  </div>
+                </div>
+                {addTrades.map((t: any) => (
+                  <StrategyTradeCard key={`add-${t.symbol}`} trade={t} onClick={() => onSymbolClick(t.symbol)} onAsk={askDawo} />
+                ))}
+              </div>
+            )}
+
+            {/* Impact summary */}
+            <div className="strategyImpactBox">
+              <h3 className="strategySectionSubtitle" style={{ marginBottom: 12 }}>If you execute all recommendations</h3>
+              <div className="strategyImpactGrid">
+                <ImpactMetric label="Concentration (HHI)" before={impact.current_hhi} after={impact.estimated_hhi_after} lower />
+                <ImpactMetric label="Sectors covered" before={impact.sectors_current} after={impact.sectors_after} suffix="/11" />
+                <ImpactMetric label="Trades" before={null} after={impact.trade_count} />
+                {impact.capital_freed > 0 && (
+                  <ImpactMetric label="Capital freed" before={null} after={`$${impact.capital_freed.toLocaleString(undefined, { maximumFractionDigits: 0 })}`} />
+                )}
+                {impact.avg_conviction_uplift != null && (
+                  <ImpactMetric label="Avg conviction uplift" before={null} after={`+${impact.avg_conviction_uplift}`} />
+                )}
+              </div>
+            </div>
+          </>
         )}
 
-        {/* Goal alignment details */}
+        {/* Goal alignment (inline) */}
         {goalAlignment.length > 0 && (
           <div style={{ marginTop: 20 }}>
             <h3 className="strategySectionSubtitle">Goal alignment</h3>
@@ -496,94 +550,7 @@ export function StrategyScreen({ onOpenResearch, onOpenHoldingDetail, onOpenGoal
             ))}
           </div>
         )}
-
-        {goalAlignment.length === 0 && (
-          <div className="strategyGoalCta">
-            <p>Set an investment goal so Dawo can align your strategy to what you&apos;re investing for.</p>
-            <button className="insightActionBtn" onClick={() => {
-              if (onOpenGoalForm) onOpenGoalForm();
-              else askDawo("Help me set an investment goal for my portfolio");
-            }}>
-              Set a goal &rarr;
-            </button>
-          </div>
-        )}
       </section>
-
-      {/* ══════════════════════════════════════════════
-          ACTIONS SECTION — Specific trades
-          ══════════════════════════════════════════════ */}
-      <section
-        className="strategySection"
-        data-section="actions"
-        ref={(el) => { sectionRefs.current["actions"] = el; }}
-        style={{ scrollMarginTop: 96 }}
-      >
-        <h2 className="strategySectionTitle">Action plan</h2>
-        {allTrades.length === 0 ? (
-          <p className="strategySectionDesc">No trades recommended right now. Your portfolio is well-positioned.</p>
-        ) : (
-          <p className="strategySectionDesc">
-            {allTrades.length} trade{allTrades.length > 1 ? "s" : ""} recommended
-            {impact.capital_freed > 0 && ` · $${impact.capital_freed.toLocaleString(undefined, { maximumFractionDigits: 0 })} freed from trims`}
-          </p>
-        )}
-
-        {/* Step 1: Trim (if any) */}
-        {trimTrades.length > 0 && (
-          <div className="rebalanceGroup">
-            <h3 className="rebalanceGroupTitle rebalanceGroupTrim">Step 1: Reduce overweight</h3>
-            {trimTrades.map((t: any) => (
-              <StrategyTradeCard key={`trim-${t.symbol}`} trade={t} onClick={() => onSymbolClick(t.symbol)} onAsk={askDawo} />
-            ))}
-          </div>
-        )}
-
-        {/* Step 2: Swaps */}
-        {swapTrades.length > 0 && (
-          <div className="rebalanceGroup">
-            <h3 className="rebalanceGroupTitle rebalanceGroupReview">Step {trimTrades.length > 0 ? "2" : "1"}: Quality upgrades</h3>
-            {swapTrades.map((t: any) => (
-              <StrategyTradeCard key={`swap-${t.symbol}`} trade={t} onClick={() => onSymbolClick(t.swap_to || t.symbol)} onAsk={askDawo} />
-            ))}
-          </div>
-        )}
-
-        {/* Step 3: Add / Buy new */}
-        {(addTrades.length > 0 || buyTrades.length > 0) && (
-          <div className="rebalanceGroup">
-            <h3 className="rebalanceGroupTitle rebalanceGroupAdd">
-              Step {(trimTrades.length > 0 ? 1 : 0) + (swapTrades.length > 0 ? 1 : 0) + 1}: Reinvest &amp; fill gaps
-            </h3>
-            {addTrades.map((t: any) => (
-              <StrategyTradeCard key={`add-${t.symbol}`} trade={t} onClick={() => onSymbolClick(t.symbol)} onAsk={askDawo} />
-            ))}
-            {buyTrades.map((t: any) => (
-              <StrategyTradeCard key={`buy-${t.symbol}`} trade={t} onClick={() => onSymbolClick(t.symbol)} onAsk={askDawo} />
-            ))}
-          </div>
-        )}
-
-        {/* Impact summary — before → after */}
-        {allTrades.length > 0 && (
-          <div className="strategyImpactBox">
-            <h3 className="strategySectionSubtitle" style={{ marginBottom: 12 }}>If you execute this plan</h3>
-            <div className="strategyImpactGrid">
-              <ImpactMetric label="Concentration (HHI)" before={impact.current_hhi} after={impact.estimated_hhi_after} lower />
-              <ImpactMetric label="Sectors covered" before={impact.sectors_current} after={impact.sectors_after} suffix="/11" />
-              <ImpactMetric label="Trades" before={null} after={impact.trade_count} />
-              {impact.capital_freed > 0 && (
-                <ImpactMetric label="Capital freed" before={null} after={`$${impact.capital_freed.toLocaleString(undefined, { maximumFractionDigits: 0 })}`} />
-              )}
-              {impact.avg_conviction_uplift != null && (
-                <ImpactMetric label="Avg conviction uplift" before={null} after={`+${impact.avg_conviction_uplift}`} />
-              )}
-            </div>
-          </div>
-        )}
-      </section>
-
-      {/* Deploy section removed — new capital handled inline in Strategy */}
 
       {/* Cautions */}
       {cautions.length > 0 && (
