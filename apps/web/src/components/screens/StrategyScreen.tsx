@@ -169,24 +169,43 @@ export function StrategyScreen({ onOpenResearch, onOpenHoldingDetail }: Props) {
         </div>
       </div>
 
-      {/* ── GOAL CONTEXT BAR ───────────────────────── */}
-      {goals.length > 0 && (
-        <div className="strategyGoalBar">
-          <div className="strategyGoalBarLeft">
-            <span className="strategyGoalBarLabel">Your goals:</span>
-            {goals.map((g: any, i: number) => (
-              <span key={i} className="strategyGoalPill">
-                {g.name || g.goal_type || "Custom"}
-              </span>
-            ))}
-          </div>
-          {goalAlignment.length > 0 && (
-            <span className="strategyGoalBarScore">
-              Alignment: {Math.round(goalAlignment.reduce((s: number, g: any) => s + g.alignment_score, 0) / goalAlignment.length)}/100
-            </span>
+      {/* ── GOAL CONTEXT BAR (always visible) ───────── */}
+      <div className="strategyGoalBar">
+        <div className="strategyGoalBarLeft">
+          {goals.length > 0 ? (
+            <>
+              <span className="strategyGoalBarLabel">Your goals:</span>
+              {goals.map((g: any, i: number) => (
+                <span key={i} className="strategyGoalPill">
+                  {g.name || g.goal_type || "Custom"}
+                </span>
+              ))}
+            </>
+          ) : (
+            <>
+              <span className="strategyGoalBarLabel">Portfolio:</span>
+              <span className="strategyGoalPill">{posCount} positions</span>
+              {totalValue > 0 && (
+                <span className="strategyGoalPill">
+                  ${totalValue >= 1000 ? `${(totalValue / 1000).toFixed(0)}k` : totalValue.toFixed(0)}
+                </span>
+              )}
+              {regimeExposed.length > 0 && (
+                <span className="strategyGoalPill">⚠ {regimeExposed.length} regime exposure{regimeExposed.length > 1 ? "s" : ""}</span>
+              )}
+            </>
           )}
         </div>
-      )}
+        {goalAlignment.length > 0 ? (
+          <span className="strategyGoalBarScore">
+            Alignment: {Math.round(goalAlignment.reduce((s: number, g: any) => s + g.alignment_score, 0) / goalAlignment.length)}/100
+          </span>
+        ) : composite > 0 ? (
+          <span className="strategyGoalBarScore">
+            Health: {composite}/100
+          </span>
+        ) : null}
+      </div>
 
       {/* ══════════════════════════════════════════════
           DIAGNOSIS SECTION
