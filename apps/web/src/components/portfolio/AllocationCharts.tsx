@@ -2,7 +2,7 @@
 
 import {
   PieChart, Pie, Cell, Tooltip, ResponsiveContainer,
-  RadarChart, PolarGrid, PolarAngleAxis, Radar,
+  RadarChart, PolarGrid, PolarAngleAxis, PolarRadiusAxis, Radar,
 } from "recharts";
 
 /* ═══════════════════════════════════════════════
@@ -215,6 +215,7 @@ export function FactorRadar({ tilts }: { tilts: FactorTilts }) {
               dataKey="factor"
               tick={{ fontSize: 11, fill: "#9ca3af" }}
             />
+            <PolarRadiusAxis domain={[0, 100]} tick={false} axisLine={false} />
             <Radar
               dataKey="value"
               stroke="#3388CC"
