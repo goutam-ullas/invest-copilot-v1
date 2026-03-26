@@ -8542,44 +8542,68 @@ html { scroll-behavior: smooth; }
 }
 .strategyGoalDeleteBtn:hover { color: var(--tone-concern); }
 
-/* Inline goal form */
-.strategyGoalForm {
-  padding: 16px 32px; margin: 0 -32px;
-  background: var(--card); border-bottom: 1px solid var(--border);
+/* Goal form slide-over panel */
+.goalPanel { padding: 24px; }
+.goalPanelLoading { padding: 40px; text-align: center; color: var(--muted); }
+.goalPanelTitle { font-size: 1.1rem; font-weight: 800; margin: 0 0 4px; }
+.goalPanelSubtitle { font-size: 0.82rem; color: var(--muted); margin: 0 0 20px; line-height: 1.4; }
+
+.goalTypeGrid {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 20px;
 }
-.goalFormTitle { font-size: 0.88rem; font-weight: 700; margin: 0 0 10px; }
-.goalPresets { display: flex; gap: 6px; margin-bottom: 12px; flex-wrap: wrap; }
-.goalPresetBtn {
-  padding: 6px 14px; border: 1px solid var(--border); border-radius: 6px;
-  background: transparent; color: var(--fg); font-size: 0.78rem; font-weight: 600;
-  cursor: pointer; transition: all 0.15s;
+.goalTypeCard {
+  padding: 16px; border: 2px solid var(--border); border-radius: 10px;
+  background: transparent; color: var(--fg); cursor: pointer;
+  text-align: left; transition: all 0.2s;
+  display: flex; flex-direction: column; gap: 4px;
 }
-.goalPresetBtn:hover { border-color: var(--accent); }
-.goalPresetBtnActive { background: var(--accent); color: #fff; border-color: var(--accent); }
-.goalFormFields { display: flex; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; }
-.goalFormField { flex: 1; min-width: 140px; }
-.goalFormLabel { display: block; font-size: 0.72rem; color: var(--muted); margin-bottom: 4px; font-weight: 600; }
-.goalFormInputWrap {
-  display: flex; align-items: center; gap: 0;
+.goalTypeCard:hover { border-color: var(--accent); background: rgba(51,136,204,0.04); }
+.goalTypeCardSelected { border-color: var(--accent); background: rgba(51,136,204,0.1); }
+.goalTypeIcon { font-size: 1.3rem; }
+.goalTypeTitle { font-weight: 700; font-size: 0.9rem; }
+.goalTypeSubtitle { font-size: 0.72rem; color: var(--muted); }
+
+.goalImpactBox {
+  padding: 12px 14px; background: rgba(51,136,204,0.06);
+  border-left: 3px solid var(--accent); border-radius: 0 8px 8px 0;
+  margin-bottom: 20px;
+}
+.goalImpactTitle { font-size: 0.78rem; font-weight: 700; margin: 0 0 4px; color: var(--accent); }
+.goalImpactDetail { font-size: 0.78rem; color: rgba(240,244,248,0.7); margin: 0; line-height: 1.5; }
+
+.goalDetailsSection { margin-bottom: 20px; }
+.goalDetailsSectionTitle { font-size: 0.75rem; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; margin: 0 0 10px; }
+.goalDetailsFields { display: flex; gap: 12px; margin-bottom: 8px; }
+.goalDetailField { flex: 1; }
+.goalDetailLabel { display: block; font-size: 0.72rem; color: var(--muted); margin-bottom: 4px; font-weight: 600; }
+.goalDetailInputWrap {
+  display: flex; align-items: center;
   background: var(--bg); border: 1px solid var(--border); border-radius: 6px;
-  padding: 0 8px;
+  padding: 0 10px;
 }
-.goalFormPrefix, .goalFormSuffix { font-size: 0.78rem; color: var(--muted); }
-.goalFormInput {
-  flex: 1; background: none; border: none; padding: 8px 4px;
-  color: var(--fg); font-size: 0.85rem; outline: none; width: 60px;
+.goalDetailPrefix, .goalDetailSuffix { font-size: 0.78rem; color: var(--muted); }
+.goalDetailInput {
+  flex: 1; background: none; border: none; padding: 10px 6px;
+  color: var(--fg); font-size: 0.88rem; outline: none; width: 80px;
 }
-.goalFormActions { display: flex; gap: 8px; }
-.goalFormSave {
-  padding: 6px 16px; background: var(--accent); color: #fff;
-  border: none; border-radius: 6px; font-size: 0.78rem; font-weight: 700;
+.goalTimelineHint { font-size: 0.72rem; color: var(--muted); margin: 0; line-height: 1.4; }
+
+.goalPanelActions { display: flex; gap: 10px; }
+.goalPanelSave {
+  padding: 10px 24px; background: var(--accent); color: #fff;
+  border: none; border-radius: 8px; font-size: 0.88rem; font-weight: 700;
   cursor: pointer;
 }
-.goalFormSave:disabled { opacity: 0.5; cursor: not-allowed; }
-.goalFormCancel {
-  padding: 6px 16px; background: none; color: var(--muted);
-  border: 1px solid var(--border); border-radius: 6px; font-size: 0.78rem;
+.goalPanelSave:disabled { opacity: 0.5; cursor: not-allowed; }
+.goalPanelDelete {
+  padding: 10px 16px; background: none; color: var(--tone-concern);
+  border: 1px solid var(--tone-concern); border-radius: 8px; font-size: 0.82rem;
   cursor: pointer;
+}
+
+@media (max-width: 480px) {
+  .goalTypeGrid { grid-template-columns: 1fr; }
+  .goalDetailsFields { flex-direction: column; }
 }
 
 /* Health score header with pillars */

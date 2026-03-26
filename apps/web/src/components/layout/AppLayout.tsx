@@ -10,6 +10,7 @@ import { ResearchScreen } from "@/components/screens/ResearchScreen";
 import { SlideOver } from "@/components/shared/SlideOver";
 import { StockResearchCard } from "@/components/artifacts/StockResearchCard";
 import { BrokerConnectCard } from "@/components/artifacts/BrokerConnectCard";
+import { GoalFormPanel } from "@/components/strategy/GoalFormPanel";
 import { HoldingDetail } from "@/components/portfolio/HoldingDetail";
 
 export type Screen = "portfolio" | "strategy" | "research";
@@ -17,6 +18,7 @@ export type SlideOverContent =
   | { type: "research"; symbol: string }
   | { type: "holding_detail"; symbol: string }
   | { type: "broker_connect" }
+  | { type: "goal_form"; onSave?: () => void }
   | null;
 
 function screenFromHash(): Screen {
@@ -76,6 +78,7 @@ export function AppLayout() {
             <StrategyScreen
               onOpenResearch={openResearch}
               onOpenHoldingDetail={openHoldingDetail}
+              onOpenGoalForm={(onSave) => setSlideOver({ type: "goal_form", onSave })}
             />
           )}
           {screen === "research" && (
@@ -109,6 +112,9 @@ export function AppLayout() {
             />
           )}
           {slideOver.type === "broker_connect" && <BrokerConnectCard />}
+          {slideOver.type === "goal_form" && (
+            <GoalFormPanel onClose={() => { setSlideOver(null); slideOver.onSave?.(); }} />
+          )}
         </SlideOver>
       )}
 
