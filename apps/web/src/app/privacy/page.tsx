@@ -63,7 +63,22 @@ export default function PrivacyPage() {
         </p>
       </Section>
 
-      <Section title="3. How we use your information">
+      <Section title="3. Legal basis for processing (GDPR)">
+        <p>We process your data under the following legal bases as defined by Article 6 of the GDPR:</p>
+        <ul style={ulStyle}>
+          <li><strong>Contract performance (Art. 6(1)(b))</strong> — Processing necessary to provide the Dawo service you signed up for, including portfolio analysis, AI chat, and strategy recommendations.</li>
+          <li><strong>Legitimate interest (Art. 6(1)(f))</strong> — Security monitoring, fraud prevention, service improvement through anonymized usage analytics.</li>
+          <li><strong>Consent (Art. 6(1)(a))</strong> — Marketing communications, optional data sharing, and any processing beyond core service delivery.</li>
+        </ul>
+        <h3 style={h3Style}>International data transfers</h3>
+        <p>
+          Your data may be transferred to and processed in the United States by our sub-processors
+          (Supabase, Neon, OpenAI, Anthropic). These transfers are protected by Standard Contractual
+          Clauses (SCCs) approved by the European Commission, or equivalent safeguards under UK GDPR.
+        </p>
+      </Section>
+
+      <Section title="4. How we use your information">
         <ul style={ulStyle}>
           <li><strong>Provide the service</strong> — display your portfolio, compute performance metrics, and generate AI-powered analysis.</li>
           <li><strong>Sync broker data</strong> — fetch positions and transactions from connected brokers on your behalf.</li>
@@ -91,6 +106,7 @@ export default function PrivacyPage() {
               ["Plaid", "Broker account linking", "OAuth tokens, account IDs"],
               ["Schwab", "Direct broker OAuth", "OAuth tokens, account IDs"],
               ["OpenAI", "AI analysis & summaries", "Anonymized market data, portfolio metrics — not PII"],
+              ["Anthropic (Claude)", "AI analysis, chat, & portfolio strategy", "Anonymized portfolio metrics, market data — not PII"],
             ].map(([svc, purpose, data]) => (
               <tr key={svc} style={{ borderBottom: "1px solid var(--border-soft)" }}>
                 <td style={tdStyle}><strong>{svc}</strong></td>

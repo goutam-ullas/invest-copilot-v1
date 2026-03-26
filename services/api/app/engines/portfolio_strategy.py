@@ -1286,6 +1286,9 @@ def generate_portfolio_strategy(user_id: str, region: str = "us") -> dict:
                 "cap": coverage.get("cap", 0),
             },
             "cautions": synthesis.get("cautions", []),
+            "disclaimer": "For informational purposes only. This is data-driven analysis, not investment advice. "
+                          "Consult a qualified financial advisor before making investment decisions. "
+                          "Past performance does not guarantee future results. Investing involves risk, including possible loss of principal.",
         }
     except Exception as e:
         log.exception("generate_portfolio_strategy failed: %s", e)
