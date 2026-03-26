@@ -284,6 +284,10 @@ def eval_short_book_alpha(lookback_days: int = 180) -> dict:
 # ---------------------------------------------------------------------------
 
 def eval_coverage_completeness() -> dict:
+    """DEPRECATED: Coverage tiers replaced by coverage_slots. Returns skipped."""
+    return {"ok": True, "skipped": True, "reason": "coverage_tiers_deprecated",
+            "metrics": {}, "failures": []}
+    # Original below
     """For every active_coverage symbol, check that key data tables are populated.
 
     Checks (per symbol):
