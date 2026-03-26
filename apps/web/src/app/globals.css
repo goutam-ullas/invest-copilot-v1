@@ -8425,6 +8425,20 @@ html { scroll-behavior: smooth; }
 .csvModeDesc { font-size: 0.72rem; color: var(--muted); }
 .csvModeWarning { font-size: 0.72rem; color: #f87171; padding: 6px 10px; background: rgba(248,113,113,0.08); border-radius: 4px; margin-top: 4px; }
 
+/* CSV Import Modal */
+.csvImportOverlay {
+  position: fixed; inset: 0; background: rgba(0,0,0,0.6); z-index: 200;
+  display: flex; align-items: center; justify-content: center;
+}
+.csvImportModal {
+  background: var(--bg); border: 1px solid var(--border); border-radius: 12px;
+  width: 90%; max-width: 440px; padding: 20px; box-shadow: 0 20px 60px rgba(0,0,0,0.5);
+}
+.csvImportHeader { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+.csvImportHeader h3 { font-size: 1rem; font-weight: 700; margin: 0; }
+.csvImportClose { background: none; border: none; color: var(--muted); font-size: 1.2rem; cursor: pointer; padding: 4px; }
+.csvImportBody { display: flex; flex-direction: column; }
+
 /* ── Today Screen Enhancements ─────────────────────────────────── */
 .todayTimestamp { font-size: 0.75rem; color: var(--muted); display: block; margin-top: 4px; }
 
