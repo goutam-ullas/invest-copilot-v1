@@ -60,7 +60,7 @@ export function ResearchScreen({ onOpenResearch }: Props) {
     const tier = h.coverage_tier;
     if (tier === "active_coverage") return <span className="coverageBadge coverageBadgeActive">Active</span>;
     if (tier === "watching") return <span className="coverageBadge coverageBadgeWatching">Watching</span>;
-    return <span className="coverageBadge coverageBadgeNone">Not covered</span>;
+    return null; // Don't show "not covered" — it's noise on most cards
   };
 
   const verdictBadge = (h: EnrichedHolding) => {
@@ -142,16 +142,11 @@ export function ResearchScreen({ onOpenResearch }: Props) {
                 </div>
                 <div className="researchCardMeta">
                   {h.sector && <span className="researchCardSector">{h.sector}</span>}
-                  {h.current_weight != null && (
-                    <span className="researchCardWeight">{h.current_weight.toFixed(1)}% of portfolio</span>
+                  {h.current_weight != null && h.current_weight >= 0.5 && (
+                    <span className="researchCardWeight">{h.current_weight.toFixed(1)}%</span>
                   )}
                 </div>
-                <button
-                  className="researchCardBtn"
-                  onClick={(e) => { e.stopPropagation(); onOpenResearch(h.symbol); }}
-                >
-                  Deep research →
-                </button>
+                <span className="researchCardArrow">→</span>
               </div>
             ))}
           </div>
@@ -180,12 +175,7 @@ export function ResearchScreen({ onOpenResearch }: Props) {
                   )}
                 </div>
                 {w.notes && <p className="researchCardNotes">{w.notes}</p>}
-                <button
-                  className="researchCardBtn"
-                  onClick={(e) => { e.stopPropagation(); onOpenResearch(w.symbol); }}
-                >
-                  Deep research →
-                </button>
+                <span className="researchCardArrow">→</span>
               </div>
             ))}
           </div>
