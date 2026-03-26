@@ -8488,8 +8488,9 @@ html { scroll-behavior: smooth; }
 .strategyStickyNav {
   position: sticky; top: 0; z-index: 10;
   background: var(--bg); border-bottom: 1px solid var(--border);
-  padding: 0 4px;
+  padding: 8px 4px 0;
   margin: 0 -32px; padding-left: 32px; padding-right: 32px;
+  box-shadow: 0 -24px 0 0 var(--bg);
 }
 .strategyNavTabs {
   display: flex; gap: 0;
@@ -8524,6 +8525,20 @@ html { scroll-behavior: smooth; }
   font-size: 0.78rem; font-weight: 700; color: var(--accent);
   white-space: nowrap;
 }
+.strategyGoalSetBtn {
+  font-size: 0.78rem; font-weight: 600; color: var(--accent);
+  background: none; border: 1px solid var(--accent); border-radius: 4px;
+  padding: 3px 10px; cursor: pointer;
+}
+.strategyGoalPickerInline {
+  display: flex; gap: 4px; flex-wrap: wrap;
+}
+.strategyGoalPickerBtn {
+  font-size: 0.72rem; font-weight: 600; padding: 3px 10px;
+  border: 1px solid var(--border); border-radius: 12px;
+  background: transparent; color: var(--fg); cursor: pointer;
+}
+.strategyGoalPickerBtn:hover { border-color: var(--accent); background: rgba(51,136,204,0.08); }
 
 /* Health score header with pillars */
 .strategyHealthHeader {
