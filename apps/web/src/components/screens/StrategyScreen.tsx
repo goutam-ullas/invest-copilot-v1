@@ -25,6 +25,7 @@ export function StrategyScreen({ onOpenResearch, onOpenHoldingDetail }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [expandedItem, setExpandedItem] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState("diagnosis");
+  const [showGoalPicker, setShowGoalPicker] = useState(false);
   const { sendMessage } = useChat();
 
   // Section refs for scroll tracking
@@ -113,10 +114,16 @@ export function StrategyScreen({ onOpenResearch, onOpenHoldingDetail }: Props) {
   const buyTrades = allTrades.filter((t: any) => t.action === "BUY NEW");
   const swapTrades = allTrades.filter((t: any) => t.action === "SWAP");
 
-  // Strong performers: top 3 by unrealized P&L (backward-looking)
+  // Strong performers: top 3 by weight (biggest positions = most capital at work)
+  // Use unrealized_pnl if available, otherwise fall back to weight
   const strongPerformers = [...targetWeights]
-    .filter((t: any) => (t.unrealized_pnl || 0) > 0)
-    .sort((a: any, b: any) => (b.unrealized_pnl || 0) - (a.unrealized_pnl || 0))
+    .filter((t: any) => (t.current_weight_pct || 0) > 1)
+    .sort((a: any, b: any) => {
+      const aPnl = a.unrealized_pnl || 0;
+      const bPnl = b.unrealized_pnl || 0;
+      if (aPnl > 0 && bPnl > 0) return bPnl - aPnl; // sort by P&L if available
+      return (b.current_weight_pct || 0) - (a.current_weight_pct || 0); // fallback: by weight
+    })
     .slice(0, 3);
 
   // Highest upside: top 3 by forward upside where view = POSITIVE (forward-looking)
@@ -132,9 +139,11 @@ export function StrategyScreen({ onOpenResearch, onOpenHoldingDetail }: Props) {
   const riskFlags: any[] = (xray?.risk_flags || []).concat(diagnosis.risk_flags || []);
   const regimeExposed = regime.filter((r: any) => r.exposure !== "low");
 
-  // Attention items: merge trim trades + risk flags into unified list
+  // Attention items: merge trim trades + risk flags, deduplicated by symbol
   const attentionItems: { type: string; label: string; detail: string; symbol?: string; trade?: any }[] = [];
+  const seenSymbols = new Set<string>();
   for (const t of trimTrades) {
+    seenSymbols.add(t.symbol);
     attentionItems.push({
       type: "concentration",
       label: `${t.symbol} is ${t.current_weight_pct?.toFixed(1)}% of portfolio`,
@@ -145,7 +154,11 @@ export function StrategyScreen({ onOpenResearch, onOpenHoldingDetail }: Props) {
   }
   for (const flag of riskFlags.slice(0, 4)) {
     const msg = typeof flag === "string" ? flag : flag.message || flag.label || "";
-    if (msg) attentionItems.push({ type: flag.level || "info", label: msg, detail: "" });
+    if (!msg) continue;
+    // Skip risk flags that mention symbols already covered by trim trades
+    const mentionsSeenSymbol = [...seenSymbols].some(s => msg.includes(s));
+    if (mentionsSeenSymbol) continue;
+    attentionItems.push({ type: flag.level || "info", label: msg, detail: "" });
   }
 
   // Composite score
@@ -186,15 +199,28 @@ export function StrategyScreen({ onOpenResearch, onOpenHoldingDetail }: Props) {
             </>
           ) : (
             <>
-              <span className="strategyGoalBarLabel">Portfolio:</span>
-              <span className="strategyGoalPill">{posCount} positions</span>
-              {totalValue > 0 && (
-                <span className="strategyGoalPill">
-                  ${totalValue >= 1000 ? `${(totalValue / 1000).toFixed(0)}k` : totalValue.toFixed(0)}
-                </span>
-              )}
-              {regimeExposed.length > 0 && (
-                <span className="strategyGoalPill">⚠ {regimeExposed.length} regime exposure{regimeExposed.length > 1 ? "s" : ""}</span>
+              <span className="strategyGoalBarLabel">Goal:</span>
+              <button
+                className="strategyGoalSetBtn"
+                onClick={() => setShowGoalPicker(!showGoalPicker)}
+              >
+                Set a goal →
+              </button>
+              {showGoalPicker && (
+                <div className="strategyGoalPickerInline">
+                  {["Growth", "Income", "Retirement", "Preservation"].map((g) => (
+                    <button
+                      key={g}
+                      className="strategyGoalPickerBtn"
+                      onClick={() => {
+                        sendMessage(`Set my investment goal to ${g}`);
+                        setShowGoalPicker(false);
+                      }}
+                    >
+                      {g}
+                    </button>
+                  ))}
+                </div>
               )}
             </>
           )}
@@ -263,7 +289,6 @@ export function StrategyScreen({ onOpenResearch, onOpenHoldingDetail }: Props) {
         {strongPerformers.length > 0 && (
           <div style={{ marginTop: 20 }}>
             <h3 className="strategySectionSubtitle">Strong performers</h3>
-            <p className="advisorSubtext" style={{ margin: "0 0 8px" }}>Your best investments by return</p>
             <div className="workingGrid">
               {strongPerformers.map((h: any) => (
                 <div key={h.symbol} className="workingCard" onClick={() => onSymbolClick(h.symbol)}>
@@ -289,7 +314,6 @@ export function StrategyScreen({ onOpenResearch, onOpenHoldingDetail }: Props) {
         {highestUpside.length > 0 && (
           <div style={{ marginTop: 16 }}>
             <h3 className="strategySectionSubtitle">Highest upside potential</h3>
-            <p className="advisorSubtext" style={{ margin: "0 0 8px" }}>Where Dawo sees the most potential from here</p>
             <div className="workingGrid">
               {highestUpside.map((h: any) => (
                 <div key={h.symbol} className="workingCard" onClick={() => onSymbolClick(h.symbol)}>
@@ -323,7 +347,6 @@ export function StrategyScreen({ onOpenResearch, onOpenHoldingDetail }: Props) {
                   <div className="insightHeader" onClick={() => toggle(id)}>
                     <div>
                       <span className="insightHeadline">
-                        {item.symbol && <span className="insightSymbol">{item.symbol}</span>}
                         {item.label}
                       </span>
                       {item.detail && <span className="insightSub">{item.detail}</span>}
