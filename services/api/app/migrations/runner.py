@@ -289,6 +289,11 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260325_0054",
         module="app.migrations.versions.v20260326_0055_debate_columns",
     ),
+    Migration(
+        revision="20260327_0056",
+        down_revision="20260326_0055",
+        module="app.migrations.versions.v20260327_0055_strategy_eval_snapshots",
+    ),
 ]
 
 
