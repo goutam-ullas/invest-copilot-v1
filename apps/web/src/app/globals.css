@@ -8647,18 +8647,242 @@ html { scroll-behavior: smooth; }
 }
 
 /* ── Strategy Screen ─────────────────────────────────────── */
-.strategyScreenRoot {
+/* ── Advisor Session (Strategy Tab) ─────────────────────────── */
+.advisorSession {
+  max-width: 720px;
+  margin: 0 auto;
+  padding-bottom: 40px;
+}
+
+/* Step indicator */
+.stepIndicator {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
+  padding: 12px 0 20px;
+}
+.stepDot {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  margin: -24px -32px 0;
-  padding: 0 32px;
+  align-items: center;
+  position: relative;
 }
-.strategyScreenRoot > nav.portfolioSectionTabs {
-  margin: 0 -32px;
-  padding: 12px 32px 8px;
-  /* Cover the gap above tabs when content scrolls behind */
-  box-shadow: 0 -20px 0 0 #0a0f14;
+.stepDotNum {
+  width: 28px; height: 28px;
+  border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 0.75rem; font-weight: 700;
+  border: 2px solid var(--border);
+  color: var(--muted);
+  background: var(--bg);
+  transition: all 0.2s;
+}
+.stepDotActive .stepDotNum {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.stepDotCurrent .stepDotNum {
+  background: var(--accent);
+  color: #fff;
+  border-color: var(--accent);
+}
+.stepDotLabel {
+  font-size: 0.65rem;
+  color: var(--muted);
+  margin-top: 4px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+.stepDotActive .stepDotLabel { color: var(--fg); }
+.stepDotLine {
+  position: absolute;
+  top: 14px;
+  left: 100%;
+  width: 48px;
+  height: 2px;
+  background: var(--border);
+}
+.stepDotActive .stepDotLine { background: var(--accent); }
+
+/* Advisor narrative */
+.advisorStep { margin-bottom: 8px; }
+.advisorNarrative {
+  font-size: 1.1rem;
+  font-weight: 700;
+  color: var(--fg);
+  margin: 0 0 4px;
+}
+.advisorSubtext {
+  font-size: 0.82rem;
+  color: var(--muted);
+  margin: 0 0 16px;
+  line-height: 1.4;
+}
+
+/* Key insight callout */
+.keyInsight {
+  padding: 14px 16px;
+  background: rgba(51, 136, 204, 0.08);
+  border-left: 3px solid var(--accent);
+  border-radius: 0 8px 8px 0;
+  margin-bottom: 16px;
+}
+.keyInsight p {
+  font-size: 0.88rem;
+  color: var(--fg);
+  margin: 0;
+  line-height: 1.5;
+  font-weight: 500;
+}
+
+/* Goal cards (bigger than picker) */
+.goalCard {
+  padding: 16px;
+  border: 2px solid var(--border);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--fg);
+  cursor: pointer;
+  text-align: center;
+  transition: all 0.2s;
+}
+.goalCard:hover { border-color: var(--accent); background: rgba(51,136,204,0.04); }
+.goalCardSelected {
+  border-color: var(--accent);
+  background: rgba(51,136,204,0.1);
+}
+.goalCardIcon { display: block; font-size: 1.5rem; margin-bottom: 6px; }
+.goalCardLabel { display: block; font-weight: 700; font-size: 0.95rem; }
+.goalCardDesc { display: block; font-size: 0.72rem; color: var(--muted); margin-top: 2px; }
+
+/* Option blocks */
+.optionBlock {
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  cursor: pointer;
+  margin-bottom: 8px;
+  transition: all 0.2s;
+}
+.optionBlock:hover { border-color: rgba(51,136,204,0.4); }
+.optionBlockSelected {
+  border-color: var(--accent);
+  background: rgba(51,136,204,0.04);
+}
+.optionBlockHeader {
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+}
+.optionBlockBadge {
+  width: 32px; height: 32px;
+  border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  font-weight: 800; font-size: 0.85rem;
+  background: var(--border); color: var(--fg);
+  flex-shrink: 0;
+}
+.optionBlockSelected .optionBlockBadge { background: var(--accent); color: #fff; }
+.optionBlockBadgeRecommended { background: var(--accent); color: #fff; }
+.optionBlockTitle { font-size: 0.95rem; font-weight: 700; margin: 0 0 4px; }
+.optionBlockDesc { font-size: 0.82rem; color: var(--muted); margin: 0; line-height: 1.4; }
+.optionRecommended {
+  font-size: 0.65rem;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: var(--accent);
+  font-weight: 600;
+  margin-left: 6px;
+}
+.optionBlockBody { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
+.optionBlockMix { font-size: 0.78rem; color: var(--muted); margin: 8px 0; }
+
+/* Quick amount buttons */
+.quickAmounts { display: flex; gap: 6px; margin-top: 8px; }
+.quickAmountBtn {
+  padding: 4px 12px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--fg);
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+.quickAmountBtn:hover { border-color: var(--accent); }
+
+/* Action list */
+.actionGroupLabel {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.8px;
+  color: var(--muted);
+  margin: 0 0 8px;
+}
+.actionList { display: flex; flex-direction: column; gap: 6px; }
+.actionItem {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  transition: opacity 0.2s;
+}
+.actionItemDone { opacity: 0.5; }
+.actionItemDone .actionContent { text-decoration: line-through; }
+.actionCheckbox {
+  width: 28px; height: 28px;
+  border-radius: 50%;
+  border: 2px solid var(--border);
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.75rem; font-weight: 700;
+  cursor: pointer;
+  flex-shrink: 0;
+  display: flex; align-items: center; justify-content: center;
+  transition: all 0.15s;
+}
+.actionItemDone .actionCheckbox {
+  background: var(--tone-good);
+  border-color: var(--tone-good);
+  color: #000;
+}
+.actionContent {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  cursor: pointer;
+  flex: 1;
+}
+.actionSymbol { font-weight: 700; font-size: 0.9rem; }
+.actionAmount { font-size: 0.82rem; font-weight: 600; margin-left: auto; }
+.actionRationale {
+  font-size: 0.72rem;
+  color: var(--muted);
+  margin: 4px 0 0 38px;
+  line-height: 1.4;
+}
+
+/* Strategy complete */
+.strategyComplete {
+  margin-top: 16px;
+  padding: 14px;
+  background: rgba(74, 222, 128, 0.08);
+  border: 1px solid rgba(74, 222, 128, 0.2);
+  border-radius: 8px;
+  color: var(--tone-good);
+  font-size: 0.88rem;
+  font-weight: 600;
+  text-align: center;
+}
+
+@media (max-width: 640px) {
+  .stepDotLine { width: 24px; }
+  .stepDotLabel { font-size: 0.58rem; }
+  .advisorSession { padding-bottom: 80px; }
 }
 
 .strategyBanner { }
