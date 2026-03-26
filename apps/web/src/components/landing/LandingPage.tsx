@@ -76,7 +76,7 @@ const FAQS = [
   },
   {
     q: "Will Dawo tell me what stocks to buy?",
-    a: "Dawo is not a stock-picking tool. It analyzes your existing portfolio, flags what needs attention, and recommends where new contributions should go — by asset class and sector, not individual stock picks. Deep research on holdings helps you understand what you already own.",
+    a: "Dawo is not a stock-picking tool. It analyzes YOUR portfolio — finds concentration risk, quality issues, and missing sectors. It shows you what to consider with clear tradeoffs. You decide what to do.",
   },
   {
     q: "Can I cancel anytime?",
@@ -84,7 +84,7 @@ const FAQS = [
   },
   {
     q: "What makes this different from my broker's dashboard?",
-    a: "Your broker shows positions and P&L. Dawo runs institutional-grade research on every holding — forensic quality checks, valuation models, sell-side consensus, management sentiment from SEC filings, portfolio-level risk analytics — then tells you what needs attention and what to do about it.",
+    a: "Your broker shows positions and P&L. Dawo shows what those positions mean — concentration risk, sector gaps, quality issues, and what to consider doing. It's the difference between seeing numbers and understanding them.",
   },
 ];
 
@@ -143,11 +143,11 @@ export function LandingPage() {
       {/* ── Hero ────────────────────────────────────────────────── */}
       <section id="hero" className="landingSection landingHero">
         <h1 className="landingH1">
-          Make sharper investment decisions,<br />
-          <span style={{ color: "var(--accent)" }}>powered by AI and grounded in data.</span>
+          See what your portfolio<br />
+          <span style={{ color: "var(--accent)" }}>actually needs.</span>
         </h1>
         <p className="landingSub">
-          Deep research, forensic quality checks, and scenario analysis — generated for each of your holdings automatically.
+          Import your holdings. Dawo analyzes every position, finds hidden risks, and shows you exactly what to consider — with clear reasoning and tradeoffs.
         </p>
         <div className="landingCtas">
           <a href="/login" className="landingCtaPrimary">Get started — it's free</a>
@@ -155,11 +155,11 @@ export function LandingPage() {
         </div>
         {/* Stats bar */}
         <div className="landingStats">
-          <div className="landingStat"><span className="landingStatNum">60+</span> research engines</div>
+          <div className="landingStat">Every holding analyzed</div>
           <div className="landingStatDot" />
-          <div className="landingStat"><span className="landingStatNum">2,500+</span> stocks scored daily</div>
+          <div className="landingStat">Professional-grade valuation</div>
           <div className="landingStatDot" />
-          <div className="landingStat"><span className="landingStatNum">95%</span> institutional signal coverage</div>
+          <div className="landingStat">Covers what your broker doesn&apos;t</div>
         </div>
       </section>
 
@@ -171,17 +171,17 @@ export function LandingPage() {
             {
               icon: "1",
               title: "Import your portfolio",
-              desc: "Plaid, Schwab, or CSV. Your holdings sync in 30 seconds — no manual entry, no spreadsheets.",
+              desc: "CSV or broker connect. Your holdings sync in 30 seconds.",
             },
             {
               icon: "2",
-              title: "Dawo researches every holding",
-              desc: "Forensic quality checks, valuation models, sell-side consensus, management sentiment, and scenario analysis — the same signals institutional analysts use.",
+              title: "Get your portfolio diagnosis",
+              desc: "Concentration risk, sector gaps, quality flags, and what's working vs what isn't — all explained in plain English.",
             },
             {
               icon: "3",
-              title: "Get a clear action plan",
-              desc: "What to trim, what to hold, where new money should go. Every recommendation comes with tradeoffs, not just a verdict.",
+              title: "See what to consider",
+              desc: "Specific actions with tradeoffs: what to trim, what to hold, where new money could go. You decide.",
             },
           ].map((step) => (
             <div key={step.icon} className="landingStep">
@@ -195,143 +195,37 @@ export function LandingPage() {
 
       {/* ── Sample report ───────────────────────────────────────── */}
       <section id="sample" className="landingSection">
-        <h2 className="landingSectionTitle">See what Dawo finds on Apple</h2>
+        <h2 className="landingSectionTitle">What your broker doesn&apos;t tell you</h2>
         <p className="landingSectionSub">
-          This is a real sample — the same analysis Dawo generates for every stock in your portfolio, automatically.
+          Your broker shows positions and P&L. Dawo shows what they mean — and what to do about it.
         </p>
 
-        <div className="landingSampleWrap">
-          {/* Stock header */}
-          <div className="landingSampleCard">
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 20, alignItems: "flex-start", justifyContent: "space-between" }}>
-              <div>
-                <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 4 }}>
-                  <span style={{ fontSize: "1.4rem", fontWeight: 700, letterSpacing: "-0.02em" }}>{DEMO.name}</span>
-                  <span style={{ fontSize: "0.85rem", color: "var(--muted)" }}>{DEMO.symbol}</span>
-                </div>
-                <div style={{ fontSize: "2rem", fontWeight: 700, letterSpacing: "-0.03em", marginBottom: 8 }}>${DEMO.price}</div>
-                <span style={{ display: "inline-flex", padding: "5px 18px", borderRadius: 20, background: "rgba(52,199,89,0.18)", border: "1px solid rgba(52,199,89,0.4)", color: "var(--tone-good)", fontSize: "0.95rem", fontWeight: 700, letterSpacing: "0.04em" }}>
-                  {DEMO.view}
-                </span>
-              </div>
-              <div style={{ minWidth: 200 }}>
-                <div style={{ fontSize: "0.7rem", color: "var(--muted)", letterSpacing: "0.08em", textTransform: "uppercase", fontWeight: 600, marginBottom: 6 }}>Conviction</div>
-                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                  <div style={{ flex: 1, background: "rgba(255,255,255,0.08)", borderRadius: 6, height: 8, overflow: "hidden" }}>
-                    <div style={{ width: `${DEMO.conviction}%`, background: "var(--tone-good)", height: "100%", borderRadius: 6 }} />
-                  </div>
-                  <span style={{ fontSize: "1.1rem", fontWeight: 700, color: "var(--tone-good)" }}>{DEMO.conviction}</span>
-                </div>
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8, marginTop: 14 }}>
-                  {[
-                    { label: "Bear", val: `$${DEMO.targetBear}`, color: "var(--tone-bad)" },
-                    { label: "Base", val: `$${DEMO.targetBase}`, color: "var(--accent)" },
-                    { label: "Bull", val: `$${DEMO.targetBull}`, color: "var(--tone-good)" },
-                  ].map((t) => (
-                    <div key={t.label} style={{ textAlign: "center" }}>
-                      <div style={{ fontSize: "0.68rem", color: "var(--muted)", marginBottom: 2 }}>{t.label}</div>
-                      <div style={{ fontSize: "0.95rem", fontWeight: 700, color: t.color }}>{t.val}</div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
+        {/* 3 intelligence cards */}
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 16, maxWidth: 900, margin: "0 auto" }}>
+          <div className="landingSampleCard" style={{ borderLeft: "3px solid var(--tone-caution)" }}>
+            <div className="landingSampleLabel">Hidden concentration</div>
+            <p style={{ fontSize: "0.88rem", lineHeight: 1.6, color: "var(--text)", margin: "8px 0" }}>
+              Is 30% of your portfolio in one stock? Your broker won&apos;t flag that. Dawo detects concentration risk, sector overexposure, and false diversification.
+            </p>
           </div>
+          <div className="landingSampleCard" style={{ borderLeft: "3px solid var(--accent)" }}>
+            <div className="landingSampleLabel">Quality blind spots</div>
+            <p style={{ fontSize: "0.88rem", lineHeight: 1.6, color: "var(--text)", margin: "8px 0" }}>
+              Are there better alternatives in the same sector? Dawo runs forensic checks, valuation analysis, and peer comparisons to find what you&apos;re missing.
+            </p>
+          </div>
+          <div className="landingSampleCard" style={{ borderLeft: "3px solid var(--tone-bad)" }}>
+            <div className="landingSampleLabel">Real risk exposure</div>
+            <p style={{ fontSize: "0.88rem", lineHeight: 1.6, color: "var(--text)", margin: "8px 0" }}>
+              What happens to your portfolio if the market drops 30%? Dawo stress-tests your holdings and shows you the risks your broker dashboard hides.
+            </p>
+          </div>
+        </div>
 
-          {/* Thesis */}
-          <div className="landingSampleCard">
-            <div className="landingSampleLabel">Investment thesis</div>
-            <p style={{ fontSize: "0.88rem", lineHeight: 1.65, color: "var(--text)", margin: "0 0 12px" }}>{DEMO.thesis}</p>
-            <div style={{ padding: "10px 14px", background: "rgba(10,132,255,0.07)", borderRadius: 8, border: "1px solid rgba(10,132,255,0.18)" }}>
-              <div style={{ fontSize: "0.68rem", color: "var(--accent)", fontWeight: 700, letterSpacing: "0.1em", textTransform: "uppercase", marginBottom: 4 }}>Why now</div>
-              <div style={{ fontSize: "0.84rem", color: "var(--text)", lineHeight: 1.55 }}>{DEMO.whyNow}</div>
-            </div>
-          </div>
-
-          {/* Scenarios */}
-          <div className="landingSampleCard">
-            <div className="landingSampleLabel">Price scenarios</div>
-            <div className="landingScenarioGrid">
-              {DEMO.scenarios.map((s) => (
-                <div key={s.label} style={{ background: "rgba(255,255,255,0.04)", borderRadius: 10, padding: 16, borderTop: `3px solid ${s.color}` }}>
-                  <div style={{ fontSize: "0.7rem", color: "var(--muted)", letterSpacing: "0.1em", textTransform: "uppercase", fontWeight: 600 }}>{s.label}</div>
-                  <div style={{ fontSize: "1.4rem", fontWeight: 700, color: s.color, margin: "4px 0" }}>${s.price}</div>
-                  <span style={{ fontSize: "0.72rem", background: `${s.color}18`, color: s.color, border: `1px solid ${s.color}40`, borderRadius: 10, padding: "2px 8px", fontWeight: 600 }}>
-                    {s.weight}% · {s.returnPct > 0 ? "+" : ""}{s.returnPct}%
-                  </span>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* Forensic */}
-          <div className="landingSampleCard">
-            <div className="landingSampleLabel">Forensic health check</div>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-              <div style={{ padding: "12px 14px", background: "rgba(52,199,89,0.06)", border: "1px solid rgba(52,199,89,0.2)", borderRadius: 8 }}>
-                <div style={{ fontSize: "0.7rem", color: "var(--muted)", marginBottom: 6 }}>Beneish M-Score</div>
-                <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
-                  <span style={{ fontSize: "1.6rem", fontWeight: 700, color: "var(--tone-good)" }}>{DEMO.forensic.beneishM}</span>
-                  <span style={{ fontSize: "0.85rem", fontWeight: 600, color: "var(--tone-good)" }}>{DEMO.forensic.beneishLabel}</span>
-                </div>
-              </div>
-              <div style={{ padding: "12px 14px", background: "rgba(52,199,89,0.06)", border: "1px solid rgba(52,199,89,0.2)", borderRadius: 8 }}>
-                <div style={{ fontSize: "0.7rem", color: "var(--muted)", marginBottom: 6 }}>Piotroski F-Score</div>
-                <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
-                  <span style={{ fontSize: "1.6rem", fontWeight: 700, color: "var(--tone-good)" }}>{DEMO.forensic.piotroskiF}/9</span>
-                  <span style={{ fontSize: "0.85rem", fontWeight: 600, color: "var(--tone-good)" }}>{DEMO.forensic.piotroskiLabel}</span>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Management Sentiment */}
-          <div className="landingSampleCard">
-            <div className="landingSampleLabel">Management sentiment</div>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-              <div style={{ padding: "12px 14px", background: "rgba(74,222,128,0.06)", border: "1px solid rgba(74,222,128,0.2)", borderRadius: 8 }}>
-                <div style={{ fontSize: "0.7rem", color: "var(--muted)", marginBottom: 6 }}>Tone</div>
-                <div style={{ fontSize: "1.1rem", fontWeight: 700, color: "var(--tone-good)" }}>Confident</div>
-              </div>
-              <div style={{ padding: "12px 14px", background: "rgba(74,222,128,0.06)", border: "1px solid rgba(74,222,128,0.2)", borderRadius: 8 }}>
-                <div style={{ fontSize: "0.7rem", color: "var(--muted)", marginBottom: 6 }}>Guidance</div>
-                <div style={{ fontSize: "1.1rem", fontWeight: 700, color: "var(--tone-good)" }}>Raised ↑</div>
-              </div>
-            </div>
-            <div style={{ marginTop: 10, display: "flex", gap: 8, flexWrap: "wrap" }}>
-              {["AI investment", "Services growth", "Margin expansion"].map((t) => (
-                <span key={t} style={{ padding: "4px 12px", borderRadius: 16, background: "rgba(51,136,204,0.1)", border: "1px solid rgba(51,136,204,0.2)", color: "var(--accent)", fontSize: "0.78rem", fontWeight: 500 }}>{t}</span>
-              ))}
-            </div>
-          </div>
-
-          {/* Sell-Side Consensus */}
-          <div className="landingSampleCard">
-            <div className="landingSampleLabel">Sell-side consensus</div>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 12 }}>
-              {[
-                { label: "Low", val: "$185", color: "var(--tone-bad)" },
-                { label: "Consensus", val: "$265", color: "var(--accent)" },
-                { label: "High", val: "$320", color: "var(--tone-good)" },
-              ].map((t) => (
-                <div key={t.label} style={{ textAlign: "center" }}>
-                  <div style={{ fontSize: "0.68rem", color: "var(--muted)", marginBottom: 2 }}>{t.label}</div>
-                  <div style={{ fontSize: "1.1rem", fontWeight: 700, color: t.color }}>{t.val}</div>
-                </div>
-              ))}
-            </div>
-            <div style={{ display: "flex", gap: 16, marginTop: 10, justifyContent: "center", fontSize: "0.78rem", color: "var(--muted)" }}>
-              <span>32 analysts</span>
-              <span>78% Buy</span>
-              <span>Dispersion: Low</span>
-            </div>
-          </div>
-
-          <div style={{ textAlign: "center", marginTop: 4 }}>
-            <a href="/login" style={{ fontSize: "0.88rem", color: "var(--accent)", textDecoration: "none", fontWeight: 600 }}>
-              Get this for every stock you own — free →
-            </a>
-          </div>
+        <div style={{ textAlign: "center", marginTop: 20 }}>
+          <a href="/login" style={{ fontSize: "0.88rem", color: "var(--accent)", textDecoration: "none", fontWeight: 600 }}>
+            See what Dawo finds in your portfolio →
+          </a>
         </div>
       </section>
 

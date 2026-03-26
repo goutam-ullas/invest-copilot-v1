@@ -3,16 +3,16 @@ import "./globals.css";
 
 export const metadata = {
   title: "Dawo",
-  description: "AI-powered portfolio intelligence. Deep research on every holding, concentration alerts, and clear next steps — from Dawo, your AI analyst.",
+  description: "See what your portfolio actually needs. Dawo analyzes every holding, finds hidden risks, and shows you what to consider — with clear reasoning and tradeoffs.",
   openGraph: {
-    title: "Dawo — Make sharper investment decisions",
-    description: "Deep research, scenario analysis, and conviction scoring — generated for each of your holdings automatically.",
+    title: "Dawo — See what your portfolio actually needs",
+    description: "Portfolio intelligence for self-directed investors. Import your holdings, get a diagnosis, see what to consider.",
     type: "website",
   },
   twitter: {
     card: "summary_large_image",
-    title: "Dawo — Make sharper investment decisions",
-    description: "Deep research, scenario analysis, and conviction scoring — generated for each of your holdings automatically.",
+    title: "Dawo — See what your portfolio actually needs",
+    description: "Portfolio intelligence for self-directed investors. Import your holdings, get a diagnosis, see what to consider.",
   },
 };
 
