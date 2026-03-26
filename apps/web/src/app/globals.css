@@ -8478,13 +8478,18 @@ html { scroll-behavior: smooth; }
 }
 
 /* ── Strategy Screen ─────────────────────────────────────── */
-.strategyScreenRoot { display: flex; flex-direction: column; gap: 0; }
+.strategyScreenRoot {
+  display: flex; flex-direction: column; gap: 0;
+  background: var(--bg);
+  margin: -24px -32px 0; padding: 0 32px;
+}
 
 /* Sticky section nav */
 .strategyStickyNav {
   position: sticky; top: 0; z-index: 10;
   background: var(--bg); border-bottom: 1px solid var(--border);
   padding: 0 4px;
+  margin: 0 -32px; padding-left: 32px; padding-right: 32px;
 }
 .strategyNavTabs {
   display: flex; gap: 0;
@@ -8805,4 +8810,8 @@ html { scroll-behavior: smooth; }
   .holdingsTableHeader { flex-direction: column; align-items: flex-start; }
   .holdingsHeaderRight { width: 100%; }
   .holdingsSearch { flex: 1; width: auto; }
+  .strategyScreenRoot { margin: -16px -16px 0; padding: 0 16px; }
+  .strategyStickyNav { margin: 0 -16px; padding-left: 16px; padding-right: 16px; }
+  .strategyHealthHeader { flex-direction: column; gap: 12px; }
+  .strategyImpactGrid { grid-template-columns: 1fr 1fr; }
 }
