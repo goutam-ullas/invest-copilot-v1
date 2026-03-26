@@ -8378,6 +8378,53 @@ html { scroll-behavior: smooth; }
 }
 .hdResearchBtn:hover { background: var(--accent); color: #fff; }
 
+/* Edit / Delete controls */
+.hdEditSection { margin: 8px 0 12px; }
+.hdEditActions { display: flex; gap: 8px; align-items: center; }
+.hdEditBtn {
+  padding: 6px 14px; border-radius: 6px; font-size: 0.78rem; font-weight: 600;
+  background: none; border: 1px solid var(--border); color: var(--fg); cursor: pointer;
+}
+.hdEditBtn:hover { border-color: var(--accent); color: var(--accent); }
+.hdDeleteBtn {
+  padding: 6px 14px; border-radius: 6px; font-size: 0.78rem; font-weight: 600;
+  background: none; border: 1px solid rgba(248,113,113,0.3); color: #f87171; cursor: pointer;
+}
+.hdDeleteBtn:hover { background: rgba(248,113,113,0.1); }
+.hdDeleteConfirm { display: flex; gap: 6px; align-items: center; font-size: 0.78rem; color: var(--muted); }
+.hdDeleteYes { padding: 4px 10px; border-radius: 4px; font-size: 0.72rem; font-weight: 700; background: #f87171; color: #fff; border: none; cursor: pointer; }
+.hdDeleteNo { padding: 4px 10px; border-radius: 4px; font-size: 0.72rem; background: none; border: 1px solid var(--border); color: var(--muted); cursor: pointer; }
+.hdEditForm { display: flex; flex-direction: column; gap: 8px; }
+.hdEditRow { display: flex; align-items: center; gap: 8px; }
+.hdEditLabel { font-size: 0.78rem; color: var(--muted); width: 70px; }
+.hdEditInput { flex: 1; padding: 8px 10px; border-radius: 6px; font-size: 0.85rem; background: var(--card2); border: 1px solid var(--border); color: var(--fg); }
+.hdEditInput:focus { border-color: var(--accent); outline: none; }
+.hdEditBtns { display: flex; gap: 8px; margin-top: 4px; }
+.hdSaveBtn { padding: 8px 20px; border-radius: 6px; font-size: 0.82rem; font-weight: 700; background: var(--accent); color: #fff; border: none; cursor: pointer; }
+.hdSaveBtn:disabled { opacity: 0.5; }
+.hdCancelBtn { padding: 8px 20px; border-radius: 6px; font-size: 0.82rem; background: none; border: 1px solid var(--border); color: var(--muted); cursor: pointer; }
+
+/* Add position + action buttons */
+.addPositionRow { display: flex; gap: 8px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--border); margin-bottom: 8px; }
+.addPositionInput { padding: 7px 10px; border-radius: 6px; font-size: 0.82rem; background: var(--card2); border: 1px solid var(--border); color: var(--fg); width: 100px; }
+.addPositionInput:focus { border-color: var(--accent); outline: none; }
+.addPositionInput::placeholder { color: var(--muted); }
+.addPositionBtn { padding: 7px 14px; border-radius: 6px; font-size: 0.78rem; font-weight: 700; background: var(--accent); color: #fff; border: none; cursor: pointer; white-space: nowrap; }
+.addPositionBtn:disabled { opacity: 0.5; }
+.portfolioActionBtns { display: flex; gap: 6px; align-items: center; }
+.portfolioActionBtn { padding: 6px 12px; border-radius: 6px; font-size: 0.75rem; font-weight: 600; background: none; border: 1px solid var(--border); color: var(--muted); cursor: pointer; display: flex; align-items: center; gap: 4px; }
+.portfolioActionBtn:hover { border-color: var(--accent); color: var(--accent); }
+
+/* CSV import mode */
+.csvModeSelector { display: flex; flex-direction: column; gap: 6px; margin: 12px 0; }
+.csvModeOption { display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px; cursor: pointer; }
+.csvModeOption:hover { border-color: var(--accent); }
+.csvModeOptionSelected { border-color: var(--accent); background: rgba(51,136,204,0.05); }
+.csvModeRadio { margin-top: 2px; accent-color: var(--accent); }
+.csvModeLabel { font-size: 0.82rem; font-weight: 600; color: var(--fg); }
+.csvModeDesc { font-size: 0.72rem; color: var(--muted); }
+.csvModeWarning { font-size: 0.72rem; color: #f87171; padding: 6px 10px; background: rgba(248,113,113,0.08); border-radius: 4px; margin-top: 4px; }
+
 /* ── Today Screen Enhancements ─────────────────────────────────── */
 .todayTimestamp { font-size: 0.75rem; color: var(--muted); display: block; margin-top: 4px; }
 
