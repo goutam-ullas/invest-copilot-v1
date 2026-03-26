@@ -88,34 +88,7 @@ const FAQS = [
   },
 ];
 
-// ─── Demo data (condensed from demo page) ────────────────────────────────────
-
-const DEMO = {
-  symbol: "AAPL",
-  name: "Apple Inc.",
-  price: 228.44,
-  view: "BUY",
-  conviction: 72,
-  targetBear: 185,
-  targetBase: 265,
-  targetBull: 320,
-  upsidePct: 16.0,
-  thesis:
-    "Apple's Services segment has reached critical mass, transforming the company from a hardware vendor into a recurring-revenue platform. With 2.35B active devices and Services growing 14% YoY at 74.9% gross margin, each new device sold monetizes a decade-long relationship.",
-  whyNow:
-    "iPhone 17 cycle (Q3 2026) expected to carry $100–150 ASP premium for AI hardware tier. FY2025 buybacks retired 3.2% of diluted shares.",
-  scenarios: [
-    { label: "Bear", weight: 25, price: 185, returnPct: -19, color: "var(--tone-bad)" },
-    { label: "Base", weight: 55, price: 265, returnPct: 16, color: "var(--accent)" },
-    { label: "Bull", weight: 20, price: 320, returnPct: 40, color: "var(--tone-good)" },
-  ],
-  forensic: {
-    beneishM: -3.84,
-    beneishLabel: "Clean",
-    piotroskiF: 8,
-    piotroskiLabel: "Strong",
-  },
-};
+// Demo data removed — landing page no longer shows stock-level examples
 
 // ─── Component ───────────────────────────────────────────────────────────────
 

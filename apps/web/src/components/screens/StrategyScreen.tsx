@@ -592,9 +592,9 @@ function StrategyTradeCard({ trade, onClick, onAsk }: { trade: any; onClick: () 
         {isSwap && trade.swap_to && (
           <span style={{ fontSize: "0.82rem", color: "var(--accent)" }}>&rarr; {trade.swap_to}</span>
         )}
-        {trade.dollar_amount != null && (
+        {trade.current_weight_pct != null && (
           <span className={`rebalanceCardDollars ${isTrim ? "negative" : "positive"}`}>
-            {isTrim ? "-" : "+"}${Math.abs(trade.dollar_amount).toLocaleString(undefined, { maximumFractionDigits: 0 })}
+            {isTrim ? "Reduce" : isBuyNew ? "Add" : isSwap ? "Consider" : "Increase"}
           </span>
         )}
       </div>

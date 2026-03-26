@@ -15,16 +15,16 @@ type SortMode = "verdict" | "conviction" | "sector" | "recent";
 const VERDICT_ORDER: Record<string, number> = { POSITIVE: 0, NEUTRAL: 1, NEGATIVE: 2 };
 
 function verdictLabel(view: string | undefined | null) {
-  if (view === "POSITIVE") return "BUY";
-  if (view === "NEGATIVE") return "TRIM";
-  if (view === "NEUTRAL") return "HOLD";
+  if (view === "POSITIVE") return "Undervalued";
+  if (view === "NEGATIVE") return "Overweight";
+  if (view === "NEUTRAL") return "Fair value";
   return "";
 }
 
 function verdictClass(view: string | undefined | null) {
-  if (view === "POSITIVE") return "verdictBuy";
-  if (view === "NEGATIVE") return "verdictTrim";
-  return "verdictHold";
+  if (view === "POSITIVE") return "verdictPositive";
+  if (view === "NEGATIVE") return "verdictNegative";
+  return "verdictNeutral";
 }
 
 function timeAgo(ts: string | null | undefined): string {
@@ -216,7 +216,7 @@ export function ResearchScreen({ onOpenResearch }: Props) {
           {(["POSITIVE", "NEUTRAL", "NEGATIVE"] as const).map((v) => {
             const group = verdictGroups[v] || [];
             if (group.length === 0) return null;
-            const label = v === "POSITIVE" ? "BUY" : v === "NEGATIVE" ? "TRIM" : "HOLD";
+            const label = v === "POSITIVE" ? "Undervalued" : v === "NEGATIVE" ? "Overweight" : "Fair value";
             const dotClass = v === "POSITIVE" ? "researchDotGreen" : v === "NEGATIVE" ? "researchDotRed" : "researchDotYellow";
             return (
               <section key={v} className="researchGroup">
@@ -304,7 +304,7 @@ export function ResearchScreen({ onOpenResearch }: Props) {
               <div key={t.symbol} className="researchReportCard researchReportCardOpp" onClick={() => onOpenResearch(t.symbol)}>
                 <div className="reportCardTop">
                   <span className="reportCardSymbol">{t.symbol}</span>
-                  <span className="holdingsVerdict verdictBuy">NEW</span>
+                  <span className="holdingsVerdict verdictAlternative">Opportunity</span>
                 </div>
                 <p className="reportCardThesis">
                   {(t.reason || "").replace("fills_", "Fills ").replace("_gap", " gap").replace(/_/g, " ")}
