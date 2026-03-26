@@ -8657,16 +8657,17 @@ html { scroll-behavior: smooth; }
 /* Step indicator */
 .stepIndicator {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: center;
-  gap: 0;
-  padding: 12px 0 20px;
+  gap: 32px;
+  padding: 12px 0 24px;
 }
 .stepDot {
   display: flex;
   flex-direction: column;
   align-items: center;
   position: relative;
+  min-width: 56px;
 }
 .stepDotNum {
   width: 28px; height: 28px;
@@ -8688,18 +8689,19 @@ html { scroll-behavior: smooth; }
   border-color: var(--accent);
 }
 .stepDotLabel {
-  font-size: 0.65rem;
+  font-size: 0.62rem;
   color: var(--muted);
-  margin-top: 4px;
+  margin-top: 6px;
   text-transform: uppercase;
   letter-spacing: 0.5px;
+  white-space: nowrap;
 }
 .stepDotActive .stepDotLabel { color: var(--fg); }
 .stepDotLine {
   position: absolute;
   top: 14px;
-  left: 100%;
-  width: 48px;
+  left: calc(50% + 18px);
+  width: 52px;
   height: 2px;
   background: var(--border);
 }
@@ -8880,7 +8882,9 @@ html { scroll-behavior: smooth; }
 }
 
 @media (max-width: 640px) {
-  .stepDotLine { width: 24px; }
+  .stepIndicator { gap: 16px; }
+  .stepDot { min-width: 44px; }
+  .stepDotLine { width: 28px; left: calc(50% + 14px); }
   .stepDotLabel { font-size: 0.58rem; }
   .advisorSession { padding-bottom: 80px; }
 }
