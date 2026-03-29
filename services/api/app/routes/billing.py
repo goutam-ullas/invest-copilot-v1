@@ -23,7 +23,7 @@ log = logging.getLogger(__name__)
 
 router = APIRouter(tags=["billing"])
 
-_VALID_TIERS = {"investor", "pro"}  # "pro" is the canonical name; "investor" is legacy alias
+_VALID_TIERS = {"investor", "pro", "advisor"}  # "pro" is the canonical name; "investor" is legacy alias
 
 
 # ---------------------------------------------------------------------------
@@ -34,6 +34,7 @@ class CheckoutRequest(BaseModel):
     tier: str
     success_url: str
     cancel_url: str
+    billing_period: str = "monthly"  # "monthly" or "annual"
 
 
 class TrialActivateRequest(BaseModel):
@@ -90,6 +91,7 @@ async def create_checkout(
             tier=body.tier,
             success_url=body.success_url,
             cancel_url=body.cancel_url,
+            billing_period=body.billing_period,
         )
         return {"url": url}
     except ValueError as e:

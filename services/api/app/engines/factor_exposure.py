@@ -18,6 +18,7 @@ from ..db import get_engine
 log = logging.getLogger(__name__)
 
 FACTOR_EXPOSURE_ENABLED = os.getenv("FACTOR_EXPOSURE_ENABLED", "1").lower() in ("1", "true", "yes")
+FACTOR_DEPTH_ENABLED = os.getenv("FACTOR_DEPTH_ENABLED", "1").lower() in ("1", "true", "yes")
 
 # S&P 500 benchmark factor profile
 BENCHMARK_FACTORS: dict[str, float] = {
@@ -374,6 +375,39 @@ def run_factor_exposure(
 
             conn.commit()
 
+        # --- Interpretation + factor drivers ---
+        interpretation_parts = []
+        beta_val = tilts_json.get("beta") if isinstance(tilts_json, dict) else None
+        if isinstance(beta_val, dict):
+            beta_val = beta_val.get("portfolio", beta_val.get("tilt", beta_val.get("value")))
+        beta_val = float(beta_val) if beta_val is not None and not isinstance(beta_val, dict) else None
+        if beta_val and beta_val > 1.3:
+            interpretation_parts.append(f"High beta ({beta_val:.1f}×) — your portfolio amplifies market moves")
+        elif beta_val and beta_val < 0.8:
+            interpretation_parts.append(f"Low beta ({beta_val:.1f}×) — defensive positioning, less market sensitivity")
+        growth_val = tilts_json.get("growth") if isinstance(tilts_json, dict) else None
+        if isinstance(growth_val, dict):
+            growth_val = growth_val.get("portfolio", growth_val.get("tilt"))
+        growth_val = float(growth_val) if growth_val is not None and not isinstance(growth_val, dict) else None
+        value_val = tilts_json.get("value") if isinstance(tilts_json, dict) else None
+        if isinstance(value_val, dict):
+            value_val = value_val.get("portfolio", value_val.get("tilt"))
+        value_val = float(value_val) if value_val is not None and not isinstance(value_val, dict) else None
+        if growth_val and growth_val > 0.2:
+            interpretation_parts.append("Growth-tilted — high-growth holdings dominate")
+        elif value_val and value_val > 0.2:
+            interpretation_parts.append("Value-tilted — cheap stocks with potential mean-reversion risk")
+        if not interpretation_parts:
+            interpretation_parts.append("Balanced factor exposure — no extreme tilts")
+        interpretation = ". ".join(interpretation_parts) + "."
+
+        # Factor drivers — top 2 contributors per factor from top_contributors
+        factor_drivers = {}
+        if isinstance(top_contributors, dict):
+            for factor_name, contributors in top_contributors.items():
+                if isinstance(contributors, list):
+                    factor_drivers[factor_name] = contributors[:2]
+
         return {
             "ok": True,
             "account_id": account_id,
@@ -382,6 +416,8 @@ def run_factor_exposure(
             "tilts_json": tilts_json,
             "active_risk": active_risk,
             "top_contributors_json": top_contributors,
+            "interpretation": interpretation,
+            "factor_drivers": factor_drivers,
             "position_count": portfolio["position_count"],
             "total_value": portfolio["total_value"],
         }
@@ -424,4 +460,248 @@ def fetch_factor_exposure(account_id: str) -> dict | None:
 
     except Exception as e:
         log.warning("fetch_factor_exposure(%s) failed: %s", account_id, e)
+        return None
+
+
+# ---------------------------------------------------------------------------
+# Per-symbol factor scores (Phase 2 depth)
+# ---------------------------------------------------------------------------
+
+def _classify_style_box(market_cap: float | None, value_score: float, growth_score: float) -> str:
+    """
+    Morningstar-style 3x3 classification: size × style.
+    Returns e.g. "large_growth", "mid_blend", "small_value".
+    """
+    if market_cap is None or market_cap >= 10e9:
+        size = "large"
+    elif market_cap >= 2e9:
+        size = "mid"
+    else:
+        size = "small"
+
+    diff = growth_score - value_score
+    if diff > 0.2:
+        style = "growth"
+    elif diff < -0.2:
+        style = "value"
+    else:
+        style = "blend"
+
+    return f"{size}_{style}"
+
+
+def fetch_symbol_factor_scores(symbol: str) -> dict | None:
+    """
+    Per-symbol factor scores for analyst.py integration.
+    Cached in symbol_factor_scores table (7-day TTL).
+    Returns {symbol, beta, value, growth, momentum, quality, risk, style_box} or None.
+    """
+    if not FACTOR_DEPTH_ENABLED:
+        return None
+    sym = (symbol or "").strip().upper()
+    if not sym:
+        return None
+
+    try:
+        eng = get_engine()
+        with eng.connect() as conn:
+            # Check cache
+            cutoff = (datetime.now(timezone.utc) - __import__("datetime").timedelta(days=7)).isoformat()
+            cached = conn.execute(text("""
+                SELECT beta, value_score, growth_score, momentum_score, quality_score,
+                       risk_score, style_box
+                FROM symbol_factor_scores
+                WHERE symbol = :sym AND region = 'us' AND run_ts >= :cutoff
+                LIMIT 1
+            """), {"sym": sym, "cutoff": cutoff}).fetchone()
+
+            if cached:
+                return {
+                    "symbol": sym,
+                    "beta": cached[0],
+                    "value": cached[1],
+                    "growth": cached[2],
+                    "momentum": cached[3],
+                    "quality": cached[4],
+                    "risk": cached[5],
+                    "style_box": cached[6],
+                }
+
+            # Compute fresh
+            factor_scores = _get_position_factor_scores(sym, conn)
+            beta = _compute_beta_from_prices(sym, conn)
+
+            if factor_scores is None and beta is None:
+                return None
+
+            fs = factor_scores or {}
+            value_s = fs.get("score_value", 0.0)
+            growth_s = fs.get("score_growth", 0.0)
+            momentum_s = fs.get("score_momentum", 0.0)
+            quality_s = fs.get("score_quality", 0.0)
+            risk_s = fs.get("score_risk", 0.0)
+            beta_val = beta if beta is not None else 1.0
+
+            # Get market cap for style box
+            market_cap = None
+            try:
+                mc_row = conn.execute(text("""
+                    SELECT market_cap FROM screen_results
+                    WHERE symbol = :sym
+                    ORDER BY run_ts DESC LIMIT 1
+                """), {"sym": sym}).fetchone()
+                if mc_row and mc_row[0]:
+                    market_cap = float(mc_row[0])
+            except Exception:
+                pass
+
+            style_box = _classify_style_box(market_cap, value_s, growth_s)
+            now = datetime.now(timezone.utc).isoformat()
+
+            # Upsert cache
+            try:
+                conn.execute(text(
+                    "DELETE FROM symbol_factor_scores WHERE symbol = :sym AND region = 'us'"
+                ), {"sym": sym})
+                conn.execute(text("""
+                    INSERT INTO symbol_factor_scores
+                        (symbol, region, beta, size_score, value_score, growth_score,
+                         momentum_score, quality_score, risk_score, style_box, run_ts)
+                    VALUES (:sym, 'us', :beta, :size, :value, :growth,
+                            :momentum, :quality, :risk, :style_box, :run_ts)
+                """), {
+                    "sym": sym, "beta": beta_val,
+                    "size": math.log10(market_cap) if market_cap and market_cap > 0 else None,
+                    "value": value_s, "growth": growth_s,
+                    "momentum": momentum_s, "quality": quality_s, "risk": risk_s,
+                    "style_box": style_box, "run_ts": now,
+                })
+                conn.commit()
+            except Exception as e:
+                log.debug("fetch_symbol_factor_scores: cache write failed for %s: %s", sym, e)
+
+            return {
+                "symbol": sym,
+                "beta": beta_val,
+                "value": value_s,
+                "growth": growth_s,
+                "momentum": momentum_s,
+                "quality": quality_s,
+                "risk": risk_s,
+                "style_box": style_box,
+            }
+
+    except Exception as e:
+        log.warning("fetch_symbol_factor_scores(%s) failed: %s", sym, e)
+        return None
+
+
+def compute_factor_return_attribution(account_id: str, conn, lookback_days: int = 30) -> dict | None:
+    """
+    Decompose portfolio returns into factor contributions over lookback period.
+    Uses a simplified attribution: group positions by factor score terciles,
+    compute weighted returns for each group.
+
+    Returns {total_return_pct, beta_contribution, value_contribution,
+             momentum_contribution, quality_contribution, residual} or None.
+    """
+    if not FACTOR_DEPTH_ENABLED:
+        return None
+    try:
+        from datetime import timedelta
+        cutoff = (datetime.now(timezone.utc) - timedelta(days=lookback_days + 5)).strftime("%Y-%m-%d")
+
+        # Get positions
+        pos_rows = conn.execute(text("""
+            SELECT symbol, COALESCE(mkt_value, qty * COALESCE(mkt_price, avg_cost, 0)) AS value
+            FROM portfolio_positions
+            WHERE account_id = :acct AND qty > 0
+        """), {"acct": account_id}).fetchall()
+
+        if not pos_rows or len(pos_rows) < 2:
+            return None
+
+        symbols = [r[0] for r in pos_rows]
+        values = [float(r[1]) for r in pos_rows]
+        total_val = sum(values)
+        if total_val <= 0:
+            return None
+        weights = {symbols[i]: values[i] / total_val for i in range(len(symbols))}
+
+        # Get returns for each position
+        position_returns: dict[str, float] = {}
+        for sym in symbols:
+            rows = conn.execute(text("""
+                SELECT close FROM market_price_daily
+                WHERE symbol = :sym AND region = 'us' AND ts >= :cutoff
+                ORDER BY ts ASC
+            """), {"sym": sym, "cutoff": cutoff}).fetchall()
+            closes = [float(r[0]) for r in rows if r[0]]
+            if len(closes) >= 2:
+                position_returns[sym] = (closes[-1] / closes[0]) - 1.0
+
+        if len(position_returns) < 2:
+            return None
+
+        # Total portfolio return
+        total_return = sum(weights.get(s, 0) * r for s, r in position_returns.items())
+
+        # Get factor scores per position
+        pos_factors: dict[str, dict] = {}
+        for sym in symbols:
+            if sym in position_returns:
+                fs = _get_position_factor_scores(sym, conn) or {}
+                beta = _compute_beta_from_prices(sym, conn) or 1.0
+                pos_factors[sym] = {
+                    "beta": beta,
+                    "value": fs.get("score_value", 0.0),
+                    "momentum": fs.get("score_momentum", 0.0),
+                    "quality": fs.get("score_quality", 0.0),
+                }
+
+        # Simple factor attribution via cross-sectional regression proxy:
+        # For each factor, split positions into high/low by factor score,
+        # contribution ≈ correlation between factor score and weighted return
+        factor_contributions: dict[str, float] = {}
+        for factor in ("beta", "value", "momentum", "quality"):
+            scored_rets = []
+            for sym, ret in position_returns.items():
+                if sym in pos_factors:
+                    score = pos_factors[sym].get(factor, 0.0)
+                    w = weights.get(sym, 0)
+                    scored_rets.append((score, ret, w))
+
+            if len(scored_rets) < 2:
+                factor_contributions[factor] = 0.0
+                continue
+
+            # Weighted covariance of score × return as proxy for factor contribution
+            w_total = sum(s[2] for s in scored_rets)
+            if w_total < 1e-12:
+                factor_contributions[factor] = 0.0
+                continue
+            mean_score = sum(s[0] * s[2] for s in scored_rets) / w_total
+            mean_ret = sum(s[1] * s[2] for s in scored_rets) / w_total
+            cov = sum(s[2] * (s[0] - mean_score) * (s[1] - mean_ret) for s in scored_rets) / w_total
+            var_score = sum(s[2] * (s[0] - mean_score) ** 2 for s in scored_rets) / w_total
+            if abs(var_score) < 1e-12:
+                factor_contributions[factor] = 0.0
+            else:
+                # Factor return ≈ beta_factor × factor_spread
+                factor_contributions[factor] = round(cov / var_score * mean_score, 6)
+
+        residual = total_return - sum(factor_contributions.values())
+
+        return {
+            "total_return_pct": round(total_return * 100, 2),
+            "beta_contribution": round(factor_contributions.get("beta", 0) * 100, 2),
+            "value_contribution": round(factor_contributions.get("value", 0) * 100, 2),
+            "momentum_contribution": round(factor_contributions.get("momentum", 0) * 100, 2),
+            "quality_contribution": round(factor_contributions.get("quality", 0) * 100, 2),
+            "residual": round(residual * 100, 2),
+            "lookback_days": lookback_days,
+        }
+
+    except Exception as e:
+        log.warning("compute_factor_return_attribution(%s) failed: %s", account_id, e)
         return None

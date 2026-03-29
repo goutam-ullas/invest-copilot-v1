@@ -17,6 +17,7 @@ log = logging.getLogger(__name__)
 CONSENSUS_ENABLED = os.getenv("CONSENSUS_ENABLED", "1").lower() in ("1", "true", "yes")
 CONSENSUS_TOP_N = int(os.getenv("CONSENSUS_TOP_N", "100"))
 CONSENSUS_SOURCE = os.getenv("CONSENSUS_SOURCE", "fmp").lower()  # "fmp" or "finnhub"
+CONSENSUS_DEPTH_ENABLED = os.getenv("CONSENSUS_DEPTH_ENABLED", "1").lower() in ("1", "true", "yes")
 
 
 # ---------------------------------------------------------------------------
@@ -395,6 +396,203 @@ def compute_beat_streak(symbol: str, conn) -> dict[str, Any]:
 
 
 # ---------------------------------------------------------------------------
+# Depth signals (Phase 2)
+# ---------------------------------------------------------------------------
+
+def compute_revision_breadth(symbol: str, conn, lookback_days: int = 90) -> float | None:
+    """
+    Fraction of estimate revisions in the dominant direction (up vs down).
+    Range: 0.5 (split) to 1.0 (unanimous). Returns None if < 3 revisions.
+    """
+    if not CONSENSUS_DEPTH_ENABLED:
+        return None
+    sym = (symbol or "").strip().upper()
+    cutoff = (datetime.now(tz=timezone.utc) - timedelta(days=lookback_days)).strftime("%Y-%m-%d")
+    try:
+        rows = conn.execute(text("""
+            SELECT direction FROM estimate_revisions
+            WHERE symbol = :sym AND revision_date >= :cutoff
+              AND direction IN ('up', 'down')
+        """), {"sym": sym, "cutoff": cutoff}).fetchall()
+        if len(rows) < 3:
+            return None
+        directions = [str(r[0]) for r in rows]
+        up_count = sum(1 for d in directions if d == "up")
+        down_count = sum(1 for d in directions if d == "down")
+        total = up_count + down_count
+        if total == 0:
+            return None
+        return round(max(up_count, down_count) / total, 3)
+    except Exception as e:
+        log.warning("compute_revision_breadth(%s) failed: %s", sym, e)
+        return None
+
+
+def compute_estimate_drift_90d(symbol: str, conn, lookback_days: int = 90) -> float | None:
+    """
+    OLS slope of EPS estimates over last 90 days, annualized.
+    Positive = estimates trending upward. Returns None if < 3 data points.
+    """
+    if not CONSENSUS_DEPTH_ENABLED:
+        return None
+    sym = (symbol or "").strip().upper()
+    cutoff = (datetime.now(tz=timezone.utc) - timedelta(days=lookback_days)).strftime("%Y-%m-%d")
+    try:
+        rows = conn.execute(text("""
+            SELECT revision_date, eps_est_after FROM estimate_revisions
+            WHERE symbol = :sym AND revision_date >= :cutoff
+              AND eps_est_after IS NOT NULL
+            ORDER BY revision_date ASC
+        """), {"sym": sym, "cutoff": cutoff}).fetchall()
+        if len(rows) < 3:
+            return None
+
+        # Convert dates to day offsets from first date
+        base_date = rows[0][0]
+        points = []
+        for r in rows:
+            try:
+                day_str = str(r[0])
+                days_offset = (datetime.strptime(day_str[:10], "%Y-%m-%d")
+                               - datetime.strptime(str(base_date)[:10], "%Y-%m-%d")).days
+                points.append((float(days_offset), float(r[1])))
+            except (ValueError, TypeError):
+                continue
+
+        if len(points) < 3:
+            return None
+
+        # Simple OLS: slope = Σ(x-x̄)(y-ȳ) / Σ(x-x̄)²
+        n = len(points)
+        x_mean = sum(p[0] for p in points) / n
+        y_mean = sum(p[1] for p in points) / n
+        num = sum((p[0] - x_mean) * (p[1] - y_mean) for p in points)
+        den = sum((p[0] - x_mean) ** 2 for p in points)
+        if abs(den) < 1e-12:
+            return 0.0
+        daily_slope = num / den
+        # Annualize: slope per day × 365
+        return round(daily_slope * 365, 4)
+    except Exception as e:
+        log.warning("compute_estimate_drift_90d(%s) failed: %s", sym, e)
+        return None
+
+
+def compute_rating_momentum(symbol: str, conn) -> dict[str, int | None]:
+    """
+    Net rating changes (buy+strong_buy - sell-strong_sell) over 30/60/90 day windows
+    from rating_snapshots table. Returns dict with rating_momentum_30d/60d/90d.
+    """
+    result = {"rating_momentum_30d": None, "rating_momentum_60d": None, "rating_momentum_90d": None}
+    if not CONSENSUS_DEPTH_ENABLED:
+        return result
+    sym = (symbol or "").strip().upper()
+    try:
+        # Get most recent snapshot
+        latest = conn.execute(text("""
+            SELECT buy_count, hold_count, sell_count, strong_buy, strong_sell, snapshot_date
+            FROM rating_snapshots
+            WHERE symbol = :sym
+            ORDER BY snapshot_date DESC
+            LIMIT 1
+        """), {"sym": sym}).fetchone()
+        if latest is None:
+            return result
+
+        latest_net = (latest[0] or 0) + (latest[3] or 0) - (latest[2] or 0) - (latest[4] or 0)
+
+        for days, key in [(30, "rating_momentum_30d"), (60, "rating_momentum_60d"), (90, "rating_momentum_90d")]:
+            cutoff = (datetime.now(tz=timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%d")
+            prior = conn.execute(text("""
+                SELECT buy_count, hold_count, sell_count, strong_buy, strong_sell
+                FROM rating_snapshots
+                WHERE symbol = :sym AND snapshot_date <= :cutoff
+                ORDER BY snapshot_date DESC
+                LIMIT 1
+            """), {"sym": sym, "cutoff": cutoff}).fetchone()
+            if prior:
+                prior_net = (prior[0] or 0) + (prior[3] or 0) - (prior[2] or 0) - (prior[4] or 0)
+                result[key] = latest_net - prior_net
+    except Exception as e:
+        log.warning("compute_rating_momentum(%s) failed: %s", sym, e)
+    return result
+
+
+def compute_guidance_vs_consensus_gap(symbol: str, conn) -> float | None:
+    """
+    Cross-engine signal: compares filing_sentiment guidance_direction vs
+    estimate revision momentum. Returns [-1, 1] directional score.
+    Positive = consensus lagging upward guidance (bullish divergence).
+    Negative = consensus lagging downward guidance (bearish divergence).
+    """
+    if not CONSENSUS_DEPTH_ENABLED:
+        return None
+    sym = (symbol or "").strip().upper()
+    try:
+        from .filing_sentiment import fetch_filing_sentiment
+        fs = fetch_filing_sentiment(sym)
+        if not fs:
+            return None
+        guidance = fs.get("guidance_direction")
+        if guidance in (None, "not_given", "maintained"):
+            return None
+
+        rev_mom = compute_revision_momentum(sym, conn)
+        if rev_mom is None:
+            return None
+
+        # Guidance raised but consensus cutting → strong bullish divergence
+        if guidance == "raised" and rev_mom < -1.0:
+            return 1.0
+        elif guidance == "raised" and rev_mom < 0:
+            return 0.5
+        # Guidance lowered but consensus raising → strong bearish divergence
+        elif guidance == "lowered" and rev_mom > 1.0:
+            return -1.0
+        elif guidance == "lowered" and rev_mom > 0:
+            return -0.5
+        # Aligned
+        return 0.0
+    except Exception as e:
+        log.warning("compute_guidance_vs_consensus_gap(%s) failed: %s", sym, e)
+        return None
+
+
+def _snapshot_ratings(symbol: str, conn) -> bool:
+    """
+    Persist current sell_side_ratings as a snapshot for momentum tracking.
+    Called during consensus refresh. Returns True on success.
+    """
+    sym = (symbol or "").strip().upper()
+    today = datetime.now(tz=timezone.utc).strftime("%Y-%m-%d")
+    try:
+        row = conn.execute(text("""
+            SELECT buy_count, hold_count, sell_count, strong_buy_count, strong_sell_count
+            FROM sell_side_ratings
+            WHERE symbol = :sym
+            ORDER BY run_ts DESC
+            LIMIT 1
+        """), {"sym": sym}).fetchone()
+        if row is None:
+            return False
+        conn.execute(text("""
+            INSERT OR IGNORE INTO rating_snapshots
+                (symbol, region, snapshot_date, buy_count, hold_count, sell_count,
+                 strong_buy, strong_sell, source)
+            VALUES (:sym, 'us', :today, :buy, :hold, :sell, :strong_buy, :strong_sell, 'sell_side_ratings')
+        """), {
+            "sym": sym, "today": today,
+            "buy": row[0], "hold": row[1], "sell": row[2],
+            "strong_buy": row[3] if len(row) > 3 else None,
+            "strong_sell": row[4] if len(row) > 4 else None,
+        })
+        return True
+    except Exception as e:
+        log.debug("_snapshot_ratings(%s) failed: %s", sym, e)
+        return False
+
+
+# ---------------------------------------------------------------------------
 # Batch entry point
 # ---------------------------------------------------------------------------
 
@@ -495,6 +693,12 @@ def fetch_consensus_signals(symbol: str) -> dict[str, Any] | None:
             revision_momentum = compute_revision_momentum(sym, conn)
             beat_info = compute_beat_streak(sym, conn)
 
+            # Phase 2 depth signals
+            revision_breadth = compute_revision_breadth(sym, conn)
+            estimate_drift = compute_estimate_drift_90d(sym, conn)
+            rating_mom = compute_rating_momentum(sym, conn)
+            guidance_gap = compute_guidance_vs_consensus_gap(sym, conn)
+
         return {
             "symbol": sym,
             "ntm_eps_est": ntm_eps_est,
@@ -512,6 +716,13 @@ def fetch_consensus_signals(symbol: str) -> dict[str, Any] | None:
             "beat_streak": beat_info["streak"],
             "beat_rate_8q": beat_info["beat_rate_8q"],
             "consensus_vs_our_target": None,  # filled in by analyst.py after valuation
+            # Depth signals
+            "revision_breadth_90d": revision_breadth,
+            "estimate_drift_90d": estimate_drift,
+            "rating_momentum_30d": rating_mom.get("rating_momentum_30d"),
+            "rating_momentum_60d": rating_mom.get("rating_momentum_60d"),
+            "rating_momentum_90d": rating_mom.get("rating_momentum_90d"),
+            "guidance_vs_consensus_gap": guidance_gap,
         }
     except Exception as e:
         log.warning("fetch_consensus_signals(%s) failed: %s", sym, e)

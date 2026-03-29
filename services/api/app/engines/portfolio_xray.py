@@ -226,12 +226,55 @@ def compute_portfolio_xray(
         for p in positions:
             sector = str(p.get("sector") or "Unknown").strip()
             sector_map[sector] = sector_map.get(sector, 0.0) + p["weight"]
+        # S&P 500 approximate sector weights (March 2026)
+        SECTOR_BENCHMARK = {
+            "Technology": 31.0, "Healthcare": 12.5, "Financial Services": 13.0,
+            "Consumer Cyclical": 10.5, "Communication Services": 9.0,
+            "Industrials": 8.5, "Consumer Defensive": 6.0, "Energy": 3.5,
+            "Utilities": 2.5, "Real Estate": 2.5, "Basic Materials": 2.0,
+        }
         sector_weights = [
             {"sector": s, "weight": round(w * 100, 1)}
             for s, w in sorted(sector_map.items(), key=lambda x: -x[1])
         ]
         present_sectors = {s["sector"] for s in sector_weights if s["weight"] > 0}
         missing_sectors = sorted(GICS_SECTORS - present_sectors - {"Unknown"})
+
+        # Sector details with benchmark comparison and top holdings
+        sector_details = {}
+        # Build per-sector holdings list
+        sector_holdings: dict[str, list[dict]] = {}
+        for p in positions:
+            sec = str(p.get("sector") or "Unknown").strip()
+            if sec not in sector_holdings:
+                sector_holdings[sec] = []
+            sector_holdings[sec].append({
+                "symbol": p.get("symbol", ""),
+                "weight_pct": round(p["weight"] * 100, 1),
+            })
+        for sw in sector_weights:
+            sec = sw["sector"]
+            bench = SECTOR_BENCHMARK.get(sec, 0.0)
+            delta = round(sw["weight"] - bench, 1)
+            top_h = sorted(
+                sector_holdings.get(sec, []),
+                key=lambda x: -x["weight_pct"],
+            )[:3]
+            sector_details[sec] = {
+                "weight_pct": sw["weight"],
+                "benchmark_pct": bench,
+                "delta_pct": delta,
+                "top_holdings": top_h,
+            }
+        # Add missing sectors
+        for ms in missing_sectors:
+            bench = SECTOR_BENCHMARK.get(ms, 0.0)
+            sector_details[ms] = {
+                "weight_pct": 0.0,
+                "benchmark_pct": bench,
+                "delta_pct": round(-bench, 1),
+                "top_holdings": [],
+            }
 
         # --- Geography breakdown ---
         country_map: dict[str, float] = {}
@@ -288,12 +331,17 @@ def compute_portfolio_xray(
             "ev_ebitda": _weighted_avg("ev_ebitda"),
             "ps": _weighted_avg("ps_fwd"),
         }
+        # Quality & income metrics are stored as fractions (0.60 = 60%) in screener.
+        # Convert to percentage scale here so they match benchmarks (roe=18, margin=22, yield=1.35).
+        _roe_raw = _weighted_avg("roe")
+        _margin_raw = _weighted_avg("ebitda_margin")
+        _yield_raw = _weighted_avg("div_yield")
         quality = {
-            "roe": _weighted_avg("roe") or None,
-            "ebitda_margin": _weighted_avg("ebitda_margin") or None,
+            "roe": round(_roe_raw * 100, 1) if _roe_raw is not None else None,
+            "ebitda_margin": round(_margin_raw * 100, 1) if _margin_raw is not None else None,
         }
         income = {
-            "div_yield": _weighted_avg("div_yield"),
+            "div_yield": round(_yield_raw * 100, 2) if _yield_raw is not None else None,
         }
         style = {
             "growth": _weighted_avg("score_growth"),
@@ -329,6 +377,7 @@ def compute_portfolio_xray(
         xray = {
             "concentration": concentration,
             "sector_weights": sector_weights,
+            "sector_details": sector_details,
             "missing_sectors": missing_sectors,
             "geography_weights": geography_weights,
             "theme_weights": theme_weights,

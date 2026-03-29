@@ -8,7 +8,7 @@ responses rather than raising). The user_subscriptions table (migration 0040) is
 source of truth for plan state.
 
 Plan tier hierarchy (ascending):
-  starter < pro
+  starter < pro < advisor
 
 Legacy 'investor' tier is treated as 'pro' for backward compatibility.
 """
@@ -27,8 +27,8 @@ from ..core.config import settings
 log = logging.getLogger(__name__)
 
 # Plan hierarchy for comparison
-# 2-tier model: starter and pro. Legacy 'investor' maps to 'pro'.
-_TIER_ORDER = {"starter": 0, "investor": 1, "pro": 1}
+# 3-tier model: starter, pro, advisor. Legacy 'investor' maps to 'pro'.
+_TIER_ORDER = {"starter": 0, "investor": 1, "pro": 1, "advisor": 2}
 
 
 def _normalize_tier(tier: str) -> str:
@@ -191,6 +191,7 @@ def create_checkout_session(
     tier: str,
     success_url: str,
     cancel_url: str,
+    billing_period: str = "monthly",
 ) -> str:
     """
     Create a Stripe Checkout session for the given tier.
@@ -201,7 +202,7 @@ def create_checkout_session(
     if not settings.STRIPE_SECRET_KEY:
         raise RuntimeError("Stripe is not configured (STRIPE_SECRET_KEY not set)")
 
-    price_id = _price_id_for_tier(tier)
+    price_id = _price_id_for_tier(tier, billing_period)
     if not price_id:
         raise ValueError(f"No Stripe price ID configured for tier '{tier}'")
 
@@ -297,11 +298,23 @@ def _starter_plan() -> dict:
     }
 
 
-def _price_id_for_tier(tier: str) -> str:
-    # Pro is the only self-serve paid tier.
+def _price_id_for_tier(tier: str, billing_period: str = "monthly") -> str:
+    """Return Stripe price ID for tier + billing period."""
+    if billing_period == "annual":
+        mapping = {
+            "pro": settings.STRIPE_PRO_ANNUAL_PRICE_ID,
+            "investor": settings.STRIPE_PRO_ANNUAL_PRICE_ID,
+            "advisor": settings.STRIPE_ADVISOR_ANNUAL_PRICE_ID,
+        }
+        # Fall back to monthly if annual price not configured
+        pid = mapping.get(tier, "")
+        if pid:
+            return pid
+    # Monthly (default)
     mapping = {
         "pro": settings.STRIPE_PRO_PRICE_ID,
-        "investor": settings.STRIPE_PRO_PRICE_ID,  # legacy compat
+        "investor": settings.STRIPE_PRO_PRICE_ID,
+        "advisor": settings.STRIPE_ADVISOR_PRICE_ID,
     }
     return mapping.get(tier, "")
 

@@ -27,6 +27,9 @@ FRESHNESS_HOURS = {
     "ratings": 24,
     "forensic": 168,      # 7 days
     "institutional": 168, # 7 days
+    "comps": 168,         # 7 days — comparable companies
+    "insider": 168,       # 7 days — insider transactions
+    "forward_model": 168, # 7 days — forward valuation model
 }
 
 WARM_MAX_AGE_HOURS = 72  # 3 days

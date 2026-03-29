@@ -21,7 +21,7 @@ WACC_RISK_FREE = float(os.getenv("WACC_RISK_FREE", "0.042"))
 WACC_ERP = float(os.getenv("WACC_ERP", "0.055"))
 WACC_TERMINAL_GROWTH_BASE = float(os.getenv("WACC_TERMINAL_GROWTH_BASE", "0.025"))
 
-_TAX_RATE = 0.21
+_DEFAULT_TAX_RATE = 0.21
 
 
 # ---------------------------------------------------------------------------
@@ -85,9 +85,35 @@ _CONCEPT_MAP = {
     "total_assets": [
         "Assets",
     ],
+    "total_debt": [
+        "LongTermDebt", "LongTermDebtNoncurrent",
+        "DebtCurrent", "LongTermDebtAndCapitalLeaseObligations",
+    ],
+    "cash_and_equivalents": [
+        "CashAndCashEquivalentsAtCarryingValue",
+        "CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents",
+        "Cash",
+    ],
     "shares_outstanding": [
         "CommonStockSharesOutstanding",
         "WeightedAverageNumberOfSharesOutstandingBasic",
+    ],
+    "diluted_shares": [
+        "WeightedAverageNumberOfDilutedSharesOutstanding",
+        "WeightedAverageNumberOfSharesOutstandingDiluted",
+    ],
+    "income_tax_expense": [
+        "IncomeTaxExpenseBenefit",
+    ],
+    "income_before_tax": [
+        "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest",
+        "IncomeLossFromContinuingOperationsBeforeIncomeTaxes",
+    ],
+    "current_assets": [
+        "AssetsCurrent",
+    ],
+    "current_liabilities": [
+        "LiabilitiesCurrent",
     ],
 }
 
@@ -173,8 +199,47 @@ def _extract_historical(symbol: str, conn) -> dict | None:
     shares_series = _fetch_concept(sym, conn, _CONCEPT_MAP["shares_outstanding"])
     shares_outstanding = shares_series[0][1] if shares_series else None
 
+    # Net debt: total_debt - cash (for EV → equity bridge)
+    debt_series = _fetch_concept(sym, conn, _CONCEPT_MAP["total_debt"])
+    total_debt = debt_series[0][1] if debt_series else 0
+    cash_series = _fetch_concept(sym, conn, _CONCEPT_MAP["cash_and_equivalents"])
+    cash = cash_series[0][1] if cash_series else 0
+
     # Latest revenue
     latest_revenue = rev_values[-1]
+
+    # --- Effective tax rate from actual filings ---
+    tax_series = _fetch_concept(sym, conn, _CONCEPT_MAP["income_tax_expense"])
+    ebt_series = _fetch_concept(sym, conn, _CONCEPT_MAP["income_before_tax"])
+    effective_tax_rate = _DEFAULT_TAX_RATE  # fallback
+    if tax_series and ebt_series:
+        tax_val = tax_series[0][1]
+        ebt_val = ebt_series[0][1]
+        if ebt_val and abs(ebt_val) > 0:
+            computed_rate = abs(tax_val) / abs(ebt_val)
+            if 0.0 < computed_rate < 0.60:  # sanity: 0-60%
+                effective_tax_rate = computed_rate
+
+    # --- Actual NWC delta from balance sheet ---
+    ca_series = _fetch_concept(sym, conn, _CONCEPT_MAP["current_assets"])
+    cl_series = _fetch_concept(sym, conn, _CONCEPT_MAP["current_liabilities"])
+    nwc_delta_pct = 0.02  # default conservative
+    if len(ca_series) >= 2 and len(cl_series) >= 2 and latest_revenue > 0:
+        nwc_now = ca_series[0][1] - cl_series[0][1]
+        nwc_prev = ca_series[1][1] - cl_series[1][1]
+        delta_nwc = nwc_now - nwc_prev
+        nwc_delta_pct = _clamp(delta_nwc / latest_revenue, -0.05, 0.10)
+
+    # --- Share dilution trend (annual growth in diluted shares) ---
+    diluted_series = _fetch_concept(sym, conn, _CONCEPT_MAP["diluted_shares"])
+    share_growth_annual = 0.0  # default: no dilution
+    if len(diluted_series) >= 2:
+        latest_shares = diluted_series[0][1]
+        prior_shares = diluted_series[1][1]
+        if prior_shares > 0:
+            share_growth_annual = _clamp(
+                (latest_shares / prior_shares) - 1.0, -0.05, 0.10
+            )
 
     return {
         "latest_revenue": latest_revenue,
@@ -182,9 +247,13 @@ def _extract_historical(symbol: str, conn) -> dict | None:
         "ebitda_margin_avg": ebitda_margin_avg,
         "ebitda_margin_trend": ebitda_margin_trend,
         "capex_pct_rev_avg": capex_pct_rev_avg,
-        "nwc_delta_approx": 0.02,  # conservative approximation
+        "nwc_delta_approx": nwc_delta_pct,
+        "effective_tax_rate": effective_tax_rate,
+        "share_growth_annual": share_growth_annual,
         "rev_std_dev": rev_std_dev,
         "shares_outstanding": shares_outstanding,
+        "total_debt": total_debt,
+        "cash_and_equivalents": cash,
         "years_available": n_years + 1,
         "data_quality": "full" if n_years >= 4 else "partial",
     }
@@ -261,6 +330,8 @@ def _project_scenario(
     margin_trend = historical.get("ebitda_margin_trend") or 0.0
     capex_pct = historical.get("capex_pct_rev_avg") or 0.04
     nwc_pct = historical.get("nwc_delta_approx") or 0.02
+    tax_rate = historical.get("effective_tax_rate") or _DEFAULT_TAX_RATE
+    share_growth = historical.get("share_growth_annual") or 0.0
     rev0 = historical.get("latest_revenue") or 1.0
     shares = historical.get("shares_outstanding")
     tg = WACC_TERMINAL_GROWTH_BASE
@@ -301,17 +372,18 @@ def _project_scenario(
         margin_t = margin_t + margin_delta_per_yr
         margin_t = _clamp(margin_t, 0.01, 0.60)
         ebitda_t = revenue_t * margin_t
-        ebit_t = ebitda_t  # simplified: ignore D&A for FCF
-        tax_t = ebit_t * _TAX_RATE
         capex_t = revenue_t * capex_pct
         nwc_delta_t = revenue_t * nwc_pct
-        fcf_t = ebitda_t * (1.0 - _TAX_RATE) - capex_t - nwc_delta_t
+        fcf_t = ebitda_t * (1.0 - tax_rate) - capex_t - nwc_delta_t
         fcf_list.append(fcf_t)
         pv_fcfs += fcf_t / ((1.0 + wacc) ** t)
 
     year5_fcf = fcf_list[-1] if fcf_list else 0.0
     year1_revenue = rev0 * (1.0 + rev_cagr)
     year5_revenue = rev0 * ((1.0 + rev_cagr) ** 5)
+
+    # Dilution-adjusted shares at year 5
+    diluted_shares_y5 = shares * ((1.0 + share_growth) ** 5) if shares and shares > 0 else shares
 
     # Terminal value (Gordon growth)
     if wacc <= tg:
@@ -320,12 +392,18 @@ def _project_scenario(
     pv_terminal = terminal_value / ((1.0 + wacc) ** 5)
 
     intrinsic_ev = pv_fcfs + pv_terminal
-    # No net debt adjustment available without balance sheet data; use EV as equity proxy
-    intrinsic_equity = intrinsic_ev
 
+    # Subtract net debt to get equity value (EV - net_debt = equity)
+    total_debt = historical.get("total_debt") or 0
+    cash = historical.get("cash_and_equivalents") or historical.get("cash") or 0
+    net_debt = total_debt - cash
+    intrinsic_equity = intrinsic_ev - net_debt
+
+    # Use diluted shares for implied price (accounts for SBC, options, convertibles)
+    price_shares = diluted_shares_y5 if diluted_shares_y5 and diluted_shares_y5 > 0 else shares
     implied_price: float | None = None
-    if shares and shares > 0:
-        implied_price = intrinsic_equity / shares
+    if price_shares and price_shares > 0:
+        implied_price = intrinsic_equity / price_shares
 
     return {
         "revenue_cagr": round(rev_cagr, 4),
@@ -335,6 +413,8 @@ def _project_scenario(
         "ebitda_margin_y5": round(margin_start + 5 * margin_delta_per_yr, 4),
         "capex_pct_revenue": round(capex_pct, 4),
         "nwc_delta_pct_revenue": round(nwc_pct, 4),
+        "effective_tax_rate": round(tax_rate, 4),
+        "share_dilution_annual": round(share_growth, 4),
         "year5_fcf": round(year5_fcf, 0),
         "terminal_value": round(terminal_value, 0),
         "present_value_fcfs": round(pv_fcfs, 0),
@@ -380,6 +460,91 @@ def _sensitivity_table(
         table.append(row_vals)
 
     return table
+
+
+# ---------------------------------------------------------------------------
+# Reverse DCF: implied growth from current price
+# ---------------------------------------------------------------------------
+
+def _reverse_dcf(
+    historical: dict,
+    wacc: float,
+    current_price: float,
+) -> dict | None:
+    """
+    Back out the revenue growth rate implied by the current market price.
+    Uses bisection to find the growth rate g such that implied_price(g) ≈ current_price.
+    """
+    shares = historical.get("shares_outstanding")
+    if not shares or shares <= 0 or current_price <= 0:
+        return None
+
+    rev0 = historical.get("latest_revenue") or 0
+    if rev0 <= 0:
+        return None
+
+    margin_avg = historical.get("ebitda_margin_avg") or 0.15
+    capex_pct = historical.get("capex_pct_rev_avg") or 0.04
+    nwc_pct = historical.get("nwc_delta_approx") or 0.02
+    tax_rate = historical.get("effective_tax_rate") or _DEFAULT_TAX_RATE
+    total_debt = historical.get("total_debt") or 0
+    cash = historical.get("cash_and_equivalents") or 0
+    net_debt = total_debt - cash
+    tg = WACC_TERMINAL_GROWTH_BASE
+
+    def _implied_price_at_growth(g: float) -> float:
+        """Compute implied price for a given constant revenue growth rate."""
+        rev = rev0
+        pv_fcfs = 0.0
+        last_fcf = 0.0
+        for t in range(1, 6):
+            rev = rev * (1.0 + g)
+            ebitda = rev * margin_avg
+            fcf = ebitda * (1.0 - tax_rate) - rev * capex_pct - rev * nwc_pct
+            pv_fcfs += fcf / ((1.0 + wacc) ** t)
+            last_fcf = fcf
+        tg_eff = min(tg, wacc - 0.01)
+        tv = last_fcf * (1.0 + tg_eff) / (wacc - tg_eff)
+        pv_tv = tv / ((1.0 + wacc) ** 5)
+        equity = pv_fcfs + pv_tv - net_debt
+        return equity / shares if shares > 0 else 0.0
+
+    # Bisection: find g in [-0.20, 0.50] where implied_price ≈ current_price
+    lo, hi = -0.20, 0.50
+    for _ in range(50):
+        mid = (lo + hi) / 2.0
+        ip = _implied_price_at_growth(mid)
+        if ip < current_price:
+            lo = mid
+        else:
+            hi = mid
+        if abs(hi - lo) < 0.0001:
+            break
+
+    implied_growth = (lo + hi) / 2.0
+    implied_price_check = _implied_price_at_growth(implied_growth)
+
+    return {
+        "implied_revenue_cagr": round(implied_growth, 4),
+        "implied_price_check": round(implied_price_check, 2),
+        "current_price": current_price,
+        "interpretation": _interpret_implied_growth(implied_growth, historical),
+    }
+
+
+def _interpret_implied_growth(implied_g: float, historical: dict) -> str:
+    """Human-readable interpretation of the implied growth rate."""
+    hist_g = historical.get("rev_cagr_5y") or 0.05
+    if implied_g > hist_g * 1.5:
+        return "Market prices in significantly faster growth than history — high expectations"
+    elif implied_g > hist_g * 1.1:
+        return "Market expects modest acceleration beyond historical growth"
+    elif implied_g > hist_g * 0.7:
+        return "Market expectation roughly in line with historical growth"
+    elif implied_g > 0:
+        return "Market expects deceleration from historical growth — modest expectations"
+    else:
+        return "Market prices in revenue decline — very bearish embedded expectations"
 
 
 # ---------------------------------------------------------------------------
@@ -477,12 +642,22 @@ def build_forward_model(
     except Exception as e:
         log.warning("build_forward_model(%s): sensitivity table failed: %s", sym, e)
 
+    # Reverse DCF: what growth rate does the current price imply?
+    reverse_dcf: dict | None = None
+    if price and price > 0:
+        try:
+            reverse_dcf = _reverse_dcf(historical, wacc, price)
+        except Exception as e:
+            log.debug("build_forward_model(%s): reverse DCF failed: %s", sym, e)
+
     assumptions_json = {
         "rev_cagr_5y": historical.get("rev_cagr_5y"),
         "ebitda_margin_avg": historical.get("ebitda_margin_avg"),
         "ebitda_margin_trend": historical.get("ebitda_margin_trend"),
         "capex_pct_rev_avg": historical.get("capex_pct_rev_avg"),
         "nwc_delta_approx": historical.get("nwc_delta_approx"),
+        "effective_tax_rate": historical.get("effective_tax_rate"),
+        "share_growth_annual": historical.get("share_growth_annual"),
         "rev_std_dev": historical.get("rev_std_dev"),
         "years_available": historical.get("years_available"),
         "consensus_ntm_rev": (consensus_anchor or {}).get("ntm_rev_est"),
@@ -505,7 +680,8 @@ def build_forward_model(
         "assumptions_json": json.dumps(assumptions_json),
         "intrinsic_value_json": json.dumps(intrinsic_value_json),
         "sensitivity_json": json.dumps(sensitivity),
-        "model_version": "v1",
+        "reverse_dcf_json": json.dumps(reverse_dcf) if reverse_dcf else None,
+        "model_version": "v2",
         "data_quality": data_quality,
         "data_notes": data_notes,
     }
@@ -543,24 +719,24 @@ def run_forward_model(symbols: list[str], region: str = "us") -> dict:
                             INSERT INTO forward_models
                               (symbol, user_id, region, run_ts, wacc, beta, risk_free_rate, erp,
                                size_premium, scenario_json, assumptions_json, intrinsic_value_json,
-                               sensitivity_json, model_version, data_quality, data_notes)
+                               sensitivity_json, reverse_dcf_json, model_version, data_quality, data_notes)
                             VALUES
                               (:symbol, :user_id, :region, :run_ts, :wacc, :beta, :risk_free_rate,
                                :erp, :size_premium, :scenario_json, :assumptions_json,
-                               :intrinsic_value_json, :sensitivity_json, :model_version,
-                               :data_quality, :data_notes)
+                               :intrinsic_value_json, :sensitivity_json, :reverse_dcf_json,
+                               :model_version, :data_quality, :data_notes)
                         """), model)
                     else:
                         conn.execute(text("""
                             INSERT INTO forward_models
                               (symbol, user_id, region, run_ts, wacc, beta, risk_free_rate, erp,
                                size_premium, scenario_json, assumptions_json, intrinsic_value_json,
-                               sensitivity_json, model_version, data_quality, data_notes)
+                               sensitivity_json, reverse_dcf_json, model_version, data_quality, data_notes)
                             VALUES
                               (:symbol, :user_id, :region, :run_ts, :wacc, :beta, :risk_free_rate,
                                :erp, :size_premium, CAST(:scenario_json AS JSONB),
                                CAST(:assumptions_json AS JSONB), CAST(:intrinsic_value_json AS JSONB),
-                               CAST(:sensitivity_json AS JSONB),
+                               CAST(:sensitivity_json AS JSONB), CAST(:reverse_dcf_json AS JSONB),
                                :model_version, :data_quality, :data_notes)
                         """), model)
                     count += 1
@@ -594,7 +770,8 @@ def fetch_forward_model(symbol: str) -> dict | None:
             row = conn.execute(text("""
                 SELECT symbol, user_id, region, run_ts, wacc, beta, risk_free_rate, erp,
                        size_premium, scenario_json, assumptions_json, intrinsic_value_json,
-                       sensitivity_json, model_version, data_quality, data_notes, created_at
+                       sensitivity_json, reverse_dcf_json, model_version, data_quality,
+                       data_notes, created_at
                 FROM forward_models
                 WHERE symbol = :sym
                 ORDER BY run_ts DESC
@@ -603,7 +780,8 @@ def fetch_forward_model(symbol: str) -> dict | None:
         if row is None:
             return None
         result = dict(row._mapping)
-        for col in ("scenario_json", "assumptions_json", "intrinsic_value_json", "sensitivity_json"):
+        for col in ("scenario_json", "assumptions_json", "intrinsic_value_json",
+                     "sensitivity_json", "reverse_dcf_json"):
             result[col] = _json_loads_safe(result.get(col))
         return result
     except Exception as e:

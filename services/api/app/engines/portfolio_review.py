@@ -829,6 +829,29 @@ def _generate_contribution_actions(
                     "current_weight_pct": round(weight, 1),
                     "target_weight_pct": None,
                 })
+            elif weight > _CONCENTRATION_MEDIUM_PCT:
+                priority += 1
+                addressed_types.add("stock_conc")
+                actions.append({
+                    "priority": priority,
+                    "action": "contribute",
+                    "action_category": "contribution",
+                    "symbol": None,
+                    "description": (
+                        f"{symbol} at {weight:.0f}% is approaching concentration territory. "
+                        f"Future contributions toward broad-market ETFs will naturally dilute this over time."
+                    ),
+                    "tradeoff": (
+                        f"Not urgent — a gradual approach works here. "
+                        f"No need to sell or rebalance right now."
+                    ),
+                    "if_act": f"New contributions to diversified funds reduce {symbol}'s relative weight without selling.",
+                    "if_ignore": f"{symbol} stays at {weight:.0f}% — monitor for further drift toward 20%.",
+                    "assumptions": "Assumes you make periodic contributions to your portfolio.",
+                    "estimated_tax_impact": "None — buying, not selling.",
+                    "current_weight_pct": round(weight, 1),
+                    "target_weight_pct": None,
+                })
 
         # --- Sector overweight: add underweight sectors ---
         elif item_type == "concentration" and not symbol and "sector_conc" not in addressed_types:

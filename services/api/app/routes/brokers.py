@@ -78,7 +78,7 @@ def plaid_exchange(req: PlaidExchangeReq, user_id: str = Depends(get_authenticat
         acct_type = acct.get("subtype") or acct.get("type") or "brokerage"
         display_name = f"{institution_name} – {acct_type.title()}" if institution_name else acct_type.title()
         connection_id = f"plaid_{item_id}_{acct['account_id']}"
-        account_id = f"PLAID_{acct['account_id'][:12].upper()}"
+        account_id = "MAIN"  # All broker positions merge into unified portfolio
 
         with eng.begin() as conn:
             conn.execute(
@@ -160,7 +160,7 @@ def schwab_auth_url(user_id: str = Depends(get_authenticated_user_id)):
                     (:cid, :uid, 'schwab', :account_id, 'pending', :now, :now)
                 """
             ),
-            {"cid": connection_id, "uid": user_id, "account_id": f"SCHWAB_PENDING_{state[:8].upper()}", "now": now},
+            {"cid": connection_id, "uid": user_id, "account_id": "MAIN", "now": now},
         )
 
     auth_url = get_auth_url(state)
@@ -216,7 +216,7 @@ def schwab_callback(req: SchwabCallbackReq, user_id: str = Depends(get_authentic
         acct_hash = acct.get("accountNumberHash", "")
         display_name = f"Schwab – {acct.get('type', 'Account')} ...{acct_num[-4:] if len(acct_num) >= 4 else acct_num}"
         connection_id = f"schwab_{acct_hash or acct_num}"
-        account_id = f"SCHWAB_{(acct_hash or acct_num)[:12].upper()}"
+        account_id = "MAIN"  # All broker positions merge into unified portfolio
 
         with eng.begin() as conn:
             conn.execute(

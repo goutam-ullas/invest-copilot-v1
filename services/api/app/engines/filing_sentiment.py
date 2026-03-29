@@ -23,6 +23,7 @@ from ..core.config import settings
 log = logging.getLogger(__name__)
 
 FILING_SENTIMENT_ENABLED = os.getenv("FILING_SENTIMENT_ENABLED", "1").lower() in ("1", "true", "yes")
+FILING_SENTIMENT_DEPTH_ENABLED = os.getenv("FILING_SENTIMENT_DEPTH_ENABLED", "1").lower() in ("1", "true", "yes")
 FILING_SENTIMENT_MODEL = os.getenv("FILING_SENTIMENT_MODEL", "claude-sonnet-4-20250514")
 FILING_SENTIMENT_MAX_CHARS = int(os.getenv("FILING_SENTIMENT_MAX_CHARS", "4000"))
 FILING_SENTIMENT_TIMEOUT = float(os.getenv("FILING_SENTIMENT_TIMEOUT", "30"))
@@ -44,30 +45,85 @@ Rules:
 - sentiment_score: -1.0 (very negative) to 1.0 (very positive). 0 = neutral.
 - reasoning: 1-2 sentences explaining your assessment with evidence from the text."""
 
-_TOOL = {
-    "name": "filing_sentiment",
-    "description": "Submit structured sentiment analysis of the SEC filing excerpt.",
-    "input_schema": {
-        "type": "object",
-        "required": ["management_tone", "guidance_direction", "forward_language_score",
-                      "risk_language_score", "key_themes", "sentiment_score", "reasoning"],
-        "properties": {
-            "management_tone": {
-                "type": "string",
-                "enum": ["confident", "cautious", "defensive", "neutral"],
-            },
-            "guidance_direction": {
-                "type": "string",
-                "enum": ["raised", "maintained", "lowered", "not_given"],
-            },
-            "forward_language_score": {"type": "number", "minimum": 0, "maximum": 100},
-            "risk_language_score": {"type": "number", "minimum": 0, "maximum": 100},
-            "key_themes": {"type": "array", "items": {"type": "string"}, "maxItems": 5},
-            "sentiment_score": {"type": "number", "minimum": -1, "maximum": 1},
-            "reasoning": {"type": "string"},
-        },
+_BASE_PROPERTIES = {
+    "management_tone": {
+        "type": "string",
+        "enum": ["confident", "cautious", "defensive", "neutral"],
+    },
+    "guidance_direction": {
+        "type": "string",
+        "enum": ["raised", "maintained", "lowered", "not_given"],
+    },
+    "forward_language_score": {"type": "number", "minimum": 0, "maximum": 100},
+    "risk_language_score": {"type": "number", "minimum": 0, "maximum": 100},
+    "key_themes": {"type": "array", "items": {"type": "string"}, "maxItems": 5},
+    "sentiment_score": {"type": "number", "minimum": -1, "maximum": 1},
+    "reasoning": {"type": "string"},
+}
+
+_DEPTH_PROPERTIES = {
+    "guidance_metric": {
+        "type": "string",
+        "enum": ["revenue", "eps", "ebitda", "other", "none"],
+        "description": "What metric does the guidance refer to. 'none' if no numeric guidance.",
+    },
+    "guidance_range_low": {
+        "type": "number",
+        "description": "Low end of guidance range (e.g. $95B). Omit if not given.",
+    },
+    "guidance_range_high": {
+        "type": "number",
+        "description": "High end of guidance range (e.g. $97B). Omit if not given.",
+    },
+    "guidance_period": {
+        "type": "string",
+        "description": "Period guidance applies to (e.g. 'FY26', 'Q2 FY26'). Omit if not given.",
+    },
+    "legal_proceedings_flag": {
+        "type": "boolean",
+        "description": "True if filing mentions new/ongoing legal proceedings, lawsuits, settlements.",
+    },
+    "management_change_flag": {
+        "type": "boolean",
+        "description": "True if filing mentions executive appointment, resignation, or departure.",
+    },
+    "material_weakness_flag": {
+        "type": "boolean",
+        "description": "True if filing mentions material weakness in internal controls.",
     },
 }
+
+_DEPTH_PROMPT_ADDENDUM = """
+
+Additionally extract:
+- guidance_metric: if numeric guidance is given, what metric (revenue/eps/ebitda/other/none).
+- guidance_range_low/high: the numeric guidance range (in millions USD unless stated otherwise).
+- guidance_period: the fiscal period the guidance covers (e.g. "FY26", "Q2 FY26").
+- legal_proceedings_flag: true if any legal proceedings, lawsuits, or settlements mentioned.
+- management_change_flag: true if any executive changes (new CEO/CFO, departures) mentioned.
+- material_weakness_flag: true if material weakness in internal controls mentioned.
+These fields are optional — only include them when clearly present in the text."""
+
+
+def _get_tool_schema() -> dict:
+    """Build tool schema — extended if depth is enabled."""
+    props = dict(_BASE_PROPERTIES)
+    if FILING_SENTIMENT_DEPTH_ENABLED:
+        props.update(_DEPTH_PROPERTIES)
+    return {
+        "name": "filing_sentiment",
+        "description": "Submit structured sentiment analysis of the SEC filing excerpt.",
+        "input_schema": {
+            "type": "object",
+            "required": ["management_tone", "guidance_direction", "forward_language_score",
+                          "risk_language_score", "key_themes", "sentiment_score", "reasoning"],
+            "properties": props,
+        },
+    }
+
+
+# Keep _TOOL for backward compatibility
+_TOOL = _get_tool_schema()
 
 
 # ---------------------------------------------------------------------------
@@ -86,6 +142,12 @@ def _analyze_filing_text(symbol: str, text_content: str, doc_type: str) -> dict[
         "excerpt": excerpt,
     })
 
+    # Build prompt and tool schema — extend when depth enabled
+    system_prompt = _SYSTEM_PROMPT
+    if FILING_SENTIMENT_DEPTH_ENABLED:
+        system_prompt += _DEPTH_PROMPT_ADDENDUM
+    tool_schema = _get_tool_schema()
+
     # Try Claude first
     if (settings.ANTHROPIC_API_KEY or "").strip():
         try:
@@ -96,9 +158,9 @@ def _analyze_filing_text(symbol: str, text_content: str, doc_type: str) -> dict[
             )
             resp = client.messages.create(
                 model=FILING_SENTIMENT_MODEL,
-                max_tokens=800,
-                system=_SYSTEM_PROMPT,
-                tools=[_TOOL],
+                max_tokens=1024,
+                system=system_prompt,
+                tools=[tool_schema],
                 tool_choice={"type": "tool", "name": "filing_sentiment"},
                 messages=[{"role": "user", "content": user_msg}],
             )
@@ -116,10 +178,10 @@ def _analyze_filing_text(symbol: str, text_content: str, doc_type: str) -> dict[
             resp = client.chat.completions.create(
                 model=settings.OPENAI_FALLBACK_MODEL,
                 messages=[
-                    {"role": "system", "content": _SYSTEM_PROMPT},
+                    {"role": "system", "content": system_prompt},
                     {"role": "user", "content": user_msg},
                 ],
-                max_completion_tokens=800,
+                max_completion_tokens=1024,
                 response_format={"type": "json_object"},
             )
             txt = resp.choices[0].message.content
@@ -150,17 +212,59 @@ def _get_latest_filing_text(conn, symbol: str) -> tuple[str | None, str | None]:
     return None, None
 
 
+def _compute_risk_factor_delta(conn, symbol: str, current_result: dict[str, Any]) -> dict[str, Any]:
+    """Compare current filing sentiment to prior row — compute risk score delta and theme diffs."""
+    delta: dict[str, Any] = {}
+    try:
+        prior = conn.execute(text("""
+            SELECT risk_language_score, key_themes FROM filing_sentiment
+            WHERE symbol = :sym
+            ORDER BY analyzed_at DESC LIMIT 1
+        """), {"sym": symbol}).fetchone()
+        if prior:
+            prior_risk = prior[0]
+            current_risk = current_result.get("risk_language_score")
+            if prior_risk is not None and current_risk is not None:
+                delta["risk_score_delta"] = round(float(current_risk) - float(prior_risk), 2)
+
+            # Theme diff
+            prior_themes_raw = prior[1]
+            try:
+                prior_themes = json.loads(prior_themes_raw) if isinstance(prior_themes_raw, str) else (prior_themes_raw or [])
+            except Exception:
+                prior_themes = []
+            current_themes = current_result.get("key_themes") or []
+            prior_set = set(t.lower().strip() for t in prior_themes if t)
+            current_set = set(t.lower().strip() for t in current_themes if t)
+            new_themes = list(current_set - prior_set)
+            removed_themes = list(prior_set - current_set)
+            if new_themes:
+                delta["new_themes"] = new_themes
+            if removed_themes:
+                delta["removed_themes"] = removed_themes
+    except Exception as e:
+        log.debug("_compute_risk_factor_delta(%s) failed: %s", symbol, e)
+    return delta
+
+
 def _persist_sentiment(conn, symbol: str, region: str, run_ts: str,
-                        doc_type: str, result: dict[str, Any]) -> None:
-    is_sqlite = conn.engine.dialect.name == "sqlite"
+                        doc_type: str, result: dict[str, Any],
+                        risk_delta: dict[str, Any] | None = None) -> None:
+    rd = risk_delta or {}
     conn.execute(text("""
         INSERT INTO filing_sentiment
           (symbol, region, doc_type, management_tone, guidance_direction,
            forward_language_score, risk_language_score, key_themes,
-           sentiment_score, confidence, reasoning, analyzed_at, run_ts)
+           sentiment_score, confidence, reasoning, analyzed_at, run_ts,
+           guidance_metric, guidance_range_low, guidance_range_high, guidance_period,
+           risk_score_delta, new_themes, removed_themes,
+           legal_proceedings_flag, management_change_flag, material_weakness_flag)
         VALUES
           (:sym, :reg, :dt, :mt, :gd, :fls, :rls, :kt,
-           :ss, :conf, :reason, :at, :rts)
+           :ss, :conf, :reason, :at, :rts,
+           :gm, :grl, :grh, :gp,
+           :rsd, :nt, :rt,
+           :lpf, :mcf, :mwf)
     """), {
         "sym": symbol,
         "reg": region,
@@ -171,10 +275,23 @@ def _persist_sentiment(conn, symbol: str, region: str, run_ts: str,
         "rls": result.get("risk_language_score"),
         "kt": json.dumps(result.get("key_themes") or []),
         "ss": result.get("sentiment_score"),
-        "conf": min(1.0, len(result.get("reasoning", "")) / 100.0),  # rough confidence
+        "conf": min(1.0, len(result.get("reasoning", "")) / 100.0),
         "reason": result.get("reasoning"),
         "at": datetime.now(timezone.utc).isoformat(),
         "rts": run_ts,
+        # Depth fields — from LLM result
+        "gm": result.get("guidance_metric"),
+        "grl": result.get("guidance_range_low"),
+        "grh": result.get("guidance_range_high"),
+        "gp": result.get("guidance_period"),
+        # Depth fields — from risk delta computation
+        "rsd": rd.get("risk_score_delta"),
+        "nt": json.dumps(rd.get("new_themes")) if rd.get("new_themes") else None,
+        "rt": json.dumps(rd.get("removed_themes")) if rd.get("removed_themes") else None,
+        # Depth fields — material flags from LLM result
+        "lpf": 1 if result.get("legal_proceedings_flag") else (0 if "legal_proceedings_flag" in result else None),
+        "mcf": 1 if result.get("management_change_flag") else (0 if "management_change_flag" in result else None),
+        "mwf": 1 if result.get("material_weakness_flag") else (0 if "material_weakness_flag" in result else None),
     })
 
 
@@ -221,7 +338,11 @@ def run_filing_sentiment(symbols: list[str], region: str = "us") -> dict:
                     continue
 
                 with eng.connect() as conn:
-                    _persist_sentiment(conn, symbol, region, run_ts, doc_type or "unknown", result)
+                    # Compute risk factor delta vs prior filing (before inserting new row)
+                    risk_delta = {}
+                    if FILING_SENTIMENT_DEPTH_ENABLED:
+                        risk_delta = _compute_risk_factor_delta(conn, symbol, result)
+                    _persist_sentiment(conn, symbol, region, run_ts, doc_type or "unknown", result, risk_delta)
                     conn.commit()
 
                 # Upsert to knowledge base
@@ -264,19 +385,27 @@ def fetch_filing_sentiment(symbol: str) -> dict[str, Any] | None:
             row = conn.execute(text("""
                 SELECT management_tone, guidance_direction, forward_language_score,
                        risk_language_score, key_themes, sentiment_score, confidence,
-                       reasoning, doc_type, analyzed_at
+                       reasoning, doc_type, analyzed_at,
+                       guidance_metric, guidance_range_low, guidance_range_high,
+                       guidance_period, risk_score_delta, new_themes, removed_themes,
+                       legal_proceedings_flag, management_change_flag, material_weakness_flag
                 FROM filing_sentiment
                 WHERE symbol = :sym
                 ORDER BY analyzed_at DESC LIMIT 1
             """), {"sym": sym}).fetchone()
         if not row:
             return None
-        themes = row[4]
-        try:
-            themes = json.loads(themes) if isinstance(themes, str) else themes
-        except Exception:
-            themes = []
-        return {
+
+        def _parse_json(val):
+            if val is None:
+                return None
+            try:
+                return json.loads(val) if isinstance(val, str) else val
+            except Exception:
+                return None
+
+        themes = _parse_json(row[4]) or []
+        result: dict[str, Any] = {
             "management_tone": row[0],
             "guidance_direction": row[1],
             "forward_language_score": row[2],
@@ -288,6 +417,32 @@ def fetch_filing_sentiment(symbol: str) -> dict[str, Any] | None:
             "doc_type": row[8],
             "analyzed_at": str(row[9]) if row[9] else None,
         }
+
+        # Depth fields — only include when present
+        if row[10] is not None:
+            result["guidance_metric"] = row[10]
+        if row[11] is not None:
+            result["guidance_range_low"] = row[11]
+        if row[12] is not None:
+            result["guidance_range_high"] = row[12]
+        if row[13] is not None:
+            result["guidance_period"] = row[13]
+        if row[14] is not None:
+            result["risk_score_delta"] = row[14]
+        new_themes = _parse_json(row[15])
+        if new_themes:
+            result["new_themes"] = new_themes
+        removed_themes = _parse_json(row[16])
+        if removed_themes:
+            result["removed_themes"] = removed_themes
+        if row[17] is not None:
+            result["legal_proceedings_flag"] = bool(row[17])
+        if row[18] is not None:
+            result["management_change_flag"] = bool(row[18])
+        if row[19] is not None:
+            result["material_weakness_flag"] = bool(row[19])
+
+        return result
     except Exception as e:
         log.warning("fetch_filing_sentiment(%s) failed: %s", sym, e)
         return None
