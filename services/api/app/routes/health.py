@@ -42,7 +42,7 @@ def debug_db():
     return {"connection": dict(row), "public_tables_found": [dict(t) for t in tables]}
 
 
-@router.get("/freshness", dependencies=[Depends(require_api_key)])
+@router.get("/freshness")
 def data_freshness():
     """Per-source data freshness across all tracked symbols.
 
