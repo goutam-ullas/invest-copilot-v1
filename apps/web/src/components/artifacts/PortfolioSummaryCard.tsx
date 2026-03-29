@@ -1010,6 +1010,8 @@ export function PortfolioSummaryCard() {
                     fontSize: "0.78rem",
                     color: "var(--text)",
                   }}
+                  labelStyle={{ color: "var(--muted)" }}
+                  itemStyle={{ color: "var(--text)" }}
                   labelFormatter={(v: string) => {
                     const d = new Date(v);
                     return d.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
