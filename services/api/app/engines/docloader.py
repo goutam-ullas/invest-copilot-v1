@@ -1,3 +1,4 @@
+from __future__ import annotations
 # app/engines/docloader.py
 """
 Doc Loader (SEC EDGAR) — robust + memory-safe + smart-resume (Path A) + Dual-channel (Option 2).

@@ -1,3 +1,4 @@
+from __future__ import annotations
 # app/routes/engines.py
 import os
 import json

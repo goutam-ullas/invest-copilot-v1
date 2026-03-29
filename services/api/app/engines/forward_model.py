@@ -740,6 +740,12 @@ def run_forward_model(symbols: list[str], region: str = "us") -> dict:
                                :model_version, :data_quality, :data_notes)
                         """), model)
                     count += 1
+                    # Track freshness
+                    try:
+                        from .symbol_priority import mark_refreshed
+                        mark_refreshed(sym, "forward_model", region)
+                    except Exception:
+                        pass
                 except Exception as e:
                     log.warning("run_forward_model: %s failed: %s", sym, e)
                     errors += 1

@@ -3,13 +3,13 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 
-@dataclass(slots=True)
+@dataclass
 class AdvisorIntent:
     kind: str
     confidence: float = 0.0
 
 
-@dataclass(slots=True)
+@dataclass
 class AdvisorAnswer:
     text: str
     citations: list[str] = field(default_factory=list)

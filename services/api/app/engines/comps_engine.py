@@ -609,6 +609,12 @@ def run_comps_engine(symbols: list[str], region: str = "us") -> dict:
                         })
 
                     count += 1
+                    # Track freshness
+                    try:
+                        from .symbol_priority import mark_refreshed
+                        mark_refreshed(symbol, "comps", region)
+                    except Exception:
+                        pass
 
                 except Exception as e:
                     log.warning("comps_engine: failed for %s: %s", symbol, e)

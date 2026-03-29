@@ -1,3 +1,4 @@
+from __future__ import annotations
 import logging
 import os
 from apscheduler.schedulers.background import BackgroundScheduler

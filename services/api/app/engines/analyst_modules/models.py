@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 
-@dataclass(slots=True)
+@dataclass
 class AnalystContext:
     symbol: str
     region: str | None = None
@@ -12,19 +12,19 @@ class AnalystContext:
     meta: dict[str, Any] = field(default_factory=dict)
 
 
-@dataclass(slots=True)
+@dataclass
 class EvidencePacket:
     symbol: str
     items: list[dict[str, Any]] = field(default_factory=list)
 
 
-@dataclass(slots=True)
+@dataclass
 class FactSignals:
     symbol: str
     values: dict[str, Any] = field(default_factory=dict)
 
 
-@dataclass(slots=True)
+@dataclass
 class ValuationOutput:
     symbol: str
     fair_value_low: float | None = None
@@ -32,7 +32,7 @@ class ValuationOutput:
     values: dict[str, Any] = field(default_factory=dict)
 
 
-@dataclass(slots=True)
+@dataclass
 class RankingResult:
     symbol: str
     score: float

@@ -4,14 +4,14 @@ from dataclasses import dataclass
 from typing import Iterable, Protocol
 
 
-@dataclass(slots=True)
+@dataclass
 class DocRef:
     symbol: str
     accession: str
     url: str
 
 
-@dataclass(slots=True)
+@dataclass
 class FactRecord:
     symbol: str
     metric: str

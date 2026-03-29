@@ -1,3 +1,4 @@
+from __future__ import annotations
 # app/deps/auth.py
 from fastapi import Header, HTTPException
 from ..core.config import settings

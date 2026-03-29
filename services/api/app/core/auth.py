@@ -1,3 +1,4 @@
+from __future__ import annotations
 # app/core/auth.py
 import hmac
 
