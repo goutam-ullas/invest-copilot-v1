@@ -10934,6 +10934,27 @@ html { scroll-behavior: smooth; }
 .rptMetricLabel { font-size: 0.68rem; color: var(--muted); font-weight: 500; }
 .rptMetricValue { font-size: 1rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 .rptAmber { color: #f59e0b; }
+.rptMetricInterp { font-size: 0.7rem; color: var(--muted); margin-top: 2px; }
+
+/* Donut hover tooltip */
+.rptDonutTooltip {
+  position: absolute; pointer-events: none; z-index: 10;
+  background: var(--card); border: 1px solid var(--border);
+  border-radius: 8px; padding: 8px 12px; font-size: 0.8rem;
+  color: var(--fg); box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+  white-space: nowrap; transform: translate(-50%, -100%);
+}
+
+/* Snapshot grid: donut left, benchmark table right */
+.rptSnapshotGrid {
+  display: flex; gap: 24px; align-items: flex-start; margin-top: 16px;
+}
+.rptSnapshotGrid > :first-child { flex: 0 0 40%; }
+.rptSnapshotGrid > :last-child { flex: 1; }
+
+/* Info / warning callouts */
+.rptCallout { padding: 12px 16px; border-radius: 8px; font-size: 0.82rem; margin: 12px 0; line-height: 1.5; }
+.rptCalloutInfo { background: rgba(51,136,204,0.08); border-left: 3px solid #3388CC; color: var(--muted); }
 
 /* Attention cards */
 .rptAttentionCard {
@@ -10961,11 +10982,12 @@ html { scroll-behavior: smooth; }
 .rptObsItem {
   display: flex; align-items: baseline; gap: 12px; padding: 6px 0;
   border-bottom: 1px solid rgba(255,255,255,0.03);
-  font-size: 0.82rem;
+  font-size: 0.82rem; flex-wrap: wrap;
 }
 .rptObsSymbol { font-weight: 700; color: var(--accent); min-width: 120px; }
 .rptObsValue { color: var(--fg); min-width: 120px; }
 .rptObsContext { color: var(--muted); font-size: 0.75rem; }
+.rptObsNarrative { font-size: 0.82rem; color: var(--muted); line-height: 1.5; margin-bottom: 10px; }
 .rptDisclaimer {
   font-size: 0.68rem; color: var(--muted); margin-top: 16px;
   padding-top: 8px; border-top: 1px solid var(--border);
@@ -10975,6 +10997,8 @@ html { scroll-behavior: smooth; }
 
 @media (max-width: 768px) {
   .rptChartRow { grid-template-columns: 1fr; }
+  .rptSnapshotGrid { flex-direction: column; }
+  .rptSnapshotGrid > :first-child { flex: 1; }
   .rptMetricsRow { gap: 8px; }
   .rptObsItem { flex-direction: column; gap: 2px; }
 }

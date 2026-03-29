@@ -26,7 +26,7 @@ type Props = {
 
 const PLACEHOLDERS: Record<Screen, string> = {
   portfolio: "Ask about your portfolio...",
-  strategy: "Ask about what to do next...",
+  analysis: "Ask about what to do next...",
   research: "Ask about any stock or ETF...",
 };
 
@@ -44,7 +44,7 @@ const QUICK_ACTIONS: Record<Screen, QuickAction[]> = {
     { label: "Missing sectors?", message: "What sectors am I missing and what would quality stocks in those sectors do for my diversification?" },
     { label: "Upload CSV", action: "upload" },
   ],
-  strategy: [
+  analysis: [
     { label: "Full portfolio review", message: "Give me a comprehensive portfolio review. Start with the single most important thing about my portfolio right now. Then give me a ranked list of 5 specific actions with exact tickers and target weights. Use actual numbers from my holdings." },
     { label: "Simulate rebalance", message: "What if I trimmed my top 2 holdings to 15% each and spread the proceeds across my smaller positions? Show me before and after." },
     { label: "Find new stocks", message: "Screen for quality dividend stocks in my missing sectors — consumer staples, healthcare, financials." },
@@ -266,7 +266,7 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
             <div key={m.id} className="chatMsg assistant" style={{ fontSize: "0.78rem" }}>
               ✓ {(m as any).tool} — {(m as any).summary}
               <button style={{ marginLeft: 8, background: "none", border: "none", color: "var(--accent)", cursor: "pointer", fontSize: "0.72rem" }}
-                onClick={() => onNavigate("strategy" as any)}>View ▸</button>
+                onClick={() => onNavigate("analysis" as any)}>View ▸</button>
             </div>
           );
           if (m.type === "tool_error") return (
