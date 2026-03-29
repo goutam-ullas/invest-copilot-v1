@@ -59,6 +59,29 @@ const QUICK_ACTIONS: Record<Screen, QuickAction[]> = {
   ],
 };
 
+const TOOL_LABELS: Record<string, string> = {
+  concentration_analysis: "Concentration Analysis",
+  peer_comparison: "Peer Comparison",
+  forensic_check: "Forensic Check",
+  factor_attribution: "Factor Attribution",
+  stress_test: "Stress Test",
+  estimate_momentum: "Momentum Estimate",
+  valuation_deep_dive: "Valuation Deep Dive",
+  portfolio_summary: "Portfolio Summary",
+  monte_carlo_simulation: "Monte Carlo Simulation",
+  position_sizing: "Position Sizing",
+  natural_language_screen: "Stock Screen",
+  earnings_prediction: "Earnings Prediction",
+  portfolio_what_if: "Portfolio What-If",
+  historical_scenario_replay: "Historical Replay",
+  create_finding: "Creating Finding",
+  propose_change: "Proposing Change",
+  conclude_investigation: "Concluding Investigation",
+};
+function toolLabel(raw: string): string {
+  return TOOL_LABELS[raw] || raw.replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase());
+}
+
 /** Parse **bold** markdown into <strong> elements */
 function parseBold(text: string): React.ReactNode {
   const parts = text.split(/(\*\*.*?\*\*)/g);
@@ -261,20 +284,20 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
           if (m.type === "tool_start") return (
             <div key={m.id} className="chatToolEvent chatToolRunning">
               <span className="chatToolIcon">⚙</span>
-              <span>Running <strong>{(m as any).tool}</strong>...</span>
+              <span>Running <strong>{toolLabel((m as any).tool)}</strong>...</span>
             </div>
           );
           if (m.type === "tool_complete") return (
             <div key={m.id} className="chatToolEvent chatToolDone">
               <span className="chatToolIcon">✓</span>
-              <span><strong>{(m as any).tool}</strong> — {(m as any).summary}</span>
+              <span><strong>{toolLabel((m as any).tool)}</strong> — {(m as any).summary}</span>
               <button className="chatToolViewBtn" onClick={() => onNavigate("analysis" as any)}>View ▸</button>
             </div>
           );
           if (m.type === "tool_error") return (
             <div key={m.id} className="chatToolEvent chatToolError">
               <span className="chatToolIcon">✗</span>
-              <span><strong>{(m as any).tool}</strong> — {(m as any).error}</span>
+              <span><strong>{toolLabel((m as any).tool)}</strong> — {(m as any).error}</span>
             </div>
           );
           if (m.type === "suggestions") return (

@@ -184,10 +184,8 @@ type FactorTilts = Record<string, any>;
 const FACTOR_KEYS = ["momentum", "value", "quality", "growth", "risk"] as const;
 
 export function FactorRadar({ tilts }: { tilts: FactorTilts }) {
-  if (!tilts || !Object.keys(tilts).length) return null;
-
   // Normalize tilts to 0-100 scale (50 = neutral)
-  const data = FACTOR_KEYS.map((f) => {
+  const data = (tilts && Object.keys(tilts).length) ? FACTOR_KEYS.map((f) => {
     const raw = tilts[f];
     const tilt = typeof raw === "object" ? (raw?.tilt || raw?.portfolio || 0) : (raw || 0);
     const normalized = 50 + Number(tilt) * 50; // e.g. tilt=0.5 → 75, tilt=-0.5 → 25
@@ -196,10 +194,20 @@ export function FactorRadar({ tilts }: { tilts: FactorTilts }) {
       value: Math.max(0, Math.min(100, normalized)),
       raw: Number(tilt),
     };
-  });
+  }) : [];
 
-  const hasData = data.some((d) => d.raw !== 0);
-  if (!hasData) return null;
+  const hasData = data.length > 0 && data.some((d) => d.raw !== 0);
+
+  if (!hasData) {
+    return (
+      <div className="allocationChart">
+        <h3 className="allocationChartTitle">Factor profile</h3>
+        <p className="factorSummary" style={{ color: "var(--muted)" }}>
+          Factor data not yet available for your holdings.
+        </p>
+      </div>
+    );
+  }
 
   // Find dominant factor
   const dominant = data.reduce((max, d) => Math.abs(d.raw) > Math.abs(max.raw) ? d : max, data[0]);
