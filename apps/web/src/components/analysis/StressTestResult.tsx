@@ -1,0 +1,141 @@
+"use client";
+
+import { useState } from "react";
+
+type Props = {
+  data: any;
+  onOpenResearch: (symbol: string) => void;
+  onAskDawo?: (question: string) => void;
+};
+
+const SCENARIO_LABELS: Record<string, string> = {
+  market_crash: "Market Crash (-30%)",
+  rate_spike: "Rate Spike (+200bp)",
+  tech_crash: "Tech Crash (-40%)",
+  recession: "Recession (-25%)",
+};
+
+export function StressTestResult({ data, onOpenResearch, onAskDawo }: Props) {
+  const [activeScenario, setActiveScenario] = useState<string>("market_crash");
+
+  const scenarios = data?.scenarios || {};
+  const scenarioKeys = Object.keys(scenarios);
+  const current = scenarios[activeScenario] || {};
+  const positions = current.worst_positions || [];
+  const bestPositions = current.best_positions || [];
+  const totalLoss = current.estimated_total_loss || 0;
+  const totalLossPct = current.estimated_total_loss_pct || 0;
+  const totalValue = current.total_value || 0;
+
+  if (scenarioKeys.length === 0) {
+    return (
+      <div className="analysisResultPanel">
+        <h3 className="analysisResultTitle">Stress Test</h3>
+        <p className="analysisResultDesc">Unable to compute stress test. Ensure you have portfolio holdings with price history.</p>
+      </div>
+    );
+  }
+
+  const maxLoss = Math.max(...positions.map((p: any) => Math.abs(p.estimated_loss || 0)), 1);
+
+  return (
+    <div className="analysisResultPanel">
+      <h3 className="analysisResultTitle">Portfolio Stress Test</h3>
+      <p className="analysisResultDesc">
+        How your ${totalValue.toLocaleString(undefined, { maximumFractionDigits: 0 })} portfolio reacts under different scenarios.
+      </p>
+
+      {/* Scenario tabs */}
+      <div className="stressScenarioTabs">
+        {scenarioKeys.map((key) => (
+          <button
+            key={key}
+            className={`stressScenarioTab ${activeScenario === key ? "stressScenarioTabActive" : ""}`}
+            onClick={() => setActiveScenario(key)}
+          >
+            {SCENARIO_LABELS[key] || key}
+          </button>
+        ))}
+      </div>
+
+      {/* Summary */}
+      <div className="stressSummary">
+        <div className="stressSummaryItem">
+          <span className="stressSummaryLabel">Estimated portfolio loss</span>
+          <span className="stressSummaryValue negative">
+            -${Math.abs(totalLoss).toLocaleString(undefined, { maximumFractionDigits: 0 })}
+          </span>
+        </div>
+        <div className="stressSummaryItem">
+          <span className="stressSummaryLabel">Portfolio impact</span>
+          <span className="stressSummaryValue negative">
+            {totalLossPct.toFixed(1)}%
+          </span>
+        </div>
+        <div className="stressSummaryItem">
+          <span className="stressSummaryLabel">Post-stress value</span>
+          <span className="stressSummaryValue">
+            ${(totalValue + totalLoss).toLocaleString(undefined, { maximumFractionDigits: 0 })}
+          </span>
+        </div>
+      </div>
+
+      {/* Waterfall: worst positions */}
+      <h4 className="stressSubtitle">Hardest hit positions</h4>
+      <div className="stressWaterfall">
+        {positions.map((p: any) => {
+          const lossPct = Math.abs(p.estimated_loss || 0) / maxLoss;
+          return (
+            <div key={p.symbol} className="stressWaterfallRow" onClick={() => onOpenResearch(p.symbol)}>
+              <span className="stressWfSymbol">{p.symbol}</span>
+              <div className="stressWfBarTrack">
+                <div
+                  className="stressWfBarFill stressWfBarNeg"
+                  style={{ width: `${lossPct * 100}%` }}
+                />
+              </div>
+              <span className="stressWfValue negative">
+                -${Math.abs(p.estimated_loss || 0).toLocaleString(undefined, { maximumFractionDigits: 0 })}
+              </span>
+              <span className="stressWfPct negative">
+                {(p.estimated_loss_pct || 0).toFixed(0)}%
+              </span>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Best positions (least affected) */}
+      {bestPositions.length > 0 && (
+        <>
+          <h4 className="stressSubtitle" style={{ marginTop: 16 }}>Least affected</h4>
+          <div className="stressWaterfall">
+            {bestPositions.map((p: any) => (
+              <div key={p.symbol} className="stressWaterfallRow" onClick={() => onOpenResearch(p.symbol)}>
+                <span className="stressWfSymbol">{p.symbol}</span>
+                <div className="stressWfBarTrack">
+                  <div
+                    className="stressWfBarFill stressWfBarPos"
+                    style={{ width: `${(Math.abs(p.estimated_loss || 0) / maxLoss) * 100}%` }}
+                  />
+                </div>
+                <span className="stressWfValue">
+                  -${Math.abs(p.estimated_loss || 0).toLocaleString(undefined, { maximumFractionDigits: 0 })}
+                </span>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+
+      {/* Actions */}
+      <div className="analysisResultActions">
+        {onAskDawo && (
+          <button className="analysisActionBtn" onClick={() => onAskDawo(`Explain the ${SCENARIO_LABELS[activeScenario]} stress test results for my portfolio`)}>
+            Ask Dawo about this
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
