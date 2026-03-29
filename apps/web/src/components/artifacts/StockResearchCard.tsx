@@ -214,7 +214,7 @@ export function StockResearchCard({ symbol }: { symbol: string }) {
   const metrics = [
     { label: "Fwd P/E", value: val.pe_fwd ? `${Number(val.pe_fwd).toFixed(1)}x` : "\u2014" },
     { label: "EV/EBITDA", value: val.ev_ebitda ? `${Number(val.ev_ebitda).toFixed(1)}x` : "\u2014" },
-    { label: "FCF Yield", value: val.fcf_yield && Number(val.fcf_yield) !== 0 ? `${Number(val.fcf_yield).toFixed(1)}%` : "\u2014" },
+    { label: "FCF Yield", value: val.fcf_yield && Number(val.fcf_yield) !== 0 ? `${(Number(val.fcf_yield) * 100).toFixed(1)}%` : "\u2014" },
     { label: "Mkt Cap", value: fmtMktCap(mktCap) },
     { label: "Beta", value: beta ? Number(beta).toFixed(2) : "\u2014" },
     { label: "52w High", value: high52 ? `$${Number(high52).toFixed(2)}` : "\u2014" },
@@ -358,12 +358,12 @@ export function StockResearchCard({ symbol }: { symbol: string }) {
           <div style={{ minWidth: 200 }}>
             <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginBottom: 6, letterSpacing: "0.08em", textTransform: "uppercase" as const, fontWeight: 600 }}>Conviction</div>
             {convictionBar(conviction)}
-            {target && (target.target_low || target.target_base) && (
+            {((scenarios?.bear?.price || scenarios?.base?.price) || (target && (target.target_low || target.target_base))) && (
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8, marginTop: 16 }}>
                 {[
-                  { label: "Bear", val: target.target_low, color: "var(--tone-bad)" },
-                  { label: "Base", val: target.target_base, color: "var(--accent)" },
-                  { label: "Bull", val: target.target_high, color: "var(--tone-good)" },
+                  { label: "Bear", val: scenarios?.bear?.price ?? target?.target_low, color: "var(--tone-bad)" },
+                  { label: "Base", val: scenarios?.base?.price ?? target?.target_base, color: "var(--accent)" },
+                  { label: "Bull", val: scenarios?.bull?.price ?? target?.target_high, color: "var(--tone-good)" },
                 ].map((t) => (
                   <div key={t.label} style={{ textAlign: "center" as const }}>
                     <div style={{ fontSize: "0.7rem", color: "var(--muted)", marginBottom: 2 }}>{t.label}</div>
@@ -885,7 +885,8 @@ function DeepSection({
 // ── Deep Research Renderers ──────────────────────────────────────────────────
 
 function renderComps(data: any): React.ReactNode {
-  const comps = data?.comps || data?.comparables || (Array.isArray(data) ? data : []);
+  const rawComps = data?.comps || data?.comparables || data;
+  const comps = rawComps?.peers || (Array.isArray(rawComps) ? rawComps : []);
   if (!comps.length) return <div style={{ color: "var(--muted)", fontSize: "0.84rem" }}>No comparable companies found.</div>;
   return (
     <div style={{ display: "grid", gap: 8 }}>
@@ -935,22 +936,67 @@ function renderForwardModel(data: any): React.ReactNode {
   const scenarios = model.scenario_json || model.scenarios;
   const iv = model.intrinsic_value_json || model.intrinsic_value;
   const wacc = model.wacc;
+  // Extract base scenario details (revenue, margins, intrinsic value)
+  const baseScenario = scenarios?.base || {};
+  const revCagr = baseScenario.revenue_cagr;
+  const marginY1 = baseScenario.ebitda_margin_y1;
+  const marginY5 = baseScenario.ebitda_margin_y5;
+  const impliedPrice = baseScenario.implied_price;
+  const intrinsicValue = baseScenario.intrinsic_value;
+  const terminalValue = baseScenario.terminal_value;
+  const metricStyle = { textAlign: "center" as const, padding: "10px 8px", background: "rgba(255,255,255,0.04)", borderRadius: 8 };
+  const metricLabel = { fontSize: "0.68rem", color: "var(--muted)", marginBottom: 3 };
+  const metricVal = { fontSize: "0.9rem", fontWeight: 600, color: "var(--text)" };
   return (
     <div>
-      {wacc != null && (
-        <div style={{ fontSize: "0.84rem", color: "var(--muted)", marginBottom: 12 }}>
-          WACC: <span style={{ fontWeight: 600, color: "var(--text)" }}>{(Number(wacc) * 100).toFixed(1)}%</span>
+      {/* Key assumptions row */}
+      {(wacc != null || revCagr != null || marginY1 != null) && (
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(80px, 1fr))", gap: 8, marginBottom: 14 }}>
+          {wacc != null && (
+            <div style={metricStyle}>
+              <div style={metricLabel}>WACC</div>
+              <div style={metricVal}>{(Number(wacc) * 100).toFixed(1)}%</div>
+            </div>
+          )}
+          {revCagr != null && (
+            <div style={metricStyle}>
+              <div style={metricLabel}>Rev CAGR</div>
+              <div style={metricVal}>{(Number(revCagr) * 100).toFixed(1)}%</div>
+            </div>
+          )}
+          {marginY1 != null && (
+            <div style={metricStyle}>
+              <div style={metricLabel}>Margin Y1</div>
+              <div style={metricVal}>{(Number(marginY1) * 100).toFixed(1)}%</div>
+            </div>
+          )}
+          {marginY5 != null && (
+            <div style={metricStyle}>
+              <div style={metricLabel}>Margin Y5</div>
+              <div style={metricVal}>{(Number(marginY5) * 100).toFixed(1)}%</div>
+            </div>
+          )}
+          {impliedPrice != null && (
+            <div style={metricStyle}>
+              <div style={metricLabel}>Fair Value</div>
+              <div style={{ ...metricVal, color: "var(--accent)" }}>${Number(impliedPrice).toFixed(0)}</div>
+            </div>
+          )}
         </div>
       )}
+      {/* Scenario prices */}
       {scenarios && typeof scenarios === "object" && (
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 10, marginBottom: 12 }}>
           {["bear", "base", "bull"].map((s) => {
-            const val = scenarios[s] ?? iv?.[s];
-            if (val == null) return null;
+            const scenData = scenarios[s];
+            const val = typeof scenData === "object" ? (scenData?.implied_price ?? scenData?.price) : scenData;
+            const fallback = iv?.[s];
+            const price = val ?? fallback;
+            if (price == null) return null;
             const color = s === "bear" ? "var(--tone-bad)" : s === "bull" ? "var(--tone-good)" : "var(--accent)";
             return (
               <div key={s} style={{ textAlign: "center", padding: "14px 8px", background: "rgba(255,255,255,0.04)", borderRadius: 10 }}>
-                <div style={{ fontSize: "1.2rem", fontWeight: 700, color }}>${typeof val === "number" ? val.toFixed(0) : val}</div>
+                <div style={{ fontSize: "1.2rem", fontWeight: 700, color }}>${typeof price === "number" ? price.toFixed(0) : price}</div>
                 <div style={{ fontSize: "0.68rem", color: "var(--muted)", marginTop: 4, textTransform: "capitalize" }}>{s}</div>
               </div>
             );
@@ -977,14 +1023,14 @@ function renderThesisHistory(data: any): React.ReactNode {
             <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 4 }}>
               <span style={{ fontSize: "0.82rem", fontWeight: 600, color: viewColor }}>{v.view || "—"}</span>
               <span style={{ fontSize: "0.72rem", color: "var(--muted)" }}>
-                {v.created_at ? new Date(v.created_at).toLocaleDateString() : v.run_ts ? new Date(v.run_ts).toLocaleDateString() : ""}
+                {v.created_at ? new Date(v.created_at).toLocaleDateString() : ""}
               </span>
             </div>
             {v.conviction != null && (
               <div style={{ fontSize: "0.78rem", color: "var(--muted)" }}>Conviction: {v.conviction}</div>
             )}
-            {v.thesis_summary && (
-              <div style={{ fontSize: "0.82rem", color: "var(--text)", marginTop: 4, lineHeight: 1.5 }}>{v.thesis_summary}</div>
+            {(v.thesis_json?.thesis_statement || v.thesis_summary) && (
+              <div style={{ fontSize: "0.82rem", color: "var(--text)", marginTop: 4, lineHeight: 1.5 }}>{v.thesis_json?.thesis_statement || v.thesis_summary}</div>
             )}
           </div>
         );

@@ -6,9 +6,9 @@
  *
  * Internal (backend)  →  User-facing (frontend)
  * POSITIVE / BUY      →  "Undervalued"
- * NEGATIVE / SELL      →  "Overweight"
+ * NEGATIVE / SELL      →  "Overvalued"
  * NEUTRAL / HOLD       →  "Fair value"
- * TRIM                 →  "Overweight"
+ * TRIM                 →  "Overvalued"
  * BUY MORE             →  "Underweight"
  * BUY NEW              →  "Opportunity"
  * ADD MORE             →  "Underweight"
@@ -23,7 +23,7 @@ export function analyticalLabel(
   const v = (view || "").toUpperCase();
 
   // Action-based (from strategy trades)
-  if (a === "TRIM" || a === "SELL") return "Overweight";
+  if (a === "TRIM" || a === "SELL") return "Overvalued";
   if (a === "BUY" || a === "BUY MORE" || a === "ADD MORE" || a === "ADD") return "Underweight";
   if (a === "BUY NEW") return "Opportunity";
   if (a === "SWAP") return "Alternative";
@@ -31,7 +31,7 @@ export function analyticalLabel(
 
   // View-based (from analyst rankings)
   if (v === "POSITIVE") return "Undervalued";
-  if (v === "NEGATIVE") return "Overweight";
+  if (v === "NEGATIVE") return "Overvalued";
   if (v === "NEUTRAL") return "Fair value";
 
   return "";
@@ -43,7 +43,7 @@ export function analyticalClass(label: string): string {
     case "Underweight":
     case "Opportunity":
       return "verdictPositive";
-    case "Overweight":
+    case "Overvalued":
       return "verdictNegative";
     case "Fair value":
       return "verdictNeutral";

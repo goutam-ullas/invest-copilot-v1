@@ -246,7 +246,27 @@ export function PerformanceChart({ onUploadCSV }: Props) {
       {/* Chart */}
       <div className={`perfChartContainer ${refreshing ? "perfChartRefreshing" : ""}`}>
         {initialLoading ? (
-          <div className="perfChartLoading">Loading...</div>
+          <div className="perfChartSkeleton">
+            <div className="perfChartSkeletonYAxis">
+              {[1, 2, 3, 4].map((i) => (
+                <div key={i} className="skeletonLine" style={{ width: 36, height: 10 }} />
+              ))}
+            </div>
+            <div className="perfChartSkeletonArea">
+              <svg viewBox="0 0 400 180" preserveAspectRatio="none" className="perfChartSkeletonWave">
+                <path
+                  d="M0,140 C30,130 60,100 100,90 C140,80 170,110 200,100 C230,90 260,60 300,70 C340,80 370,50 400,40 L400,180 L0,180 Z"
+                  fill="rgba(51,136,204,0.06)"
+                />
+                <path
+                  d="M0,140 C30,130 60,100 100,90 C140,80 170,110 200,100 C230,90 260,60 300,70 C340,80 370,50 400,40"
+                  fill="none"
+                  stroke="rgba(51,136,204,0.15)"
+                  strokeWidth="2"
+                />
+              </svg>
+            </div>
+          </div>
         ) : showMwrEmpty ? (
           <div className="perfChartEmpty">
             <div>No transaction data available for MWR calculation</div>

@@ -73,14 +73,33 @@ def _refresh_consensus(symbol: str, region: str = "us") -> bool:
 
 
 def _refresh_price(symbol: str, region: str = "us") -> bool:
-    """Refresh price history — stub until price_history module exists."""
-    # Price data comes from Polygon via scheduled batch job, not per-symbol refresh
-    return False
+    """Refresh daily OHLCV price history for a single symbol via market_data sync."""
+    try:
+        from ..data.market_data import sync_daily_history
+        result = sync_daily_history(symbol, lookback_days=30, region=region)
+        if result and result.get("ok"):
+            mark_refreshed(symbol, "price", region)
+            return True
+        return False
+    except Exception as e:
+        log.warning("price refresh failed for %s: %s", symbol, e)
+        return False
 
 
 def _refresh_technical(symbol: str, region: str = "us") -> bool:
-    """Recompute technical signals — stub until technical_signals module has per-symbol API."""
-    return False
+    """Recompute technical signals from latest price history."""
+    try:
+        from ..data.market_data import fetch_daily_history, compute_price_signals
+        history = fetch_daily_history(symbol, lookback_days=400, region=region)
+        if history and len(history) >= 20:
+            signals = compute_price_signals(history)
+            if signals and signals.get("available"):
+                mark_refreshed(symbol, "technical", region)
+                return True
+        return False
+    except Exception as e:
+        log.warning("technical refresh failed for %s: %s", symbol, e)
+        return False
 
 
 def _refresh_ratings(symbol: str, region: str = "us") -> bool:
@@ -103,6 +122,34 @@ def _refresh_sentiment(symbol: str, region: str = "us") -> bool:
     return False
 
 
+def _refresh_forensic(symbol: str, region: str = "us") -> bool:
+    """Refresh forensic signals (Beneish, Piotroski, accruals) for a single symbol."""
+    try:
+        from .forensic_signals import run_forensic_signals
+        result = run_forensic_signals(symbols=[symbol], region=region)
+        if result.get("ok"):
+            mark_refreshed(symbol, "forensic", region)
+            return True
+        return False
+    except Exception as e:
+        log.warning("forensic refresh failed for %s: %s", symbol, e)
+        return False
+
+
+def _refresh_institutional(symbol: str, region: str = "us") -> bool:
+    """Refresh insider/institutional signals for a single symbol."""
+    try:
+        from .insider_engine import run_insider_refresh
+        result = run_insider_refresh(symbols=[symbol], region=region)
+        if result.get("ok"):
+            mark_refreshed(symbol, "institutional", region)
+            return True
+        return False
+    except Exception as e:
+        log.warning("institutional refresh failed for %s: %s", symbol, e)
+        return False
+
+
 # Source → refresh function mapping
 _REFRESHERS = {
     "consensus": _refresh_consensus,
@@ -110,6 +157,8 @@ _REFRESHERS = {
     "technical": _refresh_technical,
     "ratings": _refresh_ratings,
     "sentiment": _refresh_sentiment,
+    "forensic": _refresh_forensic,
+    "institutional": _refresh_institutional,
 }
 
 

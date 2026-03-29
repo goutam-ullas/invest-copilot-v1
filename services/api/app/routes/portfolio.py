@@ -1276,7 +1276,7 @@ async def remove_goal(
 # ── Action Items ──────────────────────────────────────────────────────────────
 
 
-@router.post("/portfolio/actions/sync")
+@router.post("/actions/sync")
 async def sync_action_items(
     user_id: str = Depends(get_authenticated_user_id),
 ):
@@ -1293,7 +1293,7 @@ async def sync_action_items(
     return result
 
 
-@router.get("/portfolio/actions")
+@router.get("/actions")
 async def get_action_items(
     status: str | None = None,
     limit: int = 20,
@@ -1307,7 +1307,7 @@ async def get_action_items(
     return result
 
 
-@router.post("/portfolio/actions/{action_id}/complete")
+@router.post("/actions/{action_id}/complete")
 async def complete_action_item(
     action_id: str,
     body: dict | None = None,
@@ -1334,7 +1334,7 @@ async def complete_action_item(
     return result
 
 
-@router.post("/portfolio/actions/{action_id}/skip")
+@router.post("/actions/{action_id}/skip")
 async def skip_action_item(
     action_id: str,
     body: dict | None = None,
@@ -1356,7 +1356,7 @@ async def skip_action_item(
 # Allocation Targets
 # ---------------------------------------------------------------------------
 
-@router.get("/portfolio/allocation-targets")
+@router.get("/allocation-targets")
 async def get_allocation_targets_route(
     user_id: str = Depends(get_authenticated_user_id),
 ):
@@ -1365,7 +1365,7 @@ async def get_allocation_targets_route(
     return {"ok": True, "targets": get_allocation_targets(uid)}
 
 
-@router.post("/portfolio/allocation-targets")
+@router.post("/allocation-targets")
 async def set_allocation_target_route(
     body: dict,
     user_id: str = Depends(get_authenticated_user_id),
@@ -1380,7 +1380,7 @@ async def set_allocation_target_route(
     )
 
 
-@router.post("/portfolio/allocation-targets/bulk")
+@router.post("/allocation-targets/bulk")
 async def set_allocation_targets_bulk_route(
     body: dict,
     user_id: str = Depends(get_authenticated_user_id),
@@ -1390,7 +1390,7 @@ async def set_allocation_targets_bulk_route(
     return set_allocation_targets_bulk(uid, body.get("targets", []))
 
 
-@router.delete("/portfolio/allocation-targets/{target_type}/{target_key}")
+@router.delete("/allocation-targets/{target_type}/{target_key}")
 async def delete_allocation_target_route(
     target_type: str,
     target_key: str,
@@ -1401,7 +1401,7 @@ async def delete_allocation_target_route(
     return delete_allocation_target(uid, target_type, target_key)
 
 
-@router.get("/portfolio/allocation-drift")
+@router.get("/allocation-drift")
 async def get_allocation_drift_route(
     account_id: str | None = None,
     user_id: str = Depends(get_authenticated_user_id),
@@ -1411,7 +1411,7 @@ async def get_allocation_drift_route(
     return compute_drift(uid, account_id)
 
 
-@router.get("/portfolio/risk-analytics")
+@router.get("/risk-analytics")
 async def get_portfolio_risk_analytics(
     account_id: str | None = None,
     user_id: str = Depends(get_authenticated_user_id),
@@ -1421,7 +1421,7 @@ async def get_portfolio_risk_analytics(
     return compute_portfolio_risk(uid, account_id)
 
 
-@router.get("/portfolio/action-plan")
+@router.get("/action-plan")
 async def get_portfolio_action_plan(
     account_id: str | None = None,
     region: str = "us",
@@ -1431,7 +1431,7 @@ async def get_portfolio_action_plan(
     return generate_action_plan(user_id, account_id=account_id, region=region)
 
 
-@router.get("/portfolio/ideas")
+@router.get("/ideas")
 async def get_portfolio_ideas(
     limit: int = 5,
     region: str = "us",
@@ -1439,3 +1439,23 @@ async def get_portfolio_ideas(
 ):
     from ..engines.portfolio_ideas import generate_portfolio_ideas
     return generate_portfolio_ideas(user_id, region=region, limit=limit)
+
+
+@router.get("/risk-budget")
+async def get_risk_budget(
+    account_id: str | None = None,
+    user_id: str = Depends(require_plan("pro")),
+):
+    """Return per-symbol risk budget allocation for the user's portfolio."""
+    from ..engines.risk_budget import allocate_risk_budget
+    from ..db import get_engine
+    from sqlalchemy import text
+    uid = user_id or "default"
+    aid = account_id or "default"
+    try:
+        eng = get_engine()
+        with eng.connect() as conn:
+            result = allocate_risk_budget(aid, conn)
+        return {"ok": True, "account_id": aid, **result}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))

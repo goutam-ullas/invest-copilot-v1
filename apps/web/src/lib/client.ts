@@ -1260,7 +1260,7 @@ export async function portfolioFactorExposure(accountId?: string) {
   return fetchJson<FactorExposureResponse>(`/portfolio/factor-exposure${qs}`);
 }
 export async function portfolioAttribution(period = "1y") {
-  return fetchJson<AttributionResponse>(`/portfolio/attribution?period=${period}`);
+  return fetchJson<AttributionResponse>(`/engines/attribution?period=${period}`);
 }
 export async function portfolioXray(accountId?: string, region?: string) {
   const cacheKey = `xray-${region || ""}-${accountId || ""}`;
@@ -1644,4 +1644,40 @@ export async function portfolioActionPlan(accountId?: string) {
 
 export async function portfolioIdeas(limit = 5) {
   return fetchJson<any>(`/portfolio/ideas?limit=${limit}`);
+}
+
+// Consensus estimates
+export async function getConsensusEstimates(symbol: string) {
+  return fetchJson<any>(`/engines/consensus/${symbol}`);
+}
+
+// Earnings calendar
+export async function getEarningsCalendar(days = 14) {
+  return fetchJson<any>(`/engines/earnings/calendar?days=${days}`);
+}
+
+// Earnings preview for a symbol
+export async function getEarningsPreview(symbol: string) {
+  return fetchJson<any>(`/engines/earnings/${symbol}/preview`);
+}
+
+// Catalysts calendar (all upcoming catalysts)
+export async function getCatalystsCalendar(days = 30) {
+  return fetchJson<any>(`/engines/catalysts/calendar?days=${days}`);
+}
+
+// Short ideas
+export async function getShortIdeas(limit = 10) {
+  return fetchJson<any>(`/engines/analyst/short-ideas?limit=${limit}`);
+}
+
+// Universe top symbols
+export async function getUniverseTop(limit = 50) {
+  return fetchJson<any>(`/engines/universe/top?limit=${limit}`);
+}
+
+// Risk budget allocation
+export async function portfolioRiskBudget(accountId?: string) {
+  const q = accountId ? `?account_id=${accountId}` : "";
+  return fetchJson<any>(`/portfolio/risk-budget${q}`);
 }

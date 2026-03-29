@@ -110,6 +110,9 @@ ANALYST_THESIS_ENABLED = os.getenv("ANALYST_THESIS_ENABLED", "1").lower() in ("1
 ANALYST_FILING_SENTIMENT_ENABLED = os.getenv("ANALYST_FILING_SENTIMENT_ENABLED", "1").lower() in ("1", "true", "yes")
 ANALYST_CATALYST_ENABLED = os.getenv("ANALYST_CATALYST_ENABLED", "1").lower() in ("1", "true", "yes")
 ANALYST_KNOWLEDGE_BASE_ENABLED = os.getenv("ANALYST_KNOWLEDGE_BASE_ENABLED", "1").lower() in ("1", "true", "yes")
+ANALYST_CONVICTION_V2_ENABLED = os.getenv("ANALYST_CONVICTION_V2_ENABLED", "1").lower() in ("1", "true", "yes")
+ANALYST_BALANCE_SHEET_V2_ENABLED = os.getenv("ANALYST_BALANCE_SHEET_V2_ENABLED", "1").lower() in ("1", "true", "yes")
+ANALYST_EARNINGS_CONTEXT_ENABLED = os.getenv("ANALYST_EARNINGS_CONTEXT_ENABLED", "1").lower() in ("1", "true", "yes")
 
 
 def _facts_canonical_available() -> bool:
@@ -1605,8 +1608,35 @@ def _facts_signals(symbol: str, facts_ref_ts: datetime) -> dict[str, Any]:
     # balance_sheet — derived from interest coverage + working capital (deterministic)
     _ic_lbl = ic_signal.get("label", "unknown") if ic_signal else "unknown"
     _wc_lbl = wc_signal.get("label", "unknown") if wc_signal else "unknown"
-    if _ic_lbl in ("strong", "adequate") and _wc_lbl in ("improving", "stable"):
-        signals["balance_sheet"] = {"label": "strong", "confidence": 0.70}
+
+    # v2: net cash override — companies with large cash reserves offset interest coverage concerns
+    _net_cash_override = False
+    if ANALYST_BALANCE_SHEET_V2_ENABLED and _ic_lbl == "tight":
+        try:
+            cash_by = _fetch_facts_series(
+                symbol, facts_ref_ts,
+                ["CashAndCashEquivalentsAtCarryingValue", "CashCashEquivalentsAndShortTermInvestments"],
+                max_periods=2, unit=ANALYST_FACTS_TARGET_UNIT,
+            )
+            debt_by = _fetch_facts_series(
+                symbol, facts_ref_ts,
+                ["LongTermDebt", "LongTermDebtNoncurrent"],
+                max_periods=2, unit=ANALYST_FACTS_TARGET_UNIT,
+            )
+            _, cash_series = _pick_best_series(cash_by)
+            _, debt_series = _pick_best_series(debt_by)
+            cash_val = float(cash_series[0]["value"]) if cash_series else 0.0
+            debt_val = float(debt_series[0]["value"]) if debt_series else 0.0
+            if cash_val > debt_val and cash_val > 0:
+                _ic_lbl = "adequate"  # override: net cash positive → adequate
+                _net_cash_override = True
+                log.debug("balance_sheet v2: %s has net cash ($%.0fB > $%.0fB debt), upgrading from tight to adequate",
+                          symbol, cash_val / 1e9, debt_val / 1e9)
+        except Exception as e:
+            log.debug("balance_sheet v2 net-cash check failed for %s: %s", symbol, e)
+
+    if _ic_lbl in ("strong", "adequate", "safe") and _wc_lbl in ("improving", "stable"):
+        signals["balance_sheet"] = {"label": "strong", "confidence": 0.75 if _net_cash_override else 0.70}
     elif _ic_lbl == "stressed" or _wc_lbl == "deteriorating":
         signals["balance_sheet"] = {"label": "risky", "confidence": 0.65}
     elif _ic_lbl != "unknown" or _wc_lbl != "unknown":
@@ -1807,6 +1837,19 @@ def _compute_valuation_signals(
     if isinstance(facts_latest, dict):
         latest_fcf = _safe_float(facts_latest.get("fcf"))
         latest_profit = _safe_float(facts_latest.get("profit"))
+
+    # EV/EBITDA fallback: compute from company_facts when screener data is missing (review issue #5)
+    if not ev_ebitda and market_cap and market_cap > 0 and isinstance(facts_latest, dict):
+        _ebitda = _safe_float(facts_latest.get("ebitda"))
+        _total_debt = _safe_float(facts_latest.get("total_debt") or facts_latest.get("LongTermDebt"))
+        _cash = _safe_float(facts_latest.get("cash") or facts_latest.get("CashAndCashEquivalentsAtCarryingValue"))
+        if _ebitda and _ebitda > 0:
+            _debt = _total_debt or 0.0
+            _cash_val = _cash or 0.0
+            _ev = market_cap + _debt - _cash_val
+            if _ev > 0:
+                ev_ebitda = _ev / _ebitda
+                log.debug("ev_ebitda computed from facts: %s = %.1f", screen_row.get("symbol"), ev_ebitda)
 
     # Fallback market cap: price × shares outstanding from company_facts
     if market_cap is None and price and isinstance(facts_out, dict):
@@ -3253,7 +3296,17 @@ def _score_from_signals(signals: dict[str, Any], red_flags: list[str] | None) ->
     if pos >= 3:
         consistency = 0.8
 
-    conviction = 20.0 + 40.0 * _clamp(avg_conf, 0.0, 1.0) + 20.0 * consistency
+    # v2 conviction: wider range, less clustering at 50-60
+    if ANALYST_CONVICTION_V2_ENABLED:
+        # signal_count bonus: more populated signals → higher conviction
+        signal_pop = sum(1 for k in ("revenue_trend", "profitability_fcf", "balance_sheet",
+                                      "guidance_outlook", "sell_side_consensus", "insider_activity",
+                                      "forensic_risk", "management_sentiment")
+                         if get_sig(k).get("label") not in (None, "unknown", ""))
+        pop_bonus = min(signal_pop * 2.5, 20.0)  # 0-20 points from signal coverage
+        conviction = 10.0 + 55.0 * _clamp(avg_conf, 0.0, 1.0) + 15.0 * consistency + pop_bonus
+    else:
+        conviction = 20.0 + 40.0 * _clamp(avg_conf, 0.0, 1.0) + 20.0 * consistency
     conviction = _clamp(conviction, 0.0, 100.0)
 
     if score >= 62:
@@ -4097,6 +4150,20 @@ def run_analyst_latest(
                 "months": (insider_raw or {}).get("months"),
             }
             checklist["insider_sentiment_signal"] = insider_signal
+            # Upcoming earnings context (review audit: earnings_engine not wired to analyst)
+            if ANALYST_EARNINGS_CONTEXT_ENABLED:
+                try:
+                    from .earnings_engine import fetch_latest_earnings_event
+                    earnings_event = fetch_latest_earnings_event(sym)
+                    if earnings_event:
+                        checklist["upcoming_earnings"] = {
+                            "report_date": earnings_event.get("report_date"),
+                            "eps_estimate": earnings_event.get("eps_estimate"),
+                            "revenue_estimate": earnings_event.get("revenue_estimate"),
+                            "days_until": earnings_event.get("days_until"),
+                        }
+                except Exception as e:
+                    log.debug("earnings context failed for %s: %s", sym, e)
             # Short interest (% of float + trend via Finnhub)
             try:
                 si_raw = market_data.fetch_short_interest_signal(sym, region=region)
