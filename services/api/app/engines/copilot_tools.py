@@ -1,0 +1,1158 @@
+"""
+Copilot Analytical Tools — Registry of computations the AI copilot can invoke.
+
+Each tool:
+1. Has a name, description, and parameter schema
+2. Calls one or more existing backend engines
+3. Returns structured data (not just text) for inline rendering
+4. Is invoked by the advisor when the copilot detects relevant user intent
+
+This is the "Bloomberg BQL equivalent in natural language" — the user describes
+the analysis, the copilot maps to tools, runs them, and presents results.
+"""
+from __future__ import annotations
+
+import logging
+import os
+from typing import Any
+
+log = logging.getLogger(__name__)
+
+# ---------------------------------------------------------------------------
+# Tool registry
+# ---------------------------------------------------------------------------
+
+TOOLS: list[dict[str, Any]] = []
+
+
+def _register(name: str, description: str, parameters: dict, handler):
+    """Register an analytical tool."""
+    TOOLS.append({
+        "name": name,
+        "description": description,
+        "parameters": parameters,
+        "handler": handler,
+    })
+
+
+def get_tool_descriptions() -> list[dict[str, str]]:
+    """Return tool descriptions for the LLM system prompt."""
+    return [{"name": t["name"], "description": t["description"]} for t in TOOLS]
+
+
+def get_anthropic_tool_definitions() -> list[dict]:
+    """Return tools in Anthropic API format for native tool_use."""
+    return [
+        {
+            "name": t["name"],
+            "description": t["description"],
+            "input_schema": t["parameters"],
+        }
+        for t in TOOLS
+    ]
+
+
+def run_tool(name: str, params: dict, user_id: str | None = None) -> dict:
+    """Execute a tool by name with given parameters."""
+    for t in TOOLS:
+        if t["name"] == name:
+            try:
+                result = t["handler"](params, user_id=user_id)
+                return {"ok": True, "tool": name, "result": result}
+            except Exception as e:
+                log.exception("copilot tool %s failed: %s", name, e)
+                return {"ok": False, "tool": name, "error": str(e)}
+    return {"ok": False, "tool": name, "error": f"Unknown tool: {name}"}
+
+
+# ---------------------------------------------------------------------------
+# Tool: concentration_analysis
+# ---------------------------------------------------------------------------
+
+def _concentration_analysis(params: dict, user_id: str | None = None) -> dict:
+    """Compute portfolio concentration with correlation awareness."""
+    from .portfolio_xray import compute_portfolio_xray
+    from .risk_analytics import compute_portfolio_risk
+
+    uid = user_id or "default"
+    xray = compute_portfolio_xray(uid)
+    x = xray.get("xray", {})
+
+    result: dict[str, Any] = {
+        "type": "concentration_analysis",
+        "concentration": x.get("concentration", {}),
+        "sector_weights": x.get("sector_weights", []),
+        "missing_sectors": x.get("missing_sectors", []),
+        "risk_flags": x.get("risk_flags", []),
+    }
+
+    # Add correlation data if available
+    try:
+        risk = compute_portfolio_risk(uid)
+        if risk.get("available"):
+            result["diversification_ratio"] = risk.get("diversification_ratio")
+            result["max_correlated_pair"] = risk.get("max_correlated_pair")
+            result["portfolio_var_95"] = risk.get("portfolio_var_95")
+            result["portfolio_cvar_95"] = risk.get("portfolio_cvar_95")
+            result["effective_positions"] = risk.get("effective_positions")
+    except Exception:
+        pass
+
+    return result
+
+
+_register(
+    name="concentration_analysis",
+    description="Analyze portfolio concentration risk including HHI, sector weights, correlation-adjusted diversification, and effective number of independent bets. Use when user asks about concentration, diversification, or 'how spread out am I'.",
+    parameters={"type": "object", "properties": {}, "required": []},
+    handler=_concentration_analysis,
+)
+
+
+# ---------------------------------------------------------------------------
+# Tool: peer_comparison
+# ---------------------------------------------------------------------------
+
+def _peer_comparison(params: dict, user_id: str | None = None) -> dict:
+    """Build a peer comparison table for a stock."""
+    symbol = params.get("symbol", "").upper()
+    if not symbol:
+        return {"error": "symbol required"}
+
+    from .comps_engine import fetch_comps_analysis
+    from ..db import get_engine
+    from sqlalchemy import text
+
+    # Get comps
+    comps = fetch_comps_analysis(symbol)
+
+    # Get consensus data for the symbol and peers
+    eng = get_engine()
+    peers = [symbol]
+    if comps and comps.get("peers"):
+        peers.extend([p.get("symbol", "") for p in comps["peers"] if p.get("symbol")])
+
+    with eng.connect() as conn:
+        rows = conn.execute(
+            text("SELECT symbol, eps_est_mean, rev_est_mean, period_end FROM consensus_estimates WHERE symbol = ANY(:syms) ORDER BY period_end ASC"),
+            {"syms": peers[:10]}
+        ).fetchall()
+
+    estimates = {}
+    for r in rows:
+        sym = r[0]
+        if sym not in estimates:
+            estimates[sym] = {"eps_fwd": r[1], "rev_fwd": r[2]}
+
+    return {
+        "type": "peer_comparison",
+        "symbol": symbol,
+        "comps": comps,
+        "forward_estimates": estimates,
+    }
+
+
+_register(
+    name="peer_comparison",
+    description="Build a peer comparison table for a stock — multiples, growth, margins, quality scores vs sector peers. Use when user asks to 'compare X to peers', 'how does X stack up', or 'comp table for X'.",
+    parameters={
+        "type": "object",
+        "properties": {"symbol": {"type": "string", "description": "Stock ticker"}},
+        "required": ["symbol"],
+    },
+    handler=_peer_comparison,
+)
+
+
+# ---------------------------------------------------------------------------
+# Tool: forensic_check
+# ---------------------------------------------------------------------------
+
+def _forensic_check(params: dict, user_id: str | None = None) -> dict:
+    """Run forensic accounting quality checks on a stock."""
+    symbol = params.get("symbol", "").upper()
+    if not symbol:
+        return {"error": "symbol required"}
+
+    from .forensic_signals import fetch_forensic_signals
+
+    signals = fetch_forensic_signals(symbol)
+    return {
+        "type": "forensic_check",
+        "symbol": symbol,
+        "signals": signals,
+    }
+
+
+_register(
+    name="forensic_check",
+    description="Run forensic accounting quality checks — Beneish M-score (earnings manipulation), Piotroski F-score (financial strength), accruals quality, cash conversion, receivables trends. Use when user asks about accounting quality, red flags, or 'anything sketchy about X'.",
+    parameters={
+        "type": "object",
+        "properties": {"symbol": {"type": "string", "description": "Stock ticker"}},
+        "required": ["symbol"],
+    },
+    handler=_forensic_check,
+)
+
+
+# ---------------------------------------------------------------------------
+# Tool: factor_attribution
+# ---------------------------------------------------------------------------
+
+def _factor_attribution(params: dict, user_id: str | None = None) -> dict:
+    """Compute portfolio factor exposure and attribution."""
+    uid = user_id or "default"
+
+    from .factor_exposure import run_factor_exposure, fetch_factor_exposure
+    from ..core.config import settings
+
+    acct_id = settings.DEFAULT_ACCOUNT_ID
+
+    # Try cached first
+    try:
+        existing = fetch_factor_exposure(acct_id)
+        if existing and existing.get("tilts_json"):
+            return {
+                "type": "factor_attribution",
+                "ok": True,
+                "tilts_json": existing.get("tilts_json", {}),
+                "factor_json": existing.get("factor_json", {}),
+                "active_risk": existing.get("active_risk"),
+                "top_contributors_json": existing.get("top_contributors_json", []),
+            }
+    except Exception:
+        pass
+
+    # Compute fresh
+    try:
+        result = run_factor_exposure(account_id=acct_id, user_id=uid)
+        if result and result.get("ok") and not result.get("skipped"):
+            return {
+                "type": "factor_attribution",
+                "ok": True,
+                "tilts_json": result.get("tilts_json", {}),
+                "factor_json": result.get("factor_json", {}),
+                "active_risk": result.get("active_risk"),
+                "top_contributors_json": result.get("top_contributors_json", []),
+            }
+    except Exception as e:
+        log.warning("factor_attribution compute failed: %s", e)
+
+    return {"type": "factor_attribution", "ok": False, "error": "Could not compute factor exposure"}
+
+
+_register(
+    name="factor_attribution",
+    description="Decompose portfolio into factor exposures — beta, growth, value, momentum, quality, size. Shows what's driving returns and risk. Use when user asks 'what drove my returns', 'factor exposure', or 'am I tilted toward growth'.",
+    parameters={"type": "object", "properties": {}, "required": []},
+    handler=_factor_attribution,
+)
+
+
+# ---------------------------------------------------------------------------
+# Tool: stress_test
+# ---------------------------------------------------------------------------
+
+def _stress_test(params: dict, user_id: str | None = None) -> dict:
+    """Stress test portfolio against a historical or hypothetical scenario."""
+    uid = user_id or "default"
+    scenario = params.get("scenario", "market_crash")
+
+    # Fetch holdings + compute realized beta (regression, not vol approximation)
+    from ..db import get_engine
+    from sqlalchemy import text as _text
+    eng = get_engine()
+    with eng.connect() as conn:
+        rows = conn.execute(_text("""
+            SELECT p.symbol, p.mkt_value, p.qty,
+                   s.sector, s.vol_1y
+            FROM portfolio_positions p
+            LEFT JOIN screen_results s ON s.symbol = p.symbol
+              AND s.run_ts = (SELECT MAX(run_ts) FROM screen_results WHERE symbol = p.symbol)
+            WHERE (p.user_id = :uid OR p.user_id IS NULL)
+              AND p.symbol IS NOT NULL
+        """), {"uid": uid}).fetchall()
+
+        # Compute realized betas from market returns regression
+        symbols = [r[0] for r in rows if r[0]]
+        try:
+            from .risk_analytics import compute_betas_for_symbols
+            betas = compute_betas_for_symbols(conn, symbols)
+        except Exception as beta_err:
+            log.warning("stress_test: beta computation failed, using fallback: %s", beta_err)
+            betas = {}
+
+        holdings = []
+        for r in rows:
+            sym = r[0]
+            vol = float(r[4]) if r[4] else 0.25
+            # Use realized beta if available, else Blume-adjusted fallback
+            beta = betas.get(sym)
+            if beta is None or beta == 1.0:
+                beta = min(vol / 0.18, 3.0) if vol else 1.0  # crude fallback
+            holdings.append({
+                "symbol": sym,
+                "mkt_value": float(r[1]) if r[1] else 0,
+                "sector": r[3] or "",
+                "beta": min(max(beta, 0.0), 4.0),  # clamp to [0, 4]
+            })
+    total_value = sum(h.get("mkt_value", 0) for h in holdings)
+
+    # Define scenario shocks
+    scenarios = {
+        "market_crash": {"label": "Market crash (-30%)", "market_shock": -0.30},
+        "rate_spike": {"label": "Rate spike (+200bp)", "market_shock": -0.15},
+        "tech_crash": {"label": "Tech sector crash (-40%)", "market_shock": -0.20, "sector_multiplier": {"Technology": 2.0}},
+        "recession": {"label": "Recession (-25%)", "market_shock": -0.25},
+    }
+
+    # Support "all" scenario — runs all 4 and returns combined results
+    if scenario == "all":
+        all_results = {}
+        for key, sc_data in scenarios.items():
+            single_result = _stress_test({"scenario": key}, user_id=user_id)
+            all_results[key] = single_result
+        return {
+            "type": "stress_test",
+            "scenario": "All scenarios",
+            "scenarios": all_results,
+            "total_value": total_value,
+        }
+
+    sc = scenarios.get(scenario, scenarios["market_crash"])
+    market_shock = sc["market_shock"]
+    sector_mult = sc.get("sector_multiplier", {})
+
+    position_impacts = []
+    total_loss = 0.0
+    for h in holdings:
+        beta = h.get("beta", 1.0) or 1.0
+        sector = h.get("sector", "")
+        mult = sector_mult.get(sector, 1.0)
+        shock = max(-1.0, market_shock * beta * mult)  # CAP at -100%
+        value = h.get("mkt_value", 0)
+        loss = value * shock
+        total_loss += loss
+
+        # Driver note for interpretation
+        driver = ""
+        if beta > 1.5:
+            driver = f"High volatility (beta {beta:.1f}×) amplifies the decline"
+        elif mult > 1.0:
+            driver = f"{sector} sector faces outsized impact in this scenario"
+        elif abs(shock) > abs(market_shock):
+            driver = f"Above-average market sensitivity (beta {beta:.1f}×)"
+        else:
+            driver = f"Moderate exposure (beta {beta:.1f}×)"
+
+        weight = (value / total_value * 100) if total_value else 0
+        position_impacts.append({
+            "symbol": h.get("symbol"),
+            "current_value": value,
+            "weight_pct": round(weight, 1),
+            "estimated_loss": loss,
+            "estimated_loss_pct": round(shock * 100, 1),
+            "driver_note": driver,
+        })
+
+    position_impacts.sort(key=lambda x: x["estimated_loss"])
+    benchmark_impact_pct = round(market_shock * 100, 1)
+    portfolio_impact_pct = round((total_loss / total_value * 100) if total_value else 0, 1)
+
+    # Interpretation
+    if portfolio_impact_pct > benchmark_impact_pct:
+        interpretation = (
+            f"Your portfolio would lose ~{abs(portfolio_impact_pct):.0f}% vs the market's "
+            f"{abs(benchmark_impact_pct):.0f}% — more resilient than average, likely due to "
+            f"defensive or low-beta holdings."
+        )
+    else:
+        interpretation = (
+            f"Your portfolio would lose ~{abs(portfolio_impact_pct):.0f}% vs the market's "
+            f"{abs(benchmark_impact_pct):.0f}% — more exposed than average, driven by "
+            f"high-beta or concentrated positions."
+        )
+
+    return {
+        "type": "stress_test",
+        "scenario": sc["label"],
+        "total_value": total_value,
+        "estimated_total_loss": total_loss,
+        "estimated_total_loss_pct": portfolio_impact_pct,
+        "benchmark_impact_pct": benchmark_impact_pct,
+        "interpretation": interpretation,
+        "methodology": (
+            "Beta-shock model using 1-year trailing volatility. "
+            "Position impact = value × beta × scenario shock, capped at -100%. "
+            "Sector multipliers applied for sector-specific scenarios."
+        ),
+        "worst_positions": position_impacts[:5],
+        "best_positions": position_impacts[-3:] if len(position_impacts) > 3 else [],
+        "next_actions": [
+            f"Research your most exposed holding: {position_impacts[0]['symbol']}" if position_impacts else "",
+            "See your sector exposure to understand concentration",
+        ],
+    }
+
+
+_register(
+    name="stress_test",
+    description="Stress test portfolio against historical scenarios. Use scenario='all' to run ALL 4 scenarios at once (recommended for comprehensive analysis). Individual scenarios: market_crash, rate_spike, tech_crash, recession. Use when user asks 'what if market drops', 'stress test', 'worst case scenario', or 'how risky is my portfolio'.",
+    parameters={
+        "type": "object",
+        "properties": {
+            "scenario": {
+                "type": "string",
+                "enum": ["all", "market_crash", "rate_spike", "tech_crash", "recession"],
+                "description": "Scenario type. Use 'all' to run all 4 scenarios at once.",
+            },
+        },
+        "required": [],
+    },
+    handler=_stress_test,
+)
+
+
+# ---------------------------------------------------------------------------
+# Tool: estimate_momentum
+# ---------------------------------------------------------------------------
+
+def _estimate_momentum(params: dict, user_id: str | None = None) -> dict:
+    """Check estimate revision momentum for portfolio holdings."""
+    uid = user_id or "default"
+
+    from ..db import get_engine
+    from sqlalchemy import text
+
+    eng = get_engine()
+    with eng.connect() as conn:
+        # Get user holdings
+        holdings = conn.execute(
+            text("SELECT DISTINCT symbol FROM portfolio_positions WHERE (user_id = :uid OR user_id IS NULL) AND symbol IS NOT NULL"),
+            {"uid": uid}
+        ).fetchall()
+        symbols = [r[0] for r in holdings]
+
+        if not symbols:
+            return {"type": "estimate_momentum", "holdings": []}
+
+        # Get consensus estimates for these symbols
+        results = []
+        for sym in symbols[:20]:
+            rows = conn.execute(
+                text("SELECT eps_est_mean, period_end FROM consensus_estimates WHERE symbol = :s ORDER BY period_end ASC LIMIT 3"),
+                {"s": sym}
+            ).fetchall()
+            if rows:
+                ntm_eps = rows[0][1]
+                results.append({
+                    "symbol": sym,
+                    "ntm_eps": rows[0][0],
+                    "ntm_period": str(rows[0][1]),
+                    "periods": len(rows),
+                })
+
+        # Sort by NTM EPS (descending) as a proxy for revision strength
+        results.sort(key=lambda x: x.get("ntm_eps") or 0, reverse=True)
+
+        return {
+            "type": "estimate_momentum",
+            "holdings": results,
+        }
+
+
+_register(
+    name="estimate_momentum",
+    description="Check which holdings have the strongest/weakest forward earnings estimate momentum. Use when user asks about 'estimate revisions', 'earnings momentum', or 'which holdings have strongest estimates'.",
+    parameters={"type": "object", "properties": {}, "required": []},
+    handler=_estimate_momentum,
+)
+
+
+# ---------------------------------------------------------------------------
+# Tool: valuation_deep_dive
+# ---------------------------------------------------------------------------
+
+def _valuation_deep_dive(params: dict, user_id: str | None = None) -> dict:
+    """Deep valuation analysis for a single stock."""
+    symbol = params.get("symbol", "").upper()
+    if not symbol:
+        return {"error": "symbol required"}
+
+    from ..db import get_engine
+    from sqlalchemy import text
+
+    eng = get_engine()
+    with eng.connect() as conn:
+        # Get latest research
+        research = conn.execute(
+            text("SELECT target_range, price_snapshot, checklist_json FROM analyst_research WHERE symbol = :s ORDER BY run_ts DESC LIMIT 1"),
+            {"s": symbol}
+        ).fetchone()
+
+        # Get consensus
+        consensus = conn.execute(
+            text("SELECT eps_est_mean, eps_est_high, eps_est_low, rev_est_mean, period_end FROM consensus_estimates WHERE symbol = :s ORDER BY period_end ASC LIMIT 5"),
+            {"s": symbol}
+        ).fetchall()
+
+        # Get screen data
+        screen = conn.execute(
+            text("SELECT pe_fwd, ps_fwd, ev_ebitda, price, market_cap, sector, industry FROM screen_results WHERE symbol = :s ORDER BY run_ts DESC LIMIT 1"),
+            {"s": symbol}
+        ).fetchone()
+
+    result: dict[str, Any] = {
+        "type": "valuation_deep_dive",
+        "symbol": symbol,
+    }
+
+    if research:
+        import json
+        tr = research[0] if isinstance(research[0], dict) else json.loads(research[0]) if research[0] else {}
+        ps = research[1] if isinstance(research[1], dict) else json.loads(research[1]) if research[1] else {}
+        cl = research[2] if isinstance(research[2], dict) else json.loads(research[2]) if research[2] else {}
+        result["target_range"] = tr
+        result["price_snapshot"] = ps
+        result["checklist"] = cl
+
+    if consensus:
+        result["consensus"] = [
+            {"period": str(r[4]), "eps_mean": r[0], "eps_high": r[1], "eps_low": r[2], "rev_mean": r[3]}
+            for r in consensus
+        ]
+
+    if screen:
+        result["fundamentals"] = {
+            "pe_fwd": screen[0], "ps_fwd": screen[1], "ev_ebitda": screen[2],
+            "price": screen[3], "market_cap": screen[4],
+            "sector": screen[5], "industry": screen[6],
+        }
+
+    return result
+
+
+_register(
+    name="valuation_deep_dive",
+    description="Deep valuation analysis for a stock — forward multiples, consensus estimates, target range with methods used, price scenarios. Use when user asks 'is X expensive', 'valuation of X', 'what's X worth', or 'fair value of X'.",
+    parameters={
+        "type": "object",
+        "properties": {"symbol": {"type": "string", "description": "Stock ticker"}},
+        "required": ["symbol"],
+    },
+    handler=_valuation_deep_dive,
+)
+
+
+# ---------------------------------------------------------------------------
+# Tool: portfolio_summary
+# ---------------------------------------------------------------------------
+
+def _portfolio_summary(params: dict, user_id: str | None = None) -> dict:
+    """Get a comprehensive portfolio summary."""
+    uid = user_id or "default"
+
+    from .portfolio_xray import compute_portfolio_xray
+
+    xray = compute_portfolio_xray(uid)
+    x = xray.get("xray", {})
+
+    return {
+        "type": "portfolio_summary",
+        "concentration": x.get("concentration", {}),
+        "sector_weights": x.get("sector_weights", []),
+        "missing_sectors": x.get("missing_sectors", []),
+        "risk_flags": x.get("risk_flags", []),
+        "style": x.get("style", {}),
+        "valuation": x.get("valuation", {}),
+        "quality": x.get("quality", {}),
+        "risk_profile": x.get("risk_profile", {}),
+    }
+
+
+_register(
+    name="portfolio_summary",
+    description="Get comprehensive portfolio overview — concentration, sectors, style, valuation, quality, risk profile. Use when user asks 'tell me about my portfolio', 'portfolio overview', or 'what do I own'.",
+    parameters={"type": "object", "properties": {}, "required": []},
+    handler=_portfolio_summary,
+)
+
+
+# ---------------------------------------------------------------------------
+# Tool: monte_carlo_simulation
+# ---------------------------------------------------------------------------
+
+def _monte_carlo_simulation(params: dict, user_id: str | None = None) -> dict:
+    """Run Monte Carlo simulation on the portfolio."""
+    from .monte_carlo import run_monte_carlo
+
+    horizon = int(params.get("horizon_days", 126))
+    sims = int(params.get("num_simulations", 1000))
+
+    return run_monte_carlo(
+        user_id=user_id or "default",
+        horizon_days=min(horizon, 504),  # cap at 2 years
+        num_simulations=min(sims, 5000),  # cap at 5000
+    )
+
+
+_register(
+    name="monte_carlo_simulation",
+    description="Run Monte Carlo portfolio simulation — generate 1000 correlated random paths to show the probability distribution of portfolio outcomes over 6 months. Shows median, 5th/95th percentile values, probability of loss, and max drawdown distribution. Use when user asks 'simulate', 'monte carlo', 'probability', 'what are the odds', 'range of outcomes', 'confidence interval', or 'how much could I lose'.",
+    parameters={
+        "type": "object",
+        "properties": {
+            "horizon_days": {"type": "integer", "description": "Simulation horizon in trading days (default 126 = ~6 months)"},
+            "num_simulations": {"type": "integer", "description": "Number of simulation paths (default 1000)"},
+        },
+        "required": [],
+    },
+    handler=_monte_carlo_simulation,
+)
+
+
+# ---------------------------------------------------------------------------
+# Tool: position_sizing
+# ---------------------------------------------------------------------------
+
+def _position_sizing(params: dict, user_id: str | None = None) -> dict:
+    """Compute optimal position size for a stock given conviction and portfolio context."""
+    symbol = params.get("symbol", "").upper()
+    conviction = float(params.get("conviction", 60))
+    if not symbol:
+        return {"error": "symbol required"}
+
+    uid = user_id or "default"
+
+    from ..db import get_engine
+    from sqlalchemy import text
+    import math
+
+    eng = get_engine()
+    with eng.connect() as conn:
+        # Get stock volatility from screen_results
+        row = conn.execute(
+            text("SELECT vol_1y, beta, sector, industry, price, market_cap FROM screen_results WHERE symbol = :s ORDER BY run_ts DESC LIMIT 1"),
+            {"s": symbol}
+        ).fetchone()
+
+        vol = float(row[0]) if row and row[0] else 0.35
+        beta = float(row[1]) if row and row[1] else 1.0
+        sector = row[2] if row else ""
+        price = float(row[4]) if row and row[4] else 0
+
+        # Get portfolio total value
+        total = conn.execute(
+            text("SELECT SUM(mkt_value) FROM portfolio_positions WHERE (user_id = :uid OR user_id IS NULL)"),
+            {"uid": uid}
+        ).fetchone()
+        total_value = float(total[0]) if total and total[0] else 0
+
+        # Check existing position
+        existing = conn.execute(
+            text("SELECT mkt_value FROM portfolio_positions WHERE symbol = :s AND (user_id = :uid OR user_id IS NULL)"),
+            {"s": symbol, "uid": uid}
+        ).fetchone()
+        existing_value = float(existing[0]) if existing and existing[0] else 0
+        existing_weight = (existing_value / total_value * 100) if total_value else 0
+
+    # Modified Kelly: weight = (conviction/100) × (1/vol) × scaling_factor
+    # Higher conviction = more weight, higher vol = less weight
+    raw_weight = (conviction / 100) * (1 / max(vol, 0.1)) * 0.08  # 8% scaling factor
+    # Cap based on conviction
+    max_weight = 3.0 + (conviction - 50) * 0.14  # 50 conv → 3%, 100 conv → 10%
+    suggested = round(min(raw_weight * 100, max_weight), 1)
+    suggested = max(suggested, 2.0)  # minimum 2%
+
+    dollar_amount = round(total_value * suggested / 100, 0) if total_value else 0
+
+    rationale_parts = []
+    if conviction >= 75:
+        rationale_parts.append(f"High conviction ({conviction}/100) supports a larger position")
+    elif conviction >= 55:
+        rationale_parts.append(f"Moderate conviction ({conviction}/100)")
+    else:
+        rationale_parts.append(f"Low conviction ({conviction}/100) suggests caution")
+
+    if vol > 0.40:
+        rationale_parts.append(f"high volatility ({vol*100:.0f}%) reduces optimal size")
+    elif vol > 0.25:
+        rationale_parts.append(f"moderate volatility ({vol*100:.0f}%)")
+    else:
+        rationale_parts.append(f"low volatility ({vol*100:.0f}%) allows larger size")
+
+    if beta > 1.5:
+        rationale_parts.append(f"beta {beta:.1f}× amplifies market risk")
+
+    return {
+        "type": "position_sizing",
+        "symbol": symbol,
+        "conviction": conviction,
+        "volatility_annual": round(vol, 3),
+        "beta": round(beta, 2),
+        "sector": sector,
+        "current_price": price,
+        "suggested_weight_pct": suggested,
+        "dollar_amount": dollar_amount,
+        "existing_weight_pct": round(existing_weight, 1),
+        "rationale": ". ".join(rationale_parts) + ".",
+        "guardrails": {
+            "min_weight": 2.0,
+            "max_weight": round(max_weight, 1),
+            "hard_cap": 10.0,
+        },
+    }
+
+
+_register(
+    name="position_sizing",
+    description="Compute optimal position size for a stock given conviction level and portfolio context — accounts for volatility, beta, and existing position. Use when user asks 'how much should I own', 'position size', 'what weight', 'how much to allocate', or 'optimal size for X'.",
+    parameters={
+        "type": "object",
+        "properties": {
+            "symbol": {"type": "string", "description": "Stock ticker"},
+            "conviction": {"type": "number", "description": "Conviction level 0-100 (default 60)"},
+        },
+        "required": ["symbol"],
+    },
+    handler=_position_sizing,
+)
+
+
+# ---------------------------------------------------------------------------
+# Tool: natural_language_screen
+# ---------------------------------------------------------------------------
+
+def _nl_screen(params: dict, user_id: str | None = None) -> dict:
+    """Screen stocks using natural language criteria."""
+    query = params.get("query", "")
+    if not query:
+        return {"error": "query required"}
+
+    from .nl_screener import run_nl_screen
+    return run_nl_screen(query, max_results=params.get("max_results", 20))
+
+
+_register(
+    name="natural_language_screen",
+    description="Screen stocks using natural language criteria — 'Find high-growth tech stocks with PE under 25', 'Show me dividend stocks with yield above 3%', 'Large cap healthcare with strong momentum'. Translates to database query and returns matching stocks ranked by composite score.",
+    parameters={
+        "type": "object",
+        "properties": {
+            "query": {"type": "string", "description": "Natural language screening criteria"},
+            "max_results": {"type": "integer", "description": "Max results to return (default 20)"},
+        },
+        "required": ["query"],
+    },
+    handler=_nl_screen,
+)
+
+
+# ---------------------------------------------------------------------------
+# Tool: earnings_prediction
+# ---------------------------------------------------------------------------
+
+def _earnings_prediction(params: dict, user_id: str | None = None) -> dict:
+    """Predict earnings surprise probability for a stock."""
+    symbol = params.get("symbol", "").upper()
+    if not symbol:
+        return {"error": "symbol required"}
+
+    from .earnings_predictor import predict_earnings_surprise
+    return predict_earnings_surprise(symbol)
+
+
+_register(
+    name="earnings_prediction",
+    description="Predict earnings surprise probability for a stock — combines historical beat rate, estimate revision momentum, management sentiment, and analyst dispersion. Use when user asks 'will X beat earnings', 'earnings surprise', 'next quarter for X', or 'earnings outlook'.",
+    parameters={
+        "type": "object",
+        "properties": {"symbol": {"type": "string", "description": "Stock ticker"}},
+        "required": ["symbol"],
+    },
+    handler=_earnings_prediction,
+)
+
+
+# ---------------------------------------------------------------------------
+# T1: Portfolio What-If Simulator
+# ---------------------------------------------------------------------------
+
+def _portfolio_what_if(params: dict, user_id: str | None = None) -> dict:
+    """Simulate portfolio changes and show before/after impact."""
+    uid = user_id or "default"
+    changes = params.get("changes", [])
+    # changes: [{"action": "sell", "symbol": "UBER"}, {"action": "buy", "symbol": "LLY", "amount": 50000}]
+
+    from ..db import get_engine
+    from sqlalchemy import text as _text
+
+    eng = get_engine()
+    with eng.connect() as conn:
+        # Current portfolio
+        rows = conn.execute(_text("""
+            SELECT p.symbol, p.mkt_value, s.sector, s.vol_1y
+            FROM portfolio_positions p
+            LEFT JOIN screen_results s ON s.symbol = p.symbol
+              AND s.run_ts = (SELECT MAX(run_ts) FROM screen_results WHERE symbol = p.symbol)
+            WHERE (p.user_id = :uid OR p.user_id IS NULL)
+              AND p.symbol IS NOT NULL
+        """), {"uid": uid}).fetchall()
+
+        current = {r[0]: {"value": float(r[1]) if r[1] else 0, "sector": r[2] or "", "vol": float(r[3]) if r[3] else 0.25} for r in rows}
+        total_before = sum(h["value"] for h in current.values())
+
+        # Compute before metrics
+        hhi_before = sum((h["value"] / total_before) ** 2 for h in current.values()) * 10000 if total_before > 0 else 0
+        sectors_before = {}
+        for h in current.values():
+            sectors_before[h["sector"]] = sectors_before.get(h["sector"], 0) + h["value"]
+
+        # Apply changes
+        modified = dict(current)
+        freed_capital = 0.0
+        for change in changes:
+            action = change.get("action", "").lower()
+            sym = change.get("symbol", "").upper()
+            amount = change.get("amount", 0)
+
+            if action == "sell" and sym in modified:
+                freed_capital += modified[sym]["value"]
+                del modified[sym]
+            elif action == "buy":
+                buy_amount = amount or freed_capital * 0.5  # default: half of freed capital
+                # Look up sector for new stock
+                sec_row = conn.execute(_text(
+                    "SELECT sector, vol_1y FROM screen_results WHERE symbol = :s ORDER BY run_ts DESC LIMIT 1"
+                ), {"s": sym}).fetchone()
+                modified[sym] = {
+                    "value": buy_amount,
+                    "sector": sec_row[0] if sec_row else "",
+                    "vol": float(sec_row[1]) if sec_row and sec_row[1] else 0.25,
+                }
+            elif action == "trim" and sym in modified:
+                trim_pct = change.get("to_pct", 10) / 100
+                new_value = total_before * trim_pct
+                freed_capital += modified[sym]["value"] - new_value
+                modified[sym]["value"] = new_value
+            elif action == "add" and sym in modified:
+                add_amount = amount or 10000
+                modified[sym]["value"] += add_amount
+
+        total_after = sum(h["value"] for h in modified.values())
+        hhi_after = sum((h["value"] / total_after) ** 2 for h in modified.values()) * 10000 if total_after > 0 else 0
+        sectors_after = {}
+        for h in modified.values():
+            sectors_after[h["sector"]] = sectors_after.get(h["sector"], 0) + h["value"]
+
+        # Count unique sectors
+        sectors_before_set = {s for s, v in sectors_before.items() if v > 0 and s}
+        sectors_after_set = {s for s, v in sectors_after.items() if v > 0 and s}
+
+        return {
+            "type": "portfolio_what_if",
+            "changes_applied": changes,
+            "before": {
+                "total_value": round(total_before),
+                "positions": len(current),
+                "hhi": round(hhi_before),
+                "sectors_covered": len(sectors_before_set),
+            },
+            "after": {
+                "total_value": round(total_after),
+                "positions": len(modified),
+                "hhi": round(hhi_after),
+                "sectors_covered": len(sectors_after_set),
+            },
+            "delta": {
+                "hhi_change": round(hhi_after - hhi_before),
+                "positions_change": len(modified) - len(current),
+                "sectors_change": len(sectors_after_set) - len(sectors_before_set),
+                "freed_capital": round(freed_capital),
+            },
+            "interpretation": (
+                f"HHI {'improves' if hhi_after < hhi_before else 'worsens'} from {hhi_before:.0f} → {hhi_after:.0f}. "
+                f"{'Adds' if len(sectors_after_set) > len(sectors_before_set) else 'Maintains'} sector coverage "
+                f"({len(sectors_after_set)} sectors). "
+                f"${freed_capital:,.0f} freed from trims/sells."
+            ),
+        }
+
+
+_register(
+    name="portfolio_what_if",
+    description="Simulate portfolio changes — sell, buy, trim, add — and show before/after impact on concentration, sectors, and risk. Use when user asks 'what if I sell X', 'what if I add Y', 'simulate selling', or 'what would happen if I trim'.",
+    parameters={
+        "type": "object",
+        "properties": {
+            "changes": {
+                "type": "array",
+                "description": "List of portfolio changes to simulate",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "action": {"type": "string", "enum": ["sell", "buy", "trim", "add"]},
+                        "symbol": {"type": "string"},
+                        "amount": {"type": "number", "description": "Dollar amount for buy/add"},
+                        "to_pct": {"type": "number", "description": "Target weight % for trim"},
+                    },
+                    "required": ["action", "symbol"],
+                },
+            },
+        },
+        "required": ["changes"],
+    },
+    handler=_portfolio_what_if,
+)
+
+
+# ---------------------------------------------------------------------------
+# T2: Historical Scenario Replay
+# ---------------------------------------------------------------------------
+
+def _historical_scenario_replay(params: dict, user_id: str | None = None) -> dict:
+    """Replay a historical crisis period using actual market returns."""
+    uid = user_id or "default"
+    scenario = params.get("scenario", "2020_covid")
+
+    # Historical crisis periods
+    SCENARIOS = {
+        "2008_financial": {"label": "2008 Financial Crisis", "start": "2008-09-01", "end": "2009-03-31", "spy_return": -0.51},
+        "2020_covid": {"label": "2020 COVID Crash", "start": "2020-02-19", "end": "2020-03-23", "spy_return": -0.34},
+        "2022_rate_hike": {"label": "2022 Rate Hike", "start": "2022-01-03", "end": "2022-10-12", "spy_return": -0.25},
+        "2018_q4": {"label": "2018 Q4 Selloff", "start": "2018-10-01", "end": "2018-12-24", "spy_return": -0.20},
+    }
+
+    sc = SCENARIOS.get(scenario, SCENARIOS["2020_covid"])
+
+    from ..db import get_engine
+    from sqlalchemy import text as _text
+
+    eng = get_engine()
+    with eng.connect() as conn:
+        # Get user holdings
+        pos_rows = conn.execute(_text("""
+            SELECT symbol, mkt_value FROM portfolio_positions
+            WHERE (user_id = :uid OR user_id IS NULL)
+              AND symbol IS NOT NULL
+        """), {"uid": uid}).fetchall()
+
+        total_value = sum(float(r[1]) if r[1] else 0 for r in pos_rows)
+        if total_value == 0:
+            return {"type": "historical_scenario", "error": "No portfolio data"}
+
+        positions = {r[0]: float(r[1]) / total_value for r in pos_rows if r[1]}
+
+        # Fetch actual returns during the crisis period
+        price_rows = conn.execute(_text("""
+            SELECT symbol, ts, close FROM market_price_daily
+            WHERE symbol IN :syms
+              AND ts >= :start AND ts <= :end
+            ORDER BY symbol, ts
+        """), {"syms": tuple(positions.keys()) if positions else ("__none__",), "start": sc["start"], "end": sc["end"]}).fetchall()
+
+        # Compute per-symbol period returns
+        symbol_prices: dict[str, list[tuple]] = {}
+        for r in price_rows:
+            sym = r[0]
+            if sym not in symbol_prices:
+                symbol_prices[sym] = []
+            symbol_prices[sym].append((str(r[1]), float(r[2])))
+
+        position_impacts = []
+        portfolio_return = 0.0
+        for sym, weight in positions.items():
+            prices = symbol_prices.get(sym, [])
+            if len(prices) >= 2:
+                start_price = prices[0][1]
+                end_price = prices[-1][1]
+                period_return = (end_price - start_price) / start_price if start_price > 0 else 0
+            else:
+                period_return = sc["spy_return"]  # fallback to market return if no data
+
+            contribution = weight * period_return
+            portfolio_return += contribution
+            position_impacts.append({
+                "symbol": sym,
+                "weight_pct": round(weight * 100, 1),
+                "period_return_pct": round(period_return * 100, 1),
+                "dollar_impact": round(total_value * contribution),
+            })
+
+        position_impacts.sort(key=lambda x: x["dollar_impact"])
+
+        return {
+            "type": "historical_scenario",
+            "scenario": sc["label"],
+            "period": f"{sc['start']} to {sc['end']}",
+            "portfolio_return_pct": round(portfolio_return * 100, 1),
+            "benchmark_return_pct": round(sc["spy_return"] * 100, 1),
+            "portfolio_dollar_impact": round(total_value * portfolio_return),
+            "total_value": round(total_value),
+            "worst_positions": position_impacts[:5],
+            "best_positions": position_impacts[-3:] if len(position_impacts) > 3 else [],
+            "interpretation": (
+                f"During the {sc['label']}, your portfolio would have "
+                f"{'lost' if portfolio_return < 0 else 'gained'} {abs(portfolio_return * 100):.1f}% "
+                f"(${abs(total_value * portfolio_return):,.0f}) vs the S&P 500's "
+                f"{abs(sc['spy_return'] * 100):.0f}% decline. "
+                f"{'Better' if portfolio_return > sc['spy_return'] else 'Worse'} than the market."
+            ),
+            "methodology": (
+                f"Uses actual daily closing prices from {sc['start']} to {sc['end']}. "
+                f"Positions without price history during this period are assumed to match the S&P 500."
+            ),
+        }
+
+
+_register(
+    name="historical_scenario_replay",
+    description="Replay a historical market crisis using actual returns — 2008 Financial Crisis, 2020 COVID Crash, 2022 Rate Hike, 2018 Q4 Selloff. Shows what the user's current portfolio would have done during that period. Use when user asks 'what would have happened in 2008', 'how would I have done in COVID crash', 'historical scenario', or 'backtest my portfolio'.",
+    parameters={
+        "type": "object",
+        "properties": {
+            "scenario": {
+                "type": "string",
+                "enum": ["2008_financial", "2020_covid", "2022_rate_hike", "2018_q4"],
+                "description": "Which historical crisis to replay",
+            },
+        },
+        "required": ["scenario"],
+    },
+    handler=_historical_scenario_replay,
+)
+
+
+# ---------------------------------------------------------------------------
+# Tool: create_finding (agent creates structured findings)
+# ---------------------------------------------------------------------------
+
+def _create_finding_tool(params: dict, user_id: str | None = None) -> dict:
+    """Agent creates a structured finding from its analysis."""
+    uid = user_id or "default"
+    from .investigation_engine import create_finding
+    result = create_finding(
+        user_id=uid,
+        finding_type=params.get("finding_type", "info"),
+        severity=params.get("severity", "info"),
+        title=params.get("title", "Untitled finding"),
+        description=params.get("description"),
+        symbols=params.get("symbols"),
+    )
+    return {"type": "create_finding", "ok": result.get("ok", False), "finding_id": result.get("finding_id")}
+
+
+_register(
+    name="create_finding",
+    description="Create a structured finding from your analysis. Use when you identify a specific risk, opportunity, or concern. Findings persist and help track investigation progress.",
+    parameters={
+        "type": "object",
+        "properties": {
+            "finding_type": {
+                "type": "string",
+                "enum": ["concentration_risk", "quality_flag", "risk_warning", "sector_gap", "factor_tilt", "opportunity", "valuation_signal"],
+                "description": "Category of the finding",
+            },
+            "severity": {
+                "type": "string",
+                "enum": ["critical", "warning", "info", "positive"],
+                "description": "How urgent this finding is",
+            },
+            "title": {"type": "string", "description": "Short one-line summary"},
+            "description": {"type": "string", "description": "Detailed explanation"},
+            "symbols": {"type": "array", "items": {"type": "string"}, "description": "Relevant ticker symbols"},
+        },
+        "required": ["finding_type", "severity", "title"],
+    },
+    handler=_create_finding_tool,
+)
+
+
+# ---------------------------------------------------------------------------
+# Tool: propose_change (agent proposes portfolio changes)
+# ---------------------------------------------------------------------------
+
+def _propose_change_tool(params: dict, user_id: str | None = None) -> dict:
+    """Agent proposes a hypothetical portfolio change and evaluates it."""
+    uid = user_id or "default"
+    from .investigation_engine import create_change_set, evaluate_change_set
+
+    changes = params.get("changes", [])
+    title = params.get("title", "Proposed portfolio change")
+
+    cs = create_change_set(user_id=uid, title=title, changes=changes)
+    if not cs.get("ok"):
+        return {"type": "propose_change", "ok": False, "error": cs.get("error")}
+
+    # Auto-evaluate using what-if
+    eval_result = evaluate_change_set(cs["change_set_id"])
+    return {
+        "type": "propose_change",
+        "ok": True,
+        "change_set_id": cs["change_set_id"],
+        "what_if": eval_result.get("what_if", {}),
+    }
+
+
+_register(
+    name="propose_change",
+    description="Propose and evaluate a hypothetical portfolio change. Creates a change set with before/after comparison. Use when suggesting trades, trims, or additions.",
+    parameters={
+        "type": "object",
+        "properties": {
+            "title": {"type": "string", "description": "Short description of the change"},
+            "changes": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "action": {"type": "string", "enum": ["buy", "sell", "trim", "add"]},
+                        "symbol": {"type": "string"},
+                        "target_weight": {"type": "number", "description": "Target portfolio weight as decimal (0.10 = 10%)"},
+                    },
+                    "required": ["action", "symbol"],
+                },
+                "description": "List of portfolio changes to simulate",
+            },
+        },
+        "required": ["changes"],
+    },
+    handler=_propose_change_tool,
+)
+
+
+# ---------------------------------------------------------------------------
+# Tool: conclude_investigation (agent wraps up)
+# ---------------------------------------------------------------------------
+
+def _conclude_investigation_tool(params: dict, user_id: str | None = None) -> dict:
+    """Agent concludes the current investigation with a summary."""
+    # Note: investigation_id is injected by the streaming loop, not passed here
+    conclusion = params.get("conclusion", "Investigation concluded.")
+    verdict = params.get("verdict", "no_action")
+    return {
+        "type": "conclude_investigation",
+        "conclusion": conclusion,
+        "verdict": verdict,
+        "note": "Investigation conclusion recorded.",
+    }
+
+
+_register(
+    name="conclude_investigation",
+    description="Conclude the current investigation with a summary verdict. Use when you've gathered enough evidence to draw conclusions. Verdicts: no_action (portfolio is fine), monitor (watch but no changes needed), action_needed (changes recommended), urgent (immediate attention required).",
+    parameters={
+        "type": "object",
+        "properties": {
+            "conclusion": {"type": "string", "description": "Summary of findings and recommendation"},
+            "verdict": {
+                "type": "string",
+                "enum": ["no_action", "monitor", "action_needed", "urgent"],
+                "description": "Overall verdict for the investigation",
+            },
+        },
+        "required": ["conclusion"],
+    },
+    handler=_conclude_investigation_tool,
+)

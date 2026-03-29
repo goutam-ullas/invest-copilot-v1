@@ -148,6 +148,13 @@ async def import_csv_v2(
     """
     acct = account_id or settings.DEFAULT_ACCOUNT_ID
     uid = user_id or "default"
+
+    # Non-Advisor users always import to MAIN (unified portfolio)
+    if acct != settings.DEFAULT_ACCOUNT_ID:
+        from ..engines.billing import is_plan_at_least
+        if not is_plan_at_least(uid, "advisor"):
+            acct = settings.DEFAULT_ACCOUNT_ID
+
     import_mode = (mode or "merge").strip().lower()
     if import_mode not in ("merge", "replace", "append"):
         raise HTTPException(status_code=422, detail=f"Invalid mode '{import_mode}'. Use: merge, replace, append")
@@ -1134,7 +1141,7 @@ def portfolio_rebalance_plan(
 def get_portfolio_review(
     account_id: str | None = None,
     region: str = "us",
-    user_id: str = Depends(require_plan("pro")),
+    user_id: str = Depends(get_authenticated_user_id),
 ):
     """Structured portfolio review with attention items and action recommendations."""
     from ..engines.portfolio_review import generate_portfolio_review
@@ -1459,3 +1466,104 @@ async def get_risk_budget(
         return {"ok": True, "account_id": aid, **result}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+
+# ── Analysis Workbench Endpoints ─────────────────────────────────────────────
+
+@router.get("/stress-test")
+async def get_portfolio_stress_test(
+    scenario: str = "market_crash",
+    region: str = "us",
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    """Run stress test scenarios on the user's portfolio."""
+    try:
+        from ..engines.copilot_tools import _stress_test
+        result = _stress_test(params={"scenario": scenario}, user_id=user_id)
+        return result
+    except Exception as e:
+        log.warning("stress-test failed: %s", e)
+        return {"ok": False, "error": str(e)}
+
+
+@router.get("/stress-test/all")
+async def get_portfolio_stress_test_all(
+    region: str = "us",
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    """Run all stress test scenarios and return combined results."""
+    try:
+        from ..engines.copilot_tools import _stress_test
+        scenarios = ["market_crash", "rate_spike", "tech_crash", "recession"]
+        results = {}
+        for s in scenarios:
+            results[s] = _stress_test(params={"scenario": s}, user_id=user_id)
+        return {"ok": True, "scenarios": results}
+    except Exception as e:
+        log.warning("stress-test-all failed: %s", e)
+        return {"ok": False, "error": str(e)}
+
+
+@router.get("/monte-carlo")
+async def get_portfolio_monte_carlo(
+    horizon_days: int = 126,
+    simulations: int = 1000,
+    region: str = "us",
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    """Run Monte Carlo simulation on the user's portfolio."""
+    try:
+        from ..engines.monte_carlo import run_monte_carlo
+        result = run_monte_carlo(
+            user_id=user_id,
+            region=region,
+            horizon_days=horizon_days,
+            num_simulations=min(simulations, 5000),
+        )
+        return result
+    except Exception as e:
+        log.warning("monte-carlo failed: %s", e)
+        return {"ok": False, "error": str(e)}
+
+
+@router.get("/earnings-outlook")
+async def get_portfolio_earnings_outlook(
+    region: str = "us",
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    """Get earnings predictions for user's holdings."""
+    try:
+        from ..engines.earnings_predictor import predict_earnings_batch
+        from ..db import get_engine
+        from sqlalchemy import text
+        eng = get_engine()
+        with eng.connect() as conn:
+            rows = conn.execute(text(
+                "SELECT DISTINCT symbol FROM portfolio_positions "
+                "WHERE (user_id = :uid OR user_id IS NULL) AND symbol IS NOT NULL"
+            ), {"uid": user_id}).fetchall()
+            symbols = [r[0] for r in rows]
+        result = predict_earnings_batch(symbols[:30])
+        return {"ok": True, "predictions": result}
+    except Exception as e:
+        log.warning("earnings-outlook failed: %s", e)
+        return {"ok": False, "error": str(e)}
+
+
+@router.post("/nl-screen")
+async def post_nl_screen(
+    body: dict,
+    region: str = "us",
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    """Natural language stock screener."""
+    query = body.get("query", "")
+    if not query:
+        return {"ok": False, "error": "Missing query"}
+    try:
+        from ..engines.nl_screener import run_nl_screen
+        result = run_nl_screen(query=query, region=region, limit=20)
+        return result
+    except Exception as e:
+        log.warning("nl-screen failed: %s", e)
+        return {"ok": False, "error": str(e)}

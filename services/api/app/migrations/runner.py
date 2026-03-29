@@ -294,6 +294,56 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260326_0055",
         module="app.migrations.versions.v20260327_0055_strategy_eval_snapshots",
     ),
+    Migration(
+        revision="20260328_0057",
+        down_revision="20260327_0056",
+        module="app.migrations.versions.v20260328_0057_workspace_core",
+    ),
+    Migration(
+        revision="20260328_0058",
+        down_revision="20260328_0057",
+        module="app.migrations.versions.v20260328_0058_market_price_daily",
+    ),
+    Migration(
+        revision="20260328_0059",
+        down_revision="20260328_0058",
+        module="app.migrations.versions.v20260328_0059_broker_unified_main",
+    ),
+    Migration(
+        revision="20260329_0060",
+        down_revision="20260328_0059",
+        module="app.migrations.versions.v20260329_0060_capital_allocation_depth",
+    ),
+    Migration(
+        revision="20260329_0061",
+        down_revision="20260329_0060",
+        module="app.migrations.versions.v20260329_0061_forward_model_depth",
+    ),
+    Migration(
+        revision="20260329_0062",
+        down_revision="20260329_0061",
+        module="app.migrations.versions.v20260329_0062_consensus_depth",
+    ),
+    Migration(
+        revision="20260329_0063",
+        down_revision="20260329_0062",
+        module="app.migrations.versions.v20260329_0063_factor_exposure_depth",
+    ),
+    Migration(
+        revision="20260329_0064",
+        down_revision="20260329_0063",
+        module="app.migrations.versions.v20260329_0064_filing_sentiment_depth",
+    ),
+    Migration(
+        revision="20260329_0065",
+        down_revision="20260329_0064",
+        module="app.migrations.versions.v20260329_0065_forensic_working_capital_cycle",
+    ),
+    Migration(
+        revision="20260329_0066",
+        down_revision="20260329_0065",
+        module="app.migrations.versions.v20260329_0066_insider_depth",
+    ),
 ]
 
 

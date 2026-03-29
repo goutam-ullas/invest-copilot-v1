@@ -18,7 +18,10 @@ log = logging.getLogger(__name__)
 
 # Tunables
 INSIDER_ENGINE_ENABLED = os.getenv("INSIDER_ENGINE_ENABLED", "1").lower() in ("1", "true", "yes")
+INSIDER_DEPTH_ENABLED = os.getenv("INSIDER_DEPTH_ENABLED", "1").lower() in ("1", "true", "yes")
 INSIDER_LOOKBACK_DAYS = int(os.getenv("INSIDER_LOOKBACK_DAYS", "180"))
+INSIDER_CLUSTER_WINDOW_DAYS = int(os.getenv("INSIDER_CLUSTER_WINDOW_DAYS", "14"))
+INSIDER_CLUSTER_MIN_BUYERS = int(os.getenv("INSIDER_CLUSTER_MIN_BUYERS", "3"))
 
 # SEC pacing — 0.25s minimum between requests per SEC fair-access policy
 _SEC_SLEEP = 0.25
@@ -306,7 +309,7 @@ def compute_insider_signal(symbol: str, conn) -> dict:
     agg90 = _agg(cutoff_90)
     agg180 = _agg(cutoff_180)
 
-    return {
+    result = {
         "net_buy_90d_usd": agg90["net_buy_usd"],
         "net_buy_180d_usd": agg180["net_buy_usd"],
         "exec_buy_count": agg90["exec_buy"],
@@ -315,6 +318,123 @@ def compute_insider_signal(symbol: str, conn) -> dict:
         "major_holder_entry": False,
         "major_holder_exit": False,
     }
+
+    # Phase 4 depth signals
+    if INSIDER_DEPTH_ENABLED:
+        depth = compute_insider_depth(symbol, conn)
+        result.update(depth)
+
+    return result
+
+
+def compute_insider_depth(symbol: str, conn) -> dict:
+    """
+    Compute Phase 4 depth signals: cluster buys, trade size context, buy/sell ratio.
+    Returns dict with cluster_buy_flag, cluster_buy_count, avg_buy_value, etc.
+    """
+    depth: dict = {}
+    try:
+        cutoff_90 = (datetime.now(timezone.utc) - timedelta(days=90)).date().isoformat()
+
+        # --- Cluster buy detection ---
+        # Find unique filer_names that bought within CLUSTER_WINDOW_DAYS of each other
+        buys = conn.execute(text("""
+            SELECT DISTINCT filer_name, transaction_date
+            FROM insider_transactions
+            WHERE symbol = :sym
+              AND transaction_type = 'P'
+              AND transaction_date >= :cutoff
+            ORDER BY transaction_date DESC
+        """), {"sym": symbol, "cutoff": cutoff_90}).fetchall()
+
+        cluster_count = 0
+        cluster_window = INSIDER_CLUSTER_WINDOW_DAYS
+        if len(buys) >= 2:
+            # Group by windows: check if N+ unique filers bought within window
+            from collections import defaultdict
+            filer_dates: dict[str, str] = {}
+            for b in buys:
+                name = str(b[0])
+                date_str = str(b[1])[:10]
+                if name not in filer_dates:
+                    filer_dates[name] = date_str
+
+            # Check all pairs of filers for proximity
+            filers = list(filer_dates.items())
+            if len(filers) >= INSIDER_CLUSTER_MIN_BUYERS:
+                dates_parsed = []
+                for name, d in filers:
+                    try:
+                        dates_parsed.append(datetime.strptime(d, "%Y-%m-%d"))
+                    except (ValueError, TypeError):
+                        pass
+                if dates_parsed:
+                    dates_parsed.sort()
+                    # Sliding window: count max unique buyers within window
+                    max_in_window = 1
+                    for i in range(len(dates_parsed)):
+                        count_in_window = 1
+                        for j in range(i + 1, len(dates_parsed)):
+                            if (dates_parsed[j] - dates_parsed[i]).days <= cluster_window:
+                                count_in_window += 1
+                            else:
+                                break
+                        max_in_window = max(max_in_window, count_in_window)
+                    cluster_count = max_in_window
+
+        depth["cluster_buy_flag"] = cluster_count >= INSIDER_CLUSTER_MIN_BUYERS
+        depth["cluster_buy_count"] = cluster_count
+        depth["cluster_buy_window_days"] = cluster_window if depth["cluster_buy_flag"] else None
+
+        # --- Trade size context ---
+        buy_values = conn.execute(text("""
+            SELECT value_usd FROM insider_transactions
+            WHERE symbol = :sym AND transaction_type = 'P'
+              AND transaction_date >= :cutoff AND value_usd IS NOT NULL AND value_usd > 0
+        """), {"sym": symbol, "cutoff": cutoff_90}).fetchall()
+
+        sell_values = conn.execute(text("""
+            SELECT value_usd FROM insider_transactions
+            WHERE symbol = :sym AND transaction_type = 'S'
+              AND transaction_date >= :cutoff AND value_usd IS NOT NULL AND value_usd > 0
+        """), {"sym": symbol, "cutoff": cutoff_90}).fetchall()
+
+        buy_vals = [float(r[0]) for r in buy_values]
+        sell_vals = [float(r[0]) for r in sell_values]
+
+        depth["avg_buy_value_usd"] = round(sum(buy_vals) / len(buy_vals), 2) if buy_vals else None
+        depth["max_buy_value_usd"] = round(max(buy_vals), 2) if buy_vals else None
+
+        # Buy/sell ratio by value
+        total_buy = sum(buy_vals)
+        total_sell = sum(sell_vals)
+        if total_sell > 0:
+            depth["buy_sell_ratio"] = round(total_buy / total_sell, 3)
+        elif total_buy > 0:
+            depth["buy_sell_ratio"] = 999.0  # all buying, no selling
+        else:
+            depth["buy_sell_ratio"] = None
+
+    except Exception as e:
+        log.debug("compute_insider_depth(%s) failed: %s", symbol, e)
+
+    return depth
+
+
+def fetch_short_interest_for_signal(symbol: str) -> dict:
+    """Fetch short interest from market_data and return fields for insider_signals."""
+    result: dict = {"short_interest_pct": None, "short_interest_trend": None}
+    if not INSIDER_DEPTH_ENABLED:
+        return result
+    try:
+        from ..data.market_data import fetch_short_interest_signal
+        si = fetch_short_interest_signal(symbol, "us")
+        if si:
+            result["short_interest_pct"] = si.get("short_interest_pct")
+            result["short_interest_trend"] = si.get("trend")
+    except Exception as e:
+        log.debug("fetch_short_interest_for_signal(%s) failed: %s", symbol, e)
+    return result
 
 
 # ---------------------------------------------------------------------------
@@ -367,11 +487,17 @@ def _upsert_signal(conn, symbol: str, region: str, signal: dict, run_ts: str) ->
             INSERT INTO insider_signals
                 (symbol, region, run_ts, net_buy_90d_usd, net_buy_180d_usd,
                  exec_buy_count, exec_sell_count, director_buy_count,
-                 major_holder_entry, major_holder_exit, signals_json)
+                 major_holder_entry, major_holder_exit, signals_json,
+                 cluster_buy_flag, cluster_buy_count, cluster_buy_window_days,
+                 avg_buy_value_usd, max_buy_value_usd, buy_sell_ratio,
+                 short_interest_pct, short_interest_trend)
             VALUES
                 (:symbol, :region, :run_ts, :net_buy_90d_usd, :net_buy_180d_usd,
                  :exec_buy_count, :exec_sell_count, :director_buy_count,
-                 :major_holder_entry, :major_holder_exit, :signals_json)
+                 :major_holder_entry, :major_holder_exit, :signals_json,
+                 :cluster_buy_flag, :cluster_buy_count, :cluster_buy_window_days,
+                 :avg_buy_value_usd, :max_buy_value_usd, :buy_sell_ratio,
+                 :short_interest_pct, :short_interest_trend)
             ON CONFLICT(symbol, run_ts) DO UPDATE SET
                 net_buy_90d_usd    = excluded.net_buy_90d_usd,
                 net_buy_180d_usd   = excluded.net_buy_180d_usd,
@@ -380,7 +506,15 @@ def _upsert_signal(conn, symbol: str, region: str, signal: dict, run_ts: str) ->
                 director_buy_count = excluded.director_buy_count,
                 major_holder_entry = excluded.major_holder_entry,
                 major_holder_exit  = excluded.major_holder_exit,
-                signals_json       = excluded.signals_json
+                signals_json       = excluded.signals_json,
+                cluster_buy_flag   = excluded.cluster_buy_flag,
+                cluster_buy_count  = excluded.cluster_buy_count,
+                cluster_buy_window_days = excluded.cluster_buy_window_days,
+                avg_buy_value_usd  = excluded.avg_buy_value_usd,
+                max_buy_value_usd  = excluded.max_buy_value_usd,
+                buy_sell_ratio     = excluded.buy_sell_ratio,
+                short_interest_pct = excluded.short_interest_pct,
+                short_interest_trend = excluded.short_interest_trend
         """),
         {
             "symbol": symbol,
@@ -394,6 +528,14 @@ def _upsert_signal(conn, symbol: str, region: str, signal: dict, run_ts: str) ->
             "major_holder_entry": bool(signal.get("major_holder_entry")),
             "major_holder_exit": bool(signal.get("major_holder_exit")),
             "signals_json": json.dumps(signal),
+            "cluster_buy_flag": 1 if signal.get("cluster_buy_flag") else 0,
+            "cluster_buy_count": signal.get("cluster_buy_count"),
+            "cluster_buy_window_days": signal.get("cluster_buy_window_days"),
+            "avg_buy_value_usd": signal.get("avg_buy_value_usd"),
+            "max_buy_value_usd": signal.get("max_buy_value_usd"),
+            "buy_sell_ratio": signal.get("buy_sell_ratio"),
+            "short_interest_pct": signal.get("short_interest_pct"),
+            "short_interest_trend": signal.get("short_interest_trend"),
         },
     )
 
@@ -433,6 +575,15 @@ def run_insider_refresh(symbols: list[str], region: str = "us") -> dict:
                     _upsert_transactions(conn, transactions)
 
                 signal = compute_insider_signal(symbol, conn)
+
+                # Phase 4: merge short interest data
+                if INSIDER_DEPTH_ENABLED:
+                    try:
+                        si = fetch_short_interest_for_signal(symbol)
+                        signal.update(si)
+                    except Exception as e:
+                        log.debug("short interest fetch failed for %s: %s", symbol, e)
+
                 _upsert_signal(conn, symbol, region, signal, run_ts)
                 conn.commit()
 
@@ -464,7 +615,12 @@ def fetch_insider_signals(symbol: str) -> dict | None:
                            net_buy_90d_usd, net_buy_180d_usd,
                            exec_buy_count, exec_sell_count,
                            director_buy_count, major_holder_entry,
-                           major_holder_exit, signals_json
+                           major_holder_exit, signals_json,
+                           cluster_buy_flag, cluster_buy_count,
+                           cluster_buy_window_days,
+                           avg_buy_value_usd, max_buy_value_usd,
+                           buy_sell_ratio, short_interest_pct,
+                           short_interest_trend
                     FROM insider_signals
                     WHERE symbol = :sym
                     ORDER BY run_ts DESC

@@ -25,6 +25,7 @@ log = logging.getLogger(__name__)
 # ── Tunables ──────────────────────────────────────────────────────────────────
 COVERAGE_CAP_STARTER = int(os.getenv("COVERAGE_CAP_STARTER", "30"))
 COVERAGE_CAP_PRO = int(os.getenv("COVERAGE_CAP_PRO", "75"))
+COVERAGE_CAP_ADVISOR = int(os.getenv("COVERAGE_CAP_ADVISOR", "200"))
 COVERAGE_ADDON_SIZE = int(os.getenv("COVERAGE_ADDON_SIZE", "25"))
 
 # Sector gap: max candidates per missing sector
@@ -55,6 +56,8 @@ def get_coverage_cap(user_id: str) -> int:
         from .billing import get_user_plan
         plan = get_user_plan(user_id)
         tier = plan.get("tier", "starter")
+        if tier == "advisor":
+            return COVERAGE_CAP_ADVISOR
         if tier in ("pro", "investor"):
             return COVERAGE_CAP_PRO
         return COVERAGE_CAP_STARTER

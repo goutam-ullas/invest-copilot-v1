@@ -110,6 +110,10 @@ class Settings:
     CATALYST_ENGINE_ENABLED: bool = os.getenv("CATALYST_ENGINE_ENABLED", "1").lower() in {"1", "true", "yes"}
     CATALYST_EXTRACTION_MAX_CHARS: int = int(os.getenv("CATALYST_EXTRACTION_MAX_CHARS", "15000"))
 
+    # Workspace — portfolio analysis operating system
+    FINDING_EXTRACTION_ENABLED: bool = os.getenv("FINDING_EXTRACTION_ENABLED", "0").lower() in {"1", "true", "yes"}
+    WORKSPACE_FINDINGS_IN_CONTEXT: bool = os.getenv("WORKSPACE_FINDINGS_IN_CONTEXT", "0").lower() in {"1", "true", "yes"}
+
     # Risk budget engine (Phase 6B)
     RISK_BUDGET_ENABLED: bool = os.getenv("RISK_BUDGET_ENABLED", "1").lower() in {"1", "true", "yes"}
     RISK_BUDGET_MIN_PCT: float = float(os.getenv("RISK_BUDGET_MIN_PCT", "0.02"))
@@ -150,6 +154,9 @@ class Settings:
     STRIPE_WEBHOOK_SECRET: str = os.getenv("STRIPE_WEBHOOK_SECRET", "")
     STRIPE_INVESTOR_PRICE_ID: str = os.getenv("STRIPE_INVESTOR_PRICE_ID", "")  # legacy compat
     STRIPE_PRO_PRICE_ID: str = os.getenv("STRIPE_PRO_PRICE_ID", os.getenv("STRIPE_INVESTOR_PRICE_ID", ""))
+    STRIPE_PRO_ANNUAL_PRICE_ID: str = os.getenv("STRIPE_PRO_ANNUAL_PRICE_ID", "")
+    STRIPE_ADVISOR_PRICE_ID: str = os.getenv("STRIPE_ADVISOR_PRICE_ID", "")
+    STRIPE_ADVISOR_ANNUAL_PRICE_ID: str = os.getenv("STRIPE_ADVISOR_ANNUAL_PRICE_ID", "")
     BILLING_ENABLED: bool = os.getenv("BILLING_ENABLED", "1").lower() in {"1", "true", "yes"}
     TRIAL_DAYS_INVESTOR: int = int(os.getenv("TRIAL_DAYS_INVESTOR", "14"))  # legacy name
     TRIAL_DAYS_PRO: int = int(os.getenv("TRIAL_DAYS_PRO", os.getenv("TRIAL_DAYS_INVESTOR", "14")))
@@ -167,6 +174,11 @@ class Settings:
     # Coverage slots: total symbols analyzed per user (holdings + opportunities)
     COVERAGE_CAP_STARTER: int = int(os.getenv("COVERAGE_CAP_STARTER", "30"))
     COVERAGE_CAP_PRO: int = int(os.getenv("COVERAGE_CAP_PRO", "75"))
+    COVERAGE_CAP_ADVISOR: int = int(os.getenv("COVERAGE_CAP_ADVISOR", "200"))
+    ADVISOR_MAX_BROKER_CONNECTIONS: int = int(os.getenv("ADVISOR_MAX_BROKER_CONNECTIONS", "10"))
+    ADVISOR_MAX_CLIENT_PORTFOLIOS: int = int(os.getenv("ADVISOR_MAX_CLIENT_PORTFOLIOS", "25"))
+    ADVISOR_MAX_SEATS: int = int(os.getenv("ADVISOR_MAX_SEATS", "3"))
+    PRO_MAX_BROKER_CONNECTIONS: int = int(os.getenv("PRO_MAX_BROKER_CONNECTIONS", "3"))
 
     # Analyst quality improvements (conviction calibration)
     ANALYST_FORENSIC_CAP_ENABLED: bool = os.getenv("ANALYST_FORENSIC_CAP_ENABLED", "1").lower() in {"1", "true", "yes"}

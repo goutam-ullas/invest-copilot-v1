@@ -16,6 +16,7 @@ log = logging.getLogger(__name__)
 # Tunables
 # ---------------------------------------------------------------------------
 FORENSIC_SIGNALS_ENABLED = os.getenv("FORENSIC_SIGNALS_ENABLED", "1").lower() in ("1", "true", "yes")
+FORENSIC_DEPTH_ENABLED = os.getenv("FORENSIC_DEPTH_ENABLED", "1").lower() in ("1", "true", "yes")
 
 # ---------------------------------------------------------------------------
 # XBRL concept priority lists
@@ -54,6 +55,13 @@ BUYBACK_CONCEPTS = [
     "PaymentsForRepurchaseOfEquity",
 ]
 CAPEX_CONCEPTS = ["PaymentsToAcquirePropertyPlantAndEquipment"]
+OPERATING_INCOME_CONCEPTS = ["OperatingIncomeLoss"]
+EQUITY_CONCEPTS = ["StockholdersEquity", "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest"]
+INTEREST_EXPENSE_CONCEPTS = ["InterestExpense", "InterestExpenseDebt"]
+INCOME_TAX_CONCEPTS = ["IncomeTaxExpenseBenefit"]
+RD_CONCEPTS = ["ResearchAndDevelopmentExpense"]
+ACQUISITIONS_CONCEPTS = ["PaymentsToAcquireBusinessesNetOfCashAcquired"]
+ACCOUNTS_PAYABLE_CONCEPTS = ["AccountsPayableCurrent", "AccountsPayableAndAccruedLiabilitiesCurrent"]
 
 
 # ---------------------------------------------------------------------------
@@ -120,6 +128,13 @@ def _extract_facts(conn, symbol: str) -> dict:
     _load("dividends_paid", DIVIDENDS_CONCEPTS)
     _load("buybacks", BUYBACK_CONCEPTS)
     _load("capex", CAPEX_CONCEPTS)
+    _load("operating_income", OPERATING_INCOME_CONCEPTS)
+    _load("equity", EQUITY_CONCEPTS)
+    _load("interest_expense", INTEREST_EXPENSE_CONCEPTS)
+    _load("income_tax", INCOME_TAX_CONCEPTS)
+    _load("rd", RD_CONCEPTS)
+    _load("acquisitions", ACQUISITIONS_CONCEPTS)
+    _load("payables", ACCOUNTS_PAYABLE_CONCEPTS)
 
     # Require at minimum: revenue, assets, ni for two years
     if (
@@ -584,10 +599,234 @@ def compute_capital_allocation(facts: dict, market_cap: float | None = None) -> 
         if ni_t and revenue_t and revenue_t > 0:
             result["tsr_components"]["net_margin"] = round(ni_t / revenue_t, 4)
 
+        # --- ROIC (Return on Invested Capital) ---
+        # NOPAT = operating_income × (1 - effective_tax_rate)
+        # Invested capital = equity + total_debt - cash
+        operating_income = facts.get("operating_income_t")
+        equity_t = facts.get("equity_t")
+        income_tax = facts.get("income_tax_t")
+        interest_expense = facts.get("interest_expense_t")
+        cash_t = facts.get("cash_t") or 0.0
+        ltd_t_val = facts.get("ltd_t") or 0.0
+        std_t_val = facts.get("std_t") or 0.0
+        total_debt = ltd_t_val + std_t_val
+
+        # Effective tax rate from actual tax paid
+        ebt = None
+        if ni_t is not None and income_tax is not None:
+            ebt = ni_t + abs(income_tax)
+        effective_tax_rate = None
+        if ebt and ebt > 0 and income_tax is not None:
+            effective_tax_rate = abs(income_tax) / ebt
+            result["effective_tax_rate"] = round(effective_tax_rate, 4)
+
+        nopat = None
+        if operating_income is not None:
+            tax_rate = effective_tax_rate if effective_tax_rate is not None else 0.21
+            nopat = operating_income * (1.0 - tax_rate)
+
+        invested_capital = None
+        if equity_t is not None:
+            invested_capital = equity_t + total_debt - cash_t
+
+        if nopat is not None and invested_capital and invested_capital > 0:
+            result["roic"] = round(nopat / invested_capital, 4)
+        else:
+            result["roic"] = None
+
+        # --- ROIC - WACC spread ---
+        # If forward_model WACC is available, compute spread
+        result["roic_wacc_spread"] = None  # filled by caller if wacc available
+
+        # --- Reinvestment rate ---
+        # reinvestment = (capex + acquisitions - D&A) / NOPAT
+        dep_t = facts.get("dep_t") or 0.0
+        acquisitions_t = abs(facts.get("acquisitions_t") or 0.0)
+        if nopat and abs(nopat) > 0 and capex_t is not None:
+            reinvestment = (abs(capex_t) + acquisitions_t - dep_t)
+            result["reinvestment_rate"] = round(reinvestment / abs(nopat), 4)
+        else:
+            result["reinvestment_rate"] = None
+
+        # --- Shareholder yield ---
+        # shareholder_yield = buyback_yield + dividend_yield
+        dividend_yield = None
+        if dividends_t and market_cap and market_cap > 0:
+            dividend_yield = abs(dividends_t) / market_cap
+        buyback_yield = result.get("buyback_yield")
+        if dividend_yield is not None or buyback_yield is not None:
+            result["shareholder_yield"] = round(
+                (buyback_yield or 0.0) + (dividend_yield or 0.0), 4
+            )
+        else:
+            result["shareholder_yield"] = None
+
+        # --- FCF conversion ---
+        # fcf_conversion = FCF / operating_income
+        if fcf_t is not None and operating_income and operating_income > 0:
+            result["fcf_conversion"] = round(fcf_t / operating_income, 4)
+        else:
+            result["fcf_conversion"] = None
+
+        # --- R&D intensity ---
+        rd_t = facts.get("rd_t")
+        if rd_t and revenue_t and revenue_t > 0:
+            result["rd_intensity"] = round(rd_t / revenue_t, 4)
+        else:
+            result["rd_intensity"] = None
+
         return result
 
     except Exception as e:
         log.warning("compute_capital_allocation failed: %s", e)
+        return None
+
+
+# ---------------------------------------------------------------------------
+# Working capital cycle (Phase 4)
+# ---------------------------------------------------------------------------
+
+def compute_working_capital_cycle(facts: dict) -> dict | None:
+    """
+    Compute DSO, DIO, DPO and cash conversion cycle (CCC = DSO + DIO - DPO).
+    Returns dict with dso, dio, dpo, cash_conversion_cycle. None if insufficient data.
+    """
+    if not FORENSIC_DEPTH_ENABLED:
+        return None
+    try:
+        revenue_t = facts.get("revenue_t")
+        cogs_t = facts.get("cogs_t")
+        receivables_t = facts.get("receivables_t")
+        inventory_t = facts.get("inventory_t")
+        payables_t = facts.get("payables_t")
+
+        result: dict = {}
+
+        # DSO = (receivables / revenue) × 365
+        if receivables_t is not None and revenue_t and revenue_t > 0:
+            result["dso"] = round(receivables_t / revenue_t * 365, 1)
+        else:
+            result["dso"] = None
+
+        # DIO = (inventory / COGS) × 365
+        if inventory_t is not None and cogs_t and cogs_t > 0:
+            result["dio"] = round(inventory_t / cogs_t * 365, 1)
+        else:
+            result["dio"] = None
+
+        # DPO = (payables / COGS) × 365
+        if payables_t is not None and cogs_t and cogs_t > 0:
+            result["dpo"] = round(payables_t / cogs_t * 365, 1)
+        else:
+            result["dpo"] = None
+
+        # CCC = DSO + DIO - DPO
+        if result["dso"] is not None and result["dpo"] is not None:
+            dio_val = result["dio"] if result["dio"] is not None else 0.0
+            result["cash_conversion_cycle"] = round(
+                result["dso"] + dio_val - result["dpo"], 1
+            )
+        else:
+            result["cash_conversion_cycle"] = None
+
+        return result
+    except Exception as e:
+        log.warning("compute_working_capital_cycle failed: %s", e)
+        return None
+
+
+def compute_earnings_sustainability(facts: dict) -> float | None:
+    """
+    Composite earnings sustainability score (0-100).
+    Combines: cash conversion quality, accruals, recurring income indicators.
+    Higher = more sustainable/higher-quality earnings.
+    """
+    if not FORENSIC_DEPTH_ENABLED:
+        return None
+    try:
+        ni_t = facts.get("ni_t")
+        cfo_t = facts.get("cfo_t")
+        revenue_t = facts.get("revenue_t")
+        revenue_t1 = facts.get("revenue_t1")
+        assets_t = facts.get("assets_t")
+        deferred_rev_t = facts.get("deferred_revenue_t")
+
+        if ni_t is None or cfo_t is None:
+            return None
+
+        score = 50.0  # start at neutral
+
+        # Factor 1: Cash conversion (CFO/NI > 1.0 is good)
+        if abs(ni_t) > 0:
+            ccr = cfo_t / ni_t
+            if ccr > 1.2:
+                score += 15
+            elif ccr > 1.0:
+                score += 10
+            elif ccr > 0.8:
+                score += 0
+            elif ccr > 0.5:
+                score -= 10
+            else:
+                score -= 20
+
+        # Factor 2: Accruals quality (low accruals = good)
+        if assets_t and abs(assets_t) > 0:
+            accruals_ratio = (ni_t - cfo_t) / assets_t
+            if accruals_ratio < -0.05:
+                score += 15  # negative accruals = CFO > NI, very good
+            elif accruals_ratio < 0.0:
+                score += 5
+            elif accruals_ratio < 0.05:
+                score -= 5
+            else:
+                score -= 15  # high positive accruals = bad
+
+        # Factor 3: Revenue stability (positive growth = good)
+        if revenue_t and revenue_t1 and revenue_t1 > 0:
+            rev_growth = (revenue_t / revenue_t1) - 1.0
+            if rev_growth > 0.10:
+                score += 10
+            elif rev_growth > 0.0:
+                score += 5
+            elif rev_growth > -0.10:
+                score -= 5
+            else:
+                score -= 10
+
+        # Factor 4: Deferred revenue (backlog indicator)
+        if deferred_rev_t and revenue_t and revenue_t > 0:
+            dr_pct = deferred_rev_t / revenue_t
+            if dr_pct > 0.10:
+                score += 10  # significant recurring revenue component
+
+        return round(max(0.0, min(100.0, score)), 1)
+
+    except Exception as e:
+        log.warning("compute_earnings_sustainability failed: %s", e)
+        return None
+
+
+def compute_rd_intensity_trend(facts: dict) -> float | None:
+    """YoY change in R&D intensity (R&D/revenue). Positive = increasing R&D investment."""
+    if not FORENSIC_DEPTH_ENABLED:
+        return None
+    try:
+        rd_t = facts.get("rd_t")
+        rd_t1 = facts.get("rd_t1")
+        revenue_t = facts.get("revenue_t")
+        revenue_t1 = facts.get("revenue_t1")
+
+        if rd_t is None or rd_t1 is None or not revenue_t or not revenue_t1:
+            return None
+        if revenue_t <= 0 or revenue_t1 <= 0:
+            return None
+
+        intensity_t = rd_t / revenue_t
+        intensity_t1 = rd_t1 / revenue_t1
+        return round(intensity_t - intensity_t1, 4)
+    except Exception as e:
+        log.warning("compute_rd_intensity_trend failed: %s", e)
         return None
 
 
@@ -653,13 +892,20 @@ def run_forensic_signals(symbols: list[str], region: str = "us") -> dict:
                 extended = compute_earnings_quality_extended(facts)
                 cap_alloc = compute_capital_allocation(facts)
 
+                # Phase 4 depth signals
+                wc_cycle = compute_working_capital_cycle(facts)
+                earn_sust = compute_earnings_sustainability(facts)
+                rd_trend = compute_rd_intensity_trend(facts)
+
                 data_quality = _assess_data_quality(beneish, piotroski, accruals)
 
                 with eng.connect() as conn:
                     _upsert_row(conn, symbol, region, run_ts,
                                 beneish=beneish, piotroski=piotroski,
                                 accruals=accruals, data_quality=data_quality,
-                                extended=extended, cap_alloc=cap_alloc)
+                                extended=extended, cap_alloc=cap_alloc,
+                                wc_cycle=wc_cycle, earnings_sustainability=earn_sust,
+                                rd_intensity_trend=rd_trend)
                     conn.commit()
                 count += 1
 
@@ -694,6 +940,9 @@ def _upsert_row(
     data_quality: str,
     extended: dict | None = None,
     cap_alloc: dict | None = None,
+    wc_cycle: dict | None = None,
+    earnings_sustainability: float | None = None,
+    rd_intensity_trend: float | None = None,
 ) -> None:
     beneish_flag = beneish.get("beneish_flag") if beneish else None
     piotroski_f_val = piotroski.get("piotroski_f") if piotroski else None
@@ -711,6 +960,7 @@ def _upsert_row(
 
     ext = extended or {}
     cap = cap_alloc or {}
+    wcc = wc_cycle or {}
 
     conn.execute(text("""
         INSERT INTO forensic_signals
@@ -720,7 +970,11 @@ def _upsert_row(
              cash_conversion_ratio, receivables_vs_revenue_growth,
              inventory_days, inventory_trend, goodwill_pct_assets,
              share_dilution_1y, deferred_revenue_growth,
-             buyback_yield, dividend_sustainability, capex_intensity, capex_trend)
+             buyback_yield, dividend_sustainability, capex_intensity, capex_trend,
+             roic, effective_tax_rate, reinvestment_rate, shareholder_yield,
+             fcf_conversion, rd_intensity,
+             dso, dio, dpo, cash_conversion_cycle,
+             earnings_sustainability, rd_intensity_trend)
         VALUES
             (:symbol, :region, :run_ts, :beneish_m, :beneish_flag, :beneish_inputs,
              :piotroski_f, :piotroski_signals, :accruals_ratio, :sloan_ratio,
@@ -728,7 +982,11 @@ def _upsert_row(
              :cash_conversion_ratio, :receivables_vs_revenue_growth,
              :inventory_days, :inventory_trend, :goodwill_pct_assets,
              :share_dilution_1y, :deferred_revenue_growth,
-             :buyback_yield, :dividend_sustainability, :capex_intensity, :capex_trend)
+             :buyback_yield, :dividend_sustainability, :capex_intensity, :capex_trend,
+             :roic, :effective_tax_rate, :reinvestment_rate, :shareholder_yield,
+             :fcf_conversion, :rd_intensity,
+             :dso, :dio, :dpo, :cash_conversion_cycle,
+             :earnings_sustainability, :rd_intensity_trend)
     """), {
         "symbol": symbol,
         "region": region,
@@ -753,6 +1011,18 @@ def _upsert_row(
         "dividend_sustainability": cap.get("dividend_sustainability"),
         "capex_intensity": cap.get("capex_intensity"),
         "capex_trend": cap.get("capex_trend"),
+        "roic": cap.get("roic"),
+        "effective_tax_rate": cap.get("effective_tax_rate"),
+        "reinvestment_rate": cap.get("reinvestment_rate"),
+        "shareholder_yield": cap.get("shareholder_yield"),
+        "fcf_conversion": cap.get("fcf_conversion"),
+        "rd_intensity": cap.get("rd_intensity"),
+        "dso": wcc.get("dso"),
+        "dio": wcc.get("dio"),
+        "dpo": wcc.get("dpo"),
+        "cash_conversion_cycle": wcc.get("cash_conversion_cycle"),
+        "earnings_sustainability": earnings_sustainability,
+        "rd_intensity_trend": rd_intensity_trend,
     })
 
 
@@ -772,7 +1042,9 @@ def fetch_forensic_signals(symbol: str) -> dict | None:
                 SELECT symbol, region, run_ts, beneish_m, beneish_flag,
                        beneish_inputs, piotroski_f, piotroski_signals,
                        accruals_ratio, sloan_ratio, interpretation, data_quality,
-                       created_at
+                       created_at,
+                       dso, dio, dpo, cash_conversion_cycle,
+                       earnings_sustainability, rd_intensity_trend
                 FROM forensic_signals
                 WHERE symbol = :sym
                 ORDER BY run_ts DESC
