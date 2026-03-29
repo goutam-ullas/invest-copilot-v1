@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { analystResearch, stockForensic, stockCatalysts, stockComps, stockInsider, stockForwardModel, stockThesisHistory, fetchEtfReference, filingSentiment } from "@/lib/client";
 import type { ForensicSignalsResponse, CatalystItem, FilingSentimentResponse, DebateOutput } from "@/lib/types";
 import type { EtfReference } from "@/lib/client";
+import { InfoTooltip } from "@/components/shared/InfoTooltip";
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -67,7 +68,7 @@ function scoreColor(score: number | null | undefined): string {
 
 // ── Sub-components ───────────────────────────────────────────────────────────
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
+function Section({ title, children }: { title: React.ReactNode; children: React.ReactNode }) {
   return (
     <div style={{ background: "var(--card)", border: "1px solid var(--border)", borderRadius: 14, padding: "22px 24px", marginBottom: 14 }}>
       {title && <div style={{ fontSize: "0.7rem", letterSpacing: "0.12em", textTransform: "uppercase" as const, color: "var(--muted)", fontWeight: 600, marginBottom: 14 }}>{title}</div>}
@@ -604,7 +605,7 @@ export function StockResearchCard({ symbol }: { symbol: string }) {
         <Section title="Forensic health check">
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
             <div style={{ padding: "14px 16px", background: forensicData.beneish_flag ? "rgba(248,113,113,0.06)" : "rgba(74,222,128,0.06)", border: `1px solid ${forensicData.beneish_flag ? "rgba(248,113,113,0.2)" : "rgba(74,222,128,0.2)"}`, borderRadius: 10 }}>
-              <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginBottom: 2 }}>Beneish M-Score</div>
+              <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginBottom: 2 }}>Beneish M-Score<InfoTooltip text="Detects potential earnings manipulation using 8 financial ratios from annual filings. Score > −2.22 flags higher risk. Source: SEC EDGAR XBRL data." /></div>
               <div style={{ fontSize: "0.75rem", color: "var(--muted)", marginBottom: 10 }}>Earnings manipulation detector</div>
               <div style={{ display: "flex", alignItems: "baseline", gap: 10 }}>
                 <div style={{ fontSize: "2rem", fontWeight: 700, color: forensicData.beneish_flag ? "var(--tone-bad)" : "var(--tone-good)" }}>
@@ -616,7 +617,7 @@ export function StockResearchCard({ symbol }: { symbol: string }) {
               </div>
             </div>
             <div style={{ padding: "14px 16px", background: "rgba(74,222,128,0.06)", border: "1px solid rgba(74,222,128,0.2)", borderRadius: 10 }}>
-              <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginBottom: 2 }}>Piotroski F-Score</div>
+              <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginBottom: 2 }}>Piotroski F-Score<InfoTooltip text="Measures financial strength using 9 binary tests across profitability, leverage, and efficiency. Score 7-9 = Strong, 4-6 = Moderate, 0-3 = Weak. Source: SEC EDGAR." /></div>
               <div style={{ fontSize: "0.75rem", color: "var(--muted)", marginBottom: 10 }}>Financial strength (0-9)</div>
               <div style={{ display: "flex", alignItems: "baseline", gap: 10 }}>
                 <div style={{ fontSize: "2rem", fontWeight: 700, color: (forensicData.piotroski_f ?? 0) >= 7 ? "var(--tone-good)" : (forensicData.piotroski_f ?? 0) >= 4 ? "var(--tone-warn)" : "var(--tone-bad)" }}>
@@ -628,12 +629,13 @@ export function StockResearchCard({ symbol }: { symbol: string }) {
               </div>
             </div>
           </div>
+          <div className="forensicDisclaimer">Forensic signals are automated heuristics based on public filings. They flag areas for further research, not definitive findings.</div>
         </Section>
       )}
 
       {/* Management Sentiment */}
       {sentiment && sentiment.management_tone && (
-        <Section title="Management sentiment">
+        <Section title={<>Management sentiment<InfoTooltip text="AI analysis of management tone and guidance direction from the latest 10-K/10-Q filing. Powered by Claude NLP on SEC EDGAR filings." /></>}>
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
             <div style={{ padding: "14px 16px", background: "rgba(255,255,255,0.03)", border: "1px solid var(--border)", borderRadius: 10 }}>
               <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginBottom: 6 }}>Tone</div>
@@ -672,7 +674,7 @@ export function StockResearchCard({ symbol }: { symbol: string }) {
 
       {/* Sell-Side Consensus */}
       {ck?.sell_side_pt != null && (
-        <Section title="Sell-side consensus">
+        <Section title={<>Sell-side consensus<InfoTooltip text="Aggregated analyst ratings and 12-month price targets from sell-side coverage. Source: Financial Modeling Prep, refreshed daily." /></>}>
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 14 }}>
             {[
               { label: "Low", v: ck.sell_side_pt_low, color: "var(--tone-bad)" },

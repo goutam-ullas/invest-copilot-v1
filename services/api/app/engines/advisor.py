@@ -1,3 +1,4 @@
+import os
 import re
 import json
 import difflib
@@ -41,6 +42,50 @@ from .screener import (
 )
 
 logger = logging.getLogger(__name__)
+
+ADVISOR_STRICT_GROUNDING_ENABLED = os.getenv("ADVISOR_STRICT_GROUNDING_ENABLED", "1").lower() in ("1", "true", "yes")
+
+
+def _audit_advisor_numerics(text: str, context: dict) -> str:
+    """Strip numeric claims not traceable to grounded context."""
+    if not ADVISOR_STRICT_GROUNDING_ENABLED or not text:
+        return text
+    # Flatten context values to a set of numbers for matching
+    _known_numbers: set[str] = set()
+    def _extract_nums(obj, depth=0):
+        if depth > 3:
+            return
+        if isinstance(obj, (int, float)):
+            _known_numbers.add(f"{obj:.1f}")
+            _known_numbers.add(f"{obj:.2f}")
+            _known_numbers.add(str(int(obj)) if obj == int(obj) else "")
+            # Also add percentage form
+            if 0 < obj < 1:
+                _known_numbers.add(f"{obj * 100:.1f}")
+        elif isinstance(obj, dict):
+            for v in obj.values():
+                _extract_nums(v, depth + 1)
+        elif isinstance(obj, (list, tuple)):
+            for v in obj:
+                _extract_nums(v, depth + 1)
+    _extract_nums(context)
+    _known_numbers.discard("")
+
+    # Find percentage claims like "11% yield" or "$500 upside"
+    pattern = r'(\d+\.?\d*)\s*%\s*(yield|dividend|income|growth)'
+    flagged = []
+    for match in re.finditer(pattern, text, re.IGNORECASE):
+        num_str = match.group(1)
+        if num_str not in _known_numbers and f"{float(num_str):.1f}" not in _known_numbers:
+            flagged.append(match.group(0))
+
+    # Replace flagged claims with cautious language
+    result = text
+    for claim in flagged:
+        result = result.replace(claim, "[data not available for this metric]")
+        logger.warning("advisor_audit: stripped ungrounded claim '%s'", claim)
+
+    return result
 
 
 def _universe_table_for_region(region: str | None) -> str:
@@ -587,7 +632,10 @@ def answer_question(
         system = (
             "You are a world-class investment research assistant. "
             "Be concise, natural, and grounded strictly in provided data. "
-            "Do not invent facts. "
+            "Do not invent facts. Do not fabricate numeric metrics. "
+            "CRITICAL: Only reference metrics that appear in the 'Known data' section below. "
+            "If a metric (yield, dividend income, income, earnings growth, etc.) is NOT in the data, "
+            "say 'that data is not currently available' — NEVER estimate or invent a number. "
             "If forecasts are requested, use historical trends only as a proxy and state that explicitly."
         )
         schema = {
@@ -608,8 +656,28 @@ def answer_question(
                 "Use light structure for clarity: one thesis sentence, then concise supporting bullets. "
                 "For comparisons/decisions, include a direct recommendation and the key deciding factors."
             )
+            # Compute unavailable metrics for strict grounding
+            _ctx_keys = set()
+            if isinstance(grounded.get("context"), dict):
+                _ctx_keys = set(str(k).lower() for k in grounded["context"].keys())
+                # Recursively collect nested keys
+                for v in grounded["context"].values():
+                    if isinstance(v, dict):
+                        _ctx_keys.update(str(k).lower() for k in v.keys())
+            _common_metrics = ["yield", "dividend_income", "income", "dividend_growth",
+                               "earnings_growth", "revenue_growth", "free_cash_flow",
+                               "book_value", "debt_ratio", "interest_coverage"]
+            _unavailable = [m for m in _common_metrics if not any(m in k for k in _ctx_keys)]
+            negative_context = ""
+            if ADVISOR_STRICT_GROUNDING_ENABLED and _unavailable:
+                negative_context = (
+                    f"\n\nNOT AVAILABLE in data (do NOT mention or estimate these): "
+                    f"{', '.join(_unavailable)}. "
+                    "If the user asks about any of these, say the data is not currently available."
+                )
+
             prompt = (
-                f"{question}\n\nKnown data (use only if relevant):\n{context}\n\n"
+                f"{question}\n\nKnown data (use only if relevant):\n{context}{negative_context}\n\n"
                 "Output rules:\n"
                 f"- {style_rules}\n"
                 "- If the question implies forecasts, explicitly say you are using historical trends as a proxy.\n"
@@ -621,6 +689,16 @@ def answer_question(
                 "- Include a brief comparison vs other analysts (use internal quant/analyst view and sell-side consensus if provided).\n"
             )
             out = call_openai_json(system, prompt, schema)
+            # Audit numeric claims against grounded context
+            if ADVISOR_STRICT_GROUNDING_ENABLED:
+                ctx_data = grounded.get("context", {})
+                if isinstance(out.get("insight"), str):
+                    out["insight"] = _audit_advisor_numerics(out["insight"], ctx_data)
+                if isinstance(out.get("key_points"), list):
+                    out["key_points"] = [
+                        _audit_advisor_numerics(str(p), ctx_data) if isinstance(p, str) else p
+                        for p in out["key_points"]
+                    ]
             llm_points = out.get("key_points") if isinstance(out.get("key_points"), list) else grounded.get("key_points", [])
             if style == "conversational" and isinstance(llm_points, list):
                 llm_points = [str(x).strip() for x in llm_points if str(x).strip()][:3]

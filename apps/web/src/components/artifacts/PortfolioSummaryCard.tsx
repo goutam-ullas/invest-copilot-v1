@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useChat } from "@/providers/ChatProvider";
+import { InfoTooltip } from "@/components/shared/InfoTooltip";
 import {
   portfolioMetrics,
   portfolioEnrichedHoldings,
@@ -132,6 +133,8 @@ export function PortfolioSummaryCard() {
   const [covSlots, setCovSlots] = useState<{ slots_used: number; slots_max: number; plan_tier: string } | null>(null);
   const [covToast, setCovToast] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [retryCount, setRetryCount] = useState(0);
   const [showAdvanced, setShowAdvanced] = useState(false);
 
   // Account selector
@@ -149,41 +152,57 @@ export function PortfolioSummaryCard() {
   const fetchPortfolioData = useCallback((accountId: string | null, opts?: { initial?: boolean }) => {
     if (!opts?.initial) setAccountLoading(true);
     const aid = accountId ?? undefined;
-    Promise.allSettled([
-      portfolioMetrics(undefined, aid),
-      portfolioEnrichedHoldings(aid),
-      portfolioHealthCheck(aid),
-      portfolioRebalancePlan(aid),
-      portfolioFactorExposure(aid),
-      portfolioPerformance("year", aid, null, ["SPY"]),
-      portfolioXray(aid),
-      portfolioRiskAnalytics(aid || undefined),
-      coverageSummary(),
-      ...(opts?.initial ? [portfolioAccounts()] : []),
-    ]).then((results) => {
-      const [m, h, hc, rb, fe, pf, xr, ra, cs, ...rest] = results;
-      setMetrics(m.status === "fulfilled" ? m.value : null);
-      setHoldings(
-        h.status === "fulfilled"
-          ? Array.isArray(h.value) ? h.value : (h.value as any)?.holdings || []
-          : []
-      );
-      setHealth(hc.status === "fulfilled" ? hc.value : null);
-      setRebalance(rb.status === "fulfilled" ? rb.value : null);
-      setFactors(fe.status === "fulfilled" ? fe.value : null);
-      setPerf(pf.status === "fulfilled" ? pf.value : null);
-      setXray(xr.status === "fulfilled" ? xr.value : null);
-      setRiskAnalytics(ra.status === "fulfilled" ? ra.value : null);
-      if (cs.status === "fulfilled" && (cs.value as any)?.ok) {
-        const v = cs.value as any;
-        setCovSlots({ slots_used: v.slots_used, slots_max: v.slots_max, plan_tier: v.plan_tier });
-      }
-      if (opts?.initial && rest[0]?.status === "fulfilled") {
-        const accts = (rest[0].value as any)?.accounts || [];
-        setAccounts(accts);
-      }
-      setLoading(false);
-      setAccountLoading(false);
+    const timeout = new Promise<never>((_, reject) => setTimeout(() => reject(new Error("timeout")), 15000));
+    Promise.race([
+      Promise.allSettled([
+        portfolioMetrics(undefined, aid),
+        portfolioEnrichedHoldings(aid),
+        portfolioHealthCheck(aid),
+        portfolioRebalancePlan(aid),
+        portfolioFactorExposure(aid),
+        portfolioPerformance("year", aid, null, ["SPY"]),
+        portfolioXray(aid),
+        portfolioRiskAnalytics(aid || undefined),
+        coverageSummary(),
+        ...(opts?.initial ? [portfolioAccounts()] : []),
+      ]).then((results) => {
+        const [m, h, hc, rb, fe, pf, xr, ra, cs, ...rest] = results;
+        setMetrics(m.status === "fulfilled" ? m.value : null);
+        setHoldings(
+          h.status === "fulfilled"
+            ? Array.isArray(h.value) ? h.value : (h.value as any)?.holdings || []
+            : []
+        );
+        setHealth(hc.status === "fulfilled" ? hc.value : null);
+        setRebalance(rb.status === "fulfilled" ? rb.value : null);
+        setFactors(fe.status === "fulfilled" ? fe.value : null);
+        setPerf(pf.status === "fulfilled" ? pf.value : null);
+        setXray(xr.status === "fulfilled" ? xr.value : null);
+        setRiskAnalytics(ra.status === "fulfilled" ? ra.value : null);
+        if (cs.status === "fulfilled" && (cs.value as any)?.ok) {
+          const v = cs.value as any;
+          setCovSlots({ slots_used: v.slots_used, slots_max: v.slots_max, plan_tier: v.plan_tier });
+        }
+        if (opts?.initial && rest[0]?.status === "fulfilled") {
+          const accts = (rest[0].value as any)?.accounts || [];
+          setAccounts(accts);
+        }
+        setLoadError(false);
+        setLoading(false);
+        setAccountLoading(false);
+      }),
+      timeout,
+    ]).catch(() => {
+      setRetryCount((prev) => {
+        if (prev === 0) {
+          setTimeout(() => fetchPortfolioData(accountId, opts), 3000);
+          return 1;
+        }
+        setLoading(false);
+        setAccountLoading(false);
+        setLoadError(true);
+        return prev;
+      });
     });
   }, []);
 
@@ -262,6 +281,21 @@ export function PortfolioSummaryCard() {
       <div style={{ padding: 40, textAlign: "center", color: "var(--muted)" }}>
         <div style={{ fontSize: "1rem", marginBottom: 8 }}>Analyzing your portfolio...</div>
         <div style={{ fontSize: "0.82rem" }}>Fetching holdings, signals, and recommendations</div>
+      </div>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <div style={{ padding: 40, textAlign: "center", color: "var(--muted)" }}>
+        <div style={{ fontSize: "1.1rem", fontWeight: 600, marginBottom: 8, color: "var(--tone-warn)" }}>Unable to load portfolio data</div>
+        <div style={{ fontSize: "0.85rem", marginBottom: 16 }}>The server took too long to respond. This usually resolves itself.</div>
+        <button
+          onClick={() => { setLoadError(false); setLoading(true); setRetryCount(0); fetchPortfolioData(selectedAccount, { initial: true }); }}
+          style={{ padding: "8px 20px", borderRadius: 8, background: "var(--accent)", color: "#fff", border: "none", cursor: "pointer", fontSize: "0.85rem", fontWeight: 600 }}
+        >
+          Retry
+        </button>
       </div>
     );
   }
@@ -391,7 +425,7 @@ export function PortfolioSummaryCard() {
           {/* Concentration (HHI) */}
           {xray?.xray?.concentration && (
             <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.82rem" }}>
-              <span style={{ color: "var(--muted)" }}>Concentration</span>
+              <span style={{ color: "var(--muted)" }}>Concentration<InfoTooltip text="Herfindahl-Hirschman Index: sum of squared portfolio weights. Below 1,000 = well diversified, 1,000-2,500 = moderate, above 2,500 = concentrated." /></span>
               <span style={{
                 fontWeight: 600,
                 color: xray.xray.concentration.hhi > 2500 ? "var(--tone-bad)" : xray.xray.concentration.hhi > 1500 ? "var(--tone-warn)" : "var(--text)",
@@ -785,7 +819,7 @@ export function PortfolioSummaryCard() {
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
                 {/* Concentration */}
                 <div>
-                  <div style={{ fontSize: "0.7rem", color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 8 }}>Concentration</div>
+                  <div style={{ fontSize: "0.7rem", color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 8 }}>Concentration<InfoTooltip text="Herfindahl-Hirschman Index: sum of squared portfolio weights. Below 1,000 = well diversified, 1,000-2,500 = moderate, above 2,500 = concentrated." /></div>
                   <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                     <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.8rem" }}>
                       <span style={{ color: "var(--muted)" }}>HHI</span>
@@ -844,7 +878,7 @@ export function PortfolioSummaryCard() {
 
                 {/* Quality & Income */}
                 <div>
-                  <div style={{ fontSize: "0.7rem", color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 8 }}>Quality & Income</div>
+                  <div style={{ fontSize: "0.7rem", color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 8 }}>Quality & Income<InfoTooltip text="Composite score combining ROE, EBITDA margin, and cash conversion. Scale 0-100. Source: SEC EDGAR fundamentals." /></div>
                   <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                     {x.quality.roe != null && (
                       <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.8rem" }}>
@@ -1254,7 +1288,7 @@ export function PortfolioSummaryCard() {
                 }}>
                   {m.val != null ? m.fmt(m.val) : "—"}
                 </div>
-                <div style={{ fontSize: "0.68rem", color: "var(--muted)", marginTop: 4, textTransform: "uppercase", letterSpacing: "0.06em" }}>{m.label}</div>
+                <div style={{ fontSize: "0.68rem", color: "var(--muted)", marginTop: 4, textTransform: "uppercase", letterSpacing: "0.06em" }}>{m.label}{m.label === "Beta" && <InfoTooltip text="Portfolio sensitivity to S&P 500 over trailing 1 year of daily returns. Beta of 1.5 means 50% more volatile than market. Source: Polygon daily prices." />}</div>
               </div>
             ))}
           </div>
@@ -1265,7 +1299,7 @@ export function PortfolioSummaryCard() {
       {flaggedHoldings.length > 0 && (
         <div style={{ ...sectionStyle, background: "rgba(248,113,113,0.04)", border: "1px solid rgba(248,113,113,0.15)" }}>
           <div style={{ ...labelStyle, color: "var(--tone-bad)" }}>
-            Forensic Alerts ({flaggedHoldings.length})
+            Forensic Alerts ({flaggedHoldings.length})<InfoTooltip text="Automated screening for accounting anomalies. These are heuristic signals for further research, not legal determinations." />
           </div>
           {flaggedHoldings.map((h, i) => (
             <div
@@ -1285,6 +1319,7 @@ export function PortfolioSummaryCard() {
               <span style={{ flex: 1, fontSize: "0.82rem", color: "var(--muted)" }}>{h.forensic_detail ? humanizeForensic(h.forensic_detail) : "Flagged for review"}</span>
             </div>
           ))}
+          <div className="forensicDisclaimer">Forensic signals are automated heuristics based on public filings. They flag areas for further research, not definitive findings.</div>
         </div>
       )}
       </>)}
