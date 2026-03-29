@@ -70,7 +70,9 @@ export function SectorDonut({ data }: { data: SectorEntry[] }) {
                 borderRadius: 8,
                 fontSize: 12,
               }}
-              formatter={(v: number) => [`${v.toFixed(1)}%`, ""]}
+              labelStyle={{ display: "none" }}
+              itemStyle={{ color: "#e8eaed" }}
+              formatter={(v: number, name: string) => [`${v.toFixed(1)}%`, name]}
             />
           </PieChart>
         </ResponsiveContainer>
@@ -150,7 +152,9 @@ export function AssetClassDonut({ data }: { data: AssetClassEntry[] }) {
                 borderRadius: 8,
                 fontSize: 12,
               }}
-              formatter={(v: number) => [`${v.toFixed(1)}%`, ""]}
+              labelStyle={{ display: "none" }}
+              itemStyle={{ color: "#e8eaed" }}
+              formatter={(v: number, name: string) => [`${v.toFixed(1)}%`, name]}
             />
           </PieChart>
         </ResponsiveContainer>
