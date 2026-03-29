@@ -30,9 +30,11 @@ export function ChatShell() {
         <EmptyState />
       ) : (
         <div className="chatMessages">
-          {messages.map((msg) => (
-            <ChatMessage key={msg.id} msg={msg} />
-          ))}
+          {messages
+            .filter((m): m is Extract<typeof m, { type: "user" | "assistant" }> => m.type === "user" || m.type === "assistant")
+            .map((m) => (
+              <ChatMessage key={m.id} msg={{ id: m.id, role: m.type, content: m.content, timestamp: m.ts, streaming: m.type === "assistant" ? m.streaming : undefined }} />
+            ))}
           <div ref={bottomRef} />
         </div>
       )}

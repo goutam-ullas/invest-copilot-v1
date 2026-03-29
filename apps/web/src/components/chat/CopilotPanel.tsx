@@ -1,16 +1,27 @@
 "use client";
 
-import { useRef, useEffect, useState, useCallback } from "react";
+import React, { useRef, useEffect, useState, useCallback } from "react";
 import { useChat } from "@/providers/ChatProvider";
-import { ChatMessage } from "./ChatMessage";
 import { portfolioImportCsv } from "@/lib/client";
+import type { UnifiedMessage } from "@/lib/chat-types";
 import type { Screen } from "@/components/layout/AppLayout";
+
+const CSV_TEMPLATE = "symbol,qty,avg_cost\nAAPL,10,180.50\nMSFT,5,340.00\nNVDA,8,780.25\n";
+
+function downloadTemplate() {
+  const blob = new Blob([CSV_TEMPLATE], { type: "text/csv" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url; a.download = "dawo_portfolio_template.csv"; a.click();
+  URL.revokeObjectURL(url);
+}
 
 type Props = {
   screen: Screen;
   onOpenResearch: (symbol: string) => void;
   onNavigate: (s: Screen) => void;
   onClose: () => void;
+  initialShowSessions?: boolean;
 };
 
 const PLACEHOLDERS: Record<Screen, string> = {
@@ -27,64 +38,90 @@ type QuickAction = {
 
 const QUICK_ACTIONS: Record<Screen, QuickAction[]> = {
   portfolio: [
-    { label: "Biggest risk?", message: "Which holding is my biggest risk and why?" },
-    { label: "What if tech crashes?", message: "What would happen to my portfolio if tech stocks drop 30%?" },
-    { label: "Missing sectors?", message: "What sectors am I missing and does it matter?" },
-    { label: "Review holdings", message: "Review my portfolio — what needs attention?" },
-    { label: "Daily brief", message: "Show me today's brief" },
+    { label: "Full portfolio review", message: "Give me a comprehensive portfolio review. Start with the single most important thing about my portfolio right now. Then give me a ranked list of 5 specific actions with exact tickers and target weights. Use actual numbers from my holdings." },
+    { label: "Biggest risk?", message: "What is the single biggest risk in my portfolio right now? Be specific with numbers." },
+    { label: "What if tech crashes?", message: "Run a stress test — what happens to my portfolio if tech stocks drop 30%? Show me the worst-hit positions." },
+    { label: "Missing sectors?", message: "What sectors am I missing and what would quality stocks in those sectors do for my diversification?" },
     { label: "Upload CSV", action: "upload" },
   ],
   strategy: [
-    { label: "Where to invest?", message: "Where should I invest new money right now?" },
-    { label: "Rebalance?", message: "Should I rebalance my portfolio? What trades do you recommend?" },
-    { label: "What changed?", message: "What changed in my portfolio since yesterday?" },
-    { label: "Set a goal", message: "Help me set an investment goal for retirement" },
-    { label: "Pending actions", message: "What actions are pending in my portfolio?" },
-    { label: "Connect broker", message: "Connect my brokerage account via Plaid" },
+    { label: "Full portfolio review", message: "Give me a comprehensive portfolio review. Start with the single most important thing about my portfolio right now. Then give me a ranked list of 5 specific actions with exact tickers and target weights. Use actual numbers from my holdings." },
+    { label: "Simulate rebalance", message: "What if I trimmed my top 2 holdings to 15% each and spread the proceeds across my smaller positions? Show me before and after." },
+    { label: "Find new stocks", message: "Screen for quality dividend stocks in my missing sectors — consumer staples, healthcare, financials." },
+    { label: "Stress test all", message: "Run all stress test scenarios on my portfolio — market crash, tech crash, rate spike, recession. What's my worst case?" },
+    { label: "Monte Carlo", message: "Run a Monte Carlo simulation — what's the range of outcomes for my portfolio over the next 6 months?" },
   ],
   research: [
-    { label: "Compare holdings", message: "Compare my top 3 holdings — which is strongest?" },
-    { label: "Best opportunity?", message: "Which stock in my portfolio has the most upside?" },
-    { label: "Any red flags?", message: "Are there any forensic or quality red flags in my holdings?" },
-    { label: "Analyze NVDA", message: "Analyze NVDA — give me the full research" },
-    { label: "Earnings this week", message: "What earnings are coming up this week for my holdings?" },
-    { label: "Top ideas today", message: "Show me today's brief with top stock ideas" },
+    { label: "Compare top holdings", message: "Compare my top 3 holdings head to head — valuation, quality, momentum. Which is the strongest and which is the weakest?" },
+    { label: "Quality red flags?", message: "Run forensic checks on all my holdings. Are there any earnings manipulation or quality flags I should know about?" },
+    { label: "Best opportunity?", message: "Which stock in my portfolio has the most upside potential based on valuation and consensus estimates?" },
+    { label: "Weakest positions", message: "Which positions in my portfolio are the weakest and why? Give me a ranked list of candidates to exit." },
   ],
 };
 
-export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose }: Props) {
+/** Parse **bold** markdown into <strong> elements */
+function parseBold(text: string): React.ReactNode {
+  const parts = text.split(/(\*\*.*?\*\*)/g);
+  return parts.map((part, i) => {
+    if (part.startsWith("**") && part.endsWith("**")) {
+      return <strong key={i}>{part.slice(2, -2)}</strong>;
+    }
+    return part;
+  });
+}
+
+export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, initialShowSessions }: Props) {
   const {
     messages, streaming, thinking, thinkingSlow, streamError,
     sendMessage, stopStreaming, retryLastMessage, setArtifact,
     sessions, currentSessionId, newSession, switchSession, deleteSession,
   } = useChat();
-  const [showSessions, setShowSessions] = useState(false);
+  const [showSessions, setShowSessions] = useState(!!initialShowSessions);
+  useEffect(() => { if (initialShowSessions) setShowSessions(true); }, [initialShowSessions]);
   const [input, setInput] = useState("");
   const [uploading, setUploading] = useState(false);
+  const [dragging, setDragging] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const handleFile = useCallback(async (file: File) => {
     if (!file.name.toLowerCase().endsWith(".csv")) {
-      sendMessage("I tried to upload a file but it wasn't a CSV. Please upload a .csv portfolio file.");
+      sendMessage("That file isn't a CSV. Please upload a .csv portfolio file (columns: symbol, qty, and optionally avg_cost).");
       return;
     }
     setUploading(true);
     try {
-      const result = await portfolioImportCsv(file);
-      if ((result as any)?.ok) {
-        sendMessage(`I've uploaded my portfolio (${file.name}). Show me a summary.`);
+      const result = await portfolioImportCsv(file) as any;
+      if (result?.ok) {
+        let msg = `I've uploaded my portfolio (${file.name}) — ${result.imported ?? result.rows_upserted ?? 0} positions imported.`;
+        if (result.warnings?.length) msg += ` Warnings: ${result.warnings.join(", ")}.`;
+        if (result.errors?.length) msg += ` Some rows skipped: ${result.errors.join(", ")}.`;
+        sendMessage(msg + " Show me a summary.");
         setArtifact({ type: "portfolio_summary" });
       } else {
-        sendMessage(`Portfolio upload failed for ${file.name}. Can you help me fix the format?`);
+        const detail = result?.error || "Unknown format issue";
+        sendMessage(`Upload failed: ${detail}. Your CSV needs columns: symbol, qty (and optionally avg_cost).`);
       }
     } catch {
-      sendMessage(`Portfolio upload failed for ${file.name}. Can you help me troubleshoot?`);
+      sendMessage(`Upload failed for ${file.name}. Please check your CSV has columns: symbol, qty (and optionally avg_cost).`);
     } finally {
       setUploading(false);
     }
   }, [sendMessage, setArtifact]);
+
+  // Drag-and-drop handlers
+  const handleDragOver = useCallback((e: React.DragEvent) => {
+    e.preventDefault(); e.stopPropagation(); setDragging(true);
+  }, []);
+  const handleDragLeave = useCallback((e: React.DragEvent) => {
+    e.preventDefault(); e.stopPropagation(); setDragging(false);
+  }, []);
+  const handleDrop = useCallback((e: React.DragEvent) => {
+    e.preventDefault(); e.stopPropagation(); setDragging(false);
+    const f = e.dataTransfer.files?.[0];
+    if (f) handleFile(f);
+  }, [handleFile]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -142,54 +179,115 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose }: Pr
           <button
             className="copilotIconBtn"
             onClick={() => setShowSessions((p) => !p)}
-            aria-label={showSessions ? "Hide history" : "Chat history"}
-            title={showSessions ? "Hide history" : "Chat history"}
+            aria-label={showSessions ? "Back to chat" : "All conversations"}
+            title={showSessions ? "Back to chat" : "All conversations"}
           >
-            {/* Clock / history icon */}
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+            {/* Chat bubbles — all conversations */}
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><line x1="9" y1="10" x2="15" y2="10"/></svg>
           </button>
           <button className="copilotIconBtn" onClick={onClose} aria-label="Minimize" title="Minimize">
-            {/* Chevron-right / minimize icon */}
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+            {/* Left-pointing chevron to collapse */}
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
           </button>
         </div>
       </div>
 
-      {/* ── Session list ────────────────────────────────────── */}
-      {showSessions && (
-        <div className="copilotSessions">
-          {sessions.map((s) => (
-            <div
-              key={s.id}
-              className={`copilotSession ${s.id === currentSessionId ? "copilotSessionActive" : ""}`}
-              onClick={() => { switchSession(s.id); setShowSessions(false); }}
-            >
-              <span className="copilotSessionTitle">{s.title || "Chat"}</span>
-              <button
-                className="copilotSessionDelete"
-                onClick={(e) => { e.stopPropagation(); deleteSession(s.id); }}
-                aria-label="Delete"
+      {/* ── All Conversations (full panel when shown) ─────── */}
+      {showSessions ? (
+        <div className="copilotSessionsFull">
+          <div className="copilotSessionsHeader">All Conversations</div>
+          <div className="copilotSessionsList">
+            {sessions.map((s) => (
+              <div
+                key={s.id}
+                className={`copilotSession ${s.id === currentSessionId ? "copilotSessionActive" : ""}`}
+                onClick={() => { switchSession(s.id); setShowSessions(false); }}
               >
-                ×
-              </button>
-            </div>
-          ))}
-          {sessions.length === 0 && (
-            <div style={{ padding: "8px 12px", fontSize: "0.78rem", color: "var(--muted)" }}>No conversations yet</div>
-          )}
+                <span className="copilotSessionTitle">{s.title || "New conversation"}</span>
+                <button
+                  className="copilotSessionDelete"
+                  onClick={(e) => { e.stopPropagation(); deleteSession(s.id); }}
+                  aria-label="Delete"
+                >
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+                </button>
+              </div>
+            ))}
+            {sessions.length === 0 && (
+              <div style={{ padding: "16px", fontSize: "0.82rem", color: "var(--muted)" }}>No conversations yet. Start asking Dawo anything.</div>
+            )}
+          </div>
+          <button className="copilotNewConvBtn" onClick={() => { newSession(); setShowSessions(false); }}>+ New conversation</button>
         </div>
-      )}
-
+      ) : (
+      <>
       {/* ── Messages (flex: 1, scrollable) ──────────────────── */}
-      <div className="copilotMessages">
+      <div className="copilotMessages" onDragOver={handleDragOver} onDragLeave={handleDragLeave} onDrop={handleDrop} style={{ position: "relative" }}>
+        {dragging && (
+          <div className="copilotDropOverlay">
+            <div className="copilotDropOverlayInner">Drop CSV here</div>
+          </div>
+        )}
         {messages.length === 0 && (
           <div className="copilotEmpty">
             Ask Dawo anything about your portfolio, strategy, or any stock.
+            <div className="copilotEmptyHint">
+              Have a portfolio CSV? Drag it here or{" "}
+              <button className="copilotTemplateLink" onClick={downloadTemplate}>download template</button>
+            </div>
           </div>
         )}
-        {messages.map((m) => (
-          <ChatMessage key={m.id} msg={m} />
-        ))}
+        {messages.map((m: UnifiedMessage) => {
+          if (m.type === "user") return (
+            <div key={m.id} className="chatMsg user"><div className="chatMsgBubble">{m.content}</div></div>
+          );
+          if (m.type === "assistant") return (
+            <div key={m.id} className="chatMsg assistant">
+              {m.content.split("\n").map((line, i) => {
+                const trimmed = line.trim();
+                if (!trimmed) return null; // skip empty lines
+                // Headings
+                if (trimmed.startsWith("### ")) return <p key={i} className="chatHeading3">{parseBold(trimmed.slice(4))}</p>;
+                if (trimmed.startsWith("## ")) return <p key={i} className="chatHeading2">{parseBold(trimmed.slice(3))}</p>;
+                // Bullets
+                if (trimmed.startsWith("- ") || trimmed.startsWith("• ")) return <p key={i} className="chatBullet">{parseBold(trimmed.slice(2))}</p>;
+                // Regular paragraph
+                return <p key={i}>{parseBold(trimmed)}</p>;
+              })}
+              {m.streaming && <span className="streamCursor" />}
+            </div>
+          );
+          if (m.type === "tool_start") return (
+            <div key={m.id} className="chatMsg assistant" style={{ fontSize: "0.78rem", color: "var(--accent)" }}>
+              🔧 Running {(m as any).tool}...
+            </div>
+          );
+          if (m.type === "tool_complete") return (
+            <div key={m.id} className="chatMsg assistant" style={{ fontSize: "0.78rem" }}>
+              ✓ {(m as any).tool} — {(m as any).summary}
+              <button style={{ marginLeft: 8, background: "none", border: "none", color: "var(--accent)", cursor: "pointer", fontSize: "0.72rem" }}
+                onClick={() => onNavigate("strategy" as any)}>View ▸</button>
+            </div>
+          );
+          if (m.type === "tool_error") return (
+            <div key={m.id} className="chatMsg assistant" style={{ fontSize: "0.78rem", color: "var(--tone-concern)" }}>
+              ✗ {(m as any).tool} — {(m as any).error}
+            </div>
+          );
+          if (m.type === "suggestions") return (
+            <div key={m.id} className="copilotChips" style={{ padding: "4px 0" }}>
+              {(m as any).items.map((s: string, i: number) => (
+                <button key={i} className="copilotChip" onClick={() => { sendMessage(s); }} disabled={streaming}>{s}</button>
+              ))}
+            </div>
+          );
+          if (m.type === "system") return (
+            <div key={m.id} className="chatMsg assistant" style={{ fontSize: "0.78rem", color: "var(--accent)" }}>
+              {m.content}
+            </div>
+          );
+          return null;
+        })}
         {/* Thinking indicator — shown after user sends, before first token */}
         {thinking && (
           <div className="copilotThinking">
@@ -272,11 +370,13 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose }: Pr
             /* Stop icon (square) */
             <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="1"/></svg>
           ) : (
-            /* Send arrow icon */
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+            /* Send arrow icon — upward arrow */
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M12 19V5"/><path d="M5 12l7-7 7 7"/></svg>
           )}
         </button>
       </div>
+      </>
+      )}
     </div>
   );
 }

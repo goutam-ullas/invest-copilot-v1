@@ -1026,20 +1026,6 @@ export async function opsHealth() {
   return fetchJsonNoAuth<{ ok: boolean }>("/health");
 }
 
-export async function opsDataFreshness() {
-  return fetchJsonNoAuth<any>("/health/freshness");
-}
-
-export async function opsRunPhase1Sources(region?: string | null) {
-  const qs = region ? `?region=${encodeURIComponent(region)}` : "";
-  return fetchJsonNoAuth<any>(`/ops/phase1/sources/refresh${qs}`, { method: "POST" });
-}
-
-export async function opsRunMarketDataSync(region?: string | null) {
-  const qs = region ? `?region=${encodeURIComponent(region)}` : "";
-  return fetchJsonNoAuth<any>(`/ops/market-data/sync/run${qs}`, { method: "POST" });
-}
-
 export async function opsListRuns(limit = 25) {
   return fetchJsonNoAuth<{ count: number; results: any[] }>(`/engines/runs?limit=${limit}`);
 }
@@ -1586,6 +1572,108 @@ export function streamAdvisorMessage(
   };
 }
 
+// ─── Agentic Analysis Stream ──────────────────────────────────────────────────
+
+export function streamAnalysis(
+  message: string,
+  sessionId: string | null,
+  onToolStart: (tool: string, id: string) => void,
+  onToolComplete: (tool: string, id: string, result: any, summary: string) => void,
+  onToolError: (tool: string, id: string, error: string) => void,
+  onToken: (token: string) => void,
+  onDone: () => void,
+  onError: (err: string) => void,
+  history?: { role: string; content: string }[],
+  investigationId?: string | null,
+  onFindingsUpdate?: (findings: any[]) => void,
+): () => void {
+  let aborted = false;
+  const controller = new AbortController();
+
+  (async () => {
+    try {
+      const headers: Record<string, string> = {
+        Accept: "text/event-stream",
+        "Content-Type": "application/json",
+      };
+      const { data: { session } } = await supabase.auth.getSession();
+      if (session?.access_token) {
+        headers["Authorization"] = `Bearer ${session.access_token}`;
+      }
+      const payload: any = {
+        message,
+        session_id: sessionId,
+        history: history || [],
+      };
+      if (investigationId) payload.investigation_id = investigationId;
+      const body = JSON.stringify(payload);
+      const streamUrl = typeof window !== "undefined" && window.location.hostname !== "localhost"
+        ? "https://api-morning-silence-6501.fly.dev/advisor/analysis-stream"
+        : `${STREAM_BASE}/advisor/analysis-stream`;
+      const res = await fetch(streamUrl, {
+        method: "POST",
+        headers,
+        body,
+        signal: controller.signal,
+      });
+      if (!res.ok || !res.body) {
+        onError(`Analysis stream error ${res.status}`);
+        return;
+      }
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buf = "";
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done || aborted) break;
+        buf += decoder.decode(value, { stream: true });
+        const lines = buf.split("\n");
+        buf = lines.pop() ?? "";
+        for (const line of lines) {
+          if (!line.startsWith("data: ")) continue;
+          try {
+            const event = JSON.parse(line.slice(6));
+            if (event.type === "tool_start") {
+              onToolStart(event.tool, event.id || "");
+            } else if (event.type === "tool_complete") {
+              onToolComplete(event.tool, event.id || "", event.result || {}, event.summary || "");
+            } else if (event.type === "tool_error") {
+              onToolError(event.tool, event.id || "", event.error || "Unknown error");
+            } else if (event.type === "token") {
+              onToken(event.token || "");
+            } else if (event.type === "findings_update") {
+              onFindingsUpdate?.(event.findings || []);
+            } else if (event.type === "done") {
+              onDone();
+              return;
+            }
+            // Legacy format fallback
+            else if (event.token !== undefined) {
+              onToken(event.token);
+              if (event.done) {
+                onDone();
+                return;
+              }
+            }
+          } catch {
+            // skip malformed chunk
+          }
+        }
+      }
+      if (!aborted) onDone();
+    } catch (err: unknown) {
+      if (!aborted) {
+        onError(err instanceof Error ? err.message : "Stream failed");
+      }
+    }
+  })();
+
+  return () => {
+    aborted = true;
+    controller.abort();
+  };
+}
+
 // ─── Advisor insights ─────────────────────────────────────────────────────────
 
 export async function getAdvisorInsights() {
@@ -1660,37 +1748,128 @@ export async function portfolioIdeas(limit = 5) {
   return fetchJson<any>(`/portfolio/ideas?limit=${limit}`);
 }
 
-// Consensus estimates
+// ── Analysis Workbench ────────────────────────────────────────────────────────
+
+export async function portfolioStressTest(scenario = "market_crash", region = "us") {
+  return fetchJson<any>(`/portfolio/stress-test?scenario=${scenario}&region=${region}`, undefined, { directBackend: true });
+}
+
+export async function portfolioStressTestAll(region = "us") {
+  return fetchJson<any>(`/portfolio/stress-test/all?region=${region}`, undefined, { directBackend: true });
+}
+
+export async function portfolioMonteCarlo(region = "us", horizonDays = 126) {
+  return fetchJson<any>(`/portfolio/monte-carlo?region=${region}&horizon_days=${horizonDays}`, undefined, { directBackend: true });
+}
+
+export async function portfolioEarningsOutlook(region = "us") {
+  return fetchJson<any>(`/portfolio/earnings-outlook?region=${region}`, undefined, { directBackend: true });
+}
+
+
+export async function nlScreen(query: string, region = "us") {
+  return fetchJson<any>(`/portfolio/nl-screen?region=${region}`, {
+    method: "POST",
+    body: JSON.stringify({ query }),
+  }, { directBackend: true });
+}
+
+// ── Investigation workspace API ────────────────────────────────────────────
+
+export async function listInvestigations(status?: string) {
+  const params = status ? `?status=${status}` : "";
+  return fetchJson<any>(`/investigations${params}`, undefined, { directBackend: true });
+}
+
+export async function createInvestigation(title: string, question?: string, type?: string) {
+  return fetchJson<any>("/investigations", {
+    method: "POST",
+    body: JSON.stringify({ title, question, investigation_type: type || "custom" }),
+  }, { directBackend: true });
+}
+
+export async function getInvestigation(id: string) {
+  return fetchJson<any>(`/investigations/${id}`, undefined, { directBackend: true });
+}
+
+export async function concludeInvestigation(id: string, conclusion: string) {
+  return fetchJson<any>(`/investigations/${id}/conclude`, {
+    method: "POST",
+    body: JSON.stringify({ conclusion }),
+  }, { directBackend: true });
+}
+
+export async function listFindings(investigationId?: string, status = "active") {
+  const params = new URLSearchParams({ status });
+  if (investigationId) params.set("investigation_id", investigationId);
+  return fetchJson<any>(`/investigations/findings?${params}`, undefined, { directBackend: true });
+}
+
+export async function acknowledgeFinding(id: string) {
+  return fetchJson<any>(`/investigations/findings/${id}/acknowledge`, { method: "POST" }, { directBackend: true });
+}
+
+export async function dismissFinding(id: string) {
+  return fetchJson<any>(`/investigations/findings/${id}/dismiss`, { method: "POST" }, { directBackend: true });
+}
+
+export async function suggestInvestigations() {
+  return fetchJson<any>("/investigations/suggest", undefined, { directBackend: true });
+}
+
+export async function createChangeSet(title: string, changes: any[], investigationId?: string) {
+  return fetchJson<any>("/investigations/change-sets", {
+    method: "POST",
+    body: JSON.stringify({ title, changes, investigation_id: investigationId }),
+  }, { directBackend: true });
+}
+
+export async function evaluateChangeSet(id: string) {
+  return fetchJson<any>(`/investigations/change-sets/${id}/evaluate`, { method: "POST" }, { directBackend: true });
+}
+
+// ── Ops functions (repo-only) ──────────────────────────────────────────────
+
+export async function opsDataFreshness() {
+  return fetchJsonNoAuth<any>("/health/freshness");
+}
+
+export async function opsRunPhase1Sources(region?: string | null) {
+  const qs = region ? `?region=${encodeURIComponent(region)}` : "";
+  return fetchJsonNoAuth<any>(`/ops/phase1/sources/refresh${qs}`, { method: "POST" });
+}
+
+export async function opsRunMarketDataSync(region?: string | null) {
+  const qs = region ? `?region=${encodeURIComponent(region)}` : "";
+  return fetchJsonNoAuth<any>(`/ops/market-data/sync/run${qs}`, { method: "POST" });
+}
+
+// ── Additional engine endpoints ────────────────────────────────────────────
+
 export async function getConsensusEstimates(symbol: string) {
   return fetchJson<any>(`/engines/consensus/${symbol}`);
 }
 
-// Earnings calendar
 export async function getEarningsCalendar(days = 14) {
   return fetchJson<any>(`/engines/earnings/calendar?days=${days}`);
 }
 
-// Earnings preview for a symbol
 export async function getEarningsPreview(symbol: string) {
   return fetchJson<any>(`/engines/earnings/${symbol}/preview`);
 }
 
-// Catalysts calendar (all upcoming catalysts)
 export async function getCatalystsCalendar(days = 30) {
   return fetchJson<any>(`/engines/catalysts/calendar?days=${days}`);
 }
 
-// Short ideas
 export async function getShortIdeas(limit = 10) {
   return fetchJson<any>(`/engines/analyst/short-ideas?limit=${limit}`);
 }
 
-// Universe top symbols
 export async function getUniverseTop(limit = 50) {
   return fetchJson<any>(`/engines/universe/top?limit=${limit}`);
 }
 
-// Risk budget allocation
 export async function portfolioRiskBudget(accountId?: string) {
   const q = accountId ? `?account_id=${accountId}` : "";
   return fetchJson<any>(`/portfolio/risk-budget${q}`);
