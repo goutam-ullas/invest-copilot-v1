@@ -6170,7 +6170,7 @@ def _days_since_year_start() -> int:
     return max((today - year_start).days, 1)
 
 
-@router.get("/portfolio/attribution")
+@router.get("/attribution")
 async def get_portfolio_attribution(
     period: str = "1y",
     user_id: str = Depends(require_plan("pro")),
@@ -6361,7 +6361,7 @@ async def ops_filing_sentiment_run(
     return {"ok": True, "message": f"Filing sentiment analysis started (top_n={top_n})"}
 
 
-@router.get("/engines/filing-sentiment/{symbol}")
+@router.get("/filing-sentiment/{symbol}")
 async def get_filing_sentiment(
     symbol: str,
 ):

@@ -159,6 +159,11 @@ export type PriceSnapshot = {
   currency?: string | null;
   asof_ts?: string | null;
   source?: string | null;
+  beta?: number | null;
+  "52w_high"?: number | null;
+  "52w_low"?: number | null;
+  div_yield?: number | null;
+  market_cap?: number | null;
 };
 
 export type TargetRange = {
@@ -342,6 +347,37 @@ export type AnalystResearch = {
 
 export type AnalystResearchResponse = {
   research: AnalystResearch | null;
+  facts?: {
+    availability?: Record<string, unknown> | null;
+    signals_facts?: Record<string, unknown> | null;
+    signals_merged?: Record<string, unknown> | null;
+    series?: Record<string, unknown> | null;
+  } | null;
+  narrative?: {
+    summary?: string | null;
+    thesis?: string | null;
+    risks?: string | null;
+    quotes?: Array<{ doc_id?: number; quote?: string; why_it_matters?: string }> | null;
+    catalysts?: string[] | null;
+    red_flags?: string[] | null;
+    bull_cases?: Array<{ title?: string; body?: string }> | null;
+    bear_cases?: Array<{ title?: string; body?: string }> | null;
+  } | null;
+  signals?: Record<string, unknown> | null;
+  price_snapshot?: PriceSnapshot | null;
+  target_range?: TargetRange | null;
+  upside_pct?: number | null;
+  why_now?: string | null;
+  scenarios?: {
+    bear?: { price?: number; triggers?: string[] };
+    base?: { price?: number; triggers?: string[] };
+    bull?: { price?: number; triggers?: string[] };
+  } | null;
+  monitoring?: Record<string, unknown> | null;
+  scorecard?: Record<string, number | string | null> | null;
+  forensic?: Record<string, unknown> | null;
+  valuation?: Record<string, unknown> | null;
+  debate?: Record<string, unknown> | null;
   disclosure?: string | null;
 };
 

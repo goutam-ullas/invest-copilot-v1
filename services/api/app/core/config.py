@@ -191,6 +191,22 @@ class Settings:
     UNIVERSE_INDIA_TABLE: str = os.getenv("UNIVERSE_INDIA_TABLE", "universe_india")
     UNIVERSE_SYMBOL_COL: str = os.getenv("UNIVERSE_SYMBOL_COL", "symbol")
 
+    # Analyst pipeline feature flags (mirrors os.getenv in analyst.py)
+    ANALYST_FACTS_ENABLED: bool = os.getenv("ANALYST_FACTS_ENABLED", "1").lower() in {"1", "true", "yes"}
+    ANALYST_CONSENSUS_ENABLED: bool = os.getenv("ANALYST_CONSENSUS_ENABLED", "1").lower() in {"1", "true", "yes"}
+    ANALYST_FORENSIC_ENABLED: bool = os.getenv("ANALYST_FORENSIC_ENABLED", "1").lower() in {"1", "true", "yes"}
+    ANALYST_COMPS_ENABLED: bool = os.getenv("ANALYST_COMPS_ENABLED", "1").lower() in {"1", "true", "yes"}
+    ANALYST_USE_FORWARD_MODEL: bool = os.getenv("ANALYST_USE_FORWARD_MODEL", "1").lower() in {"1", "true", "yes"}
+    ANALYST_THESIS_ENABLED: bool = os.getenv("ANALYST_THESIS_ENABLED", "1").lower() in {"1", "true", "yes"}
+    ANALYST_FILING_SENTIMENT_ENABLED: bool = os.getenv("ANALYST_FILING_SENTIMENT_ENABLED", "1").lower() in {"1", "true", "yes"}
+    ANALYST_CATALYST_ENABLED: bool = os.getenv("ANALYST_CATALYST_ENABLED", "1").lower() in {"1", "true", "yes"}
+    ANALYST_KNOWLEDGE_BASE_ENABLED: bool = os.getenv("ANALYST_KNOWLEDGE_BASE_ENABLED", "1").lower() in {"1", "true", "yes"}
+    ANALYST_INSIDER_ENABLED: bool = os.getenv("ANALYST_INSIDER_ENABLED", "1").lower() in {"1", "true", "yes"}
+    ANALYST_TARGET_RANGE_ENABLED: bool = os.getenv("ANALYST_TARGET_RANGE_ENABLED", "1").lower() in {"1", "true", "yes"}
+    ANALYST_CONVICTION_V2_ENABLED: bool = os.getenv("ANALYST_CONVICTION_V2_ENABLED", "1").lower() in {"1", "true", "yes"}
+    ANALYST_BALANCE_SHEET_V2_ENABLED: bool = os.getenv("ANALYST_BALANCE_SHEET_V2_ENABLED", "1").lower() in {"1", "true", "yes"}
+    ANALYST_EARNINGS_CONTEXT_ENABLED: bool = os.getenv("ANALYST_EARNINGS_CONTEXT_ENABLED", "1").lower() in {"1", "true", "yes"}
+
     def validate(self) -> None:
         if not self.NEON_CONN_STR:
             raise RuntimeError("NEON_CONN_STR not set")

@@ -20,6 +20,9 @@ type ChatContextValue = {
   sessions: ChatSession[];
   currentSessionId: string;
   streaming: boolean;
+  thinking: boolean;
+  thinkingSlow: boolean;
+  streamError: string | null;
   artifact: ChatArtifact | null;
   recentArtifacts: ChatArtifact[];
   vizPanelOpen: boolean;
@@ -27,6 +30,7 @@ type ChatContextValue = {
   chatLimitReached: boolean;
   sendMessage: (text: string) => void | Promise<void>;
   stopStreaming: () => void;
+  retryLastMessage: () => void;
   setArtifact: (a: ChatArtifact | null) => void;
   toggleVizPanel: () => void;
   toggleChatDrawer: () => void;
@@ -80,12 +84,17 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const [currentSessionId, setCurrentSessionId] = useState<string>("");
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [streaming, setStreaming] = useState(false);
+  const [thinking, setThinking] = useState(false);
+  const [thinkingSlow, setThinkingSlow] = useState(false);
+  const [streamError, setStreamError] = useState<string | null>(null);
   const [chatLimitReached, setChatLimitReached] = useState(false);
   const [artifact, setArtifactRaw] = useState<ChatArtifact | null>(null);
   const [vizPanelOpen, setVizPanelOpen] = useState(false);
   const [chatDrawerOpen, setChatDrawerOpen] = useState(false);
   const [recentArtifacts, setRecentArtifacts] = useState<ChatArtifact[]>([]);
   const abortRef = useRef<(() => void) | null>(null);
+  const thinkingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastUserMsgRef = useRef<string>("");
 
   // Initialize viz + chat drawer panels from localStorage (default open on desktop)
   useEffect(() => {
@@ -272,6 +281,16 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 
       setMessages((prev) => [...prev, userMsg, assistantMsg]);
       setStreaming(true);
+      setThinking(true);
+      setThinkingSlow(false);
+      setStreamError(null);
+      lastUserMsgRef.current = text.trim();
+
+      // Show "taking longer than expected" after 20s with no tokens
+      if (thinkingTimerRef.current) clearTimeout(thinkingTimerRef.current);
+      thinkingTimerRef.current = setTimeout(() => {
+        setThinkingSlow(true);
+      }, 20000);
 
       let fullText = "";
 
@@ -279,6 +298,13 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         text.trim(),
         currentSessionId,
         (token) => {
+          // First token received — clear thinking state
+          setThinking(false);
+          setThinkingSlow(false);
+          if (thinkingTimerRef.current) {
+            clearTimeout(thinkingTimerRef.current);
+            thinkingTimerRef.current = null;
+          }
           fullText += token;
           setMessages((prev) => {
             const updated = [...prev];
@@ -302,6 +328,12 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         },
         () => {
           setStreaming(false);
+          setThinking(false);
+          setThinkingSlow(false);
+          if (thinkingTimerRef.current) {
+            clearTimeout(thinkingTimerRef.current);
+            thinkingTimerRef.current = null;
+          }
           setMessages((prev) => {
             const updated = [...prev];
             const last = updated[updated.length - 1];
@@ -328,6 +360,12 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         },
         (err) => {
           setStreaming(false);
+          setThinking(false);
+          setThinkingSlow(false);
+          if (thinkingTimerRef.current) {
+            clearTimeout(thinkingTimerRef.current);
+            thinkingTimerRef.current = null;
+          }
 
           // Detect chat limit / upgrade gate
           if (typeof err === "string" && err.startsWith("__UPGRADE_REQUIRED__:")) {
@@ -347,6 +385,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
             return;
           }
 
+          setStreamError("I'm having trouble responding right now.");
           setMessages((prev) => {
             const updated = [...prev];
             const last = updated[updated.length - 1];
@@ -371,6 +410,12 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const stopStreaming = useCallback(() => {
     abortRef.current?.();
     setStreaming(false);
+    setThinking(false);
+    setThinkingSlow(false);
+    if (thinkingTimerRef.current) {
+      clearTimeout(thinkingTimerRef.current);
+      thinkingTimerRef.current = null;
+    }
     setMessages((prev) => {
       const updated = [...prev];
       const last = updated[updated.length - 1];
@@ -380,6 +425,22 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       return updated;
     });
   }, []);
+
+  const retryLastMessage = useCallback(() => {
+    const lastMsg = lastUserMsgRef.current;
+    if (!lastMsg || streaming) return;
+    // Remove the failed assistant message before retrying
+    setMessages((prev) => {
+      const updated = [...prev];
+      if (updated.length >= 2 && updated[updated.length - 1].role === "assistant" && updated[updated.length - 2].role === "user") {
+        return updated.slice(0, -2);
+      }
+      return updated;
+    });
+    setStreamError(null);
+    // Use setTimeout to let state settle before re-sending
+    setTimeout(() => sendMessage(lastMsg), 50);
+  }, [streaming, sendMessage]);
 
   const newSession = useCallback(() => {
     const id = genId();
@@ -443,6 +504,9 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         sessions,
         currentSessionId,
         streaming,
+        thinking,
+        thinkingSlow,
+        streamError,
         chatLimitReached,
         artifact,
         recentArtifacts,
@@ -450,6 +514,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         chatDrawerOpen,
         sendMessage,
         stopStreaming,
+        retryLastMessage,
         setArtifact,
         toggleVizPanel,
         toggleChatDrawer,

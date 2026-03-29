@@ -54,7 +54,8 @@ const QUICK_ACTIONS: Record<Screen, QuickAction[]> = {
 
 export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose }: Props) {
   const {
-    messages, streaming, sendMessage, stopStreaming, setArtifact,
+    messages, streaming, thinking, thinkingSlow, streamError,
+    sendMessage, stopStreaming, retryLastMessage, setArtifact,
     sessions, currentSessionId, newSession, switchSession, deleteSession,
   } = useChat();
   const [showSessions, setShowSessions] = useState(false);
@@ -189,6 +190,26 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose }: Pr
         {messages.map((m) => (
           <ChatMessage key={m.id} msg={m} />
         ))}
+        {/* Thinking indicator — shown after user sends, before first token */}
+        {thinking && (
+          <div className="copilotThinking">
+            <span className="thinkingDot" />
+            <span className="thinkingDot" />
+            <span className="thinkingDot" />
+            <span className="thinkingLabel">
+              {thinkingSlow ? "Taking longer than expected..." : "Thinking..."}
+            </span>
+          </div>
+        )}
+        {/* Error with retry */}
+        {streamError && !streaming && !thinking && (
+          <div className="copilotStreamError">
+            <span>{streamError}</span>
+            <button className="copilotRetryBtn" onClick={retryLastMessage}>
+              Retry
+            </button>
+          </div>
+        )}
         <div ref={bottomRef} />
       </div>
 

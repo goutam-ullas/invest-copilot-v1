@@ -145,7 +145,9 @@ def _build_nav_series(
             px_map = price_series[sym]
             if d in px_map:
                 last_prices[sym] = px_map[d]
-            px = last_prices.get(sym, 0.0)
+            px = last_prices.get(sym)
+            if px is None or px <= 0:
+                continue  # skip until first real price (avoids 0→price jump)
             nav += qty * px
         nav_values.append(round(nav, 2))
 
@@ -311,8 +313,23 @@ def _compute_metrics(
     bench_daily = [bench_series[i] - bench_series[i - 1] for i in range(1, len(bench_series))] if len(bench_series) > 1 else []
 
     total_return = return_series[-1]
-    ann_factor = 365.0 / max(n_days, 1)
-    annualized_return = (1 + total_return) ** ann_factor - 1 if total_return > -1 else None
+
+    # Guard annualization: require at least 30 days for meaningful annualization,
+    # and cap at 500% to flag unreliable numbers (review issue #1)
+    if n_days >= 30 and total_return > -1:
+        ann_factor = 365.0 / n_days
+        annualized_return = (1 + total_return) ** ann_factor - 1
+        # Sanity cap: if annualized return exceeds 500%, it's almost certainly
+        # a data artifact (e.g. sparse price history for some holdings)
+        if annualized_return is not None and abs(annualized_return) > 5.0:
+            logger.warning("annualized_return %.1f%% exceeds sanity cap for %d-day window, capping",
+                           annualized_return * 100, n_days)
+            annualized_return = min(max(annualized_return, -0.99), 5.0)
+    elif total_return > -1:
+        # Less than 30 days — show total return only, skip annualization
+        annualized_return = None
+    else:
+        annualized_return = None
 
     # Sharpe (annualized, excess over benchmark daily mean)
     rf_daily = _mean(bench_daily) if bench_daily else 0.0
@@ -344,20 +361,26 @@ def _compute_metrics(
             max_dd = dd
 
     # Beta and Alpha vs benchmark
+    # Use min(len) instead of exact match to tolerate date gaps (review issue #5)
     beta: float | None = None
     alpha: float | None = None
-    if bench_daily and len(bench_daily) == len(daily_rets) and len(daily_rets) >= 20:
-        bench_mean = _mean(bench_daily)
-        bench_var = _std(bench_daily) ** 2
+    n_common = min(len(bench_daily), len(daily_rets)) if bench_daily else 0
+    if n_common >= 20:
+        bd = bench_daily[:n_common]
+        dr = daily_rets[:n_common]
+        bench_mean = _mean(bd)
+        bench_var = _std(bd) ** 2
         if bench_var > 0:
-            n = len(daily_rets)
-            port_mean = _mean(daily_rets)
-            cov = sum((daily_rets[i] - port_mean) * (bench_daily[i] - bench_mean) for i in range(n)) / (n - 1)
+            port_mean = _mean(dr)
+            cov = sum((dr[i] - port_mean) * (bd[i] - bench_mean) for i in range(n_common)) / (n_common - 1)
             beta = cov / bench_var
-            if annualized_return is not None and bench_daily:
-                bench_ann = (1 + bench_series[-1]) ** ann_factor - 1 if bench_series and bench_series[-1] > -1 else None
-                if bench_ann is not None and beta is not None:
+            if annualized_return is not None:
+                bench_total = bench_series[-1] if bench_series else 0.0
+                if n_days >= 30 and bench_total > -1:
+                    bench_ann = (1 + bench_total) ** (365.0 / n_days) - 1
                     alpha = annualized_return - beta * bench_ann
+                else:
+                    alpha = None
 
     def _r(v: float | None, decimals: int = 4) -> float | None:
         return round(v, decimals) if v is not None else None

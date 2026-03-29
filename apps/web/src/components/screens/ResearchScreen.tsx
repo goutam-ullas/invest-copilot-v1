@@ -16,7 +16,7 @@ const VERDICT_ORDER: Record<string, number> = { POSITIVE: 0, NEUTRAL: 1, NEGATIV
 
 function verdictLabel(view: string | undefined | null) {
   if (view === "POSITIVE") return "Undervalued";
-  if (view === "NEGATIVE") return "Overweight";
+  if (view === "NEGATIVE") return "Overvalued";
   if (view === "NEUTRAL") return "Fair value";
   return "";
 }
@@ -149,7 +149,26 @@ export function ResearchScreen({ onOpenResearch }: Props) {
   }, [sorted, sortMode]);
 
   // Progressive: show search immediately, cards load in background
-  if (loading && holdings.length === 0) return <div className="screenLoading">Loading research...</div>;
+  if (loading && holdings.length === 0) return (
+    <div className="researchScreen">
+      <div className="researchHeader">
+        <div className="skeletonLine" style={{ width: 120, height: 24 }} />
+        <div className="skeletonLine" style={{ width: 80, height: 16 }} />
+      </div>
+      <div className="skeletonLine" style={{ width: "100%", height: 40, marginTop: 16, borderRadius: 8 }} />
+      <div className="skeletonLine" style={{ width: 180, height: 14, marginTop: 20 }} />
+      <div className="researchCardGrid" style={{ marginTop: 12 }}>
+        {[1, 2, 3, 4, 5, 6].map((i) => (
+          <div key={i} className="skeletonCard">
+            <div className="skeletonLine" style={{ width: "40%", height: 16 }} />
+            <div className="skeletonLine" style={{ width: "90%", height: 12, marginTop: 10 }} />
+            <div className="skeletonLine" style={{ width: "70%", height: 12, marginTop: 6 }} />
+            <div className="skeletonLine" style={{ width: "50%", height: 10, marginTop: 12 }} />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
 
   const totalSlots = 75; // Pro cap
   const analyzedCount = analyzed.length;
@@ -216,7 +235,7 @@ export function ResearchScreen({ onOpenResearch }: Props) {
           {(["POSITIVE", "NEUTRAL", "NEGATIVE"] as const).map((v) => {
             const group = verdictGroups[v] || [];
             if (group.length === 0) return null;
-            const label = v === "POSITIVE" ? "Undervalued" : v === "NEGATIVE" ? "Overweight" : "Fair value";
+            const label = v === "POSITIVE" ? "Undervalued" : v === "NEGATIVE" ? "Overvalued" : "Fair value";
             const dotClass = v === "POSITIVE" ? "researchDotGreen" : v === "NEGATIVE" ? "researchDotRed" : "researchDotYellow";
             return (
               <section key={v} className="researchGroup">

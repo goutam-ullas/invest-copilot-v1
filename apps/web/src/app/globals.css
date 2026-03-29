@@ -9090,3 +9090,100 @@ html { scroll-behavior: smooth; }
   padding: 20px 16px 0;
   line-height: 1.5;
 }
+
+/* ── Copilot Thinking Indicator ────────────────────────────────────── */
+.copilotThinking {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 12px 16px;
+  color: var(--muted);
+}
+.thinkingDot {
+  width: 6px;
+  height: 6px;
+  background: var(--accent);
+  border-radius: 50%;
+  animation: thinkingPulse 1.4s infinite;
+}
+.thinkingDot:nth-child(2) { animation-delay: 0.2s; }
+.thinkingDot:nth-child(3) { animation-delay: 0.4s; }
+.thinkingLabel {
+  font-size: 0.8rem;
+  margin-left: 4px;
+  color: var(--muted);
+}
+@keyframes thinkingPulse {
+  0%, 80%, 100% { opacity: 0.3; }
+  40% { opacity: 1; }
+}
+
+/* ── Copilot Stream Error + Retry ──────────────────────────────────── */
+.copilotStreamError {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 16px;
+  font-size: 0.82rem;
+  color: var(--tone-bad);
+}
+.copilotRetryBtn {
+  background: none;
+  border: 1px solid var(--tone-bad);
+  color: var(--tone-bad);
+  border-radius: 6px;
+  padding: 4px 12px;
+  font-size: 0.78rem;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s;
+}
+.copilotRetryBtn:hover {
+  background: rgba(248, 113, 113, 0.1);
+}
+
+/* ── Shimmer / Skeleton Utilities ──────────────────────────────────── */
+@keyframes shimmer {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+.skeletonLine {
+  background: linear-gradient(90deg, var(--card2) 25%, rgba(255,255,255,0.04) 50%, var(--card2) 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.8s infinite;
+  border-radius: 4px;
+  display: block;
+}
+.skeletonCard {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 16px;
+}
+
+/* ── Performance Chart Skeleton ────────────────────────────────────── */
+.perfChartSkeleton {
+  display: flex;
+  height: 200px;
+  gap: 8px;
+  animation: shimmerFade 2s infinite;
+}
+.perfChartSkeletonYAxis {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 8px 0;
+  width: 44px;
+}
+.perfChartSkeletonArea {
+  flex: 1;
+  position: relative;
+}
+.perfChartSkeletonWave {
+  width: 100%;
+  height: 100%;
+}
+@keyframes shimmerFade {
+  0%, 100% { opacity: 0.5; }
+  50% { opacity: 1; }
+}

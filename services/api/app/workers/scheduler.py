@@ -649,6 +649,28 @@ def job_universe_scoring():
         log.exception("scheduler: universe_scoring failed: %s", e)
 
 
+def job_factor_exposure():
+    """Compute factor exposure for all users with active portfolios."""
+    log.info("scheduler: starting factor_exposure")
+    try:
+        from app.engines.factor_exposure import run_factor_exposure
+        from app.engines.coverage_manager import get_all_active_coverage_symbols
+        from app.db import get_engine as _get_engine
+        from sqlalchemy import text
+        eng = _get_engine()
+        with eng.connect() as conn:
+            rows = conn.execute(text("SELECT DISTINCT user_id FROM portfolio_positions WHERE qty > 0")).fetchall()
+        user_ids = [r[0] for r in rows] if rows else []
+        for uid in user_ids[:20]:  # cap to avoid runaway
+            try:
+                run_factor_exposure(user_id=uid, region="us")
+            except Exception as e:
+                log.warning("factor_exposure failed for user %s: %s", uid, e)
+        log.info("scheduler: factor_exposure done for %d users", len(user_ids))
+    except Exception as e:
+        log.exception("scheduler: factor_exposure failed: %s", e)
+
+
 def start_scheduler():
     global _scheduler
     if _scheduler is not None:
@@ -973,6 +995,16 @@ def start_scheduler():
         job_universe_scoring,
         CronTrigger(hour=2, minute=30),
         id="universe_scoring",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+
+    # Phase 6A: factor exposure — weekly Sunday 06:00 UTC (after comps, before attribution)
+    sched.add_job(
+        job_factor_exposure,
+        CronTrigger(day_of_week="sun", hour=6, minute=15),
+        id="factor_exposure",
         replace_existing=True,
         max_instances=1,
         coalesce=True,
