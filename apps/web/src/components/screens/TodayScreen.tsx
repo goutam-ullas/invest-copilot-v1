@@ -17,37 +17,57 @@ export function TodayScreen({ onOpenResearch, onNavigate, onOpenContribution, on
   const [earnings, setEarnings] = useState<any[]>([]);
   const [movers, setMovers] = useState<{ gainers: any[]; losers: any[] }>({ gainers: [], losers: [] });
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [lastUpdated] = useState(new Date());
 
   useEffect(() => {
     let cancelled = false;
-    (async () => {
-      try {
-        const [m, ins, earn, pos] = await Promise.allSettled([
-          portfolioMetrics(),
-          getAdvisorInsights(),
-          earningsCalendar(),
-          portfolioPositions(),
-        ]);
-        if (cancelled) return;
-        if (m.status === "fulfilled") setMetrics(m.value);
-        if (ins.status === "fulfilled") setInsights(ins.value?.insights || []);
-        if (earn.status === "fulfilled") setEarnings(earn.value?.items || earn.value || []);
+    let retried = false;
 
-        // Compute movers from positions
-        if (pos.status === "fulfilled") {
-          const items = (pos.value?.items || [])
-            .filter((p: any) => p.day_change_pct != null)
-            .sort((a: any, b: any) => (b.day_change_pct || 0) - (a.day_change_pct || 0));
-          setMovers({
-            gainers: items.filter((p: any) => p.day_change_pct > 0).slice(0, 3),
-            losers: items.filter((p: any) => p.day_change_pct < 0).slice(-3).reverse(),
-          });
+    const loadData = async () => {
+      try {
+        const timeout = new Promise<never>((_, reject) => setTimeout(() => reject(new Error("timeout")), 15000));
+        await Promise.race([
+          (async () => {
+            const [m, ins, earn, pos] = await Promise.allSettled([
+              portfolioMetrics(),
+              getAdvisorInsights(),
+              earningsCalendar(),
+              portfolioPositions(),
+            ]);
+            if (cancelled) return;
+            if (m.status === "fulfilled") setMetrics(m.value);
+            if (ins.status === "fulfilled") setInsights(ins.value?.insights || []);
+            if (earn.status === "fulfilled") setEarnings(earn.value?.items || earn.value || []);
+
+            // Compute movers from positions
+            if (pos.status === "fulfilled") {
+              const items = (pos.value?.items || [])
+                .filter((p: any) => p.day_change_pct != null)
+                .sort((a: any, b: any) => (b.day_change_pct || 0) - (a.day_change_pct || 0));
+              setMovers({
+                gainers: items.filter((p: any) => p.day_change_pct > 0).slice(0, 3),
+                losers: items.filter((p: any) => p.day_change_pct < 0).slice(-3).reverse(),
+              });
+            }
+            setLoadError(false);
+          })(),
+          timeout,
+        ]);
+      } catch {
+        if (cancelled) return;
+        if (!retried) {
+          retried = true;
+          setTimeout(loadData, 3000);
+          return;
         }
+        setLoadError(true);
       } finally {
         if (!cancelled) setLoading(false);
       }
-    })();
+    };
+
+    loadData();
     return () => { cancelled = true; };
   }, []);
 
@@ -66,6 +86,21 @@ export function TodayScreen({ onOpenResearch, onNavigate, onOpenContribution, on
 
   if (loading) {
     return <div className="screenLoading">Loading your portfolio...</div>;
+  }
+
+  if (loadError) {
+    return (
+      <div className="screenLoading" style={{ textAlign: "center" }}>
+        <div style={{ fontSize: "1rem", fontWeight: 600, marginBottom: 8, color: "var(--tone-warn)" }}>Unable to load portfolio data</div>
+        <div style={{ fontSize: "0.85rem", color: "var(--muted)", marginBottom: 16 }}>The server took too long to respond.</div>
+        <button
+          onClick={() => { setLoadError(false); setLoading(true); window.location.reload(); }}
+          style={{ padding: "8px 20px", borderRadius: 8, background: "var(--accent)", color: "#fff", border: "none", cursor: "pointer", fontSize: "0.85rem", fontWeight: 600 }}
+        >
+          Retry
+        </button>
+      </div>
+    );
   }
 
   // No portfolio case
