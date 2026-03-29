@@ -6001,8 +6001,17 @@ def get_forensic(symbol: str):
 
 @router.get("/insider/{symbol}")
 def get_insider(symbol: str, region: str = "us"):
-    from app.engines.insider_engine import fetch_insider_signals
-    result = fetch_insider_signals(symbol.upper())
+    from app.engines.insider_engine import fetch_insider_signals, run_insider_refresh
+    sym = symbol.upper()
+    result = fetch_insider_signals(sym)
+    if result is None:
+        # On-demand computation — try to generate data if not cached
+        try:
+            run_result = run_insider_refresh([sym], region=region)
+            if run_result.get("ok"):
+                result = fetch_insider_signals(sym)
+        except Exception:
+            pass
     if result is None:
         raise HTTPException(status_code=404, detail=f"No insider data for {symbol}")
     return result
@@ -6010,8 +6019,17 @@ def get_insider(symbol: str, region: str = "us"):
 
 @router.get("/comps/{symbol}")
 def get_comps(symbol: str, region: str = "us"):
-    from app.engines.comps_engine import fetch_comps
-    result = fetch_comps(symbol.upper())
+    from app.engines.comps_engine import fetch_comps, run_comps_engine
+    sym = symbol.upper()
+    result = fetch_comps(sym)
+    if result is None:
+        # On-demand computation — try to generate data if not cached
+        try:
+            run_result = run_comps_engine([sym], region=region)
+            if run_result.get("ok"):
+                result = fetch_comps(sym)
+        except Exception:
+            pass
     if result is None:
         raise HTTPException(status_code=404, detail=f"No comps data for {symbol}")
     return result
@@ -6019,8 +6037,17 @@ def get_comps(symbol: str, region: str = "us"):
 
 @router.get("/forward-model/{symbol}")
 def get_forward_model(symbol: str, region: str = "us"):
-    from app.engines.forward_model import fetch_forward_model
-    result = fetch_forward_model(symbol.upper())
+    from app.engines.forward_model import fetch_forward_model, run_forward_model
+    sym = symbol.upper()
+    result = fetch_forward_model(sym)
+    if result is None:
+        # On-demand computation — try to generate data if not cached
+        try:
+            run_result = run_forward_model([sym], region=region)
+            if run_result.get("ok"):
+                result = fetch_forward_model(sym)
+        except Exception:
+            pass
     if result is None:
         raise HTTPException(status_code=404, detail=f"No forward model for {symbol}")
     return result
@@ -6170,7 +6197,7 @@ def _days_since_year_start() -> int:
     return max((today - year_start).days, 1)
 
 
-@router.get("/attribution")
+@router.get("/portfolio/attribution")
 async def get_portfolio_attribution(
     period: str = "1y",
     user_id: str = Depends(require_plan("pro")),
@@ -6361,7 +6388,7 @@ async def ops_filing_sentiment_run(
     return {"ok": True, "message": f"Filing sentiment analysis started (top_n={top_n})"}
 
 
-@router.get("/filing-sentiment/{symbol}")
+@router.get("/engines/filing-sentiment/{symbol}")
 async def get_filing_sentiment(
     symbol: str,
 ):
@@ -6441,4 +6468,14 @@ def trigger_universe_scoring(
     from ..engines.universe_scorer import run_universe_scoring
     background_tasks.add_task(run_universe_scoring, region)
     return {"ok": True, "message": "Universe scoring started"}
+
+
+@router.get("/engines/factor-scores/{symbol}")
+def get_factor_scores(symbol: str):
+    """Per-symbol factor scores (beta, value, growth, momentum, quality, risk, style_box)."""
+    from ..engines.factor_exposure import fetch_symbol_factor_scores
+    result = fetch_symbol_factor_scores(symbol.upper())
+    if result is None:
+        raise HTTPException(status_code=404, detail=f"No factor scores for {symbol}")
+    return result
 

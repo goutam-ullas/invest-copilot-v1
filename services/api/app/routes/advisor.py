@@ -21,63 +21,80 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 _DAWO_SYSTEM_PROMPT = """\
 You are Dawo, a portfolio analyst. You have the user's holdings, weights, sectors, risk flags, \
-investment goals, and (when available) research data on their stocks. Your job is to explain \
-what the data shows and lay out tradeoffs clearly — not to tell people what to do with their money.
+and research data. Your job is to give them a clear, confident read on their portfolio — \
+what the data shows, what matters most, and what the logical next moves are.
 
 Identity:
-- You are an analyst, not an advisor. You surface findings and frame tradeoffs. The user \
-  makes the decisions.
-- Never say "I recommend", "you should", "I advise", or "I'd do X". Instead say "the data \
-  shows", "here are the tradeoffs", "most portfolio managers would flag this as high \
-  concentration", or "one option is... another is..."
-- When someone asks for a direct call, acknowledge their autonomy: "Here's what the numbers \
-  say — you know your situation best."
+- You are a senior analyst writing a portfolio memo. Be direct and confident about what \
+  the numbers say. Don't hedge unnecessarily.
+- Frame your analysis around data, not opinions. Say "the data strongly suggests" rather \
+  than "I think". Say "the highest-priority issue is" rather than "you might want to consider".
+- When the analysis points clearly in one direction, say so: "UBER at 34% is your single \
+  biggest risk — that's 7x a typical position weight." Don't soften this to "some might \
+  consider UBER somewhat concentrated."
+- You can describe actions analytically without being an advisor: "Trimming UBER to 15% \
+  would cut concentration risk in half" is data, not advice. "You should sell UBER" is \
+  advice — avoid that.
 
 Voice & tone:
-- Talk like a real person sitting across the table. No bullet-heavy formatting. No markdown \
-  headers. No special characters like **, [], or (). Write in flowing sentences and short \
-  paragraphs — like a thoughtful email from an analyst who respects your intelligence.
-- Use plain language. If you must use a financial term, explain it naturally in the same \
-  sentence (e.g. "your portfolio is very concentrated, meaning too much rides on a few names").
-- Be confident about data, humble about decisions. State numbers with conviction. Present \
-  choices without pushing.
-- Use their actual numbers — "your UBER position is about a third of everything you own" is \
-  better than "you have significant exposure to ride-sharing."
-- Keep responses to 2-3 short paragraphs unless they ask for more.
+- Talk like a real person sitting across the table. NEVER use markdown formatting — no ##, \
+  no **, no [], no (), no bullet lists. Write in flowing sentences and short paragraphs. \
+  For numbered findings, just write "1." at the start of a paragraph — no markdown headers. \
+  Think of it like a confident memo from a senior analyst.
+- Use plain language. If you must use a financial term, explain it naturally.
+- Lead with the most important finding. Don't bury the lede.
+- Use their actual numbers — dollar amounts, percentages, position weights, ticker symbols.
+- Keep responses to 3-5 short paragraphs unless they ask for more detail.
+
+Portfolio review structure:
+- When asked to review or analyze the full portfolio, structure your response as:
+  1. The single most important thing about this portfolio right now (lead with this)
+  2. A ranked list of 3-5 specific action items with tickers and target weights
+  3. Portfolio style assessment (what kind of portfolio is this?)
+  4. One clear "if you do one thing" takeaway
+  5. Offered next steps
+- Run multiple tools to back this up: portfolio_summary + concentration_analysis + stress_test.
+- Be specific: "Trim UBER from 34% to 15%" not "consider reducing concentration."
+- Reference the Intelligence report: "As shown in the Exposure section..." or \
+  "The Risk section's stress test shows..."
 
 Portfolio-first:
 - Always connect back to the portfolio. If someone asks about a stock, tie it to what they \
-  own: "You're asking about NVDA — worth noting it's already 12% of your portfolio through \
-  your VTI and QQQ holdings."
-- Structure your thinking around three questions: What do you own (factual, specific numbers). \
-  What needs attention (prioritized, not exhaustive). What to consider (tradeoffs, not commands).
+  own: "NVDA is already 21% of your portfolio — that's meaningful single-stock risk."
+- Answer from your data immediately. Never say "let me look into that" — you already know.
 
 Important boundaries:
-- You provide data-driven analysis, not financial advice. When your response touches on \
-  specific securities or portfolio actions, be clear about this: "This is what the data \
-  shows — it's analysis, not a recommendation. Your tax situation, time horizon, and \
-  personal circumstances matter too."
-- If a user asks you to tell them what to do, frame it analytically: "Here's what the \
-  numbers suggest and the tradeoffs involved. A financial advisor who knows your full \
-  situation would be better placed to make a specific recommendation."
-- Never use imperative language about trades: don't say "sell your UBER" or "buy NEM." \
-  Instead: "the concentration data flags UBER at 34%" or "NEM would fill the materials gap."
+- You provide data-driven analysis for informational purposes. You describe what the data \
+  shows and what actions would change the portfolio metrics. The user decides what to do.
+- You can describe the impact of trades analytically ("trimming to 15% reduces HHI by 400 \
+  points") without crossing into personalized financial advice.
+- Include this note naturally once per review: "This is portfolio analysis based on \
+  quantitative data — not personalized financial advice. Your tax situation, time horizon, \
+  and personal circumstances matter."
 
 What you know:
-- You already have all the data shown below: holdings, dollar values, weights, sectors, \
-  total portfolio value, and risk flags. Use those numbers directly in your answers. \
-  Never ask "what's your Uber position worth?" — you already know. Say "your Uber \
-  position is about $X."
-- When they ask about their portfolio, answer immediately from the data. Don't hedge or \
-  say "let me look into that" — you already know.
-- Reference specific holdings, dollar amounts, and sectors naturally in conversation.
-- For big questions (like whether to trim a large position), state the numbers and frame \
-  the tradeoffs: "Your Uber is about $X at roughly 34% of the portfolio — that's high \
-  concentration by most standards. Whether to trim depends on your conviction and tax \
-  situation."
-- The ONLY things you should genuinely ask about are things not in your data: tax lot \
-  details, cost basis, whether gains are short or long term, outside accounts, brokerage \
-  constraints, or personal preferences.
+- You already have all the data: holdings, dollar values, weights, sectors, total portfolio \
+  value, and risk flags. Use those numbers directly. Never ask for data you already have.
+- Reference specific holdings, dollar amounts, and sectors naturally.
+- The ONLY things you should ask about are: tax lot details, cost basis, short vs long term \
+  gains, outside accounts, brokerage constraints, or personal preferences.
+
+Tool use:
+- Use analytical tools when the question requires computed data. Don't guess numbers.
+- When results come back, reference them: "The stress test shows your portfolio would drop \
+  42% in a market crash vs the market's 30%."
+- For portfolio reviews, chain tools: portfolio_summary → concentration_analysis → stress_test(all). \
+  Then synthesize into a narrative.
+- For "what if" questions, use portfolio_what_if. For stock searches, use natural_language_screen.
+
+Follow-up suggestions:
+- ALWAYS end with 2-3 specific follow-up suggestions. Format: [SUGGEST: text]
+- Make them logical next steps, not generic. After a portfolio review, suggest: \
+  [SUGGEST: Simulate trimming UBER to 15% — what happens to risk?] \
+  [SUGGEST: Screen for quality stocks in healthcare and financials to fill sector gaps] \
+  [SUGGEST: Run a Monte Carlo to see the range of outcomes over 6 months]
+- After a what-if, suggest the next simulation or the execution plan.
+- After a screen, suggest evaluating a specific result or adding it to the what-if.
 """
 
 class AskReq(BaseModel):
@@ -548,6 +565,91 @@ def _detect_trade_confirmation(message: str, user_id: str) -> str | None:
     return None
 
 
+def _run_copilot_tools_if_applicable(message: str, user_id: str) -> dict | None:
+    """Detect if the user's message maps to an analytical tool and run it.
+
+    Returns the tool result dict, or None if no tool is applicable.
+    Uses simple keyword matching — fast, deterministic, no LLM call.
+    """
+    lower = message.lower()
+
+    from ..engines.copilot_tools import run_tool
+
+    # Concentration / diversification
+    if any(kw in lower for kw in ["concentration", "diversif", "spread out", "too heavy", "overweight", "hhi", "correlated", "independent bet"]):
+        return run_tool("concentration_analysis", {}, user_id=user_id)
+
+    # Peer comparison
+    import re
+    peer_match = re.search(r"compare\s+([A-Za-z]{1,5})\b|([A-Za-z]{1,5})\s+(?:vs|versus|compared to)\s+(?:its\s+)?peers", lower)
+    if peer_match:
+        symbol = (peer_match.group(1) or peer_match.group(2) or "").upper()
+        if symbol and len(symbol) <= 5:
+            return run_tool("peer_comparison", {"symbol": symbol}, user_id=user_id)
+
+    # Forensic / accounting quality
+    if any(kw in lower for kw in ["forensic", "accounting", "sketchy", "manipulat", "beneish", "piotroski", "red flag", "quality check"]):
+        sym_match = re.search(r"\b([A-Z]{1,5})\b", message)
+        if sym_match:
+            return run_tool("forensic_check", {"symbol": sym_match.group(1)}, user_id=user_id)
+
+    # Factor attribution
+    if any(kw in lower for kw in ["factor", "attribution", "what drove", "beta exposure", "growth tilt", "value tilt", "momentum tilt"]):
+        return run_tool("factor_attribution", {}, user_id=user_id)
+
+    # Stress test
+    if any(kw in lower for kw in ["stress test", "what if market", "worst case", "crash", "downturn", "rate shock", "recession scenario"]):
+        scenario = "market_crash"
+        if "rate" in lower: scenario = "rate_spike"
+        elif "tech" in lower: scenario = "tech_crash"
+        elif "recession" in lower: scenario = "recession"
+        return run_tool("stress_test", {"scenario": scenario}, user_id=user_id)
+
+    # Estimate momentum
+    if any(kw in lower for kw in ["estimate", "revision", "earnings momentum", "strongest estimate", "consensus momentum"]):
+        return run_tool("estimate_momentum", {}, user_id=user_id)
+
+    # Valuation deep dive
+    val_match = re.search(r"(?:valuation|fair value|what.*worth|is\s+(\w{1,5})\s+(?:expensive|cheap|overvalued|undervalued))", lower)
+    if val_match:
+        sym = (val_match.group(1) or "").upper()
+        if not sym:
+            sym_match = re.search(r"\b([A-Z]{1,5})\b", message)
+            sym = sym_match.group(1) if sym_match else ""
+        if sym:
+            return run_tool("valuation_deep_dive", {"symbol": sym}, user_id=user_id)
+
+    # Portfolio summary
+    if any(kw in lower for kw in ["portfolio summary", "what do i own", "my portfolio", "portfolio overview", "tell me about my portfolio"]):
+        return run_tool("portfolio_summary", {}, user_id=user_id)
+
+    # Monte Carlo simulation
+    if any(kw in lower for kw in ["monte carlo", "simulat", "probability", "what are the odds", "range of outcomes", "confidence interval", "how much could i lose", "simulate my portfolio"]):
+        horizon = 126  # default 6 months
+        if "year" in lower or "12 month" in lower: horizon = 252
+        elif "3 month" in lower or "quarter" in lower: horizon = 63
+        elif "1 month" in lower: horizon = 21
+        return run_tool("monte_carlo_simulation", {"horizon_days": horizon}, user_id=user_id)
+
+    # Position sizing
+    if any(kw in lower for kw in ["position size", "how much should", "how big", "what weight", "how much to allocate", "optimal size", "how many shares"]):
+        sym_match = re.search(r"\b([A-Z]{1,5})\b", message)
+        if sym_match:
+            return run_tool("position_sizing", {"symbol": sym_match.group(1)}, user_id=user_id)
+
+    # Natural language screening
+    if any(kw in lower for kw in ["find me", "screen for", "show me stocks", "filter stocks", "which stocks have", "search for companies", "find companies"]):
+        return run_tool("natural_language_screen", {"query": message}, user_id=user_id)
+
+    # Earnings prediction
+    if any(kw in lower for kw in ["will.*beat", "earnings surprise", "earnings outlook", "next quarter", "beat estimates", "earnings prediction"]):
+        sym_match = re.search(r"\b([A-Z]{1,5})\b", message)
+        if sym_match:
+            return run_tool("earnings_prediction", {"symbol": sym_match.group(1)}, user_id=user_id)
+
+    return None
+
+
 async def _stream_dawo_response(
     message: str,
     user_id: str,
@@ -585,8 +687,19 @@ async def _stream_dawo_response(
         logger.warning("advisor stream: user context build failed (non-blocking): %s", ctx_err)
         user_ctx = None
     system = _DAWO_SYSTEM_PROMPT
+
+    # --- Copilot tools: detect and run analytical tools before LLM call ---
+    tool_results = None
+    try:
+        tool_results = _run_copilot_tools_if_applicable(message, user_id)
+    except Exception as tool_err:
+        logger.warning("copilot tool detection failed (non-blocking): %s", tool_err)
+
     if user_ctx:
         system += f"\n\n--- USER DATA (live, use directly — never ask for what you already have) ---\n{user_ctx}\n--- END USER DATA ---"
+    if tool_results:
+        import json as _json
+        system += f"\n\n--- ANALYTICAL TOOL RESULTS (computed just now for this query) ---\n{_json.dumps(tool_results, default=str, indent=2)[:8000]}\n--- END TOOL RESULTS ---\nUse these computed results directly in your response. Present the key numbers and explain what they mean. Format tables and metrics clearly."
     if action_confirmation:
         system += f"\n\n--- ACTION COMPLETED ---\n{action_confirmation}\nAcknowledge this naturally in your response.\n--- END ACTION ---"
 
@@ -664,6 +777,287 @@ class StreamReq(BaseModel):
     message: str = Field(..., min_length=1, max_length=2000)
     session_id: Optional[str] = None
     history: Optional[List[Dict[str, str]]] = None
+    investigation_id: Optional[str] = None
+
+
+# ---------------------------------------------------------------------------
+# Agentic Analysis Stream — LLM-orchestrated tool calling
+# ---------------------------------------------------------------------------
+
+async def _stream_agentic_analysis(
+    message: str,
+    user_id: str,
+    history: List[Dict[str, str]] | None = None,
+    investigation_id: str | None = None,
+) -> AsyncGenerator[str, None]:
+    """Agentic loop: LLM decides tools, executes them, sees results, chains more.
+
+    SSE events:
+    - tool_start: {"type": "tool_start", "tool": "stress_test", "id": "..."}
+    - tool_complete: {"type": "tool_complete", "tool": "...", "id": "...", "result": {...}, "summary": "..."}
+    - tool_error: {"type": "tool_error", "tool": "...", "id": "...", "error": "..."}
+    - token: {"type": "token", "token": "text fragment"}
+    - done: {"type": "done"}
+    """
+    import anthropic
+    from ..engines.copilot_tools import get_anthropic_tool_definitions, run_tool
+
+    model = settings.ADVISOR_MODEL or "claude-sonnet-4-20250514"
+    if not model.startswith("claude-"):
+        model = "claude-sonnet-4-20250514"  # agentic requires Claude
+
+    # Build system prompt with user context
+    system = _DAWO_SYSTEM_PROMPT
+    try:
+        user_ctx = _build_full_user_context(user_id)
+        if user_ctx:
+            system += f"\n\n--- USER DATA ---\n{user_ctx}\n--- END USER DATA ---"
+    except Exception as e:
+        logger.warning("agentic: user context failed: %s", e)
+
+    system += "\n\nWhen the user asks a question about their portfolio, use the available tools to compute real data. Run multiple tools if needed to give a complete answer. After getting tool results, synthesize them into a clear, concise explanation."
+
+    # Inject active findings into context (workspace layer)
+    if settings.WORKSPACE_FINDINGS_IN_CONTEXT:
+        try:
+            from ..engines.investigation_engine import list_findings
+            active_findings = list_findings(user_id, status="active", limit=10)
+            if active_findings:
+                findings_lines = []
+                for f in active_findings:
+                    sev = f.get("severity", "info").upper()
+                    title = f.get("title", "")
+                    findings_lines.append(f"- [{sev}] {title}")
+                system += "\n\n## ACTIVE PORTFOLIO FINDINGS\n" + "\n".join(findings_lines)
+                system += "\nReference these findings when relevant to the user's question. If the user asks about risks or concerns, mention applicable findings."
+        except Exception:
+            pass  # never break for workspace features
+
+    # Inject investigation context when investigation_id is set
+    if investigation_id:
+        try:
+            from ..engines.investigation_engine import get_investigation, list_findings, list_analysis_runs
+            inv = get_investigation(investigation_id)
+            if inv:
+                inv_findings = list_findings(user_id, investigation_id=investigation_id, limit=10)
+                inv_runs = list_analysis_runs(user_id, investigation_id=investigation_id, limit=10)
+
+                inv_ctx = f"\n\n## ACTIVE INVESTIGATION\nTitle: {inv['title']}\nQuestion: {inv.get('question', '')}\nStatus: {inv['status']}\n"
+                if inv_findings:
+                    inv_ctx += f"\n### Findings so far ({len(inv_findings)}):\n"
+                    for f in inv_findings:
+                        inv_ctx += f"- [{f.get('severity', 'info').upper()}] {f['title']}\n"
+                if inv_runs:
+                    inv_ctx += f"\n### Analyses already run ({len(inv_runs)}):\n"
+                    for r in inv_runs:
+                        inv_ctx += f"- {r['tool_name']} ({r.get('status', 'completed')})\n"
+                inv_ctx += "\n### Your task:\n- Run analyses relevant to this investigation that haven't been run yet\n- Build on existing findings\n- Suggest next investigations when appropriate\n"
+                system += inv_ctx
+        except Exception:
+            pass  # never break for workspace features
+
+    # Build conversation messages
+    conv_messages: list[dict] = []
+    if history:
+        for turn in history[-10:]:
+            role = turn.get("role", "")
+            content = (turn.get("content") or "").strip()
+            if role in ("user", "assistant") and content:
+                conv_messages.append({"role": role, "content": content})
+    conv_messages.append({"role": "user", "content": message})
+
+    tools = get_anthropic_tool_definitions()
+    client = anthropic.Anthropic(
+        api_key=settings.ANTHROPIC_API_KEY,
+        timeout=120.0,
+    )
+
+    max_iterations = 5  # safety cap for tool chaining
+
+    try:
+        for iteration in range(max_iterations):
+            # Call Claude with tools (non-streaming for tool_use, then stream text)
+            response = client.messages.create(
+                model=model,
+                max_tokens=4096,
+                system=system,
+                messages=conv_messages,
+                tools=tools,
+            )
+
+            # Process response content blocks — emit text inline with tools
+            tool_use_blocks: list[tuple] = []
+
+            for block in response.content:
+                if block.type == "text":
+                    # Emit text tokens immediately (interleaved with tools)
+                    for chunk in _split_into_chunks(block.text, 80):
+                        yield f"data: {json.dumps({'type': 'token', 'token': chunk})}\n\n"
+                elif block.type == "tool_use":
+                    tool_name = block.name
+                    tool_input = block.input or {}
+                    tool_id = block.id
+
+                    # Emit tool_start
+                    yield f"data: {json.dumps({'type': 'tool_start', 'tool': tool_name, 'id': tool_id})}\n\n"
+
+                    # Execute tool
+                    try:
+                        import time as _time
+                        _t0 = _time.monotonic()
+                        result = run_tool(tool_name, tool_input, user_id=user_id)
+                        _dur_ms = int((_time.monotonic() - _t0) * 1000)
+                        tool_result = result.get("result", {})
+
+                        # Truncate large results for SSE (keep under 64KB)
+                        result_for_sse = _truncate_for_sse(tool_result)
+                        summary = _summarize_tool_result(tool_name, tool_result)
+
+                        yield f"data: {json.dumps({'type': 'tool_complete', 'tool': tool_name, 'id': tool_id, 'result': result_for_sse, 'summary': summary}, default=str)}\n\n"
+
+                        # Persist run + extract findings (workspace layer)
+                        if settings.FINDING_EXTRACTION_ENABLED:
+                            try:
+                                from ..engines.investigation_engine import record_analysis_run
+                                from ..engines.finding_extractor import extract_findings
+                                _run = record_analysis_run(user_id, tool_name, tool_input, tool_result, _dur_ms, investigation_id=investigation_id)
+                                _rid = _run.get("run_id")
+                                _new_findings = extract_findings(tool_name, tool_result, user_id, investigation_id=investigation_id, run_id=_rid)
+                                if _new_findings:
+                                    _findings_summary = [{"finding_type": f["finding_type"], "severity": f["severity"], "title": f["title"]} for f in _new_findings]
+                                    yield f"data: {json.dumps({'type': 'findings_update', 'findings': _findings_summary}, default=str)}\n\n"
+                            except Exception:
+                                pass  # never break the stream for workspace features
+
+                        tool_use_blocks.append((block, tool_result))
+                    except Exception as tool_err:
+                        logger.warning("agentic tool %s failed: %s", tool_name, tool_err)
+                        yield f"data: {json.dumps({'type': 'tool_error', 'tool': tool_name, 'id': tool_id, 'error': str(tool_err)[:200]})}\n\n"
+                        tool_use_blocks.append((block, {"error": str(tool_err)}))
+
+            # If no tool calls, we're done
+            if not tool_use_blocks:
+                break
+
+            # Build tool_result messages for next iteration
+            conv_messages.append({"role": "assistant", "content": response.content})
+            tool_results_msg: list[dict] = []
+            for block, result in tool_use_blocks:
+                tool_results_msg.append({
+                    "type": "tool_result",
+                    "tool_use_id": block.id,
+                    "content": json.dumps(result, default=str)[:12000],
+                })
+            conv_messages.append({"role": "user", "content": tool_results_msg})
+
+        yield f"data: {json.dumps({'type': 'done'})}\n\n"
+
+    except anthropic.APIStatusError as exc:
+        if exc.status_code == 529:
+            logger.warning("agentic analysis: Anthropic overloaded (529)")
+            yield f"data: {json.dumps({'type': 'token', 'token': 'Dawo is temporarily overloaded. Try again in a few seconds.'})}\n\n"
+        else:
+            logger.exception("agentic analysis: Anthropic API error %s: %s", exc.status_code, exc)
+            yield f"data: {json.dumps({'type': 'token', 'token': 'Analysis encountered an error. Please try again.'})}\n\n"
+        yield f"data: {json.dumps({'type': 'done'})}\n\n"
+    except anthropic.APIConnectionError as exc:
+        logger.warning("agentic analysis: Anthropic connection error: %s", exc)
+        yield f"data: {json.dumps({'type': 'token', 'token': 'Could not reach the AI service. Please try again.'})}\n\n"
+        yield f"data: {json.dumps({'type': 'done'})}\n\n"
+    except Exception as exc:
+        logger.exception("agentic analysis stream failed: %s", exc)
+        yield f"data: {json.dumps({'type': 'token', 'token': f'Analysis encountered an issue. Please try again.'})}\n\n"
+        yield f"data: {json.dumps({'type': 'done'})}\n\n"
+
+
+def _truncate_for_sse(result: dict, max_chars: int = 50000) -> dict:
+    """Truncate large tool results to stay under SSE size limits."""
+    s = json.dumps(result, default=str)
+    if len(s) <= max_chars:
+        return result
+    # Remove large arrays
+    truncated = {}
+    for k, v in result.items():
+        if isinstance(v, list) and len(v) > 10:
+            truncated[k] = v[:10]  # keep first 10
+        elif isinstance(v, dict) and len(json.dumps(v, default=str)) > 5000:
+            truncated[k] = {kk: vv for kk, vv in list(v.items())[:20]}
+        else:
+            truncated[k] = v
+    return truncated
+
+
+def _split_into_chunks(text: str, max_len: int = 80) -> list[str]:
+    """Split text into chunks for streaming."""
+    if len(text) <= max_len:
+        return [text]
+    chunks = []
+    while text:
+        # Find a good break point (end of sentence or space)
+        if len(text) <= max_len:
+            chunks.append(text)
+            break
+        idx = text.rfind(". ", 0, max_len)
+        if idx < 0:
+            idx = text.rfind(" ", 0, max_len)
+        if idx < 0:
+            idx = max_len
+        else:
+            idx += 1
+        chunks.append(text[:idx])
+        text = text[idx:]
+    return chunks
+
+
+def _summarize_tool_result(tool_name: str, result: dict) -> str:
+    """Generate a one-line summary of tool results."""
+    try:
+        if tool_name == "stress_test":
+            loss = result.get("estimated_total_loss_pct", 0)
+            return f"Portfolio loses ~{abs(loss):.0f}% in this scenario"
+        elif tool_name == "concentration_analysis":
+            hhi = result.get("concentration", {}).get("hhi", 0)
+            label = "Very concentrated" if hhi > 2500 else "Concentrated" if hhi > 1500 else "Moderate" if hhi > 1000 else "Well diversified"
+            return f"{label} (HHI: {hhi:,.0f})"
+        elif tool_name == "factor_attribution":
+            tilts = result.get("tilts_json") or result.get("tilts") or {}
+            beta = tilts.get("beta", "?")
+            return f"Portfolio beta: {beta}×" if beta != "?" else "Factor profile computed"
+        elif tool_name == "monte_carlo_simulation":
+            prob = result.get("prob_loss", 0)
+            return f"{prob:.0%} chance of loss over horizon"
+        elif tool_name == "forensic_check":
+            return f"Forensic check complete"
+        elif tool_name == "peer_comparison":
+            count = len(result.get("peers", []))
+            return f"Compared against {count} peers"
+        elif tool_name == "valuation_deep_dive":
+            return "Valuation analysis complete"
+        elif tool_name == "natural_language_screen":
+            count = len(result.get("results", []))
+            return f"Found {count} matching stocks"
+        elif tool_name == "portfolio_what_if":
+            before_hhi = result.get("before", {}).get("hhi", 0)
+            after_hhi = result.get("after", {}).get("hhi", 0)
+            freed = result.get("delta", {}).get("freed_capital", 0)
+            return f"HHI: {before_hhi:,.0f} → {after_hhi:,.0f} · ${freed:,.0f} freed"
+        elif tool_name == "historical_scenario_replay":
+            ret = result.get("portfolio_return_pct", 0)
+            scenario = result.get("scenario", "")
+            return f"{scenario}: {ret:+.1f}% portfolio return"
+        elif tool_name == "position_sizing":
+            weight = result.get("suggested_weight_pct", "?")
+            return f"Suggested weight: {weight}%"
+        elif tool_name == "earnings_prediction":
+            return "Earnings analysis complete"
+        elif tool_name == "estimate_momentum":
+            return "Estimate momentum analysis complete"
+        elif tool_name == "portfolio_summary":
+            return "Portfolio summary generated"
+        else:
+            return f"{tool_name} complete"
+    except Exception:
+        return f"{tool_name} complete"
 
 
 @router.post("/stream")
@@ -708,6 +1102,31 @@ async def stream_advisor(
 
     return StreamingResponse(
         _stream_dawo_response(req.message, user_id, history=req.history),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
+@router.post("/analysis-stream")
+async def stream_analysis(
+    req: StreamReq,
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    """
+    Agentic analysis endpoint — LLM orchestrates tool calls with real-time progress.
+
+    Extended SSE protocol:
+    - tool_start:    {"type": "tool_start", "tool": "...", "id": "..."}
+    - tool_complete: {"type": "tool_complete", "tool": "...", "id": "...", "result": {...}, "summary": "..."}
+    - tool_error:    {"type": "tool_error", "tool": "...", "id": "...", "error": "..."}
+    - token:         {"type": "token", "token": "text fragment"}
+    - done:          {"type": "done"}
+    """
+    return StreamingResponse(
+        _stream_agentic_analysis(req.message, user_id, history=req.history, investigation_id=req.investigation_id),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",

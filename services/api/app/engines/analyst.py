@@ -113,6 +113,7 @@ ANALYST_KNOWLEDGE_BASE_ENABLED = os.getenv("ANALYST_KNOWLEDGE_BASE_ENABLED", "1"
 ANALYST_CONVICTION_V2_ENABLED = os.getenv("ANALYST_CONVICTION_V2_ENABLED", "1").lower() in ("1", "true", "yes")
 ANALYST_BALANCE_SHEET_V2_ENABLED = os.getenv("ANALYST_BALANCE_SHEET_V2_ENABLED", "1").lower() in ("1", "true", "yes")
 ANALYST_EARNINGS_CONTEXT_ENABLED = os.getenv("ANALYST_EARNINGS_CONTEXT_ENABLED", "1").lower() in ("1", "true", "yes")
+ANALYST_FACTOR_SCORES_ENABLED = os.getenv("ANALYST_FACTOR_SCORES_ENABLED", "1").lower() in ("1", "true", "yes")
 
 
 def _facts_canonical_available() -> bool:
@@ -4206,6 +4207,17 @@ def run_analyst_latest(
                             checklist.setdefault("risk_flags", []).append(
                                 "Beneish M-score flags potential earnings manipulation risk"
                             )
+                        # Phase 4 forensic depth signals
+                        if forensic.get("dso") is not None:
+                            checklist["dso"] = forensic["dso"]
+                        if forensic.get("dpo") is not None:
+                            checklist["dpo"] = forensic["dpo"]
+                        if forensic.get("cash_conversion_cycle") is not None:
+                            checklist["cash_conversion_cycle"] = forensic["cash_conversion_cycle"]
+                        if forensic.get("earnings_sustainability") is not None:
+                            checklist["earnings_sustainability"] = forensic["earnings_sustainability"]
+                        if forensic.get("rd_intensity_trend") is not None:
+                            checklist["rd_intensity_trend"] = forensic["rd_intensity_trend"]
                 except Exception as _fe:
                     log.warning("forensic fetch failed for %s: %s", sym, _fe)
             # Insider transactions (Phase 1C: SEC Form 4 net buy/sell signals)
@@ -4225,6 +4237,18 @@ def run_analyst_latest(
                             checklist.setdefault("risk_flags", []).append(
                                 f"Executive insider selling: {insider_db['exec_sell_count']} sales in 90 days"
                             )
+                        # Phase 4 insider depth signals
+                        if insider_db.get("cluster_buy_flag"):
+                            checklist["cluster_buy_flag"] = True
+                            checklist.setdefault("positive_signals", []).append(
+                                f"Insider cluster buy: {insider_db.get('cluster_buy_count', 0)} insiders buying within 14d"
+                            )
+                        if insider_db.get("buy_sell_ratio") is not None:
+                            checklist["insider_buy_sell_ratio"] = insider_db["buy_sell_ratio"]
+                        if insider_db.get("max_buy_value_usd") is not None:
+                            checklist["insider_max_buy_value"] = insider_db["max_buy_value_usd"]
+                        if insider_db.get("short_interest_pct") is not None:
+                            checklist["short_interest_pct"] = insider_db["short_interest_pct"]
                 except Exception as _ie:
                     log.warning("insider fetch failed for %s: %s", sym, _ie)
             # Sector-relative momentum (stock 3m return vs sector ETF 3m return)
@@ -4253,6 +4277,15 @@ def run_analyst_latest(
                         checklist["ntm_rev_est"] = consensus_signals.get("ntm_rev_est")
                         checklist["num_analysts"] = consensus_signals.get("num_analysts")
                         checklist["consensus"] = consensus_signals
+                        # Phase 2 consensus depth signals
+                        if consensus_signals.get("revision_breadth_90d") is not None:
+                            checklist["revision_breadth"] = consensus_signals["revision_breadth_90d"]
+                        if consensus_signals.get("estimate_drift_90d") is not None:
+                            checklist["estimate_drift"] = consensus_signals["estimate_drift_90d"]
+                        if consensus_signals.get("rating_momentum_30d") is not None:
+                            checklist["rating_momentum_30d"] = consensus_signals["rating_momentum_30d"]
+                        if consensus_signals.get("guidance_vs_consensus_gap") is not None:
+                            checklist["guidance_vs_consensus"] = consensus_signals["guidance_vs_consensus_gap"]
                 except Exception as e:
                     log.warning("consensus fetch failed for %s: %s", sym, e)
 
@@ -4282,8 +4315,39 @@ def run_analyst_latest(
                         checklist["guidance_direction"] = fs.get("guidance_direction")
                         checklist["filing_sentiment_score"] = fs.get("sentiment_score")
                         checklist["key_themes"] = fs.get("key_themes")
+                        # Phase 2 filing sentiment depth signals
+                        if fs.get("guidance_metric"):
+                            checklist["guidance_metric"] = fs["guidance_metric"]
+                        if fs.get("guidance_range_low") is not None and fs.get("guidance_range_high") is not None:
+                            checklist["guidance_range"] = f"{fs['guidance_range_low']}-{fs['guidance_range_high']}"
+                        if fs.get("risk_score_delta") is not None:
+                            checklist["risk_score_delta"] = fs["risk_score_delta"]
+                        if fs.get("new_themes"):
+                            checklist["new_risk_themes"] = fs["new_themes"]
+                        if fs.get("legal_proceedings_flag"):
+                            checklist["legal_proceedings_flag"] = True
+                        if fs.get("management_change_flag"):
+                            checklist["management_change_flag"] = True
+                        if fs.get("material_weakness_flag"):
+                            checklist["material_weakness_flag"] = True
                 except Exception as e:
                     log.debug("filing_sentiment fetch failed for %s: %s", sym, e)
+
+            # Factor scores (Phase 2: per-symbol factor loadings)
+            if ANALYST_FACTOR_SCORES_ENABLED:
+                try:
+                    from .factor_exposure import fetch_symbol_factor_scores
+                    factor_scores = fetch_symbol_factor_scores(sym)
+                    if factor_scores:
+                        checklist["factor_beta"] = factor_scores.get("beta")
+                        checklist["style_box"] = factor_scores.get("style_box")
+                        checklist["factor_scores"] = {
+                            k: factor_scores.get(k)
+                            for k in ("value", "growth", "momentum", "quality", "risk")
+                            if factor_scores.get(k) is not None
+                        }
+                except Exception as e:
+                    log.debug("factor_scores fetch failed for %s: %s", sym, e)
 
             # Forward model (Phase 3A): 3-scenario DCF for active_coverage stocks
             if ANALYST_USE_FORWARD_MODEL and coverage_tier == "active_coverage":

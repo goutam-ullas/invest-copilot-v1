@@ -7,56 +7,73 @@ import { useState } from "react";
 const PLANS = [
   {
     id: "starter",
-    name: "Starter",
+    name: "Free",
     monthlyPrice: 0,
     annualPrice: 0,
     badge: null as string | null,
-    desc: "Portfolio insights, basic research, and AI chat with Dawo — free.",
+    desc: "Import your portfolio, see what's working and what's not, and chat with Dawo — free forever.",
     cta: "Start for free",
     ctaHref: "/login",
     featured: false,
     isPro: false,
     features: [
-      { text: "Portfolio upload (CSV + 10,000 brokers)", included: true },
+      { text: "Unified portfolio (CSV + 1 broker connection)", included: true },
       { text: "Holdings, P&L, sector breakdown", included: true },
       { text: "Concentration flags + risk alerts", included: true },
-      { text: "Stock research (5/day — verdict + 3 signals)", included: true },
+      { text: "Stock research (3/day — verdict + 3 signals)", included: true },
       { text: "Top 3 daily stock ideas", included: true },
       { text: "AI chat with Dawo (10 messages/day)", included: true },
-      { text: "Earnings calendar + 1 daily insight", included: true },
       { text: "Screener (top 25 results)", included: true },
-      { text: "2 investment goals", included: true },
       { text: "Full portfolio review + actions", included: false },
-      { text: "Deep research (forensics, valuation, sell-side, sentiment)", included: false },
-      { text: "New-money allocator", included: false },
+      { text: "Deep research (forensics, valuation, sentiment)", included: false },
+      { text: "Risk analytics + new-money allocator", included: false },
     ],
   },
   {
     id: "pro",
     name: "Pro",
     monthlyPrice: 19,
-    annualPrice: 15,
-    launchPrice: true,
-    originalMonthly: 19,
-    badge: "Recommended" as string | null,
-    desc: "Full portfolio intelligence — know what needs attention, where money could grow, and which stocks to watch.",
+    annualPrice: 149,
+    annualMonthly: 12,
+    badge: "Best value" as string | null,
+    desc: "Deep research on every holding. Portfolio reviews, risk analytics, and unlimited AI analysis.",
     cta: "Start 14-day free trial",
     ctaHref: "/login?plan=pro",
     featured: true,
     isPro: false,
     features: [
-      { text: "Everything in Starter — unlimited", included: true },
+      { text: "Everything in Free — unlimited", included: true },
+      { text: "Unlimited AI chat + stock research", included: true },
+      { text: "3 broker connections (unified portfolio)", included: true },
       { text: "Portfolio review + action recommendations", included: true },
-      { text: "Portfolio X-Ray (ETF overlap, hidden risk)", included: true },
-      { text: "New-money allocator with impact preview", included: true },
-      { text: "Action queue with broker sync tracking", included: true },
-      { text: "All daily insights + market context", included: true },
-      { text: "All stock ideas with conviction + rationale", included: true },
-      { text: "Deep research: forensics, valuation, sell-side consensus, management sentiment", included: true },
+      { text: "Deep research: forensics, valuation, sell-side, sentiment", included: true },
       { text: "Active coverage (75 stocks, living thesis)", included: true },
-      { text: "Risk analytics (VaR, correlation, diversification) + factor exposure", included: true },
-      { text: "Unlimited AI chat — deep portfolio-aware", included: true },
-      { text: "CSV export + 3 broker connections", included: true },
+      { text: "Risk analytics (VaR, correlation, factors)", included: true },
+      { text: "New-money allocator with impact preview", included: true },
+      { text: "Full screener results", included: true },
+    ],
+  },
+  {
+    id: "advisor",
+    name: "Advisor",
+    monthlyPrice: 49,
+    annualPrice: 399,
+    annualMonthly: 33,
+    badge: null as string | null,
+    desc: "For independent advisors and power users. Team seats, client portfolios, PDF reports.",
+    cta: "Start 14-day free trial",
+    ctaHref: "/login?plan=advisor",
+    featured: false,
+    isPro: false,
+    features: [
+      { text: "Everything in Pro", included: true },
+      { text: "Up to 25 client portfolios", included: true },
+      { text: "Up to 3 team seats", included: true },
+      { text: "10 broker connections", included: true },
+      { text: "200 stock coverage slots", included: true },
+      { text: "Client-ready PDF exports", included: true },
+      { text: "Priority data refresh (2x faster)", included: true },
+      { text: "Batch research (20 stocks at once)", included: true },
     ],
   },
 ] as const;
@@ -68,11 +85,11 @@ const FAQS = [
   },
   {
     q: "What can I do on the free plan?",
-    a: "Everything you need to get started: upload your portfolio, see your holdings with sector breakdown and risk flags, get basic research on 5 stocks a day, see 3 daily stock ideas, and chat with Dawo 10 times a day. When you want the full picture — deep research, portfolio review, new-money allocation, and unlimited access — that's Pro.",
+    a: "Upload your portfolio and see your holdings with sector breakdown and risk flags. Get research on 3 stocks a day, 3 daily stock ideas, and chat with Dawo 10 times a day. Upgrade to Pro for deep research, portfolio reviews, and unlimited access.",
   },
   {
     q: "Can I import my existing portfolio?",
-    a: "Yes — connect via Plaid (10,000+ brokers including Fidelity, Vanguard, Schwab), direct Schwab OAuth, or upload a CSV.",
+    a: "Yes — connect via Plaid (10,000+ brokers including Fidelity, Vanguard, Schwab), direct Schwab OAuth, or upload a CSV. All your accounts merge into one unified portfolio so Dawo can analyze your full picture.",
   },
   {
     q: "Will Dawo tell me what stocks to buy?",
@@ -83,8 +100,8 @@ const FAQS = [
     a: "Absolutely. Cancel from Settings at any time. You keep access until the end of your billing period.",
   },
   {
-    q: "What makes this different from my broker's dashboard?",
-    a: "Your broker shows positions and P&L. Dawo shows what those positions mean — concentration risk, sector gaps, quality issues, and what to consider doing. It's the difference between seeing numbers and understanding them.",
+    q: "What kind of analysis does Dawo run?",
+    a: "Forensic quality checks (Beneish, Piotroski), valuation models (DCF, peer comps, FCF yield), risk analytics (VaR, correlation, factor attribution), sell-side consensus, and management sentiment from SEC filings. Over 70 engines run on demand when you ask a question.",
   },
 ];
 
@@ -105,7 +122,7 @@ export function LandingPage() {
         </a>
         <div className="landingNavLinks">
           <a href="#how" className="landingNavLink">How it works</a>
-          <a href="#sample" className="landingNavLink">Sample</a>
+          <a href="#sample" className="landingNavLink">Analysis</a>
           <a href="#pricing" className="landingNavLink">Pricing</a>
           <a href="#faq" className="landingNavLink">FAQ</a>
           <a href="/login" className="landingNavLink">Sign in</a>
@@ -116,11 +133,11 @@ export function LandingPage() {
       {/* ── Hero ────────────────────────────────────────────────── */}
       <section id="hero" className="landingSection landingHero">
         <h1 className="landingH1">
-          See what your portfolio<br />
-          <span style={{ color: "var(--accent)" }}>actually needs.</span>
+          Your portfolio, <span style={{ color: "var(--accent)" }}>deeply analyzed.</span><br />
+          Not just tracked.
         </h1>
         <p className="landingSub">
-          Import your holdings. Dawo analyzes every position, finds hidden risks, and shows you exactly what to consider — with clear reasoning and tradeoffs.
+          Valuation, scenario analysis, risk modeling, quality signals — Dawo researches your holdings and the broader market to find what matters. No expertise needed, results explained clearly.
         </p>
         <div className="landingCtas">
           <a href="/login" className="landingCtaPrimary">Get started — it's free</a>
@@ -128,11 +145,13 @@ export function LandingPage() {
         </div>
         {/* Stats bar */}
         <div className="landingStats">
-          <div className="landingStat">Every holding analyzed</div>
+          <div className="landingStat">70+ analytical engines</div>
           <div className="landingStatDot" />
-          <div className="landingStat">Professional-grade valuation</div>
+          <div className="landingStat">Institutional-grade analysis</div>
           <div className="landingStatDot" />
-          <div className="landingStat">Covers what your broker doesn&apos;t</div>
+          <div className="landingStat">50+ signals per stock</div>
+          <div className="landingStatDot" />
+          <div className="landingStat">Free to start</div>
         </div>
       </section>
 
@@ -143,18 +162,18 @@ export function LandingPage() {
           {[
             {
               icon: "1",
-              title: "Import your portfolio",
-              desc: "CSV or broker connect. Your holdings sync in 30 seconds.",
+              title: "Connect your portfolio",
+              desc: "CSV or broker link. Dawo sees your full picture: holdings, sectors, concentration, and risk.",
             },
             {
               icon: "2",
-              title: "Get your portfolio diagnosis",
-              desc: "Concentration risk, sector gaps, quality flags, and what's working vs what isn't — all explained in plain English.",
+              title: "Ask anything about your holdings",
+              desc: "\"Is NVDA overweight?\" \"Run forensics on my tech stocks.\" \"What happens in a downturn?\" Dawo runs the analysis, not just a search.",
             },
             {
               icon: "3",
-              title: "See what to consider",
-              desc: "Specific actions with tradeoffs: what to trim, what to hold, where new money could go. You decide.",
+              title: "Get answers, not opinions",
+              desc: "Forensic flags, valuation models, risk metrics, peer comparisons. Computed on your data, explained clearly. You decide.",
             },
           ].map((step) => (
             <div key={step.icon} className="landingStep">
@@ -168,9 +187,9 @@ export function LandingPage() {
 
       {/* ── Sample report ───────────────────────────────────────── */}
       <section id="sample" className="landingSection">
-        <h2 className="landingSectionTitle">What your broker doesn&apos;t tell you</h2>
+        <h2 className="landingSectionTitle">What Dawo finds in your portfolio</h2>
         <p className="landingSectionSub">
-          Your broker shows positions and P&L. Dawo shows what they mean — and what to do about it.
+          Most tools show you positions and P&L. Dawo shows what they mean — and what to consider doing about it.
         </p>
 
         {/* 3 intelligence cards */}
@@ -178,7 +197,7 @@ export function LandingPage() {
           <div className="landingSampleCard" style={{ borderLeft: "3px solid var(--tone-caution)" }}>
             <div className="landingSampleLabel">Hidden concentration</div>
             <p style={{ fontSize: "0.88rem", lineHeight: 1.6, color: "var(--text)", margin: "8px 0" }}>
-              Is 30% of your portfolio in one stock? Your broker won&apos;t flag that. Dawo detects concentration risk, sector overexposure, and false diversification.
+              Is 30% of your portfolio in one stock? Dawo detects concentration risk, sector overexposure, and false diversification — automatically.
             </p>
           </div>
           <div className="landingSampleCard" style={{ borderLeft: "3px solid var(--accent)" }}>
@@ -190,14 +209,14 @@ export function LandingPage() {
           <div className="landingSampleCard" style={{ borderLeft: "3px solid var(--tone-bad)" }}>
             <div className="landingSampleLabel">Real risk exposure</div>
             <p style={{ fontSize: "0.88rem", lineHeight: 1.6, color: "var(--text)", margin: "8px 0" }}>
-              What happens to your portfolio if the market drops 30%? Dawo stress-tests your holdings and shows you the risks your broker dashboard hides.
+              What happens to your portfolio if the market drops 30%? Dawo stress-tests your holdings with VaR, correlation analysis, and downside scenarios.
             </p>
           </div>
         </div>
 
         <div style={{ textAlign: "center", marginTop: 20 }}>
           <a href="/login" style={{ fontSize: "0.88rem", color: "var(--accent)", textDecoration: "none", fontWeight: 600 }}>
-            See what Dawo finds in your portfolio →
+            Analyze your portfolio for free →
           </a>
         </div>
       </section>
@@ -218,7 +237,7 @@ export function LandingPage() {
             <span className={`pricingToggleThumb ${annual ? "pricingToggleThumbOn" : ""}`} />
           </button>
           <span style={{ opacity: annual ? 1 : 0.55 }}>
-            Annual <span style={{ fontSize: "0.75rem", color: "var(--tone-good)", fontWeight: 600, marginLeft: 4 }}>20% off</span>
+            Annual <span style={{ fontSize: "0.75rem", color: "var(--tone-good)", fontWeight: 600, marginLeft: 4 }}>Save up to 35%</span>
           </span>
         </div>
 
@@ -227,21 +246,24 @@ export function LandingPage() {
           {PLANS.map((plan) => (
             <div key={plan.id} className={`pricingCard ${plan.featured ? "pricingCardFeatured" : ""}`}>
               {plan.badge && <div className="pricingFeaturedBadge">{plan.badge}</div>}
+
+              {/* row 1: name */}
               <div className={`pricingPlanName ${plan.featured ? "pricingPlanNameFeatured" : ""}`}>{plan.name}</div>
+
+              {/* row 2: description */}
               <p className="pricingDesc">{plan.desc}</p>
 
+              {/* row 3: price */}
               <div className="pricingPrice">
-                {plan.isPro ? (
-                  <span className="pricingAmount" style={{ fontSize: "1.6rem" }}>Custom</span>
-                ) : plan.monthlyPrice > 0 ? (
+                {plan.monthlyPrice > 0 ? (
                   <>
-                    {"launchPrice" in plan && plan.launchPrice && annual && (
+                    {annual && "annualMonthly" in plan && (
                       <span style={{ fontSize: "1.4rem", color: "var(--muted)", textDecoration: "line-through", marginRight: 6, alignSelf: "center" }}>
-                        ${plan.originalMonthly}
+                        ${plan.monthlyPrice}
                       </span>
                     )}
                     <span className="pricingCurrency">$</span>
-                    <span className="pricingAmount">{annual ? plan.annualPrice : plan.monthlyPrice}</span>
+                    <span className="pricingAmount">{annual && "annualMonthly" in plan ? plan.annualMonthly : plan.monthlyPrice}</span>
                     <span className="pricingPeriod">/mo</span>
                   </>
                 ) : (
@@ -253,20 +275,26 @@ export function LandingPage() {
                 )}
               </div>
 
+              {/* row 4: annual line */}
               <div className="pricingPriceAnnual">
-                {"launchPrice" in plan && plan.launchPrice && annual && <>Billed ${plan.annualPrice * 12}/yr · Launch pricing</>}
-                {"launchPrice" in plan && plan.launchPrice && !annual && (
-                  <span style={{ color: "var(--muted)", opacity: 0.7 }}>or ${plan.annualPrice}/mo billed annually</span>
+                {plan.monthlyPrice > 0 && annual && "annualPrice" in plan && (
+                  <>Billed ${plan.annualPrice}/yr · Save {Math.round((1 - plan.annualPrice / (plan.monthlyPrice * 12)) * 100)}%</>
                 )}
-                {plan.isPro && <span style={{ color: "var(--muted)", opacity: 0.7 }}>Tailored to your team</span>}
+                {plan.monthlyPrice > 0 && !annual && "annualMonthly" in plan && (
+                  <span style={{ color: "var(--muted)", opacity: 0.7 }}>or ${plan.annualMonthly}/mo billed annually</span>
+                )}
+                {plan.monthlyPrice === 0 && <span>&nbsp;</span>}
               </div>
 
+              {/* row 5: CTA button */}
               <a href={plan.ctaHref} className={`pricingCta ${plan.featured ? "pricingCtaFeatured" : "pricingCtaSecondary"}`}>
                 {plan.cta}
               </a>
 
+              {/* row 6: divider */}
               <div className="pricingDivider" />
 
+              {/* row 7: feature list */}
               <ul className="pricingFeatureList">
                 {plan.features.map((f, i) => (
                   <li key={i} className={`pricingFeatureItem ${f.included ? "" : "dim"}`}>
@@ -308,11 +336,11 @@ export function LandingPage() {
 
       {/* ── Final CTA ───────────────────────────────────────────── */}
       <section className="landingSection landingFinalCta">
-        <h2 style={{ fontSize: "clamp(1.3rem, 3vw, 1.8rem)", fontWeight: 700, letterSpacing: "-0.02em", marginBottom: 10 }}>
-          Your portfolio deserves better than a spreadsheet.
+        <h2 style={{ fontSize: "clamp(1.2rem, 2.5vw, 1.5rem)", fontWeight: 600, letterSpacing: "-0.02em", lineHeight: 1.15, marginBottom: 10 }}>
+          Stop guessing. Start analyzing.
         </h2>
-        <p style={{ fontSize: "0.95rem", color: "var(--muted)", marginBottom: 28, lineHeight: 1.6 }}>
-          Institutional-grade research on every holding. Free to start, no credit card.
+        <p style={{ fontSize: "0.95rem", color: "var(--muted)", marginBottom: 20, lineHeight: 1.6 }}>
+          Deep research on every holding you own. Free to start, no credit card.
         </p>
         <div className="landingCtas">
           <a href="/login?plan=pro" className="landingCtaPrimary">Start 14-day free trial</a>
@@ -323,7 +351,7 @@ export function LandingPage() {
       {/* ── Footer ──────────────────────────────────────────────── */}
       <footer className="landingFooter">
         <div className="landingFooterLinks">
-          <a href="#sample">Sample report</a>
+          <a href="#sample">Analysis</a>
           <a href="/terms">Terms</a>
           <a href="/privacy">Privacy</a>
         </div>
