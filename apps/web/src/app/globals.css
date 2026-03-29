@@ -11130,12 +11130,11 @@ html { scroll-behavior: smooth; }
 /* ── Risk tab ──────────────────────────────────── */
 .anRiskLayout { display: flex; flex-direction: column; gap: 20px; }
 .anCorrelationHighlight {
-  display: flex; justify-content: space-between; align-items: center;
   background: var(--card); border: 1px solid var(--border);
   border-radius: 8px; padding: 14px 16px;
 }
 .anCorrSymbols { font-size: 0.88rem; font-weight: 600; }
-.anCorrValue { font-size: 1.2rem; font-weight: 700; color: #f59e0b; }
+.anCorrValue { font-size: 1.2rem; font-weight: 700; color: #f59e0b; display: block; margin-top: 4px; }
 
 /* ── What-If / Screener ────────────────────────── */
 .anSuggestionGrid {

@@ -140,8 +140,9 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
   if (!betaRaw && risk?.portfolio_beta) betaRaw = risk.portfolio_beta;
   const beta = betaRaw && !isNaN(Number(betaRaw)) ? Number(betaRaw) : null;
   const posCount = xray?.concentration?.position_count || positions.length || 0;
-  const totalValue = metricsData?.total_value || metricsData?.totalValue ||
-    positions.reduce((sum: number, p: any) => sum + (p.mkt_value || 0), 0);
+  const totalValue = (metricsData?.total_value ?? metricsData?.totalValue ??
+    positions.reduce((sum: number, p: any) => sum + (p.mkt_value || 0), 0)) ||
+    enrichedHoldings.reduce((sum: number, h: any) => sum + (h.mkt_value || 0), 0);
   const dayPL = metricsData?.day_change || 0;
   const dayPLPct = metricsData?.day_change_pct || 0;
 
@@ -188,15 +189,26 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
     "Energy": 4, "Utilities": 2, "Real Estate": 2, "Basic Materials": 2,
   };
 
-  // Stress chart data
+  // Stress chart data — backend returns { scenario, estimated_total_loss_pct (already %), benchmark_impact_pct (already %) }
   const scenarios = stressData?.scenarios || stressData?.results || [];
   const stressChartData = (Array.isArray(scenarios) ? scenarios : Object.entries(stressData?.scenarios || {}).map(([name, data]: [string, any]) => ({
-    scenario: name, portfolio_impact: data?.portfolio_impact, benchmark_impact: data?.benchmark_impact,
-  }))).map((s: any) => ({
-    name: (s.scenario || s.name || "Unknown").replace(/_/g, " ").replace(/\b\w/g, (c: string) => c.toUpperCase()),
-    portfolio: ((s.portfolio_impact || s.impact || 0) * 100),
-    benchmark: ((s.benchmark_impact || s.sp500_impact || -0.15) * 100),
-  })).slice(0, 4);
+    scenario: name,
+    // Backend fields: estimated_total_loss_pct and benchmark_impact_pct are already in % form
+    estimated_total_loss_pct: data?.estimated_total_loss_pct ?? null,
+    benchmark_impact_pct: data?.benchmark_impact_pct ?? null,
+    // Fallback fields from other shapes (already fraction-based, need *100)
+    portfolio_impact: data?.portfolio_impact ?? null,
+    benchmark_impact: data?.benchmark_impact ?? null,
+  }))).map((s: any) => {
+    // Determine portfolio loss % — prefer the already-% fields, then multiply fraction fields by 100
+    const portPct = s.estimated_total_loss_pct ?? (s.portfolio_impact != null ? s.portfolio_impact * 100 : s.impact != null ? s.impact * 100 : 0);
+    const benchPct = s.benchmark_impact_pct ?? (s.benchmark_impact != null ? s.benchmark_impact * 100 : s.sp500_impact != null ? s.sp500_impact * 100 : 15);
+    return {
+      name: (s.scenario || s.name || "Unknown").replace(/_/g, " ").replace(/\b\w/g, (c: string) => c.toUpperCase()),
+      portfolio: -Math.abs(portPct as number),
+      benchmark: -Math.abs(benchPct as number),
+    };
+  }).filter((s: any) => s.portfolio !== 0).slice(0, 4);
 
   // Performance chart data
   const perfChartData = (perfData?.dates || []).map((d: string, i: number) => ({
@@ -247,7 +259,10 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
   const monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
   const worstScenario = stressChartData.length > 0 ? stressChartData.reduce((a: any, b: any) => a.portfolio < b.portfolio ? a : b) : null;
-  const overweight = sortedPositions.filter((p) => totalValue ? (p.mkt_value || 0) / totalValue > 0.15 : false).map((p) => ({ ...p, weight: (p.mkt_value || 0) / (totalValue || 1) }));
+  // Overweight positions: try from positions first, fall back to enriched holdings
+  const overweight = totalValue > 0
+    ? sortedPositions.filter((p) => (p.mkt_value || 0) / totalValue > 0.15).map((p) => ({ ...p, weight: (p.mkt_value || 0) / totalValue }))
+    : enrichedHoldings.filter((h: any) => (h.current_weight || 0) > 0.15).map((h: any) => ({ ...h, weight: h.current_weight || 0 }));
 
   // ── Derived: S&P 500 last return for narrative ──
   const spReturn = perfData?.benchmarks?.SPY ? perfData.benchmarks.SPY[perfData.benchmarks.SPY.length - 1] || 0 : null;
@@ -264,7 +279,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
     <section className="rptSection">
       <h2 className="rptSectionTitle">Overall Assessment</h2>
       <p className="rptNarrative">
-        Your <strong>{fmtMoney(totalValue)}</strong> portfolio holds {posCount} positions across {sectorCount} of 11 sectors.
+        {totalValue > 0 ? <>Your <strong>{fmtMoney(totalValue)}</strong> portfolio holds</> : "Your portfolio holds"} {posCount} positions across {sectorCount} of 11 sectors.
         {totalReturn != null && totalReturn < -0.02 && spReturn != null
           ? ` It's been a challenging period — you're down ${Math.abs(totalReturn * 100).toFixed(1)}%${spReturn >= 0 ? `, while the S&P 500 is up ${(spReturn * 100).toFixed(1)}%` : `, compared to the S&P 500's ${(spReturn * 100).toFixed(1)}%`}.`
           : totalReturn != null && totalReturn >= 0.02
@@ -533,9 +548,9 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
       <h2 className="rptSectionTitle">Risk Profile</h2>
       <p className="rptNarrative">
         {worstScenario
-          ? <>In the worst stress scenario (<strong>{worstScenario.name.toLowerCase()}</strong>), your portfolio would lose {Math.abs(worstScenario.portfolio).toFixed(0)}% — that{"\u2019"}s roughly {fmtMoney(totalValue * Math.abs(worstScenario.portfolio) / 100)} of your current value, compared to {Math.abs(worstScenario.benchmark).toFixed(0)}% for the S&P 500.</>
-          : "Stress test data is still being calculated."}
-        {var95 ? ` On a normal bad day (1-in-20), you could lose up to ${(var95 * 100).toFixed(1)}% (${fmtMoney(totalValue * var95)}).` : ""}
+          ? <>In the worst stress scenario (<strong>{worstScenario.name.toLowerCase()}</strong>), your portfolio would lose {Math.abs(worstScenario.portfolio).toFixed(0)}%{totalValue > 0 ? <> — that{"\u2019"}s roughly {fmtMoney(totalValue * Math.abs(worstScenario.portfolio) / 100)} of your current value</> : ""}, compared to {Math.abs(worstScenario.benchmark).toFixed(0)}% for the S&P 500.</>
+          : "Stress test scenarios are loading or unavailable."}
+        {var95 ? ` On a normal bad day (1-in-20), you could lose up to ${(var95 * 100).toFixed(1)}%${totalValue > 0 ? ` (${fmtMoney(totalValue * var95)})` : ""}.` : ""}
         {beta && beta > 1.2 ? ` Your portfolio amplifies market moves by ${((beta - 1) * 100).toFixed(0)}%, so market downturns hit harder.` : ""}
         {beta && beta < 0.8 ? ` Your portfolio is defensive — it moves less than the market, cushioning downturns but also limiting upside.` : ""}
       </p>
@@ -708,7 +723,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
       {/* ── Portfolio Header ──────────────────────────── */}
       <div className="anHeader">
         <div className="anHeaderLeft">
-          <span className="anHeaderValue">{dataLoading ? "—" : (totalValue ? fmtMoney(totalValue) : "—")}</span>
+          <span className="anHeaderValue">{dataLoading ? "—" : (totalValue > 0 ? fmtMoney(totalValue) : "—")}</span>
           {!dataLoading && dayPL !== 0 && (
             <span className={`anHeaderDelta ${dayPL >= 0 ? "anGreen" : "anRed"}`}>
               {dayPL >= 0 ? "+" : ""}{fmtMoney(Math.abs(dayPL))} ({fmtPctDelta(dayPLPct / 100)})
