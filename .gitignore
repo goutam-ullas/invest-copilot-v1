@@ -2,6 +2,9 @@
 .DS_Store
 .idea/
 .vscode/
+# iCloud sync duplicates
+*\ 2.*
+*\ 2/
 
 # Python
 __pycache__/
