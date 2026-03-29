@@ -1026,6 +1026,20 @@ export async function opsHealth() {
   return fetchJsonNoAuth<{ ok: boolean }>("/health");
 }
 
+export async function opsDataFreshness() {
+  return fetchJsonNoAuth<any>("/health/freshness");
+}
+
+export async function opsRunPhase1Sources(region?: string | null) {
+  const qs = region ? `?region=${encodeURIComponent(region)}` : "";
+  return fetchJsonNoAuth<any>(`/ops/phase1/sources/refresh${qs}`, { method: "POST" });
+}
+
+export async function opsRunMarketDataSync(region?: string | null) {
+  const qs = region ? `?region=${encodeURIComponent(region)}` : "";
+  return fetchJsonNoAuth<any>(`/ops/market-data/sync/run${qs}`, { method: "POST" });
+}
+
 export async function opsListRuns(limit = 25) {
   return fetchJsonNoAuth<{ count: number; results: any[] }>(`/engines/runs?limit=${limit}`);
 }
