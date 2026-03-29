@@ -16,7 +16,7 @@ import CsvUploadModal from "@/app/portfolio/CsvUploadModal";
 import { portfolioImportCsv, portfolioReview, portfolioPositions, portfolioXray } from "@/lib/client";
 import { ActionsPanel } from "@/components/actions/ActionsPanel";
 
-export type Screen = "portfolio" | "strategy" | "research";
+export type Screen = "portfolio" | "analysis" | "research";
 export type SlideOverContent =
   | { type: "research"; symbol: string }
   | { type: "holding_detail"; symbol: string; holdingData?: any }
@@ -28,7 +28,8 @@ export type SlideOverContent =
 function screenFromHash(): Screen {
   if (typeof window === "undefined") return "portfolio";
   const h = window.location.hash.replace("#", "");
-  if (h === "strategy" || h === "research") return h;
+  if (h === "analysis" || h === "research") return h as Screen;
+  if (h === "strategy") return "analysis"; // backward compat
   return "portfolio";
 }
 
@@ -174,7 +175,7 @@ export function AppLayout() {
               onUploadCSV={() => setSlideOver({ type: "broker_connect" })}
             />
           )}
-          {screen === "strategy" && (
+          {screen === "analysis" && (
             <AnalysisTerminal
               onOpenResearch={openResearch}
               onDataReady={(data: any) => { setAnalysisData(data); setActionsDataLoaded(true); }}
@@ -244,7 +245,7 @@ export function AppLayout() {
 
       {/* Mobile: Bottom Tab Bar */}
       <nav className="mobileBottomBar">
-        {(["portfolio", "strategy", "research"] as Screen[]).map((s) => (
+        {(["portfolio", "analysis", "research"] as Screen[]).map((s) => (
           <button
             key={s}
             className={`mobileTab ${screen === s ? "mobileTabActive" : ""}`}
@@ -253,13 +254,13 @@ export function AppLayout() {
             {s === "portfolio" && (
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
             )}
-            {s === "strategy" && (
+            {s === "analysis" && (
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 20V10"/><path d="M18 20V4"/><path d="M6 20v-4"/></svg>
             )}
             {s === "research" && (
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
             )}
-            <span>{s === "strategy" ? "Analysis" : s.charAt(0).toUpperCase() + s.slice(1)}</span>
+            <span>{s === "analysis" ? "Analysis" : s.charAt(0).toUpperCase() + s.slice(1)}</span>
           </button>
         ))}
       </nav>
