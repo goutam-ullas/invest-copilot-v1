@@ -1,3 +1,4 @@
+from __future__ import annotations
 # app/integrations/ibkr/client.py
 from dataclasses import dataclass
 

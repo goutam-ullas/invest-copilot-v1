@@ -362,6 +362,12 @@ def run_filing_sentiment(symbols: list[str], region: str = "us") -> dict:
                     log.debug("knowledge_base upsert failed for %s: %s", symbol, e)
 
                 count += 1
+                # Track freshness
+                try:
+                    from .symbol_priority import mark_refreshed
+                    mark_refreshed(symbol, "sentiment", region)
+                except Exception:
+                    pass
 
             except Exception as e:
                 log.warning("filing_sentiment: error processing %s: %s", symbol, e)

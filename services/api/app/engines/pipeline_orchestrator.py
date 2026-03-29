@@ -150,6 +150,48 @@ def _refresh_institutional(symbol: str, region: str = "us") -> bool:
         return False
 
 
+def _refresh_comps(symbol: str, region: str = "us") -> bool:
+    """Refresh comparable company analysis for a single symbol."""
+    try:
+        from .comps_engine import run_comps_engine
+        result = run_comps_engine(symbols=[symbol], region=region)
+        if result.get("ok"):
+            mark_refreshed(symbol, "comps", region)
+            return True
+        return False
+    except Exception as e:
+        log.warning("comps refresh failed for %s: %s", symbol, e)
+        return False
+
+
+def _refresh_insider(symbol: str, region: str = "us") -> bool:
+    """Refresh insider trading signals for a single symbol."""
+    try:
+        from .insider_engine import run_insider_refresh
+        result = run_insider_refresh(symbols=[symbol], region=region)
+        if result.get("ok"):
+            mark_refreshed(symbol, "insider", region)
+            return True
+        return False
+    except Exception as e:
+        log.warning("insider refresh failed for %s: %s", symbol, e)
+        return False
+
+
+def _refresh_forward_model(symbol: str, region: str = "us") -> bool:
+    """Refresh forward valuation model for a single symbol."""
+    try:
+        from .forward_model import run_forward_model
+        result = run_forward_model(symbols=[symbol], region=region)
+        if result.get("ok"):
+            mark_refreshed(symbol, "forward_model", region)
+            return True
+        return False
+    except Exception as e:
+        log.warning("forward_model refresh failed for %s: %s", symbol, e)
+        return False
+
+
 # Source → refresh function mapping
 _REFRESHERS = {
     "consensus": _refresh_consensus,
@@ -159,6 +201,9 @@ _REFRESHERS = {
     "sentiment": _refresh_sentiment,
     "forensic": _refresh_forensic,
     "institutional": _refresh_institutional,
+    "comps": _refresh_comps,
+    "insider": _refresh_insider,
+    "forward_model": _refresh_forward_model,
 }
 
 

@@ -908,6 +908,12 @@ def run_forensic_signals(symbols: list[str], region: str = "us") -> dict:
                                 rd_intensity_trend=rd_trend)
                     conn.commit()
                 count += 1
+                # Track freshness
+                try:
+                    from .symbol_priority import mark_refreshed
+                    mark_refreshed(symbol, "forensic", region)
+                except Exception:
+                    pass
 
             except Exception as e:
                 log.warning("forensic_signals: error processing %s: %s", symbol, e)

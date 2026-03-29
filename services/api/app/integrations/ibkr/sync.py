@@ -1,3 +1,4 @@
+from __future__ import annotations
 # app/integrations/ibkr/sync.py
 from datetime import datetime, timezone
 from sqlalchemy import text
