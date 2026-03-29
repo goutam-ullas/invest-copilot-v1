@@ -6938,11 +6938,12 @@ html { scroll-behavior: smooth; }
 .chatMsg.assistant {
   align-self: flex-start;
   color: var(--text);
+  text-align: left;
   padding: 4px 0;
 }
 
 .chatMsg.assistant p {
-  margin: 0 0 4px;
+  margin: 0 0 4px; text-align: left;
 }
 .chatMsg.assistant p:last-child { margin-bottom: 0; }
 .chatMsg.assistant .chatHeading2 {
@@ -7365,6 +7366,14 @@ html { scroll-behavior: smooth; }
 .topNavMenuItem:hover { background: var(--accent-subtle); }
 
 /* ── Body: Content + Copilot ───────────────────────────────────────── */
+/* Persistent header metrics bar */
+.persistentHeader {
+  padding: 12px 32px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+  flex-shrink: 0;
+}
+
 .appLayoutBody {
   display: flex;
   flex: 1;
@@ -8781,7 +8790,7 @@ html { scroll-behavior: smooth; }
 .metricTileDot--caution { background: var(--tone-warn); }
 .metricTileDot--concern { background: var(--tone-bad); }
 .metricTileLabel { font-size: 0.78rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; font-weight: 600; }
-.metricTileValue { font-size: 1.15rem; font-weight: 700; color: var(--fg); }
+.metricTileValue { font-size: 1.15rem; font-weight: 700; color: var(--fg); white-space: pre-line; }
 .metricTileStatus { font-size: 0.82rem; font-weight: 600; color: var(--fg); opacity: 0.8; }
 .metricTileBenchmark { font-size: 0.75rem; color: var(--muted); }
 .metricTileExplain { font-size: 0.8rem; color: var(--muted); line-height: 1.4; margin-top: 4px; }
@@ -10916,7 +10925,7 @@ html { scroll-behavior: smooth; }
   font-size: 0.72rem; font-weight: 600; color: var(--muted);
   text-transform: uppercase; letter-spacing: 0.03em; margin-bottom: 8px;
 }
-.rptDonut { width: 180px; height: 180px; display: block; margin: 0 auto; }
+.rptDonut { width: 320px; height: 320px; display: block; margin: 0 auto; }
 .rptSectorLegend { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
 .rptSectorLegendItem { display: flex; align-items: center; gap: 6px; font-size: 0.78rem; }
 .rptSectorLegendName { flex: 1; }
@@ -10927,14 +10936,14 @@ html { scroll-behavior: smooth; }
 }
 .rptMetric {
   display: flex; flex-direction: column; gap: 2px;
-  padding: 8px 16px; background: var(--card);
+  padding: 14px 18px; background: var(--card);
   border: 1px solid var(--border); border-radius: 8px;
-  min-width: 100px;
+  min-width: 140px; flex: 1;
 }
 .rptMetricLabel { font-size: 0.68rem; color: var(--muted); font-weight: 500; }
 .rptMetricValue { font-size: 1rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 .rptAmber { color: #f59e0b; }
-.rptMetricInterp { font-size: 0.7rem; color: var(--muted); margin-top: 2px; }
+.rptMetricInterp { font-size: 0.78rem; color: var(--muted); margin-top: 2px; }
 
 /* Donut hover tooltip */
 .rptDonutTooltip {
@@ -10949,7 +10958,7 @@ html { scroll-behavior: smooth; }
 .rptSnapshotGrid {
   display: flex; gap: 24px; align-items: flex-start; margin-top: 16px;
 }
-.rptSnapshotGrid > :first-child { flex: 0 0 40%; }
+.rptSnapshotGrid > :first-child { flex: 0 0 360px; }
 .rptSnapshotGrid > :last-child { flex: 1; }
 
 /* Info / warning callouts */
@@ -10988,12 +10997,130 @@ html { scroll-behavior: smooth; }
 .rptObsValue { color: var(--fg); min-width: 120px; }
 .rptObsContext { color: var(--muted); font-size: 0.75rem; }
 .rptObsNarrative { font-size: 0.82rem; color: var(--muted); line-height: 1.5; margin-bottom: 10px; }
+
+/* ── Attention Grid (2-col) ── */
+.anAttentionGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+  gap: 12px;
+}
+
+/* ── Performance metric interpretation ── */
+.anPerfMetricInterp {
+  font-size: 0.68rem;
+  color: var(--muted);
+  margin-top: 2px;
+  line-height: 1.3;
+}
+
+/* ── Investigation Cards (Next Steps) ── */
+.anInvestigateCards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 14px;
+}
+.anInvestigateCard {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+.anInvestigateCard:hover {
+  border-color: var(--accent);
+  box-shadow: 0 2px 12px rgba(51,136,204,0.08);
+}
+.anInvestigateCard--warning {
+  border-left: 3px solid #f59e0b;
+}
+.anInvestigateCard--opportunity {
+  border-left: 3px solid #22c55e;
+}
+.anInvestigateCard--info {
+  border-left: 3px solid var(--accent);
+}
+.anInvestigateCardIcon {
+  color: var(--muted);
+  flex-shrink: 0;
+}
+.anInvestigateCard--warning .anInvestigateCardIcon { color: #f59e0b; }
+.anInvestigateCard--opportunity .anInvestigateCardIcon { color: #22c55e; }
+.anInvestigateCard--info .anInvestigateCardIcon { color: var(--accent); }
+.anInvestigateCardTitle {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--fg);
+}
+.anInvestigateCardDesc {
+  font-size: 0.78rem;
+  color: var(--muted);
+  line-height: 1.5;
+}
+.anInvestigateCardStocks {
+  display: inline;
+}
+.anInvestigateStockChip {
+  display: inline-flex;
+  align-items: center;
+  background: rgba(51,136,204,0.1);
+  color: var(--accent);
+  border: 1px solid rgba(51,136,204,0.25);
+  border-radius: 5px;
+  padding: 1px 7px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  cursor: pointer;
+  margin: 2px 3px 0 0;
+  transition: background 0.15s;
+}
+.anInvestigateStockChip:hover {
+  background: rgba(51,136,204,0.2);
+}
+.anInvestigateEarningTag {
+  display: inline-block;
+  background: rgba(255,255,255,0.05);
+  border-radius: 4px;
+  padding: 1px 6px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--fg);
+  margin: 2px 4px 0 0;
+}
+.anInvestigateCardCta {
+  font-size: 0.75rem;
+  color: var(--accent);
+  background: none;
+  border: 1px solid rgba(51,136,204,0.3);
+  border-radius: 6px;
+  cursor: pointer;
+  padding: 6px 12px;
+  font-weight: 600;
+  margin-top: 4px;
+  align-self: flex-start;
+  transition: background 0.15s, border-color 0.15s;
+}
+.anInvestigateCardCta:hover {
+  background: rgba(51,136,204,0.1);
+  border-color: var(--accent);
+}
+.anInvestigateCardCta:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
 .rptDisclaimer {
   font-size: 0.68rem; color: var(--muted); margin-top: 16px;
   padding-top: 8px; border-top: 1px solid var(--border);
   font-style: italic;
 }
 .rptToolRow { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
+.rptToolLinks { display: flex; gap: 10px; margin-top: 10px; }
+.rptToolLinks button { background: none; border: 1px solid var(--border); color: var(--accent); font-size: 0.78rem; padding: 6px 14px; border-radius: 6px; cursor: pointer; transition: background 0.15s; }
+.rptToolLinks button:hover:not(:disabled) { background: rgba(51,136,204,0.1); }
+.rptToolLinks button:disabled { opacity: 0.4; cursor: not-allowed; }
 
 @media (max-width: 768px) {
   .rptChartRow { grid-template-columns: 1fr; }
@@ -11001,6 +11128,8 @@ html { scroll-behavior: smooth; }
   .rptSnapshotGrid > :first-child { flex: 1; }
   .rptMetricsRow { gap: 8px; }
   .rptObsItem { flex-direction: column; gap: 2px; }
+  .anAttentionGrid { grid-template-columns: 1fr; }
+  .anInvestigateCards { grid-template-columns: 1fr; }
 }
 
 /* AI Input Bar — persistent at bottom */
@@ -11203,6 +11332,7 @@ html { scroll-behavior: smooth; }
 .anToolBtnIcon { font-size: 1.2rem; }
 .anToolBtnLabel { font-weight: 600; font-size: 0.82rem; }
 .anToolBtnDesc { font-size: 0.68rem; color: var(--muted); }
+.anToolBtnExplain { font-size: 0.7rem; color: var(--muted); line-height: 1.4; margin-top: 2px; opacity: 0.8; }
 
 /* Per-stock tool grid */
 .anStockToolGrid { display: flex; flex-direction: column; gap: 6px; }
@@ -11279,7 +11409,50 @@ html { scroll-behavior: smooth; }
 
 /* ── Risk grid ─────────────────────────────────── */
 .anRiskGrid {
-  display: grid; grid-template-columns: 340px 1fr; gap: 20px;
+  display: grid; grid-template-columns: 380px 1fr; gap: 20px;
+}
+
+/* ── Empty state ──────────────────────────────── */
+.anEmptyState {
+  padding: 24px; text-align: center;
+  background: var(--card); border: 1px solid var(--border);
+  border-radius: 10px; margin: 12px 0;
+  font-size: 0.82rem; color: var(--muted);
+}
+
+/* ── Risk card (left column wrapper) ──────────── */
+.anRiskCard {
+  background: var(--card); border: 1px solid var(--border);
+  border-radius: 10px; padding: 16px;
+  display: flex; flex-direction: column; gap: 12px;
+}
+
+/* ── Correlation Heatmap ─────────────────────── */
+.anCorrGrid {
+  display: grid; border: 1px solid var(--border); border-radius: 8px;
+  overflow: auto; max-width: 100%;
+}
+.anCorrCell {
+  padding: 4px 2px; text-align: center; font-variant-numeric: tabular-nums;
+  color: var(--fg); min-height: 28px; display: flex; align-items: center;
+  justify-content: center; font-size: 0.65rem; border: 1px solid rgba(255,255,255,0.03);
+}
+.anCorrHeader {
+  font-weight: 600; color: var(--muted); font-size: 0.6rem;
+  writing-mode: vertical-lr; transform: rotate(180deg); padding: 8px 2px;
+  min-height: 50px;
+}
+.anCorrRowLabel {
+  font-weight: 600; color: var(--accent); font-size: 0.68rem;
+  justify-content: flex-end; padding-right: 6px;
+}
+.anCorrCellHighlight { outline: 2px solid #f59e0b; outline-offset: -1px; z-index: 1; }
+.anCorrLegend {
+  display: flex; gap: 16px; margin-top: 8px; font-size: 0.68rem; color: var(--muted);
+}
+.anCorrLegendDot {
+  display: inline-block; width: 10px; height: 10px; border-radius: 2px;
+  margin-right: 4px; vertical-align: middle;
 }
 
 /* ── Responsive ────────────────────────────────── */
@@ -11382,3 +11555,83 @@ html { scroll-behavior: smooth; }
 .infoTooltipIcon { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; border-radius: 50%; background: rgba(255,255,255,0.08); border: 1px solid var(--border); color: var(--muted); font-size: 0.6rem; font-weight: 700; font-style: italic; }
 .infoTooltipBubble { position: absolute; bottom: calc(100% + 8px); left: 50%; transform: translateX(-50%); width: 260px; padding: 10px 12px; background: var(--card, #1a1a2e); border: 1px solid var(--border); border-radius: 8px; color: var(--text); font-size: 0.75rem; line-height: 1.45; font-weight: 400; font-style: normal; box-shadow: 0 4px 16px rgba(0,0,0,0.4); z-index: 100; pointer-events: none; }
 .forensicDisclaimer { margin-top: 10px; padding: 8px 12px; background: rgba(255,255,255,0.02); border-radius: 6px; font-size: 0.72rem; color: var(--muted); line-height: 1.4; font-style: italic; }
+
+/* ─── Extended Thinking Block ───────────────────────────────────────────── */
+.copilotThinkingBlock {
+  margin: 8px 12px;
+  padding: 10px 14px;
+  background: rgba(51, 136, 204, 0.06);
+  border-left: 3px solid var(--accent);
+  border-radius: 0 8px 8px 0;
+  font-size: 0.78rem;
+  color: var(--accent);
+  line-height: 1.5;
+  max-height: 200px;
+  overflow-y: auto;
+  transition: max-height 0.3s ease;
+}
+.copilotThinkingBlock.collapsed {
+  max-height: 32px;
+  overflow: hidden;
+  cursor: pointer;
+}
+.copilotThinkingHeader {
+  font-weight: 600;
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  margin-bottom: 4px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.copilotThinkingDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  display: inline-block;
+  animation: pulse 1.4s ease-in-out infinite;
+}
+.copilotThinkingBlock.collapsed .copilotThinkingDot {
+  animation: none;
+}
+.copilotThinkingText {
+  color: rgba(51, 136, 204, 0.85);
+  white-space: pre-wrap;
+  text-align: left;
+  font-size: 0.75rem;
+  line-height: 1.5;
+}
+
+/* ─── Tool Event Styling ────────────────────────────────────────────────── */
+.chatToolEvent {
+  padding: 6px 10px;
+  margin: 4px 12px;
+  border-left: 3px solid var(--accent);
+  background: rgba(51, 136, 204, 0.04);
+  border-radius: 0 6px 6px 0;
+  font-size: 0.75rem;
+  color: var(--text);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.chatToolIcon {
+  font-size: 0.82rem;
+  flex-shrink: 0;
+}
+.chatToolRunning { color: var(--accent); }
+.chatToolDone { border-left-color: var(--tone-ok, #22c55e); }
+.chatToolError { border-left-color: var(--tone-concern, #ef4444); color: var(--tone-concern, #ef4444); }
+.chatToolViewBtn {
+  margin-left: auto;
+  background: none;
+  border: none;
+  color: var(--accent);
+  cursor: pointer;
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 0;
+}
+.chatToolViewBtn:hover { text-decoration: underline; }

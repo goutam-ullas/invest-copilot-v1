@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import {
   LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer,
 } from "recharts";
-import { stockPriceHistory, analystResearch, updatePosition, deletePosition } from "@/lib/client";
+import { stockPriceHistory, analystResearch, stockForensic, updatePosition, deletePosition } from "@/lib/client";
 
 function formatSignalValue(val: any): string {
   if (val === null || val === undefined) return "\u2014";
@@ -40,6 +40,7 @@ const RANGES = [
 export function HoldingDetail({ symbol, onOpenResearch, holdingData, onClose, onRefresh }: Props) {
   const [priceData, setPriceData] = useState<any[]>([]);
   const [research, setResearch] = useState<any>(null);
+  const [forensic, setForensic] = useState<any>(null);
   const [range, setRange] = useState<string>("3m");
   const [loading, setLoading] = useState(true);
 
@@ -84,9 +85,10 @@ export function HoldingDetail({ symbol, onOpenResearch, holdingData, onClose, on
     (async () => {
       setLoading(true);
       try {
-        const [priceResp, researchResp] = await Promise.allSettled([
+        const [priceResp, researchResp, forensicResp] = await Promise.allSettled([
           stockPriceHistory(symbol),
           analystResearch(symbol),
+          stockForensic(symbol),
         ]);
         if (cancelled) return;
         if (priceResp.status === "fulfilled" && priceResp.value) {
@@ -98,6 +100,9 @@ export function HoldingDetail({ symbol, onOpenResearch, holdingData, onClose, on
         }
         if (researchResp.status === "fulfilled") {
           setResearch(researchResp.value);
+        }
+        if (forensicResp.status === "fulfilled" && forensicResp.value) {
+          setForensic(forensicResp.value);
         }
       } finally {
         if (!cancelled) setLoading(false);
@@ -246,9 +251,18 @@ export function HoldingDetail({ symbol, onOpenResearch, holdingData, onClose, on
           {loading ? (
             <div className="perfChartLoading">Loading...</div>
           ) : filteredPrices.length < 2 ? (
-            <div className="perfChartEmpty">Not enough data</div>
+            <div className="perfChartEmpty" style={{ textAlign: "center", padding: "24px 16px" }}>
+              {displayPrice ? (
+                <>
+                  <div style={{ fontSize: "1.5rem", fontWeight: 700, marginBottom: 4 }}>${displayPrice.toFixed(2)}</div>
+                  <div style={{ fontSize: "0.78rem", color: "var(--muted)" }}>Current price · Historical chart data unavailable</div>
+                </>
+              ) : (
+                <div>Price data unavailable</div>
+              )}
+            </div>
           ) : (
-            <ResponsiveContainer width="100%" height={180}>
+            <ResponsiveContainer width="100%" height={240}>
               <LineChart data={filteredPrices} margin={{ top: 8, right: 8, bottom: 0, left: 8 }}>
                 <XAxis
                   dataKey="date"
@@ -333,11 +347,74 @@ export function HoldingDetail({ symbol, onOpenResearch, holdingData, onClose, on
         </div>
       )}
 
+      {/* Forensic quality check */}
+      {forensic && (
+        <div className="hdStats">
+          <h3 className="hdSectionTitle">Quality Check</h3>
+          <div className="hdStatsGrid">
+            {forensic.beneish_m != null && (
+              <div className="hdStatItem">
+                <span className="hdStatLabel">Beneish M-Score</span>
+                <span className={`hdStatValue ${forensic.beneish_flag ? "negative" : "positive"}`}>
+                  {forensic.beneish_m.toFixed(2)} {forensic.beneish_flag ? "\u26A0 Flag" : "\u2713 Clean"}
+                </span>
+              </div>
+            )}
+            {forensic.piotroski_f != null && (
+              <div className="hdStatItem">
+                <span className="hdStatLabel">Piotroski F-Score</span>
+                <span className={`hdStatValue ${forensic.piotroski_f < 4 ? "negative" : forensic.piotroski_f >= 7 ? "positive" : ""}`}>
+                  {forensic.piotroski_f}/9
+                </span>
+              </div>
+            )}
+            {forensic.accruals_ratio != null && (
+              <div className="hdStatItem">
+                <span className="hdStatLabel">Accruals Ratio</span>
+                <span className={`hdStatValue ${forensic.accruals_flag ? "negative" : ""}`}>
+                  {(forensic.accruals_ratio * 100).toFixed(1)}%
+                </span>
+              </div>
+            )}
+            {forensic.cash_conversion != null && (
+              <div className="hdStatItem">
+                <span className="hdStatLabel">Cash Conversion</span>
+                <span className="hdStatValue">{(forensic.cash_conversion * 100).toFixed(0)}%</span>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Empty research state */}
       {!view && !conviction && !thesis && !loading && Object.keys(signals).length === 0 && (
         <div className="hdNoResearch">
-          <p>No analysis available yet for {symbol}.</p>
-          <p className="hdNoResearchHint">Go to the Analysis tab and ask Dawo to analyze it.</p>
+          {holdingData && (
+            <div className="hdStatsGrid" style={{ marginBottom: 12 }}>
+              {holdingData.day_change_pct != null && (
+                <div className="hdStatItem">
+                  <span className="hdStatLabel">Today</span>
+                  <span className={`hdStatValue ${holdingData.day_change_pct >= 0 ? "positive" : "negative"}`}>
+                    {holdingData.day_change_pct >= 0 ? "+" : ""}{holdingData.day_change_pct.toFixed(2)}%
+                  </span>
+                </div>
+              )}
+              {holdingData.forensic_flag && (
+                <div className="hdStatItem">
+                  <span className="hdStatLabel">Quality</span>
+                  <span className="hdStatValue negative">{"\u26A0"} {holdingData.forensic_detail || "Flag"}</span>
+                </div>
+              )}
+              {holdingData.sector && (
+                <div className="hdStatItem">
+                  <span className="hdStatLabel">Sector</span>
+                  <span className="hdStatValue">{holdingData.sector}</span>
+                </div>
+              )}
+            </div>
+          )}
+          <p style={{ color: "var(--muted)", fontSize: "0.82rem", marginBottom: 4 }}>Full analysis not yet generated for {symbol}.</p>
+          <p className="hdNoResearchHint">Ask Dawo to analyze it or click the button below.</p>
         </div>
       )}
 
