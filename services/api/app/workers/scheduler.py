@@ -605,16 +605,41 @@ def job_price_history_refresh():
 
         eng = get_engine()
         with eng.connect() as conn:
-            rows = conn.execute(sa_text("""
-                SELECT symbol FROM screen_results
-                WHERE region = 'us'
-                ORDER BY score_total DESC NULLS LAST
-                LIMIT :n
-            """), {"n": PRICE_HISTORY_TOP_N}).fetchall()
-        symbols = [r[0] for r in rows if r[0]]
+            # Priority 1: User holdings (always sync these first)
+            holding_symbols = []
+            try:
+                holding_rows = conn.execute(sa_text("""
+                    SELECT DISTINCT symbol FROM portfolio_positions
+                    WHERE symbol IS NOT NULL AND symbol != ''
+                """)).fetchall()
+                holding_symbols = [r[0] for r in holding_rows if r[0]]
+                log.info("price_history_refresh: %d holding symbols found", len(holding_symbols))
+            except Exception as e:
+                log.warning("price_history_refresh: failed to fetch holdings: %s", e)
+
+            # Priority 2: Top screened symbols
+            screened_symbols = []
+            try:
+                rows = conn.execute(sa_text("""
+                    SELECT symbol FROM screen_results
+                    WHERE region = 'us'
+                    ORDER BY score_total DESC NULLS LAST
+                    LIMIT :n
+                """), {"n": PRICE_HISTORY_TOP_N}).fetchall()
+                screened_symbols = [r[0] for r in rows if r[0]]
+            except Exception as e:
+                log.warning("price_history_refresh: failed to fetch screen_results: %s", e)
+
+        # Deduplicate: holdings first, then screened
+        seen = set()
+        symbols = []
+        for s in holding_symbols + screened_symbols:
+            if s not in seen:
+                seen.add(s)
+                symbols.append(s)
 
         if not symbols:
-            log.warning("price_history_refresh: no symbols in screen_results")
+            log.warning("price_history_refresh: no symbols found")
             return {"ok": True, "count": 0}
 
         synced = 0

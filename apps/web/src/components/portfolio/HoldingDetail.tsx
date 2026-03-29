@@ -6,6 +6,22 @@ import {
 } from "recharts";
 import { stockPriceHistory, analystResearch, updatePosition, deletePosition } from "@/lib/client";
 
+function formatSignalValue(val: any): string {
+  if (val === null || val === undefined) return "\u2014";
+  if (typeof val === "number") return val.toFixed(2);
+  if (typeof val === "boolean") return val ? "Yes" : "No";
+  if (typeof val === "string") return val;
+  if (typeof val === "object") {
+    if ("value" in val) return formatSignalValue(val.value);
+    if ("score" in val) return formatSignalValue(val.score);
+    if ("label" in val) return String(val.label);
+    const keys = Object.keys(val);
+    if (keys.length === 0) return "\u2014";
+    return `${keys[0]}: ${formatSignalValue(val[keys[0]])}`;
+  }
+  return String(val);
+}
+
 type Props = {
   symbol: string;
   onOpenResearch: (symbol: string) => void;
@@ -106,11 +122,21 @@ export function HoldingDetail({ symbol, onOpenResearch, holdingData, onClose, on
   const priceChange = lastPrice && firstPrice ? lastPrice - firstPrice : 0;
   const priceChangePct = firstPrice ? (priceChange / firstPrice) * 100 : 0;
 
-  // Research data
-  const thesis = research?.thesis || research?.summary || null;
-  const view = research?.analyst_view || research?.view || null;
-  const conviction = research?.conviction || null;
+  // Research data (fall back to holdingData for enriched fields)
+  const thesis = research?.thesis || research?.summary || holdingData?.thesis || null;
+  const view = research?.analyst_view || research?.view || holdingData?.analyst_view_raw || null;
+  const conviction = research?.conviction || holdingData?.conviction || null;
   const signals = research?.signals || {};
+
+  // Header fallbacks: prefer research, fall back to holdingData
+  const companyName = research?.company_name || holdingData?.company_name || holdingData?.name || "";
+  const sector = research?.sector || holdingData?.sector || "";
+  const industry = holdingData?.industry || "";
+
+  // Price fallbacks: prefer chart-derived price, fall back to holdingData
+  const displayPrice = lastPrice || holdingData?.mkt_price || holdingData?.price || null;
+  const displayChangePct = lastPrice ? priceChangePct : (holdingData?.day_change_pct || 0);
+  const displayChangePositive = lastPrice ? priceChange >= 0 : (holdingData?.day_change_pct || 0) >= 0;
 
   return (
     <div className="holdingDetail">
@@ -118,14 +144,15 @@ export function HoldingDetail({ symbol, onOpenResearch, holdingData, onClose, on
       <div className="hdHeader">
         <div>
           <h2 className="hdSymbol">{symbol}</h2>
-          {research?.company_name && <span className="hdCompany">{research.company_name}</span>}
-          {research?.sector && <span className="hdSectorTag">{research.sector}</span>}
+          {companyName && <span className="hdCompany">{companyName}</span>}
+          {sector && <span className="hdSectorTag">{sector}</span>}
+          {industry && !sector && <span className="hdSectorTag">{industry}</span>}
         </div>
-        {lastPrice && (
+        {displayPrice && (
           <div className="hdPriceBlock">
-            <span className="hdPrice">${lastPrice.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
-            <span className={`hdPriceChange ${priceChange >= 0 ? "positive" : "negative"}`}>
-              {priceChange >= 0 ? "+" : ""}{priceChangePct.toFixed(1)}% ({range})
+            <span className="hdPrice">${displayPrice.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+            <span className={`hdPriceChange ${displayChangePositive ? "positive" : "negative"}`}>
+              {displayChangePositive ? "+" : ""}{displayChangePct.toFixed(1)}%{lastPrice ? ` (${range})` : " today"}
             </span>
           </div>
         )}
@@ -248,7 +275,10 @@ export function HoldingDetail({ symbol, onOpenResearch, holdingData, onClose, on
                     border: "1px solid rgba(255,255,255,0.1)",
                     borderRadius: 8,
                     fontSize: 12,
+                    color: "#e8eaed",
                   }}
+                  labelStyle={{ color: "#9ca3af" }}
+                  itemStyle={{ color: "#e8eaed" }}
                   labelFormatter={(v: string) => new Date(v).toLocaleDateString()}
                   formatter={(v: number) => [`$${v.toFixed(2)}`, "Price"]}
                 />
@@ -271,8 +301,8 @@ export function HoldingDetail({ symbol, onOpenResearch, holdingData, onClose, on
           <h3 className="hdSectionTitle">Dawo&apos;s view</h3>
           <div className="hdAnalystRow">
             {view && (
-              <span className={`holdingsVerdict ${view === "POSITIVE" ? "verdictBuy" : view === "NEGATIVE" ? "verdictTrim" : "verdictHold"}`}>
-                {view === "POSITIVE" ? "BUY" : view === "NEGATIVE" ? "TRIM" : "HOLD"}
+              <span className={`holdingsVerdict ${view === "POSITIVE" ? "verdictPositive" : view === "NEGATIVE" ? "verdictNegative" : "verdictNeutral"}`}>
+                {view === "POSITIVE" ? "Undervalued" : view === "NEGATIVE" ? "Overweight" : "Fair value"}
               </span>
             )}
             {conviction && (
@@ -296,10 +326,18 @@ export function HoldingDetail({ symbol, onOpenResearch, holdingData, onClose, on
             {Object.entries(signals).slice(0, 8).map(([key, val]) => (
               <div key={key} className="hdStatItem">
                 <span className="hdStatLabel">{key.replace(/_/g, " ")}</span>
-                <span className="hdStatValue">{typeof val === "number" ? val.toFixed(2) : String(val)}</span>
+                <span className="hdStatValue">{formatSignalValue(val)}</span>
               </div>
             ))}
           </div>
+        </div>
+      )}
+
+      {/* Empty research state */}
+      {!view && !conviction && !thesis && !loading && Object.keys(signals).length === 0 && (
+        <div className="hdNoResearch">
+          <p>No analysis available yet for {symbol}.</p>
+          <p className="hdNoResearchHint">Go to the Analysis tab and ask Dawo to analyze it.</p>
         </div>
       )}
 

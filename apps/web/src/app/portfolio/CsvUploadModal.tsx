@@ -19,6 +19,15 @@ type ParseResult = {
   format: "positions" | "unknown";
 };
 
+type ImportMode = "merge" | "replace" | "append" | "new_account";
+
+const IMPORT_MODES: { id: ImportMode; label: string; desc: string }[] = [
+  { id: "merge", label: "Merge", desc: "Update existing positions, add new ones" },
+  { id: "replace", label: "Replace", desc: "Delete all existing, start fresh" },
+  { id: "append", label: "Append", desc: "Only add positions not already in portfolio" },
+  { id: "new_account", label: "New account", desc: "Import as a separate investment account" },
+];
+
 // ─── CSV parser ───────────────────────────────────────────────────────────────
 
 const SYMBOL_KEYS = ["symbol", "ticker", "stock"];
@@ -82,19 +91,22 @@ function parseCsvText(text: string): ParseResult {
 
 interface Props {
   busy: boolean;
-  onUpload: (file: File) => Promise<void>;
+  onUpload: (file: File, mode?: string, accountId?: string | null) => Promise<void>;
   onClose: () => void;
+  hasExistingData?: boolean;
 }
 
 const TEMPLATE_CSV = "symbol,qty,avg_cost\nAAPL,10,180.50\nMSFT,5,340.00\nNVDA,8,780.25\nGOOGL,15,155.00\nAMZN,12,185.75\n";
 
-export default function CsvUploadModal({ busy, onUpload, onClose }: Props) {
+export default function CsvUploadModal({ busy, onUpload, onClose, hasExistingData }: Props) {
   const [mode, setMode] = useState<"file" | "paste">("file");
   const [dragging, setDragging] = useState(false);
   const [pasteText, setPasteText] = useState("");
   const [preview, setPreview] = useState<ParseResult | null>(null);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [importMode, setImportMode] = useState<ImportMode>("merge");
+  const [accountName, setAccountName] = useState("");
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const downloadTemplate = useCallback(() => {
@@ -133,6 +145,10 @@ export default function CsvUploadModal({ busy, onUpload, onClose }: Props) {
 
   async function handleSubmit() {
     setError(null);
+    if (importMode === "new_account" && !accountName.trim()) {
+      setError("Enter an account name for the new account.");
+      return;
+    }
     let file: File;
     if (mode === "paste") {
       if (!pasteText.trim()) { setError("Paste your CSV content first."); return; }
@@ -146,7 +162,9 @@ export default function CsvUploadModal({ busy, onUpload, onClose }: Props) {
       file = selectedFile;
     }
     try {
-      await onUpload(file);
+      const backendMode = importMode === "new_account" ? "merge" : importMode;
+      const accountId = importMode === "new_account" ? accountName.trim().toUpperCase().replace(/\s+/g, "_") : null;
+      await onUpload(file, backendMode, accountId);
       onClose();
     } catch (e: any) {
       setError(e?.message || "Upload failed");
@@ -155,6 +173,15 @@ export default function CsvUploadModal({ busy, onUpload, onClose }: Props) {
 
   const validCount = preview?.rows.filter((r) => !r.error).length ?? 0;
   const errorCount = preview?.rows.filter((r) => !!r.error).length ?? 0;
+
+  // Button label reflects import mode
+  const buttonLabel = busy
+    ? "Importing..."
+    : importMode === "new_account"
+      ? `Import to "${accountName || "..."}" account`
+      : validCount > 0
+        ? `Import ${validCount} holding${validCount !== 1 ? "s" : ""}${hasExistingData ? ` (${importMode})` : ""}`
+        : "Import";
 
   return (
     <div className="modalBackdrop" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
@@ -193,6 +220,49 @@ export default function CsvUploadModal({ busy, onUpload, onClose }: Props) {
             ↓ Download template CSV
           </button>
         </div>
+
+        {/* Import mode selector — only when user has existing data */}
+        {hasExistingData && (
+          <>
+            <div className="csvModeSelector">
+              {IMPORT_MODES.map(m => (
+                <label key={m.id} className={`csvModeOption ${importMode === m.id ? "csvModeOptionSelected" : ""}`}>
+                  <input type="radio" className="csvModeRadio" checked={importMode === m.id} onChange={() => setImportMode(m.id)} />
+                  <div>
+                    <span className="csvModeLabel">{m.label}</span>
+                    <br />
+                    <span className="csvModeDesc">{m.desc}</span>
+                  </div>
+                </label>
+              ))}
+            </div>
+
+            {importMode === "replace" && (
+              <div className="csvModeWarning">
+                ⚠ This will remove all existing positions before importing.
+              </div>
+            )}
+
+            {importMode === "new_account" && (
+              <div style={{ margin: "0 0 12px" }}>
+                <label style={{ fontSize: "0.78rem", color: "var(--muted)", display: "block", marginBottom: 6 }}>
+                  Account name
+                </label>
+                <input
+                  type="text"
+                  className="hdEditInput"
+                  placeholder="e.g. Schwab, Robinhood, Roth IRA"
+                  value={accountName}
+                  onChange={e => setAccountName(e.target.value)}
+                  style={{ width: "100%" }}
+                />
+                <p style={{ fontSize: "0.68rem", color: "var(--muted)", marginTop: 4 }}>
+                  This creates a separate investment account you can view individually or combined.
+                </p>
+              </div>
+            )}
+          </>
+        )}
 
         {/* Tabs */}
         <div className="csvUploadTabs">
@@ -319,9 +389,9 @@ export default function CsvUploadModal({ busy, onUpload, onClose }: Props) {
           <button
             className="btn btnPrimary"
             onClick={handleSubmit}
-            disabled={busy || (mode === "file" && !selectedFile) || (mode === "paste" && !pasteText.trim())}
+            disabled={busy || (mode === "file" && !selectedFile) || (mode === "paste" && !pasteText.trim()) || (importMode === "new_account" && !accountName.trim())}
           >
-            {busy ? "Importing…" : validCount > 0 ? `Import ${validCount} holding${validCount !== 1 ? "s" : ""}` : "Import"}
+            {buttonLabel}
           </button>
         </div>
       </div>
