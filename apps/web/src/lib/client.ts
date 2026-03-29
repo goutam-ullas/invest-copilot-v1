@@ -1586,6 +1586,7 @@ export function streamAnalysis(
   history?: { role: string; content: string }[],
   investigationId?: string | null,
   onFindingsUpdate?: (findings: any[]) => void,
+  onThinking?: (text: string) => void,
 ): () => void {
   let aborted = false;
   const controller = new AbortController();
@@ -1633,7 +1634,9 @@ export function streamAnalysis(
           if (!line.startsWith("data: ")) continue;
           try {
             const event = JSON.parse(line.slice(6));
-            if (event.type === "tool_start") {
+            if (event.type === "thinking") {
+              onThinking?.(event.thinking || "");
+            } else if (event.type === "tool_start") {
               onToolStart(event.tool, event.id || "");
             } else if (event.type === "tool_complete") {
               onToolComplete(event.tool, event.id || "", event.result || {}, event.summary || "");
@@ -1755,7 +1758,7 @@ export async function portfolioStressTest(scenario = "market_crash", region = "u
 }
 
 export async function portfolioStressTestAll(region = "us") {
-  return fetchJson<any>(`/portfolio/stress-test/all?region=${region}`, undefined, { directBackend: true });
+  return fetchJson<any>(`/portfolio/stress-test/all?region=${region}`, undefined, { directBackend: true, timeoutMs: 90_000 });
 }
 
 export async function portfolioMonteCarlo(region = "us", horizonDays = 126) {

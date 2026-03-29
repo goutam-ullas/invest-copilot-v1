@@ -72,10 +72,11 @@ function parseBold(text: string): React.ReactNode {
 
 export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, initialShowSessions }: Props) {
   const {
-    messages, streaming, thinking, thinkingSlow, streamError,
+    messages, streaming, thinking, thinkingSlow, thinkingText, streamError,
     sendMessage, stopStreaming, retryLastMessage, setArtifact,
     sessions, currentSessionId, newSession, switchSession, deleteSession,
   } = useChat();
+  const [thinkingCollapsed, setThinkingCollapsed] = useState(false);
   const [showSessions, setShowSessions] = useState(!!initialShowSessions);
   useEffect(() => { if (initialShowSessions) setShowSessions(true); }, [initialShowSessions]);
   const [input, setInput] = useState("");
@@ -258,20 +259,22 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
             </div>
           );
           if (m.type === "tool_start") return (
-            <div key={m.id} className="chatMsg assistant" style={{ fontSize: "0.78rem", color: "var(--accent)" }}>
-              🔧 Running {(m as any).tool}...
+            <div key={m.id} className="chatToolEvent chatToolRunning">
+              <span className="chatToolIcon">⚙</span>
+              <span>Running <strong>{(m as any).tool}</strong>...</span>
             </div>
           );
           if (m.type === "tool_complete") return (
-            <div key={m.id} className="chatMsg assistant" style={{ fontSize: "0.78rem" }}>
-              ✓ {(m as any).tool} — {(m as any).summary}
-              <button style={{ marginLeft: 8, background: "none", border: "none", color: "var(--accent)", cursor: "pointer", fontSize: "0.72rem" }}
-                onClick={() => onNavigate("analysis" as any)}>View ▸</button>
+            <div key={m.id} className="chatToolEvent chatToolDone">
+              <span className="chatToolIcon">✓</span>
+              <span><strong>{(m as any).tool}</strong> — {(m as any).summary}</span>
+              <button className="chatToolViewBtn" onClick={() => onNavigate("analysis" as any)}>View ▸</button>
             </div>
           );
           if (m.type === "tool_error") return (
-            <div key={m.id} className="chatMsg assistant" style={{ fontSize: "0.78rem", color: "var(--tone-concern)" }}>
-              ✗ {(m as any).tool} — {(m as any).error}
+            <div key={m.id} className="chatToolEvent chatToolError">
+              <span className="chatToolIcon">✗</span>
+              <span><strong>{(m as any).tool}</strong> — {(m as any).error}</span>
             </div>
           );
           if (m.type === "suggestions") return (
@@ -288,8 +291,20 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
           );
           return null;
         })}
+        {/* Extended thinking — shown when Claude shares its reasoning */}
+        {thinkingText && (
+          <div className={`copilotThinkingBlock ${!streaming ? "collapsed" : ""}`} onClick={() => !streaming && setThinkingCollapsed((p) => !p)}>
+            <div className="copilotThinkingHeader">
+              <span className="copilotThinkingDot" />
+              {streaming ? "Reasoning..." : "Reasoning (click to expand)"}
+            </div>
+            {(streaming || !thinkingCollapsed) && (
+              <div className="copilotThinkingText">{thinkingText}</div>
+            )}
+          </div>
+        )}
         {/* Thinking indicator — shown after user sends, before first token */}
-        {thinking && (
+        {thinking && !thinkingText && (
           <div className="copilotThinking">
             <span className="thinkingDot" />
             <span className="thinkingDot" />

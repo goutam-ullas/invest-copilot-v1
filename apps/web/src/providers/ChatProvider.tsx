@@ -32,6 +32,7 @@ type ChatContextValue = {
   streaming: boolean;
   thinking: boolean;
   thinkingSlow: boolean;
+  thinkingText: string;
   streamError: string | null;
   artifact: ChatArtifact | null;
   recentArtifacts: ChatArtifact[];
@@ -99,6 +100,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const [streaming, setStreaming] = useState(false);
   const [thinking, setThinking] = useState(false);
   const [thinkingSlow, setThinkingSlow] = useState(false);
+  const [thinkingText, setThinkingText] = useState("");
   const [streamError, setStreamError] = useState<string | null>(null);
   const [chatLimitReached, setChatLimitReached] = useState(false);
   const lastUserMessageRef = useRef<string>("");
@@ -192,6 +194,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       setStreaming(true);
       setThinking(true);
       setThinkingSlow(false);
+      setThinkingText("");
       lastUserMessageRef.current = text.trim();
       if (thinkingTimerRef.current) clearTimeout(thinkingTimerRef.current);
       thinkingTimerRef.current = setTimeout(() => setThinkingSlow(true), 8000);
@@ -257,6 +260,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         () => {
           setStreaming(false);
           setThinking(false);
+          // Keep thinkingText visible (collapsed) — cleared on next sendMessage
           if (thinkingTimerRef.current) { clearTimeout(thinkingTimerRef.current); thinkingTimerRef.current = null; }
           if (textAccumRef.current.trim()) {
             const { cleanText, suggestions } = extractSuggestions(textAccumRef.current);
@@ -299,6 +303,10 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         history,
         effectiveInvId,
         onFindingsUpdateCb || undefined,
+        // onThinking — accumulate extended thinking text from Claude
+        (text: string) => {
+          setThinkingText((prev) => prev + text);
+        },
       );
       abortRef.current = abort;
     },
@@ -371,7 +379,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   return (
     <ChatContext.Provider
       value={{
-        messages, sessions, currentSessionId, streaming, thinking, thinkingSlow, streamError,
+        messages, sessions, currentSessionId, streaming, thinking, thinkingSlow, thinkingText, streamError,
         chatLimitReached, artifact, recentArtifacts, vizPanelOpen, chatDrawerOpen, investigationId,
         sendMessage, stopStreaming, retryLastMessage, setArtifact, toggleVizPanel, toggleChatDrawer,
         newSession, switchSession, deleteSession, removeArtifact,

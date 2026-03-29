@@ -299,13 +299,15 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   const ebitdaMargin = xray?.quality?.ebitda_margin || null;
   const qualityScore = xray?.style?.quality_score || null;
 
-  const qualityValue = roe
-    ? `ROE: ${roe.toFixed(1)}%`
-    : ebitdaMargin
-      ? `Margin: ${ebitdaMargin.toFixed(0)}%`
-      : qualityScore
-        ? `Score: ${qualityScore.toFixed(0)}/100`
-        : "—";
+  const qualityValue = roe && ebitdaMargin && ebitdaMargin > 0
+    ? `ROE: ${roe.toFixed(1)}%\nMargin: ${ebitdaMargin.toFixed(1)}%`
+    : roe
+      ? `ROE: ${roe.toFixed(1)}%`
+      : ebitdaMargin
+        ? `Margin: ${ebitdaMargin.toFixed(0)}%`
+        : qualityScore
+          ? `Score: ${qualityScore.toFixed(0)}/100`
+          : "—";
   const qualityStatus = roe
     ? (roe > 15 ? "good" as const : roe > 10 ? "caution" as const : "concern" as const)
     : ebitdaMargin
@@ -341,33 +343,6 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
           STICKY HEADER: Summary + Section Tabs
           ══════════════════════════════════════════ */}
       <div className="portfolioStickyHeader" ref={stickyHeaderRef}>
-        <section className="portfolioSummary">
-          <div className="holdingsMetrics">
-            <div className="holdingsMetric">
-              <span className="holdingsMetricLabel">Total Value</span>
-              <span className="holdingsMetricValue">${totalValue.toLocaleString(undefined, { maximumFractionDigits: 0 })}</span>
-            </div>
-            <div className="holdingsMetric">
-              <span className="holdingsMetricLabel">Day Change</span>
-              <span className={`holdingsMetricValue ${dayChange >= 0 ? "positive" : "negative"}`}>
-                {dayChange >= 0 ? "+" : ""}{dayChange.toLocaleString(undefined, { maximumFractionDigits: 0 })}
-                {" "}({dayChangePct >= 0 ? "+" : ""}{dayChangePct.toFixed(1)}%)
-              </span>
-            </div>
-            <div className="holdingsMetric">
-              <span className="holdingsMetricLabel">Unrealized P&L</span>
-              <span className={`holdingsMetricValue ${totalPnl >= 0 ? "positive" : "negative"}`}>
-                {totalPnl >= 0 ? "+" : ""}${Math.abs(totalPnl).toLocaleString(undefined, { maximumFractionDigits: 0 })}
-                {" "}({totalPnl >= 0 ? "+" : ""}{totalValue > Math.abs(totalPnl) ? ((totalPnl / (totalValue - totalPnl)) * 100).toFixed(1) : "0.0"}%)
-              </span>
-            </div>
-            <div className="holdingsMetric">
-              <span className="holdingsMetricLabel">Positions</span>
-              <span className="holdingsMetricValue">{holdings.length}</span>
-            </div>
-          </div>
-        </section>
-
         <div className="portfolioTabRow">
           <nav className="portfolioSectionTabs">
             {SECTIONS.map((s) => (
@@ -496,8 +471,8 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
           ══════════════════════════════════════════ */}
       <section className="strategySection allocationSection" ref={allocationRef}>
         <div className="allocationGrid">
-          <SectorDonut data={sectorEntries} />
           <AssetClassDonut data={xray?.asset_class_weights || []} />
+          <SectorDonut data={sectorEntries} />
           <FactorRadar tilts={factorTilts} />
         </div>
       </section>

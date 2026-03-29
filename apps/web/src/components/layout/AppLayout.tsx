@@ -13,7 +13,7 @@ import { BrokerConnectCard } from "@/components/artifacts/BrokerConnectCard";
 import { GoalFormPanel } from "@/components/strategy/GoalFormPanel";
 import { HoldingDetail } from "@/components/portfolio/HoldingDetail";
 import CsvUploadModal from "@/app/portfolio/CsvUploadModal";
-import { portfolioImportCsv, portfolioReview, portfolioPositions, portfolioXray } from "@/lib/client";
+import { portfolioImportCsv, portfolioReview, portfolioPositions, portfolioXray, portfolioEnrichedHoldings } from "@/lib/client";
 import { ActionsPanel } from "@/components/actions/ActionsPanel";
 
 export type Screen = "portfolio" | "analysis" | "research";
@@ -45,6 +45,8 @@ export function AppLayout() {
     positions: [], totalValue: 0, attentionItems: [], missingSectors: [],
   });
   const [actionsDataLoaded, setActionsDataLoaded] = useState(false);
+  const [enrichedHoldings, setEnrichedHoldings] = useState<any[]>([]);
+  const [headerLoading, setHeaderLoading] = useState(true);
   const [copilotWidth, setCopilotWidth] = useState(() => {
     if (typeof window !== "undefined") {
       const saved = localStorage.getItem("dawo_copilot_width");
@@ -79,10 +81,11 @@ export function AppLayout() {
     let cancelled = false;
     (async () => {
       try {
-        const [reviewResp, posResp, xrayResp] = await Promise.allSettled([
+        const [reviewResp, posResp, xrayResp, enrichedResp] = await Promise.allSettled([
           portfolioReview().catch(() => null),
           portfolioPositions().catch(() => null),
           portfolioXray().catch(() => null),
+          portfolioEnrichedHoldings().catch(() => null),
         ]);
         if (cancelled) return;
         const items = reviewResp.status === "fulfilled" ? (reviewResp.value?.review?.attention_items || []) : [];
@@ -90,6 +93,9 @@ export function AppLayout() {
         const xrayRaw: any = xrayResp.status === "fulfilled" ? (xrayResp.value?.xray || xrayResp.value || null) : null;
         const totalValue = positions.reduce((sum: number, p: any) => sum + (p.mkt_value || 0), 0);
         const missingSectors: string[] = xrayRaw?.missing_sectors || [];
+        const holdings = enrichedResp.status === "fulfilled" ? (enrichedResp.value?.holdings || enrichedResp.value || []) : [];
+        if (Array.isArray(holdings) && holdings.length > 0) setEnrichedHoldings(holdings);
+        setHeaderLoading(false);
         setAnalysisData((prev) => ({
           positions: positions.length > 0 ? positions : prev.positions,
           totalValue: totalValue > 0 ? totalValue : prev.totalValue,
@@ -136,6 +142,47 @@ export function AppLayout() {
         onImportCsv={() => setShowCsvModal(true)}
         onConnectBroker={() => setSlideOver({ type: "broker_connect" })}
       />
+
+      {/* Persistent header metrics — stays across tab switches */}
+      {(() => {
+        const tv = analysisData.totalValue || enrichedHoldings.reduce((s: number, h: any) => s + (h.mkt_value || 0), 0);
+        const dp = enrichedHoldings.reduce((s: number, h: any) => {
+          const price = h.price || h.mkt_price || 0;
+          const pct = h.day_change_pct || 0;
+          const prev = pct !== 0 ? price / (1 + pct / 100) : price;
+          return s + (price - prev) * (h.qty || 0);
+        }, 0);
+        const dpPct = tv > 0 ? (dp / (tv - dp)) * 100 : 0;
+        const pnl = enrichedHoldings.reduce((s: number, h: any) => s + (h.unrealized_pnl || 0), 0);
+        const pnlPct = tv > Math.abs(pnl) ? (pnl / (tv - pnl)) * 100 : 0;
+        const cnt = enrichedHoldings.length || analysisData.positions.length || 0;
+        return (
+          <div className="persistentHeader">
+            <div className="holdingsMetrics">
+              <div className="holdingsMetric">
+                <span className="holdingsMetricLabel">Total Value</span>
+                <span className="holdingsMetricValue">{headerLoading ? "—" : tv > 0 ? `$${tv.toLocaleString(undefined, { maximumFractionDigits: 0 })}` : "—"}</span>
+              </div>
+              <div className="holdingsMetric">
+                <span className="holdingsMetricLabel">Day Change</span>
+                <span className={`holdingsMetricValue ${dp >= 0 ? "positive" : "negative"}`}>
+                  {headerLoading ? "—" : <>{dp >= 0 ? "+" : ""}{dp.toLocaleString(undefined, { maximumFractionDigits: 0 })} ({dpPct >= 0 ? "+" : ""}{dpPct.toFixed(1)}%)</>}
+                </span>
+              </div>
+              <div className="holdingsMetric">
+                <span className="holdingsMetricLabel">Unrealized P&L</span>
+                <span className={`holdingsMetricValue ${pnl >= 0 ? "positive" : "negative"}`}>
+                  {headerLoading ? "—" : <>{pnl >= 0 ? "+" : ""}${Math.abs(pnl).toLocaleString(undefined, { maximumFractionDigits: 0 })} ({pnlPct >= 0 ? "+" : ""}{pnlPct.toFixed(1)}%)</>}
+                </span>
+              </div>
+              <div className="holdingsMetric">
+                <span className="holdingsMetricLabel">Positions</span>
+                <span className="holdingsMetricValue">{headerLoading ? "—" : cnt || "—"}</span>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       <div className="appLayoutBody">
         {/* Ask Dawo Panel — LEFT side on all tabs */}

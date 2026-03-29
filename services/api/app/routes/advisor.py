@@ -734,15 +734,23 @@ async def _stream_dawo_response(
             try:
                 import anthropic
                 client = anthropic.Anthropic(api_key=settings.ANTHROPIC_API_KEY)
-                with client.messages.stream(
+                response = client.messages.create(
                     model=model,
-                    max_tokens=1024,
+                    max_tokens=8192,
                     system=system,
                     messages=conv_messages,
-                ) as stream:
-                    for text_chunk in stream.text_stream:
-                        chunk = json.dumps({"token": text_chunk, "done": False})
-                        yield f"data: {chunk}\n\n"
+                    thinking={
+                        "type": "enabled",
+                        "budget_tokens": 3000,
+                    },
+                )
+                for block in response.content:
+                    if block.type == "thinking":
+                        yield f"data: {json.dumps({'type': 'thinking', 'thinking': block.thinking})}\n\n"
+                    elif block.type == "text":
+                        for text_chunk in _split_into_chunks(block.text, 80):
+                            chunk = json.dumps({"token": text_chunk, "done": False})
+                            yield f"data: {chunk}\n\n"
             except Exception as claude_err:
                 # Fallback to OpenAI when Claude fails (no credits, rate limit, etc.)
                 if settings.OPENAI_API_KEY:
@@ -879,17 +887,24 @@ async def _stream_agentic_analysis(
             # Call Claude with tools (non-streaming for tool_use, then stream text)
             response = client.messages.create(
                 model=model,
-                max_tokens=4096,
+                max_tokens=16000,
                 system=system,
                 messages=conv_messages,
                 tools=tools,
+                thinking={
+                    "type": "enabled",
+                    "budget_tokens": 5000,
+                },
             )
 
             # Process response content blocks — emit text inline with tools
             tool_use_blocks: list[tuple] = []
 
             for block in response.content:
-                if block.type == "text":
+                if block.type == "thinking":
+                    # Emit thinking text for frontend display
+                    yield f"data: {json.dumps({'type': 'thinking', 'thinking': block.thinking})}\n\n"
+                elif block.type == "text":
                     # Emit text tokens immediately (interleaved with tools)
                     for chunk in _split_into_chunks(block.text, 80):
                         yield f"data: {json.dumps({'type': 'token', 'token': chunk})}\n\n"
