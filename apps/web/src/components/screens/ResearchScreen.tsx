@@ -4,7 +4,6 @@ import { useEffect, useState, useMemo } from "react";
 import { portfolioEnrichedHoldings, portfolioStrategy, getAdvisorUsage } from "@/lib/client";
 import type { EnrichedHolding } from "@/lib/types";
 import { useAuth } from "@/providers/AuthProvider";
-import { Disclaimer } from "@/components/shared/Disclaimer";
 
 type Props = {
   onOpenResearch: (symbol: string) => void;
@@ -183,8 +182,6 @@ export function ResearchScreen({ onOpenResearch }: Props) {
           {isPro && <span className="researchCoveragePro"> · {totalSlots - holdings.length} slots available</span>}
         </span>
       </div>
-
-      <Disclaimer variant="full" />
 
       {/* ── Search Bar ────────────────────────────────────────── */}
       <form onSubmit={handleSearch} className="researchSearchForm">
