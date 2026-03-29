@@ -93,21 +93,23 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
     const refs = [overviewRef, healthRef, allocationRef, holdingsRef];
     const ids: SectionId[] = ["overview", "health", "allocation", "holdings"];
     const root = overviewRef.current?.closest(".contentZone") as Element | null;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          if (entry.isIntersecting) {
-            const idx = refs.findIndex((r) => r.current === entry.target);
-            if (idx >= 0) setActiveSection(ids[idx]);
-          }
+    if (!root) return;
+    const handleScroll = () => {
+      const scrollTop = root.scrollTop;
+      const offset = 160; // account for sticky header + tabs
+      let active: SectionId = "overview";
+      for (let i = refs.length - 1; i >= 0; i--) {
+        const el = refs[i].current;
+        if (el && el.offsetTop - offset <= scrollTop) {
+          active = ids[i];
+          break;
         }
-      },
-      { root, rootMargin: "-120px 0px -60% 0px", threshold: 0.1 }
-    );
-    for (const ref of refs) {
-      if (ref.current) observer.observe(ref.current);
-    }
-    return () => observer.disconnect();
+      }
+      setActiveSection(active);
+    };
+    root.addEventListener("scroll", handleScroll, { passive: true });
+    handleScroll();
+    return () => root.removeEventListener("scroll", handleScroll);
   }, [loading]);
 
   useEffect(() => {
@@ -381,7 +383,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
           SECTION 3: PORTFOLIO HEALTH SCORECARD
           ══════════════════════════════════════════ */}
       <section className="strategySection" ref={healthRef}>
-        <h2 className="strategySectionTitle">Portfolio health</h2>
+        <h2 className="strategySectionTitle">Portfolio Health</h2>
         <div className="healthScorecard">
           <MetricTile
             label="Concentration"
@@ -482,7 +484,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
           ══════════════════════════════════════════ */}
       <section className="strategySection" ref={holdingsRef}>
         <div className="holdingsTableHeader">
-          <h2 className="strategySectionTitle">All holdings</h2>
+          <h2 className="strategySectionTitle">All Holdings</h2>
           <div className="holdingsHeaderRight">
             <div className="portfolioActionBtns">
               <button className="portfolioActionBtn" onClick={() => setShowAddForm(p => !p)}>

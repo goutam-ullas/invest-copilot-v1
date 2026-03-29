@@ -458,6 +458,28 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
     if (hhi > 1500) {
       items.push({ severity: hhi > 2000 ? "high" : "medium", type: "concentration", title: `Portfolio HHI: ${hhi.toLocaleString()} (Concentrated)`, explanation: `HHI above 1,500 indicates concentrated portfolio. S&P 500 HHI is ~50.` });
     }
+    // Merge forensic quality flags into attention items
+    for (const h of flaggedHoldings) {
+      const forensicDetail =
+        h.forensic_detail === "manipulation_flag" ? "Beneish M-Score flags possible earnings manipulation." :
+        h.forensic_detail === "quality_flag" ? "Low Piotroski F-Score — weak financial quality." :
+        h.forensic_detail === "accruals_flag" ? "High accruals ratio — earnings quality concern." :
+        h.forensic_detail || "Forensic quality flag detected.";
+      const existing = items.find((i: any) => i.symbol === h.symbol);
+      if (existing) {
+        existing.explanation = (existing.explanation || existing.detail || "") + ` Also flagged: ${forensicDetail}`;
+        existing.hasForensic = true;
+      } else {
+        items.push({
+          severity: "high",
+          type: "forensic",
+          title: `${h.symbol} — Quality Flag`,
+          explanation: forensicDetail,
+          symbol: h.symbol,
+          hasForensic: true,
+        });
+      }
+    }
     return items;
   })();
   const renderAttention = () => {
@@ -484,20 +506,8 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
             <div className="rptAttentionTitle">{item.title}</div>
             <div className="rptAttentionDetail">{item.explanation || item.detail}</div>
             {item.symbol && <button className="rptExploreBtn" onClick={() => investigate(`Tell me more about the ${item.type || "risk"} issue with ${item.symbol}`)} disabled={streaming}>Explore →</button>}
+            {item.hasForensic && <button className="rptExploreBtn" onClick={() => investigate(`Run a full forensic quality check on ${item.symbol}`)} disabled={streaming}>Deep forensic →</button>}
             {!item.symbol && item.type === "missing_sectors" && <button className="rptExploreBtn" onClick={() => investigate("Screen for quality stocks in my missing sectors")} disabled={streaming}>Find stocks →</button>}
-          </div>
-        ))}
-        {/* Quality flags (merged into attention grid, deduplicated) */}
-        {flaggedHoldings.filter((h: any) => !derivedAttentionItems.some((i: any) => i.symbol === h.symbol)).map((h: any) => (
-          <div key={h.symbol} className="rptAttentionCard rptAttentionCard--medium">
-            <div className="rptAttentionTitle">{h.symbol} has forensic quality flags</div>
-            <div className="rptAttentionDetail">{
-              h.forensic_detail === "manipulation_flag" ? "Beneish M-Score flags possible earnings manipulation." :
-              h.forensic_detail === "quality_flag" ? "Low Piotroski F-Score — weak financial quality." :
-              h.forensic_detail === "accruals_flag" ? "High accruals ratio — earnings quality concern." :
-              h.forensic_detail || "Forensic quality flag detected."
-            }</div>
-            <button className="rptExploreBtn" onClick={() => investigate(`Run a full forensic quality check on ${h.symbol}`)} disabled={streaming}>Deep forensic →</button>
           </div>
         ))}
       </div>
@@ -646,6 +656,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
           Risk metrics like VaR and CVaR require sufficient price history to calculate. These will populate as your portfolio ages or when market data becomes available.
         </div>
       )}
+      {/* Stress Test Chart — full width */}
       {stressChartData.length > 0 && (
         <div className="anChartWrap" style={{ marginBottom: 16 }}>
           <div className="rptChartLabel">Stress Test Scenarios</div>
@@ -653,11 +664,11 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
             This shows how your portfolio would perform under historical crisis scenarios vs the S&P 500. Larger bars indicate more vulnerability.
           </p>
           <ResponsiveContainer width="100%" height={320}>
-            <BarChart data={stressChartData} layout="vertical" margin={{ top: 5, right: 40, left: 60, bottom: 5 }}>
+            <BarChart data={stressChartData} layout="vertical" margin={{ top: 5, right: 40, left: 120, bottom: 5 }}>
               <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)" horizontal={false} />
               <XAxis type="number" tick={{ fill: "#888", fontSize: 11 }} tickFormatter={(v: number) => `${v.toFixed(0)}%`} />
-              <YAxis type="category" dataKey="name" tick={{ fill: "#ccc", fontSize: 10 }} width={55} />
-              <Tooltip contentStyle={{ background: "#1a1b1e", border: "1px solid #333", borderRadius: 8, fontSize: 12, color: "#e8eaed" }} labelStyle={{ color: "#9ca3af" }} itemStyle={{ color: "#e8eaed" }} formatter={(v: number, name: string) => [`${v.toFixed(1)}%`, name === "portfolio" ? "Your Portfolio" : "S&P 500"]} />
+              <YAxis type="category" dataKey="name" tick={{ fill: "#ccc", fontSize: 11 }} width={110} />
+              <Tooltip cursor={false} contentStyle={{ background: "#1a1b1e", border: "1px solid #333", borderRadius: 8, fontSize: 12, color: "#e8eaed" }} labelStyle={{ color: "#9ca3af" }} itemStyle={{ color: "#e8eaed" }} formatter={(v: number, name: string) => [`${v.toFixed(1)}%`, name === "portfolio" ? "Your Portfolio" : "S&P 500"]} />
               <Legend wrapperStyle={{ fontSize: 11 }} payload={[{ value: "Your Portfolio", type: "rect", color: "#ef4444" }, { value: "S&P 500", type: "rect", color: "#6b7280" }]} />
               {/* @ts-expect-error recharts cursor prop accepts object but conflicts with React SVG cursor type */}
               <Bar dataKey="portfolio" name="portfolio" radius={[0, 4, 4, 0]} cursor={{ fill: 'transparent' }}>{stressChartData.map((_: any, i: number) => <Cell key={i} fill="#ef4444" fillOpacity={0.85} />)}</Bar>
@@ -665,76 +676,118 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
               <Bar dataKey="benchmark" name="benchmark" radius={[0, 4, 4, 0]} cursor={{ fill: 'transparent' }}>{stressChartData.map((_: any, i: number) => <Cell key={i} fill="#6b7280" fillOpacity={0.5} />)}</Bar>
             </BarChart>
           </ResponsiveContainer>
-          <div className="rptToolLinks">
-            <button onClick={() => investigate("Run a Monte Carlo simulation on my portfolio")} disabled={streaming}>Run Monte Carlo →</button>
-            <button onClick={() => investigate("Replay historical market crises on my portfolio")} disabled={streaming}>Historical Replay →</button>
+          <div className="inlineToolRow">
+            <button className="inlineToolBtn" onClick={() => investigate("Run a Monte Carlo simulation on my portfolio")} disabled={streaming}>
+              <span className="inlineToolLabel">Monte Carlo</span>
+              <span className="inlineToolDesc">5,000-path simulation of possible outcomes over the next year</span>
+            </button>
+            <button className="inlineToolBtn" onClick={() => investigate("Replay historical market crises on my portfolio")} disabled={streaming}>
+              <span className="inlineToolLabel">Historical Replay</span>
+              <span className="inlineToolDesc">See how your portfolio would fare in 2008, COVID, 2022 crashes</span>
+            </button>
           </div>
         </div>
       )}
-      <div className="anRiskGrid">
-        <div className="anRiskCard">
-          <table className="anTable anTableCompact">
-            <thead><tr><th className="anTh">Metric</th><th className="anTh anThRight">Value</th><th className="anTh">What it means</th></tr></thead>
-            <tbody>
-              {([
-                ["VaR (95%)", var95 ? `${(var95*100).toFixed(2)}%` : "—", var95 ? "Worst daily loss 19 out of 20 days" : "Needs price history"],
-                ["CVaR (95%)", risk?.portfolio_cvar_95 ? `${(risk.portfolio_cvar_95*100).toFixed(2)}%` : "—", risk?.portfolio_cvar_95 ? "Average loss on the worst days" : "Needs price history"],
-                ["Beta", beta?.toFixed(2) || "—", beta ? (beta > 1.2 ? `${((beta - 1) * 100).toFixed(0)}% more volatile than S&P 500` : beta < 0.8 ? `${((1 - beta) * 100).toFixed(0)}% less volatile than S&P 500` : "Moves roughly with the market") : ""],
-                ["HHI", hhi.toLocaleString(), hhi > 2000 ? "Highly concentrated" : hhi > 1500 ? "Moderately concentrated" : "Well diversified"],
-              ] as [string, string, string][]).map(([label, val, interp]) => (
-                <tr key={label} className="anTr">
-                  <td className="anTd">{label}</td>
-                  <td className={`anTd anTdRight ${val.startsWith("-") ? "anRed" : ""}`}>{val}</td>
-                  <td className="anTd rptMetricInterp">{interp}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          {risk?.max_correlated_pair && (
-            <div className="anCorrelationHighlight">
-              <div style={{ fontSize: "0.75rem", color: "var(--muted)", marginBottom: 4 }}>Most correlated pair</div>
+      {/* Risk Metric Cards — 2x2 grid */}
+      <div className="riskMetricCards">
+        <div className="riskMetricCard">
+          <div className="riskMetricCardLabel">Value at Risk (95%)</div>
+          <div className="riskMetricCardValue">{var95 ? `${(var95*100).toFixed(2)}%` : "—"}</div>
+          <div className="riskMetricCardExplain">
+            {var95 ? `On 19 out of 20 trading days, your portfolio shouldn't lose more than ${(var95*100).toFixed(1)}%. Think of it as your "normal worst day."` : "Needs sufficient price history to calculate."}
+          </div>
+        </div>
+        <div className="riskMetricCard">
+          <div className="riskMetricCardLabel">Conditional VaR (95%)</div>
+          <div className="riskMetricCardValue">{risk?.portfolio_cvar_95 ? `${(risk.portfolio_cvar_95*100).toFixed(2)}%` : "—"}</div>
+          <div className="riskMetricCardExplain">
+            {risk?.portfolio_cvar_95 ? `When things go really wrong (the worst 5% of days), the average loss is around ${(risk.portfolio_cvar_95*100).toFixed(1)}%. This is your "really bad day" number.` : "Needs sufficient price history to calculate."}
+          </div>
+        </div>
+        <div className="riskMetricCard">
+          <div className="riskMetricCardLabel">Portfolio Beta</div>
+          <div className={`riskMetricCardValue ${beta && beta > 1.3 ? "anRed" : ""}`}>{beta?.toFixed(2) || "—"}</div>
+          <div className="riskMetricCardExplain">
+            {beta ? (beta > 1 ? `Your portfolio moves ${((beta - 1) * 100).toFixed(0)}% more than the market. When the S&P drops 10%, expect roughly a ${(beta * 10).toFixed(0)}% drop.` : `Your portfolio is ${((1 - beta) * 100).toFixed(0)}% less volatile than the market. When the S&P drops 10%, expect roughly a ${(beta * 10).toFixed(0)}% drop.`) : "Measures how much your portfolio moves relative to the S&P 500."}
+          </div>
+        </div>
+        <div className="riskMetricCard">
+          <div className="riskMetricCardLabel">Concentration (HHI)</div>
+          <div className={`riskMetricCardValue ${hhi > 2000 ? "anRed" : hhi > 1500 ? "rptAmber" : "anGreen"}`}>{hhi.toLocaleString()}</div>
+          <div className="riskMetricCardExplain">
+            {hhi > 2000 ? "Highly concentrated — a few positions dominate. This increases single-stock risk. S&P 500 HHI is ~50." : hhi > 1500 ? "Moderately concentrated — your largest positions carry meaningful weight. Consider if you're comfortable with this concentration." : "Well-distributed across positions. No single stock dominates."}
+          </div>
+        </div>
+      </div>
+      {/* Diversification Ratio */}
+      {risk?.diversification_ratio != null && (
+        <div className="riskMetricCard" style={{ marginTop: 12 }}>
+          <div className="riskMetricCardLabel">Diversification Ratio</div>
+          <div className="riskMetricCardValue">{risk.diversification_ratio.toFixed(2)}</div>
+          <div className="riskMetricCardExplain">
+            {risk.diversification_ratio > 1.3
+              ? `Your portfolio's risk is ${((1 - 1/risk.diversification_ratio) * 100).toFixed(0)}% lower than if you held each stock in isolation. This measures how much your stocks' different behavior patterns reduce overall risk.`
+              : "Measures how much holding different stocks reduces your overall portfolio risk compared to holding each one alone."}
+            {hhi > 1500 && risk.diversification_ratio > 1.3 && (
+              <span style={{ display: 'block', marginTop: 6, color: 'var(--accent)', fontStyle: 'italic' }}>
+                Note: Your HHI shows concentrated position weights (a few big bets), but this ratio shows your stocks don't move in lockstep — you're concentrated in size but diversified in behavior. Both metrics matter.
+              </span>
+            )}
+          </div>
+        </div>
+      )}
+      {/* Drawdown Chart — full width */}
+      {drawdownData.length > 0 && (
+        <div style={{ marginTop: 24 }}>
+          <div className="rptChartLabel">Drawdown</div>
+          <p className="riskExplainText">
+            Drawdown shows how far your portfolio has fallen from its peak value at any point. A -10% drawdown means you're 10% below your highest recent value. Deeper drawdowns take longer to recover — a 50% loss requires a 100% gain to break even.
+          </p>
+          <div className="anChartWrap">
+            <ResponsiveContainer width="100%" height={280}>
+              <AreaChart data={drawdownData} margin={{ top: 5, right: 10, left: 0, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)" />
+                <XAxis dataKey="label" tick={{ fill: "#888", fontSize: 10 }} tickLine={false} interval="preserveStartEnd" minTickGap={60} />
+                <YAxis tick={{ fill: "#888", fontSize: 10 }} tickLine={false} tickFormatter={(v: number) => `${v.toFixed(0)}%`} />
+                <ReferenceLine y={0} stroke="#444" />
+                <Tooltip contentStyle={{ background: "#1a1b1e", border: "1px solid #333", borderRadius: 8, fontSize: 12, color: "#e8eaed" }} />
+                <Legend wrapperStyle={{ fontSize: 11 }} formatter={(v: string) => v === "portfolio" ? "Portfolio" : "S&P 500"} />
+                <Area type="monotone" dataKey="portfolio" stroke="#ef4444" fill="#ef4444" fillOpacity={0.15} strokeWidth={1.5} name="portfolio" />
+                <Area type="monotone" dataKey="spy" stroke="#888" fill="transparent" strokeWidth={1} strokeDasharray="4 4" name="spy" />
+              </AreaChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+      )}
+      {/* Correlation — Most Correlated Pair + Heatmap */}
+      {risk?.max_correlated_pair && (
+        <div style={{ marginTop: 24 }}>
+          <div className="rptChartLabel">Correlation</div>
+          <p className="riskExplainText">
+            Correlation measures how closely two stocks move together. Values above 0.7 mean they tend to rise and fall together, offering little protection when one drops. Low correlation between holdings is the foundation of diversification.
+          </p>
+          <div className="anCorrelationHighlight">
+            <div>
+              <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginBottom: 4 }}>Most correlated pair</div>
               <span className="anCorrSymbols">{risk.max_correlated_pair.pair?.[0]} ↔ {risk.max_correlated_pair.pair?.[1]}</span>
-              <span className="anCorrValue">{risk.max_correlated_pair.correlation?.toFixed(2)}</span>
-              <div className="rptMetricInterp" style={{ marginTop: 4 }}>
-                {risk.max_correlated_pair.correlation > 0.9 ? "These move almost identically — holding both adds no diversification. Consider reducing one." :
+              <div className="riskExplainText" style={{ marginTop: 4, marginBottom: 0 }}>
+                {risk.max_correlated_pair.correlation > 0.9 ? "These move almost identically — holding both adds virtually no diversification. Consider reducing one." :
                  risk.max_correlated_pair.correlation > 0.7 ? "Highly correlated — they tend to rise and fall together, limiting diversification benefit." :
                  risk.max_correlated_pair.correlation > 0.4 ? "Moderately correlated — some diversification benefit when held together." :
                  "Low correlation — good diversification between these positions."}
               </div>
             </div>
-          )}
-          {risk?.diversification_ratio != null && (
-            <div style={{ fontSize: "0.78rem", color: "var(--muted)" }}>
-              Diversification ratio: <strong style={{ color: "var(--fg)" }}>{risk.diversification_ratio.toFixed(2)}</strong>
-              <span style={{ marginLeft: 6 }}>{risk.diversification_ratio > 1.3 ? "— well diversified" : risk.diversification_ratio > 1.1 ? "— moderate diversification" : "— concentrated portfolio"}</span>
-            </div>
-          )}
+            <span className="anCorrValue">{risk.max_correlated_pair.correlation?.toFixed(2)}</span>
+          </div>
         </div>
-        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-          {drawdownData.length > 0 && (
-            <div className="anChartWrap">
-              <div className="rptChartLabel">Drawdown</div>
-              <ResponsiveContainer width="100%" height={180}>
-                <AreaChart data={drawdownData} margin={{ top: 5, right: 10, left: 0, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)" />
-                  <XAxis dataKey="label" tick={{ fill: "#888", fontSize: 9 }} tickLine={false} interval="preserveStartEnd" minTickGap={60} />
-                  <YAxis tick={{ fill: "#888", fontSize: 9 }} tickLine={false} tickFormatter={(v: number) => `${v.toFixed(0)}%`} />
-                  <ReferenceLine y={0} stroke="#444" />
-                  <Area type="monotone" dataKey="portfolio" stroke="#ef4444" fill="#ef4444" fillOpacity={0.15} strokeWidth={1.5} />
-                  <Area type="monotone" dataKey="spy" stroke="#888" fill="transparent" strokeWidth={1} strokeDasharray="4 4" />
-                </AreaChart>
-              </ResponsiveContainer>
-            </div>
-          )}
-        </div>
-      </div>
+      )}
       {/* Correlation Heatmap */}
       {corrSymbols.length > 2 && (
-        <div style={{ marginTop: 16 }}>
-          <div className="rptChartLabel">Correlation Matrix</div>
-          <p className="rptNarrative rptMuted" style={{ marginBottom: 8 }}>
+        <>
+          <p className="rptNarrative rptMuted" style={{ marginBottom: 8, marginTop: risk?.max_correlated_pair ? 12 : 24 }}>
             Shows how your holdings move together. <span style={{ color: "rgba(34,197,94,0.9)" }}>Green</span> = low correlation (good diversification). <span style={{ color: "rgba(239,68,68,0.9)" }}>Red</span> = high correlation (move together, amplifying risk).
           </p>
+          {!risk?.max_correlated_pair && <div className="rptChartLabel">Correlation Matrix</div>}
           <div className="anCorrGrid" style={{ gridTemplateColumns: `60px repeat(${corrSymbols.length}, 1fr)` }}>
             <div className="anCorrCell" />
             {corrSymbols.map((s: string) => <div key={`h-${s}`} className="anCorrCell anCorrHeader">{s}</div>)}
@@ -762,28 +815,14 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
             <span><span className="anCorrLegendDot" style={{ background: "rgba(245,158,11,0.4)" }} /> Moderate (0.4–0.7)</span>
             <span><span className="anCorrLegendDot" style={{ background: "rgba(239,68,68,0.5)" }} /> High (&gt;0.7)</span>
           </div>
-          <div className="rptToolLinks" style={{ marginTop: 8 }}>
-            <button onClick={() => investigate("Show me the full correlation analysis of my portfolio")} disabled={streaming}>Run correlation deep dive →</button>
+          <div className="inlineToolRow" style={{ marginTop: 8 }}>
+            <button className="inlineToolBtn" onClick={() => investigate("Show me the full correlation analysis of my portfolio")} disabled={streaming}>
+              <span className="inlineToolLabel">Correlation Deep Dive</span>
+              <span className="inlineToolDesc">Analyze how your holdings move together and find hidden risk clusters</span>
+            </button>
           </div>
-        </div>
+        </>
       )}
-      <div className="rptToolRow">
-        <button className="anToolBtn" onClick={() => investigate("Run a Monte Carlo simulation on my portfolio")} disabled={streaming}>
-          <span className="anToolBtnLabel">Monte Carlo</span>
-          <span className="anToolBtnDesc">5,000-path simulation</span>
-          <span className="anToolBtnExplain">Estimate the range of possible outcomes over the next year — shows best, worst, and median scenarios.</span>
-        </button>
-        <button className="anToolBtn" onClick={() => investigate("Replay historical market crises on my portfolio — 2008, COVID, 2022, 2018")} disabled={streaming}>
-          <span className="anToolBtnLabel">Historical Replay</span>
-          <span className="anToolBtnDesc">2008, COVID, 2022</span>
-          <span className="anToolBtnExplain">See how your current portfolio would have performed during past crises. Reveals hidden vulnerabilities.</span>
-        </button>
-        <button className="anToolBtn" onClick={() => investigate("Show me the full correlation analysis of my portfolio")} disabled={streaming}>
-          <span className="anToolBtnLabel">Correlation Deep Dive</span>
-          <span className="anToolBtnDesc">Find hidden clusters</span>
-          <span className="anToolBtnExplain">Analyze how your holdings move together. Find positions that truly diversify vs those that amplify risk.</span>
-        </button>
-      </div>
     </section>
   );
 

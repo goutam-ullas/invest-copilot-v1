@@ -41,6 +41,7 @@ export function AppLayout() {
   const [showAllConvos, setShowAllConvos] = useState(false);
   const [actionsOpen, setActionsOpen] = useState(false);
   const [showCsvModal, setShowCsvModal] = useState(false);
+  const [headerCollapsed, setHeaderCollapsed] = useState(false);
   const [analysisData, setAnalysisData] = useState<{ positions: any[]; totalValue: number; attentionItems: any[]; missingSectors: string[] }>({
     positions: [], totalValue: 0, attentionItems: [], missingSectors: [],
   });
@@ -53,6 +54,13 @@ export function AppLayout() {
       return saved ? parseInt(saved) : 400;
     }
     return 400;
+  });
+  const [actionsWidth, setActionsWidth] = useState(() => {
+    if (typeof window !== "undefined") {
+      const saved = localStorage.getItem("dawo_actions_width");
+      return saved ? parseInt(saved) : 320;
+    }
+    return 320;
   });
 
   const handleResizeStart = useCallback((e: React.MouseEvent) => {
@@ -75,6 +83,27 @@ export function AppLayout() {
     document.addEventListener("mousemove", onMove);
     document.addEventListener("mouseup", onUp);
   }, [copilotWidth]);
+
+  const handleActionsResizeStart = useCallback((e: React.MouseEvent) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startW = actionsWidth;
+    const onMove = (ev: MouseEvent) => {
+      const newW = Math.max(240, Math.min(500, startW - (ev.clientX - startX)));
+      setActionsWidth(newW);
+    };
+    const onUp = () => {
+      document.removeEventListener("mousemove", onMove);
+      document.removeEventListener("mouseup", onUp);
+      document.body.style.cursor = "";
+      document.body.style.userSelect = "";
+      localStorage.setItem("dawo_actions_width", String(actionsWidth));
+    };
+    document.body.style.cursor = "col-resize";
+    document.body.style.userSelect = "none";
+    document.addEventListener("mousemove", onMove);
+    document.addEventListener("mouseup", onUp);
+  }, [actionsWidth]);
 
   // Fetch portfolio data on mount for ActionsPanel (so it has data on all tabs)
   useEffect(() => {
@@ -143,47 +172,6 @@ export function AppLayout() {
         onConnectBroker={() => setSlideOver({ type: "broker_connect" })}
       />
 
-      {/* Persistent header metrics — stays across tab switches */}
-      {(() => {
-        const tv = analysisData.totalValue || enrichedHoldings.reduce((s: number, h: any) => s + (h.mkt_value || 0), 0);
-        const dp = enrichedHoldings.reduce((s: number, h: any) => {
-          const price = h.price || h.mkt_price || 0;
-          const pct = h.day_change_pct || 0;
-          const prev = pct !== 0 ? price / (1 + pct / 100) : price;
-          return s + (price - prev) * (h.qty || 0);
-        }, 0);
-        const dpPct = tv > 0 ? (dp / (tv - dp)) * 100 : 0;
-        const pnl = enrichedHoldings.reduce((s: number, h: any) => s + (h.unrealized_pnl || 0), 0);
-        const pnlPct = tv > Math.abs(pnl) ? (pnl / (tv - pnl)) * 100 : 0;
-        const cnt = enrichedHoldings.length || analysisData.positions.length || 0;
-        return (
-          <div className="persistentHeader">
-            <div className="holdingsMetrics">
-              <div className="holdingsMetric">
-                <span className="holdingsMetricLabel">Total Value</span>
-                <span className="holdingsMetricValue">{headerLoading ? "—" : tv > 0 ? `$${tv.toLocaleString(undefined, { maximumFractionDigits: 0 })}` : "—"}</span>
-              </div>
-              <div className="holdingsMetric">
-                <span className="holdingsMetricLabel">Day Change</span>
-                <span className={`holdingsMetricValue ${dp >= 0 ? "positive" : "negative"}`}>
-                  {headerLoading ? "—" : <>{dp >= 0 ? "+" : ""}{dp.toLocaleString(undefined, { maximumFractionDigits: 0 })} ({dpPct >= 0 ? "+" : ""}{dpPct.toFixed(1)}%)</>}
-                </span>
-              </div>
-              <div className="holdingsMetric">
-                <span className="holdingsMetricLabel">Unrealized P&L</span>
-                <span className={`holdingsMetricValue ${pnl >= 0 ? "positive" : "negative"}`}>
-                  {headerLoading ? "—" : <>{pnl >= 0 ? "+" : ""}${Math.abs(pnl).toLocaleString(undefined, { maximumFractionDigits: 0 })} ({pnlPct >= 0 ? "+" : ""}{pnlPct.toFixed(1)}%)</>}
-                </span>
-              </div>
-              <div className="holdingsMetric">
-                <span className="holdingsMetricLabel">Positions</span>
-                <span className="holdingsMetricValue">{headerLoading ? "—" : cnt || "—"}</span>
-              </div>
-            </div>
-          </div>
-        );
-      })()}
-
       <div className="appLayoutBody">
         {/* Ask Dawo Panel — LEFT side on all tabs */}
         {copilotOpen ? (
@@ -215,6 +203,60 @@ export function AppLayout() {
 
         {/* Content Zone */}
         <main className="contentZone">
+          {/* Persistent header metrics — inside content zone only */}
+          {(() => {
+            const tv = analysisData.totalValue || enrichedHoldings.reduce((s: number, h: any) => s + (h.mkt_value || 0), 0);
+            const dp = enrichedHoldings.reduce((s: number, h: any) => {
+              const price = h.price || h.mkt_price || 0;
+              const pct = h.day_change_pct || 0;
+              const prev = pct !== 0 ? price / (1 + pct / 100) : price;
+              return s + (price - prev) * (h.qty || 0);
+            }, 0);
+            const dpPct = tv > 0 ? (dp / (tv - dp)) * 100 : 0;
+            const pnl = enrichedHoldings.reduce((s: number, h: any) => s + (h.unrealized_pnl || 0), 0);
+            const pnlPct = tv > Math.abs(pnl) ? (pnl / (tv - pnl)) * 100 : 0;
+            const cnt = enrichedHoldings.length || analysisData.positions.length || 0;
+            return (
+              <div className={`persistentHeader ${headerCollapsed ? "persistentHeaderCollapsed" : ""}`}>
+                {headerCollapsed ? (
+                  <div className="headerCollapsedRow">
+                    <span className="headerCollapsedValue">{headerLoading ? "—" : tv > 0 ? `$${tv.toLocaleString(undefined, { maximumFractionDigits: 0 })}` : "—"}</span>
+                    <span className={dp >= 0 ? "positive" : "negative"} style={{ fontSize: "0.82rem" }}>
+                      {headerLoading ? "" : <>{dp >= 0 ? "+" : ""}{dp.toLocaleString(undefined, { maximumFractionDigits: 0 })} ({dpPct >= 0 ? "+" : ""}{dpPct.toFixed(1)}%)</>}
+                    </span>
+                  </div>
+                ) : (
+                  <div className="holdingsMetrics">
+                    <div className="holdingsMetric">
+                      <span className="holdingsMetricLabel">Total Value</span>
+                      <span className="holdingsMetricValue">{headerLoading ? "—" : tv > 0 ? `$${tv.toLocaleString(undefined, { maximumFractionDigits: 0 })}` : "—"}</span>
+                    </div>
+                    <div className="holdingsMetric">
+                      <span className="holdingsMetricLabel">Day Change</span>
+                      <span className={`holdingsMetricValue ${dp >= 0 ? "positive" : "negative"}`}>
+                        {headerLoading ? "—" : <>{dp >= 0 ? "+" : ""}{dp.toLocaleString(undefined, { maximumFractionDigits: 0 })} ({dpPct >= 0 ? "+" : ""}{dpPct.toFixed(1)}%)</>}
+                      </span>
+                    </div>
+                    <div className="holdingsMetric">
+                      <span className="holdingsMetricLabel">Unrealized P&L</span>
+                      <span className={`holdingsMetricValue ${pnl >= 0 ? "positive" : "negative"}`}>
+                        {headerLoading ? "—" : <>{pnl >= 0 ? "+" : ""}${Math.abs(pnl).toLocaleString(undefined, { maximumFractionDigits: 0 })} ({pnlPct >= 0 ? "+" : ""}{pnlPct.toFixed(1)}%)</>}
+                      </span>
+                    </div>
+                    <div className="holdingsMetric">
+                      <span className="holdingsMetricLabel">Positions</span>
+                      <span className="holdingsMetricValue">{headerLoading ? "—" : cnt || "—"}</span>
+                    </div>
+                  </div>
+                )}
+                <button className="headerCollapseBtn" onClick={() => setHeaderCollapsed(p => !p)} title={headerCollapsed ? "Expand metrics" : "Collapse metrics"}>
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    {headerCollapsed ? <polyline points="6 9 12 15 18 9" /> : <polyline points="18 15 12 9 6 15" />}
+                  </svg>
+                </button>
+              </div>
+            );
+          })()}
           {screen === "portfolio" && (
             <PortfolioScreen
               onOpenResearch={openResearch}
@@ -234,15 +276,18 @@ export function AppLayout() {
         </main>
 
         {/* Actions Panel — RIGHT side, all tabs (collapsed by default) */}
-        <ActionsPanel
-          positions={analysisData.positions}
-          totalValue={analysisData.totalValue}
-          attentionItems={analysisData.attentionItems}
-          missingSectors={analysisData.missingSectors}
-          collapsed={!actionsOpen}
-          onToggle={() => setActionsOpen((p) => !p)}
-          dataLoaded={actionsDataLoaded}
-        />
+        {actionsOpen && <div className="resizeHandle" onMouseDown={handleActionsResizeStart} />}
+        <div style={actionsOpen ? { width: actionsWidth, flexShrink: 0 } : undefined}>
+          <ActionsPanel
+            positions={analysisData.positions}
+            totalValue={analysisData.totalValue}
+            attentionItems={analysisData.attentionItems}
+            missingSectors={analysisData.missingSectors}
+            collapsed={!actionsOpen}
+            onToggle={() => setActionsOpen((p) => !p)}
+            dataLoaded={actionsDataLoaded}
+          />
+        </div>
       </div>
 
       {/* Slide-over for Research / HoldingDetail / Broker */}
