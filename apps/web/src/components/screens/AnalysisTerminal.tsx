@@ -50,31 +50,42 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
   const donutRef = useRef<HTMLDivElement>(null);
 
 
-  // Load portfolio data
+  // Load portfolio data progressively — show UI as soon as core data arrives
   useEffect(() => {
-    (async () => {
-      try {
-        const [x, r, f, m, pos, perf, stress, enriched, review, screener, earnings] = await Promise.allSettled([
-          portfolioXray().catch(() => null), portfolioRiskAnalytics().catch(() => null),
-          portfolioFactorExposure().catch(() => null), portfolioMetrics().catch(() => null),
-          portfolioPositions().catch(() => null), portfolioPerformance("year").catch(() => null),
-          portfolioStressTestAll().catch(() => null), portfolioEnrichedHoldings().catch(() => null),
-          portfolioReview().catch(() => null),
-          screenerLatest(50).catch(() => null), earningsCalendar().catch(() => null),
-        ]);
-        if (x.status === "fulfilled" && x.value) setXray(x.value?.xray || x.value);
-        if (r.status === "fulfilled" && r.value) setRisk(r.value);
-        if (f.status === "fulfilled" && f.value) setFactors(f.value);
-        if (m.status === "fulfilled" && m.value) setMetricsData(m.value);
-        if (pos.status === "fulfilled" && pos.value) setPositions(pos.value?.positions || []);
-        if (perf.status === "fulfilled" && perf.value) setPerfData(perf.value);
-        if (stress.status === "fulfilled" && stress.value) setStressData(stress.value);
-        if (enriched.status === "fulfilled" && enriched.value) setEnrichedHoldings(enriched.value?.holdings || []);
-        if (review.status === "fulfilled" && review.value) setReviewData(review.value);
-        if (screener.status === "fulfilled" && screener.value) setScreenerStocks(screener.value?.results || []);
-        if (earnings.status === "fulfilled" && earnings.value) setEarningsItems(earnings.value?.items || []);
-      } finally { setDataLoading(false); setPerfLoading(false); }
-    })();
+    let mounted = true;
+
+    // Core data: positions + metrics + xray (fast DB reads, needed for initial render)
+    const loadCore = async () => {
+      const [pos, m, x] = await Promise.allSettled([
+        portfolioPositions().catch(() => null),
+        portfolioMetrics().catch(() => null),
+        portfolioXray().catch(() => null),
+      ]);
+      if (!mounted) return;
+      if (pos.status === "fulfilled" && pos.value) setPositions(pos.value?.positions || []);
+      if (m.status === "fulfilled" && m.value) setMetricsData(m.value);
+      if (x.status === "fulfilled" && x.value) setXray(x.value?.xray || x.value);
+      setDataLoading(false);
+      setPerfLoading(false);
+    };
+
+    // Secondary data: loaded in background, updates UI progressively as each resolves
+    const loadSecondary = () => {
+      portfolioRiskAnalytics().then((d) => mounted && d && setRisk(d)).catch(() => {});
+      portfolioFactorExposure().then((d) => mounted && d && setFactors(d)).catch(() => {});
+      portfolioPerformance("year").then((d) => mounted && d && setPerfData(d)).catch(() => {});
+      portfolioEnrichedHoldings().then((d) => mounted && d && setEnrichedHoldings(d?.holdings || [])).catch(() => {});
+      portfolioReview().then((d) => mounted && d && setReviewData(d)).catch(() => {});
+      screenerLatest(50).then((d) => mounted && d && setScreenerStocks(d?.results || [])).catch(() => {});
+      earningsCalendar().then((d) => mounted && d && setEarningsItems(d?.items || [])).catch(() => {});
+      // Stress test is slow (90s timeout) — load fully independently
+      portfolioStressTestAll().then((d) => mounted && d && setStressData(d)).catch(() => {});
+    };
+
+    loadCore();
+    loadSecondary();
+
+    return () => { mounted = false; };
   }, []);
 
   // Notify parent about loaded data (for Actions panel)
