@@ -134,6 +134,7 @@ export function AppLayout() {
         onToggleCopilot={() => setCopilotOpen((p) => !p)}
         onImportCsv={() => setShowCsvModal(true)}
         onConnectBroker={() => setSlideOver({ type: "broker_connect" })}
+        onSetGoal={() => setSlideOver({ type: "goal_form" })}
       />
 
       <div className="appLayoutBody">
@@ -222,12 +223,13 @@ export function AppLayout() {
       {showCsvModal && (
         <CsvUploadModal
           busy={false}
-          onUpload={async (file: File) => {
-            await portfolioImportCsv(file);
+          onUpload={async (file: File, mode?: string, accountId?: string | null) => {
+            await portfolioImportCsv(file, accountId ?? undefined, mode);
             setShowCsvModal(false);
             window.location.reload();
           }}
           onClose={() => setShowCsvModal(false)}
+          hasExistingData={analysisData.positions.length > 0}
         />
       )}
 
