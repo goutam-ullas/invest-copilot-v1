@@ -4,7 +4,7 @@ import { useEffect, useState, useMemo, useRef, useCallback } from "react";
 import {
   portfolioMetrics, portfolioEnrichedHoldings, portfolioPositions,
   portfolioRiskAnalytics, portfolioFactorExposure,
-  portfolioXray,
+  portfolioXray, portfolioImportCsv,
 } from "@/lib/client";
 import type { EnrichedHolding } from "@/lib/types";
 import { PerformanceChart } from "@/components/portfolio/PerformanceChart";
@@ -12,7 +12,8 @@ import { MetricTile } from "@/components/shared/MetricTile";
 import { SectorDonut, AssetClassDonut, FactorRadar } from "@/components/portfolio/AllocationCharts";
 import { Disclaimer } from "@/components/shared/Disclaimer";
 import { LoadingState } from "@/components/shared/LoadingState";
-import { CsvImportPanel } from "@/components/portfolio/CsvImportPanel";
+import CsvUploadModal from "@/app/portfolio/CsvUploadModal";
+import { useAuth } from "@/providers/AuthProvider";
 
 type Props = {
   onOpenResearch: (symbol: string) => void;
@@ -33,6 +34,7 @@ const SECTIONS: { id: SectionId; label: string }[] = [
 ];
 
 export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadCSV }: Props) {
+  const { planTier } = useAuth();
   const [metrics, setMetrics] = useState<any>(null);
   const [holdings, setHoldings] = useState<EnrichedHolding[]>([]);
   const [risk, setRisk] = useState<any>(null);
@@ -679,15 +681,17 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
 
       {/* CSV Import Modal */}
       {showCsvImport && (
-        <div className="csvImportOverlay" onClick={() => setShowCsvImport(false)}>
-          <div className="csvImportModal" onClick={e => e.stopPropagation()}>
-            <div className="csvImportHeader">
-              <h3>Import Portfolio</h3>
-              <button className="csvImportClose" onClick={() => setShowCsvImport(false)}>×</button>
-            </div>
-            <CsvImportPanel onDone={() => { setShowCsvImport(false); window.location.reload(); }} />
-          </div>
-        </div>
+        <CsvUploadModal
+          busy={false}
+          onUpload={async (file: File, mode?: string, accountId?: string | null) => {
+            await portfolioImportCsv(file, accountId ?? undefined, mode);
+            setShowCsvImport(false);
+            window.location.reload();
+          }}
+          onClose={() => setShowCsvImport(false)}
+          planTier={planTier || undefined}
+          accounts={accounts}
+        />
       )}
     </div>
   );

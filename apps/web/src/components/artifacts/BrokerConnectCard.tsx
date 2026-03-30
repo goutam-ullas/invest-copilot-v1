@@ -125,10 +125,10 @@ export function BrokerConnectCard() {
     } finally { setBusy(false); }
   }
 
-  async function handleCsvUpload(file: File) {
+  async function handleCsvUpload(file: File, mode?: string, accountId?: string | null) {
     setBusy(true); setMsg(null);
     try {
-      const res = await portfolioImportCsv(file);
+      const res = await portfolioImportCsv(file, accountId ?? undefined, mode);
       if (res.ok) {
         setMsg(`Imported ${res.rows_upserted || res.rows_inserted || 0} holdings from CSV.`);
         setShowCsvUpload(false);
@@ -318,6 +318,8 @@ export function BrokerConnectCard() {
           busy={busy}
           onUpload={handleCsvUpload}
           onClose={() => setShowCsvUpload(false)}
+          planTier={planTier || undefined}
+          accounts={accounts}
         />
       )}
     </div>
