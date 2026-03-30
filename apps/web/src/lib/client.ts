@@ -1257,7 +1257,7 @@ export async function stockEarningsPreview(symbol: string) {
 
 export async function portfolioFactorExposure(accountId?: string) {
   const qs = accountId ? `?account_id=${accountId}` : "";
-  return fetchJson<FactorExposureResponse>(`/portfolio/factor-exposure${qs}`);
+  return fetchJson<FactorExposureResponse>(`/portfolio/factor-exposure${qs}`, undefined, { directBackend: true });
 }
 export async function portfolioAttribution(period = "1y") {
   return fetchJson<AttributionResponse>(`/engines/attribution?period=${period}`);
@@ -1358,7 +1358,7 @@ export async function portfolioReview(accountId?: string, region = "us") {
   return fetchJson<import("@/lib/types").PortfolioReviewResponse>(
     `/portfolio/review?${params}`,
     undefined,
-    { timeoutMs: 30_000 },
+    { directBackend: true, timeoutMs: 30_000 },
   );
 }
 export async function newMoneyAllocation(amount: number, accountId?: string, region = "us") {
@@ -1746,7 +1746,7 @@ export async function filingSentiment(symbol: string) {
 // Portfolio risk analytics (VaR, CVaR, correlation, diversification)
 export async function portfolioRiskAnalytics(accountId?: string) {
   const q = accountId ? `?account_id=${accountId}` : "";
-  return fetchJson<import("./types").PortfolioRiskAnalyticsResponse>(`/portfolio/risk-analytics${q}`);
+  return fetchJson<import("./types").PortfolioRiskAnalyticsResponse>(`/portfolio/risk-analytics${q}`, undefined, { directBackend: true, timeoutMs: 45_000 });
 }
 
 export async function portfolioActionPlan(accountId?: string) {
