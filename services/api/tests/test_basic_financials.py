@@ -72,19 +72,25 @@ def test_get_basic_financials_bad_response(monkeypatch):
 # analyst._compute_valuation_signals fallback
 # ---------------------------------------------------------------------------
 
-def test_analyst_valuation_fallback_populates_from_finnhub(monkeypatch):
-    """When screen_row has no pe_fwd/ev_ebitda, the fallback should call Finnhub."""
+def test_analyst_valuation_fallback_populates_from_consensus(monkeypatch, tmp_path):
+    """When screen_row has no pe_fwd, the fallback computes it from consensus_estimates."""
+    from sqlalchemy import create_engine, text
+    from app.migrations.runner import run_migrations
     from app.engines.analyst import _compute_valuation_signals
 
-    fake_metrics = {
-        "forwardPE": 30.0,
-        "evEbitdaTTM": 20.0,
-        "psTTM": 8.0,
-    }
-    monkeypatch.setattr(
-        "app.integrations.finnhub.get_basic_financials",
-        lambda sym: fake_metrics,
-    )
+    db_path = tmp_path / "test.db"
+    eng = create_engine(f"sqlite:///{db_path}")
+    run_migrations(engine=eng)
+
+    # Seed consensus data: eps=8.48 → pe_fwd = 200/8.48 ≈ 23.58
+    with eng.connect() as conn:
+        conn.execute(text(
+            "INSERT INTO consensus_estimates (symbol, period_end, eps_est_mean, rev_est_mean) "
+            "VALUES ('AAPL', '2026-12-31', 8.48, 400000000000)"
+        ))
+        conn.commit()
+
+    monkeypatch.setattr("app.engines.analyst.get_engine", lambda: eng)
 
     result = _compute_valuation_signals(
         screen_row={"symbol": "AAPL", "market_cap": 3e12},
@@ -92,9 +98,11 @@ def test_analyst_valuation_fallback_populates_from_finnhub(monkeypatch):
         price_snapshot={"price": 200.0},
     )
 
-    assert result["pe_fwd"] == 30.0
-    assert result["ev_ebitda"] == 20.0
-    assert result["ps_fwd"] == 8.0
+    assert result["pe_fwd"] is not None
+    assert abs(result["pe_fwd"] - 200.0 / 8.48) < 0.1
+    # ps_fwd = market_cap / rev_est_mean = 3e12 / 4e11 = 7.5
+    assert result["ps_fwd"] is not None
+    assert abs(result["ps_fwd"] - 7.5) < 0.1
 
 
 def test_analyst_valuation_no_fallback_when_data_present(monkeypatch):
@@ -123,14 +131,15 @@ def test_analyst_valuation_no_fallback_when_data_present(monkeypatch):
     assert call_count["n"] == 0
 
 
-def test_analyst_valuation_fallback_handles_exception(monkeypatch):
-    """If Finnhub call throws, valuation should still return (with None multiples)."""
+def test_analyst_valuation_fallback_handles_db_exception(monkeypatch):
+    """If consensus DB lookup throws, valuation should still return (with None multiples)."""
     from app.engines.analyst import _compute_valuation_signals
 
-    monkeypatch.setattr(
-        "app.integrations.finnhub.get_basic_financials",
-        lambda sym: (_ for _ in ()).throw(RuntimeError("network error")),
-    )
+    class _BrokenEngine:
+        def connect(self):
+            raise RuntimeError("db error")
+
+    monkeypatch.setattr("app.engines.analyst.get_engine", lambda: _BrokenEngine())
 
     result = _compute_valuation_signals(
         screen_row={"symbol": "AAPL"},
@@ -138,23 +147,22 @@ def test_analyst_valuation_fallback_handles_exception(monkeypatch):
         price_snapshot={"price": 200.0},
     )
 
-    # Should not crash; pe_fwd remains None
+    # Should not crash; pe_fwd remains None since consensus lookup failed
     assert result["pe_fwd"] is None
 
 
-def test_analyst_valuation_fallback_partial_fill(monkeypatch):
-    """If screen_row has pe_fwd but not ev_ebitda, only ev_ebitda should be filled."""
+def test_analyst_valuation_partial_fill_preserves_pe_fwd(monkeypatch, tmp_path):
+    """If screen_row has pe_fwd but not ev_ebitda, pe_fwd is preserved; ev_ebitda
+    comes from company_facts if available, otherwise stays None."""
+    from sqlalchemy import create_engine
+    from app.migrations.runner import run_migrations
     from app.engines.analyst import _compute_valuation_signals
 
-    fake_metrics = {
-        "forwardPE": 30.0,
-        "evEbitdaTTM": 20.0,
-        "psTTM": 8.0,
-    }
-    monkeypatch.setattr(
-        "app.integrations.finnhub.get_basic_financials",
-        lambda sym: fake_metrics,
-    )
+    db_path = tmp_path / "test.db"
+    eng = create_engine(f"sqlite:///{db_path}")
+    run_migrations(engine=eng)
+
+    monkeypatch.setattr("app.engines.analyst.get_engine", lambda: eng)
 
     result = _compute_valuation_signals(
         screen_row={"symbol": "AAPL", "pe_fwd": 25.0},
@@ -162,8 +170,7 @@ def test_analyst_valuation_fallback_partial_fill(monkeypatch):
         price_snapshot={"price": 200.0},
     )
 
-    # pe_fwd should NOT be overridden since it exists; ev_ebitda triggers the fallback path
-    # but pe_fwd guard (`if not pe_fwd`) means existing value is preserved
+    # pe_fwd should NOT be overridden since it already exists
     assert result["pe_fwd"] == 25.0
-    assert result["ev_ebitda"] == 20.0
-    assert result["ps_fwd"] == 8.0
+    # ev_ebitda stays None — no company_facts with ebitda seeded, no Finnhub fallback
+    assert result["ev_ebitda"] is None

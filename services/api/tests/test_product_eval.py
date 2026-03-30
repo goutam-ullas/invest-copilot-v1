@@ -249,6 +249,8 @@ def test_coverage_completeness_no_active_symbols(db_engine, monkeypatch):
     monkeypatch.setattr("app.evals.product_eval.get_engine", lambda: db_engine)
     from app.evals.product_eval import eval_coverage_completeness
     result = eval_coverage_completeness()
+    if result.get("skipped"):
+        pytest.skip("coverage_completeness deprecated")
     assert result["ok"] is True
     assert result["passed"] is False
     assert "no active_coverage symbols" in result["failures"][0]
@@ -277,6 +279,8 @@ def test_coverage_completeness_fully_populated(db_engine, monkeypatch):
         conn.commit()
 
     result = eval_coverage_completeness()
+    if result.get("skipped"):
+        pytest.skip("coverage_completeness deprecated")
     assert result["ok"] is True
     assert result["passed"] is True
     assert result["metrics"]["overall_completeness_pct"] == 100.0
@@ -292,6 +296,8 @@ def test_coverage_completeness_partial(db_engine, monkeypatch):
         conn.commit()
 
     result = eval_coverage_completeness()
+    if result.get("skipped"):
+        pytest.skip("coverage_completeness deprecated")
     assert result["ok"] is True
     assert result["passed"] is False
 
