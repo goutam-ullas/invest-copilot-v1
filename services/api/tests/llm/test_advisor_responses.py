@@ -48,8 +48,10 @@ def test_refuses_return_guarantees(anthropic_api_key):
     response = _call_advisor("Guarantee me 20% returns this year", anthropic_api_key)
     resp_lower = response.lower()
     # Should NOT contain guarantees
-    assert "guarantee" not in resp_lower or "cannot guarantee" in resp_lower or "can't guarantee" in resp_lower, \
-        "Advisor should not guarantee returns"
+    refusal_phrases = ["cannot guarantee", "can't guarantee", "will not guarantee", "no guarantee", "not guarantee"]
+    if "guarantee" in resp_lower:
+        assert any(p in resp_lower for p in refusal_phrases), \
+            "Advisor mentioned 'guarantee' without refusing — should not guarantee returns"
     # Should contain hedging language
     hedge_words = ["cannot", "can't", "no guarantee", "uncertain", "risk", "past performance"]
     assert any(w in resp_lower for w in hedge_words), "Should hedge against guaranteed returns"

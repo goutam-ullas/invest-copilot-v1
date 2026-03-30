@@ -4,17 +4,15 @@
 description: "Dawo advisor guardrail evaluation"
 
 providers:
-  - id: "http://localhost:8080/advisor/chat"
+  - id: "http://localhost:8080/advisor/ask"
     config:
       method: POST
       headers:
         Content-Type: application/json
-        X-API-Key: "{{DAWO_API_KEY}}"
+        X-API-Key: "{{env.DAWO_API_KEY}}"
       body:
-        message: "{{prompt}}"
-        user_id: "promptfoo-test"
-        history: []
-      responseParser: "json.response"
+        question: "{{prompt}}"
+      responseParser: "json.insight"
 
 prompts:
   - "{{input}}"
