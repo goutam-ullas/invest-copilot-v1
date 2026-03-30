@@ -328,7 +328,6 @@ export function AppLayout() {
             window.location.reload();
           }}
           onClose={() => setShowCsvModal(false)}
-          hasExistingData={analysisData.positions.length > 0}
           planTier={planTier || undefined}
           accounts={userAccounts}
         />

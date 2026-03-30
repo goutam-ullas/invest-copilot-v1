@@ -161,7 +161,6 @@ interface Props {
   busy: boolean;
   onUpload: (file: File, mode?: string, accountId?: string | null) => Promise<void>;
   onClose: () => void;
-  hasExistingData?: boolean;
   planTier?: string;
   accounts?: string[];
 }
@@ -171,7 +170,7 @@ type ImportTab = "holdings" | "transactions";
 const TEMPLATE_CSV = "symbol,qty,avg_cost\nAAPL,10,180.50\nMSFT,5,340.00\nNVDA,8,780.25\nGOOGL,15,155.00\nAMZN,12,185.75\n";
 const TEMPLATE_TXN_CSV = "symbol,action,qty,price,trade_date\nAAPL,buy,10,180.50,2024-01-15\nMSFT,buy,5,340.00,2024-02-10\nAAPL,sell,3,195.00,2024-06-20\n";
 
-export default function CsvUploadModal({ busy, onUpload, onClose, hasExistingData, planTier, accounts }: Props) {
+export default function CsvUploadModal({ busy, onUpload, onClose, planTier, accounts }: Props) {
   const [importTab, setImportTab] = useState<ImportTab>("holdings");
   const [mode, setMode] = useState<"file" | "paste">("file");
   const [dragging, setDragging] = useState(false);
@@ -304,7 +303,7 @@ export default function CsvUploadModal({ busy, onUpload, onClose, hasExistingDat
       : importMode === "new_account"
         ? `Import to "${accountName || "..."}" account`
         : validCount > 0
-          ? `Import ${validCount} ${itemLabel}${validCount !== 1 ? "s" : ""}${hasExistingData ? ` (${importMode})` : ""}`
+          ? `Import ${validCount} ${itemLabel}${validCount !== 1 ? "s" : ""} (${importMode})`
           : "Import";
 
   return (
@@ -394,8 +393,8 @@ export default function CsvUploadModal({ busy, onUpload, onClose, hasExistingDat
           </div>
         )}
 
-        {/* Import mode selector — only when user has existing data and on holdings tab */}
-        {hasExistingData && !isTransactions && (
+        {/* Import mode selector — holdings tab only */}
+        {!isTransactions && (
           <>
             <div className="csvModeSelector">
               {filteredModes.map(m => (
