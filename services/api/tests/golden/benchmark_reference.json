@@ -1,0 +1,317 @@
+{
+  "_meta": {
+    "description": "External benchmark reference values for financial metric validation",
+    "sources": [
+      "SEC EDGAR XBRL (company_facts API)",
+      "Beneish (1999) 'The Detection of Earnings Manipulation' - Financial Analysts Journal",
+      "MacCarthy (2017) 'Using Altman Z-score and Beneish M-score to Detect Financial Fraud'",
+      "Piotroski (2000) 'Value Investing: Use of Historical Financial Statement Information'",
+      "Damodaran Online (pages.stern.nyu.edu/~adamodar) - Industry averages Jan 2026",
+      "Kenneth French Data Library (mba.tuck.dartmouth.edu)",
+      "Wilder (1978) 'New Concepts in Technical Trading Systems' - RSI reference",
+      "DOJ/FTC Horizontal Merger Guidelines - HHI thresholds"
+    ],
+    "last_updated": "2026-03-30"
+  },
+
+  "beneish_enron_fy2000": {
+    "_source": "MacCarthy (2017), Portfolio123 analysis, SEC EDGAR Enron 10-K FY2000 (CIK 0001024401)",
+    "_notes": "Enron FY2000 vs FY1999 comparative. Published M-Score = -0.55 (manipulator). All values in millions USD.",
+    "facts": {
+      "revenue_t": 100789,
+      "revenue_t1": 40112,
+      "receivables_t": 10396,
+      "receivables_t1": 3030,
+      "cogs_t": 94517,
+      "cogs_t1": 34761,
+      "ca_t": 30381,
+      "ca_t1": 7255,
+      "ppe_t": 11743,
+      "ppe_t1": 10681,
+      "assets_t": 65503,
+      "assets_t1": 33381,
+      "dep_t": 855,
+      "dep_t1": 870,
+      "sga_t": 3184,
+      "sga_t1": 3045,
+      "ltd_t": 8550,
+      "ltd_t1": 7151,
+      "cl_t": 28406,
+      "cl_t1": 6759,
+      "ni_t": 979,
+      "cfo_t": 4779
+    },
+    "expected": {
+      "beneish_flag": true,
+      "beneish_m_range": [-1.5, 0.5],
+      "_note": "Published value is approx -0.55. Our engine may differ slightly due to missing/approximated sub-components. Key assertion: flag must be true (M > -1.78)"
+    }
+  },
+
+  "beneish_healthy_company": {
+    "_source": "Synthetic healthy large-cap: low growth, stable margins, CFO > NI. Representative of JNJ/PG type company.",
+    "facts": {
+      "revenue_t": 85000,
+      "revenue_t1": 82000,
+      "receivables_t": 14500,
+      "receivables_t1": 14000,
+      "cogs_t": 35000,
+      "cogs_t1": 34000,
+      "ca_t": 40000,
+      "ca_t1": 38000,
+      "ppe_t": 20000,
+      "ppe_t1": 19000,
+      "assets_t": 175000,
+      "assets_t1": 170000,
+      "dep_t": 3500,
+      "dep_t1": 3300,
+      "sga_t": 20000,
+      "sga_t1": 19500,
+      "ltd_t": 30000,
+      "ltd_t1": 31000,
+      "cl_t": 35000,
+      "cl_t1": 34000,
+      "ni_t": 15000,
+      "cfo_t": 20000
+    },
+    "expected": {
+      "beneish_flag": false,
+      "beneish_m_range": [-4.0, -1.78],
+      "_note": "Stable company with CFO >> NI, low accruals, modest growth → M-Score well below -1.78"
+    }
+  },
+
+  "piotroski_strong_company": {
+    "_source": "Synthetic strong fundamentals: all 9 criteria should pass (Berkshire/JNJ archetype)",
+    "facts": {
+      "ni_t": 12000, "ni_t1": 10000,
+      "cfo_t": 15000,
+      "assets_t": 200000, "assets_t1": 190000,
+      "ltd_t": 25000, "ltd_t1": 28000,
+      "ca_t": 60000, "ca_t1": 55000,
+      "cl_t": 30000, "cl_t1": 30000,
+      "shares_t": 1000, "shares_t1": 1000,
+      "revenue_t": 80000, "revenue_t1": 75000,
+      "gross_profit_t": 40000, "gross_profit_t1": 36000
+    },
+    "expected": {
+      "piotroski_f": 9,
+      "_note": "All 9 criteria pass: ROA>0, CFO>0, ROA improving, CFO>NI, leverage down, CR improving, no dilution, GM improving, AT improving"
+    }
+  },
+
+  "piotroski_weak_company": {
+    "_source": "Synthetic distressed company: most criteria fail",
+    "facts": {
+      "ni_t": -5000, "ni_t1": 2000,
+      "cfo_t": -2000,
+      "assets_t": 100000, "assets_t1": 110000,
+      "ltd_t": 45000, "ltd_t1": 40000,
+      "ca_t": 20000, "ca_t1": 25000,
+      "cl_t": 30000, "cl_t1": 25000,
+      "shares_t": 1200, "shares_t1": 1000,
+      "revenue_t": 50000, "revenue_t1": 60000,
+      "gross_profit_t": 15000, "gross_profit_t1": 22000
+    },
+    "expected": {
+      "piotroski_f_range": [0, 2],
+      "_note": "Negative NI, negative CFO, ROA declining, CFO < NI, leverage up, CR declining, dilution, GM declining, AT declining"
+    }
+  },
+
+  "accruals_high_quality": {
+    "_source": "Company with CFO >> NI (cash-generative, high earnings quality). Low accruals = good.",
+    "facts": {
+      "ni_t": 10000,
+      "cfo_t": 18000,
+      "assets_t": 200000, "assets_t1": 190000,
+      "ca_t": 50000, "cl_t": 30000,
+      "cash_t": 15000, "std_t": 5000, "dep_t": 8000
+    },
+    "expected": {
+      "accruals_ratio_sign": "negative",
+      "_note": "Accruals ratio = (NI - CFO) / avg_assets = (10000 - 18000) / 195000 = -0.041. Negative = high quality."
+    }
+  },
+
+  "accruals_low_quality": {
+    "_source": "Company with NI >> CFO (earnings not backed by cash). High accruals = red flag.",
+    "facts": {
+      "ni_t": 20000,
+      "cfo_t": 5000,
+      "assets_t": 150000, "assets_t1": 140000,
+      "ca_t": 80000, "cl_t": 40000,
+      "cash_t": 10000, "std_t": 5000, "dep_t": 3000
+    },
+    "expected": {
+      "accruals_ratio_sign": "positive",
+      "_note": "Accruals ratio = (20000 - 5000) / 145000 = +0.103. Positive = low quality, revenue recognition concern."
+    }
+  },
+
+  "capital_allocation_buyback_heavy": {
+    "_source": "Tech company with aggressive buybacks (Apple archetype). AAPL FY2023 repurchased ~$77B.",
+    "facts": {
+      "cfo_t": 110000, "ni_t": 97000, "revenue_t": 383000,
+      "capex_t": 11000, "dividends_paid_t": -15000, "buybacks_t": -77000,
+      "operating_income_t": 114000, "equity_t": 62000,
+      "income_tax_t": -16741, "interest_expense_t": -3933,
+      "cash_t": 30000, "ltd_t": 95000, "std_t": 16000,
+      "dep_t": 11500, "acquisitions_t": 0
+    },
+    "expected": {
+      "buyback_yield_range": [0.02, 0.04],
+      "dividend_sustainability_min": 4.0,
+      "capex_intensity_range": [0.02, 0.04],
+      "roic_range": [0.40, 0.80],
+      "_note": "Apple-like: massive buybacks (~3% yield at ~$2.5T mkt cap), FCF easily covers dividends, low capex, very high ROIC"
+    },
+    "market_cap": 2500000
+  },
+
+  "risk_beta_perfect_correlation": {
+    "_source": "Textbook: if stock returns = 2x market returns, beta should be 2.0",
+    "market_returns": [0.01, -0.005, 0.008, -0.003, 0.012, -0.007, 0.004, -0.002, 0.009, -0.006,
+                       0.003, -0.004, 0.007, -0.001, 0.005, -0.008, 0.011, -0.003, 0.006, -0.005,
+                       0.002, -0.007, 0.009, -0.004, 0.008, -0.002, 0.006, -0.005, 0.003, -0.001],
+    "stock_returns_2x": [0.02, -0.01, 0.016, -0.006, 0.024, -0.014, 0.008, -0.004, 0.018, -0.012,
+                         0.006, -0.008, 0.014, -0.002, 0.01, -0.016, 0.022, -0.006, 0.012, -0.01,
+                         0.004, -0.014, 0.018, -0.008, 0.016, -0.004, 0.012, -0.01, 0.006, -0.002],
+    "expected_beta": 2.0
+  },
+
+  "risk_beta_uncorrelated": {
+    "_source": "Textbook: uncorrelated asset should have beta near 0",
+    "market_returns": [0.01, -0.005, 0.008, -0.003, 0.012, -0.007, 0.004, -0.002, 0.009, -0.006,
+                       0.003, -0.004, 0.007, -0.001, 0.005, -0.008, 0.011, -0.003, 0.006, -0.005,
+                       0.002, -0.007, 0.009, -0.004, 0.008, -0.002, 0.006, -0.005, 0.003, -0.001],
+    "stock_returns_fixed": [0.001, 0.001, 0.001, 0.001, 0.001, 0.001, 0.001, 0.001, 0.001, 0.001,
+                            0.001, 0.001, 0.001, 0.001, 0.001, 0.001, 0.001, 0.001, 0.001, 0.001,
+                            0.001, 0.001, 0.001, 0.001, 0.001, 0.001, 0.001, 0.001, 0.001, 0.001],
+    "expected_beta": 0.0
+  },
+
+  "risk_sharpe_known": {
+    "_source": "Hand-computed: 252 days of constant +0.04% daily return → annualized return ≈ 10.08%, vol ≈ 0%. Edge: need some variance.",
+    "_note": "Using synthetic returns with known mean and std: mean=0.0004 daily (≈10.08% ann), std≈0.01 daily (≈15.87% ann). Sharpe ≈ (10.08% - 5%) / 15.87% ≈ 0.32",
+    "daily_mean": 0.0004,
+    "daily_std": 0.01,
+    "risk_free": 0.05,
+    "expected_sharpe_range": [0.15, 0.50]
+  },
+
+  "risk_max_drawdown_known": {
+    "_source": "Hand-computed: price goes 100 → 120 → 80 → 90. Max DD = (120-80)/120 = 33.3%",
+    "returns": [0.0, 0.1, 0.1, -0.167, -0.2, 0.05, 0.05, 0.02, 0.02, 0.02, 0.01],
+    "expected_max_drawdown_range": [0.30, 0.37],
+    "_note": "Price path: 1.0 → 1.1 → 1.21 → 1.008 → 0.806 → 0.847 → 0.889 → 0.907 → 0.925 → 0.944 → 0.953. Peak=1.21, Trough=0.806. DD=(1.21-0.806)/1.21=0.334"
+  },
+
+  "risk_var_known": {
+    "_source": "Hand-computed: sorted returns, 5th percentile of 100 values",
+    "_note": "If we have 100 sorted returns, VaR 95% = 5th worst return (index 4 in 0-indexed sorted ascending)"
+  },
+
+  "hhi_equal_weight_5": {
+    "_source": "DOJ/FTC Horizontal Merger Guidelines: HHI = sum(share^2) × 10000",
+    "weights": [0.2, 0.2, 0.2, 0.2, 0.2],
+    "expected_hhi": 2000,
+    "_note": "5 equal positions: HHI = 5 × (20%)² × 10000 = 5 × 0.04 × 10000 = 2000"
+  },
+
+  "hhi_concentrated": {
+    "_source": "DOJ/FTC Guidelines",
+    "weights": [0.6, 0.1, 0.1, 0.1, 0.1],
+    "expected_hhi": 4000,
+    "_note": "60/10/10/10/10: HHI = 0.36 + 4×0.01 = 0.40 × 10000 = 4000"
+  },
+
+  "hhi_single_stock": {
+    "_source": "DOJ/FTC Guidelines",
+    "weights": [1.0],
+    "expected_hhi": 10000,
+    "_note": "100% in one position: HHI = 1.0 × 10000 = 10000"
+  },
+
+  "hhi_well_diversified": {
+    "_source": "DOJ/FTC Guidelines",
+    "weights": [0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05,
+                0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05],
+    "expected_hhi": 500,
+    "_note": "20 equal positions: HHI = 20 × (5%)² × 10000 = 20 × 0.0025 × 10000 = 500"
+  },
+
+  "dcf_textbook": {
+    "_source": "Damodaran 'Investment Valuation' Ch 12: Two-stage FCFF model. Hand-computed reference.",
+    "fcf0": 1000,
+    "growth_start": 0.10,
+    "growth_end": 0.03,
+    "discount_rate": 0.10,
+    "years": 5,
+    "_hand_computation": {
+      "year1_fcf": 1073.25,
+      "year2_fcf": 1147.45,
+      "year3_fcf": 1216.65,
+      "year4_fcf": 1275.17,
+      "year5_fcf": 1317.78,
+      "terminal_value_at_tg_2pct": "1317.78 × 1.02 / (0.10 - 0.02) = 16,801.87",
+      "pv_terminal": "16801.87 / 1.10^5 = 10,431.23",
+      "pv_fcf_sum": "≈ 4,622",
+      "total_pv": "≈ 15,053"
+    },
+    "_note": "Linear growth interpolation 10%→3% over 5 years, then terminal growth. Our DCF clamps terminal growth via formula."
+  },
+
+  "correlation_self": {
+    "_source": "Textbook: correlation of any series with itself = 1.0",
+    "series": [0.01, -0.02, 0.015, -0.005, 0.008, -0.012, 0.003, 0.009, -0.007, 0.004,
+               0.011, -0.003, 0.006, -0.008, 0.002, -0.001, 0.007, -0.006, 0.005, -0.004],
+    "expected_correlation": 1.0
+  },
+
+  "valuation_pe_basic": {
+    "_source": "PE = Price / EPS. If price=150, EPS=6.0, PE=25.0",
+    "price": 150.0,
+    "eps": 6.0,
+    "expected_pe": 25.0
+  },
+
+  "valuation_ev_ebitda_basic": {
+    "_source": "EV/EBITDA = (Market Cap + Debt - Cash) / EBITDA",
+    "market_cap": 500000,
+    "total_debt": 100000,
+    "cash": 50000,
+    "ebitda": 55000,
+    "expected_ev_ebitda": 10.0,
+    "_note": "EV = 500K + 100K - 50K = 550K. EV/EBITDA = 550K / 55K = 10.0"
+  },
+
+  "valuation_fcf_yield_basic": {
+    "_source": "FCF Yield = FCF / Market Cap",
+    "fcf": 25000,
+    "market_cap": 500000,
+    "expected_fcf_yield": 0.05,
+    "_note": "25K / 500K = 5%"
+  },
+
+  "earnings_quality_high": {
+    "_source": "Cash conversion ratio = CFO / NI. High quality if > 1.0",
+    "facts": {
+      "ni_t": 10000, "cfo_t": 15000,
+      "revenue_t": 100000, "revenue_t1": 95000,
+      "receivables_t": 12000, "receivables_t1": 12000,
+      "inventory_t": 8000, "inventory_t1": 8500,
+      "cogs_t": 60000,
+      "assets_t": 200000,
+      "diluted_shares_t": 1000, "diluted_shares_t1": 1000,
+      "goodwill_t": 5000,
+      "deferred_revenue_t": 3000, "deferred_revenue_t1": 2500
+    },
+    "expected": {
+      "cash_conversion_min": 1.0,
+      "receivables_vs_revenue_near_zero": true,
+      "no_dilution": true,
+      "_note": "CFO/NI = 1.5 (excellent). AR growth = 0% while rev growth = 5.26% → gap = -5.26% (good). No dilution."
+    }
+  }
+}
