@@ -5870,6 +5870,17 @@ def ops_eval_holistic(quick: bool = True):
     return dataclasses.asdict(report)
 
 
+@router.get("/ops/eval/benchmarks")
+def ops_eval_benchmarks():
+    """Return benchmark test results: external-reference validated financial metrics.
+
+    Runs the test_metric_benchmarks suite and returns structured results with
+    test descriptions, external sources, and pass/fail status per metric category.
+    """
+    from ..evals.benchmark_report import run_benchmark_report
+    return run_benchmark_report()
+
+
 @router.get("/ops/conviction-accuracy", dependencies=[Depends(require_api_key)])
 def ops_conviction_accuracy(
     region: str = "us",

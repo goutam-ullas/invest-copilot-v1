@@ -11745,3 +11745,265 @@ html { scroll-behavior: smooth; }
 }
 .csvTab:hover { color: var(--fg); }
 .csvTabActive { color: var(--accent); border-bottom-color: var(--accent); }
+
+/* ================================================================ */
+/*  EVALS DASHBOARD                                                  */
+/* ================================================================ */
+
+.evalsGrid4 {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12px;
+}
+@media (max-width: 800px) {
+  .evalsGrid4 { grid-template-columns: repeat(2, 1fr); }
+}
+
+.evalsMetricCard {
+  text-align: center;
+  padding: 16px 12px !important;
+}
+.evalsMetricValue {
+  font-size: 1.6rem;
+  font-weight: 700;
+  font-family: var(--mono, monospace);
+  line-height: 1.2;
+}
+.evalsMetricLabel {
+  font-size: 0.78rem;
+  color: var(--muted);
+  margin-top: 4px;
+}
+
+/* Gate grid (holistic) */
+.evalsGateGrid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.evalsGateItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.82rem;
+}
+.evalsGateDot {
+  width: 8px; height: 8px; border-radius: 50%;
+  background: var(--muted);
+  flex-shrink: 0;
+}
+.evalsGateDotOk { background: var(--tone-good); }
+.evalsGateDotBad { background: var(--tone-bad); }
+.evalsGateLabel {
+  font-weight: 600;
+  color: var(--text);
+}
+
+/* Category list */
+.evalsCategoryList {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.evalsCategoryCard {
+  padding: 0 !important;
+  overflow: hidden;
+}
+
+.evalsCategoryHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+  cursor: pointer;
+  user-select: none;
+  transition: background 0.12s;
+}
+.evalsCategoryHeader:hover {
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+}
+
+.evalsCategoryLeft {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.evalsCategoryIcon {
+  font-size: 1.1rem;
+  width: 28px;
+  text-align: center;
+  flex-shrink: 0;
+}
+.evalsCategoryTitle {
+  font-weight: 600;
+  font-size: 0.92rem;
+  color: var(--text);
+}
+.evalsCategorySubtitle {
+  font-size: 0.74rem;
+  color: var(--muted);
+  margin-top: 1px;
+}
+.evalsCategoryRight {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.evalsCategoryMetrics {
+  font-size: 0.74rem;
+  color: var(--muted);
+}
+.evalsCategoryChevron {
+  font-size: 0.9rem;
+  color: var(--muted);
+  width: 18px;
+  text-align: center;
+}
+
+/* Category body (expanded) */
+.evalsCategoryBody {
+  padding: 0 16px 14px;
+  border-top: 1px solid var(--border-soft);
+}
+.evalsCategoryDesc {
+  font-size: 0.84rem;
+  color: color-mix(in srgb, var(--text) 85%, var(--muted));
+  margin-top: 12px;
+  line-height: 1.5;
+}
+.evalsCategorySource {
+  font-size: 0.78rem;
+  color: var(--muted);
+  margin-top: 8px;
+  padding: 6px 10px;
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+  border-radius: 6px;
+  border-left: 3px solid color-mix(in srgb, var(--accent) 50%, transparent);
+}
+.evalsCategoryWhat {
+  font-size: 0.78rem;
+  color: var(--muted);
+  margin-top: 6px;
+}
+
+/* Individual test rows */
+.evalsTestList {
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.evalsTestRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  transition: background 0.1s;
+}
+.evalsTestRow:hover {
+  background: color-mix(in srgb, var(--accent) 4%, transparent);
+}
+.evalsTestDot {
+  width: 7px; height: 7px; border-radius: 50%;
+  flex-shrink: 0;
+}
+.evalsTestDot-passed { background: var(--tone-good); }
+.evalsTestDot-failed { background: var(--tone-bad); }
+.evalsTestDot-error { background: var(--tone-warn); }
+
+.evalsTestInfo {
+  flex: 1;
+  min-width: 0;
+}
+.evalsTestName {
+  font-size: 0.82rem;
+  font-weight: 500;
+  color: var(--text);
+  display: block;
+  text-transform: capitalize;
+}
+.evalsTestDesc {
+  font-size: 0.72rem;
+  color: var(--muted);
+  display: block;
+  margin-top: 1px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.evalsTestMeta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.evalsTestDuration {
+  font-size: 0.7rem;
+  color: var(--muted);
+  font-family: var(--mono, monospace);
+  min-width: 40px;
+  text-align: right;
+}
+
+/* Errors section */
+.evalsErrors {
+  margin-top: 10px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--tone-bad) 8%, transparent);
+  border: 1px solid color-mix(in srgb, var(--tone-bad) 20%, var(--border-soft));
+  font-size: 0.76rem;
+  color: #ffadad;
+}
+.evalsErrorRow {
+  padding: 2px 0;
+}
+
+/* Source table */
+.evalsSourceTable {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+.evalsSourceHeader {
+  display: grid;
+  grid-template-columns: 180px 1fr 80px;
+  gap: 12px;
+  padding: 6px 8px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  border-bottom: 1px solid var(--border-soft);
+}
+.evalsSourceRow {
+  display: grid;
+  grid-template-columns: 180px 1fr 80px;
+  gap: 12px;
+  padding: 8px 8px;
+  font-size: 0.82rem;
+  border-bottom: 1px solid color-mix(in srgb, var(--border-soft) 50%, transparent);
+  align-items: center;
+}
+.evalsSourceRow:last-child { border-bottom: none; }
+.evalsSourceCat {
+  font-weight: 500;
+  color: var(--text);
+}
+.evalsSourceRef {
+  color: var(--muted);
+  font-size: 0.76rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Active filter button */
+.btnSmallActive {
+  background: color-mix(in srgb, var(--accent) 30%, transparent) !important;
+  border-color: var(--accent) !important;
+  color: var(--accent) !important;
+}
