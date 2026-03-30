@@ -4,6 +4,16 @@
 
 All bash commands are pre-approved. Run tests, builds, deploys, and any other shell commands without asking for permission.
 
+## Git Worktree Merge Safety (CRITICAL)
+
+Worktrees carry stale file copies. Merging without care has caused **multiple production regressions** (e.g., AnalysisTerminal.tsx lost 376 lines of critical code). Follow these rules **every time** you merge a worktree branch into main:
+
+1. **Push main to GitHub first** — `git push origin main` creates a recovery point
+2. **Only stage files you actually changed** — never `git add .` in a worktree; stale copies of untouched files will silently overwrite newer versions on main
+3. **Rebase onto main before merging** — `git rebase main` in the worktree surfaces conflicts early instead of silent overwrites
+4. **After merge, check for regressions** — `git diff <pre-merge>..HEAD --stat` and flag any file that shrank significantly (shrinking = likely regression)
+5. **Never deploy without verifying the diff** — review what changed before running `vercel --prod`
+
 ## Project Overview
 
 **Dawo** is an AI-powered portfolio intelligence platform. FastAPI backend (Python 3.12) + Next.js frontend.
