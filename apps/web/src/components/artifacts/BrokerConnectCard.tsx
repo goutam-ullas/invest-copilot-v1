@@ -10,17 +10,26 @@ import {
   syncBrokerConnection,
   deleteBrokerConnection,
   portfolioImportCsv,
+  portfolioAccounts,
 } from "@/lib/client";
 import type { BrokerConnection } from "@/lib/types";
 import CsvUploadModal from "@/app/portfolio/CsvUploadModal";
+import { useAuth } from "@/providers/AuthProvider";
 
 export function BrokerConnectCard() {
+  const { planTier } = useAuth();
+  const isAdvisor = planTier === "advisor";
   const [connections, setConnections] = useState<BrokerConnection[]>([]);
+  const [accounts, setAccounts] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [plaidToken, setPlaidToken] = useState<string | null>(null);
   const [showCsvUpload, setShowCsvUpload] = useState(false);
+  // Advisor account targeting
+  const [accountMode, setAccountMode] = useState<"existing" | "new">("existing");
+  const [targetAccount, setTargetAccount] = useState("");
+  const [newAccountName, setNewAccountName] = useState("");
 
   useEffect(() => {
     loadConnections();
@@ -28,13 +37,29 @@ export function BrokerConnectCard() {
 
   async function loadConnections() {
     try {
-      const res = await fetchBrokerConnections();
-      setConnections(res.connections ?? []);
+      const [connRes, acctsRes] = await Promise.allSettled([
+        fetchBrokerConnections(),
+        isAdvisor ? portfolioAccounts() : Promise.resolve({ accounts: [] }),
+      ]);
+      if (connRes.status === "fulfilled") setConnections(connRes.value.connections ?? []);
+      if (acctsRes.status === "fulfilled") setAccounts(acctsRes.value.accounts ?? []);
     } catch {
       // broker integration may not be enabled
     } finally {
       setLoading(false);
     }
+  }
+
+  // Resolve accountId for Advisor users
+  function getTargetAccountId(): string | null {
+    if (!isAdvisor) return null;
+    if (accountMode === "new" && newAccountName.trim()) {
+      return newAccountName.trim().toUpperCase().replace(/\s+/g, "_");
+    }
+    if (accountMode === "existing" && targetAccount) {
+      return targetAccount;
+    }
+    return null; // defaults to MAIN on backend
   }
 
   async function handlePlaidConnect() {
@@ -51,7 +76,7 @@ export function BrokerConnectCard() {
   async function handleSchwabConnect() {
     setBusy(true); setMsg(null);
     try {
-      const { auth_url } = await schwabGetAuthUrl();
+      const { auth_url } = await schwabGetAuthUrl(getTargetAccountId());
       window.location.href = auth_url;
     } catch (e: any) {
       setMsg(`Failed to start Schwab: ${e?.message || "unknown"}`);
@@ -64,7 +89,7 @@ export function BrokerConnectCard() {
     onSuccess: async (publicToken, metadata) => {
       setBusy(true); setMsg(null);
       try {
-        const res = await plaidExchangeToken(publicToken, metadata as Record<string, any>);
+        const res = await plaidExchangeToken(publicToken, metadata as Record<string, any>, getTargetAccountId());
         setMsg(`Connected ${res.connections_created} account${res.connections_created !== 1 ? "s" : ""} via Plaid.`);
         await loadConnections();
       } catch (e: any) {
@@ -192,6 +217,60 @@ export function BrokerConnectCard() {
         <div style={{ fontSize: "0.84rem", color: "var(--muted)", marginBottom: 18, lineHeight: 1.5 }}>
           Link your brokerage to automatically import holdings, track P&L, and get personalized recommendations.
         </div>
+
+        {/* Advisor: account picker */}
+        {isAdvisor && (
+          <div style={{ marginBottom: 16, padding: "14px 16px", background: "rgba(51,136,204,0.06)", borderRadius: 10, border: "1px solid rgba(51,136,204,0.12)" }}>
+            <div style={{ fontSize: "0.72rem", letterSpacing: "0.1em", textTransform: "uppercase", color: "var(--accent)", fontWeight: 600, marginBottom: 10 }}>Target account</div>
+            <div style={{ display: "flex", gap: 8, marginBottom: 10 }}>
+              <button
+                onClick={() => setAccountMode("existing")}
+                style={{
+                  padding: "6px 14px", borderRadius: 6, fontSize: "0.78rem", fontWeight: 600, cursor: "pointer",
+                  background: accountMode === "existing" ? "var(--accent)" : "rgba(255,255,255,0.06)",
+                  color: accountMode === "existing" ? "#fff" : "var(--muted)",
+                  border: accountMode === "existing" ? "none" : "1px solid var(--border)",
+                }}
+              >
+                Existing account
+              </button>
+              <button
+                onClick={() => setAccountMode("new")}
+                style={{
+                  padding: "6px 14px", borderRadius: 6, fontSize: "0.78rem", fontWeight: 600, cursor: "pointer",
+                  background: accountMode === "new" ? "var(--accent)" : "rgba(255,255,255,0.06)",
+                  color: accountMode === "new" ? "#fff" : "var(--muted)",
+                  border: accountMode === "new" ? "none" : "1px solid var(--border)",
+                }}
+              >
+                New account
+              </button>
+            </div>
+            {accountMode === "existing" ? (
+              <select
+                className="hdEditInput"
+                value={targetAccount}
+                onChange={e => setTargetAccount(e.target.value)}
+                style={{ width: "100%", fontSize: "0.84rem" }}
+              >
+                <option value="">MAIN (default)</option>
+                {accounts.filter(a => a !== "MAIN").map(a => (
+                  <option key={a} value={a}>{a}</option>
+                ))}
+              </select>
+            ) : (
+              <input
+                type="text"
+                className="hdEditInput"
+                placeholder="e.g. Client Name, Trust Account"
+                value={newAccountName}
+                onChange={e => setNewAccountName(e.target.value)}
+                style={{ width: "100%", fontSize: "0.84rem" }}
+              />
+            )}
+          </div>
+        )}
+
         <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
           <button
             onClick={handlePlaidConnect}

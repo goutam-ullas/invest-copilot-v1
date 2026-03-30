@@ -958,19 +958,20 @@ export async function plaidCreateLinkToken() {
   return fetchJson<{ link_token: string }>("/portfolio/brokers/plaid/link-token", { method: "POST" });
 }
 
-export async function plaidExchangeToken(publicToken: string, metadata?: Record<string, any> | null) {
+export async function plaidExchangeToken(publicToken: string, metadata?: Record<string, any> | null, accountId?: string | null) {
   return fetchJson<{ ok: boolean; connections_created: number }>(
     "/portfolio/brokers/plaid/exchange",
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ public_token: publicToken, metadata: metadata ?? null }),
+      body: JSON.stringify({ public_token: publicToken, metadata: metadata ?? null, account_id: accountId ?? null }),
     }
   );
 }
 
-export async function schwabGetAuthUrl() {
-  return fetchJson<{ auth_url: string; state: string }>("/portfolio/brokers/schwab/auth-url");
+export async function schwabGetAuthUrl(accountId?: string | null) {
+  const qs = accountId ? `?account_id=${encodeURIComponent(accountId)}` : "";
+  return fetchJson<{ auth_url: string; state: string }>(`/portfolio/brokers/schwab/auth-url${qs}`);
 }
 
 export async function schwabCallback(code: string, state: string) {

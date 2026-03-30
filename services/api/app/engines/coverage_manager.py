@@ -22,6 +22,7 @@ PLAN_COVERAGE_LIMITS: dict[str, int] = {
     "starter": 0,
     "investor": 75,  # legacy compat → same as pro
     "pro": 75,
+    "advisor": int(os.getenv("COVERAGE_CAP_ADVISOR", "200")),
 }
 
 

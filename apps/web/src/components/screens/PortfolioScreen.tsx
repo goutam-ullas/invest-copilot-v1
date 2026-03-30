@@ -116,22 +116,26 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
 
   useEffect(() => {
     let cancelled = false;
+    setLoading(true);
+    const acct = selectedAccount || undefined;
     (async () => {
       try {
-        // Fetch accounts list (non-blocking)
-        import("@/lib/client").then(({ portfolioAccounts }) =>
-          portfolioAccounts().then(r => {
-            if (!cancelled) setAccounts(r?.accounts || []);
-          }).catch(() => {})
-        );
+        // Fetch accounts list (non-blocking, only on first load)
+        if (!selectedAccount) {
+          import("@/lib/client").then(({ portfolioAccounts }) =>
+            portfolioAccounts().then(r => {
+              if (!cancelled) setAccounts(r?.accounts || []);
+            }).catch(() => {})
+          );
+        }
 
         const results = await Promise.allSettled([
-          portfolioMetrics(),
-          portfolioEnrichedHoldings(),
-          portfolioPositions(),
-          portfolioRiskAnalytics().catch(() => null),
-          portfolioFactorExposure().catch(() => null),
-          portfolioXray().catch(() => null),
+          portfolioMetrics(undefined, acct),
+          portfolioEnrichedHoldings(acct),
+          portfolioPositions(acct),
+          portfolioRiskAnalytics(acct).catch(() => null),
+          portfolioFactorExposure(acct).catch(() => null),
+          portfolioXray(acct).catch(() => null),
         ]);
         if (cancelled) return;
         if (results[0].status === "fulfilled") { setMetrics(results[0].value); setMetricsReady(true); }
@@ -165,7 +169,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
       }
     })();
     return () => { cancelled = true; };
-  }, []);
+  }, [selectedAccount]);
 
   // Computed values
   const totalValue = metrics?.total_value || metrics?.totalValue || 0;
