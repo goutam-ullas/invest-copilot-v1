@@ -11714,3 +11714,31 @@ html { scroll-behavior: smooth; }
 .inlineToolDesc { font-size: 0.68rem; color: var(--muted); }
 
 @media (max-width: 768px) { .riskMetricCards { grid-template-columns: 1fr; } }
+
+/* ── Shared LoadingState ──────────────────────────────────────── */
+.dawoLoading { display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 0.88rem; }
+.dawoLoading--screen { min-height: 300px; }
+.dawoLoading--card { padding: 60px 20px; }
+.dawoLoadingMsg { margin-bottom: 10px; }
+.dawoLoadingBarTrack { width: 200px; height: 4px; background: rgba(255,255,255,0.08); border-radius: 2px; overflow: hidden; margin: 0 auto; }
+.dawoLoadingBar { width: 60%; height: 100%; background: var(--accent); border-radius: 2px; animation: dawoLoadPulse 1.5s ease-in-out infinite; }
+@keyframes dawoLoadPulse { 0%, 100% { opacity: 0.4; transform: translateX(-20%); } 50% { opacity: 1; transform: translateX(40%); } }
+
+/* ── VizPanel Goal CTA ────────────────────────────────────────── */
+.vizGoalCta {
+  display: flex; align-items: center; justify-content: center; gap: 6px;
+  padding: 12px; border: 1.5px dashed var(--border); border-radius: 8px;
+  color: var(--muted); font-size: 0.78rem; cursor: pointer;
+  transition: border-color 0.15s, color 0.15s, background 0.15s;
+}
+.vizGoalCta:hover { border-color: var(--accent); color: var(--accent); background: rgba(51,136,204,0.06); }
+
+/* ── CSV Import Tabs ──────────────────────────────────────────── */
+.csvTabSelector { display: flex; gap: 0; margin-bottom: 16px; border-bottom: 1px solid var(--border); }
+.csvTab {
+  flex: 1; padding: 8px 12px; text-align: center; font-size: 0.82rem; font-weight: 500;
+  color: var(--muted); background: none; border: none; cursor: pointer;
+  border-bottom: 2px solid transparent; transition: color 0.15s, border-color 0.15s;
+}
+.csvTab:hover { color: var(--fg); }
+.csvTabActive { color: var(--accent); border-bottom-color: var(--accent); }

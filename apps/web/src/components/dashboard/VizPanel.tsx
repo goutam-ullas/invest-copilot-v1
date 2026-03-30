@@ -316,39 +316,46 @@ export function VizPanel({ onClose }: VizPanelProps) {
       )}
 
       {/* Goals */}
-      {!loading && goals.length > 0 && (
+      {!loading && (
         <div
           className="vizSection vizSectionClickable"
           onClick={() => setArtifact({ type: "goal" })}
         >
           <div className="vizSectionHeader">
             <span className="vizSectionTitle">Goals</span>
-            <span className="vizViewLink">View →</span>
+            {goals.length > 0 && <span className="vizViewLink">View →</span>}
           </div>
-          {goals.map((g) => {
-            const pct = g.pct_progress ?? 0;
-            const onTrack = g.on_track ?? false;
-            return (
-              <div key={g.id} className="vizRow" style={{ flexDirection: "column", alignItems: "stretch", gap: 4 }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                  <span className="vizRowText" style={{ fontWeight: 500 }}>{g.name}</span>
-                  <span
-                    className="vizBadge"
-                    style={{
-                      background: onTrack ? "rgba(74,222,128,0.12)" : "rgba(251,191,36,0.12)",
-                      color: onTrack ? "var(--tone-good)" : "var(--tone-warn)",
-                    }}
-                  >
-                    {onTrack ? "On track" : "Behind"}
-                  </span>
+          {goals.length > 0 ? (
+            goals.map((g) => {
+              const pct = g.pct_progress ?? 0;
+              const onTrack = g.on_track ?? false;
+              return (
+                <div key={g.id} className="vizRow" style={{ flexDirection: "column", alignItems: "stretch", gap: 4 }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                    <span className="vizRowText" style={{ fontWeight: 500 }}>{g.name}</span>
+                    <span
+                      className="vizBadge"
+                      style={{
+                        background: onTrack ? "rgba(74,222,128,0.12)" : "rgba(251,191,36,0.12)",
+                        color: onTrack ? "var(--tone-good)" : "var(--tone-warn)",
+                      }}
+                    >
+                      {onTrack ? "On track" : "Behind"}
+                    </span>
+                  </div>
+                  <div style={{ width: "100%", height: 4, borderRadius: 2, background: "rgba(255,255,255,0.08)", overflow: "hidden" }}>
+                    <div style={{ width: `${Math.min(pct, 100)}%`, height: "100%", borderRadius: 2, background: onTrack ? "var(--tone-good)" : "var(--tone-warn)" }} />
+                  </div>
+                  <span style={{ fontSize: "0.7rem", color: "var(--muted)" }}>{pct.toFixed(0)}% of {fmtCurrency(g.target_amount)}</span>
                 </div>
-                <div style={{ width: "100%", height: 4, borderRadius: 2, background: "rgba(255,255,255,0.08)", overflow: "hidden" }}>
-                  <div style={{ width: `${Math.min(pct, 100)}%`, height: "100%", borderRadius: 2, background: onTrack ? "var(--tone-good)" : "var(--tone-warn)" }} />
-                </div>
-                <span style={{ fontSize: "0.7rem", color: "var(--muted)" }}>{pct.toFixed(0)}% of {fmtCurrency(g.target_amount)}</span>
-              </div>
-            );
-          })}
+              );
+            })
+          ) : (
+            <div className="vizGoalCta">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+              Set a Goal
+            </div>
+          )}
         </div>
       )}
 
