@@ -697,6 +697,17 @@ def job_factor_exposure():
         log.exception("scheduler: factor_exposure failed: %s", e)
 
 
+def job_signal_monitor():
+    """Weekly signal degradation monitoring."""
+    log.info("scheduler: starting signal_monitor")
+    try:
+        from app.engines.signal_monitor import run_signal_monitor
+        result = run_signal_monitor()
+        log.info("scheduler: signal_monitor done: %s", result)
+    except Exception as e:
+        log.exception("scheduler: signal_monitor failed: %s", e)
+
+
 def start_scheduler():
     global _scheduler
     if _scheduler is not None:
@@ -1036,12 +1047,23 @@ def start_scheduler():
         coalesce=True,
     )
 
+    # Signal degradation monitor — weekly Sunday 03:00 UTC
+    sched.add_job(
+        job_signal_monitor,
+        CronTrigger(day_of_week="sun", hour=3, minute=0),
+        id="signal_monitor",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+
     sched.start()
     _scheduler = sched
 
     log.info(
         "Scheduler started (weekly core jobs + daily phase1 ingestion/validation"
         " + eval backfill pipeline + shadow/offline evals + broker auto-sync"
-        " + demand-driven orchestrated refresh every 15 min)."
+        " + demand-driven orchestrated refresh every 15 min"
+        " + weekly signal degradation monitor)."
     )
     return sched

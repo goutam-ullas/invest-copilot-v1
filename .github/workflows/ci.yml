@@ -37,6 +37,8 @@ jobs:
           cache-dependency-path: apps/web/package-lock.json
       - name: Install web deps
         run: npm ci
+      - name: Run frontend tests
+        run: npm run test
       - name: Build web
         env:
           NEXT_PUBLIC_SUPABASE_URL: "https://example.supabase.co"

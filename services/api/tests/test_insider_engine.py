@@ -147,6 +147,14 @@ def db_engine(tmp_path):
               major_holder_entry  INTEGER DEFAULT 0,
               major_holder_exit   INTEGER DEFAULT 0,
               signals_json        TEXT,
+              cluster_buy_flag    INTEGER,
+              cluster_buy_count   INTEGER,
+              cluster_buy_window_days INTEGER,
+              avg_buy_value_usd   REAL,
+              max_buy_value_usd   REAL,
+              buy_sell_ratio      REAL,
+              short_interest_pct  REAL,
+              short_interest_trend TEXT,
               created_at          TEXT DEFAULT CURRENT_TIMESTAMP,
               UNIQUE(symbol, run_ts)
             )

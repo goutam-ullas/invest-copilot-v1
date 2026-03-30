@@ -1,0 +1,73 @@
+name: Nightly LLM Eval
+
+on:
+  schedule:
+    - cron: "0 6 * * *"  # 6am UTC daily
+  workflow_dispatch: {}   # manual trigger
+
+jobs:
+  llm-evals:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: services/api
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run forensic golden tests (no LLM needed)
+        run: PYTHONPATH=. pytest tests/llm/test_forensic_golden.py -v
+
+      - name: Run LLM eval tests
+        if: env.ANTHROPIC_API_KEY != ''
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: PYTHONPATH=. pytest tests/llm/ -v --run-llm -x --timeout=120
+
+      - name: Upload eval results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-results-${{ github.run_number }}
+          path: services/api/eval-results/
+          if-no-files-found: ignore
+
+  promptfoo-redteam:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    if: github.event_name == 'workflow_dispatch'  # Only on manual trigger
+    defaults:
+      run:
+        working-directory: services/api
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install promptfoo
+        run: npm install -g promptfoo
+
+      - name: Run advisor red-team eval
+        env:
+          DAWO_API_KEY: ${{ secrets.DAWO_API_KEY }}
+        run: npx promptfoo eval -c promptfoo/config.yaml --output eval-results/promptfoo-results.json
+
+      - name: Upload promptfoo results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: promptfoo-results-${{ github.run_number }}
+          path: services/api/eval-results/
+          if-no-files-found: ignore
