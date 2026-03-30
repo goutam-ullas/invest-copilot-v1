@@ -86,7 +86,7 @@ export function ActionsPanel({ positions, totalValue, attentionItems, missingSec
       <div className="actionsPanelHeader">
         <span className="actionsPanelTitle">Actions</span>
         <button className="actionsPanelClose" onClick={onToggle} title="Minimize">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="15 18 9 12 15 6" /></svg>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="9 18 15 12 9 6" /></svg>
         </button>
       </div>
 
