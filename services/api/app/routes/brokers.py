@@ -26,12 +26,75 @@ router = APIRouter(prefix="/portfolio/brokers", tags=["brokers"])
 
 
 # ---------------------------------------------------------------------------
+# Helpers — tier-gated account + connection limits
+# ---------------------------------------------------------------------------
+
+def _resolve_account_id(user_id: str, requested: str | None) -> str:
+    """Return the target account_id, forcing MAIN for non-Advisor users."""
+    acct = requested or settings.DEFAULT_ACCOUNT_ID
+    if acct != settings.DEFAULT_ACCOUNT_ID:
+        from ..engines.billing import is_plan_at_least
+        if not is_plan_at_least(user_id, "advisor"):
+            acct = settings.DEFAULT_ACCOUNT_ID
+    return acct
+
+
+def _check_broker_limit(user_id: str) -> None:
+    """Raise 403 if user has reached broker connection limit for their tier."""
+    from ..engines.billing import get_user_plan
+    plan = get_user_plan(user_id)
+    tier = plan.get("tier", "starter")
+    limits = {
+        "starter": settings.STARTER_MAX_BROKER_CONNECTIONS,
+        "investor": settings.PRO_MAX_BROKER_CONNECTIONS,
+        "pro": settings.PRO_MAX_BROKER_CONNECTIONS,
+        "advisor": settings.ADVISOR_MAX_BROKER_CONNECTIONS,
+    }
+    max_conns = limits.get(tier, 1)
+    eng = get_engine()
+    with eng.connect() as conn:
+        count = conn.execute(
+            text(
+                "SELECT COUNT(*) FROM broker_connections "
+                "WHERE user_id = :uid AND status NOT IN ('disconnected', 'pending')"
+            ),
+            {"uid": user_id},
+        ).scalar() or 0
+    if count >= max_conns:
+        raise HTTPException(
+            status_code=403,
+            detail=f"Broker connection limit reached ({max_conns} for {tier} plan)",
+        )
+
+
+def _check_account_limit(user_id: str, account_id: str) -> None:
+    """Raise 403 if Advisor user exceeds ADVISOR_MAX_CLIENT_PORTFOLIOS."""
+    if account_id == settings.DEFAULT_ACCOUNT_ID:
+        return
+    eng = get_engine()
+    with eng.connect() as conn:
+        count = conn.execute(
+            text(
+                "SELECT COUNT(DISTINCT account_id) FROM portfolio_positions "
+                "WHERE user_id = :uid AND account_id != :main AND qty != 0"
+            ),
+            {"uid": user_id, "main": settings.DEFAULT_ACCOUNT_ID},
+        ).scalar() or 0
+    if count >= settings.ADVISOR_MAX_CLIENT_PORTFOLIOS:
+        raise HTTPException(
+            status_code=403,
+            detail=f"Client portfolio limit reached ({settings.ADVISOR_MAX_CLIENT_PORTFOLIOS})",
+        )
+
+
+# ---------------------------------------------------------------------------
 # Request models
 # ---------------------------------------------------------------------------
 
 class PlaidExchangeReq(BaseModel):
     public_token: str
     metadata: dict | None = None   # institution info from Plaid Link onSuccess
+    account_id: str | None = None  # target portfolio account (Advisor only)
 
 
 class SchwabCallbackReq(BaseModel):
@@ -69,6 +132,11 @@ def plaid_exchange(req: PlaidExchangeReq, user_id: str = Depends(get_authenticat
     metadata = req.metadata or {}
     institution_name = metadata.get("institution", {}).get("name") if isinstance(metadata.get("institution"), dict) else None
 
+    # Enforce broker connection + account limits before proceeding
+    _check_broker_limit(user_id)
+    target_account = _resolve_account_id(user_id, req.account_id)
+    _check_account_limit(user_id, target_account)
+
     accounts = get_accounts(access_token)
     eng = get_engine()
     created = 0
@@ -78,7 +146,7 @@ def plaid_exchange(req: PlaidExchangeReq, user_id: str = Depends(get_authenticat
         acct_type = acct.get("subtype") or acct.get("type") or "brokerage"
         display_name = f"{institution_name} – {acct_type.title()}" if institution_name else acct_type.title()
         connection_id = f"plaid_{item_id}_{acct['account_id']}"
-        account_id = "MAIN"  # All broker positions merge into unified portfolio
+        account_id = target_account
 
         with eng.begin() as conn:
             conn.execute(
@@ -139,16 +207,25 @@ def plaid_exchange(req: PlaidExchangeReq, user_id: str = Depends(get_authenticat
 # ---------------------------------------------------------------------------
 
 @router.get("/schwab/auth-url", dependencies=[Depends(require_api_key)])
-def schwab_auth_url(user_id: str = Depends(get_authenticated_user_id)):
+def schwab_auth_url(
+    user_id: str = Depends(get_authenticated_user_id),
+    account_id: str | None = None,
+):
     if not settings.SCHWAB_ENABLED:
         raise HTTPException(status_code=503, detail="Schwab integration not enabled")
     from ..integrations.schwab.client import get_auth_url
+
+    # Enforce broker connection + account limits before proceeding
+    _check_broker_limit(user_id)
+    target_account = _resolve_account_id(user_id, account_id)
+    _check_account_limit(user_id, target_account)
 
     state = secrets.token_urlsafe(24)
     eng = get_engine()
     now = datetime.now(timezone.utc)
 
     # Store a pending connection row so we can verify state on callback
+    # account_id is persisted here so schwab_callback can read it after OAuth redirect
     connection_id = f"schwab_pending_{state}"
     with eng.begin() as conn:
         conn.execute(
@@ -160,7 +237,7 @@ def schwab_auth_url(user_id: str = Depends(get_authenticated_user_id)):
                     (:cid, :uid, 'schwab', :account_id, 'pending', :now, :now)
                 """
             ),
-            {"cid": connection_id, "uid": user_id, "account_id": "MAIN", "now": now},
+            {"cid": connection_id, "uid": user_id, "account_id": target_account, "now": now},
         )
 
     auth_url = get_auth_url(state)
@@ -176,12 +253,13 @@ def schwab_callback(req: SchwabCallbackReq, user_id: str = Depends(get_authentic
     eng = get_engine()
 
     # Verify state — reject tokens older than 10 minutes
+    # Also retrieve the target account_id stored during schwab_auth_url
     pending_cid = f"schwab_pending_{req.state}"
     with eng.connect() as conn:
         row = conn.execute(
             text(
                 """
-                SELECT connection_id FROM broker_connections
+                SELECT connection_id, account_id FROM broker_connections
                 WHERE connection_id = :cid
                   AND user_id = :uid
                   AND created_at >= NOW() - INTERVAL '10 minutes'
@@ -191,6 +269,7 @@ def schwab_callback(req: SchwabCallbackReq, user_id: str = Depends(get_authentic
         ).first()
     if not row:
         raise HTTPException(status_code=400, detail="Invalid or expired OAuth state")
+    target_account = row[1] or settings.DEFAULT_ACCOUNT_ID
 
     # Exchange code for tokens
     tokens = exchange_code(req.code)
@@ -216,7 +295,7 @@ def schwab_callback(req: SchwabCallbackReq, user_id: str = Depends(get_authentic
         acct_hash = acct.get("accountNumberHash", "")
         display_name = f"Schwab – {acct.get('type', 'Account')} ...{acct_num[-4:] if len(acct_num) >= 4 else acct_num}"
         connection_id = f"schwab_{acct_hash or acct_num}"
-        account_id = "MAIN"  # All broker positions merge into unified portfolio
+        account_id = target_account
 
         with eng.begin() as conn:
             conn.execute(

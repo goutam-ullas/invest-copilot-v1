@@ -36,13 +36,14 @@ type TransactionParseResult = {
   format: "transactions";
 };
 
-type ImportMode = "merge" | "replace" | "append" | "new_account";
+type ImportMode = "merge" | "replace" | "append" | "new_account" | "existing_account";
 
-const IMPORT_MODES: { id: ImportMode; label: string; desc: string }[] = [
+const IMPORT_MODES: { id: ImportMode; label: string; desc: string; advisorOnly?: boolean }[] = [
   { id: "merge", label: "Merge", desc: "Update existing positions, add new ones" },
   { id: "replace", label: "Replace", desc: "Delete all existing, start fresh" },
   { id: "append", label: "Append", desc: "Only add positions not already in portfolio" },
-  { id: "new_account", label: "New account", desc: "Import as a separate investment account" },
+  { id: "existing_account", label: "Existing account", desc: "Import into a specific client account", advisorOnly: true },
+  { id: "new_account", label: "New account", desc: "Import as a separate client account", advisorOnly: true },
 ];
 
 // ─── CSV parser ───────────────────────────────────────────────────────────────
@@ -161,6 +162,8 @@ interface Props {
   onUpload: (file: File, mode?: string, accountId?: string | null) => Promise<void>;
   onClose: () => void;
   hasExistingData?: boolean;
+  planTier?: string;
+  accounts?: string[];
 }
 
 type ImportTab = "holdings" | "transactions";
@@ -168,7 +171,7 @@ type ImportTab = "holdings" | "transactions";
 const TEMPLATE_CSV = "symbol,qty,avg_cost\nAAPL,10,180.50\nMSFT,5,340.00\nNVDA,8,780.25\nGOOGL,15,155.00\nAMZN,12,185.75\n";
 const TEMPLATE_TXN_CSV = "symbol,action,qty,price,trade_date\nAAPL,buy,10,180.50,2024-01-15\nMSFT,buy,5,340.00,2024-02-10\nAAPL,sell,3,195.00,2024-06-20\n";
 
-export default function CsvUploadModal({ busy, onUpload, onClose, hasExistingData }: Props) {
+export default function CsvUploadModal({ busy, onUpload, onClose, hasExistingData, planTier, accounts }: Props) {
   const [importTab, setImportTab] = useState<ImportTab>("holdings");
   const [mode, setMode] = useState<"file" | "paste">("file");
   const [dragging, setDragging] = useState(false);
@@ -179,7 +182,13 @@ export default function CsvUploadModal({ busy, onUpload, onClose, hasExistingDat
   const [error, setError] = useState<string | null>(null);
   const [importMode, setImportMode] = useState<ImportMode>("merge");
   const [accountName, setAccountName] = useState("");
+  const [selectedAccount, setSelectedAccount] = useState("");
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const isAdvisor = planTier === "advisor";
+  const filteredModes = IMPORT_MODES.filter(m => !m.advisorOnly || isAdvisor);
+  // Non-MAIN accounts for the existing_account picker
+  const clientAccounts = (accounts ?? []).filter(a => a !== "MAIN");
 
   const isTransactions = importTab === "transactions";
 
@@ -246,6 +255,10 @@ export default function CsvUploadModal({ busy, onUpload, onClose, hasExistingDat
       setError("Enter an account name for the new account.");
       return;
     }
+    if (!isTransactions && importMode === "existing_account" && !selectedAccount) {
+      setError("Select an account to import into.");
+      return;
+    }
     let file: File;
     if (mode === "paste") {
       if (!pasteText.trim()) { setError("Paste your CSV content first."); return; }
@@ -265,8 +278,12 @@ export default function CsvUploadModal({ busy, onUpload, onClose, hasExistingDat
       file = selectedFile;
     }
     try {
-      const backendMode = isTransactions ? "merge" : (importMode === "new_account" ? "merge" : importMode);
-      const accountId = (!isTransactions && importMode === "new_account") ? accountName.trim().toUpperCase().replace(/\s+/g, "_") : null;
+      const backendMode = isTransactions ? "merge" : (importMode === "new_account" || importMode === "existing_account" ? "merge" : importMode);
+      const accountId = !isTransactions && importMode === "new_account"
+        ? accountName.trim().toUpperCase().replace(/\s+/g, "_")
+        : !isTransactions && importMode === "existing_account"
+          ? selectedAccount
+          : null;
       await onUpload(file, backendMode, accountId);
       onClose();
     } catch (e: any) {
@@ -381,7 +398,7 @@ export default function CsvUploadModal({ busy, onUpload, onClose, hasExistingDat
         {hasExistingData && !isTransactions && (
           <>
             <div className="csvModeSelector">
-              {IMPORT_MODES.map(m => (
+              {filteredModes.map(m => (
                 <label key={m.id} className={`csvModeOption ${importMode === m.id ? "csvModeOptionSelected" : ""}`}>
                   <input type="radio" className="csvModeRadio" checked={importMode === m.id} onChange={() => setImportMode(m.id)} />
                   <div>
@@ -399,6 +416,30 @@ export default function CsvUploadModal({ busy, onUpload, onClose, hasExistingDat
               </div>
             )}
 
+            {importMode === "existing_account" && clientAccounts.length > 0 && (
+              <div style={{ margin: "0 0 12px" }}>
+                <label style={{ fontSize: "0.78rem", color: "var(--muted)", display: "block", marginBottom: 6 }}>
+                  Select account
+                </label>
+                <select
+                  className="hdEditInput"
+                  value={selectedAccount}
+                  onChange={e => setSelectedAccount(e.target.value)}
+                  style={{ width: "100%" }}
+                >
+                  <option value="">Choose an account...</option>
+                  {clientAccounts.map(a => (
+                    <option key={a} value={a}>{a}</option>
+                  ))}
+                </select>
+              </div>
+            )}
+            {importMode === "existing_account" && clientAccounts.length === 0 && (
+              <div style={{ margin: "0 0 12px", fontSize: "0.78rem", color: "var(--muted)" }}>
+                No client accounts yet. Use &quot;New account&quot; to create one.
+              </div>
+            )}
+
             {importMode === "new_account" && (
               <div style={{ margin: "0 0 12px" }}>
                 <label style={{ fontSize: "0.78rem", color: "var(--muted)", display: "block", marginBottom: 6 }}>
@@ -407,13 +448,13 @@ export default function CsvUploadModal({ busy, onUpload, onClose, hasExistingDat
                 <input
                   type="text"
                   className="hdEditInput"
-                  placeholder="e.g. Schwab, Robinhood, Roth IRA"
+                  placeholder="e.g. Client Name, Roth IRA"
                   value={accountName}
                   onChange={e => setAccountName(e.target.value)}
                   style={{ width: "100%" }}
                 />
                 <p style={{ fontSize: "0.68rem", color: "var(--muted)", marginTop: 4 }}>
-                  This creates a separate investment account you can view individually or combined.
+                  This creates a separate client account you can view individually or combined.
                 </p>
               </div>
             )}
@@ -588,7 +629,7 @@ export default function CsvUploadModal({ busy, onUpload, onClose, hasExistingDat
           <button
             className="btn btnPrimary"
             onClick={handleSubmit}
-            disabled={busy || (mode === "file" && !selectedFile) || (mode === "paste" && !pasteText.trim()) || (!isTransactions && importMode === "new_account" && !accountName.trim())}
+            disabled={busy || (mode === "file" && !selectedFile) || (mode === "paste" && !pasteText.trim()) || (!isTransactions && importMode === "new_account" && !accountName.trim()) || (!isTransactions && importMode === "existing_account" && !selectedAccount)}
           >
             {buttonLabel}
           </button>

@@ -13,7 +13,8 @@ import { BrokerConnectCard } from "@/components/artifacts/BrokerConnectCard";
 import { GoalFormPanel } from "@/components/strategy/GoalFormPanel";
 import { HoldingDetail } from "@/components/portfolio/HoldingDetail";
 import CsvUploadModal from "@/app/portfolio/CsvUploadModal";
-import { portfolioImportCsv, portfolioReview, portfolioPositions, portfolioXray, portfolioEnrichedHoldings } from "@/lib/client";
+import { portfolioImportCsv, portfolioReview, portfolioPositions, portfolioXray, portfolioEnrichedHoldings, portfolioAccounts } from "@/lib/client";
+import { useAuth } from "@/providers/AuthProvider";
 import { ActionsPanel } from "@/components/actions/ActionsPanel";
 
 export type Screen = "portfolio" | "analysis" | "research";
@@ -37,6 +38,8 @@ export function AppLayout() {
   const [screen, setScreen] = useState<Screen>(screenFromHash);
   const [slideOver, setSlideOver] = useState<SlideOverContent>(null);
   const { chatDrawerOpen, toggleChatDrawer } = useChat();
+  const { planTier } = useAuth();
+  const [userAccounts, setUserAccounts] = useState<string[]>([]);
   const [copilotOpen, setCopilotOpen] = useState(true);
   const [showAllConvos, setShowAllConvos] = useState(false);
   const [actionsOpen, setActionsOpen] = useState(false);
@@ -110,11 +113,12 @@ export function AppLayout() {
     let cancelled = false;
     (async () => {
       try {
-        const [reviewResp, posResp, xrayResp, enrichedResp] = await Promise.allSettled([
+        const [reviewResp, posResp, xrayResp, enrichedResp, acctsResp] = await Promise.allSettled([
           portfolioReview().catch(() => null),
           portfolioPositions().catch(() => null),
           portfolioXray().catch(() => null),
           portfolioEnrichedHoldings().catch(() => null),
+          portfolioAccounts().catch(() => null),
         ]);
         if (cancelled) return;
         const items = reviewResp.status === "fulfilled" ? (reviewResp.value?.review?.attention_items || []) : [];
@@ -125,6 +129,8 @@ export function AppLayout() {
         const holdings = enrichedResp.status === "fulfilled" ? (enrichedResp.value?.holdings || enrichedResp.value || []) : [];
         if (Array.isArray(holdings) && holdings.length > 0) setEnrichedHoldings(holdings);
         setHeaderLoading(false);
+        const accts: string[] = acctsResp.status === "fulfilled" ? (acctsResp.value?.accounts || []) : [];
+        if (accts.length > 0) setUserAccounts(accts);
         setAnalysisData((prev) => ({
           positions: positions.length > 0 ? positions : prev.positions,
           totalValue: totalValue > 0 ? totalValue : prev.totalValue,
@@ -323,6 +329,8 @@ export function AppLayout() {
           }}
           onClose={() => setShowCsvModal(false)}
           hasExistingData={analysisData.positions.length > 0}
+          planTier={planTier || undefined}
+          accounts={userAccounts}
         />
       )}
 

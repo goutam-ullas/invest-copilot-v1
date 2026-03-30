@@ -19,19 +19,24 @@ Worktrees carry stale file copies. Merging without care has caused **multiple pr
 **Dawo** is an AI-powered portfolio intelligence platform. FastAPI backend (Python 3.12) + Next.js frontend.
 Backend lives in `services/api/`. Frontend lives in `apps/web/`.
 
-**Backend**: 71 engines, 52 migrations, 755+ tests across 66 test files. Demand-driven data pipeline with ~95% institutional signal coverage. SEC filings + FMP estimates + Polygon price history → screener → analyst (valuation, forensic, technical, sell-side, sentiment + LLM synthesis + debate agent) → user recommendations.
+**Backend**: 88 engines, 66 migrations, 76 test files. Demand-driven data pipeline with ~95% institutional signal coverage. SEC filings + FMP estimates + Polygon price history → screener → analyst (valuation, forensic, technical, sell-side, sentiment + LLM synthesis + debate agent) → user recommendations.
 
-**Frontend**: Panels-first layout. Artifact cards (portfolio, research, briefs) are center stage. Chat with Dawo (AI advisor) is a collapsible right drawer. VizPanel is the left nav sidebar.
+**Frontend**: Screen-based layout with hash routing (`#`, `#strategy`, `#research`). Three screens: Portfolio, Analysis, Research. Ask Dawo (AI copilot) is a resizable left panel. ActionsPanel (recommendations, simulations) is a collapsible right panel.
 
 ```
-┌──────────┬──────────────────────────────┬────────────┐
-│ VizPanel │       CardStage (1fr)        │ ChatDrawer │
-│  (240px) │  TabBar: Portfolio | Brief   │  (360px,   │
-│  Nav +   │  ┌──────────────────────┐    │ collapsible│
-│  summary │  │   Artifact Card      │    │  to 40px)  │
-│          │  │   (full width)       │    │  Messages  │
-│          │  └──────────────────────┘    │  + input   │
-└──────────┴──────────────────────────────┴────────────┘
+┌─────────────────────────────────────────────────────────────────┐
+│  TopNav: Dawo [PRO]  Portfolio | Analysis | Research   Goal Import Connect │
+├───────────────┬─────────────────────────────┬───────────────────┤
+│ CopilotPanel  │      Content Zone (1fr)     │   ActionsPanel    │
+│ (resizable,   │  ┌───────────────────────┐  │   (collapsible,   │
+│  280-700px)   │  │  PortfolioScreen      │  │    collapsed by   │
+│  Ask Dawo     │  │  AnalysisTerminal     │  │    default)       │
+│  chat + quick │  │  ResearchScreen       │  │   Recommend,      │
+│  actions      │  └───────────────────────┘  │   Simulate, Screen│
+├───────────────┴─────────────────────────────┴───────────────────┤
+│  SlideOver (modal): Research | HoldingDetail | BrokerConnect | GoalForm  │
+│  CsvUploadModal (top-level modal for CSV import)                         │
+└──────────────────────────────────────────────────────────────────┘
 ```
 
 ---
@@ -84,7 +89,7 @@ source .venv/bin/activate
 PYTHONPATH=. uvicorn app.main:app --host 0.0.0.0 --port 8080 --reload
 
 # Tests (from services/api/)
-./scripts/test_local.sh                         # full suite (755+ tests)
+./scripts/test_local.sh                         # full suite
 ./scripts/test_local.sh tests/test_X.py -v      # single file, verbose
 PYTHONPATH=. pytest tests/test_X.py -v          # manual pytest invocation
 
@@ -165,8 +170,8 @@ def fetch_my_signal(symbol: str) -> dict | None:
 **Location**: `services/api/app/migrations/versions/`
 **After writing**: append to `MIGRATIONS` list in `services/api/app/migrations/runner.py`
 
-Current migration count: 53 (v20260213_0001 through v20260323_0053).
-Next migration: **v20260324_0054**. Use today's date for the version prefix.
+Current migration count: 66 (v20260213_0001 through v20260329_0066).
+Next migration: **v20260330_0067**. Use today's date for the version prefix.
 
 ```python
 # app/migrations/versions/v20260228_0025_my_table.py
@@ -436,8 +441,8 @@ Features that only run for `active_coverage` symbols can default to `True`
 | Polygon | Daily OHLCV, options flow | Massive (paid) | **Active** — 2.3M rows |
 | Finnhub | Basic financials (fallback), quotes | Free | **Active** |
 | SEC EDGAR | 10-K/10-Q/8-K filings, Form 4, XBRL | Free (gov) | **Active** |
-| Anthropic Claude | LLM synthesis, debate agent, filing NLP | Usage-based | **Active** |
-| OpenAI | LLM fallback | Usage-based | **Active** (fallback) |
+| Anthropic Claude | LLM synthesis, debate agent, filing NLP (claude-opus-4-6) | Usage-based | **Active** (primary) |
+| OpenAI | LLM fallback (gpt-5.2) | Usage-based | **Active** (fallback) |
 | Supabase | Auth/JWT | Free tier | **Active** |
 | Neon | PostgreSQL database | Free tier | **Active** |
 | Stripe | Billing/subscriptions | Per-transaction | **Active** |
@@ -459,6 +464,10 @@ Features that only run for `active_coverage` symbols can default to `True`
 | Risk analytics (VaR, correlation) | No | Yes |
 | New-money allocator | No | Yes |
 | Management sentiment, sell-side | No | Yes |
+
+**Multi-account**: Starter and Pro tiers are forced to a single MAIN account. Multi-account support is gated behind Advisor tier (not yet launched).
+
+**Coverage caps**: Active coverage symbols per user are limited by tier via `coverage_manager.py`.
 
 Usage tracking: `app/engines/usage_tracker.py` with `check_limit()` / `increment()`.
 Billing state: `app/engines/billing.py` with `is_plan_at_least()`.
@@ -495,39 +504,38 @@ Billing state: `app/engines/billing.py` with `is_plan_at_least()`.
 
 ---
 
-## Frontend Architecture (Panels-First)
+## Frontend Architecture (Screen-Based)
 
-Three-column layout: VizPanel (left nav) | CardStage (center, 1fr) | ChatDrawer (right, collapsible).
+Three-column layout: CopilotPanel (left, resizable) | Content Zone (center, 1fr) | ActionsPanel (right, collapsible).
+
+**Routing**: Hash-based — `#` = Portfolio, `#strategy` = Analysis, `#research` = Research.
+
+**Entry point**: `page.tsx` → `AuthGate` → `AppLayout` (the production layout component).
+
+**Modals**: SlideOver system for Research, HoldingDetail, BrokerConnect, GoalForm. CsvUploadModal is a top-level modal for CSV import (supports both holdings and transaction history).
 
 ### Key Frontend Files
 
 | File | Purpose |
 |---|---|
-| `apps/web/src/app/page.tsx` | Main page, AuthGate → AppShell |
+| `apps/web/src/app/page.tsx` | Main page, AuthGate → AppLayout |
 | `apps/web/src/app/globals.css` | Design system (dark theme + #3388CC accent) |
 | `apps/web/src/lib/client.ts` | All API functions (1,500+ lines) |
 | `apps/web/src/lib/types.ts` | TypeScript type definitions |
-| `apps/web/src/providers/ChatProvider.tsx` | Chat state, streaming, artifact tracking, panel toggles |
-| `apps/web/src/components/layout/AppShell.tsx` | 3-column grid layout |
-| `apps/web/src/components/layout/CardStage.tsx` | Tab bar + ArtifactPanel wrapper |
-| `apps/web/src/components/layout/MobileTabBar.tsx` | Fixed bottom bar for mobile |
-| `apps/web/src/components/chat/ArtifactPanel.tsx` | Routes artifact type → card component |
-| `apps/web/src/components/dashboard/VizPanel.tsx` | Left nav sidebar + VaR badge |
+| `apps/web/src/providers/ChatProvider.tsx` | Chat state, streaming, artifact tracking |
+| `apps/web/src/components/layout/AppLayout.tsx` | Production 3-column layout (CopilotPanel + Content + ActionsPanel) |
+| `apps/web/src/components/layout/TopNav.tsx` | Top navigation bar with screen tabs + action buttons (Goal, Import, Connect) |
+| `apps/web/src/components/copilot/CopilotPanel.tsx` | Left panel — Ask Dawo chat (resizable 280-700px) |
+| `apps/web/src/components/actions/ActionsPanel.tsx` | Right panel — recommendations, simulations, screener (collapsible) |
+| `apps/web/src/components/screens/PortfolioScreen.tsx` | Portfolio holdings, P&L, sectors, risk |
+| `apps/web/src/components/screens/AnalysisTerminal.tsx` | Narrative analyst brief, screener, earnings |
+| `apps/web/src/components/screens/ResearchScreen.tsx` | Deep stock research with full signal depth |
+| `apps/web/src/app/portfolio/CsvUploadModal.tsx` | CSV import modal (holdings + transaction history tabs) |
+| `apps/web/src/components/strategy/GoalFormPanel.tsx` | Investment goal creation/editing (in SlideOver) |
 | `apps/web/src/components/landing/LandingPage.tsx` | Marketing landing page |
 
-### Artifact Cards (8 types)
-Cards render in the center CardStage. They consume existing API responses:
-- **StockResearchCard**: Full research with forensic, sell-side, sentiment, scenarios
-- **PortfolioSummaryCard**: Portfolio health + risk analytics (VaR, correlation) in advanced view
-- **DailyBriefCard**: Today's insights + ideas + earnings calendar
-- **PortfolioReviewCard**: Holdings analysis + attention items
-- **ContributionCard**: New money allocation with impact preview
-- **GoalCard**: Investment goal tracking
-- **ActionQueueCard**: Prioritized actions with broker sync tracking
-- **BrokerConnectCard**: Plaid / Schwab OAuth flow
-
 ### Streaming
-`streamAdvisorMessage()` in `lib/client.ts` uses SSE. ChatProvider detects keywords in messages and calls `setArtifact()` to open relevant cards.
+`streamAdvisorMessage()` in `lib/client.ts` uses SSE. ChatProvider detects keywords in messages and calls `setArtifact()` to open relevant cards in SlideOver.
 
 ---
 
@@ -535,8 +543,8 @@ Cards render in the center CardStage. They consume existing API responses:
 
 | Component | Platform | URL |
 |---|---|---|
-| Backend API | Fly.io (5 machines, fra region) | `https://api-morning-silence-6501.fly.dev/` |
-| Frontend | Vercel | `https://invest-copilot-v1.vercel.app/` |
+| Backend API | Fly.io (2 processes: app + worker) | `https://api-morning-silence-6501.fly.dev/` |
+| Frontend | Vercel | `https://web-inky-tau-12.vercel.app/` |
 | Database | Neon PostgreSQL | (via NEON_CONN_STR secret) |
 | Auth | Supabase | (via SUPABASE_URL secret) |
 
@@ -545,7 +553,7 @@ Cards render in the center CardStage. They consume existing API responses:
 cd services/api && fly deploy --remote-only --wait-timeout 600
 
 # Deploy frontend
-cd apps/web && npx vercel --prod
+cd apps/web && npx vercel --prod --yes
 
 # Set secrets
 fly secrets set KEY=VALUE
@@ -569,7 +577,7 @@ npx vercel env add KEY production
 - Portfolio: Risk analytics (VaR, CVaR, diversification, correlation matrix)
 - Pipeline: Demand-driven orchestrator with freshness tracking
 - Pricing: 2-tier (Starter/Pro) with usage tracking and rate limiting
-- Frontend: 8 artifact cards, VizPanel with VaR, landing page, onboarding
+- Frontend: Screen-based layout (Portfolio, Analysis, Research), CopilotPanel + ActionsPanel, SlideOver modals, landing page, onboarding
 
 ### To Do (Launch Readiness)
 - **Custom domain**: Buy dawo.ai, point to Vercel + update CORS
