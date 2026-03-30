@@ -180,6 +180,18 @@ async def import_csv_v2(
             # Normalize headers: lowercase, strip, replace spaces/special chars with underscore
             import re
             df.columns = [re.sub(r'[^a-z0-9]+', '_', c.strip().lower()).strip('_') for c in df.columns]
+            # Auto-detect transaction lots format (has action + date columns)
+            cols_set = set(df.columns)
+            has_action = "action" in cols_set
+            has_date = bool(cols_set & {"date", "trade_date", "transaction_date"})
+            if has_action and has_date:
+                from ..integrations.csv_import import import_positions_csv
+                result = import_positions_csv(content, filename="transactions.csv", account_id=acct, user_id=uid)
+                if result.get("ok"):
+                    background_tasks.add_task(_run_enrich, uid, acct)
+                    result["imported"] = result.get("rows_inserted", 0)
+                    result["mode"] = "lots"
+                return result
             # Accept: symbol + (quantity|qty) + optional avg_cost/avg_cost_usd
             col_map: dict[str, str] = {}
             for col in df.columns:

@@ -7,6 +7,7 @@ type Props = {
   onDone: () => void;
 };
 
+type ImportTab = "holdings" | "transactions";
 type ImportMode = "merge" | "replace" | "append" | "new_account";
 
 const MODES: { id: ImportMode; label: string; desc: string }[] = [
@@ -17,25 +18,34 @@ const MODES: { id: ImportMode; label: string; desc: string }[] = [
 ];
 
 export function CsvImportPanel({ onDone }: Props) {
+  const [tab, setTab] = useState<ImportTab>("holdings");
   const [mode, setMode] = useState<ImportMode>("merge");
   const [accountName, setAccountName] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [importing, setImporting] = useState(false);
   const [result, setResult] = useState<any>(null);
 
+  const switchTab = (t: ImportTab) => {
+    setTab(t);
+    setFile(null);
+    setResult(null);
+  };
+
   const handleImport = async () => {
     if (!file) return;
-    if (mode === "new_account" && !accountName.trim()) return;
+    if (tab === "holdings" && mode === "new_account" && !accountName.trim()) return;
 
     setImporting(true);
     try {
-      // For new_account mode, pass the account name as account_id and use "merge" as the backend mode
-      const backendMode = mode === "new_account" ? "merge" : mode;
-      const accountId = mode === "new_account" ? accountName.trim().toUpperCase().replace(/\s+/g, "_") : null;
+      const backendMode = tab === "transactions" ? "merge" : (mode === "new_account" ? "merge" : mode);
+      const accountId = (tab === "holdings" && mode === "new_account")
+        ? accountName.trim().toUpperCase().replace(/\s+/g, "_")
+        : null;
 
       const r = await portfolioImportCsv(file, accountId, backendMode);
       setResult(r);
-      if (r.ok && (r.imported || 0) > 0) {
+      const count = r.imported || r.rows_inserted || r.rows_upserted || 0;
+      if (r.ok && count > 0) {
         setTimeout(onDone, 1500);
       }
     } catch (e) {
@@ -45,51 +55,76 @@ export function CsvImportPanel({ onDone }: Props) {
     }
   };
 
+  const isTransactions = tab === "transactions";
+  const resultCount = result?.imported || result?.rows_inserted || result?.rows_upserted || 0;
+  const resultLabel = (result?.format === "lots" || isTransactions) ? "transactions" : "positions";
+
   return (
     <div style={{ padding: "0 4px" }}>
-      <h2 style={{ fontSize: "1.1rem", fontWeight: 700, marginBottom: 16 }}>Import portfolio</h2>
-
-      <p style={{ fontSize: "0.82rem", color: "var(--muted)", marginBottom: 16, lineHeight: 1.5 }}>
-        Upload a CSV with your holdings. Format: <strong>symbol, qty, avg_cost</strong> (one row per position).
-      </p>
-
-      {/* Mode selector */}
-      <div className="csvModeSelector">
-        {MODES.map(m => (
-          <label key={m.id} className={`csvModeOption ${mode === m.id ? "csvModeOptionSelected" : ""}`}>
-            <input type="radio" className="csvModeRadio" checked={mode === m.id} onChange={() => setMode(m.id)} />
-            <div>
-              <span className="csvModeLabel">{m.label}</span>
-              <br />
-              <span className="csvModeDesc">{m.desc}</span>
-            </div>
-          </label>
-        ))}
+      {/* Tab selector */}
+      <div className="csvTabSelector">
+        <button className={`csvTab ${tab === "holdings" ? "csvTabActive" : ""}`} onClick={() => switchTab("holdings")}>
+          Holdings
+        </button>
+        <button className={`csvTab ${tab === "transactions" ? "csvTabActive" : ""}`} onClick={() => switchTab("transactions")}>
+          Transaction History
+        </button>
       </div>
 
-      {mode === "replace" && (
-        <div className="csvModeWarning">
-          ⚠ This will remove all existing positions before importing.
-        </div>
+      <p style={{ fontSize: "0.82rem", color: "var(--muted)", marginBottom: 16, lineHeight: 1.5 }}>
+        {isTransactions
+          ? <>Upload a CSV with your trade history. Format: <strong>symbol, action, qty, price, trade_date</strong></>
+          : <>Upload a CSV with your holdings. Format: <strong>symbol, qty, avg_cost</strong> (one row per position).</>
+        }
+      </p>
+
+      {/* Mode selector — holdings only */}
+      {!isTransactions && (
+        <>
+          <div className="csvModeSelector">
+            {MODES.map(m => (
+              <label key={m.id} className={`csvModeOption ${mode === m.id ? "csvModeOptionSelected" : ""}`}>
+                <input type="radio" className="csvModeRadio" checked={mode === m.id} onChange={() => setMode(m.id)} />
+                <div>
+                  <span className="csvModeLabel">{m.label}</span>
+                  <br />
+                  <span className="csvModeDesc">{m.desc}</span>
+                </div>
+              </label>
+            ))}
+          </div>
+
+          {mode === "replace" && (
+            <div className="csvModeWarning">
+              This will remove all existing positions before importing.
+            </div>
+          )}
+
+          {mode === "new_account" && (
+            <div style={{ margin: "12px 0" }}>
+              <label style={{ fontSize: "0.78rem", color: "var(--muted)", display: "block", marginBottom: 6 }}>
+                Account name
+              </label>
+              <input
+                type="text"
+                className="hdEditInput"
+                placeholder="e.g. Schwab, Robinhood, Roth IRA"
+                value={accountName}
+                onChange={e => setAccountName(e.target.value)}
+                style={{ width: "100%" }}
+              />
+              <p style={{ fontSize: "0.68rem", color: "var(--muted)", marginTop: 4 }}>
+                This creates a separate investment account.
+              </p>
+            </div>
+          )}
+        </>
       )}
 
-      {/* Account name input (only for new_account mode) */}
-      {mode === "new_account" && (
-        <div style={{ margin: "12px 0" }}>
-          <label style={{ fontSize: "0.78rem", color: "var(--muted)", display: "block", marginBottom: 6 }}>
-            Account name
-          </label>
-          <input
-            type="text"
-            className="hdEditInput"
-            placeholder="e.g. Schwab, Robinhood, Roth IRA"
-            value={accountName}
-            onChange={e => setAccountName(e.target.value)}
-            style={{ width: "100%" }}
-          />
-          <p style={{ fontSize: "0.68rem", color: "var(--muted)", marginTop: 4 }}>
-            This creates a separate investment account. You can view it individually or combined with your other holdings.
-          </p>
+      {/* Transaction info */}
+      {isTransactions && (
+        <div style={{ padding: "10px 12px", background: "rgba(51,136,204,0.06)", borderRadius: 6, marginBottom: 12, fontSize: "0.78rem", color: "var(--muted)", lineHeight: 1.5 }}>
+          Transactions are added to your existing history. This enables money-weighted return (MWR) calculations and cost-basis tracking.
         </div>
       )}
 
@@ -117,7 +152,7 @@ export function CsvImportPanel({ onDone }: Props) {
       {/* Template hint */}
       <p style={{ fontSize: "0.72rem", color: "var(--muted)", margin: "8px 0 16px" }}>
         Example: <code style={{ background: "var(--card2)", padding: "2px 6px", borderRadius: 4 }}>
-          AAPL,10,180.50
+          {isTransactions ? "AAPL,buy,10,180.50,2024-01-15" : "AAPL,10,180.50"}
         </code>
       </p>
 
@@ -125,12 +160,17 @@ export function CsvImportPanel({ onDone }: Props) {
       <button
         className="addPositionBtn"
         onClick={handleImport}
-        disabled={!file || importing || (mode === "new_account" && !accountName.trim())}
+        disabled={!file || importing || (!isTransactions && mode === "new_account" && !accountName.trim())}
         style={{ width: "100%", padding: "12px" }}
       >
-        {importing ? "Importing..." : mode === "new_account"
-          ? `Import to "${accountName || "..."}" account`
-          : `Import portfolio (${mode})`}
+        {importing
+          ? "Importing..."
+          : isTransactions
+            ? "Import transactions"
+            : mode === "new_account"
+              ? `Import to "${accountName || "..."}" account`
+              : `Import portfolio (${mode})`
+        }
       </button>
 
       {/* Result feedback */}
@@ -141,8 +181,8 @@ export function CsvImportPanel({ onDone }: Props) {
           color: result.ok ? "var(--tone-good)" : "#f87171",
         }}>
           {result.ok
-            ? `✓ Imported ${result.imported} positions${mode === "new_account" ? ` to ${accountName}` : ""} (${result.mode})`
-            : `✗ ${result.error}`}
+            ? `Imported ${resultCount} ${resultLabel}${(!isTransactions && mode === "new_account") ? ` to ${accountName}` : ""}`
+            : `${result.error}`}
           {result.skipped?.length > 0 && (
             <div style={{ color: "var(--muted)", marginTop: 4, fontSize: "0.75rem" }}>
               Skipped: {result.skipped.slice(0, 3).join(", ")}

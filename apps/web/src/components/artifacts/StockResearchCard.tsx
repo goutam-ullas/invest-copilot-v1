@@ -5,6 +5,7 @@ import { analystResearch, stockForensic, stockCatalysts, stockComps, stockInside
 import type { ForensicSignalsResponse, CatalystItem, FilingSentimentResponse, DebateOutput } from "@/lib/types";
 import type { EtfReference } from "@/lib/client";
 import { InfoTooltip } from "@/components/shared/InfoTooltip";
+import { LoadingState } from "@/components/shared/LoadingState";
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -173,16 +174,7 @@ export function StockResearchCard({ symbol }: { symbol: string }) {
   }, [symbol]);
 
   if (loading) {
-    return (
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "center", padding: 60, color: "var(--muted)" }}>
-        <div style={{ textAlign: "center" }}>
-          <div style={{ fontSize: "0.95rem", marginBottom: 8 }}>Analyzing {symbol}...</div>
-          <div style={{ width: 200, height: 4, background: "rgba(255,255,255,0.08)", borderRadius: 2, overflow: "hidden" }}>
-            <div style={{ width: "60%", height: "100%", background: "var(--accent)", borderRadius: 2, animation: "pulse 1.5s infinite" }} />
-          </div>
-        </div>
-      </div>
-    );
+    return <LoadingState message={`Analyzing ${symbol}...`} variant="card" showProgress />;
   }
 
   if (!data?.research) {
