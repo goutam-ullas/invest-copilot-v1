@@ -633,7 +633,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
       {/* ── Intelligence Report (all sections) ────────── */}
       <div className="anContent" ref={scrollRef}>
         {dataLoading ? (
-          <LoadingState message="Loading portfolio data..." variant="screen" showProgress />
+          <LoadingState message="Analyzing your portfolio..." variant="screen" showProgress />
         ) : (
           <div className="anReport">
             {/* These render functions return JSX for each section */}
