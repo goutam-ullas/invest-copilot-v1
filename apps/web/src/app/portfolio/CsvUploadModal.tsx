@@ -400,11 +400,7 @@ export default function CsvUploadModal({ busy, onUpload, onClose, planTier, acco
               {filteredModes.map(m => (
                 <label key={m.id} className={`csvModeOption ${importMode === m.id ? "csvModeOptionSelected" : ""}`}>
                   <input type="radio" className="csvModeRadio" checked={importMode === m.id} onChange={() => setImportMode(m.id)} />
-                  <div>
-                    <span className="csvModeLabel">{m.label}</span>
-                    <br />
-                    <span className="csvModeDesc">{m.desc}</span>
-                  </div>
+                  <span className="csvModeLabel">{m.label}</span>
                 </label>
               ))}
             </div>
