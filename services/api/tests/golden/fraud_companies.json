@@ -1,0 +1,82 @@
+[
+  {
+    "symbol": "ENRN",
+    "name": "Enron Corp",
+    "fraud_year": 2001,
+    "pre_fraud_filing_year": 2000,
+    "expected_beneish_flag": true,
+    "notes": "Massive accounting fraud, off-balance-sheet entities. Beneish M-score should be > -1.78 (flagged)."
+  },
+  {
+    "symbol": "WCOM",
+    "name": "WorldCom",
+    "fraud_year": 2002,
+    "pre_fraud_filing_year": 2001,
+    "expected_beneish_flag": true,
+    "notes": "Capitalized $3.8B in operating expenses. Beneish M should flag inflated asset growth."
+  },
+  {
+    "symbol": "TYC",
+    "name": "Tyco International",
+    "fraud_year": 2002,
+    "pre_fraud_filing_year": 2001,
+    "expected_beneish_flag": true,
+    "notes": "Acquisition-driven manipulation, aggressive revenue recognition."
+  },
+  {
+    "symbol": "HLSH",
+    "name": "HealthSouth Corp",
+    "fraud_year": 2003,
+    "pre_fraud_filing_year": 2002,
+    "expected_beneish_flag": true,
+    "notes": "$2.7B earnings overstatement. Inflated assets relative to revenue growth."
+  },
+  {
+    "symbol": "LK",
+    "name": "Luckin Coffee",
+    "fraud_year": 2020,
+    "pre_fraud_filing_year": 2019,
+    "expected_beneish_flag": true,
+    "notes": "Fabricated $310M in revenue. Extreme revenue growth with questionable margins."
+  },
+  {
+    "symbol": "WDI",
+    "name": "Wirecard AG",
+    "fraud_year": 2020,
+    "pre_fraud_filing_year": 2019,
+    "expected_beneish_flag": true,
+    "notes": "Fabricated €1.9B in cash. Accruals and asset quality ratios should flag."
+  },
+  {
+    "symbol": "VRX",
+    "name": "Valeant Pharmaceuticals",
+    "fraud_year": 2015,
+    "pre_fraud_filing_year": 2014,
+    "expected_beneish_flag": true,
+    "notes": "Channel-stuffing through Philidor. Receivables days and asset quality degraded."
+  },
+  {
+    "symbol": "RIDE",
+    "name": "Lordstown Motors",
+    "fraud_year": 2021,
+    "pre_fraud_filing_year": 2020,
+    "expected_beneish_flag": true,
+    "notes": "Inflated pre-orders. Asset quality and SGA patterns should flag."
+  },
+  {
+    "symbol": "NKLA",
+    "name": "Nikola Corp",
+    "fraud_year": 2020,
+    "pre_fraud_filing_year": 2020,
+    "expected_beneish_flag": true,
+    "notes": "Overstated technology readiness. Deceptive demonstrations."
+  },
+  {
+    "symbol": "DGL",
+    "name": "Digi International (clean control)",
+    "fraud_year": null,
+    "pre_fraud_filing_year": 2023,
+    "expected_beneish_flag": false,
+    "notes": "Control case — clean company. Beneish M should be < -1.78 (not flagged). Piotroski F >= 5."
+  }
+]

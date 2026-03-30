@@ -250,6 +250,7 @@ def test_holistic_report_all_passing_launches_ready(monkeypatch):
                    "grounding_rate": 0.92,
                    "endpoints": {"/engines/analyst/latest-bundle": {"p95_s": 0.8}},
                    "failed_jobs": 0,
+                   "directional_accuracy": 0.70,
                },
                "failures": []}
 

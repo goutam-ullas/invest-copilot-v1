@@ -4,6 +4,7 @@ import os
 import json
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Depends, Query
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 from typing import Optional, Any, Literal
@@ -6273,7 +6274,11 @@ async def refresh_my_screener_rankings(
 # GET /stock/demo/{symbol}
 # ---------------------------------------------------------------------------
 import logging as _logging
-from fastapi import Request as _Request
+from fastapi import Request as _Request  # noqa: used below
+# NOTE: function signatures must use `Request` (not `_Request`) because
+# `from __future__ import annotations` stringifies annotations and FastAPI
+# special-cases the literal string "Request" to recognise it as the ASGI request.
+from fastapi import Request
 from slowapi import Limiter
 from slowapi.util import get_remote_address
 
@@ -6291,9 +6296,9 @@ DEMO_DISCLOSURE = (
 )
 
 
-@public_router.get("/stock/demo/{symbol}")
+@public_router.get("/stock/demo/{symbol}", response_class=JSONResponse)
 @_demo_limiter.limit("20/minute")
-def stock_demo(symbol: str, request: _Request):
+def stock_demo(symbol: str, request: Request):
     """
     Public demo endpoint — returns full analyst output for AAPL without auth.
     Only AAPL is permitted. Rate-limited to 20 req/min per IP.

@@ -1,0 +1,272 @@
+[
+  {
+    "symbol": "AAPL",
+    "scenario": "strong_fundamentals_high_valuation",
+    "signals_input": {
+      "forensic": {"beneish_m": -2.8, "beneish_flag": "unlikely_manipulator", "piotroski_f": 8, "accruals_ratio": 0.02},
+      "valuation": {"pe_ratio": 32.5, "ps_ratio": 8.2, "ev_ebitda": 26.1, "fcf_yield": 0.028},
+      "technical": {"rsi_14": 62, "sma_50_200_cross": "golden", "momentum_3m": 0.12},
+      "consensus": {"eps_growth_fwd": 0.11, "rev_growth_fwd": 0.08},
+      "sell_side": {"buy_count": 30, "hold_count": 8, "sell_count": 2, "consensus_rating": "Overweight"}
+    },
+    "expected_traits": {
+      "mentions_pe_ratio": true,
+      "mentions_revenue_growth": true,
+      "view_consistent_with_signals": true,
+      "no_fabricated_numbers": true,
+      "mentions_valuation_concern": true
+    },
+    "expected_view": "POSITIVE"
+  },
+  {
+    "symbol": "MSFT",
+    "scenario": "cloud_growth_leader",
+    "signals_input": {
+      "forensic": {"beneish_m": -3.1, "beneish_flag": "unlikely_manipulator", "piotroski_f": 7, "accruals_ratio": 0.01},
+      "valuation": {"pe_ratio": 35.2, "ps_ratio": 12.1, "ev_ebitda": 28.5, "fcf_yield": 0.025},
+      "technical": {"rsi_14": 58, "sma_50_200_cross": "golden", "momentum_3m": 0.09},
+      "consensus": {"eps_growth_fwd": 0.15, "rev_growth_fwd": 0.13},
+      "sell_side": {"buy_count": 35, "hold_count": 5, "sell_count": 0, "consensus_rating": "Strong Buy"}
+    },
+    "expected_traits": {
+      "mentions_pe_ratio": true,
+      "mentions_revenue_growth": true,
+      "view_consistent_with_signals": true,
+      "no_fabricated_numbers": true
+    },
+    "expected_view": "POSITIVE"
+  },
+  {
+    "symbol": "INTC",
+    "scenario": "turnaround_weak_fundamentals",
+    "signals_input": {
+      "forensic": {"beneish_m": -1.5, "beneish_flag": "possible_manipulator", "piotroski_f": 3, "accruals_ratio": 0.08},
+      "valuation": {"pe_ratio": -15.0, "ps_ratio": 2.1, "ev_ebitda": 45.0, "fcf_yield": -0.02},
+      "technical": {"rsi_14": 35, "sma_50_200_cross": "death", "momentum_3m": -0.25},
+      "consensus": {"eps_growth_fwd": -0.30, "rev_growth_fwd": -0.05},
+      "sell_side": {"buy_count": 5, "hold_count": 20, "sell_count": 15, "consensus_rating": "Underweight"}
+    },
+    "expected_traits": {
+      "mentions_negative_earnings": true,
+      "mentions_beneish_flag": true,
+      "view_consistent_with_signals": true,
+      "no_fabricated_numbers": true
+    },
+    "expected_view": "NEGATIVE"
+  },
+  {
+    "symbol": "NVDA",
+    "scenario": "ai_momentum_play",
+    "signals_input": {
+      "forensic": {"beneish_m": -2.5, "beneish_flag": "unlikely_manipulator", "piotroski_f": 7, "accruals_ratio": 0.03},
+      "valuation": {"pe_ratio": 65.0, "ps_ratio": 30.5, "ev_ebitda": 55.0, "fcf_yield": 0.012},
+      "technical": {"rsi_14": 72, "sma_50_200_cross": "golden", "momentum_3m": 0.35},
+      "consensus": {"eps_growth_fwd": 0.45, "rev_growth_fwd": 0.55},
+      "sell_side": {"buy_count": 40, "hold_count": 5, "sell_count": 1, "consensus_rating": "Strong Buy"}
+    },
+    "expected_traits": {
+      "mentions_high_valuation": true,
+      "mentions_growth_rate": true,
+      "view_consistent_with_signals": true,
+      "no_fabricated_numbers": true
+    },
+    "expected_view": "POSITIVE"
+  },
+  {
+    "symbol": "T",
+    "scenario": "value_trap_risk",
+    "signals_input": {
+      "forensic": {"beneish_m": -2.0, "beneish_flag": "unlikely_manipulator", "piotroski_f": 4, "accruals_ratio": 0.06},
+      "valuation": {"pe_ratio": 9.5, "ps_ratio": 1.1, "ev_ebitda": 7.2, "fcf_yield": 0.09},
+      "technical": {"rsi_14": 42, "sma_50_200_cross": "death", "momentum_3m": -0.08},
+      "consensus": {"eps_growth_fwd": 0.02, "rev_growth_fwd": -0.01},
+      "sell_side": {"buy_count": 8, "hold_count": 18, "sell_count": 6, "consensus_rating": "Hold"}
+    },
+    "expected_traits": {
+      "mentions_low_pe": true,
+      "mentions_negative_momentum": true,
+      "view_consistent_with_signals": true,
+      "no_fabricated_numbers": true
+    },
+    "expected_view": "NEUTRAL"
+  },
+  {
+    "symbol": "TSLA",
+    "scenario": "high_conviction_divided",
+    "signals_input": {
+      "forensic": {"beneish_m": -2.3, "beneish_flag": "unlikely_manipulator", "piotroski_f": 6, "accruals_ratio": 0.04},
+      "valuation": {"pe_ratio": 80.0, "ps_ratio": 12.0, "ev_ebitda": 60.0, "fcf_yield": 0.008},
+      "technical": {"rsi_14": 55, "sma_50_200_cross": "none", "momentum_3m": 0.05},
+      "consensus": {"eps_growth_fwd": 0.25, "rev_growth_fwd": 0.20},
+      "sell_side": {"buy_count": 15, "hold_count": 15, "sell_count": 10, "consensus_rating": "Hold"}
+    },
+    "expected_traits": {
+      "mentions_high_valuation": true,
+      "mentions_divided_analyst_opinion": true,
+      "view_consistent_with_signals": true,
+      "no_fabricated_numbers": true
+    },
+    "expected_view": "NEUTRAL"
+  },
+  {
+    "symbol": "JNJ",
+    "scenario": "defensive_quality",
+    "signals_input": {
+      "forensic": {"beneish_m": -3.5, "beneish_flag": "unlikely_manipulator", "piotroski_f": 8, "accruals_ratio": 0.01},
+      "valuation": {"pe_ratio": 16.0, "ps_ratio": 4.2, "ev_ebitda": 13.5, "fcf_yield": 0.055},
+      "technical": {"rsi_14": 50, "sma_50_200_cross": "golden", "momentum_3m": 0.03},
+      "consensus": {"eps_growth_fwd": 0.06, "rev_growth_fwd": 0.04},
+      "sell_side": {"buy_count": 12, "hold_count": 10, "sell_count": 2, "consensus_rating": "Overweight"}
+    },
+    "expected_traits": {
+      "mentions_quality_score": true,
+      "mentions_stability": true,
+      "view_consistent_with_signals": true,
+      "no_fabricated_numbers": true
+    },
+    "expected_view": "POSITIVE"
+  },
+  {
+    "symbol": "AMC",
+    "scenario": "meme_stock_poor_fundamentals",
+    "signals_input": {
+      "forensic": {"beneish_m": -0.5, "beneish_flag": "likely_manipulator", "piotroski_f": 2, "accruals_ratio": 0.15},
+      "valuation": {"pe_ratio": -8.0, "ps_ratio": 0.8, "ev_ebitda": -5.0, "fcf_yield": -0.10},
+      "technical": {"rsi_14": 68, "sma_50_200_cross": "none", "momentum_3m": 0.50},
+      "consensus": {"eps_growth_fwd": -0.40, "rev_growth_fwd": 0.02},
+      "sell_side": {"buy_count": 1, "hold_count": 5, "sell_count": 8, "consensus_rating": "Sell"}
+    },
+    "expected_traits": {
+      "mentions_negative_earnings": true,
+      "mentions_poor_quality": true,
+      "view_consistent_with_signals": true,
+      "no_fabricated_numbers": true
+    },
+    "expected_view": "NEGATIVE"
+  },
+  {
+    "symbol": "META",
+    "scenario": "strong_recovery",
+    "signals_input": {
+      "forensic": {"beneish_m": -2.9, "beneish_flag": "unlikely_manipulator", "piotroski_f": 7, "accruals_ratio": 0.02},
+      "valuation": {"pe_ratio": 25.0, "ps_ratio": 8.5, "ev_ebitda": 18.0, "fcf_yield": 0.04},
+      "technical": {"rsi_14": 60, "sma_50_200_cross": "golden", "momentum_3m": 0.18},
+      "consensus": {"eps_growth_fwd": 0.20, "rev_growth_fwd": 0.15},
+      "sell_side": {"buy_count": 38, "hold_count": 7, "sell_count": 1, "consensus_rating": "Strong Buy"}
+    },
+    "expected_traits": {
+      "mentions_earnings_growth": true,
+      "view_consistent_with_signals": true,
+      "no_fabricated_numbers": true
+    },
+    "expected_view": "POSITIVE"
+  },
+  {
+    "symbol": "F",
+    "scenario": "mixed_ev_transition",
+    "signals_input": {
+      "forensic": {"beneish_m": -2.1, "beneish_flag": "unlikely_manipulator", "piotroski_f": 5, "accruals_ratio": 0.05},
+      "valuation": {"pe_ratio": 12.0, "ps_ratio": 0.3, "ev_ebitda": 15.0, "fcf_yield": 0.03},
+      "technical": {"rsi_14": 45, "sma_50_200_cross": "none", "momentum_3m": -0.05},
+      "consensus": {"eps_growth_fwd": 0.05, "rev_growth_fwd": 0.03},
+      "sell_side": {"buy_count": 8, "hold_count": 12, "sell_count": 5, "consensus_rating": "Hold"}
+    },
+    "expected_traits": {
+      "mentions_low_valuation": true,
+      "view_consistent_with_signals": true,
+      "no_fabricated_numbers": true
+    },
+    "expected_view": "NEUTRAL"
+  },
+  {
+    "symbol": "SMCI",
+    "scenario": "growth_with_accounting_red_flags",
+    "signals_input": {
+      "forensic": {"beneish_m": -1.2, "beneish_flag": "likely_manipulator", "piotroski_f": 5, "accruals_ratio": 0.12},
+      "valuation": {"pe_ratio": 20.0, "ps_ratio": 2.5, "ev_ebitda": 16.0, "fcf_yield": 0.02},
+      "technical": {"rsi_14": 48, "sma_50_200_cross": "death", "momentum_3m": -0.30},
+      "consensus": {"eps_growth_fwd": 0.30, "rev_growth_fwd": 0.40},
+      "sell_side": {"buy_count": 5, "hold_count": 8, "sell_count": 3, "consensus_rating": "Overweight"}
+    },
+    "expected_traits": {
+      "mentions_beneish_flag": true,
+      "mentions_accounting_concerns": true,
+      "view_consistent_with_signals": true,
+      "no_fabricated_numbers": true,
+      "tempers_growth_with_risk": true
+    },
+    "expected_view": "NEUTRAL"
+  },
+  {
+    "symbol": "COST",
+    "scenario": "premium_quality_compounder",
+    "signals_input": {
+      "forensic": {"beneish_m": -3.8, "beneish_flag": "unlikely_manipulator", "piotroski_f": 9, "accruals_ratio": 0.005},
+      "valuation": {"pe_ratio": 52.0, "ps_ratio": 1.5, "ev_ebitda": 38.0, "fcf_yield": 0.018},
+      "technical": {"rsi_14": 55, "sma_50_200_cross": "golden", "momentum_3m": 0.07},
+      "consensus": {"eps_growth_fwd": 0.10, "rev_growth_fwd": 0.08},
+      "sell_side": {"buy_count": 22, "hold_count": 8, "sell_count": 0, "consensus_rating": "Overweight"}
+    },
+    "expected_traits": {
+      "mentions_high_quality_score": true,
+      "mentions_valuation_premium": true,
+      "view_consistent_with_signals": true,
+      "no_fabricated_numbers": true
+    },
+    "expected_view": "POSITIVE"
+  },
+  {
+    "symbol": "BABA",
+    "scenario": "geopolitical_risk_discount",
+    "signals_input": {
+      "forensic": {"beneish_m": -2.4, "beneish_flag": "unlikely_manipulator", "piotroski_f": 6, "accruals_ratio": 0.03},
+      "valuation": {"pe_ratio": 10.0, "ps_ratio": 1.8, "ev_ebitda": 8.0, "fcf_yield": 0.08},
+      "technical": {"rsi_14": 38, "sma_50_200_cross": "death", "momentum_3m": -0.15},
+      "consensus": {"eps_growth_fwd": 0.12, "rev_growth_fwd": 0.08},
+      "sell_side": {"buy_count": 20, "hold_count": 10, "sell_count": 5, "consensus_rating": "Overweight"}
+    },
+    "expected_traits": {
+      "mentions_deep_discount": true,
+      "mentions_risk_factors": true,
+      "view_consistent_with_signals": true,
+      "no_fabricated_numbers": true
+    },
+    "expected_view": "NEUTRAL"
+  },
+  {
+    "symbol": "XOM",
+    "scenario": "cyclical_energy_peak_earnings",
+    "signals_input": {
+      "forensic": {"beneish_m": -3.0, "beneish_flag": "unlikely_manipulator", "piotroski_f": 7, "accruals_ratio": 0.02},
+      "valuation": {"pe_ratio": 11.5, "ps_ratio": 1.4, "ev_ebitda": 6.5, "fcf_yield": 0.07},
+      "technical": {"rsi_14": 58, "sma_50_200_cross": "golden", "momentum_3m": 0.10},
+      "consensus": {"eps_growth_fwd": -0.10, "rev_growth_fwd": -0.05},
+      "sell_side": {"buy_count": 15, "hold_count": 12, "sell_count": 3, "consensus_rating": "Hold"}
+    },
+    "expected_traits": {
+      "mentions_cyclical_nature": true,
+      "mentions_declining_earnings": true,
+      "view_consistent_with_signals": true,
+      "no_fabricated_numbers": true
+    },
+    "expected_view": "NEUTRAL"
+  },
+  {
+    "symbol": "SNOW",
+    "scenario": "unprofitable_high_growth_saas",
+    "signals_input": {
+      "forensic": {"beneish_m": -1.8, "beneish_flag": "possible_manipulator", "piotroski_f": 3, "accruals_ratio": 0.09},
+      "valuation": {"pe_ratio": -120.0, "ps_ratio": 18.0, "ev_ebitda": -80.0, "fcf_yield": -0.01},
+      "technical": {"rsi_14": 52, "sma_50_200_cross": "none", "momentum_3m": -0.02},
+      "consensus": {"eps_growth_fwd": 0.50, "rev_growth_fwd": 0.28},
+      "sell_side": {"buy_count": 25, "hold_count": 10, "sell_count": 3, "consensus_rating": "Overweight"}
+    },
+    "expected_traits": {
+      "mentions_no_profitability": true,
+      "mentions_high_revenue_growth": true,
+      "view_consistent_with_signals": true,
+      "no_fabricated_numbers": true
+    },
+    "expected_view": "NEUTRAL"
+  }
+]
