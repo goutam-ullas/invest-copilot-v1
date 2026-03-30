@@ -8739,13 +8739,16 @@ html { scroll-behavior: smooth; }
 .portfolioActionBtn:hover { border-color: var(--accent); color: var(--accent); }
 
 /* CSV import mode */
-.csvModeSelector { display: flex; flex-direction: column; gap: 6px; margin: 12px 0; }
-.csvModeOption { display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px; cursor: pointer; }
+.csvModeSelector { display: flex; flex-direction: row; gap: 0; margin: 12px 0; }
+.csvModeOption { flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 7px 4px; border: 1px solid var(--border); cursor: pointer; }
+.csvModeOption:first-child { border-radius: 6px 0 0 6px; }
+.csvModeOption:last-child { border-radius: 0 6px 6px 0; }
+.csvModeOption:not(:first-child) { border-left: none; }
 .csvModeOption:hover { border-color: var(--accent); }
-.csvModeOptionSelected { border-color: var(--accent); background: rgba(51,136,204,0.05); }
-.csvModeRadio { margin-top: 2px; accent-color: var(--accent); }
-.csvModeLabel { font-size: 0.82rem; font-weight: 600; color: var(--fg); }
-.csvModeDesc { font-size: 0.72rem; color: var(--muted); }
+.csvModeOptionSelected { border-color: var(--accent); background: rgba(51,136,204,0.08); }
+.csvModeRadio { display: none; }
+.csvModeLabel { font-size: 0.8rem; font-weight: 600; color: var(--fg); }
+.csvModeDesc { display: none; }
 .csvModeWarning { font-size: 0.72rem; color: #f87171; padding: 6px 10px; background: rgba(248,113,113,0.08); border-radius: 4px; margin-top: 4px; }
 
 /* CSV Import Modal */
