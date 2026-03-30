@@ -252,7 +252,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
     } catch { alert("Failed to export"); }
   };
 
-  if (loading && !metricsReady) return <LoadingState message="Analyzing your portfolio..." variant="screen" showProgress />;
+  if (loading && !metricsReady) return <LoadingState message="Loading portfolio data..." variant="screen" showProgress />;
 
   const sortIndicator = (key: SortKey) => {
     if (sortKey !== key) return "";
