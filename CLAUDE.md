@@ -1,5 +1,10 @@
 # Dawo — Claude Code Guide
 
+## Canonical Repository
+
+**`project_owner-ullas/invest-copilot-v1`** is the single source of truth. All work happens here.
+The `dawo` GitHub repo is stale/archived — all code (including regulatory compliance) was recovered into invest-copilot-v1 as of 2026-03-30. Do not push to or pull from the `dawo` remote.
+
 ## Permissions
 
 All bash commands are pre-approved. Run tests, builds, deploys, and any other shell commands without asking for permission.
@@ -549,11 +554,11 @@ Three-column layout: CopilotPanel (left, resizable) | Content Zone (center, 1fr)
 | Auth | Supabase | (via SUPABASE_URL secret) |
 
 ```bash
-# Deploy backend
+# Deploy backend (manual)
 cd services/api && fly deploy --remote-only --wait-timeout 600
 
-# Deploy frontend
-cd apps/web && npx vercel --prod --yes
+# Frontend auto-deploys from invest-copilot-v1 main branch via Vercel GitHub integration.
+# No manual deploy needed — just merge to main.
 
 # Set secrets
 fly secrets set KEY=VALUE

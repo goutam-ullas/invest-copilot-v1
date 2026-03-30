@@ -1855,6 +1855,14 @@ export async function opsRunMarketDataSync(region?: string | null) {
   return fetchJsonNoAuth<any>(`/ops/market-data/sync/run${qs}`, { method: "POST" });
 }
 
+export async function opsEvalBenchmarks() {
+  return fetchJsonNoAuth<any>("/engines/ops/eval/benchmarks", undefined, { timeoutMs: 30_000 });
+}
+
+export async function opsEvalHolistic(quick = true) {
+  return fetchJsonNoAuth<any>(`/engines/ops/eval/holistic?quick=${quick}`, undefined, { timeoutMs: 120_000 });
+}
+
 // ── Additional engine endpoints ────────────────────────────────────────────
 
 export async function getConsensusEstimates(symbol: string) {
