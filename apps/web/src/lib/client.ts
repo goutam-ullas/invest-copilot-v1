@@ -1492,7 +1492,8 @@ export function streamAdvisorMessage(
   onToken: (token: string) => void,
   onDone: () => void,
   onError: (err: string) => void,
-  history?: { role: string; content: string }[]
+  history?: { role: string; content: string }[],
+  onThinking?: (text: string) => void,
 ): () => void {
   let aborted = false;
   const controller = new AbortController();
@@ -1548,7 +1549,13 @@ export function streamAdvisorMessage(
           if (!line.startsWith("data: ")) continue;
           try {
             const chunk = JSON.parse(line.slice(6));
-            if (chunk.token) onToken(chunk.token);
+            if (chunk.type === "thinking" && chunk.thinking && onThinking) {
+              onThinking(chunk.thinking);
+            } else if (chunk.type === "thinking_start" && onThinking) {
+              // signal thinking started (no-op, just marks start)
+            } else if (chunk.token) {
+              onToken(chunk.token);
+            }
             if (chunk.done) {
               onDone();
               return;

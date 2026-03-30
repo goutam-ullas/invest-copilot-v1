@@ -8512,8 +8512,8 @@ html { scroll-behavior: smooth; }
 .htGrid { display: flex; flex-direction: column; gap: 2px; }
 .htHeaderRow {
   display: grid;
-  grid-template-columns: minmax(100px, 1.5fr) 100px 100px 100px 70px 100px 70px;
-  gap: 8px; padding: 8px 16px;
+  grid-template-columns: minmax(80px, 1.8fr) minmax(55px, 1fr) minmax(55px, 1fr) minmax(55px, 1fr) minmax(40px, 0.7fr) minmax(50px, 0.8fr) minmax(45px, 0.7fr);
+  gap: 6px; padding: 8px 12px;
   font-size: 0.72rem; font-weight: 600; text-transform: uppercase;
   letter-spacing: 0.04em; color: var(--muted);
 }
@@ -8526,24 +8526,25 @@ html { scroll-behavior: smooth; }
 
 .htRow {
   display: grid;
-  grid-template-columns: minmax(100px, 1.5fr) 100px 100px 100px 70px 100px 70px;
-  gap: 8px; padding: 10px 16px;
+  grid-template-columns: minmax(80px, 1.8fr) minmax(55px, 1fr) minmax(55px, 1fr) minmax(55px, 1fr) minmax(40px, 0.7fr) minmax(50px, 0.8fr) minmax(45px, 0.7fr);
+  gap: 6px; padding: 10px 12px;
   background: var(--card); border: 1px solid var(--border); border-radius: 8px;
   cursor: pointer; transition: border-color 0.15s; align-items: center;
+  overflow: hidden;
 }
 .htRow:hover { border-color: var(--accent); }
 
-.htCellSymbol { display: flex; flex-direction: column; gap: 1px; }
-.htSymbol { font-weight: 700; font-size: 0.88rem; }
-.htSector { font-size: 0.72rem; color: var(--muted); }
+.htCellSymbol { display: flex; flex-direction: column; gap: 1px; overflow: hidden; }
+.htSymbol { font-weight: 700; font-size: 0.88rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.htSector { font-size: 0.72rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-.htCellPrice { display: flex; flex-direction: column; gap: 1px; }
+.htCellPrice { display: flex; flex-direction: column; gap: 1px; overflow: hidden; }
 .htPrice { font-size: 0.85rem; font-weight: 500; }
 .htDayChange { font-size: 0.75rem; }
 .htDayChange.positive { color: var(--tone-good); }
 .htDayChange.negative { color: var(--tone-bad); }
 
-.htCellNum { display: flex; flex-direction: column; gap: 1px; }
+.htCellNum { display: flex; flex-direction: column; gap: 1px; overflow: hidden; }
 .htValue { font-size: 0.85rem; }
 .htShares { font-size: 0.72rem; color: var(--muted); }
 .htAvgCost { font-size: 0.7rem; color: var(--muted); opacity: 0.7; }
@@ -8845,25 +8846,56 @@ html { scroll-behavior: smooth; }
   background: var(--card);
   border: 1px solid var(--border);
   border-radius: 10px;
+  display: flex; flex-direction: column;
   padding: 16px;
 }
 .allocationChartTitle {
   font-size: 0.82rem; font-weight: 700; color: var(--muted);
-  text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 8px;
+  text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 6px;
 }
+
+/* Side-by-side donut + legend layout */
+.donutWithLegend { display: flex; align-items: center; gap: 8px; flex: 1; min-height: 0; }
+.donutChartWrap { flex: 1; min-width: 100px; }
+.donutLegendSide {
+  display: flex; flex-direction: column; gap: 3px;
+  flex-shrink: 0; max-width: 55%;
+}
+.donutLegendItem { display: flex; align-items: center; gap: 5px; font-size: 0.72rem; }
+.donutLegendDot { width: 8px; height: 8px; border-radius: 3px; flex-shrink: 0; }
+.donutLegendLabel { color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.donutLegendValue { color: var(--muted); font-weight: 600; margin-left: auto; flex-shrink: 0; }
+
+/* Legacy donut below-chart layout (kept for fallback) */
 .donutContainer { display: flex; justify-content: center; }
 .donutLegend {
-  display: flex; flex-wrap: wrap; gap: 6px 16px;
-  margin-top: 12px; justify-content: center;
+  display: flex; flex-wrap: wrap; gap: 4px 12px;
+  margin-top: 8px; justify-content: center;
 }
-.donutLegendItem { display: flex; align-items: center; gap: 6px; font-size: 0.78rem; }
-.donutLegendDot { width: 10px; height: 10px; border-radius: 3px; flex-shrink: 0; }
-.donutLegendLabel { color: var(--fg); }
-.donutLegendValue { color: var(--muted); font-weight: 600; }
+
+/* Explanation line below chart */
+.allocationExplanation {
+  font-size: 0.72rem; color: var(--muted); margin-top: 8px;
+  line-height: 1.4; padding-top: 6px;
+  border-top: 1px solid rgba(255,255,255,0.04);
+}
 
 /* ── Factor Radar ────────────────────────────────────────── */
+.radarWithLegend { display: flex; align-items: center; gap: 4px; flex: 1; min-height: 0; }
+.radarChartWrap { flex: 1; min-width: 120px; }
 .radarContainer { display: flex; justify-content: center; }
 .factorSummary { font-size: 0.82rem; color: var(--muted); margin-bottom: 8px; }
+.factorLegendSide {
+  display: flex; flex-direction: column; gap: 4px;
+  flex-shrink: 0;
+}
+.factorLegendItemRow { display: flex; align-items: center; gap: 5px; font-size: 0.72rem; }
+.factorLegendName { color: var(--fg); min-width: 55px; }
+.factorLegendVal { color: var(--muted); font-weight: 600; font-variant-numeric: tabular-nums; }
+.factorLegendVal.positive { color: var(--tone-good); }
+.factorLegendVal.negative { color: var(--tone-bad); }
+
+/* Legacy factor legend (kept for fallback) */
 .factorLegend {
   display: flex; flex-wrap: wrap; gap: 4px 14px;
   margin-top: 8px; justify-content: center;

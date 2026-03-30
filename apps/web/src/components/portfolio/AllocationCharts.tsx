@@ -31,64 +31,106 @@ const DEFAULT_COLORS = [
   "#6b7280", "#22d3ee", "#ef4444", "#84cc16", "#e879f9", "#fb923c",
 ];
 
+const ALL_SECTORS = [
+  "Technology", "Information Technology", "Healthcare", "Health Care",
+  "Financials", "Consumer Discretionary", "Communication Services",
+  "Industrials", "Consumer Staples", "Energy", "Utilities", "Real Estate", "Materials",
+];
+
 type SectorEntry = { sector: string; weight: number };
+
+function buildSectorExplanation(chartData: { name: string; value: number }[]): string {
+  if (!chartData.length) return "";
+  const sorted = [...chartData].sort((a, b) => b.value - a.value);
+  const top = sorted[0];
+  const presentSectors = new Set(chartData.map((d) => d.name));
+  const missingSectors = ALL_SECTORS.filter(
+    (s) => !presentSectors.has(s) && !presentSectors.has(s.replace("Information ", "").replace("Health ", "Health"))
+  );
+  // Deduplicate aliases
+  const uniqueMissing = new Set<string>();
+  missingSectors.forEach((s) => {
+    if (s === "Information Technology" && presentSectors.has("Technology")) return;
+    if (s === "Health Care" && presentSectors.has("Healthcare")) return;
+    if (s === "Technology" && presentSectors.has("Information Technology")) return;
+    if (s === "Healthcare" && presentSectors.has("Health Care")) return;
+    uniqueMissing.add(s);
+  });
+  const parts: string[] = [];
+  if (top.value >= 50) {
+    parts.push(`${top.name} dominates at ${top.value.toFixed(0)}%`);
+  } else {
+    parts.push(`Top sector: ${top.name} at ${top.value.toFixed(0)}%`);
+  }
+  if (uniqueMissing.size > 0 && uniqueMissing.size <= 4) {
+    parts.push(`No exposure to ${Array.from(uniqueMissing).slice(0, 3).join(", ")}${uniqueMissing.size > 3 ? ` +${uniqueMissing.size - 3} more` : ""}`);
+  } else if (uniqueMissing.size > 4) {
+    parts.push(`Missing ${uniqueMissing.size} sectors`);
+  }
+  return parts.join(". ") + ".";
+}
 
 export function SectorDonut({ data }: { data: SectorEntry[] }) {
   if (!data.length) return null;
 
   const chartData = data.map((d) => ({
     name: d.sector,
-    value: Math.round(d.weight * 1000) / 10, // convert to %
+    value: Math.round(d.weight * 1000) / 10,
   }));
+
+  const explanation = buildSectorExplanation(chartData);
 
   return (
     <div className="allocationChart">
       <h3 className="allocationChartTitle">Sector allocation</h3>
-      <div className="donutContainer">
-        <ResponsiveContainer width="100%" height={160}>
-          <PieChart>
-            <Pie
-              data={chartData}
-              cx="50%"
-              cy="50%"
-              innerRadius={42}
-              outerRadius={65}
-              dataKey="value"
-              stroke="none"
-            >
-              {chartData.map((entry, i) => (
-                <Cell
-                  key={entry.name}
-                  fill={SECTOR_COLORS[entry.name] || DEFAULT_COLORS[i % DEFAULT_COLORS.length]}
-                />
-              ))}
-            </Pie>
-            <Tooltip
-              contentStyle={{
-                background: "#111214",
-                border: "1px solid rgba(255,255,255,0.1)",
-                borderRadius: 8,
-                fontSize: 12,
-              }}
-              labelStyle={{ display: "none" }}
-              itemStyle={{ color: "#e8eaed" }}
-              formatter={(v: number, name: string) => [`${v.toFixed(1)}%`, name]}
-            />
-          </PieChart>
-        </ResponsiveContainer>
+      <div className="donutWithLegend">
+        <div className="donutChartWrap">
+          <ResponsiveContainer width="100%" height={140}>
+            <PieChart>
+              <Pie
+                data={chartData}
+                cx="50%"
+                cy="50%"
+                innerRadius={38}
+                outerRadius={60}
+                dataKey="value"
+                stroke="none"
+              >
+                {chartData.map((entry, i) => (
+                  <Cell
+                    key={entry.name}
+                    fill={SECTOR_COLORS[entry.name] || DEFAULT_COLORS[i % DEFAULT_COLORS.length]}
+                  />
+                ))}
+              </Pie>
+              <Tooltip
+                contentStyle={{
+                  background: "#111214",
+                  border: "1px solid rgba(255,255,255,0.1)",
+                  borderRadius: 8,
+                  fontSize: 12,
+                }}
+                labelStyle={{ display: "none" }}
+                itemStyle={{ color: "#e8eaed" }}
+                formatter={(v: number, name: string) => [`${v.toFixed(1)}%`, name]}
+              />
+            </PieChart>
+          </ResponsiveContainer>
+        </div>
+        <div className="donutLegendSide">
+          {chartData.map((entry, i) => (
+            <div key={entry.name} className="donutLegendItem">
+              <span
+                className="donutLegendDot"
+                style={{ background: SECTOR_COLORS[entry.name] || DEFAULT_COLORS[i % DEFAULT_COLORS.length] }}
+              />
+              <span className="donutLegendLabel">{entry.name}</span>
+              <span className="donutLegendValue">{entry.value.toFixed(1)}%</span>
+            </div>
+          ))}
+        </div>
       </div>
-      <div className="donutLegend">
-        {chartData.map((entry, i) => (
-          <div key={entry.name} className="donutLegendItem">
-            <span
-              className="donutLegendDot"
-              style={{ background: SECTOR_COLORS[entry.name] || DEFAULT_COLORS[i % DEFAULT_COLORS.length] }}
-            />
-            <span className="donutLegendLabel">{entry.name}</span>
-            <span className="donutLegendValue">{entry.value.toFixed(1)}%</span>
-          </div>
-        ))}
-      </div>
+      {explanation && <p className="allocationExplanation">{explanation}</p>}
     </div>
   );
 }
@@ -110,6 +152,17 @@ const ASSET_CLASS_COLORS: Record<string, string> = {
 
 type AssetClassEntry = { asset_class: string; weight_pct: number };
 
+function buildAssetClassExplanation(chartData: { name: string; value: number }[]): string {
+  if (!chartData.length) return "";
+  if (chartData.length === 1) {
+    const missing = ["Equities", "Fixed income", "Cash", "Alternatives"]
+      .filter((c) => c.toLowerCase() !== chartData[0].name.toLowerCase());
+    return `100% ${chartData[0].name.toLowerCase()} — no ${missing.slice(0, 2).join(" or ").toLowerCase()} allocation.`;
+  }
+  const sorted = [...chartData].sort((a, b) => b.value - a.value);
+  return `${sorted[0].name} ${sorted[0].value.toFixed(0)}%, ${sorted.slice(1).map((d) => `${d.name} ${d.value.toFixed(0)}%`).join(", ")}.`;
+}
+
 export function AssetClassDonut({ data }: { data: AssetClassEntry[] }) {
   if (!data || !data.length) return null;
 
@@ -123,54 +176,59 @@ export function AssetClassDonut({ data }: { data: AssetClassEntry[] }) {
 
   if (!chartData.length) return null;
 
+  const explanation = buildAssetClassExplanation(chartData);
+
   return (
     <div className="allocationChart">
       <h3 className="allocationChartTitle">Asset class breakdown</h3>
-      <div className="donutContainer">
-        <ResponsiveContainer width="100%" height={150}>
-          <PieChart>
-            <Pie
-              data={chartData}
-              cx="50%"
-              cy="50%"
-              innerRadius={35}
-              outerRadius={55}
-              dataKey="value"
-              stroke="none"
-            >
-              {chartData.map((entry) => (
-                <Cell
-                  key={entry.name}
-                  fill={ASSET_CLASS_COLORS[entry.rawKey] || ASSET_CLASS_COLORS[entry.name] || "#6b7280"}
-                />
-              ))}
-            </Pie>
-            <Tooltip
-              contentStyle={{
-                background: "#111214",
-                border: "1px solid rgba(255,255,255,0.1)",
-                borderRadius: 8,
-                fontSize: 12,
-              }}
-              labelStyle={{ display: "none" }}
-              itemStyle={{ color: "#e8eaed" }}
-              formatter={(v: number, name: string) => [`${v.toFixed(1)}%`, name]}
-            />
-          </PieChart>
-        </ResponsiveContainer>
+      <div className="donutWithLegend">
+        <div className="donutChartWrap">
+          <ResponsiveContainer width="100%" height={140}>
+            <PieChart>
+              <Pie
+                data={chartData}
+                cx="50%"
+                cy="50%"
+                innerRadius={38}
+                outerRadius={60}
+                dataKey="value"
+                stroke="none"
+              >
+                {chartData.map((entry) => (
+                  <Cell
+                    key={entry.name}
+                    fill={ASSET_CLASS_COLORS[entry.rawKey] || ASSET_CLASS_COLORS[entry.name] || "#6b7280"}
+                  />
+                ))}
+              </Pie>
+              <Tooltip
+                contentStyle={{
+                  background: "#111214",
+                  border: "1px solid rgba(255,255,255,0.1)",
+                  borderRadius: 8,
+                  fontSize: 12,
+                }}
+                labelStyle={{ display: "none" }}
+                itemStyle={{ color: "#e8eaed" }}
+                formatter={(v: number, name: string) => [`${v.toFixed(1)}%`, name]}
+              />
+            </PieChart>
+          </ResponsiveContainer>
+        </div>
+        <div className="donutLegendSide">
+          {chartData.map((entry) => (
+            <div key={entry.name} className="donutLegendItem">
+              <span
+                className="donutLegendDot"
+                style={{ background: ASSET_CLASS_COLORS[entry.rawKey] || ASSET_CLASS_COLORS[entry.name] || "#6b7280" }}
+              />
+              <span className="donutLegendLabel">{entry.name}</span>
+              <span className="donutLegendValue">{entry.value.toFixed(1)}%</span>
+            </div>
+          ))}
+        </div>
       </div>
-      <div className="donutLegend">
-        {chartData.map((entry) => (
-          <div key={entry.name} className="donutLegendItem">
-            <span
-              className="donutLegendDot"
-              style={{ background: ASSET_CLASS_COLORS[entry.rawKey] || ASSET_CLASS_COLORS[entry.name] || "#6b7280" }}
-            />
-            <span className="donutLegendLabel">{entry.name}</span>
-            <span className="donutLegendValue">{entry.value.toFixed(1)}%</span>
-          </div>
-        ))}
-      </div>
+      {explanation && <p className="allocationExplanation">{explanation}</p>}
     </div>
   );
 }
@@ -213,39 +271,54 @@ export function FactorRadar({ tilts }: { tilts: FactorTilts }) {
   const dominant = data.reduce((max, d) => Math.abs(d.raw) > Math.abs(max.raw) ? d : max, data[0]);
   const tiltDirection = dominant.raw > 0 ? "toward" : "away from";
 
+  // Build explanation
+  const positive = data.filter((d) => d.raw > 0.05).sort((a, b) => b.raw - a.raw);
+  const negative = data.filter((d) => d.raw < -0.05).sort((a, b) => a.raw - b.raw);
+  let explanation = "";
+  if (positive.length > 0 && negative.length > 0) {
+    explanation = `Strong in ${positive.map((d) => d.factor.toLowerCase()).join(", ")}. Weak in ${negative.map((d) => d.factor.toLowerCase()).join(", ")}.`;
+  } else if (positive.length > 0) {
+    explanation = `Tilts toward ${positive.map((d) => d.factor.toLowerCase()).join(" and ")}.`;
+  } else if (negative.length > 0) {
+    explanation = `Underweight ${negative.map((d) => d.factor.toLowerCase()).join(" and ")}.`;
+  }
+
   return (
     <div className="allocationChart">
       <h3 className="allocationChartTitle">Factor profile</h3>
-      <p className="factorSummary">
-        Your portfolio tilts {tiltDirection} <strong>{dominant.factor.toLowerCase()}</strong>
-      </p>
-      <div className="radarContainer">
-        <ResponsiveContainer width="100%" height={180}>
-          <RadarChart data={data} cx="50%" cy="50%" outerRadius="70%">
-            <PolarGrid stroke="rgba(255,255,255,0.1)" />
-            <PolarAngleAxis
-              dataKey="factor"
-              tick={{ fontSize: 11, fill: "#9ca3af" }}
-            />
-            <PolarRadiusAxis domain={[0, 100]} tick={false} axisLine={false} />
-            <Radar
-              dataKey="value"
-              stroke="#3388CC"
-              fill="#3388CC"
-              fillOpacity={0.25}
-              strokeWidth={2}
-            />
-          </RadarChart>
-        </ResponsiveContainer>
+      <div className="radarWithLegend">
+        <div className="radarChartWrap">
+          <ResponsiveContainer width="100%" height={170}>
+            <RadarChart data={data} cx="50%" cy="50%" outerRadius="72%">
+              <PolarGrid stroke="rgba(255,255,255,0.1)" />
+              <PolarAngleAxis
+                dataKey="factor"
+                tick={{ fontSize: 10, fill: "#9ca3af" }}
+              />
+              <PolarRadiusAxis domain={[0, 100]} tick={false} axisLine={false} />
+              <Radar
+                dataKey="value"
+                stroke="#3388CC"
+                fill="#3388CC"
+                fillOpacity={0.25}
+                strokeWidth={2}
+              />
+            </RadarChart>
+          </ResponsiveContainer>
+        </div>
+        <div className="factorLegendSide">
+          {data.map((d) => (
+            <div key={d.factor} className="factorLegendItemRow">
+              <span className={`factorLegendDot ${d.raw > 0 ? "factorPos" : d.raw < 0 ? "factorNeg" : ""}`} />
+              <span className="factorLegendName">{d.factor}</span>
+              <span className={`factorLegendVal ${d.raw > 0 ? "positive" : d.raw < 0 ? "negative" : ""}`}>
+                {d.raw >= 0 ? "+" : ""}{d.raw.toFixed(2)}
+              </span>
+            </div>
+          ))}
+        </div>
       </div>
-      <div className="factorLegend">
-        {data.map((d) => (
-          <span key={d.factor} className="factorLegendItem">
-            <span className={`factorLegendDot ${d.raw > 0 ? "factorPos" : d.raw < 0 ? "factorNeg" : ""}`} />
-            {d.factor}: {d.raw >= 0 ? "+" : ""}{d.raw.toFixed(2)}
-          </span>
-        ))}
-      </div>
+      {explanation && <p className="allocationExplanation">{explanation}</p>}
     </div>
   );
 }

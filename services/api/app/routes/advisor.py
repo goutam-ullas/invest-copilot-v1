@@ -734,7 +734,8 @@ async def _stream_dawo_response(
             try:
                 import anthropic
                 client = anthropic.Anthropic(api_key=settings.ANTHROPIC_API_KEY)
-                response = client.messages.create(
+                # True streaming with extended thinking — tokens arrive progressively
+                with client.messages.stream(
                     model=model,
                     max_tokens=8192,
                     system=system,
@@ -743,14 +744,16 @@ async def _stream_dawo_response(
                         "type": "enabled",
                         "budget_tokens": 3000,
                     },
-                )
-                for block in response.content:
-                    if block.type == "thinking":
-                        yield f"data: {json.dumps({'type': 'thinking', 'thinking': block.thinking})}\n\n"
-                    elif block.type == "text":
-                        for text_chunk in _split_into_chunks(block.text, 80):
-                            chunk = json.dumps({"token": text_chunk, "done": False})
-                            yield f"data: {chunk}\n\n"
+                ) as stream:
+                    for event in stream:
+                        if event.type == "content_block_start":
+                            if hasattr(event.content_block, "type") and event.content_block.type == "thinking":
+                                yield f"data: {json.dumps({'type': 'thinking_start'})}\n\n"
+                        elif event.type == "content_block_delta":
+                            if event.delta.type == "thinking_delta":
+                                yield f"data: {json.dumps({'type': 'thinking', 'thinking': event.delta.thinking})}\n\n"
+                            elif event.delta.type == "text_delta":
+                                yield f"data: {json.dumps({'token': event.delta.text, 'done': False})}\n\n"
             except Exception as claude_err:
                 # Fallback to OpenAI when Claude fails (no credits, rate limit, etc.)
                 if settings.OPENAI_API_KEY:
