@@ -5,7 +5,7 @@ import { useChat } from "@/providers/ChatProvider";
 import {
   portfolioXray, portfolioRiskAnalytics, portfolioFactorExposure, portfolioMetrics,
   portfolioPerformance, portfolioPositions, portfolioStressTestAll, portfolioEnrichedHoldings,
-  portfolioReview,
+  portfolioReview, screenerLatest, earningsCalendar,
 } from "@/lib/client";
 import {
   LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, Area, AreaChart,
@@ -19,11 +19,11 @@ type Props = {
   onDataReady?: (data: { positions: any[]; totalValue: number; attentionItems: any[]; missingSectors: string[] }) => void;
 };
 
-type Section = "snapshot" | "attention" | "performance" | "risk" | "observations";
+type Section = "snapshot" | "attention" | "performance" | "risk" | "next_steps";
 
 const SECTION_LABELS: Record<Section, string> = {
-  snapshot: "Snapshot", attention: "Attention", performance: "Performance",
-  risk: "Risk", observations: "Observations",
+  snapshot: "Overview", attention: "Attention", performance: "Performance",
+  risk: "Risk", next_steps: "Next Steps",
 };
 
 
@@ -42,15 +42,20 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
   const [sortCol, setSortCol] = useState<string>("weight");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
   const [perfWindow, setPerfWindow] = useState("year");
+  const [perfLoading, setPerfLoading] = useState(true);
   const [stressData, setStressData] = useState<any>(null);
   const [enrichedHoldings, setEnrichedHoldings] = useState<any[]>([]);
+  const [hoveredSector, setHoveredSector] = useState<{ name: string; weight: number; x: number; y: number } | null>(null);
+  const [screenerStocks, setScreenerStocks] = useState<any[]>([]);
+  const [earningsItems, setEarningsItems] = useState<any[]>([]);
+  const donutRef = useRef<HTMLDivElement>(null);
 
 
   // Load portfolio data progressively — show UI as soon as core data arrives
   useEffect(() => {
     let mounted = true;
 
-    // Core data: positions + metrics + xray (fast, needed for initial render)
+    // Core data: positions + metrics + xray (fast DB reads, needed for initial render)
     const loadCore = async () => {
       const [pos, m, x] = await Promise.allSettled([
         portfolioPositions().catch(() => null),
@@ -62,16 +67,19 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
       if (m.status === "fulfilled" && m.value) setMetricsData(m.value);
       if (x.status === "fulfilled" && x.value) setXray(x.value?.xray || x.value);
       setDataLoading(false);
+      setPerfLoading(false);
     };
 
-    // Secondary data: loaded in background, updates UI as each resolves
+    // Secondary data: loaded in background, updates UI progressively as each resolves
     const loadSecondary = () => {
       portfolioRiskAnalytics().then((d) => mounted && d && setRisk(d)).catch(() => {});
       portfolioFactorExposure().then((d) => mounted && d && setFactors(d)).catch(() => {});
       portfolioPerformance("year").then((d) => mounted && d && setPerfData(d)).catch(() => {});
       portfolioEnrichedHoldings().then((d) => mounted && d && setEnrichedHoldings(d?.holdings || [])).catch(() => {});
       portfolioReview().then((d) => mounted && d && setReviewData(d)).catch(() => {});
-      // Stress test is slow (90s timeout) — load independently
+      screenerLatest(50).then((d) => mounted && d && setScreenerStocks(d?.results || [])).catch(() => {});
+      earningsCalendar().then((d) => mounted && d && setEarningsItems(d?.items || [])).catch(() => {});
+      // Stress test is slow (90s timeout) — load fully independently
       portfolioStressTestAll().then((d) => mounted && d && setStressData(d)).catch(() => {});
     };
 
@@ -96,7 +104,11 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
 
   // Reload performance on window change
   useEffect(() => {
-    portfolioPerformance(perfWindow).then((d) => d && setPerfData(d)).catch(() => {});
+    setPerfLoading(true);
+    portfolioPerformance(perfWindow)
+      .then((d) => d && setPerfData(d))
+      .catch(() => {})
+      .finally(() => setPerfLoading(false));
   }, [perfWindow]);
 
 
@@ -107,14 +119,18 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
 
   // IntersectionObserver for active section tracking
   useEffect(() => {
+    const visibleSections = new Set<string>();
+    const sectionOrder = ["snapshot", "attention", "performance", "risk", "next_steps"];
     const observer = new IntersectionObserver((entries) => {
       for (const entry of entries) {
-        if (entry.isIntersecting) {
-          setActiveSection(entry.target.id as Section);
-          break;
-        }
+        if (entry.isIntersecting) visibleSections.add(entry.target.id);
+        else visibleSections.delete(entry.target.id);
       }
-    }, { root: scrollRef.current, rootMargin: "-10% 0px -80% 0px", threshold: 0 });
+      // Pick the first visible section in DOM order
+      for (const id of sectionOrder) {
+        if (visibleSections.has(id)) { setActiveSection(id as Section); break; }
+      }
+    }, { root: scrollRef.current, rootMargin: "0px 0px -70% 0px", threshold: 0 });
     Object.values(sectionRefs.current).forEach((el) => el && observer.observe(el));
     return () => observer.disconnect();
   }, [dataLoading]);
@@ -150,10 +166,26 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
   if (!betaRaw && risk?.portfolio_beta) betaRaw = risk.portfolio_beta;
   const beta = betaRaw && !isNaN(Number(betaRaw)) ? Number(betaRaw) : null;
   const posCount = xray?.concentration?.position_count || positions.length || 0;
-  const totalValue = metricsData?.total_value || metricsData?.totalValue ||
-    positions.reduce((sum: number, p: any) => sum + (p.mkt_value || 0), 0);
-  const dayPL = metricsData?.day_change || 0;
-  const dayPLPct = metricsData?.day_change_pct || 0;
+  const totalValue = (metricsData?.total_value ?? metricsData?.totalValue ??
+    positions.reduce((sum: number, p: any) => sum + (p.mkt_value || 0), 0)) ||
+    enrichedHoldings.reduce((sum: number, h: any) => sum + (h.mkt_value || 0), 0);
+  // Compute dayChange from enrichedHoldings (same as PortfolioScreen)
+  const dayPL = enrichedHoldings.reduce((s: number, h: any) => {
+    const price = h.price || h.mkt_price || 0;
+    const pct = h.day_change_pct || 0;
+    const prevPrice = pct !== 0 ? price / (1 + pct / 100) : price;
+    const qty = h.qty || 0;
+    return s + (price - prevPrice) * qty;
+  }, 0);
+  const dayPLPct = totalValue > 0 ? (dayPL / (totalValue - dayPL)) * 100 : 0;
+  const totalPnl = enrichedHoldings.reduce((s: number, h: any) => s + (h.unrealized_pnl || 0), 0);
+  const totalPnlPct = totalValue > Math.abs(totalPnl) ? (totalPnl / (totalValue - totalPnl)) * 100 : 0;
+
+  // Correlation derived data
+  const corrMatrix: Record<string, Record<string, number | null>> = risk?.correlation_matrix || {};
+  const corrSymbols = Object.keys(corrMatrix).slice(0, 10); // Cap at 10 for readability
+  const maxCorrPair = risk?.max_correlated_pair?.pair;
+  const maxCorrPairSet = maxCorrPair ? new Set([`${maxCorrPair[0]}-${maxCorrPair[1]}`, `${maxCorrPair[1]}-${maxCorrPair[0]}`]) : null;
 
   // Sorted positions for tables
   const sortedPositions = [...positions].sort((a, b) => {
@@ -198,15 +230,26 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
     "Energy": 4, "Utilities": 2, "Real Estate": 2, "Basic Materials": 2,
   };
 
-  // Stress chart data
+  // Stress chart data — backend returns { scenario, estimated_total_loss_pct (already %), benchmark_impact_pct (already %) }
   const scenarios = stressData?.scenarios || stressData?.results || [];
   const stressChartData = (Array.isArray(scenarios) ? scenarios : Object.entries(stressData?.scenarios || {}).map(([name, data]: [string, any]) => ({
-    scenario: name, portfolio_impact: data?.portfolio_impact, benchmark_impact: data?.benchmark_impact,
-  }))).map((s: any) => ({
-    name: (s.scenario || s.name || "Unknown").replace(/_/g, " ").replace(/\b\w/g, (c: string) => c.toUpperCase()),
-    portfolio: ((s.portfolio_impact || s.impact || 0) * 100),
-    benchmark: ((s.benchmark_impact || s.sp500_impact || -0.15) * 100),
-  })).slice(0, 4);
+    scenario: name,
+    // Backend fields: estimated_total_loss_pct and benchmark_impact_pct are already in % form
+    estimated_total_loss_pct: data?.estimated_total_loss_pct ?? null,
+    benchmark_impact_pct: data?.benchmark_impact_pct ?? null,
+    // Fallback fields from other shapes (already fraction-based, need *100)
+    portfolio_impact: data?.portfolio_impact ?? null,
+    benchmark_impact: data?.benchmark_impact ?? null,
+  }))).map((s: any) => {
+    // Determine portfolio loss % — prefer the already-% fields, then multiply fraction fields by 100
+    const portPct = s.estimated_total_loss_pct ?? (s.portfolio_impact != null ? s.portfolio_impact * 100 : s.impact != null ? s.impact * 100 : 0);
+    const benchPct = s.benchmark_impact_pct ?? (s.benchmark_impact != null ? s.benchmark_impact * 100 : s.sp500_impact != null ? s.sp500_impact * 100 : 15);
+    return {
+      name: (s.scenario || s.name || "Unknown").replace(/_/g, " ").replace(/\b\w/g, (c: string) => c.toUpperCase()),
+      portfolio: -Math.abs(portPct as number),
+      benchmark: -Math.abs(benchPct as number),
+    };
+  }).filter((s: any) => s.portfolio !== 0).slice(0, 4);
 
   // Performance chart data
   const perfChartData = (perfData?.dates || []).map((d: string, i: number) => ({
@@ -257,90 +300,151 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
   const monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
   const worstScenario = stressChartData.length > 0 ? stressChartData.reduce((a: any, b: any) => a.portfolio < b.portfolio ? a : b) : null;
-  const overweight = sortedPositions.filter((p) => totalValue ? (p.mkt_value || 0) / totalValue > 0.15 : false).map((p) => ({ ...p, weight: (p.mkt_value || 0) / (totalValue || 1) }));
+  // Overweight positions: try from positions first, fall back to enriched holdings
+  const overweight = totalValue > 0 && sortedPositions.length > 0
+    ? sortedPositions.filter((p) => (p.mkt_value || 0) / totalValue > 0.15).map((p) => ({ ...p, weight: (p.mkt_value || 0) / totalValue }))
+    : enrichedHoldings.filter((h: any) => (h.current_weight || 0) > 15).map((h: any) => ({ ...h, weight: (h.current_weight || 0) / 100 }));
+
+  // ── Derived: S&P 500 last return for narrative ──
+  const spReturn = perfData?.benchmarks?.SPY ? perfData.benchmarks.SPY[perfData.benchmarks.SPY.length - 1] || 0 : null;
 
   // ── Section: Snapshot ──────────────────────────────────────────
-  const renderSnapshot = () => (
+  const renderSnapshot = () => {
+    const handleDonutHover = (e: React.MouseEvent<SVGPathElement>, sector: string, weight: number) => {
+      if (!donutRef.current) return;
+      const rect = donutRef.current.getBoundingClientRect();
+      setHoveredSector({ name: sector, weight, x: e.clientX - rect.left, y: e.clientY - rect.top });
+    };
+
+    return (
     <section className="rptSection">
-      <h2 className="rptSectionTitle">Portfolio Snapshot</h2>
+      <h2 className="rptSectionTitle">Overall Assessment</h2>
       <p className="rptNarrative">
-        Your {fmtMoney(totalValue)} portfolio holds {posCount} positions across {sectorCount} of 11 sectors.
-        {totalReturn != null && ` Year-to-date return: ${fmtPctDelta(totalReturn)} vs S&P 500's ${perfData?.benchmarks?.SPY ? fmtPctDelta(perfData.benchmarks.SPY[perfData.benchmarks.SPY.length - 1] || 0) : "—"}.`}
-        {sharpe != null && ` Sharpe ratio: ${sharpe.toFixed(2)}.`}
+        {totalValue > 0 ? <>Your <strong>{fmtMoney(totalValue)}</strong> portfolio holds</> : "Your portfolio holds"} {posCount} positions across {sectorCount} of 11 sectors.
+        {totalReturn != null && totalReturn < -0.02 && spReturn != null
+          ? ` It's been a challenging period — you're down ${Math.abs(totalReturn * 100).toFixed(1)}%${spReturn >= 0 ? `, while the S&P 500 is up ${(spReturn * 100).toFixed(1)}%` : `, compared to the S&P 500's ${(spReturn * 100).toFixed(1)}%`}.`
+          : totalReturn != null && totalReturn >= 0.02
+          ? ` Your portfolio is up ${(totalReturn * 100).toFixed(1)}%${spReturn != null ? ` ${totalReturn > spReturn ? "ahead of" : "trailing"} the S&P 500's ${(spReturn * 100).toFixed(1)}%` : ""}.`
+          : totalReturn != null ? ` Returns are roughly flat at ${fmtPctDelta(totalReturn)}.` : ""}
+        {beta != null && beta > 1.2 ? ` Your portfolio moves ${((beta - 1) * 100).toFixed(0)}% more than the market on average, which amplifies both gains and losses.` : ""}
+        {hhi > 1500 ? ` Concentration is elevated — your top holding (${topSym}) accounts for ${topPct.toFixed(0)}% of your portfolio, which is ${topPct > 20 ? "well above" : "above"} the typical 3-5% single-stock weight.` : ""}
       </p>
-      <div className="rptChartRow">
-        <div className="rptChartHalf">
+
+      {/* Donut + Benchmark side-by-side */}
+      <div className="rptSnapshotGrid">
+        <div>
           <div className="rptChartLabel">Sector Allocation</div>
-          <svg viewBox="0 0 200 200" className="rptDonut">
-            {(() => {
-              let cumAngle = 0;
-              return sectorWeights.map((s: any, i: number) => {
-                const pct = s.weight / 100;
-                const startAngle = cumAngle; cumAngle += pct * 360;
-                const r = 80, cx = 100, cy = 100;
-                const startRad = (startAngle - 90) * Math.PI / 180;
-                const endRad = (cumAngle - 90) * Math.PI / 180;
-                const largeArc = pct > 0.5 ? 1 : 0;
-                const x1 = cx + r * Math.cos(startRad), y1 = cy + r * Math.sin(startRad);
-                const x2 = cx + r * Math.cos(endRad), y2 = cy + r * Math.sin(endRad);
-                return <path key={i} d={`M ${cx} ${cy} L ${x1} ${y1} A ${r} ${r} 0 ${largeArc} 1 ${x2} ${y2} Z`} fill={COLORS[i % COLORS.length]} opacity={0.85} />;
-              });
-            })()}
-            <circle cx="100" cy="100" r="45" fill="var(--bg)" />
-            <text x="100" y="96" textAnchor="middle" fill="var(--fg)" fontSize="16" fontWeight="700">{sectorCount}</text>
-            <text x="100" y="112" textAnchor="middle" fill="var(--muted)" fontSize="9">sectors</text>
-          </svg>
-        </div>
-        {/* Sector legend + key stats */}
-        <div className="rptChartHalf">
-          <div className="rptSectorLegend">
-            {sectorWeights.slice(0, 6).map((s: any, i: number) => (
-                <div key={s.sector} className="rptSectorLegendItem">
-                  <span style={{ color: COLORS[i % COLORS.length] }}>●</span>
-                  <span className="rptSectorLegendName">{s.sector}</span>
-                  <span className="rptSectorLegendPct">{s.weight.toFixed(1)}%</span>
-                </div>
-            ))}
+          <div ref={donutRef} style={{ position: "relative" }}>
+            <svg viewBox="0 0 200 200" className="rptDonut">
+              {(() => {
+                let cumAngle = 0;
+                return sectorWeights.map((s: any, i: number) => {
+                  const pct = s.weight / 100;
+                  const startAngle = cumAngle; cumAngle += pct * 360;
+                  const r = 80, cx = 100, cy = 100;
+                  const startRad = (startAngle - 90) * Math.PI / 180;
+                  const endRad = (cumAngle - 90) * Math.PI / 180;
+                  const largeArc = pct > 0.5 ? 1 : 0;
+                  const x1 = cx + r * Math.cos(startRad), y1 = cy + r * Math.sin(startRad);
+                  const x2 = cx + r * Math.cos(endRad), y2 = cy + r * Math.sin(endRad);
+                  return (
+                    <path key={i} d={`M ${cx} ${cy} L ${x1} ${y1} A ${r} ${r} 0 ${largeArc} 1 ${x2} ${y2} Z`}
+                      fill={COLORS[i % COLORS.length]} opacity={hoveredSector?.name === s.sector ? 1 : 0.85}
+                      style={{ cursor: "pointer", transition: "opacity 0.15s" }}
+                      onMouseEnter={(e) => handleDonutHover(e, s.sector, s.weight)}
+                      onMouseMove={(e) => handleDonutHover(e, s.sector, s.weight)}
+                      onMouseLeave={() => setHoveredSector(null)}
+                    />
+                  );
+                });
+              })()}
+              <circle cx="100" cy="100" r="45" fill="var(--bg)" />
+              <text x="100" y="96" textAnchor="middle" fill="var(--fg)" fontSize="16" fontWeight="700">{sectorCount}</text>
+              <text x="100" y="112" textAnchor="middle" fill="var(--muted)" fontSize="9">sectors</text>
+            </svg>
+            {hoveredSector && (
+              <div className="rptDonutTooltip" style={{ left: hoveredSector.x, top: hoveredSector.y - 10 }}>
+                {hoveredSector.name}: {hoveredSector.weight.toFixed(1)}%
+              </div>
+            )}
           </div>
-          {totalReturn != null && (
-            <div className="rptYtdSummary">
-              <span className={totalReturn >= 0 ? "anGreen" : "anRed"}>{fmtPctDelta(totalReturn)}</span>
-              <span className="rptMuted"> YTD vs S&P 500 </span>
-              <span className="rptMuted">{perfData?.benchmarks?.SPY ? fmtPctDelta(perfData.benchmarks.SPY[perfData.benchmarks.SPY.length - 1] || 0) : "—"}</span>
-            </div>
-          )}
+          {/* Legend removed — hover tooltip + VS S&P 500 table provide sector info */}
         </div>
+        {/* Compact benchmark comparison */}
+        {sectorWeights.length > 0 && (
+          <div>
+            <div className="rptChartLabel">vs S&P 500</div>
+            <table className="anTable anTableCompact">
+              <thead><tr><th className="anTh">Sector</th><th className="anTh anThRight">You</th><th className="anTh anThRight">S&P</th><th className="anTh" style={{ width: 100 }}>Delta</th></tr></thead>
+              <tbody>
+                {sectorWeights.map((s: any, i: number) => {
+                  const spWeight = SP500_SECTORS[s.sector] || 0;
+                  const diff = s.weight - spWeight;
+                  return (
+                    <tr key={s.sector} className="anTr">
+                      <td className="anTd"><span style={{ color: COLORS[i % COLORS.length], marginRight: 6 }}>●</span>{s.sector}</td>
+                      <td className="anTd anTdRight">{s.weight.toFixed(0)}%</td>
+                      <td className="anTd anTdRight" style={{ color: "var(--muted)" }}>{spWeight}%</td>
+                      <td className="anTd"><div style={{ display: "flex", alignItems: "center", gap: 4 }}><div style={{ width: Math.min(Math.abs(diff) * 2, 50), height: 7, borderRadius: 3, background: diff > 0 ? "#3388CC" : "#ef4444", opacity: 0.7 }} /><span style={{ fontSize: "0.68rem", color: diff > 0 ? "#3388CC" : "#ef4444" }}>{diff > 0 ? "+" : ""}{diff.toFixed(0)}%</span></div></td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+            {missingSectors.length > 0 && (
+              <div style={{ marginTop: 8, fontSize: "0.75rem", color: "var(--muted)" }}>No exposure: {missingSectors.join(", ")}</div>
+            )}
+          </div>
+        )}
       </div>
-      {/* S&P 500 comparison table (merged from Exposure) */}
-      {sectorWeights.length > 0 && (
-        <table className="anTable anTableCompact" style={{ marginTop: 16 }}>
-          <thead><tr><th className="anTh">Sector</th><th className="anTh anThRight">Weight</th><th className="anTh anThRight">S&P 500</th><th className="anTh" style={{ width: 120 }}>vs Benchmark</th></tr></thead>
-          <tbody>
-            {sectorWeights.map((s: any, i: number) => {
-              const spWeight = SP500_SECTORS[s.sector] || 0;
-              const diff = s.weight - spWeight;
-              return (
-                <tr key={s.sector} className="anTr">
-                  <td className="anTd"><span style={{ color: COLORS[i % COLORS.length], marginRight: 6 }}>●</span>{s.sector}</td>
-                  <td className="anTd anTdRight">{s.weight.toFixed(1)}%</td>
-                  <td className="anTd anTdRight" style={{ color: "var(--muted)" }}>{spWeight}%</td>
-                  <td className="anTd"><div style={{ display: "flex", alignItems: "center", gap: 4 }}><div style={{ width: Math.min(Math.abs(diff) * 2, 60), height: 8, borderRadius: 4, background: diff > 0 ? "#3388CC" : "#ef4444", opacity: 0.7 }} /><span style={{ fontSize: "0.68rem", color: diff > 0 ? "#3388CC" : "#ef4444" }}>{diff > 0 ? "+" : ""}{diff.toFixed(1)}%</span></div></td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      )}
-      {missingSectors.length > 0 && (
-        <div style={{ marginTop: 8, fontSize: "0.78rem", color: "var(--muted)" }}>Missing: {missingSectors.join(", ")}</div>
-      )}
+
+      {/* Key metrics with interpretation */}
+      <p className="rptNarrative rptMuted" style={{ marginTop: 20, marginBottom: 4 }}>
+        Key portfolio characteristics at a glance:
+      </p>
       <div className="rptMetricsRow">
-        <div className="rptMetric"><span className="rptMetricLabel">YTD Return</span><span className={`rptMetricValue ${totalReturn != null && totalReturn >= 0 ? "anGreen" : "anRed"}`}>{totalReturn != null ? fmtPctDelta(totalReturn) : "—"}</span></div>
-        <div className="rptMetric"><span className="rptMetricLabel">Beta</span><span className={`rptMetricValue ${beta && beta > 1.3 ? "anRed" : ""}`}>{beta?.toFixed(2) || "—"}</span></div>
-        <div className="rptMetric"><span className="rptMetricLabel">Concentration</span><span className={`rptMetricValue ${hhi > 2000 ? "anRed" : hhi > 1500 ? "rptAmber" : "anGreen"}`}>{hhi > 2000 ? "High" : hhi > 1500 ? "Moderate" : "Low"}</span></div>
+        <div className="rptMetric">
+          <span className="rptMetricLabel">YTD Return</span>
+          <span className={`rptMetricValue ${totalReturn != null && totalReturn >= 0 ? "anGreen" : "anRed"}`}>{totalReturn != null ? fmtPctDelta(totalReturn) : "—"}</span>
+          <span className="rptMetricInterp">{totalReturn != null && spReturn != null
+            ? `${Math.abs((totalReturn - spReturn) * 100).toFixed(1)}pp ${totalReturn > spReturn ? "ahead of" : "behind"} the S&P 500 (${(spReturn * 100).toFixed(1)}%)`
+            : totalReturn != null ? (totalReturn >= 0 ? "Positive year-to-date" : "Negative year-to-date") : ""}</span>
+        </div>
+        <div className="rptMetric">
+          <span className="rptMetricLabel">Beta</span>
+          <span className={`rptMetricValue ${beta && beta > 1.3 ? "anRed" : ""}`}>{beta?.toFixed(2) || "—"}</span>
+          <span className="rptMetricInterp">{beta
+            ? (beta > 1.2 ? `${((beta - 1) * 100).toFixed(0)}% more volatile — amplifies market swings`
+              : beta < 0.8 ? `Defensive — cushions ${((1 - beta) * 100).toFixed(0)}% of market drops`
+              : "Near market volatility (1.0 = tracks market)")
+            : "Measures portfolio volatility vs S&P 500"}</span>
+        </div>
+        <div className="rptMetric">
+          <span className="rptMetricLabel">Concentration</span>
+          <span className={`rptMetricValue ${hhi > 2000 ? "anRed" : hhi > 1500 ? "rptAmber" : "anGreen"}`}>{hhi > 2000 ? "High" : hhi > 1500 ? "Moderate" : "Low"}</span>
+          <span className="rptMetricInterp">{hhi > 2000 ? `HHI ${hhi.toLocaleString()} — top-heavy, consider diversifying`
+            : hhi > 1500 ? `HHI ${hhi.toLocaleString()} — a few positions dominate`
+            : `HHI ${hhi.toLocaleString()} — well spread across holdings`}</span>
+        </div>
+        <div className="rptMetric">
+          <span className="rptMetricLabel">Sharpe</span>
+          <span className={`rptMetricValue ${sharpe != null && sharpe > 1 ? "anGreen" : sharpe != null && sharpe < 0 ? "anRed" : ""}`}>{sharpe != null ? sharpe.toFixed(2) : "—"}</span>
+          <span className="rptMetricInterp">{sharpe != null ? (sharpe > 1 ? "Good risk-adjusted returns" : sharpe > 0 ? "Risk outweighs reward" : "Losing money on risk") : "Measures return per unit of risk"}</span>
+        </div>
+        <div className="rptMetric">
+          <span className="rptMetricLabel">Max Drawdown</span>
+          <span className={`rptMetricValue ${maxDD != null && maxDD < -0.15 ? "anRed" : maxDD != null && maxDD < -0.08 ? "rptAmber" : ""}`}>{maxDD != null ? `${(maxDD * 100).toFixed(1)}%` : "—"}</span>
+          <span className="rptMetricInterp">{maxDD != null ? (maxDD < -0.2 ? "Severe — significant peak-to-trough loss" : maxDD < -0.1 ? "Notable drawdown from peak" : "Mild — contained losses") : "Worst peak-to-trough decline"}</span>
+        </div>
+        <div className="rptMetric">
+          <span className="rptMetricLabel">Div Yield</span>
+          <span className="rptMetricValue">{xray?.income?.div_yield != null ? `${(xray.income.div_yield * 100).toFixed(1)}%` : "—"}</span>
+          <span className="rptMetricInterp">{xray?.income?.div_yield != null ? (xray.income.div_yield > 0.03 ? "High income generation" : xray.income.div_yield > 0.015 ? "Moderate income" : "Low — growth-focused") : "Dividend income from holdings"}</span>
+        </div>
       </div>
     </section>
   );
+  };
 
   // ── Section: Attention (merged with Quality) ─────────────────
   // Derive attention items client-side if backend review is empty
@@ -348,12 +452,16 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
     if (attentionItems.length > 0) return attentionItems;
     if (dataLoading) return [];
     const items: any[] = [];
-    for (const p of sortedPositions) {
-      const weight = totalValue > 0 ? (p.mkt_value || 0) / totalValue * 100 : 0;
-      if (weight > 20) {
-        items.push({ severity: "high", type: "concentration", title: `${p.symbol} is ${weight.toFixed(0)}% of your portfolio`, explanation: `High single-stock concentration. A 30% drop in ${p.symbol} would cost ~${(weight * 0.30).toFixed(1)}% of your portfolio.`, symbol: p.symbol });
-      } else if (weight > 15) {
-        items.push({ severity: "medium", type: "concentration", title: `${p.symbol} is ${weight.toFixed(0)}% of your portfolio`, explanation: `Notable position concentration. Consider whether this is intentional.`, symbol: p.symbol });
+    // Use positions if available, otherwise enrichedHoldings for concentration checks
+    // Note: enrichedHoldings.current_weight is already a percentage (34.4 = 34.4%), not a fraction
+    const source = sortedPositions.length > 0
+      ? sortedPositions.map((p) => ({ symbol: p.symbol, weight: totalValue > 0 ? (p.mkt_value || 0) / totalValue * 100 : 0 }))
+      : enrichedHoldings.map((h: any) => ({ symbol: h.symbol, weight: h.current_weight || 0 }));
+    for (const p of source) {
+      if (p.weight > 20) {
+        items.push({ severity: "high", type: "concentration", title: `${p.symbol} is ${p.weight.toFixed(0)}% of your portfolio`, explanation: `High single-stock concentration. A 30% drop in ${p.symbol} would cost ~${(p.weight * 0.30).toFixed(1)}% of your portfolio.`, symbol: p.symbol });
+      } else if (p.weight > 15) {
+        items.push({ severity: "medium", type: "concentration", title: `${p.symbol} is ${p.weight.toFixed(0)}% of your portfolio`, explanation: `Notable position concentration. Consider whether this is intentional.`, symbol: p.symbol });
       }
     }
     if (missingSectors.length >= 3) {
@@ -362,51 +470,98 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
     if (hhi > 1500) {
       items.push({ severity: hhi > 2000 ? "high" : "medium", type: "concentration", title: `Portfolio HHI: ${hhi.toLocaleString()} (Concentrated)`, explanation: `HHI above 1,500 indicates concentrated portfolio. S&P 500 HHI is ~50.` });
     }
+    // Merge forensic quality flags into attention items
+    for (const h of flaggedHoldings) {
+      const forensicDetail =
+        h.forensic_detail === "manipulation_flag" ? "Beneish M-Score flags possible earnings manipulation." :
+        h.forensic_detail === "quality_flag" ? "Low Piotroski F-Score — weak financial quality." :
+        h.forensic_detail === "accruals_flag" ? "High accruals ratio — earnings quality concern." :
+        h.forensic_detail || "Forensic quality flag detected.";
+      const existing = items.find((i: any) => i.symbol === h.symbol);
+      if (existing) {
+        existing.explanation = (existing.explanation || existing.detail || "") + ` Also flagged: ${forensicDetail}`;
+        existing.hasForensic = true;
+      } else {
+        items.push({
+          severity: "high",
+          type: "forensic",
+          title: `${h.symbol} — Quality Flag`,
+          explanation: forensicDetail,
+          symbol: h.symbol,
+          hasForensic: true,
+        });
+      }
+    }
     return items;
   })();
-  const renderAttention = () => (
+  const renderAttention = () => {
+    const highCount = derivedAttentionItems.filter((i: any) => i.severity === "high").length;
+    const medCount = derivedAttentionItems.filter((i: any) => i.severity === "medium").length;
+    return (
     <section className="rptSection">
       <h2 className="rptSectionTitle">
         {derivedAttentionItems.length === 0 ? "All Clear" : "What Needs Attention"}
         {derivedAttentionItems.length > 0 && <span className="rptBadgeCount">{derivedAttentionItems.length}</span>}
       </h2>
-      {derivedAttentionItems.length === 0 && <p className="rptNarrative">No critical issues detected. Your portfolio looks balanced.</p>}
-      {derivedAttentionItems.map((item: any, i: number) => (
-        <div key={i} className={`rptAttentionCard rptAttentionCard--${item.severity || "medium"}`}>
-          <div className="rptAttentionTitle">{item.title}</div>
-          <div className="rptAttentionDetail">{item.explanation || item.detail}</div>
-          {item.symbol && <button className="rptExploreBtn" onClick={() => investigate(`Tell me more about the ${item.type || "risk"} issue with ${item.symbol}`)} disabled={streaming}>Explore →</button>}
-          {!item.symbol && item.type === "missing_sectors" && <button className="rptExploreBtn" onClick={() => investigate("Screen for quality stocks in my missing sectors")} disabled={streaming}>Find stocks →</button>}
-        </div>
-      ))}
-      {/* Quality flags (merged from Quality tab) */}
-      {flaggedHoldings.length > 0 && (
-        <>
-          <h3 className="rptSectionTitle" style={{ marginTop: 24, fontSize: "1rem" }}>Quality Flags</h3>
-          <p className="rptNarrative">{flaggedHoldings.length} of {posCount} holdings have forensic quality flags.</p>
-          {flaggedHoldings.map((h: any) => (
-            <div key={h.symbol} className="rptAttentionCard rptAttentionCard--high">
-              <div className="rptAttentionTitle">{h.symbol}</div>
-              <div className="rptAttentionDetail">{
-                h.forensic_detail === "manipulation_flag" ? "Potential earnings manipulation detected (Beneish M-score outside normal range)" :
-                h.forensic_detail === "quality_flag" ? "Low financial quality score (Piotroski F-score below threshold)" :
-                h.forensic_detail === "accruals_flag" ? "High accruals ratio — earnings quality concern" :
-                h.forensic_detail || "Forensic quality flag detected"
-              }</div>
-              <button className="rptExploreBtn" onClick={() => investigate(`Run a full forensic quality check on ${h.symbol}`)} disabled={streaming}>Deep forensic →</button>
-            </div>
-          ))}
-        </>
+      {derivedAttentionItems.length === 0 && <p className="rptNarrative">No critical issues detected. Your portfolio looks well-balanced with no concentration risks or quality flags.</p>}
+      {derivedAttentionItems.length > 0 && (
+        <p className="rptNarrative">
+          {highCount > 0
+            ? `There ${highCount === 1 ? "is" : "are"} ${highCount} high-priority item${highCount > 1 ? "s" : ""} that need${highCount === 1 ? "s" : ""} your attention${medCount > 0 ? ` and ${medCount} worth monitoring` : ""}.`
+            : `No critical issues, but ${derivedAttentionItems.length} item${derivedAttentionItems.length > 1 ? "s" : ""} worth keeping an eye on.`}
+          {derivedAttentionItems[0]?.title ? ` Most pressing: ${derivedAttentionItems[0].title.toLowerCase()}.` : ""}
+        </p>
       )}
+      <div className="anAttentionGrid">
+        {derivedAttentionItems.map((item: any, i: number) => (
+          <div key={i} className={`rptAttentionCard rptAttentionCard--${item.severity || "medium"}`}>
+            <div className="rptAttentionTitle">{item.title}</div>
+            <div className="rptAttentionDetail">{item.explanation || item.detail}</div>
+            {item.symbol && <button className="rptExploreBtn" onClick={() => investigate(`Tell me more about the ${item.type || "risk"} issue with ${item.symbol}`)} disabled={streaming}>Explore →</button>}
+            {item.hasForensic && <button className="rptExploreBtn" onClick={() => investigate(`Run a full forensic quality check on ${item.symbol}`)} disabled={streaming}>Deep forensic →</button>}
+            {!item.symbol && item.type === "missing_sectors" && <button className="rptExploreBtn" onClick={() => investigate("Screen for quality stocks in my missing sectors")} disabled={streaming}>Find stocks →</button>}
+          </div>
+        ))}
+      </div>
     </section>
   );
+  };
 
   // (Exposure section merged into Snapshot)
 
   // ── Section: Performance (from Performance tab — full with heatmap) ──
-  const renderPerformanceSection = () => (
+  const renderPerformanceSection = () => {
+    const totalReturn = perfData?.metrics?.total_return;
+    const sharpe = perfData?.metrics?.sharpe_ratio;
+    const annualized = perfData?.metrics?.annualized_return;
+    const maxDD = perfData?.metrics?.max_drawdown;
+    const perfBeta = perfData?.metrics?.beta;
+    const spReturnPct = spReturn != null ? (spReturn * 100) : null;
+    const totalReturnPct = totalReturn != null ? (totalReturn * 100) : null;
+    // Metric interpretation lookup
+    const metricInterp: Record<string, string> = {
+      "Total Return": totalReturnPct != null && spReturnPct != null ? `S&P 500: ${spReturnPct.toFixed(1)}%` : "",
+      "Annualized": annualized != null ? (annualized > 0.1 ? "Strong annual pace" : annualized < 0 ? "Losing value over time" : "Modest growth") : "",
+      "Sharpe": sharpe != null ? (sharpe < 0 ? "Risk not rewarded" : sharpe < 0.5 ? "Below average" : sharpe < 1 ? "Acceptable" : "Strong risk-adjusted") : "",
+      "Sortino": (() => { const s = perfData?.metrics?.sortino_ratio; if (s == null) return ""; return s > 1.5 ? "Excellent downside-adjusted returns" : s > 1 ? "Good risk-reward on the downside" : s > 0 ? "Moderate — returns barely compensate downside risk" : "Negative — downside losses dominate returns"; })(),
+      "Beta": perfBeta != null ? (perfBeta > 1.2 ? "Amplifies market moves" : perfBeta < 0.8 ? "Defensive" : "Tracks the market") : "",
+      "Alpha": (() => { const a = perfData?.metrics?.alpha; if (a == null) return ""; return a > 0 ? "Excess return over benchmark" : "Underperforming benchmark"; })(),
+      "Max Drawdown": maxDD != null ? "Worst peak-to-trough" : "",
+      "Volatility": (() => { const v = perfData?.metrics?.volatility; if (v == null) return ""; return v > 0.25 ? "High — large daily swings" : v > 0.15 ? "Elevated fluctuations" : "Low — steady returns"; })(),
+    };
+    return (
     <section className="rptSection">
       <h2 className="rptSectionTitle">Performance</h2>
+      {/* Narrative */}
+      {totalReturn != null && (
+        <p className="rptNarrative">
+          Your portfolio {totalReturn >= 0 ? "returned" : "declined"} <strong>{Math.abs(totalReturn * 100).toFixed(1)}%</strong>
+          {spReturnPct != null ? <>{totalReturnPct != null && totalReturnPct > spReturnPct ? ", outperforming" : ", underperforming"} the S&P 500's {spReturnPct.toFixed(1)}%</> : ""}.
+          {sharpe != null && sharpe < 0 ? " The negative Sharpe ratio means you're not being compensated for the risk you're taking — consider whether your holdings match your risk tolerance." :
+          sharpe != null && sharpe > 1 ? " A Sharpe above 1.0 means strong risk-adjusted returns — good compensation for volatility." : ""}
+          {maxDD != null && maxDD < -0.15 ? ` Your worst drawdown of ${(maxDD * 100).toFixed(1)}% shows meaningful downside exposure.` : ""}
+        </p>
+      )}
       <div className="anPerfWindows">
         {["week", "month", "quarter", "ytd", "year", "3y", "all"].map((w) => (
           <button key={w} className={`anPerfWindowBtn ${perfWindow === w ? "anPerfWindowActive" : ""}`} onClick={() => setPerfWindow(w)}>
@@ -414,6 +569,15 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
           </button>
         ))}
       </div>
+      {perfLoading && (
+        <div className="anEmptyState">Loading performance data...</div>
+      )}
+      {!perfLoading && perfChartData.length === 0 && !perfData?.metrics && (
+        <div className="anEmptyState">
+          <div style={{ fontSize: "0.88rem", fontWeight: 600, marginBottom: 8 }}>Performance data unavailable</div>
+          <div style={{ fontSize: "0.78rem", color: "var(--muted)" }}>Try a different time window or ask Dawo to refresh your portfolio data.</div>
+        </div>
+      )}
       {perfChartData.length > 0 && (
         <div className="anChartWrap" style={{ marginTop: 12 }}>
           <ResponsiveContainer width="100%" height={280}>
@@ -453,6 +617,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
                 <div className={`anPerfMetricValue ${colorClass}`}>
                   {val != null ? (isPct ? fmtPctDelta(val) : val.toFixed(2)) : "—"}
                 </div>
+                {metricInterp[label] && <div className="anPerfMetricInterp">{metricInterp[label]}</div>}
               </div>
             );
           })}
@@ -471,7 +636,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
                 <div className="anHeatCell anHeatYearCell">{year}</div>
                 {Array.from({ length: 12 }, (_, m) => {
                   const val = monthlyReturns[year]?.[m];
-                  if (val == null) return <div key={m} className="anHeatCell anHeatEmpty" />;
+                  if (val == null) return <div key={m} className="anHeatCell anHeatEmpty">—</div>;
                   const intensity = Math.min(Math.abs(val) / 10, 1);
                   const bg = val >= 0 ? `rgba(34,197,94,${0.15 + intensity * 0.6})` : `rgba(239,68,68,${0.15 + intensity * 0.6})`;
                   return <div key={m} className="anHeatCell" style={{ background: bg }} title={`${monthNames[m]} ${year}: ${val.toFixed(1)}%`}>{val.toFixed(1)}</div>;
@@ -483,115 +648,342 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
       )}
     </section>
   );
+  };
 
   // ── Section: Risk (from Risk tab — quant table + charts) ──
+  const riskDataAvailable = !!(var95 || risk?.portfolio_cvar_95);
   const renderRiskSection = () => (
     <section className="rptSection">
       <h2 className="rptSectionTitle">Risk Profile</h2>
-      {worstScenario && (
-        <p className="rptNarrative">
-          In a <strong>{worstScenario.name.toLowerCase()}</strong>, your portfolio would lose {Math.abs(worstScenario.portfolio).toFixed(0)}% vs the market's {Math.abs(worstScenario.benchmark).toFixed(0)}%.
-          {beta && beta > 1.3 && ` Your beta of ${beta.toFixed(2)} means ${beta.toFixed(1)}× the market's volatility.`}
-        </p>
+      <p className="rptNarrative">
+        {worstScenario
+          ? <>In the worst stress scenario (<strong>{worstScenario.name.toLowerCase()}</strong>), your portfolio would lose {Math.abs(worstScenario.portfolio).toFixed(0)}%{totalValue > 0 ? <> — that{"\u2019"}s roughly {fmtMoney(totalValue * Math.abs(worstScenario.portfolio) / 100)} of your current value</> : ""}, compared to {Math.abs(worstScenario.benchmark).toFixed(0)}% for the S&P 500.</>
+          : "Stress test scenarios are loading or unavailable."}
+        {var95 ? ` On a normal bad day (1-in-20), you could lose up to ${(var95 * 100).toFixed(1)}%${totalValue > 0 ? ` (${fmtMoney(totalValue * var95)})` : ""}.` : ""}
+        {beta && beta > 1.2 ? ` Your portfolio amplifies market moves by ${((beta - 1) * 100).toFixed(0)}%, so market downturns hit harder.` : ""}
+        {beta && beta < 0.8 ? ` Your portfolio is defensive — it moves less than the market, cushioning downturns but also limiting upside.` : ""}
+      </p>
+      {!riskDataAvailable && (
+        <div className="rptCallout rptCalloutInfo">
+          Risk metrics like VaR and CVaR require sufficient price history to calculate. These will populate as your portfolio ages or when market data becomes available.
+        </div>
       )}
-      <div className="anRiskGrid">
-        <div>
-          <table className="anTable anTableCompact">
-            <thead><tr><th className="anTh">Metric</th><th className="anTh anThRight">Value</th></tr></thead>
-            <tbody>
-              {([
-                ["VaR (95%)", var95 ? `${(var95*100).toFixed(2)}%` : "—"],
-                ["CVaR (95%)", risk?.portfolio_cvar_95 ? `${(risk.portfolio_cvar_95*100).toFixed(2)}%` : "—"],
-                ["Diversification", risk?.diversification_ratio?.toFixed(2) || "—"],
-                ["HHI", hhi.toLocaleString()],
-              ] as [string, string][]).map(([label, val]) => (
-                <tr key={label} className="anTr"><td className="anTd">{label}</td><td className={`anTd anTdRight ${val.startsWith("-") ? "anRed" : ""}`}>{val}</td></tr>
-              ))}
-            </tbody>
-          </table>
-          {risk?.max_correlated_pair && (
-            <div className="anCorrelationHighlight" style={{ marginTop: 12 }}>
+      {/* Stress Test Chart — full width */}
+      {stressChartData.length > 0 && (
+        <div className="anChartWrap" style={{ marginBottom: 16 }}>
+          <div className="rptChartLabel">Stress Test Scenarios</div>
+          <p className="rptNarrative rptMuted" style={{ marginBottom: 8 }}>
+            This shows how your portfolio would perform under historical crisis scenarios vs the S&P 500. Larger bars indicate more vulnerability.
+          </p>
+          <ResponsiveContainer width="100%" height={320}>
+            <BarChart data={stressChartData} layout="vertical" margin={{ top: 5, right: 40, left: 120, bottom: 5 }}>
+              <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)" horizontal={false} />
+              <XAxis type="number" tick={{ fill: "#888", fontSize: 11 }} tickFormatter={(v: number) => `${v.toFixed(0)}%`} />
+              <YAxis type="category" dataKey="name" tick={{ fill: "#ccc", fontSize: 11 }} width={110} />
+              <Tooltip cursor={false} contentStyle={{ background: "#1a1b1e", border: "1px solid #333", borderRadius: 8, fontSize: 12, color: "#e8eaed" }} labelStyle={{ color: "#9ca3af" }} itemStyle={{ color: "#e8eaed" }} formatter={(v: number, name: string) => [`${v.toFixed(1)}%`, name === "portfolio" ? "Your Portfolio" : "S&P 500"]} />
+              <Legend wrapperStyle={{ fontSize: 11 }} payload={[{ value: "Your Portfolio", type: "rect", color: "#ef4444" }, { value: "S&P 500", type: "rect", color: "#6b7280" }]} />
+              {/* @ts-expect-error recharts cursor prop accepts object but conflicts with React SVG cursor type */}
+              <Bar dataKey="portfolio" name="portfolio" radius={[0, 4, 4, 0]} cursor={{ fill: 'transparent' }}>{stressChartData.map((_: any, i: number) => <Cell key={i} fill="#ef4444" fillOpacity={0.85} />)}</Bar>
+              {/* @ts-expect-error recharts cursor prop accepts object but conflicts with React SVG cursor type */}
+              <Bar dataKey="benchmark" name="benchmark" radius={[0, 4, 4, 0]} cursor={{ fill: 'transparent' }}>{stressChartData.map((_: any, i: number) => <Cell key={i} fill="#6b7280" fillOpacity={0.5} />)}</Bar>
+            </BarChart>
+          </ResponsiveContainer>
+          <div className="inlineToolRow">
+            <button className="inlineToolBtn" onClick={() => investigate("Run a Monte Carlo simulation on my portfolio")} disabled={streaming}>
+              <span className="inlineToolLabel">Monte Carlo</span>
+              <span className="inlineToolDesc">5,000-path simulation of possible outcomes over the next year</span>
+            </button>
+            <button className="inlineToolBtn" onClick={() => investigate("Replay historical market crises on my portfolio")} disabled={streaming}>
+              <span className="inlineToolLabel">Historical Replay</span>
+              <span className="inlineToolDesc">See how your portfolio would fare in 2008, COVID, 2022 crashes</span>
+            </button>
+          </div>
+        </div>
+      )}
+      {/* Risk Metric Cards — 2x2 grid */}
+      <div className="riskMetricCards">
+        <div className="riskMetricCard">
+          <div className="riskMetricCardLabel">Value at Risk (95%)</div>
+          <div className="riskMetricCardValue">{var95 ? `${(var95*100).toFixed(2)}%` : "—"}</div>
+          <div className="riskMetricCardExplain">
+            {var95 ? `On 19 out of 20 trading days, your portfolio shouldn't lose more than ${(var95*100).toFixed(1)}%. Think of it as your "normal worst day."` : "Needs sufficient price history to calculate."}
+          </div>
+        </div>
+        <div className="riskMetricCard">
+          <div className="riskMetricCardLabel">Conditional VaR (95%)</div>
+          <div className="riskMetricCardValue">{risk?.portfolio_cvar_95 ? `${(risk.portfolio_cvar_95*100).toFixed(2)}%` : "—"}</div>
+          <div className="riskMetricCardExplain">
+            {risk?.portfolio_cvar_95 ? `When things go really wrong (the worst 5% of days), the average loss is around ${(risk.portfolio_cvar_95*100).toFixed(1)}%. This is your "really bad day" number.` : "Needs sufficient price history to calculate."}
+          </div>
+        </div>
+        <div className="riskMetricCard">
+          <div className="riskMetricCardLabel">Portfolio Beta</div>
+          <div className={`riskMetricCardValue ${beta && beta > 1.3 ? "anRed" : ""}`}>{beta?.toFixed(2) || "—"}</div>
+          <div className="riskMetricCardExplain">
+            {beta ? (beta > 1 ? `Your portfolio moves ${((beta - 1) * 100).toFixed(0)}% more than the market. When the S&P drops 10%, expect roughly a ${(beta * 10).toFixed(0)}% drop.` : `Your portfolio is ${((1 - beta) * 100).toFixed(0)}% less volatile than the market. When the S&P drops 10%, expect roughly a ${(beta * 10).toFixed(0)}% drop.`) : "Measures how much your portfolio moves relative to the S&P 500."}
+          </div>
+        </div>
+        <div className="riskMetricCard">
+          <div className="riskMetricCardLabel">Concentration (HHI)</div>
+          <div className={`riskMetricCardValue ${hhi > 2000 ? "anRed" : hhi > 1500 ? "rptAmber" : "anGreen"}`}>{hhi.toLocaleString()}</div>
+          <div className="riskMetricCardExplain">
+            {hhi > 2000 ? "Highly concentrated — a few positions dominate. This increases single-stock risk. S&P 500 HHI is ~50." : hhi > 1500 ? "Moderately concentrated — your largest positions carry meaningful weight. Consider if you're comfortable with this concentration." : "Well-distributed across positions. No single stock dominates."}
+          </div>
+        </div>
+      </div>
+      {/* Diversification Ratio */}
+      {risk?.diversification_ratio != null && (
+        <div className="riskMetricCard" style={{ marginTop: 12 }}>
+          <div className="riskMetricCardLabel">Diversification Ratio</div>
+          <div className="riskMetricCardValue">{risk.diversification_ratio.toFixed(2)}</div>
+          <div className="riskMetricCardExplain">
+            {risk.diversification_ratio > 1.3
+              ? `Your portfolio's risk is ${((1 - 1/risk.diversification_ratio) * 100).toFixed(0)}% lower than if you held each stock in isolation. This measures how much your stocks' different behavior patterns reduce overall risk.`
+              : "Measures how much holding different stocks reduces your overall portfolio risk compared to holding each one alone."}
+            {hhi > 1500 && risk.diversification_ratio > 1.3 && (
+              <span style={{ display: 'block', marginTop: 6, color: 'var(--accent)', fontStyle: 'italic' }}>
+                Note: Your HHI shows concentrated position weights (a few big bets), but this ratio shows your stocks don't move in lockstep — you're concentrated in size but diversified in behavior. Both metrics matter.
+              </span>
+            )}
+          </div>
+        </div>
+      )}
+      {/* Drawdown Chart — full width */}
+      {drawdownData.length > 0 && (
+        <div style={{ marginTop: 24 }}>
+          <div className="rptChartLabel">Drawdown</div>
+          <p className="riskExplainText">
+            Drawdown shows how far your portfolio has fallen from its peak value at any point. A -10% drawdown means you're 10% below your highest recent value. Deeper drawdowns take longer to recover — a 50% loss requires a 100% gain to break even.
+          </p>
+          <div className="anChartWrap">
+            <ResponsiveContainer width="100%" height={280}>
+              <AreaChart data={drawdownData} margin={{ top: 5, right: 10, left: 0, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)" />
+                <XAxis dataKey="label" tick={{ fill: "#888", fontSize: 10 }} tickLine={false} interval="preserveStartEnd" minTickGap={60} />
+                <YAxis tick={{ fill: "#888", fontSize: 10 }} tickLine={false} tickFormatter={(v: number) => `${v.toFixed(0)}%`} />
+                <ReferenceLine y={0} stroke="#444" />
+                <Tooltip contentStyle={{ background: "#1a1b1e", border: "1px solid #333", borderRadius: 8, fontSize: 12, color: "#e8eaed" }} />
+                <Legend wrapperStyle={{ fontSize: 11 }} formatter={(v: string) => v === "portfolio" ? "Portfolio" : "S&P 500"} />
+                <Area type="monotone" dataKey="portfolio" stroke="#ef4444" fill="#ef4444" fillOpacity={0.15} strokeWidth={1.5} name="portfolio" />
+                <Area type="monotone" dataKey="spy" stroke="#888" fill="transparent" strokeWidth={1} strokeDasharray="4 4" name="spy" />
+              </AreaChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+      )}
+      {/* Correlation — Most Correlated Pair + Heatmap */}
+      {risk?.max_correlated_pair && (
+        <div style={{ marginTop: 24 }}>
+          <div className="rptChartLabel">Correlation</div>
+          <p className="riskExplainText">
+            Correlation measures how closely two stocks move together. Values above 0.7 mean they tend to rise and fall together, offering little protection when one drops. Low correlation between holdings is the foundation of diversification.
+          </p>
+          <div className="anCorrelationHighlight">
+            <div>
+              <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginBottom: 4 }}>Most correlated pair</div>
               <span className="anCorrSymbols">{risk.max_correlated_pair.pair?.[0]} ↔ {risk.max_correlated_pair.pair?.[1]}</span>
-              <span className="anCorrValue">{risk.max_correlated_pair.correlation?.toFixed(2)}</span>
+              <div className="riskExplainText" style={{ marginTop: 4, marginBottom: 0 }}>
+                {risk.max_correlated_pair.correlation > 0.9 ? "These move almost identically — holding both adds virtually no diversification. Consider reducing one." :
+                 risk.max_correlated_pair.correlation > 0.7 ? "Highly correlated — they tend to rise and fall together, limiting diversification benefit." :
+                 risk.max_correlated_pair.correlation > 0.4 ? "Moderately correlated — some diversification benefit when held together." :
+                 "Low correlation — good diversification between these positions."}
+              </div>
             </div>
-          )}
+            <span className="anCorrValue">{risk.max_correlated_pair.correlation?.toFixed(2)}</span>
+          </div>
         </div>
-        <div>
-          {stressChartData.length > 0 && (
-            <div className="anChartWrap">
-              <div className="rptChartLabel">Stress Test Scenarios</div>
-              <ResponsiveContainer width="100%" height={200}>
-                <BarChart data={stressChartData} layout="vertical" margin={{ top: 5, right: 10, left: 90, bottom: 5 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)" horizontal={false} />
-                  <XAxis type="number" tick={{ fill: "#888", fontSize: 10 }} tickFormatter={(v: number) => `${v.toFixed(0)}%`} />
-                  <YAxis type="category" dataKey="name" tick={{ fill: "#ccc", fontSize: 11 }} width={85} />
-                  <Tooltip contentStyle={{ background: "#1a1b1e", border: "1px solid #333", borderRadius: 8, fontSize: 11, color: "#e8eaed" }} labelStyle={{ color: "#9ca3af" }} itemStyle={{ color: "#e8eaed" }} formatter={(v: number, name: string) => [`${v.toFixed(1)}%`, name === "portfolio" ? "Portfolio" : "S&P 500"]} />
-                  <Bar dataKey="portfolio" name="portfolio" radius={[0, 4, 4, 0]}>{stressChartData.map((_: any, i: number) => <Cell key={i} fill="#ef4444" fillOpacity={0.8} />)}</Bar>
-                  <Bar dataKey="benchmark" name="benchmark" radius={[0, 4, 4, 0]}>{stressChartData.map((_: any, i: number) => <Cell key={i} fill="#888" fillOpacity={0.4} />)}</Bar>
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
-          )}
-          {drawdownData.length > 0 && (
-            <div className="anChartWrap" style={{ marginTop: 12 }}>
-              <div className="rptChartLabel">Drawdown</div>
-              <ResponsiveContainer width="100%" height={180}>
-                <AreaChart data={drawdownData} margin={{ top: 5, right: 10, left: 0, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)" />
-                  <XAxis dataKey="label" tick={{ fill: "#888", fontSize: 9 }} tickLine={false} interval="preserveStartEnd" minTickGap={60} />
-                  <YAxis tick={{ fill: "#888", fontSize: 9 }} tickLine={false} tickFormatter={(v: number) => `${v.toFixed(0)}%`} />
-                  <ReferenceLine y={0} stroke="#444" />
-                  <Area type="monotone" dataKey="portfolio" stroke="#ef4444" fill="#ef4444" fillOpacity={0.15} strokeWidth={1.5} />
-                  <Area type="monotone" dataKey="spy" stroke="#888" fill="transparent" strokeWidth={1} strokeDasharray="4 4" />
-                </AreaChart>
-              </ResponsiveContainer>
-            </div>
-          )}
-        </div>
-      </div>
-      <div className="rptToolRow">
-        <button className="anToolBtn" onClick={() => investigate("Run a Monte Carlo simulation on my portfolio")} disabled={streaming}>
-          <span className="anToolBtnLabel">Monte Carlo</span><span className="anToolBtnDesc">5,000-path simulation</span>
-        </button>
-        <button className="anToolBtn" onClick={() => investigate("Replay historical market crises on my portfolio — 2008, COVID, 2022, 2018")} disabled={streaming}>
-          <span className="anToolBtnLabel">Historical Replay</span><span className="anToolBtnDesc">2008, COVID, 2022</span>
-        </button>
-        <button className="anToolBtn" onClick={() => investigate("Show me the full correlation analysis of my portfolio")} disabled={streaming}>
-          <span className="anToolBtnLabel">Correlation</span><span className="anToolBtnDesc">Find hidden clusters</span>
-        </button>
-      </div>
+      )}
+      {/* Correlation Heatmap */}
+      {corrSymbols.length > 2 && (
+        <>
+          <p className="rptNarrative rptMuted" style={{ marginBottom: 8, marginTop: risk?.max_correlated_pair ? 12 : 24 }}>
+            Shows how your holdings move together. <span style={{ color: "rgba(34,197,94,0.9)" }}>Green</span> = low correlation (good diversification). <span style={{ color: "rgba(239,68,68,0.9)" }}>Red</span> = high correlation (move together, amplifying risk).
+          </p>
+          {!risk?.max_correlated_pair && <div className="rptChartLabel">Correlation Matrix</div>}
+          <div className="anCorrGrid" style={{ gridTemplateColumns: `60px repeat(${corrSymbols.length}, 1fr)` }}>
+            <div className="anCorrCell" />
+            {corrSymbols.map((s: string) => <div key={`h-${s}`} className="anCorrCell anCorrHeader">{s}</div>)}
+            {corrSymbols.map((row: string) => (
+              <div key={`row-${row}`} style={{ display: "contents" }}>
+                <div className="anCorrCell anCorrRowLabel">{row}</div>
+                {corrSymbols.map((col: string) => {
+                  const val = corrMatrix[row]?.[col] ?? corrMatrix[col]?.[row] ?? null;
+                  const isHighlight = !!(maxCorrPairSet?.has(`${row}-${col}`) || maxCorrPairSet?.has(`${col}-${row}`));
+                  const bg = row === col ? "rgba(51,136,204,0.15)"
+                    : val != null && val > 0.7 ? `rgba(239,68,68,${0.1 + Math.min(val, 1) * 0.4})`
+                    : val != null && val > 0.4 ? `rgba(245,158,11,${0.1 + val * 0.3})`
+                    : val != null ? `rgba(34,197,94,${0.15 + (1 - val) * 0.15})` : "transparent";
+                  return (
+                    <div key={`${row}-${col}`} className={`anCorrCell${isHighlight ? " anCorrCellHighlight" : ""}`} style={{ background: bg }}>
+                      {val != null ? (row === col ? "1.00" : val.toFixed(2)) : "—"}
+                    </div>
+                  );
+                })}
+              </div>
+            ))}
+          </div>
+          <div className="anCorrLegend">
+            <span><span className="anCorrLegendDot" style={{ background: "rgba(34,197,94,0.5)" }} /> Low (&lt;0.4)</span>
+            <span><span className="anCorrLegendDot" style={{ background: "rgba(245,158,11,0.4)" }} /> Moderate (0.4–0.7)</span>
+            <span><span className="anCorrLegendDot" style={{ background: "rgba(239,68,68,0.5)" }} /> High (&gt;0.7)</span>
+          </div>
+          <div className="inlineToolRow" style={{ marginTop: 8 }}>
+            <button className="inlineToolBtn" onClick={() => investigate("Show me the full correlation analysis of my portfolio")} disabled={streaming}>
+              <span className="inlineToolLabel">Correlation Deep Dive</span>
+              <span className="inlineToolDesc">Analyze how your holdings move together and find hidden risk clusters</span>
+            </button>
+          </div>
+        </>
+      )}
     </section>
   );
 
   // (Quality section merged into Attention)
 
-  // ── Section: Observations (benchmark comparisons) ──
-  const renderObservations = () => (
+  // ── Section: What to Investigate ──
+  const factorTiltSummary = (() => {
+    const keys = ["momentum", "value", "quality", "growth", "risk"] as const;
+    const entries = keys.map((k) => {
+      const raw = tilts[k];
+      const tilt = typeof raw === "object" ? (raw?.tilt || raw?.portfolio || 0) : (raw || 0);
+      return { factor: k, tilt: Number(tilt) };
+    }).filter((e) => Math.abs(e.tilt) > 0.15);
+    if (entries.length === 0) return null;
+    const strongest = entries.reduce((a, b) => Math.abs(a.tilt) > Math.abs(b.tilt) ? a : b);
+    return strongest;
+  })();
+
+  // Derive investigation data
+  const holdingSymbols = new Set(positions.map((p: any) => p.symbol));
+  const upcomingEarnings = earningsItems.filter((e: any) => {
+    if (!e.symbol || !e.report_date || !holdingSymbols.has(e.symbol)) return false;
+    const days = Math.ceil((new Date(e.report_date).getTime() - Date.now()) / 86400000);
+    return days >= 0 && days <= 14;
+  });
+  const maxCorr = risk?.max_correlation_pair;
+  const maxCorrVal = risk?.max_correlation;
+
+  // Map missing sectors to top screener stocks in those sectors
+  const sectorSuggestions = missingSectors.slice(0, 5).map((sector: string) => {
+    const matches = screenerStocks
+      .filter((s: any) => s.sector === sector)
+      .sort((a: any, b: any) => (b.score_total || 0) - (a.score_total || 0))
+      .slice(0, 2);
+    return { sector, spWeight: SP500_SECTORS[sector] || 3, stocks: matches };
+  });
+
+  const renderNextSteps = () => (
     <section className="rptSection">
-      <h2 className="rptSectionTitle">Portfolio Observations</h2>
-      <p className="rptNarrative rptMuted">How your portfolio compares to benchmarks.</p>
-      {overweight.length > 0 && (
-        <div className="rptObsGroup">
-          <div className="rptObsGroupTitle">Overweight Positions</div>
-          {overweight.map((p: any) => (
-            <div key={p.symbol} className="rptObsItem">
-              <span className="rptObsSymbol">{p.symbol}</span>
-              <span className="rptObsValue">{(p.weight * 100).toFixed(1)}% of portfolio</span>
-              <span className="rptObsContext">Typical single-stock weight in diversified portfolio: 3-5%</span>
+      <h2 className="rptSectionTitle">What to Investigate</h2>
+      <p className="rptNarrative">
+        Based on the analysis above, here are areas worth exploring further to improve your risk-adjusted returns.
+      </p>
+      <div className="anInvestigateCards">
+        {/* Concentration Risks */}
+        {overweight.map((p: any) => (
+          <div key={`conc-${p.symbol}`} className="anInvestigateCard anInvestigateCard--warning">
+            <div className="anInvestigateCardIcon">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
             </div>
-          ))}
-        </div>
-      )}
-      {missingSectors.length > 0 && (
-        <div className="rptObsGroup">
-          <div className="rptObsGroupTitle">Sector Gaps vs S&P 500</div>
-          {missingSectors.slice(0, 5).map((sector: string) => (
-            <div key={sector} className="rptObsItem">
-              <span className="rptObsSymbol">{sector}</span>
-              <span className="rptObsValue">0% exposure</span>
-              <span className="rptObsContext">S&P 500 weight: {SP500_SECTORS[sector] || "2-5"}%</span>
+            <div className="anInvestigateCardTitle">Concentration: {p.symbol}</div>
+            <div className="anInvestigateCardDesc">
+              {(p.weight * 100).toFixed(1)}% of your portfolio. A 30% drop would cost you {fmtMoney(totalValue * p.weight * 0.3)} ({(p.weight * 30).toFixed(1)}% portfolio loss).
             </div>
-          ))}
+            <button className="anInvestigateCardCta" onClick={() => investigate(`Should I trim my ${p.symbol} position? It's ${(p.weight * 100).toFixed(0)}% of my portfolio. Analyze the risk and suggest a trim strategy.`)} disabled={streaming}>
+              Evaluate trimming →
+            </button>
+          </div>
+        ))}
+
+        {/* Missing Sectors with Stock Suggestions */}
+        {sectorSuggestions.map((sg: { sector: string; spWeight: number; stocks: any[] }) => (
+          <div key={`sector-${sg.sector}`} className="anInvestigateCard anInvestigateCard--opportunity">
+            <div className="anInvestigateCardIcon">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            </div>
+            <div className="anInvestigateCardTitle">{sg.sector}</div>
+            <div className="anInvestigateCardDesc">
+              0% exposure — S&P 500 weight is {sg.spWeight}%.
+              {sg.stocks.length > 0 && (
+                <span className="anInvestigateCardStocks">
+                  {" "}Top rated: {sg.stocks.map((s: any) => (
+                    <button key={s.symbol} className="anInvestigateStockChip" onClick={() => onOpenResearch(s.symbol)}>
+                      {s.symbol}{s.score_total ? ` (${s.score_total.toFixed(0)})` : ""}
+                    </button>
+                  ))}
+                </span>
+              )}
+            </div>
+            <button className="anInvestigateCardCta" onClick={() => investigate(`Research the best ${sg.sector} stocks to add to my portfolio. I currently have 0% exposure.${sg.stocks.length > 0 ? ` Consider ${sg.stocks.map((s: any) => s.symbol).join(", ")}.` : ""}`)} disabled={streaming}>
+              Explore {sg.sector} →
+            </button>
+          </div>
+        ))}
+
+        {/* Upcoming Earnings */}
+        {upcomingEarnings.length > 0 && (
+          <div className="anInvestigateCard anInvestigateCard--info">
+            <div className="anInvestigateCardIcon">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+            </div>
+            <div className="anInvestigateCardTitle">Upcoming Earnings</div>
+            <div className="anInvestigateCardDesc">
+              {upcomingEarnings.length} holding{upcomingEarnings.length > 1 ? "s" : ""} report{upcomingEarnings.length === 1 ? "s" : ""} earnings in the next 2 weeks:{" "}
+              {upcomingEarnings.slice(0, 5).map((e: any) => (
+                <span key={e.symbol} className="anInvestigateEarningTag">
+                  {e.symbol} {e.report_date ? new Date(e.report_date).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : ""}
+                </span>
+              ))}
+            </div>
+            <button className="anInvestigateCardCta" onClick={() => investigate(`Analyze earnings risk for my holdings reporting soon: ${upcomingEarnings.map((e: any) => e.symbol).join(", ")}. Should I adjust position sizes before earnings?`)} disabled={streaming}>
+              Analyze earnings risk →
+            </button>
+          </div>
+        )}
+
+        {/* High Correlation */}
+        {maxCorrVal != null && maxCorrVal > 0.8 && maxCorr && (
+          <div className="anInvestigateCard anInvestigateCard--warning">
+            <div className="anInvestigateCardIcon">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
+            </div>
+            <div className="anInvestigateCardTitle">Correlated Positions</div>
+            <div className="anInvestigateCardDesc">
+              {typeof maxCorr === "object"
+                ? `${maxCorr[0]} and ${maxCorr[1]}`
+                : typeof maxCorr === "string" ? maxCorr : "Two holdings"} have a {(maxCorrVal * 100).toFixed(0)}% correlation — they move together. In a downturn, both drop simultaneously, amplifying losses.
+            </div>
+            <button className="anInvestigateCardCta" onClick={() => investigate(`Analyze the correlation between my most correlated holdings and suggest whether I should reduce overlap.`)} disabled={streaming}>
+              Analyze overlap →
+            </button>
+          </div>
+        )}
+
+        {/* Style Bias */}
+        {factorTiltSummary && (
+          <div className="anInvestigateCard anInvestigateCard--info">
+            <div className="anInvestigateCardIcon">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20V10"/><path d="M18 20V4"/><path d="M6 20v-4"/></svg>
+            </div>
+            <div className="anInvestigateCardTitle">Style Bias: {factorTiltSummary.factor.charAt(0).toUpperCase() + factorTiltSummary.factor.slice(1)}</div>
+            <div className="anInvestigateCardDesc">
+              Portfolio tilts {factorTiltSummary.tilt > 0 ? "+" : ""}{factorTiltSummary.tilt.toFixed(2)} toward {factorTiltSummary.factor}.
+              {factorTiltSummary.factor === "growth" ? " Growth stocks tend to underperform when interest rates rise." : ""}
+              {factorTiltSummary.factor === "momentum" ? " Momentum can reverse sharply during regime changes." : ""}
+              {factorTiltSummary.factor === "value" ? " Value can lag in tech rallies but outperforms in downturns." : ""}
+              {factorTiltSummary.factor === "risk" ? " You're taking more systematic risk than average." : ""}
+              {factorTiltSummary.factor === "quality" ? " Quality bias is defensive — holds up better in downturns." : ""}
+            </div>
+            <button className="anInvestigateCardCta" onClick={() => investigate("Analyze my portfolio's factor tilts and suggest how to rebalance them")} disabled={streaming}>
+              Analyze factor exposure →
+            </button>
+          </div>
+        )}
+      </div>
+
+      {overweight.length === 0 && missingSectors.length === 0 && !factorTiltSummary && upcomingEarnings.length === 0 && (
+        <div className="rptCallout rptCalloutInfo" style={{ marginTop: 12 }}>
+          Your portfolio appears well-diversified with no major concentration issues or style biases. Consider reviewing periodically as market conditions change.
         </div>
       )}
     </section>
@@ -602,21 +994,6 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
   // ═══════════════════════════════════════════════════════════════════
   return (
     <div className="anRoot">
-      {/* ── Portfolio Header ──────────────────────────── */}
-      <div className="anHeader">
-        <div className="anHeaderLeft">
-          <span className="anHeaderValue">{dataLoading ? "—" : (totalValue ? fmtMoney(totalValue) : "—")}</span>
-          {!dataLoading && dayPL !== 0 && (
-            <span className={`anHeaderDelta ${dayPL >= 0 ? "anGreen" : "anRed"}`}>
-              {dayPL >= 0 ? "+" : ""}{fmtMoney(Math.abs(dayPL))} ({fmtPctDelta(dayPLPct / 100)})
-            </span>
-          )}
-        </div>
-        <div className="anHeaderRight">
-          <span className="anHeaderStat">{dataLoading ? "..." : `${posCount} positions`}</span>
-        </div>
-      </div>
-
       {/* ── Section Jump Bar ──────────────────────────── */}
       <div className="anJumpBar">
         {(Object.keys(SECTION_LABELS) as Section[]).map((s) => (
@@ -641,7 +1018,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
             <div id="attention" ref={setSectionRef("attention")}>{renderAttention()}</div>
             <div id="performance" ref={setSectionRef("performance")}>{renderPerformanceSection()}</div>
             <div id="risk" ref={setSectionRef("risk")}>{renderRiskSection()}</div>
-            <div id="observations" ref={setSectionRef("observations")}>{renderObservations()}</div>
+            <div id="next_steps" ref={setSectionRef("next_steps")}>{renderNextSteps()}</div>
           </div>
         )}
       </div>
