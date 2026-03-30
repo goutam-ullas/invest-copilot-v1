@@ -12,6 +12,7 @@ type Props = {
   onToggleCopilot: () => void;
   onImportCsv?: () => void;
   onConnectBroker?: () => void;
+  onSetGoal?: () => void;
 };
 
 const NAV_ITEMS: { key: Screen; label: string }[] = [
@@ -20,7 +21,7 @@ const NAV_ITEMS: { key: Screen; label: string }[] = [
   { key: "research", label: "Research" },
 ];
 
-export function TopNav({ screen, onNavigate, copilotOpen, onToggleCopilot, onImportCsv, onConnectBroker }: Props) {
+export function TopNav({ screen, onNavigate, copilotOpen, onToggleCopilot, onImportCsv, onConnectBroker, onSetGoal }: Props) {
   const { email, planTier } = useAuth();
   const [menuOpen, setMenuOpen] = useState(false);
   const initials = email
@@ -58,6 +59,14 @@ export function TopNav({ screen, onNavigate, copilotOpen, onToggleCopilot, onImp
               <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>
             </svg>
             <span className="topNavActionLabel">Import</span>
+          </button>
+        )}
+        {onSetGoal && (
+          <button className="topNavActionBtn" onClick={onSetGoal} title="Set an investment goal">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/>
+            </svg>
+            <span className="topNavActionLabel">Goal</span>
           </button>
         )}
         {onConnectBroker && (
