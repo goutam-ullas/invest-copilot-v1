@@ -344,6 +344,11 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260329_0065",
         module="app.migrations.versions.v20260329_0066_insider_depth",
     ),
+    Migration(
+        revision="20260330_0067",
+        down_revision="20260329_0066",
+        module="app.migrations.versions.v20260330_0067_signal_monitor_baselines",
+    ),
 ]
 
 
