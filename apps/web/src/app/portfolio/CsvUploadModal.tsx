@@ -13,10 +13,27 @@ type ParsedRow = {
   error: string | null;
 };
 
+type TransactionRow = {
+  line: number;
+  symbol: string;
+  action: string | null;
+  qty: number | null;
+  price: number | null;
+  trade_date: string | null;
+  raw: string;
+  error: string | null;
+};
+
 type ParseResult = {
   rows: ParsedRow[];
   headerError: string | null;
   format: "positions" | "unknown";
+};
+
+type TransactionParseResult = {
+  rows: TransactionRow[];
+  headerError: string | null;
+  format: "transactions";
 };
 
 type ImportMode = "merge" | "replace" | "append" | "new_account";
@@ -87,6 +104,56 @@ function parseCsvText(text: string): ParseResult {
   return { rows, headerError: null, format: "positions" };
 }
 
+// ─── Transaction CSV parser ──────────────────────────────────────────────────
+
+const ACTION_KEYS = ["action", "type", "side", "transaction_type"];
+const PRICE_KEYS = ["price", "cost", "amount", "unit_price"];
+const DATE_KEYS = ["date", "trade_date", "transaction_date", "settlement_date"];
+
+function parseTransactionCsv(text: string): TransactionParseResult {
+  const lines = text.trim().split(/\r?\n/).filter((l) => l.trim());
+  if (lines.length === 0) return { rows: [], headerError: "Empty CSV", format: "transactions" };
+
+  const rawHeader = lines[0].split(",").map((h) => h.trim().toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, ""));
+  const symbolIdx = rawHeader.findIndex((h) => SYMBOL_KEYS.includes(h));
+  const actionIdx = rawHeader.findIndex((h) => ACTION_KEYS.includes(h));
+  const qtyIdx = rawHeader.findIndex((h) => QTY_KEYS.includes(h));
+  const priceIdx = rawHeader.findIndex((h) => PRICE_KEYS.includes(h));
+  const dateIdx = rawHeader.findIndex((h) => DATE_KEYS.includes(h));
+
+  const hasHeader = symbolIdx >= 0 || actionIdx >= 0 || dateIdx >= 0;
+  const dataLines = hasHeader ? lines.slice(1) : lines;
+
+  // Positional fallback: symbol, action, qty, price, trade_date
+  const rSymbol = hasHeader && symbolIdx >= 0 ? symbolIdx : 0;
+  const rAction = hasHeader && actionIdx >= 0 ? actionIdx : 1;
+  const rQty = hasHeader && qtyIdx >= 0 ? qtyIdx : 2;
+  const rPrice = hasHeader && priceIdx >= 0 ? priceIdx : 3;
+  const rDate = hasHeader && dateIdx >= 0 ? dateIdx : 4;
+
+  const rows: TransactionRow[] = dataLines.map((line, i) => {
+    const lineNum = hasHeader ? i + 2 : i + 1;
+    const cols = line.split(",").map((c) => c.trim().replace(/^["']|["']$/g, ""));
+    const symbol = (cols[rSymbol] ?? "").toUpperCase().replace(/[^A-Z0-9.^-]/g, "");
+    const action = (cols[rAction] ?? "").toLowerCase();
+    const rawQty = cols[rQty] ?? "";
+    const rawPrice = cols[rPrice] ?? "";
+    const rawDate = cols[rDate] ?? "";
+
+    if (!symbol) return { line: lineNum, symbol: "", action: null, qty: null, price: null, trade_date: null, raw: line, error: "Missing symbol" };
+    if (!action || !["buy", "sell"].includes(action)) return { line: lineNum, symbol, action, qty: null, price: null, trade_date: null, raw: line, error: `Action must be "buy" or "sell"` };
+
+    const qty = rawQty ? parseFloat(rawQty.replace(/[$,]/g, "")) : null;
+    const price = rawPrice ? parseFloat(rawPrice.replace(/[$,]/g, "")) : null;
+
+    if (!qty || isNaN(qty) || qty <= 0) return { line: lineNum, symbol, action, qty: null, price: null, trade_date: null, raw: line, error: "Invalid quantity" };
+
+    return { line: lineNum, symbol, action, qty, price, trade_date: rawDate || null, raw: line, error: null };
+  }).filter((r) => r.symbol || r.error);
+
+  return { rows, headerError: null, format: "transactions" };
+}
+
 // ─── Component ────────────────────────────────────────────────────────────────
 
 interface Props {
@@ -96,38 +163,61 @@ interface Props {
   hasExistingData?: boolean;
 }
 
+type ImportTab = "holdings" | "transactions";
+
 const TEMPLATE_CSV = "symbol,qty,avg_cost\nAAPL,10,180.50\nMSFT,5,340.00\nNVDA,8,780.25\nGOOGL,15,155.00\nAMZN,12,185.75\n";
+const TEMPLATE_TXN_CSV = "symbol,action,qty,price,trade_date\nAAPL,buy,10,180.50,2024-01-15\nMSFT,buy,5,340.00,2024-02-10\nAAPL,sell,3,195.00,2024-06-20\n";
 
 export default function CsvUploadModal({ busy, onUpload, onClose, hasExistingData }: Props) {
+  const [importTab, setImportTab] = useState<ImportTab>("holdings");
   const [mode, setMode] = useState<"file" | "paste">("file");
   const [dragging, setDragging] = useState(false);
   const [pasteText, setPasteText] = useState("");
   const [preview, setPreview] = useState<ParseResult | null>(null);
+  const [txnPreview, setTxnPreview] = useState<TransactionParseResult | null>(null);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [importMode, setImportMode] = useState<ImportMode>("merge");
   const [accountName, setAccountName] = useState("");
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  const isTransactions = importTab === "transactions";
+
+  const switchImportTab = useCallback((t: ImportTab) => {
+    setImportTab(t);
+    setSelectedFile(null);
+    setPreview(null);
+    setTxnPreview(null);
+    setPasteText("");
+    setError(null);
+    setMode("file");
+  }, []);
+
   const downloadTemplate = useCallback(() => {
-    const blob = new Blob([TEMPLATE_CSV], { type: "text/csv" });
+    const csv = isTransactions ? TEMPLATE_TXN_CSV : TEMPLATE_CSV;
+    const name = isTransactions ? "transactions_template.csv" : "portfolio_template.csv";
+    const blob = new Blob([csv], { type: "text/csv" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = "portfolio_template.csv";
+    a.download = name;
     a.click();
     URL.revokeObjectURL(url);
-  }, []);
+  }, [isTransactions]);
 
   function handleFile(file: File) {
     setError(null);
     setSelectedFile(file);
     setPreview(null);
-    // Read for preview
+    setTxnPreview(null);
     const reader = new FileReader();
     reader.onload = (e) => {
       const text = e.target?.result as string;
-      setPreview(parseCsvText(text));
+      if (isTransactions) {
+        setTxnPreview(parseTransactionCsv(text));
+      } else {
+        setPreview(parseCsvText(text));
+      }
     };
     reader.readAsText(file);
   }
@@ -137,33 +227,46 @@ export default function CsvUploadModal({ busy, onUpload, onClose, hasExistingDat
     setSelectedFile(null);
     setError(null);
     if (text.trim()) {
-      setPreview(parseCsvText(text));
+      if (isTransactions) {
+        setTxnPreview(parseTransactionCsv(text));
+        setPreview(null);
+      } else {
+        setPreview(parseCsvText(text));
+        setTxnPreview(null);
+      }
     } else {
       setPreview(null);
+      setTxnPreview(null);
     }
   }
 
   async function handleSubmit() {
     setError(null);
-    if (importMode === "new_account" && !accountName.trim()) {
+    if (!isTransactions && importMode === "new_account" && !accountName.trim()) {
       setError("Enter an account name for the new account.");
       return;
     }
     let file: File;
     if (mode === "paste") {
       if (!pasteText.trim()) { setError("Paste your CSV content first."); return; }
-      const result = parseCsvText(pasteText);
-      if (result.headerError) { setError(result.headerError); return; }
-      const validRows = result.rows.filter((r) => !r.error);
-      if (validRows.length === 0) { setError("No valid rows found. Fix errors above."); return; }
-      file = new File([pasteText], "portfolio.csv", { type: "text/csv" });
+      if (isTransactions) {
+        const result = parseTransactionCsv(pasteText);
+        if (result.headerError) { setError(result.headerError); return; }
+        if (result.rows.filter((r) => !r.error).length === 0) { setError("No valid rows found. Fix errors above."); return; }
+      } else {
+        const result = parseCsvText(pasteText);
+        if (result.headerError) { setError(result.headerError); return; }
+        if (result.rows.filter((r) => !r.error).length === 0) { setError("No valid rows found. Fix errors above."); return; }
+      }
+      const filename = isTransactions ? "transactions.csv" : "portfolio.csv";
+      file = new File([pasteText], filename, { type: "text/csv" });
     } else {
       if (!selectedFile) { setError("Select a CSV file first."); return; }
       file = selectedFile;
     }
     try {
-      const backendMode = importMode === "new_account" ? "merge" : importMode;
-      const accountId = importMode === "new_account" ? accountName.trim().toUpperCase().replace(/\s+/g, "_") : null;
+      const backendMode = isTransactions ? "merge" : (importMode === "new_account" ? "merge" : importMode);
+      const accountId = (!isTransactions && importMode === "new_account") ? accountName.trim().toUpperCase().replace(/\s+/g, "_") : null;
       await onUpload(file, backendMode, accountId);
       onClose();
     } catch (e: any) {
@@ -171,17 +274,21 @@ export default function CsvUploadModal({ busy, onUpload, onClose, hasExistingDat
     }
   }
 
-  const validCount = preview?.rows.filter((r) => !r.error).length ?? 0;
-  const errorCount = preview?.rows.filter((r) => !!r.error).length ?? 0;
+  const activePreview = isTransactions ? txnPreview : preview;
+  const validCount = activePreview?.rows.filter((r: any) => !r.error).length ?? 0;
+  const errorCount = activePreview?.rows.filter((r: any) => !!r.error).length ?? 0;
 
   // Button label reflects import mode
+  const itemLabel = isTransactions ? "transaction" : "holding";
   const buttonLabel = busy
     ? "Importing..."
-    : importMode === "new_account"
-      ? `Import to "${accountName || "..."}" account`
-      : validCount > 0
-        ? `Import ${validCount} holding${validCount !== 1 ? "s" : ""}${hasExistingData ? ` (${importMode})` : ""}`
-        : "Import";
+    : isTransactions
+      ? validCount > 0 ? `Import ${validCount} ${itemLabel}${validCount !== 1 ? "s" : ""}` : "Import transactions"
+      : importMode === "new_account"
+        ? `Import to "${accountName || "..."}" account`
+        : validCount > 0
+          ? `Import ${validCount} ${itemLabel}${validCount !== 1 ? "s" : ""}${hasExistingData ? ` (${importMode})` : ""}`
+          : "Import";
 
   return (
     <div className="modalBackdrop" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
@@ -189,40 +296,89 @@ export default function CsvUploadModal({ busy, onUpload, onClose, hasExistingDat
         {/* Header */}
         <div className="csvUploadHeader">
           <div>
-            <div className="csvUploadTitle">Import portfolio from CSV</div>
+            <div className="csvUploadTitle">Import from CSV</div>
             <div className="csvUploadSub">
-              A simple spreadsheet with your holdings. Just 3 columns:
+              {isTransactions
+                ? "Upload your trade history for cost-basis tracking and MWR calculations."
+                : "A simple spreadsheet with your holdings. Just 3 columns:"}
             </div>
           </div>
           <button className="csvUploadClose" onClick={onClose} aria-label="Close">✕</button>
         </div>
 
+        {/* Holdings / Transactions tab */}
+        <div className="csvTabSelector">
+          <button className={`csvTab ${importTab === "holdings" ? "csvTabActive" : ""}`} onClick={() => switchImportTab("holdings")}>
+            Holdings
+          </button>
+          <button className={`csvTab ${importTab === "transactions" ? "csvTabActive" : ""}`} onClick={() => switchImportTab("transactions")}>
+            Transaction History
+          </button>
+        </div>
+
         {/* Format guide */}
         <div className="csvFormatGuide">
-          <div className="csvFormatCols">
-            <div className="csvFormatCol">
-              <span className="csvFormatColTag csvRequired">required</span>
-              <strong>symbol</strong>
-              <span className="csvFormatColDesc">Ticker symbol (e.g. AAPL)</span>
+          {isTransactions ? (
+            <div className="csvFormatCols">
+              <div className="csvFormatCol">
+                <span className="csvFormatColTag csvRequired">required</span>
+                <strong>symbol</strong>
+                <span className="csvFormatColDesc">Ticker (e.g. AAPL)</span>
+              </div>
+              <div className="csvFormatCol">
+                <span className="csvFormatColTag csvRequired">required</span>
+                <strong>action</strong>
+                <span className="csvFormatColDesc">buy or sell</span>
+              </div>
+              <div className="csvFormatCol">
+                <span className="csvFormatColTag csvRequired">required</span>
+                <strong>qty</strong>
+                <span className="csvFormatColDesc">Number of shares</span>
+              </div>
+              <div className="csvFormatCol">
+                <span className="csvFormatColTag csvOptional">optional</span>
+                <strong>price</strong>
+                <span className="csvFormatColDesc">Price per share</span>
+              </div>
+              <div className="csvFormatCol">
+                <span className="csvFormatColTag csvOptional">optional</span>
+                <strong>trade_date</strong>
+                <span className="csvFormatColDesc">YYYY-MM-DD</span>
+              </div>
             </div>
-            <div className="csvFormatCol">
-              <span className="csvFormatColTag csvRequired">required</span>
-              <strong>qty</strong>
-              <span className="csvFormatColDesc">Number of shares</span>
+          ) : (
+            <div className="csvFormatCols">
+              <div className="csvFormatCol">
+                <span className="csvFormatColTag csvRequired">required</span>
+                <strong>symbol</strong>
+                <span className="csvFormatColDesc">Ticker symbol (e.g. AAPL)</span>
+              </div>
+              <div className="csvFormatCol">
+                <span className="csvFormatColTag csvRequired">required</span>
+                <strong>qty</strong>
+                <span className="csvFormatColDesc">Number of shares</span>
+              </div>
+              <div className="csvFormatCol">
+                <span className="csvFormatColTag csvOptional">optional</span>
+                <strong>avg_cost</strong>
+                <span className="csvFormatColDesc">Avg price per share</span>
+              </div>
             </div>
-            <div className="csvFormatCol">
-              <span className="csvFormatColTag csvOptional">optional</span>
-              <strong>avg_cost</strong>
-              <span className="csvFormatColDesc">Avg price per share</span>
-            </div>
-          </div>
+          )}
           <button type="button" className="csvDownloadTemplate" onClick={downloadTemplate}>
             ↓ Download template CSV
           </button>
         </div>
 
-        {/* Import mode selector — only when user has existing data */}
-        {hasExistingData && (
+        {/* Transaction info */}
+        {isTransactions && (
+          <div style={{ padding: "10px 12px", background: "rgba(51,136,204,0.06)", borderRadius: 6, marginBottom: 12, fontSize: "0.78rem", color: "var(--muted)", lineHeight: 1.5 }}>
+            Transactions are added to your existing history. This enables money-weighted return (MWR) calculations and cost-basis tracking.
+          </div>
+        )}
+
+        {/* Import mode selector — only when user has existing data and on holdings tab */}
+        {hasExistingData && !isTransactions && (
           <>
             <div className="csvModeSelector">
               {IMPORT_MODES.map(m => (
@@ -317,7 +473,7 @@ export default function CsvUploadModal({ busy, onUpload, onClose, hasExistingDat
               <div className="csvDropZonePlaceholder">
                 <div className="csvDropZoneIcon">↑</div>
                 <div className="csvDropZoneLabel">Drop CSV here or click to select</div>
-                <div className="csvDropZoneHint">symbol, qty, avg_cost · any order · headers required</div>
+                <div className="csvDropZoneHint">{isTransactions ? "symbol, action, qty, price, trade_date" : "symbol, qty, avg_cost · any order · headers optional"}</div>
               </div>
             )}
           </div>
@@ -328,7 +484,9 @@ export default function CsvUploadModal({ busy, onUpload, onClose, hasExistingDat
           <div>
             <textarea
               className="csvPasteArea"
-              placeholder={"symbol,qty,avg_cost\nAAPL,10,180\nMSFT,5,340\nNVDA,8,780"}
+              placeholder={isTransactions
+                ? "symbol,action,qty,price,trade_date\nAAPL,buy,10,180.50,2024-01-15\nMSFT,buy,5,340,2024-02-10"
+                : "symbol,qty,avg_cost\nAAPL,10,180\nMSFT,5,340\nNVDA,8,780"}
               value={pasteText}
               onChange={(e) => handlePasteChange(e.target.value)}
               rows={8}
@@ -337,12 +495,11 @@ export default function CsvUploadModal({ busy, onUpload, onClose, hasExistingDat
           </div>
         )}
 
-        {/* Preview */}
-        {preview && preview.headerError && (
+        {/* Preview — Holdings */}
+        {!isTransactions && preview && preview.headerError && (
           <div className="csvUploadError">{preview.headerError}</div>
         )}
-
-        {preview && !preview.headerError && (
+        {!isTransactions && preview && !preview.headerError && (
           <div className="csvPreview">
             <div className="csvPreviewSummary">
               {validCount > 0 && (
@@ -375,12 +532,54 @@ export default function CsvUploadModal({ busy, onUpload, onClose, hasExistingDat
           </div>
         )}
 
+        {/* Preview — Transactions */}
+        {isTransactions && txnPreview && txnPreview.headerError && (
+          <div className="csvUploadError">{txnPreview.headerError}</div>
+        )}
+        {isTransactions && txnPreview && !txnPreview.headerError && (
+          <div className="csvPreview">
+            <div className="csvPreviewSummary">
+              {validCount > 0 && (
+                <span className="csvPreviewGood">{validCount} transaction{validCount !== 1 ? "s" : ""} ready to import</span>
+              )}
+              {errorCount > 0 && (
+                <span className="csvPreviewBad">{errorCount} row{errorCount !== 1 ? "s" : ""} with errors</span>
+              )}
+            </div>
+            <div className="csvPreviewTable">
+              <table>
+                <thead>
+                  <tr><th>Symbol</th><th>Action</th><th>Qty</th><th>Price</th><th>Date</th><th></th></tr>
+                </thead>
+                <tbody>
+                  {txnPreview.rows.slice(0, 20).map((row) => (
+                    <tr key={row.line} className={row.error ? "csvPreviewRowErr" : "csvPreviewRowOk"}>
+                      <td>{row.symbol || <em style={{ opacity: 0.4 }}>—</em>}</td>
+                      <td>{row.action ?? <span style={{ opacity: 0.4 }}>—</span>}</td>
+                      <td>{row.qty ?? <span style={{ opacity: 0.4 }}>—</span>}</td>
+                      <td>{row.price != null ? `$${row.price.toFixed(2)}` : <span style={{ opacity: 0.4 }}>—</span>}</td>
+                      <td>{row.trade_date ?? <span style={{ opacity: 0.4 }}>—</span>}</td>
+                      <td>{row.error ? <span className="csvPreviewRowErrMsg">{row.error}</span> : <span className="csvPreviewRowOkMark">✓</span>}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {txnPreview.rows.length > 20 && (
+                <div className="csvPreviewMore">+{txnPreview.rows.length - 20} more rows not shown</div>
+              )}
+            </div>
+          </div>
+        )}
+
         {/* Error */}
         {error && <div className="csvUploadError">{error}</div>}
 
         {/* Accepted formats hint */}
         <div className="csvUploadTemplateHint">
-          We also accept headers like <code>ticker</code>, <code>shares</code>, <code>cost_basis</code> — or no headers at all (columns in order: symbol, qty, avg_cost).
+          {isTransactions
+            ? <>We also accept headers like <code>type</code>, <code>side</code>, <code>settlement_date</code> — or no headers (columns in order: symbol, action, qty, price, trade_date).</>
+            : <>We also accept headers like <code>ticker</code>, <code>shares</code>, <code>cost_basis</code> — or no headers at all (columns in order: symbol, qty, avg_cost).</>
+          }
         </div>
 
         {/* Actions */}
@@ -389,7 +588,7 @@ export default function CsvUploadModal({ busy, onUpload, onClose, hasExistingDat
           <button
             className="btn btnPrimary"
             onClick={handleSubmit}
-            disabled={busy || (mode === "file" && !selectedFile) || (mode === "paste" && !pasteText.trim()) || (importMode === "new_account" && !accountName.trim())}
+            disabled={busy || (mode === "file" && !selectedFile) || (mode === "paste" && !pasteText.trim()) || (!isTransactions && importMode === "new_account" && !accountName.trim())}
           >
             {buttonLabel}
           </button>
