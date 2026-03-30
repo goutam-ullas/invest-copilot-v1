@@ -11,6 +11,7 @@ import {
   LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, Area, AreaChart,
   BarChart, Bar, CartesianGrid, ReferenceLine, Cell, Legend,
 } from "recharts";
+import { LoadingState } from "@/components/shared/LoadingState";
 // Inline chart components moved to CopilotPanel
 
 type Props = {
@@ -45,28 +46,39 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
   const [enrichedHoldings, setEnrichedHoldings] = useState<any[]>([]);
 
 
-  // Load portfolio data
+  // Load portfolio data progressively — show UI as soon as core data arrives
   useEffect(() => {
-    (async () => {
-      try {
-        const [x, r, f, m, pos, perf, stress, enriched, review] = await Promise.allSettled([
-          portfolioXray().catch(() => null), portfolioRiskAnalytics().catch(() => null),
-          portfolioFactorExposure().catch(() => null), portfolioMetrics().catch(() => null),
-          portfolioPositions().catch(() => null), portfolioPerformance("year").catch(() => null),
-          portfolioStressTestAll().catch(() => null), portfolioEnrichedHoldings().catch(() => null),
-          portfolioReview().catch(() => null),
-        ]);
-        if (x.status === "fulfilled" && x.value) setXray(x.value?.xray || x.value);
-        if (r.status === "fulfilled" && r.value) setRisk(r.value);
-        if (f.status === "fulfilled" && f.value) setFactors(f.value);
-        if (m.status === "fulfilled" && m.value) setMetricsData(m.value);
-        if (pos.status === "fulfilled" && pos.value) setPositions(pos.value?.positions || []);
-        if (perf.status === "fulfilled" && perf.value) setPerfData(perf.value);
-        if (stress.status === "fulfilled" && stress.value) setStressData(stress.value);
-        if (enriched.status === "fulfilled" && enriched.value) setEnrichedHoldings(enriched.value?.holdings || []);
-        if (review.status === "fulfilled" && review.value) setReviewData(review.value);
-      } finally { setDataLoading(false); }
-    })();
+    let mounted = true;
+
+    // Core data: positions + metrics + xray (fast, needed for initial render)
+    const loadCore = async () => {
+      const [pos, m, x] = await Promise.allSettled([
+        portfolioPositions().catch(() => null),
+        portfolioMetrics().catch(() => null),
+        portfolioXray().catch(() => null),
+      ]);
+      if (!mounted) return;
+      if (pos.status === "fulfilled" && pos.value) setPositions(pos.value?.positions || []);
+      if (m.status === "fulfilled" && m.value) setMetricsData(m.value);
+      if (x.status === "fulfilled" && x.value) setXray(x.value?.xray || x.value);
+      setDataLoading(false);
+    };
+
+    // Secondary data: loaded in background, updates UI as each resolves
+    const loadSecondary = () => {
+      portfolioRiskAnalytics().then((d) => mounted && d && setRisk(d)).catch(() => {});
+      portfolioFactorExposure().then((d) => mounted && d && setFactors(d)).catch(() => {});
+      portfolioPerformance("year").then((d) => mounted && d && setPerfData(d)).catch(() => {});
+      portfolioEnrichedHoldings().then((d) => mounted && d && setEnrichedHoldings(d?.holdings || [])).catch(() => {});
+      portfolioReview().then((d) => mounted && d && setReviewData(d)).catch(() => {});
+      // Stress test is slow (90s timeout) — load independently
+      portfolioStressTestAll().then((d) => mounted && d && setStressData(d)).catch(() => {});
+    };
+
+    loadCore();
+    loadSecondary();
+
+    return () => { mounted = false; };
   }, []);
 
   // Notify parent about loaded data (for Actions panel)
@@ -621,7 +633,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
       {/* ── Intelligence Report (all sections) ────────── */}
       <div className="anContent" ref={scrollRef}>
         {dataLoading ? (
-          <div className="anEmpty">Loading portfolio data...</div>
+          <LoadingState message="Loading portfolio data..." variant="screen" showProgress />
         ) : (
           <div className="anReport">
             {/* These render functions return JSX for each section */}

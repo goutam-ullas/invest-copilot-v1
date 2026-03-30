@@ -586,6 +586,12 @@ def run_insider_refresh(symbols: list[str], region: str = "us") -> dict:
 
                 _upsert_signal(conn, symbol, region, signal, run_ts)
                 conn.commit()
+                # Track freshness
+                try:
+                    from .symbol_priority import mark_refreshed
+                    mark_refreshed(symbol, "insider", region)
+                except Exception:
+                    pass
 
             success += 1
             log.debug("run_insider_refresh: %s done txns=%d", symbol, len(transactions))
