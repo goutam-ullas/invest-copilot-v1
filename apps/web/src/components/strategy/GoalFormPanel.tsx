@@ -105,7 +105,7 @@ export function GoalFormPanel({ onClose }: Props) {
         {existingGoals.length > 0 ? "Edit your goal" : "Set your investment goal"}
       </h2>
       <p className="goalPanelSubtitle">
-        This shapes how Dawo sizes positions, selects stocks, and allocates between stocks and bonds.
+        This helps inform Dawo's analysis of your portfolio.
       </p>
 
       {/* Goal type cards — 2x2 grid */}
