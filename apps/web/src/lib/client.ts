@@ -1879,6 +1879,10 @@ export async function opsEvalValuationBacktest() {
   return fetchJsonNoAuth<any>("/engines/ops/eval/valuation-backtest", undefined, { timeoutMs: 120_000 });
 }
 
+export async function opsEvalExternalValidation() {
+  return fetchJsonNoAuth<any>("/engines/ops/eval/external-validation", undefined, { timeoutMs: 120_000 });
+}
+
 // ── Additional engine endpoints ────────────────────────────────────────────
 
 export async function getConsensusEstimates(symbol: string) {

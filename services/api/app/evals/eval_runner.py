@@ -86,6 +86,7 @@ _DIMENSIONS: dict[str, dict[str, Any]] = {
             "eval_news_sentiment_accuracy",
             "eval_valuation_accuracy",
             "eval_valuation_backtest",
+            "eval_external_validation",
         ],
     },
     "output_quality": {
@@ -305,6 +306,14 @@ IMPROVEMENT_MAP: dict[str, dict[str, str]] = {
             "Valuation backtest metrics (IC, hit rate, calibration) are below threshold. "
             "Review upside_pct computation in analyst.py, check conviction mapping, and "
             "verify forward return calculations match evaluation horizons."
+        ),
+    },
+    "eval_external_validation": {
+        "priority": "high",
+        "action": (
+            "External validation metrics show Dawo assessments diverge from sell-side "
+            "consensus beyond acceptable thresholds. Review consensus_engine integration, "
+            "target_range computation, and internal signal consistency in analyst.py."
         ),
     },
     "eval_risk_accuracy": {
@@ -722,6 +731,9 @@ def _run_eval(name: str) -> dict:
         if name == "eval_valuation_backtest":
             from .valuation_backtest import eval_valuation_backtest
             return eval_valuation_backtest()
+        if name == "eval_external_validation":
+            from .eval_external_validation import eval_external_validation
+            return eval_external_validation()
 
         log.warning("eval_runner: unknown eval name: %s", name)
         return {"ok": False, "passed": False, "metrics": {"reason": "unknown_eval"},
