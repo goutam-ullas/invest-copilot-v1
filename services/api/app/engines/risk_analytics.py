@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import logging
 import os
+import time
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -28,6 +29,33 @@ STRESS_SCENARIOS = [
     {"name": "COVID Crash (2020)", "market_shock": -0.34, "description": "S&P 500 Feb-Mar 2020"},
     {"name": "Rate Hike Selloff (2022)", "market_shock": -0.19, "description": "S&P 500 Jan-Oct 2022"},
 ]
+
+# ---------------------------------------------------------------------------
+# Process-level TTL cache
+# ---------------------------------------------------------------------------
+_RISK_CACHE: dict[str, tuple[float, dict]] = {}
+_RISK_CACHE_TTL = 120  # seconds
+
+
+def _risk_cache_get(key: str) -> dict | None:
+    entry = _RISK_CACHE.get(key)
+    if entry and (time.monotonic() - entry[0]) < _RISK_CACHE_TTL:
+        return entry[1]
+    return None
+
+
+def _risk_cache_set(key: str, value: dict) -> None:
+    _RISK_CACHE[key] = (time.monotonic(), value)
+
+
+def invalidate_risk_cache(user_id: str | None = None) -> None:
+    if user_id:
+        prefix = f"{user_id}:"
+        keys = [k for k in _RISK_CACHE if k.startswith(prefix)]
+        for k in keys:
+            _RISK_CACHE.pop(k, None)
+    else:
+        _RISK_CACHE.clear()
 
 
 def compute_realized_beta(
@@ -308,6 +336,12 @@ def compute_portfolio_risk(
     if not RISK_ANALYTICS_ENABLED:
         return {"available": False, "reason": "disabled"}
 
+    cache_key = f"{user_id}:{account_id or ''}:{region}"
+    cached = _risk_cache_get(cache_key)
+    if cached is not None:
+        log.info("risk cache hit for %s", cache_key)
+        return cached
+
     try:
         eng = get_engine()
         with eng.connect() as conn:
@@ -474,7 +508,7 @@ def compute_portfolio_risk(
             days_used = min_len if min_len >= 30 else 0
             timeframe_label = f"Based on {days_used} trading days of daily returns" if days_used > 0 else "Insufficient price history"
 
-            return {
+            result = {
                 "available": True,
                 "portfolio_var_95": portfolio_var,
                 "portfolio_cvar_95": portfolio_cvar,
@@ -498,6 +532,8 @@ def compute_portfolio_risk(
                 "symbols_analyzed": len(corr_symbols),
                 "days_used": days_used,
             }
+            _risk_cache_set(cache_key, result)
+            return result
 
     except Exception as e:
         log.exception("compute_portfolio_risk failed: %s", e)

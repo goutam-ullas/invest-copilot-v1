@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 import os
+import time
 from sqlalchemy import text
 
 from ..db import get_engine
@@ -40,6 +41,33 @@ GICS_SECTORS = {
 _MEGA = 200_000_000_000   # 200B+
 _LARGE = 10_000_000_000   # 10B-200B
 _MID = 2_000_000_000      # 2B-10B
+
+# ---------------------------------------------------------------------------
+# Process-level TTL cache
+# ---------------------------------------------------------------------------
+_XRAY_CACHE: dict[str, tuple[float, dict]] = {}
+_XRAY_CACHE_TTL = 120  # seconds
+
+
+def _xray_cache_get(key: str) -> dict | None:
+    entry = _XRAY_CACHE.get(key)
+    if entry and (time.monotonic() - entry[0]) < _XRAY_CACHE_TTL:
+        return entry[1]
+    return None
+
+
+def _xray_cache_set(key: str, value: dict) -> None:
+    _XRAY_CACHE[key] = (time.monotonic(), value)
+
+
+def invalidate_xray_cache(user_id: str | None = None) -> None:
+    if user_id:
+        prefix = f"{user_id}:"
+        keys = [k for k in _XRAY_CACHE if k.startswith(prefix)]
+        for k in keys:
+            _XRAY_CACHE.pop(k, None)
+    else:
+        _XRAY_CACHE.clear()
 
 
 def _table_exists(conn, table_name: str) -> bool:
@@ -88,6 +116,12 @@ def compute_portfolio_xray(
     uid = (user_id or "").strip()
     if not uid:
         return {"ok": True, "xray": None, "reason": "no_user_id"}
+
+    cache_key = f"{uid}:{account_id or ''}:{region}"
+    cached = _xray_cache_get(cache_key)
+    if cached is not None:
+        log.info("xray cache hit for %s", cache_key)
+        return cached
 
     try:
         eng = get_engine()
@@ -398,7 +432,9 @@ def compute_portfolio_xray(
             "coverage_pct": coverage_pct,
         }
 
-        return {"ok": True, "xray": xray}
+        result = {"ok": True, "xray": xray}
+        _xray_cache_set(cache_key, result)
+        return result
 
     except Exception as e:
         log.exception("compute_portfolio_xray failed: %s", e)

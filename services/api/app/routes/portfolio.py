@@ -26,6 +26,25 @@ log = logging.getLogger(__name__)
 router = APIRouter(prefix="/portfolio", tags=["portfolio"])
 
 
+def _invalidate_all_portfolio_caches(user_id: str) -> None:
+    """Bust every portfolio-related in-memory cache for a user."""
+    try:
+        from ..engines.portfolio_rebalance import invalidate_enrich_cache
+        from ..engines.portfolio_performance import invalidate_perf_cache
+        from ..engines.portfolio_xray import invalidate_xray_cache
+        from ..engines.portfolio_metrics import invalidate_metrics_cache
+        from ..engines.risk_analytics import invalidate_risk_cache
+        from ..engines.factor_exposure import invalidate_factor_cache
+        invalidate_enrich_cache(user_id)
+        invalidate_perf_cache(user_id)
+        invalidate_xray_cache(user_id)
+        invalidate_metrics_cache(user_id)
+        invalidate_risk_cache(user_id)
+        invalidate_factor_cache(user_id)
+    except Exception as e:
+        log.warning("cache invalidation failed for %s: %s", user_id, e)
+
+
 class SyncReq(BaseModel):
     account_id: str | None = None
 
@@ -116,10 +135,8 @@ class _CsvRow(BaseModel):
 def _run_enrich(user_id: str, account_id: str) -> None:
     """Background task: enrich holdings after CSV import."""
     try:
-        from ..engines.portfolio_rebalance import enrich_holdings, invalidate_enrich_cache
-        from ..engines.portfolio_performance import invalidate_perf_cache
-        invalidate_enrich_cache(user_id)
-        invalidate_perf_cache(user_id)
+        from ..engines.portfolio_rebalance import enrich_holdings
+        _invalidate_all_portfolio_caches(user_id)
         enrich_holdings(user_id=user_id, region="us", account_id=account_id)
     except Exception as e:
         log.warning("post-import enrich_holdings failed for %s: %s", user_id, e)
@@ -536,6 +553,7 @@ def delete_position(
             """), {"sym": sym, "uid": uid})
     if result.rowcount == 0:
         raise HTTPException(status_code=404, detail=f"Position {sym} not found")
+    _invalidate_all_portfolio_caches(uid)
     return {"ok": True, "deleted": sym}
 
 
@@ -638,6 +656,7 @@ def delete_portfolio_account(
             {"acct": account_id, "uid": uid},
         )
         conn.commit()
+    _invalidate_all_portfolio_caches(uid)
     return {
         "ok": True,
         "account_id": account_id,

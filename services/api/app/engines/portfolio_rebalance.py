@@ -568,8 +568,14 @@ def enrich_holdings(
                 "asset_class": asset_class_map.get(sym, "Equities"),
             })
 
-        _enrich_cache_set(cache_key, results)
-        log.info("enrich_holdings: cached %d results for %s", len(results), uid)
+        # Only cache if we got a reasonable fraction of positions
+        # (avoid caching partial results from transient DB failures)
+        if len(results) >= len(positions) * 0.5:
+            _enrich_cache_set(cache_key, results)
+            log.info("enrich_holdings: cached %d results for %s", len(results), uid)
+        else:
+            log.warning("enrich_holdings: skipping cache — only %d/%d results for %s",
+                        len(results), len(positions), uid)
         return results
 
     except Exception as e:

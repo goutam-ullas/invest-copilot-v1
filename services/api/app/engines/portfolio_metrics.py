@@ -1,6 +1,7 @@
 # app/engines/portfolio_metrics.py
 from __future__ import annotations
 
+import time
 from datetime import datetime, timezone
 from typing import Literal, TypedDict
 
@@ -12,6 +13,33 @@ from ..migrations import has_table
 
 
 Window = Literal["month", "year", "3y", "5y", "all"]
+
+# ---------------------------------------------------------------------------
+# Process-level TTL cache
+# ---------------------------------------------------------------------------
+_METRICS_CACHE: dict[str, tuple[float, dict]] = {}
+_METRICS_CACHE_TTL = 120  # seconds
+
+
+def _metrics_cache_get(key: str) -> dict | None:
+    entry = _METRICS_CACHE.get(key)
+    if entry and (time.monotonic() - entry[0]) < _METRICS_CACHE_TTL:
+        return entry[1]
+    return None
+
+
+def _metrics_cache_set(key: str, value: dict) -> None:
+    _METRICS_CACHE[key] = (time.monotonic(), value)
+
+
+def invalidate_metrics_cache(user_id: str | None = None) -> None:
+    if user_id:
+        prefix = f"{user_id}:"
+        keys = [k for k in _METRICS_CACHE if k.startswith(prefix)]
+        for k in keys:
+            _METRICS_CACHE.pop(k, None)
+    else:
+        _METRICS_CACHE.clear()
 
 
 class PortfolioMetrics(TypedDict):
@@ -90,6 +118,12 @@ def compute_portfolio_metrics(
     acct = account_id or settings.DEFAULT_ACCOUNT_ID
     reg = str(region or "us").strip().lower() or "us"
     uid = user_id or "default"
+
+    cache_key = f"{uid}:{acct}:{window}:{reg}"
+    cached = _metrics_cache_get(cache_key)
+    if cached is not None:
+        return cached
+
     engine = get_engine()
     now = datetime.now(timezone.utc)
 
@@ -176,7 +210,7 @@ def compute_portfolio_metrics(
     mwr = None
     twr = None
 
-    return {
+    result = {
         "ok": True,
         "as_of": now.isoformat(),
         "window": window,
@@ -193,3 +227,5 @@ def compute_portfolio_metrics(
         "cost_basis_missing_symbols": missing_symbols,
         "notes": notes,
     }
+    _metrics_cache_set(cache_key, result)
+    return result
