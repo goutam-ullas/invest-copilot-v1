@@ -4,7 +4,7 @@ export const metadata = {
 };
 
 const EFFECTIVE_DATE = "February 25, 2026";
-const CONTACT_EMAIL = "goutam.ullas@gmail.com";
+const CONTACT_EMAIL = "contact@dawo.ai";
 
 export default function PrivacyPage() {
   return (

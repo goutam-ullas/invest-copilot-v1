@@ -171,6 +171,11 @@ class Settings:
     STARTER_MAX_GOALS: int = int(os.getenv("STARTER_MAX_GOALS", "2"))
     STARTER_MAX_BROKER_CONNECTIONS: int = int(os.getenv("STARTER_MAX_BROKER_CONNECTIONS", "1"))
 
+    # Feedback / Resend email
+    RESEND_API_KEY: str = os.getenv("RESEND_API_KEY", "")
+    FEEDBACK_TO_EMAIL: str = os.getenv("FEEDBACK_TO_EMAIL", "contact@dawo.ai")
+    FEEDBACK_FROM_EMAIL: str = os.getenv("FEEDBACK_FROM_EMAIL", "feedback@resend.dev")
+
     # Coverage slots: total symbols analyzed per user (holdings + opportunities)
     COVERAGE_CAP_STARTER: int = int(os.getenv("COVERAGE_CAP_STARTER", "30"))
     COVERAGE_CAP_PRO: int = int(os.getenv("COVERAGE_CAP_PRO", "75"))
