@@ -1486,7 +1486,9 @@ def run_hybrid_screener_configurable(
                             if div_yield is None or (isinstance(div_yield, float) and np.isnan(div_yield)):
                                 _v = _to_float(_bm.get("currentDividendYieldTTM"))
                                 if _v is not None:
-                                    div_yield = _v / 100.0 if _v > 1.0 else _v
+                                    # Finnhub returns percentage (e.g. 1.35 = 1.35%).
+                                    # Always convert to fraction for consistent storage.
+                                    div_yield = _v / 100.0
                             if roe is None or (isinstance(roe, float) and np.isnan(roe)):
                                 _v = _to_float(_bm.get("roeTTM"))
                                 if _v is not None:
