@@ -5902,6 +5902,13 @@ def ops_eval_suite_run_all():
     return run_all_categories()
 
 
+@router.get("/ops/eval/valuation-backtest")
+def ops_eval_valuation_backtest():
+    """Run valuation quality backtest: IC, quintile spread, hit rate, MAE, calibration, bias."""
+    from ..evals.valuation_backtest import eval_valuation_backtest
+    return eval_valuation_backtest()
+
+
 @router.get("/ops/conviction-accuracy", dependencies=[Depends(require_api_key)])
 def ops_conviction_accuracy(
     region: str = "us",
