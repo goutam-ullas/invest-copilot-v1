@@ -127,6 +127,7 @@ CATEGORIES = [
             "tests/test_signal_quality_eval.py",
             "tests/test_event_monitor.py",
             "tests/test_market_context.py",
+            "tests/test_valuation_backtest.py",
         ],
     },
     {

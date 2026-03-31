@@ -1875,6 +1875,10 @@ export async function opsEvalSuiteRunAll() {
   return fetchJsonNoAuth<any>("/engines/ops/eval/suite/run-all", undefined, { timeoutMs: 600_000 });
 }
 
+export async function opsEvalValuationBacktest() {
+  return fetchJsonNoAuth<any>("/engines/ops/eval/valuation-backtest", undefined, { timeoutMs: 120_000 });
+}
+
 // ── Additional engine endpoints ────────────────────────────────────────────
 
 export async function getConsensusEstimates(symbol: string) {
