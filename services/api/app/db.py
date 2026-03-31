@@ -42,9 +42,11 @@ def get_engine() -> Engine:
     url = _sanitize_neon_url(settings.NEON_CONN_STR)
 
     # Basic, stable SQLAlchemy engine config for Fly
+    # pool_pre_ping disabled — saves 100-150ms per connection (geographic round-trip).
+    # pool_recycle=300 handles stale connections; rare disconnects caught by callers.
     eng = create_engine(
         url,
-        pool_pre_ping=True,
+        pool_pre_ping=False,
         pool_recycle=300,
     )
     return eng

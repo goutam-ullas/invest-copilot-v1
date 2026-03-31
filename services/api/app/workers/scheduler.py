@@ -3,6 +3,7 @@ import logging
 import os
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
+from apscheduler.triggers.interval import IntervalTrigger
 
 from ..core.config import settings
 from ..engines.screener import run_hybrid_screener_configurable
@@ -804,6 +805,18 @@ def job_signal_monitor():
         log.exception("scheduler: signal_monitor failed: %s", e)
 
 
+def job_neon_keepalive():
+    """Ping Neon every 4 min to prevent free-tier compute suspension (5-min idle timeout)."""
+    try:
+        from ..db import get_engine as _get_engine
+        from sqlalchemy import text as _text
+        eng = _get_engine()
+        with eng.connect() as conn:
+            conn.execute(_text("SELECT 1"))
+    except Exception as e:
+        log.warning("neon_keepalive: %s", e)
+
+
 def start_scheduler():
     global _scheduler
     if _scheduler is not None:
@@ -1148,6 +1161,16 @@ def start_scheduler():
         job_signal_monitor,
         CronTrigger(day_of_week="sun", hour=3, minute=0),
         id="signal_monitor",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+
+    # Neon keepalive: prevent free-tier compute suspension (5-min idle timeout)
+    sched.add_job(
+        job_neon_keepalive,
+        IntervalTrigger(minutes=4),
+        id="neon_keepalive",
         replace_existing=True,
         max_instances=1,
         coalesce=True,
