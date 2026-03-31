@@ -281,6 +281,113 @@ const EXT_VAL_METRICS = [
   { key: "revision_lead", title: "Revision Lead Signal", desc: "How often Dawo identifies undervaluation before Wall Street upgrades follow.", industry: "Jegadeesh & Kim (2010): > 40% is meaningful.", format: "pct" },
 ];
 
+// ── Gauge config per metric (min→max scale, zones, landmarks) ────────────
+type GaugeConfig = {
+  min: number; max: number; invert?: boolean;
+  zones: Array<[number, number, string]>;
+  landmarks: Array<{ value: number; label: string }>;
+  extractValue: (m: ExtValMetric) => number | null;
+};
+
+const GAUGE_CONFIGS: Record<string, GaugeConfig> = {
+  consensus_agreement: {
+    min: 0, max: 1,
+    zones: [[0, 0.40, "#ef4444"], [0.40, 0.60, "#eab308"], [0.60, 0.80, "#22c55e"], [0.80, 1.0, "#eab308"]],
+    landmarks: [
+      { value: 0.52, label: "Sell-side avg" },
+      { value: 0.70, label: "Healthy" },
+    ],
+    extractValue: (m) => m.value ?? null,
+  },
+  price_target_alignment: {
+    min: 0, max: 1,
+    zones: [[0, 0.30, "#ef4444"], [0.30, 0.50, "#eab308"], [0.50, 0.70, "#7dd87d"], [0.70, 1.0, "#22c55e"]],
+    landmarks: [
+      { value: 0.50, label: "Moderate" },
+      { value: 0.70, label: "Strong" },
+    ],
+    extractValue: (m) => (m as ExtValMetric & { rank_correlation?: number }).rank_correlation ?? null,
+  },
+  implied_multiple_reasonableness: {
+    min: 0, max: 0.20, invert: true,
+    zones: [[0, 0.05, "#22c55e"], [0.05, 0.10, "#7dd87d"], [0.10, 0.15, "#eab308"], [0.15, 0.20, "#ef4444"]],
+    landmarks: [
+      { value: 0.05, label: "<5% expected" },
+      { value: 0.10, label: "Concern" },
+    ],
+    extractValue: (m) => (m as ExtValMetric & { outlier_rate?: number }).outlier_rate ?? null,
+  },
+  internal_consistency: {
+    min: 0.50, max: 1.0,
+    zones: [[0.50, 0.65, "#ef4444"], [0.65, 0.75, "#eab308"], [0.75, 0.85, "#7dd87d"], [0.85, 1.0, "#22c55e"]],
+    landmarks: [
+      { value: 0.75, label: "Acceptable" },
+      { value: 0.85, label: "Target" },
+    ],
+    extractValue: (m) => m.value ?? null,
+  },
+  conviction_spread: {
+    min: -0.2, max: 1.0,
+    zones: [[-0.2, 0.0, "#ef4444"], [0.0, 0.20, "#eab308"], [0.20, 0.40, "#7dd87d"], [0.40, 1.0, "#22c55e"]],
+    landmarks: [
+      { value: 0.0, label: "Random" },
+      { value: 0.40, label: "Strong" },
+    ],
+    extractValue: (m) => (m as ExtValMetric & { rank_correlation?: number }).rank_correlation ?? null,
+  },
+  revision_lead: {
+    min: 0, max: 1,
+    zones: [[0, 0.20, "#ef4444"], [0.20, 0.40, "#eab308"], [0.40, 0.60, "#7dd87d"], [0.60, 1.0, "#22c55e"]],
+    landmarks: [
+      { value: 0.40, label: "Meaningful" },
+      { value: 0.60, label: "Strong" },
+    ],
+    extractValue: (m) => m.value ?? null,
+  },
+};
+
+function GaugeBar({ config, value }: { config: GaugeConfig; value: number }) {
+  const { min, max, zones, landmarks } = config;
+  const range = max - min;
+  const pct = (v: number) => Math.max(0, Math.min(100, ((v - min) / range) * 100));
+  const dawoPct = pct(value);
+
+  return (
+    <div style={{ position: "relative", margin: "12px 0 8px", userSelect: "none" }}>
+      {/* Zone bar */}
+      <div style={{ display: "flex", height: 6, borderRadius: 3, overflow: "hidden" }}>
+        {zones.map(([zStart, zEnd, zColor], i) => {
+          const width = ((zEnd - zStart) / range) * 100;
+          return <div key={i} style={{ width: `${width}%`, background: zColor, opacity: 0.35 }} />;
+        })}
+      </div>
+      {/* Dawo marker */}
+      <div style={{
+        position: "absolute", top: -3, left: `${dawoPct}%`, transform: "translateX(-50%)",
+        width: 12, height: 12, borderRadius: "50%", background: "#e4e4e7",
+        border: "2px solid #3388CC", boxShadow: "0 0 6px rgba(51,136,204,0.5)",
+      }} />
+      {/* Landmark ticks */}
+      {landmarks.map((lm, i) => {
+        const lmPct = pct(lm.value);
+        return (
+          <div key={i} style={{ position: "absolute", top: 10, left: `${lmPct}%`, transform: "translateX(-50%)", textAlign: "center" }}>
+            <div style={{ width: 1, height: 6, background: "#52525b", margin: "0 auto 2px" }} />
+            <div style={{ fontSize: "0.62rem", color: "#52525b", whiteSpace: "nowrap" }}>{lm.label}</div>
+          </div>
+        );
+      })}
+      {/* Dawo label */}
+      <div style={{
+        position: "absolute", top: -18, left: `${dawoPct}%`, transform: "translateX(-50%)",
+        fontSize: "0.62rem", fontWeight: 700, color: "#3388CC", whiteSpace: "nowrap",
+      }}>
+        Dawo
+      </div>
+    </div>
+  );
+}
+
 type BacktestResult = {
   ok: boolean;
   passed?: boolean | null;
@@ -706,16 +813,23 @@ export default function BenchmarksPage() {
                         <div style={{ width: 7, height: 7, borderRadius: "50%", background: metric.passed ? "#22c55e" : "#ef4444" }} />
                       </div>
                       <div style={{ fontSize: "1.6rem", fontWeight: 800, color, marginBottom: 4, letterSpacing: "-0.02em" }}>{display}</div>
-                      <div style={{ fontSize: "0.82rem", color: "#a1a1aa", marginBottom: 6 }}>{m.desc}</div>
+                      <div style={{ fontSize: "0.82rem", color: "#a1a1aa", marginBottom: 2 }}>{m.desc}</div>
+                      {(() => {
+                        const gc = GAUGE_CONFIGS[m.key];
+                        if (!gc) return null;
+                        const gv = gc.extractValue(metric);
+                        if (gv == null) return null;
+                        return <GaugeBar config={gc} value={gv} />;
+                      })()}
                       {m.format === "price_target" && (() => {
                         const pt = metric as ExtValMetric & { normalized_mae?: number; range_overlap?: number };
                         return pt.normalized_mae != null ? (
-                          <div style={{ fontSize: "0.75rem", color: "#71717a", fontFamily: "monospace", marginBottom: 6 }}>
+                          <div style={{ fontSize: "0.75rem", color: "#71717a", fontFamily: "monospace", marginBottom: 6, marginTop: 18 }}>
                             Target MAE: {(pt.normalized_mae * 100).toFixed(1)}% (magnitude differs — expected for an independent model)
                           </div>
                         ) : null;
                       })()}
-                      {metric.n != null && <div style={{ fontSize: "0.72rem", color: "#52525b" }}>{metric.n} assessments evaluated</div>}
+                      {metric.n != null && <div style={{ fontSize: "0.72rem", color: "#52525b", marginTop: 14 }}>{metric.n} assessments evaluated</div>}
                       <div style={{ fontSize: "0.72rem", color: "#52525b", marginTop: 2 }}>{m.industry}</div>
                     </div>
                   );
