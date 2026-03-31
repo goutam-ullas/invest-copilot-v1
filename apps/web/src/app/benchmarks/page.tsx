@@ -231,13 +231,13 @@ export default function BenchmarksPage() {
             Analytical Integrity
           </div>
           <h1 style={{ fontSize: "clamp(1.8rem, 3vw, 2.6rem)", fontWeight: 800, color: "#e4e4e7", letterSpacing: "-0.03em", lineHeight: 1.15, marginBottom: 16 }}>
-            Every number checked against<br />
-            <span style={{ color: "#3388CC" }}>the original paper.</span>
+            Every metric validated against<br />
+            <span style={{ color: "#3388CC" }}>published academic research</span>
           </h1>
-          <p style={{ fontSize: "1.05rem", color: "#a1a1aa", lineHeight: 1.7, maxWidth: 700, margin: "0 auto 32px" }}>
-            Every financial metric Dawo computes is validated against its original published academic paper,
-            regulatory standard, or mathematical identity. {totalTests} benchmark tests across {BENCHMARKS.length} reference
-            implementations, running continuously on live data.
+          <p style={{ fontSize: "1.05rem", color: "#a1a1aa", lineHeight: 1.7, maxWidth: 680, margin: "0 auto 32px" }}>
+            Dawo&apos;s analytical engines don&apos;t just compute numbers — every calculation is tested against
+            peer-reviewed academic papers, regulatory standards, and mathematical identities.
+            {totalTests} tests across {BENCHMARKS.length} benchmark categories, running continuously.
           </p>
 
           {/* Summary stats */}
@@ -245,8 +245,8 @@ export default function BenchmarksPage() {
             {[
               { value: String(totalTests), label: "Benchmark Tests" },
               { value: `${passRate}%`, label: "Pass Rate", color: passRate >= 95 ? "#22c55e" : "#eab308" },
-              { value: String(totalMetrics), label: "Metrics Covered" },
-              { value: String(BENCHMARKS.length), label: "Academic References" },
+              { value: String(totalMetrics), label: "Metrics Validated" },
+              { value: String(BENCHMARKS.length), label: "External References" },
             ].map((s) => (
               <div key={s.label} style={{ textAlign: "center" }}>
                 <div style={{ fontSize: "2rem", fontWeight: 800, color: s.color || "#e4e4e7" }}>{s.value}</div>
