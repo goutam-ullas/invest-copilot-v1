@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 // ─── Plan data (extracted from pricing page) ─────────────────────────────────
 
@@ -112,6 +112,18 @@ const FAQS = [
 export function LandingPage() {
   const [annual, setAnnual] = useState(true);
   const [openFaq, setOpenFaq] = useState<number | null>(null);
+
+  // Scroll to hash section on mount (e.g. arriving from /benchmarks#pricing)
+  useEffect(() => {
+    const hash = window.location.hash.replace("#", "");
+    if (hash) {
+      const el = document.getElementById(hash);
+      if (el) {
+        // Small delay to let the page render before scrolling
+        setTimeout(() => el.scrollIntoView({ behavior: "smooth" }), 100);
+      }
+    }
+  }, []);
 
   return (
     <div className="landing">
