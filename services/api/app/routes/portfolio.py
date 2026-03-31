@@ -116,7 +116,8 @@ class _CsvRow(BaseModel):
 def _run_enrich(user_id: str, account_id: str) -> None:
     """Background task: enrich holdings after CSV import."""
     try:
-        from ..engines.portfolio_rebalance import enrich_holdings
+        from ..engines.portfolio_rebalance import enrich_holdings, invalidate_enrich_cache
+        invalidate_enrich_cache(user_id)
         enrich_holdings(user_id=user_id, region="us", account_id=account_id)
     except Exception as e:
         log.warning("post-import enrich_holdings failed for %s: %s", user_id, e)
