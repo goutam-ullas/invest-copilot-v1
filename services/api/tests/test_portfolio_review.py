@@ -6,10 +6,17 @@ from sqlalchemy import create_engine, text
 
 from app.migrations.runner import run_migrations
 from app.engines.portfolio_review import generate_portfolio_review
+from app.engines.portfolio_xray import invalidate_xray_cache
+from app.engines.portfolio_rebalance import invalidate_enrich_cache
+from app.engines.portfolio_metrics import invalidate_metrics_cache
 
 
 @pytest.fixture
 def db_engine(tmp_path):
+    # Clear all process-level caches so tests don't see stale results
+    invalidate_xray_cache()
+    invalidate_enrich_cache()
+    invalidate_metrics_cache()
     db_path = tmp_path / "test.db"
     eng = create_engine(f"sqlite:///{db_path}")
     run_migrations(engine=eng)
@@ -135,6 +142,7 @@ def _monkeypatch_engines(monkeypatch, db_engine):
     monkeypatch.setattr("app.engines.portfolio_xray.get_engine", lambda: db_engine)
     monkeypatch.setattr("app.engines.portfolio_metrics.get_engine", lambda: db_engine)
     monkeypatch.setattr("app.engines.portfolio_rebalance.get_engine", lambda: db_engine)
+    monkeypatch.setattr("app.engines.portfolio_overlap.get_engine", lambda: db_engine)
     monkeypatch.setattr("app.engines.user_analyst_orchestrator.get_engine", lambda: db_engine)
     monkeypatch.setattr("app.migrations.runner.get_engine", lambda: db_engine)
 
