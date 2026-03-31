@@ -177,15 +177,122 @@ const CATEGORIES = [
   { name: "Cross-Metric Consistency", ids: ["cross_metric"] },
 ];
 
+// ── Backtest metric definitions ───────────────────────────────────────────
+
+const BACKTEST_METRICS = [
+  {
+    key: "hit_rate",
+    title: "Hit Rate vs S&P 500",
+    description: "Percentage of BUY calls that outperformed the S&P 500 benchmark over the holding period.",
+    industry: "Sell-side consensus average: ~52% (TipRanks)",
+    thresholdGood: 0.55,
+    thresholdGreat: 0.60,
+    format: "pct",
+  },
+  {
+    key: "ic",
+    title: "Information Coefficient",
+    description: "Spearman rank correlation between predicted upside and realized returns. The gold standard for signal quality at quant funds.",
+    industry: "Top-quartile quant funds: 0.05-0.10 (Grinold-Kahn)",
+    thresholdGood: 0.02,
+    thresholdGreat: 0.05,
+    format: "decimal",
+  },
+  {
+    key: "quintile_spread",
+    title: "Quintile Spread (Q5 - Q1)",
+    description: "Return difference between stocks rated most attractive (Q5) and least attractive (Q1). Positive spread means the signal has predictive power.",
+    industry: "Positive spread with monotonic quintiles indicates a useful signal",
+    thresholdGood: 0,
+    thresholdGreat: 0.03,
+    format: "pct",
+  },
+  {
+    key: "calibration",
+    title: "Calibration Quality",
+    description: "When we predict +10% upside, does the stock actually return ~10%? OLS regression slope of predicted vs realized returns. Perfect calibration = 1.0.",
+    industry: "Perfect calibration: slope = 1.0, R\u00b2 = 1.0",
+    thresholdGood: 0.3,
+    thresholdGreat: 0.6,
+    format: "slope",
+  },
+  {
+    key: "mae",
+    title: "Prediction Accuracy (MAE)",
+    description: "Mean Absolute Error between predicted upside and realized return. Lower is better.",
+    industry: "Industry average at 12 months: ~40% (Bradshaw et al. 2013)",
+    thresholdGood: 0.50,
+    thresholdGreat: 0.30,
+    format: "mae",
+  },
+  {
+    key: "conviction",
+    title: "Conviction Accuracy",
+    description: "Directional accuracy by conviction level. Higher conviction calls should be more accurate than lower conviction calls.",
+    industry: "Monotonic improvement across conviction brackets = well-calibrated model",
+    format: "conviction",
+  },
+  {
+    key: "bias",
+    title: "Systematic Bias",
+    description: "Average difference between predicted upside and realized return. Positive = optimistic bias, negative = pessimistic. Flagged if |bias| exceeds 15%.",
+    industry: "Most sell-side analysts have +5% to +15% optimistic bias",
+    format: "bias",
+  },
+];
+
+// ── Types ─────────────────────────────────────────────────────────────────
+
 type BenchmarkResult = {
   ok: boolean;
   summary?: { total_tests: number; passed: number; failed: number; pass_rate: number; categories: number; total_metrics_covered: number };
   categories?: Array<{ id: string; passed: number; failed: number; total: number }>;
 };
 
+type BacktestResult = {
+  ok: boolean;
+  passed?: boolean | null;
+  skipped?: boolean;
+  reason?: string;
+  metrics?: {
+    universe_size?: number;
+    primary_horizon_days?: number;
+    information_coefficient?: { ic: number | null; icir: number | null; n_months: number; skipped: boolean };
+    quintile_spread?: { spread: number | null; monotonic: boolean | null; quintiles: Record<string, { count: number; median_return: number; avg_upside_pct: number }>; skipped: boolean };
+    hit_rates?: Record<string, { hit_rate: number | null; evaluated: number; beats?: number; avg_alpha?: number | null; skipped: boolean }>;
+    price_target_mae?: { mae: number | null; mdae: number | null; n: number; skipped: boolean };
+    calibration?: { slope: number | null; intercept?: number | null; r2: number | null; buckets?: Array<{ label: string; count: number; avg_predicted: number; avg_realized: number }>; skipped: boolean };
+    conviction_directional?: Record<string, { accuracy: number | null; correct?: number; count: number; skipped: boolean }>;
+    bias?: { mean_bias: number | null; median_bias: number | null; flagged?: boolean; n: number; by_view?: Record<string, { mean_bias: number; count: number }>; skipped: boolean };
+  };
+  failures?: string[];
+};
+
+// ── Helpers ───────────────────────────────────────────────────────────────
+
+function fmtPct(v: number | null | undefined): string {
+  if (v == null) return "--";
+  return `${(v * 100).toFixed(1)}%`;
+}
+
+function fmtDec(v: number | null | undefined, digits = 3): string {
+  if (v == null) return "--";
+  return v.toFixed(digits);
+}
+
+function metricColor(v: number | null | undefined, good: number, great: number, invert = false): string {
+  if (v == null) return "#71717a";
+  if (invert) return v <= great ? "#22c55e" : v <= good ? "#eab308" : "#ef4444";
+  return v >= great ? "#22c55e" : v >= good ? "#eab308" : "#ef4444";
+}
+
+// ── Component ─────────────────────────────────────────────────────────────
+
 export default function BenchmarksPage() {
   const [result, setResult] = useState<BenchmarkResult | null>(null);
+  const [backtest, setBacktest] = useState<BacktestResult | null>(null);
   const [loading, setLoading] = useState(true);
+  const [btLoading, setBtLoading] = useState(true);
 
   useEffect(() => {
     const base = process.env.NEXT_PUBLIC_API_BASE || "";
@@ -193,6 +300,10 @@ export default function BenchmarksPage() {
       .then((r) => r.json())
       .then((d) => { setResult(d); setLoading(false); })
       .catch(() => setLoading(false));
+    fetch(`${base}/engines/ops/eval/valuation-backtest`)
+      .then((r) => r.json())
+      .then((d) => { setBacktest(d); setBtLoading(false); })
+      .catch(() => setBtLoading(false));
   }, []);
 
   const totalMetrics = BENCHMARKS.reduce((s, b) => s + b.metrics, 0);
@@ -200,13 +311,30 @@ export default function BenchmarksPage() {
   const passRate = result?.summary?.pass_rate ?? 100;
   const passed = result?.summary?.passed ?? 67;
 
-  // Build lookup for live results
+  // Build lookup for live benchmark results
   const resultMap = new Map<string, { passed: number; total: number }>();
   if (result?.categories) {
     for (const c of result.categories) {
       resultMap.set(c.id, { passed: c.passed, total: c.total });
     }
   }
+
+  // Backtest state
+  const btSkipped = backtest?.skipped === true;
+  const btMetrics = backtest?.metrics;
+  const btUniverse = btMetrics?.universe_size ?? 0;
+  const btHorizon = btMetrics?.primary_horizon_days ?? 90;
+
+  // Extract headline values
+  const primaryHitRate = btMetrics?.hit_rates?.[`${btHorizon}d`]?.hit_rate ?? null;
+  const ic = btMetrics?.information_coefficient?.ic ?? null;
+  const icir = btMetrics?.information_coefficient?.icir ?? null;
+  const spread = btMetrics?.quintile_spread?.spread ?? null;
+  const calSlope = btMetrics?.calibration?.slope ?? null;
+  const calR2 = btMetrics?.calibration?.r2 ?? null;
+  const mae = btMetrics?.price_target_mae?.mae ?? null;
+  const bias = btMetrics?.bias?.mean_bias ?? null;
+  const biasFlagged = btMetrics?.bias?.flagged ?? false;
 
   return (
     <div style={{ background: "#09090b", minHeight: "100vh", color: "#d4d4d8", fontFamily: "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif" }}>
@@ -227,22 +355,22 @@ export default function BenchmarksPage() {
             Analytical Integrity
           </div>
           <h1 style={{ fontSize: "clamp(1.8rem, 3vw, 2.6rem)", fontWeight: 800, color: "#e4e4e7", letterSpacing: "-0.03em", lineHeight: 1.15, marginBottom: 16 }}>
-            Every metric validated against<br />
-            <span style={{ color: "#3388CC" }}>published academic research</span>
+            Predictions that perform.<br />
+            <span style={{ color: "#3388CC" }}>Math that checks out.</span>
           </h1>
-          <p style={{ fontSize: "1.05rem", color: "#a1a1aa", lineHeight: 1.7, maxWidth: 680, margin: "0 auto 32px" }}>
-            Dawo's analytical engines don't just compute numbers — every calculation is tested against
-            peer-reviewed academic papers, regulatory standards, and mathematical identities.
-            {totalTests} tests across {BENCHMARKS.length} benchmark categories, running continuously.
+          <p style={{ fontSize: "1.05rem", color: "#a1a1aa", lineHeight: 1.7, maxWidth: 700, margin: "0 auto 32px" }}>
+            We backtest every valuation call against real market outcomes, and validate every computation
+            against peer-reviewed academic papers. {totalTests} benchmark tests, 7 performance metrics,
+            running continuously on live data.
           </p>
 
           {/* Summary stats */}
           <div style={{ display: "flex", justifyContent: "center", gap: 32, flexWrap: "wrap" }}>
             {[
+              { value: "7", label: "Backtest Metrics" },
               { value: String(totalTests), label: "Benchmark Tests" },
               { value: `${passRate}%`, label: "Pass Rate", color: passRate >= 95 ? "#22c55e" : "#eab308" },
-              { value: String(totalMetrics), label: "Metrics Validated" },
-              { value: String(BENCHMARKS.length), label: "External References" },
+              { value: String(BENCHMARKS.length), label: "Academic References" },
             ].map((s) => (
               <div key={s.label} style={{ textAlign: "center" }}>
                 <div style={{ fontSize: "2rem", fontWeight: 800, color: s.color || "#e4e4e7" }}>{s.value}</div>
@@ -252,78 +380,274 @@ export default function BenchmarksPage() {
           </div>
         </div>
 
-        {/* Live status bar */}
-        <div style={{ background: passRate >= 95 ? "#0b1a0b" : "#1a1a0b", border: `1px solid ${passRate >= 95 ? "#166534" : "#854d0e"}`, borderRadius: 8, padding: "14px 20px", marginBottom: 40, display: "flex", alignItems: "center", gap: 12 }}>
-          <div style={{ width: 10, height: 10, borderRadius: "50%", background: passRate >= 95 ? "#22c55e" : "#eab308", boxShadow: `0 0 8px ${passRate >= 95 ? "#22c55e44" : "#eab30844"}` }} />
-          <div style={{ flex: 1 }}>
-            <span style={{ fontWeight: 600, color: passRate >= 95 ? "#4ade80" : "#fbbf24", fontSize: "0.9rem" }}>
-              {loading ? "Loading live results..." : `${passed}/${totalTests} benchmarks passing`}
+        {/* ═══════════════════════════════════════════════════════════════════
+            SECTION 1: Research Performance — Live Backtest
+           ═══════════════════════════════════════════════════════════════════ */}
+        <div style={{ marginBottom: 56 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 8 }}>
+            <div style={{ width: 3, height: 24, background: "#3388CC", borderRadius: 2 }} />
+            <h2 style={{ fontSize: "1.3rem", fontWeight: 800, color: "#e4e4e7", letterSpacing: "-0.02em" }}>
+              Prediction Performance
+            </h2>
+            <span style={{ fontSize: "0.72rem", padding: "2px 10px", borderRadius: 10, background: "#3388CC18", color: "#3388CC", fontWeight: 600 }}>
+              Live Backtest
             </span>
-            <span style={{ color: "#71717a", fontSize: "0.82rem", marginLeft: 8 }}>
+          </div>
+          <p style={{ fontSize: "0.9rem", color: "#a1a1aa", lineHeight: 1.7, marginBottom: 24, maxWidth: 700 }}>
+            Do our predictions actually work? We measure every BUY/SELL/HOLD call against real market
+            outcomes using the same metrics institutional quant funds use to evaluate signal quality.
+          </p>
+
+          {btLoading ? (
+            /* Loading skeleton */
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: 14 }}>
+              {[1, 2, 3, 4, 5, 6, 7].map((i) => (
+                <div key={i} style={{ background: "#111118", border: "1px solid #27272a", borderRadius: 8, padding: "20px", height: 140 }}>
+                  <div style={{ width: "40%", height: 12, background: "#1e1e2e", borderRadius: 4, marginBottom: 12 }} />
+                  <div style={{ width: "30%", height: 32, background: "#1e1e2e", borderRadius: 4, marginBottom: 12 }} />
+                  <div style={{ width: "80%", height: 10, background: "#1e1e2e", borderRadius: 4 }} />
+                </div>
+              ))}
+            </div>
+          ) : btSkipped ? (
+            /* Insufficient data state */
+            <div style={{ background: "#111118", border: "1px solid #27272a", borderRadius: 8, padding: "32px 28px", textAlign: "center" }}>
+              <div style={{ fontSize: "2rem", marginBottom: 12 }}>&#128202;</div>
+              <div style={{ fontWeight: 700, color: "#e4e4e7", fontSize: "1.05rem", marginBottom: 8 }}>
+                Accumulating Prediction History
+              </div>
+              <p style={{ fontSize: "0.88rem", color: "#a1a1aa", lineHeight: 1.7, maxWidth: 560, margin: "0 auto 16px" }}>
+                Performance metrics require at least 10 analyst calls with fully elapsed holding periods.
+                As the platform generates more predictions and enough time passes for forward returns to
+                materialize, live backtest results will appear here automatically.
+              </p>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: 14, marginTop: 24, textAlign: "left" }}>
+                {BACKTEST_METRICS.map((m) => (
+                  <div key={m.key} style={{ background: "#0d0d14", border: "1px solid #1e1e2e", borderRadius: 8, padding: "16px 18px" }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
+                      <div style={{ width: 6, height: 6, borderRadius: "50%", background: "#3f3f46" }} />
+                      <span style={{ fontWeight: 600, color: "#9ca3af", fontSize: "0.88rem" }}>{m.title}</span>
+                    </div>
+                    <p style={{ fontSize: "0.8rem", color: "#71717a", lineHeight: 1.5, margin: "0 0 6px" }}>
+                      {m.description}
+                    </p>
+                    <div style={{ fontSize: "0.72rem", color: "#52525b" }}>{m.industry}</div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : (
+            /* Live data */
+            <>
+              {/* Universe info bar */}
+              <div style={{ background: "#0b1a0b", border: "1px solid #166534", borderRadius: 8, padding: "12px 18px", marginBottom: 16, display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                <div style={{ width: 8, height: 8, borderRadius: "50%", background: "#22c55e", boxShadow: "0 0 6px #22c55e44" }} />
+                <span style={{ fontWeight: 600, color: "#4ade80", fontSize: "0.88rem" }}>
+                  Backtested on {btUniverse} analyst calls
+                </span>
+                <span style={{ color: "#71717a", fontSize: "0.8rem" }}>
+                  Primary horizon: {btHorizon} days &middot; Benchmark: S&P 500 &middot; Live from production
+                </span>
+              </div>
+
+              {/* Metric cards grid */}
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: 14 }}>
+                {/* Hit Rate */}
+                <MetricCard
+                  title="Hit Rate vs S&P 500"
+                  value={primaryHitRate != null ? `${(primaryHitRate * 100).toFixed(1)}%` : "--"}
+                  valueColor={metricColor(primaryHitRate, 0.50, 0.55)}
+                  description="of BUY calls beat the S&P 500"
+                  detail={(() => {
+                    const hrs = btMetrics?.hit_rates;
+                    if (!hrs) return undefined;
+                    return Object.entries(hrs)
+                      .filter(([, v]) => !v.skipped && v.hit_rate != null)
+                      .map(([k, v]) => `${k}: ${fmtPct(v.hit_rate)} (${v.evaluated} calls)`)
+                      .join(" | ");
+                  })()}
+                  industry="Sell-side consensus: ~52%"
+                />
+
+                {/* Information Coefficient */}
+                <MetricCard
+                  title="Information Coefficient"
+                  value={ic != null ? fmtDec(ic, 4) : "--"}
+                  valueColor={metricColor(ic, 0.02, 0.05)}
+                  description="Spearman rank correlation"
+                  detail={icir != null ? `ICIR: ${fmtDec(icir, 2)} | Months: ${btMetrics?.information_coefficient?.n_months ?? 0}` : undefined}
+                  industry="Top-quartile quant: 0.05-0.10"
+                />
+
+                {/* Quintile Spread */}
+                <MetricCard
+                  title="Quintile Spread (Q5-Q1)"
+                  value={spread != null ? `${spread > 0 ? "+" : ""}${(spread * 100).toFixed(1)}%` : "--"}
+                  valueColor={metricColor(spread, 0, 0.03)}
+                  description={btMetrics?.quintile_spread?.monotonic ? "Monotonic quintiles confirmed" : "Return spread between top and bottom quintile"}
+                  detail={(() => {
+                    const q = btMetrics?.quintile_spread?.quintiles;
+                    if (!q) return undefined;
+                    return Object.entries(q).map(([k, v]) => `${k}: ${fmtPct(v.median_return)}`).join(" | ");
+                  })()}
+                  industry="Positive spread = predictive signal"
+                />
+
+                {/* Calibration */}
+                <MetricCard
+                  title="Calibration Quality"
+                  value={calSlope != null ? fmtDec(calSlope, 2) : "--"}
+                  valueColor={metricColor(calSlope, 0.3, 0.6)}
+                  description="OLS slope (perfect = 1.0)"
+                  detail={calR2 != null ? `R\u00b2 = ${fmtDec(calR2, 3)}` : undefined}
+                  industry="1.0 = perfect calibration"
+                />
+
+                {/* MAE */}
+                <MetricCard
+                  title="Prediction Accuracy (MAE)"
+                  value={mae != null ? fmtPct(mae) : "--"}
+                  valueColor={metricColor(mae, 0.50, 0.30, true)}
+                  description="mean absolute error (lower is better)"
+                  detail={btMetrics?.price_target_mae?.mdae != null ? `Median AE: ${fmtPct(btMetrics.price_target_mae.mdae)}` : undefined}
+                  industry="Industry avg at 12mo: ~40%"
+                />
+
+                {/* Conviction */}
+                <div style={{ background: "#111118", border: "1px solid #27272a", borderRadius: 8, padding: "18px 20px" }}>
+                  <div style={{ fontWeight: 700, color: "#e4e4e7", fontSize: "0.9rem", marginBottom: 10 }}>
+                    Conviction Accuracy
+                  </div>
+                  <div style={{ display: "flex", gap: 6, marginBottom: 8 }}>
+                    {["0-30", "30-50", "50-70", "70-100"].map((bracket) => {
+                      const cv = btMetrics?.conviction_directional?.[bracket];
+                      const acc = cv?.accuracy;
+                      const height = acc != null ? Math.max(acc * 60, 4) : 4;
+                      const color = acc != null ? metricColor(acc, 0.50, 0.65) : "#27272a";
+                      return (
+                        <div key={bracket} style={{ flex: 1, textAlign: "center" }}>
+                          <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "center", height: 60, marginBottom: 4 }}>
+                            <div style={{ width: "70%", height, background: color, borderRadius: 3, transition: "height 0.3s" }} />
+                          </div>
+                          <div style={{ fontSize: "0.72rem", color: "#71717a" }}>{bracket}</div>
+                          <div style={{ fontSize: "0.72rem", color: acc != null ? "#e4e4e7" : "#3f3f46", fontWeight: 600 }}>
+                            {acc != null ? `${(acc * 100).toFixed(0)}%` : "--"}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                  <div style={{ fontSize: "0.78rem", color: "#71717a" }}>
+                    Higher conviction should mean higher accuracy
+                  </div>
+                  <div style={{ fontSize: "0.72rem", color: "#52525b", marginTop: 4 }}>
+                    Monotonic improvement = well-calibrated model
+                  </div>
+                </div>
+
+                {/* Bias */}
+                <MetricCard
+                  title="Systematic Bias"
+                  value={bias != null ? `${bias > 0 ? "+" : ""}${(bias * 100).toFixed(1)}%` : "--"}
+                  valueColor={biasFlagged ? "#ef4444" : bias != null ? "#22c55e" : "#71717a"}
+                  description={biasFlagged ? "Bias exceeds 15% threshold" : "Within acceptable range"}
+                  detail={(() => {
+                    const bv = btMetrics?.bias?.by_view;
+                    if (!bv) return undefined;
+                    return Object.entries(bv).map(([k, v]) => `${k}: ${v.mean_bias > 0 ? "+" : ""}${(v.mean_bias * 100).toFixed(1)}% (${v.count})`).join(" | ");
+                  })()}
+                  industry="Sell-side avg: +5% to +15% optimistic"
+                />
+              </div>
+
+              {/* Industry context note */}
+              <div style={{ marginTop: 20, padding: "14px 18px", background: "#0d0d14", border: "1px solid #1e1e2e", borderRadius: 8, fontSize: "0.8rem", color: "#71717a", lineHeight: 1.6 }}>
+                <strong style={{ color: "#9ca3af" }}>How to read these metrics: </strong>
+                Hit Rate measures raw outperformance vs the benchmark. IC (Information Coefficient) measures
+                how well our signal rankings predict return rankings — the standard at quant funds.
+                Quintile Spread confirms that higher-rated stocks genuinely outperform lower-rated ones.
+                Calibration checks if predicted magnitudes are accurate, not just direction. All metrics
+                use anti-look-ahead-bias: only calls where the full holding period has elapsed are evaluated.
+              </div>
+            </>
+          )}
+        </div>
+
+        {/* ═══════════════════════════════════════════════════════════════════
+            SECTION 2: Computational Accuracy — Academic References
+           ═══════════════════════════════════════════════════════════════════ */}
+        <div style={{ marginBottom: 40 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 8 }}>
+            <div style={{ width: 3, height: 24, background: "#22c55e", borderRadius: 2 }} />
+            <h2 style={{ fontSize: "1.3rem", fontWeight: 800, color: "#e4e4e7", letterSpacing: "-0.02em" }}>
+              Computational Accuracy
+            </h2>
+            <span style={{ fontSize: "0.72rem", padding: "2px 10px", borderRadius: 10, background: "#22c55e18", color: "#22c55e", fontWeight: 600 }}>
+              {totalTests} Tests
+            </span>
+          </div>
+          <p style={{ fontSize: "0.9rem", color: "#a1a1aa", lineHeight: 1.7, marginBottom: 24, maxWidth: 700 }}>
+            Every financial metric is validated against its original published academic paper, regulatory
+            standard, or mathematical identity. If a computation deviates from the reference, deployment is blocked.
+          </p>
+
+          {/* Live status bar */}
+          <div style={{ background: passRate >= 95 ? "#0b1a0b" : "#1a1a0b", border: `1px solid ${passRate >= 95 ? "#166534" : "#854d0e"}`, borderRadius: 8, padding: "12px 18px", marginBottom: 24, display: "flex", alignItems: "center", gap: 10 }}>
+            <div style={{ width: 8, height: 8, borderRadius: "50%", background: passRate >= 95 ? "#22c55e" : "#eab308", boxShadow: `0 0 6px ${passRate >= 95 ? "#22c55e44" : "#eab30844"}` }} />
+            <span style={{ fontWeight: 600, color: passRate >= 95 ? "#4ade80" : "#fbbf24", fontSize: "0.88rem" }}>
+              {loading ? "Loading..." : `${passed}/${totalTests} benchmarks passing`}
+            </span>
+            <span style={{ color: "#71717a", fontSize: "0.8rem" }}>
               {loading ? "" : "Live from production"}
             </span>
           </div>
-          <div style={{ fontSize: "0.78rem", color: "#52525b" }}>
-            Updated continuously
-          </div>
-        </div>
 
-        {/* Benchmark categories */}
-        {CATEGORIES.map((cat) => {
-          const items = cat.ids.map((id) => BENCHMARKS.find((b) => b.id === id)!).filter(Boolean);
-          return (
-            <div key={cat.name} style={{ marginBottom: 40 }}>
-              <h2 style={{ fontSize: "1.15rem", fontWeight: 700, color: "#e4e4e7", marginBottom: 16, letterSpacing: "-0.01em" }}>
-                {cat.name}
-              </h2>
-              <div style={{ display: "grid", gap: 12 }}>
-                {items.map((b) => {
-                  const live = resultMap.get(b.id);
-                  const allPass = live ? live.passed === live.total : true;
-                  return (
-                    <div key={b.id} style={{ background: "#111118", border: "1px solid #27272a", borderRadius: 8, padding: "18px 20px", transition: "border-color 0.15s" }}>
-                      <div style={{ display: "flex", alignItems: "flex-start", gap: 14 }}>
-                        {/* Status dot */}
-                        <div style={{ width: 8, height: 8, borderRadius: "50%", background: allPass ? "#22c55e" : "#ef4444", marginTop: 7, flexShrink: 0 }} />
-                        <div style={{ flex: 1, minWidth: 0 }}>
-                          {/* Title row */}
-                          <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 6 }}>
-                            <span style={{ fontWeight: 700, color: "#e4e4e7", fontSize: "0.95rem" }}>{b.title}</span>
-                            <span style={{ fontSize: "0.72rem", padding: "2px 8px", borderRadius: 4, background: "#3388CC18", color: "#3388CC", fontWeight: 600 }}>
-                              {b.metrics} metrics
-                            </span>
-                            {live && (
-                              <span style={{ fontSize: "0.72rem", padding: "2px 8px", borderRadius: 4, background: allPass ? "#22c55e18" : "#ef444418", color: allPass ? "#22c55e" : "#ef4444", fontWeight: 600 }}>
-                                {live.passed}/{live.total} passing
+          {/* Benchmark categories */}
+          {CATEGORIES.map((cat) => {
+            const items = cat.ids.map((id) => BENCHMARKS.find((b) => b.id === id)!).filter(Boolean);
+            return (
+              <div key={cat.name} style={{ marginBottom: 32 }}>
+                <h3 style={{ fontSize: "1rem", fontWeight: 700, color: "#e4e4e7", marginBottom: 12 }}>
+                  {cat.name}
+                </h3>
+                <div style={{ display: "grid", gap: 10 }}>
+                  {items.map((b) => {
+                    const live = resultMap.get(b.id);
+                    const allPass = live ? live.passed === live.total : true;
+                    return (
+                      <div key={b.id} style={{ background: "#111118", border: "1px solid #27272a", borderRadius: 8, padding: "16px 18px" }}>
+                        <div style={{ display: "flex", alignItems: "flex-start", gap: 12 }}>
+                          <div style={{ width: 7, height: 7, borderRadius: "50%", background: allPass ? "#22c55e" : "#ef4444", marginTop: 7, flexShrink: 0 }} />
+                          <div style={{ flex: 1, minWidth: 0 }}>
+                            <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 4 }}>
+                              <span style={{ fontWeight: 700, color: "#e4e4e7", fontSize: "0.9rem" }}>{b.title}</span>
+                              <span style={{ fontSize: "0.7rem", padding: "1px 7px", borderRadius: 4, background: "#3388CC18", color: "#3388CC", fontWeight: 600 }}>
+                                {b.metrics} metrics
                               </span>
-                            )}
-                          </div>
-                          {/* Description */}
-                          <p style={{ fontSize: "0.85rem", color: "#a1a1aa", lineHeight: 1.6, margin: "0 0 8px" }}>
-                            {b.description}
-                          </p>
-                          {/* What we test */}
-                          <div style={{ fontSize: "0.8rem", color: "#71717a", marginBottom: 8 }}>
-                            <span style={{ fontWeight: 600, color: "#9ca3af" }}>Validates: </span>
-                            {b.what}
-                          </div>
-                          {/* Source */}
-                          <div style={{ display: "flex", gap: 16, flexWrap: "wrap", fontSize: "0.78rem" }}>
-                            <span>
-                              <span style={{ color: "#52525b" }}>Source: </span>
-                              <span style={{ color: "#3388CC" }}>{b.source}</span>
-                            </span>
-                            <span style={{ color: "#3f3f46" }}>{b.journal}</span>
+                              {live && (
+                                <span style={{ fontSize: "0.7rem", padding: "1px 7px", borderRadius: 4, background: allPass ? "#22c55e18" : "#ef444418", color: allPass ? "#22c55e" : "#ef4444", fontWeight: 600 }}>
+                                  {live.passed}/{live.total}
+                                </span>
+                              )}
+                            </div>
+                            <p style={{ fontSize: "0.82rem", color: "#a1a1aa", lineHeight: 1.5, margin: "0 0 6px" }}>{b.description}</p>
+                            <div style={{ fontSize: "0.78rem", color: "#71717a", marginBottom: 6 }}>
+                              <span style={{ color: "#9ca3af", fontWeight: 600 }}>Validates: </span>{b.what}
+                            </div>
+                            <div style={{ display: "flex", gap: 14, flexWrap: "wrap", fontSize: "0.75rem" }}>
+                              <span><span style={{ color: "#52525b" }}>Source: </span><span style={{ color: "#3388CC" }}>{b.source}</span></span>
+                              <span style={{ color: "#3f3f46" }}>{b.journal}</span>
+                            </div>
                           </div>
                         </div>
                       </div>
-                    </div>
-                  );
-                })}
+                    );
+                  })}
+                </div>
               </div>
-            </div>
-          );
-        })}
+            );
+          })}
+        </div>
 
         {/* Methodology section */}
         <div style={{ background: "#111118", border: "1px solid #27272a", borderRadius: 8, padding: "28px 24px", marginBottom: 40 }}>
@@ -331,20 +655,20 @@ export default function BenchmarksPage() {
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 20 }}>
             {[
               {
-                title: "Academic References",
-                desc: "Every financial metric is validated against its original published paper. Beneish coefficients match Table 4 of the 1999 paper. Piotroski criteria match the 2000 Journal of Accounting Research definition. CAPM beta matches Sharpe (1964).",
+                title: "Live Backtesting",
+                desc: "Every BUY/SELL/HOLD prediction is tracked against actual market outcomes at 30, 90, 180, and 365 days. We measure IC, hit rate, calibration, and bias using the same methodology as institutional quant funds.",
               },
               {
-                title: "Deterministic Test Vectors",
-                desc: "Each test uses hand-computed inputs with known correct outputs. No randomness, no approximations. If $1,000 discounted at 10% for 1 year should equal $909.09, that's what we assert to the penny.",
+                title: "Academic References",
+                desc: "Every financial metric is validated against its original published paper. Beneish coefficients match Table 4 of the 1999 paper. CAPM beta matches Sharpe (1964). DCF matches Damodaran Chapter 12.",
+              },
+              {
+                title: "Anti-Look-Ahead Bias",
+                desc: "Only predictions where the full holding period has elapsed are included in backtest metrics. A 90-day call made 60 days ago is excluded until day 90, preventing cherry-picking.",
               },
               {
                 title: "Continuous Validation",
-                desc: "All 67 benchmark tests run on every code change and deployment. If an engine update causes any metric to deviate from its academic reference, the deployment is blocked until the regression is fixed.",
-              },
-              {
-                title: "Regulatory Standards",
-                desc: "Portfolio concentration uses DOJ/FTC Horizontal Merger Guidelines thresholds. Risk measures follow Artzner et al. coherent risk axioms. Working capital metrics match CFA Institute Level 1 definitions.",
+                desc: "All 67 benchmark tests and 7 backtest metrics run on every deployment. If any metric deviates from its reference or prediction quality degrades, the issue is flagged immediately.",
               },
             ].map((m) => (
               <div key={m.title}>
@@ -361,7 +685,7 @@ export default function BenchmarksPage() {
             Analysis you can trust
           </h2>
           <p style={{ fontSize: "0.92rem", color: "#a1a1aa", marginBottom: 20, maxWidth: 520, margin: "0 auto 20px" }}>
-            Every number Dawo shows you is backed by peer-reviewed research and validated with deterministic tests.
+            Every prediction is backtested. Every number is validated. See the difference yourself.
           </p>
           <div style={{ display: "flex", justifyContent: "center", gap: 12 }}>
             <a href="/login?plan=pro" style={{ display: "inline-flex", alignItems: "center", padding: "10px 24px", background: "#3388CC", color: "#fff", borderRadius: 6, fontWeight: 600, fontSize: "0.9rem", textDecoration: "none" }}>
@@ -387,6 +711,31 @@ export default function BenchmarksPage() {
           </p>
         </footer>
       </div>
+    </div>
+  );
+}
+
+// ── Reusable metric card ──────────────────────────────────────────────────
+
+function MetricCard({ title, value, valueColor, description, detail, industry }: {
+  title: string;
+  value: string;
+  valueColor: string;
+  description: string;
+  detail?: string;
+  industry: string;
+}) {
+  return (
+    <div style={{ background: "#111118", border: "1px solid #27272a", borderRadius: 8, padding: "18px 20px" }}>
+      <div style={{ fontWeight: 700, color: "#e4e4e7", fontSize: "0.9rem", marginBottom: 8 }}>{title}</div>
+      <div style={{ fontSize: "1.8rem", fontWeight: 800, color: valueColor, marginBottom: 4, letterSpacing: "-0.02em" }}>
+        {value}
+      </div>
+      <div style={{ fontSize: "0.82rem", color: "#a1a1aa", marginBottom: 6 }}>{description}</div>
+      {detail && (
+        <div style={{ fontSize: "0.75rem", color: "#71717a", fontFamily: "monospace", marginBottom: 6 }}>{detail}</div>
+      )}
+      <div style={{ fontSize: "0.72rem", color: "#52525b" }}>{industry}</div>
     </div>
   );
 }
