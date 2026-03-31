@@ -5191,6 +5191,317 @@ html { scroll-behavior: smooth; }
   padding-right: 32px;
 }
 
+/* Demo card (stock research + portfolio health) */
+.landingDemoCard {
+  background: var(--card);
+  border: 1px solid var(--border-soft);
+  border-radius: 14px;
+  padding: 24px;
+  max-width: 680px;
+  margin: 0 auto;
+}
+
+.landingDemoHeader {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+
+.landingDemoTicker {
+  font-size: 0.72rem;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.landingDemoPrice {
+  font-size: 1.5rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.landingDemoVerdictBadge {
+  display: inline-flex;
+  padding: 5px 16px;
+  border-radius: 20px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.landingDemoSignalRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border-soft);
+  font-size: 0.85rem;
+}
+.landingDemoSignalRow:last-child { border-bottom: none; }
+
+.landingDemoSignalDot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.landingDemoForensicBadge {
+  display: inline-flex;
+  padding: 4px 12px;
+  border-radius: 6px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  background: rgba(255,255,255,0.04);
+  border: 1px solid var(--border-soft);
+  color: var(--text);
+}
+
+.landingDemoMetricGrid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12px;
+}
+
+.landingDemoMetricCell {
+  text-align: center;
+  padding: 10px 4px;
+  background: rgba(255,255,255,0.02);
+  border-radius: 8px;
+  border: 1px solid var(--border-soft);
+}
+
+.landingDemoMetricLabel {
+  font-size: 0.68rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+  margin-bottom: 4px;
+}
+
+.landingDemoMetricValue {
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--text);
+}
+
+/* Portfolio health grid */
+.landingHealthGrid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  max-width: 680px;
+  margin: 0 auto;
+}
+
+.landingHealthTile {
+  background: var(--card);
+  border: 1px solid var(--border-soft);
+  border-radius: 10px;
+  padding: 14px 16px;
+}
+
+.landingHealthTileLabel {
+  font-size: 0.7rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+
+.landingHealthTileValue {
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--text);
+  margin-bottom: 2px;
+}
+
+.landingHealthTileStatus {
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.landingHealthTileDetail {
+  font-size: 0.75rem;
+  color: var(--muted);
+  margin-top: 2px;
+}
+
+/* Stress test table */
+.landingStressTable {
+  width: 100%;
+  max-width: 680px;
+  margin: 16px auto 0;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+}
+
+.landingStressTable th {
+  text-align: left;
+  font-size: 0.7rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+  font-weight: 600;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.landingStressTable td {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border-soft);
+  color: var(--text);
+}
+
+.landingStressTable tr:last-child td {
+  border-bottom: none;
+}
+
+/* Chat preview */
+.landingChatWrap {
+  max-width: 620px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.landingChatBubbleUser {
+  align-self: flex-end;
+  max-width: 85%;
+  background: var(--accent);
+  color: #fff;
+  padding: 12px 18px;
+  border-radius: 18px 18px 4px 18px;
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+
+.landingChatBubbleBot {
+  align-self: flex-start;
+  max-width: 90%;
+  background: var(--card);
+  border: 1px solid var(--border-soft);
+  color: var(--text);
+  padding: 16px 20px;
+  border-radius: 18px 18px 18px 4px;
+  font-size: 0.88rem;
+  line-height: 1.65;
+}
+
+.landingChatBubbleBot ul {
+  margin: 8px 0 0;
+  padding-left: 18px;
+}
+
+.landingChatBubbleBot li {
+  margin-bottom: 4px;
+}
+
+.landingChatPills {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: center;
+  margin-top: 8px;
+}
+
+.landingChatPill {
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 14px;
+  border-radius: 20px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  background: rgba(255,255,255,0.04);
+  border: 1px solid var(--border-soft);
+  color: var(--muted);
+}
+
+/* Trust section */
+.landingTrustSection {
+  text-align: center;
+  max-width: 680px;
+  margin: 0 auto;
+}
+
+.landingTrustStats {
+  display: flex;
+  justify-content: center;
+  gap: 32px;
+  flex-wrap: wrap;
+  margin: 24px 0;
+}
+
+.landingTrustStat {
+  text-align: center;
+  min-width: 140px;
+}
+
+.landingTrustStatNum {
+  font-size: 1.5rem;
+  font-weight: 700;
+  color: var(--accent);
+  margin-bottom: 4px;
+}
+
+.landingTrustStatLabel {
+  font-size: 0.78rem;
+  color: var(--muted);
+  font-weight: 500;
+}
+
+/* Disclaimer */
+.landingDisclaimer {
+  font-size: 0.72rem;
+  color: rgba(166,176,192,0.4);
+  line-height: 1.6;
+  max-width: 640px;
+  margin: 16px auto 0;
+  text-align: center;
+}
+
+.landingDemoDisclaimer {
+  font-size: 0.75rem;
+  color: var(--muted);
+  text-align: center;
+  margin-top: 12px;
+  opacity: 0.7;
+}
+
+/* Price targets row */
+.landingDemoPriceTargets {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  background: rgba(255,255,255,0.02);
+  border-radius: 8px;
+  border: 1px solid var(--border-soft);
+}
+
+.landingDemoPtItem {
+  text-align: center;
+  flex: 1;
+}
+
+.landingDemoPtLabel {
+  font-size: 0.68rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+  margin-bottom: 2px;
+}
+
+.landingDemoPtValue {
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
 /* Final CTA */
 .landingFinalCta {
   text-align: center;
@@ -5240,6 +5551,12 @@ html { scroll-behavior: smooth; }
   .landingSection { padding: 40px 16px; }
   .landingHero { padding-top: 48px; padding-bottom: 40px; }
   .landingSampleCard > div[style*="grid-template-columns: 1fr 1fr"] { grid-template-columns: 1fr !important; }
+  .landingHealthGrid { grid-template-columns: repeat(2, 1fr); }
+  .landingDemoMetricGrid { grid-template-columns: repeat(2, 1fr); }
+  .landingTrustStats { gap: 20px; }
+  .landingDemoPriceTargets { flex-wrap: wrap; }
+  .landingStressTable { font-size: 0.78rem; }
+  .landingStressTable th, .landingStressTable td { padding: 6px 8px; }
 }
 
 /* ==========================================

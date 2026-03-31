@@ -101,11 +101,39 @@ const FAQS = [
   },
   {
     q: "What kind of analysis does Dawo run?",
-    a: "Forensic quality checks (Beneish, Piotroski), valuation models (DCF, peer comps, FCF yield), risk analytics (VaR, correlation, factor attribution), sell-side consensus, and management sentiment from SEC filings. Over 70 engines run on demand when you ask a question.",
+    a: "Forensic quality checks (Beneish M-Score, Piotroski F-Score), valuation models (DCF, peer comps, FCF yield, reverse DCF), risk analytics (VaR, correlation, factor attribution, stress tests), sell-side consensus, and management sentiment from SEC filings. Each analysis is benchmarked against published research — see our benchmarks page for details.",
+  },
+  {
+    q: "How accurate is Dawo's analysis?",
+    a: "We publish 67 benchmark tests that validate Dawo's outputs against peer-reviewed methods (Beneish, Piotroski, Sharpe, Damodaran) and Wall Street consensus. We believe in showing our work — not just claiming accuracy. View our benchmarks for full transparency.",
   },
 ];
 
-// Demo data removed — landing page no longer shows stock-level examples
+// ─── Static demo data (hardcoded, no API dependency) ─────────────────────────
+
+const DEMO_SIGNALS = [
+  { label: "Revenue trend", value: "Growing", positive: true },
+  { label: "Profitability", value: "Strong margins", positive: true },
+  { label: "Balance sheet", value: "Healthy", positive: true },
+  { label: "Guidance", value: "Raised", positive: true },
+  { label: "Momentum", value: "Neutral", positive: null },
+];
+
+const DEMO_HEALTH_TILES = [
+  { label: "Concentration", value: "HHI: 1,847", status: "caution" as const, detail: "Top holding AAPL is 22%" },
+  { label: "Sector coverage", value: "8/11 sectors", status: "caution" as const, detail: "Missing Energy, Utilities, Materials" },
+  { label: "Valuation", value: "P/E: 24.3", status: "good" as const, detail: "In line with S&P 500" },
+  { label: "Beta", value: "1.12x", status: "good" as const, detail: "Market-like risk" },
+  { label: "Quality", value: "ROE: 28.4%", status: "good" as const, detail: "Above 15% threshold" },
+  { label: "Risk", value: "VaR: 2.8%", status: "good" as const, detail: "Daily 95% Value at Risk" },
+];
+
+const DEMO_STRESS_ROWS = [
+  { scenario: "Market crash", impact: "-26.4%", loss: "-$13,200", vsSp: "Better" },
+  { scenario: "Tech crash", impact: "-31.2%", loss: "-$15,600", vsSp: "Worse" },
+  { scenario: "Rate spike", impact: "-8.1%", loss: "-$4,050", vsSp: "Better" },
+  { scenario: "Recession", impact: "-18.7%", loss: "-$9,350", vsSp: "Similar" },
+];
 
 // ─── Component ───────────────────────────────────────────────────────────────
 
@@ -119,11 +147,19 @@ export function LandingPage() {
     if (hash) {
       const el = document.getElementById(hash);
       if (el) {
-        // Small delay to let the page render before scrolling
         setTimeout(() => el.scrollIntoView({ behavior: "smooth" }), 100);
       }
     }
   }, []);
+
+  const statusColor = (s: "good" | "caution" | "concern") =>
+    s === "good" ? "var(--tone-good)" : s === "caution" ? "var(--tone-warn)" : "var(--tone-bad)";
+
+  const statusLabel = (s: "good" | "caution" | "concern") =>
+    s === "good" ? "Good" : s === "caution" ? "Caution" : "Concern";
+
+  const vsSpColor = (v: string) =>
+    v === "Better" ? "var(--tone-good)" : v === "Worse" ? "var(--tone-bad)" : "var(--muted)";
 
   return (
     <div className="landing">
@@ -150,19 +186,19 @@ export function LandingPage() {
           Not just tracked.
         </h1>
         <p className="landingSub">
-          Valuation, scenario analysis, risk modeling, quality signals — Dawo researches your holdings and the broader market to find what matters. No expertise needed, results explained clearly.
+          Dawo runs forensic checks, valuation models, and stress tests on your holdings — and screens the broader market for opportunities you&apos;re missing. Every result explained in plain English. Not a chatbot with opinions. A research engine with receipts.
         </p>
         <div className="landingCtas">
-          <a href="/login" className="landingCtaPrimary">Get started — it's free</a>
+          <a href="/login" className="landingCtaPrimary">Get started — it&apos;s free</a>
           <a href="/login" className="landingCtaSecondary">Sign in</a>
         </div>
         {/* Stats bar */}
         <div className="landingStats">
-          <div className="landingStat">70+ analytical engines</div>
+          <div className="landingStat">Forensic checks on every holding</div>
           <div className="landingStatDot" />
-          <div className="landingStat">Institutional-grade analysis</div>
+          <a href="/benchmarks" className="landingStat" style={{ color: "var(--accent)", textDecoration: "none" }}>67 published benchmarks</a>
           <div className="landingStatDot" />
-          <div className="landingStat">50+ signals per stock</div>
+          <div className="landingStat">Valuation + risk + quality per stock</div>
           <div className="landingStatDot" />
           <div className="landingStat">Free to start</div>
         </div>
@@ -180,13 +216,13 @@ export function LandingPage() {
             },
             {
               icon: "2",
-              title: "Ask anything about your holdings",
-              desc: "\"Is NVDA overweight?\" \"Run forensics on my tech stocks.\" \"What happens in a downturn?\" Dawo runs the analysis, not just a search.",
+              title: "Ask anything",
+              desc: "Ask about your holdings, research any stock or ETF, or screen for opportunities. Dawo runs the analysis in real time — not a search engine, a research engine.",
             },
             {
               icon: "3",
               title: "Get answers, not opinions",
-              desc: "Forensic flags, valuation models, risk metrics, peer comparisons. Computed on your data, explained clearly. You decide.",
+              desc: "Each stock gets a verdict — Undervalued, Fair Value, or Overvalued — with a conviction score, forensic flags, and stress test results. Plus daily stock ideas and screener results to find what's missing from your portfolio.",
             },
           ].map((step) => (
             <div key={step.icon} className="landingStep">
@@ -198,38 +234,206 @@ export function LandingPage() {
         </div>
       </section>
 
-      {/* ── Sample report ───────────────────────────────────────── */}
+      {/* ── Sample Stock Research ───────────────────────────────── */}
       <section id="sample" className="landingSection">
-        <h2 className="landingSectionTitle">What Dawo finds in your portfolio</h2>
+        <h2 className="landingSectionTitle">See what Dawo finds in a single stock</h2>
         <p className="landingSectionSub">
-          Most tools show you positions and P&L. Dawo shows what they mean — and what to consider doing about it.
+          Research any stock or ETF on demand — whether you own it or not. Here&apos;s a sample.
         </p>
 
-        {/* 3 intelligence cards */}
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 16, maxWidth: 900, margin: "0 auto" }}>
-          <div className="landingSampleCard" style={{ borderLeft: "3px solid var(--tone-caution)" }}>
-            <div className="landingSampleLabel">Hidden concentration</div>
-            <p style={{ fontSize: "0.88rem", lineHeight: 1.6, color: "var(--text)", margin: "8px 0" }}>
-              Is 30% of your portfolio in one stock? Dawo detects concentration risk, sector overexposure, and false diversification — automatically.
-            </p>
+        <div className="landingDemoCard">
+          {/* Header */}
+          <div className="landingDemoHeader">
+            <div>
+              <div style={{ fontSize: "1.15rem", fontWeight: 700, color: "var(--text)" }}>Apple Inc.</div>
+              <div className="landingDemoTicker">AAPL</div>
+            </div>
+            <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 12 }}>
+              <div className="landingDemoPrice">$227.48</div>
+              <span className="landingDemoVerdictBadge" style={{ background: "rgba(52,199,89,0.12)", border: "1px solid rgba(52,199,89,0.3)", color: "var(--tone-good)" }}>
+                Undervalued
+              </span>
+            </div>
           </div>
-          <div className="landingSampleCard" style={{ borderLeft: "3px solid var(--accent)" }}>
-            <div className="landingSampleLabel">Quality blind spots</div>
-            <p style={{ fontSize: "0.88rem", lineHeight: 1.6, color: "var(--text)", margin: "8px 0" }}>
-              Are there better alternatives in the same sector? Dawo runs forensic checks, valuation analysis, and peer comparisons to find what you&apos;re missing.
-            </p>
+
+          {/* Conviction bar */}
+          <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 16 }}>
+            <span style={{ fontSize: "0.72rem", letterSpacing: "0.08em", textTransform: "uppercase", color: "var(--muted)", fontWeight: 600 }}>Conviction</span>
+            <div style={{ flex: 1, background: "rgba(255,255,255,0.08)", borderRadius: 6, height: 8, overflow: "hidden" }}>
+              <div style={{ width: "72%", background: "var(--tone-good)", height: "100%", borderRadius: 6 }} />
+            </div>
+            <div style={{ fontSize: "1.1rem", fontWeight: 700, color: "var(--tone-good)", minWidth: 36, textAlign: "right" }}>72</div>
+            <div style={{ fontSize: "0.72rem", color: "var(--tone-good)", fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase", minWidth: 40 }}>High</div>
           </div>
-          <div className="landingSampleCard" style={{ borderLeft: "3px solid var(--tone-bad)" }}>
-            <div className="landingSampleLabel">Real risk exposure</div>
-            <p style={{ fontSize: "0.88rem", lineHeight: 1.6, color: "var(--text)", margin: "8px 0" }}>
-              What happens to your portfolio if the market drops 30%? Dawo stress-tests your holdings with VaR, correlation analysis, and downside scenarios.
-            </p>
+
+          {/* Thesis */}
+          <p style={{ fontSize: "0.88rem", lineHeight: 1.65, color: "var(--muted)", margin: "0 0 16px", borderLeft: "2px solid var(--accent)", paddingLeft: 12 }}>
+            Strong ecosystem lock-in with Services revenue accelerating. Trading below intrinsic value on forward FCF basis. Beneish clean, Piotroski strong at 7/9. Main risk: China revenue concentration at 19%.
+          </p>
+
+          {/* Signal rows */}
+          <div style={{ marginBottom: 16 }}>
+            {DEMO_SIGNALS.map((s) => (
+              <div key={s.label} className="landingDemoSignalRow">
+                <span style={{ color: "var(--muted)" }}>{s.label}</span>
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <span style={{ color: "var(--text)", fontWeight: 500 }}>{s.value}</span>
+                  <div
+                    className="landingDemoSignalDot"
+                    style={{ background: s.positive === true ? "var(--tone-good)" : s.positive === false ? "var(--tone-bad)" : "var(--tone-warn)" }}
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* Forensic badges */}
+          <div style={{ display: "flex", gap: 8, marginBottom: 16, flexWrap: "wrap" }}>
+            <span className="landingDemoForensicBadge">
+              <span style={{ color: "var(--tone-good)", marginRight: 6 }}>&#10003;</span> Beneish: Pass
+            </span>
+            <span className="landingDemoForensicBadge">
+              <span style={{ color: "var(--tone-good)", marginRight: 6 }}>&#10003;</span> Piotroski: 7/9
+            </span>
+          </div>
+
+          {/* Metric cells */}
+          <div className="landingDemoMetricGrid" style={{ marginBottom: 16 }}>
+            {[
+              { label: "Fwd P/E", value: "28.4x" },
+              { label: "EV/EBITDA", value: "22.1x" },
+              { label: "FCF Yield", value: "3.8%" },
+              { label: "Div Yield", value: "0.5%" },
+            ].map((m) => (
+              <div key={m.label} className="landingDemoMetricCell">
+                <div className="landingDemoMetricLabel">{m.label}</div>
+                <div className="landingDemoMetricValue">{m.value}</div>
+              </div>
+            ))}
+          </div>
+
+          {/* Price targets */}
+          <div className="landingDemoPriceTargets">
+            <div className="landingDemoPtItem">
+              <div className="landingDemoPtLabel">Bear</div>
+              <div className="landingDemoPtValue" style={{ color: "var(--tone-bad)" }}>$195</div>
+            </div>
+            <div style={{ width: 1, height: 28, background: "var(--border-soft)" }} />
+            <div className="landingDemoPtItem">
+              <div className="landingDemoPtLabel">Base</div>
+              <div className="landingDemoPtValue" style={{ color: "var(--accent)" }}>$260</div>
+            </div>
+            <div style={{ width: 1, height: 28, background: "var(--border-soft)" }} />
+            <div className="landingDemoPtItem">
+              <div className="landingDemoPtLabel">Bull</div>
+              <div className="landingDemoPtValue" style={{ color: "var(--tone-good)" }}>$295</div>
+            </div>
           </div>
         </div>
 
-        <div style={{ textAlign: "center", marginTop: 20 }}>
-          <a href="/login" style={{ fontSize: "0.88rem", color: "var(--accent)", textDecoration: "none", fontWeight: 600 }}>
-            Analyze your portfolio for free →
+        <p className="landingDemoDisclaimer">Sample analysis for illustration. Not a recommendation.</p>
+      </section>
+
+      {/* ── Sample Portfolio Health ─────────────────────────────── */}
+      <section className="landingSection">
+        <h2 className="landingSectionTitle">See how Dawo analyzes a portfolio</h2>
+        <p className="landingSectionSub">
+          Every portfolio gets a health scorecard and stress test. Here&apos;s what it looks like.
+        </p>
+
+        {/* Health tiles */}
+        <div className="landingHealthGrid">
+          {DEMO_HEALTH_TILES.map((tile) => (
+            <div key={tile.label} className="landingHealthTile">
+              <div className="landingHealthTileLabel">{tile.label}</div>
+              <div className="landingHealthTileValue">{tile.value}</div>
+              <div className="landingHealthTileStatus" style={{ color: statusColor(tile.status) }}>
+                {statusLabel(tile.status)}
+              </div>
+              <div className="landingHealthTileDetail">{tile.detail}</div>
+            </div>
+          ))}
+        </div>
+
+        {/* Stress test table */}
+        <table className="landingStressTable">
+          <thead>
+            <tr>
+              <th>Scenario</th>
+              <th>Impact</th>
+              <th>Dollar Loss</th>
+              <th>vs S&amp;P</th>
+            </tr>
+          </thead>
+          <tbody>
+            {DEMO_STRESS_ROWS.map((row) => (
+              <tr key={row.scenario}>
+                <td style={{ fontWeight: 500 }}>{row.scenario}</td>
+                <td style={{ color: "var(--tone-bad)", fontWeight: 600 }}>{row.impact}</td>
+                <td style={{ color: "var(--tone-bad)" }}>{row.loss}</td>
+                <td style={{ color: vsSpColor(row.vsSp), fontWeight: 500 }}>{row.vsSp}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+
+        <p className="landingDemoDisclaimer">Based on a sample $50k portfolio. Your results use your actual holdings.</p>
+      </section>
+
+      {/* ── Chat Preview ────────────────────────────────────────── */}
+      <section className="landingSection">
+        <h2 className="landingSectionTitle">Ask Dawo anything</h2>
+        <p className="landingSectionSub">
+          Not a chatbot with opinions. A research engine that computes answers from your data.
+        </p>
+
+        <div className="landingChatWrap">
+          <div className="landingChatBubbleUser">
+            What happens to my portfolio if tech stocks drop 30%?
+          </div>
+          <div className="landingChatBubbleBot">
+            I ran a stress test across your 12 holdings. Here&apos;s what I found:
+            <ul>
+              <li><strong>Portfolio impact:</strong> -26.4% (-$13,200 on $50k)</li>
+              <li><strong>Worst hit:</strong> NVDA (-42%), AAPL (-31%), MSFT (-28%)</li>
+              <li><strong>vs S&amp;P 500:</strong> Your portfolio drops more than S&amp;P (-22%) due to 48% tech weight</li>
+              <li><strong>Actionable:</strong> Trimming NVDA to 10% would reduce tech-crash exposure by 8 points</li>
+            </ul>
+          </div>
+        </div>
+
+        <div className="landingChatPills">
+          <span className="landingChatPill">Run forensics</span>
+          <span className="landingChatPill">Stress test</span>
+          <span className="landingChatPill">Compare peers</span>
+          <span className="landingChatPill">Monte Carlo</span>
+        </div>
+
+        <p style={{ textAlign: "center", fontSize: "0.88rem", color: "var(--muted)", marginTop: 20, lineHeight: 1.6 }}>
+          Dawo doesn&apos;t search for answers. It runs the analysis in real time and shows you the numbers.
+        </p>
+      </section>
+
+      {/* ── Trust Banner ────────────────────────────────────────── */}
+      <section className="landingSection">
+        <div className="landingTrustSection">
+          <h2 className="landingSectionTitle">Verified, not just claimed</h2>
+          <div className="landingTrustStats">
+            <div className="landingTrustStat">
+              <div className="landingTrustStatNum">67</div>
+              <div className="landingTrustStatLabel">Benchmark tests<br />against published research</div>
+            </div>
+            <div className="landingTrustStat">
+              <div className="landingTrustStatNum">6</div>
+              <div className="landingTrustStatLabel">Validation metrics<br />vs Wall Street consensus</div>
+            </div>
+            <div className="landingTrustStat">
+              <div className="landingTrustStatNum">4</div>
+              <div className="landingTrustStatLabel">Peer-reviewed sources<br />Beneish, Piotroski, Sharpe, Damodaran</div>
+            </div>
+          </div>
+          <a href="/benchmarks" style={{ fontSize: "0.92rem", color: "var(--accent)", textDecoration: "none", fontWeight: 600 }}>
+            View benchmarks &rarr;
           </a>
         </div>
       </section>
@@ -312,9 +516,9 @@ export function LandingPage() {
                 {plan.features.map((f, i) => (
                   <li key={i} className={`pricingFeatureItem ${f.included ? "" : "dim"}`}>
                     {f.included ? (
-                      <span className={`pricingCheck ${plan.featured ? "pricingCheckFeatured" : ""}`}>✓</span>
+                      <span className={`pricingCheck ${plan.featured ? "pricingCheckFeatured" : ""}`}>&#10003;</span>
                     ) : (
-                      <span className="pricingDash">–</span>
+                      <span className="pricingDash">&ndash;</span>
                     )}
                     {f.text}
                   </li>
@@ -337,7 +541,7 @@ export function LandingPage() {
             >
               <div className="landingFaqQ">
                 <span>{faq.q}</span>
-                <span className="landingFaqChevron">{openFaq === i ? "−" : "+"}</span>
+                <span className="landingFaqChevron">{openFaq === i ? "\u2212" : "+"}</span>
               </div>
               {openFaq === i && (
                 <div className="landingFaqA">{faq.a}</div>
@@ -353,7 +557,7 @@ export function LandingPage() {
           Stop guessing. Start analyzing.
         </h2>
         <p style={{ fontSize: "0.92rem", color: "var(--muted)", marginBottom: 20, maxWidth: 520, margin: "0 auto 20px", lineHeight: 1.6 }}>
-          Deep research on every holding you own. Free to start, no credit card.
+          Forensic checks, valuation verdicts, and stress tests on every stock you own.
         </p>
         <div style={{ display: "flex", justifyContent: "center", gap: 12 }}>
           <a href="/login?plan=pro" style={{ display: "inline-flex", alignItems: "center", padding: "10px 24px", background: "var(--accent)", color: "#fff", borderRadius: 6, fontWeight: 600, fontSize: "0.9rem", textDecoration: "none" }}>
@@ -373,7 +577,7 @@ export function LandingPage() {
           <a href="/terms">Terms</a>
           <a href="/privacy">Privacy</a>
         </div>
-        <div className="landingFooterCopy">© 2026 Dawo</div>
+        <div className="landingFooterCopy">&copy; 2026 Dawo</div>
         <p className="landingDisclaimer">
           Dawo provides data-driven portfolio analysis for informational and educational purposes only.
           Nothing on this site constitutes investment advice, financial advice, or any form of professional guidance.
