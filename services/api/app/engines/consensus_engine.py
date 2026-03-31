@@ -615,6 +615,7 @@ def run_consensus_refresh(symbols: list[str], region: str = "us") -> dict[str, A
             for sym in symbols:
                 ok = _fetch_and_store(sym, conn)
                 if ok:
+                    _snapshot_ratings(sym, conn)
                     count += 1
                 else:
                     errors += 1
