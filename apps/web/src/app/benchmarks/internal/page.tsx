@@ -274,7 +274,7 @@ type ExtValResult = {
 // External validation metric definitions for display
 const EXT_VAL_METRICS = [
   { key: "consensus_agreement", title: "Consensus Agreement", desc: "Percentage of Dawo's Undervalued/Overvalued/Fair assessments that agree with sell-side analyst consensus.", industry: "60-80% agreement is healthy. 100% = adds no value.", format: "pct" },
-  { key: "price_target_alignment", title: "Price Target Alignment", desc: "How close Dawo's fair value estimates are to Wall Street consensus targets.", industry: "Bradshaw et al. (2013): normalized MAE < 15% is strong.", format: "mae" },
+  { key: "price_target_alignment", title: "Price Target Alignment", desc: "Do Dawo and Wall Street agree on which stocks are worth more vs less? Rank correlation measures ordering agreement across all valuations.", industry: "Rank correlation > 0.70 = strong agreement on relative value.", format: "price_target" },
   { key: "implied_multiple_reasonableness", title: "Multiple Reasonableness", desc: "Percentage of valuations with implied forward P/E within normal sector ranges.", industry: "Lie & Lie (2002): < 5% outlier rate expected.", format: "outlier" },
   { key: "internal_consistency", title: "Signal Consistency", desc: "How often Dawo's internal quality, valuation, and risk scores agree with the final assessment.", industry: "Gneiting & Raftery (2007): concordance > 85% expected.", format: "pct" },
   { key: "conviction_spread", title: "Conviction Calibration", desc: "When Dawo is more confident, the predicted price move should be larger.", industry: "Lichtenstein et al. (1982): monotonic brackets expected.", format: "conviction" },
@@ -688,9 +688,9 @@ export default function BenchmarksPage() {
                   if (m.format === "pct" && metric.value != null) {
                     display = `${(metric.value * 100).toFixed(1)}%`;
                     color = metric.passed ? "#22c55e" : "#eab308";
-                  } else if (m.format === "mae") {
-                    const mae = (metric as ExtValMetric & { normalized_mae?: number }).normalized_mae;
-                    if (mae != null) { display = `${(mae * 100).toFixed(1)}%`; color = metric.passed ? "#22c55e" : "#eab308"; }
+                  } else if (m.format === "price_target") {
+                    const rc = (metric as ExtValMetric & { rank_correlation?: number }).rank_correlation;
+                    if (rc != null) { display = rc.toFixed(2); color = metric.passed ? "#22c55e" : "#eab308"; }
                   } else if (m.format === "outlier") {
                     const rate = (metric as ExtValMetric & { outlier_rate?: number }).outlier_rate;
                     if (rate != null) { display = `${(rate * 100).toFixed(1)}%`; color = metric.passed ? "#22c55e" : "#ef4444"; }
@@ -707,6 +707,14 @@ export default function BenchmarksPage() {
                       </div>
                       <div style={{ fontSize: "1.6rem", fontWeight: 800, color, marginBottom: 4, letterSpacing: "-0.02em" }}>{display}</div>
                       <div style={{ fontSize: "0.82rem", color: "#a1a1aa", marginBottom: 6 }}>{m.desc}</div>
+                      {m.format === "price_target" && (() => {
+                        const pt = metric as ExtValMetric & { normalized_mae?: number; range_overlap?: number };
+                        return pt.normalized_mae != null ? (
+                          <div style={{ fontSize: "0.75rem", color: "#71717a", fontFamily: "monospace", marginBottom: 6 }}>
+                            Target MAE: {(pt.normalized_mae * 100).toFixed(1)}% (magnitude differs — expected for an independent model)
+                          </div>
+                        ) : null;
+                      })()}
                       {metric.n != null && <div style={{ fontSize: "0.72rem", color: "#52525b" }}>{metric.n} assessments evaluated</div>}
                       <div style={{ fontSize: "0.72rem", color: "#52525b", marginTop: 2 }}>{m.industry}</div>
                     </div>
