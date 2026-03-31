@@ -53,6 +53,7 @@ import { supabase } from "@/lib/supabase";
 const API_BASE = "/api";
 // Streaming goes direct to Fly to avoid Vercel's 10s proxy timeout.
 const STREAM_BASE = process.env.NEXT_PUBLIC_STREAM_URL || "https://api-morning-silence-6501.fly.dev";
+const OPS_API_KEY = process.env.NEXT_PUBLIC_OPS_API_KEY || "";
 const FETCH_TIMEOUT_MS = 20_000;
 const OPS_SUMMARY_TIMEOUT_MS = 180_000;
 const ADVISOR_FETCH_TIMEOUT_MS = 120_000;
@@ -321,6 +322,35 @@ async function fetchJsonNoAuth<T>(
   const res = await fetchWithTimeout(`${API_BASE}${path}`, {
     ...init,
     headers: normalizeHeaders(init?.headers),
+    cache: "no-store",
+  }, timeoutMs);
+
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(userFacingHttpError(res.status, res.statusText, text));
+  }
+
+  return (await res.json()) as T;
+}
+
+/**
+ * Fetch for /ops/* endpoints — goes direct to Fly backend (bypasses Vercel 10s proxy)
+ * and sends X-API-Key header for authentication.
+ */
+async function fetchJsonOps<T>(
+  path: string,
+  init?: RequestInit,
+  opts?: { timeoutMs?: number }
+): Promise<T> {
+  const timeoutMs = Number.isFinite(opts?.timeoutMs) ? Number(opts?.timeoutMs) : OPS_SUMMARY_TIMEOUT_MS;
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    ...normalizeHeaders(init?.headers),
+  };
+  if (OPS_API_KEY) headers["X-API-Key"] = OPS_API_KEY;
+  const res = await fetchWithTimeout(`${STREAM_BASE}${path}`, {
+    ...init,
+    headers,
     cache: "no-store",
   }, timeoutMs);
 
@@ -1053,17 +1083,17 @@ export async function opsHealth() {
 }
 
 export async function opsListRuns(limit = 25) {
-  return fetchJsonNoAuth<{ count: number; results: any[] }>(`/engines/runs?limit=${limit}`);
+  return fetchJsonOps<{ count: number; results: any[] }>(`/engines/runs?limit=${limit}`);
 }
 
 export async function opsSummaryService(region?: string | null) {
   const qs = region ? `?region=${encodeURIComponent(region)}` : "";
-  return fetchJsonNoAuth<any>(`/engines/ops/summary${qs}`, undefined, { timeoutMs: OPS_SUMMARY_TIMEOUT_MS });
+  return fetchJsonOps<any>(`/engines/ops/summary${qs}`, undefined, { timeoutMs: OPS_SUMMARY_TIMEOUT_MS });
 }
 
 export async function opsRunDiscovery(region?: string | null): Promise<EngineRunResponse> {
   const qs = region ? `?region=${encodeURIComponent(region)}` : "";
-  return fetchJsonNoAuth<EngineRunResponse>(`/engines/discovery/run${qs}`, { method: "POST" });
+  return fetchJsonOps<EngineRunResponse>(`/engines/discovery/run${qs}`, { method: "POST" });
 }
 
 export async function opsRunScreener(
@@ -1074,12 +1104,12 @@ export async function opsRunScreener(
   if (mode) qs.set("mode", mode);
   if (region) qs.set("region", region);
   const suffix = qs.toString() ? `?${qs.toString()}` : "";
-  return fetchJsonNoAuth<EngineRunResponse>(`/engines/ops/screener/run${suffix}`, { method: "POST" });
+  return fetchJsonOps<EngineRunResponse>(`/engines/ops/screener/run${suffix}`, { method: "POST" });
 }
 
 export async function opsScreenerLatestMeta(region?: string | null) {
   const qs = region ? `?region=${encodeURIComponent(region)}` : "";
-  return fetchJsonNoAuth<ScreenerLatestMetaResponse>(`/engines/ops/screener/latest-meta${qs}`);
+  return fetchJsonOps<ScreenerLatestMetaResponse>(`/engines/ops/screener/latest-meta${qs}`);
 }
 
 export async function opsRunDocLoader(
@@ -1089,7 +1119,7 @@ export async function opsRunDocLoader(
   mode: "all" | "missing_only" | "as_is" = "all"
 ): Promise<EngineRunResponse> {
   const qs = region ? `?region=${encodeURIComponent(region)}` : "";
-  return fetchJsonNoAuth<EngineRunResponse>(`/engines/doc-loader/run${qs}`, {
+  return fetchJsonOps<EngineRunResponse>(`/engines/doc-loader/run${qs}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ limit: limit ?? null, target_run_ts: targetRunTs ?? null, mode }),
@@ -1100,7 +1130,7 @@ export async function opsBackfillEmbeddings(
   batch?: number | null,
   targetRunTs?: string | null
 ) {
-  return fetchJsonNoAuth<{ ok: boolean; message?: string; batch?: number | null; target_run_ts?: string | null }>(
+  return fetchJsonOps<{ ok: boolean; message?: string; batch?: number | null; target_run_ts?: string | null }>(
     "/engines/doc-loader/backfill-embeddings",
     {
       method: "POST",
@@ -1111,11 +1141,11 @@ export async function opsBackfillEmbeddings(
 }
 
 export async function opsGetDocLoaderConfig() {
-  return fetchJsonNoAuth<DocLoaderConfig>("/engines/doc-loader/config");
+  return fetchJsonOps<DocLoaderConfig>("/engines/doc-loader/config");
 }
 
 export async function opsUpdateDocLoaderConfig(enabled: boolean) {
-  return fetchJsonNoAuth<{ ok: boolean; config: DocLoaderConfig }>("/engines/doc-loader/config", {
+  return fetchJsonOps<{ ok: boolean; config: DocLoaderConfig }>("/engines/doc-loader/config", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ enabled }),
@@ -1132,7 +1162,7 @@ export async function opsRunAnalystPipeline(
   region?: string | null
 ) {
   const qs = region ? `?region=${encodeURIComponent(region)}` : "";
-  return fetchJsonNoAuth<AnalystPipelineResponse>(`/engines/ops/analyst/run-pipeline${qs}`, {
+  return fetchJsonOps<AnalystPipelineResponse>(`/engines/ops/analyst/run-pipeline${qs}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -1145,11 +1175,11 @@ export async function opsRunAnalystPipeline(
 }
 
 export async function opsGetConfig() {
-  return fetchJsonNoAuth<{ config: any }>("/engines/ops/config");
+  return fetchJsonOps<{ config: any }>("/engines/ops/config");
 }
 
 export async function opsUpdateConfig(patch: Record<string, number | null>) {
-  return fetchJsonNoAuth<{ ok: boolean; config: any }>("/engines/ops/config", {
+  return fetchJsonOps<{ ok: boolean; config: any }>("/engines/ops/config", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(patch),
@@ -1157,7 +1187,7 @@ export async function opsUpdateConfig(patch: Record<string, number | null>) {
 }
 
 export async function opsRetryRun(runId: string) {
-  return fetchJsonNoAuth<{ ok: boolean; message: string; retry_of: string; run_id: string; run_status: string; job_name: string }>(
+  return fetchJsonOps<{ ok: boolean; message: string; retry_of: string; run_id: string; run_status: string; job_name: string }>(
     `/engines/ops/runs/${encodeURIComponent(runId)}/retry`,
     { method: "POST" }
   );
@@ -1871,40 +1901,40 @@ export async function opsDataFreshness() {
 
 export async function opsRunPhase1Sources(region?: string | null) {
   const qs = region ? `?region=${encodeURIComponent(region)}` : "";
-  return fetchJsonNoAuth<any>(`/ops/phase1/sources/refresh${qs}`, { method: "POST" });
+  return fetchJsonOps<any>(`/ops/phase1/sources/refresh${qs}`, { method: "POST" });
 }
 
 export async function opsRunMarketDataSync(region?: string | null) {
   const qs = region ? `?region=${encodeURIComponent(region)}` : "";
-  return fetchJsonNoAuth<any>(`/ops/market-data/sync/run${qs}`, { method: "POST" });
+  return fetchJsonOps<any>(`/ops/market-data/sync/run${qs}`, { method: "POST" });
 }
 
 export async function opsEvalBenchmarks() {
-  return fetchJsonNoAuth<any>("/engines/ops/eval/benchmarks", undefined, { timeoutMs: 30_000 });
+  return fetchJsonOps<any>("/engines/ops/eval/benchmarks", undefined, { timeoutMs: 30_000 });
 }
 
 export async function opsEvalHolistic(quick = true) {
-  return fetchJsonNoAuth<any>(`/engines/ops/eval/holistic?quick=${quick}`, undefined, { timeoutMs: 120_000 });
+  return fetchJsonOps<any>(`/engines/ops/eval/holistic?quick=${quick}`, undefined, { timeoutMs: 120_000 });
 }
 
 export async function opsEvalSuiteCategories() {
-  return fetchJsonNoAuth<any>("/engines/ops/eval/suite/categories", undefined, { timeoutMs: 10_000 });
+  return fetchJsonOps<any>("/engines/ops/eval/suite/categories", undefined, { timeoutMs: 10_000 });
 }
 
 export async function opsEvalSuiteRunCategory(categoryId: string) {
-  return fetchJsonNoAuth<any>(`/engines/ops/eval/suite/run/${categoryId}`, undefined, { timeoutMs: 200_000 });
+  return fetchJsonOps<any>(`/engines/ops/eval/suite/run/${categoryId}`, undefined, { timeoutMs: 200_000 });
 }
 
 export async function opsEvalSuiteRunAll() {
-  return fetchJsonNoAuth<any>("/engines/ops/eval/suite/run-all", undefined, { timeoutMs: 600_000 });
+  return fetchJsonOps<any>("/engines/ops/eval/suite/run-all", undefined, { timeoutMs: 600_000 });
 }
 
 export async function opsEvalValuationBacktest() {
-  return fetchJsonNoAuth<any>("/engines/ops/eval/valuation-backtest", undefined, { timeoutMs: 120_000 });
+  return fetchJsonOps<any>("/engines/ops/eval/valuation-backtest", undefined, { timeoutMs: 120_000 });
 }
 
 export async function opsEvalExternalValidation() {
-  return fetchJsonNoAuth<any>("/engines/ops/eval/external-validation", undefined, { timeoutMs: 120_000 });
+  return fetchJsonOps<any>("/engines/ops/eval/external-validation", undefined, { timeoutMs: 120_000 });
 }
 
 // ── Additional engine endpoints ────────────────────────────────────────────
