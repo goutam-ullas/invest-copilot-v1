@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import math
 import logging
+import time
 from datetime import datetime, timedelta, timezone
 from typing import Literal
 
@@ -32,6 +33,33 @@ WINDOW_DAYS: dict[str, int] = {
 }
 
 BENCHMARK_SYMBOLS = ["SPY"]
+
+# ---------------------------------------------------------------------------
+# Process-level TTL cache  (same pattern as enrich_holdings)
+# ---------------------------------------------------------------------------
+_PERF_CACHE: dict[str, tuple[float, dict]] = {}
+_PERF_CACHE_TTL = 120  # seconds
+
+
+def _perf_cache_get(key: str) -> dict | None:
+    entry = _PERF_CACHE.get(key)
+    if entry and (time.monotonic() - entry[0]) < _PERF_CACHE_TTL:
+        return entry[1]
+    return None
+
+
+def _perf_cache_set(key: str, value: dict) -> None:
+    _PERF_CACHE[key] = (time.monotonic(), value)
+
+
+def invalidate_perf_cache(user_id: str | None = None) -> None:
+    if user_id:
+        prefix = f"{user_id}:"
+        keys = [k for k in _PERF_CACHE if k.startswith(prefix)]
+        for k in keys:
+            _PERF_CACHE.pop(k, None)
+    else:
+        _PERF_CACHE.clear()
 
 
 # ---------------------------------------------------------------------------
@@ -482,6 +510,14 @@ def compute_portfolio_performance(
     n_days = _window_days(window)
     since_date = (datetime.now(timezone.utc) - timedelta(days=n_days)).strftime("%Y-%m-%d")
 
+    # ── TTL cache check ──────────────────────────────────────────────────
+    bench_key = ",".join(sorted(benchmarks or BENCHMARK_SYMBOLS))
+    cache_key = f"{uid}:{acct}:{reg}:{window}:{bench_key}"
+    cached = _perf_cache_get(cache_key)
+    if cached is not None:
+        logger.info("perf cache hit for %s", cache_key)
+        return cached
+
     engine = get_engine()
 
     with engine.connect() as conn:
@@ -587,7 +623,7 @@ def compute_portfolio_performance(
     for bsym, ret_series in benchmark_series.items():
         benchmark_nav[bsym] = [round(start_nav * (1 + r), 2) for r in ret_series]
 
-    return {
+    result = {
         "ok": True,
         "window": window,
         "account_id": acct,
@@ -600,6 +636,8 @@ def compute_portfolio_performance(
         "benchmark_symbols_found": bench_found,
         "plain_english": plain_english,
     }
+    _perf_cache_set(cache_key, result)
+    return result
 
 
 # ---------------------------------------------------------------------------

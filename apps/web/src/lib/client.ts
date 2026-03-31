@@ -869,7 +869,7 @@ export async function portfolioPerformance(
   if (accountId) q.set("account_id", accountId);
   if (region) q.set("region", region);
   if (benchmarks.length) q.set("benchmarks", benchmarks.join(","));
-  return fetchJson<import("./types").PortfolioPerfResponse>(`/portfolio/performance?${q.toString()}`);
+  return fetchJson<import("./types").PortfolioPerfResponse>(`/portfolio/performance?${q.toString()}`, undefined, { directBackend: true, timeoutMs: 30_000 });
 }
 
 export async function portfolioAccounts() {
