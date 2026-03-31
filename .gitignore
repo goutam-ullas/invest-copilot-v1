@@ -16,6 +16,7 @@ __pycache__/
 htmlcov/
 .venv/
 venv/
+services/api/reports/
 
 # Node / Next
 node_modules/
