@@ -163,8 +163,8 @@ class Settings:
     PLAN_GATING_ENABLED: bool = os.getenv("PLAN_GATING_ENABLED", "1").lower() in {"1", "true", "yes"}
 
     # Starter tier usage limits
-    STARTER_CHAT_LIMIT_PER_DAY: int = int(os.getenv("STARTER_CHAT_LIMIT_PER_DAY", "10"))
-    STARTER_RESEARCH_LIMIT_PER_DAY: int = int(os.getenv("STARTER_RESEARCH_LIMIT_PER_DAY", "5"))
+    STARTER_CHAT_LIMIT_PER_DAY: int = int(os.getenv("STARTER_CHAT_LIMIT_PER_DAY", "3"))
+    STARTER_RESEARCH_LIMIT_PER_DAY: int = int(os.getenv("STARTER_RESEARCH_LIMIT_PER_DAY", "1"))
     STARTER_SCREENER_VISIBLE: int = int(os.getenv("STARTER_SCREENER_VISIBLE", "25"))
     STARTER_IDEAS_VISIBLE: int = int(os.getenv("STARTER_IDEAS_VISIBLE", "3"))
     STARTER_INSIGHTS_VISIBLE: int = int(os.getenv("STARTER_INSIGHTS_VISIBLE", "1"))
