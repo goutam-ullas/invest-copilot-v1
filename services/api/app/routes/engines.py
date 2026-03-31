@@ -5909,6 +5909,13 @@ def ops_eval_valuation_backtest():
     return eval_valuation_backtest()
 
 
+@router.get("/ops/eval/external-validation")
+def ops_eval_external_validation():
+    """External validation: consensus agreement, price target alignment, signal consistency."""
+    from ..evals.eval_external_validation import eval_external_validation
+    return eval_external_validation()
+
+
 @router.get("/ops/conviction-accuracy", dependencies=[Depends(require_api_key)])
 def ops_conviction_accuracy(
     region: str = "us",

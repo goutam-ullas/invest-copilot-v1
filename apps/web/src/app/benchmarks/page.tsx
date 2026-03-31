@@ -185,11 +185,45 @@ type BenchmarkResult = {
   categories?: Array<{ id: string; passed: number; failed: number; total: number }>;
 };
 
+type ExtValMetric = {
+  skipped: boolean;
+  passed?: boolean;
+  value?: number;
+  n?: number;
+  [key: string]: unknown;
+};
+
+type ExtValResult = {
+  ok: boolean;
+  skipped?: boolean;
+  metrics?: {
+    consensus_agreement?: ExtValMetric;
+    price_target_alignment?: ExtValMetric & { normalized_mae?: number; rank_correlation?: number; range_overlap?: number };
+    implied_multiple_reasonableness?: ExtValMetric & { outlier_rate?: number };
+    internal_consistency?: ExtValMetric;
+    conviction_spread?: ExtValMetric & { rank_correlation?: number; monotonic?: boolean; brackets?: Record<string, { median_abs_upside?: number | null; count: number }> };
+    revision_lead?: ExtValMetric;
+    universe_size?: number;
+  };
+};
+
+// External validation metric definitions for display
+const EXT_VAL_METRICS = [
+  { key: "consensus_agreement", title: "Consensus Agreement", desc: "Percentage of Dawo's Undervalued/Overvalued/Fair assessments that agree with sell-side analyst consensus.", industry: "60-80% agreement is healthy. 100% = adds no value.", format: "pct" },
+  { key: "price_target_alignment", title: "Price Target Alignment", desc: "How close Dawo's fair value estimates are to Wall Street consensus targets.", industry: "Bradshaw et al. (2013): normalized MAE < 15% is strong.", format: "mae" },
+  { key: "implied_multiple_reasonableness", title: "Multiple Reasonableness", desc: "Percentage of valuations with implied forward P/E within normal sector ranges.", industry: "Lie & Lie (2002): < 5% outlier rate expected.", format: "outlier" },
+  { key: "internal_consistency", title: "Signal Consistency", desc: "How often Dawo's internal quality, valuation, and risk scores agree with the final assessment.", industry: "Gneiting & Raftery (2007): concordance > 85% expected.", format: "pct" },
+  { key: "conviction_spread", title: "Conviction Calibration", desc: "When Dawo is more confident, the predicted price move should be larger.", industry: "Lichtenstein et al. (1982): monotonic brackets expected.", format: "conviction" },
+  { key: "revision_lead", title: "Revision Lead Signal", desc: "How often Dawo identifies undervaluation before Wall Street upgrades follow.", industry: "Jegadeesh & Kim (2010): > 40% is meaningful.", format: "pct" },
+];
+
 // ── Component ─────────────────────────────────────────────────────────────
 
 export default function BenchmarksPage() {
   const [result, setResult] = useState<BenchmarkResult | null>(null);
+  const [extVal, setExtVal] = useState<ExtValResult | null>(null);
   const [loading, setLoading] = useState(true);
+  const [evLoading, setEvLoading] = useState(true);
 
   useEffect(() => {
     const base = process.env.NEXT_PUBLIC_API_BASE || "";
@@ -197,6 +231,10 @@ export default function BenchmarksPage() {
       .then((r) => r.json())
       .then((d) => { setResult(d); setLoading(false); })
       .catch(() => setLoading(false));
+    fetch(`${base}/engines/ops/eval/external-validation`)
+      .then((r) => r.json())
+      .then((d) => { setExtVal(d); setEvLoading(false); })
+      .catch(() => setEvLoading(false));
   }, []);
 
   const totalMetrics = BENCHMARKS.reduce((s, b) => s + b.metrics, 0);
@@ -257,7 +295,118 @@ export default function BenchmarksPage() {
         </div>
 
         {/* ═══════════════════════════════════════════════════════════════════
-            Computational Accuracy — Academic References
+            SECTION 1: Valuation Quality — External Validation
+           ═══════════════════════════════════════════════════════════════════ */}
+        <div style={{ marginBottom: 56 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 8 }}>
+            <div style={{ width: 3, height: 24, background: "#3388CC", borderRadius: 2 }} />
+            <h2 style={{ fontSize: "1.3rem", fontWeight: 800, color: "#e4e4e7", letterSpacing: "-0.02em" }}>
+              Valuation Quality
+            </h2>
+            <span style={{ fontSize: "0.72rem", padding: "2px 10px", borderRadius: 10, background: "#3388CC18", color: "#3388CC", fontWeight: 600 }}>
+              External Validation
+            </span>
+          </div>
+          <p style={{ fontSize: "0.9rem", color: "#a1a1aa", lineHeight: 1.7, marginBottom: 24, maxWidth: 700 }}>
+            Are Dawo&apos;s Undervalued / Overvalued / Fair assessments reasonable? We cross-reference every
+            valuation against sell-side consensus, price targets, and internal signal consistency.
+          </p>
+
+          {evLoading ? (
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: 14 }}>
+              {[1, 2, 3, 4, 5, 6].map((i) => (
+                <div key={i} style={{ background: "#111118", border: "1px solid #27272a", borderRadius: 8, padding: "20px", height: 120 }}>
+                  <div style={{ width: "40%", height: 12, background: "#1e1e2e", borderRadius: 4, marginBottom: 12 }} />
+                  <div style={{ width: "30%", height: 28, background: "#1e1e2e", borderRadius: 4, marginBottom: 12 }} />
+                  <div style={{ width: "80%", height: 10, background: "#1e1e2e", borderRadius: 4 }} />
+                </div>
+              ))}
+            </div>
+          ) : extVal?.skipped ? (
+            <div style={{ background: "#111118", border: "1px solid #27272a", borderRadius: 8, padding: "32px 28px", textAlign: "center" }}>
+              <div style={{ fontSize: "2rem", marginBottom: 12 }}>&#128202;</div>
+              <div style={{ fontWeight: 700, color: "#e4e4e7", fontSize: "1.05rem", marginBottom: 8 }}>
+                Accumulating Assessment History
+              </div>
+              <p style={{ fontSize: "0.88rem", color: "#a1a1aa", lineHeight: 1.7, maxWidth: 560, margin: "0 auto 16px" }}>
+                External validation requires at least 10 analyst assessments with sell-side consensus data.
+                Metrics will appear here automatically as the platform generates more valuations.
+              </p>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: 14, marginTop: 24, textAlign: "left" }}>
+                {EXT_VAL_METRICS.map((m) => (
+                  <div key={m.key} style={{ background: "#0d0d14", border: "1px solid #1e1e2e", borderRadius: 8, padding: "16px 18px" }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
+                      <div style={{ width: 6, height: 6, borderRadius: "50%", background: "#3f3f46" }} />
+                      <span style={{ fontWeight: 600, color: "#9ca3af", fontSize: "0.88rem" }}>{m.title}</span>
+                    </div>
+                    <p style={{ fontSize: "0.8rem", color: "#71717a", lineHeight: 1.5, margin: "0 0 6px" }}>{m.desc}</p>
+                    <div style={{ fontSize: "0.72rem", color: "#52525b" }}>{m.industry}</div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <>
+              <div style={{ background: "#0b1a0b", border: "1px solid #166534", borderRadius: 8, padding: "12px 18px", marginBottom: 16, display: "flex", alignItems: "center", gap: 10 }}>
+                <div style={{ width: 8, height: 8, borderRadius: "50%", background: "#22c55e", boxShadow: "0 0 6px #22c55e44" }} />
+                <span style={{ fontWeight: 600, color: "#4ade80", fontSize: "0.88rem" }}>
+                  Validated on {extVal?.metrics?.universe_size ?? 0} analyst assessments
+                </span>
+                <span style={{ color: "#71717a", fontSize: "0.8rem" }}>Live from production</span>
+              </div>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: 14 }}>
+                {EXT_VAL_METRICS.map((m) => {
+                  const metric = extVal?.metrics?.[m.key as keyof typeof extVal.metrics] as ExtValMetric | undefined;
+                  if (!metric || metric.skipped) {
+                    return (
+                      <div key={m.key} style={{ background: "#111118", border: "1px solid #27272a", borderRadius: 8, padding: "18px 20px" }}>
+                        <div style={{ fontWeight: 700, color: "#e4e4e7", fontSize: "0.9rem", marginBottom: 8 }}>{m.title}</div>
+                        <div style={{ fontSize: "1.4rem", fontWeight: 800, color: "#71717a", marginBottom: 4 }}>--</div>
+                        <div style={{ fontSize: "0.82rem", color: "#71717a" }}>Insufficient data</div>
+                      </div>
+                    );
+                  }
+                  let display = "--";
+                  let color = "#71717a";
+                  if (m.format === "pct" && metric.value != null) {
+                    display = `${(metric.value * 100).toFixed(1)}%`;
+                    color = metric.passed ? "#22c55e" : "#eab308";
+                  } else if (m.format === "mae") {
+                    const mae = (metric as ExtValMetric & { normalized_mae?: number }).normalized_mae;
+                    if (mae != null) { display = `${(mae * 100).toFixed(1)}%`; color = metric.passed ? "#22c55e" : "#eab308"; }
+                  } else if (m.format === "outlier") {
+                    const rate = (metric as ExtValMetric & { outlier_rate?: number }).outlier_rate;
+                    if (rate != null) { display = `${(rate * 100).toFixed(1)}%`; color = metric.passed ? "#22c55e" : "#ef4444"; }
+                  } else if (m.format === "conviction") {
+                    const mono = (metric as ExtValMetric & { monotonic?: boolean }).monotonic;
+                    display = mono ? "Monotonic" : "Non-monotonic";
+                    color = metric.passed ? "#22c55e" : "#eab308";
+                  }
+                  return (
+                    <div key={m.key} style={{ background: "#111118", border: "1px solid #27272a", borderRadius: 8, padding: "18px 20px" }}>
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
+                        <span style={{ fontWeight: 700, color: "#e4e4e7", fontSize: "0.9rem" }}>{m.title}</span>
+                        <div style={{ width: 7, height: 7, borderRadius: "50%", background: metric.passed ? "#22c55e" : "#ef4444" }} />
+                      </div>
+                      <div style={{ fontSize: "1.6rem", fontWeight: 800, color, marginBottom: 4, letterSpacing: "-0.02em" }}>{display}</div>
+                      <div style={{ fontSize: "0.82rem", color: "#a1a1aa", marginBottom: 6 }}>{m.desc}</div>
+                      {metric.n != null && <div style={{ fontSize: "0.72rem", color: "#52525b" }}>{metric.n} assessments evaluated</div>}
+                      <div style={{ fontSize: "0.72rem", color: "#52525b", marginTop: 2 }}>{m.industry}</div>
+                    </div>
+                  );
+                })}
+              </div>
+              <div style={{ marginTop: 16, padding: "12px 18px", background: "#0d0d14", border: "1px solid #1e1e2e", borderRadius: 8, fontSize: "0.8rem", color: "#71717a", lineHeight: 1.6 }}>
+                <strong style={{ color: "#9ca3af" }}>Note: </strong>
+                These metrics validate that Dawo&apos;s assessments are reasonable and internally consistent.
+                Forward-return backtests (IC, hit rate, quintile spread) will appear as predictions mature over 90+ days.
+              </div>
+            </>
+          )}
+        </div>
+
+        {/* ═══════════════════════════════════════════════════════════════════
+            SECTION 2: Computational Accuracy — Academic References
            ═══════════════════════════════════════════════════════════════════ */}
         <div style={{ marginBottom: 40 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 8 }}>
