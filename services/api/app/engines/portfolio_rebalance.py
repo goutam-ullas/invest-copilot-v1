@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 from typing import Any
 
 from sqlalchemy import text
@@ -11,6 +12,34 @@ from ..db import get_engine
 from ..core.config import settings
 
 log = logging.getLogger(__name__)
+
+# ---------------------------------------------------------------------------
+# Process-level TTL cache for enrich_holdings (latency optimisation)
+# ---------------------------------------------------------------------------
+_ENRICH_CACHE: dict[str, tuple[float, list[dict]]] = {}
+_ENRICH_CACHE_TTL = 120  # seconds — portfolio data rarely changes intra-session
+
+
+def _enrich_cache_get(key: str) -> list[dict] | None:
+    entry = _ENRICH_CACHE.get(key)
+    if entry and (time.monotonic() - entry[0]) < _ENRICH_CACHE_TTL:
+        return entry[1]
+    return None
+
+
+def _enrich_cache_set(key: str, data: list[dict]) -> None:
+    _ENRICH_CACHE[key] = (time.monotonic(), data)
+
+
+def invalidate_enrich_cache(user_id: str | None = None) -> None:
+    """Clear enrich_holdings cache. Called after CSV import, broker sync, etc."""
+    if user_id:
+        prefix = f"{user_id}:"
+        keys = [k for k in _ENRICH_CACHE if k.startswith(prefix)]
+        for k in keys:
+            _ENRICH_CACHE.pop(k, None)
+    else:
+        _ENRICH_CACHE.clear()
 
 
 # ---------------------------------------------------------------------------
@@ -123,11 +152,18 @@ def enrich_holdings(
     Returns list of enriched holding dicts. Never raises; returns [] on error.
     """
     uid = (user_id or "").strip()
-    log.warning("enrich_holdings: called with uid=%r", uid)
     if not uid:
-        log.warning("enrich_holdings: uid is empty, returning []")
+        log.info("enrich_holdings: uid is empty, returning []")
         return []
 
+    # --- TTL cache check ---
+    cache_key = f"{uid}:{region}:{account_id or ''}"
+    cached = _enrich_cache_get(cache_key)
+    if cached is not None:
+        log.info("enrich_holdings: cache hit for %s (%d holdings)", uid, len(cached))
+        return cached
+
+    log.info("enrich_holdings: cache miss for %s, running queries", uid)
     try:
         eng = get_engine()
 
@@ -148,9 +184,9 @@ def enrich_holdings(
                 ).mappings().all()
             ]
 
-        log.warning("enrich_holdings: uid=%r found %d raw positions", uid, len(positions))
+        log.info("enrich_holdings: uid=%r found %d raw positions", uid, len(positions))
         if not positions:
-            log.warning("enrich_holdings: no positions found for uid=%r, returning []", uid)
+            log.info("enrich_holdings: no positions found for uid=%r, returning []", uid)
             return []
 
         # --- Dedup by symbol (keep first = highest mkt_value due to ORDER BY) ---
@@ -162,7 +198,7 @@ def enrich_holdings(
                 seen_symbols.add(sym)
                 deduped.append(p)
         positions = deduped
-        log.warning("enrich_holdings: uid=%r %d positions after dedup", uid, len(positions))
+        log.info("enrich_holdings: uid=%r %d positions after dedup", uid, len(positions))
 
         # --- Market price fallback for CSV uploads with mkt_price=0 ---
         syms_needing_price = [
@@ -176,7 +212,7 @@ def enrich_holdings(
                 from .portfolio_metrics import _latest_price_by_symbol
                 price_fallback = _latest_price_by_symbol(region, syms_needing_price)
             except Exception as e:
-                log.warning("enrich_holdings: price fallback failed: %s", e)
+                log.info("enrich_holdings: price fallback failed: %s", e)
 
         # Apply price fallback and recalculate mkt_value
         for p in positions:
@@ -198,7 +234,7 @@ def enrich_holdings(
         try:
             syms_all = [str(p.get("symbol") or "").upper().strip() for p in positions]
             syms_all = [s for s in syms_all if s]
-            log.warning("enrich_holdings: enriching %d symbols with sector/conviction", len(syms_all))
+            log.info("enrich_holdings: enriching %d symbols with sector/conviction", len(syms_all))
             if syms_all:
                 is_pg = eng.dialect.name != "sqlite"
                 with eng.connect() as conn2:
@@ -251,7 +287,7 @@ def enrich_holdings(
                         p["unrealized_pnl"] = round((mkt_price - avg_cost) * qty, 2)
                         p["unrealized_pnl_pct"] = round((mkt_price / avg_cost - 1) * 100, 2)
             enriched_count = sum(1 for p in positions if p.get("sector"))
-            log.warning("enrich_holdings: enriched %d/%d with sector", enriched_count, len(positions))
+            log.info("enrich_holdings: enriched %d/%d with sector", enriched_count, len(positions))
         except Exception as e:
             log.warning("enrich_holdings: sector/conviction enrichment failed: %s", e)
             import traceback
@@ -532,6 +568,8 @@ def enrich_holdings(
                 "asset_class": asset_class_map.get(sym, "Equities"),
             })
 
+        _enrich_cache_set(cache_key, results)
+        log.info("enrich_holdings: cached %d results for %s", len(results), uid)
         return results
 
     except Exception as e:
