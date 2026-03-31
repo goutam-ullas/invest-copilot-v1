@@ -1,0 +1,444 @@
+"""Run the full test suite by category using pytest + JUnit XML.
+
+Each category maps to a set of test files. Results are parsed from JUnit XML
+for structured display in the evals dashboard.
+"""
+from __future__ import annotations
+
+import logging
+import os
+import subprocess
+import sys
+import tempfile
+import time
+import xml.etree.ElementTree as ET
+from datetime import datetime, timezone
+from pathlib import Path
+
+log = logging.getLogger(__name__)
+
+API_DIR = Path(__file__).resolve().parent.parent.parent  # services/api/
+
+# ── Category definitions ─────────────────────────────────────────────────
+# Each category groups related test files for the dashboard tabs.
+
+CATEGORIES = [
+    {
+        "id": "benchmarks",
+        "title": "External Benchmarks",
+        "icon": "\u2295",
+        "description": "Financial metrics validated against published academic references (Beneish, Piotroski, Sloan, CAPM, Gordon Growth, DOJ/FTC)",
+        "files": ["tests/test_metric_benchmarks.py"],
+    },
+    {
+        "id": "engines",
+        "title": "Analytical Engines",
+        "icon": "\u2699",
+        "description": "Core signal computation — consensus, catalyst, earnings, insider, technical, forensic, options, conviction",
+        "files": [
+            "tests/test_consensus_engine.py",
+            "tests/test_catalyst_engine.py",
+            "tests/test_earnings_engine.py",
+            "tests/test_earnings_quality.py",
+            "tests/test_comps_engine.py",
+            "tests/test_insider_engine.py",
+            "tests/test_forensic_signals.py",
+            "tests/test_technical_signals.py",
+            "tests/test_options_flow.py",
+            "tests/test_conviction_accuracy.py",
+            "tests/test_conviction_improvements.py",
+            "tests/test_news_sentiment.py",
+            "tests/test_filing_sentiment.py",
+            "tests/test_short_book.py",
+        ],
+    },
+    {
+        "id": "analyst",
+        "title": "Analyst Pipeline",
+        "icon": "\u2316",
+        "description": "Analyst workflow, coverage management, narrative generation, and regression tests",
+        "files": [
+            "tests/test_phase9_analyst.py",
+            "tests/test_analyst_eligibility.py",
+            "tests/test_analyst_pipeline_refs.py",
+            "tests/test_analyst_utils.py",
+            "tests/test_coverage_manager.py",
+            "tests/test_coverage_slots.py",
+            "tests/test_coverage_universe.py",
+            "tests/test_universe_scorer.py",
+        ],
+    },
+    {
+        "id": "portfolio",
+        "title": "Portfolio & Risk",
+        "icon": "\u25ce",
+        "description": "Portfolio analysis, allocation, risk analytics, attribution, and factor exposure",
+        "files": [
+            "tests/test_portfolio_strategy.py",
+            "tests/test_portfolio_rebalance.py",
+            "tests/test_portfolio_performance.py",
+            "tests/test_portfolio_review.py",
+            "tests/test_portfolio_xray.py",
+            "tests/test_portfolio_overlap.py",
+            "tests/test_portfolio_new_money.py",
+            "tests/test_allocation_targets.py",
+            "tests/test_attribution.py",
+            "tests/test_shared_risk.py",
+            "tests/test_risk_analytics.py",
+            "tests/test_risk_budget.py",
+            "tests/test_factor_exposure.py",
+        ],
+    },
+    {
+        "id": "advisor",
+        "title": "Advisor & Research",
+        "icon": "\u2637",
+        "description": "AI advisor, intent detection, research planning, debate agent, and investment goals",
+        "files": [
+            "tests/test_advisor_core.py",
+            "tests/test_advisor_intent.py",
+            "tests/test_advisor_insights.py",
+            "tests/test_advisor_region_filter.py",
+            "tests/test_advisor_rules.py",
+            "tests/test_action_plan_engine.py",
+            "tests/test_action_loop.py",
+            "tests/test_investment_goals.py",
+            "tests/test_research_planner.py",
+            "tests/test_shared_research_orchestrator.py",
+            "tests/test_thesis_manager.py",
+            "tests/test_debate_agent.py",
+            "tests/test_debate_wiring.py",
+        ],
+    },
+    {
+        "id": "valuation",
+        "title": "Valuation & Signals",
+        "icon": "\u2261",
+        "description": "Valuation models, signal monitoring, event detection, and market context",
+        "files": [
+            "tests/test_valuation_eval.py",
+            "tests/test_reverse_dcf.py",
+            "tests/test_forward_model.py",
+            "tests/test_basic_financials.py",
+            "tests/test_shared_fundamentals.py",
+            "tests/test_shared_valuation.py",
+            "tests/test_strategy_eval.py",
+            "tests/test_signal_monitor.py",
+            "tests/test_signal_quality_eval.py",
+            "tests/test_event_monitor.py",
+            "tests/test_market_context.py",
+        ],
+    },
+    {
+        "id": "infra",
+        "title": "Infrastructure",
+        "icon": "\u2692",
+        "description": "API routes, contracts, migrations, billing, workspace, usage tracking, and data import",
+        "files": [
+            "tests/test_routes_advisor.py",
+            "tests/test_routes_portfolio.py",
+            "tests/test_routes_engines.py",
+            "tests/test_api_contract.py",
+            "tests/test_import_csv.py",
+            "tests/test_migrations_and_run_state.py",
+            "tests/test_migrations_runner.py",
+            "tests/test_workers_queue.py",
+            "tests/test_workspace.py",
+            "tests/test_billing.py",
+            "tests/test_usage_tracker.py",
+            "tests/test_user_rankings.py",
+            "tests/test_stock_demo.py",
+            "tests/test_fmp_integration.py",
+            "tests/test_finnhub_rate_limit.py",
+            "tests/test_market_data_policy.py",
+            "tests/test_knowledge_base.py",
+            "tests/test_source_registry.py",
+            "tests/test_screener_region_filter.py",
+        ],
+    },
+    {
+        "id": "evals",
+        "title": "Eval Framework",
+        "icon": "\u2713",
+        "description": "Eval calibration, recommendation logic, product evals, and shared modules",
+        "files": [
+            "tests/test_eval_calibration_unit.py",
+            "tests/test_eval_recommendation_unit.py",
+            "tests/test_eval_metrics.py",
+            "tests/test_eval_priority2.py",
+            "tests/test_eval_runner.py",
+            "tests/test_product_eval.py",
+            "tests/test_shared_agents.py",
+            "tests/test_shared_symbol_packet.py",
+            "tests/test_shared_management.py",
+            "tests/test_shared_industry.py",
+            "tests/test_shared_news_event.py",
+            "tests/test_phase1_and_validation.py",
+            "tests/test_phase1_external_ingestion.py",
+            "tests/test_refactor_parity.py",
+            "tests/test_pipeline_orchestrator.py",
+            "tests/test_sprint2_automation.py",
+            "tests/test_forensic_golden.py",
+        ],
+    },
+    {
+        "id": "llm",
+        "title": "LLM Evals",
+        "icon": "\u2604",
+        "description": "Tests requiring LLM API keys — sentiment analysis, narrative generation, advisor guardrails",
+        "files": [
+            "tests/llm/test_advisor_responses.py",
+            "tests/llm/test_analyst_narrative.py",
+            "tests/llm/test_filing_sentiment.py",
+            "tests/llm/test_forensic_golden.py",
+        ],
+        "requires_api_key": True,
+        "extra_args": ["--run-llm"],
+    },
+]
+
+
+def _parse_junit_xml(xml_path: str) -> list[dict]:
+    """Parse JUnit XML into a list of test result dicts."""
+    tests = []
+    try:
+        tree = ET.parse(xml_path)
+        root = tree.getroot()
+    except Exception:
+        return tests
+
+    # Handle both <testsuites><testsuite>... and <testsuite>... formats
+    suites = root.findall(".//testsuite") if root.tag == "testsuites" else [root]
+    if root.tag == "testsuite":
+        suites = [root]
+
+    for suite in suites:
+        for tc in suite.findall("testcase"):
+            classname = tc.get("classname", "")
+            name = tc.get("name", "")
+            duration = float(tc.get("time", "0"))
+
+            status = "passed"
+            error = None
+
+            failure = tc.find("failure")
+            if failure is not None:
+                status = "failed"
+                error = (failure.get("message") or failure.text or "")[:300]
+
+            err_el = tc.find("error")
+            if err_el is not None:
+                status = "error"
+                error = (err_el.get("message") or err_el.text or "")[:300]
+
+            skipped = tc.find("skipped")
+            if skipped is not None:
+                status = "skipped"
+                error = skipped.get("message")
+
+            # Derive file and clean test name
+            # pytest JUnit XML classname formats:
+            #   "tests.test_file" (function-level test)
+            #   "tests.test_file.TestClass" (class-level test)
+            parts = classname.rsplit(".", 1)
+            if len(parts) == 2 and parts[1][:1].isupper():
+                # Last segment is a class name (starts with uppercase)
+                file_name = parts[0].replace(".", "/") + ".py"
+                class_name = parts[1]
+            else:
+                # No class — whole classname is the module path
+                file_name = classname.replace(".", "/") + ".py"
+                class_name = ""
+
+            tests.append({
+                "name": name,
+                "class": class_name,
+                "file": file_name,
+                "status": status,
+                "error": error,
+                "duration_ms": round(duration * 1000, 1),
+            })
+
+    return tests
+
+
+def run_category(category_id: str, timeout: int = 180) -> dict:
+    """Run all tests in a category and return structured results."""
+    cat = next((c for c in CATEGORIES if c["id"] == category_id), None)
+    if not cat:
+        return {"ok": False, "error": f"Unknown category: {category_id}"}
+
+    # Check which files actually exist
+    existing_files = []
+    for f in cat["files"]:
+        full = API_DIR / f
+        if full.exists():
+            existing_files.append(str(full))
+
+    if not existing_files:
+        return {
+            "ok": True,
+            "category": _cat_meta(cat),
+            "tests": [],
+            "files": [],
+            "summary": {"total": 0, "passed": 0, "failed": 0, "skipped": 0, "errors": 0, "pass_rate": 100},
+            "duration_s": 0,
+        }
+
+    # For LLM tests, check if API key is available
+    if cat.get("requires_api_key"):
+        has_key = bool(os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("OPENAI_API_KEY"))
+        if not has_key:
+            return {
+                "ok": True,
+                "category": _cat_meta(cat),
+                "tests": [],
+                "files": [{"name": f, "tests": []} for f in cat["files"]],
+                "summary": {"total": 0, "passed": 0, "failed": 0, "skipped": 0, "errors": 0, "pass_rate": 0},
+                "duration_s": 0,
+                "skipped_reason": "No LLM API key set (ANTHROPIC_API_KEY or OPENAI_API_KEY)",
+            }
+
+    with tempfile.NamedTemporaryFile(suffix=".xml", delete=False) as f:
+        xml_path = f.name
+
+    cmd = [
+        sys.executable, "-m", "pytest",
+        *existing_files,
+        f"--junit-xml={xml_path}",
+        "-v", "--tb=short", "-q",
+        "--no-header",
+    ]
+    if cat.get("extra_args"):
+        cmd.extend(cat["extra_args"])
+
+    env = {**os.environ, "PYTHONPATH": str(API_DIR)}
+
+    start = time.time()
+    try:
+        result = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            cwd=str(API_DIR),
+            env=env,
+        )
+    except subprocess.TimeoutExpired:
+        return {"ok": False, "error": f"Timed out after {timeout}s", "category": _cat_meta(cat)}
+    except FileNotFoundError:
+        return {"ok": False, "error": "pytest not available", "category": _cat_meta(cat)}
+    finally:
+        duration_s = round(time.time() - start, 2)
+
+    # Parse results
+    tests = _parse_junit_xml(xml_path)
+
+    # Clean up
+    try:
+        os.unlink(xml_path)
+    except OSError:
+        pass
+
+    # Group tests by file
+    file_groups: dict[str, list[dict]] = {}
+    for t in tests:
+        fn = t["file"] or "unknown"
+        # Normalize: strip leading tests/ prefix for display
+        display = fn.replace("tests/", "").replace(".py", "")
+        file_groups.setdefault(display, []).append(t)
+
+    files = [
+        {"name": fn, "tests": tl, "passed": sum(1 for t in tl if t["status"] == "passed"), "failed": sum(1 for t in tl if t["status"] in ("failed", "error"))}
+        for fn, tl in sorted(file_groups.items())
+    ]
+
+    passed = sum(1 for t in tests if t["status"] == "passed")
+    failed = sum(1 for t in tests if t["status"] == "failed")
+    errors = sum(1 for t in tests if t["status"] == "error")
+    skipped = sum(1 for t in tests if t["status"] == "skipped")
+    total = len(tests)
+
+    return {
+        "ok": True,
+        "category": _cat_meta(cat),
+        "tests": tests,
+        "files": files,
+        "summary": {
+            "total": total,
+            "passed": passed,
+            "failed": failed,
+            "errors": errors,
+            "skipped": skipped,
+            "pass_rate": round(passed / max(total - skipped, 1) * 100, 1),
+        },
+        "duration_s": duration_s,
+        "stdout_tail": (result.stdout or "")[-500:] if result else "",
+    }
+
+
+def list_categories() -> dict:
+    """Return metadata for all categories without running tests."""
+    return {
+        "ok": True,
+        "categories": [_cat_meta(c) for c in CATEGORIES],
+        "total_categories": len(CATEGORIES),
+        "total_files": sum(len(c["files"]) for c in CATEGORIES),
+    }
+
+
+def run_all_categories(timeout_per: int = 180) -> dict:
+    """Run every category and return a full suite report."""
+    start = time.time()
+    results = []
+
+    for cat in CATEGORIES:
+        if cat.get("requires_api_key"):
+            # Skip LLM by default in full run
+            results.append({
+                "ok": True,
+                "category": _cat_meta(cat),
+                "tests": [],
+                "files": [],
+                "summary": {"total": 0, "passed": 0, "failed": 0, "errors": 0, "skipped": 0, "pass_rate": 0},
+                "duration_s": 0,
+                "skipped_reason": "LLM tests excluded from full suite run (use individual tab)",
+            })
+            continue
+        r = run_category(cat["id"], timeout=timeout_per)
+        results.append(r)
+
+    duration_s = round(time.time() - start, 2)
+    total = sum(r.get("summary", {}).get("total", 0) for r in results)
+    passed = sum(r.get("summary", {}).get("passed", 0) for r in results)
+    failed = sum(r.get("summary", {}).get("failed", 0) for r in results)
+    errors = sum(r.get("summary", {}).get("errors", 0) for r in results)
+    skipped = sum(r.get("summary", {}).get("skipped", 0) for r in results)
+
+    return {
+        "ok": True,
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "duration_s": duration_s,
+        "summary": {
+            "total": total,
+            "passed": passed,
+            "failed": failed,
+            "errors": errors,
+            "skipped": skipped,
+            "pass_rate": round(passed / max(total - skipped, 1) * 100, 1),
+            "categories": len(CATEGORIES),
+        },
+        "categories": results,
+    }
+
+
+def _cat_meta(cat: dict) -> dict:
+    """Return category metadata (without file list)."""
+    return {
+        "id": cat["id"],
+        "title": cat["title"],
+        "icon": cat["icon"],
+        "description": cat["description"],
+        "file_count": len(cat["files"]),
+        "requires_api_key": cat.get("requires_api_key", False),
+    }

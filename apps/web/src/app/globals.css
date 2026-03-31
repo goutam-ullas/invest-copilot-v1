@@ -12007,3 +12007,101 @@ html { scroll-behavior: smooth; }
   border-color: var(--accent) !important;
   color: var(--accent) !important;
 }
+
+/* ── Tab bar ─────────────────────────────────────────────────────── */
+.evalsTabBar {
+  display: flex;
+  gap: 2px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+  margin-bottom: 16px;
+  border-bottom: 1px solid var(--border-soft);
+  scrollbar-width: thin;
+}
+.evalsTab {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 8px 14px;
+  font-size: 0.82rem;
+  font-weight: 500;
+  color: var(--muted);
+  background: transparent;
+  border: none;
+  border-bottom: 2px solid transparent;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 0.12s, border-color 0.12s;
+  flex-shrink: 0;
+}
+.evalsTab:hover {
+  color: var(--text);
+}
+.evalsTabActive {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
+}
+.evalsTabIcon {
+  font-size: 0.9rem;
+}
+.evalsTabLabel {
+  font-size: 0.8rem;
+}
+.evalsTabDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.evalsTabContent {
+  min-height: 200px;
+}
+
+/* ── Category grid (overview) ────────────────────────────────────── */
+.evalsCategoryGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 10px;
+}
+.evalsCategoryGridCard {
+  padding: 14px !important;
+  cursor: pointer;
+  transition: border-color 0.12s, background 0.12s;
+}
+.evalsCategoryGridCard:hover {
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--border-soft));
+  background: color-mix(in srgb, var(--accent) 4%, transparent);
+}
+.evalsCategoryGridIcon {
+  font-size: 1.2rem;
+  margin-bottom: 6px;
+}
+.evalsCategoryGridTitle {
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--text);
+  margin-bottom: 2px;
+}
+.evalsCategoryGridDesc {
+  font-size: 0.74rem;
+  color: var(--muted);
+  margin-bottom: 10px;
+}
+.evalsCategoryGridStats {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.evalsCategoryGridDuration {
+  font-size: 0.72rem;
+  color: var(--muted);
+  font-family: var(--mono, monospace);
+}
+.evalsCategoryGridPending {
+  font-size: 0.76rem;
+  color: var(--muted);
+  font-style: italic;
+}
+
+/* ── Skipped dot for tests ───────────────────────────────────────── */
+.evalsTestDot-skipped { background: var(--muted); }
