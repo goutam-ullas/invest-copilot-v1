@@ -9,6 +9,7 @@ import json
 import logging
 import math
 import os
+import time
 from datetime import datetime, timezone
 
 from sqlalchemy import text
@@ -41,6 +42,33 @@ _FACTOR_VOLS: dict[str, float] = {
 }
 
 _SP500_ANNUAL_VOL = 0.18  # approximate S&P 500 annualized return volatility
+
+# ---------------------------------------------------------------------------
+# Process-level TTL cache
+# ---------------------------------------------------------------------------
+_FACTOR_CACHE: dict[str, tuple[float, dict]] = {}
+_FACTOR_CACHE_TTL = 120  # seconds
+
+
+def _factor_cache_get(key: str) -> dict | None:
+    entry = _FACTOR_CACHE.get(key)
+    if entry and (time.monotonic() - entry[0]) < _FACTOR_CACHE_TTL:
+        return entry[1]
+    return None
+
+
+def _factor_cache_set(key: str, value: dict) -> None:
+    _FACTOR_CACHE[key] = (time.monotonic(), value)
+
+
+def invalidate_factor_cache(user_id: str | None = None) -> None:
+    if user_id:
+        prefix = f"{user_id}:"
+        keys = [k for k in _FACTOR_CACHE if k.startswith(prefix)]
+        for k in keys:
+            _FACTOR_CACHE.pop(k, None)
+    else:
+        _FACTOR_CACHE.clear()
 
 
 # ---------------------------------------------------------------------------
@@ -327,6 +355,13 @@ def run_factor_exposure(
     if not FACTOR_EXPOSURE_ENABLED:
         return {"ok": True, "skipped": True, "reason": "feature_disabled"}
 
+    uid = user_id or "default"
+    cache_key = f"{uid}:{account_id}:{region}"
+    cached = _factor_cache_get(cache_key)
+    if cached is not None:
+        log.info("factor cache hit for %s", cache_key)
+        return cached
+
     try:
         eng = get_engine()
         run_ts = datetime.now(timezone.utc)
@@ -408,7 +443,7 @@ def run_factor_exposure(
                 if isinstance(contributors, list):
                     factor_drivers[factor_name] = contributors[:2]
 
-        return {
+        result = {
             "ok": True,
             "account_id": account_id,
             "factor_json": factor_json,
@@ -421,6 +456,8 @@ def run_factor_exposure(
             "position_count": portfolio["position_count"],
             "total_value": portfolio["total_value"],
         }
+        _factor_cache_set(cache_key, result)
+        return result
 
     except Exception as e:
         log.exception("run_factor_exposure(%s) failed: %s", account_id, e)

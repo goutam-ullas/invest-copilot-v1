@@ -584,7 +584,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
             <LineChart data={perfChartData} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
               <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)" />
               <XAxis dataKey="label" tick={{ fill: "#888", fontSize: 11 }} tickLine={false} interval="preserveStartEnd" minTickGap={60} />
-              <YAxis tick={{ fill: "#888", fontSize: 11 }} tickLine={false} tickFormatter={(v: number) => `${v.toFixed(0)}%`} />
+              <YAxis tick={{ fill: "#888", fontSize: 11 }} tickLine={false} tickFormatter={(v: number) => `${v.toFixed(0)}%`} domain={[(dataMin: number) => Math.floor(dataMin - Math.max(Math.abs(dataMin) * 0.15, 0.5)), (dataMax: number) => Math.ceil(dataMax + Math.max(Math.abs(dataMax) * 0.15, 0.5))]} />
               <Tooltip contentStyle={{ background: "#1a1b1e", border: "1px solid #333", borderRadius: 8, fontSize: 12, color: "#e8eaed" }} labelStyle={{ color: "#9ca3af" }} itemStyle={{ color: "#e8eaed" }} formatter={(v: number, name: string) => [`${v.toFixed(2)}%`, name === "portfolio" ? "Portfolio" : "S&P 500"]} />
               <Legend wrapperStyle={{ fontSize: 11 }} formatter={(v: string) => v === "portfolio" ? "Portfolio" : "S&P 500"} />
               <Line type="monotone" dataKey="portfolio" stroke="#3388CC" strokeWidth={2} dot={false} name="portfolio" />
@@ -725,7 +725,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
         </div>
         <div className="riskMetricCard">
           <div className="riskMetricCardLabel">Concentration (HHI)</div>
-          <div className={`riskMetricCardValue ${hhi > 2000 ? "anRed" : hhi > 1500 ? "rptAmber" : "anGreen"}`}>{hhi.toLocaleString()}</div>
+          <div className={`riskMetricCardValue ${hhi > 2000 ? "anRed" : hhi > 1500 ? "rptAmber" : "anGreen"}`}>{hhi > 0 ? hhi.toLocaleString() : "—"}</div>
           <div className="riskMetricCardExplain">
             {hhi > 2000 ? "Highly concentrated — a few positions dominate. This increases single-stock risk. S&P 500 HHI is ~50." : hhi > 1500 ? "Moderately concentrated — your largest positions carry meaningful weight. Consider if you're comfortable with this concentration." : "Well-distributed across positions. No single stock dominates."}
           </div>

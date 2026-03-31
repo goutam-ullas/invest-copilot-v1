@@ -781,7 +781,7 @@ export async function portfolioMetrics(
   qs.set("window", window);
   if (accountId) qs.set("account_id", accountId);
   if (region) qs.set("region", region);
-  return fetchJson<PortfolioMetricsResponse>(`/portfolio/metrics?${qs.toString()}`);
+  return fetchJson<PortfolioMetricsResponse>(`/portfolio/metrics?${qs.toString()}`, undefined, { directBackend: true });
 }
 
 export async function portfolioPositions(accountId?: string | null, region?: string | null) {
@@ -789,7 +789,7 @@ export async function portfolioPositions(accountId?: string | null, region?: str
   if (accountId) q.set("account_id", accountId);
   if (region) q.set("region", region);
   const qs = q.toString() ? `?${q.toString()}` : "";
-  return fetchJson<PortfolioPositionsResponse>(`/portfolio/positions${qs}`);
+  return fetchJson<PortfolioPositionsResponse>(`/portfolio/positions${qs}`, undefined, { directBackend: true });
 }
 
 export async function portfolioImportCsv(file: File, accountId?: string | null, mode?: string) {
@@ -873,7 +873,7 @@ export async function portfolioPerformance(
 }
 
 export async function portfolioAccounts() {
-  return fetchJson<{ ok: boolean; accounts: string[] }>("/portfolio/accounts");
+  return fetchJson<{ ok: boolean; accounts: string[] }>("/portfolio/accounts", undefined, { directBackend: true });
 }
 
 export async function portfolioDeleteAccount(accountId: string) {
@@ -1296,7 +1296,7 @@ export async function portfolioXray(accountId?: string, region?: string) {
   if (accountId) params.set("account_id", accountId);
   if (region) params.set("region", region);
   const qs = params.toString() ? `?${params}` : "";
-  const result = await fetchJson<PortfolioXrayResponse>(`/portfolio/xray${qs}`);
+  const result = await fetchJson<PortfolioXrayResponse>(`/portfolio/xray${qs}`, undefined, { directBackend: true });
   setCache(cacheKey, result);
   return result;
 }
@@ -1367,12 +1367,14 @@ export async function portfolioRebalancePlan(accountId?: string, region = "us") 
   return fetchJson<RebalancePlan>(
     `/portfolio/rebalance-plan?region=${encodeURIComponent(region)}${accountId ? `&account_id=${accountId}` : ""}`,
     undefined,
-    { timeoutMs: 90_000 },
+    { timeoutMs: 90_000, directBackend: true },
   );
 }
 export async function portfolioHealthCheck(accountId?: string, region = "us") {
   return fetchJson<PortfolioHealth>(
-    `/portfolio/health?region=${encodeURIComponent(region)}${accountId ? `&account_id=${accountId}` : ""}`
+    `/portfolio/health?region=${encodeURIComponent(region)}${accountId ? `&account_id=${accountId}` : ""}`,
+    undefined,
+    { directBackend: true },
   );
 }
 export async function portfolioDebugHoldings() {
@@ -1393,7 +1395,7 @@ export async function newMoneyAllocation(amount: number, accountId?: string, reg
   return fetchJson<import("@/lib/types").NewMoneyResponse>(
     `/portfolio/new-money?${params}`,
     undefined,
-    { timeoutMs: 30_000 },
+    { timeoutMs: 30_000, directBackend: true },
   );
 }
 
