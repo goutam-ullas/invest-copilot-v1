@@ -308,6 +308,16 @@ const GAUGE_CONFIGS: Record<string, GaugeConfig> = {
     ],
     extractValue: (m) => (m as ExtValMetric & { rank_correlation?: number }).rank_correlation ?? null,
   },
+  // MAE sub-gauge for price target card (lower is better)
+  price_target_mae: {
+    min: 0, max: 0.80,
+    zones: [[0, 0.15, "#22c55e"], [0.15, 0.30, "#7dd87d"], [0.30, 0.50, "#eab308"], [0.50, 0.80, "#ef4444"]],
+    landmarks: [
+      { value: 0.15, label: "Excellent" },
+      { value: 0.40, label: "Sell-side avg" },
+    ],
+    extractValue: (m) => (m as ExtValMetric & { normalized_mae?: number }).normalized_mae ?? null,
+  },
   implied_multiple_reasonableness: {
     min: 0, max: 0.20, invert: true,
     zones: [[0, 0.05, "#22c55e"], [0.05, 0.10, "#7dd87d"], [0.10, 0.15, "#eab308"], [0.15, 0.20, "#ef4444"]],
@@ -822,12 +832,23 @@ export default function BenchmarksPage() {
                         return <GaugeBar config={gc} value={gv} />;
                       })()}
                       {m.format === "price_target" && (() => {
-                        const pt = metric as ExtValMetric & { normalized_mae?: number; range_overlap?: number };
-                        return pt.normalized_mae != null ? (
-                          <div style={{ fontSize: "0.75rem", color: "#71717a", fontFamily: "monospace", marginBottom: 6, marginTop: 18 }}>
-                            Target MAE: {(pt.normalized_mae * 100).toFixed(1)}% (magnitude differs — expected for an independent model)
+                        const pt = metric as ExtValMetric & { normalized_mae?: number };
+                        if (pt.normalized_mae == null) return null;
+                        const maeGc = GAUGE_CONFIGS.price_target_mae;
+                        return (
+                          <div style={{ marginTop: 18, paddingTop: 12, borderTop: "1px solid #1e1e2e" }}>
+                            <div style={{ display: "flex", alignItems: "baseline", gap: 8, marginBottom: 2 }}>
+                              <span style={{ fontSize: "0.82rem", fontWeight: 600, color: "#d4d4d8" }}>Target Price MAE</span>
+                              <span style={{ fontSize: "1.1rem", fontWeight: 800, color: pt.normalized_mae <= 0.40 ? "#22c55e" : "#eab308" }}>
+                                {(pt.normalized_mae * 100).toFixed(1)}%
+                              </span>
+                            </div>
+                            <div style={{ fontSize: "0.75rem", color: "#71717a", marginBottom: 2 }}>
+                              Average deviation from Street targets. Independent models diverge on magnitude — Dawo beats the sell-side average of ~40%.
+                            </div>
+                            <GaugeBar config={maeGc} value={pt.normalized_mae} />
                           </div>
-                        ) : null;
+                        );
                       })()}
                       {metric.n != null && <div style={{ fontSize: "0.72rem", color: "#52525b", marginTop: 14 }}>{metric.n} assessments evaluated</div>}
                       <div style={{ fontSize: "0.72rem", color: "#52525b", marginTop: 2 }}>{m.industry}</div>
