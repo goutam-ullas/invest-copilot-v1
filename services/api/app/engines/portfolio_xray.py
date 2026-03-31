@@ -314,13 +314,15 @@ def compute_portfolio_xray(
                 cap_buckets[k] = round(cap_buckets[k] / cap_covered_weight * 100, 1)
 
         # --- Weighted aggregates ---
-        def _weighted_avg(field: str) -> float | None:
+        def _weighted_avg(field: str, max_sane: float | None = None) -> float | None:
             total_w = 0.0
             acc = 0.0
             for p in positions:
                 v = _safe_float(p.get(field), default=float("nan"))
                 if v != v:  # NaN
                     continue
+                if max_sane is not None and abs(v) > max_sane:
+                    continue  # skip clearly corrupt values
                 w = p["weight"]
                 acc += v * w
                 total_w += w
@@ -335,7 +337,9 @@ def compute_portfolio_xray(
         # Convert to percentage scale here so they match benchmarks (roe=18, margin=22, yield=1.35).
         _roe_raw = _weighted_avg("roe")
         _margin_raw = _weighted_avg("ebitda_margin")
-        _yield_raw = _weighted_avg("div_yield")
+        # div_yield stored as fraction (0.013 = 1.3%). Values > 0.25 (25%)
+        # are almost certainly bad normalizations from Finnhub — exclude them.
+        _yield_raw = _weighted_avg("div_yield", max_sane=0.25)
         quality = {
             "roe": round(_roe_raw * 100, 1) if _roe_raw is not None else None,
             "ebitda_margin": round(_margin_raw * 100, 1) if _margin_raw is not None else None,
