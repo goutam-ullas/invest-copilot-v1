@@ -1863,6 +1863,18 @@ export async function opsEvalHolistic(quick = true) {
   return fetchJsonNoAuth<any>(`/engines/ops/eval/holistic?quick=${quick}`, undefined, { timeoutMs: 120_000 });
 }
 
+export async function opsEvalSuiteCategories() {
+  return fetchJsonNoAuth<any>("/engines/ops/eval/suite/categories", undefined, { timeoutMs: 10_000 });
+}
+
+export async function opsEvalSuiteRunCategory(categoryId: string) {
+  return fetchJsonNoAuth<any>(`/engines/ops/eval/suite/run/${categoryId}`, undefined, { timeoutMs: 200_000 });
+}
+
+export async function opsEvalSuiteRunAll() {
+  return fetchJsonNoAuth<any>("/engines/ops/eval/suite/run-all", undefined, { timeoutMs: 600_000 });
+}
+
 // ── Additional engine endpoints ────────────────────────────────────────────
 
 export async function getConsensusEstimates(symbol: string) {
