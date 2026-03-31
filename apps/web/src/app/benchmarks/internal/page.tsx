@@ -495,12 +495,16 @@ export default function BenchmarksPage() {
   return (
     <div style={{ background: "#09090b", minHeight: "100vh", color: "#d4d4d8", fontFamily: "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif" }}>
       {/* Nav */}
-      <nav style={{ position: "sticky", top: 0, zIndex: 100, background: "rgba(9,9,11,0.92)", backdropFilter: "blur(12px)", borderBottom: "1px solid rgba(255,255,255,0.06)", padding: "0 24px", display: "flex", alignItems: "center", justifyContent: "space-between", height: 56 }}>
-        <a href="/" style={{ color: "#3388CC", fontWeight: 800, fontSize: "1.15rem", textDecoration: "none", letterSpacing: "-0.03em" }}>Dawo</a>
-        <div style={{ display: "flex", gap: 20, alignItems: "center", fontSize: "0.88rem" }}>
-          <a href="/#how" style={{ color: "#a1a1aa", textDecoration: "none" }}>How it works</a>
-          <a href="/#pricing" style={{ color: "#a1a1aa", textDecoration: "none" }}>Pricing</a>
-          <a href="/login" style={{ color: "#3388CC", fontWeight: 600, textDecoration: "none" }}>Get started</a>
+      <nav style={{ position: "sticky", top: 0, zIndex: 100, background: "rgba(10,12,16,0.85)", backdropFilter: "blur(12px)", WebkitBackdropFilter: "blur(12px)", borderBottom: "1px solid rgba(255,255,255,0.06)", padding: "14px 28px", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+        <a href="/" style={{ color: "#e4e4e7", fontWeight: 700, fontSize: "1.3rem", textDecoration: "none", letterSpacing: "-0.02em" }}>Dawo</a>
+        <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+          <a href="/#how" style={{ fontSize: "0.85rem", fontWeight: 500, color: "#a1a1aa", textDecoration: "none", padding: "6px 10px", borderRadius: 6 }}>How it works</a>
+          <a href="/#sample" style={{ fontSize: "0.85rem", fontWeight: 500, color: "#a1a1aa", textDecoration: "none", padding: "6px 10px", borderRadius: 6 }}>Analysis</a>
+          <a href="/benchmarks" style={{ fontSize: "0.85rem", fontWeight: 500, color: "#a1a1aa", textDecoration: "none", padding: "6px 10px", borderRadius: 6 }}>Benchmarks</a>
+          <a href="/#pricing" style={{ fontSize: "0.85rem", fontWeight: 500, color: "#a1a1aa", textDecoration: "none", padding: "6px 10px", borderRadius: 6 }}>Pricing</a>
+          <a href="/#faq" style={{ fontSize: "0.85rem", fontWeight: 500, color: "#a1a1aa", textDecoration: "none", padding: "6px 10px", borderRadius: 6 }}>FAQ</a>
+          <a href="/login" style={{ fontSize: "0.85rem", fontWeight: 500, color: "#a1a1aa", textDecoration: "none", padding: "6px 10px", borderRadius: 6 }}>Sign in</a>
+          <a href="/login" style={{ fontSize: "0.85rem", fontWeight: 700, color: "#fff", background: "#3388CC", textDecoration: "none", padding: "8px 18px", borderRadius: 8, marginLeft: 6 }}>Get started</a>
         </div>
       </nav>
 

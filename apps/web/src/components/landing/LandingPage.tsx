@@ -336,16 +336,20 @@ export function LandingPage() {
       </section>
 
       {/* ── Final CTA ───────────────────────────────────────────── */}
-      <section className="landingSection landingFinalCta">
-        <h2 style={{ fontSize: "clamp(1.2rem, 2.5vw, 1.5rem)", fontWeight: 600, letterSpacing: "-0.02em", lineHeight: 1.15, marginBottom: 10 }}>
+      <section className="landingSection" style={{ textAlign: "center", padding: "32px 24px 48px" }}>
+        <h2 style={{ fontSize: "1.3rem", fontWeight: 700, color: "var(--text)", marginBottom: 12 }}>
           Stop guessing. Start analyzing.
         </h2>
-        <p style={{ fontSize: "0.95rem", color: "var(--muted)", marginBottom: 20, lineHeight: 1.6 }}>
+        <p style={{ fontSize: "0.92rem", color: "var(--muted)", marginBottom: 20, maxWidth: 520, margin: "0 auto 20px", lineHeight: 1.6 }}>
           Deep research on every holding you own. Free to start, no credit card.
         </p>
-        <div className="landingCtas">
-          <a href="/login?plan=pro" className="landingCtaPrimary">Start 14-day free trial</a>
-          <a href="/login" className="landingCtaSecondary">or start free</a>
+        <div style={{ display: "flex", justifyContent: "center", gap: 12 }}>
+          <a href="/login?plan=pro" style={{ display: "inline-flex", alignItems: "center", padding: "10px 24px", background: "var(--accent)", color: "#fff", borderRadius: 6, fontWeight: 600, fontSize: "0.9rem", textDecoration: "none" }}>
+            Start 14-day free trial
+          </a>
+          <a href="/login" style={{ display: "inline-flex", alignItems: "center", padding: "10px 24px", background: "transparent", border: "1px solid rgba(255,255,255,0.1)", color: "var(--text)", borderRadius: 6, fontWeight: 600, fontSize: "0.9rem", textDecoration: "none" }}>
+            or start free
+          </a>
         </div>
       </section>
 
