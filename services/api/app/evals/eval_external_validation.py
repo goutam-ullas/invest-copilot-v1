@@ -209,33 +209,79 @@ def _fetch_rating_snapshots(eng, symbols: list[str]) -> dict[str, list[dict]]:
 
 # ── Metric 1: Consensus Direction Agreement ──────────────────────────────────
 
-def _metric_consensus_agreement(records: list[dict]) -> dict:
+def _metric_consensus_agreement(records: list[dict], eng) -> dict:
     """Compare Dawo's view to sell-side consensus direction."""
     dawo_labels = []
     street_labels = []
+
+    # Build a fallback map from sell_side_ratings table
+    sell_side_map: dict[str, str] = {}
+    try:
+        symbols = list({r["symbol"] for r in records})
+        if symbols:
+            sym_binds = ", ".join(f":s{i}" for i in range(len(symbols)))
+            params = {f"s{i}": s for i, s in enumerate(symbols)}
+            with eng.connect() as conn:
+                rows = conn.execute(text(f"""
+                    SELECT symbol, buy_count, hold_count, sell_count
+                    FROM sell_side_ratings
+                    WHERE symbol IN ({sym_binds})
+                """), params).fetchall()
+            for row in rows:
+                sym = str(row[0])
+                buy = int(row[1] or 0)
+                hold = int(row[2] or 0)
+                sell = int(row[3] or 0)
+                mx = max(buy, hold, sell)
+                if mx == 0:
+                    continue
+                if buy == mx:
+                    sell_side_map[sym] = "undervalued"
+                elif sell == mx:
+                    sell_side_map[sym] = "overvalued"
+                else:
+                    sell_side_map[sym] = "fair"
+    except Exception as e:
+        log.debug("consensus agreement: sell_side_ratings fallback failed: %s", e)
 
     for rec in records:
         view = rec["analyst_view"]
         checklist = rec.get("checklist") or {}
 
-        # Get sell-side consensus from checklist
+        # Try multiple paths to find street consensus
+        street_label = None
+
+        # Path 1: sell_side_consensus.rating (raw Finnhub/FMP data)
         ss = checklist.get("sell_side_consensus") or {}
         rating = (ss.get("rating") or ss.get("label") or "").upper()
+        if rating and rating != "UNAVAILABLE":
+            if rating in ("STRONG_BUY", "BUY"):
+                street_label = "undervalued"
+            elif rating in ("STRONG_SELL", "SELL"):
+                street_label = "overvalued"
+            else:
+                street_label = "fair"
 
-        if not rating or rating == "UNAVAILABLE":
+        # Path 2: consensus_comparison.street_view
+        if street_label is None:
+            cc = checklist.get("consensus_comparison") or {}
+            sv = (cc.get("street_view") or "").upper()
+            if sv and sv != "UNAVAILABLE":
+                if sv in ("STRONG_BUY", "BUY"):
+                    street_label = "undervalued"
+                elif sv in ("STRONG_SELL", "SELL"):
+                    street_label = "overvalued"
+                elif sv:
+                    street_label = "fair"
+
+        # Path 3: sell_side_ratings table fallback
+        if street_label is None:
+            street_label = sell_side_map.get(rec["symbol"])
+
+        if street_label is None:
             continue
 
-        # Map Dawo view to 3-way
         dawo_label = _VIEW_MAP.get(view, "fair")
-
-        # Map street rating to 3-way
-        if rating in ("STRONG_BUY", "BUY"):
-            street_label = "undervalued"
-        elif rating in ("STRONG_SELL", "SELL"):
-            street_label = "overvalued"
-        else:
-            street_label = "fair"
-
         dawo_labels.append(dawo_label)
         street_labels.append(street_label)
 
@@ -333,8 +379,32 @@ def _metric_price_target_alignment(records: list[dict]) -> dict:
 
 # ── Metric 3: Implied Multiple Reasonableness ────────────────────────────────
 
-def _metric_implied_multiple_reasonableness(records: list[dict]) -> dict:
+def _metric_implied_multiple_reasonableness(records: list[dict], eng) -> dict:
     """Check if Dawo's implied forward PE is within sector norms."""
+    # Fetch forward EPS from consensus_estimates table
+    eps_map: dict[str, float] = {}
+    try:
+        symbols = list({r["symbol"] for r in records})
+        if symbols:
+            sym_binds = ", ".join(f":s{i}" for i in range(len(symbols)))
+            params = {f"s{i}": s for i, s in enumerate(symbols)}
+            with eng.connect() as conn:
+                rows = conn.execute(text(f"""
+                    SELECT symbol, eps_est_mean
+                    FROM consensus_estimates
+                    WHERE symbol IN ({sym_binds})
+                      AND eps_est_mean IS NOT NULL
+                      AND eps_est_mean > 0
+                    ORDER BY symbol, period_end DESC
+                """), params).fetchall()
+            # Take the latest estimate per symbol
+            for row in rows:
+                sym = str(row[0])
+                if sym not in eps_map:
+                    eps_map[sym] = float(row[1])
+    except Exception as e:
+        log.debug("implied_multiple: consensus_estimates query failed: %s", e)
+
     # Collect implied PEs per sector
     sector_pes: dict[str, list[float]] = defaultdict(list)
     all_entries: list[dict] = []
@@ -347,15 +417,25 @@ def _metric_implied_multiple_reasonableness(records: list[dict]) -> dict:
             continue
 
         target_base = _safe_float(tr.get("target_base"))
-        price = rec.get("entry_price")
+        if target_base is None or target_base <= 0:
+            continue
 
-        # Try to get forward EPS from assumptions or checklist
+        # Try multiple sources for forward EPS
+        forward_eps = None
+
+        # Source 1: target_range.assumptions.forward_eps
         assumptions = tr.get("assumptions") or {}
         forward_eps = _safe_float(assumptions.get("forward_eps"))
+
+        # Source 2: checklist.forward_eps
         if forward_eps is None:
-            # Try checklist
             forward_eps = _safe_float(checklist.get("forward_eps"))
-        if forward_eps is None or forward_eps <= 0 or target_base is None or target_base <= 0:
+
+        # Source 3: consensus_estimates table
+        if forward_eps is None:
+            forward_eps = eps_map.get(rec["symbol"])
+
+        if forward_eps is None or forward_eps <= 0:
             continue
 
         sector = (checklist.get("sector") or tr.get("sector_policy", {}).get("sector") or "Unknown")
@@ -628,9 +708,9 @@ def eval_external_validation() -> dict:
             }
 
         # Run all metrics
-        m1 = _metric_consensus_agreement(records)
+        m1 = _metric_consensus_agreement(records, eng)
         m2 = _metric_price_target_alignment(records)
-        m3 = _metric_implied_multiple_reasonableness(records)
+        m3 = _metric_implied_multiple_reasonableness(records, eng)
         m4 = _metric_internal_consistency(records)
         m5 = _metric_conviction_spread(records)
         m6 = _metric_revision_lead(records, eng)

@@ -50,6 +50,35 @@ def db_engine(tmp_path):
                 fetched_at TEXT DEFAULT CURRENT_TIMESTAMP
             )
         """))
+        # sell_side_ratings for consensus agreement fallback
+        conn.execute(text("""
+            CREATE TABLE IF NOT EXISTS sell_side_ratings (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                symbol TEXT NOT NULL,
+                region TEXT DEFAULT 'us',
+                buy_count INTEGER,
+                hold_count INTEGER,
+                sell_count INTEGER,
+                strong_buy_count INTEGER,
+                strong_sell_count INTEGER,
+                consensus_rating TEXT,
+                run_ts TEXT DEFAULT CURRENT_TIMESTAMP
+            )
+        """))
+        # consensus_estimates for implied multiple fallback
+        conn.execute(text("""
+            CREATE TABLE IF NOT EXISTS consensus_estimates (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                symbol TEXT NOT NULL,
+                region TEXT DEFAULT 'us',
+                period_type TEXT DEFAULT 'annual',
+                period_end TEXT,
+                eps_est_mean REAL,
+                rev_est_mean REAL,
+                num_analysts INTEGER,
+                fetched_at TEXT DEFAULT CURRENT_TIMESTAMP
+            )
+        """))
         conn.commit()
 
     return eng
@@ -438,3 +467,68 @@ class TestOrchestrator:
         assert "conviction_spread" in result["metrics"]
         assert "revision_lead" in result["metrics"]
         assert result["metrics"]["universe_size"] == 15
+
+
+# ── Fallback path tests ──────────────────────────────────────────────────────
+
+class TestConsensusAgreementFallbacks:
+
+    def test_consensus_comparison_fallback(self, db_engine, monkeypatch):
+        """Use consensus_comparison.street_view when sell_side_consensus is missing."""
+        monkeypatch.setattr("app.evals.eval_external_validation.get_engine", lambda: db_engine)
+        with db_engine.connect() as conn:
+            for i in range(12):
+                _insert_ranking(conn, f"SYM{i}", "POSITIVE", 70, 0.15,
+                                checklist={"consensus_comparison": {"street_view": "BUY", "agreement": "agree"}})
+            conn.commit()
+
+        from app.evals.eval_external_validation import eval_external_validation
+        result = eval_external_validation()
+        m = result["metrics"]["consensus_agreement"]
+        assert not m["skipped"]
+        assert m["value"] == 1.0  # All agree (POSITIVE → undervalued, BUY → undervalued)
+
+    def test_sell_side_ratings_table_fallback(self, db_engine, monkeypatch):
+        """Fall back to sell_side_ratings table when checklist has no consensus."""
+        monkeypatch.setattr("app.evals.eval_external_validation.get_engine", lambda: db_engine)
+        with db_engine.connect() as conn:
+            for i in range(12):
+                sym = f"SYM{i}"
+                _insert_ranking(conn, sym, "POSITIVE", 70, 0.15, checklist={})
+                conn.execute(text("""
+                    INSERT INTO sell_side_ratings (symbol, buy_count, hold_count, sell_count)
+                    VALUES (:sym, 15, 5, 2)
+                """), {"sym": sym})
+            conn.commit()
+
+        from app.evals.eval_external_validation import eval_external_validation
+        result = eval_external_validation()
+        m = result["metrics"]["consensus_agreement"]
+        assert not m["skipped"]
+        assert m["value"] == 1.0  # All agree (POSITIVE → undervalued, buy majority → undervalued)
+
+
+class TestImpliedMultipleFallback:
+
+    def test_consensus_estimates_fallback(self, db_engine, monkeypatch):
+        """Use consensus_estimates table when target_range has no forward_eps."""
+        monkeypatch.setattr("app.evals.eval_external_validation.get_engine", lambda: db_engine)
+        with db_engine.connect() as conn:
+            for i in range(12):
+                sym = f"SYM{i}"
+                _insert_ranking(conn, sym, "POSITIVE", 65, 0.10,
+                                target_range={"available": True, "target_base": 120.0,
+                                              "sector_policy": {"sector": "Technology"}},
+                                checklist={"sell_side_consensus": {"rating": "BUY"}})
+                conn.execute(text("""
+                    INSERT INTO consensus_estimates (symbol, period_end, eps_est_mean)
+                    VALUES (:sym, '2027-12-31', 6.0)
+                """), {"sym": sym})
+            conn.commit()
+
+        from app.evals.eval_external_validation import eval_external_validation
+        result = eval_external_validation()
+        m = result["metrics"]["implied_multiple_reasonableness"]
+        assert not m["skipped"]
+        assert m["outlier_rate"] == 0.0
+        assert m["passed"] is True
