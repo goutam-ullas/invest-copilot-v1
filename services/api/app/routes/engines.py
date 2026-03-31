@@ -1260,7 +1260,7 @@ def update_screener_config(config: ScreenerConfig, user_id: str = Depends(get_au
     return {"ok": True, "message": "Strategy updated.", "config": row}
 
 
-@router.post("/screener/discovery")
+@router.post("/screener/discovery", dependencies=[Depends(require_api_key)])
 async def trigger_discovery(background_tasks: BackgroundTasks, region: str | None = None):
     # Backward-compatible alias. Prefer /engines/discovery/run.
     background_tasks.add_task(discovery_task, region=region)
@@ -1301,7 +1301,7 @@ async def trigger_hybrid_run(
     }
 
 
-@router.post("/discovery/run")
+@router.post("/discovery/run", dependencies=[Depends(require_api_key)])
 async def discovery_run(background_tasks: BackgroundTasks, region: str | None = None):
     """
     Step 1: refresh/prepare discovery candidates for the selected region.
@@ -1351,7 +1351,7 @@ async def screener_run(
     }
 
 
-@router.post("/ops/screener/run")
+@router.post("/ops/screener/run", dependencies=[Depends(require_api_key)])
 async def ops_screener_run(
     background_tasks: BackgroundTasks,
     mode: str | None = None,
@@ -1445,7 +1445,7 @@ def screener_latest_meta(region: str | None = None, user_id: str = Depends(get_a
     return {"meta": shaped}
 
 
-@router.get("/ops/screener/latest-meta")
+@router.get("/ops/screener/latest-meta", dependencies=[Depends(require_api_key)])
 def ops_screener_latest_meta(region: str | None = None):
     return screener_latest_meta(region=region, user_id=_ops_user_id())
 
@@ -1591,7 +1591,7 @@ def symbol_lookup(
 # -------------------------
 # Doc Loader routes
 # -------------------------
-@router.post("/doc-loader/run")
+@router.post("/doc-loader/run", dependencies=[Depends(require_api_key)])
 async def doc_loader_run(background_tasks: BackgroundTasks, req: DocLoaderRunReq, region: str | None = None):
     if not get_doc_ingestion_enabled():
         return {
@@ -1654,7 +1654,7 @@ def doc_loader_latest_meta():
     return {"meta": serialize_row(meta) if meta else None}
 
 
-@router.post("/ops/doc-loader/bulk-facts/run")
+@router.post("/ops/doc-loader/bulk-facts/run", dependencies=[Depends(require_api_key)])
 def ops_doc_loader_bulk_facts_run(req: DocLoaderBulkFactsReq, region: str | None = None):
     running = _latest_running_run_for("docloader.bulk_facts_baseline")
     if running:
@@ -1689,7 +1689,7 @@ def ops_doc_loader_bulk_facts_run(req: DocLoaderBulkFactsReq, region: str | None
     }
 
 
-@router.get("/ops/doc-loader/bulk-facts/latest-meta")
+@router.get("/ops/doc-loader/bulk-facts/latest-meta", dependencies=[Depends(require_api_key)])
 def ops_doc_loader_bulk_facts_latest_meta():
     meta = get_docloader_bulk_facts_latest_meta()
     return {"meta": serialize_row(meta) if meta else None}
@@ -1724,7 +1724,7 @@ async def doc_loader_backfill_embeddings(
 # -------------------------
 # Ops migration/backfill routes
 # -------------------------
-@router.post("/ops/baseline/capture")
+@router.post("/ops/baseline/capture", dependencies=[Depends(require_api_key)])
 def ops_baseline_capture(req: OpsBaselineCaptureReq):
     region = (req.region or "us").strip().lower() or "us"
     summary = ops_summary(region=region)
@@ -1755,13 +1755,13 @@ def ops_baseline_capture(req: OpsBaselineCaptureReq):
     return {"ok": True, "baseline": serialize_row(baseline)}
 
 
-@router.get("/ops/baseline/latest")
+@router.get("/ops/baseline/latest", dependencies=[Depends(require_api_key)])
 def ops_baseline_latest(region: str | None = None):
     baseline = get_latest_ops_baseline(user_id=_ops_user_id(), region=region)
     return {"baseline": serialize_row(baseline) if baseline else None}
 
 
-@router.get("/ops/doc-loader/ingestion-status")
+@router.get("/ops/doc-loader/ingestion-status", dependencies=[Depends(require_api_key)])
 def ops_doc_loader_ingestion_status(
     region: str | None = None,
     top_n: int | None = None,
@@ -1775,7 +1775,7 @@ def ops_doc_loader_ingestion_status(
     return {"status": serialize_row(status)}
 
 
-@router.post("/ops/doc-loader/object-store-backfill/run")
+@router.post("/ops/doc-loader/object-store-backfill/run", dependencies=[Depends(require_api_key)])
 def ops_doc_loader_object_store_backfill_run(req: DocObjectStoreBackfillReq):
     running = _latest_running_run_for("docloader.object_store_backfill")
     if running:
@@ -1812,13 +1812,13 @@ def ops_doc_loader_object_store_backfill_run(req: DocObjectStoreBackfillReq):
     }
 
 
-@router.get("/ops/doc-loader/object-store-backfill/latest-meta")
+@router.get("/ops/doc-loader/object-store-backfill/latest-meta", dependencies=[Depends(require_api_key)])
 def ops_doc_loader_object_store_backfill_latest_meta():
     meta = get_doc_object_store_backfill_latest_meta()
     return {"meta": serialize_row(meta) if meta else None}
 
 
-@router.post("/ops/analyst/packets-backfill/run")
+@router.post("/ops/analyst/packets-backfill/run", dependencies=[Depends(require_api_key)])
 def ops_analyst_packets_backfill_run(req: AnalystPacketsBackfillReq):
     running = _latest_running_run_for("analyst.packets_backfill")
     if running:
@@ -1857,13 +1857,13 @@ def ops_analyst_packets_backfill_run(req: AnalystPacketsBackfillReq):
     }
 
 
-@router.get("/ops/analyst/packets-backfill/latest-meta")
+@router.get("/ops/analyst/packets-backfill/latest-meta", dependencies=[Depends(require_api_key)])
 def ops_analyst_packets_backfill_latest_meta():
     meta = get_packets_backfill_latest_meta()
     return {"meta": serialize_row(meta) if meta else None}
 
 
-@router.post("/ops/shared-research/packets-history-backfill/run")
+@router.post("/ops/shared-research/packets-history-backfill/run", dependencies=[Depends(require_api_key)])
 def ops_shared_packets_history_backfill_run(req: SharedPacketsHistoryBackfillReq):
     running = _latest_running_run_for("shared.symbol_packets.history_backfill")
     if running:
@@ -1905,7 +1905,7 @@ def ops_shared_packets_history_backfill_run(req: SharedPacketsHistoryBackfillReq
     }
 
 
-@router.post("/ops/user/recommendations/history-backfill/run")
+@router.post("/ops/user/recommendations/history-backfill/run", dependencies=[Depends(require_api_key)])
 def ops_user_recommendations_history_backfill_run(
     req: UserRecommendationsBackfillReq,
     region: str | None = None,
@@ -1955,7 +1955,7 @@ def ops_user_recommendations_history_backfill_run(
     }
 
 
-@router.post("/ops/market-data/sync/run")
+@router.post("/ops/market-data/sync/run", dependencies=[Depends(require_api_key)])
 def ops_market_data_sync_run(req: MarketDataSyncReq, region: str | None = None):
     running = _latest_running_run_for("market_data.sync_prices")
     if running:
@@ -1998,7 +1998,7 @@ def ops_market_data_sync_run(req: MarketDataSyncReq, region: str | None = None):
     }
 
 
-@router.post("/ops/market-data/symbols/backfill")
+@router.post("/ops/market-data/symbols/backfill", dependencies=[Depends(require_api_key)])
 def ops_market_data_symbols_backfill(req: SymbolPriceBackfillReq, region: str | None = None):
     """Fetch price history for all symbols appearing in user_recommendations
     for the given user_ids (+ any explicit symbols list).  Targets market_price_daily
@@ -2033,13 +2033,13 @@ def ops_market_data_symbols_backfill(req: SymbolPriceBackfillReq, region: str | 
     }
 
 
-@router.get("/ops/market-data/sync/latest-meta")
+@router.get("/ops/market-data/sync/latest-meta", dependencies=[Depends(require_api_key)])
 def ops_market_data_sync_latest_meta():
     meta = get_market_price_sync_latest_meta()
     return {"meta": serialize_row(meta) if meta else None}
 
 
-@router.post("/ops/shared-data/refresh")
+@router.post("/ops/shared-data/refresh", dependencies=[Depends(require_api_key)])
 def ops_shared_data_refresh(
     req: SharedDataRefreshReq,
     region: str | None = None,
@@ -2102,7 +2102,7 @@ def ops_shared_data_refresh(
     }
 
 
-@router.post("/ops/shared-analyst/refresh")
+@router.post("/ops/shared-analyst/refresh", dependencies=[Depends(require_api_key)])
 def ops_shared_analyst_refresh(
     req: SharedAnalystRefreshReq,
     region: str | None = None,
@@ -2300,7 +2300,7 @@ def analyst_industry_list(
     return {"count": len(rows), "results": [serialize_row(r) for r in rows]}
 
 
-@router.post("/ops/analyst/industry/run")
+@router.post("/ops/analyst/industry/run", dependencies=[Depends(require_api_key)])
 def ops_analyst_industry_run(
     req: IndustryAnalystReq,
     region: str | None = None,
@@ -2345,13 +2345,13 @@ def ops_analyst_industry_run(
     }
 
 
-@router.get("/ops/analyst/industry/latest")
+@router.get("/ops/analyst/industry/latest", dependencies=[Depends(require_api_key)])
 def ops_analyst_industry_latest(region: str | None = None):
     row = get_latest_industry_analyst_meta(region=region, user_id=_ops_user_id())
     return {"meta": serialize_row(row) if row else None}
 
 
-@router.get("/ops/analyst/industry/list")
+@router.get("/ops/analyst/industry/list", dependencies=[Depends(require_api_key)])
 def ops_analyst_industry_list(limit: int = 25, region: str | None = None):
     rows = list_latest_industry_insights(region=region, user_id=_ops_user_id(), limit=limit)
     return {"count": len(rows), "results": [serialize_row(r) for r in rows], "scope": "service"}
@@ -2396,13 +2396,13 @@ def analyst_quality_eval_latest(
     return {"eval": serialize_row(row) if row else None}
 
 
-@router.get("/ops/analyst/quality-eval/latest")
+@router.get("/ops/analyst/quality-eval/latest", dependencies=[Depends(require_api_key)])
 def ops_analyst_quality_eval_latest(region: str | None = None):
     row = get_latest_quality_eval(user_id=_ops_user_id(), region=region)
     return {"eval": serialize_row(row) if row else None}
 
 
-@router.post("/ops/analyst/quality-eval/run")
+@router.post("/ops/analyst/quality-eval/run", dependencies=[Depends(require_api_key)])
 def ops_analyst_quality_eval_run(
     req: AnalystQualityEvalReq,
     region: str | None = None,
@@ -2593,7 +2593,7 @@ def analyst_run_pipeline(
     }
 
 
-@router.post("/ops/analyst/run-pipeline")
+@router.post("/ops/analyst/run-pipeline", dependencies=[Depends(require_api_key)])
 def ops_analyst_run_pipeline(
     background_tasks: BackgroundTasks,
     req: AnalystPipelineReq,
@@ -2631,7 +2631,7 @@ def ops_analyst_run_pipeline(
     }
 
 
-@router.post("/ops/analyst/run-with-ideas")
+@router.post("/ops/analyst/run-with-ideas", dependencies=[Depends(require_api_key)])
 def ops_analyst_run_with_ideas(
     req: AnalystRunIdeasReq,
     region: str | None = None,
@@ -2642,7 +2642,7 @@ def ops_analyst_run_with_ideas(
     return out
 
 
-@router.post("/ops/analyst/run-with-ideas/start")
+@router.post("/ops/analyst/run-with-ideas/start", dependencies=[Depends(require_api_key)])
 def ops_analyst_run_with_ideas_start(
     req: AnalystRunIdeasReq,
     region: str | None = None,
@@ -2691,7 +2691,7 @@ def ops_analyst_run_with_ideas_start(
     }
 
 
-@router.post("/ops/analyst/deep-dive/run")
+@router.post("/ops/analyst/deep-dive/run", dependencies=[Depends(require_api_key)])
 def ops_analyst_deep_dive_run(
     req: AnalystDeepDiveReq,
     region: str | None = None,
@@ -3798,7 +3798,7 @@ def _build_factory_metrics(
     }
 
 
-@router.get("/ops/summary")
+@router.get("/ops/summary", dependencies=[Depends(require_api_key)])
 def ops_summary(region: str | None = None):
     user_id = _ops_user_id()
     ops_cfg = _ops_control_config_fast()
@@ -3969,17 +3969,17 @@ def ops_summary(region: str | None = None):
     }
 
 
-@router.get("/ops/data-sources/map")
+@router.get("/ops/data-sources/map", dependencies=[Depends(require_api_key)])
 def ops_data_sources_map(region: str | None = None, sync_registry: bool = False):
     return get_external_data_sources_report(region=region, sync_registry=bool(sync_registry))
 
 
-@router.post("/ops/data-sources/sync")
+@router.post("/ops/data-sources/sync", dependencies=[Depends(require_api_key)])
 def ops_data_sources_sync(req: SourceRegistrySyncReq):
     return sync_source_quality_registry(region=req.region)
 
 
-@router.post("/ops/phase1/sources/refresh")
+@router.post("/ops/phase1/sources/refresh", dependencies=[Depends(require_api_key)])
 def ops_phase1_sources_refresh(req: Phase1SourcesRefreshReq):
     reg = (req.region or "us").strip().lower() or "us"
     running = _latest_running_run_for("phase1.sources.refresh")
@@ -4019,7 +4019,7 @@ def ops_phase1_sources_refresh(req: Phase1SourcesRefreshReq):
     }
 
 
-@router.get("/ops/phase1/sources/latest")
+@router.get("/ops/phase1/sources/latest", dependencies=[Depends(require_api_key)])
 def ops_phase1_sources_latest(region: str | None = None):
     reg = (region or "us").strip().lower() or "us"
     rows = list_latest_phase1_snapshots(region=reg)
@@ -4031,7 +4031,7 @@ def ops_phase1_sources_latest(region: str | None = None):
     }
 
 
-@router.post("/ops/validation/production/run")
+@router.post("/ops/validation/production/run", dependencies=[Depends(require_api_key)])
 def ops_validation_production_run(req: ProductionValidationRunReq):
     reg = (req.region or "us").strip().lower() or "us"
     running = _latest_running_run_for("validation.production.run")
@@ -4069,18 +4069,18 @@ def ops_validation_production_run(req: ProductionValidationRunReq):
     }
 
 
-@router.get("/ops/validation/production/latest")
+@router.get("/ops/validation/production/latest", dependencies=[Depends(require_api_key)])
 def ops_validation_production_latest(region: str | None = None):
     row = get_latest_production_validation(region=region)
     return {"validation": serialize_row(row) if row else None, "scope": "service"}
 
 
-@router.get("/ops/config")
+@router.get("/ops/config", dependencies=[Depends(require_api_key)])
 def ops_config_get():
     return {"config": serialize_row(get_ops_control_config())}
 
 
-@router.post("/ops/config")
+@router.post("/ops/config", dependencies=[Depends(require_api_key)])
 def ops_config_set(req: OpsControlConfigReq):
     patch = req.model_dump(exclude_unset=True)
     cfg = set_ops_control_config(patch)
@@ -4536,7 +4536,7 @@ def _retry_run_by_state(state: Any) -> dict[str, Any]:
     raise HTTPException(status_code=400, detail=f"Retry not supported for job: {job_name}")
 
 
-@router.post("/ops/runs/{run_id}/retry")
+@router.post("/ops/runs/{run_id}/retry", dependencies=[Depends(require_api_key)])
 def ops_retry_run(run_id: str):
     state = queue.get(run_id)
     if not state:
@@ -5123,7 +5123,7 @@ def analyst_agent_run(
     }
 
 
-@router.post("/ops/analyst-agent/session")
+@router.post("/ops/analyst-agent/session", dependencies=[Depends(require_api_key)])
 def ops_analyst_agent_create(req: AnalystAgentSessionReq):
     user_id = _ops_user_id()
     session = create_agent_session(
@@ -5147,7 +5147,7 @@ def ops_analyst_agent_create(req: AnalystAgentSessionReq):
     }
 
 
-@router.get("/ops/analyst-agent/session/{session_id}")
+@router.get("/ops/analyst-agent/session/{session_id}", dependencies=[Depends(require_api_key)])
 def ops_analyst_agent_session_get(session_id: str):
     row = get_agent_session(session_id, _ops_user_id())
     if not row:
@@ -5155,7 +5155,7 @@ def ops_analyst_agent_session_get(session_id: str):
     return {"session": serialize_row(row), "scope": "service"}
 
 
-@router.post("/ops/analyst-agent/session/{session_id}/message")
+@router.post("/ops/analyst-agent/session/{session_id}/message", dependencies=[Depends(require_api_key)])
 def ops_analyst_agent_message(
     session_id: str,
     req: AnalystAgentMessageReq,
@@ -5169,7 +5169,7 @@ def ops_analyst_agent_message(
     return {"ok": True, "session": serialize_row(row), "scope": "service"}
 
 
-@router.post("/ops/analyst-agent/session/{session_id}/artifact")
+@router.post("/ops/analyst-agent/session/{session_id}/artifact", dependencies=[Depends(require_api_key)])
 def ops_analyst_agent_artifact_generate(
     session_id: str,
     req: AnalystAgentArtifactReq,
@@ -5188,14 +5188,14 @@ def ops_analyst_agent_artifact_generate(
     return {"ok": True, "artifact": serialize_row(artifact), "scope": "service"}
 
 
-@router.get("/ops/analyst-agent/session/{session_id}/artifacts")
+@router.get("/ops/analyst-agent/session/{session_id}/artifacts", dependencies=[Depends(require_api_key)])
 def ops_analyst_agent_artifacts(session_id: str, limit: int = 20):
     rows = list_agent_artifacts(session_id, _ops_user_id(), limit=limit)
     shaped = [serialize_row(r) for r in rows]
     return {"count": len(shaped), "results": shaped, "scope": "service"}
 
 
-@router.get("/ops/analyst-agent/artifacts/{artifact_id}")
+@router.get("/ops/analyst-agent/artifacts/{artifact_id}", dependencies=[Depends(require_api_key)])
 def ops_analyst_agent_artifact_get(artifact_id: str):
     row = get_agent_artifact(artifact_id, _ops_user_id())
     if not row:
@@ -5203,7 +5203,7 @@ def ops_analyst_agent_artifact_get(artifact_id: str):
     return {"artifact": serialize_row(row), "scope": "service"}
 
 
-@router.post("/ops/analyst-agent/session/{session_id}/run")
+@router.post("/ops/analyst-agent/session/{session_id}/run", dependencies=[Depends(require_api_key)])
 def ops_analyst_agent_run(
     session_id: str,
     req: AnalystAgentRunReq,
@@ -5237,7 +5237,7 @@ def ops_analyst_agent_run(
     }
 
 
-@router.post("/ops/shared-research/refresh")
+@router.post("/ops/shared-research/refresh", dependencies=[Depends(require_api_key)])
 def ops_shared_research_refresh(
     req: SharedResearchRefreshReq,
     region: str | None = None,
@@ -5280,7 +5280,7 @@ def ops_shared_research_refresh(
     }
 
 
-@router.get("/ops/shared-research/latest-meta")
+@router.get("/ops/shared-research/latest-meta", dependencies=[Depends(require_api_key)])
 def ops_shared_research_latest_meta(region: str | None = None):
     meta = get_latest_shared_research_meta(region=region)
     return {"meta": serialize_row(meta) if meta else None}
@@ -5334,7 +5334,7 @@ def user_strategy_plan(
     }
 
 
-@router.post("/ops/user/strategy/plan")
+@router.post("/ops/user/strategy/plan", dependencies=[Depends(require_api_key)])
 def ops_user_strategy_plan(
     req: OpsUserStrategyPlanReq,
     region: str | None = None,
@@ -5635,7 +5635,7 @@ def user_rebalance_latest(
     return {"rebalance": serialize_row(row) if row else None}
 
 
-@router.post("/ops/eval/cohort/provision")
+@router.post("/ops/eval/cohort/provision", dependencies=[Depends(require_api_key)])
 def ops_eval_cohort_provision(region: str = "us"):
     """
     Upsert the 9 canonical eval cohort user policies into user_investment_policy.
@@ -5645,7 +5645,7 @@ def ops_eval_cohort_provision(region: str = "us"):
     return provision_eval_cohort(region=region)
 
 
-@router.post("/ops/eval/recommendation/run")
+@router.post("/ops/eval/recommendation/run", dependencies=[Depends(require_api_key)])
 def ops_eval_recommendation_run(
     req: EvalRecommendationReq,
     region: str | None = None,
@@ -5731,13 +5731,13 @@ def ops_eval_recommendation_run(
     }
 
 
-@router.get("/ops/eval/recommendation/latest")
+@router.get("/ops/eval/recommendation/latest", dependencies=[Depends(require_api_key)])
 def ops_eval_recommendation_latest(region: str | None = None, mode: str | None = None):
     row = get_latest_recommendation_eval(region=region, mode=mode)
     return {"eval": serialize_row(row) if row else None, "scope": "service"}
 
 
-@router.post("/ops/eval/calibration/run")
+@router.post("/ops/eval/calibration/run", dependencies=[Depends(require_api_key)])
 def ops_eval_calibration_run(
     req: EvalCalibrationReq,
     region: str | None = None,
@@ -5805,13 +5805,13 @@ def ops_eval_calibration_run(
     }
 
 
-@router.get("/ops/eval/calibration/latest")
+@router.get("/ops/eval/calibration/latest", dependencies=[Depends(require_api_key)])
 def ops_eval_calibration_latest(region: str | None = None, mode: str | None = None):
     row = get_latest_calibration_eval(region=region, mode=mode)
     return {"eval": serialize_row(row) if row else None, "scope": "service"}
 
 
-@router.post("/ops/eval/outcomes/materialize")
+@router.post("/ops/eval/outcomes/materialize", dependencies=[Depends(require_api_key)])
 def ops_eval_outcomes_materialize(
     req: EvalOutcomesPitReq,
     region: str | None = None,
@@ -5843,13 +5843,13 @@ def ops_eval_outcomes_materialize(
     }
 
 
-@router.get("/ops/eval/outcomes/latest")
+@router.get("/ops/eval/outcomes/latest", dependencies=[Depends(require_api_key)])
 def ops_eval_outcomes_latest(region: str | None = None):
     row = get_latest_outcomes_pit_run(region=region)
     return {"run": serialize_row(row) if row else None, "scope": "service"}
 
 
-@router.get("/ops/eval/holistic")
+@router.get("/ops/eval/holistic", dependencies=[Depends(require_api_key)])
 def ops_eval_holistic(quick: bool = True):
     """Run the holistic evaluation suite and return a structured launch-readiness report.
 
@@ -5870,7 +5870,7 @@ def ops_eval_holistic(quick: bool = True):
     return dataclasses.asdict(report)
 
 
-@router.get("/ops/eval/benchmarks")
+@router.get("/ops/eval/benchmarks", dependencies=[Depends(require_api_key)])
 def ops_eval_benchmarks():
     """Return benchmark test results: external-reference validated financial metrics.
 
@@ -5881,35 +5881,35 @@ def ops_eval_benchmarks():
     return run_benchmark_report()
 
 
-@router.get("/ops/eval/suite/categories")
+@router.get("/ops/eval/suite/categories", dependencies=[Depends(require_api_key)])
 def ops_eval_suite_categories():
     """List all test suite categories with metadata (no test execution)."""
     from ..evals.suite_report import list_categories
     return list_categories()
 
 
-@router.get("/ops/eval/suite/run/{category_id}")
+@router.get("/ops/eval/suite/run/{category_id}", dependencies=[Depends(require_api_key)])
 def ops_eval_suite_run_category(category_id: str, timeout: int = 180):
     """Run tests for a single category and return structured results."""
     from ..evals.suite_report import run_category
     return run_category(category_id, timeout=min(timeout, 300))
 
 
-@router.get("/ops/eval/suite/run-all")
+@router.get("/ops/eval/suite/run-all", dependencies=[Depends(require_api_key)])
 def ops_eval_suite_run_all():
     """Run all test categories (excluding LLM). Takes 3-5 minutes."""
     from ..evals.suite_report import run_all_categories
     return run_all_categories()
 
 
-@router.get("/ops/eval/valuation-backtest")
+@router.get("/ops/eval/valuation-backtest", dependencies=[Depends(require_api_key)])
 def ops_eval_valuation_backtest():
     """Run valuation quality backtest: IC, quintile spread, hit rate, MAE, calibration, bias."""
     from ..evals.valuation_backtest import eval_valuation_backtest
     return eval_valuation_backtest()
 
 
-@router.get("/ops/eval/external-validation")
+@router.get("/ops/eval/external-validation", dependencies=[Depends(require_api_key)])
 def ops_eval_external_validation():
     """External validation: consensus agreement, price target alignment, signal consistency."""
     from ..evals.eval_external_validation import eval_external_validation
@@ -6427,7 +6427,7 @@ async def get_etf_reference(symbol: str):
 # ── Price history batch sync ─────────────────────────────────────────────────
 
 
-@router.post("/ops/filing-sentiment/run")
+@router.post("/ops/filing-sentiment/run", dependencies=[Depends(require_api_key)])
 async def ops_filing_sentiment_run(
     background_tasks: BackgroundTasks,
     top_n: int = 50,
@@ -6451,7 +6451,7 @@ async def get_filing_sentiment(
     return result
 
 
-@router.post("/ops/price-history/refresh")
+@router.post("/ops/price-history/refresh", dependencies=[Depends(require_api_key)])
 async def ops_price_history_refresh(
     background_tasks: BackgroundTasks,
     top_n: int = 100,
@@ -6510,7 +6510,7 @@ def universe_top(
     return {"ok": True, "count": len(results), "results": results}
 
 
-@router.post("/ops/universe/score")
+@router.post("/ops/universe/score", dependencies=[Depends(require_api_key)])
 def trigger_universe_scoring(
     background_tasks: BackgroundTasks,
     region: str = "us",

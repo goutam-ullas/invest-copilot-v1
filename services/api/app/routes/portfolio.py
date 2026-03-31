@@ -167,7 +167,9 @@ async def import_csv_v2(
     Returns {imported, skipped, errors, warnings}.
     """
     acct = account_id or settings.DEFAULT_ACCOUNT_ID
-    uid = user_id or "default"
+    uid = user_id
+    if not uid:
+        raise HTTPException(status_code=401, detail="Authentication required")
 
     # Non-Advisor users always import to MAIN (unified portfolio)
     if acct != settings.DEFAULT_ACCOUNT_ID:
@@ -391,7 +393,9 @@ def portfolio_positions(
     user_id: str = Depends(get_authenticated_user_id),
 ):
     acct = account_id or settings.DEFAULT_ACCOUNT_ID
-    uid = user_id or "default"
+    uid = user_id
+    if not uid:
+        raise HTTPException(status_code=401, detail="Authentication required")
     reg = str(region or "us").strip().lower() or "us"
     engine = get_engine()
     if has_table("market_price_daily"):
@@ -478,7 +482,9 @@ def add_position(
     qty = float(body.get("qty", body.get("quantity", 0)))
     avg_cost = float(body.get("avg_cost", body.get("avg_cost_usd", 0)))
     acct = account_id or body.get("account_id") or settings.DEFAULT_ACCOUNT_ID
-    uid = user_id or "default"
+    uid = user_id
+    if not uid:
+        raise HTTPException(status_code=401, detail="Authentication required")
     now = datetime.now(timezone.utc)
     engine = get_engine()
     with engine.begin() as conn:
@@ -501,7 +507,9 @@ def update_position(
     """Update qty and/or avg_cost for a single position."""
     sym = symbol.strip().upper()
     acct = account_id or settings.DEFAULT_ACCOUNT_ID
-    uid = user_id or "default"
+    uid = user_id
+    if not uid:
+        raise HTTPException(status_code=401, detail="Authentication required")
     now = datetime.now(timezone.utc)
 
     updates = []
@@ -537,7 +545,9 @@ def delete_position(
     """Delete a single position (and its lots)."""
     sym = symbol.strip().upper()
     acct = account_id or settings.DEFAULT_ACCOUNT_ID
-    uid = user_id or "default"
+    uid = user_id
+    if not uid:
+        raise HTTPException(status_code=401, detail="Authentication required")
     engine = get_engine()
     with engine.begin() as conn:
         result = conn.execute(text("""
@@ -565,7 +575,9 @@ def export_csv(
     """Export portfolio positions as a CSV download."""
     import io as _io
     acct = account_id or settings.DEFAULT_ACCOUNT_ID
-    uid = user_id or "default"
+    uid = user_id
+    if not uid:
+        raise HTTPException(status_code=401, detail="Authentication required")
     engine = get_engine()
     with engine.connect() as conn:
         rows = conn.execute(text("""
@@ -597,7 +609,9 @@ def export_csv(
 @router.get("/accounts", dependencies=[])
 def portfolio_accounts(user_id: str = Depends(get_authenticated_user_id)):
     """Return all account_ids that have at least one position for this user."""
-    uid = user_id or "default"
+    uid = user_id
+    if not uid:
+        raise HTTPException(status_code=401, detail="Authentication required")
     engine = get_engine()
     accounts = []
     with engine.connect() as conn:
@@ -641,7 +655,9 @@ def delete_portfolio_account(
     user_id: str = Depends(get_authenticated_user_id),
 ):
     """Delete all positions and lots for a given account_id."""
-    uid = user_id or "default"
+    uid = user_id
+    if not uid:
+        raise HTTPException(status_code=401, detail="Authentication required")
     if account_id == "MAIN":
         from fastapi import HTTPException
         raise HTTPException(status_code=400, detail="Cannot delete the MAIN account via this endpoint. Delete individual lots instead.")
@@ -675,7 +691,9 @@ def list_lots(
     user_id: str = Depends(get_authenticated_user_id),
 ):
     acct = account_id or settings.DEFAULT_ACCOUNT_ID
-    uid = user_id or "default"
+    uid = user_id
+    if not uid:
+        raise HTTPException(status_code=401, detail="Authentication required")
     engine = get_engine()
     if not has_table("portfolio_lots"):
         return {"ok": True, "account_id": acct, "count": 0, "lots": []}
@@ -698,7 +716,9 @@ def add_lot(
     user_id: str = Depends(get_authenticated_user_id),
 ):
     acct = account_id or settings.DEFAULT_ACCOUNT_ID
-    uid = user_id or "default"
+    uid = user_id
+    if not uid:
+        raise HTTPException(status_code=401, detail="Authentication required")
     action = req.action.strip().lower()
     if action not in ("buy", "sell"):
         raise HTTPException(status_code=400, detail="action must be 'buy' or 'sell'")
@@ -773,7 +793,9 @@ def delete_lot(
     user_id: str = Depends(get_authenticated_user_id),
 ):
     acct = account_id or settings.DEFAULT_ACCOUNT_ID
-    uid = user_id or "default"
+    uid = user_id
+    if not uid:
+        raise HTTPException(status_code=401, detail="Authentication required")
     engine = get_engine()
 
     with engine.begin() as conn:
@@ -1097,58 +1119,6 @@ def sync_ibkr(req: SyncReq, _user_id: str = Depends(get_authenticated_user_id)):
 # Portfolio intelligence (Phase 6D)
 # ---------------------------------------------------------------------------
 
-@router.get("/debug-holdings", dependencies=[])
-def debug_holdings(user_id: str = Depends(get_authenticated_user_id)):
-    """Diagnostic endpoint: show what portfolio_positions rows exist for auth user."""
-    uid = user_id or ""
-    engine = get_engine()
-    try:
-        with engine.connect() as conn:
-            # Total rows in table
-            total = conn.execute(text("SELECT COUNT(*) FROM portfolio_positions")).scalar()
-            # Rows matching this exact user_id
-            exact = conn.execute(
-                text("SELECT COUNT(*) FROM portfolio_positions WHERE user_id = :uid"),
-                {"uid": uid},
-            ).scalar()
-            # Rows with NULL user_id
-            null_rows = conn.execute(
-                text("SELECT COUNT(*) FROM portfolio_positions WHERE user_id IS NULL")
-            ).scalar()
-            # Distinct user_ids (first 10, cast to text for display)
-            uid_rows = conn.execute(
-                text("SELECT DISTINCT CAST(user_id AS TEXT) FROM portfolio_positions LIMIT 10")
-            ).all()
-            sample_uids = [str(r[0]) for r in uid_rows]
-            # Rows matching (user_id = :uid OR user_id IS NULL)
-            matched = conn.execute(
-                text("SELECT COUNT(*) FROM portfolio_positions WHERE (user_id = :uid OR user_id IS NULL)"),
-                {"uid": uid},
-            ).scalar()
-            # After qty filter
-            with_qty = conn.execute(
-                text("SELECT COUNT(*) FROM portfolio_positions WHERE (user_id = :uid OR user_id IS NULL) AND COALESCE(qty, 0) <> 0"),
-                {"uid": uid},
-            ).scalar()
-            # Accounts for this user
-            accts = conn.execute(
-                text("SELECT DISTINCT CAST(account_id AS TEXT) FROM portfolio_positions WHERE user_id = :uid OR user_id IS NULL"),
-                {"uid": uid},
-            ).all()
-        return {
-            "auth_user_id": uid,
-            "table_total_rows": total,
-            "rows_exact_user_id": exact,
-            "rows_null_user_id": null_rows,
-            "rows_matched_filter": matched,
-            "rows_matched_with_qty": with_qty,
-            "distinct_user_ids_in_table": sample_uids,
-            "accounts_for_user": [r[0] for r in accts],
-        }
-    except Exception as e:
-        return {"error": str(e), "auth_user_id": uid}
-
-
 @router.get("/enriched-holdings", dependencies=[])
 def portfolio_enriched_holdings(
     account_id: str | None = None,
@@ -1402,7 +1372,9 @@ async def get_allocation_targets_route(
     user_id: str = Depends(get_authenticated_user_id),
 ):
     from ..engines.allocation_targets import get_allocation_targets
-    uid = user_id or "default"
+    uid = user_id
+    if not uid:
+        raise HTTPException(status_code=401, detail="Authentication required")
     return {"ok": True, "targets": get_allocation_targets(uid)}
 
 
@@ -1412,7 +1384,9 @@ async def set_allocation_target_route(
     user_id: str = Depends(get_authenticated_user_id),
 ):
     from ..engines.allocation_targets import set_allocation_target
-    uid = user_id or "default"
+    uid = user_id
+    if not uid:
+        raise HTTPException(status_code=401, detail="Authentication required")
     return set_allocation_target(
         uid,
         body.get("target_type", ""),
@@ -1427,7 +1401,9 @@ async def set_allocation_targets_bulk_route(
     user_id: str = Depends(get_authenticated_user_id),
 ):
     from ..engines.allocation_targets import set_allocation_targets_bulk
-    uid = user_id or "default"
+    uid = user_id
+    if not uid:
+        raise HTTPException(status_code=401, detail="Authentication required")
     return set_allocation_targets_bulk(uid, body.get("targets", []))
 
 
@@ -1438,7 +1414,9 @@ async def delete_allocation_target_route(
     user_id: str = Depends(get_authenticated_user_id),
 ):
     from ..engines.allocation_targets import delete_allocation_target
-    uid = user_id or "default"
+    uid = user_id
+    if not uid:
+        raise HTTPException(status_code=401, detail="Authentication required")
     return delete_allocation_target(uid, target_type, target_key)
 
 
@@ -1448,7 +1426,9 @@ async def get_allocation_drift_route(
     user_id: str = Depends(get_authenticated_user_id),
 ):
     from ..engines.allocation_targets import compute_drift
-    uid = user_id or "default"
+    uid = user_id
+    if not uid:
+        raise HTTPException(status_code=401, detail="Authentication required")
     return compute_drift(uid, account_id)
 
 
@@ -1458,7 +1438,9 @@ async def get_portfolio_risk_analytics(
     user_id: str = Depends(get_authenticated_user_id),
 ):
     from ..engines.risk_analytics import compute_portfolio_risk
-    uid = user_id or "default"
+    uid = user_id
+    if not uid:
+        raise HTTPException(status_code=401, detail="Authentication required")
     return compute_portfolio_risk(uid, account_id)
 
 
@@ -1491,7 +1473,9 @@ async def get_risk_budget(
     from ..engines.risk_budget import allocate_risk_budget
     from ..db import get_engine
     from sqlalchemy import text
-    uid = user_id or "default"
+    uid = user_id
+    if not uid:
+        raise HTTPException(status_code=401, detail="Authentication required")
     aid = account_id or "default"
     try:
         eng = get_engine()
@@ -1517,7 +1501,8 @@ async def get_portfolio_stress_test(
         return result
     except Exception as e:
         log.warning("stress-test failed: %s", e)
-        return {"ok": False, "error": str(e)}
+        log.exception("portfolio endpoint error: %s", e)
+        return {"ok": False, "error": "Internal error. Please try again."}
 
 
 @router.get("/stress-test/all")
@@ -1535,7 +1520,8 @@ async def get_portfolio_stress_test_all(
         return {"ok": True, "scenarios": results}
     except Exception as e:
         log.warning("stress-test-all failed: %s", e)
-        return {"ok": False, "error": str(e)}
+        log.exception("portfolio endpoint error: %s", e)
+        return {"ok": False, "error": "Internal error. Please try again."}
 
 
 @router.get("/monte-carlo")
@@ -1557,7 +1543,8 @@ async def get_portfolio_monte_carlo(
         return result
     except Exception as e:
         log.warning("monte-carlo failed: %s", e)
-        return {"ok": False, "error": str(e)}
+        log.exception("portfolio endpoint error: %s", e)
+        return {"ok": False, "error": "Internal error. Please try again."}
 
 
 @router.get("/earnings-outlook")
@@ -1581,7 +1568,8 @@ async def get_portfolio_earnings_outlook(
         return {"ok": True, "predictions": result}
     except Exception as e:
         log.warning("earnings-outlook failed: %s", e)
-        return {"ok": False, "error": str(e)}
+        log.exception("portfolio endpoint error: %s", e)
+        return {"ok": False, "error": "Internal error. Please try again."}
 
 
 @router.post("/nl-screen")
@@ -1600,4 +1588,5 @@ async def post_nl_screen(
         return result
     except Exception as e:
         log.warning("nl-screen failed: %s", e)
-        return {"ok": False, "error": str(e)}
+        log.exception("portfolio endpoint error: %s", e)
+        return {"ok": False, "error": "Internal error. Please try again."}

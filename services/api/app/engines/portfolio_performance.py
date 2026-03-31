@@ -505,7 +505,7 @@ def compute_portfolio_performance(
     benchmarks: list[str] | None = None,
 ) -> dict:
     acct = account_id or settings.DEFAULT_ACCOUNT_ID
-    uid = user_id or "default"
+    uid = user_id or ""
     reg = str(region or "us").strip().lower() or "us"
     n_days = _window_days(window)
     since_date = (datetime.now(timezone.utc) - timedelta(days=n_days)).strftime("%Y-%m-%d")
@@ -656,7 +656,7 @@ def portfolio_chat_response(
     and return the relevant metric, chart focus, and explanation.
     """
     acct = account_id or settings.DEFAULT_ACCOUNT_ID
-    uid = user_id or "default"
+    uid = user_id or ""
     reg = str(region or "us").strip().lower() or "us"
 
     engine = get_engine()

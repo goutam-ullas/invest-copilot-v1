@@ -117,7 +117,7 @@ def compute_portfolio_metrics(
     """
     acct = account_id or settings.DEFAULT_ACCOUNT_ID
     reg = str(region or "us").strip().lower() or "us"
-    uid = user_id or "default"
+    uid = user_id or ""
 
     cache_key = f"{uid}:{acct}:{window}:{reg}"
     cached = _metrics_cache_get(cache_key)
