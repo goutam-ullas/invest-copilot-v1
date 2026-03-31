@@ -13,6 +13,8 @@ def client(tmp_path, monkeypatch):
     run_migrations(engine=eng)
 
     monkeypatch.setattr("app.db.get_engine", lambda: eng)
+    monkeypatch.setattr("app.engines.usage_tracker.get_engine", lambda: eng)
+    monkeypatch.setattr("app.engines.billing.get_engine", lambda: eng)
 
     from fastapi.testclient import TestClient
     from app.main import app
