@@ -5724,6 +5724,56 @@ html { scroll-behavior: smooth; }
 }
 .landingFooterLinks a:hover { color: var(--text); }
 
+/* ── Trust & Privacy section ──────────────────────────────────── */
+.landingTrust {
+  max-width: 900px;
+  margin: 0 auto;
+  padding: 60px 24px 48px;
+  text-align: center;
+}
+.landingTrustTitle {
+  font-size: 1.4rem;
+  font-weight: 700;
+  color: var(--text);
+  margin: 0 0 32px;
+}
+.landingTrustGrid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px;
+  text-align: left;
+  justify-content: center;
+}
+.landingTrustItem {
+  flex: 1 1 calc(33.33% - 14px);
+  min-width: 240px;
+  max-width: 320px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 20px;
+  border-radius: 10px;
+  background: var(--card);
+  border: 1px solid var(--border);
+}
+.landingTrustIcon {
+  color: var(--accent);
+  margin-bottom: 4px;
+  opacity: 0.8;
+}
+.landingTrustItem strong {
+  font-size: 0.92rem;
+  color: var(--text);
+}
+.landingTrustItem span {
+  font-size: 0.8rem;
+  color: var(--muted);
+  line-height: 1.5;
+}
+@media (max-width: 600px) {
+  .landingTrustGrid { grid-template-columns: 1fr; }
+}
+
 .landingFooterSocials {
   display: flex;
   gap: 16px;
