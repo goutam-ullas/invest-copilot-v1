@@ -5,11 +5,13 @@ import pytest
 from sqlalchemy import create_engine, text
 
 from app.migrations.runner import run_migrations
-from app.engines.portfolio_xray import compute_portfolio_xray
+from app.engines.portfolio_xray import compute_portfolio_xray, invalidate_xray_cache
 
 
 @pytest.fixture
 def db_engine(tmp_path):
+    # Clear the process-level xray cache so tests don't see stale results
+    invalidate_xray_cache()
     db_path = tmp_path / "test.db"
     eng = create_engine(f"sqlite:///{db_path}")
     run_migrations(engine=eng)
