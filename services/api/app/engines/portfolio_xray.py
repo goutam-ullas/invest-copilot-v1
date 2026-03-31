@@ -255,11 +255,71 @@ def compute_portfolio_xray(
             "position_count": len(positions),
         }
 
-        # --- Sector breakdown ---
+        # --- Sector breakdown (with ETF look-through) ---
+        # Build sector lookup for constituent symbols from screen_results
+        from .portfolio_overlap import resolve_etf_sector_weights
+        _constituent_sector_map: dict[str, str] = {}
+        for p in positions:
+            sym = str(p.get("symbol") or "").upper().strip()
+            sec = str(p.get("sector") or "").strip()
+            if sym and sec:
+                _constituent_sector_map[sym] = sec
+        # Also load sectors for ETF constituent symbols not in the portfolio
+        _etf_syms = [
+            str(p.get("symbol") or "").upper().strip()
+            for p in positions
+            if p.get("etf_asset_class") and str(p.get("etf_asset_class")).lower() in ("equity", "equities")
+        ]
+        if _etf_syms:
+            try:
+                eng2 = get_engine()
+                with eng2.connect() as conn2:
+                    # Gather all constituent symbols for portfolio ETFs
+                    _all_csyms: set[str] = set()
+                    for es in _etf_syms:
+                        crows = conn2.execute(text(
+                            "SELECT constituent_symbol FROM etf_constituents "
+                            "WHERE etf_symbol = :etf AND constituent_symbol NOT LIKE '\\_%' ESCAPE '\\'"
+                        ), {"etf": es}).all()
+                        _all_csyms.update(str(r[0]).upper() for r in crows)
+                    # Remove symbols we already have sector data for
+                    _missing = _all_csyms - set(_constituent_sector_map.keys())
+                    if _missing:
+                        placeholders = ",".join(f":s{i}" for i in range(len(_missing)))
+                        params = {f"s{i}": s for i, s in enumerate(_missing)}
+                        params["reg"] = region
+                        srows = conn2.execute(text(
+                            f"SELECT symbol, sector FROM screen_results "
+                            f"WHERE UPPER(symbol) IN ({placeholders}) AND region = :reg"
+                        ), params).mappings().all()
+                        for sr in srows:
+                            s = str(sr.get("symbol") or "").upper().strip()
+                            sec = str(sr.get("sector") or "").strip()
+                            if s and sec:
+                                _constituent_sector_map[s] = sec
+            except Exception as e:
+                log.warning("ETF look-through constituent sector lookup failed: %s", e)
+
+        etfs_decomposed: list[str] = []
         sector_map: dict[str, float] = {}
         for p in positions:
-            sector = str(p.get("sector") or "Unknown").strip()
-            sector_map[sector] = sector_map.get(sector, 0.0) + p["weight"]
+            sym = str(p.get("symbol") or "").upper().strip()
+            w = p["weight"]
+            etf_ac = str(p.get("etf_asset_class") or "").lower()
+
+            if etf_ac in ("equity", "equities"):
+                fallback = str(p.get("sector") or "Unknown").strip()
+                etf_sectors = resolve_etf_sector_weights(
+                    sym, _constituent_sector_map, fallback_sector=fallback,
+                )
+                # Only count as decomposed if we got real sector data (not just fallback)
+                if len(etf_sectors) > 1 or (len(etf_sectors) == 1 and fallback not in etf_sectors):
+                    etfs_decomposed.append(sym)
+                for sector, frac in etf_sectors.items():
+                    sector_map[sector] = sector_map.get(sector, 0.0) + w * frac
+            else:
+                sector = str(p.get("sector") or "Unknown").strip()
+                sector_map[sector] = sector_map.get(sector, 0.0) + w
         # S&P 500 approximate sector weights (March 2026)
         SECTOR_BENCHMARK = {
             "Technology": 31.0, "Healthcare": 12.5, "Financial Services": 13.0,
@@ -276,16 +336,34 @@ def compute_portfolio_xray(
 
         # Sector details with benchmark comparison and top holdings
         sector_details = {}
-        # Build per-sector holdings list
+        # Build per-sector holdings list (with ETF look-through)
         sector_holdings: dict[str, list[dict]] = {}
         for p in positions:
-            sec = str(p.get("sector") or "Unknown").strip()
-            if sec not in sector_holdings:
-                sector_holdings[sec] = []
-            sector_holdings[sec].append({
-                "symbol": p.get("symbol", ""),
-                "weight_pct": round(p["weight"] * 100, 1),
-            })
+            sym = str(p.get("symbol") or "").upper().strip()
+            w = p["weight"]
+            etf_ac = str(p.get("etf_asset_class") or "").lower()
+
+            if etf_ac in ("equity", "equities") and sym in etfs_decomposed:
+                fallback = str(p.get("sector") or "Unknown").strip()
+                etf_sectors = resolve_etf_sector_weights(
+                    sym, _constituent_sector_map, fallback_sector=fallback,
+                )
+                for sector, frac in etf_sectors.items():
+                    if sector not in sector_holdings:
+                        sector_holdings[sector] = []
+                    sector_holdings[sector].append({
+                        "symbol": sym,
+                        "weight_pct": round(w * frac * 100, 1),
+                        "via_etf": True,
+                    })
+            else:
+                sec = str(p.get("sector") or "Unknown").strip()
+                if sec not in sector_holdings:
+                    sector_holdings[sec] = []
+                sector_holdings[sec].append({
+                    "symbol": p.get("symbol", ""),
+                    "weight_pct": round(w * 100, 1),
+                })
         for sw in sector_weights:
             sec = sw["sector"]
             bench = SECTOR_BENCHMARK.get(sec, 0.0)
@@ -416,6 +494,10 @@ def compute_portfolio_xray(
             "concentration": concentration,
             "sector_weights": sector_weights,
             "sector_details": sector_details,
+            "sector_look_through": {
+                "enabled": len(etfs_decomposed) > 0,
+                "etfs_decomposed": etfs_decomposed,
+            },
             "missing_sectors": missing_sectors,
             "geography_weights": geography_weights,
             "theme_weights": theme_weights,

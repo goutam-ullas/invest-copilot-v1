@@ -724,3 +724,135 @@ def test_xray_etf_country_from_reference(db_engine, monkeypatch):
     xray = result["xray"]
     geo = {g["country"]: g["weight_pct"] for g in xray["geography_weights"]}
     assert geo.get("United States") == 100.0, f"Expected US from etf_reference, got {geo}"
+
+
+# ---------------------------------------------------------------------------
+# ETF sector look-through tests
+# ---------------------------------------------------------------------------
+
+def _seed_etf_constituents(conn, etf_symbol: str, constituents: list[tuple[str, float]]) -> None:
+    """Seed ETF constituent data for testing."""
+    for sym, wt in constituents:
+        conn.execute(text(
+            "INSERT OR IGNORE INTO etf_constituents (etf_symbol, constituent_symbol, weight_pct) "
+            "VALUES (:etf, :sym, :wt)"
+        ), {"etf": etf_symbol, "sym": sym, "wt": wt})
+
+
+def test_xray_etf_sector_look_through(db_engine, monkeypatch):
+    """VOO should be decomposed into constituent sectors, not 'Broad Market'."""
+    monkeypatch.setattr("app.engines.portfolio_xray.get_engine", lambda: db_engine)
+    monkeypatch.setattr("app.engines.portfolio_overlap.get_engine", lambda: db_engine)
+    with db_engine.connect() as conn:
+        # Portfolio: 50% AAPL (direct), 50% VOO (ETF)
+        _seed_positions(conn, [
+            {"symbol": "AAPL", "mkt_value": 5000},
+            {"symbol": "VOO", "mkt_value": 5000},
+        ])
+        # Seed VOO constituents
+        _seed_etf_constituents(conn, "VOO", [
+            ("AAPL", 7.0), ("MSFT", 6.5), ("NVDA", 6.0), ("AMZN", 3.8),
+            ("META", 2.5), ("GOOGL", 2.1), ("BRK.B", 1.7), ("LLY", 1.5),
+        ])
+        # Constituent sectors in screen_results
+        _seed_screen_results(conn, [
+            {"symbol": "AAPL", "sector": "Technology"},
+            {"symbol": "MSFT", "sector": "Technology"},
+            {"symbol": "NVDA", "sector": "Technology"},
+            {"symbol": "AMZN", "sector": "Consumer Cyclical"},
+            {"symbol": "META", "sector": "Communication Services"},
+            {"symbol": "GOOGL", "sector": "Communication Services"},
+            {"symbol": "BRK.B", "sector": "Financial Services"},
+            {"symbol": "LLY", "sector": "Healthcare"},
+        ])
+        conn.commit()
+
+    result = compute_portfolio_xray("u1")
+    assert result["ok"]
+    xray = result["xray"]
+
+    # Verify look-through metadata
+    assert xray["sector_look_through"]["enabled"] is True
+    assert "VOO" in xray["sector_look_through"]["etfs_decomposed"]
+
+    # Sector weights should NOT contain "Broad Market" (VOO was decomposed)
+    sw = {s["sector"]: s["weight"] for s in xray["sector_weights"]}
+    assert "Broad Market" not in sw, f"Expected VOO decomposed, but got Broad Market: {sw}"
+
+    # Technology should be > 50% (AAPL direct 50% + VOO's tech constituents)
+    assert sw.get("Technology", 0) > 50, f"Expected Technology > 50%, got {sw}"
+
+
+def test_xray_etf_look_through_bond_etf_not_decomposed(db_engine, monkeypatch):
+    """Bond ETFs (BND) should NOT be decomposed — they keep their assigned sector."""
+    monkeypatch.setattr("app.engines.portfolio_xray.get_engine", lambda: db_engine)
+    monkeypatch.setattr("app.engines.portfolio_overlap.get_engine", lambda: db_engine)
+    with db_engine.connect() as conn:
+        _seed_positions(conn, [
+            {"symbol": "AAPL", "mkt_value": 5000},
+            {"symbol": "BND", "mkt_value": 5000},
+        ])
+        _seed_etf_constituents(conn, "BND", [("_BOND_FUND", 0.0)])
+        _seed_screen_results(conn, [
+            {"symbol": "AAPL", "sector": "Technology"},
+        ])
+        conn.commit()
+
+    result = compute_portfolio_xray("u1")
+    assert result["ok"]
+    xray = result["xray"]
+
+    # BND should NOT be in decomposed list
+    assert "BND" not in xray["sector_look_through"].get("etfs_decomposed", [])
+
+
+def test_xray_etf_look_through_no_constituent_data(db_engine, monkeypatch):
+    """ETF with no constituent data should fall back to etf_reference sector."""
+    monkeypatch.setattr("app.engines.portfolio_xray.get_engine", lambda: db_engine)
+    monkeypatch.setattr("app.engines.portfolio_overlap.get_engine", lambda: db_engine)
+    with db_engine.connect() as conn:
+        # Insert a fake ETF in etf_reference with no constituent data
+        conn.execute(text(
+            "INSERT INTO etf_reference (symbol, name, sector, asset_class, country) "
+            "VALUES ('FAKE', 'Fake ETF', 'Technology', 'equity', 'United States')"
+        ))
+        _seed_positions(conn, [
+            {"symbol": "FAKE", "mkt_value": 10000},
+        ])
+        conn.commit()
+
+    result = compute_portfolio_xray("u1")
+    assert result["ok"]
+    xray = result["xray"]
+    sw = {s["sector"]: s["weight"] for s in xray["sector_weights"]}
+    # Should fall back to etf_reference sector = "Technology"
+    assert sw.get("Technology", 0) == 100.0
+
+
+def test_xray_etf_look_through_mixed_portfolio(db_engine, monkeypatch):
+    """Mixed portfolio: direct stocks + equity ETF + bond ETF. Weights should sum to ~100%."""
+    monkeypatch.setattr("app.engines.portfolio_xray.get_engine", lambda: db_engine)
+    monkeypatch.setattr("app.engines.portfolio_overlap.get_engine", lambda: db_engine)
+    with db_engine.connect() as conn:
+        _seed_positions(conn, [
+            {"symbol": "AAPL", "mkt_value": 4000},
+            {"symbol": "VOO", "mkt_value": 4000},
+            {"symbol": "BND", "mkt_value": 2000},
+        ])
+        _seed_etf_constituents(conn, "VOO", [
+            ("AAPL", 7.0), ("MSFT", 6.5), ("NVDA", 6.0), ("AMZN", 3.8),
+        ])
+        _seed_etf_constituents(conn, "BND", [("_BOND_FUND", 0.0)])
+        _seed_screen_results(conn, [
+            {"symbol": "AAPL", "sector": "Technology"},
+            {"symbol": "MSFT", "sector": "Technology"},
+            {"symbol": "NVDA", "sector": "Technology"},
+            {"symbol": "AMZN", "sector": "Consumer Cyclical"},
+        ])
+        conn.commit()
+
+    result = compute_portfolio_xray("u1")
+    assert result["ok"]
+    xray = result["xray"]
+    total = sum(s["weight"] for s in xray["sector_weights"])
+    assert 99.5 <= total <= 100.5, f"Sector weights should sum to ~100%, got {total}"
