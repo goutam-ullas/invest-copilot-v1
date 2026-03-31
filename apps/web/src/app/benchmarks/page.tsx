@@ -245,7 +245,7 @@ export default function BenchmarksPage() {
             {[
               { value: String(totalTests), label: "Benchmark Tests" },
               { value: `${passRate}%`, label: "Pass Rate", color: passRate >= 95 ? "#22c55e" : "#eab308" },
-              { value: String(totalMetrics), label: "Metrics Covered" },
+              { value: String(totalMetrics), label: "Metrics Validated" },
               { value: String(BENCHMARKS.length), label: "Academic References" },
             ].map((s) => (
               <div key={s.label} style={{ textAlign: "center" }}>
