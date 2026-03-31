@@ -12,6 +12,7 @@ from pydantic import BaseModel
 from sqlalchemy import text
 
 from ..core.auth import require_api_key
+from ..core.rate_limit import rate_limit
 from ..core.user_scope import get_authenticated_user_id, require_plan
 from ..core.config import settings
 from ..db import get_engine
@@ -142,7 +143,7 @@ def _run_enrich(user_id: str, account_id: str) -> None:
         log.warning("post-import enrich_holdings failed for %s: %s", user_id, e)
 
 
-@router.post("/import-csv")
+@router.post("/import-csv", dependencies=[Depends(rate_limit("10/minute"))])
 async def import_csv_v2(
     request: Request,
     background_tasks: BackgroundTasks,
