@@ -13,6 +13,8 @@ from ..core.config import settings
 from ..core.user_scope import get_authenticated_user_id
 from ..engines.advisor import answer_question, set_screener_from_prompt
 
+from ..core.rate_limit import rate_limit
+
 router = APIRouter(prefix="/advisor", tags=["advisor"])
 logger = logging.getLogger(__name__)
 
@@ -1078,7 +1080,7 @@ def _summarize_tool_result(tool_name: str, result: dict) -> str:
         return f"{tool_name} complete"
 
 
-@router.post("/stream")
+@router.post("/stream", dependencies=[Depends(rate_limit("30/minute"))])
 async def stream_advisor(
     req: StreamReq,
     user_id: str = Depends(get_authenticated_user_id),
@@ -1128,7 +1130,7 @@ async def stream_advisor(
     )
 
 
-@router.post("/analysis-stream")
+@router.post("/analysis-stream", dependencies=[Depends(rate_limit("30/minute"))])
 async def stream_analysis(
     req: StreamReq,
     user_id: str = Depends(get_authenticated_user_id),
