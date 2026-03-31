@@ -123,6 +123,7 @@ export function LandingPage() {
         <div className="landingNavLinks">
           <a href="#how" className="landingNavLink">How it works</a>
           <a href="#sample" className="landingNavLink">Analysis</a>
+          <a href="/benchmarks" className="landingNavLink">Benchmarks</a>
           <a href="#pricing" className="landingNavLink">Pricing</a>
           <a href="#faq" className="landingNavLink">FAQ</a>
           <a href="/login" className="landingNavLink">Sign in</a>
@@ -352,6 +353,7 @@ export function LandingPage() {
       <footer className="landingFooter">
         <div className="landingFooterLinks">
           <a href="#sample">Analysis</a>
+          <a href="/benchmarks">Benchmarks</a>
           <a href="/terms">Terms</a>
           <a href="/privacy">Privacy</a>
         </div>

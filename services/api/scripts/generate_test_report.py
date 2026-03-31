@@ -50,6 +50,102 @@ def _pct_bar(pct: float) -> str:
     )
 
 
+def _collect_failures(results: list[dict]) -> list[dict]:
+    """Collect all failed/error tests across all categories."""
+    failures = []
+    for r in results:
+        cat = r.get("category", {})
+        for t in r.get("tests", []):
+            if t["status"] in ("failed", "error"):
+                failures.append({
+                    "category_icon": cat.get("icon", "?"),
+                    "category_title": cat.get("title", "?"),
+                    "file": t.get("file", ""),
+                    "class": t.get("class", ""),
+                    "name": t.get("name", "?"),
+                    "status": t["status"],
+                    "error": t.get("error", "") or "",
+                    "duration_ms": t.get("duration_ms", 0),
+                })
+    return failures
+
+
+def _build_failures_section(failures: list[dict]) -> str:
+    """Build the failed tests summary section HTML."""
+    if not failures:
+        return (
+            '<div style="background:#0b1a0b;border:1px solid #166534;border-radius:8px;padding:20px;margin-bottom:28px;'
+            'display:flex;align-items:center;gap:12px">'
+            '  <span style="font-size:1.5rem">&#10003;</span>'
+            '  <div>'
+            '    <div style="font-weight:700;color:#22c55e;font-size:1.05rem">All Tests Passing</div>'
+            '    <div style="color:#4ade80;font-size:0.85rem">No failures or errors detected across the entire suite.</div>'
+            '  </div>'
+            '</div>'
+        )
+
+    rows = []
+    for f in failures:
+        icon = "&#10007;" if f["status"] == "failed" else "&#9888;"
+        color = "#ef4444" if f["status"] == "failed" else "#f97316"
+        status_label = f["status"].upper()
+        name = html.escape(f["name"])
+        cls = html.escape(f["class"])
+        file_name = html.escape(f["file"].replace("tests/", "").replace(".py", ""))
+        cat_icon = f["category_icon"]
+        err = html.escape(f["error"])
+
+        display_name = f'<span style="color:#71717a">{cls}.</span>{name}' if cls else name
+        error_block = (
+            f'<div style="margin-top:6px;padding:8px 10px;background:#1a1a2e;border-radius:4px;'
+            f'font-family:monospace;font-size:0.75rem;color:#f87171;white-space:pre-wrap;max-height:100px;overflow:auto">'
+            f'{err}</div>'
+        ) if err else ""
+
+        rows.append(
+            f'<div style="padding:10px 16px;border-bottom:1px solid #1e1e2e;display:flex;align-items:flex-start;gap:10px">'
+            f'  <span style="color:{color};font-size:0.9rem;flex-shrink:0;margin-top:3px">{icon}</span>'
+            f'  <div style="flex:1;min-width:0">'
+            f'    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">'
+            f'      <span style="font-size:0.85rem;color:#e4e4e7">{display_name}</span>'
+            f'      <span style="font-size:0.7rem;padding:1px 6px;border-radius:3px;background:{color}22;color:{color};'
+            f'        font-weight:600">{status_label}</span>'
+            f'    </div>'
+            f'    <div style="font-size:0.75rem;color:#71717a;margin-top:2px">'
+            f'      {cat_icon} {html.escape(f["category_title"])} &middot; '
+            f'      <span style="font-family:monospace">{file_name}</span>'
+            f'    </div>'
+            f'    {error_block}'
+            f'  </div>'
+            f'</div>'
+        )
+
+    rows_html = "\n".join(rows)
+    count = len(failures)
+    error_count = sum(1 for f in failures if f["status"] == "error")
+    fail_count = count - error_count
+
+    subtitle_parts = []
+    if fail_count:
+        subtitle_parts.append(f"{fail_count} failed")
+    if error_count:
+        subtitle_parts.append(f"{error_count} errors")
+    subtitle = ", ".join(subtitle_parts)
+
+    return (
+        f'<div style="background:#1a0b0b;border:1px solid #7f1d1d;border-radius:8px;overflow:hidden;margin-bottom:28px">'
+        f'  <div style="padding:14px 16px;display:flex;align-items:center;gap:10px;border-bottom:1px solid #450a0a">'
+        f'    <span style="font-size:1.3rem;color:#ef4444">&#9888;</span>'
+        f'    <div>'
+        f'      <div style="font-weight:700;color:#ef4444;font-size:1.05rem">Failed Tests ({count})</div>'
+        f'      <div style="color:#fca5a5;font-size:0.8rem">{subtitle} &mdash; fix these first</div>'
+        f'    </div>'
+        f'  </div>'
+        f'  {rows_html}'
+        f'</div>'
+    )
+
+
 def generate_html(results: list[dict]) -> str:
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
 
@@ -60,6 +156,10 @@ def generate_html(results: list[dict]) -> str:
     skipped = sum(r.get("summary", {}).get("skipped", 0) for r in results)
     duration = sum(r.get("duration_s", 0) for r in results)
     overall_rate = round(passed / max(total - skipped, 1) * 100, 1)
+
+    # ── Collect failures ──
+    failures = _collect_failures(results)
+    failures_html = _build_failures_section(failures)
 
     # ── Build category sections ──
     category_sections = []
@@ -217,6 +317,9 @@ def generate_html(results: list[dict]) -> str:
     </div>
   </div>
 
+  <!-- Failed Tests (upfront) -->
+  {failures_html}
+
   <!-- Categories -->
   {categories_html}
 
@@ -256,11 +359,9 @@ def main():
     out_dir.mkdir(exist_ok=True)
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
     out_path = out_dir / f"test_report_{ts}.html"
-    # Also write a stable "latest" symlink
     latest_path = out_dir / "test_report_latest.html"
 
     out_path.write_text(report_html, encoding="utf-8")
-    # Overwrite latest
     latest_path.write_text(report_html, encoding="utf-8")
 
     total = sum(r.get("summary", {}).get("total", 0) for r in results)
@@ -269,12 +370,23 @@ def main():
     skipped_count = sum(r.get("summary", {}).get("skipped", 0) for r in results)
     rate = round(passed / max(total - skipped_count, 1) * 100, 1)
 
+    # Print failures summary
+    failures = _collect_failures(results)
+    if failures:
+        print(f"\n  \033[1;31m{len(failures)} FAILED TESTS:\033[0m")
+        for f in failures:
+            st_color = "31" if f["status"] == "failed" else "33"
+            print(f"    \033[{st_color}m{_status_icon(f['status'])}\033[0m {f['category_icon']} {f['name']}")
+            if f["error"]:
+                # First line of error only
+                first_line = f["error"].split("\n")[0][:120]
+                print(f"      \033[90m{first_line}\033[0m")
+
     color = "32" if rate >= 90 else "33" if rate >= 70 else "31"
     print(f"\n  \033[1mTotal: {passed}/{total} passed, {failed} failed, {skipped_count} skipped — \033[{color}m{rate}%\033[0m\033[0m")
     print(f"  Report: \033[4m{out_path}\033[0m")
     print(f"  Latest: \033[4m{latest_path}\033[0m\n")
 
-    # Open in browser
     webbrowser.open(f"file://{out_path}")
 
 
