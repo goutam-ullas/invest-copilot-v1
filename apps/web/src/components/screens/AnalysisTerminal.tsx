@@ -438,8 +438,8 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
         </div>
         <div className="rptMetric">
           <span className="rptMetricLabel">Div Yield</span>
-          <span className="rptMetricValue">{xray?.income?.div_yield != null ? `${(xray.income.div_yield * 100).toFixed(1)}%` : "—"}</span>
-          <span className="rptMetricInterp">{xray?.income?.div_yield != null ? (xray.income.div_yield > 0.03 ? "High income generation" : xray.income.div_yield > 0.015 ? "Moderate income" : "Low — growth-focused") : "Dividend income from holdings"}</span>
+          <span className="rptMetricValue">{xray?.income?.div_yield != null ? `${xray.income.div_yield.toFixed(1)}%` : "—"}</span>
+          <span className="rptMetricInterp">{xray?.income?.div_yield != null ? (xray.income.div_yield > 3 ? "High income generation" : xray.income.div_yield > 1.5 ? "Moderate income" : "Low — growth-focused") : "Dividend income from holdings"}</span>
         </div>
       </div>
     </section>
