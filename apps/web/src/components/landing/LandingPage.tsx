@@ -186,7 +186,7 @@ export function LandingPage() {
           Not just tracked.
         </h1>
         <p className="landingSub">
-          Dawo runs forensic checks, valuation models, and stress tests on your holdings — and screens the broader market for opportunities you&apos;re missing. Every result explained in plain English. Not a chatbot with opinions. A research engine with receipts.
+          Dawo runs forensic checks, valuation models, and stress tests on your holdings — and screens the broader market so you know exactly what deserves your attention. Every result explained in plain English. Not a chatbot with opinions. A research engine with receipts.
         </p>
         <div className="landingCtas">
           <a href="/login" className="landingCtaPrimary">Get started — it&apos;s free</a>
