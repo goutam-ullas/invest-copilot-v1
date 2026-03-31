@@ -263,11 +263,27 @@ def _parse_junit_xml(xml_path: str) -> list[dict]:
     return tests
 
 
+def _is_fly() -> bool:
+    """Detect if running on Fly.io (pytest subprocess too slow on shared VMs)."""
+    return bool(os.environ.get("FLY_APP_NAME"))
+
+
 def run_category(category_id: str, timeout: int = 180) -> dict:
     """Run all tests in a category and return structured results."""
     cat = next((c for c in CATEGORIES if c["id"] == category_id), None)
     if not cat:
         return {"ok": False, "error": f"Unknown category: {category_id}"}
+
+    if _is_fly():
+        return {
+            "ok": True,
+            "category": _cat_meta(cat),
+            "tests": [],
+            "files": [{"name": f, "tests": []} for f in cat["files"]],
+            "summary": {"total": 0, "passed": 0, "failed": 0, "skipped": 0, "errors": 0, "pass_rate": 0},
+            "duration_s": 0,
+            "skipped_reason": "Test suite runs locally only (pytest subprocess unavailable on Fly.io)",
+        }
 
     # Check which files actually exist
     existing_files = []
@@ -390,6 +406,26 @@ def list_categories() -> dict:
 
 def run_all_categories(timeout_per: int = 180) -> dict:
     """Run every category and return a full suite report."""
+    if _is_fly():
+        return {
+            "ok": True,
+            "generated_at": datetime.now(timezone.utc).isoformat(),
+            "duration_s": 0,
+            "summary": {
+                "total": 0, "passed": 0, "failed": 0, "errors": 0, "skipped": 0,
+                "pass_rate": 0, "categories": len(CATEGORIES),
+            },
+            "categories": [
+                {
+                    "ok": True, "category": _cat_meta(c), "tests": [], "files": [],
+                    "summary": {"total": 0, "passed": 0, "failed": 0, "errors": 0, "skipped": 0, "pass_rate": 0},
+                    "duration_s": 0,
+                    "skipped_reason": "Test suite runs locally only (pytest subprocess unavailable on Fly.io)",
+                }
+                for c in CATEGORIES
+            ],
+        }
+
     start = time.time()
     results = []
 
