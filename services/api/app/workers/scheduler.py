@@ -21,6 +21,10 @@ log = logging.getLogger(__name__)
 _scheduler: BackgroundScheduler | None = None
 _DEFAULT_EVAL_MODEL_VERSION = str(os.getenv("EVAL_CONFIDENCE_MODEL_VERSION", "deterministic_action_v1") or "").strip() or "deterministic_action_v1"
 
+# --- Analyst batching config ---
+ANALYST_BATCH_ENABLED = os.getenv("ANALYST_BATCH_ENABLED", "1").lower() in ("1", "true", "yes")
+ANALYST_BATCH_SIZE = int(os.getenv("ANALYST_BATCH_SIZE", "25"))
+
 
 def job_screener():
     return run_hybrid_screener_configurable(user_id=settings.DEFAULT_USER_ID)
@@ -34,9 +38,96 @@ def job_doc_loader():
     return {"ok": True, "queued": True, "run_id": state.run_id, "status": state.status}
 
 
+def _build_analyst_universe() -> list[str]:
+    """Build prioritised, deduplicated symbol list: holdings → active_coverage → screener."""
+    from ..db import get_engine as _get_engine
+    from sqlalchemy import text as _text
+
+    seen: set[str] = set()
+    ordered: list[str] = []
+
+    def _add(syms):
+        for s in syms:
+            s = (s or "").strip().upper()
+            if s and s not in seen:
+                seen.add(s)
+                ordered.append(s)
+
+    eng = _get_engine()
+    with eng.connect() as conn:
+        # 1) Holdings (highest priority)
+        rows = conn.execute(_text(
+            "SELECT DISTINCT symbol FROM portfolio_positions WHERE symbol IS NOT NULL"
+        )).fetchall()
+        _add(r[0] for r in rows)
+
+        # 2) Active coverage
+        try:
+            rows = conn.execute(_text(
+                "SELECT DISTINCT symbol FROM coverage_universe "
+                "WHERE tier = 'active_coverage' AND removed_at IS NULL"
+            )).fetchall()
+            _add(r[0] for r in rows)
+        except Exception:
+            pass
+
+        # 3) Top screener results
+        try:
+            rows = conn.execute(_text(
+                "SELECT symbol FROM user_screener_rankings ORDER BY user_rank ASC LIMIT 200"
+            )).fetchall()
+            _add(r[0] for r in rows)
+        except Exception:
+            pass
+
+    log.info("analyst universe: %d symbols (holdings+coverage+screener)", len(ordered))
+    return ordered
+
+
+def _run_all_batches() -> dict:
+    """Run analyst pipeline in sequential batches. Each batch writes independently."""
+    universe = _build_analyst_universe()
+    if not universe:
+        log.warning("analyst batched: empty universe, nothing to do")
+        return {"ok": True, "batches": 0, "completed": 0, "failed": 0, "total_symbols": 0}
+
+    batches = [universe[i:i + ANALYST_BATCH_SIZE] for i in range(0, len(universe), ANALYST_BATCH_SIZE)]
+    completed, failed = 0, 0
+
+    for i, chunk in enumerate(batches):
+        log.info("analyst batch %d/%d: %d symbols %s", i + 1, len(batches), len(chunk), chunk[:3])
+        try:
+            result = run_analyst_latest(
+                user_id=settings.DEFAULT_USER_ID,
+                symbols_override=chunk,
+            )
+            if result.get("ok"):
+                completed += 1
+            else:
+                failed += 1
+                log.warning("analyst batch %d failed: %s", i + 1, result.get("error"))
+        except Exception as e:
+            failed += 1
+            log.exception("analyst batch %d exception: %s", i + 1, e)
+
+    total = len(universe)
+    log.info("analyst batched done: %d batches, %d ok, %d failed, %d symbols",
+             len(batches), completed, failed, total)
+    return {"ok": failed == 0, "batches": len(batches), "completed": completed, "failed": failed, "total_symbols": total}
+
+
+def _job_analyst_batched():
+    """Submit the batched analyst run as a single durable job with extended timeout."""
+    state = queue.submit(
+        job_name="analyst.batched",
+        fn=_run_all_batches,
+        max_attempts=1,
+    )
+    return {"ok": True, "queued": True, "run_id": state.run_id, "status": state.status}
+
+
 def job_analyst():
     # Log active_coverage symbols across all users for observability (Phase 2A).
-    # Actual deep analysis routing for these symbols is implemented in Tasks 3A/3B/4A.
     try:
         from ..engines.coverage_manager import get_all_active_coverage_symbols
         active_symbols = get_all_active_coverage_symbols(region="us")
@@ -44,6 +135,11 @@ def job_analyst():
     except Exception as e:
         log.warning("scheduler: active_coverage symbol fetch failed: %s", e)
 
+    if ANALYST_BATCH_ENABLED:
+        log.info("scheduler: analyst batching enabled (batch_size=%d)", ANALYST_BATCH_SIZE)
+        return _job_analyst_batched()
+
+    # Legacy single-job path (ANALYST_BATCH_ENABLED=0)
     state = queue.submit(
         job_name="analyst.scheduled",
         fn=lambda: run_analyst_latest(user_id=settings.DEFAULT_USER_ID),
