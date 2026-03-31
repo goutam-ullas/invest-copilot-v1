@@ -329,7 +329,7 @@ export default function BenchmarksPage() {
   const [evLoading, setEvLoading] = useState(true);
 
   useEffect(() => {
-    const base = process.env.NEXT_PUBLIC_API_BASE || "";
+    const base = process.env.NEXT_PUBLIC_API_BASE || "/api";
     fetch(`${base}/engines/ops/eval/benchmarks`)
       .then((r) => r.json())
       .then((d) => { setResult(d); setLoading(false); })
