@@ -105,7 +105,7 @@ const FAQS = [
   },
   {
     q: "How accurate is Dawo's analysis?",
-    a: "We publish 67 benchmark tests that validate Dawo's outputs against peer-reviewed methods (Beneish, Piotroski, Sharpe, Damodaran) and Wall Street consensus. We believe in showing our work — not just claiming accuracy. View our benchmarks for full transparency.",
+    a: "We publish 73 benchmark tests that validate Dawo's outputs against peer-reviewed methods (Beneish, Piotroski, Sharpe, Damodaran) and Wall Street consensus. We believe in showing our work — not just claiming accuracy. View our benchmarks for full transparency.",
   },
 ];
 
@@ -196,7 +196,7 @@ export function LandingPage() {
         <div className="landingStats">
           <div className="landingStat">Forensic checks on every holding</div>
           <div className="landingStatDot" />
-          <a href="/benchmarks" className="landingStat" style={{ color: "var(--accent)", textDecoration: "none" }}>67 published benchmarks</a>
+          <a href="/benchmarks" className="landingStat" style={{ color: "var(--accent)", textDecoration: "none" }}>73 published benchmarks</a>
           <div className="landingStatDot" />
           <div className="landingStat">Valuation + risk + quality per stock</div>
           <div className="landingStatDot" />
@@ -420,7 +420,7 @@ export function LandingPage() {
           <h2 className="landingSectionTitle">Verified, not just claimed</h2>
           <div className="landingTrustStats">
             <div className="landingTrustStat">
-              <div className="landingTrustStatNum">67</div>
+              <div className="landingTrustStatNum">73</div>
               <div className="landingTrustStatLabel">Benchmark tests<br />against published research</div>
             </div>
             <div className="landingTrustStat">
