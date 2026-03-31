@@ -5881,6 +5881,27 @@ def ops_eval_benchmarks():
     return run_benchmark_report()
 
 
+@router.get("/ops/eval/suite/categories")
+def ops_eval_suite_categories():
+    """List all test suite categories with metadata (no test execution)."""
+    from ..evals.suite_report import list_categories
+    return list_categories()
+
+
+@router.get("/ops/eval/suite/run/{category_id}")
+def ops_eval_suite_run_category(category_id: str, timeout: int = 180):
+    """Run tests for a single category and return structured results."""
+    from ..evals.suite_report import run_category
+    return run_category(category_id, timeout=min(timeout, 300))
+
+
+@router.get("/ops/eval/suite/run-all")
+def ops_eval_suite_run_all():
+    """Run all test categories (excluding LLM). Takes 3-5 minutes."""
+    from ..evals.suite_report import run_all_categories
+    return run_all_categories()
+
+
 @router.get("/ops/conviction-accuracy", dependencies=[Depends(require_api_key)])
 def ops_conviction_accuracy(
     region: str = "us",
