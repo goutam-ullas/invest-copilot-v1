@@ -1967,3 +1967,12 @@ export async function portfolioRiskBudget(accountId?: string) {
   const q = accountId ? `?account_id=${accountId}` : "";
   return fetchJson<any>(`/portfolio/risk-budget${q}`);
 }
+
+// ── Feedback ────────────────────────────────────────────────────────────────
+
+export async function sendFeedback(body: { category: string; message: string; page?: string }) {
+  return fetchJson<{ ok: boolean }>("/feedback", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}

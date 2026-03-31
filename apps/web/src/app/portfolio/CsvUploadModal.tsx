@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useRef, useState } from "react";
+import { DemoPortfolios } from "@/components/beta/DemoPortfolios";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -172,7 +173,7 @@ const TEMPLATE_TXN_CSV = "symbol,action,qty,price,trade_date\nAAPL,buy,10,180.50
 
 export default function CsvUploadModal({ busy, onUpload, onClose, planTier, accounts }: Props) {
   const [importTab, setImportTab] = useState<ImportTab>("holdings");
-  const [mode, setMode] = useState<"file" | "paste">("file");
+  const [mode, setMode] = useState<"file" | "paste" | "demo">("file");
   const [dragging, setDragging] = useState(false);
   const [pasteText, setPasteText] = useState("");
   const [preview, setPreview] = useState<ParseResult | null>(null);
@@ -470,6 +471,12 @@ export default function CsvUploadModal({ busy, onUpload, onClose, planTier, acco
           >
             Paste CSV
           </button>
+          <button
+            className={`csvUploadTab ${mode === "demo" ? "csvUploadTabActive" : ""}`}
+            onClick={() => { setMode("demo"); }}
+          >
+            Demo Portfolio
+          </button>
         </div>
 
         {/* File upload */}
@@ -529,6 +536,19 @@ export default function CsvUploadModal({ busy, onUpload, onClose, planTier, acco
               spellCheck={false}
             />
           </div>
+        )}
+
+        {/* Demo portfolios */}
+        {mode === "demo" && (
+          <DemoPortfolios
+            loading={busy}
+            onSelect={(csv, name) => {
+              // Create a File from the CSV string and trigger upload with replace mode
+              const blob = new Blob([csv], { type: "text/csv" });
+              const file = new File([blob], `demo_${name.toLowerCase().replace(/\s+/g, "_")}.csv`, { type: "text/csv" });
+              onUpload(file, "replace", null);
+            }}
+          />
         )}
 
         {/* Preview — Holdings */}
