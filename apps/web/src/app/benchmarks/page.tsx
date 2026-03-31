@@ -299,8 +299,12 @@ function GaugeBar({ config, value }: { config: GaugeConfig; value: number }) {
   const pct = (v: number) => Math.max(0, Math.min(100, ((v - min) / range) * 100));
   const dawoPct = pct(value);
 
+  // Determine which side to place the "Dawo" label to avoid edge clipping
+  const dawoLabelLeft = dawoPct > 85;
+  const dawoLabelRight = dawoPct < 15;
+
   return (
-    <div style={{ position: "relative", margin: "12px 0 8px", userSelect: "none" }}>
+    <div style={{ position: "relative", margin: "10px 0 0", padding: "16px 0 22px", userSelect: "none" }}>
       {/* Zone bar */}
       <div style={{ display: "flex", height: 6, borderRadius: 3, overflow: "hidden" }}>
         {zones.map(([zStart, zEnd, zColor], i) => {
@@ -308,29 +312,31 @@ function GaugeBar({ config, value }: { config: GaugeConfig; value: number }) {
           return <div key={i} style={{ width: `${width}%`, background: zColor, opacity: 0.35 }} />;
         })}
       </div>
-      {/* Dawo marker */}
+      {/* Dawo marker + label */}
       <div style={{
-        position: "absolute", top: -3, left: `${dawoPct}%`, transform: "translateX(-50%)",
-        width: 12, height: 12, borderRadius: "50%", background: "#e4e4e7",
-        border: "2px solid #3388CC", boxShadow: "0 0 6px rgba(51,136,204,0.5)",
-      }} />
-      {/* Landmark ticks */}
+        position: "absolute", top: 7, left: `${dawoPct}%`, transform: "translateX(-50%)",
+        display: "flex", flexDirection: "column", alignItems: "center",
+      }}>
+        <div style={{ fontSize: "0.6rem", fontWeight: 700, color: "#3388CC", marginBottom: 2 }}>Dawo</div>
+        <div style={{
+          width: 10, height: 10, borderRadius: "50%", background: "#e4e4e7",
+          border: "2px solid #3388CC", boxShadow: "0 0 6px rgba(51,136,204,0.5)",
+        }} />
+      </div>
+      {/* Landmark ticks — placed below the bar */}
       {landmarks.map((lm, i) => {
         const lmPct = pct(lm.value);
+        // Skip landmark label if too close to Dawo dot (within 12%)
+        const tooClose = Math.abs(lmPct - dawoPct) < 12;
         return (
-          <div key={i} style={{ position: "absolute", top: 10, left: `${lmPct}%`, transform: "translateX(-50%)", textAlign: "center" }}>
-            <div style={{ width: 1, height: 6, background: "#52525b", margin: "0 auto 2px" }} />
-            <div style={{ fontSize: "0.62rem", color: "#52525b", whiteSpace: "nowrap" }}>{lm.label}</div>
+          <div key={i} style={{ position: "absolute", top: 22, left: `${lmPct}%`, transform: "translateX(-50%)", textAlign: "center" }}>
+            <div style={{ width: 1, height: 5, background: "#3f3f46", margin: "0 auto 1px" }} />
+            {!tooClose && (
+              <div style={{ fontSize: "0.58rem", color: "#52525b", whiteSpace: "nowrap" }}>{lm.label}</div>
+            )}
           </div>
         );
       })}
-      {/* Dawo label */}
-      <div style={{
-        position: "absolute", top: -18, left: `${dawoPct}%`, transform: "translateX(-50%)",
-        fontSize: "0.62rem", fontWeight: 700, color: "#3388CC", whiteSpace: "nowrap",
-      }}>
-        Dawo
-      </div>
     </div>
   );
 }
@@ -520,21 +526,21 @@ export default function BenchmarksPage() {
                         if (pt.normalized_mae == null) return null;
                         const maeGc = GAUGE_CONFIGS.price_target_mae;
                         return (
-                          <div style={{ marginTop: 18, paddingTop: 12, borderTop: "1px solid #1e1e2e" }}>
+                          <div style={{ marginTop: 6, paddingTop: 10, borderTop: "1px solid #1e1e2e" }}>
                             <div style={{ display: "flex", alignItems: "baseline", gap: 8, marginBottom: 2 }}>
                               <span style={{ fontSize: "0.82rem", fontWeight: 600, color: "#d4d4d8" }}>Target Price MAE</span>
                               <span style={{ fontSize: "1.1rem", fontWeight: 800, color: pt.normalized_mae <= 0.40 ? "#22c55e" : "#eab308" }}>
                                 {(pt.normalized_mae * 100).toFixed(1)}%
                               </span>
                             </div>
-                            <div style={{ fontSize: "0.75rem", color: "#71717a", marginBottom: 2 }}>
-                              Average deviation from Street targets. Independent models diverge on magnitude — Dawo beats the sell-side average of ~40%.
+                            <div style={{ fontSize: "0.75rem", color: "#71717a", marginBottom: 0 }}>
+                              Average deviation from Street targets. Dawo beats the sell-side average of ~40%.
                             </div>
                             <GaugeBar config={maeGc} value={pt.normalized_mae} />
                           </div>
                         );
                       })()}
-                      {metric.n != null && <div style={{ fontSize: "0.72rem", color: "#52525b", marginTop: 14 }}>{metric.n} assessments evaluated</div>}
+                      {metric.n != null && <div style={{ fontSize: "0.72rem", color: "#52525b", marginTop: 4 }}>{metric.n} assessments evaluated</div>}
                       <div style={{ fontSize: "0.72rem", color: "#52525b", marginTop: 2 }}>{m.industry}</div>
                     </div>
                   );
