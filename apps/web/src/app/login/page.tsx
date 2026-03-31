@@ -172,9 +172,9 @@ export default function LoginPage() {
           </div>
           <h2 className="authFormTitle">{title}</h2>
 
-          {mode !== "reset" && (
+          {/* OAuth buttons — disabled until providers are configured in Supabase */}
+          {mode !== "reset" && false && (
             <>
-              {/* OAuth buttons */}
               <button
                 type="button"
                 className="authOAuthBtn"

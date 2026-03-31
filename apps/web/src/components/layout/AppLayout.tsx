@@ -16,6 +16,8 @@ import CsvUploadModal from "@/app/portfolio/CsvUploadModal";
 import { portfolioImportCsv, portfolioReview, portfolioPositions, portfolioXray, portfolioEnrichedHoldings, portfolioAccounts } from "@/lib/client";
 import { useAuth } from "@/providers/AuthProvider";
 import { ActionsPanel } from "@/components/actions/ActionsPanel";
+import { FeedbackButton } from "@/components/feedback/FeedbackButton";
+import { BetaWelcomeModal } from "@/components/beta/BetaWelcomeModal";
 
 export type Screen = "portfolio" | "analysis" | "research";
 export type SlideOverContent =
@@ -332,6 +334,12 @@ export function AppLayout() {
           accounts={userAccounts}
         />
       )}
+
+      {/* Beta Welcome Modal */}
+      <BetaWelcomeModal />
+
+      {/* Feedback Button (bottom-right) */}
+      <FeedbackButton />
 
       {/* Mobile: Chat FAB */}
       <button
