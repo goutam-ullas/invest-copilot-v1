@@ -569,6 +569,48 @@ export function LandingPage() {
         </div>
       </section>
 
+      {/* ── Trust & Privacy ────────────────────────────────────── */}
+      <section className="landingTrust">
+        <h3 className="landingTrustTitle">Your portfolio, your data</h3>
+        <div className="landingTrustGrid">
+          <div className="landingTrustItem">
+            <div className="landingTrustIcon">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+            </div>
+            <strong>AI-powered, not AI-trained</strong>
+            <span>Your portfolio is analyzed by AI but never used to train models. Anthropic and OpenAI API terms prohibit training on your data.</span>
+          </div>
+          <div className="landingTrustItem">
+            <div className="landingTrustIcon">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+            </div>
+            <strong>Encrypted at rest</strong>
+            <span>Your portfolio data is encrypted in storage and isolated per account. We never store or access your brokerage login credentials.</span>
+          </div>
+          <div className="landingTrustItem">
+            <div className="landingTrustIcon">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"/></svg>
+            </div>
+            <strong>No ads, no data sales</strong>
+            <span>Revenue comes from subscriptions, period. We don{"'"}t monetize your data, sell it to third parties, or show you ads.</span>
+          </div>
+          <div className="landingTrustItem">
+            <div className="landingTrustIcon">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+            </div>
+            <strong>Transparent data sharing</strong>
+            <span>Portfolio context is sent to AI providers (Anthropic, OpenAI) solely for your analysis. Full details in our <a href="/privacy" style={{ color: "var(--accent)" }}>Privacy Policy</a>.</span>
+          </div>
+          <div className="landingTrustItem">
+            <div className="landingTrustIcon">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/></svg>
+            </div>
+            <strong>Secure by design</strong>
+            <span>Every request is authenticated and rate-limited. Financial data is handled with the same care you{"'"}d expect from your brokerage — because that{"'"}s the standard we hold ourselves to.</span>
+          </div>
+        </div>
+      </section>
+
       {/* ── Footer ──────────────────────────────────────────────── */}
       <footer className="landingFooter">
         <div className="landingFooterLinks">
