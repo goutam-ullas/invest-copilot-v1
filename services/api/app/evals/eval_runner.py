@@ -85,6 +85,7 @@ _DIMENSIONS: dict[str, dict[str, Any]] = {
             "eval_options_flow_accuracy",
             "eval_news_sentiment_accuracy",
             "eval_valuation_accuracy",
+            "eval_valuation_backtest",
         ],
     },
     "output_quality": {
@@ -296,6 +297,14 @@ IMPROVEMENT_MAP: dict[str, dict[str, str]] = {
             "Valuation targets lack directional accuracy. Review anchor weights in "
             "_compute_target_range(), check if industry medians are stale, and verify "
             "PEG/self-relative PE calculations."
+        ),
+    },
+    "eval_valuation_backtest": {
+        "priority": "critical",
+        "action": (
+            "Valuation backtest metrics (IC, hit rate, calibration) are below threshold. "
+            "Review upside_pct computation in analyst.py, check conviction mapping, and "
+            "verify forward return calculations match evaluation horizons."
         ),
     },
     "eval_risk_accuracy": {
@@ -710,6 +719,9 @@ def _run_eval(name: str) -> dict:
         if name == "eval_diagnosis_accuracy":
             from .eval_diagnosis_accuracy import eval_diagnosis_accuracy
             return eval_diagnosis_accuracy()
+        if name == "eval_valuation_backtest":
+            from .valuation_backtest import eval_valuation_backtest
+            return eval_valuation_backtest()
 
         log.warning("eval_runner: unknown eval name: %s", name)
         return {"ok": False, "passed": False, "metrics": {"reason": "unknown_eval"},
