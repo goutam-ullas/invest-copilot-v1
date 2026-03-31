@@ -3746,6 +3746,7 @@ def run_analyst_latest(
     region: str | None = None,
     user_id: str | None = None,
     valuation_methodology: str | None = None,
+    symbols_override: list[str] | None = None,
 ) -> dict[str, Any]:
     """
     Analyst v3 (dual-channel):
@@ -3777,77 +3778,92 @@ def run_analyst_latest(
         else MAX_ANALYST_SYMBOLS
     )
 
-    # ── Coverage-based universe selection ────────────────────────────────
-    # Use the coverage engine to select the right symbols for this user:
-    # all holdings (by weight) + gap-filling opportunities, within tier cap.
-    # Falls back to screener-first for service/default scope.
+    # ── Universe selection ───────────────────────────────────────────────
     held_symbols: set[str] = set()
-    _use_coverage = COVERAGE_UNIVERSE_ENABLED
-    if _use_coverage:
-        try:
-            from .coverage_slots import get_coverage_symbols_for_batch, get_user_holdings_by_weight
-            batch = get_coverage_symbols_for_batch(
-                scope_user_id, batch_size=process_limit, region=region or "us",
-            )
-            if batch:
-                held_symbols = {s["symbol"] for s in batch if s.get("slot_type") == "holding"}
-                # Enrich batch with screener data (price, sector, industry, score)
-                _batch_symbols = [s["symbol"] for s in batch]
-                _enriched = _fetch_screen_universe(screener_run_ts, limit=len(_batch_symbols) + 50, region=region, user_id=scope_user_id)
-                _enrich_map = {r.get("symbol"): r for r in _enriched}
-                universe = []
-                for s in batch:
-                    sym = s["symbol"]
-                    base = _enrich_map.get(sym, {"symbol": sym, "region": region or "us"})
-                    base["slot_type"] = s.get("slot_type", "holding")
-                    base["gap_reason"] = s.get("gap_reason")
-                    universe.append(base)
-                log.info(
-                    "analyst: coverage universe %d symbols (%d holdings, %d opportunities)",
-                    len(universe), len(held_symbols), len(universe) - len(held_symbols),
-                )
-            else:
-                _use_coverage = False  # no coverage data → fall back to screener
-        except Exception as e:
-            log.warning("analyst: coverage universe failed, falling back to screener: %s", e)
-            _use_coverage = False
 
-    if not _use_coverage:
-        universe = _fetch_screen_universe(
-            screener_run_ts,
-            limit=process_limit,
-            region=region,
-            user_id=scope_user_id,
-        )
-        if not universe:
-            return {"ok": False, "error": "No symbols found in latest screener run."}
-        # Legacy: merge holdings into screener universe
+    if symbols_override:
+        # Batched scheduler provides explicit symbol list — skip coverage/screener
+        _region = region or "us"
+        universe = [{"symbol": s, "region": _region} for s in symbols_override]
         try:
             eng = get_engine()
             with eng.connect() as conn:
-                if scope_user_id and scope_user_id != "default":
-                    held = conn.execute(text(
-                        "SELECT DISTINCT symbol FROM portfolio_positions "
-                        "WHERE (user_id = :uid OR user_id IS NULL) AND symbol IS NOT NULL"
-                    ), {"uid": scope_user_id}).fetchall()
-                else:
-                    held = conn.execute(text(
-                        "SELECT DISTINCT symbol FROM portfolio_positions "
-                        "WHERE user_id IS NULL AND symbol IS NOT NULL"
-                    )).fetchall()
-                held_symbols = {r[0] for r in held}
-                universe_symbols = {r.get("symbol") for r in universe}
-                missing = held_symbols - universe_symbols
-                if missing:
-                    for sym in missing:
-                        universe.append({"symbol": sym, "rank": len(universe) + 1, "region": region or "us"})
+                _held_rows = conn.execute(text(
+                    "SELECT DISTINCT symbol FROM portfolio_positions WHERE symbol IS NOT NULL"
+                )).fetchall()
+                held_symbols = {r[0] for r in _held_rows} & set(symbols_override)
         except Exception:
-            pass
-        # Prioritize holdings
-        if held_symbols:
-            held_rows = [r for r in universe if r.get("symbol") in held_symbols]
-            non_held = [r for r in universe if r.get("symbol") not in held_symbols]
-            universe = held_rows + non_held
+            held_symbols = set()
+        log.info("analyst: symbols_override %d symbols (%d holdings)", len(universe), len(held_symbols))
+
+    else:
+        # ── Coverage-based or screener universe selection ──────────────────
+        _use_coverage = COVERAGE_UNIVERSE_ENABLED
+        if _use_coverage:
+            try:
+                from .coverage_slots import get_coverage_symbols_for_batch, get_user_holdings_by_weight
+                batch = get_coverage_symbols_for_batch(
+                    scope_user_id, batch_size=process_limit, region=region or "us",
+                )
+                if batch:
+                    held_symbols = {s["symbol"] for s in batch if s.get("slot_type") == "holding"}
+                    # Enrich batch with screener data (price, sector, industry, score)
+                    _batch_symbols = [s["symbol"] for s in batch]
+                    _enriched = _fetch_screen_universe(screener_run_ts, limit=len(_batch_symbols) + 50, region=region, user_id=scope_user_id)
+                    _enrich_map = {r.get("symbol"): r for r in _enriched}
+                    universe = []
+                    for s in batch:
+                        sym = s["symbol"]
+                        base = _enrich_map.get(sym, {"symbol": sym, "region": region or "us"})
+                        base["slot_type"] = s.get("slot_type", "holding")
+                        base["gap_reason"] = s.get("gap_reason")
+                        universe.append(base)
+                    log.info(
+                        "analyst: coverage universe %d symbols (%d holdings, %d opportunities)",
+                        len(universe), len(held_symbols), len(universe) - len(held_symbols),
+                    )
+                else:
+                    _use_coverage = False  # no coverage data -> fall back to screener
+            except Exception as e:
+                log.warning("analyst: coverage universe failed, falling back to screener: %s", e)
+                _use_coverage = False
+
+        if not _use_coverage:
+            universe = _fetch_screen_universe(
+                screener_run_ts,
+                limit=process_limit,
+                region=region,
+                user_id=scope_user_id,
+            )
+            if not universe:
+                return {"ok": False, "error": "No symbols found in latest screener run."}
+            # Legacy: merge holdings into screener universe
+            try:
+                eng = get_engine()
+                with eng.connect() as conn:
+                    if scope_user_id and scope_user_id != "default":
+                        held = conn.execute(text(
+                            "SELECT DISTINCT symbol FROM portfolio_positions "
+                            "WHERE (user_id = :uid OR user_id IS NULL) AND symbol IS NOT NULL"
+                        ), {"uid": scope_user_id}).fetchall()
+                    else:
+                        held = conn.execute(text(
+                            "SELECT DISTINCT symbol FROM portfolio_positions "
+                            "WHERE user_id IS NULL AND symbol IS NOT NULL"
+                        )).fetchall()
+                    held_symbols = {r[0] for r in held}
+                    universe_symbols = {r.get("symbol") for r in universe}
+                    missing = held_symbols - universe_symbols
+                    if missing:
+                        for sym in missing:
+                            universe.append({"symbol": sym, "rank": len(universe) + 1, "region": region or "us"})
+            except Exception:
+                pass
+            # Prioritize holdings
+            if held_symbols:
+                held_rows = [r for r in universe if r.get("symbol") in held_symbols]
+                non_held = [r for r in universe if r.get("symbol") not in held_symbols]
+                universe = held_rows + non_held
 
     # Enrich universe with FMP consensus (pe_fwd from DB, no API calls).
     _enrich_universe_multiples(universe)

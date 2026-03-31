@@ -199,6 +199,11 @@ class DurableJobQueue:
             v = _cfg_int("durable_analyst_pipeline_timeout_minutes")
             if v is not None:
                 return v
+        if jn.startswith("analyst.batch"):
+            v = _cfg_int("durable_analyst_batch_timeout_minutes")
+            if v is not None:
+                return v
+            return 120  # 2 hours for batched analyst runs
 
         v_global = _cfg_int("durable_global_timeout_minutes")
         if v_global is not None:
