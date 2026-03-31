@@ -349,6 +349,11 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260329_0066",
         module="app.migrations.versions.v20260330_0067_signal_monitor_baselines",
     ),
+    Migration(
+        revision="20260401_0068",
+        down_revision="20260330_0067",
+        module="app.migrations.versions.v20260401_0068_seed_etf_constituents",
+    ),
 ]
 
 

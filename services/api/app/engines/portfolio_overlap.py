@@ -47,6 +47,45 @@ def fetch_etf_constituents(etf_symbol: str) -> list[dict]:
         return []
 
 
+def resolve_etf_sector_weights(
+    etf_symbol: str,
+    sector_lookup: dict[str, str],
+    fallback_sector: str = "Unknown",
+) -> dict[str, float]:
+    """
+    Decompose an ETF into sector weights using constituent data.
+
+    Uses the etf_constituents table for holdings, then looks up each
+    constituent's sector from the provided sector_lookup dict (built from
+    screen_results).  Normalizes weights so they sum to 1.0 (compensates
+    for only having top-10 data which covers ~30-50% of each ETF).
+
+    Returns dict mapping sector name to fraction (0.0-1.0).
+    Falls back to {fallback_sector: 1.0} when no usable data.
+    """
+    constituents = fetch_etf_constituents(etf_symbol)
+    if not constituents:
+        return {fallback_sector: 1.0}
+
+    sector_weights: dict[str, float] = {}
+    total_weight = 0.0
+
+    for c in constituents:
+        sym = str(c.get("symbol") or "").upper().strip()
+        wt = float(c.get("weight_pct") or 0)
+        if not sym or wt <= 0 or sym.startswith("_"):
+            continue
+        sector = sector_lookup.get(sym, "Unknown")
+        sector_weights[sector] = sector_weights.get(sector, 0.0) + wt
+        total_weight += wt
+
+    if total_weight <= 0:
+        return {fallback_sector: 1.0}
+
+    # Normalize to sum to 1.0 (proportional redistribution)
+    return {s: w / total_weight for s, w in sector_weights.items()}
+
+
 def seed_common_etf_data(conn) -> int:
     """
     Seed top ~30 US ETFs with approximate top-10 constituent weights.
