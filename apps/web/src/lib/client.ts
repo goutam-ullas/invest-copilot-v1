@@ -72,6 +72,12 @@ function setCache(key: string, data: any) {
   _apiCache.set(key, { data, ts: Date.now() });
 }
 
+// ── In-flight request deduplication ─────────────────────────────────────────
+// If two components fire the same GET request simultaneously (e.g. AppLayout +
+// PortfolioScreen both calling enriched-holdings), return the same Promise
+// instead of hitting the backend twice.
+const _inflight = new Map<string, Promise<any>>();
+
 let authCacheInitialized = false;
 let cachedAccessToken: string | null = null;
 
@@ -242,6 +248,25 @@ export type AnalystAgentArtifact = {
 };
 
 async function fetchJson<T>(
+  path: string,
+  init?: RequestInit,
+  opts?: { requireAuth?: boolean; timeoutMs?: number; _retry?: boolean; directBackend?: boolean }
+): Promise<T> {
+  // ── In-flight dedup for GET requests ──────────────────────────────────
+  const isGet = !init?.method || init.method === "GET";
+  const dedupKey = isGet && !init?.body ? path : null;
+  if (dedupKey && _inflight.has(dedupKey)) {
+    return _inflight.get(dedupKey)! as Promise<T>;
+  }
+  const promise = _fetchJsonInner<T>(path, init, opts);
+  if (dedupKey) {
+    _inflight.set(dedupKey, promise);
+    promise.finally(() => _inflight.delete(dedupKey));
+  }
+  return promise;
+}
+
+async function _fetchJsonInner<T>(
   path: string,
   init?: RequestInit,
   opts?: { requireAuth?: boolean; timeoutMs?: number; _retry?: boolean; directBackend?: boolean }

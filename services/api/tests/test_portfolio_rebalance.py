@@ -15,7 +15,16 @@ from app.engines.portfolio_rebalance import (
     enrich_holdings,
     compute_rebalance_plan,
     compute_portfolio_alignment,
+    invalidate_enrich_cache,
 )
+
+
+@pytest.fixture(autouse=True)
+def _clear_enrich_cache():
+    """Clear the enrich_holdings TTL cache before each test."""
+    invalidate_enrich_cache()
+    yield
+    invalidate_enrich_cache()
 
 
 @pytest.fixture
