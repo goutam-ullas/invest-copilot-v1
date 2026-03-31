@@ -82,14 +82,9 @@ def me_legacy(
 def login_methods():
     return {
         "require_user_login": settings.REQUIRE_USER_LOGIN,
-        "allow_insecure_user_id_header": settings.ALLOW_INSECURE_USER_ID_HEADER,
         "supabase_configured": bool(settings.SUPABASE_URL),
-        "jwt_audience": settings.SUPABASE_JWT_AUD,
-        "hs_jwt_secret_configured": bool(settings.SUPABASE_JWT_SECRET),
-        "allow_internal_job_bypass": settings.ALLOW_INTERNAL_JOB_BYPASS,
         "supported_methods": [
             "supabase_email_password",
             "supabase_oauth",
-            "internal_job_token_bypass",
         ],
     }
