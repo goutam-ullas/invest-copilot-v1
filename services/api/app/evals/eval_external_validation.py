@@ -364,7 +364,10 @@ def _metric_price_target_alignment(records: list[dict]) -> dict:
     # Range overlap
     range_overlap = in_range_count / n if n > 0 else None
 
-    passed = norm_mae < 0.20 and (rank_corr is None or rank_corr > 0.50)
+    # Pass primarily on rank correlation (do we agree on relative ordering?)
+    # MAE divergence is expected — an independent model *should* differ from
+    # Street targets in magnitude.  MAE < 50% as a loose sanity bound.
+    passed = (rank_corr is not None and rank_corr > 0.70) and norm_mae < 0.50
 
     return {
         "skipped": False,
