@@ -76,7 +76,7 @@ const UPGRADE_COPY: Record<
     cta: "Start deep coverage",
   },
   chat_limit: {
-    title: "You've used your 10 free messages today",
+    title: "You've used your 3 free messages today",
     body: "Dawo can do much more — unlimited conversations with deep portfolio analysis, price targets, and conviction scores. Messages reset tomorrow, or unlock now.",
     requiredTier: "pro",
     cta: "Unlock unlimited chat",
@@ -88,7 +88,7 @@ const UPGRADE_COPY: Record<
     cta: "Unlock full research",
   },
   research_limit: {
-    title: "You've used your 5 free research lookups today",
+    title: "You've used your free research lookup today",
     body: "Pro gives you unlimited stock research with full institutional-grade depth, bear/bull scenarios, and price targets. Resets tomorrow, or unlock now.",
     requiredTier: "pro",
     cta: "Unlock unlimited research",

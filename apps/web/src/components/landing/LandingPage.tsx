@@ -20,9 +20,9 @@ const PLANS = [
       { text: "Unified portfolio (CSV + 1 broker connection)", included: true },
       { text: "Holdings, P&L, sector breakdown", included: true },
       { text: "Concentration flags + risk alerts", included: true },
-      { text: "Stock research (3/day — verdict + 3 signals)", included: true },
+      { text: "Stock research (1/day — verdict + 3 signals)", included: true },
       { text: "Top 3 daily stock ideas", included: true },
-      { text: "AI chat with Dawo (10 messages/day)", included: true },
+      { text: "AI chat with Dawo (3 messages/day)", included: true },
       { text: "Screener (top 25 results)", included: true },
       { text: "Full portfolio review + actions", included: false },
       { text: "Deep research (forensics, valuation, sentiment)", included: false },
@@ -85,7 +85,7 @@ const FAQS = [
   },
   {
     q: "What can I do on the free plan?",
-    a: "Upload your portfolio and see your holdings with sector breakdown and risk flags. Get research on 3 stocks a day, 3 daily stock ideas, and chat with Dawo 10 times a day. Upgrade to Pro for deep research, portfolio reviews, and unlimited access.",
+    a: "Upload your portfolio and see your holdings with sector breakdown and risk flags. Get research on 1 stock a day, 3 daily stock ideas, and chat with Dawo 3 times a day. Upgrade to Pro for deep research, portfolio reviews, and unlimited access.",
   },
   {
     q: "Can I import my existing portfolio?",
