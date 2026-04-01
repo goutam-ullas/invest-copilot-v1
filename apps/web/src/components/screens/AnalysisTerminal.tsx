@@ -68,6 +68,24 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
       if (x.status === "fulfilled" && x.value) setXray(x.value?.xray || x.value);
       setDataLoading(false);
       setPerfLoading(false);
+      // Auto-retry if backend signals data is still warming up (cold start)
+      if (x.status === "fulfilled" && (x.value as any)?.data_warming && mounted) {
+        setTimeout(() => {
+          if (!mounted) return;
+          Promise.allSettled([
+            portfolioMetrics().catch(() => null),
+            portfolioXray().catch(() => null),
+            portfolioEnrichedHoldings().catch(() => null),
+            portfolioReview().catch(() => null),
+          ]).then((retry) => {
+            if (!mounted) return;
+            if (retry[0].status === "fulfilled" && retry[0].value) setMetricsData(retry[0].value);
+            if (retry[1].status === "fulfilled" && retry[1].value) setXray((retry[1].value as any)?.xray || retry[1].value);
+            if (retry[2].status === "fulfilled" && retry[2].value) setEnrichedHoldings((retry[2].value as any)?.holdings || []);
+            if (retry[3].status === "fulfilled" && retry[3].value) setReviewData(retry[3].value);
+          });
+        }, 8000);
+      }
     };
 
     // Secondary data: loaded in background, updates UI progressively as each resolves
@@ -300,10 +318,18 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
   const monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
   const worstScenario = stressChartData.length > 0 ? stressChartData.reduce((a: any, b: any) => a.portfolio < b.portfolio ? a : b) : null;
-  // Overweight positions: try from positions first, fall back to enriched holdings
-  const overweight = totalValue > 0 && sortedPositions.length > 0
-    ? sortedPositions.filter((p) => (p.mkt_value || 0) / totalValue > 0.15).map((p) => ({ ...p, weight: (p.mkt_value || 0) / totalValue }))
-    : enrichedHoldings.filter((h: any) => (h.current_weight || 0) > 15).map((h: any) => ({ ...h, weight: (h.current_weight || 0) / 100 }));
+  // Overweight positions: use look-through effective holdings (decomposes ETFs into
+  // underlying stocks) so diversified ETFs like VOO/SCHD aren't falsely flagged.
+  // Falls back to raw position weights if look-through data isn't available.
+  const ltTop = xray?.concentration?.look_through?.effective_top_holdings || [];
+  const overweight = ltTop.length > 0
+    ? ltTop
+        .filter((h: any) => (h.weight_pct || 0) > 5)
+        .slice(0, 5)
+        .map((h: any) => ({ symbol: h.symbol, weight: (h.weight_pct || 0) / 100 }))
+    : (totalValue > 0 && sortedPositions.length > 0
+        ? sortedPositions.filter((p) => (p.mkt_value || 0) / totalValue > 0.15).map((p) => ({ ...p, weight: (p.mkt_value || 0) / totalValue }))
+        : enrichedHoldings.filter((h: any) => (h.current_weight || 0) > 15).map((h: any) => ({ ...h, weight: (h.current_weight || 0) / 100 })));
 
   // ── Derived: S&P 500 last return for narrative ──
   const spReturn = perfData?.benchmarks?.SPY ? perfData.benchmarks.SPY[perfData.benchmarks.SPY.length - 1] || 0 : null;
@@ -887,9 +913,9 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
             </div>
             <div className="anInvestigateCardTitle">Concentration: {p.symbol}</div>
             <div className="anInvestigateCardDesc">
-              {(p.weight * 100).toFixed(1)}% of your portfolio. A 30% drop would cost you {fmtMoney(totalValue * p.weight * 0.3)} ({(p.weight * 30).toFixed(1)}% portfolio loss).
+              {(p.weight * 100).toFixed(1)}% effective exposure{ltTop.length > 0 ? " (including through ETFs)" : ""}. A 30% drop would cost you {fmtMoney(totalValue * p.weight * 0.3)} ({(p.weight * 30).toFixed(1)}% portfolio loss).
             </div>
-            <button className="anInvestigateCardCta" onClick={() => investigate(`Should I trim my ${p.symbol} position? It's ${(p.weight * 100).toFixed(0)}% of my portfolio. Analyze the risk and suggest a trim strategy.`)} disabled={streaming}>
+            <button className="anInvestigateCardCta" onClick={() => investigate(`Should I reduce my ${p.symbol} exposure? It's ${(p.weight * 100).toFixed(0)}% of my portfolio across direct and ETF holdings. Analyze the risk and suggest how to reduce concentration.`)} disabled={streaming}>
               Evaluate trimming →
             </button>
           </div>

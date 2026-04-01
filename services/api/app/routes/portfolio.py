@@ -186,6 +186,14 @@ def _ensure_held_symbols_fresh(user_id: str, account_id: str | None = None) -> N
         log.warning("_ensure_held_symbols_fresh failed for %s: %s", user_id, e)
 
 
+def _warm_and_invalidate(user_id: str, account_id: str | None = None) -> None:
+    """Background task: refresh stale data then bust caches so the next
+    frontend request gets fresh results instead of cached degraded data."""
+    _ensure_held_symbols_fresh(user_id, account_id)
+    _invalidate_all_portfolio_caches(user_id)
+    log.info("_warm_and_invalidate done for user %s", user_id)
+
+
 @router.post("/import-csv", dependencies=[Depends(rate_limit("10/minute"))])
 async def import_csv_v2(
     request: Request,
@@ -1185,7 +1193,7 @@ def get_portfolio_xray(
     sector_weights = xray.get("sector_weights", [])
     if not sector_weights or all(s.get("sector") == "Unknown" for s in sector_weights):
         result["data_warming"] = True
-        background_tasks.add_task(_ensure_held_symbols_fresh, user_id, account_id)
+        background_tasks.add_task(_warm_and_invalidate, user_id, account_id)
     return result
 
 
