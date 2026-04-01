@@ -1119,8 +1119,26 @@ def _summarize_tool_result(tool_name: str, result: dict) -> str:
             return f"{label} (HHI: {hhi:,.0f})"
         elif tool_name == "factor_attribution":
             tilts = result.get("tilts_json") or result.get("tilts") or {}
-            beta = tilts.get("beta", "?")
-            return f"Portfolio beta: {beta}×" if beta != "?" else "Factor profile computed"
+            beta_raw = tilts.get("beta", "?")
+            # beta may be a dict like {'tilt': 0.08, 'label': 'neutral', 'portfolio': 1.08, 'benchmark': 1.0}
+            if isinstance(beta_raw, dict):
+                beta_val = beta_raw.get("portfolio", beta_raw.get("tilt", "?"))
+                beta = f"{beta_val:.2f}" if isinstance(beta_val, (int, float)) else str(beta_val)
+            elif isinstance(beta_raw, (int, float)):
+                beta = f"{beta_raw:.2f}"
+            else:
+                beta = str(beta_raw)
+            # Build a richer summary with key tilts
+            parts = [f"Portfolio beta: {beta}×"]
+            for factor in ("value", "growth", "momentum", "quality"):
+                fdata = tilts.get(factor)
+                if isinstance(fdata, dict):
+                    label = fdata.get("label", "")
+                    if label and label != "neutral":
+                        parts.append(f"{factor}: {label}")
+                elif isinstance(fdata, (int, float)) and abs(fdata) > 0.05:
+                    parts.append(f"{factor}: {fdata:+.2f}")
+            return ", ".join(parts) if beta != "?" else "Factor profile computed"
         elif tool_name == "monte_carlo_simulation":
             prob = result.get("prob_loss", 0)
             return f"{prob:.0%} chance of loss over horizon"
