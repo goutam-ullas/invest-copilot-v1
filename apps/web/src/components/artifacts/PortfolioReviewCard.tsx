@@ -192,6 +192,45 @@ function AttentionSection({
   );
 }
 
+function StrategicInsightsSection({ insights }: { insights: Array<{ type: string; title: string; explanation: string; suggestion?: string }> }) {
+  if (!insights?.length) return null;
+  return (
+    <div style={{ marginBottom: 24 }}>
+      <SectionHeader>Strategic Insights</SectionHeader>
+      {insights.map((insight, i) => (
+        <div
+          key={i}
+          style={{
+            padding: "12px 16px",
+            borderRadius: 8,
+            border: "1px solid rgba(51,136,204,0.2)",
+            background: "rgba(51,136,204,0.04)",
+            marginBottom: 8,
+          }}
+        >
+          <div style={{ fontWeight: 600, fontSize: "0.9rem", color: "var(--text)", marginBottom: 4 }}>
+            {insight.title}
+          </div>
+          <div style={{ fontSize: "0.85rem", color: "var(--muted)", lineHeight: 1.5, marginBottom: insight.suggestion ? 8 : 0 }}>
+            {insight.explanation}
+          </div>
+          {insight.suggestion && (
+            <div style={{
+              fontSize: "0.82rem",
+              color: "rgba(51,136,204,0.9)",
+              lineHeight: 1.4,
+              paddingTop: 6,
+              borderTop: "1px solid rgba(255,255,255,0.05)",
+            }}>
+              {insight.suggestion}
+            </div>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function ActionCard({ action }: { action: PortfolioReviewAction }) {
   const [expanded, setExpanded] = useState(false);
   const isContribution = action.action_category === "contribution";
@@ -449,9 +488,10 @@ export default function PortfolioReviewCard({
         </div>
       </div>
 
-      {/* 3-question sections */}
+      {/* Review sections */}
       <SummarySection summary={review.summary} />
       <AttentionSection items={review.attention_items} allClearCount={review.all_clear_count} />
+      <StrategicInsightsSection insights={(review as any).strategic_insights || []} />
       <ActionsSection actions={review.actions} overallStatus={review.overall_status} />
 
       {/* Follow-up CTA */}
