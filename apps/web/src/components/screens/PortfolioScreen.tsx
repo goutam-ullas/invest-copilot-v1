@@ -171,12 +171,14 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
         setHoldings(enriched);
 
         if (results[3].status === "fulfilled" && results[3].value) setRisk(results[3].value);
-        if (results[4].status === "fulfilled" && results[4].value) setFactors(results[4].value);
+        const factorResult = results[4].status === "fulfilled" ? results[4].value : null;
+        const hasValidFactors = factorResult && (factorResult as any)?.tilts_json;
+        if (hasValidFactors) setFactors(factorResult);
         if (results[6].status === "fulfilled" && results[6].value) setPerfData(results[6].value);
 
         // Determine if we need a background retry (data warming or missing factors/perf)
         const needsWarmup = results[5].status === "fulfilled" && (results[5].value as any)?.data_warming;
-        const factorsMissing = !(results[4].status === "fulfilled" && results[4].value);
+        const factorsMissing = !hasValidFactors;
         const perfMissing = !(results[6].status === "fulfilled" && results[6].value);
 
         if (results[5].status === "fulfilled" && results[5].value) {
@@ -200,7 +202,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
               if (retry[1].status === "fulfilled") setHoldings(retry[1].value?.holdings || []);
               if (retry[2].status === "fulfilled" && retry[2].value) setXray(retry[2].value?.xray || retry[2].value);
               if (retry[3].status === "fulfilled" && retry[3].value) setRisk(retry[3].value);
-              if (retry[4].status === "fulfilled" && retry[4].value) setFactors(retry[4].value);
+              if (retry[4].status === "fulfilled" && (retry[4].value as any)?.tilts_json) setFactors(retry[4].value);
               if (retry[5].status === "fulfilled" && retry[5].value) setPerfData(retry[5].value);
             });
           }, 8000);
