@@ -171,8 +171,11 @@ def test_csv_duplicate_symbol_upserts(client, db_engine):
 
 
 def test_csv_missing_columns_returns_422(client, db_engine):
-    """CSV without required columns returns 422."""
-    csv_bytes = b"foo,bar\nAAPL,10\n"
+    """CSV with only 1 column (no quantity possible) returns 422."""
+    # Note: 2-column CSVs with unrecognized headers fall back to positional
+    # parsing (symbol, quantity), so they succeed. Only single-column CSVs
+    # are truly unparseable.
+    csv_bytes = b"foo\nAAPL\n"
     res = client.post(
         "/portfolio/import-csv",
         files={"file": ("pos.csv", io.BytesIO(csv_bytes), "text/csv")},
