@@ -740,9 +740,9 @@ async def _stream_dawo_response(
         else:
             try:
                 import anthropic
-                client = anthropic.Anthropic(api_key=settings.ANTHROPIC_API_KEY)
+                client = anthropic.AsyncAnthropic(api_key=settings.ANTHROPIC_API_KEY)
                 # True streaming with extended thinking — tokens arrive progressively
-                with client.messages.stream(
+                async with client.messages.stream(
                     model=model,
                     max_tokens=8192,
                     system=system,
@@ -752,7 +752,7 @@ async def _stream_dawo_response(
                         "budget_tokens": 3000,
                     },
                 ) as stream:
-                    for event in stream:
+                    async for event in stream:
                         if event.type == "content_block_start":
                             if hasattr(event.content_block, "type") and event.content_block.type == "thinking":
                                 yield f"data: {json.dumps({'type': 'thinking_start'})}\n\n"
