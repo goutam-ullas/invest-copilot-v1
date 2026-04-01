@@ -41,7 +41,6 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   const [factors, setFactors] = useState<any>(null);
   const [xray, setXray] = useState<any>(null);
   const [perfData, setPerfData] = useState<any>(null);
-  const [factorsLoaded, setFactorsLoaded] = useState(false);
   const [loading, setLoading] = useState(true);
   const [metricsReady, setMetricsReady] = useState(false);
   const [sortKey, setSortKey] = useState<SortKey>("weight");
@@ -185,7 +184,6 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
         }
 
         // Auto-retry once if backend signals data warming OR if factors/perf failed on first load
-        if (!factorsMissing) setFactorsLoaded(true);
         if ((needsWarmup || factorsMissing || perfMissing) && !cancelled) {
           setTimeout(() => {
             if (cancelled) return;
@@ -203,7 +201,6 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
               if (retry[2].status === "fulfilled" && retry[2].value) setXray(retry[2].value?.xray || retry[2].value);
               if (retry[3].status === "fulfilled" && retry[3].value) setRisk(retry[3].value);
               if (retry[4].status === "fulfilled" && retry[4].value) setFactors(retry[4].value);
-              setFactorsLoaded(true);
               if (retry[5].status === "fulfilled" && retry[5].value) setPerfData(retry[5].value);
             });
           }, 8000);
@@ -580,7 +577,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
         <div className="allocationGrid">
           <AssetClassDonut data={xray?.asset_class_weights || []} />
           <SectorDonut data={sectorEntries} />
-          <FactorRadar tilts={factorTilts} loading={!factorsLoaded} />
+          <FactorRadar tilts={factorTilts} loading={loading} />
         </div>
       </section>
 

@@ -184,7 +184,7 @@ def _safe_json_dumps(obj) -> str:
 # Core computations
 # ---------------------------------------------------------------------------
 
-def compute_portfolio_factor_loadings(account_id: str, conn) -> dict | None:
+def compute_portfolio_factor_loadings(account_id: str, conn, user_id: str | None = None) -> dict | None:
     """
     Compute weighted-average factor loadings for all positions in an account.
     Returns {beta, size, value, momentum, quality, risk, total_value, position_count,
@@ -195,11 +195,11 @@ def compute_portfolio_factor_loadings(account_id: str, conn) -> dict | None:
         rows = conn.execute(text("""
             SELECT symbol, qty, mkt_price, mkt_value
             FROM portfolio_positions
-            WHERE account_id = :acct
+            WHERE (user_id = :uid OR user_id IS NULL)
               AND COALESCE(qty, 0) <> 0
-        """), {"acct": account_id}).mappings().all()
+        """), {"uid": user_id or ""}).mappings().all()
     except Exception as e:
-        log.warning("compute_portfolio_factor_loadings: failed to fetch positions for %s: %s", account_id, e)
+        log.warning("compute_portfolio_factor_loadings: failed to fetch positions for %s/%s: %s", user_id, account_id, e)
         return None
 
     if not rows:
@@ -367,7 +367,7 @@ def run_factor_exposure(
         run_ts = datetime.now(timezone.utc)
 
         with eng.connect() as conn:
-            portfolio = compute_portfolio_factor_loadings(account_id, conn)
+            portfolio = compute_portfolio_factor_loadings(account_id, conn, user_id=uid)
 
             if portfolio is None:
                 return {"ok": True, "account_id": account_id, "position_count": 0, "message": "no_positions"}
