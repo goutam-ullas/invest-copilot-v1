@@ -99,7 +99,7 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
     sendMessage, stopStreaming, retryLastMessage, setArtifact,
     sessions, currentSessionId, newSession, switchSession, deleteSession,
   } = useChat();
-  const [thinkingCollapsed, setThinkingCollapsed] = useState(false);
+  const [thinkingCollapsed, setThinkingCollapsed] = useState(true);
   const [expandedTools, setExpandedTools] = useState<Set<string>>(new Set());
   const [showSessions, setShowSessions] = useState(!!initialShowSessions);
   useEffect(() => { if (initialShowSessions) setShowSessions(true); }, [initialShowSessions]);
@@ -331,10 +331,10 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
         })}
         {/* Extended thinking — shown when Claude shares its reasoning */}
         {thinkingText && (
-          <div className={`copilotThinkingBlock ${!streaming ? "collapsed" : ""}`} onClick={() => !streaming && setThinkingCollapsed((p) => !p)}>
+          <div className={`copilotThinkingBlock ${!streaming && thinkingCollapsed ? "collapsed" : ""}`} onClick={() => !streaming && setThinkingCollapsed((p) => !p)}>
             <div className="copilotThinkingHeader">
               <span className="copilotThinkingDot" />
-              {streaming ? "Reasoning..." : "Reasoning (click to expand)"}
+              {streaming ? "Reasoning..." : (thinkingCollapsed ? "Reasoning (click to expand)" : "Reasoning (click to collapse)")}
             </div>
             {(streaming || !thinkingCollapsed) && (
               <div className="copilotThinkingText">{thinkingText}</div>

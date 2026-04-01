@@ -914,12 +914,15 @@ async def _stream_agentic_analysis(
 
             # Process response content blocks — emit text inline with tools
             tool_use_blocks: list[tuple] = []
+            emitted_text = False
 
             for block in response.content:
                 if block.type == "thinking":
                     pass  # already streamed above in real-time
                 elif block.type == "text":
                     # Emit text tokens immediately (interleaved with tools)
+                    if block.text.strip():
+                        emitted_text = True
                     for chunk in _split_into_chunks(block.text, 80):
                         yield f"data: {json.dumps({'type': 'token', 'token': chunk})}\n\n"
                 elif block.type == "tool_use":
@@ -964,8 +967,11 @@ async def _stream_agentic_analysis(
                         yield f"data: {json.dumps({'type': 'tool_error', 'tool': tool_name, 'id': tool_id, 'error': str(tool_err)[:200]})}\n\n"
                         tool_use_blocks.append((block, {"error": str(tool_err)}))
 
-            # If no tool calls, we're done
+            # If no tool calls, we're done — but ensure we emitted some text
             if not tool_use_blocks:
+                if not emitted_text and iteration > 0:
+                    logger.warning("agentic iteration %d produced no text — emitting fallback", iteration)
+                    yield f"data: {json.dumps({'type': 'token', 'token': 'Analysis complete — see the results above for details.'})}\n\n"
                 break
 
             # Build tool_result messages for next iteration
