@@ -916,7 +916,29 @@ async def _stream_agentic_analysis(
                     response = stream.get_final_message()
             except Exception as stream_err:
                 logger.exception("agentic iteration %d stream failed: %s", iteration, stream_err)
-                yield f"data: {json.dumps({'type': 'token', 'token': f'I encountered an issue processing the analysis. Please try again.'})}\n\n"
+                # Fallback to OpenAI when Claude fails (no credits, rate limit, etc.)
+                if settings.OPENAI_API_KEY and iteration == 0:
+                    logger.info("agentic: Claude failed, falling back to OpenAI for non-agentic response")
+                    try:
+                        from openai import OpenAI as _OAI
+                        oai_client = _OAI(api_key=settings.OPENAI_API_KEY)
+                        fallback_model = getattr(settings, "OPENAI_FALLBACK_MODEL", "gpt-4o")
+                        oai_messages = [{"role": "system", "content": system}] + conv_messages
+                        oai_stream = oai_client.chat.completions.create(
+                            model=fallback_model,
+                            max_completion_tokens=4096,
+                            messages=oai_messages,
+                            stream=True,
+                        )
+                        for chunk_obj in oai_stream:
+                            delta = chunk_obj.choices[0].delta if chunk_obj.choices else None
+                            if delta and delta.content:
+                                yield f"data: {json.dumps({'type': 'token', 'token': delta.content})}\n\n"
+                    except Exception as oai_err:
+                        logger.warning("agentic: OpenAI fallback also failed: %s", oai_err)
+                        yield f"data: {json.dumps({'type': 'token', 'token': 'I encountered an issue processing the analysis. Please try again.'})}\n\n"
+                else:
+                    yield f"data: {json.dumps({'type': 'token', 'token': 'I encountered an issue processing the analysis. Please try again.'})}\n\n"
                 break
 
             block_types = [b.type for b in response.content]
