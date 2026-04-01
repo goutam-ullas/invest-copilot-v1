@@ -773,25 +773,68 @@ def _compute_risk_flags(
                 "message": f"{sym} is {w}% — large single position",
             })
 
-    if concentration["top_5_weight"] > 70:
+    # --- Look-through aware concentration flags (industry standard) ---
+    # Institutional risk systems (Bloomberg PORT, MSCI Barra, FactSet) use
+    # look-through decomposition as the primary concentration metric for
+    # ETF-containing portfolios. Raw position-level HHI is kept for
+    # transparency but risk flags are based on underlying exposure.
+    lt = concentration.get("look_through") or {}
+    has_lt = bool(lt.get("effective_hhi"))
+    eff_hhi = lt.get("effective_hhi", 0) if has_lt else 0
+    eff_pos_count = lt.get("effective_position_count", 0) if has_lt else 0
+
+    # Top-5 weight: use effective top holdings when look-through is available
+    raw_top5 = concentration["top_5_weight"]
+    if has_lt and lt.get("effective_top_holdings"):
+        eff_top5 = round(sum(h.get("weight_pct", 0) for h in lt["effective_top_holdings"][:5]), 1)
+    else:
+        eff_top5 = raw_top5
+
+    if has_lt and raw_top5 > 70 and eff_top5 < 40:
+        # Raw looks concentrated but underlying is well spread — informational
+        flags.append({
+            "level": "green",
+            "category": "concentration",
+            "message": f"Top 5 positions are {raw_top5}% but diversified through ETFs — effective top-5 is {eff_top5}%",
+        })
+    elif eff_top5 > 70:
         flags.append({
             "level": "red",
             "category": "concentration",
-            "message": f"Top 5 holdings are {concentration['top_5_weight']}% — highly concentrated",
+            "message": f"Top 5 holdings are {eff_top5}% — highly concentrated"
+                + (" (even after ETF decomposition)" if has_lt else ""),
         })
-    elif concentration["top_5_weight"] > 55:
+    elif eff_top5 > 55:
         flags.append({
             "level": "yellow",
             "category": "concentration",
-            "message": f"Top 5 holdings are {concentration['top_5_weight']}% — moderately concentrated",
+            "message": f"Top 5 holdings are {eff_top5}% — moderately concentrated"
+                + (" (after ETF decomposition)" if has_lt else ""),
         })
 
-    hhi = concentration["hhi"]
-    if hhi > 2500:
+    # HHI flag: use look-through HHI when available
+    raw_hhi = concentration["hhi"]
+    primary_hhi = eff_hhi if has_lt else raw_hhi
+
+    if has_lt and raw_hhi > 2500 and eff_hhi < 1000:
+        # Wrapper-concentrated but underlying is well diversified
+        flags.append({
+            "level": "green",
+            "category": "concentration",
+            "message": f"{concentration['position_count']} positions diversified through ETFs into ~{eff_pos_count} underlying holdings (effective HHI: {eff_hhi})",
+        })
+    elif primary_hhi > 2500:
         flags.append({
             "level": "red",
             "category": "concentration",
-            "message": f"HHI of {hhi} — portfolio needs more diversification",
+            "message": f"HHI of {primary_hhi:,} — portfolio needs more diversification"
+                + (" (even after ETF look-through)" if has_lt else ""),
+        })
+    elif primary_hhi > 1500:
+        flags.append({
+            "level": "yellow",
+            "category": "concentration",
+            "message": f"HHI of {primary_hhi:,} — moderate concentration",
         })
 
     # --- Sector flags ---

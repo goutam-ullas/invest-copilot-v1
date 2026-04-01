@@ -8,11 +8,13 @@ export function ConcentrationInline({ data }: { data: any }) {
   if (!data) return <div className="inlineEmpty">No concentration data</div>;
 
   const conc = data.concentration || {};
-  const hhi = conc.hhi || 0;
+  const lt = conc.look_through || {};
+  const hhi = lt.effective_hhi || conc.hhi || 0;
   const sectors = data.sector_weights || [];
   const missing = data.missing_sectors || [];
   const divRatio = data.diversification_ratio;
-  const posCount = conc.position_count || 0;
+  const hasLookThrough = !!lt.effective_hhi;
+  const posCount = lt.effective_position_count || conc.position_count || 0;
 
   const hhiLabel = hhi > 2500 ? "Very concentrated" : hhi > 1500 ? "Concentrated" : hhi > 1000 ? "Moderate" : "Well diversified";
 
@@ -32,7 +34,7 @@ export function ConcentrationInline({ data }: { data: any }) {
             value={hhi}
             max={4000}
             label={hhiLabel}
-            sublabel={`${posCount} positions`}
+            sublabel={hasLookThrough ? `${posCount} effective holdings` : `${posCount} positions`}
             height={130}
             thresholds={{ green: 1000, amber: 1500, red: 2500 }}
           />

@@ -917,13 +917,29 @@ async def _stream_agentic_analysis(
             except Exception as stream_err:
                 logger.exception("agentic iteration %d stream failed: %s", iteration, stream_err)
                 # Fallback to OpenAI when Claude fails (no credits, rate limit, etc.)
-                if settings.OPENAI_API_KEY and iteration == 0:
-                    logger.info("agentic: Claude failed, falling back to OpenAI for non-agentic response")
+                if settings.OPENAI_API_KEY:
+                    logger.info("agentic: Claude failed on iteration %d, falling back to OpenAI", iteration)
                     try:
                         from openai import OpenAI as _OAI
                         oai_client = _OAI(api_key=settings.OPENAI_API_KEY)
                         fallback_model = getattr(settings, "OPENAI_FALLBACK_MODEL", "gpt-4o")
-                        oai_messages = [{"role": "system", "content": system}] + conv_messages
+                        # Build OpenAI messages — include tool result summaries if tools already ran
+                        oai_messages = [{"role": "system", "content": system}]
+                        if all_tool_results:
+                            # Tools already executed — build a synthesis prompt with results
+                            tool_summary_lines = []
+                            for tname, tres in all_tool_results:
+                                s = _summarize_tool_result(tname, tres)
+                                if s:
+                                    tool_summary_lines.append(f"- {tname}: {s}")
+                                # Include key data points from tool results
+                                result_snippet = json.dumps(tres, default=str)[:3000]
+                                tool_summary_lines.append(f"  Data: {result_snippet}")
+                            oai_messages.append({"role": "user", "content": message})
+                            oai_messages.append({"role": "assistant", "content": "I've analyzed your portfolio using several tools. Let me summarize the findings."})
+                            oai_messages.append({"role": "user", "content": "Here are the tool results:\n" + "\n".join(tool_summary_lines) + "\n\nSynthesize these into a clear narrative for the user. Lead with the most important finding. End with [SUGGEST: ...] follow-ups."})
+                        else:
+                            oai_messages.extend(conv_messages)
                         oai_stream = oai_client.chat.completions.create(
                             model=fallback_model,
                             max_completion_tokens=4096,
@@ -936,7 +952,13 @@ async def _stream_agentic_analysis(
                                 yield f"data: {json.dumps({'type': 'token', 'token': delta.content})}\n\n"
                     except Exception as oai_err:
                         logger.warning("agentic: OpenAI fallback also failed: %s", oai_err)
-                        yield f"data: {json.dumps({'type': 'token', 'token': 'I encountered an issue processing the analysis. Please try again.'})}\n\n"
+                        # Last resort: emit tool summaries directly
+                        if all_tool_results:
+                            summaries = [_summarize_tool_result(n, r) for n, r in all_tool_results if _summarize_tool_result(n, r)]
+                            fallback = "Here's what the analysis found: " + ". ".join(summaries) + ". Ask me to dig deeper into any of these."
+                            yield f"data: {json.dumps({'type': 'token', 'token': fallback})}\n\n"
+                        else:
+                            yield f"data: {json.dumps({'type': 'token', 'token': 'I encountered an issue processing the analysis. Please try again.'})}\n\n"
                 else:
                     yield f"data: {json.dumps({'type': 'token', 'token': 'I encountered an issue processing the analysis. Please try again.'})}\n\n"
                 break
@@ -1030,12 +1052,11 @@ async def _stream_agentic_analysis(
                     "content": json.dumps(result, default=str)[:12000],
                 })
 
-            # After first tool round, nudge Claude to synthesize on the next iteration
-            if iteration >= 1 and tool_use_blocks:
-                tool_results_msg.append({
-                    "type": "text",
-                    "text": "Now synthesize all the tool results above into a clear, concise narrative for the user. Lead with the most important finding. End with [SUGGEST: ...] follow-ups.",
-                })
+            # After EVERY tool round, nudge Claude to synthesize on the next iteration
+            tool_results_msg.append({
+                "type": "text",
+                "text": "Now synthesize all the tool results above into a clear, concise narrative for the user. Lead with the most important finding. End with [SUGGEST: ...] follow-ups.",
+            })
 
             conv_messages.append({"role": "user", "content": tool_results_msg})
 
