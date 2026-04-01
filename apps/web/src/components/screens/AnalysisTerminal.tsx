@@ -167,10 +167,15 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
 
   // ── Derived data ──────────────────────────────────────────────────
   const conc = xray?.concentration || {};
-  const hhi = conc.hhi || 0;
-  const maxSingle = conc.max_single;
-  const topPct = typeof maxSingle === "object" ? (maxSingle.weight > 1 ? maxSingle.weight : maxSingle.weight * 100) : 0;
-  const topSym = typeof maxSingle === "object" ? maxSingle.symbol : "";
+  // Use look-through concentration (ETFs decomposed into underlying stocks)
+  const lookThrough = conc.look_through || {};
+  const hhi = lookThrough.effective_hhi || conc.hhi || 0;
+  const ltTopHoldings = lookThrough.effective_top_holdings || [];
+  const maxSingle = ltTopHoldings.length > 0
+    ? { symbol: ltTopHoldings[0].symbol, weight: ltTopHoldings[0].weight_pct }
+    : (typeof conc.max_single === "object" ? conc.max_single : null);
+  const topPct = maxSingle ? (maxSingle.weight > 1 ? maxSingle.weight : maxSingle.weight * 100) : 0;
+  const topSym = maxSingle?.symbol || "";
   const missingSectors = xray?.missing_sectors || [];
   const rawSW = xray?.sector_weights || [];
   const totalSW = rawSW.reduce((s: number, sw: any) => s + (sw.weight || 0), 0);
@@ -324,7 +329,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
   const ltTop = xray?.concentration?.look_through?.effective_top_holdings || [];
   const overweight = ltTop.length > 0
     ? ltTop
-        .filter((h: any) => (h.weight_pct || 0) > 5)
+        .filter((h: any) => (h.weight_pct || 0) > 8)
         .slice(0, 5)
         .map((h: any) => ({ symbol: h.symbol, weight: (h.weight_pct || 0) / 100 }))
     : (totalValue > 0 && sortedPositions.length > 0
@@ -353,7 +358,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
           ? ` Your portfolio is up ${(totalReturn * 100).toFixed(1)}%${spReturn != null ? ` ${totalReturn > spReturn ? "ahead of" : "trailing"} the S&P 500's ${(spReturn * 100).toFixed(1)}%` : ""}.`
           : totalReturn != null ? ` Returns are roughly flat at ${fmtPctDelta(totalReturn)}.` : ""}
         {beta != null && beta > 1.2 ? ` Your portfolio moves ${((beta - 1) * 100).toFixed(0)}% more than the market on average, which amplifies both gains and losses.` : ""}
-        {hhi > 1500 ? ` Concentration is elevated — your top holding (${topSym}) accounts for ${topPct.toFixed(0)}% of your portfolio, which is ${topPct > 20 ? "well above" : "above"} the typical 3-5% single-stock weight.` : ""}
+        {hhi > 2000 ? ` Concentration is elevated — your top effective holding (${topSym}) accounts for ${topPct.toFixed(1)}% of your portfolio${ltTopHoldings.length > 0 ? " (including through ETFs)" : ""}.` : hhi > 0 ? ` Concentration is low — your portfolio is well-diversified across underlying holdings.` : ""}
       </p>
 
       {/* Donut + Benchmark side-by-side */}
@@ -447,10 +452,10 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
         </div>
         <div className="rptMetric">
           <span className="rptMetricLabel">Concentration</span>
-          <span className={`rptMetricValue ${hhi > 2000 ? "anRed" : hhi > 1500 ? "rptAmber" : "anGreen"}`}>{hhi > 2000 ? "High" : hhi > 1500 ? "Moderate" : "Low"}</span>
-          <span className="rptMetricInterp">{hhi > 2000 ? `HHI ${hhi.toLocaleString()} — top-heavy, consider diversifying`
-            : hhi > 1500 ? `HHI ${hhi.toLocaleString()} — a few positions dominate`
-            : `HHI ${hhi.toLocaleString()} — well spread across holdings`}</span>
+          <span className={`rptMetricValue ${hhi > 2500 ? "anRed" : hhi > 2000 ? "rptAmber" : "anGreen"}`}>{hhi > 2500 ? "High" : hhi > 2000 ? "Moderate" : "Low"}</span>
+          <span className="rptMetricInterp">{hhi > 2500 ? `HHI ${hhi.toLocaleString()} — top-heavy, consider diversifying`
+            : hhi > 2000 ? `HHI ${hhi.toLocaleString()} — moderately concentrated`
+            : `HHI ${hhi.toLocaleString()} — well-diversified across underlying holdings`}</span>
         </div>
         <div className="rptMetric">
           <span className="rptMetricLabel">Sharpe</span>
@@ -493,8 +498,8 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
     if (missingSectors.length >= 3) {
       items.push({ severity: "medium", type: "missing_sectors", title: `Missing ${missingSectors.length} sectors`, explanation: `No exposure to: ${missingSectors.slice(0, 3).join(", ")}${missingSectors.length > 3 ? ` +${missingSectors.length - 3} more` : ""}` });
     }
-    if (hhi > 1500) {
-      items.push({ severity: hhi > 2000 ? "high" : "medium", type: "concentration", title: `Portfolio HHI: ${hhi.toLocaleString()} (Concentrated)`, explanation: `HHI above 1,500 indicates concentrated portfolio. S&P 500 HHI is ~50.` });
+    if (hhi > 2000) {
+      items.push({ severity: hhi > 2500 ? "high" : "medium", type: "concentration", title: `Portfolio HHI: ${hhi.toLocaleString()} (Concentrated)`, explanation: `HHI above 2,000 indicates concentrated portfolio. S&P 500 effective HHI is ~222.` });
     }
     // Merge forensic quality flags into attention items
     for (const h of flaggedHoldings) {
@@ -751,9 +756,9 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
         </div>
         <div className="riskMetricCard">
           <div className="riskMetricCardLabel">Concentration (HHI)</div>
-          <div className={`riskMetricCardValue ${hhi > 2000 ? "anRed" : hhi > 1500 ? "rptAmber" : "anGreen"}`}>{hhi > 0 ? hhi.toLocaleString() : "—"}</div>
+          <div className={`riskMetricCardValue ${hhi > 2500 ? "anRed" : hhi > 2000 ? "rptAmber" : "anGreen"}`}>{hhi > 0 ? hhi.toLocaleString() : "—"}</div>
           <div className="riskMetricCardExplain">
-            {hhi > 2000 ? "Highly concentrated — a few positions dominate. This increases single-stock risk. S&P 500 HHI is ~50." : hhi > 1500 ? "Moderately concentrated — your largest positions carry meaningful weight. Consider if you're comfortable with this concentration." : "Well-distributed across positions. No single stock dominates."}
+            {hhi > 2500 ? "Highly concentrated — a few holdings dominate your effective exposure. Consider diversifying." : hhi > 2000 ? "Moderately concentrated — your largest effective holdings carry meaningful weight." : "Well-diversified across underlying holdings. No single stock dominates your effective exposure."}
           </div>
         </div>
       </div>
@@ -766,9 +771,9 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
             {risk.diversification_ratio > 1.3
               ? `Your portfolio's risk is ${((1 - 1/risk.diversification_ratio) * 100).toFixed(0)}% lower than if you held each stock in isolation. This measures how much your stocks' different behavior patterns reduce overall risk.`
               : "Measures how much holding different stocks reduces your overall portfolio risk compared to holding each one alone."}
-            {hhi > 1500 && risk.diversification_ratio > 1.3 && (
+            {hhi > 2000 && risk.diversification_ratio > 1.3 && (
               <span style={{ display: 'block', marginTop: 6, color: 'var(--accent)', fontStyle: 'italic' }}>
-                Note: Your HHI shows concentrated position weights (a few big bets), but this ratio shows your stocks don't move in lockstep — you're concentrated in size but diversified in behavior. Both metrics matter.
+                Note: Your HHI shows some concentration in effective holdings, but this ratio shows your stocks don't move in lockstep — you have diversified behavior even where position sizes overlap. Both metrics matter.
               </span>
             )}
           </div>

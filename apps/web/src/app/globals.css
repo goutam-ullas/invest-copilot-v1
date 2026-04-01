@@ -9632,6 +9632,12 @@ html { scroll-behavior: smooth; }
 .goalImpactTitle { font-size: 0.78rem; font-weight: 700; margin: 0 0 4px; color: var(--accent); }
 .goalImpactDetail { font-size: 0.78rem; color: rgba(240,244,248,0.7); margin: 0; line-height: 1.5; }
 
+.goalRiskOptions { display: flex; gap: 8px; }
+.goalRiskOption { flex: 1; padding: 10px 8px; border: 1px solid var(--border); border-radius: 8px; background: transparent; color: var(--fg); cursor: pointer; text-align: left; transition: all 0.15s ease; display: flex; flex-direction: column; gap: 2px; }
+.goalRiskOption:hover { border-color: var(--accent); background: rgba(51,136,204,0.04); }
+.goalRiskOptionSelected { border-color: var(--accent); background: rgba(51,136,204,0.1); }
+.goalRiskLabel { font-size: 0.8rem; font-weight: 600; }
+.goalRiskDesc { font-size: 0.68rem; color: var(--muted); line-height: 1.3; }
 .goalDetailsSection { margin-bottom: 20px; }
 .goalDetailsSectionTitle { font-size: 0.75rem; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; margin: 0 0 10px; }
 .goalDetailsFields { display: flex; gap: 12px; margin-bottom: 8px; }

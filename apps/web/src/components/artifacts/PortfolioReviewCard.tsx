@@ -81,17 +81,29 @@ function SummarySection({ summary }: { summary: NonNullable<PortfolioReviewRespo
 function AttentionItem({ item }: { item: PortfolioReviewAttentionItem }) {
   const [expanded, setExpanded] = useState(false);
   const hasDetails = item.if_act || item.if_ignore || item.assumptions;
+  const itemType = (item as any).item_type || "risk";
+
+  // Color scheme based on item_type
+  const borderColor = itemType === "opportunity" ? "rgba(34,197,94,0.3)"
+    : itemType === "goal_alignment" ? "rgba(139,92,246,0.3)"
+    : severityBorder(item.severity);
+  const bgColor = itemType === "opportunity" ? "rgba(34,197,94,0.04)"
+    : itemType === "goal_alignment" ? "rgba(139,92,246,0.04)"
+    : severityBg(item.severity);
+  const dot = itemType === "opportunity" ? "\u{1F4A1}"
+    : itemType === "goal_alignment" ? "\u{1F3AF}"
+    : severityDot(item.severity);
 
   return (
     <div style={{
       padding: "12px 14px",
       borderRadius: 8,
-      border: `1px solid ${severityBorder(item.severity)}`,
-      background: severityBg(item.severity),
+      border: `1px solid ${borderColor}`,
+      background: bgColor,
       marginBottom: 8,
     }}>
       <div style={{ fontSize: "0.9rem", fontWeight: 600, color: "var(--text)", marginBottom: 4, display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-        <span>{severityDot(item.severity)} {item.title}</span>
+        <span>{dot} {item.title}</span>
         {item.urgency && (
           <span style={{
             fontSize: "0.65rem",
@@ -162,6 +174,10 @@ function AttentionSection({
   items: PortfolioReviewAttentionItem[];
   allClearCount: number;
 }) {
+  const riskItems = items.filter((i) => !(i as any).item_type || (i as any).item_type === "risk");
+  const goalItems = items.filter((i) => (i as any).item_type === "goal_alignment");
+  const opportunityItems = items.filter((i) => (i as any).item_type === "opportunity");
+
   return (
     <div style={{ marginBottom: 24 }}>
       <SectionHeader>What needs attention</SectionHeader>
@@ -178,9 +194,29 @@ function AttentionSection({
         </div>
       ) : (
         <>
-          {items.map((item, i) => (
-            <AttentionItem key={i} item={item} />
+          {riskItems.map((item, i) => (
+            <AttentionItem key={`risk-${i}`} item={item} />
           ))}
+          {goalItems.length > 0 && (
+            <>
+              <div style={{ fontSize: "0.72rem", fontWeight: 600, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.5px", margin: "16px 0 8px", opacity: 0.8 }}>
+                Goal alignment
+              </div>
+              {goalItems.map((item, i) => (
+                <AttentionItem key={`goal-${i}`} item={item} />
+              ))}
+            </>
+          )}
+          {opportunityItems.length > 0 && (
+            <>
+              <div style={{ fontSize: "0.72rem", fontWeight: 600, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.5px", margin: "16px 0 8px", opacity: 0.8 }}>
+                Opportunities
+              </div>
+              {opportunityItems.map((item, i) => (
+                <AttentionItem key={`opp-${i}`} item={item} />
+              ))}
+            </>
+          )}
           {allClearCount > 0 && (
             <div style={{ fontSize: "0.85rem", color: "var(--muted)", marginTop: 8 }}>
               {"\u{1F7E2}"} No action needed on {allClearCount} of {allClearCount + items.length} positions.

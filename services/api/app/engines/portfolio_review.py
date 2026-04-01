@@ -103,11 +103,18 @@ def generate_portfolio_review(
         top_holdings = _build_top_holdings(holdings_data, total_value)
         sector_concentration = _build_sector_concentration(xray_data)
 
+        # Prefer look-through data for concentration metrics
+        lt = xray_data.get("concentration", {}).get("look_through", {})
+        effective_top = lt.get("effective_top_holdings", [])
+        effective_hhi = lt.get("effective_hhi")
+
         summary = {
             "total_value": round(total_value, 2),
             "account_count": account_count,
             "position_count": position_count,
             "top_holdings": top_holdings[:5],
+            "effective_top_holdings": effective_top[:5] if effective_top else None,
+            "effective_hhi": effective_hhi,
             "sector_concentration": sector_concentration,
         }
 
@@ -649,10 +656,10 @@ def _detect_attention_items(
         })
 
     # --- 8. Asset class imbalance ---
+    equity_pct = 0.0
+    bond_pct = 0.0
     asset_class_weights = xray_data.get("asset_class_weights", [])
     if asset_class_weights:
-        equity_pct = 0.0
-        bond_pct = 0.0
         for acw in asset_class_weights:
             cls = acw.get("asset_class", "")
             w = _safe_float(acw.get("weight_pct"))
@@ -663,27 +670,24 @@ def _detect_attention_items(
 
         # Check user goals for horizon context
         shortest_horizon = 99
+        goal_rows_all: list[dict] = []
         try:
             eng = get_engine()
             with eng.connect() as conn:
-                goal_rows = conn.execute(
+                _gr = conn.execute(
                     text("""
-                        SELECT target_date FROM investment_goals
-                        WHERE user_id = :uid AND status = 'active'
+                        SELECT goal_type, timeline_years, target_amount
+                        FROM user_goals
+                        WHERE user_id = :uid AND (archived = false OR archived IS NULL)
+                        ORDER BY timeline_years ASC
                     """),
                     {"uid": holdings[0].get("user_id", "") if holdings else ""},
                 ).mappings().all()
-            now_year = __import__("datetime").datetime.now().year
-            for gr in goal_rows:
-                td = str(gr.get("target_date") or "")
-                if td:
-                    try:
-                        target_year = int(td[:4])
-                        horizon = target_year - now_year
-                        if horizon < shortest_horizon:
-                            shortest_horizon = horizon
-                    except (ValueError, IndexError):
-                        pass
+                goal_rows_all = [dict(r) for r in _gr]
+            for gr in goal_rows_all:
+                tl = _safe_float(gr.get("timeline_years"))
+                if 0 < tl < shortest_horizon:
+                    shortest_horizon = int(tl)
         except Exception:
             pass
 
@@ -870,9 +874,137 @@ def _detect_attention_items(
                     "uncertainty": "medium",
                 })
 
+    # --- 12. Goal-alignment items ---
+    # Use goals queried in section 8 (goal_rows_all, shortest_horizon)
+    for gr in goal_rows_all:
+        gtype = str(gr.get("goal_type") or "").lower()
+        risk_tol = str(gr.get("risk_tolerance") or "moderate").lower()
+
+        # Growth goal + conservative portfolio
+        if gtype == "growth" and equity_pct < 60:
+            items.append({
+                "severity": "medium",
+                "type": "goal_alignment",
+                "item_type": "goal_alignment",
+                "title": "Portfolio is conservative for your growth goal",
+                "explanation": (
+                    f"Your growth objective suggests higher equity allocation, "
+                    f"but your portfolio is only {equity_pct:.0f}% equities. "
+                    f"Consider increasing equity exposure to align with your growth timeline."
+                ),
+                "symbol": None,
+                "if_act": "Shifting toward 70-80% equities historically improves long-term growth outcomes.",
+                "if_ignore": "If you've reduced equities intentionally due to market conditions, this may be appropriate.",
+                "assumptions": "Based on historical equity returns over 10+ year horizons.",
+                "uncertainty": "medium",
+            })
+            break  # One goal-alignment item per goal type
+
+        # Income goal + low yield
+        if gtype == "income":
+            portfolio_yield = sum(
+                _safe_float(h.get("div_yield")) or _safe_float(h.get("dividend_yield"))
+                for h in holdings
+            ) / max(len(holdings), 1)
+            # Normalize: if avg looks like fraction, convert
+            if 0 < portfolio_yield < 1:
+                portfolio_yield *= 100
+            if portfolio_yield < 2.0:
+                items.append({
+                    "severity": "medium",
+                    "type": "goal_alignment",
+                    "item_type": "goal_alignment",
+                    "title": "Portfolio yield is low for your income goal",
+                    "explanation": (
+                        f"Your income objective targets steady dividends, but your portfolio's "
+                        f"average yield is ~{portfolio_yield:.1f}%. Consider adding higher-yield "
+                        f"positions (dividend ETFs, REITs, or dividend aristocrats)."
+                    ),
+                    "symbol": None,
+                    "if_act": "Adding 10-20% in dividend-focused positions (e.g. SCHD, O, VYM) can boost portfolio yield.",
+                    "if_ignore": "If you prioritize total return over dividends, current allocation may be fine.",
+                    "assumptions": "Income goal assumes dividend income is a priority.",
+                    "uncertainty": "low",
+                })
+                break
+
+        # Preservation goal + high volatility
+        if gtype == "preservation" and equity_pct > 70:
+            items.append({
+                "severity": "medium",
+                "type": "goal_alignment",
+                "item_type": "goal_alignment",
+                "title": "High equity exposure for a preservation goal",
+                "explanation": (
+                    f"Your preservation objective prioritizes capital safety, but your portfolio "
+                    f"is {equity_pct:.0f}% equities. Consider shifting toward bonds and lower-volatility positions."
+                ),
+                "symbol": None,
+                "if_act": "Shifting 30-40% to bonds/defensive positions reduces drawdown risk significantly.",
+                "if_ignore": "If your timeline is long and you can stomach volatility, current allocation may work.",
+                "assumptions": "Preservation goals typically target <50% equity allocation.",
+                "uncertainty": "medium",
+            })
+            break
+
+    # --- 13. Opportunity items ---
+    # Expense optimization
+    expense_ratios: list[tuple[str, float]] = []
+    for h in holdings:
+        er = _safe_float(h.get("expense_ratio"))
+        sym = str(h.get("symbol") or "")
+        if er > 0 and sym:
+            expense_ratios.append((sym, er))
+    if expense_ratios:
+        high_cost = [(s, er) for s, er in expense_ratios if er > 0.50]
+        if high_cost:
+            worst = max(high_cost, key=lambda x: x[1])
+            items.append({
+                "severity": "low",
+                "type": "expense_optimization",
+                "item_type": "opportunity",
+                "title": f"Expense ratio opportunity: {worst[0]} at {worst[1]:.2f}%",
+                "explanation": (
+                    f"{worst[0]} has an expense ratio of {worst[1]:.2f}%. "
+                    f"Lower-cost alternatives may be available that track similar indices."
+                ),
+                "symbol": worst[0],
+                "if_act": f"Switching to a lower-cost alternative could save you fees over time.",
+                "if_ignore": f"If {worst[0]}'s strategy justifies the cost, the fee may be worth it.",
+                "assumptions": "Compares expense ratios only. Strategy differences may justify higher fees.",
+                "uncertainty": "low",
+            })
+
+    # Missing growth sectors for growth-oriented goals
+    missing_sectors = xray_data.get("missing_sectors", [])
+    growth_sectors_missing = [s for s in missing_sectors if s in ("Technology", "Communication Services", "Healthcare")]
+    if growth_sectors_missing and any(
+        str(gr.get("goal_type") or "").lower() in ("growth", "retirement")
+        for gr in goal_rows_all
+    ):
+        items.append({
+            "severity": "low",
+            "type": "missing_growth_sectors",
+            "item_type": "opportunity",
+            "title": f"No exposure to {', '.join(growth_sectors_missing[:2])}",
+            "explanation": (
+                f"Your growth-oriented goal could benefit from exposure to "
+                f"{', '.join(growth_sectors_missing[:3])}. These sectors have historically "
+                f"driven above-market returns."
+            ),
+            "symbol": None,
+            "if_act": "Consider adding sector ETFs or individual stocks in these growth sectors.",
+            "if_ignore": "If you prefer to avoid these sectors, no action needed.",
+            "assumptions": "Past sector performance doesn't guarantee future results.",
+            "uncertainty": "medium",
+        })
+
     # --- Assign urgency to all items ---
     for item in items:
         item["urgency"] = _assign_urgency(item)
+        # Default item_type for backward compatibility
+        if "item_type" not in item:
+            item["item_type"] = "risk"
 
     return items
 

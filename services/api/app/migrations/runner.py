@@ -359,6 +359,11 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260401_0068",
         module="app.migrations.versions.v20260401_0069_add_jepi_etf",
     ),
+    Migration(
+        revision="20260401_0070",
+        down_revision="20260401_0069",
+        module="app.migrations.versions.v20260401_0070_enrich_goals",
+    ),
 ]
 
 
