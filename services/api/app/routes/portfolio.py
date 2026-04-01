@@ -1288,6 +1288,7 @@ class GoalCreateReq(BaseModel):
     monthly_contribution: float = 0
     current_value: float = 0
     priority: int = 1
+    risk_tolerance: str = "moderate"
 
 
 class GoalUpdateReq(BaseModel):
@@ -1298,6 +1299,7 @@ class GoalUpdateReq(BaseModel):
     monthly_contribution: float | None = None
     current_value: float | None = None
     priority: int | None = None
+    risk_tolerance: str | None = None
 
 
 @router.post("/goals", dependencies=[])
