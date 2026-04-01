@@ -56,6 +56,11 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   const [addSymbol, setAddSymbol] = useState("");
   const [addQty, setAddQty] = useState("");
   const [addCost, setAddCost] = useState("");
+  // Inline edit/delete state
+  const [editingSymbol, setEditingSymbol] = useState<string | null>(null);
+  const [editQty, setEditQty] = useState("");
+  const [editCost, setEditCost] = useState("");
+  const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [addingSaving, setAddingSaving] = useState(false);
 
   // Section refs for scroll-to and IntersectionObserver
@@ -278,6 +283,35 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
       const { exportPortfolioCsv } = await import("@/lib/client");
       await exportPortfolioCsv();
     } catch { alert("Failed to export"); }
+  };
+
+  const handleInlineEdit = (h: EnrichedHolding) => {
+    setEditingSymbol(h.symbol);
+    setEditQty(String(h.qty || 0));
+    setEditCost(String(h.avg_cost || 0));
+    setConfirmDelete(null);
+  };
+
+  const handleInlineSave = async () => {
+    if (!editingSymbol) return;
+    try {
+      const { updatePosition } = await import("@/lib/client");
+      await updatePosition(editingSymbol, {
+        qty: parseFloat(editQty) || 0,
+        avg_cost: parseFloat(editCost) || 0,
+      });
+      setEditingSymbol(null);
+      window.location.reload();
+    } catch (e: any) { alert(`Failed to update: ${e?.message || "Unknown error"}`); }
+  };
+
+  const handleInlineDelete = async (symbol: string) => {
+    try {
+      const { deletePosition } = await import("@/lib/client");
+      await deletePosition(symbol);
+      setConfirmDelete(null);
+      window.location.reload();
+    } catch (e: any) { alert(`Failed to remove: ${e?.message || "Unknown error"}`); }
   };
 
   if (loading && !metricsReady) return <LoadingState message="Loading portfolio data..." variant="screen" showProgress />;
@@ -580,6 +614,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
               Weight{sortIndicator("weight")}
             </button>
             <div className="htHeaderCell htCellVerdict">Verdict</div>
+            <div className="htHeaderCell htCellActions"></div>
           </div>
 
           {sorted.map((h) => {
@@ -653,6 +688,33 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
                   )}
                   {h.conviction != null && h.conviction > 0 && (
                     <span className="htConviction">{h.conviction}%</span>
+                  )}
+                </div>
+
+                {/* Inline actions */}
+                <div className="htCellActions" onClick={e => e.stopPropagation()}>
+                  {confirmDelete === h.symbol ? (
+                    <div className="htConfirmDelete">
+                      <span className="htConfirmLabel">Remove?</span>
+                      <button className="htConfirmYes" onClick={() => handleInlineDelete(h.symbol)}>Yes</button>
+                      <button className="htConfirmNo" onClick={() => setConfirmDelete(null)}>No</button>
+                    </div>
+                  ) : editingSymbol === h.symbol ? (
+                    <div className="htEditRow">
+                      <input className="htEditInput" type="number" value={editQty} onChange={e => setEditQty(e.target.value)} placeholder="Shares" />
+                      <input className="htEditInput" type="number" step="0.01" value={editCost} onChange={e => setEditCost(e.target.value)} placeholder="Avg cost" />
+                      <button className="htEditSave" onClick={handleInlineSave}>Save</button>
+                      <button className="htEditCancel" onClick={() => setEditingSymbol(null)}>Cancel</button>
+                    </div>
+                  ) : (
+                    <div className="htActionBtns">
+                      <button className="htActionBtn htEditBtn" title="Edit position" onClick={() => handleInlineEdit(h)}>
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>
+                      </button>
+                      <button className="htActionBtn htRemoveBtn" title="Remove position" onClick={() => setConfirmDelete(h.symbol)}>
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
+                      </button>
+                    </div>
                   )}
                 </div>
               </div>
