@@ -24,6 +24,73 @@ _PAIRWISE_OVERLAP_MIN_PCT = 10.0  # only report pairwise overlap above this
 
 
 # ---------------------------------------------------------------------------
+# Static sector map for known ETF constituents (fallback when screen_results
+# is empty, e.g. fresh demo portfolio import).  Covers the ~80 symbols in
+# seed_common_etf_data() so look-through works immediately.
+# ---------------------------------------------------------------------------
+
+_CONSTITUENT_SECTORS: dict[str, str] = {
+    # Mega-cap Tech
+    "AAPL": "Technology", "MSFT": "Technology", "NVDA": "Technology",
+    "AVGO": "Technology", "CRM": "Technology", "ADBE": "Technology",
+    "CSCO": "Technology", "ACN": "Technology", "AMD": "Technology",
+    "ORCL": "Technology", "TXN": "Technology",
+    # Consumer Cyclical
+    "AMZN": "Consumer Cyclical", "TSLA": "Consumer Cyclical",
+    "HD": "Consumer Cyclical", "COST": "Consumer Cyclical",
+    # Communication Services
+    "META": "Communication Services", "GOOGL": "Communication Services",
+    "GOOG": "Communication Services",
+    # Financial Services
+    "BRK.B": "Financial Services", "JPM": "Financial Services",
+    "V": "Financial Services", "MA": "Financial Services",
+    "BAC": "Financial Services", "WFC": "Financial Services",
+    "GS": "Financial Services", "SPGI": "Financial Services",
+    "MS": "Financial Services", "AXP": "Financial Services",
+    # Healthcare
+    "LLY": "Healthcare", "UNH": "Healthcare", "JNJ": "Healthcare",
+    "ABBV": "Healthcare", "MRK": "Healthcare", "TMO": "Healthcare",
+    "ABT": "Healthcare", "PFE": "Healthcare", "AMGN": "Healthcare",
+    "DHR": "Healthcare", "BMY": "Healthcare",
+    # Consumer Defensive
+    "PG": "Consumer Defensive", "KO": "Consumer Defensive",
+    "PEP": "Consumer Defensive",
+    # Energy
+    "XOM": "Energy", "CVX": "Energy", "COP": "Energy",
+    "EOG": "Energy", "SLB": "Energy", "MPC": "Energy",
+    "PSX": "Energy", "PXD": "Energy", "WMB": "Energy", "VLO": "Energy",
+    # Industrials
+    "CAT": "Industrials",
+    # Communication / Telecom
+    "VZ": "Communication Services",
+    # Real Estate
+    "PLD": "Real Estate", "AMT": "Real Estate", "EQIX": "Real Estate",
+    "WELL": "Real Estate", "SPG": "Real Estate", "DLR": "Real Estate",
+    "PSA": "Real Estate", "O": "Real Estate", "CCI": "Real Estate",
+    "VICI": "Real Estate",
+    # Small cap / speculative (IWM constituents)
+    "SMCI": "Technology", "MSTR": "Technology", "SFM": "Consumer Defensive",
+    "FNF": "Financial Services", "CARG": "Technology",
+    "INSM": "Healthcare", "RVMD": "Healthcare",
+    "CRS": "Industrials", "EHC": "Healthcare", "SKX": "Consumer Cyclical",
+    # International (common ADRs / tickers)
+    "TSM": "Technology", "ASML": "Technology", "SAP": "Technology",
+    "AZN": "Healthcare", "TM": "Consumer Cyclical",
+    "HSBC": "Financial Services",
+    # ARK Innovation
+    "COIN": "Financial Services", "ROKU": "Communication Services",
+    "SQ": "Financial Services", "PATH": "Technology",
+    "RBLX": "Communication Services", "SHOP": "Technology",
+    "TWLO": "Technology", "ZM": "Technology", "CRSP": "Healthcare",
+}
+
+
+def _normalize_symbol(sym: str) -> str:
+    """Normalize BRK-B → BRK.B style for consistent lookups."""
+    return sym.replace("-", ".")
+
+
+# ---------------------------------------------------------------------------
 # ETF constituent data
 # ---------------------------------------------------------------------------
 
@@ -75,7 +142,15 @@ def resolve_etf_sector_weights(
         wt = float(c.get("weight_pct") or 0)
         if not sym or wt <= 0 or sym.startswith("_"):
             continue
-        sector = sector_lookup.get(sym, "Unknown")
+        # Try screen_results lookup (both raw and normalized), then static fallback
+        norm = _normalize_symbol(sym)
+        sector = (
+            sector_lookup.get(sym)
+            or sector_lookup.get(norm)
+            or _CONSTITUENT_SECTORS.get(sym)
+            or _CONSTITUENT_SECTORS.get(norm)
+            or "Unknown"
+        )
         sector_weights[sector] = sector_weights.get(sector, 0.0) + wt
         total_weight += wt
 

@@ -354,10 +354,21 @@ def _detect_attention_items(
         reverse=True,
     )
 
+    # Build set of ETF symbols — ETFs from etf_reference have lowercase
+    # asset_class like "equity", "fixed_income"; stocks default to "Equities".
+    _etf_syms = {
+        str(h.get("symbol") or "").upper().strip()
+        for h in holdings
+        if h.get("asset_class", "Equities") != "Equities"
+    }
+
     # --- 1. Single-position concentration ---
     for i, h in enumerate(sorted_holdings):
         sym = str(h.get("symbol") or "")
         weight = _safe_float(h.get("current_weight"))
+        # Skip ETFs — they are diversified funds, not single-stock risk
+        if sym.upper().strip() in _etf_syms:
+            continue
         if weight > _CONCENTRATION_HIGH_PCT:
             impact_30_drop = round(total_value * weight / 100.0 * 0.30, 2)
             target_w = min(12.5, weight / 2.0)
