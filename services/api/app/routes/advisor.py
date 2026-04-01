@@ -889,28 +889,37 @@ async def _stream_agentic_analysis(
 
     try:
         for iteration in range(max_iterations):
+            logger.info("agentic iteration %d starting (messages=%d)", iteration, len(conv_messages))
             # Stream Claude response — thinking text arrives in real-time,
             # then process final message for text + tool_use blocks.
-            with client.messages.stream(
-                model=model,
-                max_tokens=16000,
-                system=system,
-                messages=conv_messages,
-                tools=tools,
-                thinking={
-                    "type": "enabled",
-                    "budget_tokens": 5000,
-                },
-            ) as stream:
-                # Emit thinking deltas as they arrive (real-time)
-                for event in stream:
-                    if hasattr(event, "type") and event.type == "content_block_delta":
-                        delta = getattr(event, "delta", None)
-                        if delta and getattr(delta, "type", "") == "thinking_delta":
-                            thinking_text = getattr(delta, "thinking", "")
-                            if thinking_text:
-                                yield f"data: {json.dumps({'type': 'thinking', 'thinking': thinking_text})}\n\n"
-                response = stream.get_final_message()
+            try:
+                with client.messages.stream(
+                    model=model,
+                    max_tokens=16000,
+                    system=system,
+                    messages=conv_messages,
+                    tools=tools,
+                    thinking={
+                        "type": "enabled",
+                        "budget_tokens": 5000,
+                    },
+                ) as stream:
+                    # Emit thinking deltas as they arrive (real-time)
+                    for event in stream:
+                        if hasattr(event, "type") and event.type == "content_block_delta":
+                            delta = getattr(event, "delta", None)
+                            if delta and getattr(delta, "type", "") == "thinking_delta":
+                                thinking_text = getattr(delta, "thinking", "")
+                                if thinking_text:
+                                    yield f"data: {json.dumps({'type': 'thinking', 'thinking': thinking_text})}\n\n"
+                    response = stream.get_final_message()
+            except Exception as stream_err:
+                logger.exception("agentic iteration %d stream failed: %s", iteration, stream_err)
+                yield f"data: {json.dumps({'type': 'token', 'token': f'I encountered an issue processing the analysis. Please try again.'})}\n\n"
+                break
+
+            block_types = [b.type for b in response.content]
+            logger.info("agentic iteration %d response: stop=%s blocks=%s", iteration, response.stop_reason, block_types)
 
             # Process response content blocks — emit text inline with tools
             tool_use_blocks: list[tuple] = []
