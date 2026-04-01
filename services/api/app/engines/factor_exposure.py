@@ -193,16 +193,39 @@ def compute_portfolio_factor_loadings(account_id: str, conn, user_id: str | None
     """
     try:
         rows = conn.execute(text("""
-            SELECT symbol, qty, mkt_price, mkt_value
-            FROM portfolio_positions
-            WHERE account_id = :acct
-              AND (user_id = :uid OR user_id IS NULL)
-              AND COALESCE(qty, 0) <> 0
-        """), {"acct": account_id, "uid": user_id or ""}).mappings().all()
+            WITH latest_price AS (
+                SELECT p.symbol, p.close
+                FROM market_price_daily p
+                JOIN (
+                  SELECT symbol, MAX(ts) AS max_ts
+                  FROM market_price_daily
+                  WHERE region = :region
+                  GROUP BY symbol
+                ) latest
+                  ON latest.symbol = p.symbol AND latest.max_ts = p.ts
+                WHERE p.region = :region
+            )
+            SELECT
+                pp.symbol,
+                pp.qty,
+                COALESCE(NULLIF(pp.mkt_price, 0.0), lp.close, 0.0) AS mkt_price,
+                COALESCE(
+                    NULLIF(pp.mkt_value, 0.0),
+                    pp.qty * COALESCE(NULLIF(pp.mkt_price, 0.0), lp.close, 0.0),
+                    0.0
+                ) AS mkt_value
+            FROM portfolio_positions pp
+            LEFT JOIN latest_price lp
+              ON UPPER(lp.symbol) = UPPER(pp.symbol)
+            WHERE pp.account_id = :acct
+              AND (pp.user_id = :uid OR pp.user_id IS NULL)
+              AND COALESCE(pp.qty, 0) <> 0
+        """), {"acct": account_id, "uid": user_id or "", "region": "us"}).mappings().all()
     except Exception as e:
         log.warning("compute_portfolio_factor_loadings: failed to fetch positions for %s/%s: %s", user_id, account_id, e)
         return None
 
+    log.info("compute_portfolio_factor_loadings: account_id=%s user_id=%s rows=%d", account_id, user_id, len(rows))
     if not rows:
         return None
 
