@@ -4,7 +4,7 @@ import { useEffect, useState, useMemo, useRef, useCallback } from "react";
 import {
   portfolioMetrics, portfolioEnrichedHoldings, portfolioPositions,
   portfolioRiskAnalytics, portfolioFactorExposure,
-  portfolioXray, portfolioImportCsv,
+  portfolioXray, portfolioImportCsv, portfolioPerformance,
 } from "@/lib/client";
 import type { EnrichedHolding } from "@/lib/types";
 import { PerformanceChart } from "@/components/portfolio/PerformanceChart";
@@ -40,6 +40,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   const [risk, setRisk] = useState<any>(null);
   const [factors, setFactors] = useState<any>(null);
   const [xray, setXray] = useState<any>(null);
+  const [perfData, setPerfData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [metricsReady, setMetricsReady] = useState(false);
   const [sortKey, setSortKey] = useState<SortKey>("weight");
@@ -143,6 +144,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
           portfolioRiskAnalytics(acct).catch(() => null),
           portfolioFactorExposure(acct).catch(() => null),
           portfolioXray(acct).catch(() => null),
+          portfolioPerformance("year").catch(() => null),
         ]);
         if (cancelled) return;
         if (results[0].status === "fulfilled") { setMetrics(results[0].value); setMetricsReady(true); }
@@ -170,6 +172,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
 
         if (results[3].status === "fulfilled" && results[3].value) setRisk(results[3].value);
         if (results[4].status === "fulfilled" && results[4].value) setFactors(results[4].value);
+        if (results[6].status === "fulfilled" && results[6].value) setPerfData(results[6].value);
         if (results[5].status === "fulfilled" && results[5].value) {
           setXray(results[5].value?.xray || results[5].value);
           // Auto-retry once if backend signals data is still warming up
@@ -213,9 +216,9 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   const concentration = xray?.concentration || {};
   const missingSectors = xray?.missing_sectors || [];
   const factorTilts = factors?.tilts_json || factors || {};
-  // Cascading beta lookup: factor tilts → risk analytics → fallback null
-  let betaRaw: any = factorTilts?.beta;
-  if (betaRaw && typeof betaRaw === "object") betaRaw = betaRaw.portfolio ?? betaRaw.tilt ?? betaRaw.value;
+  // Cascading beta lookup: performance metrics → factor tilts → risk analytics → fallback null
+  let betaRaw: any = perfData?.metrics?.beta;
+  if (!betaRaw) { betaRaw = factorTilts?.beta; if (betaRaw && typeof betaRaw === "object") betaRaw = betaRaw.portfolio ?? betaRaw.tilt ?? betaRaw.value; }
   if (!betaRaw && risk?.portfolio_beta) betaRaw = risk.portfolio_beta;
   const beta = betaRaw && !isNaN(Number(betaRaw)) ? Number(betaRaw) : null;
 

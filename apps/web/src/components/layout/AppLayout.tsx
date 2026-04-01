@@ -51,6 +51,7 @@ export function AppLayout() {
     positions: [], totalValue: 0, attentionItems: [], missingSectors: [],
   });
   const [actionsDataLoaded, setActionsDataLoaded] = useState(false);
+  const [refreshKey, setRefreshKey] = useState(0);
   const [enrichedHoldings, setEnrichedHoldings] = useState<any[]>([]);
   const [headerLoading, setHeaderLoading] = useState(true);
   const [copilotWidth, setCopilotWidth] = useState(() => {
@@ -178,7 +179,7 @@ export function AppLayout() {
         onToggleCopilot={() => setCopilotOpen((p) => !p)}
         onImportCsv={() => setShowCsvModal(true)}
         onConnectBroker={() => setSlideOver({ type: "broker_connect" })}
-        onSetGoal={() => setSlideOver({ type: "goal_form" })}
+        onSetGoal={() => setSlideOver({ type: "goal_form", onSave: () => setRefreshKey(k => k + 1) })}
       />
 
       <div className="appLayoutBody">
@@ -268,6 +269,7 @@ export function AppLayout() {
           })()}
           {screen === "portfolio" && (
             <PortfolioScreen
+              key={refreshKey}
               onOpenResearch={openResearch}
               onOpenHoldingDetail={openHoldingDetail}
               onUploadCSV={() => setSlideOver({ type: "broker_connect" })}
@@ -275,12 +277,13 @@ export function AppLayout() {
           )}
           {screen === "analysis" && (
             <AnalysisTerminal
+              key={refreshKey}
               onOpenResearch={openResearch}
               onDataReady={(data: any) => { setAnalysisData(data); setActionsDataLoaded(true); }}
             />
           )}
           {screen === "research" && (
-            <ResearchScreen onOpenResearch={openResearch} />
+            <ResearchScreen key={refreshKey} onOpenResearch={openResearch} />
           )}
         </main>
 
