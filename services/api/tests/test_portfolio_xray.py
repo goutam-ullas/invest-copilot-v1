@@ -644,22 +644,28 @@ def test_xray_asset_class_mixed(db_engine, monkeypatch):
 
 
 def test_xray_etf_sector_from_reference(db_engine, monkeypatch):
-    """ETF not in screen_results gets sector from etf_reference (seeded by migration)."""
+    """ETF not in screen_results gets decomposed into constituent sectors via look-through."""
     monkeypatch.setattr("app.engines.portfolio_xray.get_engine", lambda: db_engine)
     with db_engine.connect() as conn:
         # VTI is in etf_reference (seeded by migration) but NOT in screen_results
         _seed_positions(conn, [
             {"symbol": "VTI", "mkt_value": 10000},
         ])
-        # No screen_results row for VTI — sector should come from etf_reference
+        _seed_etf_constituents(conn, "VTI", [
+            ("AAPL", 7.0), ("MSFT", 6.5), ("GOOGL", 4.0), ("AMZN", 3.5),
+            ("META", 2.5), ("NVDA", 3.0), ("JPM", 2.0), ("JNJ", 1.8),
+            ("UNH", 1.5), ("V", 1.5),
+        ])
         conn.commit()
 
     result = compute_portfolio_xray("u1")
     assert result["ok"] is True
     xray = result["xray"]
-    # VTI's sector in etf_reference is "Broad Market"
+    # With look-through, VTI is decomposed into constituent sectors
     sector_names = [s["sector"] for s in xray["sector_weights"]]
-    assert "Broad Market" in sector_names, f"Expected 'Broad Market' from etf_reference, got {sector_names}"
+    assert "Technology" in sector_names, f"Expected constituent sectors, got {sector_names}"
+    # "Broad Market" should NOT appear — ETFs are decomposed
+    assert "Broad Market" not in sector_names, f"Broad Market should be decomposed, got {sector_names}"
 
 
 def test_xray_etf_bond_sector_and_asset_class(db_engine, monkeypatch):
@@ -699,11 +705,12 @@ def test_xray_mixed_stocks_and_etfs(db_engine, monkeypatch):
     result = compute_portfolio_xray("u1")
     assert result["ok"] is True
     xray = result["xray"]
-    # All three sectors should be present (not "Unknown")
+    # VTI gets decomposed via look-through (constituents seeded by migration)
     sector_names = [s["sector"] for s in xray["sector_weights"]]
     assert "Technology" in sector_names
-    assert "Broad Market" in sector_names
     assert "Fixed Income" in sector_names
+    # "Broad Market" should NOT appear — VTI is decomposed into constituent sectors
+    assert "Broad Market" not in sector_names
     assert "Unknown" not in sector_names
     # Asset class breakdown
     acw = {a["asset_class"]: a["weight_pct"] for a in xray["asset_class_weights"]}
