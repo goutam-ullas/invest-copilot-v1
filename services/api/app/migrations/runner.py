@@ -364,6 +364,11 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260401_0069",
         module="app.migrations.versions.v20260401_0070_enrich_goals",
     ),
+    Migration(
+        revision="20260401_0071",
+        down_revision="20260401_0070",
+        module="app.migrations.versions.v20260401_0071_etf_constituents_source",
+    ),
 ]
 
 
