@@ -227,5 +227,7 @@ def compute_portfolio_metrics(
         "cost_basis_missing_symbols": missing_symbols,
         "notes": notes,
     }
-    _metrics_cache_set(cache_key, result)
+    # Don't cache if total_value is 0 — degraded response from cold start
+    if result.get("total_value", 0) > 0:
+        _metrics_cache_set(cache_key, result)
     return result

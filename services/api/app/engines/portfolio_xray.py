@@ -574,7 +574,14 @@ def compute_portfolio_xray(
         }
 
         result = {"ok": True, "xray": xray}
-        _xray_cache_set(cache_key, result)
+        # Don't cache degraded responses (empty/unknown sectors) — they'd lock
+        # bad data for 120s and prevent the frontend retry from getting fresh data
+        sw = xray.get("sector_weights", [])
+        is_degraded = not sw or all(
+            s.get("sector") == "Unknown" for s in sw
+        )
+        if not is_degraded:
+            _xray_cache_set(cache_key, result)
         return result
 
     except Exception as e:
