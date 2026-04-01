@@ -269,7 +269,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
       setAddQty("");
       setAddCost("");
       window.location.reload(); // simplest refresh
-    } catch { alert("Failed to add position"); }
+    } catch (e: any) { alert(`Failed to add position: ${e?.message || "Unknown error"}`); }
     finally { setAddingSaving(false); }
   };
 

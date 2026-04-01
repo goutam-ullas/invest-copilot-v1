@@ -845,7 +845,8 @@ export async function portfolioImportCsv(file: File, accountId?: string | null, 
     {
       method: "POST",
       body: form,
-    }
+    },
+    { directBackend: true },
   );
 }
 
@@ -854,7 +855,7 @@ export async function addPosition(symbol: string, qty: number, avgCost: number, 
   return fetchJson(`/portfolio/positions${q}`, {
     method: "POST",
     body: JSON.stringify({ symbol, qty, avg_cost: avgCost }),
-  });
+  }, { directBackend: true });
 }
 
 export async function updatePosition(symbol: string, updates: { qty?: number; avg_cost?: number }, accountId?: string) {
@@ -862,14 +863,14 @@ export async function updatePosition(symbol: string, updates: { qty?: number; av
   return fetchJson(`/portfolio/positions/${encodeURIComponent(symbol)}${q}`, {
     method: "PATCH",
     body: JSON.stringify(updates),
-  });
+  }, { directBackend: true });
 }
 
 export async function deletePosition(symbol: string, accountId?: string) {
   const q = accountId ? `?account_id=${encodeURIComponent(accountId)}` : "";
   return fetchJson(`/portfolio/positions/${encodeURIComponent(symbol)}${q}`, {
     method: "DELETE",
-  });
+  }, { directBackend: true });
 }
 
 export async function exportPortfolioCsv(accountId?: string) {
