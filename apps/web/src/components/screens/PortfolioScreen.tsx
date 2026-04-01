@@ -41,6 +41,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   const [factors, setFactors] = useState<any>(null);
   const [xray, setXray] = useState<any>(null);
   const [perfData, setPerfData] = useState<any>(null);
+  const [factorsLoaded, setFactorsLoaded] = useState(false);
   const [loading, setLoading] = useState(true);
   const [metricsReady, setMetricsReady] = useState(false);
   const [sortKey, setSortKey] = useState<SortKey>("weight");
@@ -171,14 +172,12 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
         setHoldings(enriched);
 
         if (results[3].status === "fulfilled" && results[3].value) setRisk(results[3].value);
-        const factorResult = results[4].status === "fulfilled" ? results[4].value : null;
-        const hasValidFactors = factorResult && (factorResult as any)?.tilts_json;
-        if (hasValidFactors) setFactors(factorResult);
+        if (results[4].status === "fulfilled" && results[4].value) setFactors(results[4].value);
         if (results[6].status === "fulfilled" && results[6].value) setPerfData(results[6].value);
 
         // Determine if we need a background retry (data warming or missing factors/perf)
         const needsWarmup = results[5].status === "fulfilled" && (results[5].value as any)?.data_warming;
-        const factorsMissing = !hasValidFactors;
+        const factorsMissing = !(results[4].status === "fulfilled" && (results[4].value as any)?.tilts_json);
         const perfMissing = !(results[6].status === "fulfilled" && results[6].value);
 
         if (results[5].status === "fulfilled" && results[5].value) {
@@ -186,6 +185,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
         }
 
         // Auto-retry once if backend signals data warming OR if factors/perf failed on first load
+        if (!factorsMissing) setFactorsLoaded(true);
         if ((needsWarmup || factorsMissing || perfMissing) && !cancelled) {
           setTimeout(() => {
             if (cancelled) return;
@@ -202,7 +202,8 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
               if (retry[1].status === "fulfilled") setHoldings(retry[1].value?.holdings || []);
               if (retry[2].status === "fulfilled" && retry[2].value) setXray(retry[2].value?.xray || retry[2].value);
               if (retry[3].status === "fulfilled" && retry[3].value) setRisk(retry[3].value);
-              if (retry[4].status === "fulfilled" && (retry[4].value as any)?.tilts_json) setFactors(retry[4].value);
+              if (retry[4].status === "fulfilled" && retry[4].value) setFactors(retry[4].value);
+              setFactorsLoaded(true);
               if (retry[5].status === "fulfilled" && retry[5].value) setPerfData(retry[5].value);
             });
           }, 8000);
@@ -579,7 +580,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
         <div className="allocationGrid">
           <AssetClassDonut data={xray?.asset_class_weights || []} />
           <SectorDonut data={sectorEntries} />
-          <FactorRadar tilts={factorTilts} loading={!factors} />
+          <FactorRadar tilts={factorTilts} loading={!factorsLoaded} />
         </div>
       </section>
 
