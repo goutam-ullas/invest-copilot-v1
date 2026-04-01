@@ -114,6 +114,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const [onFindingsUpdateCb, setOnFindingsUpdateCb] = useState<((findings: any[]) => void) | null>(null);
   const abortRef = useRef<(() => void) | null>(null);
   const textAccumRef = useRef("");
+  const tokenRafRef = useRef<number | null>(null);
 
   // Initialize panels from localStorage
   useEffect(() => {
@@ -241,25 +242,37 @@ export function ChatProvider({ children }: { children: ReactNode }) {
               : m
           ));
         },
-        // onToken
+        // onToken — accumulate in ref, flush to state via rAF for smooth streaming
         (token) => {
           setThinking(false);
           if (thinkingTimerRef.current) { clearTimeout(thinkingTimerRef.current); thinkingTimerRef.current = null; }
           textAccumRef.current += token;
-          setMessages((prev) => {
-            if (assistantMsgId) {
-              return prev.map((m) => m.id === assistantMsgId ? { ...m, content: textAccumRef.current } : m);
-            }
-            // Remove system messages
-            const filtered = prev.filter((m) => m.type !== "system");
+          // Create assistant message on first token (synchronous to avoid flicker)
+          if (!assistantMsgId) {
             assistantMsgId = genId();
-            return [...filtered, { id: assistantMsgId, type: "assistant" as const, content: textAccumRef.current, streaming: true, ts: Date.now() }];
-          });
+            const newId = assistantMsgId;
+            setMessages((prev) => {
+              const filtered = prev.filter((m) => m.type !== "system");
+              return [...filtered, { id: newId, type: "assistant" as const, content: textAccumRef.current, streaming: true, ts: Date.now() }];
+            });
+          }
+          // Throttle content updates to animation frames for smooth streaming
+          if (!tokenRafRef.current) {
+            tokenRafRef.current = requestAnimationFrame(() => {
+              tokenRafRef.current = null;
+              const currentText = textAccumRef.current;
+              setMessages((prev) =>
+                prev.map((m) => m.id === assistantMsgId ? { ...m, content: currentText } : m)
+              );
+            });
+          }
         },
         // onDone
         () => {
           setStreaming(false);
           setThinking(false);
+          // Cancel any pending rAF — we'll do a final flush below
+          if (tokenRafRef.current) { cancelAnimationFrame(tokenRafRef.current); tokenRafRef.current = null; }
           // Keep thinkingText visible (collapsed) — cleared on next sendMessage
           if (thinkingTimerRef.current) { clearTimeout(thinkingTimerRef.current); thinkingTimerRef.current = null; }
           if (textAccumRef.current.trim()) {
@@ -287,6 +300,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         (err) => {
           setStreaming(false);
           setThinking(false);
+          if (tokenRafRef.current) { cancelAnimationFrame(tokenRafRef.current); tokenRafRef.current = null; }
           if (thinkingTimerRef.current) { clearTimeout(thinkingTimerRef.current); thinkingTimerRef.current = null; }
           setStreamError(err);
           const isOverloaded = err.includes("529") || err.includes("overloaded");
@@ -317,6 +331,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     abortRef.current?.();
     setStreaming(false);
     setThinking(false);
+    if (tokenRafRef.current) { cancelAnimationFrame(tokenRafRef.current); tokenRafRef.current = null; }
     if (thinkingTimerRef.current) { clearTimeout(thinkingTimerRef.current); thinkingTimerRef.current = null; }
     if (textAccumRef.current.trim()) {
       const { cleanText } = extractSuggestions(textAccumRef.current);
