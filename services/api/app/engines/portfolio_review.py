@@ -34,7 +34,7 @@ _DRIFT_HIGH_PP = 5.0
 _DRIFT_MEDIUM_PP = 3.0
 
 # Limits
-_MAX_ATTENTION_ITEMS = 7
+_MAX_ATTENTION_ITEMS = 10
 _MAX_ACTIONS = 5
 
 
@@ -182,11 +182,17 @@ def generate_portfolio_review(
         else:
             overall_status = "all_clear"
 
+        # --- Generate strategic insights ---
+        strategic_insights = _generate_strategic_insights(
+            holdings_data, xray_data, overlap_data, total_value,
+        )
+
         review = {
             "generated_at": datetime.now(timezone.utc).isoformat(),
             "summary": summary,
             "attention_items": attention_items,
             "actions": actions,
+            "strategic_insights": strategic_insights,
             "all_clear_count": max(0, all_clear_count),
             "overall_status": overall_status,
         }
@@ -755,6 +761,111 @@ def _detect_attention_items(
                 "uncertainty": "medium",
             })
 
+    # --- 9. Heavy ETF tilt ---
+    etf_weight_total = sum(
+        _safe_float(h.get("current_weight"))
+        for h in holdings
+        if str(h.get("symbol") or "").upper().strip() in _etf_syms
+    )
+    stock_count = sum(
+        1 for h in holdings
+        if str(h.get("symbol") or "").upper().strip() not in _etf_syms
+    )
+    if etf_weight_total > 70 and stock_count > 0:
+        items.append({
+            "severity": "low",
+            "type": "portfolio_construction",
+            "title": f"{etf_weight_total:.0f}% of portfolio is in ETFs",
+            "explanation": (
+                f"Your portfolio is {etf_weight_total:.0f}% ETFs and "
+                f"{100 - etf_weight_total:.0f}% individual stocks. "
+                f"ETFs provide diversification but check for overlap and redundancy."
+            ),
+            "symbol": None,
+            "data": {
+                "etf_weight_pct": round(etf_weight_total, 1),
+                "etf_count": len(_etf_syms),
+                "stock_count": stock_count,
+            },
+            "if_act": "Review ETF overlap to ensure you're not paying multiple expense ratios for similar exposure.",
+            "if_ignore": "If your ETFs are complementary (e.g., US + international + income), this is fine.",
+            "assumptions": "ETF-heavy portfolios are generally well-diversified but can have hidden overlap.",
+            "uncertainty": "low",
+        })
+
+    # --- 10. Dividend concentration ---
+    high_yield_weight = 0.0
+    high_yield_names: list[str] = []
+    for h in holdings:
+        dy = _safe_float(h.get("div_yield"))
+        if dy <= 0:
+            # Try etf_reference dividend_yield
+            dy = _safe_float(h.get("dividend_yield"))
+        if dy > 3.0:
+            w = _safe_float(h.get("current_weight"))
+            high_yield_weight += w
+            high_yield_names.append(str(h.get("symbol") or ""))
+    if high_yield_weight > 40:
+        items.append({
+            "severity": "low",
+            "type": "income_concentration",
+            "title": f"{high_yield_weight:.0f}% of portfolio in high-yield positions",
+            "explanation": (
+                f"Holdings like {', '.join(high_yield_names[:3])} tilt heavily toward income. "
+                f"High-yield strategies can underperform in rising-rate or growth-led markets."
+            ),
+            "symbol": None,
+            "data": {
+                "high_yield_weight_pct": round(high_yield_weight, 1),
+                "high_yield_symbols": high_yield_names[:5],
+            },
+            "if_act": "Balance income with growth exposure. Consider reallocating some income holdings to growth ETFs.",
+            "if_ignore": "If you're near retirement or need income, this allocation may be appropriate.",
+            "assumptions": "High yield is defined as >3% dividend yield. Suitable for income-focused investors.",
+            "uncertainty": "low",
+        })
+
+    # --- 11. Single-stock + ETF double exposure ---
+    # If user holds a stock directly AND via ETFs, flag the combined exposure
+    look_through = xray_data.get("concentration", {}).get("look_through", {})
+    effective_top = look_through.get("effective_top_holdings", [])
+    direct_syms = {
+        str(h.get("symbol") or "").upper().strip()
+        for h in holdings
+        if str(h.get("symbol") or "").upper().strip() not in _etf_syms
+    }
+    for eth in effective_top:
+        esym = str(eth.get("symbol") or "").upper().strip()
+        ew = _safe_float(eth.get("weight_pct"))
+        if esym in direct_syms and ew > 5.0:
+            # Check if this stock also appears in ETFs
+            direct_w = 0.0
+            for h in holdings:
+                if str(h.get("symbol") or "").upper().strip() == esym:
+                    direct_w = _safe_float(h.get("current_weight"))
+                    break
+            etf_w = ew - direct_w
+            if etf_w > 1.0:  # meaningful ETF exposure
+                items.append({
+                    "severity": "medium",
+                    "type": "double_exposure",
+                    "title": f"{esym}: {direct_w:.0f}% direct + {etf_w:.1f}% via ETFs = {ew:.1f}% total",
+                    "explanation": (
+                        f"You hold {esym} directly ({direct_w:.0f}%) and also through your ETFs "
+                        f"(~{etf_w:.1f}% effective). Your true exposure is {ew:.1f}%."
+                    ),
+                    "symbol": esym,
+                    "data": {
+                        "direct_weight_pct": round(direct_w, 1),
+                        "etf_weight_pct": round(etf_w, 1),
+                        "total_effective_pct": round(ew, 1),
+                    },
+                    "if_act": f"If you want exactly {direct_w:.0f}% in {esym}, reduce your direct position to account for ETF exposure.",
+                    "if_ignore": f"Your true {esym} exposure is {ew:.1f}%, not the {direct_w:.0f}% shown in your holdings.",
+                    "assumptions": "ETF constituent weights are approximate based on top-10 holdings.",
+                    "uncertainty": "medium",
+                })
+
     # --- Assign urgency to all items ---
     for item in items:
         item["urgency"] = _assign_urgency(item)
@@ -1176,6 +1287,252 @@ def _generate_leave_as_is_actions(
         })
 
     return actions
+
+
+# ---------------------------------------------------------------------------
+# Strategic insights — portfolio-level intelligence
+# ---------------------------------------------------------------------------
+
+_MAJOR_SECTORS = [
+    "Technology", "Healthcare", "Financial Services", "Consumer Cyclical",
+    "Communication Services", "Industrials", "Consumer Defensive",
+    "Energy", "Utilities", "Real Estate", "Basic Materials",
+]
+
+
+def _generate_strategic_insights(
+    holdings: list[dict],
+    xray_data: dict,
+    overlap_data: dict | None,
+    total_value: float,
+) -> list[dict]:
+    """
+    Generate portfolio-level strategic insights about construction, overlap,
+    and goal alignment. Returns a list of insight dicts.
+    Separate from attention items (which are risk flags) — these are
+    informational observations about portfolio strategy.
+    """
+    insights: list[dict] = []
+
+    # Build ETF set
+    _etf_syms = {
+        str(h.get("symbol") or "").upper().strip()
+        for h in holdings
+        if h.get("asset_class", "Equities") != "Equities"
+    }
+    direct_syms = {
+        str(h.get("symbol") or "").upper().strip()
+        for h in holdings
+        if str(h.get("symbol") or "").upper().strip() not in _etf_syms
+    }
+
+    # --- 1. Income vs Growth assessment ---
+    income_weight = 0.0
+    growth_weight = 0.0
+    income_names: list[str] = []
+    growth_names: list[str] = []
+    for h in holdings:
+        sym = str(h.get("symbol") or "").upper().strip()
+        dy = max(_safe_float(h.get("div_yield")), _safe_float(h.get("dividend_yield")))
+        w = _safe_float(h.get("current_weight"))
+        if dy > 3.0:
+            income_weight += w
+            income_names.append(sym)
+        elif dy <= 1.0:
+            growth_weight += w
+            growth_names.append(sym)
+
+    if income_weight > 30 and growth_weight > 30:
+        insights.append({
+            "type": "income_growth_balance",
+            "title": "Balanced income + growth approach",
+            "explanation": (
+                f"Your portfolio blends income ({income_weight:.0f}% in "
+                f"{', '.join(income_names[:3])}) with growth "
+                f"({growth_weight:.0f}% in {', '.join(growth_names[:3])}). "
+                f"This provides cash flow while maintaining upside potential."
+            ),
+            "suggestion": (
+                "Review whether this split matches your current needs. "
+                "If you're years from retirement, you may want to tilt more toward growth. "
+                "If you need current income, the income allocation could be increased."
+            ),
+        })
+    elif income_weight > 50:
+        insights.append({
+            "type": "income_heavy",
+            "title": "Income-focused portfolio",
+            "explanation": (
+                f"{income_weight:.0f}% of your portfolio is in high-yield positions "
+                f"({', '.join(income_names[:4])}). This prioritizes cash flow over capital appreciation."
+            ),
+            "suggestion": (
+                "This makes sense near or in retirement. If you have a long time horizon, "
+                "consider shifting some income positions to growth-oriented holdings for "
+                "better total return potential."
+            ),
+        })
+    elif growth_weight > 70:
+        insights.append({
+            "type": "growth_heavy",
+            "title": "Growth-oriented portfolio",
+            "explanation": (
+                f"{growth_weight:.0f}% of your portfolio is in low/no-yield growth positions. "
+                f"This maximizes capital appreciation potential but generates little income."
+            ),
+            "suggestion": (
+                "Appropriate for long-term investors who don't need current income. "
+                "As you approach retirement, gradually adding income positions can "
+                "provide a cash flow cushion."
+            ),
+        })
+
+    # --- 2. ETF redundancy / overlap insight ---
+    if overlap_data:
+        pairwise = overlap_data.get("pairwise", [])
+        high_overlap_pairs = [
+            p for p in pairwise
+            if _safe_float(p.get("overlap_pct")) > 50
+        ]
+        if high_overlap_pairs:
+            pair_strs = [
+                f"{p.get('fund_a', '')} & {p.get('fund_b', '')} ({_safe_float(p.get('overlap_pct')):.0f}%)"
+                for p in high_overlap_pairs[:3]
+            ]
+            insights.append({
+                "type": "etf_redundancy",
+                "title": "ETF overlap detected",
+                "explanation": (
+                    f"These ETF pairs have significant overlap: {'; '.join(pair_strs)}. "
+                    f"You may be paying multiple expense ratios for essentially the same exposure."
+                ),
+                "suggestion": (
+                    "Consider consolidating overlapping ETFs into a single fund. "
+                    "This simplifies your portfolio and reduces total expense ratio drag."
+                ),
+            })
+
+    # --- 3. Single-stock + ETF double exposure insight ---
+    look_through = xray_data.get("concentration", {}).get("look_through", {})
+    effective_top = look_through.get("effective_top_holdings", [])
+    double_exposed: list[str] = []
+    for eth in effective_top:
+        esym = str(eth.get("symbol") or "").upper().strip()
+        if esym in direct_syms:
+            double_exposed.append(esym)
+    if double_exposed:
+        insights.append({
+            "type": "double_exposure",
+            "title": f"Direct + ETF exposure: {', '.join(double_exposed[:4])}",
+            "explanation": (
+                f"You hold {', '.join(double_exposed[:4])} both directly and through your ETFs. "
+                f"Your true exposure to these stocks is higher than your direct positions suggest."
+            ),
+            "suggestion": (
+                "This isn't necessarily bad — it means you have high conviction in these names. "
+                "But be aware of the effective concentration. If you want to reduce, "
+                "trim the direct position rather than the ETF."
+            ),
+        })
+
+    # --- 4. Missing sector exposure ---
+    sector_weights = xray_data.get("sector_weights", [])
+    present_sectors = {
+        sw["sector"]
+        for sw in sector_weights
+        if _safe_float(sw.get("weight")) > 1.0 and sw.get("sector") != "Unknown"
+    }
+    missing_sectors = [s for s in _MAJOR_SECTORS if s not in present_sectors]
+    if len(missing_sectors) >= 2:
+        insights.append({
+            "type": "missing_sectors",
+            "title": f"No exposure to {len(missing_sectors)} sectors",
+            "explanation": (
+                f"Your portfolio has no meaningful exposure to: "
+                f"{', '.join(missing_sectors[:5])}. "
+                f"This means sector-specific rallies in these areas won't benefit you."
+            ),
+            "suggestion": (
+                "Consider adding sector ETFs or individual stocks in missing sectors "
+                "to improve diversification. Even small allocations (2-5%) can help."
+            ),
+        })
+
+    # --- 5. Expense ratio optimization ---
+    etf_expenses: list[tuple[str, float]] = []
+    for h in holdings:
+        sym = str(h.get("symbol") or "").upper().strip()
+        er = _safe_float(h.get("expense_ratio"))
+        if sym in _etf_syms and er > 0:
+            etf_expenses.append((sym, er))
+    if etf_expenses:
+        expensive = [(s, e) for s, e in etf_expenses if e > 0.20]
+        cheap = [(s, e) for s, e in etf_expenses if e <= 0.10]
+        if expensive and cheap:
+            total_etf_value = sum(
+                _safe_float(h.get("mkt_value"))
+                for h in holdings
+                if str(h.get("symbol") or "").upper().strip() in _etf_syms
+            )
+            avg_er = sum(e for _, e in etf_expenses) / len(etf_expenses)
+            annual_fees = total_etf_value * avg_er / 100.0
+            insights.append({
+                "type": "expense_optimization",
+                "title": "ETF expense ratio spread",
+                "explanation": (
+                    f"Your ETFs range from {min(e for _, e in etf_expenses):.2f}% "
+                    f"({min(etf_expenses, key=lambda x: x[1])[0]}) to "
+                    f"{max(e for _, e in etf_expenses):.2f}% "
+                    f"({max(etf_expenses, key=lambda x: x[1])[0]}). "
+                    f"Estimated annual ETF fees: ~${annual_fees:,.0f}."
+                ),
+                "suggestion": (
+                    "Higher expense ratios may be justified for specialized strategies "
+                    "(e.g., covered call income). Review whether cheaper alternatives "
+                    "exist for your broad-market ETFs."
+                ),
+            })
+
+    # --- 6. International diversification ---
+    intl_weight = 0.0
+    intl_names: list[str] = []
+    for h in holdings:
+        sym = str(h.get("symbol") or "").upper().strip()
+        sector = str(h.get("sector") or "").strip()
+        # VXUS, VEA, EFA, IXUS, etc. are international ETFs
+        if sym in ("VXUS", "VEA", "EFA", "IXUS", "VWO", "IEMG", "ACWX", "EEM"):
+            w = _safe_float(h.get("current_weight"))
+            intl_weight += w
+            intl_names.append(sym)
+    us_weight = 100.0 - intl_weight
+    if intl_weight > 0 and intl_weight < 20 and len(holdings) > 3:
+        insights.append({
+            "type": "international_allocation",
+            "title": f"Light international exposure ({intl_weight:.0f}%)",
+            "explanation": (
+                f"Only {intl_weight:.0f}% of your portfolio is in international markets "
+                f"({', '.join(intl_names)}). Global equities represent ~40% of world market cap."
+            ),
+            "suggestion": (
+                "Consider increasing international allocation to 15-30% for better "
+                "geographic diversification. This reduces US-specific risk factors."
+            ),
+        })
+    elif intl_weight == 0 and len(holdings) > 3:
+        insights.append({
+            "type": "international_allocation",
+            "title": "No international exposure",
+            "explanation": (
+                "Your portfolio is 100% US-focused. International markets represent "
+                "~40% of world market cap and can provide diversification benefits."
+            ),
+            "suggestion": (
+                "Adding 15-25% in a broad international ETF (e.g., VXUS, IXUS) "
+                "diversifies across geographies and currencies."
+            ),
+        })
+
+    return insights
 
 
 def _estimate_tax_impact(

@@ -238,14 +238,13 @@ def compute_portfolio_xray(
         top_10_weight = round(sum(weights_sorted[:10]) * 100, 1)
         hhi = round(sum(w ** 2 for w in weights_sorted) * 10000)
         max_pos = positions[0]  # sorted by weight desc after fallback
+        def _hhi_label(h: int) -> str:
+            return ("Very High" if h > 2500 else "High" if h > 1500
+                    else "Moderate" if h > 1000 else "Low")
+
         concentration = {
             "hhi": hhi,
-            "hhi_label": (
-                "Very High" if hhi > 2500 else
-                "High" if hhi > 1500 else
-                "Moderate" if hhi > 1000 else
-                "Low"
-            ),
+            "hhi_label": _hhi_label(hhi),
             "top_5_weight": top_5_weight,
             "top_10_weight": top_10_weight,
             "max_single": {
@@ -254,6 +253,42 @@ def compute_portfolio_xray(
             },
             "position_count": len(positions),
         }
+
+        # --- Look-through concentration (decompose ETFs) ---
+        try:
+            from .portfolio_overlap import fetch_etf_constituents
+            effective_weights: dict[str, float] = {}
+            for p in positions:
+                sym = str(p.get("symbol") or "").upper().strip()
+                w = p.get("weight", 0)
+                etf_ac = str(p.get("etf_asset_class") or "").lower().strip()
+                if etf_ac in ("equity", "equities"):
+                    constituents = fetch_etf_constituents(sym)
+                    if constituents:
+                        total_cw = sum(float(c.get("weight_pct") or 0) for c in constituents)
+                        if total_cw > 0:
+                            for c in constituents:
+                                csym = str(c.get("symbol") or "").upper().strip()
+                                cw = float(c.get("weight_pct") or 0)
+                                if csym and cw > 0:
+                                    effective_weights[csym] = effective_weights.get(csym, 0) + w * (cw / total_cw)
+                            continue
+                # Stock or ETF without constituents → keep as-is
+                effective_weights[sym] = effective_weights.get(sym, 0) + w
+
+            eff_weights_sorted = sorted(effective_weights.values(), reverse=True)
+            eff_hhi = round(sum(w ** 2 for w in eff_weights_sorted) * 10000)
+            eff_top = sorted(effective_weights.items(), key=lambda x: -x[1])[:5]
+            concentration["look_through"] = {
+                "effective_hhi": eff_hhi,
+                "effective_hhi_label": _hhi_label(eff_hhi),
+                "effective_top_holdings": [
+                    {"symbol": s, "weight_pct": round(w * 100, 2)} for s, w in eff_top
+                ],
+                "effective_position_count": len(effective_weights),
+            }
+        except Exception as e:
+            log.warning("look-through concentration failed: %s", e)
 
         # --- Sector breakdown (with ETF look-through) ---
         # Build sector lookup for constituent symbols from screen_results

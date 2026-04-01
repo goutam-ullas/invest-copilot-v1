@@ -435,7 +435,7 @@ def test_review_max_attention_items(db_engine, monkeypatch):
 
     result = generate_portfolio_review("u1")
     assert result["ok"] is True
-    assert len(result["review"]["attention_items"]) <= 7
+    assert len(result["review"]["attention_items"]) <= 10
 
 
 def test_review_max_actions(db_engine, monkeypatch):
@@ -783,3 +783,96 @@ def test_review_leave_as_is_cap_at_2(db_engine, monkeypatch):
     result = generate_portfolio_review("u1")
     leave_actions = [a for a in result["review"]["actions"] if a["action"] == "leave_as_is"]
     assert len(leave_actions) <= 2
+
+
+def test_review_strategic_insights_present(db_engine, monkeypatch):
+    """Strategic insights should be generated for a portfolio."""
+    _monkeypatch_engines(monkeypatch, db_engine)
+    with db_engine.connect() as conn:
+        _seed_positions(conn, [
+            {"symbol": "AAPL", "mkt_value": 3000, "mkt_price": 150, "qty": 20},
+            {"symbol": "MSFT", "mkt_value": 3000, "mkt_price": 300, "qty": 10},
+            {"symbol": "JNJ", "mkt_value": 2000, "mkt_price": 160, "qty": 12},
+            {"symbol": "XOM", "mkt_value": 2000, "mkt_price": 100, "qty": 20},
+        ])
+        _seed_screen_results(conn, [
+            {"symbol": "AAPL", "sector": "Technology", "div_yield": 0.005},
+            {"symbol": "MSFT", "sector": "Technology", "div_yield": 0.008},
+            {"symbol": "JNJ", "sector": "Healthcare", "div_yield": 0.03},
+            {"symbol": "XOM", "sector": "Energy", "div_yield": 0.035},
+        ])
+        conn.commit()
+
+    result = generate_portfolio_review("u1")
+    assert result["ok"] is True
+    review = result["review"]
+    assert "strategic_insights" in review
+    assert isinstance(review["strategic_insights"], list)
+
+
+def test_review_etf_heavy_attention_item(db_engine, monkeypatch):
+    """ETF-heavy portfolio (>70%) should flag portfolio construction insight."""
+    _monkeypatch_engines(monkeypatch, db_engine)
+    with db_engine.connect() as conn:
+        # ETF reference entries already seeded by migrations; ensure they exist
+        conn.execute(text("""
+            INSERT OR IGNORE INTO etf_reference (symbol, name, asset_class, expense_ratio, price)
+            VALUES ('VOO', 'Vanguard SP500', 'equity', 0.03, 400),
+                   ('SCHD', 'Schwab Div', 'equity', 0.06, 80),
+                   ('VXUS', 'Vanguard Intl', 'equity', 0.07, 55)
+        """))
+        _seed_positions(conn, [
+            {"symbol": "VOO", "mkt_value": 4000, "mkt_price": 400, "qty": 10},
+            {"symbol": "SCHD", "mkt_value": 3000, "mkt_price": 80, "qty": 37},
+            {"symbol": "VXUS", "mkt_value": 2000, "mkt_price": 55, "qty": 36},
+            {"symbol": "AAPL", "mkt_value": 1000, "mkt_price": 150, "qty": 6},
+        ])
+        _seed_screen_results(conn, [
+            {"symbol": "VOO", "sector": "Broad Market", "div_yield": 0.013},
+            {"symbol": "SCHD", "sector": "Broad Market", "div_yield": 0.035},
+            {"symbol": "VXUS", "sector": "Broad Market", "div_yield": 0.03},
+            {"symbol": "AAPL", "sector": "Technology", "div_yield": 0.005},
+        ])
+        conn.commit()
+
+    result = generate_portfolio_review("u1")
+    assert result["ok"] is True
+    items = result["review"]["attention_items"]
+    construction_items = [i for i in items if i.get("type") == "portfolio_construction"]
+    # Should flag heavy ETF tilt (90% ETFs)
+    assert len(construction_items) >= 1
+    assert "ETF" in construction_items[0]["title"]
+
+
+def test_review_double_exposure_attention(db_engine, monkeypatch):
+    """Should flag double exposure when stock is held directly + via ETF."""
+    _monkeypatch_engines(monkeypatch, db_engine)
+    with db_engine.connect() as conn:
+        # Set up VOO as an ETF with NVDA as constituent
+        conn.execute(text("""
+            INSERT OR IGNORE INTO etf_reference (symbol, name, asset_class, expense_ratio, price)
+            VALUES ('VOO', 'Vanguard SP500', 'equity', 0.03, 400)
+        """))
+        conn.execute(text("""
+            INSERT OR IGNORE INTO etf_constituents (etf_symbol, constituent_symbol, weight_pct)
+            VALUES ('VOO', 'NVDA', 7.0), ('VOO', 'AAPL', 7.0), ('VOO', 'MSFT', 6.5)
+        """))
+        _seed_positions(conn, [
+            {"symbol": "VOO", "mkt_value": 5000, "mkt_price": 400, "qty": 12},
+            {"symbol": "NVDA", "mkt_value": 3000, "mkt_price": 800, "qty": 3},
+            {"symbol": "LMT", "mkt_value": 2000, "mkt_price": 400, "qty": 5},
+        ])
+        _seed_screen_results(conn, [
+            {"symbol": "VOO", "sector": "Broad Market", "div_yield": 0.013},
+            {"symbol": "NVDA", "sector": "Technology", "div_yield": 0.001},
+            {"symbol": "LMT", "sector": "Industrials", "div_yield": 0.025},
+        ])
+        conn.commit()
+
+    result = generate_portfolio_review("u1")
+    assert result["ok"] is True
+    items = result["review"]["attention_items"]
+    double_items = [i for i in items if i.get("type") == "double_exposure"]
+    # NVDA is held directly (30%) and via VOO — should flag double exposure
+    assert len(double_items) >= 1
+    assert "NVDA" in double_items[0]["title"]
