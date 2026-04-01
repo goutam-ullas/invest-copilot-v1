@@ -241,7 +241,7 @@ def enrich_holdings(
                     # Batch: sector from screen_results
                     if is_pg:
                         sr_rows = conn2.execute(text(
-                            "SELECT DISTINCT ON (symbol) symbol, sector, industry "
+                            "SELECT DISTINCT ON (symbol) symbol, sector, industry, div_yield "
                             "FROM screen_results WHERE symbol = ANY(:syms) "
                             "ORDER BY symbol, run_ts DESC"
                         ), {"syms": syms_all}).fetchall()
@@ -249,10 +249,10 @@ def enrich_holdings(
                         ph = ", ".join(f":s{i}" for i in range(len(syms_all)))
                         rp = {f"s{i}": s for i, s in enumerate(syms_all)}
                         sr_rows = conn2.execute(text(
-                            f"SELECT symbol, sector, industry FROM screen_results "
+                            f"SELECT symbol, sector, industry, div_yield FROM screen_results "
                             f"WHERE symbol IN ({ph}) GROUP BY symbol HAVING run_ts = MAX(run_ts)"
                         ), rp).fetchall()
-                    sr_map = {r[0]: {"sector": r[1], "industry": r[2]} for r in sr_rows}
+                    sr_map = {r[0]: {"sector": r[1], "industry": r[2], "div_yield": r[3]} for r in sr_rows}
 
                     # Batch: conviction from analyst_rankings
                     if is_pg:
@@ -274,6 +274,8 @@ def enrich_holdings(
                     if sr:
                         p["sector"] = sr["sector"]
                         p["industry"] = sr["industry"]
+                        if sr.get("div_yield") is not None:
+                            p["div_yield"] = sr["div_yield"]
                     ar = ar_map2.get(sym)
                     if ar:
                         p["analyst_view_raw"] = ar["analyst_view"]
@@ -477,8 +479,9 @@ def enrich_holdings(
         except Exception as e:
             log.debug("coverage_tiers_batch failed: %s", e)
 
-        # --- Batch-load asset class from etf_reference ---
+        # --- Batch-load asset class, dividend_yield, expense_ratio from etf_reference ---
         asset_class_map: dict[str, str] = {}
+        etf_info_map: dict[str, dict] = {}
         try:
             if syms:
                 ph_ac = ", ".join(f":ac{i}" for i in range(len(syms)))
@@ -486,7 +489,7 @@ def enrich_holdings(
                 with eng.connect() as conn:
                     ac_rows = conn.execute(
                         text(f"""
-                            SELECT symbol, asset_class
+                            SELECT symbol, asset_class, dividend_yield, expense_ratio
                             FROM etf_reference
                             WHERE symbol IN ({ph_ac})
                         """),
@@ -496,6 +499,10 @@ def enrich_holdings(
                     s = str(r["symbol"] or "").upper()
                     if s:
                         asset_class_map[s] = str(r["asset_class"] or "Equities")
+                        etf_info_map[s] = {
+                            "dividend_yield": r.get("dividend_yield"),
+                            "expense_ratio": r.get("expense_ratio"),
+                        }
         except Exception as e:
             log.debug("Batch asset_class load failed: %s", e)
 
@@ -566,6 +573,9 @@ def enrich_holdings(
                 "coverage_tier": cov_tier,
                 "day_change_pct": pos.get("day_change_pct"),
                 "asset_class": asset_class_map.get(sym, "Equities"),
+                "div_yield": pos.get("div_yield"),
+                "dividend_yield": etf_info_map.get(sym, {}).get("dividend_yield"),
+                "expense_ratio": etf_info_map.get(sym, {}).get("expense_ratio"),
             })
 
         # Only cache if we got a reasonable fraction of positions

@@ -246,17 +246,27 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
     });
   }, [filtered, sortKey, sortDir]);
 
-  // Sector breakdown for donut
+  // Sector breakdown for donut — prefer xray look-through sectors over holdings-level
   const sectorEntries = useMemo(() => {
+    const xraySectors = xray?.sector_weights || [];
+    // Use xray sector_weights (look-through decomposed) if available and not all Unknown
+    if (xraySectors.length > 0 && !xraySectors.every((s: any) => s.sector === "Unknown")) {
+      return xraySectors
+        .filter((s: any) => s.sector && s.sector !== "Unknown")
+        .sort((a: any, b: any) => (b.weight || 0) - (a.weight || 0))
+        .map((s: any) => ({ sector: s.sector, weight: (s.weight || 0) / 100 }));
+    }
+    // Fallback: compute from enriched holdings
     const sectors: Record<string, number> = {};
     for (const h of holdings) {
       const s = h.sector || "Unknown";
+      if (s === "Unknown") continue;
       sectors[s] = (sectors[s] || 0) + ((h.current_weight || 0) / 100);
     }
     return Object.entries(sectors)
       .sort((a, b) => b[1] - a[1])
       .map(([sector, weight]) => ({ sector, weight }));
-  }, [holdings]);
+  }, [holdings, xray]);
 
   const onHoldingClick = (symbol: string) => {
     if (onOpenHoldingDetail) onOpenHoldingDetail(symbol);
@@ -335,10 +345,15 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
     return analyticalClass(v);
   };
 
-  // Health scorecard data
-  const hhi = concentration.hhi || 0;
-  const hhiStatus = hhi < 1000 ? "good" as const : hhi < 2000 ? "caution" as const : "concern" as const;
-  const maxSingle = concentration.max_single;
+  // Health scorecard data — prefer look-through (ETF-decomposed) over position-level
+  const lookThrough = (concentration as any).look_through || {};
+  const hhi = lookThrough.effective_hhi || concentration.hhi || 0;
+  const hhiDataAvailable = !!(lookThrough.effective_hhi || concentration.hhi);
+  const hhiStatus = !hhiDataAvailable ? "caution" as const : hhi < 1000 ? "good" as const : hhi < 2000 ? "caution" as const : "concern" as const;
+  const ltTop = lookThrough.effective_top_holdings;
+  const maxSingle = ltTop?.length
+    ? { symbol: ltTop[0].symbol, weight: ltTop[0].weight_pct }
+    : concentration.max_single;
   const maxSingleStr = typeof maxSingle === "object" && maxSingle
     ? `${maxSingle.symbol} at ${maxSingle.weight > 1 ? maxSingle.weight.toFixed(1) : (maxSingle.weight * 100).toFixed(1)}%`
     : "";
@@ -350,12 +365,12 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   const benchmarkPe = xray?.benchmarks?.pe_fwd || 21.5;
   const peStatus = portfolioPe
     ? (Math.abs(portfolioPe - benchmarkPe) / benchmarkPe < 0.2 ? "good" as const : "caution" as const)
-    : "good" as const;
+    : "caution" as const;
 
   const betaNum = beta ? Number(beta) : null;
   const betaStatus = betaNum
     ? (betaNum >= 0.8 && betaNum <= 1.3 ? "good" as const : betaNum > 2 ? "concern" as const : "caution" as const)
-    : "good" as const;
+    : "caution" as const;
 
   // Quality fallback chain: ROE → EBITDA margin → quality_score
   const roeRaw = xray?.quality?.roe;
@@ -378,7 +393,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
       ? (ebitdaMargin > 20 ? "good" as const : ebitdaMargin > 15 ? "caution" as const : "concern" as const)
       : qualityScore
         ? (qualityScore > 60 ? "good" as const : qualityScore > 40 ? "caution" as const : "concern" as const)
-        : "good" as const;
+        : "caution" as const;
   const qualityStatusLabel = roe
     ? (roe > 20 ? "Excellent" : roe > 15 ? "Strong" : roe > 10 ? "Moderate" : "Weak")
     : ebitdaMargin
@@ -394,9 +409,16 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   const xrayVol = xrayVolRaw ? xrayVolRaw * 100 : null;
   const xrayDD = xrayDDRaw ? xrayDDRaw * 100 : null;
 
-  // Top sector for concentration card
-  const topSector = sectorEntries.length > 0 ? sectorEntries[0] : null;
-  const topSectorPct = topSector ? (topSector.weight * 100).toFixed(1) : null;
+  // Top sector for concentration card — use xray sector_weights directly
+  const topSectorFromXray = (xray?.sector_weights || [])
+    .filter((s: any) => s.sector && s.sector !== "Unknown")
+    .sort((a: any, b: any) => (b.weight || 0) - (a.weight || 0))[0] || null;
+  const topSector = topSectorFromXray
+    ? { sector: topSectorFromXray.sector, weight: (topSectorFromXray.weight || 0) / 100 }
+    : sectorEntries.length > 0 ? sectorEntries[0] : null;
+  const topSectorPct = topSectorFromXray
+    ? topSectorFromXray.weight.toFixed(1)
+    : topSector ? (topSector.weight * 100).toFixed(1) : null;
 
   const var95 = risk?.portfolio_var_95 || 0;
   const varStatus = var95 < 0.03 ? "good" as const : var95 < 0.05 ? "caution" as const : "concern" as const;
@@ -451,12 +473,12 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
             label="Concentration"
             value={hhi ? `HHI: ${hhi.toLocaleString()}` : "—"}
             status={hhiStatus}
-            statusLabel={hhi > 2500 ? "Very concentrated" : hhi > 1500 ? "Concentrated" : hhi > 1000 ? "Moderate" : "Well diversified"}
+            statusLabel={!hhiDataAvailable ? "Pending" : hhi > 2500 ? "Very concentrated" : hhi > 1500 ? "Concentrated" : hhi > 1000 ? "Moderate" : "Well diversified"}
             benchmark={`S&P 500: ~50`}
             explanation={maxSingleStr
-              ? `Top position: ${maxSingleStr}. Top 5 hold ${(concentration.top_5_weight || 0).toFixed(1)}% of your portfolio.${topSectorPct && Number(topSectorPct) > 50 ? ` ${topSector!.sector} is ${topSectorPct}% of portfolio.` : ""}`
+              ? `Top effective holding: ${maxSingleStr}.${ltTop?.length ? ` Top 5: ${ltTop.slice(0, 5).map((t: any) => `${t.symbol} ${t.weight_pct.toFixed(1)}%`).join(", ")}.` : ` Top 5 hold ${(concentration.top_5_weight || 0).toFixed(1)}%.`}${topSectorPct && Number(topSectorPct) > 40 ? ` ${topSector!.sector} is ${topSectorPct}% of portfolio.` : ""}${ltTop ? " (ETFs decomposed into underlying stocks)" : ""}`
               : "Concentration data not yet available."}
-            detail={`HHI measures how spread out your money is. Below 1,000 = well diversified. Above 2,500 = very concentrated. Your HHI: ${hhi.toLocaleString()} vs S&P 500: ~50.`}
+            detail={`HHI measures how spread out your money is. Below 1,000 = well diversified. Above 2,500 = very concentrated. Your HHI: ${hhi.toLocaleString()} vs S&P 500: ~50.${ltTop ? " This uses look-through analysis — ETFs are decomposed into their underlying holdings for true concentration." : ""}`}
           />
           <MetricTile
             label="Sector coverage"
@@ -512,12 +534,12 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
               ? varStatus
               : xrayVol
                 ? (xrayVol > 30 ? "concern" as const : xrayVol > 20 ? "caution" as const : "good" as const)
-                : "good" as const}
+                : "caution" as const}
             statusLabel={var95
               ? (var95 > 0.05 ? "Elevated" : var95 > 0.03 ? "Moderate" : "Contained")
               : xrayVol
                 ? (xrayVol > 30 ? "High volatility" : xrayVol > 20 ? "Above average" : "Moderate")
-                : "No data"}
+                : "Pending"}
             explanation={var95 && totalValue
               ? `On a bad day (5% chance), you could lose up to $${Math.round(var95 * totalValue).toLocaleString()}. This is your 1-day Value at Risk.`
               : xrayVol

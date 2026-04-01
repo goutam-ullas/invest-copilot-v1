@@ -1037,6 +1037,12 @@ export type PortfolioReviewResponse = {
     };
     attention_items: PortfolioReviewAttentionItem[];
     actions: PortfolioReviewAction[];
+    strategic_insights?: Array<{
+      type: string;
+      title: string;
+      explanation: string;
+      suggestion?: string;
+    }>;
     all_clear_count: number;
     overall_status: "all_clear" | "attention_needed" | "optimizations_available";
   };

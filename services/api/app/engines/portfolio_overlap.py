@@ -34,7 +34,7 @@ _CONSTITUENT_SECTORS: dict[str, str] = {
     "AAPL": "Technology", "MSFT": "Technology", "NVDA": "Technology",
     "AVGO": "Technology", "CRM": "Technology", "ADBE": "Technology",
     "CSCO": "Technology", "ACN": "Technology", "AMD": "Technology",
-    "ORCL": "Technology", "TXN": "Technology",
+    "ORCL": "Technology", "TXN": "Technology", "MU": "Technology",
     # Consumer Cyclical
     "AMZN": "Consumer Cyclical", "TSLA": "Consumer Cyclical",
     "HD": "Consumer Cyclical", "COST": "Consumer Cyclical",
@@ -60,7 +60,7 @@ _CONSTITUENT_SECTORS: dict[str, str] = {
     "EOG": "Energy", "SLB": "Energy", "MPC": "Energy",
     "PSX": "Energy", "PXD": "Energy", "WMB": "Energy", "VLO": "Energy",
     # Industrials
-    "CAT": "Industrials",
+    "CAT": "Industrials", "LMT": "Industrials",
     # Communication / Telecom
     "VZ": "Communication Services",
     # Real Estate
@@ -77,6 +77,8 @@ _CONSTITUENT_SECTORS: dict[str, str] = {
     "TSM": "Technology", "ASML": "Technology", "SAP": "Technology",
     "AZN": "Healthcare", "TM": "Consumer Cyclical",
     "HSBC": "Financial Services",
+    "NOVO-B": "Healthcare", "NOVN": "Healthcare",
+    "NESN": "Consumer Defensive", "SHEL": "Energy",
     # ARK Innovation
     "COIN": "Financial Services", "ROKU": "Communication Services",
     "SQ": "Financial Services", "PATH": "Technology",
