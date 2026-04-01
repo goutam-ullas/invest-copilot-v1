@@ -242,11 +242,16 @@ def seed_common_etf_data(conn) -> int:
             ("JNJ", 2.4), ("PG", 2.3), ("HD", 2.1), ("ABBV", 1.9),
             ("CVX", 1.8), ("MRK", 1.7),
         ],
-        # --- Dividend ---
+        # --- Dividend / Income ---
         "SCHD": [
             ("ABBV", 4.5), ("AMGN", 4.2), ("CSCO", 4.0), ("HD", 4.0),
             ("KO", 3.8), ("PEP", 3.5), ("TXN", 3.5), ("VZ", 3.3),
             ("PFE", 3.0), ("BMY", 2.8),
+        ],
+        "JEPI": [
+            ("AAPL", 1.7), ("MSFT", 1.6), ("AMZN", 1.5), ("META", 1.4),
+            ("NVDA", 1.3), ("GOOGL", 1.2), ("JPM", 1.1), ("V", 1.0),
+            ("UNH", 0.9), ("PG", 0.8),
         ],
         "VIG": [
             ("AAPL", 4.5), ("MSFT", 4.0), ("JPM", 3.0), ("UNH", 2.8),
