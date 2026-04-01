@@ -195,9 +195,10 @@ def compute_portfolio_factor_loadings(account_id: str, conn, user_id: str | None
         rows = conn.execute(text("""
             SELECT symbol, qty, mkt_price, mkt_value
             FROM portfolio_positions
-            WHERE (user_id = :uid OR user_id IS NULL)
+            WHERE account_id = :acct
+              AND (user_id = :uid OR user_id IS NULL)
               AND COALESCE(qty, 0) <> 0
-        """), {"uid": user_id or ""}).mappings().all()
+        """), {"acct": account_id, "uid": user_id or ""}).mappings().all()
     except Exception as e:
         log.warning("compute_portfolio_factor_loadings: failed to fetch positions for %s/%s: %s", user_id, account_id, e)
         return None
