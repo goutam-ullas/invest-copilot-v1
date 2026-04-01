@@ -42,6 +42,7 @@ def upsert_goal(user_id: str, goal_data: dict, goal_id: int | None = None) -> di
                 for col in (
                     "name", "goal_type", "target_amount", "timeline_years",
                     "monthly_contribution", "current_value", "priority",
+                    "risk_tolerance", "status", "notes",
                 ):
                     if col in goal_data:
                         sets.append(f"{col} = :{col}")
@@ -59,9 +60,11 @@ def upsert_goal(user_id: str, goal_data: dict, goal_id: int | None = None) -> di
                 # Insert new
                 conn.execute(text("""
                     INSERT INTO user_goals (user_id, name, goal_type, target_amount,
-                        timeline_years, monthly_contribution, current_value, priority)
+                        timeline_years, monthly_contribution, current_value, priority,
+                        risk_tolerance)
                     VALUES (:user_id, :name, :goal_type, :target_amount,
-                        :timeline_years, :monthly_contribution, :current_value, :priority)
+                        :timeline_years, :monthly_contribution, :current_value, :priority,
+                        :risk_tolerance)
                 """), {
                     "user_id": user_id,
                     "name": goal_data.get("name", "My Goal"),
@@ -71,6 +74,7 @@ def upsert_goal(user_id: str, goal_data: dict, goal_id: int | None = None) -> di
                     "monthly_contribution": goal_data.get("monthly_contribution", 0),
                     "current_value": goal_data.get("current_value", 0),
                     "priority": goal_data.get("priority", 1),
+                    "risk_tolerance": goal_data.get("risk_tolerance", "moderate"),
                 })
                 conn.commit()
                 row = conn.execute(

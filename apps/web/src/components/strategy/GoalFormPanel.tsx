@@ -148,24 +148,22 @@ export function GoalFormPanel({ onClose }: Props) {
         </div>
       )}
 
-      {/* Risk tolerance */}
-      {selectedType && (
-        <div className="goalDetailsSection">
-          <h4 className="goalDetailsSectionTitle">Risk tolerance</h4>
-          <div className="goalRiskOptions">
-            {RISK_OPTIONS.map((r) => (
-              <button
-                key={r.key}
-                className={`goalRiskOption ${riskTolerance === r.key ? "goalRiskOptionSelected" : ""}`}
-                onClick={() => setRiskTolerance(r.key)}
-              >
-                <span className="goalRiskLabel">{r.label}</span>
-                <span className="goalRiskDesc">{r.desc}</span>
-              </button>
-            ))}
-          </div>
+      {/* Risk tolerance — always visible, defaults to moderate */}
+      <div className="goalDetailsSection">
+        <h4 className="goalDetailsSectionTitle">Risk tolerance</h4>
+        <div className="goalRiskOptions">
+          {RISK_OPTIONS.map((r) => (
+            <button
+              key={r.key}
+              className={`goalRiskOption ${riskTolerance === r.key ? "goalRiskOptionSelected" : ""}`}
+              onClick={() => setRiskTolerance(r.key)}
+            >
+              <span className="goalRiskLabel">{r.label}</span>
+              <span className="goalRiskDesc">{r.desc}</span>
+            </button>
+          ))}
         </div>
-      )}
+      </div>
 
       {/* Optional details */}
       <div className="goalDetailsSection">
