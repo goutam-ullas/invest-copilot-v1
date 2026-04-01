@@ -1153,7 +1153,7 @@ def get_factor_exposure(
         raise HTTPException(status_code=503, detail="Factor exposure not available — run migrations first")
     acct_id = account_id or settings.DEFAULT_ACCOUNT_ID
     existing = fetch_factor_exposure(acct_id)
-    if existing is not None and not force:
+    if existing is not None and existing.get("tilts_json") and not force:
         # Auto-refresh if older than 24h
         run_ts = existing.get("run_ts")
         if run_ts:
