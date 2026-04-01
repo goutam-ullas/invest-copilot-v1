@@ -669,26 +669,36 @@ def _compute_risk_flags(
     flags: list[dict] = []
 
     # --- Concentration flags ---
+    # Build ETF set from positions for skipping single-stock warnings on funds
+    _etf_syms = {
+        str(p.get("symbol") or "").upper().strip()
+        for p in positions
+        if p.get("etf_asset_class")
+    }
+
     max_sym = concentration["max_single"]["symbol"]
     max_w = concentration["max_single"]["weight"]
-    if max_w > 20:
+    max_is_etf = max_sym.upper() in _etf_syms
+    if max_w > 20 and not max_is_etf:
         flags.append({
             "level": "red",
             "category": "concentration",
             "message": f"{max_sym} is {max_w}% of portfolio — extreme single-stock risk",
         })
-    elif max_w > 10:
+    elif max_w > 10 and not max_is_etf:
         flags.append({
             "level": "yellow",
             "category": "concentration",
             "message": f"{max_sym} is {max_w}% — consider trimming for diversification",
         })
 
-    # Additional large positions (>15%) — skip the max which is already flagged
+    # Additional large positions (>15%) — skip the max and ETFs
     for p in positions:
         sym = str(p.get("symbol") or "").upper().strip()
         if sym == max_sym:
             continue
+        if p.get("etf_asset_class"):
+            continue  # ETFs are inherently diversified
         w = round(p["weight"] * 100, 1)
         if w > 15:
             flags.append({
