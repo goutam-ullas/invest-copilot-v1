@@ -213,7 +213,11 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   const concentration = xray?.concentration || {};
   const missingSectors = xray?.missing_sectors || [];
   const factorTilts = factors?.tilts_json || factors || {};
-  const beta = factorTilts?.beta?.portfolio || factorTilts?.beta || null;
+  // Cascading beta lookup: factor tilts → risk analytics → fallback null
+  let betaRaw: any = factorTilts?.beta;
+  if (betaRaw && typeof betaRaw === "object") betaRaw = betaRaw.portfolio ?? betaRaw.tilt ?? betaRaw.value;
+  if (!betaRaw && risk?.portfolio_beta) betaRaw = risk.portfolio_beta;
+  const beta = betaRaw && !isNaN(Number(betaRaw)) ? Number(betaRaw) : null;
 
   // Sort + filter
   const handleSort = (key: SortKey) => {
@@ -324,7 +328,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
     } catch (e: any) { alert(`Failed to remove: ${e?.message || "Unknown error"}`); }
   };
 
-  if (loading && !metricsReady && !xray) return <LoadingState message="Loading portfolio data..." variant="screen" showProgress />;
+  if (loading && (!metricsReady || !xray)) return <LoadingState message="Loading portfolio data..." variant="screen" showProgress />;
 
   const sortIndicator = (key: SortKey) => {
     if (sortKey !== key) return "";
