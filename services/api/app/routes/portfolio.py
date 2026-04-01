@@ -269,10 +269,39 @@ async def import_csv_v2(
                              "cost_basis", "average_cost"):
                     col_map["avg_cost_usd"] = col
             if "symbol" not in col_map or "quantity" not in col_map:
-                raise HTTPException(
-                    status_code=422,
-                    detail=f"CSV must have 'symbol' and 'quantity'/'qty' columns. Got: {list(df.columns)}",
-                )
+                # Fallback: treat as positional columns (symbol, quantity, avg_cost)
+                # This handles headerless CSV like "AAPL,10,150" where pandas
+                # treats the first row as headers.
+                if len(df.columns) >= 2:
+                    new_cols = list(df.columns)
+                    new_cols[0] = "symbol"
+                    new_cols[1] = "quantity"
+                    if len(new_cols) >= 3:
+                        new_cols[2] = "avg_cost_usd"
+                    df.columns = new_cols
+                    col_map = {"symbol": "symbol", "quantity": "quantity"}
+                    if len(df.columns) >= 3:
+                        col_map["avg_cost_usd"] = "avg_cost_usd"
+                    # Re-insert the first row (pandas consumed it as header)
+                    first_row = {"symbol": str(df.columns[0]).strip().upper()}
+                    # Actually, after renaming columns the original header values
+                    # are lost. We need to recover from the original parse.
+                    # Simpler: re-parse with header=None
+                    buf.seek(0)
+                    df = pd.read_csv(buf, header=None)
+                    col_count = len(df.columns)
+                    df.columns = (["symbol", "quantity"] +
+                                  (["avg_cost_usd"] if col_count >= 3 else []) +
+                                  [f"_extra_{i}" for i in range(max(0, col_count - 3))])
+                    col_map = {"symbol": "symbol", "quantity": "quantity"}
+                    if col_count >= 3:
+                        col_map["avg_cost_usd"] = "avg_cost_usd"
+                    log.info("import-csv: no header detected, using positional columns")
+                else:
+                    raise HTTPException(
+                        status_code=422,
+                        detail=f"CSV must have 'symbol' and 'quantity'/'qty' columns. Got: {list(df.columns)}",
+                    )
             for i, r in df.iterrows():
                 sym = str(r[col_map["symbol"]]).strip().upper()
                 if not sym or sym == "NAN":
@@ -419,6 +448,9 @@ async def import_csv_v2(
     # Trigger async enrichment (non-blocking)
     if imported > 0:
         background_tasks.add_task(_run_enrich, uid, acct)
+
+    log.info("import-csv: user=%s mode=%s imported=%d skipped=%d warnings=%d",
+             uid, import_mode, imported, len(skipped) + len(parse_errors), len(warnings))
 
     return {
         "ok": True,
