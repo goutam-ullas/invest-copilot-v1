@@ -889,8 +889,9 @@ async def _stream_agentic_analysis(
 
     try:
         for iteration in range(max_iterations):
-            # Call Claude with tools (non-streaming for tool_use, then stream text)
-            response = client.messages.create(
+            # Stream Claude response — thinking text arrives in real-time,
+            # then process final message for text + tool_use blocks.
+            with client.messages.stream(
                 model=model,
                 max_tokens=16000,
                 system=system,
@@ -900,15 +901,23 @@ async def _stream_agentic_analysis(
                     "type": "enabled",
                     "budget_tokens": 5000,
                 },
-            )
+            ) as stream:
+                # Emit thinking deltas as they arrive (real-time)
+                for event in stream:
+                    if hasattr(event, "type") and event.type == "content_block_delta":
+                        delta = getattr(event, "delta", None)
+                        if delta and getattr(delta, "type", "") == "thinking_delta":
+                            thinking_text = getattr(delta, "thinking", "")
+                            if thinking_text:
+                                yield f"data: {json.dumps({'type': 'thinking', 'thinking': thinking_text})}\n\n"
+                response = stream.get_final_message()
 
             # Process response content blocks — emit text inline with tools
             tool_use_blocks: list[tuple] = []
 
             for block in response.content:
                 if block.type == "thinking":
-                    # Emit thinking text for frontend display
-                    yield f"data: {json.dumps({'type': 'thinking', 'thinking': block.thinking})}\n\n"
+                    pass  # already streamed above in real-time
                 elif block.type == "text":
                     # Emit text tokens immediately (interleaved with tools)
                     for chunk in _split_into_chunks(block.text, 80):

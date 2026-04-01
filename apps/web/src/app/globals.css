@@ -12247,8 +12247,8 @@ html { scroll-behavior: smooth; }
   font-size: 0.78rem;
   color: var(--accent);
   line-height: 1.5;
-  max-height: 200px;
-  overflow-y: auto;
+  max-height: none;
+  overflow-y: visible;
   transition: max-height 0.3s ease;
 }
 .copilotThinkingBlock.collapsed {
@@ -12294,17 +12294,19 @@ html { scroll-behavior: smooth; }
   border-radius: 0 6px 6px 0;
   font-size: 0.75rem;
   color: var(--text);
-  display: flex;
-  align-items: center;
-  gap: 6px;
+  animation: fadeSlideIn 0.3s ease-out;
+}
+@keyframes fadeSlideIn {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 .chatToolIcon {
   font-size: 0.82rem;
   flex-shrink: 0;
 }
-.chatToolRunning { color: var(--accent); }
+.chatToolRunning { color: var(--accent); display: flex; align-items: center; gap: 6px; }
 .chatToolDone { border-left-color: var(--tone-ok, #22c55e); }
-.chatToolError { border-left-color: var(--tone-concern, #ef4444); color: var(--tone-concern, #ef4444); }
+.chatToolError { border-left-color: var(--tone-concern, #ef4444); color: var(--tone-concern, #ef4444); display: flex; align-items: center; gap: 6px; }
 .chatToolViewBtn {
   margin-left: auto;
   background: none;
@@ -12316,6 +12318,25 @@ html { scroll-behavior: smooth; }
   padding: 0;
 }
 .chatToolViewBtn:hover { text-decoration: underline; }
+.chatToolHeader {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.chatToolResultPre {
+  margin: 6px 0 2px 0;
+  padding: 8px 10px;
+  background: rgba(0, 0, 0, 0.25);
+  border-radius: 6px;
+  font-size: 0.7rem;
+  line-height: 1.45;
+  color: var(--text-muted, #999);
+  overflow-x: auto;
+  max-height: 300px;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
 
 /* ── Section title active (portfolio scroll highlight) ── */
 /* sectionTitleActive removed — tab bar handles active state */

@@ -100,6 +100,7 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
     sessions, currentSessionId, newSession, switchSession, deleteSession,
   } = useChat();
   const [thinkingCollapsed, setThinkingCollapsed] = useState(false);
+  const [expandedTools, setExpandedTools] = useState<Set<string>>(new Set());
   const [showSessions, setShowSessions] = useState(!!initialShowSessions);
   useEffect(() => { if (initialShowSessions) setShowSessions(true); }, [initialShowSessions]);
   const [input, setInput] = useState("");
@@ -287,13 +288,27 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
               <span>Running <strong>{toolLabel((m as any).tool)}</strong>...</span>
             </div>
           );
-          if (m.type === "tool_complete") return (
-            <div key={m.id} className="chatToolEvent chatToolDone">
-              <span className="chatToolIcon">✓</span>
-              <span><strong>{toolLabel((m as any).tool)}</strong> — {(m as any).summary}</span>
-              <button className="chatToolViewBtn" onClick={() => onNavigate("analysis" as any)}>View ▸</button>
-            </div>
-          );
+          if (m.type === "tool_complete") {
+            const toolId = (m as any).toolId || m.id;
+            const isExpanded = expandedTools.has(toolId);
+            const toolResult = (m as any).result;
+            return (
+              <div key={m.id} className="chatToolEvent chatToolDone">
+                <div className="chatToolHeader">
+                  <span className="chatToolIcon">✓</span>
+                  <span><strong>{toolLabel((m as any).tool)}</strong> — {(m as any).summary}</span>
+                  <button className="chatToolViewBtn" onClick={() => setExpandedTools(prev => {
+                    const next = new Set(prev);
+                    if (next.has(toolId)) next.delete(toolId); else next.add(toolId);
+                    return next;
+                  })}>{isExpanded ? "Hide ▾" : "View ▸"}</button>
+                </div>
+                {isExpanded && toolResult && (
+                  <pre className="chatToolResultPre">{typeof toolResult === "string" ? toolResult : JSON.stringify(toolResult, null, 2)}</pre>
+                )}
+              </div>
+            );
+          }
           if (m.type === "tool_error") return (
             <div key={m.id} className="chatToolEvent chatToolError">
               <span className="chatToolIcon">✗</span>
@@ -333,7 +348,7 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
             <span className="thinkingDot" />
             <span className="thinkingDot" />
             <span className="thinkingLabel">
-              {thinkingSlow ? "Taking longer than expected..." : "Thinking..."}
+              {thinkingSlow ? "Analyzing your portfolio..." : "Thinking..."}
             </span>
           </div>
         )}
