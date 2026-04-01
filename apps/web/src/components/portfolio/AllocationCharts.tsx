@@ -241,7 +241,7 @@ type FactorTilts = Record<string, any>;
 
 const FACTOR_KEYS = ["momentum", "value", "quality", "growth", "risk"] as const;
 
-export function FactorRadar({ tilts }: { tilts: FactorTilts }) {
+export function FactorRadar({ tilts, loading }: { tilts: FactorTilts; loading?: boolean }) {
   // Normalize tilts to 0-100 scale (50 = neutral)
   const data = (tilts && Object.keys(tilts).length) ? FACTOR_KEYS.map((f) => {
     const raw = tilts[f];
@@ -261,7 +261,7 @@ export function FactorRadar({ tilts }: { tilts: FactorTilts }) {
       <div className="allocationChart">
         <h3 className="allocationChartTitle">Factor profile</h3>
         <p className="factorSummary" style={{ color: "var(--muted)" }}>
-          Factor data not yet available for your holdings.
+          {loading ? "Loading factor data..." : "Factor data not yet available for your holdings."}
         </p>
       </div>
     );
