@@ -163,18 +163,13 @@ def resolve_etf_sector_weights(
     return {s: w / total_weight for s, w in sector_weights.items()}
 
 
-def seed_common_etf_data(conn) -> int:
-    """
-    Seed top ~30 US ETFs with approximate top-10 constituent weights.
-    Uses INSERT OR IGNORE / ON CONFLICT DO NOTHING pattern.
-    Returns the number of rows inserted.
-    """
-    is_sqlite = conn.engine.dialect.name == "sqlite"
-    conflict_clause = "OR IGNORE" if is_sqlite else ""
-    on_conflict = "" if is_sqlite else "ON CONFLICT (etf_symbol, constituent_symbol) DO NOTHING"
+def _get_common_etf_data() -> dict[str, list[tuple[str, float]]]:
+    """Return approximate top-10 holdings for common ETFs (no DB access needed)."""
+    return _COMMON_ETF_DATA
 
-    # Approximate top-10 holdings as of early 2026 (directionally correct for MVP)
-    etf_data: dict[str, list[tuple[str, float]]] = {
+
+# Approximate top-10 holdings as of early 2026 (directionally correct for MVP)
+_COMMON_ETF_DATA: dict[str, list[tuple[str, float]]] = {
         # --- S&P 500 trackers ---
         "VOO": [
             ("AAPL", 7.0), ("MSFT", 6.5), ("NVDA", 6.0), ("AMZN", 3.8),
@@ -328,10 +323,20 @@ def seed_common_etf_data(conn) -> int:
         # --- Bond ETFs (no equity constituents to look through) ---
         # Insert a sentinel row so these are recognized as known ETFs
         # but will yield an empty constituent list for equity look-through.
-        "BND": [("_BOND_FUND", 0.0)],
-        "AGG": [("_BOND_FUND", 0.0)],
-        "TLT": [("_BOND_FUND", 0.0)],
-    }
+    "BND": [("_BOND_FUND", 0.0)],
+    "AGG": [("_BOND_FUND", 0.0)],
+    "TLT": [("_BOND_FUND", 0.0)],
+}
+
+
+def seed_common_etf_data(conn) -> int:
+    """
+    Seed top ~30 US ETFs with approximate top-10 constituent weights.
+    Uses INSERT OR IGNORE / ON CONFLICT DO NOTHING pattern.
+    Returns the number of rows inserted.
+    """
+    is_sqlite = conn.engine.dialect.name == "sqlite"
+    etf_data = _COMMON_ETF_DATA
 
     count = 0
     for etf, holdings in etf_data.items():

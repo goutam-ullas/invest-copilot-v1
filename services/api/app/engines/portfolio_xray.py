@@ -135,7 +135,7 @@ def compute_portfolio_xray(
                         p.symbol, p.qty, p.mkt_value, p.mkt_price,
                         COALESCE(s.sector, e.sector) AS sector,
                         COALESCE(s.market_cap, e.aum) AS market_cap,
-                        COALESCE(s.div_yield, e.dividend_yield) AS div_yield,
+                        COALESCE(s.div_yield, e.dividend_yield / 100.0) AS div_yield,
                         s.pe_fwd, s.ps_fwd, s.ev_ebitda,
                         s.roe, s.ebitda_margin, s.rev_cagr_3y,
                         s.mom_12m, s.vol_1y, s.drawdown_1y,
@@ -156,6 +156,7 @@ def compute_portfolio_xray(
                     ORDER BY COALESCE(p.mkt_value, 0) DESC
                 """)
             else:
+                # Fallback query without etf_reference (table doesn't exist)
                 query = text("""
                     SELECT
                         p.symbol, p.qty, p.mkt_value, p.mkt_price,
@@ -165,7 +166,8 @@ def compute_portfolio_xray(
                         s.mom_12m, s.vol_1y, s.drawdown_1y,
                         s.score_value, s.score_growth, s.score_quality,
                         s.score_momentum, s.score_risk, s.price,
-                        s.country, s.industry
+                        s.country, s.industry,
+                        NULL AS etf_asset_class
                     FROM portfolio_positions p
                     LEFT JOIN screen_results s
                         ON UPPER(p.symbol) = UPPER(s.symbol)
@@ -181,14 +183,23 @@ def compute_portfolio_xray(
         if not rows:
             return {"ok": True, "xray": None, "reason": "no_positions"}
 
-        # --- Dedup by symbol ---
+        # --- Dedup by symbol + sector fallback from static map ---
+        from .portfolio_overlap import _CONSTITUENT_SECTORS, _normalize_symbol
         seen: set[str] = set()
         positions: list[dict] = []
         for r in rows:
             sym = str(r.get("symbol") or "").upper().strip()
             if sym and sym not in seen:
                 seen.add(sym)
-                positions.append(dict(r))  # mutable copy
+                pos = dict(r)  # mutable copy
+                # Sector fallback: if screen_results AND etf_reference both lack sector,
+                # use the static _CONSTITUENT_SECTORS map (covers ~100 common stocks)
+                if not pos.get("sector") or str(pos.get("sector")).strip() in ("", "Unknown"):
+                    norm_sym = _normalize_symbol(sym)
+                    fallback_sector = _CONSTITUENT_SECTORS.get(norm_sym) or _CONSTITUENT_SECTORS.get(sym)
+                    if fallback_sector:
+                        pos["sector"] = fallback_sector
+                positions.append(pos)
 
         # --- Price fallback for CSV-uploaded positions ---
         # CSV uploads store mkt_value=0 and mkt_price=0; use screen_results.price
@@ -256,7 +267,8 @@ def compute_portfolio_xray(
 
         # --- Look-through concentration (decompose ETFs) ---
         try:
-            from .portfolio_overlap import fetch_etf_constituents
+            from .portfolio_overlap import fetch_etf_constituents, _get_common_etf_data
+            _seed_data = _get_common_etf_data()
             effective_weights: dict[str, float] = {}
             for p in positions:
                 sym = str(p.get("symbol") or "").upper().strip()
@@ -264,6 +276,12 @@ def compute_portfolio_xray(
                 etf_ac = str(p.get("etf_asset_class") or "").lower().strip()
                 if etf_ac in ("equity", "equities"):
                     constituents = fetch_etf_constituents(sym)
+                    # Fallback to seed data if DB has no constituents
+                    if not constituents and sym in _seed_data:
+                        constituents = [
+                            {"symbol": csym, "weight_pct": cw}
+                            for csym, cw in _seed_data[sym]
+                        ]
                     if constituents:
                         total_cw = sum(float(c.get("weight_pct") or 0) for c in constituents)
                         if total_cw > 0:
@@ -334,6 +352,12 @@ def compute_portfolio_xray(
                                 _constituent_sector_map[s] = sec
             except Exception as e:
                 log.warning("ETF look-through constituent sector lookup failed: %s", e)
+
+        # Backfill missing constituent sectors from static _CONSTITUENT_SECTORS map
+        # This ensures ETF decomposition works even without screen_results data
+        for sym_key, sec_val in _CONSTITUENT_SECTORS.items():
+            if sym_key not in _constituent_sector_map:
+                _constituent_sector_map[sym_key] = sec_val
 
         etfs_decomposed: list[str] = []
         sector_map: dict[str, float] = {}

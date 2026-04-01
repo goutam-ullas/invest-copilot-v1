@@ -798,9 +798,13 @@ def _detect_attention_items(
     high_yield_names: list[str] = []
     for h in holdings:
         dy = _safe_float(h.get("div_yield"))
+        # screen_results stores div_yield as fraction (0.035 = 3.5%)
+        # etf_reference stores dividend_yield as percentage (7.5 = 7.5%)
+        if 0 < dy < 1:
+            dy = dy * 100  # convert fraction to percentage
         if dy <= 0:
-            # Try etf_reference dividend_yield
             dy = _safe_float(h.get("dividend_yield"))
+            # dividend_yield from etf_reference is already in percentage
         if dy > 3.0:
             w = _safe_float(h.get("current_weight"))
             high_yield_weight += w
@@ -1333,7 +1337,12 @@ def _generate_strategic_insights(
     growth_names: list[str] = []
     for h in holdings:
         sym = str(h.get("symbol") or "").upper().strip()
-        dy = max(_safe_float(h.get("div_yield")), _safe_float(h.get("dividend_yield")))
+        # Normalize div_yield: screen_results stores as fraction, etf_reference as percentage
+        dy_sr = _safe_float(h.get("div_yield"))
+        if 0 < dy_sr < 1:
+            dy_sr = dy_sr * 100
+        dy_etf = _safe_float(h.get("dividend_yield"))  # already percentage
+        dy = max(dy_sr, dy_etf)
         w = _safe_float(h.get("current_weight"))
         if dy > 3.0:
             income_weight += w
