@@ -878,7 +878,7 @@ export async function exportPortfolioCsv(accountId?: string) {
   const { data: { session } } = await supabase.auth.getSession();
   const headers: Record<string, string> = {};
   if (session?.access_token) headers["Authorization"] = `Bearer ${session.access_token}`;
-  const res = await fetch(`${API_BASE}/portfolio/export-csv${q}`, { headers });
+  const res = await fetch(`${STREAM_BASE}/portfolio/export-csv${q}`, { headers });
   if (!res.ok) throw new Error(`Export failed: ${res.status}`);
   const blob = await res.blob();
   const url = URL.createObjectURL(blob);

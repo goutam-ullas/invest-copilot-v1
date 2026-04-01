@@ -9086,7 +9086,7 @@ html { scroll-behavior: smooth; }
 .htGrid { display: flex; flex-direction: column; gap: 2px; }
 .htHeaderRow {
   display: grid;
-  grid-template-columns: minmax(80px, 1.8fr) minmax(55px, 1fr) minmax(55px, 1fr) minmax(55px, 1fr) minmax(40px, 0.7fr) minmax(50px, 0.8fr) minmax(45px, 0.7fr);
+  grid-template-columns: minmax(80px, 1.8fr) minmax(55px, 1fr) minmax(55px, 1fr) minmax(55px, 1fr) minmax(40px, 0.7fr) minmax(50px, 0.8fr) minmax(45px, 0.7fr) 60px;
   gap: 6px; padding: 8px 12px;
   font-size: 0.72rem; font-weight: 600; text-transform: uppercase;
   letter-spacing: 0.04em; color: var(--muted);
@@ -9100,13 +9100,53 @@ html { scroll-behavior: smooth; }
 
 .htRow {
   display: grid;
-  grid-template-columns: minmax(80px, 1.8fr) minmax(55px, 1fr) minmax(55px, 1fr) minmax(55px, 1fr) minmax(40px, 0.7fr) minmax(50px, 0.8fr) minmax(45px, 0.7fr);
+  grid-template-columns: minmax(80px, 1.8fr) minmax(55px, 1fr) minmax(55px, 1fr) minmax(55px, 1fr) minmax(40px, 0.7fr) minmax(50px, 0.8fr) minmax(45px, 0.7fr) 60px;
   gap: 6px; padding: 10px 12px;
   background: var(--card); border: 1px solid var(--border); border-radius: 8px;
   cursor: pointer; transition: border-color 0.15s; align-items: center;
   overflow: hidden;
 }
 .htRow:hover { border-color: var(--accent); }
+
+/* Inline action buttons — visible on row hover */
+.htCellActions { display: flex; align-items: center; justify-content: flex-end; gap: 2px; }
+.htActionBtns { display: flex; gap: 2px; opacity: 0; transition: opacity 0.15s; }
+.htRow:hover .htActionBtns { opacity: 1; }
+.htActionBtn {
+  background: none; border: 1px solid transparent; border-radius: 5px;
+  color: var(--muted); cursor: pointer; padding: 4px 5px;
+  display: flex; align-items: center; justify-content: center;
+  transition: all 0.15s;
+}
+.htActionBtn:hover { color: var(--text); background: var(--surface); border-color: var(--border); }
+.htRemoveBtn:hover { color: #ef4444; border-color: rgba(239,68,68,0.3); background: rgba(239,68,68,0.08); }
+
+/* Delete confirmation inline */
+.htConfirmDelete { display: flex; align-items: center; gap: 4px; font-size: 0.72rem; }
+.htConfirmLabel { color: #ef4444; font-weight: 600; white-space: nowrap; }
+.htConfirmYes, .htConfirmNo {
+  padding: 2px 8px; border-radius: 4px; font-size: 0.7rem; cursor: pointer;
+  border: 1px solid var(--border); background: var(--surface); color: var(--text);
+}
+.htConfirmYes { background: #ef4444; color: white; border-color: #ef4444; }
+.htConfirmYes:hover { background: #dc2626; }
+.htConfirmNo:hover { border-color: var(--accent); }
+
+/* Inline edit row */
+.htEditRow { display: flex; align-items: center; gap: 3px; }
+.htEditInput {
+  width: 60px; padding: 3px 5px; font-size: 0.72rem;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 4px;
+  color: var(--text); outline: none;
+}
+.htEditInput:focus { border-color: var(--accent); }
+.htEditSave, .htEditCancel {
+  padding: 3px 7px; border-radius: 4px; font-size: 0.7rem; cursor: pointer;
+  border: 1px solid var(--border); background: var(--surface); color: var(--text);
+}
+.htEditSave { background: var(--accent); color: white; border-color: var(--accent); }
+.htEditSave:hover { opacity: 0.9; }
+.htEditCancel:hover { border-color: var(--accent); }
 
 .htCellSymbol { display: flex; flex-direction: column; gap: 1px; overflow: hidden; }
 .htSymbol { font-weight: 700; font-size: 0.88rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
