@@ -572,7 +572,7 @@ _register(
 # ---------------------------------------------------------------------------
 
 def _portfolio_summary(params: dict, user_id: str | None = None) -> dict:
-    """Get a comprehensive portfolio summary."""
+    """Get a comprehensive portfolio summary including performance metrics."""
     uid = user_id or "default"
 
     from .portfolio_xray import compute_portfolio_xray
@@ -580,7 +580,7 @@ def _portfolio_summary(params: dict, user_id: str | None = None) -> dict:
     xray = compute_portfolio_xray(uid)
     x = xray.get("xray", {})
 
-    return {
+    result = {
         "type": "portfolio_summary",
         "concentration": x.get("concentration", {}),
         "sector_weights": x.get("sector_weights", []),
@@ -592,10 +592,49 @@ def _portfolio_summary(params: dict, user_id: str | None = None) -> dict:
         "risk_profile": x.get("risk_profile", {}),
     }
 
+    # Enrich with performance metrics (Sharpe, Sortino, Alpha, Max Drawdown, etc.)
+    try:
+        from .portfolio_performance import compute_portfolio_performance
+        perf = compute_portfolio_performance(user_id=uid, window="year")
+        metrics = perf.get("metrics") or {}
+        result["performance"] = {
+            "window": "1Y",
+            "total_return": metrics.get("total_return"),
+            "annualized_return": metrics.get("annualized_return"),
+            "sharpe_ratio": metrics.get("sharpe_ratio"),
+            "sortino_ratio": metrics.get("sortino_ratio"),
+            "max_drawdown": metrics.get("max_drawdown"),
+            "volatility": metrics.get("volatility"),
+            "beta": metrics.get("beta"),
+            "alpha": metrics.get("alpha"),
+        }
+        result["performance_summary"] = perf.get("plain_english", "")
+    except Exception as e:
+        log.warning("portfolio_summary: performance fetch failed: %s", e)
+
+    # Enrich with risk analytics (VaR, CVaR, diversification ratio, correlations)
+    try:
+        from .risk_analytics import compute_portfolio_risk
+        risk = compute_portfolio_risk(uid)
+        if risk.get("available"):
+            result["risk_analytics"] = {
+                "portfolio_var_95": risk.get("portfolio_var_95"),
+                "portfolio_cvar_95": risk.get("portfolio_cvar_95"),
+                "diversification_ratio": risk.get("diversification_ratio"),
+                "max_correlated_pair": risk.get("max_correlated_pair"),
+                "correlation_matrix": risk.get("correlation_matrix"),
+                "correlation_clusters": risk.get("correlation_clusters"),
+                "risk_contributions": risk.get("risk_contributions"),
+            }
+    except Exception as e:
+        log.warning("portfolio_summary: risk analytics fetch failed: %s", e)
+
+    return result
+
 
 _register(
     name="portfolio_summary",
-    description="Get comprehensive portfolio overview — concentration, sectors, style, valuation, quality, risk profile. Use when user asks 'tell me about my portfolio', 'portfolio overview', or 'what do I own'.",
+    description="Get comprehensive portfolio overview — concentration, sectors, style, valuation, quality, risk profile, PLUS performance metrics (Sharpe, Sortino, Alpha, Beta, Max Drawdown, Volatility) and risk analytics (VaR, CVaR, diversification ratio). This is the richest single tool — use it as the foundation for any portfolio review.",
     parameters={"type": "object", "properties": {}, "required": []},
     handler=_portfolio_summary,
 )

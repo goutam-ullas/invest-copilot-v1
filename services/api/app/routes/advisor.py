@@ -55,7 +55,7 @@ Portfolio review structure:
   3. Portfolio style assessment (what kind of portfolio is this?)
   4. One clear "if you do one thing" takeaway
   5. Offered next steps
-- Run multiple tools to back this up: portfolio_summary + concentration_analysis + stress_test.
+- Run multiple tools to back this up: portfolio_summary + factor_attribution + stress_test(all).
 - Be specific: "Trim UBER from 34% to 15%" not "consider reducing concentration."
 - Reference the Intelligence report: "As shown in the Exposure section..." or \
   "The Risk section's stress test shows..."
@@ -85,9 +85,14 @@ Tool use:
 - Use analytical tools when the question requires computed data. Don't guess numbers.
 - When results come back, reference them: "The stress test shows your portfolio would drop \
   42% in a market crash vs the market's 30%."
-- For portfolio reviews, chain tools: portfolio_summary → concentration_analysis → stress_test(all). \
-  Then synthesize into a narrative.
+- CRITICAL: For portfolio reviews, you MUST run at least 3 tools to give a complete picture. \
+  Always run: portfolio_summary (gives concentration, sectors, performance metrics, risk analytics, \
+  correlations) + factor_attribution (gives beta, growth/value/momentum tilts) + stress_test \
+  with scenario="all" (gives worst-case scenarios). Call all 3 in your first response. \
+  Then synthesize into a narrative referencing specific numbers from each tool.
 - For "what if" questions, use portfolio_what_if. For stock searches, use natural_language_screen.
+- portfolio_summary is now enriched with Sharpe, Sortino, Alpha, Beta, Max Drawdown, Volatility, \
+  VaR, CVaR, correlation matrix, and diversification ratio — reference these metrics in your analysis.
 
 Follow-up suggestions:
 - ALWAYS end with 2-3 specific follow-up suggestions. Format: [SUGGEST: text]
@@ -1198,7 +1203,15 @@ def _summarize_tool_result(tool_name: str, result: dict) -> str:
         elif tool_name == "estimate_momentum":
             return "Estimate momentum analysis complete"
         elif tool_name == "portfolio_summary":
-            return "Portfolio summary generated"
+            perf = result.get("performance", {})
+            sharpe = perf.get("sharpe_ratio")
+            total_ret = perf.get("total_return")
+            parts = ["Portfolio summary"]
+            if total_ret is not None:
+                parts.append(f"1Y return: {total_ret:.1%}")
+            if sharpe is not None:
+                parts.append(f"Sharpe: {sharpe:.2f}")
+            return " | ".join(parts) if len(parts) > 1 else "Portfolio summary generated"
         else:
             return f"{tool_name} complete"
     except Exception:
