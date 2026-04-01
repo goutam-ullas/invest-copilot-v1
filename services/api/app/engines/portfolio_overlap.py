@@ -99,6 +99,8 @@ def _normalize_symbol(sym: str) -> str:
 def fetch_etf_constituents(etf_symbol: str) -> list[dict]:
     """
     Look up ETF holdings from the etf_constituents table.
+    Prefers FMP-sourced data; triggers on-demand fetch if no data exists.
+    Falls back to seed data and static _COMMON_ETF_DATA as last resort.
     Returns list of {symbol, weight_pct}. Never raises.
     """
     try:
@@ -110,7 +112,35 @@ def fetch_etf_constituents(etf_symbol: str) -> list[dict]:
                 WHERE etf_symbol = :etf
                 ORDER BY weight_pct DESC NULLS LAST
             """), {"etf": etf_symbol.upper()}).mappings().all()
-        return [dict(r) for r in rows]
+
+        if rows:
+            return [dict(r) for r in rows]
+
+        # No rows in DB — try on-demand FMP fetch for known ETFs
+        try:
+            from .etf_constituents_engine import refresh_etf_constituents, is_etf
+            if is_etf(etf_symbol):
+                result = refresh_etf_constituents(etf_symbol)
+                if result.get("ok") and result.get("count", 0) > 0:
+                    # Re-query after successful fetch
+                    with eng.connect() as conn:
+                        rows = conn.execute(text("""
+                            SELECT constituent_symbol AS symbol, weight_pct
+                            FROM etf_constituents
+                            WHERE etf_symbol = :etf
+                            ORDER BY weight_pct DESC NULLS LAST
+                        """), {"etf": etf_symbol.upper()}).mappings().all()
+                    if rows:
+                        return [dict(r) for r in rows]
+        except Exception as e:
+            log.warning("on-demand ETF fetch for %s failed: %s", etf_symbol, e)
+
+        # Final fallback — static seed data
+        seed = _COMMON_ETF_DATA.get(etf_symbol.upper(), [])
+        if seed:
+            return [{"symbol": s, "weight_pct": w} for s, w in seed]
+
+        return []
     except Exception as e:
         log.warning("fetch_etf_constituents(%s) failed: %s", etf_symbol, e)
         return []

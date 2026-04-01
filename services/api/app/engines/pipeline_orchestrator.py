@@ -192,6 +192,19 @@ def _refresh_forward_model(symbol: str, region: str = "us") -> bool:
         return False
 
 
+def _refresh_etf_constituents(symbol: str, region: str = "us") -> bool:
+    """Refresh full ETF constituent holdings via FMP for a single symbol."""
+    try:
+        from .etf_constituents_engine import refresh_etf_constituents, is_etf
+        if not is_etf(symbol):
+            return False  # Not an ETF, skip silently
+        result = refresh_etf_constituents(symbol, region)
+        return result.get("ok", False) and not result.get("skipped")
+    except Exception as e:
+        log.warning("etf_constituents refresh failed for %s: %s", symbol, e)
+        return False
+
+
 # Source → refresh function mapping
 _REFRESHERS = {
     "consensus": _refresh_consensus,
@@ -204,6 +217,7 @@ _REFRESHERS = {
     "comps": _refresh_comps,
     "insider": _refresh_insider,
     "forward_model": _refresh_forward_model,
+    "etf_constituents": _refresh_etf_constituents,
 }
 
 

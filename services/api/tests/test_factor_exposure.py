@@ -78,6 +78,12 @@ def _seed_position(conn, account_id: str, symbol: str, qty: float, mkt_price: fl
             mkt_value = EXCLUDED.mkt_value,
             updated_at = EXCLUDED.updated_at
     """), {"acct": account_id, "sym": symbol, "qty": qty, "price": mkt_price, "val": mkt_value})
+    # Also seed market_price_daily so the JOIN in compute_portfolio_factor_loadings
+    # can resolve prices (the production query JOINs market_price_daily for current prices)
+    conn.execute(text("""
+        INSERT INTO market_price_daily (symbol, region, ts, close, volume)
+        VALUES (:sym, 'us', datetime('now'), :price, 1000000)
+    """), {"sym": symbol, "price": mkt_price})
 
 
 def _seed_scores(conn, symbol: str, score_value: float, score_growth: float,
@@ -161,7 +167,7 @@ def test_compute_portfolio_partial_scores(db_engine, monkeypatch):
         _seed_position(conn, "acct_partial", "MSFT", 5.0, 300.0)
 
     with db_engine.connect() as conn:
-        result = compute_portfolio_factor_loadings("acct_partial", conn)
+        result = compute_portfolio_factor_loadings("acct_partial", conn, user_id="default")
 
     # Should still return a valid result — missing scores default to 0
     assert result is not None

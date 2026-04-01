@@ -176,6 +176,25 @@ def get_ratios(symbol: str, period: str = "annual", limit: int = 5) -> list[dict
 # ── Institutional Holders ────────────────────────────────────────────────────
 
 
+# ── ETF Holdings ────────────────────────────────────────────────────────────
+
+
+def get_etf_holders(symbol: str) -> list[dict[str, Any]] | None:
+    """Fetch full ETF constituent holdings from FMP.
+
+    Returns list of dicts with keys like:
+        asset, weight, sharesNumber, marketValue, ...
+    Returns None on failure or empty result.
+    """
+    data = _get("/etf-holder", {"symbol": symbol.upper()})
+    if isinstance(data, list) and data:
+        return data
+    return None
+
+
+# ── Institutional Holders ────────────────────────────────────────────────────
+
+
 def get_institutional_holders(symbol: str) -> list[dict[str, Any]] | None:
     """Fetch top institutional holders for a symbol (may require paid plan)."""
     data = _get("institutional-holder", {"symbol": symbol})
