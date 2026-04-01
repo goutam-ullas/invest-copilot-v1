@@ -905,14 +905,23 @@ async def _stream_agentic_analysis(
                         "budget_tokens": 8000,
                     },
                 ) as stream:
-                    # Emit thinking deltas as they arrive (real-time)
+                    # Emit thinking + text deltas as they arrive (real-time streaming)
+                    streamed_text = False
                     for event in stream:
                         if hasattr(event, "type") and event.type == "content_block_delta":
                             delta = getattr(event, "delta", None)
-                            if delta and getattr(delta, "type", "") == "thinking_delta":
+                            if not delta:
+                                continue
+                            delta_type = getattr(delta, "type", "")
+                            if delta_type == "thinking_delta":
                                 thinking_text = getattr(delta, "thinking", "")
                                 if thinking_text:
                                     yield f"data: {json.dumps({'type': 'thinking', 'thinking': thinking_text})}\n\n"
+                            elif delta_type == "text_delta":
+                                text_chunk = getattr(delta, "text", "")
+                                if text_chunk:
+                                    streamed_text = True
+                                    yield f"data: {json.dumps({'type': 'token', 'token': text_chunk})}\n\n"
                     response = stream.get_final_message()
             except Exception as stream_err:
                 logger.exception("agentic iteration %d stream failed: %s", iteration, stream_err)
@@ -966,19 +975,18 @@ async def _stream_agentic_analysis(
             block_types = [b.type for b in response.content]
             logger.info("agentic iteration %d response: stop=%s blocks=%s", iteration, response.stop_reason, block_types)
 
-            # Process response content blocks — emit text inline with tools
+            # Process response content blocks — text already streamed above,
+            # now handle tool_use blocks and track emitted_text
             tool_use_blocks: list[tuple] = []
-            emitted_text = False
+            emitted_text = streamed_text  # text was streamed in real-time above
 
             for block in response.content:
                 if block.type == "thinking":
                     pass  # already streamed above in real-time
                 elif block.type == "text":
-                    # Emit text tokens immediately (interleaved with tools)
+                    # Text was already streamed via text_delta above — just track it
                     if block.text.strip():
                         emitted_text = True
-                    for chunk in _split_into_chunks(block.text, 80):
-                        yield f"data: {json.dumps({'type': 'token', 'token': chunk})}\n\n"
                 elif block.type == "tool_use":
                     tool_name = block.name
                     tool_input = block.input or {}
