@@ -283,6 +283,50 @@ def _stress_test(params: dict, user_id: str | None = None) -> dict:
             log.warning("stress_test: beta computation failed, using fallback: %s", beta_err)
             betas = {}
 
+        # Build price lookup for CSV-imported portfolios where mkt_value=0
+        _price_map: dict[str, float] = {}
+        if symbols:
+            _ph = ", ".join(f":p{i}" for i in range(len(symbols)))
+            _pp = {f"p{i}": s for i, s in enumerate(symbols)}
+            # Try screen_results first
+            try:
+                for pr in conn.execute(_text(f"""
+                    SELECT symbol, price FROM screen_results
+                    WHERE symbol IN ({_ph})
+                      AND price IS NOT NULL AND price > 0
+                    ORDER BY run_ts DESC
+                """), _pp).fetchall():
+                    s = str(pr[0]).upper()
+                    if s not in _price_map:
+                        _price_map[s] = float(pr[1])
+            except Exception:
+                pass
+            # Fill from etf_reference
+            try:
+                for pr in conn.execute(_text(f"""
+                    SELECT symbol, price FROM etf_reference
+                    WHERE symbol IN ({_ph})
+                      AND price IS NOT NULL AND price > 0
+                """), _pp).fetchall():
+                    s = str(pr[0]).upper()
+                    if s not in _price_map:
+                        _price_map[s] = float(pr[1])
+            except Exception:
+                pass
+            # Fill from market_price_daily
+            try:
+                for pr in conn.execute(_text(f"""
+                    SELECT symbol, close FROM market_price_daily
+                    WHERE symbol IN ({_ph})
+                      AND close IS NOT NULL AND close > 0
+                    ORDER BY ts DESC
+                """), _pp).fetchall():
+                    s = str(pr[0]).upper()
+                    if s not in _price_map:
+                        _price_map[s] = float(pr[1])
+            except Exception:
+                pass
+
         holdings = []
         for r in rows:
             sym = r[0]
@@ -291,9 +335,16 @@ def _stress_test(params: dict, user_id: str | None = None) -> dict:
             beta = betas.get(sym)
             if beta is None or beta == 1.0:
                 beta = min(vol / 0.18, 3.0) if vol else 1.0  # crude fallback
+            mkt_val = float(r[1]) if r[1] else 0
+            # Fallback: if mkt_value is 0 (CSV import), compute from qty * price
+            if mkt_val == 0:
+                qty = float(r[2]) if r[2] else 0
+                price = _price_map.get(str(sym).upper(), 0)
+                if qty and price:
+                    mkt_val = qty * price
             holdings.append({
                 "symbol": sym,
-                "mkt_value": float(r[1]) if r[1] else 0,
+                "mkt_value": mkt_val,
                 "sector": r[3] or "",
                 "beta": min(max(beta, 0.0), 4.0),  # clamp to [0, 4]
             })
