@@ -165,7 +165,27 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
 
         if (results[3].status === "fulfilled" && results[3].value) setRisk(results[3].value);
         if (results[4].status === "fulfilled" && results[4].value) setFactors(results[4].value);
-        if (results[5].status === "fulfilled" && results[5].value) setXray(results[5].value?.xray || results[5].value);
+        if (results[5].status === "fulfilled" && results[5].value) {
+          setXray(results[5].value?.xray || results[5].value);
+          // Auto-retry once if backend signals data is still warming up
+          if ((results[5].value as any)?.data_warming && !cancelled) {
+            setTimeout(() => {
+              if (cancelled) return;
+              Promise.allSettled([
+                portfolioMetrics(undefined, acct),
+                portfolioEnrichedHoldings(acct),
+                portfolioXray(acct).catch(() => null),
+                portfolioRiskAnalytics(acct).catch(() => null),
+              ]).then(retry => {
+                if (cancelled) return;
+                if (retry[0].status === "fulfilled") { setMetrics(retry[0].value); setMetricsReady(true); }
+                if (retry[1].status === "fulfilled") setHoldings(retry[1].value?.holdings || []);
+                if (retry[2].status === "fulfilled" && retry[2].value) setXray(retry[2].value?.xray || retry[2].value);
+                if (retry[3].status === "fulfilled" && retry[3].value) setRisk(retry[3].value);
+              });
+            }, 8000);
+          }
+        }
       } finally {
         if (!cancelled) setLoading(false);
       }

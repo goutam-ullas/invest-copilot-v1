@@ -1327,7 +1327,12 @@ export async function portfolioXray(accountId?: string, region?: string) {
   if (region) params.set("region", region);
   const qs = params.toString() ? `?${params}` : "";
   const result = await fetchJson<PortfolioXrayResponse>(`/portfolio/xray${qs}`, undefined, { directBackend: true });
-  setCache(cacheKey, result);
+  // Don't cache degraded responses (data still warming up after import)
+  const xray = (result as any)?.xray;
+  const isDegraded = (result as any)?.data_warming
+    || !xray?.sector_weights?.length
+    || xray?.sector_weights?.every((s: any) => s.sector === "Unknown");
+  if (!isDegraded) setCache(cacheKey, result);
   return result;
 }
 
@@ -1390,7 +1395,10 @@ export async function portfolioEnrichedHoldings(accountId?: string, region = "us
     undefined,
     { timeoutMs: 90_000, directBackend: true },
   );
-  setCache(cacheKey, result);
+  // Don't cache if most holdings lack sector data (data still warming up)
+  const holdings = result?.holdings || [];
+  const hasSectors = holdings.length > 0 && holdings.filter((h: any) => h.sector && h.sector !== "Unknown").length > holdings.length * 0.3;
+  if (hasSectors) setCache(cacheKey, result);
   return result;
 }
 export async function portfolioRebalancePlan(accountId?: string, region = "us") {

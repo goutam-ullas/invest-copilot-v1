@@ -134,13 +134,56 @@ class _CsvRow(BaseModel):
 
 
 def _run_enrich(user_id: str, account_id: str) -> None:
-    """Background task: enrich holdings after CSV import."""
+    """Background task: enrich holdings after CSV import.
+
+    Also ensures price/consensus data is fresh for all held symbols so that
+    the first page load after import shows real metrics instead of blanks.
+    """
     try:
-        from ..engines.portfolio_rebalance import enrich_holdings
         _invalidate_all_portfolio_caches(user_id)
+        # 1. Ensure price + consensus data for held symbols (populates market_price_daily etc.)
+        _ensure_held_symbols_fresh(user_id, account_id)
+        # 2. Re-invalidate caches (ensure_fresh may have populated new data)
+        _invalidate_all_portfolio_caches(user_id)
+        # 3. Enrich holdings (now with fresh data available)
+        from ..engines.portfolio_rebalance import enrich_holdings
         enrich_holdings(user_id=user_id, region="us", account_id=account_id)
     except Exception as e:
         log.warning("post-import enrich_holdings failed for %s: %s", user_id, e)
+
+
+def _ensure_held_symbols_fresh(user_id: str, account_id: str | None = None) -> None:
+    """Ensure price + consensus data exists for all held symbols.
+
+    Called after CSV import so that xray/metrics/review endpoints return
+    real data on first page load instead of nulls/zeros.
+    """
+    try:
+        from ..engines.pipeline_orchestrator import ensure_fresh
+        from ..engines.symbol_priority import promote_symbols_to_hot
+        eng = get_engine()
+        with eng.connect() as conn:
+            rows = conn.execute(text(
+                "SELECT DISTINCT symbol FROM portfolio_positions "
+                "WHERE (user_id = :uid OR user_id IS NULL) AND symbol IS NOT NULL"
+            ), {"uid": user_id}).fetchall()
+        symbols = [str(r[0]).upper().strip() for r in rows if r[0]]
+        if not symbols:
+            return
+        # Promote to hot tier so orchestrator keeps them fresh
+        try:
+            promote_symbols_to_hot(symbols)
+        except Exception:
+            pass
+        # Ensure price + consensus for each symbol (these are the critical
+        # sources that xray/metrics need to show real data)
+        for sym in symbols[:50]:  # cap at 50 to avoid excessive API calls
+            try:
+                ensure_fresh(sym, sources=["price", "consensus"])
+            except Exception as e:
+                log.debug("ensure_fresh(%s) failed: %s", sym, e)
+    except Exception as e:
+        log.warning("_ensure_held_symbols_fresh failed for %s: %s", user_id, e)
 
 
 @router.post("/import-csv", dependencies=[Depends(rate_limit("10/minute"))])
@@ -1095,6 +1138,7 @@ def get_factor_exposure(
 
 @router.get("/xray", dependencies=[])
 def get_portfolio_xray(
+    background_tasks: BackgroundTasks,
     account_id: str | None = None,
     region: str = "us",
     user_id: str = Depends(require_plan("pro")),
@@ -1103,6 +1147,13 @@ def get_portfolio_xray(
     result = compute_portfolio_xray(user_id=user_id, account_id=account_id, region=region)
     if not result.get("ok"):
         raise HTTPException(status_code=500, detail=result.get("error", "X-Ray computation failed"))
+    # If xray has mostly empty sectors, trigger background data refresh
+    # so the next request returns real data
+    xray = result.get("xray", {})
+    sector_weights = xray.get("sector_weights", [])
+    if not sector_weights or all(s.get("sector") == "Unknown" for s in sector_weights):
+        result["data_warming"] = True
+        background_tasks.add_task(_ensure_held_symbols_fresh, user_id, account_id)
     return result
 
 
