@@ -885,7 +885,7 @@ async def _stream_agentic_analysis(
     conv_messages.append({"role": "user", "content": message})
 
     tools = get_anthropic_tool_definitions()
-    client = anthropic.Anthropic(
+    client = anthropic.AsyncAnthropic(
         api_key=settings.ANTHROPIC_API_KEY,
         timeout=120.0,
     )
@@ -899,7 +899,7 @@ async def _stream_agentic_analysis(
             # Stream Claude response — thinking text arrives in real-time,
             # then process final message for text + tool_use blocks.
             try:
-                with client.messages.stream(
+                async with client.messages.stream(
                     model=model,
                     max_tokens=24000,
                     system=system,
@@ -912,7 +912,7 @@ async def _stream_agentic_analysis(
                 ) as stream:
                     # Emit thinking + text deltas as they arrive (real-time streaming)
                     streamed_text = False
-                    for event in stream:
+                    async for event in stream:
                         if hasattr(event, "type") and event.type == "content_block_delta":
                             delta = getattr(event, "delta", None)
                             if not delta:
@@ -927,7 +927,7 @@ async def _stream_agentic_analysis(
                                 if text_chunk:
                                     streamed_text = True
                                     yield f"data: {json.dumps({'type': 'token', 'token': text_chunk})}\n\n"
-                    response = stream.get_final_message()
+                    response = await stream.get_final_message()
             except Exception as stream_err:
                 logger.exception("agentic iteration %d stream failed: %s", iteration, stream_err)
                 # Fallback to OpenAI when Claude fails (no credits, rate limit, etc.)
