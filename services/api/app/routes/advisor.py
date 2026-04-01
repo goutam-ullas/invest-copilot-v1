@@ -828,7 +828,7 @@ async def _stream_agentic_analysis(
     except Exception as e:
         logger.warning("agentic: user context failed: %s", e)
 
-    system += "\n\nWhen the user asks a question about their portfolio, use the available tools to compute real data. Run multiple tools if needed to give a complete answer. After getting tool results, synthesize them into a clear, concise explanation."
+    system += "\n\nWhen the user asks a question about their portfolio, use the available tools to compute real data. Run multiple tools if needed to give a complete answer. CRITICAL: After receiving tool results, you MUST produce a clear narrative synthesis (3-5 paragraphs) explaining what the data shows, what matters most, and what the user should consider. Never return tool results without a written analysis. Always end with [SUGGEST: ...] follow-up actions."
 
     # Inject active findings into context (workspace layer)
     if settings.WORKSPACE_FINDINGS_IN_CONTEXT:
@@ -886,6 +886,7 @@ async def _stream_agentic_analysis(
     )
 
     max_iterations = 5  # safety cap for tool chaining
+    all_tool_results: list[tuple] = []  # track all (tool_name, result) across iterations
 
     try:
         for iteration in range(max_iterations):
@@ -895,13 +896,13 @@ async def _stream_agentic_analysis(
             try:
                 with client.messages.stream(
                     model=model,
-                    max_tokens=16000,
+                    max_tokens=24000,
                     system=system,
                     messages=conv_messages,
                     tools=tools,
                     thinking={
                         "type": "enabled",
-                        "budget_tokens": 5000,
+                        "budget_tokens": 8000,
                     },
                 ) as stream:
                     # Emit thinking deltas as they arrive (real-time)
@@ -976,11 +977,25 @@ async def _stream_agentic_analysis(
                         yield f"data: {json.dumps({'type': 'tool_error', 'tool': tool_name, 'id': tool_id, 'error': str(tool_err)[:200]})}\n\n"
                         tool_use_blocks.append((block, {"error": str(tool_err)}))
 
+            # Track all tool results across iterations for fallback
+            for block, res in tool_use_blocks:
+                all_tool_results.append((block.name, res))
+
             # If no tool calls, we're done — but ensure we emitted some text
             if not tool_use_blocks:
                 if not emitted_text and iteration > 0:
                     logger.warning("agentic iteration %d produced no text — emitting fallback", iteration)
-                    yield f"data: {json.dumps({'type': 'token', 'token': 'Analysis complete — see the results above for details.'})}\n\n"
+                    # Build a useful summary from all tool results we collected
+                    summaries = []
+                    for tname, tres in all_tool_results:
+                        s = _summarize_tool_result(tname, tres)
+                        if s and s != f"{tname} complete":
+                            summaries.append(s)
+                    if summaries:
+                        fallback = "Here's what the analysis found: " + ". ".join(summaries) + ". Ask me to dig deeper into any of these."
+                    else:
+                        fallback = "Analysis complete — ask me about any specific aspect you'd like to explore."
+                    yield f"data: {json.dumps({'type': 'token', 'token': fallback})}\n\n"
                 break
 
             # Build tool_result messages for next iteration
@@ -992,6 +1007,14 @@ async def _stream_agentic_analysis(
                     "tool_use_id": block.id,
                     "content": json.dumps(result, default=str)[:12000],
                 })
+
+            # After first tool round, nudge Claude to synthesize on the next iteration
+            if iteration >= 1 and tool_use_blocks:
+                tool_results_msg.append({
+                    "type": "text",
+                    "text": "Now synthesize all the tool results above into a clear, concise narrative for the user. Lead with the most important finding. End with [SUGGEST: ...] follow-ups.",
+                })
+
             conv_messages.append({"role": "user", "content": tool_results_msg})
 
         yield f"data: {json.dumps({'type': 'done'})}\n\n"
@@ -1057,10 +1080,19 @@ def _summarize_tool_result(tool_name: str, result: dict) -> str:
     """Generate a one-line summary of tool results."""
     try:
         if tool_name == "stress_test":
+            # Handle "all" scenario (nested sub-scenarios) vs single scenario
+            scenarios = result.get("scenarios")
+            if scenarios and isinstance(scenarios, dict):
+                losses = [s.get("estimated_total_loss_pct", 0) for s in scenarios.values() if isinstance(s, dict)]
+                worst = min(losses) if losses else 0
+                return f"Worst case: portfolio loses ~{abs(worst):.0f}% across {len(losses)} scenarios"
             loss = result.get("estimated_total_loss_pct", 0)
             return f"Portfolio loses ~{abs(loss):.0f}% in this scenario"
         elif tool_name == "concentration_analysis":
-            hhi = result.get("concentration", {}).get("hhi", 0)
+            conc = result.get("concentration", {})
+            lt = conc.get("look_through", {})
+            # Prefer look-through HHI (ETF-decomposed) over raw position-level HHI
+            hhi = lt.get("effective_hhi") or conc.get("hhi", 0)
             label = "Very concentrated" if hhi > 2500 else "Concentrated" if hhi > 1500 else "Moderate" if hhi > 1000 else "Well diversified"
             return f"{label} (HHI: {hhi:,.0f})"
         elif tool_name == "factor_attribution":
