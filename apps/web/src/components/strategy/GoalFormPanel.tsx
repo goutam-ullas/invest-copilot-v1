@@ -16,6 +16,7 @@ const GOAL_OPTIONS = [
     subtitle: "Maximize long-term returns",
     detail: "Favors high-conviction, high-upside stocks in Tech, Healthcare, and Communication Services. Accepts higher volatility for bigger gains.",
     defaultTimeline: 10,
+    defaultRisk: "aggressive" as const,
   },
   {
     key: "income",
@@ -24,6 +25,7 @@ const GOAL_OPTIONS = [
     subtitle: "Steady cash flow from dividends",
     detail: "Favors stocks with dividend yield >2% and low beta (<0.9). Prefers Utilities, Real Estate, Consumer Staples, and Financials.",
     defaultTimeline: 5,
+    defaultRisk: "moderate" as const,
   },
   {
     key: "retirement",
@@ -32,6 +34,7 @@ const GOAL_OPTIONS = [
     subtitle: "Build wealth for later years",
     detail: "Balanced approach: moderate dividend yield, controlled beta, and broad conviction. Transitions from growth to income as timeline shortens.",
     defaultTimeline: 20,
+    defaultRisk: "moderate" as const,
   },
   {
     key: "preservation",
@@ -40,7 +43,14 @@ const GOAL_OPTIONS = [
     subtitle: "Protect what you have",
     detail: "Favors low-volatility, low-beta, defensive positions. Limits concentration. Prefers Utilities, Consumer Staples, and Healthcare.",
     defaultTimeline: 5,
+    defaultRisk: "conservative" as const,
   },
+];
+
+const RISK_OPTIONS = [
+  { key: "conservative", label: "Conservative", desc: "Prioritize capital preservation, accept lower returns" },
+  { key: "moderate", label: "Moderate", desc: "Balance growth and stability" },
+  { key: "aggressive", label: "Aggressive", desc: "Maximize growth, accept higher volatility" },
 ];
 
 export function GoalFormPanel({ onClose }: Props) {
@@ -48,6 +58,7 @@ export function GoalFormPanel({ onClose }: Props) {
   const [selectedType, setSelectedType] = useState<string | null>(null);
   const [targetAmount, setTargetAmount] = useState("");
   const [timeline, setTimeline] = useState("");
+  const [riskTolerance, setRiskTolerance] = useState("moderate");
   const [saving, setSaving] = useState(false);
   const [loadingGoals, setLoadingGoals] = useState(true);
 
@@ -61,6 +72,7 @@ export function GoalFormPanel({ onClose }: Props) {
           setSelectedType(g.goal_type || "growth");
           if (g.target_amount > 0) setTargetAmount(String(g.target_amount));
           if (g.timeline_years > 0) setTimeline(String(g.timeline_years));
+          if ((g as any).risk_tolerance) setRiskTolerance((g as any).risk_tolerance);
         }
       } catch { /* ignore */ }
       finally { setLoadingGoals(false); }
@@ -77,6 +89,7 @@ export function GoalFormPanel({ onClose }: Props) {
         goal_type: selectedType,
         target_amount: parseFloat(targetAmount) || 0,
         timeline_years: parseFloat(timeline) || preset?.defaultTimeline || 10,
+        risk_tolerance: riskTolerance,
       };
 
       if (existingGoals.length > 0) {
@@ -117,6 +130,7 @@ export function GoalFormPanel({ onClose }: Props) {
             onClick={() => {
               setSelectedType(opt.key);
               if (!timeline) setTimeline(String(opt.defaultTimeline));
+              setRiskTolerance(opt.defaultRisk);
             }}
           >
             <span className="goalTypeIcon">{opt.icon}</span>
@@ -131,6 +145,25 @@ export function GoalFormPanel({ onClose }: Props) {
         <div className="goalImpactBox">
           <h4 className="goalImpactTitle">How this affects your strategy</h4>
           <p className="goalImpactDetail">{selectedPreset.detail}</p>
+        </div>
+      )}
+
+      {/* Risk tolerance */}
+      {selectedType && (
+        <div className="goalDetailsSection">
+          <h4 className="goalDetailsSectionTitle">Risk tolerance</h4>
+          <div className="goalRiskOptions">
+            {RISK_OPTIONS.map((r) => (
+              <button
+                key={r.key}
+                className={`goalRiskOption ${riskTolerance === r.key ? "goalRiskOptionSelected" : ""}`}
+                onClick={() => setRiskTolerance(r.key)}
+              >
+                <span className="goalRiskLabel">{r.label}</span>
+                <span className="goalRiskDesc">{r.desc}</span>
+              </button>
+            ))}
+          </div>
         </div>
       )}
 
