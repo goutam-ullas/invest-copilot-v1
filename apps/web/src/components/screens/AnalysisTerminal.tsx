@@ -458,11 +458,11 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
             : "Measures portfolio volatility vs S&P 500"}</span>
         </div>
         <div className="rptMetric">
-          <span className="rptMetricLabel">Concentration</span>
+          <span className="rptMetricLabel">Effective Concentration</span>
           <span className={`rptMetricValue ${hhi > 2500 ? "anRed" : hhi > 2000 ? "rptAmber" : "anGreen"}`}>{hhi > 2500 ? "High" : hhi > 2000 ? "Moderate" : "Low"}</span>
-          <span className="rptMetricInterp">{hhi > 2500 ? `HHI ${hhi.toLocaleString()} — top-heavy, consider diversifying`
-            : hhi > 2000 ? `HHI ${hhi.toLocaleString()} — moderately concentrated`
-            : `HHI ${hhi.toLocaleString()} — well-diversified across underlying holdings`}</span>
+          <span className="rptMetricInterp">{hhi > 2500 ? `HHI ${hhi.toLocaleString()} (look-through) — top-heavy, consider diversifying`
+            : hhi > 2000 ? `HHI ${hhi.toLocaleString()} (look-through) — moderately concentrated`
+            : `HHI ${hhi.toLocaleString()} (look-through) — well-diversified across underlying holdings`}</span>
         </div>
         <div className="rptMetric">
           <span className="rptMetricLabel">Sharpe</span>
@@ -718,7 +718,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
       items.push({ severity: "medium", type: "missing_sectors", title: `Missing ${missingSectors.length} sectors`, explanation: `No exposure to: ${missingSectors.slice(0, 3).join(", ")}${missingSectors.length > 3 ? ` +${missingSectors.length - 3} more` : ""}` });
     }
     if (hhi > 2000) {
-      items.push({ severity: hhi > 2500 ? "high" : "medium", type: "concentration", title: `Portfolio HHI: ${hhi.toLocaleString()} (Concentrated)`, explanation: `HHI above 2,000 indicates concentrated portfolio. S&P 500 effective HHI is ~222.` });
+      items.push({ severity: hhi > 2500 ? "high" : "medium", type: "concentration", title: `Effective HHI: ${hhi.toLocaleString()} (Concentrated)`, explanation: `Look-through HHI above 2,000 indicates concentrated exposure across underlying holdings. ETFs are decomposed into constituents for true concentration. S&P 500 HHI is ~222.` });
     }
     // Merge forensic quality flags into attention items
     for (const h of flaggedHoldings) {
@@ -1000,10 +1000,10 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
           </div>
         </div>
         <div className="riskMetricCard">
-          <div className="riskMetricCardLabel">Concentration (HHI)</div>
+          <div className="riskMetricCardLabel">Effective Concentration</div>
           <div className={`riskMetricCardValue ${hhi > 2500 ? "anRed" : hhi > 2000 ? "rptAmber" : "anGreen"}`}>{hhi > 0 ? hhi.toLocaleString() : "—"}</div>
           <div className="riskMetricCardExplain">
-            {hhi > 2500 ? "Highly concentrated — a few holdings dominate your effective exposure. Consider diversifying." : hhi > 2000 ? "Moderately concentrated — your largest effective holdings carry meaningful weight." : "Well-diversified across underlying holdings. No single stock dominates your effective exposure."}
+            {hhi > 2500 ? "Highly concentrated — a few holdings dominate your look-through exposure. Consider diversifying." : hhi > 2000 ? "Moderately concentrated — your largest underlying holdings carry meaningful weight." : "Well-diversified. ETFs are decomposed into constituents — no single underlying stock dominates."}
           </div>
         </div>
       </div>
@@ -1018,7 +1018,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
               : "Measures how much holding different stocks reduces your overall portfolio risk compared to holding each one alone."}
             {hhi > 2000 && risk.diversification_ratio > 1.3 && (
               <span style={{ display: 'block', marginTop: 6, color: 'var(--accent)', fontStyle: 'italic' }}>
-                Note: Your HHI shows some concentration in effective holdings, but this ratio shows your stocks don't move in lockstep — you have diversified behavior even where position sizes overlap. Both metrics matter.
+                Note: Your look-through HHI shows some concentration in underlying holdings, but this ratio shows your stocks don't move in lockstep — you have diversified behavior even where position sizes overlap. Both metrics matter.
               </span>
             )}
           </div>

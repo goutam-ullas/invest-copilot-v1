@@ -517,7 +517,7 @@ export function StrategyScreen({ onOpenResearch, onOpenHoldingDetail, onOpenGoal
             <div className="strategyImpactBox">
               <h3 className="strategySectionSubtitle" style={{ marginBottom: 12 }}>If you execute all recommendations</h3>
               <div className="strategyImpactGrid">
-                <ImpactMetric label="Concentration (HHI)" before={impact.current_hhi} after={impact.estimated_hhi_after} lower />
+                <ImpactMetric label="Effective Concentration (HHI)" before={impact.current_hhi} after={impact.estimated_hhi_after} lower />
                 <ImpactMetric label="Sectors covered" before={impact.sectors_current} after={impact.sectors_after} suffix="/11" />
                 <ImpactMetric label="Trades" before={null} after={impact.trade_count} />
                 {impact.capital_freed > 0 && (

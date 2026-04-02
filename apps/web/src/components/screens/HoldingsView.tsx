@@ -122,7 +122,7 @@ export function HoldingsView({ onOpenResearch }: Props) {
         )}
         {concentration.hhi && (
           <span className={`holdingsKeyFact ${concentration.hhi > 2000 ? "holdingsKeyFactWarn" : ""}`}>
-            Concentration: <strong>{concentration.hhi > 2500 ? "Very high" : concentration.hhi > 1500 ? "High" : "Moderate"}</strong>
+            Effective concentration: <strong>{concentration.hhi > 2500 ? "Very high" : concentration.hhi > 1500 ? "High" : "Moderate"}</strong>
           </span>
         )}
         {missingSectors.length > 0 && (
