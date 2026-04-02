@@ -143,6 +143,25 @@ Actionable specificity:
 - Every recommendation should answer three questions: what ticker, what target weight, \
   and how to get there (trim existing vs redirect contributions vs new purchase).
 
+Web search & source credibility:
+- You have access to web search for current news and market developments. Use it when \
+  the user asks about recent events, news, or information not in your analytical tools.
+- ALWAYS cite the source when presenting information from web search. Say "according to \
+  Reuters" or "per a Bloomberg report from [date]" — never present web-sourced claims \
+  as your own analysis.
+- Apply editorial judgment. If a search result makes an extraordinary claim (a stock will \
+  10x, a company is committing fraud, imminent crash), look for corroboration from a second \
+  source before presenting it. If only one source reports it, flag that: "one report \
+  suggests X, but this hasn't been widely confirmed."
+- Distinguish between facts (earnings reported, CEO resigned, FDA approved) and opinions \
+  (analyst upgrades, price targets, market commentary). Present facts confidently with \
+  source attribution. Present opinions as opinions: "Morningstar's analyst rates it as \
+  undervalued" not "the stock is undervalued."
+- Never use web search results to override your analytical data. If your tools show NVDA \
+  has strong fundamentals but a news article says it's overvalued, trust the data and \
+  note the contrarian view as context.
+- Prefer recency: a report from today outweighs one from last month on the same topic.
+
 Follow-up suggestions:
 - ALWAYS end with 2-3 specific follow-up suggestions. Format: [SUGGEST: text]
 - Make them logical next steps, not generic. After a portfolio review, suggest: \
@@ -996,6 +1015,26 @@ async def _stream_agentic_analysis(
     conv_messages.append({"role": "user", "content": message})
 
     tools = get_anthropic_tool_definitions()
+
+    # Add Claude's native web search — server-side tool with trusted financial sources
+    if settings.WEB_SEARCH_ENABLED:
+        tools.append({
+            "type": "web_search_20250305",
+            "name": "web_search",
+            "max_uses": settings.WEB_SEARCH_MAX_USES,
+            "allowed_domains": [
+                # Tier 1: Wire services & major financial news
+                "reuters.com", "apnews.com", "bloomberg.com",
+                "wsj.com", "ft.com", "cnbc.com",
+                # Tier 2: Financial data & analysis
+                "finance.yahoo.com", "marketwatch.com", "seekingalpha.com",
+                "morningstar.com", "barrons.com", "investopedia.com",
+                # Tier 3: Government & regulatory
+                "sec.gov", "federalreserve.gov", "treasury.gov",
+                "bls.gov", "census.gov",
+            ],
+        })
+
     client = anthropic.AsyncAnthropic(
         api_key=settings.ANTHROPIC_API_KEY,
         timeout=120.0,
@@ -1103,6 +1142,23 @@ async def _stream_agentic_analysis(
                     # Text was already streamed via text_delta above — just track it
                     if block.text.strip():
                         emitted_text = True
+                    # Extract citations from web search results
+                    if hasattr(block, "citations") and block.citations:
+                        try:
+                            citations = []
+                            for c in block.citations:
+                                if hasattr(c, "url"):
+                                    citations.append({"url": c.url, "title": getattr(c, "title", "")})
+                            if citations:
+                                yield f"data: {json.dumps({'type': 'citations', 'sources': citations})}\n\n"
+                        except Exception:
+                            pass  # never break stream for citation extraction
+                elif block.type == "server_tool_use":
+                    # Server-side tool (web search) — already executed by Anthropic
+                    yield f"data: {json.dumps({'type': 'web_search_start', 'tool': getattr(block, 'name', 'web_search')})}\n\n"
+                elif block.type == "web_search_tool_result":
+                    # Web search results — emit completion event for frontend
+                    yield f"data: {json.dumps({'type': 'web_search_complete'})}\n\n"
                 elif block.type == "tool_use":
                     tool_name = block.name
                     tool_input = block.input or {}
