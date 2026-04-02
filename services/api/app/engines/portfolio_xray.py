@@ -280,6 +280,12 @@ def compute_portfolio_xray(
                     fallback_sector = _CONSTITUENT_SECTORS.get(norm_sym) or _CONSTITUENT_SECTORS.get(sym)
                     if fallback_sector:
                         pos["sector"] = fallback_sector
+                # GICS sector override — takes precedence over FMP/static data
+                from ..data.sector_overrides import apply_sector_override
+                _ov_sector, _ov_industry = apply_sector_override(sym, pos.get("sector"), pos.get("industry"))
+                pos["sector"] = _ov_sector
+                if _ov_industry:
+                    pos["industry"] = _ov_industry
                 # Country fallback for international symbols (exchange_registry)
                 if is_international(sym) and (not pos.get("country") or str(pos.get("country")).strip() in ("", "Unknown")):
                     pos["country"] = get_country_for_symbol(sym)
@@ -507,7 +513,7 @@ def compute_portfolio_xray(
             {"sector": s, "weight": round(w * 100, 1)}
             for s, w in sorted(sector_map.items(), key=lambda x: -x[1])
         ]
-        present_sectors = {s["sector"] for s in sector_weights if s["weight"] > 0}
+        present_sectors = {s["sector"] for s in sector_weights if s["weight"] > 1.0}
         missing_sectors = sorted(GICS_SECTORS - present_sectors - {"Unknown"})
 
         # Sector details with benchmark comparison and top holdings
@@ -633,10 +639,18 @@ def compute_portfolio_xray(
                     cap_buckets["mid"] += w
                 else:
                     cap_buckets["small"] += w
-        # Normalize to 100% of covered portion
+        # Normalize to 100% of covered portion (largest-remainder rounding)
         if cap_covered_weight > 0:
-            for k in cap_buckets:
-                cap_buckets[k] = round(cap_buckets[k] / cap_covered_weight * 100, 1)
+            import math as _math
+            _raw = {k: v / cap_covered_weight * 100 for k, v in cap_buckets.items() if v > 0}
+            _floored = {k: _math.floor(v * 10) / 10 for k, v in _raw.items()}
+            _remainder = round(100.0 - sum(_floored.values()), 1)
+            for _k in sorted(_raw, key=lambda _k: (_raw[_k] * 10) % 1, reverse=True):
+                if _remainder < 0.05:
+                    break
+                _floored[_k] = round(_floored[_k] + 0.1, 1)
+                _remainder = round(_remainder - 0.1, 1)
+            cap_buckets = {b: _floored.get(b, 0.0) for b in cap_buckets}
 
         # --- Weighted aggregates ---
         def _weighted_avg(field: str, max_sane: float | None = None) -> float | None:
@@ -688,7 +702,7 @@ def compute_portfolio_xray(
         }
 
         # --- Coverage ---
-        covered = sum(1 for p in positions if p.get("sector") is not None)
+        covered = sum(1 for p in positions if p.get("sector") and str(p.get("sector")).strip() not in ("", "Unknown"))
         coverage_pct = round(covered / len(positions) * 100, 1)
 
         # --- Risk flags ---

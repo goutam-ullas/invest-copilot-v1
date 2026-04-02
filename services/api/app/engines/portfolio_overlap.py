@@ -84,6 +84,13 @@ _CONSTITUENT_SECTORS: dict[str, str] = {
     "SQ": "Financial Services", "PATH": "Technology",
     "RBLX": "Communication Services", "SHOP": "Technology",
     "TWLO": "Technology", "ZM": "Technology", "CRSP": "Healthcare",
+    # Common holdings often misclassified by FMP (GICS-corrected)
+    "UBER": "Industrials", "LYFT": "Industrials",
+    "ABNB": "Consumer Cyclical", "DASH": "Consumer Cyclical",
+    "MELI": "Consumer Cyclical", "RACE": "Consumer Cyclical",
+    "LULU": "Consumer Cyclical", "ONON": "Consumer Cyclical",
+    "NVO": "Healthcare", "SPOT": "Communication Services",
+    "NFLX": "Communication Services", "DIS": "Communication Services",
 }
 
 

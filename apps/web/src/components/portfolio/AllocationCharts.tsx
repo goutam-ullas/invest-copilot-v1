@@ -266,7 +266,7 @@ function buildGeoExplanation(chartData: { name: string; value: number }[]): stri
   if (intlWeight < 15) {
     return `${intlWeight.toFixed(0)}% international — below the commonly recommended 15–20% target.`;
   }
-  return `${intlWeight.toFixed(0)}% international exposure — well-diversified globally.`;
+  return `${intlWeight.toFixed(0)}% international by company domicile. Actual revenue exposure may be higher for US multinationals.`;
 }
 
 export function GeographyDonut({ data }: { data: GeoEntry[] }) {
