@@ -582,6 +582,65 @@ def _detect_trade_confirmation(message: str, user_id: str) -> str | None:
     return None
 
 
+def _compact_for_llm(tool_name: str, result: dict) -> dict:
+    """Intelligently compress tool results before LLM consumption.
+
+    The portfolio_summary tool can produce 10-15K chars of JSON due to the full
+    N×N correlation matrix (quadratic growth).  Rather than removing data the LLM
+    needs for informed recommendations, we selectively compress:
+
+    - correlation_matrix: keep only high-correlation pairs (|r| >= 0.7) — these are
+      the ones that matter for diversification advice.  Drop the full N×N.
+    - correlation_clusters: remove (derivable from filtered matrix)
+    - risk_contributions: KEEP (small, critical for risk advice)
+    - etfs_decomposed: KEEP (small, needed for ETF composition context)
+    - risk_flags: cap to 6 most critical (red→yellow→green)
+    - sector_weights: cap to 8 (rarely >8 meaningful sectors)
+    """
+    if tool_name == "portfolio_summary":
+        r = dict(result)
+
+        # Compress correlation matrix: full N×N → only notable pairs (|r| >= 0.7)
+        ra = r.get("risk_analytics")
+        if isinstance(ra, dict):
+            ra = dict(ra)
+            corr = ra.get("correlation_matrix")
+            if isinstance(corr, dict):
+                notable = {}
+                for sym_a, row in corr.items():
+                    if isinstance(row, dict):
+                        for sym_b, val in row.items():
+                            if sym_a < sym_b:  # avoid duplicates
+                                try:
+                                    v = float(val)
+                                    if abs(v) >= 0.7:
+                                        notable[f"{sym_a}/{sym_b}"] = round(v, 2)
+                                except (TypeError, ValueError):
+                                    pass
+                ra["high_correlations"] = notable if notable else "none above 0.7"
+                ra.pop("correlation_matrix", None)
+            # Remove clusters (derivable from high_correlations)
+            ra.pop("correlation_clusters", None)
+            # Keep risk_contributions — small and useful for risk advice
+            r["risk_analytics"] = ra
+
+        # Cap risk_flags to top 6 (red first, then yellow, then green)
+        flags = r.get("risk_flags", [])
+        if len(flags) > 6:
+            r["risk_flags"] = sorted(
+                flags,
+                key=lambda f: {"red": 0, "yellow": 1, "green": 2}.get(f.get("level", ""), 3),
+            )[:6]
+
+        # Cap sector_weights to top 8
+        sw = r.get("sector_weights", [])
+        if len(sw) > 8:
+            r["sector_weights"] = sw[:8]
+
+        return r
+    return result
+
+
 def _run_copilot_tools_if_applicable(message: str, user_id: str) -> dict | None:
     """Detect if the user's message maps to an analytical tool and run it.
 
@@ -716,7 +775,10 @@ async def _stream_dawo_response(
         system += f"\n\n--- USER DATA (live, use directly — never ask for what you already have) ---\n{user_ctx}\n--- END USER DATA ---"
     if tool_results:
         import json as _json
-        system += f"\n\n--- ANALYTICAL TOOL RESULTS (computed just now for this query) ---\n{_json.dumps(tool_results, default=str, indent=2)[:8000]}\n--- END TOOL RESULTS ---\nUse these computed results directly in your response. Present the key numbers and explain what they mean. Format tables and metrics clearly."
+        # Apply compaction to strip large structures the LLM doesn't need
+        tool_name = tool_results.get("type", "")
+        compacted = _compact_for_llm(tool_name, tool_results)
+        system += f"\n\n--- ANALYTICAL TOOL RESULTS (computed just now for this query) ---\n{_json.dumps(compacted, default=str, indent=2)[:16000]}\n--- END TOOL RESULTS ---\nUse these computed results directly in your response. Present the key numbers and explain what they mean. Format tables and metrics clearly."
     if action_confirmation:
         system += f"\n\n--- ACTION COMPLETED ---\n{action_confirmation}\nAcknowledge this naturally in your response.\n--- END ACTION ---"
 
@@ -1069,10 +1131,13 @@ async def _stream_agentic_analysis(
             conv_messages.append({"role": "assistant", "content": response.content})
             tool_results_msg: list[dict] = []
             for block, result in tool_use_blocks:
+                # Compact large structures before serialization
+                t_name = result.get("type", "") if isinstance(result, dict) else ""
+                compacted_result = _compact_for_llm(t_name, result) if isinstance(result, dict) else result
                 tool_results_msg.append({
                     "type": "tool_result",
                     "tool_use_id": block.id,
-                    "content": json.dumps(result, default=str)[:12000],
+                    "content": json.dumps(compacted_result, default=str)[:20000],
                 })
 
             # After EVERY tool round, nudge Claude to synthesize on the next iteration
