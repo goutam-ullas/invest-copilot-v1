@@ -80,7 +80,7 @@ def _concentration_analysis(params: dict, user_id: str | None = None) -> dict:
 
     result: dict[str, Any] = {
         "type": "concentration_analysis",
-        "concentration": x.get("concentration", {}),
+        "concentration": _prepare_concentration_for_llm(x.get("concentration", {})),
         "sector_weights": x.get("sector_weights", []),
         "missing_sectors": x.get("missing_sectors", []),
         "risk_flags": x.get("risk_flags", []),
@@ -595,6 +595,58 @@ _register(
 
 
 # ---------------------------------------------------------------------------
+# Concentration data restructuring for LLM consumption
+# ---------------------------------------------------------------------------
+
+
+def _prepare_concentration_for_llm(conc: dict) -> dict:
+    """Restructure concentration for LLM consumption.
+
+    For ETF portfolios, look-through metrics are the accurate measure of
+    true concentration.  Promote them to top level so the LLM uses them
+    by default instead of misleading raw ETF weights.
+
+    When look_through is absent (stock-only portfolio), raw metrics pass
+    through unchanged.
+    """
+    lt = conc.get("look_through")
+    if not lt:
+        return conc  # No ETF decomposition available — use raw metrics
+
+    # Build the underlying holdings count — prefer total_underlying_estimate
+    # (true ETF holdings from yfinance) over effective_position_count
+    # (only unique symbols from top-10 constituent data, misleadingly low).
+    total_est = lt.get("total_underlying_estimate")
+    etf_breakdown = lt.get("etf_holdings_breakdown")
+
+    return {
+        # Primary metrics — what the LLM should reference for concentration
+        "hhi": lt.get("effective_hhi"),
+        "hhi_label": lt.get("effective_hhi_label"),
+        "top_holdings": lt.get("effective_top_holdings", []),
+        "total_underlying_securities": total_est,
+        "etf_holdings_breakdown": etf_breakdown,
+        "analysis_method": "look_through",
+        "note": (
+            "These metrics reflect look-through decomposition of ETFs into their "
+            "underlying holdings. The top_holdings list shows the highest-weighted "
+            "individual stocks after decomposition; total_underlying_securities is "
+            "the true count of holdings across all ETFs (hundreds to thousands). "
+            "Raw ETF weights (e.g., 'SCHD is 57%') represent allocation decisions, "
+            "not concentration risk."
+        ),
+        # ETF allocation context — for discussing allocation, not concentration risk
+        "etf_allocation": {
+            "position_count": conc.get("position_count"),
+            "max_single_etf": conc.get("max_single"),
+            "top_5_weight": conc.get("top_5_weight"),
+            "raw_hhi": conc.get("hhi"),
+            "raw_hhi_label": conc.get("hhi_label"),
+        },
+    }
+
+
+# ---------------------------------------------------------------------------
 # ETF strategy awareness — flag covered call, leveraged, inverse strategies
 # ---------------------------------------------------------------------------
 
@@ -666,19 +718,20 @@ def _compute_rebalancing_suggestions(user_id: str, xray: dict) -> dict | None:
         from ..db import get_engine
         from sqlalchemy import text as _text
 
-        # Get total portfolio value
+        # Get total portfolio value — try mkt_value first, fall back to qty*avg_cost
         conc = xray.get("concentration", {})
         total_value = 0.0
         eng = get_engine()
         with eng.connect() as conn:
             row = conn.execute(_text("""
-                SELECT COALESCE(SUM(mkt_value), 0)
+                SELECT COALESCE(SUM(mkt_value), 0),
+                       COALESCE(SUM(qty * avg_cost), 0)
                 FROM portfolio_positions
                 WHERE (user_id = :uid OR user_id IS NULL)
                   AND symbol IS NOT NULL
             """), {"uid": user_id}).fetchone()
             if row:
-                total_value = float(row[0])
+                total_value = float(row[0]) if float(row[0]) > 0 else float(row[1])
 
             # Get monthly contribution from investment_goals
             monthly = None
@@ -721,7 +774,9 @@ def _compute_rebalancing_suggestions(user_id: str, xray: dict) -> dict | None:
             try:
                 with eng.connect() as conn:
                     rows = conn.execute(_text("""
-                        SELECT p.symbol, p.mkt_value, e.sector
+                        SELECT p.symbol,
+                               COALESCE(p.mkt_value, p.qty * p.avg_cost) AS value,
+                               e.sector
                         FROM portfolio_positions p
                         JOIN etf_reference e ON UPPER(e.symbol) = UPPER(p.symbol)
                         WHERE (p.user_id = :uid OR p.user_id IS NULL)
@@ -796,7 +851,7 @@ def _portfolio_summary(params: dict, user_id: str | None = None) -> dict:
 
     result = {
         "type": "portfolio_summary",
-        "concentration": x.get("concentration", {}),
+        "concentration": _prepare_concentration_for_llm(x.get("concentration", {})),
         "sector_weights": sector_weights,
         "missing_sectors": x.get("missing_sectors", []),
         "risk_flags": raw_flags,

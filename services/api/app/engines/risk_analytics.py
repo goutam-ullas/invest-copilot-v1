@@ -474,7 +474,9 @@ def compute_portfolio_risk(
             betas = compute_betas_for_symbols(conn, symbols, RISK_LOOKBACK_DAYS)
             stress_tests = _compute_stress_tests(symbols, weights, betas)
 
-            # --- HHI concentration ---
+            # --- HHI concentration (raw position-level) ---
+            # Note: this is intentionally raw position-level HHI for return-based
+            # risk context. For ETF look-through HHI, see /portfolio/xray endpoint.
             hhi = round(sum(w ** 2 for w in weights), 4)
 
             # --- Correlation clusters (groups with pairwise corr > 0.7) ---
@@ -520,6 +522,7 @@ def compute_portfolio_risk(
                 "max_drawdown_duration_days": drawdown_info.get("duration_days") if drawdown_info else None,
                 "diversification_ratio": diversification_ratio,
                 "concentration_hhi": hhi,
+                "concentration_hhi_note": "Raw position-level; see /portfolio/xray for ETF look-through",
                 "risk_contributions": risk_contributions,
                 "stress_tests": stress_tests,
                 "max_correlated_pair": {

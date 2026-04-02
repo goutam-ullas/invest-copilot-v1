@@ -97,6 +97,24 @@ def _safe_float(v, default: float = 0.0) -> float:
         return default
 
 
+def get_effective_hhi(user_id: str, region: str = "us") -> int:
+    """Return look-through HHI for a user's portfolio, falling back to raw.
+
+    Consumers that need concentration awareness (action plans, strategy,
+    new-money allocator) should call this instead of recomputing raw HHI
+    from position weights, which ignores ETF decomposition.
+
+    Returns 0 if xray computation fails or the portfolio is empty.
+    """
+    try:
+        xray = compute_portfolio_xray(user_id, region=region)
+        conc = xray.get("xray", {}).get("concentration", {})
+        lt = conc.get("look_through") or {}
+        return lt.get("effective_hhi") or conc.get("hhi", 0)
+    except Exception:
+        return 0
+
+
 def compute_portfolio_xray(
     user_id: str,
     account_id: str | None = None,

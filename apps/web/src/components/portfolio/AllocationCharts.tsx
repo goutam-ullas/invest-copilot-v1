@@ -234,6 +234,108 @@ export function AssetClassDonut({ data }: { data: AssetClassEntry[] }) {
 }
 
 /* ═══════════════════════════════════════════════
+   GEOGRAPHY DONUT
+   ═══════════════════════════════════════════════ */
+
+const GEO_COLORS: Record<string, string> = {
+  "United States": "#3388CC",
+  "International": "#4ade80",
+  "Europe": "#f59e0b",
+  "Asia": "#a78bfa",
+  "Japan": "#f97316",
+  "China": "#ef4444",
+  "United Kingdom": "#22d3ee",
+  "Canada": "#84cc16",
+  "Emerging Markets": "#e879f9",
+};
+
+const GEO_DEFAULT_COLORS = [
+  "#3388CC", "#4ade80", "#f59e0b", "#a78bfa", "#f97316",
+  "#ef4444", "#22d3ee", "#84cc16", "#e879f9", "#fb923c",
+];
+
+type GeoEntry = { country: string; weight_pct: number };
+
+function buildGeoExplanation(chartData: { name: string; value: number }[]): string {
+  if (!chartData.length) return "";
+  const usWeight = chartData.find((d) => d.name === "United States")?.value || 0;
+  const intlWeight = 100 - usWeight;
+  if (intlWeight < 5) {
+    return `Nearly all US-exposed (${usWeight.toFixed(0)}%). Most advisors recommend 15–20% international for diversification.`;
+  }
+  if (intlWeight < 15) {
+    return `${intlWeight.toFixed(0)}% international — below the commonly recommended 15–20% target.`;
+  }
+  return `${intlWeight.toFixed(0)}% international exposure — well-diversified globally.`;
+}
+
+export function GeographyDonut({ data }: { data: GeoEntry[] }) {
+  const filtered = (data || []).filter((d) => d.weight_pct > 0);
+  if (!filtered.length) return null;
+
+  const chartData = filtered.map((d) => ({
+    name: d.country || "Unknown",
+    value: Math.round(d.weight_pct * 10) / 10,
+  }));
+
+  const explanation = buildGeoExplanation(chartData);
+
+  return (
+    <div className="allocationChart">
+      <h3 className="allocationChartTitle">Geography</h3>
+      <div className="donutWithLegend">
+        <div className="donutChartWrap">
+          <ResponsiveContainer width="100%" height={140}>
+            <PieChart>
+              <Pie
+                data={chartData}
+                cx="50%"
+                cy="50%"
+                innerRadius={38}
+                outerRadius={60}
+                dataKey="value"
+                stroke="none"
+              >
+                {chartData.map((entry, i) => (
+                  <Cell
+                    key={entry.name}
+                    fill={GEO_COLORS[entry.name] || GEO_DEFAULT_COLORS[i % GEO_DEFAULT_COLORS.length]}
+                  />
+                ))}
+              </Pie>
+              <Tooltip
+                contentStyle={{
+                  background: "#111214",
+                  border: "1px solid rgba(255,255,255,0.1)",
+                  borderRadius: 8,
+                  fontSize: 12,
+                }}
+                labelStyle={{ display: "none" }}
+                itemStyle={{ color: "#e8eaed" }}
+                formatter={(v: number, name: string) => [`${v.toFixed(1)}%`, name]}
+              />
+            </PieChart>
+          </ResponsiveContainer>
+        </div>
+        <div className="donutLegendSide">
+          {chartData.map((entry, i) => (
+            <div key={entry.name} className="donutLegendItem">
+              <span
+                className="donutLegendDot"
+                style={{ background: GEO_COLORS[entry.name] || GEO_DEFAULT_COLORS[i % GEO_DEFAULT_COLORS.length] }}
+              />
+              <span className="donutLegendLabel">{entry.name}</span>
+              <span className="donutLegendValue">{entry.value.toFixed(1)}%</span>
+            </div>
+          ))}
+        </div>
+      </div>
+      {explanation && <p className="allocationExplanation">{explanation}</p>}
+    </div>
+  );
+}
+
+/* ═══════════════════════════════════════════════
    FACTOR RADAR
    ═══════════════════════════════════════════════ */
 

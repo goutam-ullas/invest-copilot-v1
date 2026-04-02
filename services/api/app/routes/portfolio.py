@@ -1684,3 +1684,44 @@ async def post_nl_screen(
         log.warning("nl-screen failed: %s", e)
         log.exception("portfolio endpoint error: %s", e)
         return {"ok": False, "error": "Internal error. Please try again."}
+
+
+# ---------------------------------------------------------------------------
+# ETF Strategy Details
+# ---------------------------------------------------------------------------
+
+@router.get("/etf-strategy", dependencies=[])
+def get_etf_strategy(
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    """Return ETF strategy details + warnings for portfolio holdings."""
+    try:
+        from ..engines.copilot_tools import _get_etf_strategy_details
+        details = _get_etf_strategy_details(user_id)
+        return {"ok": True, "etf_details": details}
+    except Exception as e:
+        log.warning("etf-strategy failed: %s", e)
+        return {"ok": False, "error": str(e)}
+
+
+# ---------------------------------------------------------------------------
+# Rebalancing Suggestions
+# ---------------------------------------------------------------------------
+
+@router.get("/rebalancing", dependencies=[])
+def get_rebalancing(
+    account_id: str | None = None,
+    region: str = "us",
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    """Compute rebalancing suggestions (international gap, contribution math)."""
+    try:
+        from ..engines.portfolio_xray import compute_portfolio_xray
+        from ..engines.copilot_tools import _compute_rebalancing_suggestions
+        xray_result = compute_portfolio_xray(user_id, account_id=account_id, region=region)
+        xray = xray_result.get("xray", {}) if xray_result.get("ok") else {}
+        suggestions = _compute_rebalancing_suggestions(user_id, xray)
+        return {"ok": True, "rebalancing": suggestions}
+    except Exception as e:
+        log.warning("rebalancing failed: %s", e)
+        return {"ok": False, "error": str(e)}

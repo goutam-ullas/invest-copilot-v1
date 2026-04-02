@@ -341,9 +341,12 @@ def _identify_opportunities(
 
     # --- 1. Concentration dilution ---
     # If HHI is high, broad index reduces it
-    hhi = _safe_float(xray_data.get("hhi"))
+    # Prefer look-through HHI (ETF decomposition) over raw position HHI
+    _conc = xray_data.get("concentration", {})
+    _lt = _conc.get("look_through") or {}
+    hhi = _safe_float(_lt.get("effective_hhi") or _conc.get("hhi") or xray_data.get("hhi"))
     if hhi > 1500:
-        hhi_label = xray_data.get("hhi_label", "High")
+        hhi_label = _lt.get("effective_hhi_label") or _conc.get("hhi_label") or xray_data.get("hhi_label", "High")
         # Estimate HHI reduction from adding broad index
         impact_score = min(100, (hhi - 1500) / 20)  # Scale 0-100
         # Portfolio-specific rationale
@@ -598,7 +601,10 @@ def _build_summary(
     """Build summary stats with before/after impact preview."""
     sector_weights_list = xray_data.get("sector_weights", [])
     top_sector = sector_weights_list[0] if sector_weights_list else {}
-    hhi_before = round(_safe_float(xray_data.get("hhi")), 0)
+    # Prefer look-through HHI (ETF decomposition) over raw position HHI
+    _conc_s = xray_data.get("concentration", {})
+    _lt_s = _conc_s.get("look_through") or {}
+    hhi_before = round(_safe_float(_lt_s.get("effective_hhi") or _conc_s.get("hhi") or xray_data.get("hhi")), 0)
     top_sector_name = top_sector.get("sector", "N/A")
     top_sector_weight = _safe_float(top_sector.get("weight"))
 

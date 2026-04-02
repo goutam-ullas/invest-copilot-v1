@@ -201,9 +201,14 @@ def _diagnose_portfolio(user_id: str, account_id: str | None, region: str) -> di
                 sec = r[2]
                 sector_weights[sec] = sector_weights.get(sec, 0) + weight
 
-            # Concentration HHI
+            # Concentration HHI — prefer look-through (ETF decomposition)
             weights = [h["weight"] for h in holdings]
-            hhi = round(sum(w * w for w in weights) * 10000)
+            raw_hhi = round(sum(w * w for w in weights) * 10000)
+            try:
+                from .portfolio_xray import get_effective_hhi as _get_eff_hhi
+                hhi = _get_eff_hhi(user_id) or raw_hhi
+            except Exception:
+                hhi = raw_hhi
 
             # Top holding
             holdings.sort(key=lambda x: -x["weight"])

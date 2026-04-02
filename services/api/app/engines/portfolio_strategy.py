@@ -106,7 +106,9 @@ def _diagnose(user_id: str, region: str = "us") -> dict:
         pass
 
     # ── Compute health pillar scores (0-100) ──────────────────────
-    hhi = concentration.get("hhi", 0)
+    # Prefer look-through HHI (ETF decomposition) over raw position HHI
+    _lt_conc = concentration.get("look_through") or {}
+    hhi = _lt_conc.get("effective_hhi") or concentration.get("hhi", 0)
     concentration_score = max(0, min(100, 100 - int(hhi / 40)))  # HHI 0→100, 4000→0
 
     missing_sectors = xray.get("missing_sectors", [])
@@ -530,7 +532,9 @@ def _add_reason(h: dict, delta: float) -> str:
 
 def _project_impact(diagnosis: dict, trades: list[dict]) -> dict:
     """Estimate portfolio improvement from proposed trades."""
-    current_hhi = diagnosis.get("concentration", {}).get("hhi", 0)
+    _conc_pi = diagnosis.get("concentration", {})
+    _lt_pi = _conc_pi.get("look_through") or {}
+    current_hhi = _lt_pi.get("effective_hhi") or _conc_pi.get("hhi", 0)
     sector_gaps = diagnosis.get("sector_gaps", [])
 
     # Estimate new HHI after trades
@@ -884,7 +888,9 @@ def _check_goal_alignment(
             alignment_score -= 15
 
         if "max_hhi" in profile:
-            current_hhi = diagnosis.get("concentration", {}).get("hhi", 0)
+            _conc_ga = diagnosis.get("concentration", {})
+            _lt_ga = _conc_ga.get("look_through") or {}
+            current_hhi = _lt_ga.get("effective_hhi") or _conc_ga.get("hhi", 0)
             if current_hhi > profile["max_hhi"]:
                 gaps.append({
                     "metric": "concentration_hhi",
@@ -915,9 +921,12 @@ def _build_synth_prompt(
     total_value: float,
 ) -> str:
     """Assemble context for the synthesis LLM."""
+    _conc_sp = diagnosis.get("concentration", {})
+    _lt_sp = _conc_sp.get("look_through") or {}
+    _sp_hhi = _lt_sp.get("effective_hhi") or _conc_sp.get("hhi", "N/A")
     lines = [
         f"PORTFOLIO: ${total_value:,.0f}, {diagnosis.get('position_count', 0)} positions, "
-        f"HHI {diagnosis.get('concentration', {}).get('hhi', 'N/A')}",
+        f"HHI {_sp_hhi}",
     ]
 
     # Sector gaps
