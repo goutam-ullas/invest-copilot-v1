@@ -543,7 +543,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
     const usPct = 100 - intlPct;
 
     // Nothing to render yet
-    if (!hasGeo && !hasAssetClass && !hasMarketCap && !hasThemes && !hasEtfWarnings && !hasRebalancing && !hasQuality) {
+    if (!hasGeo && !hasAssetClass && !hasMarketCap && !hasThemes && !hasQuality) {
       return (
         <section className="rptSection">
           <h2 className="rptSectionTitle">Exposure Breakdown</h2>
@@ -559,8 +559,8 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
           {hasGeo && intlPct < 5 && `Your portfolio is almost entirely US-exposed (${usPct.toFixed(0)}% domestic). Most advisors recommend 15-20% international allocation for diversification. `}
           {hasGeo && intlPct >= 5 && intlPct < 15 && `International exposure is ${intlPct.toFixed(1)}% — below the commonly recommended 15-20% target. `}
           {hasGeo && intlPct >= 15 && `International exposure is ${intlPct.toFixed(1)}% — well-diversified globally. `}
-          {hasEtfWarnings && `${etfWarnings.length} ETF${etfWarnings.length > 1 ? "s" : ""} in your portfolio ${etfWarnings.length > 1 ? "use" : "uses"} specialized strategies worth understanding. `}
-          {hasRebalancing && `There are actionable rebalancing opportunities to improve diversification.`}
+          {hasAssetClass && assetClassWeights.length > 1 && `${assetClassWeights[0].asset_class} dominant at ${assetClassWeights[0].weight.toFixed(0)}%. `}
+          {hasMarketCap && `Market cap spread across ${marketCapDist.length} tiers.`}
         </p>
 
         <div className="rptSnapshotGrid">
@@ -692,48 +692,6 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
           </div>
         </div>
 
-        {/* ETF Strategy Warnings */}
-        {hasEtfWarnings && (
-          <div style={{ marginTop: 20 }}>
-            <div className="rptChartLabel">ETF Strategy Alerts</div>
-            <div className="anAttentionGrid">
-              {etfWarnings.map((etf: any) => (
-                <div key={etf.symbol} className="rptAttentionCard rptAttentionCard--medium">
-                  <div className="rptAttentionTitle">{etf.symbol}: {etf.name}</div>
-                  <div className="rptAttentionDetail">{etf.strategy_warning}</div>
-                  <button className="rptExploreBtn" onClick={() => investigate(`Tell me about ${etf.symbol}'s strategy and how it affects my portfolio`)} disabled={streaming}>Analyze strategy →</button>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* Rebalancing Suggestions */}
-        {hasRebalancing && (
-          <div style={{ marginTop: 20 }}>
-            <div className="rptChartLabel">Rebalancing Opportunities</div>
-            <div className="anAttentionGrid">
-              {rebalSuggestions.map((s: any, i: number) => (
-                <div key={i} className="rptAttentionCard rptAttentionCard--info">
-                  <div className="rptAttentionTitle">
-                    {s.type === "international_allocation" ? "International Allocation Gap" : s.type || "Rebalance"}
-                  </div>
-                  <div className="rptAttentionDetail">
-                    {s.note || `Current: ${s.current_pct?.toFixed(1)}% → Target: ${s.target_pct}%`}
-                  </div>
-                  {s.gap_dollars != null && (
-                    <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginTop: 4 }}>
-                      Gap: ${s.gap_dollars.toLocaleString(undefined, { maximumFractionDigits: 0 })}
-                      {s.recommended_etf && ` • Suggested: ${s.recommended_etf}`}
-                      {s.months_to_target_via_contributions != null && ` • ~${s.months_to_target_via_contributions} months via contributions`}
-                    </div>
-                  )}
-                  <button className="rptExploreBtn" onClick={() => investigate("Help me plan rebalancing to improve international diversification")} disabled={streaming}>Plan rebalance →</button>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
       </section>
     );
   };
@@ -784,6 +742,30 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
         });
       }
     }
+    // ETF strategy warnings
+    for (const etf of etfWarnings) {
+      items.push({
+        severity: "medium",
+        type: "etf_strategy",
+        title: `${etf.symbol}: ${etf.name}`,
+        explanation: etf.strategy_warning,
+        symbol: etf.symbol,
+      });
+    }
+    // Rebalancing suggestions
+    for (const s of rebalSuggestions) {
+      const title = s.type === "international_allocation" ? "International Allocation Gap" : s.type || "Rebalance Opportunity";
+      const detail = s.note || `Current: ${s.current_pct?.toFixed(1)}% → Target: ${s.target_pct}%`;
+      const extra = s.gap_dollars != null
+        ? ` Gap: $${s.gap_dollars.toLocaleString(undefined, { maximumFractionDigits: 0 })}${s.recommended_etf ? ` — consider ${s.recommended_etf}` : ""}${s.months_to_target_via_contributions != null ? ` (~${s.months_to_target_via_contributions} months via contributions)` : ""}.`
+        : "";
+      items.push({
+        severity: "info",
+        type: "rebalancing",
+        title,
+        explanation: detail + extra,
+      });
+    }
     return items;
   })();
   const renderAttention = () => {
@@ -809,7 +791,9 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
           <div key={i} className={`rptAttentionCard rptAttentionCard--${item.severity || "medium"}`}>
             <div className="rptAttentionTitle">{item.title}</div>
             <div className="rptAttentionDetail">{item.explanation || item.detail}</div>
-            {item.symbol && <button className="rptExploreBtn" onClick={() => investigate(`Tell me more about the ${item.type || "risk"} issue with ${item.symbol}`)} disabled={streaming}>Explore →</button>}
+            {item.type === "etf_strategy" && item.symbol && <button className="rptExploreBtn" onClick={() => investigate(`Tell me about ${item.symbol}'s strategy and how it affects my portfolio`)} disabled={streaming}>Analyze strategy →</button>}
+            {item.type === "rebalancing" && <button className="rptExploreBtn" onClick={() => investigate("Help me plan rebalancing to improve international diversification")} disabled={streaming}>Plan rebalance →</button>}
+            {item.symbol && item.type !== "etf_strategy" && <button className="rptExploreBtn" onClick={() => investigate(`Tell me more about the ${item.type || "risk"} issue with ${item.symbol}`)} disabled={streaming}>Explore →</button>}
             {item.hasForensic && <button className="rptExploreBtn" onClick={() => investigate(`Run a full forensic quality check on ${item.symbol}`)} disabled={streaming}>Deep forensic →</button>}
             {!item.symbol && item.type === "missing_sectors" && <button className="rptExploreBtn" onClick={() => investigate("Screen for quality stocks in my missing sectors")} disabled={streaming}>Find stocks →</button>}
           </div>
