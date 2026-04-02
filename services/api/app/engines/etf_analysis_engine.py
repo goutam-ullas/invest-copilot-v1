@@ -75,8 +75,8 @@ def run_etf_analysis(symbol: str, region: str = "us") -> dict:
             meta = _fetch_etf_metadata(conn, sym)
             asset_class = (meta.get("asset_class") or "equity").lower().strip()
 
-            # FMP sector/country weightings
-            sector_weights = _fetch_sector_weights(sym)
+            # Sector/country weightings (FMP first, fallback to constituent data)
+            sector_weights = _fetch_sector_weights(sym, holdings=holdings, conn=conn)
             country_weights = _fetch_country_weights(sym)
 
             # FMP ETF info (fresh expense ratio, AUM)
@@ -190,36 +190,93 @@ def fetch_etf_analysis(symbol: str, region: str = "us") -> dict | None:
 
 
 def _fetch_etf_metadata(conn, symbol: str) -> dict:
-    """Read metadata from etf_reference table."""
+    """Read metadata from etf_reference table.
+
+    Note: etf_reference stores expense_ratio as a percentage (e.g., 0.06 = 0.06%)
+    and dividend_yield as a percentage (e.g., 3.4 = 3.4%).  The analysis engine
+    works in decimal fractions (0.0006, 0.034) so we normalize here.
+    """
     row = conn.execute(
         text("SELECT * FROM etf_reference WHERE UPPER(symbol) = :sym LIMIT 1"),
         {"sym": symbol.upper()},
     ).fetchone()
-    return dict(row._mapping) if row else {}
+    if not row:
+        return {}
+    meta = dict(row._mapping)
+
+    # Normalize expense_ratio from percentage to decimal (0.06 → 0.0006)
+    er = meta.get("expense_ratio")
+    if er is not None:
+        # etf_reference stores as percentage (0.06 = 0.06%); if > 0.01, it's in pct form
+        if er > 0.01:
+            meta["expense_ratio"] = round(er / 100, 6)
+
+    # Normalize dividend_yield from percentage to decimal (3.4 → 0.034)
+    dy = meta.get("dividend_yield")
+    if dy is not None:
+        if dy > 0.5:  # if > 0.5, stored as percentage (3.4% not 0.034)
+            meta["dividend_yield"] = round(dy / 100, 6)
+
+    return meta
 
 
-def _fetch_sector_weights(symbol: str) -> list[dict]:
-    """Fetch sector allocation from FMP."""
+def _fetch_sector_weights(symbol: str, holdings: list[dict] | None = None, conn=None) -> list[dict]:
+    """Fetch sector allocation from FMP, falling back to constituent data."""
+    # Try FMP first
     try:
         from ..integrations.fmp import get_etf_sector_weighting
         data = get_etf_sector_weighting(symbol)
-        if not data:
-            return []
-        result = []
-        for item in data:
-            sector = item.get("sector", "")
-            wp = item.get("weightPercentage", "0")
-            # FMP returns "25.50%" string — parse to float
-            try:
-                pct = float(str(wp).replace("%", "").strip())
-            except (ValueError, TypeError):
-                pct = 0.0
-            if sector and pct > 0:
-                result.append({"sector": sector, "weight_pct": round(pct, 2)})
-        return sorted(result, key=lambda x: -x["weight_pct"])
+        if data:
+            result = []
+            for item in data:
+                sector = item.get("sector", "")
+                wp = item.get("weightPercentage", "0")
+                try:
+                    pct = float(str(wp).replace("%", "").strip())
+                except (ValueError, TypeError):
+                    pct = 0.0
+                if sector and pct > 0:
+                    result.append({"sector": sector, "weight_pct": round(pct, 2)})
+            if result:
+                return sorted(result, key=lambda x: -x["weight_pct"])
     except Exception as e:
-        log.warning("_fetch_sector_weights(%s) failed: %s", symbol, e)
-        return []
+        log.warning("_fetch_sector_weights(%s) FMP failed: %s", symbol, e)
+
+    # Fallback: derive from constituents + screen_results sectors
+    if holdings and conn:
+        try:
+            syms = [str(h.get("symbol") or "").upper() for h in holdings if h.get("symbol")][:100]
+            if not syms:
+                return []
+            placeholders = ", ".join(f":s{i}" for i in range(len(syms)))
+            params = {f"s{i}": s for i, s in enumerate(syms)}
+            rows = conn.execute(
+                text(f"""
+                    SELECT symbol, sector FROM screen_results
+                    WHERE symbol IN ({placeholders})
+                      AND run_ts = (SELECT MAX(run_ts) FROM screen_results)
+                      AND sector IS NOT NULL
+                """),
+                params,
+            ).mappings().all()
+            if rows:
+                # Build weight-by-sector using constituent weights
+                weight_map = {str(h.get("symbol") or "").upper(): float(h.get("weight_pct") or 0)
+                              for h in holdings}
+                sector_totals: dict[str, float] = {}
+                for r in rows:
+                    sec = r["sector"]
+                    w = weight_map.get(r["symbol"], 0)
+                    sector_totals[sec] = sector_totals.get(sec, 0) + w
+                total = sum(sector_totals.values())
+                if total > 0:
+                    result = [{"sector": s, "weight_pct": round(w / total * 100, 2)}
+                              for s, w in sector_totals.items() if w > 0]
+                    return sorted(result, key=lambda x: -x["weight_pct"])
+        except Exception as e:
+            log.warning("_fetch_sector_weights(%s) fallback failed: %s", symbol, e)
+
+    return []
 
 
 def _fetch_country_weights(symbol: str) -> list[dict]:

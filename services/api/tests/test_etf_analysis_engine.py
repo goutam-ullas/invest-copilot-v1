@@ -202,11 +202,11 @@ def test_run_etf_analysis_success(db_engine, monkeypatch):
     _seed_prices(db_engine, "SPY", n_days=300)
 
     # Mock FMP calls
-    monkeypatch.setattr("app.engines.etf_analysis_engine._fetch_sector_weights", lambda s: [
+    monkeypatch.setattr("app.engines.etf_analysis_engine._fetch_sector_weights", lambda s, **kw: [
         {"sector": "Technology", "weight_pct": 30.0},
         {"sector": "Healthcare", "weight_pct": 15.0},
     ])
-    monkeypatch.setattr("app.engines.etf_analysis_engine._fetch_country_weights", lambda s: [
+    monkeypatch.setattr("app.engines.etf_analysis_engine._fetch_country_weights", lambda s, **kw: [
         {"country": "United States", "weight_pct": 98.0},
     ])
     monkeypatch.setattr("app.engines.etf_analysis_engine._fetch_fmp_info", lambda s: {
@@ -253,10 +253,10 @@ def test_fetch_etf_analysis_after_persist(db_engine, monkeypatch):
     _seed_prices(db_engine, "QQQ", n_days=300, start_price=400)
     _seed_prices(db_engine, "SPY", n_days=300)
 
-    monkeypatch.setattr("app.engines.etf_analysis_engine._fetch_sector_weights", lambda s: [])
-    monkeypatch.setattr("app.engines.etf_analysis_engine._fetch_country_weights", lambda s: [])
+    monkeypatch.setattr("app.engines.etf_analysis_engine._fetch_sector_weights", lambda s, **kw: [])
+    monkeypatch.setattr("app.engines.etf_analysis_engine._fetch_country_weights", lambda s, **kw: [])
     monkeypatch.setattr("app.engines.etf_analysis_engine._fetch_fmp_info", lambda s: None)
-    monkeypatch.setattr("app.engines.etf_constituents_engine.fetch_etf_holdings", lambda s: [
+    monkeypatch.setattr("app.engines.etf_constituents_engine.fetch_etf_holdings", lambda s, **kw: [
         {"symbol": "AAPL", "weight_pct": 12.0},
         {"symbol": "MSFT", "weight_pct": 10.0},
     ])
