@@ -580,20 +580,6 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
               ? `Average loss on worst days: ${(risk.portfolio_cvar_95 * 100).toFixed(1)}%. ${risk.diversification_ratio ? `Diversification ratio: ${risk.diversification_ratio.toFixed(2)}×.` : ""}`
               : undefined}
           />
-          <MetricTile
-            label="Geography"
-            value={hasGeoData ? `${intlPct.toFixed(0)}% int'l` : "—"}
-            status={geoStatus}
-            statusLabel={!hasGeoData ? "Pending" : intlPct >= 15 ? "Well diversified" : intlPct >= 5 ? "Light international" : "US concentrated"}
-            benchmark="Target: 15–20% int'l"
-            explanation={hasGeoData
-              ? intlPct < 5
-                ? `Nearly all US-exposed (${(100 - intlPct).toFixed(0)}% domestic). Most advisors recommend 15–20% international allocation to reduce country-specific risk.`
-                : intlPct < 15
-                  ? `${intlPct.toFixed(1)}% international exposure — below the commonly recommended 15–20% target. Consider adding VXUS or similar.`
-                  : `${intlPct.toFixed(1)}% international exposure — good geographic diversification across ${geoWeights.length} regions.`
-              : "Geography data not yet available for your holdings."}
-          />
         </div>
       </section>
 
