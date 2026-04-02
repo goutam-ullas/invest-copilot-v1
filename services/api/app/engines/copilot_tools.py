@@ -607,12 +607,22 @@ def _portfolio_summary(params: dict, user_id: str | None = None) -> dict:
     xray = compute_portfolio_xray(uid)
     x = xray.get("xray", {})
 
+    # Cap sector_weights to top 8 and risk_flags to top 6 (red→yellow→green)
+    # to keep tool result size manageable and avoid LLM truncation issues.
+    sector_weights = x.get("sector_weights", [])[:8]
+    raw_flags = x.get("risk_flags", [])
+    if len(raw_flags) > 6:
+        raw_flags = sorted(
+            raw_flags,
+            key=lambda f: {"red": 0, "yellow": 1, "green": 2}.get(f.get("level", ""), 3),
+        )[:6]
+
     result = {
         "type": "portfolio_summary",
         "concentration": x.get("concentration", {}),
-        "sector_weights": x.get("sector_weights", []),
+        "sector_weights": sector_weights,
         "missing_sectors": x.get("missing_sectors", []),
-        "risk_flags": x.get("risk_flags", []),
+        "risk_flags": raw_flags,
         "style": x.get("style", {}),
         "valuation": x.get("valuation", {}),
         "quality": x.get("quality", {}),

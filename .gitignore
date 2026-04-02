@@ -48,3 +48,4 @@ copies/
 .claude/worktrees/
 data.db
 * 2.*
+.env*.local
