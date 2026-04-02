@@ -123,6 +123,17 @@ def run_etf_analysis(symbol: str, region: str = "us") -> dict:
                 asset_class=asset_class,
             )
 
+            # Try yfinance for fresher top holdings
+            top_holdings_display = (holdings or [])[:15]
+            try:
+                from ..integrations.yfinance_adapter import get_etf_top_holdings
+                yf_holdings = get_etf_top_holdings(sym)
+                if yf_holdings:
+                    log.info("run_etf_analysis(%s): got %d holdings from yfinance", sym, len(yf_holdings))
+                    top_holdings_display = yf_holdings
+            except Exception as e:
+                log.warning("run_etf_analysis(%s) yfinance holdings failed: %s", sym, e)
+
             # Build result
             result = {
                 "ok": True,
@@ -137,7 +148,7 @@ def run_etf_analysis(symbol: str, region: str = "us") -> dict:
                 **holdings_metrics,
                 "sector_weights_json": sector_weights,
                 "country_weights_json": country_weights,
-                "top_holdings_json": (holdings or [])[:15],
+                "top_holdings_json": top_holdings_display,
                 **perf_metrics,
                 **quality_metrics,
                 "etf_score": score,
@@ -147,6 +158,10 @@ def run_etf_analysis(symbol: str, region: str = "us") -> dict:
 
             # Persist
             _persist(conn, sym, region, result)
+
+            # Update etf_reference with fresh AUM/yield so seed stays current
+            _update_etf_reference(conn, sym, aum=meta.get("aum"), dividend_yield=meta.get("dividend_yield"))
+
             conn.commit()
 
         return result
@@ -223,8 +238,18 @@ def _fetch_etf_metadata(conn, symbol: str) -> dict:
 
 
 def _fetch_sector_weights(symbol: str, holdings: list[dict] | None = None, conn=None) -> list[dict]:
-    """Fetch sector allocation from FMP, falling back to constituent data."""
-    # Try FMP first
+    """Fetch sector allocation — yfinance primary, FMP fallback, constituent-derived last resort."""
+    # Try yfinance first (free, 11 sectors, live)
+    try:
+        from ..integrations.yfinance_adapter import get_etf_sector_weights
+        yf_sectors = get_etf_sector_weights(symbol)
+        if yf_sectors:
+            log.info("_fetch_sector_weights(%s): got %d sectors from yfinance", symbol, len(yf_sectors))
+            return yf_sectors
+    except Exception as e:
+        log.warning("_fetch_sector_weights(%s) yfinance failed: %s", symbol, e)
+
+    # FMP fallback (for future plan upgrade — currently returns 404)
     try:
         from ..integrations.fmp import get_etf_sector_weighting
         data = get_etf_sector_weighting(symbol)
@@ -707,6 +732,36 @@ def _generate_etf_flags(
             })
 
     return flags
+
+
+def _update_etf_reference(conn, symbol: str, aum: float | None = None, dividend_yield: float | None = None) -> None:
+    """Update etf_reference with live data so seed values stay current.
+
+    AUM and dividend_yield are stored back in the original etf_reference format:
+    - dividend_yield as percentage (0.034 → 3.4)
+    """
+    updates = []
+    params: dict[str, Any] = {"sym": symbol.upper()}
+
+    if aum is not None:
+        updates.append("aum = :aum")
+        params["aum"] = aum
+
+    if dividend_yield is not None:
+        # Convert back to percentage form for etf_reference (0.034 → 3.4)
+        updates.append("dividend_yield = :dy")
+        params["dy"] = round(dividend_yield * 100, 2) if dividend_yield < 1 else dividend_yield
+
+    if not updates:
+        return
+
+    try:
+        conn.execute(
+            text(f"UPDATE etf_reference SET {', '.join(updates)} WHERE UPPER(symbol) = :sym"),
+            params,
+        )
+    except Exception as e:
+        log.warning("_update_etf_reference(%s) failed: %s", symbol, e)
 
 
 def _persist(conn, symbol: str, region: str, data: dict) -> None:
