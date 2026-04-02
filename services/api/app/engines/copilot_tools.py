@@ -119,6 +119,13 @@ def _peer_comparison(params: dict, user_id: str | None = None) -> dict:
     if not symbol:
         return {"error": "symbol required"}
 
+    from .etf_constituents_engine import is_etf
+    if is_etf(symbol):
+        return {
+            "type": "peer_comparison", "symbol": symbol, "is_etf": True,
+            "message": f"{symbol} is an ETF — use etf_analysis tool instead for holdings, expenses, performance, and quality metrics.",
+        }
+
     from .comps_engine import fetch_comps_analysis
     from ..db import get_engine
     from sqlalchemy import text
@@ -173,6 +180,13 @@ def _forensic_check(params: dict, user_id: str | None = None) -> dict:
     symbol = params.get("symbol", "").upper()
     if not symbol:
         return {"error": "symbol required"}
+
+    from .etf_constituents_engine import is_etf
+    if is_etf(symbol):
+        return {
+            "type": "forensic_check", "symbol": symbol, "is_etf": True,
+            "message": f"{symbol} is an ETF — use etf_analysis tool instead for holdings, expenses, performance, and quality metrics.",
+        }
 
     from .forensic_signals import fetch_forensic_signals
 
@@ -459,7 +473,13 @@ def _estimate_momentum(params: dict, user_id: str | None = None) -> dict:
         if not symbols:
             return {"type": "estimate_momentum", "holdings": []}
 
-        # Get consensus estimates for these symbols
+        # Filter out ETFs — they don't have earnings estimates
+        from .etf_constituents_engine import is_etf
+        stock_symbols = [s for s in symbols if not is_etf(s)]
+        etf_symbols = [s for s in symbols if s not in stock_symbols]
+
+        # Get consensus estimates for stock holdings only
+        symbols = stock_symbols
         results = []
         for sym in symbols[:20]:
             rows = conn.execute(
@@ -501,6 +521,13 @@ def _valuation_deep_dive(params: dict, user_id: str | None = None) -> dict:
     symbol = params.get("symbol", "").upper()
     if not symbol:
         return {"error": "symbol required"}
+
+    from .etf_constituents_engine import is_etf
+    if is_etf(symbol):
+        return {
+            "type": "valuation_deep_dive", "symbol": symbol, "is_etf": True,
+            "message": f"{symbol} is an ETF — use etf_analysis tool instead for holdings, expenses, performance, and quality metrics.",
+        }
 
     from ..db import get_engine
     from sqlalchemy import text
@@ -628,6 +655,25 @@ def _portfolio_summary(params: dict, user_id: str | None = None) -> dict:
             }
     except Exception as e:
         log.warning("portfolio_summary: risk analytics fetch failed: %s", e)
+
+    # Enrich with ETF/stock composition
+    try:
+        # Extract from risk flags (expense drag flag already computed by portfolio_xray)
+        flags = result.get("risk_flags", [])
+        etf_flags = [f for f in flags if f.get("category") == "cost"]
+        # Count ETFs vs stocks from sector_look_through
+        slt = x.get("sector_look_through", {})
+        etfs_decomposed = slt.get("etfs_decomposed", [])
+        acw = x.get("asset_class_weights", [])
+        result["composition"] = {
+            "etf_count": len(etfs_decomposed),
+            "etfs_decomposed": etfs_decomposed,
+            "asset_class_weights": acw,
+        }
+        if etf_flags:
+            result["composition"]["expense_note"] = etf_flags[0].get("message", "")
+    except Exception as e:
+        log.warning("portfolio_summary: composition enrichment failed: %s", e)
 
     return result
 
@@ -819,6 +865,13 @@ def _earnings_prediction(params: dict, user_id: str | None = None) -> dict:
     symbol = params.get("symbol", "").upper()
     if not symbol:
         return {"error": "symbol required"}
+
+    from .etf_constituents_engine import is_etf
+    if is_etf(symbol):
+        return {
+            "type": "earnings_prediction", "symbol": symbol, "is_etf": True,
+            "message": f"{symbol} is an ETF — ETFs don't have earnings. Use etf_analysis tool instead.",
+        }
 
     from .earnings_predictor import predict_earnings_surprise
     return predict_earnings_surprise(symbol)
@@ -1216,4 +1269,67 @@ _register(
         "required": ["conclusion"],
     },
     handler=_conclude_investigation_tool,
+)
+
+
+# ---------------------------------------------------------------------------
+# Tool: etf_analysis — ETF-native analysis
+# ---------------------------------------------------------------------------
+
+def _etf_analysis_tool(params: dict, user_id: str | None = None) -> dict:
+    """Run ETF-native analysis: holdings, allocation, expense, performance, quality."""
+    symbol = params.get("symbol", "").upper()
+    if not symbol:
+        return {"error": "symbol required"}
+
+    from .etf_constituents_engine import is_etf
+    if not is_etf(symbol):
+        return {
+            "type": "etf_analysis",
+            "symbol": symbol,
+            "is_etf": False,
+            "error": f"{symbol} is not an ETF. Use valuation_deep_dive or forensic_check for stocks.",
+        }
+
+    from .etf_analysis_engine import fetch_etf_analysis, run_etf_analysis
+
+    # Try cached first, run fresh if missing
+    result = fetch_etf_analysis(symbol)
+    if not result:
+        run_result = run_etf_analysis(symbol)
+        if run_result.get("ok"):
+            result = fetch_etf_analysis(symbol)
+
+    if not result:
+        return {
+            "type": "etf_analysis",
+            "symbol": symbol,
+            "error": "Could not compute ETF analysis — data may not be available.",
+        }
+
+    return {
+        "type": "etf_analysis",
+        "symbol": symbol,
+        **result,
+    }
+
+
+_register(
+    name="etf_analysis",
+    description=(
+        "Analyze an ETF — holdings breakdown, sector/country allocation, expense ratio "
+        "context, performance vs benchmark, tracking error, constituent quality, and "
+        "composite ETF score. Use for ANY ETF question: 'tell me about VOO', 'is SCHD "
+        "a good ETF', 'compare VTI vs VOO', 'what's in QQQ'. Do NOT use stock tools "
+        "(forensic_check, valuation_deep_dive, peer_comparison, estimate_momentum, "
+        "earnings_prediction) on ETFs — they have no earnings or filings."
+    ),
+    parameters={
+        "type": "object",
+        "properties": {
+            "symbol": {"type": "string", "description": "ETF ticker (e.g. VOO, SCHD, QQQ)"},
+        },
+        "required": ["symbol"],
+    },
+    handler=_etf_analysis_tool,
 )

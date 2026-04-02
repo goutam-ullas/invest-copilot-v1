@@ -94,6 +94,16 @@ Tool use:
 - portfolio_summary is now enriched with Sharpe, Sortino, Alpha, Beta, Max Drawdown, Volatility, \
   VaR, CVaR, correlation matrix, and diversification ratio — reference these metrics in your analysis.
 
+ETF vs Stock routing:
+- CRITICAL: Before using forensic_check, valuation_deep_dive, peer_comparison, estimate_momentum, \
+  or earnings_prediction, check if the symbol is an ETF. ETFs (VOO, QQQ, SCHD, BND, etc.) have \
+  no earnings or filings — stock tools will redirect you to use etf_analysis instead.
+- For ETF questions ("tell me about VOO", "is SCHD good", "what's in QQQ"), use etf_analysis tool. \
+  It returns holdings, sector/country allocation, expense ratio, tracking error, constituent quality, \
+  and a composite score (0-100).
+- For "compare ETFs" or "find me ETFs", use natural_language_screen with ETF keywords.
+- portfolio_summary already handles mixed ETF+stock portfolios via look-through decomposition.
+
 Follow-up suggestions:
 - ALWAYS end with 2-3 specific follow-up suggestions. Format: [SUGGEST: text]
 - Make them logical next steps, not generic. After a portfolio review, suggest: \
@@ -1200,6 +1210,15 @@ def _summarize_tool_result(tool_name: str, result: dict) -> str:
             return f"Suggested weight: {weight}%"
         elif tool_name == "earnings_prediction":
             return "Earnings analysis complete"
+        elif tool_name == "etf_analysis":
+            if result.get("is_etf") is False or result.get("error"):
+                return result.get("message") or result.get("error") or "ETF analysis unavailable"
+            score = result.get("etf_score", 0)
+            rating = result.get("etf_rating", "")
+            expense = result.get("expense_ratio")
+            exp_str = f", expense: {expense*100:.2f}%" if expense else ""
+            holdings = result.get("holdings_count", "?")
+            return f"ETF rating: {rating} ({score:.0f}/100){exp_str}, {holdings} holdings"
         elif tool_name == "estimate_momentum":
             return "Estimate momentum analysis complete"
         elif tool_name == "portfolio_summary":

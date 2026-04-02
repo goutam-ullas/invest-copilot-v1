@@ -144,7 +144,8 @@ def compute_portfolio_xray(
                         COALESCE(s.price, e.price) AS price,
                         COALESCE(s.country, e.country) AS country,
                         COALESCE(s.industry, e.industry) AS industry,
-                        e.asset_class AS etf_asset_class
+                        e.asset_class AS etf_asset_class,
+                        e.expense_ratio AS expense_ratio
                     FROM portfolio_positions p
                     LEFT JOIN screen_results s
                         ON UPPER(p.symbol) = UPPER(s.symbol)
@@ -922,6 +923,32 @@ def _compute_risk_flags(
             "level": "green",
             "category": "quality",
             "message": f"High-margin portfolio — {margin:.0f}% EBITDA margin vs {bench_margin:.0f}% market",
+        })
+
+    # --- ETF expense drag ---
+    # expense_ratio from etf_reference is stored as percentage (0.03 = 0.03%)
+    # Convert to basis points: 0.03% = 3 bps
+    etf_expense_bps = 0.0
+    for p in positions:
+        if p.get("etf_asset_class"):
+            er = p.get("expense_ratio")
+            if er is not None and er > 0:
+                # etf_reference stores as percentage (0.03 = 0.03%)
+                # Convert to bps: 0.03% * 100 = 3 bps, weight-adjusted
+                er_bps = er * 100 if er < 1 else er  # Handle both formats
+                etf_expense_bps += er_bps * p.get("weight", 0)
+    etf_expense_bps = round(etf_expense_bps, 1)
+    if etf_expense_bps > 50:
+        flags.append({
+            "level": "yellow",
+            "category": "cost",
+            "message": f"ETF expense drag: {etf_expense_bps:.0f} bps/year ({etf_expense_bps / 100:.2f}%) — consider lower-cost alternatives",
+        })
+    elif etf_expense_bps > 0 and etf_expense_bps <= 10:
+        flags.append({
+            "level": "green",
+            "category": "cost",
+            "message": f"Low ETF expense drag: {etf_expense_bps:.0f} bps/year — cost efficient",
         })
 
     # --- Geography concentration flags ---

@@ -192,6 +192,45 @@ def get_etf_holders(symbol: str) -> list[dict[str, Any]] | None:
     return None
 
 
+def get_etf_sector_weighting(symbol: str) -> list[dict[str, Any]] | None:
+    """Fetch ETF sector allocation from FMP.
+
+    Returns list of dicts like:
+        [{"sector": "Technology", "weightPercentage": "25.50%"}, ...]
+    Returns None on failure or empty result.
+    """
+    data = _get("/sector-weighting", {"symbol": symbol.upper()})
+    if isinstance(data, list) and data:
+        return data
+    return None
+
+
+def get_etf_country_weighting(symbol: str) -> list[dict[str, Any]] | None:
+    """Fetch ETF geographic allocation from FMP.
+
+    Returns list of dicts like:
+        [{"country": "United States", "weightPercentage": "65.30%"}, ...]
+    Returns None on failure or empty result.
+    """
+    data = _get("/country-weighting", {"symbol": symbol.upper()})
+    if isinstance(data, list) and data:
+        return data
+    return None
+
+
+def get_etf_info(symbol: str) -> dict[str, Any] | None:
+    """Fetch ETF metadata from FMP (expense ratio, AUM, nav price, etc.).
+
+    Returns dict or None on failure.
+    """
+    data = _get("/information", {"symbol": symbol.upper()})
+    if isinstance(data, list) and data:
+        return data[0]
+    if isinstance(data, dict) and data:
+        return data
+    return None
+
+
 # ── Institutional Holders ────────────────────────────────────────────────────
 
 

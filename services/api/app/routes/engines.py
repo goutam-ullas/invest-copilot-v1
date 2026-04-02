@@ -6531,3 +6531,16 @@ def get_factor_scores(symbol: str):
         raise HTTPException(status_code=404, detail=f"No factor scores for {symbol}")
     return result
 
+
+@router.get("/engines/etf-analysis/{symbol}")
+def get_etf_analysis(
+    symbol: str,
+    region: str = "us",
+):
+    """ETF-native analysis: holdings, allocation, expense, performance, quality, score."""
+    from ..engines.etf_analysis_engine import fetch_etf_analysis
+    result = fetch_etf_analysis(symbol.upper(), region)
+    if result is None:
+        raise HTTPException(status_code=404, detail=f"No ETF analysis for {symbol}")
+    return result
+

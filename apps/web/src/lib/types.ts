@@ -1116,6 +1116,39 @@ export type FilingSentimentResponse = {
   analyzed_at: string | null;
 };
 
+// ETF Analysis
+export type EtfAnalysisResponse = {
+  symbol: string;
+  asset_class: string;
+  category: string;
+  expense_ratio: number | null;
+  expense_ratio_category_avg: number | null;
+  dividend_yield: number | null;
+  aum: number | null;
+  holdings_count: number;
+  top10_weight: number;
+  holdings_hhi: number;
+  sector_weights_json: { sector: string; weight_pct: number }[];
+  country_weights_json: { country: string; weight_pct: number }[];
+  top_holdings_json: { symbol: string; name?: string; weight_pct: number }[];
+  return_1m: number | null;
+  return_3m: number | null;
+  return_1y: number | null;
+  return_3y_ann: number | null;
+  volatility_1y: number | null;
+  max_drawdown_1y: number | null;
+  tracking_error: number | null;
+  sharpe_ratio: number | null;
+  avg_quality_score: number | null;
+  avg_growth_score: number | null;
+  avg_value_score: number | null;
+  avg_momentum_score: number | null;
+  pct_holdings_scored: number | null;
+  etf_score: number;
+  etf_rating: string;
+  flags_json: { level: string; message: string }[];
+};
+
 // Portfolio risk analytics
 export type PortfolioRiskAnalyticsResponse = {
   available: boolean;
