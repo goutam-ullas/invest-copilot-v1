@@ -209,9 +209,9 @@ def test_run_etf_analysis_success(db_engine, monkeypatch):
     monkeypatch.setattr("app.engines.etf_analysis_engine._fetch_country_weights", lambda s, **kw: [
         {"country": "United States", "weight_pct": 98.0},
     ])
-    monkeypatch.setattr("app.engines.etf_analysis_engine._fetch_fmp_info", lambda s: {
-        "expenseRatio": 0.0003,
+    monkeypatch.setattr("app.engines.etf_analysis_engine._fetch_live_etf_data", lambda s: {
         "aum": 350000000000,
+        "dividend_yield": 0.013,
     })
 
     # Mock holdings
@@ -255,7 +255,7 @@ def test_fetch_etf_analysis_after_persist(db_engine, monkeypatch):
 
     monkeypatch.setattr("app.engines.etf_analysis_engine._fetch_sector_weights", lambda s, **kw: [])
     monkeypatch.setattr("app.engines.etf_analysis_engine._fetch_country_weights", lambda s, **kw: [])
-    monkeypatch.setattr("app.engines.etf_analysis_engine._fetch_fmp_info", lambda s: None)
+    monkeypatch.setattr("app.engines.etf_analysis_engine._fetch_live_etf_data", lambda s: None)
     monkeypatch.setattr("app.engines.etf_constituents_engine.fetch_etf_holdings", lambda s, **kw: [
         {"symbol": "AAPL", "weight_pct": 12.0},
         {"symbol": "MSFT", "weight_pct": 10.0},
