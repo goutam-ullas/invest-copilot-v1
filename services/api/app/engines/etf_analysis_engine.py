@@ -79,13 +79,15 @@ def run_etf_analysis(symbol: str, region: str = "us") -> dict:
             sector_weights = _fetch_sector_weights(sym, holdings=holdings, conn=conn)
             country_weights = _fetch_country_weights(sym)
 
-            # FMP ETF info (fresh expense ratio, AUM)
-            fmp_info = _fetch_fmp_info(sym)
-            if fmp_info:
-                if fmp_info.get("expenseRatio") is not None:
-                    meta["expense_ratio"] = float(fmp_info["expenseRatio"])
-                if fmp_info.get("aum") is not None:
-                    meta["aum"] = float(fmp_info["aum"])
+            # Fresh AUM + dividend yield from FMP company profile
+            # (the /information ETF endpoint returns 404 on Starter plan,
+            #  but company profile works for ETFs and gives marketCap=AUM)
+            live = _fetch_live_etf_data(sym)
+            if live:
+                if live.get("aum") is not None:
+                    meta["aum"] = live["aum"]
+                if live.get("dividend_yield") is not None:
+                    meta["dividend_yield"] = live["dividend_yield"]
 
             # Holdings metrics
             holdings_metrics = _compute_holdings_metrics(holdings or [])
@@ -302,13 +304,36 @@ def _fetch_country_weights(symbol: str) -> list[dict]:
         return []
 
 
-def _fetch_fmp_info(symbol: str) -> dict | None:
-    """Fetch ETF info (expense ratio, AUM) from FMP."""
+def _fetch_live_etf_data(symbol: str) -> dict | None:
+    """Fetch fresh AUM and dividend yield from FMP company profile.
+
+    The dedicated FMP ETF endpoints (/information, /etf-holder) return 404 on
+    the Starter plan. But the company profile endpoint works for ETFs and gives:
+    - marketCap = AUM for ETFs
+    - lastDividend / price = dividend yield
+    """
     try:
-        from ..integrations.fmp import get_etf_info
-        return get_etf_info(symbol)
+        from ..integrations.fmp import get_company_profile
+        profile = get_company_profile(symbol)
+        if not profile:
+            return None
+
+        result: dict = {}
+
+        # marketCap == AUM for ETFs
+        mc = profile.get("marketCap")
+        if mc is not None:
+            result["aum"] = float(mc)
+
+        # Compute dividend yield from lastDividend / price
+        last_div = profile.get("lastDividend")
+        price = profile.get("price")
+        if last_div and price and price > 0:
+            result["dividend_yield"] = round(float(last_div) / float(price), 4)
+
+        return result if result else None
     except Exception as e:
-        log.warning("_fetch_fmp_info(%s) failed: %s", symbol, e)
+        log.warning("_fetch_live_etf_data(%s) failed: %s", symbol, e)
         return None
 
 
