@@ -932,13 +932,9 @@ async def _stream_dawo_response(
                     },
                 ) as stream:
                     async for event in stream:
-                        if event.type == "content_block_start":
-                            if hasattr(event.content_block, "type") and event.content_block.type == "thinking":
-                                yield f"data: {json.dumps({'type': 'thinking_start'})}\n\n"
-                        elif event.type == "content_block_delta":
-                            if event.delta.type == "thinking_delta":
-                                yield f"data: {json.dumps({'type': 'thinking', 'thinking': event.delta.thinking})}\n\n"
-                            elif event.delta.type == "text_delta":
+                        # Only stream text tokens — thinking is internal (not exposed to user)
+                        if event.type == "content_block_delta":
+                            if event.delta.type == "text_delta":
                                 yield f"data: {json.dumps({'token': event.delta.text, 'done': False})}\n\n"
             except Exception as claude_err:
                 # Fallback to OpenAI when Claude fails (no credits, rate limit, etc.)
@@ -1103,7 +1099,7 @@ async def _stream_agentic_analysis(
                         "budget_tokens": 8000,
                     },
                 ) as stream:
-                    # Emit thinking + text deltas as they arrive (real-time streaming)
+                    # Stream only text deltas — thinking is internal (not exposed to user)
                     streamed_text = False
                     async for event in stream:
                         if hasattr(event, "type") and event.type == "content_block_delta":
@@ -1111,11 +1107,7 @@ async def _stream_agentic_analysis(
                             if not delta:
                                 continue
                             delta_type = getattr(delta, "type", "")
-                            if delta_type == "thinking_delta":
-                                thinking_text = getattr(delta, "thinking", "")
-                                if thinking_text:
-                                    yield f"data: {json.dumps({'type': 'thinking', 'thinking': thinking_text})}\n\n"
-                            elif delta_type == "text_delta":
+                            if delta_type == "text_delta":
                                 text_chunk = getattr(delta, "text", "")
                                 if text_chunk:
                                     streamed_text = True
