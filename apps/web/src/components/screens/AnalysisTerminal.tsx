@@ -485,21 +485,34 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
   };
 
   // ── Section: Exposure (Geography, ETF Strategy, Rebalancing) ──
-  const geoWeights: { country: string; weight: number }[] = (xray?.geography_weights || [])
-    .map((g: any) => ({ country: g.country || g.geography || "Unknown", weight: g.weight_pct || g.weight || 0 }))
-    .filter((g: any) => g.weight > 0)
-    .sort((a: any, b: any) => b.weight - a.weight);
-  const assetClassWeights: { asset_class: string; weight: number }[] = (xray?.asset_class_weights || [])
-    .map((a: any) => ({ asset_class: a.asset_class || a.type || "Unknown", weight: a.weight_pct || a.weight || 0 }))
-    .filter((a: any) => a.weight > 0)
-    .sort((a: any, b: any) => b.weight - a.weight);
-  const marketCapDist: { cap: string; weight: number }[] = (xray?.market_cap_distribution || [])
-    .map((m: any) => ({ cap: m.cap || m.category || "Unknown", weight: m.weight_pct || m.weight || 0 }))
-    .filter((m: any) => m.weight > 0);
-  const themeWeights: { theme: string; weight: number }[] = (xray?.theme_weights || [])
-    .map((t: any) => ({ theme: t.theme || t.name || "Unknown", weight: t.weight_pct || t.weight || 0 }))
-    .filter((t: any) => t.weight > 0)
-    .sort((a: any, b: any) => b.weight - a.weight);
+  const geoWeights: { country: string; weight: number }[] = (() => {
+    const raw = xray?.geography_weights;
+    if (!raw) return [];
+    if (Array.isArray(raw)) return raw.map((g: any) => ({ country: g.country || g.geography || "Unknown", weight: g.weight_pct || g.weight || 0 })).filter((g: any) => g.weight > 0).sort((a: any, b: any) => b.weight - a.weight);
+    return Object.entries(raw).filter(([, v]) => (v as number) > 0).map(([k, v]) => ({ country: k, weight: v as number })).sort((a, b) => b.weight - a.weight);
+  })();
+  const assetClassWeights: { asset_class: string; weight: number }[] = (() => {
+    const raw = xray?.asset_class_weights;
+    if (!raw) return [];
+    if (Array.isArray(raw)) return raw.map((a: any) => ({ asset_class: a.asset_class || a.type || "Unknown", weight: a.weight_pct || a.weight || 0 })).filter((a: any) => a.weight > 0).sort((a: any, b: any) => b.weight - a.weight);
+    return Object.entries(raw).filter(([, v]) => (v as number) > 0).map(([k, v]) => ({ asset_class: k, weight: v as number })).sort((a, b) => b.weight - a.weight);
+  })();
+  const marketCapDist: { cap: string; weight: number }[] = (() => {
+    const raw = xray?.market_cap_distribution;
+    if (!raw) return [];
+    // Backend returns either a dict {mega: 30, large: 40} or array [{cap, weight}]
+    if (Array.isArray(raw)) {
+      return raw.map((m: any) => ({ cap: m.cap || m.category || "Unknown", weight: m.weight_pct || m.weight || 0 })).filter((m: any) => m.weight > 0);
+    }
+    const capLabels: Record<string, string> = { mega: "Mega Cap", large: "Large Cap", mid: "Mid Cap", small: "Small Cap", micro: "Micro Cap" };
+    return Object.entries(raw).filter(([, v]) => (v as number) > 0).map(([k, v]) => ({ cap: capLabels[k] || k, weight: v as number }));
+  })();
+  const themeWeights: { theme: string; weight: number }[] = (() => {
+    const raw = xray?.theme_weights;
+    if (!raw) return [];
+    if (Array.isArray(raw)) return raw.map((t: any) => ({ theme: t.theme || t.name || "Unknown", weight: t.weight_pct || t.weight || 0 })).filter((t: any) => t.weight > 0).sort((a: any, b: any) => b.weight - a.weight);
+    return Object.entries(raw).filter(([, v]) => (v as number) > 0).map(([k, v]) => ({ theme: k, weight: v as number })).sort((a, b) => b.weight - a.weight);
+  })();
   const etfWarnings = etfStrategy.filter((e: any) => e.strategy_warning);
   const rebalSuggestions = rebalancing?.suggestions || [];
   const qualityROE = xray?.quality?.roe;

@@ -421,9 +421,12 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
         : "No data";
 
   // Geography — compute international % from xray data
-  const geoWeights: { country: string; weight_pct: number }[] = (xray?.geography_weights || [])
-    .filter((g: any) => (g.weight_pct || g.weight || 0) > 0)
-    .map((g: any) => ({ country: g.country || g.geography || "Unknown", weight_pct: g.weight_pct || g.weight || 0 }));
+  const geoWeights: { country: string; weight_pct: number }[] = (() => {
+    const raw = xray?.geography_weights;
+    if (!raw) return [];
+    if (Array.isArray(raw)) return raw.filter((g: any) => (g.weight_pct || g.weight || 0) > 0).map((g: any) => ({ country: g.country || g.geography || "Unknown", weight_pct: g.weight_pct || g.weight || 0 }));
+    return Object.entries(raw).filter(([, v]) => (v as number) > 0).map(([k, v]) => ({ country: k, weight_pct: v as number }));
+  })();
   const intlPct = geoWeights
     .filter((g) => g.country.toLowerCase() !== "united states" && g.country.toLowerCase() !== "us")
     .reduce((s, g) => s + g.weight_pct, 0);
