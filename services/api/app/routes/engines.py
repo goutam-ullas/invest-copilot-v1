@@ -6544,3 +6544,40 @@ def get_etf_analysis(
         raise HTTPException(status_code=404, detail=f"No ETF analysis for {symbol}")
     return result
 
+
+@router.post("/ops/etf-analysis/run", dependencies=[Depends(require_api_key)])
+async def ops_etf_analysis_run(
+    background_tasks: BackgroundTasks,
+    symbols: str | None = None,
+    _api_key=Depends(require_api_key),
+):
+    """Run ETF analysis for specified symbols or all ETFs held by users.
+
+    Pass ?symbols=VOO,SCHD,BND or omit to auto-detect ETFs from portfolio positions.
+    """
+    def _run(syms: list[str]):
+        from app.engines.etf_analysis_engine import run_etf_analysis
+        results = {}
+        for s in syms:
+            results[s] = run_etf_analysis(s.upper())
+        _logging.getLogger(__name__).info("ops/etf-analysis/run complete: %s", {s: r.get("ok") for s, r in results.items()})
+
+    if symbols:
+        sym_list = [s.strip().upper() for s in symbols.split(",") if s.strip()]
+    else:
+        # Auto-detect ETFs from all portfolio positions
+        from ..db import get_engine as get_db_engine
+        eng = get_db_engine()
+        with eng.connect() as conn:
+            rows = conn.execute(text(
+                "SELECT DISTINCT p.symbol FROM portfolio_positions p "
+                "JOIN etf_reference e ON e.symbol = p.symbol"
+            )).fetchall()
+        sym_list = [r[0] for r in rows]
+
+    if not sym_list:
+        return {"ok": True, "message": "No ETFs found to analyze"}
+
+    background_tasks.add_task(_run, sym_list)
+    return {"ok": True, "message": f"ETF analysis started for {len(sym_list)} symbols: {sym_list}"}
+
