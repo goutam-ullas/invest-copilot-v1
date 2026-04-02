@@ -115,7 +115,9 @@ def diagnose_portfolio_gaps(user_id: str, region: str = "us") -> dict:
 
         missing_sectors = xray.get("missing_sectors", [])
         concentration = xray.get("concentration", {})
-        hhi = concentration.get("hhi", 0)
+        # Prefer look-through HHI (ETF decomposition) over raw position HHI
+        lt = concentration.get("look_through") or {}
+        hhi = lt.get("effective_hhi") or concentration.get("hhi", 0)
 
         # Underweight sectors (< 3% vs benchmark expectation)
         sector_weights = {s["sector"]: s["weight"] for s in xray.get("sector_weights", [])}

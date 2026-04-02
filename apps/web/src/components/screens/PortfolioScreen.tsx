@@ -9,7 +9,7 @@ import {
 import type { EnrichedHolding } from "@/lib/types";
 import { PerformanceChart } from "@/components/portfolio/PerformanceChart";
 import { MetricTile } from "@/components/shared/MetricTile";
-import { SectorDonut, AssetClassDonut, FactorRadar } from "@/components/portfolio/AllocationCharts";
+import { SectorDonut, AssetClassDonut, GeographyDonut, FactorRadar } from "@/components/portfolio/AllocationCharts";
 import { Disclaimer } from "@/components/shared/Disclaimer";
 import { LoadingState } from "@/components/shared/LoadingState";
 import CsvUploadModal from "@/app/portfolio/CsvUploadModal";
@@ -420,6 +420,16 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
         ? (qualityScore > 70 ? "Strong" : qualityScore > 50 ? "Moderate" : "Weak")
         : "No data";
 
+  // Geography — compute international % from xray data
+  const geoWeights: { country: string; weight_pct: number }[] = (xray?.geography_weights || [])
+    .filter((g: any) => (g.weight_pct || g.weight || 0) > 0)
+    .map((g: any) => ({ country: g.country || g.geography || "Unknown", weight_pct: g.weight_pct || g.weight || 0 }));
+  const intlPct = geoWeights
+    .filter((g) => g.country.toLowerCase() !== "united states" && g.country.toLowerCase() !== "us")
+    .reduce((s, g) => s + g.weight_pct, 0);
+  const hasGeoData = geoWeights.length > 0;
+  const geoStatus = !hasGeoData ? "caution" as const : intlPct >= 15 ? "good" as const : intlPct >= 5 ? "caution" as const : "concern" as const;
+
   // Risk fallback: use xray risk_profile when VaR unavailable
   // Backend returns vol_1y/drawdown_1y as decimals (e.g. 0.42 = 42%)
   const xrayVolRaw = xray?.risk_profile?.vol_1y;
@@ -567,6 +577,20 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
               ? `Average loss on worst days: ${(risk.portfolio_cvar_95 * 100).toFixed(1)}%. ${risk.diversification_ratio ? `Diversification ratio: ${risk.diversification_ratio.toFixed(2)}×.` : ""}`
               : undefined}
           />
+          <MetricTile
+            label="Geography"
+            value={hasGeoData ? `${intlPct.toFixed(0)}% int'l` : "—"}
+            status={geoStatus}
+            statusLabel={!hasGeoData ? "Pending" : intlPct >= 15 ? "Well diversified" : intlPct >= 5 ? "Light international" : "US concentrated"}
+            benchmark="Target: 15–20% int'l"
+            explanation={hasGeoData
+              ? intlPct < 5
+                ? `Nearly all US-exposed (${(100 - intlPct).toFixed(0)}% domestic). Most advisors recommend 15–20% international allocation to reduce country-specific risk.`
+                : intlPct < 15
+                  ? `${intlPct.toFixed(1)}% international exposure — below the commonly recommended 15–20% target. Consider adding VXUS or similar.`
+                  : `${intlPct.toFixed(1)}% international exposure — good geographic diversification across ${geoWeights.length} regions.`
+              : "Geography data not yet available for your holdings."}
+          />
         </div>
       </section>
 
@@ -577,6 +601,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
         <div className="allocationGrid">
           <AssetClassDonut data={xray?.asset_class_weights || []} />
           <SectorDonut data={sectorEntries} />
+          <GeographyDonut data={geoWeights} />
           <FactorRadar tilts={factorTilts} loading={loading} />
         </div>
       </section>

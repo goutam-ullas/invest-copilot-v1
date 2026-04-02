@@ -5,7 +5,7 @@ import { useChat } from "@/providers/ChatProvider";
 import {
   portfolioXray, portfolioRiskAnalytics, portfolioFactorExposure, portfolioMetrics,
   portfolioPerformance, portfolioPositions, portfolioStressTestAll, portfolioEnrichedHoldings,
-  portfolioReview, screenerLatest, earningsCalendar,
+  portfolioReview, screenerLatest, earningsCalendar, portfolioEtfStrategy, portfolioRebalancing,
 } from "@/lib/client";
 import {
   LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, Area, AreaChart,
@@ -19,10 +19,10 @@ type Props = {
   onDataReady?: (data: { positions: any[]; totalValue: number; attentionItems: any[]; missingSectors: string[] }) => void;
 };
 
-type Section = "snapshot" | "attention" | "performance" | "risk" | "next_steps";
+type Section = "snapshot" | "exposure" | "attention" | "performance" | "risk" | "next_steps";
 
 const SECTION_LABELS: Record<Section, string> = {
-  snapshot: "Overview", attention: "Attention", performance: "Performance",
+  snapshot: "Overview", exposure: "Exposure", attention: "Attention", performance: "Performance",
   risk: "Risk", next_steps: "Next Steps",
 };
 
@@ -48,7 +48,11 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
   const [hoveredSector, setHoveredSector] = useState<{ name: string; weight: number; x: number; y: number } | null>(null);
   const [screenerStocks, setScreenerStocks] = useState<any[]>([]);
   const [earningsItems, setEarningsItems] = useState<any[]>([]);
+  const [etfStrategy, setEtfStrategy] = useState<any[]>([]);
+  const [rebalancing, setRebalancing] = useState<any>(null);
   const donutRef = useRef<HTMLDivElement>(null);
+  const geoDonutRef = useRef<HTMLDivElement>(null);
+  const [hoveredGeo, setHoveredGeo] = useState<{ name: string; weight: number; x: number; y: number } | null>(null);
 
 
   // Load portfolio data progressively — show UI as soon as core data arrives
@@ -99,6 +103,9 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
       earningsCalendar().then((d) => mounted && d && setEarningsItems(d?.items || [])).catch(() => {});
       // Stress test is slow (90s timeout) — load fully independently
       portfolioStressTestAll().then((d) => mounted && d && setStressData(d)).catch(() => {});
+      // ETF strategy + rebalancing (new enrichment endpoints)
+      portfolioEtfStrategy().then((d) => mounted && d?.ok && setEtfStrategy(d.etf_details || [])).catch(() => {});
+      portfolioRebalancing().then((d) => mounted && d?.ok && setRebalancing(d.rebalancing)).catch(() => {});
     };
 
     loadCore();
@@ -138,7 +145,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
   // IntersectionObserver for active section tracking
   useEffect(() => {
     const visibleSections = new Set<string>();
-    const sectionOrder = ["snapshot", "attention", "performance", "risk", "next_steps"];
+    const sectionOrder = ["snapshot", "exposure", "attention", "performance", "risk", "next_steps"];
     const observer = new IntersectionObserver((entries) => {
       for (const entry of entries) {
         if (entry.isIntersecting) visibleSections.add(entry.target.id);
@@ -475,6 +482,247 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
       </div>
     </section>
   );
+  };
+
+  // ── Section: Exposure (Geography, ETF Strategy, Rebalancing) ──
+  const geoWeights: { country: string; weight: number }[] = (xray?.geography_weights || [])
+    .map((g: any) => ({ country: g.country || g.geography || "Unknown", weight: g.weight_pct || g.weight || 0 }))
+    .filter((g: any) => g.weight > 0)
+    .sort((a: any, b: any) => b.weight - a.weight);
+  const assetClassWeights: { asset_class: string; weight: number }[] = (xray?.asset_class_weights || [])
+    .map((a: any) => ({ asset_class: a.asset_class || a.type || "Unknown", weight: a.weight_pct || a.weight || 0 }))
+    .filter((a: any) => a.weight > 0)
+    .sort((a: any, b: any) => b.weight - a.weight);
+  const marketCapDist: { cap: string; weight: number }[] = (xray?.market_cap_distribution || [])
+    .map((m: any) => ({ cap: m.cap || m.category || "Unknown", weight: m.weight_pct || m.weight || 0 }))
+    .filter((m: any) => m.weight > 0);
+  const themeWeights: { theme: string; weight: number }[] = (xray?.theme_weights || [])
+    .map((t: any) => ({ theme: t.theme || t.name || "Unknown", weight: t.weight_pct || t.weight || 0 }))
+    .filter((t: any) => t.weight > 0)
+    .sort((a: any, b: any) => b.weight - a.weight);
+  const etfWarnings = etfStrategy.filter((e: any) => e.strategy_warning);
+  const rebalSuggestions = rebalancing?.suggestions || [];
+  const qualityROE = xray?.quality?.roe;
+  const benchmarkROE = xray?.benchmarks?.sp500?.roe;
+
+  const GEO_COLORS = ["#3388CC", "#22c55e", "#f59e0b", "#8b5cf6", "#ef4444", "#06b6d4", "#ec4899", "#14b8a6"];
+  const CAP_COLORS: Record<string, string> = { "Mega Cap": "#3388CC", "Large Cap": "#22c55e", "Mid Cap": "#f59e0b", "Small Cap": "#ef4444", "Micro Cap": "#8b5cf6" };
+
+  const renderExposure = () => {
+    const handleGeoHover = (e: React.MouseEvent<SVGPathElement>, country: string, weight: number) => {
+      if (!geoDonutRef.current) return;
+      const rect = geoDonutRef.current.getBoundingClientRect();
+      setHoveredGeo({ name: country, weight, x: e.clientX - rect.left, y: e.clientY - rect.top });
+    };
+
+    const hasGeo = geoWeights.length > 0;
+    const hasAssetClass = assetClassWeights.length > 0;
+    const hasMarketCap = marketCapDist.length > 0;
+    const hasThemes = themeWeights.length > 0;
+    const hasEtfWarnings = etfWarnings.length > 0;
+    const hasRebalancing = rebalSuggestions.length > 0;
+    const hasQuality = qualityROE != null;
+
+    // Compute international allocation percentage
+    const intlPct = geoWeights
+      .filter((g) => g.country.toLowerCase() !== "united states" && g.country.toLowerCase() !== "us")
+      .reduce((s, g) => s + g.weight, 0);
+    const usPct = 100 - intlPct;
+
+    // Nothing to render yet
+    if (!hasGeo && !hasAssetClass && !hasMarketCap && !hasThemes && !hasEtfWarnings && !hasRebalancing && !hasQuality) {
+      return (
+        <section className="rptSection">
+          <h2 className="rptSectionTitle">Exposure Breakdown</h2>
+          <p className="rptNarrative rptMuted">Exposure analysis loading...</p>
+        </section>
+      );
+    }
+
+    return (
+      <section className="rptSection">
+        <h2 className="rptSectionTitle">Exposure Breakdown</h2>
+        <p className="rptNarrative">
+          {hasGeo && intlPct < 5 && `Your portfolio is almost entirely US-exposed (${usPct.toFixed(0)}% domestic). Most advisors recommend 15-20% international allocation for diversification. `}
+          {hasGeo && intlPct >= 5 && intlPct < 15 && `International exposure is ${intlPct.toFixed(1)}% — below the commonly recommended 15-20% target. `}
+          {hasGeo && intlPct >= 15 && `International exposure is ${intlPct.toFixed(1)}% — well-diversified globally. `}
+          {hasEtfWarnings && `${etfWarnings.length} ETF${etfWarnings.length > 1 ? "s" : ""} in your portfolio ${etfWarnings.length > 1 ? "use" : "uses"} specialized strategies worth understanding. `}
+          {hasRebalancing && `There are actionable rebalancing opportunities to improve diversification.`}
+        </p>
+
+        <div className="rptSnapshotGrid">
+          {/* Geography donut */}
+          {hasGeo && (
+            <div>
+              <div className="rptChartLabel">Geography</div>
+              <div ref={geoDonutRef} style={{ position: "relative" }}>
+                <svg viewBox="0 0 200 200" className="rptDonut">
+                  {(() => {
+                    let cumAngle = 0;
+                    return geoWeights.map((g, i) => {
+                      const pct = g.weight / 100;
+                      const startAngle = cumAngle; cumAngle += pct * 360;
+                      const r = 80, cx = 100, cy = 100;
+                      const startRad = (startAngle - 90) * Math.PI / 180;
+                      const endRad = (cumAngle - 90) * Math.PI / 180;
+                      const largeArc = pct > 0.5 ? 1 : 0;
+                      const x1 = cx + r * Math.cos(startRad), y1 = cy + r * Math.sin(startRad);
+                      const x2 = cx + r * Math.cos(endRad), y2 = cy + r * Math.sin(endRad);
+                      return (
+                        <path key={i} d={`M ${cx} ${cy} L ${x1} ${y1} A ${r} ${r} 0 ${largeArc} 1 ${x2} ${y2} Z`}
+                          fill={GEO_COLORS[i % GEO_COLORS.length]}
+                          opacity={hoveredGeo?.name === g.country ? 1 : 0.85}
+                          style={{ cursor: "pointer", transition: "opacity 0.15s" }}
+                          onMouseEnter={(e) => handleGeoHover(e, g.country, g.weight)}
+                          onMouseMove={(e) => handleGeoHover(e, g.country, g.weight)}
+                          onMouseLeave={() => setHoveredGeo(null)}
+                        />
+                      );
+                    });
+                  })()}
+                  <circle cx="100" cy="100" r="45" fill="var(--bg)" />
+                  <text x="100" y="96" textAnchor="middle" fill="var(--fg)" fontSize="14" fontWeight="700">{intlPct.toFixed(0)}%</text>
+                  <text x="100" y="112" textAnchor="middle" fill="var(--muted)" fontSize="9">int'l</text>
+                </svg>
+                {hoveredGeo && (
+                  <div className="rptDonutTooltip" style={{ left: hoveredGeo.x, top: hoveredGeo.y - 10 }}>
+                    {hoveredGeo.name}: {hoveredGeo.weight.toFixed(1)}%
+                  </div>
+                )}
+              </div>
+              {/* Geography legend */}
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "4px 12px", marginTop: 6, fontSize: "0.7rem" }}>
+                {geoWeights.slice(0, 6).map((g, i) => (
+                  <span key={g.country} style={{ color: "var(--muted)" }}>
+                    <span style={{ color: GEO_COLORS[i % GEO_COLORS.length] }}>●</span> {g.country} {g.weight.toFixed(1)}%
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Right column: asset class + market cap + themes */}
+          <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+            {/* Asset class breakdown */}
+            {hasAssetClass && (
+              <div>
+                <div className="rptChartLabel">Asset Class</div>
+                <div style={{ display: "flex", gap: 2, height: 24, borderRadius: 4, overflow: "hidden" }}>
+                  {assetClassWeights.map((a, i) => (
+                    <div key={a.asset_class} title={`${a.asset_class}: ${a.weight.toFixed(1)}%`}
+                      style={{ width: `${a.weight}%`, background: COLORS[i % COLORS.length], minWidth: a.weight > 2 ? 20 : 2 }} />
+                  ))}
+                </div>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: "2px 12px", marginTop: 4, fontSize: "0.7rem" }}>
+                  {assetClassWeights.map((a, i) => (
+                    <span key={a.asset_class} style={{ color: "var(--muted)" }}>
+                      <span style={{ color: COLORS[i % COLORS.length] }}>●</span> {a.asset_class} {a.weight.toFixed(0)}%
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Market cap distribution */}
+            {hasMarketCap && (
+              <div>
+                <div className="rptChartLabel">Market Cap</div>
+                <div style={{ display: "flex", gap: 2, height: 24, borderRadius: 4, overflow: "hidden" }}>
+                  {marketCapDist.map((m) => (
+                    <div key={m.cap} title={`${m.cap}: ${m.weight.toFixed(1)}%`}
+                      style={{ width: `${m.weight}%`, background: CAP_COLORS[m.cap] || "#64748b", minWidth: m.weight > 2 ? 20 : 2 }} />
+                  ))}
+                </div>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: "2px 12px", marginTop: 4, fontSize: "0.7rem" }}>
+                  {marketCapDist.map((m) => (
+                    <span key={m.cap} style={{ color: "var(--muted)" }}>
+                      <span style={{ color: CAP_COLORS[m.cap] || "#64748b" }}>●</span> {m.cap} {m.weight.toFixed(0)}%
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Theme tags */}
+            {hasThemes && (
+              <div>
+                <div className="rptChartLabel">Themes</div>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                  {themeWeights.slice(0, 8).map((t) => (
+                    <span key={t.theme} style={{
+                      padding: "3px 10px", borderRadius: 12, fontSize: "0.72rem", fontWeight: 500,
+                      background: "var(--surface)", border: "1px solid var(--border)", color: "var(--fg)",
+                    }}>
+                      {t.theme} <span style={{ color: "var(--muted)" }}>{t.weight.toFixed(0)}%</span>
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Quality vs benchmark */}
+            {hasQuality && (
+              <div>
+                <div className="rptChartLabel">Quality</div>
+                <div style={{ display: "flex", gap: 16, fontSize: "0.78rem" }}>
+                  <span>ROE: <strong>{typeof qualityROE === "number" ? `${qualityROE.toFixed(1)}%` : qualityROE}</strong>
+                    {benchmarkROE != null && <span style={{ color: "var(--muted)" }}> vs S&P {benchmarkROE}%</span>}
+                  </span>
+                  {xray?.quality?.debt_to_equity != null && (
+                    <span>D/E: <strong>{xray.quality.debt_to_equity.toFixed(1)}</strong>
+                      {xray?.benchmarks?.sp500?.debt_to_equity != null && <span style={{ color: "var(--muted)" }}> vs S&P {xray.benchmarks.sp500.debt_to_equity}</span>}
+                    </span>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* ETF Strategy Warnings */}
+        {hasEtfWarnings && (
+          <div style={{ marginTop: 20 }}>
+            <div className="rptChartLabel">ETF Strategy Alerts</div>
+            <div className="anAttentionGrid">
+              {etfWarnings.map((etf: any) => (
+                <div key={etf.symbol} className="rptAttentionCard rptAttentionCard--medium">
+                  <div className="rptAttentionTitle">{etf.symbol}: {etf.name}</div>
+                  <div className="rptAttentionDetail">{etf.strategy_warning}</div>
+                  <button className="rptExploreBtn" onClick={() => investigate(`Tell me about ${etf.symbol}'s strategy and how it affects my portfolio`)} disabled={streaming}>Analyze strategy →</button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Rebalancing Suggestions */}
+        {hasRebalancing && (
+          <div style={{ marginTop: 20 }}>
+            <div className="rptChartLabel">Rebalancing Opportunities</div>
+            <div className="anAttentionGrid">
+              {rebalSuggestions.map((s: any, i: number) => (
+                <div key={i} className="rptAttentionCard rptAttentionCard--info">
+                  <div className="rptAttentionTitle">
+                    {s.type === "international_allocation" ? "International Allocation Gap" : s.type || "Rebalance"}
+                  </div>
+                  <div className="rptAttentionDetail">
+                    {s.note || `Current: ${s.current_pct?.toFixed(1)}% → Target: ${s.target_pct}%`}
+                  </div>
+                  {s.gap_dollars != null && (
+                    <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginTop: 4 }}>
+                      Gap: ${s.gap_dollars.toLocaleString(undefined, { maximumFractionDigits: 0 })}
+                      {s.recommended_etf && ` • Suggested: ${s.recommended_etf}`}
+                      {s.months_to_target_via_contributions != null && ` • ~${s.months_to_target_via_contributions} months via contributions`}
+                    </div>
+                  )}
+                  <button className="rptExploreBtn" onClick={() => investigate("Help me plan rebalancing to improve international diversification")} disabled={streaming}>Plan rebalance →</button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </section>
+    );
   };
 
   // ── Section: Attention (merged with Quality) ─────────────────
@@ -1046,6 +1294,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
           <div className="anReport">
             {/* These render functions return JSX for each section */}
             <div id="snapshot" ref={setSectionRef("snapshot")}>{renderSnapshot()}</div>
+            <div id="exposure" ref={setSectionRef("exposure")}>{renderExposure()}</div>
             <div id="attention" ref={setSectionRef("attention")}>{renderAttention()}</div>
             <div id="performance" ref={setSectionRef("performance")}>{renderPerformanceSection()}</div>
             <div id="risk" ref={setSectionRef("risk")}>{renderRiskSection()}</div>

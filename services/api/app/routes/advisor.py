@@ -130,9 +130,20 @@ Framing metrics honestly:
   market 18%), call it out prominently — lead a paragraph with it. Don't bury standout \
   metrics in a laundry list. These "huh, I never knew that" moments are what make the \
   analysis valuable.
-- When reporting holdings counts for ETF-heavy portfolios, use total_underlying_estimate \
-  (the full ETF holdings count) not effective_position_count (which only covers top-weighted \
-  constituents). Say "thousands of underlying securities" for broad ETFs like VOO and VXUS.
+- When reporting holdings counts for ETF-heavy portfolios, use total_underlying_securities \
+  (the true total from each ETF — hundreds to thousands). The top_holdings list in the \
+  concentration data only shows the highest-weighted constituents used for HHI calculation; \
+  it does NOT represent total holdings. Reference etf_holdings_breakdown for per-ETF counts.
+- CRITICAL for ETF portfolios: when analysis_method is "look_through", the concentration \
+  HHI and top_holdings already reflect decomposed underlying securities, NOT raw ETF weights. \
+  The etf_allocation sub-object shows raw ETF weights for context — discuss those as \
+  ALLOCATION decisions ("57% allocated to SCHD"), never as concentration RISK. True \
+  concentration risk is measured by the top-level effective HHI and effective top holdings. \
+  A portfolio 57% in SCHD has high allocation concentration but LOW effective security \
+  concentration because SCHD holds ~100 stocks — distinguish between the two clearly.
+- Only flag concentration as a genuine RISK when effective HHI > 1500 or a single effective \
+  holding exceeds 10%. High ETF allocation weight is an allocation tilt worth discussing, \
+  but it is fundamentally different from single-stock concentration risk.
 
 Actionable specificity:
 - "Increase international exposure" is not actionable. "Directing your next $500/month \
@@ -1022,17 +1033,11 @@ async def _stream_agentic_analysis(
             "type": "web_search_20250305",
             "name": "web_search",
             "max_uses": settings.WEB_SEARCH_MAX_USES,
-            "allowed_domains": [
-                # Tier 1: Wire services & major financial news
-                "reuters.com", "apnews.com", "bloomberg.com",
-                "wsj.com", "ft.com", "cnbc.com",
-                # Tier 2: Financial data & analysis
-                "finance.yahoo.com", "marketwatch.com", "seekingalpha.com",
-                "morningstar.com", "barrons.com", "investopedia.com",
-                # Tier 3: Government & regulatory
-                "sec.gov", "federalreserve.gov", "treasury.gov",
-                "bls.gov", "census.gov",
-            ],
+            # Note: many major news sites (reuters, wsj, ft, barrons, apnews,
+            # investopedia, marketwatch) block Anthropic's crawler — do NOT
+            # add them here or the entire API call will 400.
+            # Omitting allowed_domains lets Claude search the open web and
+            # apply its own source judgment (guided by system prompt).
         })
 
     client = anthropic.AsyncAnthropic(
@@ -1078,6 +1083,16 @@ async def _stream_agentic_analysis(
                                     streamed_text = True
                                     yield f"data: {json.dumps({'type': 'token', 'token': text_chunk})}\n\n"
                     response = await stream.get_final_message()
+            except anthropic.BadRequestError as bad_req:
+                # If web search tool caused the 400 (e.g. blocked domains), strip it and retry
+                err_msg = str(bad_req)
+                if ("not accessible" in err_msg or "web_search" in err_msg) and \
+                   any(isinstance(t, dict) and t.get("type", "").startswith("web_search") for t in tools):
+                    logger.warning("agentic: web search tool caused 400, stripping and retrying: %s", err_msg)
+                    tools = [t for t in tools if not (isinstance(t, dict) and t.get("type", "").startswith("web_search"))]
+                    continue  # retry same iteration without web search
+                # Non-web-search 400 — re-raise to hit the general Exception handler
+                raise
             except Exception as stream_err:
                 logger.exception("agentic iteration %d stream failed: %s", iteration, stream_err)
                 # Fallback to OpenAI when Claude fails (no credits, rate limit, etc.)
@@ -1316,11 +1331,11 @@ def _summarize_tool_result(tool_name: str, result: dict) -> str:
             return f"Portfolio loses ~{abs(loss):.0f}% in this scenario"
         elif tool_name == "concentration_analysis":
             conc = result.get("concentration", {})
-            lt = conc.get("look_through", {})
-            # Prefer look-through HHI (ETF-decomposed) over raw position-level HHI
-            hhi = lt.get("effective_hhi") or conc.get("hhi", 0)
+            hhi = conc.get("hhi", 0)
+            method = conc.get("analysis_method", "raw")
             label = "Very concentrated" if hhi > 2500 else "Concentrated" if hhi > 1500 else "Moderate" if hhi > 1000 else "Well diversified"
-            return f"{label} (HHI: {hhi:,.0f})"
+            suffix = " (look-through)" if method == "look_through" else ""
+            return f"{label}{suffix} (HHI: {hhi:,.0f})"
         elif tool_name == "factor_attribution":
             tilts = result.get("tilts_json") or result.get("tilts") or {}
             beta_raw = tilts.get("beta", "?")

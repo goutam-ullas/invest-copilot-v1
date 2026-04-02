@@ -1409,6 +1409,30 @@ export async function portfolioRebalancePlan(accountId?: string, region = "us") 
     { timeoutMs: 90_000, directBackend: true },
   );
 }
+export async function portfolioEtfStrategy() {
+  const cacheKey = "etf-strategy";
+  const cached = getCached<{ ok: boolean; etf_details: any[] }>(cacheKey);
+  if (cached) return cached;
+  const result = await fetchJson<{ ok: boolean; etf_details: any[] }>(
+    `/portfolio/etf-strategy`,
+    undefined,
+    { directBackend: true },
+  );
+  if (result?.ok) setCache(cacheKey, result);
+  return result;
+}
+export async function portfolioRebalancing(accountId?: string, region = "us") {
+  const cacheKey = `rebalancing-${region}-${accountId || ""}`;
+  const cached = getCached<{ ok: boolean; rebalancing: any }>(cacheKey);
+  if (cached) return cached;
+  const result = await fetchJson<{ ok: boolean; rebalancing: any }>(
+    `/portfolio/rebalancing?region=${encodeURIComponent(region)}${accountId ? `&account_id=${accountId}` : ""}`,
+    undefined,
+    { timeoutMs: 60_000, directBackend: true },
+  );
+  if (result?.ok) setCache(cacheKey, result);
+  return result;
+}
 export async function portfolioHealthCheck(accountId?: string, region = "us") {
   return fetchJson<PortfolioHealth>(
     `/portfolio/health?region=${encodeURIComponent(region)}${accountId ? `&account_id=${accountId}` : ""}`,
