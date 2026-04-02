@@ -6532,7 +6532,7 @@ def get_factor_scores(symbol: str):
     return result
 
 
-@router.get("/engines/etf-analysis/{symbol}")
+@router.get("/etf-analysis/{symbol}")
 def get_etf_analysis(
     symbol: str,
     region: str = "us",
