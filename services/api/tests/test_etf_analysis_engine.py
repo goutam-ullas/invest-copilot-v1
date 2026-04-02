@@ -193,7 +193,7 @@ def test_run_etf_analysis_disabled(monkeypatch):
 
 
 def test_run_etf_analysis_success(db_engine, monkeypatch):
-    """Full run with mocked FMP data."""
+    """Full run with mocked FMP + yfinance data."""
     monkeypatch.setattr("app.engines.etf_analysis_engine.get_engine", lambda: db_engine)
     monkeypatch.setattr("app.engines.etf_constituents_engine.get_engine", lambda: db_engine)
 
@@ -201,11 +201,19 @@ def test_run_etf_analysis_success(db_engine, monkeypatch):
     _seed_prices(db_engine, "VOO", n_days=300)
     _seed_prices(db_engine, "SPY", n_days=300)
 
-    # Mock FMP calls
-    monkeypatch.setattr("app.engines.etf_analysis_engine._fetch_sector_weights", lambda s, **kw: [
-        {"sector": "Technology", "weight_pct": 30.0},
-        {"sector": "Healthcare", "weight_pct": 15.0},
+    # Mock yfinance sector weights (primary source)
+    monkeypatch.setattr("app.integrations.yfinance_adapter.get_etf_sector_weights", lambda s: [
+        {"sector": "Technology", "weight_pct": 33.1},
+        {"sector": "Healthcare", "weight_pct": 12.5},
+        {"sector": "Financial Services", "weight_pct": 13.2},
     ])
+    # Mock yfinance top holdings
+    monkeypatch.setattr("app.integrations.yfinance_adapter.get_etf_top_holdings", lambda s: [
+        {"symbol": "NVDA", "name": "NVIDIA Corp", "weight_pct": 7.3},
+        {"symbol": "AAPL", "name": "Apple Inc", "weight_pct": 6.6},
+        {"symbol": "MSFT", "name": "Microsoft Corp", "weight_pct": 6.1},
+    ])
+
     monkeypatch.setattr("app.engines.etf_analysis_engine._fetch_country_weights", lambda s, **kw: [
         {"country": "United States", "weight_pct": 98.0},
     ])
@@ -214,7 +222,7 @@ def test_run_etf_analysis_success(db_engine, monkeypatch):
         "dividend_yield": 0.013,
     })
 
-    # Mock holdings
+    # Mock holdings (seed data for quality aggregation)
     mock_holdings = [
         {"symbol": f"STOCK{i}", "weight_pct": 10.0 - i * 0.5, "name": f"Stock {i}"}
         for i in range(20)
@@ -233,6 +241,11 @@ def test_run_etf_analysis_success(db_engine, monkeypatch):
     assert result["etf_score"] > 0
     assert result["etf_rating"] in ("Strong", "Good", "Average", "Weak")
     assert isinstance(result["flags_json"], list)
+    # Verify yfinance sector weights are used
+    assert len(result["sector_weights_json"]) == 3
+    assert result["sector_weights_json"][0]["sector"] == "Technology"
+    # Verify yfinance top holdings are used
+    assert result["top_holdings_json"][0]["symbol"] == "NVDA"
 
 
 def test_fetch_etf_analysis_missing(db_engine, monkeypatch):
@@ -253,7 +266,9 @@ def test_fetch_etf_analysis_after_persist(db_engine, monkeypatch):
     _seed_prices(db_engine, "QQQ", n_days=300, start_price=400)
     _seed_prices(db_engine, "SPY", n_days=300)
 
-    monkeypatch.setattr("app.engines.etf_analysis_engine._fetch_sector_weights", lambda s, **kw: [])
+    # Mock yfinance to return None (no data) — tests fallback path
+    monkeypatch.setattr("app.integrations.yfinance_adapter.get_etf_sector_weights", lambda s: None)
+    monkeypatch.setattr("app.integrations.yfinance_adapter.get_etf_top_holdings", lambda s: None)
     monkeypatch.setattr("app.engines.etf_analysis_engine._fetch_country_weights", lambda s, **kw: [])
     monkeypatch.setattr("app.engines.etf_analysis_engine._fetch_live_etf_data", lambda s: None)
     monkeypatch.setattr("app.engines.etf_constituents_engine.fetch_etf_holdings", lambda s, **kw: [
@@ -277,6 +292,66 @@ def test_fetch_etf_analysis_after_persist(db_engine, monkeypatch):
 # ---------------------------------------------------------------------------
 # Copilot tool integration
 # ---------------------------------------------------------------------------
+
+
+def test_yfinance_sector_weights_primary(db_engine, monkeypatch):
+    """yfinance should be the primary source for sector weights."""
+    monkeypatch.setattr("app.engines.etf_analysis_engine.get_engine", lambda: db_engine)
+    monkeypatch.setattr("app.engines.etf_constituents_engine.get_engine", lambda: db_engine)
+
+    _seed_etf_reference(db_engine, "SPY", "equity")
+    _seed_prices(db_engine, "SPY", n_days=300)
+
+    # yfinance returns 11 sectors
+    yf_sectors = [
+        {"sector": "Technology", "weight_pct": 33.1},
+        {"sector": "Financial Services", "weight_pct": 13.2},
+        {"sector": "Healthcare", "weight_pct": 12.5},
+        {"sector": "Consumer Cyclical", "weight_pct": 10.8},
+        {"sector": "Communication Services", "weight_pct": 9.2},
+        {"sector": "Industrials", "weight_pct": 8.4},
+        {"sector": "Consumer Defensive", "weight_pct": 5.9},
+        {"sector": "Energy", "weight_pct": 3.4},
+        {"sector": "Utilities", "weight_pct": 2.3},
+        {"sector": "Real Estate", "weight_pct": 2.1},
+        {"sector": "Basic Materials", "weight_pct": 2.0},
+    ]
+    monkeypatch.setattr("app.integrations.yfinance_adapter.get_etf_sector_weights", lambda s: yf_sectors)
+    monkeypatch.setattr("app.integrations.yfinance_adapter.get_etf_top_holdings", lambda s: None)
+    monkeypatch.setattr("app.engines.etf_analysis_engine._fetch_country_weights", lambda s, **kw: [])
+    monkeypatch.setattr("app.engines.etf_analysis_engine._fetch_live_etf_data", lambda s: None)
+    monkeypatch.setattr("app.engines.etf_constituents_engine.fetch_etf_holdings", lambda s: [
+        {"symbol": "AAPL", "weight_pct": 7.0},
+    ])
+
+    from app.engines.etf_analysis_engine import run_etf_analysis
+
+    result = run_etf_analysis("SPY")
+    assert result["ok"] is True
+    assert len(result["sector_weights_json"]) == 11
+    assert result["sector_weights_json"][0]["sector"] == "Technology"
+    assert result["sector_weights_json"][0]["weight_pct"] == 33.1
+
+
+def test_update_etf_reference_persists(db_engine, monkeypatch):
+    """_update_etf_reference should update AUM and dividend_yield in etf_reference."""
+    _seed_etf_reference(db_engine, "VOO", "equity")
+
+    from app.engines.etf_analysis_engine import _update_etf_reference
+    from sqlalchemy import text
+
+    with db_engine.connect() as conn:
+        _update_etf_reference(conn, "VOO", aum=1_500_000_000_000, dividend_yield=0.013)
+        conn.commit()
+
+    with db_engine.connect() as conn:
+        row = conn.execute(
+            text("SELECT aum, dividend_yield FROM etf_reference WHERE symbol = 'VOO'")
+        ).fetchone()
+
+    assert row is not None
+    assert row[0] == 1_500_000_000_000  # AUM stored as-is
+    assert row[1] == 1.3  # 0.013 → 1.3% in etf_reference format
 
 
 def test_copilot_etf_tool_not_etf(db_engine, monkeypatch):
