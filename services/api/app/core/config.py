@@ -114,6 +114,10 @@ class Settings:
     FINDING_EXTRACTION_ENABLED: bool = os.getenv("FINDING_EXTRACTION_ENABLED", "0").lower() in {"1", "true", "yes"}
     WORKSPACE_FINDINGS_IN_CONTEXT: bool = os.getenv("WORKSPACE_FINDINGS_IN_CONTEXT", "0").lower() in {"1", "true", "yes"}
 
+    # Web search (Claude native server-side tool)
+    WEB_SEARCH_ENABLED: bool = os.getenv("WEB_SEARCH_ENABLED", "0").lower() in {"1", "true", "yes"}
+    WEB_SEARCH_MAX_USES: int = int(os.getenv("WEB_SEARCH_MAX_USES", "3"))
+
     # Risk budget engine (Phase 6B)
     RISK_BUDGET_ENABLED: bool = os.getenv("RISK_BUDGET_ENABLED", "1").lower() in {"1", "true", "yes"}
     RISK_BUDGET_MIN_PCT: float = float(os.getenv("RISK_BUDGET_MIN_PCT", "0.02"))
