@@ -12,6 +12,7 @@ from sqlalchemy import text
 
 from ..db import get_engine
 from ..integrations import finnhub, alphavantage, polygon, stooq
+from .exchange_registry import is_international, get_currency_for_symbol
 
 _HISTORY_CACHE: dict[str, dict[str, Any]] = {}
 _HISTORY_TTL_SECONDS = int((__import__("os").getenv("MARKET_HISTORY_TTL_SECONDS", "900") or "900"))
@@ -997,10 +998,52 @@ def _snapshot_from_stooq(symbol: str, currency: str | None) -> PriceSnapshot | N
     )
 
 
+def _snapshot_from_fmp_quote(sym: str, currency: str | None = None) -> PriceSnapshot | None:
+    """Fetch price via FMP quote API — works for international symbols."""
+    try:
+        from ..integrations.fmp import get_quote
+        q = get_quote(sym)
+        if q and q.get("price"):
+            return PriceSnapshot(
+                price=float(q["price"]),
+                asof_ts=datetime.now(timezone.utc).isoformat(),
+                source="fmp",
+                currency=currency or q.get("currency") or "USD",
+            )
+    except Exception as exc:
+        logger.warning("fmp quote failed for %s: %s", sym, exc)
+    return None
+
+
 def fetch_price_snapshot(symbol: str, *, currency: str | None = None, region: str | None = None) -> PriceSnapshot | None:
+    sym = (symbol or "").strip().upper()
+    if not sym:
+        return None
+
+    # International symbols bypass the US-only gate and use FMP directly
+    if is_international(sym):
+        intl_ccy = currency or get_currency_for_symbol(sym)
+        cache_key = f"intl:{sym}"
+        cached = _quote_cache_get(cache_key)
+        if cached:
+            return PriceSnapshot(
+                price=float(cached.get("price")),
+                asof_ts=str(cached.get("asof_ts")),
+                source=str(cached.get("source")),
+                currency=cached.get("currency"),
+            )
+        snapshot = _snapshot_from_fmp_quote(sym, intl_ccy)
+        if snapshot:
+            _quote_cache_set(cache_key, {
+                "price": snapshot.price,
+                "asof_ts": snapshot.asof_ts,
+                "source": snapshot.source,
+                "currency": snapshot.currency,
+            })
+        return snapshot
+
     if not _region_allowed(region):
         return None
-    sym = (symbol or "").strip().upper()
     if not sym:
         return None
     region_key = _normalize_region(region)
@@ -1217,11 +1260,22 @@ def sync_daily_history(
     region: str | None = None,
     force_refresh: bool = False,
 ) -> dict[str, Any]:
-    if not _region_allowed(region):
-        return {"ok": False, "reason": "region_not_allowed", "rows": 0, "source": None}
     sym = (symbol or "").strip().upper()
     if not sym:
         return {"ok": False, "reason": "empty_symbol", "rows": 0, "source": None}
+
+    # International symbols: fetch a single snapshot via FMP and store it
+    if is_international(sym):
+        intl_ccy = get_currency_for_symbol(sym)
+        snapshot = _snapshot_from_fmp_quote(sym, intl_ccy)
+        if snapshot:
+            region_key = _normalize_region(region) if region else "intl"
+            _upsert_history_rows(sym, region_key, "fmp", [{"ts": snapshot.asof_ts, "close": snapshot.price}])
+            return {"ok": True, "rows": 1, "source": "fmp", "international": True}
+        return {"ok": False, "reason": "fmp_fetch_failed", "rows": 0, "source": None}
+
+    if not _region_allowed(region):
+        return {"ok": False, "reason": "region_not_allowed", "rows": 0, "source": None}
     region_key = _normalize_region(region)
     days = max(1, int(lookback_days or 400))
     to_ts = _now_ts()

@@ -804,6 +804,16 @@ def job_signal_monitor():
         log.exception("scheduler: signal_monitor failed: %s", e)
 
 
+def job_fx_rates_refresh():
+    """Refresh FX rates for international holdings (GBP, EUR, JPY, HKD, SGD → USD)."""
+    log.info("scheduler: starting fx_rates_refresh")
+    try:
+        from app.data.fx_rates import refresh_all_fx_rates
+        result = refresh_all_fx_rates()
+        log.info("scheduler: fx_rates_refresh done: %s", result)
+    except Exception as e:
+        log.exception("scheduler: fx_rates_refresh failed: %s", e)
+
 
 def start_scheduler():
     global _scheduler
@@ -1149,6 +1159,16 @@ def start_scheduler():
         job_signal_monitor,
         CronTrigger(day_of_week="sun", hour=3, minute=0),
         id="signal_monitor",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+
+    # FX rate refresh — every 4 hours (for international holdings)
+    sched.add_job(
+        job_fx_rates_refresh,
+        CronTrigger(hour="*/4", minute=10),
+        id="fx_rates_refresh",
         replace_existing=True,
         max_instances=1,
         coalesce=True,
