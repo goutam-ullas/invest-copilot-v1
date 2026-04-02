@@ -277,12 +277,12 @@ def test_xray_risk_flags_concentrated_portfolio(db_engine, monkeypatch):
     monkeypatch.setattr("app.engines.portfolio_xray.get_engine", lambda: db_engine)
     with db_engine.connect() as conn:
         _seed_positions(conn, [
-            {"symbol": "UBER", "mkt_value": 35000},  # 70%
+            {"symbol": "INTC", "mkt_value": 35000},  # 70%
             {"symbol": "AAPL", "mkt_value": 10000},  # 20%
             {"symbol": "GOOG", "mkt_value": 5000},   # 10%
         ])
         _seed_screen_results(conn, [
-            {"symbol": "UBER", "sector": "Technology", "pe_fwd": 60, "div_yield": 0},
+            {"symbol": "INTC", "sector": "Technology", "pe_fwd": 60, "div_yield": 0},
             {"symbol": "AAPL", "sector": "Technology", "pe_fwd": 30, "div_yield": 0.002},
             {"symbol": "GOOG", "sector": "Technology", "pe_fwd": 25, "div_yield": 0},
         ])
@@ -293,10 +293,10 @@ def test_xray_risk_flags_concentrated_portfolio(db_engine, monkeypatch):
     messages = [f["message"] for f in flags]
     levels = {f["message"]: f["level"] for f in flags}
 
-    # Should flag UBER >20% as red
-    uber_flag = [m for m in messages if "UBER" in m and "extreme" in m.lower()]
-    assert len(uber_flag) == 1
-    assert levels[uber_flag[0]] == "red"
+    # Should flag INTC >20% as red
+    intc_flag = [m for m in messages if "INTC" in m and "extreme" in m.lower()]
+    assert len(intc_flag) == 1
+    assert levels[intc_flag[0]] == "red"
 
     # Should flag AAPL >15% as yellow
     aapl_flag = [m for m in messages if "AAPL" in m and "large" in m.lower()]

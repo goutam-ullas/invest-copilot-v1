@@ -909,7 +909,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
                   {verdict ? (
                     <span className={`holdingsVerdict ${verdictClass(verdict)}`}>{verdict}</span>
                   ) : (
-                    <span className="holdingsVerdict verdictNA">--</span>
+                    <span className="holdingsVerdict verdictPending">Pending</span>
                   )}
                   {h.conviction != null && h.conviction > 0 && (
                     <span className="htConviction">{h.conviction}%</span>
@@ -969,8 +969,8 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
                   <span className={`htPnl ${pnl >= 0 ? "positive" : "negative"}`}>
                     {pnl >= 0 ? "+" : ""}${Math.abs(pnl).toLocaleString(undefined, { maximumFractionDigits: 0 })}
                   </span>
-                  <span className={`holdingsVerdict ${verdict ? verdictClass(verdict) : "verdictNA"}`}>
-                    {verdict || "--"}
+                  <span className={`holdingsVerdict ${verdict ? verdictClass(verdict) : "verdictPending"}`}>
+                    {verdict || "Pending"}
                   </span>
                 </div>
               </div>

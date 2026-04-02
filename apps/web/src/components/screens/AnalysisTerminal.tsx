@@ -558,7 +558,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
         <p className="rptNarrative">
           {hasGeo && intlPct < 5 && `Your portfolio is almost entirely US-exposed (${usPct.toFixed(0)}% domestic). Most advisors recommend 15-20% international allocation for diversification. `}
           {hasGeo && intlPct >= 5 && intlPct < 15 && `International exposure is ${intlPct.toFixed(1)}% — below the commonly recommended 15-20% target. `}
-          {hasGeo && intlPct >= 15 && `International exposure is ${intlPct.toFixed(1)}% — well-diversified globally. `}
+          {hasGeo && intlPct >= 15 && `International exposure is ${intlPct.toFixed(1)}% by company domicile. Actual revenue exposure may be higher for US multinationals. `}
           {hasAssetClass && assetClassWeights.length > 1 && `${assetClassWeights[0].asset_class} dominant at ${assetClassWeights[0].weight.toFixed(0)}%. `}
           {hasMarketCap && `Market cap spread across ${marketCapDist.length} tiers.`}
         </p>
@@ -1140,7 +1140,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
   const maxCorrVal = risk?.max_correlation;
 
   // Map missing sectors to top screener stocks in those sectors
-  const sectorSuggestions = missingSectors.slice(0, 5).map((sector: string) => {
+  const sectorSuggestions = missingSectors.map((sector: string) => {
     const matches = screenerStocks
       .filter((s: any) => s.sector === sector)
       .sort((a: any, b: any) => (b.score_total || 0) - (a.score_total || 0))

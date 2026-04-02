@@ -1071,6 +1071,9 @@ def discovery_task(limit: int = 10_000, region: str | None = None) -> dict:
             cik = tick_to_cik.get(sym) or existing_meta.get("cik")
             sector = row_meta.get("sector") or existing_meta.get("sector")
             industry = row_meta.get("industry") or existing_meta.get("industry")
+            # Apply GICS override for known misclassified symbols
+            from app.data.sector_overrides import apply_sector_override
+            sector, industry = apply_sector_override(sym, sector, industry)
             country = row_meta.get("country") or existing_meta.get("country") or ("India" if region == "india" else "United States")
             currency = row_meta.get("currency") or existing_meta.get("currency") or ("INR" if region == "india" else "USD")
 
@@ -1503,6 +1506,9 @@ def run_hybrid_screener_configurable(
             # Ensure label fields are never null-ish.
             name = name or sym
             sector = sector or "Unknown"
+            # Apply GICS override for known misclassified symbols
+            from app.data.sector_overrides import apply_sector_override
+            sector, industry = apply_sector_override(sym, sector, industry)
 
             rows.append(
                 {

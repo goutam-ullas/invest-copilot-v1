@@ -8835,6 +8835,7 @@ html { scroll-behavior: smooth; }
 .verdictTrim, .verdictNegative { background: rgba(248, 113, 113, 0.15); color: var(--tone-bad); }
 .verdictHold, .verdictNeutral { background: var(--card2); color: var(--muted); }
 .verdictNA { background: none; color: var(--muted); opacity: 0.4; font-style: italic; }
+.verdictPending { background: none; color: var(--muted); opacity: 0.6; font-style: italic; font-size: 0.68rem; }
 .verdictAlternative { background: rgba(51, 136, 204, 0.15); color: var(--accent); }
 .holdingsConvBar {
   width: 60px; height: 6px; background: var(--card2); border-radius: 3px;
