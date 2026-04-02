@@ -65,7 +65,7 @@ export function StrategyView({ onOpenResearch }: Props) {
               that&apos;s significant single-stock exposure.</>
             )}
             {hhi > 1500 && (
-              <> Overall concentration is <strong>{hhi > 2500 ? "very high" : "high"}</strong>, meaning a few positions dominate your returns.</>
+              <> Effective concentration is <strong>{hhi > 2500 ? "very high" : "high"}</strong> (look-through), meaning a few underlying holdings dominate your returns.</>
             )}
             {sectorGaps.length > 0 && (
               <> You have <strong>no exposure</strong> to {sectorGaps.slice(0, 3).join(", ")}{sectorGaps.length > 3 ? ` and ${sectorGaps.length - 3} other sectors` : ""}.</>
@@ -80,7 +80,7 @@ export function StrategyView({ onOpenResearch }: Props) {
             <div className="diagnosisData">
               <div className="impactGrid">
                 <div className="impactItem">
-                  <span className="impactLabel">Concentration (HHI)</span>
+                  <span className="impactLabel">Effective Concentration (HHI)</span>
                   <span className="impactValue">{hhi || "—"}</span>
                 </div>
                 <div className="impactItem">

@@ -501,15 +501,15 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
         <h2 className="strategySectionTitle">Portfolio Health</h2>
         <div className="healthScorecard">
           <MetricTile
-            label="Concentration"
+            label="Effective Concentration"
             value={hhi ? `HHI: ${hhi.toLocaleString()}` : "—"}
             status={hhiStatus}
             statusLabel={!hhiDataAvailable ? "Pending" : hhi > 2500 ? "Very concentrated" : hhi > 1500 ? "Concentrated" : hhi > 1000 ? "Moderate" : "Well diversified"}
             benchmark={`S&P 500: ~50`}
             explanation={maxSingleStr
-              ? `Top effective holding: ${maxSingleStr}.${ltTop?.length ? ` Top 5: ${ltTop.slice(0, 5).map((t: any) => `${t.symbol} ${t.weight_pct.toFixed(1)}%`).join(", ")}.` : ` Top 5 hold ${(concentration.top_5_weight || 0).toFixed(1)}%.`}${topSectorPct && Number(topSectorPct) > 40 ? ` ${topSector!.sector} is ${topSectorPct}% of portfolio.` : ""}${ltTop ? " (ETFs decomposed into underlying stocks)" : ""}`
+              ? `Top underlying holding: ${maxSingleStr}.${ltTop?.length ? ` Top 5: ${ltTop.slice(0, 5).map((t: any) => `${t.symbol} ${t.weight_pct.toFixed(1)}%`).join(", ")}.` : ` Top 5 hold ${(concentration.top_5_weight || 0).toFixed(1)}%.`}${topSectorPct && Number(topSectorPct) > 40 ? ` ${topSector!.sector} is ${topSectorPct}% of portfolio.` : ""}${ltTop ? " Look-through: ETFs decomposed into underlying constituents." : ""}`
               : "Concentration data not yet available."}
-            detail={`HHI measures how spread out your money is. Below 1,000 = well diversified. Above 2,500 = very concentrated. Your HHI: ${hhi.toLocaleString()} vs S&P 500: ~50.${ltTop ? " This uses look-through analysis — ETFs are decomposed into their underlying holdings for true concentration." : ""}`}
+            detail={`This is look-through HHI — ETFs are decomposed into their underlying holdings to measure true concentration. Below 1,000 = well diversified. Above 2,500 = very concentrated. Your effective HHI: ${hhi.toLocaleString()} vs S&P 500: ~50.`}
           />
           <MetricTile
             label="Sector coverage"
