@@ -8,6 +8,7 @@ from sqlalchemy import text
 
 from ..db import get_engine
 from ..core.config import settings
+from ..data.exchange_registry import parse_symbol, get_currency_for_symbol, get_region_for_symbol
 
 REQUIRED_POSITIONS_COLS = {"symbol", "qty"}
 REQUIRED_LOTS_COLS = {"symbol", "action", "qty", "price"}
@@ -88,25 +89,37 @@ def _import_positions(df: pd.DataFrame, account_id: str, user_id: str, engine) -
     df["mkt_value"] = df["mkt_value"].where(df["mkt_value"].notna(), df["qty"] * df["mkt_price"])
 
     now = datetime.now(timezone.utc)
+    intl_symbols: list[str] = []
     with engine.begin() as conn:
         for _, r in df.iterrows():
+            sym = str(r["symbol"]).strip().upper()
+            _, suffix = parse_symbol(sym)
+            local_ccy = get_currency_for_symbol(sym) if suffix else str(r["currency"])
+            region = get_region_for_symbol(sym)
+            if suffix:
+                intl_symbols.append(sym)
             conn.execute(text("""
                 INSERT INTO portfolio_positions (
-                    account_id, symbol, user_id, qty, avg_cost, mkt_price, mkt_value, currency, updated_at
+                    account_id, symbol, user_id, qty, avg_cost, mkt_price, mkt_value,
+                    currency, updated_at, exchange_suffix, region, local_currency
                 ) VALUES (
-                    :account_id, :symbol, :user_id, :qty, :avg_cost, :mkt_price, :mkt_value, :currency, :updated_at
+                    :account_id, :symbol, :user_id, :qty, :avg_cost, :mkt_price, :mkt_value,
+                    :currency, :updated_at, :exchange_suffix, :region, :local_currency
                 )
                 ON CONFLICT (account_id, symbol) DO UPDATE SET
-                    user_id    = EXCLUDED.user_id,
-                    qty        = EXCLUDED.qty,
-                    avg_cost   = EXCLUDED.avg_cost,
-                    mkt_price  = EXCLUDED.mkt_price,
-                    mkt_value  = EXCLUDED.mkt_value,
-                    currency   = EXCLUDED.currency,
-                    updated_at = EXCLUDED.updated_at;
+                    user_id          = EXCLUDED.user_id,
+                    qty              = EXCLUDED.qty,
+                    avg_cost         = EXCLUDED.avg_cost,
+                    mkt_price        = EXCLUDED.mkt_price,
+                    mkt_value        = EXCLUDED.mkt_value,
+                    currency         = EXCLUDED.currency,
+                    updated_at       = EXCLUDED.updated_at,
+                    exchange_suffix  = EXCLUDED.exchange_suffix,
+                    region           = EXCLUDED.region,
+                    local_currency   = EXCLUDED.local_currency;
             """), {
                 "account_id": account_id,
-                "symbol": str(r["symbol"]).strip().upper(),
+                "symbol": sym,
                 "user_id": user_id,
                 "qty": _to_float_or_default(r["qty"], 0.0),
                 "avg_cost": _to_float_or_default(r["avg_cost"], 0.0),
@@ -114,6 +127,9 @@ def _import_positions(df: pd.DataFrame, account_id: str, user_id: str, engine) -
                 "mkt_value": _to_float_or_default(r["mkt_value"], 0.0),
                 "currency": str(r["currency"]),
                 "updated_at": now,
+                "exchange_suffix": suffix,
+                "region": region,
+                "local_currency": local_ccy,
             })
 
     return {
@@ -122,6 +138,7 @@ def _import_positions(df: pd.DataFrame, account_id: str, user_id: str, engine) -
         "rows_upserted": int(df.shape[0]),
         "cost_basis_missing_rows": int(missing_avg_mask.sum()),
         "cost_basis_missing_symbols": missing_avg_symbols[:25],
+        "international_symbols": intl_symbols[:50],
     }
 
 

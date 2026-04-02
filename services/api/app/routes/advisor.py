@@ -412,19 +412,30 @@ def _build_full_user_context(user_id: str) -> str:
             positions = xray.get("positions", [])
             if positions:
                 holdings = []
+                intl_count = 0
                 for p in positions[:15]:
                     sym = p.get("symbol", "?")
                     w = round(p.get("weight", 0) * 100, 1)
                     mv = p.get("mkt_value", 0)
                     sector = p.get("sector") or ""
                     view = p.get("analyst_view") or ""
+                    exchange_suffix = p.get("exchange_suffix") or ""
                     entry = f"{sym}: {w}% (${mv:,.0f})"
                     if sector:
                         entry += f", {sector}"
-                    if view:
+                    if exchange_suffix:
+                        entry += " [intl, price-only]"
+                        intl_count += 1
+                    elif view:
                         entry += f", view={view}"
                     holdings.append(entry)
                 portfolio_parts.append("Holdings:\n" + "\n".join(holdings))
+                if intl_count:
+                    portfolio_parts.append(
+                        f"Note: {intl_count} international holding(s) have price tracking only "
+                        "(no deep analysis). You can discuss their role in portfolio allocation "
+                        "and geographic diversification."
+                    )
 
             sectors = xray.get("sector_breakdown", [])
             if sectors:

@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from ..db import get_engine
+from ..data.exchange_registry import is_international, INTL_PRICE_ONLY_SOURCES
 from .symbol_priority import (
     get_hot_symbols,
     get_warm_symbols,
@@ -259,7 +260,10 @@ def ensure_fresh(symbol: str, sources: list[str] | None = None, region: str = "u
     if not ORCHESTRATOR_ENABLED:
         return {"fresh": True, "refreshed": [], "failed": [], "skipped": True}
 
-    if sources is None:
+    # International symbols only get price data — no analyst pipeline
+    if is_international(symbol):
+        sources = INTL_PRICE_ONLY_SOURCES
+    elif sources is None:
         sources = ["consensus", "price", "technical", "ratings"]
 
     stale = get_stale_sources(symbol, sources, region)
@@ -298,7 +302,9 @@ def run_orchestrated_refresh(region: str = "us") -> dict:
         # Hot tier — user holdings, daily freshness
         hot = get_hot_symbols(region)[:ORCHESTRATOR_HOT_BATCH]
         for symbol in hot:
-            stale = get_stale_sources(symbol, region=region)
+            # International symbols: only refresh price
+            allowed_sources = INTL_PRICE_ONLY_SOURCES if is_international(symbol) else None
+            stale = get_stale_sources(symbol, allowed_sources, region=region)
             if stale:
                 results = refresh_stale_sources(symbol, stale, region=region)
                 stats["hot"] += 1
@@ -344,7 +350,8 @@ def promote_symbols_to_hot(symbols: list[str], region: str = "us") -> dict:
 
     refreshed = 0
     for symbol in symbols[:50]:  # cap at 50
-        stale = get_stale_sources(symbol, ["consensus", "price", "technical"], region=region)
+        sources = INTL_PRICE_ONLY_SOURCES if is_international(symbol) else ["consensus", "price", "technical"]
+        stale = get_stale_sources(symbol, sources, region=region)
         if stale:
             results = refresh_stale_sources(symbol, stale, region=region)
             refreshed += sum(1 for v in results.values() if v)
