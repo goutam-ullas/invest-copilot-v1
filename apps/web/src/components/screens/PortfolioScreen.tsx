@@ -63,6 +63,13 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   const [editCost, setEditCost] = useState("");
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [addingSaving, setAddingSaving] = useState(false);
+  // Bulk edit state
+  const [bulkEditMode, setBulkEditMode] = useState(false);
+  const [bulkEdits, setBulkEdits] = useState<Record<string, { qty: string; avgCost: string }>>({});
+  const [bulkSaving, setBulkSaving] = useState(false);
+  // Toast notification
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Section refs for scroll-to and IntersectionObserver
   const overviewRef = useRef<HTMLElement>(null);
@@ -212,6 +219,42 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
     return () => { cancelled = true; };
   }, [selectedAccount]);
 
+  // Lightweight re-fetch after add/edit/delete — avoids full page reload
+  const refreshHoldings = useCallback(async () => {
+    const acct = selectedAccount || undefined;
+    try {
+      const results = await Promise.allSettled([
+        portfolioMetrics(undefined, acct),
+        portfolioEnrichedHoldings(acct),
+        portfolioPositions(acct),
+        portfolioXray(acct).catch(() => null),
+      ]);
+      if (results[0].status === "fulfilled") { setMetrics(results[0].value); setMetricsReady(true); }
+      let enriched: EnrichedHolding[] = [];
+      if (results[1].status === "fulfilled") {
+        enriched = results[1].value?.holdings || results[1].value || [];
+      }
+      if (results[2].status === "fulfilled") {
+        const posItems = results[2].value?.items || [];
+        const posMap = new Map<string, any>();
+        for (const p of posItems) { if (p.symbol) posMap.set(p.symbol.toUpperCase(), p); }
+        for (const h of enriched) {
+          const pos = posMap.get(h.symbol?.toUpperCase());
+          if (pos) { h.day_change_pct = pos.day_change_pct ?? null; h.price = pos.price ?? h.mkt_price ?? null; }
+        }
+      }
+      setHoldings(enriched);
+      if (results[3].status === "fulfilled" && results[3].value) setXray(results[3].value?.xray || results[3].value);
+    } catch { /* fail silently — data will refresh on next load */ }
+  }, [selectedAccount]);
+
+  // Toast notification helper
+  const showToast = useCallback((msg: string) => {
+    setToastMsg(msg);
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToastMsg(null), 3000);
+  }, []);
+
   // Computed values
   const totalValue = metrics?.total_value || metrics?.totalValue || 0;
   const totalPnl = holdings.reduce((s, h) => s + (h.unrealized_pnl || 0), 0);
@@ -292,17 +335,20 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   };
 
   const handleAddPosition = async () => {
-    if (!addSymbol || !addQty) return;
+    if (!addSymbol.trim() || !addQty) return;
+    if (!/^[A-Z0-9.]{1,12}$/i.test(addSymbol.trim())) { showToast("Invalid symbol format"); return; }
     setAddingSaving(true);
     try {
       const { addPosition } = await import("@/lib/client");
-      await addPosition(addSymbol, parseFloat(addQty), parseFloat(addCost) || 0);
+      await addPosition(addSymbol.trim(), parseFloat(addQty), parseFloat(addCost) || 0);
+      const sym = addSymbol.trim();
       setShowAddForm(false);
       setAddSymbol("");
       setAddQty("");
       setAddCost("");
-      window.location.reload(); // simplest refresh
-    } catch (e: any) { alert(`Failed to add position: ${e?.message || "Unknown error"}`); }
+      showToast(`Added ${sym}`);
+      await refreshHoldings();
+    } catch (e: any) { showToast(`Failed to add: ${e?.message || "Unknown error"}`); }
     finally { setAddingSaving(false); }
   };
 
@@ -328,9 +374,11 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
         qty: parseFloat(editQty) || 0,
         avg_cost: parseFloat(editCost) || 0,
       });
+      const sym = editingSymbol;
       setEditingSymbol(null);
-      window.location.reload();
-    } catch (e: any) { alert(`Failed to update: ${e?.message || "Unknown error"}`); }
+      showToast(`Updated ${sym}`);
+      await refreshHoldings();
+    } catch (e: any) { showToast(`Failed to update: ${e?.message || "Unknown error"}`); }
   };
 
   const handleInlineDelete = async (symbol: string) => {
@@ -338,8 +386,45 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
       const { deletePosition } = await import("@/lib/client");
       await deletePosition(symbol);
       setConfirmDelete(null);
-      window.location.reload();
-    } catch (e: any) { alert(`Failed to remove: ${e?.message || "Unknown error"}`); }
+      showToast(`Removed ${symbol}`);
+      await refreshHoldings();
+    } catch (e: any) { showToast(`Failed to remove: ${e?.message || "Unknown error"}`); }
+  };
+
+  // Bulk edit handlers
+  const enterBulkEdit = () => {
+    const edits: Record<string, { qty: string; avgCost: string }> = {};
+    for (const h of holdings) {
+      edits[h.symbol] = { qty: String(h.qty || 0), avgCost: String(h.avg_cost || 0) };
+    }
+    setBulkEdits(edits);
+    setBulkEditMode(true);
+    setEditingSymbol(null);
+    setConfirmDelete(null);
+  };
+
+  const handleBulkSave = async () => {
+    setBulkSaving(true);
+    try {
+      const { updatePosition } = await import("@/lib/client");
+      const changed = Object.entries(bulkEdits).filter(([sym, edit]) => {
+        const h = holdings.find(x => x.symbol === sym);
+        return h && (String(h.qty || 0) !== edit.qty || String(h.avg_cost || 0) !== edit.avgCost);
+      });
+      if (changed.length === 0) { showToast("No changes to save"); setBulkEditMode(false); setBulkEdits({}); return; }
+      const results = await Promise.allSettled(
+        changed.map(([sym, edit]) =>
+          updatePosition(sym, { qty: parseFloat(edit.qty) || 0, avg_cost: parseFloat(edit.avgCost) || 0 })
+        )
+      );
+      const succeeded = results.filter(r => r.status === "fulfilled").length;
+      const failed = results.filter(r => r.status === "rejected").length;
+      showToast(`Updated ${succeeded} position${succeeded !== 1 ? "s" : ""}${failed ? `, ${failed} failed` : ""}`);
+      setBulkEditMode(false);
+      setBulkEdits({});
+      await refreshHoldings();
+    } catch (e: any) { showToast(`Bulk save failed: ${e?.message || "Unknown error"}`); }
+    finally { setBulkSaving(false); }
   };
 
   if (loading && (!metricsReady || !xray)) return <LoadingState message="Loading portfolio data..." variant="screen" showProgress />;
@@ -603,9 +688,13 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
           <h2 className="strategySectionTitle">All Holdings</h2>
           <div className="holdingsHeaderRight">
             <div className="portfolioActionBtns">
-              <button className="portfolioActionBtn" onClick={() => setShowAddForm(p => !p)}>
+              <button className="portfolioActionBtn" onClick={() => { setShowAddForm(p => !p); setBulkEditMode(false); }}>
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
                 Add
+              </button>
+              <button className="portfolioActionBtn" onClick={() => { if (bulkEditMode) { setBulkEditMode(false); setBulkEdits({}); } else enterBulkEdit(); }}>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>
+                {bulkEditMode ? "Cancel Edit" : "Bulk Edit"}
               </button>
               <button className="portfolioActionBtn" onClick={() => setShowCsvImport(true)}>
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
@@ -649,6 +738,19 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
           </div>
         )}
 
+        {/* Bulk edit toolbar */}
+        {bulkEditMode && (
+          <div className="bulkEditToolbar">
+            <span>Editing {Object.keys(bulkEdits).length} positions</span>
+            <button className="addPositionBtn" disabled={bulkSaving} onClick={handleBulkSave}>
+              {bulkSaving ? "Saving..." : "Save All"}
+            </button>
+            <button className="hdCancelBtn" onClick={() => { setBulkEditMode(false); setBulkEdits({}); }} style={{ padding: "6px 10px", fontSize: "0.75rem" }}>
+              Cancel
+            </button>
+          </div>
+        )}
+
         {/* Desktop table */}
         <div className="htGrid">
           <div className="htHeaderRow">
@@ -659,10 +761,10 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
               Price{sortIndicator("dayChange")}
             </button>
             <button className="htHeaderCell htCellNum" onClick={() => handleSort("value")}>
-              Value{sortIndicator("value")}
+              {bulkEditMode || editingSymbol ? "Shares" : "Value"}{!bulkEditMode && !editingSymbol ? sortIndicator("value") : ""}
             </button>
             <button className="htHeaderCell htCellNum" onClick={() => handleSort(holdingsView === "day" ? "dayChange" : "pnl")}>
-              {holdingsView === "day" ? "Day P&L" : "P&L"}{sortIndicator(holdingsView === "day" ? "dayChange" : "pnl")}
+              {bulkEditMode || editingSymbol ? "Avg Cost" : holdingsView === "day" ? "Day P&L" : "P&L"}{!bulkEditMode && !editingSymbol ? sortIndicator(holdingsView === "day" ? "dayChange" : "pnl") : ""}
             </button>
             <button className="htHeaderCell htCellNum" onClick={() => handleSort("weight")}>
               Weight{sortIndicator("weight")}
@@ -682,7 +784,76 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
             const verdict = getVerdict(h);
             const assetClass = h.asset_class || "";
             const isNonEquity = assetClass && assetClass !== "Equities" && assetClass !== "equity";
+            const isEditing = editingSymbol === h.symbol;
+            const isBulk = bulkEditMode;
 
+            // ── Bulk edit row ──
+            if (isBulk) {
+              return (
+                <div key={h.symbol} className="htRow htBulkEditRow">
+                  <div className="htCellSymbol">
+                    <span className="htSymbol">{h.symbol}</span>
+                    <span className="htSector">{h.sector || ""}</span>
+                  </div>
+                  <div className="htCellPrice">
+                    <span className="htPrice">${price.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                  </div>
+                  <div className="htCellNum">
+                    <input className="htEditInputInline" type="number"
+                      value={bulkEdits[h.symbol]?.qty ?? ""}
+                      onChange={e => setBulkEdits(prev => ({ ...prev, [h.symbol]: { ...prev[h.symbol], qty: e.target.value } }))}
+                      placeholder="Shares" />
+                  </div>
+                  <div className="htCellNum">
+                    <input className="htEditInputInline" type="number" step="0.01"
+                      value={bulkEdits[h.symbol]?.avgCost ?? ""}
+                      onChange={e => setBulkEdits(prev => ({ ...prev, [h.symbol]: { ...prev[h.symbol], avgCost: e.target.value } }))}
+                      placeholder="Avg cost" />
+                  </div>
+                  <div className="htCellNum">
+                    <span className="htWeight">{weight.toFixed(1)}%</span>
+                  </div>
+                  <div className="htCellVerdict" />
+                  <div className="htCellActions" />
+                </div>
+              );
+            }
+
+            // ── Single inline edit row ──
+            if (isEditing) {
+              return (
+                <div key={h.symbol} className="htRow htEditFullRow">
+                  <div className="htCellSymbol">
+                    <span className="htSymbol">{h.symbol}</span>
+                    <span className="htSector">{h.sector || ""}</span>
+                  </div>
+                  <div className="htCellPrice">
+                    <span className="htPrice">${price.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                  </div>
+                  <div className="htCellNum">
+                    <input className="htEditInputInline" type="number" value={editQty}
+                      onChange={e => setEditQty(e.target.value)} placeholder="Shares"
+                      autoFocus />
+                  </div>
+                  <div className="htCellNum">
+                    <input className="htEditInputInline" type="number" step="0.01" value={editCost}
+                      onChange={e => setEditCost(e.target.value)} placeholder="Avg cost" />
+                  </div>
+                  <div className="htCellNum">
+                    <span className="htWeight">{weight.toFixed(1)}%</span>
+                  </div>
+                  <div className="htCellVerdict" />
+                  <div className="htCellActions" onClick={e => e.stopPropagation()}>
+                    <div className="htActionBtns" style={{ opacity: 1 }}>
+                      <button className="htEditSave" onClick={handleInlineSave}>Save</button>
+                      <button className="htEditCancel" onClick={() => setEditingSymbol(null)}>Cancel</button>
+                    </div>
+                  </div>
+                </div>
+              );
+            }
+
+            // ── Normal row ──
             return (
               <div key={h.symbol} className="htRow" onClick={() => onHoldingClick(h.symbol)}>
                 <div className="htCellSymbol">
@@ -690,14 +861,14 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
                   <span className="htSector">
                     {h.sector || ""}
                     {isNonEquity && <span className="htAssetClassPill">{assetClass}</span>}
-                    {h.forensic_flag && " · ⚠"}
+                    {h.forensic_flag && " · \u26A0"}
                   </span>
                 </div>
 
                 <div className="htCellPrice">
                   <span className="htPrice">${price.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                   <span className={`htDayChange ${hasDayChange ? ((dayPct || 0) >= 0 ? "positive" : "negative") : ""}`}>
-                    {hasDayChange ? `${(dayPct || 0) >= 0 ? "+" : ""}${(dayPct || 0).toFixed(2)}%` : "—"}
+                    {hasDayChange ? `${(dayPct || 0) >= 0 ? "+" : ""}${(dayPct || 0).toFixed(2)}%` : "\u2014"}
                   </span>
                   {h.avg_cost ? <span className="htAvgCost">Avg ${h.avg_cost.toFixed(2)}</span> : null}
                 </div>
@@ -715,7 +886,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
                         {dayDollar >= 0 ? "+" : ""}${Math.abs(dayDollar * (h.qty || 0)).toLocaleString(undefined, { maximumFractionDigits: 0 })}
                       </span>
                       <span className={`htPnlPct ${(dayPct || 0) >= 0 ? "positive" : "negative"}`}>
-                        {hasDayChange ? `${(dayPct || 0) >= 0 ? "+" : ""}${(dayPct || 0).toFixed(2)}%` : "—"}
+                        {hasDayChange ? `${(dayPct || 0) >= 0 ? "+" : ""}${(dayPct || 0).toFixed(2)}%` : "\u2014"}
                       </span>
                     </>
                   ) : (
@@ -752,13 +923,6 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
                       <span className="htConfirmLabel">Remove?</span>
                       <button className="htConfirmYes" onClick={() => handleInlineDelete(h.symbol)}>Yes</button>
                       <button className="htConfirmNo" onClick={() => setConfirmDelete(null)}>No</button>
-                    </div>
-                  ) : editingSymbol === h.symbol ? (
-                    <div className="htEditRow">
-                      <input className="htEditInput" type="number" value={editQty} onChange={e => setEditQty(e.target.value)} placeholder="Shares" />
-                      <input className="htEditInput" type="number" step="0.01" value={editCost} onChange={e => setEditCost(e.target.value)} placeholder="Avg cost" />
-                      <button className="htEditSave" onClick={handleInlineSave}>Save</button>
-                      <button className="htEditCancel" onClick={() => setEditingSymbol(null)}>Cancel</button>
                     </div>
                   ) : (
                     <div className="htActionBtns">
@@ -822,13 +986,17 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
           onUpload={async (file: File, mode?: string, accountId?: string | null) => {
             await portfolioImportCsv(file, accountId ?? undefined, mode);
             setShowCsvImport(false);
-            window.location.reload();
+            showToast("CSV imported successfully");
+            await refreshHoldings();
           }}
           onClose={() => setShowCsvImport(false)}
           planTier={planTier || undefined}
           accounts={accounts}
         />
       )}
+
+      {/* Toast notification */}
+      {toastMsg && <div className="portfolioToast">{toastMsg}</div>}
     </div>
   );
 }
