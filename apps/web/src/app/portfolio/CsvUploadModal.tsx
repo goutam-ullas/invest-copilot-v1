@@ -168,7 +168,7 @@ interface Props {
 
 type ImportTab = "holdings" | "transactions";
 
-const TEMPLATE_CSV = "symbol,qty,avg_cost\nAAPL,10,180.50\nMSFT,5,340.00\nNVDA,8,780.25\nGOOGL,15,155.00\nAMZN,12,185.75\n";
+const TEMPLATE_CSV = "symbol,qty,avg_cost\nAAPL,10,180.50\nMSFT,5,340.00\nNVDA,8,780.25\nGOOGL,15,155.00\nHSBA.L,200,6.45\n";
 const TEMPLATE_TXN_CSV = "symbol,action,qty,price,trade_date\nAAPL,buy,10,180.50,2024-01-15\nMSFT,buy,5,340.00,2024-02-10\nAAPL,sell,3,195.00,2024-06-20\n";
 
 export default function CsvUploadModal({ busy, onUpload, onClose, planTier, accounts }: Props) {
@@ -340,7 +340,7 @@ export default function CsvUploadModal({ busy, onUpload, onClose, planTier, acco
               <div className="csvFormatCol">
                 <span className="csvFormatColTag csvRequired">required</span>
                 <strong>symbol</strong>
-                <span className="csvFormatColDesc">Ticker (e.g. AAPL)</span>
+                <span className="csvFormatColDesc">Ticker (e.g. AAPL, HSBA.L)</span>
               </div>
               <div className="csvFormatCol">
                 <span className="csvFormatColTag csvRequired">required</span>
@@ -368,7 +368,7 @@ export default function CsvUploadModal({ busy, onUpload, onClose, planTier, acco
               <div className="csvFormatCol">
                 <span className="csvFormatColTag csvRequired">required</span>
                 <strong>symbol</strong>
-                <span className="csvFormatColDesc">Ticker symbol (e.g. AAPL)</span>
+                <span className="csvFormatColDesc">Ticker (e.g. AAPL, HSBA.L)</span>
               </div>
               <div className="csvFormatCol">
                 <span className="csvFormatColTag csvRequired">required</span>
