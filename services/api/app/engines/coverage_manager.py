@@ -15,7 +15,7 @@ MAX_ACTIVE_COVERAGE = int(os.getenv("MAX_ACTIVE_COVERAGE", "75"))
 COVERAGE_AUTO_PROMOTE_N = int(os.getenv("COVERAGE_AUTO_PROMOTE_N", "20"))
 COVERAGE_PLAN_ENFORCEMENT = os.getenv("COVERAGE_PLAN_ENFORCEMENT", "1").lower() in ("1", "true", "yes")
 
-_VALID_TIERS = {"discovery", "watching", "active_coverage"}
+_VALID_TIERS = {"discovery", "watching", "active_coverage", "price_only"}
 
 # Plan-tier → max active_coverage slots
 PLAN_COVERAGE_LIMITS: dict[str, int] = {

@@ -207,6 +207,9 @@ class Settings:
     MAX_PROFILE_CHARS: int = int(os.getenv("MAX_PROFILE_CHARS", "35000"))
     MAX_FIN_CHARS: int = int(os.getenv("MAX_FIN_CHARS", "35000"))
 
+    # International holdings (price-only for UK, EU, JP, HK, SG exchanges)
+    INTL_HOLDINGS_ENABLED: bool = os.getenv("INTL_HOLDINGS_ENABLED", "0").lower() in {"1", "true", "yes"}
+
     # Universe table config
     UNIVERSE_US_TABLE: str = os.getenv("UNIVERSE_US_TABLE", "universe_us")
     UNIVERSE_INDIA_TABLE: str = os.getenv("UNIVERSE_INDIA_TABLE", "universe_india")

@@ -16,6 +16,7 @@ from sqlalchemy import text
 
 from ..db import get_engine
 from ..core.config import settings
+from ..data.exchange_registry import is_international, get_country_for_symbol
 
 log = logging.getLogger(__name__)
 
@@ -220,7 +221,9 @@ def compute_portfolio_xray(
                         COALESCE(s.country, e.country) AS country,
                         COALESCE(s.industry, e.industry) AS industry,
                         e.asset_class AS etf_asset_class,
-                        e.expense_ratio AS expense_ratio
+                        e.expense_ratio AS expense_ratio,
+                        p.exchange_suffix AS exchange_suffix,
+                        p.local_currency AS local_currency
                     FROM portfolio_positions p
                     LEFT JOIN screen_results s
                         ON UPPER(p.symbol) = UPPER(s.symbol)
@@ -243,7 +246,9 @@ def compute_portfolio_xray(
                         s.score_value, s.score_growth, s.score_quality,
                         s.score_momentum, s.score_risk, s.price,
                         s.country, s.industry,
-                        NULL AS etf_asset_class
+                        NULL AS etf_asset_class,
+                        p.exchange_suffix AS exchange_suffix,
+                        p.local_currency AS local_currency
                     FROM portfolio_positions p
                     LEFT JOIN screen_results s
                         ON UPPER(p.symbol) = UPPER(s.symbol)
@@ -275,6 +280,9 @@ def compute_portfolio_xray(
                     fallback_sector = _CONSTITUENT_SECTORS.get(norm_sym) or _CONSTITUENT_SECTORS.get(sym)
                     if fallback_sector:
                         pos["sector"] = fallback_sector
+                # Country fallback for international symbols (exchange_registry)
+                if is_international(sym) and (not pos.get("country") or str(pos.get("country")).strip() in ("", "Unknown")):
+                    pos["country"] = get_country_for_symbol(sym)
                 positions.append(pos)
 
         # --- Price fallback for CSV-uploaded positions ---

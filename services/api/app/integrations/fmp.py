@@ -240,3 +240,39 @@ def get_institutional_holders(symbol: str) -> list[dict[str, Any]] | None:
     if not data or not isinstance(data, list):
         return None
     return data
+
+
+# ── Quote (works for international symbols) ─────────────────────────────────
+
+
+def get_quote(symbol: str) -> dict[str, Any] | None:
+    """Fetch real-time quote for any FMP-supported symbol (incl. international).
+
+    Works for US and international tickers like HSBA.L, 7203.T, etc.
+    Returns dict with keys: price, changesPercentage, change, dayLow, dayHigh,
+    volume, avgVolume, marketCap, name, exchange, currency, etc.
+    """
+    data = _get("/quote", {"symbol": symbol.upper()})
+    if isinstance(data, list) and data:
+        return data[0]
+    if isinstance(data, dict) and data:
+        return data
+    return None
+
+
+# ── Forex Rates ─────────────────────────────────────────────────────────────
+
+
+def get_forex_rate(from_currency: str, to_currency: str = "USD") -> float | None:
+    """Fetch current FX rate. Returns price of 1 unit of from_currency in to_currency."""
+    pair = f"{from_currency.upper()}{to_currency.upper()}"
+    data = _get("/forex", {"symbol": pair})
+    if isinstance(data, list) and data:
+        price = data[0].get("price") or data[0].get("bid")
+        if price:
+            return float(price)
+    if isinstance(data, dict):
+        price = data.get("price") or data.get("bid")
+        if price:
+            return float(price)
+    return None
