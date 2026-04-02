@@ -122,3 +122,42 @@ def get_etf_top_holdings(symbol: str) -> list[dict] | None:
     except Exception as e:
         log.warning("get_etf_top_holdings(%s) failed: %s", symbol, e)
         return None
+
+
+def get_etf_fund_info(symbol: str) -> dict | None:
+    """Fetch total holdings count and fund category from Yahoo Finance.
+
+    Returns {"total_holdings": 503, "category": "Large Blend"} or None.
+    Used to provide accurate full-ETF holdings count (vs top-10 only).
+    """
+    try:
+        ticker = yf.Ticker(symbol)
+        info = ticker.info
+        if not info:
+            return None
+
+        result: dict = {}
+
+        # Total number of holdings in the ETF
+        th = info.get("totalHoldings")
+        if th is not None:
+            try:
+                result["total_holdings"] = int(th)
+            except (TypeError, ValueError):
+                pass
+
+        # Fund category (e.g., "Large Blend", "Foreign Large Blend")
+        cat = info.get("category")
+        if cat:
+            result["category"] = str(cat)
+
+        # Legal type (e.g., "Exchange Traded Fund")
+        lt = info.get("legalType")
+        if lt:
+            result["legal_type"] = str(lt)
+
+        return result if result else None
+
+    except Exception as e:
+        log.warning("get_etf_fund_info(%s) failed: %s", symbol, e)
+        return None

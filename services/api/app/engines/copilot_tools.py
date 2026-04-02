@@ -595,6 +595,183 @@ _register(
 
 
 # ---------------------------------------------------------------------------
+# ETF strategy awareness — flag covered call, leveraged, inverse strategies
+# ---------------------------------------------------------------------------
+
+_ETF_STRATEGY_NOTES: dict[str, str] = {
+    "premium income": "Covered call / options income strategy — generates high income but caps upside in strong bull markets. Consider whether capped upside aligns with your growth goals.",
+    "covered call": "Covered call strategy — generates high income but caps upside in strong bull markets. Consider whether capped upside aligns with your growth goals.",
+    "leveraged": "Leveraged ETF — amplifies daily moves 2-3x. Designed for short-term trading, NOT long-term holding due to volatility decay.",
+    "inverse": "Inverse ETF — profits when the market falls. Loses value in rising markets. Not suitable for buy-and-hold.",
+    "ultra": "Ultra/leveraged ETF — amplifies daily moves. Subject to significant volatility decay over time.",
+}
+
+
+def _get_etf_strategy_details(user_id: str) -> list[dict]:
+    """Return ETF details with strategy warnings for portfolio positions."""
+    try:
+        from ..db import get_engine
+        from sqlalchemy import text as _text
+        eng = get_engine()
+        with eng.connect() as conn:
+            rows = conn.execute(_text("""
+                SELECT p.symbol, p.mkt_value,
+                       e.name, e.industry, e.total_holdings
+                FROM portfolio_positions p
+                JOIN etf_reference e ON UPPER(e.symbol) = UPPER(p.symbol)
+                WHERE (p.user_id = :uid OR p.user_id IS NULL)
+                  AND p.symbol IS NOT NULL
+            """), {"uid": user_id}).fetchall()
+
+        if not rows:
+            return []
+
+        details = []
+        for r in rows:
+            sym = str(r[0]).upper()
+            name = r[2] or sym
+            industry = str(r[3] or "").lower()
+            total_h = r[4]
+
+            detail: dict = {
+                "symbol": sym,
+                "name": name,
+                "industry": r[3] or "",
+            }
+            if total_h is not None:
+                detail["total_holdings"] = total_h
+
+            # Match strategy notes
+            for key, note in _ETF_STRATEGY_NOTES.items():
+                if key in industry or key in str(name).lower():
+                    detail["strategy_warning"] = note
+                    break
+
+            details.append(detail)
+
+        return details
+    except Exception as e:
+        log.warning("_get_etf_strategy_details failed: %s", e)
+        return []
+
+
+def _compute_rebalancing_suggestions(user_id: str, xray: dict) -> dict | None:
+    """Compute concrete rebalancing math for actionable advice.
+
+    Returns suggestions like:
+    - International gap: current % vs target %, months to reach via contributions
+    - Based on user's monthly_contribution from investment_goals
+    """
+    try:
+        from ..db import get_engine
+        from sqlalchemy import text as _text
+
+        # Get total portfolio value
+        conc = xray.get("concentration", {})
+        total_value = 0.0
+        eng = get_engine()
+        with eng.connect() as conn:
+            row = conn.execute(_text("""
+                SELECT COALESCE(SUM(mkt_value), 0)
+                FROM portfolio_positions
+                WHERE (user_id = :uid OR user_id IS NULL)
+                  AND symbol IS NOT NULL
+            """), {"uid": user_id}).fetchone()
+            if row:
+                total_value = float(row[0])
+
+            # Get monthly contribution from investment_goals
+            monthly = None
+            try:
+                goal_row = conn.execute(_text("""
+                    SELECT monthly_contribution
+                    FROM investment_goals
+                    WHERE (user_id = :uid OR user_id IS NULL)
+                    ORDER BY created_at DESC LIMIT 1
+                """), {"uid": user_id}).fetchone()
+                if goal_row and goal_row[0]:
+                    monthly = float(goal_row[0])
+            except Exception:
+                pass
+
+        if total_value <= 0:
+            return None
+
+        result: dict = {"total_portfolio_value": round(total_value, 2)}
+
+        # International allocation gap
+        geo = xray.get("geography_weights", [])
+        intl_pct = 0.0
+        for g in geo:
+            country = str(g.get("country") or g.get("geography") or "").lower()
+            weight = float(g.get("weight_pct") or g.get("weight") or 0)
+            if country and country not in ("united states", "us", "usa", "domestic"):
+                intl_pct += weight
+
+        # Also check sector_weights for "International" tagged items
+        sector_wts = xray.get("sector_weights", [])
+        for sw in sector_wts:
+            sec = str(sw.get("sector") or "").lower()
+            if "international" in sec or "foreign" in sec:
+                intl_pct += float(sw.get("weight_pct") or sw.get("weight") or 0)
+
+        # Check etf_reference for international ETFs in portfolio
+        if intl_pct < 1:
+            # Try inferring from asset_class_weights or etf sectors
+            try:
+                with eng.connect() as conn:
+                    rows = conn.execute(_text("""
+                        SELECT p.symbol, p.mkt_value, e.sector
+                        FROM portfolio_positions p
+                        JOIN etf_reference e ON UPPER(e.symbol) = UPPER(p.symbol)
+                        WHERE (p.user_id = :uid OR p.user_id IS NULL)
+                          AND LOWER(e.sector) = 'international'
+                    """), {"uid": user_id}).fetchall()
+                    for r in rows:
+                        if r[1] and total_value > 0:
+                            intl_pct += float(r[1]) / total_value * 100
+            except Exception:
+                pass
+
+        target_intl_pct = 15.0  # Standard recommendation: 15-20%
+        if intl_pct < target_intl_pct:
+            gap_pct = target_intl_pct - intl_pct
+            gap_dollars = total_value * gap_pct / 100
+
+            suggestion: dict = {
+                "type": "international_allocation",
+                "current_pct": round(intl_pct, 1),
+                "target_pct": target_intl_pct,
+                "gap_pct": round(gap_pct, 1),
+                "gap_dollars": round(gap_dollars, 2),
+                "recommended_etf": "VXUS",
+            }
+
+            if monthly and monthly > 0:
+                months_to_target = gap_dollars / monthly
+                suggestion["months_to_target_via_contributions"] = round(months_to_target, 0)
+                suggestion["monthly_contribution"] = monthly
+                suggestion["note"] = (
+                    f"Directing ${monthly:.0f}/mo entirely to VXUS would bring international "
+                    f"from {intl_pct:.0f}% to {target_intl_pct:.0f}% in roughly "
+                    f"{months_to_target:.0f} months"
+                )
+            else:
+                suggestion["note"] = (
+                    f"International allocation is {intl_pct:.0f}% vs recommended {target_intl_pct:.0f}%. "
+                    f"Gap is ~${gap_dollars:,.0f}. Consider directing new contributions to VXUS."
+                )
+
+            result["suggestions"] = [suggestion]
+
+        return result if result.get("suggestions") else result
+
+    except Exception as e:
+        log.warning("_compute_rebalancing_suggestions failed: %s", e)
+        return None
+
+
+# ---------------------------------------------------------------------------
 # Tool: portfolio_summary
 # ---------------------------------------------------------------------------
 
@@ -666,7 +843,7 @@ def _portfolio_summary(params: dict, user_id: str | None = None) -> dict:
     except Exception as e:
         log.warning("portfolio_summary: risk analytics fetch failed: %s", e)
 
-    # Enrich with ETF/stock composition
+    # Enrich with ETF/stock composition + strategy notes
     try:
         # Extract from risk flags (expense drag flag already computed by portfolio_xray)
         flags = result.get("risk_flags", [])
@@ -682,8 +859,17 @@ def _portfolio_summary(params: dict, user_id: str | None = None) -> dict:
         }
         if etf_flags:
             result["composition"]["expense_note"] = etf_flags[0].get("message", "")
+
+        # Add ETF strategy awareness — flag covered call, leveraged, inverse ETFs
+        result["composition"]["etf_details"] = _get_etf_strategy_details(uid)
     except Exception as e:
         log.warning("portfolio_summary: composition enrichment failed: %s", e)
+
+    # Compute rebalancing suggestions (international gap, contribution math)
+    try:
+        result["rebalancing"] = _compute_rebalancing_suggestions(uid, x)
+    except Exception as e:
+        log.warning("portfolio_summary: rebalancing suggestions failed: %s", e)
 
     return result
 

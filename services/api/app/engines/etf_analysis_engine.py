@@ -123,14 +123,19 @@ def run_etf_analysis(symbol: str, region: str = "us") -> dict:
                 asset_class=asset_class,
             )
 
-            # Try yfinance for fresher top holdings
+            # Try yfinance for fresher top holdings + total holdings count
             top_holdings_display = (holdings or [])[:15]
+            total_holdings_count = None
             try:
-                from ..integrations.yfinance_adapter import get_etf_top_holdings
+                from ..integrations.yfinance_adapter import get_etf_top_holdings, get_etf_fund_info
                 yf_holdings = get_etf_top_holdings(sym)
                 if yf_holdings:
                     log.info("run_etf_analysis(%s): got %d holdings from yfinance", sym, len(yf_holdings))
                     top_holdings_display = yf_holdings
+                yf_info = get_etf_fund_info(sym)
+                if yf_info and yf_info.get("total_holdings"):
+                    total_holdings_count = yf_info["total_holdings"]
+                    log.info("run_etf_analysis(%s): total holdings = %d", sym, total_holdings_count)
             except Exception as e:
                 log.warning("run_etf_analysis(%s) yfinance holdings failed: %s", sym, e)
 
@@ -159,8 +164,13 @@ def run_etf_analysis(symbol: str, region: str = "us") -> dict:
             # Persist
             _persist(conn, sym, region, result)
 
-            # Update etf_reference with fresh AUM/yield so seed stays current
-            _update_etf_reference(conn, sym, aum=meta.get("aum"), dividend_yield=meta.get("dividend_yield"))
+            # Update etf_reference with fresh AUM/yield/total_holdings so seed stays current
+            _update_etf_reference(
+                conn, sym,
+                aum=meta.get("aum"),
+                dividend_yield=meta.get("dividend_yield"),
+                total_holdings=total_holdings_count,
+            )
 
             conn.commit()
 
@@ -734,7 +744,12 @@ def _generate_etf_flags(
     return flags
 
 
-def _update_etf_reference(conn, symbol: str, aum: float | None = None, dividend_yield: float | None = None) -> None:
+def _update_etf_reference(
+    conn, symbol: str,
+    aum: float | None = None,
+    dividend_yield: float | None = None,
+    total_holdings: int | None = None,
+) -> None:
     """Update etf_reference with live data so seed values stay current.
 
     AUM and dividend_yield are stored back in the original etf_reference format:
@@ -751,6 +766,10 @@ def _update_etf_reference(conn, symbol: str, aum: float | None = None, dividend_
         # Convert back to percentage form for etf_reference (0.034 → 3.4)
         updates.append("dividend_yield = :dy")
         params["dy"] = round(dividend_yield * 100, 2) if dividend_yield < 1 else dividend_yield
+
+    if total_holdings is not None:
+        updates.append("total_holdings = :th")
+        params["th"] = total_holdings
 
     if not updates:
         return
