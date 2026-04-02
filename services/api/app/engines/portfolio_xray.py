@@ -8,6 +8,7 @@ works immediately after CSV upload.
 """
 from __future__ import annotations
 
+import json
 import logging
 import os
 import time
@@ -19,6 +20,7 @@ from ..core.config import settings
 log = logging.getLogger(__name__)
 
 PORTFOLIO_XRAY_ENABLED = os.getenv("PORTFOLIO_XRAY_ENABLED", "1").lower() in ("1", "true", "yes")
+_MAX_ETF_COUNTRY_FETCH = int(os.getenv("XRAY_MAX_ETF_COUNTRY_FETCH", "5"))
 
 # S&P 500 benchmark values (update quarterly)
 SP500_BENCHMARKS: dict[str, float] = {
@@ -85,6 +87,61 @@ def _table_exists(conn, table_name: str) -> bool:
         return bool(row)
     except Exception:
         return False
+
+
+def _fetch_etf_country_weights_batch(conn, etf_symbols: list[str]) -> dict[str, list[dict]]:
+    """Fetch ETF country weight breakdowns from etf_analysis table.
+
+    Returns dict keyed by symbol → list of {"country": str, "weight_pct": float}.
+    Uses latest run_ts per symbol.  Returns empty dict on failure.
+    """
+    if not etf_symbols:
+        return {}
+    try:
+        if not _table_exists(conn, "etf_analysis"):
+            return {}
+        # Build parameterised IN clause
+        placeholders = ", ".join(f":s{i}" for i in range(len(etf_symbols)))
+        params = {f"s{i}": sym.upper() for i, sym in enumerate(etf_symbols)}
+        is_sqlite = conn.engine.dialect.name == "sqlite"
+        if is_sqlite:
+            # SQLite doesn't support DISTINCT ON — use GROUP BY with MAX
+            rows = conn.execute(text(f"""
+                SELECT symbol, country_weights_json
+                FROM etf_analysis
+                WHERE UPPER(symbol) IN ({placeholders})
+                  AND country_weights_json IS NOT NULL
+                ORDER BY run_ts DESC
+            """), params).fetchall()
+        else:
+            rows = conn.execute(text(f"""
+                SELECT DISTINCT ON (symbol) symbol, country_weights_json
+                FROM etf_analysis
+                WHERE UPPER(symbol) IN ({placeholders})
+                  AND country_weights_json IS NOT NULL
+                ORDER BY symbol, run_ts DESC
+            """), params).fetchall()
+        result: dict[str, list[dict]] = {}
+        for r in rows:
+            sym = r[0]
+            if sym in result:
+                continue  # already have latest for this symbol
+            raw = r[1]
+            if isinstance(raw, str):
+                try:
+                    parsed = json.loads(raw)
+                except (json.JSONDecodeError, TypeError):
+                    continue
+            elif isinstance(raw, list):
+                parsed = raw
+            else:
+                continue
+            if parsed and isinstance(parsed, list):
+                result[sym] = parsed
+        return result
+    except Exception as e:
+        log.warning("_fetch_etf_country_weights_batch failed: %s", e)
+        return {}
 
 
 def _safe_float(v, default: float = 0.0) -> float:
@@ -499,11 +556,48 @@ def compute_portfolio_xray(
                 "top_holdings": [],
             }
 
-        # --- Geography breakdown ---
+        # --- Geography breakdown (ETF look-through) ---
+        # For ETFs, decompose into constituent countries using etf_analysis data.
+        # For stocks, use position-level country from screen_results/etf_reference.
+        etf_syms = [p["symbol"] for p in positions if p.get("etf_asset_class")]
+        etf_country_map: dict[str, list[dict]] = {}
+        if etf_syms:
+            # Open a fresh connection — the original `conn` from positions query is closed
+            with eng.connect() as geo_conn:
+                etf_country_map = _fetch_etf_country_weights_batch(geo_conn, etf_syms)
+
+        # On-demand FMP fetch for ETFs missing from DB (capped)
+        missing_etfs = [s for s in etf_syms if s not in etf_country_map]
+        if missing_etfs:
+            try:
+                from .etf_analysis_engine import _fetch_country_weights
+                for sym in missing_etfs[:_MAX_ETF_COUNTRY_FETCH]:
+                    cw = _fetch_country_weights(sym)
+                    if cw:
+                        etf_country_map[sym] = cw
+            except Exception as e:
+                log.warning("on-demand ETF country fetch failed: %s", e)
+
         country_map: dict[str, float] = {}
         for p in positions:
-            country = str(p.get("country") or "Unknown").strip()
-            country_map[country] = country_map.get(country, 0.0) + p["weight"]
+            sym = p["symbol"]
+            w = p["weight"]
+            if sym in etf_country_map and etf_country_map[sym]:
+                # Decompose ETF weight across constituent countries
+                cw = etf_country_map[sym]
+                total_pct = sum(_safe_float(c.get("weight_pct")) for c in cw)
+                if total_pct > 0:
+                    for c in cw:
+                        ctry = str(c.get("country") or "Unknown").strip()
+                        frac = _safe_float(c["weight_pct"]) / total_pct
+                        country_map[ctry] = country_map.get(ctry, 0.0) + w * frac
+                else:
+                    country = str(p.get("country") or "Unknown").strip()
+                    country_map[country] = country_map.get(country, 0.0) + w
+            else:
+                # Stock or ETF without country data — use position-level country
+                country = str(p.get("country") or "Unknown").strip()
+                country_map[country] = country_map.get(country, 0.0) + w
         geography_weights = sorted(
             [{"country": c, "weight_pct": round(w * 100, 1)} for c, w in country_map.items()],
             key=lambda x: -x["weight_pct"],
