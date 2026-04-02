@@ -31,6 +31,7 @@ FRESHNESS_HOURS = {
     "insider": 168,       # 7 days — insider transactions
     "forward_model": 168, # 7 days — forward valuation model
     "etf_constituents": 168, # 7 days — ETF holdings change slowly
+    "etf_analysis": 168,     # 7 days — ETF analysis (expense, performance, quality)
 }
 
 WARM_MAX_AGE_HOURS = 72  # 3 days

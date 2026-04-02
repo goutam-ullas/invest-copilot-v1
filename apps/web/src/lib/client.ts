@@ -1977,6 +1977,13 @@ export async function portfolioRiskBudget(accountId?: string) {
   return fetchJson<any>(`/portfolio/risk-budget${q}`);
 }
 
+// ── ETF Analysis ───────────────────────────────────────────────────────────
+
+export async function etfAnalysis(symbol: string, region?: string) {
+  const qs = region ? `?region=${region}` : "";
+  return fetchJson<import("./types").EtfAnalysisResponse>(`/engines/etf-analysis/${encodeURIComponent(symbol)}${qs}`);
+}
+
 // ── Feedback ────────────────────────────────────────────────────────────────
 
 export async function sendFeedback(body: { category: string; message: string; page?: string }) {

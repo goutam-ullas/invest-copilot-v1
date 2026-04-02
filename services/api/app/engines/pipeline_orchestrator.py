@@ -205,6 +205,20 @@ def _refresh_etf_constituents(symbol: str, region: str = "us") -> bool:
         return False
 
 
+def _refresh_etf_analysis(symbol: str, region: str = "us") -> bool:
+    """Refresh ETF-native analysis (expense, holdings, performance, quality)."""
+    try:
+        from .etf_constituents_engine import is_etf
+        if not is_etf(symbol):
+            return False  # Not an ETF, skip silently
+        from .etf_analysis_engine import run_etf_analysis
+        result = run_etf_analysis(symbol, region)
+        return result.get("ok", False)
+    except Exception as e:
+        log.warning("etf_analysis refresh failed for %s: %s", symbol, e)
+        return False
+
+
 # Source → refresh function mapping
 _REFRESHERS = {
     "consensus": _refresh_consensus,
@@ -218,6 +232,7 @@ _REFRESHERS = {
     "insider": _refresh_insider,
     "forward_model": _refresh_forward_model,
     "etf_constituents": _refresh_etf_constituents,
+    "etf_analysis": _refresh_etf_analysis,
 }
 
 
