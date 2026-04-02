@@ -271,6 +271,8 @@ def compute_portfolio_xray(
             from .portfolio_overlap import fetch_etf_constituents, _get_common_etf_data
             _seed_data = _get_common_etf_data()
             effective_weights: dict[str, float] = {}
+            total_underlying = 0  # sum of total_holdings across all equity ETFs
+            _etf_total_holdings: dict[str, int] = {}
             for p in positions:
                 sym = str(p.get("symbol") or "").upper().strip()
                 w = p.get("weight", 0)
@@ -295,6 +297,34 @@ def compute_portfolio_xray(
                 # Stock or ETF without constituents → keep as-is
                 effective_weights[sym] = effective_weights.get(sym, 0) + w
 
+            # Look up total_holdings from etf_reference for accurate count
+            try:
+                _etf_syms_for_count = [
+                    str(p.get("symbol") or "").upper().strip()
+                    for p in positions
+                    if str(p.get("etf_asset_class") or "").lower() in ("equity", "equities")
+                ]
+                if _etf_syms_for_count:
+                    eng2 = get_engine()
+                    with eng2.connect() as conn2:
+                        ph = ", ".join(f":s{i}" for i in range(len(_etf_syms_for_count)))
+                        pm = {f"s{i}": s for i, s in enumerate(_etf_syms_for_count)}
+                        rows2 = conn2.execute(
+                            text(f"SELECT symbol, total_holdings FROM etf_reference WHERE symbol IN ({ph})"),
+                            pm,
+                        ).fetchall()
+                        for r in rows2:
+                            if r[1] is not None:
+                                _etf_total_holdings[r[0]] = int(r[1])
+                                total_underlying += int(r[1])
+            except Exception as e2:
+                log.warning("look-through total_holdings fetch failed: %s", e2)
+
+            # Add non-ETF positions to total underlying count
+            non_etf_count = sum(1 for p in positions
+                                if str(p.get("etf_asset_class") or "").lower() not in ("equity", "equities"))
+            total_underlying += non_etf_count
+
             eff_weights_sorted = sorted(effective_weights.values(), reverse=True)
             eff_hhi = round(sum(w ** 2 for w in eff_weights_sorted) * 10000)
             eff_top = sorted(effective_weights.items(), key=lambda x: -x[1])[:5]
@@ -305,6 +335,9 @@ def compute_portfolio_xray(
                     {"symbol": s, "weight_pct": round(w * 100, 2)} for s, w in eff_top
                 ],
                 "effective_position_count": len(effective_weights),
+                "total_underlying_estimate": total_underlying if total_underlying > 0 else None,
+                "etf_holdings_breakdown": _etf_total_holdings if _etf_total_holdings else None,
+                "note": "effective_position_count covers top-weighted holdings only; total_underlying_estimate reflects full ETF holdings",
             }
         except Exception as e:
             log.warning("look-through concentration failed: %s", e)
