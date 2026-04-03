@@ -193,6 +193,102 @@ export function EtfResearchCard({ symbol }: { symbol: string }) {
         </div>
       </Section>
 
+      {/* Bond Analytics (only for fixed_income ETFs) */}
+      {data.asset_class === "fixed_income" && data.effective_duration != null && (
+        <Section title="Bond analytics">
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(120px, 1fr))", gap: 10, marginBottom: 16 }}>
+            <MetricCell label="Duration" value={`${data.effective_duration.toFixed(1)}yr`}
+              sublabel={data.effective_duration <= 3 ? "Short" : data.effective_duration <= 7 ? "Intermediate" : "Long"} />
+            {data.avg_maturity_years != null && (
+              <MetricCell label="Avg Maturity" value={`${data.avg_maturity_years.toFixed(1)}yr`} />
+            )}
+            {data.yield_to_maturity != null && (
+              <MetricCell label="YTM" value={`${(data.yield_to_maturity * 100).toFixed(2)}%`} />
+            )}
+            {data.credit_quality && (
+              <MetricCell label="Credit Quality" value={data.credit_quality}
+                sublabel={data.bond_sub_type?.replace(/_/g, " ") || undefined} />
+            )}
+            {data.yield_spread_bps != null && (
+              <MetricCell label="Spread" value={`${data.yield_spread_bps}bps`}
+                sublabel="vs Treasury" />
+            )}
+          </div>
+
+          {/* Credit Quality Distribution */}
+          {data.credit_quality_json && Object.keys(data.credit_quality_json).length > 0 && (
+            <div style={{ marginBottom: 16 }}>
+              <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginBottom: 8, fontWeight: 600 }}>Credit Distribution</div>
+              <div style={{ display: "flex", gap: 2, height: 24, borderRadius: 6, overflow: "hidden" }}>
+                {Object.entries(data.credit_quality_json).map(([rating, pct]) => {
+                  const bg = rating.startsWith("AAA") ? "#22c55e" : rating.startsWith("AA") ? "#4ade80"
+                    : rating.startsWith("A") ? "#86efac" : rating.startsWith("BBB") ? "#eab308"
+                    : rating.startsWith("BB") ? "#f97316" : rating.startsWith("B") ? "#ef4444"
+                    : rating === "CCC" ? "#dc2626" : "#9ca3af";
+                  return pct > 0 ? (
+                    <div key={rating} title={`${rating}: ${pct}%`}
+                      style={{ width: `${pct}%`, background: bg, opacity: 0.7, display: "flex",
+                        alignItems: "center", justifyContent: "center",
+                        fontSize: "0.6rem", fontWeight: 700, color: "#000" }}>
+                      {pct >= 10 ? rating : ""}
+                    </div>
+                  ) : null;
+                })}
+              </div>
+              <div style={{ display: "flex", gap: 12, marginTop: 6, flexWrap: "wrap" }}>
+                {Object.entries(data.credit_quality_json).filter(([, p]) => p > 0).map(([rating, pct]) => (
+                  <span key={rating} style={{ fontSize: "0.68rem", color: "var(--muted)" }}>{rating}: {pct}%</span>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Rate Sensitivity Table */}
+          {data.rate_sensitivity_json && data.rate_sensitivity_json.length > 0 && (
+            <div style={{ marginBottom: 16 }}>
+              <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginBottom: 8, fontWeight: 600 }}>Interest Rate Sensitivity</div>
+              <div style={{ display: "grid", gridTemplateColumns: `repeat(${data.rate_sensitivity_json.length}, 1fr)`, gap: 6 }}>
+                {data.rate_sensitivity_json.map((s) => (
+                  <div key={s.rate_change_bps}
+                    style={{ background: "rgba(255,255,255,0.04)", borderRadius: 8, padding: "8px 6px", textAlign: "center" }}>
+                    <div style={{ fontSize: "0.68rem", color: "var(--muted)", marginBottom: 2 }}>
+                      {s.rate_change_bps > 0 ? `+${s.rate_change_bps}` : s.rate_change_bps}bp
+                    </div>
+                    <div style={{
+                      fontSize: "0.88rem", fontWeight: 700,
+                      color: s.price_impact_pct >= 0 ? "var(--tone-good)" : "var(--tone-bad)",
+                    }}>
+                      {s.price_impact_pct >= 0 ? "+" : ""}{s.price_impact_pct.toFixed(1)}%
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Maturity Profile */}
+          {data.maturity_profile_json && data.maturity_profile_json.length > 0 && (
+            <div style={{ marginBottom: 8 }}>
+              <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginBottom: 8, fontWeight: 600 }}>Maturity Profile</div>
+              {data.maturity_profile_json.map((b) => (
+                <HBar key={b.bucket} label={b.bucket} value={b.weight_pct} maxValue={Math.max(...data.maturity_profile_json!.map(x => x.weight_pct))} />
+              ))}
+            </div>
+          )}
+
+          {/* Risk Narrative */}
+          {data.bond_risk_narrative && (
+            <div style={{
+              padding: "10px 14px", borderRadius: 10, marginTop: 8,
+              background: "rgba(51,136,204,0.08)", border: "1px solid rgba(51,136,204,0.2)",
+              fontSize: "0.82rem", color: "var(--text)", lineHeight: 1.6,
+            }}>
+              {data.bond_risk_narrative}
+            </div>
+          )}
+        </Section>
+      )}
+
       {/* Top Holdings */}
       {topHoldings.length > 0 && (
         <Section title={`Top holdings (${data.holdings_count} total)`}>

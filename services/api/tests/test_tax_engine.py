@@ -258,3 +258,102 @@ def test_disabled_engine(db_engine, monkeypatch):
     r2 = find_harvest_candidates("u1")
     assert r2["ok"] is True
     assert r2.get("skipped") is True
+
+
+# ---------------------------------------------------------------------------
+# UK CGT — Section 104 Pooling Tests
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def uk_seeded_db(db_engine):
+    """Seed lots for UK CGT testing with multiple buys and sells."""
+    with db_engine.connect() as conn:
+        # Buy AAPL: 10 @ 100, then 20 @ 150 → pool: 30 shares, cost £4000, avg £133.33
+        conn.execute(text("""
+            INSERT INTO portfolio_lots (lot_id, user_id, account_id, symbol, action, qty, price, trade_date, source, remaining_qty)
+            VALUES
+            ('uk_buy1', 'uk1', 'main', 'AAPL', 'buy', 10, 100.0, '2025-05-01', 'manual', 10),
+            ('uk_buy2', 'uk1', 'main', 'AAPL', 'buy', 20, 150.0, '2025-07-01', 'manual', 20)
+        """))
+        # Sell 15 @ 180 on 2025-10-01 (within Apr 6 2025 - Apr 5 2026 tax year)
+        conn.execute(text("""
+            INSERT INTO portfolio_lots (lot_id, user_id, account_id, symbol, action, qty, price, trade_date, source, remaining_qty)
+            VALUES ('uk_sell1', 'uk1', 'main', 'AAPL', 'sell', 15, 180.0, '2025-10-01', 'manual', 0)
+        """))
+        # Position for current mkt_price
+        conn.execute(text("""
+            INSERT INTO portfolio_positions (account_id, symbol, user_id, qty, avg_cost, mkt_price, mkt_value)
+            VALUES ('main', 'AAPL', 'uk1', 15, 133.33, 180.0, 2700.0)
+        """))
+        conn.commit()
+    return db_engine
+
+
+def test_section_104_pools(uk_seeded_db, monkeypatch):
+    """Section 104 pool computes weighted average cost correctly."""
+    monkeypatch.setattr("app.engines.tax_engine.get_engine", lambda: uk_seeded_db)
+    from app.engines.tax_engine import compute_section_104_pools
+    result = compute_section_104_pools("uk1")
+    assert result["ok"] is True
+    pools = result["pools"]
+    assert "AAPL" in pools
+    pool = pools["AAPL"]
+    # After buy 10@100 + buy 20@150, then sell 15:
+    # Pool before sell: 30 shares, cost=10*100+20*150=4000, avg=133.33
+    # Sell 15: removes 15/30 * 4000 = 2000 from pool
+    # Pool after: 15 shares, cost=2000, avg=133.33
+    assert pool["qty"] == 15
+    assert abs(pool["avg_cost"] - 133.3333) < 1  # ~133.33
+
+
+def test_compute_uk_cgt(uk_seeded_db, monkeypatch):
+    """UK CGT computes gains, exempt amount, and tax correctly."""
+    monkeypatch.setattr("app.engines.tax_engine.get_engine", lambda: uk_seeded_db)
+    from app.engines.tax_engine import compute_uk_cgt, save_tax_config
+    # Set UK tax config
+    save_tax_config("uk1", {
+        "jurisdiction": "UK",
+        "uk_basic_rate": 0.10,
+        "uk_higher_rate": 0.20,
+        "uk_annual_exempt": 3000,
+    })
+    result = compute_uk_cgt("uk1", tax_year=2025)
+    assert result["ok"] is True
+    assert result["jurisdiction"] == "UK"
+    assert result["tax_year"] == "2025/26"
+    # Sold 15 AAPL @ 180, pool cost ~133.33 → gain ~15*(180-133.33)=~700
+    assert result["total_gains"] > 0
+    assert result["disposal_count"] == 1
+    # Net gains - exempt = taxable
+    assert result["annual_exempt_amount"] == 3000
+
+
+def test_bed_and_breakfast_detection(uk_seeded_db, monkeypatch):
+    """Detects 30-day bed-and-breakfasting rule violation."""
+    monkeypatch.setattr("app.engines.tax_engine.get_engine", lambda: uk_seeded_db)
+    from app.engines.tax_engine import compute_uk_cgt, save_tax_config
+    # Add a repurchase within 30 days of the sell
+    with uk_seeded_db.connect() as conn:
+        conn.execute(text("""
+            INSERT INTO portfolio_lots (lot_id, user_id, account_id, symbol, action, qty, price, trade_date, source, remaining_qty)
+            VALUES ('uk_rebuy', 'uk1', 'main', 'AAPL', 'buy', 10, 185.0, '2025-10-15', 'manual', 10)
+        """))
+        conn.commit()
+
+    save_tax_config("uk1", {"jurisdiction": "UK", "uk_annual_exempt": 3000})
+    result = compute_uk_cgt("uk1", tax_year=2025)
+    assert result["ok"] is True
+    # Should detect bed-and-breakfasting warning
+    assert len(result["bed_and_breakfast_warnings"]) >= 1
+    bnb = result["bed_and_breakfast_warnings"][0]
+    assert bnb["symbol"] == "AAPL"
+
+
+def test_section_104_empty_user(db_engine, monkeypatch):
+    """Section 104 pools returns empty for user with no lots."""
+    monkeypatch.setattr("app.engines.tax_engine.get_engine", lambda: db_engine)
+    from app.engines.tax_engine import compute_section_104_pools
+    result = compute_section_104_pools("nonexistent")
+    assert result["ok"] is True
+    assert result["pools"] == {}

@@ -1147,6 +1147,18 @@ export type EtfAnalysisResponse = {
   etf_score: number;
   etf_rating: string;
   flags_json: { level: string; message: string }[];
+  // Bond-specific (only for fixed_income ETFs)
+  effective_duration?: number | null;
+  avg_maturity_years?: number | null;
+  yield_to_maturity?: number | null;
+  avg_coupon?: number | null;
+  credit_quality?: string | null;
+  credit_quality_json?: Record<string, number> | null;
+  maturity_profile_json?: { bucket: string; weight_pct: number }[] | null;
+  bond_sub_type?: string | null;
+  rate_sensitivity_json?: { rate_change_bps: number; price_impact_pct: number; price_impact_dollar: number }[] | null;
+  yield_spread_bps?: number | null;
+  bond_risk_narrative?: string | null;
 };
 
 // Portfolio risk analytics
@@ -1280,4 +1292,40 @@ export type WashSalesResponse = {
   ok: boolean;
   wash_sales: WashSaleEntry[];
   count: number;
+};
+
+// UK CGT types
+export type UkCgtDisposal = {
+  symbol: string;
+  qty: number;
+  sell_price: number;
+  sell_date: string;
+  pool_avg_cost: number;
+  proceeds: number;
+  cost_basis: number;
+  gain_loss: number;
+};
+
+export type UkCgtResponse = {
+  ok: boolean;
+  jurisdiction: string;
+  tax_year: string;
+  tax_year_start: string;
+  tax_year_end: string;
+  disposals: UkCgtDisposal[];
+  disposal_count: number;
+  total_gains: number;
+  total_losses: number;
+  net_gains: number;
+  annual_exempt_amount: number;
+  taxable_gains: number;
+  estimated_tax: number;
+  rates: { basic: number; higher: number };
+  bed_and_breakfast_warnings: { symbol: string; sell_date: string; repurchase_date: string; message: string }[];
+  section_104_pools: Record<string, { qty: number; pool_cost: number; avg_cost: number }>;
+};
+
+export type Section104PoolsResponse = {
+  ok: boolean;
+  pools: Record<string, { qty: number; pool_cost: number; avg_cost: number }>;
 };

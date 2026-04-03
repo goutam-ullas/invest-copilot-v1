@@ -7,6 +7,8 @@ import {
   getTaxLiability,
   getTaxHarvestCandidates,
   getTaxWashSales,
+  getUkCgt,
+  getTaxConfig,
 } from "@/lib/client";
 import type {
   UnrealizedGainsResponse,
@@ -14,6 +16,7 @@ import type {
   TaxLiabilityResponse,
   HarvestCandidatesResponse,
   WashSalesResponse,
+  UkCgtResponse,
 } from "@/lib/types";
 import { useFormat } from "@/lib/useFormat";
 
@@ -47,6 +50,8 @@ export function TaxSummaryCard() {
   const [liability, setLiability] = useState<TaxLiabilityResponse | null>(null);
   const [harvest, setHarvest] = useState<HarvestCandidatesResponse | null>(null);
   const [washSales, setWashSales] = useState<WashSalesResponse | null>(null);
+  const [ukCgt, setUkCgt] = useState<UkCgtResponse | null>(null);
+  const [jurisdiction, setJurisdiction] = useState<string>("US");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -54,6 +59,11 @@ export function TaxSummaryCard() {
     setLoading(true);
     setError(null);
     try {
+      // First check jurisdiction
+      const cfg = await getTaxConfig().catch(() => null);
+      const jur = (cfg as any)?.jurisdiction || "US";
+      setJurisdiction(jur);
+
       const [u, r, l, h, w] = await Promise.allSettled([
         getTaxUnrealized(),
         getTaxRealized(),
@@ -66,6 +76,12 @@ export function TaxSummaryCard() {
       if (l.status === "fulfilled" && l.value.ok) setLiability(l.value);
       if (h.status === "fulfilled" && h.value.ok) setHarvest(h.value);
       if (w.status === "fulfilled" && w.value.ok) setWashSales(w.value);
+
+      // UK-specific data
+      if (jur === "UK") {
+        const ukResult = await getUkCgt().catch(() => null);
+        if (ukResult && ukResult.ok) setUkCgt(ukResult);
+      }
     } catch (e: any) {
       setError(e?.message || "Failed to load tax data");
     } finally {
@@ -232,8 +248,61 @@ export function TaxSummaryCard() {
         </>
       )}
 
+      {/* ── UK CGT Summary ── */}
+      {ukCgt && jurisdiction === "UK" && (
+        <>
+          <SectionHeader title={`UK Capital Gains Tax ${ukCgt.tax_year}`} />
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8, marginBottom: 12 }}>
+            <MetricBox label="Total Gains" value={fc(ukCgt.total_gains)} color={gainColor(ukCgt.total_gains)} />
+            <MetricBox label={`Exempt (${"\u00A3"}${ukCgt.annual_exempt_amount.toLocaleString()})`} value={fc(Math.min(ukCgt.net_gains, ukCgt.annual_exempt_amount))} color="var(--muted)" />
+            <MetricBox label="Tax Due" value={fc(ukCgt.estimated_tax)} color="#e05c5c" />
+          </div>
+          {ukCgt.total_losses < 0 && (
+            <div style={{ fontSize: "0.78rem", color: "#6ac68e", marginBottom: 8 }}>
+              Allowable losses: {fc(Math.abs(ukCgt.total_losses))}
+            </div>
+          )}
+          {ukCgt.bed_and_breakfast_warnings.length > 0 && (
+            <div style={{ marginBottom: 8 }}>
+              {ukCgt.bed_and_breakfast_warnings.map((w, i) => (
+                <div key={i} style={{ fontSize: "0.78rem", color: "#e8a94d", marginBottom: 4, padding: "4px 6px", background: "rgba(232,169,77,0.08)", borderRadius: 6 }}>
+                  <strong>30-day rule:</strong> {w.symbol} sold {w.sell_date}, repurchased {w.repurchase_date}
+                </div>
+              ))}
+            </div>
+          )}
+          {Object.keys(ukCgt.section_104_pools).length > 0 && (
+            <>
+              <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginTop: 12, marginBottom: 6, fontWeight: 600 }}>Section 104 Pools</div>
+              <div style={{ maxHeight: 160, overflow: "auto" }}>
+                <table style={{ width: "100%", fontSize: "0.78rem", borderCollapse: "collapse" }}>
+                  <thead>
+                    <tr style={{ color: "var(--muted)", textAlign: "left" }}>
+                      <th style={{ padding: "4px 6px" }}>Symbol</th>
+                      <th style={{ padding: "4px 6px" }}>Qty</th>
+                      <th style={{ padding: "4px 6px" }}>Pool Cost</th>
+                      <th style={{ padding: "4px 6px" }}>Avg Cost</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {Object.entries(ukCgt.section_104_pools).map(([sym, pool]) => (
+                      <tr key={sym} style={{ borderTop: "1px solid var(--border-soft)" }}>
+                        <td style={{ padding: "4px 6px", fontWeight: 600 }}>{sym}</td>
+                        <td style={{ padding: "4px 6px" }}>{pool.qty}</td>
+                        <td style={{ padding: "4px 6px" }}>{fc(pool.pool_cost)}</td>
+                        <td style={{ padding: "4px 6px", color: "var(--muted)" }}>{fc(pool.avg_cost)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+        </>
+      )}
+
       {/* ── Empty state ── */}
-      {!us && !rs && (
+      {!us && !rs && !ukCgt && (
         <div style={{ color: "var(--muted)", fontSize: "0.85rem", textAlign: "center", padding: 20 }}>
           No tax lot data available. Import transaction history via CSV or connect a broker to enable tax intelligence.
         </div>
