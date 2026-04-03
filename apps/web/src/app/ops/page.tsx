@@ -13,6 +13,7 @@ import {
   opsRunPhase1Sources,
   opsRunMarketDataSync,
   opsRetryRun,
+  opsRefreshHeld,
 } from "@/lib/client";
 
 /* ------------------------------------------------------------------ */
@@ -251,7 +252,12 @@ export default function OpsPage() {
     setOpMsg(null);
     try {
       const out = await fn();
-      setOpMsg(`${name}: started${out?.run_id ? ` (run ${out.run_id})` : ""}`);
+      const extra = out?.run_id
+        ? ` (run ${out.run_id})`
+        : out?.refreshed != null
+        ? ` — ${out.stale_count} stale symbols, ${out.refreshed} sources refreshed, ${out.analyst_triggered} analyst runs`
+        : "";
+      setOpMsg(`${name}: done${extra}`);
       await refresh();
     } catch (e: any) {
       setOpMsg(`${name}: failed — ${e?.message || "unknown"}`);
@@ -354,7 +360,16 @@ export default function OpsPage() {
         ];
         return (
           <section className="opsPanel">
-            <h2 className="opsSectionTitle">User Experience Snapshot</h2>
+            <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+              <h2 className="opsSectionTitle" style={{ margin: 0 }}>User Experience Snapshot</h2>
+              <button
+                className="opsActionBtn"
+                disabled={busy !== null}
+                onClick={() => triggerAction("Refresh Stale Held", opsRefreshHeld)}
+              >
+                {busy === "Refresh Stale Held" ? "Refreshing…" : "Refresh Stale"}
+              </button>
+            </div>
             <p className="opsSectionSubtitle">Data quality as all users combined see it</p>
             <div className="opsFreshnessGrid">
               {cards.map((c) => (
