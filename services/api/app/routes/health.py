@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 from fastapi import APIRouter, Depends
 from sqlalchemy import text
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 
 from ..core.auth import require_api_key
 from ..db import get_engine
@@ -138,3 +138,274 @@ def data_freshness():
         "overall_fresh": overall,
         "stale_sources": stale_sources,
     }
+
+
+@router.get("/user-experience")
+def user_experience():
+    """Aggregate data quality as all users combined experience it.
+
+    Returns coverage metrics, data gaps, capacity, quotas, and
+    held-symbol freshness across all 12 tracked sources.
+    """
+    from ..engines.symbol_priority import FRESHNESS_HOURS
+    from ..core.config import settings
+
+    now = datetime.now(timezone.utc)
+    engine = get_engine()
+
+    _COVERAGE_CAPS = {
+        "starter": settings.COVERAGE_CAP_STARTER,
+        "pro": settings.COVERAGE_CAP_PRO,
+        "advisor": settings.COVERAGE_CAP_ADVISOR,
+    }
+
+    def _safe_query(conn, sql, params=None):
+        try:
+            return conn.execute(text(sql), params or {}).mappings().all()
+        except Exception as e:
+            log.warning("user-experience query failed: %s", e)
+            try:
+                conn.rollback()
+            except Exception:
+                pass
+            return []
+
+    def _coverage_pct(count, total):
+        if total == 0:
+            return {"count": 0, "total": 0, "pct": 0.0}
+        return {"count": count, "total": total, "pct": round(100 * count / total, 1)}
+
+    try:
+        with engine.connect() as conn:
+            # ── Held symbols (qty > 0), capped at 500 ──
+            held_rows = _safe_query(conn, """
+                SELECT symbol, COUNT(DISTINCT user_id) AS holders
+                FROM portfolio_positions
+                WHERE qty > 0
+                GROUP BY symbol
+                ORDER BY COUNT(DISTINCT user_id) DESC
+                LIMIT 500
+            """)
+            held_symbols = [r["symbol"] for r in held_rows]
+            holder_map = {r["symbol"]: int(r["holders"]) for r in held_rows}
+
+            # Active users
+            active_rows = _safe_query(conn, """
+                SELECT COUNT(DISTINCT user_id) AS cnt FROM portfolio_positions WHERE qty > 0
+            """)
+            active_users = int(active_rows[0]["cnt"]) if active_rows else 0
+
+            if not held_symbols:
+                return {
+                    "ok": True, "ts_utc": now.isoformat(),
+                    "snapshot": {
+                        "active_users": 0, "held_symbols_count": 0,
+                        "verdict_coverage": _coverage_pct(0, 0),
+                        "consensus_coverage": _coverage_pct(0, 0),
+                        "sentiment_coverage": _coverage_pct(0, 0),
+                        "forensic_coverage": _coverage_pct(0, 0),
+                        "deep_research_coverage": _coverage_pct(0, 0),
+                    },
+                    "gaps": [], "coverage_capacity": {},
+                    "user_quotas": [], "held_freshness": {},
+                }
+
+            total = len(held_symbols)
+
+            # ── Verdict coverage (analyst_rankings within 7d) ──
+            verdict_rows = _safe_query(conn, """
+                SELECT DISTINCT symbol FROM analyst_rankings
+                WHERE run_ts > :cutoff AND symbol = ANY(:syms)
+            """, {"cutoff": now - timedelta(days=7), "syms": held_symbols})
+            verdict_set = {r["symbol"] for r in verdict_rows}
+
+            # ── Consensus coverage (within 48h) ──
+            consensus_rows = _safe_query(conn, """
+                SELECT DISTINCT symbol FROM consensus_estimates
+                WHERE fetched_at > :cutoff AND symbol = ANY(:syms)
+            """, {"cutoff": now - timedelta(hours=48), "syms": held_symbols})
+            consensus_set = {r["symbol"] for r in consensus_rows}
+
+            # ── Sentiment coverage (within 14d) ──
+            sentiment_rows = _safe_query(conn, """
+                SELECT DISTINCT symbol FROM filing_sentiment
+                WHERE run_ts > :cutoff AND symbol = ANY(:syms)
+            """, {"cutoff": now - timedelta(days=14), "syms": held_symbols})
+            sentiment_set = {r["symbol"] for r in sentiment_rows}
+
+            # ── Forensic coverage (within 14d) ──
+            forensic_rows = _safe_query(conn, """
+                SELECT DISTINCT symbol FROM forensic_signals
+                WHERE run_ts > :cutoff AND symbol = ANY(:syms)
+            """, {"cutoff": now - timedelta(days=14), "syms": held_symbols})
+            forensic_set = {r["symbol"] for r in forensic_rows}
+
+            # ── Deep research coverage (thesis_json not null) ──
+            research_rows = _safe_query(conn, """
+                SELECT DISTINCT symbol FROM analyst_research
+                WHERE thesis_json IS NOT NULL AND symbol = ANY(:syms)
+            """, {"syms": held_symbols})
+            research_set = {r["symbol"] for r in research_rows}
+
+            # ── Snapshot ──
+            snapshot = {
+                "active_users": active_users,
+                "held_symbols_count": total,
+                "verdict_coverage": _coverage_pct(len(verdict_set), total),
+                "consensus_coverage": _coverage_pct(len(consensus_set), total),
+                "sentiment_coverage": _coverage_pct(len(sentiment_set), total),
+                "forensic_coverage": _coverage_pct(len(forensic_set), total),
+                "deep_research_coverage": _coverage_pct(len(research_set), total),
+            }
+
+            # ── Per-symbol staleness (price + ratings age) ──
+            stale_rows = _safe_query(conn, """
+                SELECT symbol, source,
+                       EXTRACT(EPOCH FROM (:now - last_refreshed)) / 3600.0 AS age_h
+                FROM data_freshness
+                WHERE symbol = ANY(:syms) AND source IN ('price', 'ratings')
+            """, {"now": now, "syms": held_symbols})
+            stale_map: dict = {}
+            for r in stale_rows:
+                sym = r["symbol"]
+                if sym not in stale_map:
+                    stale_map[sym] = {}
+                stale_map[sym][r["source"]] = round(float(r["age_h"]), 1) if r["age_h"] is not None else None
+
+            # ── Gaps table ──
+            gaps = []
+            for sym in held_symbols:
+                has_v = sym in verdict_set
+                has_c = sym in consensus_set
+                has_s = sym in sentiment_set
+                has_f = sym in forensic_set
+                has_r = sym in research_set
+                missing = sum(1 for x in [has_v, has_c, has_s, has_f, has_r] if not x)
+                if missing == 0:
+                    continue
+                ages = stale_map.get(sym, {})
+                gaps.append({
+                    "symbol": sym,
+                    "holders": holder_map.get(sym, 0),
+                    "has_verdict": has_v,
+                    "has_consensus": has_c,
+                    "has_sentiment": has_s,
+                    "has_forensic": has_f,
+                    "has_deep_research": has_r,
+                    "price_age_h": ages.get("price"),
+                    "analyst_age_h": ages.get("ratings"),
+                })
+
+            # ── Coverage capacity ──
+            cap_rows = _safe_query(conn, """
+                SELECT us.user_id, COALESCE(us.tier, 'starter') AS tier,
+                       COUNT(cu.symbol) AS slots_used
+                FROM user_subscriptions us
+                LEFT JOIN coverage_universe cu
+                  ON cu.user_id = us.user_id AND cu.removed_at IS NULL
+                GROUP BY us.user_id, us.tier
+            """)
+            by_tier: dict = {}
+            near_capacity = []
+            total_active_slots = 0
+            total_max_slots = 0
+            for r in cap_rows:
+                tier = r["tier"] or "starter"
+                used = int(r["slots_used"])
+                cap = _COVERAGE_CAPS.get(tier, 30)
+                total_active_slots += used
+                total_max_slots += cap
+                if tier not in by_tier:
+                    by_tier[tier] = {"users": 0, "slots_used": 0, "max_per_user": cap}
+                by_tier[tier]["users"] += 1
+                by_tier[tier]["slots_used"] += used
+                if cap > 0 and used / cap >= 0.9:
+                    near_capacity.append({
+                        "user_id": r["user_id"][:8] + "…",
+                        "tier": tier, "used": used, "max": cap,
+                    })
+
+            coverage_capacity = {
+                "total_active_slots": total_active_slots,
+                "total_max_slots": total_max_slots,
+                "by_tier": by_tier,
+                "near_capacity": near_capacity,
+            }
+
+            # ── User daily quotas ──
+            quota_rows = _safe_query(conn, """
+                SELECT us.user_id, COALESCE(us.tier, 'starter') AS tier,
+                       COALESCE(udu.chat_count, 0) AS chat_used,
+                       COALESCE(udu.research_count, 0) AS research_used
+                FROM user_subscriptions us
+                LEFT JOIN user_daily_usage udu
+                  ON udu.user_id = us.user_id AND udu.usage_date = CURRENT_DATE
+            """)
+            TIER_LIMITS = {"starter": {"chat": 3, "research": 1}, "pro": {"chat": -1, "research": -1}, "advisor": {"chat": -1, "research": -1}}
+            user_quotas = []
+            for r in quota_rows:
+                tier = r["tier"] or "starter"
+                limits = TIER_LIMITS.get(tier, TIER_LIMITS["starter"])
+                user_quotas.append({
+                    "user_id": r["user_id"][:8] + "…",
+                    "tier": tier,
+                    "chat_used": int(r["chat_used"]),
+                    "chat_limit": limits["chat"],
+                    "research_used": int(r["research_used"]),
+                    "research_limit": limits["research"],
+                })
+
+            # ── Held symbol freshness (all 12 sources) ──
+            held_freshness: dict = {}
+            for source, max_age_h in FRESHNESS_HOURS.items():
+                try:
+                    row = conn.execute(text("""
+                        SELECT
+                            COUNT(*) AS total,
+                            COUNT(*) FILTER (
+                                WHERE last_refreshed IS NOT NULL
+                                AND last_refreshed > :cutoff
+                            ) AS fresh_count,
+                            MAX(EXTRACT(EPOCH FROM (:now - last_refreshed)) / 3600.0) AS oldest_h
+                        FROM data_freshness
+                        WHERE source = :src AND symbol = ANY(:syms)
+                    """), {
+                        "src": source,
+                        "cutoff": now - timedelta(hours=max_age_h),
+                        "now": now,
+                        "syms": held_symbols,
+                    }).mappings().one()
+
+                    t = int(row["total"] or 0)
+                    f = int(row["fresh_count"] or 0)
+                    held_freshness[source] = {
+                        "fresh_pct": round(100 * f / t, 1) if t > 0 else None,
+                        "total": t,
+                        "stale": t - f,
+                        "oldest_h": round(float(row["oldest_h"]), 1) if row["oldest_h"] is not None else None,
+                        "max_age_h": max_age_h,
+                    }
+                except Exception as e:
+                    log.warning("held freshness for %s failed: %s", source, e)
+                    try:
+                        conn.rollback()
+                    except Exception:
+                        pass
+                    held_freshness[source] = {
+                        "fresh_pct": None, "total": 0, "stale": 0,
+                        "oldest_h": None, "max_age_h": max_age_h,
+                    }
+
+        return {
+            "ok": True,
+            "ts_utc": now.isoformat(),
+            "snapshot": snapshot,
+            "gaps": gaps,
+            "coverage_capacity": coverage_capacity,
+            "user_quotas": user_quotas,
+            "held_freshness": held_freshness,
+        }
+
+    except Exception as exc:
+        log.exception("user-experience endpoint failed: %s", exc)
+        return {"ok": False, "ts_utc": now.isoformat(), "error": str(exc)}

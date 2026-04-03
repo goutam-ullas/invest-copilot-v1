@@ -1932,6 +1932,10 @@ export async function opsDataFreshness() {
   return fetchJsonNoAuth<any>("/health/freshness");
 }
 
+export async function opsUserExperience() {
+  return fetchJsonNoAuth<any>("/health/user-experience");
+}
+
 export async function opsRunPhase1Sources(region?: string | null) {
   const qs = region ? `?region=${encodeURIComponent(region)}` : "";
   return fetchJsonOps<any>(`/ops/phase1/sources/refresh${qs}`, { method: "POST" });

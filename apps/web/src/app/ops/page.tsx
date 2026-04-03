@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   opsHealth,
   opsDataFreshness,
+  opsUserExperience,
   opsSummaryService,
   opsListRuns,
   opsRunScreener,
@@ -27,6 +28,42 @@ const SOURCE_LABELS: Record<string, string> = {
   forensic: "Quality Checks",
   institutional: "Institutional Holdings",
 };
+
+const HELD_FRESHNESS_LABELS: Record<string, { label: string; group: string }> = {
+  price: { label: "Price", group: "Critical" },
+  technical: { label: "Technical", group: "Critical" },
+  consensus: { label: "Consensus", group: "Critical" },
+  ratings: { label: "Ratings", group: "Critical" },
+  sentiment: { label: "Sentiment", group: "Analysis" },
+  forensic: { label: "Forensic", group: "Analysis" },
+  comps: { label: "Comps", group: "Analysis" },
+  forward_model: { label: "Forward Model", group: "Analysis" },
+  institutional: { label: "Institutional", group: "Supplementary" },
+  insider: { label: "Insider", group: "Supplementary" },
+  etf_constituents: { label: "ETF Constituents", group: "Supplementary" },
+  etf_analysis: { label: "ETF Analysis", group: "Supplementary" },
+};
+
+function fmtHours(h: number | null | undefined): string {
+  if (h == null) return "—";
+  if (h < 1) return "<1h";
+  if (h < 48) return `${Math.round(h)}h`;
+  return `${Math.round(h / 24)}d`;
+}
+
+function coverageTone(pct: number | null | undefined, okThresh = 90, warnThresh = 70): Tone {
+  if (pct == null) return "neutral";
+  if (pct >= okThresh) return "ok";
+  if (pct >= warnThresh) return "warn";
+  return "bad";
+}
+
+function toneColor(t: Tone): string {
+  if (t === "ok") return "var(--tone-good)";
+  if (t === "warn") return "var(--tone-warn)";
+  if (t === "bad") return "var(--tone-bad)";
+  return "var(--muted)";
+}
 
 const JOB_LABELS: Record<string, string> = {
   screener: "Stock Screener",
@@ -177,6 +214,8 @@ export default function OpsPage() {
   const [freshness, setFreshness] = useState<any>(null);
   const [summary, setSummary] = useState<any>(null);
   const [runs, setRuns] = useState<RunRow[]>([]);
+  const [userExp, setUserExp] = useState<any>(null);
+  const [gapsExpanded, setGapsExpanded] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [lastRefresh, setLastRefresh] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -188,16 +227,18 @@ export default function OpsPage() {
     inflight.current = true;
     setRefreshing(true);
     try {
-      const [hRes, fRes, sRes, rRes] = await Promise.allSettled([
+      const [hRes, fRes, sRes, rRes, ueRes] = await Promise.allSettled([
         opsHealth(),
         opsDataFreshness(),
         opsSummaryService(),
         opsListRuns(15),
+        opsUserExperience(),
       ]);
       setApiOk(hRes.status === "fulfilled");
       if (fRes.status === "fulfilled") setFreshness(fRes.value);
       if (sRes.status === "fulfilled") setSummary(sRes.value);
       if (rRes.status === "fulfilled") setRuns((rRes.value?.results || []) as RunRow[]);
+      if (ueRes.status === "fulfilled" && ueRes.value?.ok) setUserExp(ueRes.value);
     } finally {
       setLastRefresh(new Date().toISOString());
       setRefreshing(false);
@@ -299,9 +340,186 @@ export default function OpsPage() {
         </div>
       )}
 
-      {/* ===== DATA FRESHNESS ===== */}
+      {/* ===== USER EXPERIENCE SNAPSHOT ===== */}
+      {userExp?.snapshot && (() => {
+        const s = userExp.snapshot;
+        const cards: { label: string; value: string; tone: Tone }[] = [
+          { label: "Active Users", value: String(s.active_users), tone: "neutral" },
+          { label: "Held Symbols", value: String(s.held_symbols_count), tone: "neutral" },
+          { label: "Verdict Coverage", value: `${s.verdict_coverage.pct}%`, tone: coverageTone(s.verdict_coverage.pct) },
+          { label: "Consensus Coverage", value: `${s.consensus_coverage.pct}%`, tone: coverageTone(s.consensus_coverage.pct) },
+          { label: "Sentiment Coverage", value: `${s.sentiment_coverage.pct}%`, tone: coverageTone(s.sentiment_coverage.pct, 70, 50) },
+          { label: "Forensic Coverage", value: `${s.forensic_coverage.pct}%`, tone: coverageTone(s.forensic_coverage.pct, 70, 50) },
+          { label: "Deep Research", value: `${s.deep_research_coverage.pct}%`, tone: coverageTone(s.deep_research_coverage.pct, 70, 50) },
+        ];
+        return (
+          <section className="opsPanel">
+            <h2 className="opsSectionTitle">User Experience Snapshot</h2>
+            <p className="opsSectionSubtitle">Data quality as all users combined see it</p>
+            <div className="opsFreshnessGrid">
+              {cards.map((c) => (
+                <div key={c.label} className="opsFreshnessCard">
+                  <div className="opsFreshnessLabel">{c.label}</div>
+                  <div className="opsFreshnessPct" style={{ color: toneColor(c.tone) }}>{c.value}</div>
+                  {c.label.includes("Coverage") || c.label === "Deep Research" ? (
+                    <div className="opsFreshnessMeta">
+                      {(userExp.snapshot as any)[c.label.toLowerCase().replace(/ /g, "_").replace("_coverage", "_coverage")]?.count ?? "—"} / {s.held_symbols_count}
+                    </div>
+                  ) : null}
+                </div>
+              ))}
+            </div>
+          </section>
+        );
+      })()}
+
+      {/* ===== DATA GAPS ===== */}
+      {userExp?.gaps && userExp.gaps.length > 0 && (
+        <section className="opsPanel">
+          <h2 className="opsSectionTitle">Data Gaps</h2>
+          <p className="opsSectionSubtitle">{userExp.gaps.length} held symbols missing at least one signal</p>
+          <div className="opsGapsGrid">
+            <div className="opsGapsHeader">
+              <span>Symbol</span><span>Holders</span><span>Verdict</span><span>Consensus</span>
+              <span>Sentiment</span><span>Forensic</span><span>Research</span><span>Staleness</span>
+            </div>
+            {(gapsExpanded ? userExp.gaps : userExp.gaps.slice(0, 10)).map((g: any) => {
+              const missing = [g.has_verdict, g.has_consensus, g.has_sentiment, g.has_forensic, g.has_deep_research].filter((x: boolean) => !x).length;
+              return (
+                <div key={g.symbol} className={`opsGapsRow${missing >= 3 ? " opsGapRowWarn" : ""}`}>
+                  <span style={{ fontWeight: 600 }}>{g.symbol}</span>
+                  <span>{g.holders}</span>
+                  <span className={g.has_verdict ? "opsGapCheck" : "opsGapMiss"}>{g.has_verdict ? "✓" : "✗"}</span>
+                  <span className={g.has_consensus ? "opsGapCheck" : "opsGapMiss"}>{g.has_consensus ? "✓" : "✗"}</span>
+                  <span className={g.has_sentiment ? "opsGapCheck" : "opsGapMiss"}>{g.has_sentiment ? "✓" : "✗"}</span>
+                  <span className={g.has_forensic ? "opsGapCheck" : "opsGapMiss"}>{g.has_forensic ? "✓" : "✗"}</span>
+                  <span className={g.has_deep_research ? "opsGapCheck" : "opsGapMiss"}>{g.has_deep_research ? "✓" : "✗"}</span>
+                  <span style={{ fontSize: "0.78rem", color: "var(--muted)" }}>
+                    {g.price_age_h != null ? `P:${fmtHours(g.price_age_h)}` : ""}
+                    {g.analyst_age_h != null ? ` R:${fmtHours(g.analyst_age_h)}` : ""}
+                    {g.price_age_h == null && g.analyst_age_h == null ? "—" : ""}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+          {userExp.gaps.length > 10 && (
+            <button className="opsExpandBtn" onClick={() => setGapsExpanded(!gapsExpanded)}>
+              {gapsExpanded ? "Show less" : `Show all ${userExp.gaps.length} gaps`}
+            </button>
+          )}
+        </section>
+      )}
+
+      {/* ===== COVERAGE & QUOTAS ===== */}
+      {(userExp?.coverage_capacity || userExp?.user_quotas) && (
+        <section className="opsPanel">
+          <h2 className="opsSectionTitle">Coverage & Quotas</h2>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 24 }}>
+            {/* Coverage Slots */}
+            {userExp.coverage_capacity && (() => {
+              const cap = userExp.coverage_capacity;
+              const pct = cap.total_max_slots > 0 ? Math.round(100 * cap.total_active_slots / cap.total_max_slots) : 0;
+              return (
+                <div>
+                  <h3 style={{ fontSize: "0.9rem", margin: "0 0 8px", color: "var(--text)" }}>Coverage Slots</h3>
+                  <div className="opsCapacityBar">
+                    <div className="opsCapacityFill" style={{ width: `${Math.min(pct, 100)}%`, background: pct >= 90 ? "var(--tone-bad)" : pct >= 70 ? "var(--tone-warn)" : "var(--tone-good)" }} />
+                  </div>
+                  <div style={{ fontSize: "0.82rem", color: "var(--muted)", marginTop: 4 }}>
+                    {cap.total_active_slots} / {cap.total_max_slots} slots ({pct}%)
+                  </div>
+                  <div style={{ display: "flex", gap: 12, marginTop: 8 }}>
+                    {Object.entries(cap.by_tier || {}).map(([tier, data]: [string, any]) => (
+                      <div key={tier} className="opsFreshnessCard" style={{ flex: 1, padding: "8px 12px" }}>
+                        <div style={{ fontSize: "0.78rem", textTransform: "uppercase", color: "var(--muted)" }}>{tier}</div>
+                        <div style={{ fontWeight: 600 }}>{data.users} users</div>
+                        <div style={{ fontSize: "0.82rem", color: "var(--muted)" }}>{data.slots_used} / {data.users * data.max_per_user} slots</div>
+                      </div>
+                    ))}
+                  </div>
+                  {cap.near_capacity?.length > 0 && (
+                    <div className="opsBannerWarn" style={{ marginTop: 8 }}>
+                      {cap.near_capacity.length} user(s) at 90%+ capacity
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+
+            {/* Daily Quotas */}
+            {userExp.user_quotas && userExp.user_quotas.length > 0 && (
+              <div>
+                <h3 style={{ fontSize: "0.9rem", margin: "0 0 8px", color: "var(--text)" }}>Daily Quotas (Today)</h3>
+                <div style={{ fontSize: "0.78rem", display: "grid", gridTemplateColumns: "1fr auto auto auto auto", gap: "4px 8px" }}>
+                  <span style={{ color: "var(--muted)" }}>User</span>
+                  <span style={{ color: "var(--muted)" }}>Tier</span>
+                  <span style={{ color: "var(--muted)" }}>Chat</span>
+                  <span style={{ color: "var(--muted)" }}>Research</span>
+                  <span />
+                  {userExp.user_quotas.map((q: any) => {
+                    const chatAt = q.chat_limit > 0 && q.chat_used >= q.chat_limit;
+                    const resAt = q.research_limit > 0 && q.research_used >= q.research_limit;
+                    return (
+                      <React.Fragment key={q.user_id}>
+                        <span style={{ fontFamily: "monospace" }}>{q.user_id}</span>
+                        <span style={{ textTransform: "uppercase" }}>{q.tier}</span>
+                        <span style={{ color: chatAt ? "var(--tone-bad)" : "inherit" }}>
+                          {q.chat_used}/{q.chat_limit < 0 ? "∞" : q.chat_limit}
+                        </span>
+                        <span style={{ color: resAt ? "var(--tone-bad)" : "inherit" }}>
+                          {q.research_used}/{q.research_limit < 0 ? "∞" : q.research_limit}
+                        </span>
+                        <span />
+                      </React.Fragment>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+        </section>
+      )}
+
+      {/* ===== HELD SYMBOL FRESHNESS ===== */}
+      {userExp?.held_freshness && Object.keys(userExp.held_freshness).length > 0 && (
+        <section className="opsPanel">
+          <h2 className="opsSectionTitle">Held Symbol Freshness</h2>
+          <p className="opsSectionSubtitle">Filtered to user holdings ({userExp.snapshot?.held_symbols_count ?? 0} symbols)</p>
+          {["Critical", "Analysis", "Supplementary"].map((group) => {
+            const entries = Object.entries(HELD_FRESHNESS_LABELS).filter(([, v]) => v.group === group);
+            return (
+              <div key={group} style={{ marginBottom: 16 }}>
+                <div style={{ fontSize: "0.78rem", textTransform: "uppercase", color: "var(--muted)", marginBottom: 6, letterSpacing: "0.05em" }}>{group}</div>
+                <div className="opsFreshnessGrid">
+                  {entries.map(([key, meta]) => {
+                    const d = userExp.held_freshness[key];
+                    if (!d) return null;
+                    const pct = d.fresh_pct;
+                    return (
+                      <div key={key} className="opsFreshnessCard">
+                        <div className="opsFreshnessLabel">{meta.label}</div>
+                        <div className="opsFreshnessPct" style={{ color: toneColor(coverageTone(pct)) }}>
+                          {pct != null ? `${pct}%` : "—"}
+                        </div>
+                        <div className="opsFreshnessMeta">
+                          {d.oldest_h != null ? `oldest: ${fmtHours(d.oldest_h)}` : "no data"}
+                          {d.stale > 0 && ` · ${d.stale}/${d.total} stale`}
+                        </div>
+                        <div style={{ fontSize: "0.72rem", color: "var(--muted)" }}>threshold: {fmtHours(d.max_age_h)}</div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
+        </section>
+      )}
+
+      {/* ===== DATA FRESHNESS (ALL SYMBOLS) ===== */}
       <section className="opsPanel">
-        <h2 className="opsSectionTitle">Data Freshness</h2>
+        <h2 className="opsSectionTitle">Data Freshness (All Symbols)</h2>
         <div className="opsFreshnessGrid">
           {Object.entries(SOURCE_LABELS).map(([key, label]) => {
             const s = sources[key];
