@@ -4018,6 +4018,20 @@ select.input,
   margin-top: 14px;
 }
 
+.settingsSelect {
+  background: var(--bg-card, #1a1d23);
+  color: var(--text, #e0e0e0);
+  border: 1px solid var(--border-soft, #2a2d35);
+  border-radius: 6px;
+  padding: 6px 10px;
+  font-size: 0.85rem;
+  min-width: 140px;
+}
+.settingsSelect:focus {
+  outline: none;
+  border-color: var(--accent, #3388CC);
+}
+
 .settingsFooter {
   text-align: center;
   margin-top: 24px;
