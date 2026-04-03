@@ -22,6 +22,8 @@ def upgrade(conn) -> None:
     pk = "INTEGER PRIMARY KEY AUTOINCREMENT" if is_sqlite else "INTEGER PRIMARY KEY GENERATED ALWAYS AS IDENTITY"
 
     # ── realized_gains: one row per matched sell-lot ↔ buy-lot pair ──
+    wash_default = "0" if is_sqlite else "FALSE"
+    niit_default = "0" if is_sqlite else "FALSE"
     conn.execute(text(f"""
         CREATE TABLE IF NOT EXISTS realized_gains (
             id              {pk},
@@ -37,7 +39,7 @@ def upgrade(conn) -> None:
             holding_days    INTEGER NOT NULL,
             term            TEXT NOT NULL,
             method          TEXT NOT NULL DEFAULT 'fifo',
-            wash_sale_flag  {bool_type} DEFAULT 0,
+            wash_sale_flag  {bool_type} DEFAULT {wash_default},
             sell_date       {date_type} NOT NULL,
             buy_date        {date_type} NOT NULL,
             created_at      {ts_type} DEFAULT {now_expr}
@@ -61,7 +63,7 @@ def upgrade(conn) -> None:
             state_rate      REAL DEFAULT 0,
             stcg_rate       REAL,
             ltcg_rate       REAL DEFAULT 0.15,
-            niit_applies    {bool_type} DEFAULT 0,
+            niit_applies    {bool_type} DEFAULT {niit_default},
             uk_basic_rate   REAL DEFAULT 0.10,
             uk_higher_rate  REAL DEFAULT 0.20,
             uk_annual_exempt REAL DEFAULT 3000,
