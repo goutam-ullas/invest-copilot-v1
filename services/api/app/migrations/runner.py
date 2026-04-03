@@ -399,6 +399,16 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260402_0076",
         module="app.migrations.versions.v20260403_0077_user_locale_prefs",
     ),
+    Migration(
+        revision="20260403_0078",
+        down_revision="20260403_0077",
+        module="app.migrations.versions.v20260403_0078_tax_intelligence",
+    ),
+    Migration(
+        revision="20260403_0079",
+        down_revision="20260403_0078",
+        module="app.migrations.versions.v20260403_0079_bond_etf_analytics",
+    ),
 ]
 
 
