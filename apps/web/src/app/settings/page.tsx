@@ -15,6 +15,8 @@ import {
   createCheckoutSession,
   getBillingPortalUrl,
   activateTrial,
+  getMe,
+  updatePreferences,
 } from "@/lib/client";
 import type { BrokerConnection } from "@/lib/types";
 
@@ -36,6 +38,10 @@ export default function SettingsPage() {
   const [plaidToken, setPlaidToken] = useState<string | null>(null);
   const [plan, setPlan] = useState<PlanInfo | null>(null);
   const [billingBusy, setBillingBusy] = useState(false);
+  const [country, setCountry] = useState("US");
+  const [currency, setCurrency] = useState("USD");
+  const [prefsBusy, setPrefsBusy] = useState(false);
+  const [prefsMsg, setPrefsMsg] = useState<string | null>(null);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => {
@@ -44,6 +50,7 @@ export default function SettingsPage() {
     }).catch(() => router.replace("/login"));
     void loadConnections();
     void loadPlan();
+    void loadPrefs();
   }, [router]);
 
   async function loadPlan() {
@@ -53,6 +60,45 @@ export default function SettingsPage() {
     } catch {
       // billing may not be enabled in dev
     }
+  }
+
+  const COUNTRY_CURRENCY: Record<string, string> = {
+    US: "USD", GB: "GBP", DE: "EUR", FR: "EUR", NL: "EUR",
+    AT: "EUR", BE: "EUR", IE: "EUR", IT: "EUR", ES: "EUR", PT: "EUR",
+  };
+  const COUNTRIES = [
+    { code: "US", label: "United States" }, { code: "GB", label: "United Kingdom" },
+    { code: "DE", label: "Germany" }, { code: "FR", label: "France" },
+    { code: "NL", label: "Netherlands" }, { code: "AT", label: "Austria" },
+    { code: "BE", label: "Belgium" }, { code: "IE", label: "Ireland" },
+    { code: "IT", label: "Italy" }, { code: "ES", label: "Spain" },
+    { code: "PT", label: "Portugal" },
+  ];
+  const CURRENCIES = [
+    { code: "USD", label: "USD ($)" }, { code: "GBP", label: "GBP (£)" }, { code: "EUR", label: "EUR (€)" },
+  ];
+
+  async function loadPrefs() {
+    try {
+      const me = await getMe();
+      if (me.country_code) setCountry(me.country_code);
+      if (me.display_currency) setCurrency(me.display_currency);
+    } catch { /* prefs may not exist yet */ }
+  }
+
+  function handleCountryChange(code: string) {
+    setCountry(code);
+    if (COUNTRY_CURRENCY[code]) setCurrency(COUNTRY_CURRENCY[code]);
+  }
+
+  async function handleSavePrefs() {
+    setPrefsBusy(true); setPrefsMsg(null);
+    try {
+      await updatePreferences({ country_code: country, display_currency: currency });
+      setPrefsMsg("Saved! Changes will apply across the app.");
+    } catch (e: any) {
+      setPrefsMsg(`Error: ${e?.message || "unknown"}`);
+    } finally { setPrefsBusy(false); }
   }
 
   async function handleUpgrade(tier: string) {
@@ -268,6 +314,53 @@ export default function SettingsPage() {
         <h2 className="settingsSectionTitle">Account</h2>
         <p className="settingsEmail">{email || "—"}</p>
         <button className="btn" onClick={() => void handleSignOut()}>Sign out</button>
+      </div>
+
+      {/* Region & Currency */}
+      <div className="settingsCard">
+        <h2 className="settingsSectionTitle">Region &amp; Currency</h2>
+        <p className="small settingsMuted" style={{ marginBottom: 12 }}>
+          Controls how prices, dates, and portfolio totals are displayed.
+        </p>
+        <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
+          <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+            <span className="small settingsMuted">Country</span>
+            <select
+              value={country}
+              onChange={(e) => handleCountryChange(e.target.value)}
+              className="settingsSelect"
+            >
+              {COUNTRIES.map((c) => (
+                <option key={c.code} value={c.code}>{c.label}</option>
+              ))}
+            </select>
+          </label>
+          <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+            <span className="small settingsMuted">Display currency</span>
+            <select
+              value={currency}
+              onChange={(e) => setCurrency(e.target.value)}
+              className="settingsSelect"
+            >
+              {CURRENCIES.map((c) => (
+                <option key={c.code} value={c.code}>{c.label}</option>
+              ))}
+            </select>
+          </label>
+          <button
+            className="btn btnPrimary"
+            onClick={() => void handleSavePrefs()}
+            disabled={prefsBusy}
+            style={{ fontSize: "0.85rem", alignSelf: "flex-end" }}
+          >
+            {prefsBusy ? "Saving…" : "Save"}
+          </button>
+        </div>
+        {prefsMsg && (
+          <div className="small" style={{ marginTop: 8, color: prefsMsg.startsWith("Error") ? "#e05c5c" : "#6ac68e" }}>
+            {prefsMsg}
+          </div>
+        )}
       </div>
 
       {/* Broker connections */}
