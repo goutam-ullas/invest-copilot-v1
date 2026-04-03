@@ -2040,6 +2040,12 @@ export async function etfAnalysis(symbol: string, region?: string) {
   return fetchJson<import("./types").EtfAnalysisResponse>(`/engines/etf-analysis/${encodeURIComponent(symbol)}${qs}`);
 }
 
+// ── Treasury Yield Curve ──────────────────────────────────────────────────
+
+export async function getTreasuryYieldCurve() {
+  return fetchJson<{ ok: boolean; date: string | null; curve: { tenor: string; yield_pct: number }[] }>("/engines/treasury/yield-curve");
+}
+
 // ── Tax Intelligence ───────────────────────────────────────────────────────
 
 export async function getTaxConfig() {
@@ -2072,6 +2078,15 @@ export async function getTaxHarvestCandidates() {
 
 export async function getTaxWashSales() {
   return fetchJson<import("./types").WashSalesResponse>("/portfolio/tax/wash-sales");
+}
+
+export async function getUkCgt(taxYear?: number) {
+  const qs = taxYear ? `?tax_year=${taxYear}` : "";
+  return fetchJson<import("./types").UkCgtResponse>(`/portfolio/tax/uk-cgt${qs}`);
+}
+
+export async function getSection104Pools() {
+  return fetchJson<import("./types").Section104PoolsResponse>("/portfolio/tax/section-104-pools");
 }
 
 // ── Feedback ────────────────────────────────────────────────────────────────

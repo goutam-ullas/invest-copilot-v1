@@ -647,3 +647,250 @@ def detect_wash_sales(user_id: str, account_id: str | None = None) -> dict:
     except Exception as e:
         log.exception("detect_wash_sales(%s) failed: %s", user_id, e)
         return {"ok": False, "error": str(e)}
+
+
+# ---------------------------------------------------------------------------
+# UK Capital Gains Tax — Section 104 Pooling
+# ---------------------------------------------------------------------------
+
+def compute_section_104_pools(
+    user_id: str,
+    account_id: str | None = None,
+) -> dict:
+    """
+    Compute UK Section 104 pooled cost basis for each symbol.
+    UK rules: all shares of the same class are pooled together with a single
+    weighted average cost. Different from US FIFO/LIFO per-lot tracking.
+    Returns {"ok": True, "pools": {symbol: {"qty": N, "pool_cost": X, "avg_cost": Y}}}.
+    """
+    if not TAX_ENGINE_ENABLED:
+        return {"ok": True, "skipped": True}
+    try:
+        eng = get_engine()
+        with eng.connect() as conn:
+            acct_filter = "AND account_id = :acct" if account_id else ""
+            # Get all lots ordered by trade date to replay the pool
+            lots = conn.execute(text(f"""
+                SELECT symbol, action, qty, price, trade_date
+                FROM portfolio_lots
+                WHERE user_id = :uid
+                  {acct_filter}
+                ORDER BY trade_date ASC, lot_id ASC
+            """), {"uid": user_id, **({"acct": account_id} if account_id else {})}).fetchall()
+
+            pools: dict[str, dict] = {}
+            for row in lots:
+                m = dict(row._mapping)
+                sym = m["symbol"]
+                qty = m["qty"] or 0
+                price = m["price"] or 0
+                action = (m["action"] or "buy").lower()
+
+                if sym not in pools:
+                    pools[sym] = {"qty": 0.0, "pool_cost": 0.0, "avg_cost": 0.0}
+
+                pool = pools[sym]
+                if action == "buy":
+                    # Add to pool: total cost increases, qty increases
+                    pool["pool_cost"] += qty * price
+                    pool["qty"] += qty
+                elif action == "sell":
+                    # Remove from pool proportionally
+                    if pool["qty"] > 0:
+                        # Cost removed = (sell_qty / total_qty) * total_cost
+                        proportion = min(qty / pool["qty"], 1.0)
+                        cost_removed = pool["pool_cost"] * proportion
+                        pool["pool_cost"] -= cost_removed
+                        pool["qty"] -= qty
+                        pool["qty"] = max(0, pool["qty"])
+                        pool["pool_cost"] = max(0, pool["pool_cost"])
+
+                # Recompute average cost
+                pool["avg_cost"] = round(pool["pool_cost"] / pool["qty"], 4) if pool["qty"] > 0 else 0
+
+            # Round final values and filter out empty pools
+            result_pools = {}
+            for sym, pool in pools.items():
+                if pool["qty"] > 0:
+                    result_pools[sym] = {
+                        "qty": round(pool["qty"], 6),
+                        "pool_cost": round(pool["pool_cost"], 2),
+                        "avg_cost": round(pool["avg_cost"], 4),
+                    }
+
+            return {"ok": True, "pools": result_pools}
+    except Exception as e:
+        log.exception("compute_section_104_pools(%s) failed: %s", user_id, e)
+        return {"ok": False, "error": str(e)}
+
+
+def compute_uk_cgt(
+    user_id: str,
+    account_id: str | None = None,
+    tax_year: int | None = None,
+) -> dict:
+    """
+    Compute UK Capital Gains Tax for a given tax year.
+    UK tax year runs Apr 6 to Apr 5 (e.g., 2025 = Apr 6 2025 to Apr 5 2026).
+    Uses Section 104 pooling for cost basis (not FIFO/LIFO).
+    Also checks 30-day bed-and-breakfasting rules.
+
+    Returns {"ok": True, "tax_year": "2025/26", "gains": {...}, "tax": {...}}.
+    """
+    if not TAX_ENGINE_ENABLED:
+        return {"ok": True, "skipped": True}
+    try:
+        # Determine UK tax year boundaries
+        today = _today()
+        if tax_year is None:
+            # Current tax year: if before Apr 6, use previous year
+            if today.month < 4 or (today.month == 4 and today.day < 6):
+                tax_year = today.year - 1
+            else:
+                tax_year = today.year
+
+        ty_start = date(tax_year, 4, 6)
+        ty_end = date(tax_year + 1, 4, 5)
+        ty_label = f"{tax_year}/{str(tax_year + 1)[-2:]}"
+
+        cfg = get_tax_config(user_id)
+        exempt = cfg.get("uk_annual_exempt", 3000)
+        basic_rate = cfg.get("uk_basic_rate", 0.10)
+        higher_rate = cfg.get("uk_higher_rate", 0.20)
+
+        # Get Section 104 pools for cost basis
+        pools_result = compute_section_104_pools(user_id, account_id)
+        pools = pools_result.get("pools", {}) if pools_result.get("ok") else {}
+
+        eng = get_engine()
+        with eng.connect() as conn:
+            acct_filter = "AND l.account_id = :acct" if account_id else ""
+
+            # Get sells within this tax year
+            sells = conn.execute(text(f"""
+                SELECT l.symbol, l.qty, l.price, l.trade_date,
+                       p.mkt_price
+                FROM portfolio_lots l
+                LEFT JOIN portfolio_positions p
+                    ON p.user_id = l.user_id AND p.symbol = l.symbol
+                    AND p.account_id = l.account_id
+                WHERE l.user_id = :uid
+                  AND l.action = 'sell'
+                  AND l.trade_date >= :start AND l.trade_date <= :end
+                  {acct_filter}
+                ORDER BY l.trade_date ASC
+            """), {
+                "uid": user_id,
+                "start": str(ty_start),
+                "end": str(ty_end),
+                **({"acct": account_id} if account_id else {}),
+            }).fetchall()
+
+            disposals: list[dict] = []
+            total_gains = 0.0
+            total_losses = 0.0
+            bed_and_breakfast_warnings: list[dict] = []
+
+            for row in sells:
+                m = dict(row._mapping)
+                sym = m["symbol"]
+                sell_qty = m["qty"] or 0
+                sell_price = m["price"] or 0
+                sell_date = _parse_date(m["trade_date"])
+                if sell_date is None:
+                    continue
+
+                # Use Section 104 pool average cost
+                pool = pools.get(sym, {})
+                avg_cost = pool.get("avg_cost", 0)
+                proceeds = sell_qty * sell_price
+                cost_basis = sell_qty * avg_cost
+                gain = round(proceeds - cost_basis, 2)
+
+                disposals.append({
+                    "symbol": sym,
+                    "qty": sell_qty,
+                    "sell_price": sell_price,
+                    "sell_date": str(sell_date),
+                    "pool_avg_cost": avg_cost,
+                    "proceeds": round(proceeds, 2),
+                    "cost_basis": round(cost_basis, 2),
+                    "gain_loss": gain,
+                })
+
+                if gain >= 0:
+                    total_gains += gain
+                else:
+                    total_losses += gain  # negative
+
+                # Check 30-day bed-and-breakfasting rule
+                bnb = _check_bed_and_breakfast(conn, user_id, sym, sell_date)
+                if bnb:
+                    bed_and_breakfast_warnings.append(bnb)
+
+            # Net gains
+            net_gains = round(total_gains + total_losses, 2)
+            taxable = max(0, net_gains - exempt)
+
+            # Simplified tax: all at higher rate (user can split basic/higher)
+            tax = round(taxable * higher_rate, 2)
+
+            return {
+                "ok": True,
+                "jurisdiction": "UK",
+                "tax_year": ty_label,
+                "tax_year_start": str(ty_start),
+                "tax_year_end": str(ty_end),
+                "disposals": disposals,
+                "disposal_count": len(disposals),
+                "total_gains": round(total_gains, 2),
+                "total_losses": round(total_losses, 2),
+                "net_gains": net_gains,
+                "annual_exempt_amount": exempt,
+                "taxable_gains": round(taxable, 2),
+                "estimated_tax": tax,
+                "rates": {"basic": basic_rate, "higher": higher_rate},
+                "bed_and_breakfast_warnings": bed_and_breakfast_warnings,
+                "section_104_pools": pools,
+            }
+    except Exception as e:
+        log.exception("compute_uk_cgt(%s) failed: %s", user_id, e)
+        return {"ok": False, "error": str(e)}
+
+
+def _check_bed_and_breakfast(conn, user_id: str, symbol: str, sell_date: date) -> dict | None:
+    """
+    Check UK 30-day bed-and-breakfasting rule:
+    If you sell and repurchase the same security within 30 days,
+    the cost basis of the repurchased shares replaces the pool cost
+    for computing the gain on the sale.
+    Returns warning dict if detected, None otherwise.
+    """
+    try:
+        window_end = sell_date + timedelta(days=30)
+        repurchase = conn.execute(text("""
+            SELECT lot_id, trade_date, qty, price
+            FROM portfolio_lots
+            WHERE user_id = :uid
+              AND symbol = :sym
+              AND action = 'buy'
+              AND trade_date > :sd AND trade_date <= :we
+            ORDER BY trade_date ASC
+            LIMIT 1
+        """), {
+            "uid": user_id, "sym": symbol,
+            "sd": str(sell_date), "we": str(window_end),
+        }).fetchone()
+
+        if repurchase:
+            rm = dict(repurchase._mapping)
+            return {
+                "symbol": symbol,
+                "sell_date": str(sell_date),
+                "repurchase_date": rm["trade_date"],
+                "repurchase_price": rm["price"],
+                "message": f"{symbol}: sold {sell_date}, repurchased {rm['trade_date']} — 30-day bed-and-breakfasting rule may apply. Repurchase cost may override Section 104 pool cost for this disposal.",
+            }
+        return None
+    except Exception:
+        return None

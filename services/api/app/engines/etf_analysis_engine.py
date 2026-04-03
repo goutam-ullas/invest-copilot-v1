@@ -21,6 +21,7 @@ from typing import Any
 from sqlalchemy import text
 
 from ..db import get_engine
+from .treasury_yield import compute_rate_sensitivity, get_current_yield_curve
 
 log = logging.getLogger(__name__)
 
@@ -43,6 +44,22 @@ _BENCHMARK: dict[str, str] = {
 }
 
 RISK_FREE_RATE = 0.045  # ~4.5% annual
+
+# Credit quality scoring for composite/weighting
+_CREDIT_SCORE: dict[str, int] = {
+    "AAA": 10, "AA+": 9, "AA": 8, "AA-": 7,
+    "A+": 6, "A": 5, "A-": 4,
+    "BBB+": 3, "BBB": 2, "BBB-": 1,
+    "BB+": 0, "BB": -1, "BB-": -2,
+    "B+": -3, "B": -4, "B-": -5,
+    "CCC": -7, "CC": -8, "C": -9, "D": -10,
+}
+
+# Tenor → approximate years for matching treasury duration
+_TENOR_YEARS: dict[str, float] = {
+    "1M": 0.083, "3M": 0.25, "6M": 0.5, "1Y": 1, "2Y": 2,
+    "3Y": 3, "5Y": 5, "7Y": 7, "10Y": 10, "20Y": 20, "30Y": 30,
+}
 
 
 # ---------------------------------------------------------------------------
@@ -98,6 +115,23 @@ def run_etf_analysis(symbol: str, region: str = "us") -> dict:
             # Performance from market_price_daily
             perf_metrics = _compute_performance(sym, asset_class, conn)
 
+            # Bond-specific metrics (only for fixed_income ETFs)
+            bond_metrics: dict[str, Any] = {}
+            if asset_class == "fixed_income":
+                bond_metrics = _compute_bond_metrics(conn, sym, meta)
+                # Interest rate sensitivity
+                dur = bond_metrics.get("effective_duration")
+                if dur and dur > 0:
+                    bond_metrics["rate_sensitivity_json"] = compute_rate_sensitivity(dur)
+                # Yield spread vs treasury
+                ytm = bond_metrics.get("yield_to_maturity")
+                bst = bond_metrics.get("bond_sub_type")
+                if ytm and dur:
+                    bond_metrics["yield_spread_bps"] = _compute_yield_spread(bst, ytm, dur)
+                # Risk narrative
+                cq = bond_metrics.get("credit_quality")
+                bond_metrics["bond_risk_narrative"] = _classify_bond_risk(dur, cq, bst)
+
             # Composite score
             expense = meta.get("expense_ratio")
             cat_avg_expense = _CATEGORY_AVG_EXPENSE.get(asset_class, 0.0020)
@@ -121,6 +155,7 @@ def run_etf_analysis(symbol: str, region: str = "us") -> dict:
                 holdings_count=holdings_metrics.get("holdings_count", 0),
                 avg_quality=quality_metrics.get("avg_quality_score"),
                 asset_class=asset_class,
+                bond_metrics=bond_metrics if asset_class == "fixed_income" else None,
             )
 
             # Try yfinance for fresher top holdings + total holdings count
@@ -159,6 +194,18 @@ def run_etf_analysis(symbol: str, region: str = "us") -> dict:
                 "etf_score": score,
                 "etf_rating": rating,
                 "flags_json": flags,
+                # Bond-specific fields (None for non-bond ETFs)
+                "effective_duration": bond_metrics.get("effective_duration"),
+                "avg_maturity_years": bond_metrics.get("avg_maturity_years"),
+                "yield_to_maturity": bond_metrics.get("yield_to_maturity"),
+                "avg_coupon": bond_metrics.get("avg_coupon"),
+                "credit_quality": bond_metrics.get("credit_quality"),
+                "credit_quality_json": bond_metrics.get("credit_quality_json"),
+                "maturity_profile_json": bond_metrics.get("maturity_profile_json"),
+                "bond_sub_type": bond_metrics.get("bond_sub_type"),
+                "rate_sensitivity_json": bond_metrics.get("rate_sensitivity_json"),
+                "yield_spread_bps": bond_metrics.get("yield_spread_bps"),
+                "bond_risk_narrative": bond_metrics.get("bond_risk_narrative"),
             }
 
             # Persist
@@ -198,13 +245,15 @@ def fetch_etf_analysis(symbol: str, region: str = "us") -> dict | None:
             return None
         d = dict(row._mapping)
         # Parse JSON columns
-        for jcol in ("sector_weights_json", "country_weights_json", "top_holdings_json", "flags_json"):
+        for jcol in ("sector_weights_json", "country_weights_json", "top_holdings_json",
+                      "flags_json", "credit_quality_json", "maturity_profile_json",
+                      "rate_sensitivity_json"):
             val = d.get(jcol)
             if isinstance(val, str):
                 try:
                     d[jcol] = json.loads(val)
                 except Exception:
-                    d[jcol] = []
+                    d[jcol] = [] if jcol != "credit_quality_json" else {}
         return d
     except Exception as e:
         log.warning("fetch_etf_analysis(%s) failed: %s", symbol, e)
@@ -680,6 +729,7 @@ def _generate_etf_flags(
     holdings_count: int,
     avg_quality: float | None,
     asset_class: str,
+    bond_metrics: dict | None = None,
 ) -> list[dict]:
     """Generate ETF-specific risk/opportunity flags."""
     flags: list[dict] = []
@@ -741,6 +791,45 @@ def _generate_etf_flags(
                 "message": f"Below-average underlying quality — avg quality score {avg_quality:.2f}",
             })
 
+    # Bond-specific flags
+    if bond_metrics and asset_class == "fixed_income":
+        dur = bond_metrics.get("effective_duration")
+        cq = bond_metrics.get("credit_quality")
+        spread = bond_metrics.get("yield_spread_bps")
+
+        # Duration risk
+        if dur is not None:
+            if dur > 12:
+                flags.append({
+                    "level": "red",
+                    "message": f"High duration ({dur:.1f}yr) — a 1% rate rise could cause ~{dur:.0f}% price decline",
+                })
+            elif dur > 7:
+                flags.append({
+                    "level": "yellow",
+                    "message": f"Elevated duration ({dur:.1f}yr) — meaningful sensitivity to rate changes",
+                })
+            elif dur < 2:
+                flags.append({
+                    "level": "green",
+                    "message": f"Low duration ({dur:.1f}yr) — minimal interest rate risk",
+                })
+
+        # Credit quality
+        cq_score = _CREDIT_SCORE.get(cq or "", None)
+        if cq_score is not None and cq_score < 0:
+            flags.append({
+                "level": "yellow",
+                "message": f"Below-investment-grade credit ({cq}) — higher default risk",
+            })
+
+        # Yield spread
+        if spread is not None and spread > 300:
+            flags.append({
+                "level": "yellow",
+                "message": f"Wide credit spread ({spread}bps) — market pricing elevated default risk",
+            })
+
     return flags
 
 
@@ -799,7 +888,9 @@ def _persist(conn, symbol: str, region: str, data: dict) -> None:
                 volatility_1y, max_drawdown_1y, tracking_error, sharpe_ratio,
                 avg_quality_score, avg_growth_score, avg_value_score, avg_momentum_score,
                 pct_holdings_scored,
-                etf_score, etf_rating, flags_json
+                etf_score, etf_rating, flags_json,
+                effective_duration, avg_maturity_years, yield_to_maturity, avg_coupon,
+                credit_quality, credit_quality_json, maturity_profile_json, bond_sub_type
             ) VALUES (
                 :symbol, :region, :run_ts,
                 :asset_class, :category, :expense_ratio, :expense_ratio_category_avg,
@@ -810,7 +901,9 @@ def _persist(conn, symbol: str, region: str, data: dict) -> None:
                 :volatility_1y, :max_drawdown_1y, :tracking_error, :sharpe_ratio,
                 :avg_quality_score, :avg_growth_score, :avg_value_score, :avg_momentum_score,
                 :pct_holdings_scored,
-                :etf_score, :etf_rating, :flags_json
+                :etf_score, :etf_rating, :flags_json,
+                :effective_duration, :avg_maturity_years, :yield_to_maturity, :avg_coupon,
+                :credit_quality, :credit_quality_json, :maturity_profile_json, :bond_sub_type
             )
         """),
         {
@@ -845,5 +938,262 @@ def _persist(conn, symbol: str, region: str, data: dict) -> None:
             "etf_score": data.get("etf_score"),
             "etf_rating": data.get("etf_rating"),
             "flags_json": json.dumps(data.get("flags_json") or [], default=str),
+            "effective_duration": data.get("effective_duration"),
+            "avg_maturity_years": data.get("avg_maturity_years"),
+            "yield_to_maturity": data.get("yield_to_maturity"),
+            "avg_coupon": data.get("avg_coupon"),
+            "credit_quality": data.get("credit_quality"),
+            "credit_quality_json": json.dumps(data.get("credit_quality_json") or {}, default=str) if data.get("credit_quality_json") else None,
+            "maturity_profile_json": json.dumps(data.get("maturity_profile_json") or [], default=str) if data.get("maturity_profile_json") else None,
+            "bond_sub_type": data.get("bond_sub_type"),
         },
     )
+
+
+# ---------------------------------------------------------------------------
+# Bond ETF Analysis Helpers
+# ---------------------------------------------------------------------------
+
+
+def _compute_bond_metrics(conn, symbol: str, meta: dict) -> dict:
+    """
+    Compute bond-specific metrics from etf_reference seed data.
+    Returns dict with effective_duration, avg_maturity_years, yield_to_maturity,
+    avg_coupon, credit_quality, credit_quality_json, maturity_profile_json, bond_sub_type.
+    """
+    result: dict[str, Any] = {
+        "effective_duration": None,
+        "avg_maturity_years": None,
+        "yield_to_maturity": None,
+        "avg_coupon": None,
+        "credit_quality": None,
+        "credit_quality_json": None,
+        "maturity_profile_json": None,
+        "bond_sub_type": None,
+    }
+
+    try:
+        row = conn.execute(
+            text("""
+                SELECT duration, avg_maturity, credit_quality, bond_sub_type,
+                       dividend_yield, expense_ratio
+                FROM etf_reference
+                WHERE UPPER(symbol) = :sym LIMIT 1
+            """),
+            {"sym": symbol.upper()},
+        ).fetchone()
+
+        if not row:
+            return result
+
+        m = dict(row._mapping)
+        result["effective_duration"] = m.get("duration")
+        result["avg_maturity_years"] = m.get("avg_maturity")
+        result["credit_quality"] = m.get("credit_quality")
+        result["bond_sub_type"] = m.get("bond_sub_type")
+
+        # Estimate YTM from dividend yield (proxy — bond ETF yield ≈ YTM for most funds)
+        dy = m.get("dividend_yield")
+        if dy is not None:
+            # etf_reference stores dividend_yield as percentage (3.4 = 3.4%)
+            ytm = dy / 100 if dy > 0.5 else dy
+            result["yield_to_maturity"] = round(ytm, 4)
+
+        # Estimate avg coupon (for most bond index ETFs, coupon ≈ yield + small premium)
+        if result["yield_to_maturity"]:
+            # Simple proxy: coupon rate ≈ YTM for par-priced bond indices
+            result["avg_coupon"] = round(result["yield_to_maturity"], 4)
+
+        # Build credit quality distribution based on sub-type
+        cq = result["credit_quality"]
+        bst = result["bond_sub_type"]
+        result["credit_quality_json"] = _estimate_credit_distribution(cq, bst)
+
+        # Build maturity profile based on duration/avg_maturity
+        dur = result["effective_duration"]
+        mat = result["avg_maturity_years"]
+        if dur and mat:
+            result["maturity_profile_json"] = _estimate_maturity_profile(dur, mat, bst)
+
+    except Exception as e:
+        log.warning("_compute_bond_metrics(%s) failed: %s", symbol, e)
+
+    return result
+
+
+def _estimate_credit_distribution(credit_quality: str | None, bond_sub_type: str | None) -> dict:
+    """
+    Estimate credit quality breakdown based on overall rating and fund type.
+    Real data would come from fund fact sheets; these are reasonable approximations.
+    """
+    if not credit_quality:
+        return {}
+
+    cq = credit_quality.upper()
+    bst = (bond_sub_type or "").lower()
+
+    # Treasury / government — virtually all AAA/AA
+    if bst in ("treasury", "tips", "mbs"):
+        return {"AAA": 70, "AA": 25, "A": 5}
+
+    # Investment grade corporate
+    if bst == "corporate_ig":
+        return {"AAA": 2, "AA": 8, "A": 40, "BBB": 50}
+
+    # High yield
+    if bst == "corporate_hy":
+        return {"BB": 45, "B": 35, "CCC": 15, "Other": 5}
+
+    # Municipal
+    if bst == "municipal":
+        return {"AAA": 20, "AA": 55, "A": 20, "BBB": 5}
+
+    # Aggregate
+    if bst == "aggregate":
+        return {"AAA": 40, "AA": 15, "A": 20, "BBB": 25}
+
+    # International — varies
+    if bst == "international":
+        if _CREDIT_SCORE.get(cq, 0) >= 5:  # IG international
+            return {"AAA": 20, "AA": 25, "A": 30, "BBB": 25}
+        else:  # EM debt
+            return {"BBB": 20, "BB": 35, "B": 30, "CCC": 10, "Other": 5}
+
+    # Fallback: center distribution around the credit quality rating
+    return {"AAA": 10, "AA": 20, "A": 30, "BBB": 25, "BB": 10, "Other": 5}
+
+
+def _estimate_maturity_profile(duration: float, avg_maturity: float, bond_sub_type: str | None) -> list[dict]:
+    """
+    Estimate maturity bucket breakdown based on duration and average maturity.
+    Buckets: 0-1Y, 1-3Y, 3-5Y, 5-7Y, 7-10Y, 10-20Y, 20+Y.
+    """
+    bst = (bond_sub_type or "").lower()
+    buckets = ["0-1Y", "1-3Y", "3-5Y", "5-7Y", "7-10Y", "10-20Y", "20+Y"]
+
+    # Short duration funds (< 3yr)
+    if duration < 3:
+        weights = [30, 45, 20, 5, 0, 0, 0]
+    # Intermediate (3-8yr)
+    elif duration < 8:
+        if avg_maturity < 10:
+            weights = [5, 15, 25, 25, 20, 8, 2]
+        else:
+            weights = [3, 10, 15, 20, 25, 20, 7]
+    # Long duration (8-15yr)
+    elif duration < 15:
+        weights = [2, 5, 8, 12, 20, 35, 18]
+    # Ultra-long (15+yr)
+    else:
+        weights = [0, 2, 3, 5, 10, 30, 50]
+
+    # Adjust for specific sub-types
+    if bst == "treasury" and duration > 12:
+        weights = [0, 0, 0, 0, 5, 25, 70]
+    elif bst == "corporate_hy":
+        # HY tends to have shorter maturities
+        weights = [5, 20, 35, 25, 10, 5, 0]
+
+    return [{"bucket": b, "weight_pct": w} for b, w in zip(buckets, weights) if w > 0]
+
+
+def _compute_yield_spread(bond_sub_type: str | None, ytm: float, duration: float) -> float | None:
+    """
+    Compute yield spread vs matched-maturity treasury in basis points.
+    Positive spread = higher yield than government benchmark.
+    """
+    try:
+        curve = get_current_yield_curve()
+        if not curve.get("ok") or not curve.get("curve"):
+            return _estimate_spread_from_sub_type(bond_sub_type, ytm)
+
+        # Find the treasury yield closest to this bond ETF's duration
+        best_tenor = None
+        best_diff = float("inf")
+        for pt in curve["curve"]:
+            tenor_years = _TENOR_YEARS.get(pt["tenor"], 999)
+            diff = abs(tenor_years - duration)
+            if diff < best_diff:
+                best_diff = diff
+                best_tenor = pt
+
+        if not best_tenor:
+            return _estimate_spread_from_sub_type(bond_sub_type, ytm)
+
+        treasury_yield = best_tenor["yield_pct"] / 100  # convert from pct to decimal
+        spread_bps = round((ytm - treasury_yield) * 10000)
+        return spread_bps
+
+    except Exception as e:
+        log.warning("_compute_yield_spread failed: %s", e)
+        return _estimate_spread_from_sub_type(bond_sub_type, ytm)
+
+
+def _estimate_spread_from_sub_type(bond_sub_type: str | None, ytm: float) -> float | None:
+    """Fallback spread estimate based on fund type when treasury curve unavailable."""
+    bst = (bond_sub_type or "").lower()
+    # Approximate typical spreads by sub-type (basis points)
+    _TYPICAL_SPREADS = {
+        "treasury": 0,
+        "tips": 10,
+        "mbs": 40,
+        "aggregate": 50,
+        "corporate_ig": 100,
+        "municipal": -30,  # munis often trade through treasuries on after-tax basis
+        "corporate_hy": 350,
+        "international": 80,
+    }
+    return _TYPICAL_SPREADS.get(bst)
+
+
+def _classify_bond_risk(
+    duration: float | None,
+    credit_quality: str | None,
+    bond_sub_type: str | None,
+) -> str:
+    """
+    Generate a human-readable risk narrative for a bond ETF.
+    Considers interest rate risk (duration), credit risk, and fund type.
+    """
+    parts: list[str] = []
+    bst = (bond_sub_type or "").lower()
+
+    # Duration / interest rate risk
+    if duration is not None:
+        if duration <= 2:
+            parts.append("Low interest rate risk (short duration)")
+        elif duration <= 5:
+            parts.append("Moderate interest rate risk")
+        elif duration <= 10:
+            parts.append("Elevated interest rate risk — sensitive to rate changes")
+        else:
+            parts.append("High interest rate risk — very sensitive to rate changes")
+
+    # Credit risk
+    cq_score = _CREDIT_SCORE.get(credit_quality or "", None)
+    if cq_score is not None:
+        if cq_score >= 8:
+            parts.append("Minimal credit risk (government-grade)")
+        elif cq_score >= 5:
+            parts.append("Low credit risk (investment grade)")
+        elif cq_score >= 1:
+            parts.append("Moderate credit risk (lower investment grade)")
+        else:
+            parts.append("Significant credit risk (below investment grade)")
+
+    # Sub-type specific notes
+    if bst == "tips":
+        parts.append("Provides inflation protection via CPI adjustment")
+    elif bst == "mbs":
+        parts.append("Subject to prepayment risk from mortgage refinancing")
+    elif bst == "municipal":
+        parts.append("Income may be tax-exempt at federal and/or state level")
+    elif bst == "international":
+        parts.append("Exposed to foreign currency and sovereign credit risk")
+    elif bst == "corporate_hy":
+        parts.append("Higher default risk offset by higher income")
+
+    if not parts:
+        return "Bond ETF — risk characteristics unavailable"
+
+    return ". ".join(parts) + "."

@@ -1835,6 +1835,33 @@ async def get_wash_sales(
     return result
 
 
+@router.get("/portfolio/tax/uk-cgt")
+async def get_uk_cgt(
+    account_id: str | None = None,
+    tax_year: int | None = None,
+    user_id: str = Depends(require_plan("pro")),
+):
+    """Compute UK Capital Gains Tax with Section 104 pooling."""
+    from ..engines.tax_engine import compute_uk_cgt
+    result = compute_uk_cgt(user_id, account_id=account_id, tax_year=tax_year)
+    if not result.get("ok"):
+        raise HTTPException(status_code=500, detail=result.get("error", "failed"))
+    return result
+
+
+@router.get("/portfolio/tax/section-104-pools")
+async def get_section_104_pools(
+    account_id: str | None = None,
+    user_id: str = Depends(require_plan("pro")),
+):
+    """Get UK Section 104 pooled cost basis for all holdings."""
+    from ..engines.tax_engine import compute_section_104_pools
+    result = compute_section_104_pools(user_id, account_id=account_id)
+    if not result.get("ok"):
+        raise HTTPException(status_code=500, detail=result.get("error", "failed"))
+    return result
+
+
 # ---------------------------------------------------------------------------
 # Income Projections (Pro-gated)
 # ---------------------------------------------------------------------------

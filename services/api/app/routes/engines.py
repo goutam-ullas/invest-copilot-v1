@@ -6581,3 +6581,31 @@ async def ops_etf_analysis_run(
     background_tasks.add_task(_run, sym_list)
     return {"ok": True, "message": f"ETF analysis started for {len(sym_list)} symbols: {sym_list}"}
 
+
+# ── Treasury Yield Curve ──
+
+
+@router.get("/treasury/yield-curve")
+def get_treasury_yield_curve(user=Depends(get_current_user_optional)):
+    from app.engines.treasury_yield import get_current_yield_curve
+    return get_current_yield_curve()
+
+
+@router.get("/treasury/rate-sensitivity")
+def get_rate_sensitivity(duration: float, user=Depends(get_current_user_optional)):
+    from app.engines.treasury_yield import compute_rate_sensitivity
+    scenarios = compute_rate_sensitivity(duration)
+    return {"ok": True, "duration": duration, "scenarios": scenarios}
+
+
+@router.post("/ops/treasury/refresh", dependencies=[Depends(require_api_key)])
+async def ops_treasury_refresh(background_tasks: BackgroundTasks):
+    from app.engines.treasury_yield import refresh_yield_curve
+
+    def _run():
+        result = refresh_yield_curve()
+        _logging.getLogger(__name__).info("treasury/refresh done: %s", result)
+
+    background_tasks.add_task(_run)
+    return {"ok": True, "message": "Treasury yield curve refresh started"}
+
