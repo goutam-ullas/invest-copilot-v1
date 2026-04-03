@@ -1165,3 +1165,119 @@ export type PortfolioRiskAnalyticsResponse = {
   symbols_analyzed: number;
   days_used: number;
 };
+
+// ── Tax Intelligence ──
+
+export type TaxConfig = {
+  jurisdiction: string;
+  filing_status: string;
+  federal_bracket: number | null;
+  state_rate: number;
+  stcg_rate: number | null;
+  ltcg_rate: number;
+  niit_applies: boolean;
+  uk_basic_rate: number;
+  uk_higher_rate: number;
+  uk_annual_exempt: number;
+};
+
+export type UnrealizedGainEntry = {
+  lot_id: string;
+  account_id: string;
+  symbol: string;
+  qty: number;
+  buy_price: number;
+  mkt_price: number;
+  gain_per_share: number;
+  total_gain: number;
+  holding_days: number;
+  term: "short" | "long";
+  days_to_long_term: number;
+  buy_date: string;
+};
+
+export type UnrealizedGainsSummary = {
+  total_unrealized: number;
+  short_term: number;
+  long_term: number;
+  short_term_gains: number;
+  short_term_losses: number;
+  long_term_gains: number;
+  long_term_losses: number;
+};
+
+export type UnrealizedGainsResponse = {
+  ok: boolean;
+  positions: UnrealizedGainEntry[];
+  summary: UnrealizedGainsSummary;
+};
+
+export type RealizedGainEntry = {
+  symbol: string;
+  term: string;
+  total_gl: number;
+  total_qty: number;
+  match_count: number;
+  wash_sale_adj: number;
+};
+
+export type RealizedGainsResponse = {
+  ok: boolean;
+  year: number;
+  entries: RealizedGainEntry[];
+  summary: {
+    short_term: number;
+    long_term: number;
+    total: number;
+    wash_sale_adjustment: number;
+  };
+};
+
+export type TaxLiabilityResponse = {
+  ok: boolean;
+  jurisdiction: string;
+  short_term_gains?: number;
+  long_term_gains?: number;
+  estimated_st_tax?: number;
+  estimated_lt_tax?: number;
+  estimated_total_tax?: number;
+  net_loss_deduction_benefit?: number;
+  rates_used?: { stcg: number; ltcg: number };
+  // UK fields
+  total_gains?: number;
+  annual_exempt_amount?: number;
+  taxable_gains?: number;
+  estimated_tax?: number;
+  rate_used?: number;
+};
+
+export type HarvestCandidate = {
+  symbol: string;
+  unrealized_loss: number;
+  estimated_tax_savings: number;
+  lot_count: number;
+  has_short_term: boolean;
+  has_long_term: boolean;
+  mkt_price: number;
+};
+
+export type HarvestCandidatesResponse = {
+  ok: boolean;
+  candidates: HarvestCandidate[];
+  count: number;
+};
+
+export type WashSaleEntry = {
+  realized_gain_id: number;
+  symbol: string;
+  sell_date: string;
+  disallowed_loss: number;
+  replacement_buy_date: string;
+  replacement_lot_id: string;
+};
+
+export type WashSalesResponse = {
+  ok: boolean;
+  wash_sales: WashSaleEntry[];
+  count: number;
+};

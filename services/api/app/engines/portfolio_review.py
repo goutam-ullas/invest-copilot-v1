@@ -159,7 +159,7 @@ def generate_portfolio_review(
         contribution_actions = _generate_contribution_actions(
             attention_items, holdings_data, total_value, xray_data,
         )
-        sell_actions = _generate_actions(attention_items, holdings_data, total_value)
+        sell_actions = _generate_actions(attention_items, holdings_data, total_value, user_id=user_id)
         # Merge: contribution actions first, then sell actions, then leave-as-is
         actions = contribution_actions
         next_priority = len(actions) + 1
@@ -1208,6 +1208,7 @@ def _generate_actions(
     attention_items: list[dict],
     holdings: list[dict],
     total_value: float,
+    user_id: str | None = None,
 ) -> list[dict]:
     """Generate actionable recommendations from attention items."""
     actions: list[dict] = []
@@ -1235,7 +1236,7 @@ def _generate_actions(
             h = holdings_map.get(symbol.upper(), {})
 
             # Estimate tax impact from lot data
-            tax_note = _estimate_tax_impact(symbol, h, trim_value, total_value, weight, target_weight)
+            tax_note = _estimate_tax_impact(symbol, h, trim_value, total_value, weight, target_weight, user_id=user_id)
 
             actions.append({
                 "priority": priority,
@@ -1683,19 +1684,77 @@ def _estimate_tax_impact(
     total_value: float,
     current_weight: float,
     target_weight: float,
-) -> str | float | None:
-    """Estimate tax impact of trimming a position."""
+    user_id: str | None = None,
+) -> str | float | dict | None:
+    """Estimate tax impact of trimming a position.
+
+    When user_id is provided and lot data exists, returns a detailed dict
+    with short/long term breakdown. Otherwise falls back to simple estimate.
+    """
+    # Try lot-aware tax engine first
+    if user_id:
+        try:
+            from .tax_engine import TAX_ENGINE_ENABLED, compute_unrealized_gains, get_tax_config
+            if TAX_ENGINE_ENABLED:
+                ug = compute_unrealized_gains(user_id)
+                if ug.get("ok") and ug.get("positions"):
+                    sym_lots = [p for p in ug["positions"] if p["symbol"] == symbol]
+                    if sym_lots:
+                        cfg = get_tax_config(user_id)
+                        stcg_rate = cfg.get("stcg_rate") or (cfg.get("federal_bracket") or 0.24)
+                        state_rate = cfg.get("state_rate") or 0
+                        ltcg_rate = cfg.get("ltcg_rate") or 0.15
+
+                        mkt_price = _safe_float(holding.get("mkt_price"))
+                        qty_to_sell = trim_value / mkt_price if mkt_price > 0 else 0
+                        st_gain, lt_gain, remaining = 0.0, 0.0, qty_to_sell
+
+                        # FIFO order: sell oldest lots first
+                        for lot in sorted(sym_lots, key=lambda l: l["buy_date"]):
+                            if remaining <= 0:
+                                break
+                            use_qty = min(lot["qty"], remaining)
+                            gain = use_qty * lot["gain_per_share"]
+                            if lot["term"] == "short":
+                                st_gain += gain
+                            else:
+                                lt_gain += gain
+                            remaining -= use_qty
+
+                        st_tax = max(0, st_gain) * (stcg_rate + state_rate)
+                        lt_tax = max(0, lt_gain) * (ltcg_rate + state_rate)
+                        total_tax = round(st_tax + lt_tax, 2)
+
+                        # Check if any lots are close to long-term threshold
+                        approaching = [l for l in sym_lots if l["term"] == "short" and l["days_to_long_term"] <= 90]
+                        note = None
+                        if approaching and st_gain > 0:
+                            days = min(l["days_to_long_term"] for l in approaching)
+                            savings = round(st_gain * (stcg_rate - ltcg_rate), 2)
+                            if savings > 10:
+                                note = f"Wait {days}d for LTCG treatment — save ~${savings:.0f}"
+
+                        return {
+                            "total_tax": total_tax,
+                            "short_term_gain": round(st_gain, 2),
+                            "long_term_gain": round(lt_gain, 2),
+                            "short_term_tax": round(st_tax, 2),
+                            "long_term_tax": round(lt_tax, 2),
+                            "note": note,
+                        }
+        except Exception as e:
+            log.debug("lot-aware tax estimate failed for %s: %s", symbol, e)
+
+    # Fallback: simple estimate
     avg_cost = _safe_float(holding.get("avg_cost"))
     mkt_price = _safe_float(holding.get("mkt_price"))
 
     if avg_cost > 0 and mkt_price > 0:
-        # Approximate gain percentage
         gain_pct = (mkt_price - avg_cost) / avg_cost
         if gain_pct > 0:
             estimated_gain = round(trim_value * gain_pct / (1 + gain_pct), 2)
-            # Approximate tax at 20% (LTCG rate)
             estimated_tax = round(estimated_gain * 0.20, 2)
             return estimated_tax
         else:
-            return 0.0  # Loss, no tax owed
+            return 0.0
     return "Tax impact unknown — no cost basis data."
