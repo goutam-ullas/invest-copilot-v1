@@ -3650,10 +3650,84 @@ select.input,
   margin-top: 2px;
 }
 
+/* --- User Experience sections --- */
+.opsSectionSubtitle {
+  font-size: 0.82rem;
+  color: var(--muted);
+  margin: -4px 0 12px;
+}
+
+.opsGapsGrid {
+  display: grid;
+  grid-template-columns: 80px 60px repeat(5, 50px) 1fr;
+  gap: 1px;
+  font-size: 0.82rem;
+}
+.opsGapsHeader {
+  display: contents;
+}
+.opsGapsHeader > span {
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  color: var(--muted);
+  padding: 6px 4px;
+  border-bottom: 1px solid var(--border);
+}
+.opsGapsRow {
+  display: contents;
+}
+.opsGapsRow > span {
+  padding: 5px 4px;
+  border-bottom: 1px solid var(--border-soft);
+}
+.opsGapRowWarn > span {
+  background: rgba(251, 191, 36, 0.06);
+}
+.opsGapCheck { color: var(--tone-good); text-align: center; }
+.opsGapMiss { color: var(--tone-bad); text-align: center; }
+
+.opsCapacityBar {
+  width: 100%;
+  height: 8px;
+  background: var(--card2);
+  border-radius: 4px;
+  overflow: hidden;
+}
+.opsCapacityFill {
+  height: 100%;
+  border-radius: 4px;
+  transition: width 0.3s ease;
+}
+
+.opsExpandBtn {
+  display: block;
+  margin: 8px auto 0;
+  background: none;
+  border: 1px solid var(--border);
+  color: var(--accent);
+  padding: 4px 16px;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 0.82rem;
+}
+.opsExpandBtn:hover {
+  background: var(--accent-subtle);
+}
+
+.opsBannerWarn {
+  font-size: 0.82rem;
+  padding: 6px 12px;
+  border-radius: 4px;
+  background: rgba(251, 191, 36, 0.1);
+  color: var(--tone-warn);
+  border: 1px solid rgba(251, 191, 36, 0.2);
+}
+
 @media (max-width: 900px) {
   .opsFreshnessGrid { grid-template-columns: repeat(2, 1fr); }
   .opsRunHeader, .opsRunRow { grid-template-columns: 1.5fr 80px 70px 1fr 60px; font-size: 0.82rem; }
   .opsMetricsRow { grid-template-columns: repeat(2, 1fr); }
+  .opsGapsGrid { grid-template-columns: 70px 50px repeat(5, 40px) 1fr; font-size: 0.75rem; }
 }
 
 @media (max-width: 600px) {
@@ -3661,6 +3735,7 @@ select.input,
   .opsRunHeader, .opsRunRow { grid-template-columns: 1fr 60px 60px; }
   .opsRunRow .opsRunError, .opsRunHeader span:nth-child(4), .opsRunRow span:nth-child(5), .opsRunHeader span:nth-child(5) { display: none; }
   .opsMetricsRow { grid-template-columns: 1fr 1fr; }
+  .opsGapsGrid { grid-template-columns: 60px 40px repeat(5, 30px) 1fr; font-size: 0.72rem; }
 }
 
 /* --- Advanced controls switch --- */
