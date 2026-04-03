@@ -1833,3 +1833,20 @@ async def get_wash_sales(
     if not result.get("ok"):
         raise HTTPException(status_code=500, detail=result.get("error", "failed"))
     return result
+
+
+# ---------------------------------------------------------------------------
+# Income Projections (Pro-gated)
+# ---------------------------------------------------------------------------
+
+@router.get("/portfolio/income")
+async def get_income_projections(
+    account_id: str | None = None,
+    user_id: str = Depends(require_plan("pro")),
+):
+    """Projected annual income from dividends and bond ETF yields."""
+    from ..engines.income_projections import compute_income_projections
+    result = compute_income_projections(user_id, account_id=account_id)
+    if not result.get("ok"):
+        raise HTTPException(status_code=500, detail=result.get("error", "failed"))
+    return result

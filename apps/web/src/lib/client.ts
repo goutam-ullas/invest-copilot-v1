@@ -2040,6 +2040,40 @@ export async function etfAnalysis(symbol: string, region?: string) {
   return fetchJson<import("./types").EtfAnalysisResponse>(`/engines/etf-analysis/${encodeURIComponent(symbol)}${qs}`);
 }
 
+// ── Tax Intelligence ───────────────────────────────────────────────────────
+
+export async function getTaxConfig() {
+  return fetchJson<import("./types").TaxConfig>("/portfolio/tax/config");
+}
+
+export async function updateTaxConfig(config: Partial<import("./types").TaxConfig>) {
+  return fetchJson<import("./types").TaxConfig>("/portfolio/tax/config", {
+    method: "PUT",
+    body: JSON.stringify(config),
+  });
+}
+
+export async function getTaxUnrealized(method: string = "fifo") {
+  return fetchJson<import("./types").UnrealizedGainsResponse>(`/portfolio/tax/unrealized?method=${method}`);
+}
+
+export async function getTaxRealized(year?: number) {
+  const qs = year ? `?year=${year}` : "";
+  return fetchJson<import("./types").RealizedGainsResponse>(`/portfolio/tax/realized${qs}`);
+}
+
+export async function getTaxLiability() {
+  return fetchJson<import("./types").TaxLiabilityResponse>("/portfolio/tax/liability");
+}
+
+export async function getTaxHarvestCandidates() {
+  return fetchJson<import("./types").HarvestCandidatesResponse>("/portfolio/tax/harvest-candidates");
+}
+
+export async function getTaxWashSales() {
+  return fetchJson<import("./types").WashSalesResponse>("/portfolio/tax/wash-sales");
+}
+
 // ── Feedback ────────────────────────────────────────────────────────────────
 
 export async function sendFeedback(body: { category: string; message: string; page?: string }) {

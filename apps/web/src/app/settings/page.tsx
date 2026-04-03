@@ -17,6 +17,8 @@ import {
   activateTrial,
   getMe,
   updatePreferences,
+  getTaxConfig,
+  updateTaxConfig,
 } from "@/lib/client";
 import type { BrokerConnection } from "@/lib/types";
 
@@ -42,6 +44,14 @@ export default function SettingsPage() {
   const [currency, setCurrency] = useState("USD");
   const [prefsBusy, setPrefsBusy] = useState(false);
   const [prefsMsg, setPrefsMsg] = useState<string | null>(null);
+  const [taxJurisdiction, setTaxJurisdiction] = useState("US");
+  const [taxFiling, setTaxFiling] = useState("single");
+  const [taxFedBracket, setTaxFedBracket] = useState("0.24");
+  const [taxStateRate, setTaxStateRate] = useState("0");
+  const [taxLtcgRate, setTaxLtcgRate] = useState("0.15");
+  const [taxNiit, setTaxNiit] = useState(false);
+  const [taxBusy, setTaxBusy] = useState(false);
+  const [taxMsg, setTaxMsg] = useState<string | null>(null);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => {
@@ -51,6 +61,7 @@ export default function SettingsPage() {
     void loadConnections();
     void loadPlan();
     void loadPrefs();
+    void loadTaxConfig();
   }, [router]);
 
   async function loadPlan() {
@@ -99,6 +110,35 @@ export default function SettingsPage() {
     } catch (e: any) {
       setPrefsMsg(`Error: ${e?.message || "unknown"}`);
     } finally { setPrefsBusy(false); }
+  }
+
+  async function loadTaxConfig() {
+    try {
+      const cfg = await getTaxConfig();
+      if (cfg.jurisdiction) setTaxJurisdiction(cfg.jurisdiction);
+      if (cfg.filing_status) setTaxFiling(cfg.filing_status);
+      if (cfg.federal_bracket != null) setTaxFedBracket(String(cfg.federal_bracket));
+      if (cfg.state_rate != null) setTaxStateRate(String(cfg.state_rate));
+      if (cfg.ltcg_rate != null) setTaxLtcgRate(String(cfg.ltcg_rate));
+      setTaxNiit(!!cfg.niit_applies);
+    } catch { /* tax config may not exist yet for free users */ }
+  }
+
+  async function handleSaveTaxConfig() {
+    setTaxBusy(true); setTaxMsg(null);
+    try {
+      await updateTaxConfig({
+        jurisdiction: taxJurisdiction,
+        filing_status: taxFiling,
+        federal_bracket: parseFloat(taxFedBracket) || null,
+        state_rate: parseFloat(taxStateRate) || 0,
+        ltcg_rate: parseFloat(taxLtcgRate) || 0.15,
+        niit_applies: taxNiit,
+      });
+      setTaxMsg("Tax settings saved.");
+    } catch (e: any) {
+      setTaxMsg(`Error: ${e?.message || "unknown"}`);
+    } finally { setTaxBusy(false); }
   }
 
   async function handleUpgrade(tier: string) {
@@ -362,6 +402,77 @@ export default function SettingsPage() {
           </div>
         )}
       </div>
+
+      {/* Tax Settings (Pro) */}
+      {plan && plan.tier === "pro" && (
+        <div className="settingsCard">
+          <h2 className="settingsSectionTitle">Tax Settings</h2>
+          <p className="small settingsMuted" style={{ marginBottom: 12 }}>
+            Configure your tax rates for accurate gain/loss and harvesting estimates.
+          </p>
+          <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "flex-end" }}>
+            <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+              <span className="small settingsMuted">Filing status</span>
+              <select value={taxFiling} onChange={(e) => setTaxFiling(e.target.value)} className="settingsSelect">
+                <option value="single">Single</option>
+                <option value="married_joint">Married filing jointly</option>
+                <option value="married_separate">Married filing separately</option>
+                <option value="head_of_household">Head of household</option>
+              </select>
+            </label>
+            <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+              <span className="small settingsMuted">Federal bracket</span>
+              <select value={taxFedBracket} onChange={(e) => setTaxFedBracket(e.target.value)} className="settingsSelect" style={{ minWidth: 100 }}>
+                <option value="0.10">10%</option>
+                <option value="0.12">12%</option>
+                <option value="0.22">22%</option>
+                <option value="0.24">24%</option>
+                <option value="0.32">32%</option>
+                <option value="0.35">35%</option>
+                <option value="0.37">37%</option>
+              </select>
+            </label>
+            <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+              <span className="small settingsMuted">State tax rate</span>
+              <input
+                type="number" step="0.001" min="0" max="0.15"
+                value={taxStateRate}
+                onChange={(e) => setTaxStateRate(e.target.value)}
+                className="settingsSelect"
+                style={{ minWidth: 80 }}
+              />
+            </label>
+            <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+              <span className="small settingsMuted">LTCG rate</span>
+              <select value={taxLtcgRate} onChange={(e) => setTaxLtcgRate(e.target.value)} className="settingsSelect" style={{ minWidth: 80 }}>
+                <option value="0">0%</option>
+                <option value="0.15">15%</option>
+                <option value="0.20">20%</option>
+              </select>
+            </label>
+            <label style={{ display: "flex", flexDirection: "column", gap: 4, cursor: "pointer" }}>
+              <span className="small settingsMuted">NIIT (3.8%)</span>
+              <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "6px 0" }}>
+                <input type="checkbox" checked={taxNiit} onChange={(e) => setTaxNiit(e.target.checked)} />
+                <span className="small">{taxNiit ? "Yes" : "No"}</span>
+              </div>
+            </label>
+            <button
+              className="btn btnPrimary"
+              onClick={() => void handleSaveTaxConfig()}
+              disabled={taxBusy}
+              style={{ fontSize: "0.85rem" }}
+            >
+              {taxBusy ? "Saving..." : "Save"}
+            </button>
+          </div>
+          {taxMsg && (
+            <div className="small" style={{ marginTop: 8, color: taxMsg.startsWith("Error") ? "#e05c5c" : "#6ac68e" }}>
+              {taxMsg}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Broker connections */}
       <div className="settingsCard">
