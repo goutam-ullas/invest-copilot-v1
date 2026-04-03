@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useChat } from "@/providers/ChatProvider";
+import { useFormat } from "@/lib/useFormat";
 import {
   getAdvisorInsights,
   portfolioMetrics,
@@ -35,6 +36,7 @@ type VizPanelProps = {
 };
 
 export function VizPanel({ onClose }: VizPanelProps) {
+  const { fmtCC, fmtP: fmtPctFn } = useFormat();
   const { setArtifact } = useChat();
   const [loading, setLoading] = useState(true);
   const [insights, setInsights] = useState<Insight[]>([]);
@@ -138,18 +140,12 @@ export function VizPanel({ onClose }: VizPanelProps) {
 
   const fmtCurrency = (n: number | null | undefined) => {
     if (n == null) return "—";
-    return n >= 1_000_000
-      ? `$${(n / 1_000_000).toFixed(1)}M`
-      : n >= 1000
-        ? `$${(n / 1000).toFixed(1)}K`
-        : `$${n.toFixed(0)}`;
+    return fmtCC(n);
   };
 
   const fmtPct = (n: number | null | undefined) => {
     if (n == null) return "—";
-    const pct = n * 100;
-    const sign = pct >= 0 ? "+" : "";
-    return `${sign}${pct.toFixed(1)}%`;
+    return fmtPctFn(n);
   };
 
   const pnlColor = (n: number | null | undefined) =>

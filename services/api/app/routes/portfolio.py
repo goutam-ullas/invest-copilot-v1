@@ -1181,10 +1181,11 @@ def get_portfolio_xray(
     background_tasks: BackgroundTasks,
     account_id: str | None = None,
     region: str = "us",
+    display_currency: str = "USD",
     user_id: str = Depends(require_plan("pro")),
 ):
     from ..engines.portfolio_xray import compute_portfolio_xray
-    result = compute_portfolio_xray(user_id=user_id, account_id=account_id, region=region)
+    result = compute_portfolio_xray(user_id=user_id, account_id=account_id, region=region, display_currency=display_currency)
     if not result.get("ok"):
         raise HTTPException(status_code=500, detail=result.get("error", "X-Ray computation failed"))
     # If xray has mostly empty sectors, trigger background data refresh

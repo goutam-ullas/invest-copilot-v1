@@ -135,11 +135,45 @@ const DEMO_STRESS_ROWS = [
   { scenario: "Recession", impact: "-18.7%", loss: "-$9,350", vsSp: "Similar" },
 ];
 
+// ─── Locale-aware pricing (pre-auth, static conversion) ──────────────────────
+
+type LocalePricing = { symbol: string; rate: number; code: string };
+
+const _LOCALE_PRICING: Record<string, LocalePricing> = {
+  GB: { symbol: "£", rate: 0.79, code: "GBP" },
+  DE: { symbol: "€", rate: 0.92, code: "EUR" },
+  FR: { symbol: "€", rate: 0.92, code: "EUR" },
+  NL: { symbol: "€", rate: 0.92, code: "EUR" },
+  AT: { symbol: "€", rate: 0.92, code: "EUR" },
+  BE: { symbol: "€", rate: 0.92, code: "EUR" },
+  IE: { symbol: "€", rate: 0.92, code: "EUR" },
+  IT: { symbol: "€", rate: 0.92, code: "EUR" },
+  ES: { symbol: "€", rate: 0.92, code: "EUR" },
+  PT: { symbol: "€", rate: 0.92, code: "EUR" },
+};
+
+function _detectLocalePricing(): LocalePricing | null {
+  if (typeof navigator === "undefined") return null;
+  const lang = navigator.language || "";
+  // e.g. "en-GB" → "GB", "de-DE" → "DE"
+  const cc = lang.split("-")[1]?.toUpperCase();
+  if (cc && _LOCALE_PRICING[cc]) return _LOCALE_PRICING[cc];
+  // Fallback: "de" → "DE"
+  const langUpper = lang.split("-")[0]?.toUpperCase();
+  const byLang: Record<string, string> = { DE: "DE", FR: "FR", NL: "NL", IT: "IT", ES: "ES", PT: "PT" };
+  if (langUpper && byLang[langUpper]) return _LOCALE_PRICING[byLang[langUpper]];
+  return null;
+}
+
 // ─── Component ───────────────────────────────────────────────────────────────
 
 export function LandingPage() {
   const [annual, setAnnual] = useState(true);
   const [openFaq, setOpenFaq] = useState<number | null>(null);
+  const [localePricing, setLocalePricing] = useState<LocalePricing | null>(null);
+
+  // Detect visitor locale for approximate pricing
+  useEffect(() => { setLocalePricing(_detectLocalePricing()); }, []);
 
   // Scroll to hash section on mount (e.g. arriving from /benchmarks#pricing)
   useEffect(() => {
@@ -472,35 +506,45 @@ export function LandingPage() {
 
               {/* row 3: price */}
               <div className="pricingPrice">
-                {plan.monthlyPrice > 0 ? (
-                  <>
-                    {annual && "annualMonthly" in plan && (
-                      <span style={{ fontSize: "1.4rem", color: "var(--muted)", textDecoration: "line-through", marginRight: 6, alignSelf: "center" }}>
-                        ${plan.monthlyPrice}
-                      </span>
-                    )}
-                    <span className="pricingCurrency">$</span>
-                    <span className="pricingAmount">{annual && "annualMonthly" in plan ? plan.annualMonthly : plan.monthlyPrice}</span>
-                    <span className="pricingPeriod">/mo</span>
-                  </>
-                ) : (
-                  <>
-                    <span className="pricingCurrency">$</span>
+                {(() => {
+                  const lp = localePricing;
+                  const sym = lp ? lp.symbol : "$";
+                  const conv = (usd: number) => lp ? Math.round(usd * lp.rate) : usd;
+                  const displayPrice = annual && "annualMonthly" in plan ? conv(plan.annualMonthly as number) : conv(plan.monthlyPrice);
+                  if (plan.monthlyPrice > 0) {
+                    return <>
+                      {annual && "annualMonthly" in plan && (
+                        <span style={{ fontSize: "1.4rem", color: "var(--muted)", textDecoration: "line-through", marginRight: 6, alignSelf: "center" }}>
+                          {lp ? "~" : ""}{sym}{conv(plan.monthlyPrice)}
+                        </span>
+                      )}
+                      <span className="pricingCurrency">{lp ? "~" : ""}{sym}</span>
+                      <span className="pricingAmount">{displayPrice}</span>
+                      <span className="pricingPeriod">/mo</span>
+                    </>;
+                  }
+                  return <>
+                    <span className="pricingCurrency">{sym}</span>
                     <span className="pricingAmount">0</span>
                     <span className="pricingPeriod">/mo</span>
-                  </>
-                )}
+                  </>;
+                })()}
               </div>
 
               {/* row 4: annual line */}
               <div className="pricingPriceAnnual">
-                {plan.monthlyPrice > 0 && annual && "annualPrice" in plan && (
-                  <>Billed ${plan.annualPrice}/yr · Save {Math.round((1 - plan.annualPrice / (plan.monthlyPrice * 12)) * 100)}%</>
-                )}
-                {plan.monthlyPrice > 0 && !annual && "annualMonthly" in plan && (
-                  <span style={{ color: "var(--muted)", opacity: 0.7 }}>or ${plan.annualMonthly}/mo billed annually</span>
-                )}
-                {plan.monthlyPrice === 0 && <span>&nbsp;</span>}
+                {(() => {
+                  const lp = localePricing;
+                  const sym = lp ? lp.symbol : "$";
+                  const conv = (usd: number) => lp ? Math.round(usd * lp.rate) : usd;
+                  if (plan.monthlyPrice > 0 && annual && "annualPrice" in plan) {
+                    return <>Billed {lp ? "~" : ""}{sym}{conv(plan.annualPrice as number)}/yr · Save {Math.round((1 - (plan.annualPrice as number) / (plan.monthlyPrice * 12)) * 100)}%</>;
+                  }
+                  if (plan.monthlyPrice > 0 && !annual && "annualMonthly" in plan) {
+                    return <span style={{ color: "var(--muted)", opacity: 0.7 }}>or {lp ? "~" : ""}{sym}{conv(plan.annualMonthly as number)}/mo billed annually</span>;
+                  }
+                  return <span>&nbsp;</span>;
+                })()}
               </div>
 
               {/* row 5: CTA button */}
@@ -527,6 +571,11 @@ export function LandingPage() {
             </div>
           ))}
         </div>
+        {localePricing && (
+          <p style={{ textAlign: "center", color: "var(--muted)", fontSize: "0.8rem", marginTop: 16, opacity: 0.7 }}>
+            Approximate {localePricing.code} prices shown. Billed in USD via Stripe.
+          </p>
+        )}
       </section>
 
       {/* ── FAQ ──────────────────────────────────────────────────── */}

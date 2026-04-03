@@ -3,18 +3,39 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
-import { getUserPlan } from "@/lib/client";
+import { getUserPlan, getMe, updatePreferences } from "@/lib/client";
 
 type AuthState = {
   ready: boolean;
   email: string | null;
   planTier: string;
+  displayCurrency: string;
+  locale: string;
+  countryCode: string;
 };
 
-const AuthContext = createContext<AuthState>({ ready: false, email: null, planTier: "starter" });
+const AuthContext = createContext<AuthState>({
+  ready: false,
+  email: null,
+  planTier: "starter",
+  displayCurrency: "USD",
+  locale: "en-US",
+  countryCode: "US",
+});
 
 export function useAuth() {
   return useContext(AuthContext);
+}
+
+/** Detect locale defaults from browser language. */
+function _detectDefaults(): { country_code: string; display_currency: string; locale: string } {
+  const lang = typeof navigator !== "undefined" ? navigator.language : "en-US";
+  // en-GB → GB/GBP, de-DE → DE/EUR, fr-FR → FR/EUR, etc.
+  const region = lang.split("-")[1]?.toUpperCase();
+  if (region === "GB") return { country_code: "GB", display_currency: "GBP", locale: lang };
+  const euCountries = new Set(["DE", "FR", "NL", "IE", "AT", "BE", "ES", "IT", "PT", "FI", "LU"]);
+  if (region && euCountries.has(region)) return { country_code: region, display_currency: "EUR", locale: lang };
+  return { country_code: "US", display_currency: "USD", locale: "en-US" };
 }
 
 export function AuthProvider({ children, skipRedirect = false }: { children: ReactNode; skipRedirect?: boolean }) {
@@ -22,6 +43,9 @@ export function AuthProvider({ children, skipRedirect = false }: { children: Rea
   const [ready, setReady] = useState(false);
   const [email, setEmail] = useState<string | null>(null);
   const [planTier, setPlanTier] = useState("starter");
+  const [displayCurrency, setDisplayCurrency] = useState("USD");
+  const [locale, setLocale] = useState("en-US");
+  const [countryCode, setCountryCode] = useState("US");
 
   useEffect(() => {
     let mounted = true;
@@ -84,7 +108,7 @@ export function AuthProvider({ children, skipRedirect = false }: { children: Rea
     };
   }, [router]);
 
-  // Load plan tier once authenticated
+  // Load plan tier + locale prefs once authenticated
   useEffect(() => {
     if (!ready || !email) return;
     getUserPlan()
@@ -92,10 +116,32 @@ export function AuthProvider({ children, skipRedirect = false }: { children: Rea
         if (res?.tier) setPlanTier(res.tier);
       })
       .catch(() => {});
+
+    getMe()
+      .then((res) => {
+        const cc = res.country_code || "US";
+        const dc = res.display_currency || "USD";
+        const loc = res.locale || "en-US";
+        setCountryCode(cc);
+        setDisplayCurrency(dc);
+        setLocale(loc);
+
+        // Auto-detect on first login if all defaults (never been set)
+        if (cc === "US" && dc === "USD" && loc === "en-US") {
+          const detected = _detectDefaults();
+          if (detected.country_code !== "US") {
+            setCountryCode(detected.country_code);
+            setDisplayCurrency(detected.display_currency);
+            setLocale(detected.locale);
+            updatePreferences(detected).catch(() => {});
+          }
+        }
+      })
+      .catch(() => {});
   }, [ready, email]);
 
   return (
-    <AuthContext.Provider value={{ ready, email, planTier }}>
+    <AuthContext.Provider value={{ ready, email, planTier, displayCurrency, locale, countryCode }}>
       {children}
     </AuthContext.Provider>
   );

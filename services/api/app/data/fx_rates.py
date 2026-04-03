@@ -119,6 +119,25 @@ def convert_to_usd(amount: float, from_currency: str) -> float | None:
     return round(amount * rate, 2)
 
 
+def convert_currency(amount: float, from_ccy: str, to_ccy: str) -> float | None:
+    """Convert between any two supported currencies via USD cross-rate."""
+    from_ccy = from_ccy.upper()
+    to_ccy = to_ccy.upper()
+    if from_ccy == to_ccy:
+        return amount
+    # Direct: from → USD → to
+    usd_amount = convert_to_usd(amount, from_ccy)
+    if usd_amount is None:
+        return None
+    if to_ccy == "USD":
+        return usd_amount
+    # USD → to_ccy: need inverse of (to_ccy → USD)
+    to_usd_rate = get_fx_rate(to_ccy, "USD")
+    if to_usd_rate is None or to_usd_rate == 0:
+        return None
+    return round(usd_amount / to_usd_rate, 2)
+
+
 def _fetch_fx_rate_from_fmp(from_ccy: str, to_ccy: str) -> float | None:
     """Fetch live FX rate from FMP."""
     try:
