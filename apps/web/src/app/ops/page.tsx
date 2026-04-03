@@ -376,11 +376,15 @@ export default function OpsPage() {
                 <div key={c.label} className="opsFreshnessCard">
                   <div className="opsFreshnessLabel">{c.label}</div>
                   <div className="opsFreshnessPct" style={{ color: toneColor(c.tone) }}>{c.value}</div>
-                  {c.label.includes("Coverage") || c.label === "Deep Research" ? (
-                    <div className="opsFreshnessMeta">
-                      {(userExp.snapshot as any)[c.label.toLowerCase().replace(/ /g, "_").replace("_coverage", "_coverage")]?.count ?? "—"} / {s.held_symbols_count}
-                    </div>
-                  ) : null}
+                  {c.label.includes("Coverage") || c.label === "Deep Research" ? (() => {
+                    const key = c.label === "Deep Research" ? "deep_research_coverage"
+                      : c.label.toLowerCase().replace(/ /g, "_");
+                    return (
+                      <div className="opsFreshnessMeta">
+                        {(s as any)[key]?.count ?? "—"} / {s.held_symbols_count}
+                      </div>
+                    );
+                  })() : null}
                 </div>
               ))}
             </div>
