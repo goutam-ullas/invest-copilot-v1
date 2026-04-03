@@ -5,6 +5,7 @@ import {
   LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Legend,
 } from "recharts";
 import { portfolioPerformance } from "@/lib/client";
+import { useFormat } from "@/lib/useFormat";
 
 const WINDOWS = [
   { key: "week", label: "1W" },
@@ -32,6 +33,7 @@ interface Props {
 }
 
 export function PerformanceChart({ onUploadCSV }: Props) {
+  const { fmtC, fmtDS } = useFormat();
   const [window, setWindow] = useState<WindowKey>("ytd");
   const [chartMode, setChartMode] = useState<ChartMode>("value");
   const [returnMode, setReturnMode] = useState<ReturnMode>("twr");
@@ -129,16 +131,10 @@ export function PerformanceChart({ onUploadCSV }: Props) {
     switch (window) {
       case "week":
       case "month":
-        return (v: string) => {
-          const d = new Date(v);
-          return `${d.getMonth() + 1}/${d.getDate()}`;
-        };
+        return (v: string) => fmtDS(v);
       case "quarter":
       case "ytd":
-        return (v: string) => {
-          const d = new Date(v);
-          return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
-        };
+        return (v: string) => fmtDS(v);
       default: // year, 5y, all
         return (v: string) => {
           const d = new Date(v);
@@ -293,7 +289,7 @@ export function PerformanceChart({ onUploadCSV }: Props) {
               <YAxis
                 tick={{ fontSize: 11, fill: "#6b7280" }}
                 tickFormatter={chartMode === "value"
-                  ? (v: number) => `$${(v / 1000).toFixed(0)}k`
+                  ? (v: number) => fmtC(v, undefined, { maximumFractionDigits: 0, minimumFractionDigits: 0 })
                   : (v: number) => `${v >= 0 ? "+" : ""}${v.toFixed(1)}%`
                 }
                 axisLine={false}
@@ -311,7 +307,7 @@ export function PerformanceChart({ onUploadCSV }: Props) {
                 labelFormatter={(v: string) => new Date(v).toLocaleDateString()}
                 formatter={(v: number, name: string) => {
                   const formatted = chartMode === "value"
-                    ? `$${v.toLocaleString(undefined, { maximumFractionDigits: 0 })}`
+                    ? fmtC(v, undefined, { maximumFractionDigits: 0, minimumFractionDigits: 0 })
                     : `${v >= 0 ? "+" : ""}${v.toFixed(2)}%`;
                   const label = name === "portfolio"
                     ? "Portfolio"

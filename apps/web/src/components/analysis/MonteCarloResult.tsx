@@ -1,11 +1,15 @@
 "use client";
 
+import { useFormat } from "@/lib/useFormat";
+
 type Props = {
   data: any;
   onAskDawo?: (question: string) => void;
 };
 
 export function MonteCarloResult({ data, onAskDawo }: Props) {
+  const { fmtC } = useFormat();
+  const fc = (v: number) => fmtC(v, undefined, { maximumFractionDigits: 0, minimumFractionDigits: 0 });
   const currentValue = data?.current_value || 0;
   const medianValue = data?.median_value || 0;
   const p5Value = data?.p5_value || 0;
@@ -46,19 +50,19 @@ export function MonteCarloResult({ data, onAskDawo }: Props) {
       {/* Probability cone */}
       <div className="mcCone">
         <div className="mcConeLabel" style={{ bottom: `${scale(p95Value)}%` }}>
-          <span className="mcConeLabelText positive">Best 5%: ${p95Value.toLocaleString(undefined, { maximumFractionDigits: 0 })}</span>
+          <span className="mcConeLabelText positive">Best 5%: {fc(p95Value)}</span>
           <span className="mcConePct positive">+{p95Return.toFixed(0)}%</span>
         </div>
         <div className="mcConeBand mcConeBand95" style={{ bottom: `${scale(p5Value)}%`, height: `${scale(p95Value) - scale(p5Value)}%` }} />
         <div className="mcConeBand mcConeBand50" style={{ bottom: `${scale(p25Value)}%`, height: `${scale(p75Value) - scale(p25Value)}%` }} />
         <div className="mcConeLine" style={{ bottom: `${scale(medianValue)}%` }}>
-          <span className="mcConeLineLabel">Median: ${medianValue.toLocaleString(undefined, { maximumFractionDigits: 0 })}</span>
+          <span className="mcConeLineLabel">Median: {fc(medianValue)}</span>
         </div>
         <div className="mcConeLine mcConeLineCurrent" style={{ bottom: `${scale(currentValue)}%` }}>
-          <span className="mcConeLineLabel">Today: ${currentValue.toLocaleString(undefined, { maximumFractionDigits: 0 })}</span>
+          <span className="mcConeLineLabel">Today: {fc(currentValue)}</span>
         </div>
         <div className="mcConeLabel" style={{ bottom: `${Math.max(scale(p5Value) - 3, 0)}%` }}>
-          <span className="mcConeLabelText negative">Worst 5%: ${p5Value.toLocaleString(undefined, { maximumFractionDigits: 0 })}</span>
+          <span className="mcConeLabelText negative">Worst 5%: {fc(p5Value)}</span>
           <span className="mcConePct negative">{p5Return.toFixed(0)}%</span>
         </div>
       </div>

@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import { fetchGoals, createGoal, updateGoal, deleteGoal } from "@/lib/client";
 import type { InvestmentGoal } from "@/lib/types";
+import { useAuth } from "@/providers/AuthProvider";
 
 type Props = {
   onClose: () => void;
@@ -53,7 +54,10 @@ const RISK_OPTIONS = [
   { key: "aggressive", label: "Aggressive", desc: "Maximize growth, accept higher volatility" },
 ];
 
+const _CURRENCY_SYMBOLS: Record<string, string> = { USD: "$", GBP: "£", EUR: "€" };
+
 export function GoalFormPanel({ onClose }: Props) {
+  const { displayCurrency } = useAuth();
   const [existingGoals, setExistingGoals] = useState<InvestmentGoal[]>([]);
   const [selectedType, setSelectedType] = useState<string | null>(null);
   const [targetAmount, setTargetAmount] = useState("");
@@ -172,7 +176,7 @@ export function GoalFormPanel({ onClose }: Props) {
           <div className="goalDetailField">
             <label className="goalDetailLabel">Target amount</label>
             <div className="goalDetailInputWrap">
-              <span className="goalDetailPrefix">$</span>
+              <span className="goalDetailPrefix">{_CURRENCY_SYMBOLS[displayCurrency] || "$"}</span>
               <input
                 type="number"
                 className="goalDetailInput"

@@ -7,6 +7,8 @@ import type { EtfReference } from "@/lib/client";
 import { InfoTooltip } from "@/components/shared/InfoTooltip";
 import { LoadingState } from "@/components/shared/LoadingState";
 import { EtfResearchCard } from "./EtfResearchCard";
+import { useFormat } from "@/lib/useFormat";
+import { fmtCurrency } from "@/lib/format";
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -39,8 +41,9 @@ function convictionBar(pct: number) {
   );
 }
 
-function fmtMktCap(v: number | null | undefined): string {
+function fmtMktCap(v: number | null | undefined, cc?: (n: number) => string): string {
   if (!v || v <= 0) return "\u2014";
+  if (cc) return cc(v);
   if (v >= 1e12) return `$${(v / 1e12).toFixed(2)}T`;
   if (v >= 1e9) return `$${(v / 1e9).toFixed(1)}B`;
   if (v >= 1e6) return `$${(v / 1e6).toFixed(0)}M`;
@@ -149,6 +152,7 @@ interface ResearchResponse {
 // ── Main Component ───────────────────────────────────────────────────────────
 
 export function StockResearchCard({ symbol }: { symbol: string }) {
+  const { fmtC, fmtCC } = useFormat();
   const [data, setData] = useState<ResearchResponse | null>(null);
   const [forensic, setForensic] = useState<ForensicSignalsResponse | null>(null);
   const [catalysts, setCatalysts] = useState<CatalystItem[]>([]);
@@ -209,10 +213,10 @@ export function StockResearchCard({ symbol }: { symbol: string }) {
     { label: "Fwd P/E", value: val.pe_fwd ? `${Number(val.pe_fwd).toFixed(1)}x` : "\u2014" },
     { label: "EV/EBITDA", value: val.ev_ebitda ? `${Number(val.ev_ebitda).toFixed(1)}x` : "\u2014" },
     { label: "FCF Yield", value: val.fcf_yield && Number(val.fcf_yield) !== 0 ? `${(Number(val.fcf_yield) * 100).toFixed(1)}%` : "\u2014" },
-    { label: "Mkt Cap", value: fmtMktCap(mktCap) },
+    { label: "Mkt Cap", value: fmtMktCap(mktCap, fmtCC) },
     { label: "Beta", value: beta ? Number(beta).toFixed(2) : "\u2014" },
-    { label: "52w High", value: high52 ? `$${Number(high52).toFixed(2)}` : "\u2014" },
-    { label: "52w Low", value: low52 ? `$${Number(low52).toFixed(2)}` : "\u2014" },
+    { label: "52w High", value: high52 ? fmtC(Number(high52)) : "\u2014" },
+    { label: "52w Low", value: low52 ? fmtC(Number(low52)) : "\u2014" },
     { label: "Div Yield", value: divYield ? `${Number(divYield).toFixed(1)}%` : "\u2014" },
   ];
 
@@ -266,7 +270,7 @@ export function StockResearchCard({ symbol }: { symbol: string }) {
             </div>
             {price && (
               <div style={{ fontSize: "2rem", fontWeight: 700, letterSpacing: "-0.03em", marginBottom: 8 }}>
-                ${Number(price).toFixed(2)}
+                {fmtC(Number(price))}
               </div>
             )}
             {viewBadge(research.view || "NEUTRAL")}
@@ -284,7 +288,7 @@ export function StockResearchCard({ symbol }: { symbol: string }) {
                   <div key={t.label} style={{ textAlign: "center" as const }}>
                     <div style={{ fontSize: "0.7rem", color: "var(--muted)", marginBottom: 2 }}>{t.label}</div>
                     <div style={{ fontSize: "0.95rem", fontWeight: 700, color: t.color }}>
-                      {t.val ? `$${Number(t.val).toFixed(0)}` : "\u2014"}
+                      {t.val ? fmtC(Number(t.val), undefined, { maximumFractionDigits: 0, minimumFractionDigits: 0 }) : "\u2014"}
                     </div>
                   </div>
                 ))}
@@ -335,7 +339,7 @@ export function StockResearchCard({ symbol }: { symbol: string }) {
                   )}
                 </div>
                 {scenario.price != null && (
-                  <div style={{ fontSize: "1.1rem", fontWeight: 700, color, marginBottom: 6 }}>${Number(scenario.price).toFixed(0)}</div>
+                  <div style={{ fontSize: "1.1rem", fontWeight: 700, color, marginBottom: 6 }}>{fmtC(Number(scenario.price), undefined, { maximumFractionDigits: 0, minimumFractionDigits: 0 })}</div>
                 )}
                 {scenario.trigger && (
                   <div style={{ fontSize: "0.78rem", color: "var(--muted)", lineHeight: 1.5 }}>{scenario.trigger}</div>
@@ -913,7 +917,7 @@ function renderForwardModel(data: any): React.ReactNode {
             const color = s === "bear" ? "var(--tone-bad)" : s === "bull" ? "var(--tone-good)" : "var(--accent)";
             return (
               <div key={s} style={{ textAlign: "center", padding: "14px 8px", background: "rgba(255,255,255,0.04)", borderRadius: 10 }}>
-                <div style={{ fontSize: "1.2rem", fontWeight: 700, color }}>${typeof price === "number" ? price.toFixed(0) : price}</div>
+                <div style={{ fontSize: "1.2rem", fontWeight: 700, color }}>{typeof price === "number" ? fmtCurrency(price, "USD", "en-US", { maximumFractionDigits: 0, minimumFractionDigits: 0 }) : price}</div>
                 <div style={{ fontSize: "0.68rem", color: "var(--muted)", marginTop: 4, textTransform: "capitalize" }}>{s}</div>
               </div>
             );

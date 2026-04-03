@@ -1,0 +1,66 @@
+/**
+ * Locale-aware formatting utilities for currency, dates, and numbers.
+ * All backed by Intl.NumberFormat / Intl.DateTimeFormat.
+ */
+
+/** Format a monetary value with full precision.
+ *  fmtCurrency(1234.56, "GBP", "en-GB") → "£1,234.56"
+ *  fmtCurrency(1234.56, "EUR", "de-DE") → "1.234,56 €"
+ */
+export function fmtCurrency(
+  value: number,
+  currency = "USD",
+  locale = "en-US",
+  opts?: { maximumFractionDigits?: number; minimumFractionDigits?: number },
+): string {
+  return new Intl.NumberFormat(locale, {
+    style: "currency",
+    currency,
+    minimumFractionDigits: opts?.minimumFractionDigits ?? 2,
+    maximumFractionDigits: opts?.maximumFractionDigits ?? 2,
+  }).format(value);
+}
+
+/** Compact currency for large values.
+ *  fmtCurrencyCompact(1_500_000, "USD", "en-US") → "$1.5M"
+ */
+export function fmtCurrencyCompact(value: number, currency = "USD", locale = "en-US"): string {
+  const abs = Math.abs(value);
+  const sign = value < 0 ? "-" : "";
+  const sym = new Intl.NumberFormat(locale, { style: "currency", currency, maximumFractionDigits: 0 })
+    .formatToParts(0)
+    .find((p) => p.type === "currency")?.value ?? "$";
+
+  if (abs >= 1_000_000) return `${sign}${sym}${(abs / 1_000_000).toFixed(1)}M`;
+  if (abs >= 1_000) return `${sign}${sym}${(abs / 1_000).toFixed(1)}K`;
+  return `${sign}${sym}${abs.toFixed(0)}`;
+}
+
+/** Format a percentage. Always uses ± sign for non-zero.
+ *  fmtPct(0.0325) → "+3.3%"
+ *  fmtPct(-0.12, 1) → "-12.0%"
+ */
+export function fmtPct(value: number, decimals = 1): string {
+  const pct = value * (Math.abs(value) < 1 ? 100 : 1); // handle both 0.03 and 3.0
+  const sign = pct > 0 ? "+" : "";
+  return `${sign}${pct.toFixed(decimals)}%`;
+}
+
+/** Format a plain number with locale grouping.
+ *  fmtNumber(1234567, "de-DE") → "1.234.567"
+ */
+export function fmtNumber(value: number, locale = "en-US", decimals = 0): string {
+  return new Intl.NumberFormat(locale, { maximumFractionDigits: decimals }).format(value);
+}
+
+/** Locale-aware full date: "Apr 3, 2026" / "3 Apr 2026" */
+export function fmtDate(date: Date | string, locale = "en-US"): string {
+  const d = typeof date === "string" ? new Date(date) : date;
+  return new Intl.DateTimeFormat(locale, { month: "short", day: "numeric", year: "numeric" }).format(d);
+}
+
+/** Short date for chart axes: "4/3" (en-US) / "03/04" (en-GB) */
+export function fmtDateShort(date: Date | string, locale = "en-US"): string {
+  const d = typeof date === "string" ? new Date(date) : date;
+  return new Intl.DateTimeFormat(locale, { month: "numeric", day: "numeric" }).format(d);
+}

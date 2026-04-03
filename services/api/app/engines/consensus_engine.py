@@ -8,6 +8,7 @@ from typing import Any
 
 from sqlalchemy import text
 
+from ..data.exchange_registry import get_region_for_symbol
 from ..db import get_engine
 from ..integrations import finnhub
 from ..integrations import fmp as fmp_client
@@ -72,6 +73,7 @@ def _fetch_and_store_fmp(symbol: str, conn) -> bool:
     if not sym:
         return False
     try:
+        _region = get_region_for_symbol(sym) or "us"
         is_sqlite = conn.engine.dialect.name == "sqlite"
         today_str = datetime.now(tz=timezone.utc).strftime("%Y-%m-%d")
 
@@ -91,9 +93,9 @@ def _fetch_and_store_fmp(symbol: str, conn) -> bool:
                 # Revision tracking: check previous value
                 prev_row = conn.execute(text("""
                     SELECT eps_est_mean FROM consensus_estimates
-                    WHERE symbol = :sym AND region = 'us' AND period_end = :pe
+                    WHERE symbol = :sym AND region = :reg AND period_end = :pe
                     ORDER BY fetched_at DESC LIMIT 1
-                """), {"sym": sym, "pe": period_end}).fetchone()
+                """), {"sym": sym, "pe": period_end, "reg": _region}).fetchone()
                 prev_mean = prev_row[0] if prev_row else None
 
                 fa = _now_str() if is_sqlite else None
@@ -101,10 +103,10 @@ def _fetch_and_store_fmp(symbol: str, conn) -> bool:
                     INSERT INTO consensus_estimates
                       (symbol, region, period_type, period_end, eps_est_mean,
                        eps_est_high, eps_est_low, rev_est_mean, num_analysts, fetched_at)
-                    VALUES (:sym, 'us', 'annual', :pe, :em, :eh, :el, :rm, :na,
+                    VALUES (:sym, :reg, 'annual', :pe, :em, :eh, :el, :rm, :na,
                             """ + (":fa" if is_sqlite else "now()") + """)
                 """), {
-                    "sym": sym, "pe": period_end,
+                    "sym": sym, "reg": _region, "pe": period_end,
                     "em": eps_mean, "eh": eps_high, "el": eps_low,
                     "rm": rev_mean, "na": num_analysts,
                     **({"fa": fa} if is_sqlite else {}),
@@ -211,36 +213,36 @@ def _fetch_and_store(symbol: str, conn) -> bool:
                 # Fetch previous value for revision tracking
                 prev_row = conn.execute(text("""
                     SELECT eps_est_mean FROM consensus_estimates
-                    WHERE symbol = :sym AND region = 'us' AND period_end = :pe
+                    WHERE symbol = :sym AND region = :reg AND period_end = :pe
                     ORDER BY fetched_at DESC LIMIT 1
-                """), {"sym": sym, "pe": period_end}).fetchone()
+                """), {"sym": sym, "pe": period_end, "reg": _region}).fetchone()
                 prev_mean = prev_row[0] if prev_row else None
 
                 conn.execute(text("""
                     INSERT INTO consensus_estimates
                       (symbol, region, period_type, period_end, eps_est_mean,
                        eps_est_high, eps_est_low, rev_est_mean, num_analysts, fetched_at)
-                    VALUES (:sym, 'us', 'annual', :pe, :em, :eh, :el, NULL, :na, :fa)
+                    VALUES (:sym, :reg, 'annual', :pe, :em, :eh, :el, NULL, :na, :fa)
                 """), {
-                    "sym": sym, "pe": period_end,
+                    "sym": sym, "reg": _region, "pe": period_end,
                     "em": eps_mean, "eh": eps_high, "el": eps_low,
                     "na": num_analysts, "fa": _now_str(),
                 })
             else:
                 prev_row = conn.execute(text("""
                     SELECT eps_est_mean FROM consensus_estimates
-                    WHERE symbol = :sym AND region = 'us' AND period_end = :pe
+                    WHERE symbol = :sym AND region = :reg AND period_end = :pe
                     ORDER BY fetched_at DESC LIMIT 1
-                """), {"sym": sym, "pe": period_end}).fetchone()
+                """), {"sym": sym, "pe": period_end, "reg": _region}).fetchone()
                 prev_mean = prev_row[0] if prev_row else None
 
                 conn.execute(text("""
                     INSERT INTO consensus_estimates
                       (symbol, region, period_type, period_end, eps_est_mean,
                        eps_est_high, eps_est_low, rev_est_mean, num_analysts, fetched_at)
-                    VALUES (:sym, 'us', 'annual', :pe, :em, :eh, :el, NULL, :na, now())
+                    VALUES (:sym, :reg, 'annual', :pe, :em, :eh, :el, NULL, :na, now())
                 """), {
-                    "sym": sym, "pe": period_end,
+                    "sym": sym, "reg": _region, "pe": period_end,
                     "em": eps_mean, "eh": eps_high, "el": eps_low,
                     "na": num_analysts,
                 })
@@ -579,9 +581,9 @@ def _snapshot_ratings(symbol: str, conn) -> bool:
             INSERT OR IGNORE INTO rating_snapshots
                 (symbol, region, snapshot_date, buy_count, hold_count, sell_count,
                  strong_buy, strong_sell, source)
-            VALUES (:sym, 'us', :today, :buy, :hold, :sell, :strong_buy, :strong_sell, 'sell_side_ratings')
+            VALUES (:sym, :reg, :today, :buy, :hold, :sell, :strong_buy, :strong_sell, 'sell_side_ratings')
         """), {
-            "sym": sym, "today": today,
+            "sym": sym, "reg": get_region_for_symbol(sym), "today": today,
             "buy": row[0], "hold": row[1], "sell": row[2],
             "strong_buy": row[3] if len(row) > 3 else None,
             "strong_sell": row[4] if len(row) > 4 else None,
@@ -639,6 +641,7 @@ def fetch_consensus_signals(symbol: str) -> dict[str, Any] | None:
     sym = (symbol or "").strip().upper()
     if not sym:
         return None
+    _region = get_region_for_symbol(sym) or "us"
     try:
         eng = get_engine()
         with eng.connect() as conn:
@@ -646,21 +649,21 @@ def fetch_consensus_signals(symbol: str) -> dict[str, Any] | None:
             est_row = conn.execute(text("""
                 SELECT eps_est_mean, eps_est_high, eps_est_low, rev_est_mean, num_analysts, period_end
                 FROM consensus_estimates
-                WHERE symbol = :sym AND region = 'us'
+                WHERE symbol = :sym AND region = :reg
                   AND period_end >= :today
                 ORDER BY period_end ASC, fetched_at DESC
                 LIMIT 1
-            """), {"sym": sym, "today": datetime.now(tz=timezone.utc).strftime("%Y-%m-%d")}).fetchone()
+            """), {"sym": sym, "reg": _region, "today": datetime.now(tz=timezone.utc).strftime("%Y-%m-%d")}).fetchone()
 
             if est_row is None:
                 # Fallback: most recent regardless of period
                 est_row = conn.execute(text("""
                     SELECT eps_est_mean, eps_est_high, eps_est_low, rev_est_mean, num_analysts, period_end
                     FROM consensus_estimates
-                    WHERE symbol = :sym AND region = 'us'
+                    WHERE symbol = :sym AND region = :reg
                     ORDER BY fetched_at DESC
                     LIMIT 1
-                """), {"sym": sym}).fetchone()
+                """), {"sym": sym, "reg": _region}).fetchone()
 
             if est_row is None:
                 return None

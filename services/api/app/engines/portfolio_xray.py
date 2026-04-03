@@ -177,6 +177,7 @@ def compute_portfolio_xray(
     user_id: str,
     account_id: str | None = None,
     region: str = "us",
+    display_currency: str = "USD",
 ) -> dict:
     """
     Compute portfolio X-Ray: concentration, sector breakdown, style profile,
@@ -321,6 +322,17 @@ def compute_portfolio_xray(
                             p["mkt_value"] = round(_safe_float(p.get("qty")) * price_fb[sym], 2)
             except Exception as e:
                 log.warning("xray price fallback from market_price_daily failed: %s", e)
+
+        # --- Convert mkt_value to display_currency ---
+        if display_currency and display_currency != "USD":
+            from ..data.fx_rates import convert_currency
+            for p in positions:
+                local_ccy = (p.get("local_currency") or "USD").upper()
+                mv = _safe_float(p.get("mkt_value"))
+                if mv and local_ccy != display_currency:
+                    converted = convert_currency(mv, local_ccy, display_currency)
+                    if converted is not None:
+                        p["mkt_value"] = converted
 
         # --- Compute total value and weights ---
         total_value = sum(_safe_float(p.get("mkt_value")) for p in positions)

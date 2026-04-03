@@ -5,6 +5,7 @@ import {
   LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer,
 } from "recharts";
 import { stockPriceHistory, analystResearch, stockForensic, updatePosition, deletePosition } from "@/lib/client";
+import { useFormat } from "@/lib/useFormat";
 
 function formatSignalValue(val: any): string {
   if (val === null || val === undefined) return "\u2014";
@@ -38,6 +39,8 @@ const RANGES = [
 ] as const;
 
 export function HoldingDetail({ symbol, onOpenResearch, holdingData, onClose, onRefresh }: Props) {
+  const { fmtC, fmtCC, fmtDS } = useFormat();
+  const stockCcy = holdingData?.local_currency || "USD";
   const [priceData, setPriceData] = useState<any[]>([]);
   const [research, setResearch] = useState<any>(null);
   const [forensic, setForensic] = useState<any>(null);
@@ -155,7 +158,7 @@ export function HoldingDetail({ symbol, onOpenResearch, holdingData, onClose, on
         </div>
         {displayPrice && (
           <div className="hdPriceBlock">
-            <span className="hdPrice">${displayPrice.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+            <span className="hdPrice">{fmtC(displayPrice, stockCcy)}</span>
             <span className={`hdPriceChange ${displayChangePositive ? "positive" : "negative"}`}>
               {displayChangePositive ? "+" : ""}{displayChangePct.toFixed(1)}%{lastPrice ? ` (${range})` : " today"}
             </span>
@@ -172,16 +175,16 @@ export function HoldingDetail({ symbol, onOpenResearch, holdingData, onClose, on
           </div>
           <div className="hdPositionItem">
             <span className="hdPositionLabel">Avg Cost</span>
-            <span className="hdPositionValue">${(holdingData.avg_cost || 0).toFixed(2)}</span>
+            <span className="hdPositionValue">{fmtC(holdingData.avg_cost || 0, stockCcy)}</span>
           </div>
           <div className="hdPositionItem">
             <span className="hdPositionLabel">Mkt Value</span>
-            <span className="hdPositionValue">${(holdingData.mkt_value || 0).toLocaleString(undefined, { maximumFractionDigits: 0 })}</span>
+            <span className="hdPositionValue">{fmtC(holdingData.mkt_value || 0, stockCcy, { maximumFractionDigits: 0, minimumFractionDigits: 0 })}</span>
           </div>
           <div className="hdPositionItem">
             <span className="hdPositionLabel">P&L</span>
             <span className={`hdPositionValue ${(holdingData.unrealized_pnl || 0) >= 0 ? "positive" : "negative"}`}>
-              {(holdingData.unrealized_pnl || 0) >= 0 ? "+" : ""}${Math.abs(holdingData.unrealized_pnl || 0).toLocaleString(undefined, { maximumFractionDigits: 0 })}
+              {(holdingData.unrealized_pnl || 0) >= 0 ? "+" : "-"}{fmtC(Math.abs(holdingData.unrealized_pnl || 0), stockCcy, { maximumFractionDigits: 0, minimumFractionDigits: 0 })}
             </span>
           </div>
           <div className="hdPositionItem">
@@ -254,7 +257,7 @@ export function HoldingDetail({ symbol, onOpenResearch, holdingData, onClose, on
             <div className="perfChartEmpty" style={{ textAlign: "center", padding: "24px 16px" }}>
               {displayPrice ? (
                 <>
-                  <div style={{ fontSize: "1.5rem", fontWeight: 700, marginBottom: 4 }}>${displayPrice.toFixed(2)}</div>
+                  <div style={{ fontSize: "1.5rem", fontWeight: 700, marginBottom: 4 }}>{fmtC(displayPrice, stockCcy)}</div>
                   <div style={{ fontSize: "0.78rem", color: "var(--muted)" }}>Current price · Historical chart data unavailable</div>
                 </>
               ) : (
@@ -267,17 +270,14 @@ export function HoldingDetail({ symbol, onOpenResearch, holdingData, onClose, on
                 <XAxis
                   dataKey="date"
                   tick={{ fontSize: 10, fill: "#6b7280" }}
-                  tickFormatter={(v: string) => {
-                    const d = new Date(v);
-                    return `${d.getMonth() + 1}/${d.getDate()}`;
-                  }}
+                  tickFormatter={(v: string) => fmtDS(v)}
                   axisLine={false}
                   tickLine={false}
                   minTickGap={40}
                 />
                 <YAxis
                   tick={{ fontSize: 10, fill: "#6b7280" }}
-                  tickFormatter={(v: number) => `$${v.toFixed(0)}`}
+                  tickFormatter={(v: number) => fmtC(v, stockCcy, { maximumFractionDigits: 0, minimumFractionDigits: 0 })}
                   axisLine={false}
                   tickLine={false}
                   width={50}
@@ -294,7 +294,7 @@ export function HoldingDetail({ symbol, onOpenResearch, holdingData, onClose, on
                   labelStyle={{ color: "#9ca3af" }}
                   itemStyle={{ color: "#e8eaed" }}
                   labelFormatter={(v: string) => new Date(v).toLocaleDateString()}
-                  formatter={(v: number) => [`$${v.toFixed(2)}`, "Price"]}
+                  formatter={(v: number) => [fmtC(v, stockCcy), "Price"]}
                 />
                 <Line
                   type="monotone"

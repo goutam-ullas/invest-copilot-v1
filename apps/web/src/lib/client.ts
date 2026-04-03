@@ -1319,13 +1319,14 @@ export async function portfolioFactorExposure(accountId?: string) {
 export async function portfolioAttribution(period = "1y") {
   return fetchJson<AttributionResponse>(`/engines/attribution?period=${period}`);
 }
-export async function portfolioXray(accountId?: string, region?: string) {
-  const cacheKey = `xray-${region || ""}-${accountId || ""}`;
+export async function portfolioXray(accountId?: string, region?: string, displayCurrency?: string) {
+  const cacheKey = `xray-${region || ""}-${accountId || ""}-${displayCurrency || ""}`;
   const cached = getCached<PortfolioXrayResponse>(cacheKey);
   if (cached) return cached;
   const params = new URLSearchParams();
   if (accountId) params.set("account_id", accountId);
   if (region) params.set("region", region);
+  if (displayCurrency) params.set("display_currency", displayCurrency);
   const qs = params.toString() ? `?${params}` : "";
   const result = await fetchJson<PortfolioXrayResponse>(`/portfolio/xray${qs}`, undefined, { directBackend: true });
   // Don't cache degraded responses (data still warming up after import)
@@ -1493,6 +1494,29 @@ export async function deleteGoal(goalId: number) {
   return fetchJson<{ ok: boolean }>(
     `/portfolio/goals/${goalId}`,
     { method: "DELETE" },
+  );
+}
+
+// ─── Auth / Preferences ──────────────────────────────────────────────────────
+
+export async function getMe() {
+  return fetchJson<{
+    user_id: string;
+    email: string | null;
+    country_code: string;
+    display_currency: string;
+    locale: string;
+  }>("/auth/me");
+}
+
+export async function updatePreferences(prefs: {
+  country_code?: string;
+  display_currency?: string;
+  locale?: string;
+}) {
+  return fetchJson<{ country_code: string; display_currency: string; locale: string }>(
+    "/auth/preferences",
+    { method: "PATCH", body: JSON.stringify(prefs), headers: { "Content-Type": "application/json" } },
   );
 }
 

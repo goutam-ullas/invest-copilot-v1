@@ -394,6 +394,11 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260402_0075",
         module="app.migrations.versions.v20260402_0076_intl_holdings",
     ),
+    Migration(
+        revision="20260403_0077",
+        down_revision="20260402_0076",
+        module="app.migrations.versions.v20260403_0077_user_locale_prefs",
+    ),
 ]
 
 
