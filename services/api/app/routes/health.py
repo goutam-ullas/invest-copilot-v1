@@ -409,3 +409,117 @@ def user_experience():
     except Exception as exc:
         log.exception("user-experience endpoint failed: %s", exc)
         return {"ok": False, "ts_utc": now.isoformat(), "error": str(exc)}
+
+
+@router.post("/refresh-held")
+def refresh_held():
+    """Refresh only stale data sources for symbols users actually hold.
+
+    For each held symbol, checks per-source freshness against FRESHNESS_HOURS
+    thresholds. Only sources that are stale get refreshed. Symbols with all-fresh
+    data are skipped entirely. Also triggers analyst re-run for held symbols
+    missing a verdict within 7 days.
+
+    Capped at 50 symbols to bound execution time.
+    """
+    from ..engines.symbol_priority import get_stale_sources
+    from ..engines.pipeline_orchestrator import refresh_stale_sources
+
+    now = datetime.now(timezone.utc)
+    engine = get_engine()
+
+    try:
+        with engine.connect() as conn:
+            rows = conn.execute(text("""
+                SELECT DISTINCT symbol
+                FROM portfolio_positions
+                WHERE qty > 0
+                LIMIT 50
+            """)).fetchall()
+        held_symbols = [r[0] for r in rows]
+    except Exception as exc:
+        log.exception("refresh-held: failed to query held symbols: %s", exc)
+        return {"ok": False, "ts_utc": now.isoformat(), "error": str(exc)}
+
+    if not held_symbols:
+        return {
+            "ok": True,
+            "ts_utc": now.isoformat(),
+            "held_count": 0,
+            "stale_count": 0,
+            "refreshed": 0,
+            "failed": 0,
+            "analyst_triggered": 0,
+            "details": [],
+        }
+
+    refreshed_total = 0
+    failed_total = 0
+    stale_count = 0
+    details: list[dict] = []
+
+    for sym in held_symbols:
+        try:
+            stale = get_stale_sources(sym)
+        except Exception as exc:
+            log.warning("refresh-held: get_stale_sources(%s) failed: %s", sym, exc)
+            stale = []
+
+        if not stale:
+            continue
+
+        stale_count += 1
+        try:
+            results = refresh_stale_sources(sym, stale)
+            ok_count = sum(1 for v in results.values() if v)
+            fail_count = sum(1 for v in results.values() if not v)
+            refreshed_total += ok_count
+            failed_total += fail_count
+            details.append({
+                "symbol": sym,
+                "sources_refreshed": [s for s, v in results.items() if v],
+                "sources_failed": [s for s, v in results.items() if not v],
+            })
+        except Exception as exc:
+            log.warning("refresh-held: refresh_stale_sources(%s) failed: %s", sym, exc)
+            failed_total += len(stale)
+            details.append({
+                "symbol": sym,
+                "sources_refreshed": [],
+                "sources_failed": stale,
+                "error": str(exc),
+            })
+
+    # Analyst re-run for held symbols missing a recent verdict
+    analyst_triggered = 0
+    try:
+        with engine.connect() as conn:
+            verdict_rows = conn.execute(text("""
+                SELECT DISTINCT symbol FROM analyst_rankings
+                WHERE run_ts > :cutoff AND symbol = ANY(:syms)
+            """), {
+                "cutoff": now - timedelta(days=7),
+                "syms": held_symbols,
+            }).fetchall()
+        has_verdict = {r[0] for r in verdict_rows}
+        missing_verdict = [s for s in held_symbols if s not in has_verdict]
+
+        if missing_verdict:
+            from ..engines.analyst import run_analyst_latest
+            capped = missing_verdict[:20]
+            log.info("refresh-held: triggering analyst for %d symbols", len(capped))
+            run_analyst_latest(symbols_override=capped)
+            analyst_triggered = len(capped)
+    except Exception as exc:
+        log.warning("refresh-held: analyst re-run failed: %s", exc)
+
+    return {
+        "ok": True,
+        "ts_utc": now.isoformat(),
+        "held_count": len(held_symbols),
+        "stale_count": stale_count,
+        "refreshed": refreshed_total,
+        "failed": failed_total,
+        "analyst_triggered": analyst_triggered,
+        "details": details,
+    }
