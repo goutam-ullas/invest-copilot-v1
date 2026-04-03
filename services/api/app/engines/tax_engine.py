@@ -1,0 +1,649 @@
+# app/engines/tax_engine.py
+"""
+Tax intelligence engine — lot matching, realized/unrealized gains,
+tax-loss harvesting, wash sale detection.
+
+All functions return {"ok": bool, ...} or dict|None. Never raise.
+"""
+from __future__ import annotations
+
+import logging
+import os
+from datetime import date, datetime, timedelta, timezone
+from typing import Any
+
+from sqlalchemy import text
+
+from ..db import get_engine
+
+log = logging.getLogger(__name__)
+
+TAX_ENGINE_ENABLED = os.getenv("TAX_ENGINE_ENABLED", "1").lower() in ("1", "true", "yes")
+
+# 366 days = long-term (1 year + 1 day)
+LONG_TERM_DAYS = 366
+
+# Minimum unrealized loss to surface as harvest candidate
+HARVEST_MIN_LOSS = float(os.getenv("TAX_HARVEST_MIN_LOSS", "100"))
+
+# ── US federal tax rate defaults ──
+_DEFAULT_STCG_RATE = 0.24   # Ordinary income (24% bracket default)
+_DEFAULT_LTCG_RATE = 0.15   # Most common LTCG rate
+_DEFAULT_NIIT_RATE = 0.038  # Net Investment Income Tax
+_DEFAULT_STATE_RATE = 0.0
+
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+def _today() -> date:
+    return datetime.now(tz=timezone.utc).date()
+
+
+def _parse_date(d: Any) -> date | None:
+    if isinstance(d, date):
+        return d
+    if isinstance(d, datetime):
+        return d.date()
+    if isinstance(d, str):
+        try:
+            return datetime.strptime(d[:10], "%Y-%m-%d").date()
+        except ValueError:
+            return None
+    return None
+
+
+def _holding_days(buy_date: date, ref_date: date) -> int:
+    return (ref_date - buy_date).days
+
+
+def _term(holding_days: int) -> str:
+    return "long" if holding_days >= LONG_TERM_DAYS else "short"
+
+
+# ---------------------------------------------------------------------------
+# Tax config
+# ---------------------------------------------------------------------------
+
+def get_tax_config(user_id: str) -> dict:
+    """Return user's tax config, falling back to sensible defaults."""
+    try:
+        eng = get_engine()
+        with eng.connect() as conn:
+            row = conn.execute(text("""
+                SELECT jurisdiction, filing_status, federal_bracket, state_rate,
+                       stcg_rate, ltcg_rate, niit_applies,
+                       uk_basic_rate, uk_higher_rate, uk_annual_exempt
+                FROM tax_config
+                WHERE user_id = :uid
+            """), {"uid": user_id}).fetchone()
+            if row:
+                m = dict(row._mapping)
+                return m
+    except Exception as e:
+        log.warning("get_tax_config(%s) failed: %s", user_id, e)
+
+    return {
+        "jurisdiction": "US",
+        "filing_status": "single",
+        "federal_bracket": _DEFAULT_STCG_RATE,
+        "state_rate": _DEFAULT_STATE_RATE,
+        "stcg_rate": None,
+        "ltcg_rate": _DEFAULT_LTCG_RATE,
+        "niit_applies": False,
+        "uk_basic_rate": 0.10,
+        "uk_higher_rate": 0.20,
+        "uk_annual_exempt": 3000,
+    }
+
+
+def save_tax_config(user_id: str, config: dict) -> dict:
+    """Upsert user's tax configuration."""
+    try:
+        eng = get_engine()
+        with eng.connect() as conn:
+            is_sqlite = conn.engine.dialect.name == "sqlite"
+            if is_sqlite:
+                conn.execute(text("""
+                    INSERT OR REPLACE INTO tax_config
+                        (user_id, jurisdiction, filing_status, federal_bracket,
+                         state_rate, stcg_rate, ltcg_rate, niit_applies,
+                         uk_basic_rate, uk_higher_rate, uk_annual_exempt, updated_at)
+                    VALUES (:uid, :jur, :fs, :fb, :sr, :stcg, :ltcg, :niit,
+                            :ukb, :ukh, :uke, CURRENT_TIMESTAMP)
+                """), _config_params(user_id, config))
+            else:
+                conn.execute(text("""
+                    INSERT INTO tax_config
+                        (user_id, jurisdiction, filing_status, federal_bracket,
+                         state_rate, stcg_rate, ltcg_rate, niit_applies,
+                         uk_basic_rate, uk_higher_rate, uk_annual_exempt, updated_at)
+                    VALUES (:uid, :jur, :fs, :fb, :sr, :stcg, :ltcg, :niit,
+                            :ukb, :ukh, :uke, now())
+                    ON CONFLICT (user_id) DO UPDATE SET
+                        jurisdiction = EXCLUDED.jurisdiction,
+                        filing_status = EXCLUDED.filing_status,
+                        federal_bracket = EXCLUDED.federal_bracket,
+                        state_rate = EXCLUDED.state_rate,
+                        stcg_rate = EXCLUDED.stcg_rate,
+                        ltcg_rate = EXCLUDED.ltcg_rate,
+                        niit_applies = EXCLUDED.niit_applies,
+                        uk_basic_rate = EXCLUDED.uk_basic_rate,
+                        uk_higher_rate = EXCLUDED.uk_higher_rate,
+                        uk_annual_exempt = EXCLUDED.uk_annual_exempt,
+                        updated_at = now()
+                """), _config_params(user_id, config))
+            conn.commit()
+        return {"ok": True}
+    except Exception as e:
+        log.exception("save_tax_config(%s) failed: %s", user_id, e)
+        return {"ok": False, "error": str(e)}
+
+
+def _config_params(user_id: str, c: dict) -> dict:
+    return {
+        "uid": user_id,
+        "jur": c.get("jurisdiction", "US"),
+        "fs": c.get("filing_status", "single"),
+        "fb": c.get("federal_bracket"),
+        "sr": c.get("state_rate", 0),
+        "stcg": c.get("stcg_rate"),
+        "ltcg": c.get("ltcg_rate", _DEFAULT_LTCG_RATE),
+        "niit": 1 if c.get("niit_applies") else 0,
+        "ukb": c.get("uk_basic_rate", 0.10),
+        "ukh": c.get("uk_higher_rate", 0.20),
+        "uke": c.get("uk_annual_exempt", 3000),
+    }
+
+
+# ---------------------------------------------------------------------------
+# Unrealized gains — walk open buy lots vs current prices
+# ---------------------------------------------------------------------------
+
+def compute_unrealized_gains(
+    user_id: str,
+    account_id: str | None = None,
+    method: str = "fifo",
+) -> dict:
+    """
+    Compute per-lot unrealized gains for all open buy lots.
+    Returns {"ok": True, "positions": [...], "summary": {...}}.
+    """
+    if not TAX_ENGINE_ENABLED:
+        return {"ok": True, "skipped": True, "reason": "tax_engine_disabled"}
+    try:
+        eng = get_engine()
+        with eng.connect() as conn:
+            # Get open buy lots (remaining_qty > 0)
+            acct_filter = "AND l.account_id = :acct" if account_id else ""
+            lots = conn.execute(text(f"""
+                SELECT l.lot_id, l.account_id, l.symbol, l.qty, l.price,
+                       l.trade_date, l.remaining_qty,
+                       p.mkt_price
+                FROM portfolio_lots l
+                LEFT JOIN portfolio_positions p
+                    ON p.user_id = l.user_id AND p.symbol = l.symbol
+                    AND p.account_id = l.account_id
+                WHERE l.user_id = :uid
+                  AND l.action = 'buy'
+                  AND COALESCE(l.remaining_qty, l.qty) > 0
+                  {acct_filter}
+                ORDER BY l.symbol, l.trade_date {"ASC" if method == "fifo" else "DESC"}
+            """), {"uid": user_id, **({"acct": account_id} if account_id else {})}).fetchall()
+
+            today = _today()
+            positions: list[dict] = []
+            summary = {"total_unrealized": 0.0, "short_term": 0.0, "long_term": 0.0,
+                       "short_term_gains": 0.0, "short_term_losses": 0.0,
+                       "long_term_gains": 0.0, "long_term_losses": 0.0}
+
+            for row in lots:
+                m = dict(row._mapping)
+                rem_qty = m["remaining_qty"] or m["qty"]
+                if rem_qty <= 0:
+                    continue
+                mkt_price = m["mkt_price"]
+                if mkt_price is None:
+                    continue
+
+                buy_date = _parse_date(m["trade_date"])
+                if buy_date is None:
+                    continue
+
+                buy_price = m["price"]
+                gain_per_share = mkt_price - buy_price
+                total_gain = round(gain_per_share * rem_qty, 2)
+                days = _holding_days(buy_date, today)
+                t = _term(days)
+                days_to_long = max(0, LONG_TERM_DAYS - days) if t == "short" else 0
+
+                entry = {
+                    "lot_id": m["lot_id"],
+                    "account_id": m["account_id"],
+                    "symbol": m["symbol"],
+                    "qty": rem_qty,
+                    "buy_price": buy_price,
+                    "mkt_price": mkt_price,
+                    "gain_per_share": round(gain_per_share, 4),
+                    "total_gain": total_gain,
+                    "holding_days": days,
+                    "term": t,
+                    "days_to_long_term": days_to_long,
+                    "buy_date": str(buy_date),
+                }
+                positions.append(entry)
+
+                summary["total_unrealized"] += total_gain
+                summary[f"{t}_term"] += total_gain
+                bucket = f"{t}_term_{'gains' if total_gain >= 0 else 'losses'}"
+                summary[bucket] = summary.get(bucket, 0) + total_gain
+
+            # Round summary
+            for k in summary:
+                summary[k] = round(summary[k], 2)
+
+            return {"ok": True, "positions": positions, "summary": summary}
+    except Exception as e:
+        log.exception("compute_unrealized_gains(%s) failed: %s", user_id, e)
+        return {"ok": False, "error": str(e)}
+
+
+# ---------------------------------------------------------------------------
+# Lot matching — called when a sell is recorded
+# ---------------------------------------------------------------------------
+
+def match_lots_on_sell(
+    user_id: str,
+    account_id: str,
+    symbol: str,
+    sell_lot_id: str,
+    sell_qty: float,
+    sell_price: float,
+    sell_date: date | str,
+    method: str = "fifo",
+    conn=None,
+) -> dict:
+    """
+    Match a sell against open buy lots using FIFO (default) or LIFO.
+    Creates realized_gains rows and decrements remaining_qty on buy lots.
+    Can accept an existing connection (for use inside a transaction).
+    Returns {"ok": True, "matched": N, "realized": float}.
+    """
+    if not TAX_ENGINE_ENABLED:
+        return {"ok": True, "skipped": True}
+
+    sd = _parse_date(sell_date) if isinstance(sell_date, str) else sell_date
+    if sd is None:
+        return {"ok": False, "error": "invalid sell_date"}
+
+    def _do(c):
+        order = "ASC" if method == "fifo" else "DESC"
+        buy_lots = c.execute(text(f"""
+            SELECT lot_id, qty, price, trade_date, remaining_qty
+            FROM portfolio_lots
+            WHERE user_id = :uid AND account_id = :acct AND symbol = :sym
+              AND action = 'buy'
+              AND COALESCE(remaining_qty, qty) > 0
+            ORDER BY trade_date {order}
+        """), {"uid": user_id, "acct": account_id, "sym": symbol}).fetchall()
+
+        remaining_sell = sell_qty
+        matched_count = 0
+        total_realized = 0.0
+
+        for bl in buy_lots:
+            if remaining_sell <= 0:
+                break
+            bm = dict(bl._mapping)
+            avail = bm["remaining_qty"] if bm["remaining_qty"] is not None else bm["qty"]
+            if avail <= 0:
+                continue
+
+            match_qty = min(avail, remaining_sell)
+            buy_price = bm["price"]
+            buy_date = _parse_date(bm["trade_date"])
+            if buy_date is None:
+                continue
+
+            gain = round((sell_price - buy_price) * match_qty, 2)
+            days = _holding_days(buy_date, sd)
+            t = _term(days)
+
+            # Insert realized gain
+            c.execute(text("""
+                INSERT INTO realized_gains
+                    (user_id, account_id, symbol, sell_lot_id, buy_lot_id,
+                     qty_matched, buy_price, sell_price, gain_loss,
+                     holding_days, term, method, sell_date, buy_date)
+                VALUES (:uid, :acct, :sym, :slid, :blid,
+                        :qty, :bp, :sp, :gl,
+                        :hd, :term, :method, :sd, :bd)
+            """), {
+                "uid": user_id, "acct": account_id, "sym": symbol,
+                "slid": sell_lot_id, "blid": bm["lot_id"],
+                "qty": match_qty, "bp": buy_price, "sp": sell_price,
+                "gl": gain, "hd": days, "term": t, "method": method,
+                "sd": str(sd), "bd": str(buy_date),
+            })
+
+            # Decrement remaining_qty on buy lot
+            new_remaining = avail - match_qty
+            c.execute(text("""
+                UPDATE portfolio_lots
+                SET remaining_qty = :rem
+                WHERE lot_id = :lid
+            """), {"rem": new_remaining, "lid": bm["lot_id"]})
+
+            remaining_sell -= match_qty
+            matched_count += 1
+            total_realized += gain
+
+        return {"ok": True, "matched": matched_count, "realized": round(total_realized, 2),
+                "unmatched_qty": round(remaining_sell, 6)}
+
+    try:
+        if conn is not None:
+            return _do(conn)
+        eng = get_engine()
+        with eng.connect() as c:
+            result = _do(c)
+            c.commit()
+            return result
+    except Exception as e:
+        log.exception("match_lots_on_sell(%s/%s) failed: %s", user_id, symbol, e)
+        return {"ok": False, "error": str(e)}
+
+
+# ---------------------------------------------------------------------------
+# Realized gains — read from realized_gains table
+# ---------------------------------------------------------------------------
+
+def compute_realized_gains(
+    user_id: str,
+    year: int | None = None,
+    account_id: str | None = None,
+) -> dict:
+    """
+    Return realized gains grouped by term for a given year (default: current year).
+    """
+    if not TAX_ENGINE_ENABLED:
+        return {"ok": True, "skipped": True}
+    yr = year or _today().year
+    try:
+        eng = get_engine()
+        with eng.connect() as conn:
+            acct_filter = "AND account_id = :acct" if account_id else ""
+            rows = conn.execute(text(f"""
+                SELECT symbol, term, SUM(gain_loss) as total_gl,
+                       SUM(qty_matched) as total_qty,
+                       COUNT(*) as match_count,
+                       SUM(CASE WHEN wash_sale_flag = 1 THEN gain_loss ELSE 0 END) as wash_sale_adj
+                FROM realized_gains
+                WHERE user_id = :uid
+                  AND sell_date >= :yr_start AND sell_date <= :yr_end
+                  {acct_filter}
+                GROUP BY symbol, term
+                ORDER BY total_gl ASC
+            """), {
+                "uid": user_id,
+                "yr_start": f"{yr}-01-01",
+                "yr_end": f"{yr}-12-31",
+                **({"acct": account_id} if account_id else {}),
+            }).fetchall()
+
+            entries = []
+            summary = {"short_term": 0.0, "long_term": 0.0, "total": 0.0,
+                       "wash_sale_adjustment": 0.0}
+            for r in rows:
+                m = dict(r._mapping)
+                entries.append(m)
+                summary[f"{m['term']}_term"] += m["total_gl"]
+                summary["total"] += m["total_gl"]
+                summary["wash_sale_adjustment"] += m.get("wash_sale_adj", 0) or 0
+
+            for k in summary:
+                summary[k] = round(summary[k], 2)
+
+            return {"ok": True, "year": yr, "entries": entries, "summary": summary}
+    except Exception as e:
+        log.exception("compute_realized_gains(%s) failed: %s", user_id, e)
+        return {"ok": False, "error": str(e)}
+
+
+# ---------------------------------------------------------------------------
+# Tax liability estimation
+# ---------------------------------------------------------------------------
+
+def estimate_tax_liability(user_id: str, gains_summary: dict | None = None) -> dict:
+    """
+    Estimate tax owed based on gains summary and user's tax config.
+    If gains_summary is None, computes current-year realized gains first.
+    """
+    if not TAX_ENGINE_ENABLED:
+        return {"ok": True, "skipped": True}
+    try:
+        cfg = get_tax_config(user_id)
+        jurisdiction = cfg.get("jurisdiction", "US")
+
+        if gains_summary is None:
+            rg = compute_realized_gains(user_id)
+            if not rg.get("ok"):
+                return rg
+            gains_summary = rg.get("summary", {})
+
+        stcg = gains_summary.get("short_term", 0)
+        ltcg = gains_summary.get("long_term", 0)
+
+        if jurisdiction == "US":
+            return _estimate_us_tax(cfg, stcg, ltcg)
+        elif jurisdiction == "UK":
+            return _estimate_uk_tax(cfg, stcg + ltcg)  # UK doesn't distinguish ST/LT for most assets
+        else:
+            # Fallback: treat like US
+            return _estimate_us_tax(cfg, stcg, ltcg)
+    except Exception as e:
+        log.exception("estimate_tax_liability(%s) failed: %s", user_id, e)
+        return {"ok": False, "error": str(e)}
+
+
+def _estimate_us_tax(cfg: dict, stcg: float, ltcg: float) -> dict:
+    stcg_rate = cfg.get("stcg_rate") or (cfg.get("federal_bracket") or _DEFAULT_STCG_RATE)
+    state_rate = cfg.get("state_rate") or 0
+    ltcg_rate = cfg.get("ltcg_rate") or _DEFAULT_LTCG_RATE
+    niit = _DEFAULT_NIIT_RATE if cfg.get("niit_applies") else 0
+
+    st_tax = max(0, stcg) * (stcg_rate + state_rate + niit)
+    lt_tax = max(0, ltcg) * (ltcg_rate + state_rate + niit)
+    # Losses offset gains; net losses up to $3,000 deductible
+    net_loss_benefit = 0
+    total_net = stcg + ltcg
+    if total_net < 0:
+        deductible = min(abs(total_net), 3000)
+        net_loss_benefit = round(deductible * (stcg_rate + state_rate), 2)
+
+    return {
+        "ok": True,
+        "jurisdiction": "US",
+        "short_term_gains": round(stcg, 2),
+        "long_term_gains": round(ltcg, 2),
+        "estimated_st_tax": round(st_tax, 2),
+        "estimated_lt_tax": round(lt_tax, 2),
+        "estimated_total_tax": round(st_tax + lt_tax, 2),
+        "net_loss_deduction_benefit": net_loss_benefit,
+        "rates_used": {
+            "stcg": round(stcg_rate + state_rate + niit, 4),
+            "ltcg": round(ltcg_rate + state_rate + niit, 4),
+        },
+    }
+
+
+def _estimate_uk_tax(cfg: dict, total_gains: float) -> dict:
+    exempt = cfg.get("uk_annual_exempt", 3000)
+    taxable = max(0, total_gains - exempt)
+    # Simplified: use higher rate for all (user can adjust)
+    rate = cfg.get("uk_higher_rate", 0.20)
+    tax = round(taxable * rate, 2)
+
+    return {
+        "ok": True,
+        "jurisdiction": "UK",
+        "total_gains": round(total_gains, 2),
+        "annual_exempt_amount": exempt,
+        "taxable_gains": round(taxable, 2),
+        "estimated_tax": tax,
+        "rate_used": rate,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Tax-loss harvesting candidates
+# ---------------------------------------------------------------------------
+
+def find_harvest_candidates(
+    user_id: str,
+    account_id: str | None = None,
+) -> dict:
+    """
+    Find positions with unrealized losses suitable for tax-loss harvesting.
+    Returns sorted by loss magnitude (largest loss first).
+    """
+    if not TAX_ENGINE_ENABLED:
+        return {"ok": True, "skipped": True}
+    try:
+        ug = compute_unrealized_gains(user_id, account_id=account_id)
+        if not ug.get("ok"):
+            return ug
+
+        cfg = get_tax_config(user_id)
+        ltcg_rate = cfg.get("ltcg_rate") or _DEFAULT_LTCG_RATE
+        stcg_rate = cfg.get("stcg_rate") or (cfg.get("federal_bracket") or _DEFAULT_STCG_RATE)
+        state_rate = cfg.get("state_rate") or 0
+
+        # Aggregate by symbol
+        by_symbol: dict[str, dict] = {}
+        for lot in ug.get("positions", []):
+            if lot["total_gain"] >= 0:
+                continue
+            sym = lot["symbol"]
+            if sym not in by_symbol:
+                by_symbol[sym] = {"symbol": sym, "unrealized_loss": 0, "lots": 0,
+                                  "has_short_term": False, "has_long_term": False,
+                                  "earliest_buy": lot["buy_date"],
+                                  "mkt_price": lot["mkt_price"]}
+            by_symbol[sym]["unrealized_loss"] += lot["total_gain"]
+            by_symbol[sym]["lots"] += 1
+            if lot["term"] == "short":
+                by_symbol[sym]["has_short_term"] = True
+            else:
+                by_symbol[sym]["has_long_term"] = True
+
+        candidates = []
+        for sym, info in by_symbol.items():
+            loss = info["unrealized_loss"]
+            if abs(loss) < HARVEST_MIN_LOSS:
+                continue
+            # Estimate tax savings: short-term losses save at ordinary rate,
+            # long-term losses save at LTCG rate
+            if info["has_short_term"]:
+                tax_savings = abs(loss) * (stcg_rate + state_rate)
+            else:
+                tax_savings = abs(loss) * (ltcg_rate + state_rate)
+
+            candidates.append({
+                "symbol": sym,
+                "unrealized_loss": round(loss, 2),
+                "estimated_tax_savings": round(tax_savings, 2),
+                "lot_count": info["lots"],
+                "has_short_term": info["has_short_term"],
+                "has_long_term": info["has_long_term"],
+                "mkt_price": info["mkt_price"],
+            })
+
+        candidates.sort(key=lambda c: c["unrealized_loss"])  # Most negative first
+        return {"ok": True, "candidates": candidates, "count": len(candidates)}
+    except Exception as e:
+        log.exception("find_harvest_candidates(%s) failed: %s", user_id, e)
+        return {"ok": False, "error": str(e)}
+
+
+# ---------------------------------------------------------------------------
+# Wash sale detection
+# ---------------------------------------------------------------------------
+
+def detect_wash_sales(user_id: str, account_id: str | None = None) -> dict:
+    """
+    Scan realized losses for wash sale violations:
+    a buy of the same symbol within 30 days before or after a sell at a loss.
+    Flags affected realized_gains rows.
+    Returns {"ok": True, "wash_sales": [...], "count": N}.
+    """
+    if not TAX_ENGINE_ENABLED:
+        return {"ok": True, "skipped": True}
+    try:
+        eng = get_engine()
+        with eng.connect() as conn:
+            acct_filter = "AND rg.account_id = :acct" if account_id else ""
+            # Find realized losses
+            losses = conn.execute(text(f"""
+                SELECT rg.id, rg.symbol, rg.sell_date, rg.gain_loss,
+                       rg.qty_matched, rg.account_id
+                FROM realized_gains rg
+                WHERE rg.user_id = :uid
+                  AND rg.gain_loss < 0
+                  AND rg.wash_sale_flag = 0
+                  {acct_filter}
+                ORDER BY rg.sell_date
+            """), {"uid": user_id, **({"acct": account_id} if account_id else {})}).fetchall()
+
+            wash_sales = []
+            ids_to_flag: list[int] = []
+
+            for loss_row in losses:
+                lm = dict(loss_row._mapping)
+                sell_date = _parse_date(lm["sell_date"])
+                if sell_date is None:
+                    continue
+                window_start = sell_date - timedelta(days=30)
+                window_end = sell_date + timedelta(days=30)
+
+                # Look for buy lots of same symbol in the wash window
+                replacement = conn.execute(text("""
+                    SELECT lot_id, trade_date, qty, price
+                    FROM portfolio_lots
+                    WHERE user_id = :uid
+                      AND symbol = :sym
+                      AND action = 'buy'
+                      AND trade_date >= :ws AND trade_date <= :we
+                      AND trade_date != :sd
+                    LIMIT 1
+                """), {
+                    "uid": user_id, "sym": lm["symbol"],
+                    "ws": str(window_start), "we": str(window_end),
+                    "sd": str(sell_date),
+                }).fetchone()
+
+                if replacement:
+                    rm = dict(replacement._mapping)
+                    ids_to_flag.append(lm["id"])
+                    wash_sales.append({
+                        "realized_gain_id": lm["id"],
+                        "symbol": lm["symbol"],
+                        "sell_date": str(sell_date),
+                        "disallowed_loss": round(lm["gain_loss"], 2),
+                        "replacement_buy_date": rm["trade_date"],
+                        "replacement_lot_id": rm["lot_id"],
+                    })
+
+            # Flag wash sales
+            if ids_to_flag:
+                for rid in ids_to_flag:
+                    conn.execute(text("""
+                        UPDATE realized_gains SET wash_sale_flag = 1 WHERE id = :rid
+                    """), {"rid": rid})
+                conn.commit()
+
+            return {"ok": True, "wash_sales": wash_sales, "count": len(wash_sales)}
+    except Exception as e:
+        log.exception("detect_wash_sales(%s) failed: %s", user_id, e)
+        return {"ok": False, "error": str(e)}

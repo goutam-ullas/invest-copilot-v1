@@ -814,16 +814,17 @@ def add_lot(
     engine = get_engine()
     lot_id = str(uuid.uuid4())
     now = datetime.now(timezone.utc)
+    sym = req.symbol.strip().upper()
 
     with engine.begin() as conn:
         conn.execute(text("""
-            INSERT INTO portfolio_lots (lot_id, user_id, account_id, symbol, action, qty, price, trade_date, notes, source, created_at)
-            VALUES (:lot_id, :user_id, :account_id, :symbol, :action, :qty, :price, CAST(:trade_date AS DATE), :notes, :source, :created_at)
+            INSERT INTO portfolio_lots (lot_id, user_id, account_id, symbol, action, qty, price, trade_date, notes, source, created_at, remaining_qty)
+            VALUES (:lot_id, :user_id, :account_id, :symbol, :action, :qty, :price, CAST(:trade_date AS DATE), :notes, :source, :created_at, :rem_qty)
         """), {
             "lot_id": lot_id,
             "user_id": uid,
             "account_id": acct,
-            "symbol": req.symbol.strip().upper(),
+            "symbol": sym,
             "action": action,
             "qty": req.qty,
             "price": req.price,
@@ -831,10 +832,23 @@ def add_lot(
             "notes": req.notes,
             "source": "manual",
             "created_at": now,
+            "rem_qty": req.qty if action == "buy" else 0,
         })
 
+        # If sell, trigger lot matching for realized gains tracking
+        if action == "sell":
+            try:
+                from ..engines.tax_engine import match_lots_on_sell
+                match_lots_on_sell(
+                    user_id=uid, account_id=acct, symbol=sym,
+                    sell_lot_id=lot_id, sell_qty=req.qty,
+                    sell_price=req.price, sell_date=req.trade_date,
+                    conn=conn,
+                )
+            except Exception as e:
+                log.warning("lot matching on sell failed (non-fatal): %s", e)
+
         # Recompute position from all lots for this symbol
-        sym = req.symbol.strip().upper()
         agg = conn.execute(text("""
             SELECT
               SUM(CASE WHEN action='buy' THEN qty ELSE 0 END)        AS buy_qty,
@@ -1726,3 +1740,96 @@ def get_rebalancing(
     except Exception as e:
         log.warning("rebalancing failed: %s", e)
         return {"ok": False, "error": str(e)}
+
+
+# ---------------------------------------------------------------------------
+# Tax Intelligence routes (Pro-gated)
+# ---------------------------------------------------------------------------
+
+@router.get("/portfolio/tax/config")
+async def get_tax_config_route(
+    user_id: str = Depends(require_plan("pro")),
+):
+    """Return user's tax configuration."""
+    from ..engines.tax_engine import get_tax_config
+    return get_tax_config(user_id)
+
+
+@router.put("/portfolio/tax/config")
+async def update_tax_config_route(
+    body: dict,
+    user_id: str = Depends(require_plan("pro")),
+):
+    """Save user's tax configuration."""
+    from ..engines.tax_engine import save_tax_config
+    result = save_tax_config(user_id, body)
+    if not result.get("ok"):
+        raise HTTPException(status_code=500, detail=result.get("error", "save failed"))
+    from ..engines.tax_engine import get_tax_config
+    return get_tax_config(user_id)
+
+
+@router.get("/portfolio/tax/unrealized")
+async def get_unrealized_gains(
+    account_id: str | None = None,
+    method: str = "fifo",
+    user_id: str = Depends(require_plan("pro")),
+):
+    """Unrealized gains/losses with per-lot detail and short/long term split."""
+    from ..engines.tax_engine import compute_unrealized_gains
+    result = compute_unrealized_gains(user_id, account_id=account_id, method=method)
+    if not result.get("ok"):
+        raise HTTPException(status_code=500, detail=result.get("error", "failed"))
+    return result
+
+
+@router.get("/portfolio/tax/realized")
+async def get_realized_gains(
+    year: int | None = None,
+    account_id: str | None = None,
+    user_id: str = Depends(require_plan("pro")),
+):
+    """Realized gains/losses for a tax year (default: current year)."""
+    from ..engines.tax_engine import compute_realized_gains
+    result = compute_realized_gains(user_id, year=year, account_id=account_id)
+    if not result.get("ok"):
+        raise HTTPException(status_code=500, detail=result.get("error", "failed"))
+    return result
+
+
+@router.get("/portfolio/tax/liability")
+async def get_tax_liability(
+    user_id: str = Depends(require_plan("pro")),
+):
+    """Estimated tax liability for current year based on realized gains and user's rates."""
+    from ..engines.tax_engine import estimate_tax_liability
+    result = estimate_tax_liability(user_id)
+    if not result.get("ok"):
+        raise HTTPException(status_code=500, detail=result.get("error", "failed"))
+    return result
+
+
+@router.get("/portfolio/tax/harvest-candidates")
+async def get_harvest_candidates(
+    account_id: str | None = None,
+    user_id: str = Depends(require_plan("pro")),
+):
+    """Tax-loss harvesting candidates ranked by loss magnitude."""
+    from ..engines.tax_engine import find_harvest_candidates
+    result = find_harvest_candidates(user_id, account_id=account_id)
+    if not result.get("ok"):
+        raise HTTPException(status_code=500, detail=result.get("error", "failed"))
+    return result
+
+
+@router.get("/portfolio/tax/wash-sales")
+async def get_wash_sales(
+    account_id: str | None = None,
+    user_id: str = Depends(require_plan("pro")),
+):
+    """Detect and return wash sale violations."""
+    from ..engines.tax_engine import detect_wash_sales
+    result = detect_wash_sales(user_id, account_id=account_id)
+    if not result.get("ok"):
+        raise HTTPException(status_code=500, detail=result.get("error", "failed"))
+    return result
