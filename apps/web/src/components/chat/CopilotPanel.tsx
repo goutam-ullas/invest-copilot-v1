@@ -3,6 +3,7 @@
 import React, { useRef, useEffect, useState, useCallback } from "react";
 import { useChat } from "@/providers/ChatProvider";
 import { portfolioImportCsv } from "@/lib/client";
+import { trackEvent } from "@/providers/PostHogProvider";
 import type { UnifiedMessage } from "@/lib/chat-types";
 import type { Screen } from "@/components/layout/AppLayout";
 
@@ -167,6 +168,7 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
     }
 
     sendMessage(text);
+    trackEvent("chat_message_sent");
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {

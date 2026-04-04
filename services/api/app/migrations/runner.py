@@ -419,6 +419,11 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260404_0080",
         module="app.migrations.versions.v20260405_0082_etf_verdict_columns",
     ),
+    Migration(
+        revision="20260405_0083",
+        down_revision="20260405_0082",
+        module="app.migrations.versions.v20260405_0083_trial_email_tracking",
+    ),
 ]
 
 

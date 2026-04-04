@@ -815,6 +815,17 @@ def job_fx_rates_refresh():
         log.exception("scheduler: fx_rates_refresh failed: %s", e)
 
 
+def job_trial_expiry_emails():
+    """Send trial expiring/expired emails to users."""
+    log.info("scheduler: starting trial_expiry_emails")
+    try:
+        from app.engines.email_sender import check_trial_expiry_emails
+        result = check_trial_expiry_emails()
+        log.info("scheduler: trial_expiry_emails done: %s", result)
+    except Exception as e:
+        log.exception("scheduler: trial_expiry_emails failed: %s", e)
+
+
 def start_scheduler():
     global _scheduler
     if _scheduler is not None:
@@ -1169,6 +1180,16 @@ def start_scheduler():
         job_fx_rates_refresh,
         CronTrigger(hour="*/4", minute=10),
         id="fx_rates_refresh",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+
+    # Trial expiry email check — daily at 9 AM UTC
+    sched.add_job(
+        job_trial_expiry_emails,
+        CronTrigger(hour=9, minute=0),
+        id="trial_expiry_emails",
         replace_existing=True,
         max_instances=1,
         coalesce=True,
