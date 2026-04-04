@@ -8,6 +8,10 @@ from app.core.config import settings
 
 
 def test_analyst_latest_bundle_contract(monkeypatch):
+    # Treat test user as Pro so contract test checks full response shape
+    monkeypatch.setattr(
+        "app.engines.billing.is_plan_at_least", lambda user_id, tier: True,
+    )
     monkeypatch.setattr(
         engines_routes,
         "get_analyst_latest_meta",

@@ -977,6 +977,17 @@ def _build_data_quality_v1(checklist: dict[str, Any], out: dict[str, Any]) -> di
     }
 
 
+def _strip_deep_fields(row: dict[str, Any]) -> dict[str, Any]:
+    """Strip deep research fields for Starter users — keep verdict-level card only."""
+    keep = {"symbol", "analyst_view", "conviction", "run_ts", "region", "sector",
+            "what_changed", "gated"}
+    out = {k: v for k, v in row.items() if k in keep}
+    out["thesis"] = (row.get("research") or row.get("narrative") or {}).get("thesis") or row.get("thesis")
+    out["gated"] = True
+    out["upgrade_feature"] = "research_deep"
+    return out
+
+
 def _shape_analyst_row_dual_channel(row: dict[str, Any]) -> dict[str, Any]:
     """
     Keeps backward compatibility but adds:
@@ -2231,7 +2242,7 @@ def analyst_deep_dive_run(
 def analyst_deep_dive_latest(
     symbol: str,
     region: str | None = None,
-    user_id: str = Depends(get_authenticated_user_id),
+    user_id: str = Depends(require_plan("pro")),
 ):
     row = get_latest_deep_insight(symbol=symbol, user_id=user_id, region=region)
     return {"insight": serialize_row(row) if row else None}
@@ -2241,7 +2252,7 @@ def analyst_deep_dive_latest(
 def analyst_deep_dive_list(
     limit: int = 20,
     region: str | None = None,
-    user_id: str = Depends(get_authenticated_user_id),
+    user_id: str = Depends(require_plan("pro")),
 ):
     rows = list_latest_deep_insights(user_id=user_id, region=region, limit=limit)
     shaped = [serialize_row(r) for r in rows]
@@ -2744,6 +2755,16 @@ def analyst_latest(limit: int = 50, region: str | None = None, user_id: str = De
     rows = get_latest_rankings(limit=int(limit), region=region, user_id=user_id)
     # rows are already json-safe dicts; serialize_row handles datetimes/decimals
     shaped = [_shape_analyst_row_dual_channel(serialize_row(r)) for r in rows]
+
+    # Starter users: strip deep research fields, keep basic verdict cards
+    if settings.PLAN_GATING_ENABLED:
+        try:
+            from app.engines.billing import is_plan_at_least
+            if not is_plan_at_least(user_id, "pro"):
+                shaped = [_strip_deep_fields(r) for r in shaped]
+        except Exception:
+            pass
+
     return {"count": len(shaped), "results": shaped, "disclosure": DISCLOSURE_TEXT}
 
 
@@ -2773,15 +2794,29 @@ def analyst_latest_bundle(
         sym = str(row.get("symbol") or "").upper()
         row["what_changed"] = _build_what_changed(row, prev_by_symbol.get(sym))
 
-    deep_rows = list_latest_deep_insights(user_id=user_id, region=region, limit=max(int(limit) * 3, 60))
-    deep_by_symbol = {
-        str(r.get("symbol") or "").upper(): serialize_row(r)
-        for r in deep_rows
-        if str(r.get("symbol") or "").strip()
-    }
-    for row in shaped:
-        sym = str(row.get("symbol") or "").upper()
-        row["deep_dive"] = deep_by_symbol.get(sym)
+    # Starter users: strip deep fields from rankings, omit deep_dive entirely
+    _is_pro = True
+    if settings.PLAN_GATING_ENABLED:
+        try:
+            from app.engines.billing import is_plan_at_least
+            _is_pro = is_plan_at_least(user_id, "pro")
+        except Exception:
+            pass
+
+    if _is_pro:
+        deep_rows = list_latest_deep_insights(user_id=user_id, region=region, limit=max(int(limit) * 3, 60))
+        deep_by_symbol = {
+            str(r.get("symbol") or "").upper(): serialize_row(r)
+            for r in deep_rows
+            if str(r.get("symbol") or "").strip()
+        }
+        for row in shaped:
+            sym = str(row.get("symbol") or "").upper()
+            row["deep_dive"] = deep_by_symbol.get(sym)
+    else:
+        shaped = [_strip_deep_fields(r) for r in shaped]
+        for row in shaped:
+            row["deep_dive"] = None
 
     ideas = get_ideas_today(limit=int(ideas_limit), region=region, user_id=user_id)
     return {
@@ -4598,14 +4633,34 @@ def analyst_research(
     row = get_analyst_research(symbol=symbol, run_ts=run_ts, region=region, user_id=user_id)
     deep = get_latest_deep_insight(symbol=symbol, user_id=user_id, region=region)
     if not row:
-        return {
-            "research": None,
-            "facts": None,
-            "narrative": None,
-            "signals": None,
-            "deep_dive": serialize_row(deep) if deep else None,
-            "disclosure": DISCLOSURE_TEXT,
-        }
+        # On-demand: trigger analyst run if user has quota, then re-fetch
+        _triggered = False
+        try:
+            _can_trigger = True
+            if settings.PLAN_GATING_ENABLED:
+                from app.engines.billing import is_plan_at_least
+                if not is_plan_at_least(user_id, "pro"):
+                    from app.engines.usage_tracker import check_limit
+                    _can_trigger = check_limit(user_id, "research").get("allowed", False)
+            if _can_trigger:
+                from app.engines.analyst import run_analyst
+                run_analyst(symbols=[symbol.upper()], region=region or "us", user_id=user_id)
+                row = get_analyst_research(symbol=symbol, run_ts=None, region=region, user_id=user_id)
+                deep = get_latest_deep_insight(symbol=symbol, user_id=user_id, region=region)
+                _triggered = True
+        except Exception:
+            pass  # non-blocking
+
+        if not row:
+            return {
+                "research": None,
+                "facts": None,
+                "narrative": None,
+                "signals": None,
+                "deep_dive": serialize_row(deep) if deep else None,
+                "disclosure": DISCLOSURE_TEXT,
+                "on_demand_triggered": _triggered,
+            }
 
     shaped = _shape_research_dual_channel(serialize_row(row))
     shaped["deep_dive"] = serialize_row(deep) if deep else None
@@ -6039,7 +6094,7 @@ def auto_promote_coverage(
 
 
 @router.get("/forensic/{symbol}")
-def get_forensic(symbol: str):
+def get_forensic(symbol: str, user_id: str = Depends(require_plan("pro"))):
     from app.engines.forensic_signals import fetch_forensic_signals
     result = fetch_forensic_signals(symbol.upper())
     if result is None:
@@ -6048,7 +6103,7 @@ def get_forensic(symbol: str):
 
 
 @router.get("/insider/{symbol}")
-def get_insider(symbol: str, region: str = "us"):
+def get_insider(symbol: str, region: str = "us", user_id: str = Depends(require_plan("pro"))):
     from app.engines.insider_engine import fetch_insider_signals, run_insider_refresh
     sym = symbol.upper()
     result = fetch_insider_signals(sym)
@@ -6066,7 +6121,7 @@ def get_insider(symbol: str, region: str = "us"):
 
 
 @router.get("/comps/{symbol}")
-def get_comps(symbol: str, region: str = "us"):
+def get_comps(symbol: str, region: str = "us", user_id: str = Depends(require_plan("pro"))):
     from app.engines.comps_engine import fetch_comps, run_comps_engine
     sym = symbol.upper()
     result = fetch_comps(sym)
@@ -6084,7 +6139,7 @@ def get_comps(symbol: str, region: str = "us"):
 
 
 @router.get("/forward-model/{symbol}")
-def get_forward_model(symbol: str, region: str = "us"):
+def get_forward_model(symbol: str, region: str = "us", user_id: str = Depends(require_plan("pro"))):
     from app.engines.forward_model import fetch_forward_model, run_forward_model
     sym = symbol.upper()
     result = fetch_forward_model(sym)
@@ -6109,7 +6164,7 @@ def get_forward_model(symbol: str, region: str = "us"):
 def get_thesis(
     symbol: str,
     region: str = "us",
-    user_id: str = Depends(get_authenticated_user_id),
+    user_id: str = Depends(require_plan("pro")),
 ):
     from app.engines.thesis_manager import fetch_thesis
     result = fetch_thesis(symbol.upper(), user_id)
@@ -6121,7 +6176,7 @@ def get_thesis(
 @router.get("/thesis/{symbol}/history")
 def get_thesis_history_route(
     symbol: str,
-    user_id: str = Depends(get_authenticated_user_id),
+    user_id: str = Depends(require_plan("pro")),
 ):
     from app.engines.thesis_manager import get_thesis_history
     return get_thesis_history(symbol.upper(), user_id)
@@ -6282,7 +6337,7 @@ async def get_portfolio_attribution(
 async def get_company_knowledge(
     symbol: str,
     knowledge_type: str | None = None,
-    user_id: str = Depends(get_request_user_id),
+    user_id: str = Depends(require_plan("pro")),
 ):
     from app.engines.knowledge_base import get_knowledge, get_knowledge_summary
     knowledge_types = [knowledge_type] if knowledge_type else None

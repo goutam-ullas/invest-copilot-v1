@@ -462,13 +462,19 @@ Features that only run for `active_coverage` symbols can default to `True`
 | Portfolio upload (CSV + brokers) | Yes | Yes |
 | Holdings, P&L, sectors | Yes | Yes |
 | Concentration flags | Yes | Yes |
-| Stock research | 5/day (verdict + 3 signals) | Unlimited (full depth) |
-| AI chat with Dawo | 10 messages/day | Unlimited |
+| Stock research | 1/day (verdict + 3 signals) | Unlimited (full depth) |
+| AI chat with Dawo | 3 messages/day | Unlimited |
 | Daily stock ideas | Top 3 | All with conviction |
 | Portfolio review + actions | No | Yes |
 | Risk analytics (VaR, correlation) | No | Yes |
 | New-money allocator | No | Yes |
 | Management sentiment, sell-side | No | Yes |
+| Deep research tools (forensic, valuation, comps, thesis) | No | Yes |
+| Copilot deep tools (forensic_check, valuation_deep_dive, peer_comparison) | No | Yes |
+
+**Quota enforcement**: Starter limits are enforced via `check_limit()` / `increment()` in `usage_tracker.py`. Pro users bypass all limits. Deep research endpoints (`/forensic`, `/insider`, `/comps`, `/forward-model`, `/thesis`, `/knowledge`, `/analyst/deep-dive/*`) use `require_plan("pro")` — Starter gets HTTP 403. The `/analyst/latest` and `/analyst/latest-bundle` bulk endpoints strip deep fields for Starter users (verdict + conviction only). Copilot tools (`forensic_check`, `valuation_deep_dive`, `peer_comparison`) return upgrade prompts for Starter users in both keyword-match and LLM tool-use paths.
+
+**On-demand research**: When `/analyst/research` finds no existing data and user has quota available, it triggers `run_analyst()` synchronously to generate the research card.
 
 **Multi-account**: Starter and Pro tiers are forced to a single MAIN account. Multi-account support is gated behind Advisor tier (not yet launched).
 
