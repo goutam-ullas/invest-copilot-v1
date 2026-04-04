@@ -11,6 +11,7 @@ from pydantic import BaseModel
 
 from ..core.user_scope import get_authenticated_user_id
 from ..core.config import settings
+from ..core.rate_limit import rate_limit
 from ..engines.billing import (
     get_user_plan,
     create_trial,
@@ -55,7 +56,7 @@ async def get_plan(user_id: str = Depends(get_authenticated_user_id)):
     return get_user_plan(user_id)
 
 
-@router.post("/billing/trial/activate")
+@router.post("/billing/trial/activate", dependencies=[Depends(rate_limit("10/minute"))])
 async def activate_trial(
     body: TrialActivateRequest,
     user_id: str = Depends(get_authenticated_user_id),
@@ -70,7 +71,7 @@ async def activate_trial(
     return result
 
 
-@router.post("/billing/checkout")
+@router.post("/billing/checkout", dependencies=[Depends(rate_limit("10/minute"))])
 async def create_checkout(
     body: CheckoutRequest,
     user_id: str = Depends(get_authenticated_user_id),
@@ -101,7 +102,7 @@ async def create_checkout(
         raise HTTPException(status_code=500, detail="Failed to create checkout session")
 
 
-@router.post("/billing/portal")
+@router.post("/billing/portal", dependencies=[Depends(rate_limit("10/minute"))])
 async def billing_portal(
     body: PortalRequest,
     user_id: str = Depends(get_authenticated_user_id),

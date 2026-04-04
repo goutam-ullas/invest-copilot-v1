@@ -175,10 +175,16 @@ class Settings:
     STARTER_MAX_GOALS: int = int(os.getenv("STARTER_MAX_GOALS", "2"))
     STARTER_MAX_BROKER_CONNECTIONS: int = int(os.getenv("STARTER_MAX_BROKER_CONNECTIONS", "1"))
 
+    # Sentry error monitoring
+    SENTRY_DSN: str = os.getenv("SENTRY_DSN", "")
+    SENTRY_TRACES_SAMPLE_RATE: float = float(os.getenv("SENTRY_TRACES_SAMPLE_RATE", "0.1"))
+
     # Feedback / Resend email
     RESEND_API_KEY: str = os.getenv("RESEND_API_KEY", "")
     FEEDBACK_TO_EMAIL: str = os.getenv("FEEDBACK_TO_EMAIL", "contact@example.com")
     FEEDBACK_FROM_EMAIL: str = os.getenv("FEEDBACK_FROM_EMAIL", "contact@example.com")
+    EMAIL_FROM_ADDRESS: str = os.getenv("EMAIL_FROM_ADDRESS", "Dawo <contact@example.com>")
+    EMAIL_ENABLED: bool = os.getenv("EMAIL_ENABLED", "1").lower() in ("1", "true", "yes")
 
     # Coverage slots: total symbols analyzed per user (holdings + opportunities)
     COVERAGE_CAP_STARTER: int = int(os.getenv("COVERAGE_CAP_STARTER", "30"))
