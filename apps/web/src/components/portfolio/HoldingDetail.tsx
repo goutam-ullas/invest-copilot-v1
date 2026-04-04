@@ -6,6 +6,7 @@ import {
 } from "recharts";
 import { stockPriceHistory, analystResearch, stockForensic, updatePosition, deletePosition } from "@/lib/client";
 import { useFormat } from "@/lib/useFormat";
+import { useAuth } from "@/providers/AuthProvider";
 
 function formatSignalValue(val: any): string {
   if (val === null || val === undefined) return "\u2014";
@@ -40,6 +41,8 @@ const RANGES = [
 
 export function HoldingDetail({ symbol, onOpenResearch, holdingData, onClose, onRefresh }: Props) {
   const { fmtC, fmtCC, fmtDS } = useFormat();
+  const { planTier } = useAuth();
+  const isPro = planTier === "pro" || planTier === "investor" || planTier === "advisor";
   const stockCcy = holdingData?.local_currency || "USD";
   const [priceData, setPriceData] = useState<any[]>([]);
   const [research, setResearch] = useState<any>(null);
@@ -91,7 +94,7 @@ export function HoldingDetail({ symbol, onOpenResearch, holdingData, onClose, on
         const [priceResp, researchResp, forensicResp] = await Promise.allSettled([
           stockPriceHistory(symbol),
           analystResearch(symbol),
-          stockForensic(symbol),
+          isPro ? stockForensic(symbol) : Promise.resolve(null),
         ]);
         if (cancelled) return;
         if (priceResp.status === "fulfilled" && priceResp.value) {
@@ -350,8 +353,8 @@ export function HoldingDetail({ symbol, onOpenResearch, holdingData, onClose, on
         </div>
       )}
 
-      {/* Forensic quality check */}
-      {forensic && (
+      {/* Forensic quality check — Pro only */}
+      {isPro && forensic && (
         <div className="hdStats">
           <h3 className="hdSectionTitle">Quality Check</h3>
           <div className="hdStatsGrid">
@@ -386,6 +389,39 @@ export function HoldingDetail({ symbol, onOpenResearch, holdingData, onClose, on
               </div>
             )}
           </div>
+        </div>
+      )}
+
+      {/* Upgrade nudge for Starter — show locked sections */}
+      {!isPro && !loading && (
+        <div style={{
+          margin: "16px 0",
+          padding: "20px 24px",
+          background: "rgba(51,136,204,0.06)",
+          border: "1px solid rgba(51,136,204,0.18)",
+          borderRadius: 10,
+        }}>
+          <div style={{ fontSize: "0.88rem", fontWeight: 600, marginBottom: 8 }}>
+            Pro analysis for {symbol}
+          </div>
+          <div style={{ fontSize: "0.78rem", color: "var(--muted)", lineHeight: 1.6, marginBottom: 14 }}>
+            Quality checks (Beneish, Piotroski), all signals, valuation models, sell-side consensus, and management sentiment.
+          </div>
+          <a
+            href="/pricing"
+            style={{
+              display: "inline-block",
+              padding: "8px 20px",
+              background: "var(--accent)",
+              color: "#fff",
+              borderRadius: 8,
+              fontSize: "0.82rem",
+              fontWeight: 600,
+              textDecoration: "none",
+            }}
+          >
+            Upgrade to Pro
+          </a>
         </div>
       )}
 
