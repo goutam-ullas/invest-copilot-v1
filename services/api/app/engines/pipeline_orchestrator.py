@@ -361,7 +361,7 @@ def promote_symbols_to_hot(symbols: list[str], region: str = "us") -> dict:
         return {"ok": True, "skipped": True}
 
     refreshed = 0
-    for symbol in symbols[:50]:  # cap at 50
+    for symbol in symbols:  # no cap — lifecycle handles prioritization
         sources = INTL_PRICE_ONLY_SOURCES if is_international(symbol) else ["consensus", "price", "technical"]
         stale = get_stale_sources(symbol, sources, region=region)
         if stale:

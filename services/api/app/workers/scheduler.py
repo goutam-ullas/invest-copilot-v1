@@ -332,7 +332,7 @@ def job_consensus_refresh():
         symbols = get_hot_symbols(region="us")
         # Add warm symbols if budget allows
         warm = get_warm_symbols(region="us")
-        symbols = list(dict.fromkeys(symbols + warm))[:100]  # dedupe, cap at 100
+        symbols = list(dict.fromkeys(symbols + warm))[:500]  # dedupe, raised cap for large portfolios
         if not symbols:
             # Fallback: top screener symbols if no user data yet
             try:
