@@ -6,11 +6,13 @@ import pytest
 from sqlalchemy import create_engine, text
 from app.migrations.runner import run_migrations
 from app.engines.portfolio_xray import compute_portfolio_xray, invalidate_xray_cache
+from app.engines.symbol_enrichment import invalidate_enrichment_cache
 
 
 @pytest.fixture
 def db_engine(tmp_path):
     invalidate_xray_cache()
+    invalidate_enrichment_cache()
     db_path = tmp_path / "test.db"
     eng = create_engine(f"sqlite:///{db_path}")
     run_migrations(engine=eng)
@@ -47,7 +49,33 @@ def db_engine(tmp_path):
                 industry TEXT
             )
         """))
+        conn.execute(text("""
+            CREATE TABLE IF NOT EXISTS analyst_rankings (
+                run_ts TEXT,
+                symbol TEXT NOT NULL,
+                region TEXT NOT NULL DEFAULT 'us',
+                user_id TEXT,
+                rank INTEGER,
+                analyst_view TEXT,
+                conviction INTEGER,
+                analyst_score REAL,
+                explanation_short TEXT,
+                checklist_json TEXT,
+                price_snapshot TEXT,
+                target_range TEXT,
+                upside_pct REAL,
+                sources_used TEXT,
+                PRIMARY KEY (run_ts, symbol)
+            )
+        """))
     return eng
+
+
+@pytest.fixture(autouse=True)
+def _patch_enrichment(db_engine, monkeypatch):
+    """Ensure symbol_enrichment uses the same test DB and clean cache."""
+    monkeypatch.setattr("app.engines.symbol_enrichment.get_engine", lambda: db_engine)
+    monkeypatch.setattr("app.engines.symbol_enrichment._CACHE", {})
 
 
 def _seed_portfolio(conn, user_id: str, holdings: list[dict]):

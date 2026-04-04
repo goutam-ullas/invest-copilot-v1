@@ -203,94 +203,49 @@ def compute_portfolio_xray(
     try:
         eng = get_engine()
         with eng.connect() as conn:
-            # --- Load positions + screen_results + etf_reference in one query ---
-            # ETFs missing from screen_results get metadata from etf_reference via COALESCE.
-            _has_etf_ref = _table_exists(conn, "etf_reference")
-            if _has_etf_ref:
-                query = text("""
-                    SELECT
-                        p.symbol, p.qty, p.mkt_value, p.mkt_price,
-                        COALESCE(s.sector, e.sector) AS sector,
-                        COALESCE(s.market_cap, e.aum) AS market_cap,
-                        COALESCE(s.div_yield, e.dividend_yield / 100.0) AS div_yield,
-                        s.pe_fwd, s.ps_fwd, s.ev_ebitda,
-                        s.roe, s.ebitda_margin, s.rev_cagr_3y,
-                        s.mom_12m, s.vol_1y, s.drawdown_1y,
-                        s.score_value, s.score_growth, s.score_quality,
-                        s.score_momentum, s.score_risk,
-                        COALESCE(s.price, e.price) AS price,
-                        COALESCE(s.country, e.country) AS country,
-                        COALESCE(s.industry, e.industry) AS industry,
-                        e.asset_class AS etf_asset_class,
-                        e.expense_ratio AS expense_ratio,
-                        p.exchange_suffix AS exchange_suffix,
-                        p.local_currency AS local_currency
-                    FROM portfolio_positions p
-                    LEFT JOIN screen_results s
-                        ON UPPER(p.symbol) = UPPER(s.symbol)
-                        AND s.region = :reg
-                    LEFT JOIN etf_reference e
-                        ON UPPER(p.symbol) = UPPER(e.symbol)
-                    WHERE (p.user_id = :uid OR p.user_id IS NULL)
-                      AND COALESCE(p.qty, 0) <> 0
-                    ORDER BY COALESCE(p.mkt_value, 0) DESC
-                """)
-            else:
-                # Fallback query without etf_reference (table doesn't exist)
-                query = text("""
-                    SELECT
-                        p.symbol, p.qty, p.mkt_value, p.mkt_price,
-                        s.sector, s.market_cap, s.div_yield,
-                        s.pe_fwd, s.ps_fwd, s.ev_ebitda,
-                        s.roe, s.ebitda_margin, s.rev_cagr_3y,
-                        s.mom_12m, s.vol_1y, s.drawdown_1y,
-                        s.score_value, s.score_growth, s.score_quality,
-                        s.score_momentum, s.score_risk, s.price,
-                        s.country, s.industry,
-                        NULL AS etf_asset_class,
-                        p.exchange_suffix AS exchange_suffix,
-                        p.local_currency AS local_currency
-                    FROM portfolio_positions p
-                    LEFT JOIN screen_results s
-                        ON UPPER(p.symbol) = UPPER(s.symbol)
-                        AND s.region = :reg
-                    WHERE (p.user_id = :uid OR p.user_id IS NULL)
-                      AND COALESCE(p.qty, 0) <> 0
-                    ORDER BY COALESCE(p.mkt_value, 0) DESC
-                """)
+            # --- Load positions from portfolio_positions ---
             rows = [
-                dict(r) for r in conn.execute(query, {"uid": uid, "reg": region}).mappings().all()
+                dict(r) for r in conn.execute(text("""
+                    SELECT p.symbol, p.qty, p.mkt_value, p.mkt_price,
+                           p.exchange_suffix, p.local_currency
+                    FROM portfolio_positions p
+                    WHERE (p.user_id = :uid OR p.user_id IS NULL)
+                      AND COALESCE(p.qty, 0) <> 0
+                    ORDER BY COALESCE(p.mkt_value, 0) DESC
+                """), {"uid": uid}).mappings().all()
             ]
 
         if not rows:
             return {"ok": True, "xray": None, "reason": "no_positions"}
 
-        # --- Dedup by symbol + sector fallback from static map ---
-        from .portfolio_overlap import _CONSTITUENT_SECTORS, _normalize_symbol
+        # --- Dedup + enrich via centralized enrichment layer ---
         seen: set[str] = set()
         positions: list[dict] = []
         for r in rows:
             sym = str(r.get("symbol") or "").upper().strip()
             if sym and sym not in seen:
                 seen.add(sym)
-                pos = dict(r)  # mutable copy
-                # Sector fallback: if screen_results AND etf_reference both lack sector,
-                # use the static _CONSTITUENT_SECTORS map (covers ~100 common stocks)
-                if not pos.get("sector") or str(pos.get("sector")).strip() in ("", "Unknown"):
-                    norm_sym = _normalize_symbol(sym)
-                    fallback_sector = _CONSTITUENT_SECTORS.get(norm_sym) or _CONSTITUENT_SECTORS.get(sym)
-                    if fallback_sector:
-                        pos["sector"] = fallback_sector
-                # GICS sector override — takes precedence over FMP/static data
-                from ..data.sector_overrides import apply_sector_override
-                _ov_sector, _ov_industry = apply_sector_override(sym, pos.get("sector"), pos.get("industry"))
-                pos["sector"] = _ov_sector
-                if _ov_industry:
-                    pos["industry"] = _ov_industry
-                # Country fallback for international symbols (exchange_registry)
-                if is_international(sym) and (not pos.get("country") or str(pos.get("country")).strip() in ("", "Unknown")):
-                    pos["country"] = get_country_for_symbol(sym)
-                positions.append(pos)
+                positions.append(dict(r))
+
+        # Batch enrichment: replaces screen_results JOIN + etf_reference JOIN
+        # + sector fallback + GICS override + country fallback + div_yield fallback
+        from .symbol_enrichment import get_enriched_symbols
+        syms_all = [str(p.get("symbol") or "").upper().strip() for p in positions]
+        enriched = get_enriched_symbols(syms_all, region=region)
+        for pos in positions:
+            sym = str(pos.get("symbol") or "").upper().strip()
+            enr = enriched.get(sym, {})
+            for field in ("sector", "industry", "country", "asset_class",
+                          "pe_fwd", "ps_fwd", "ev_ebitda", "market_cap", "price",
+                          "roe", "ebitda_margin", "div_yield", "expense_ratio",
+                          "rev_cagr_3y", "mom_12m", "vol_1y", "drawdown_1y",
+                          "score_value", "score_growth", "score_quality",
+                          "score_momentum", "score_risk"):
+                if pos.get(field) is None and enr.get(field) is not None:
+                    pos[field] = enr[field]
+            # Map enrichment asset_class to etf_asset_class for downstream ETF detection
+            if enr.get("asset_class") and not pos.get("etf_asset_class"):
+                pos["etf_asset_class"] = enr["asset_class"]
 
         # --- Price fallback for CSV-uploaded positions ---
         # CSV uploads store mkt_value=0 and mkt_price=0; use screen_results.price
@@ -322,70 +277,6 @@ def compute_portfolio_xray(
                             p["mkt_value"] = round(_safe_float(p.get("qty")) * price_fb[sym], 2)
             except Exception as e:
                 log.warning("xray price fallback from market_price_daily failed: %s", e)
-
-        # --- Div-yield fallback from analyst_rankings checklist ---
-        # screen_results only covers discovery universe, so held symbols often
-        # lack div_yield.  The analyst pipeline fetches it from Finnhub
-        # (dividendYieldIndicatedAnnual, a percentage like 1.35 = 1.35%) and
-        # stores in checklist_json→price_snapshot→div_yield.
-        # xray expects fraction (0.0135 = 1.35%), so we convert here.
-        syms_no_div = [
-            str(p.get("symbol") or "").upper().strip()
-            for p in positions
-            if p.get("div_yield") is None
-        ]
-        if syms_no_div:
-            try:
-                eng = get_engine()
-                is_pg = eng.dialect.name != "sqlite"
-                with eng.connect() as conn:
-                    if is_pg:
-                        drows = conn.execute(text("""
-                            SELECT DISTINCT ON (symbol) symbol, checklist_json
-                            FROM analyst_rankings
-                            WHERE symbol = ANY(:syms)
-                            ORDER BY symbol, run_ts DESC
-                        """), {"syms": syms_no_div}).mappings().all()
-                    else:
-                        ph = ", ".join(f":d{i}" for i in range(len(syms_no_div)))
-                        dp = {f"d{i}": s for i, s in enumerate(syms_no_div)}
-                        drows = conn.execute(text(
-                            f"SELECT symbol, checklist_json FROM analyst_rankings "
-                            f"WHERE symbol IN ({ph}) GROUP BY symbol HAVING run_ts = MAX(run_ts)"
-                        ), dp).mappings().all()
-                div_map: dict[str, float] = {}
-                for r in drows:
-                    sym = str(r["symbol"] or "").upper()
-                    cj = r.get("checklist_json")
-                    if isinstance(cj, str):
-                        try:
-                            cj = json.loads(cj)
-                        except Exception:
-                            continue
-                    if isinstance(cj, dict):
-                        ps = cj.get("price_snapshot") or {}
-                        dy = ps.get("div_yield")
-                        if dy is not None:
-                            try:
-                                dy = float(dy)
-                                # Analyst stores Finnhub dividendYieldIndicatedAnnual
-                                # as percentage (0.55 = 0.55%).  FMP lastDiv is a $
-                                # amount (e.g. 0.25) — skip obviously wrong values.
-                                # Values > 20 are likely $ amounts, not percentages.
-                                if dy > 20:
-                                    continue
-                                # Convert percentage → fraction for consistency
-                                # with screen_results storage format.
-                                div_map[sym] = dy / 100.0
-                            except (ValueError, TypeError):
-                                pass
-                for p in positions:
-                    if p.get("div_yield") is None:
-                        sym = str(p.get("symbol") or "").upper().strip()
-                        if sym in div_map:
-                            p["div_yield"] = div_map[sym]
-            except Exception as e:
-                log.warning("xray div_yield fallback from analyst_rankings failed: %s", e)
 
         # --- Convert mkt_value to display_currency ---
         if display_currency and display_currency != "USD":
@@ -537,26 +428,14 @@ def compute_portfolio_xray(
                     # Remove symbols we already have sector data for
                     _missing = _all_csyms - set(_constituent_sector_map.keys())
                     if _missing:
-                        placeholders = ",".join(f":s{i}" for i in range(len(_missing)))
-                        params = {f"s{i}": s for i, s in enumerate(_missing)}
-                        params["reg"] = region
-                        srows = conn2.execute(text(
-                            f"SELECT symbol, sector FROM screen_results "
-                            f"WHERE UPPER(symbol) IN ({placeholders}) AND region = :reg"
-                        ), params).mappings().all()
-                        for sr in srows:
-                            s = str(sr.get("symbol") or "").upper().strip()
-                            sec = str(sr.get("sector") or "").strip()
-                            if s and sec:
+                        # Use centralized enrichment for constituent sectors
+                        _csym_enriched = get_enriched_symbols(list(_missing), region=region)
+                        for s, edata in _csym_enriched.items():
+                            sec = edata.get("sector")
+                            if sec:
                                 _constituent_sector_map[s] = sec
             except Exception as e:
                 log.warning("ETF look-through constituent sector lookup failed: %s", e)
-
-        # Backfill missing constituent sectors from static _CONSTITUENT_SECTORS map
-        # This ensures ETF decomposition works even without screen_results data
-        for sym_key, sec_val in _CONSTITUENT_SECTORS.items():
-            if sym_key not in _constituent_sector_map:
-                _constituent_sector_map[sym_key] = sec_val
 
         etfs_decomposed: list[str] = []
         sector_map: dict[str, float] = {}

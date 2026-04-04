@@ -83,22 +83,41 @@ def _get_user_sectors(eng, user_id: str) -> dict[str, float]:
     """Get user's portfolio sector weights. Returns {sector: weight_pct}."""
     try:
         with eng.connect() as conn:
-            rows = conn.execute(text("""
-                SELECT sr.sector, SUM(pp.qty * COALESCE(sr.price, 0)) as sector_value
-                FROM portfolio_positions pp
-                JOIN screen_results sr ON sr.symbol = pp.symbol
-                WHERE (pp.user_id = :uid OR pp.user_id IS NULL)
-                  AND COALESCE(pp.qty, 0) > 0
-                  AND sr.sector IS NOT NULL
-                GROUP BY sr.sector
+            pos_rows = conn.execute(text("""
+                SELECT symbol, qty, mkt_value
+                FROM portfolio_positions
+                WHERE (user_id = :uid OR user_id IS NULL)
+                  AND COALESCE(qty, 0) > 0
             """), {"uid": user_id}).mappings().all()
 
-        total = sum(float(r.get("sector_value", 0)) for r in rows)
+        if not pos_rows:
+            return {}
+
+        syms = [str(r["symbol"]).upper().strip() for r in pos_rows if r.get("symbol")]
+        from .symbol_enrichment import get_enriched_symbols
+        enriched = get_enriched_symbols(syms)
+
+        sector_value: dict[str, float] = {}
+        for r in pos_rows:
+            sym = str(r["symbol"]).upper().strip()
+            enr = enriched.get(sym, {})
+            sector = enr.get("sector")
+            if not sector:
+                continue
+            # Use mkt_value if available, else qty * enriched price
+            mv = float(r.get("mkt_value") or 0)
+            if mv <= 0:
+                price = enr.get("price")
+                qty = float(r.get("qty") or 0)
+                mv = qty * float(price) if price and qty > 0 else 0
+            if mv > 0:
+                sector_value[sector] = sector_value.get(sector, 0) + mv
+
+        total = sum(sector_value.values())
         if total <= 0:
             return {}
         return {
-            str(r["sector"]): round(float(r["sector_value"]) / total * 100, 1)
-            for r in rows if r.get("sector")
+            s: round(v / total * 100, 1) for s, v in sector_value.items()
         }
     except Exception as e:
         log.debug("_get_user_sectors failed: %s", e)

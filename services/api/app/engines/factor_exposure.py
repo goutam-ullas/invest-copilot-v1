@@ -204,10 +204,9 @@ def _compute_factor_scores_from_fundamentals(symbol: str, conn) -> dict | None:
     # --- Value: forward PE vs sector median ---
     try:
         row = conn.execute(text("""
-            SELECT ce.eps_est_mean, pp.mkt_price, sr.sector
+            SELECT ce.eps_est_mean, pp.mkt_price
             FROM consensus_estimates ce
             JOIN portfolio_positions pp ON UPPER(pp.symbol) = UPPER(ce.symbol)
-            LEFT JOIN screen_results sr ON UPPER(sr.symbol) = UPPER(ce.symbol)
             WHERE UPPER(ce.symbol) = :sym AND ce.eps_est_mean IS NOT NULL AND ce.eps_est_mean > 0
             ORDER BY ce.fetched_at DESC
             LIMIT 1
@@ -215,7 +214,13 @@ def _compute_factor_scores_from_fundamentals(symbol: str, conn) -> dict | None:
 
         if row and row[0] and row[1] and float(row[1]) > 0 and float(row[0]) > 0:
             fwd_pe = float(row[1]) / float(row[0])
-            sector = row[2] if row[2] else None
+            # Sector from centralized enrichment (replaces LEFT JOIN screen_results)
+            try:
+                from .symbol_enrichment import get_enriched_symbols
+                _enr = get_enriched_symbols([symbol.upper()])
+                sector = _enr.get(symbol.upper(), {}).get("sector")
+            except Exception:
+                sector = None
             median_pe = _SECTOR_MEDIAN_PE.get(sector, _DEFAULT_SECTOR_PE) if sector else _DEFAULT_SECTOR_PE
             # Lower PE = more value. Score as (median - actual) / median, clipped.
             value_score = (median_pe - fwd_pe) / median_pe
@@ -748,16 +753,14 @@ def fetch_symbol_factor_scores(symbol: str) -> dict | None:
             risk_s = fs.get("score_risk", 0.0)
             beta_val = beta if beta is not None else 1.0
 
-            # Get market cap for style box
+            # Get market cap for style box via centralized enrichment
             market_cap = None
             try:
-                mc_row = conn.execute(text("""
-                    SELECT market_cap FROM screen_results
-                    WHERE symbol = :sym
-                    ORDER BY run_ts DESC LIMIT 1
-                """), {"sym": sym}).fetchone()
-                if mc_row and mc_row[0]:
-                    market_cap = float(mc_row[0])
+                from .symbol_enrichment import get_enriched_symbols
+                _enr_mc = get_enriched_symbols([sym])
+                mc_val = _enr_mc.get(sym, {}).get("market_cap")
+                if mc_val is not None:
+                    market_cap = float(mc_val)
             except Exception:
                 pass
 
