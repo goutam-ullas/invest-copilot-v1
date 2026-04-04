@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, Header
 from sqlalchemy import text
 
 from ..core.config import settings
+from ..core.rate_limit import rate_limit
 from ..db import get_engine
 from ..security.supabase_auth import decode_access_token, get_current_user_id
 
@@ -34,7 +35,12 @@ def _ensure_app_users_table() -> None:
 def _touch_user(user_id: str, email: str | None) -> None:
     _ensure_app_users_table()
     now_iso = datetime.now(timezone.utc).isoformat()
+    is_new = False
     with get_engine().begin() as conn:
+        existing = conn.execute(
+            text("SELECT id FROM app_users WHERE id = :id"), {"id": user_id}
+        ).fetchone()
+        is_new = existing is None
         conn.execute(
             text(
                 """
@@ -48,6 +54,14 @@ def _touch_user(user_id: str, email: str | None) -> None:
             ),
             {"id": user_id, "email": email, "ts": now_iso},
         )
+
+    # Send welcome email for brand-new users (non-blocking)
+    if is_new and email:
+        try:
+            from ..engines.email_sender import send_welcome_email
+            send_welcome_email(email)
+        except Exception:
+            pass
 
 
 def _get_user_prefs(user_id: str) -> dict:
@@ -85,7 +99,7 @@ def _me_payload(user_id: str, authorization: str):
     }
 
 
-@router.get("/auth/me")
+@router.get("/auth/me", dependencies=[Depends(rate_limit("30/minute"))])
 def me(
     user_id: str = Depends(get_current_user_id),
     authorization: str = Header(default="", alias="Authorization"),

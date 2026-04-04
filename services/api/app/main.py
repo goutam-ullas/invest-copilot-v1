@@ -9,6 +9,19 @@ from slowapi.errors import RateLimitExceeded
 
 from .core.logging import setup_logging
 from .core.config import settings
+
+# Sentry — initialize before app creation so all errors are captured
+if settings.SENTRY_DSN:
+    try:
+        import sentry_sdk
+        sentry_sdk.init(
+            dsn=settings.SENTRY_DSN,
+            traces_sample_rate=settings.SENTRY_TRACES_SAMPLE_RATE,
+            environment=os.getenv("FLY_APP_NAME", "local"),
+            send_default_pii=False,
+        )
+    except Exception:
+        pass  # Sentry init failure should never block startup
 from .routes.health import router as health_router
 from .routes.engines import router as engines_router, public_router
 from .routes.advisor import router as advisor_router
@@ -32,7 +45,12 @@ log = logging.getLogger(__name__)
 
 
 def _cors_origins() -> list[str]:
-    raw = os.getenv("CORS_ALLOW_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000")
+    raw = os.getenv(
+        "CORS_ALLOW_ORIGINS",
+        "http://localhost:3000,http://127.0.0.1:3000,"
+        "https://web-inky-tau-12.vercel.app,"
+        "https://dawo.ai,https://www.dawo.ai",
+    )
     origins = [o.strip() for o in raw.split(",") if o.strip()]
     return origins or ["http://localhost:3000"]
 

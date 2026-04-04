@@ -3,6 +3,7 @@
 import { Suspense } from "react";
 import { AuthProvider, useAuth } from "@/providers/AuthProvider";
 import { ChatProvider } from "@/providers/ChatProvider";
+import { PostHogProvider } from "@/providers/PostHogProvider";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { LandingPage } from "@/components/landing/LandingPage";
 
@@ -37,10 +38,12 @@ function AuthGate() {
 
 export default function Home() {
   return (
-    <Suspense fallback={<LoadingScreen />}>
-      <AuthProvider skipRedirect>
-        <AuthGate />
-      </AuthProvider>
-    </Suspense>
+    <PostHogProvider>
+      <Suspense fallback={<LoadingScreen />}>
+        <AuthProvider skipRedirect>
+          <AuthGate />
+        </AuthProvider>
+      </Suspense>
+    </PostHogProvider>
   );
 }

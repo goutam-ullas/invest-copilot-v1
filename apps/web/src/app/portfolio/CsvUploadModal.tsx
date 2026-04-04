@@ -2,6 +2,7 @@
 
 import { useCallback, useRef, useState } from "react";
 import { DemoPortfolios } from "@/components/beta/DemoPortfolios";
+import { trackEvent } from "@/providers/PostHogProvider";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -285,6 +286,7 @@ export default function CsvUploadModal({ busy, onUpload, onClose, planTier, acco
           ? selectedAccount
           : null;
       await onUpload(file, backendMode, accountId);
+      trackEvent("portfolio_uploaded", { mode: importMode, type: importTab });
       onClose();
     } catch (e: any) {
       setError(e?.message || "Upload failed");
