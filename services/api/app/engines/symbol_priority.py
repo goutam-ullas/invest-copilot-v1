@@ -18,6 +18,15 @@ from ..db import get_engine
 
 log = logging.getLogger(__name__)
 
+
+def _is_lifecycle_active() -> bool:
+    """Check if symbol_lifecycle redirects are active (delegated to coverage_manager)."""
+    try:
+        from .coverage_manager import _is_lifecycle_active as _check
+        return _check()
+    except Exception:
+        return False
+
 # Freshness thresholds in hours
 FRESHNESS_HOURS = {
     "consensus": 24,
@@ -41,20 +50,41 @@ SYMBOL_PRIORITY_ENABLED = os.getenv("SYMBOL_PRIORITY_ENABLED", "1").lower() in (
 
 
 def get_hot_symbols(region: str = "us") -> list[str]:
-    """Union of all user holdings + active coverage + near-earnings symbols."""
+    """Union of deep_covered + covered symbols (via symbol_lifecycle).
+
+    Delegates to symbol_lifecycle for the core query, then adds
+    near-earnings symbols for backward compat.
+    """
     if not SYMBOL_PRIORITY_ENABLED:
         return []
+    if _is_lifecycle_active():
+        try:
+            from .symbol_lifecycle import get_hot_symbols_compat
+            hot = set(get_hot_symbols_compat(region))
+            # Still add near-earnings (lifecycle doesn't track this yet)
+            try:
+                eng = get_engine()
+                with eng.connect() as conn:
+                    cutoff = (datetime.now(timezone.utc) + timedelta(days=7)).isoformat()
+                    earnings = conn.execute(text("""
+                        SELECT DISTINCT symbol FROM earnings_calendar
+                        WHERE report_date <= :cutoff AND report_date >= :today
+                    """), {"cutoff": cutoff, "today": datetime.now(timezone.utc).date().isoformat()}).fetchall()
+                    hot.update(r[0] for r in earnings)
+            except Exception:
+                pass
+            return sorted(hot)
+        except Exception:
+            pass
+    # Fallback to original implementation
     try:
         eng = get_engine()
         with eng.connect() as conn:
-            # User holdings
             holdings = conn.execute(text("""
                 SELECT DISTINCT symbol FROM portfolio_positions
                 WHERE symbol IS NOT NULL
             """)).fetchall()
             hot = {r[0] for r in holdings}
-
-            # Active coverage
             try:
                 coverage = conn.execute(text("""
                     SELECT DISTINCT symbol FROM coverage_universe
@@ -63,18 +93,6 @@ def get_hot_symbols(region: str = "us") -> list[str]:
                 hot.update(r[0] for r in coverage)
             except Exception:
                 pass
-
-            # Near-earnings (within 5 trading days ≈ 7 calendar days)
-            try:
-                cutoff = (datetime.now(timezone.utc) + timedelta(days=7)).isoformat()
-                earnings = conn.execute(text("""
-                    SELECT DISTINCT symbol FROM earnings_calendar
-                    WHERE report_date <= :cutoff AND report_date >= :today
-                """), {"cutoff": cutoff, "today": datetime.now(timezone.utc).date().isoformat()}).fetchall()
-                hot.update(r[0] for r in earnings)
-            except Exception:
-                pass
-
             return sorted(hot)
     except Exception as e:
         log.warning("get_hot_symbols failed: %s", e)
@@ -82,15 +100,21 @@ def get_hot_symbols(region: str = "us") -> list[str]:
 
 
 def get_warm_symbols(region: str = "us") -> list[str]:
-    """Watchlist + recently researched symbols not in Hot."""
+    """Tracked symbols (via symbol_lifecycle), excluding hot."""
     if not SYMBOL_PRIORITY_ENABLED:
         return []
+    if _is_lifecycle_active():
+        try:
+            from .symbol_lifecycle import get_warm_symbols_compat
+            return get_warm_symbols_compat(region)
+        except Exception:
+            pass
+    # Fallback to original implementation
     try:
         eng = get_engine()
         hot = set(get_hot_symbols(region))
         with eng.connect() as conn:
             warm = set()
-            # Watching tier
             try:
                 watching = conn.execute(text("""
                     SELECT DISTINCT symbol FROM coverage_universe
@@ -99,8 +123,6 @@ def get_warm_symbols(region: str = "us") -> list[str]:
                 warm.update(r[0] for r in watching)
             except Exception:
                 pass
-
-            # Recently researched (analyst_rankings from last 7 days)
             try:
                 cutoff = (datetime.now(timezone.utc) - timedelta(days=7)).isoformat()
                 recent = conn.execute(text("""
@@ -110,7 +132,6 @@ def get_warm_symbols(region: str = "us") -> list[str]:
                 warm.update(r[0] for r in recent)
             except Exception:
                 pass
-
             return sorted(warm - hot)
     except Exception as e:
         log.warning("get_warm_symbols failed: %s", e)
@@ -118,9 +139,16 @@ def get_warm_symbols(region: str = "us") -> list[str]:
 
 
 def get_cold_symbols(top_n: int = 50, region: str = "us") -> list[str]:
-    """Top screened symbols not in Hot or Warm."""
+    """Indexed symbols (via symbol_lifecycle), capped at top_n."""
     if not SYMBOL_PRIORITY_ENABLED:
         return []
+    if _is_lifecycle_active():
+        try:
+            from .symbol_lifecycle import get_cold_symbols_compat
+            return get_cold_symbols_compat(top_n=top_n, region=region)
+        except Exception:
+            pass
+    # Fallback to original implementation
     try:
         eng = get_engine()
         hot = set(get_hot_symbols(region))

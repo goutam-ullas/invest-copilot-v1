@@ -10,6 +10,37 @@ from ..db import get_engine
 
 log = logging.getLogger(__name__)
 
+# Guard: lifecycle redirects only active when lifecycle table has been populated.
+# Cached per-process to avoid repeated queries.
+_lifecycle_checked: bool = False
+_lifecycle_active: bool = False
+
+
+def _is_lifecycle_active() -> bool:
+    """Check if symbol_lifecycle table has any data (cached after first check)."""
+    global _lifecycle_checked, _lifecycle_active
+    if _lifecycle_checked:
+        return _lifecycle_active
+    try:
+        eng = get_engine()
+        with eng.connect() as conn:
+            row = conn.execute(text(
+                "SELECT 1 FROM symbol_lifecycle LIMIT 1"
+            )).fetchone()
+        _lifecycle_active = row is not None
+    except Exception:
+        _lifecycle_active = False
+    _lifecycle_checked = True
+    return _lifecycle_active
+
+
+def invalidate_lifecycle_check() -> None:
+    """Reset lifecycle guard (for tests and after sync)."""
+    global _lifecycle_checked, _lifecycle_active
+    _lifecycle_checked = False
+    _lifecycle_active = False
+
+
 # Tunables
 MAX_ACTIVE_COVERAGE = int(os.getenv("MAX_ACTIVE_COVERAGE", "75"))
 COVERAGE_AUTO_PROMOTE_N = int(os.getenv("COVERAGE_AUTO_PROMOTE_N", "20"))
@@ -304,7 +335,16 @@ def get_all_active_coverage_symbols(region: str = "us") -> list[str]:
     """
     Cross-user query: all DISTINCT symbols in active_coverage tier.
     Used by scheduler to run deep analysis across all users.
+
+    Delegates to symbol_lifecycle: deep_covered = active_coverage.
     """
+    if _is_lifecycle_active():
+        try:
+            from .symbol_lifecycle import get_symbols_for_stage
+            return get_symbols_for_stage("deep_covered", region=region)
+        except Exception:
+            pass
+    # Fallback to original query
     try:
         eng = get_engine()
         with eng.connect() as conn:
@@ -330,7 +370,17 @@ def is_active_coverage(user_id: str, symbol: str, region: str = "us") -> bool:
 
 
 def get_coverage_tier(user_id: str, symbol: str, region: str = "us") -> str | None:
-    """Return tier string or None if symbol not in active coverage for the user."""
+    """Return tier string or None if symbol not in active coverage for the user.
+
+    Delegates to symbol_lifecycle (unified tiering) when lifecycle is populated.
+    """
+    if _is_lifecycle_active():
+        try:
+            from .symbol_lifecycle import get_coverage_tier_compat
+            return get_coverage_tier_compat(user_id, symbol, region)
+        except Exception:
+            pass
+    # Fallback to original query
     try:
         eng = get_engine()
         with eng.connect() as conn:
@@ -425,15 +475,29 @@ def get_coverage_tiers_batch(
 ) -> dict[str, str | None]:
     """
     Batch lookup: {symbol: tier_or_None} for a list of symbols.
-    Single query, much faster than N calls to get_coverage_tier().
+
+    Delegates to symbol_lifecycle and maps stages to old tier names.
     """
-    result: dict[str, str | None] = {s: None for s in symbols}
     if not symbols:
-        return result
+        return {s: None for s in symbols}
+    if _is_lifecycle_active():
+        try:
+            from .symbol_lifecycle import get_symbol_stages_batch
+            _stage_to_tier = {
+                "deep_covered": "active_coverage",
+                "covered": "watching",
+                "tracked": "discovery",
+                "indexed": None,
+            }
+            stages = get_symbol_stages_batch(user_id, symbols, region)
+            return {s: _stage_to_tier.get(stage) for s, stage in stages.items()}
+        except Exception:
+            pass
+    # Fallback to original query
+    result: dict[str, str | None] = {s: None for s in symbols}
     try:
         eng = get_engine()
         with eng.connect() as conn:
-            # Use IN clause with positional params for batch
             placeholders = ", ".join(f":s{i}" for i in range(len(symbols)))
             params: dict = {"uid": user_id, "region": region}
             for i, s in enumerate(symbols):
