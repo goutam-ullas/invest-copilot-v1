@@ -165,10 +165,13 @@ def _ensure_held_symbols_fresh(user_id: str, account_id: str | None = None) -> N
 
     Called after CSV import so that xray/metrics/review endpoints return
     real data on first page load instead of nulls/zeros.
+
+    Uses sync_daily_history with 400-day lookback (not the 30-day orchestrator
+    refresh) so that the HoldingDetail price chart has enough data.
     """
     try:
+        from ..data.market_data import sync_daily_history
         from ..engines.pipeline_orchestrator import ensure_fresh
-        from ..engines.symbol_priority import promote_symbols_to_hot
         eng = get_engine()
         with eng.connect() as conn:
             rows = conn.execute(text(
@@ -178,18 +181,30 @@ def _ensure_held_symbols_fresh(user_id: str, account_id: str | None = None) -> N
         symbols = [str(r[0]).upper().strip() for r in rows if r[0]]
         if not symbols:
             return
-        # Promote to hot tier so orchestrator keeps them fresh
-        try:
-            promote_symbols_to_hot(symbols)
-        except Exception:
-            pass
-        # Ensure price + consensus for each symbol (these are the critical
-        # sources that xray/metrics need to show real data)
-        for sym in symbols[:50]:  # cap at 50 to avoid excessive API calls
+
+        succeeded = 0
+        failed_syms = []
+        for sym in symbols:
             try:
-                ensure_fresh(sym, sources=["price", "consensus"])
+                # Backfill 400 days of price history for chart data
+                sync_daily_history(sym, lookback_days=400, region="us")
+                succeeded += 1
             except Exception as e:
-                log.debug("ensure_fresh(%s) failed: %s", sym, e)
+                log.warning("price backfill for %s failed: %s", sym, e)
+                failed_syms.append(sym)
+            try:
+                # Consensus data via orchestrator (freshness-aware, skips if fresh)
+                ensure_fresh(sym, sources=["consensus"])
+            except Exception as e:
+                log.warning("consensus refresh for %s failed: %s", sym, e)
+
+        if failed_syms:
+            log.warning(
+                "price backfill: %d/%d succeeded, failed: %s",
+                succeeded, len(symbols), failed_syms[:10],
+            )
+        else:
+            log.info("price backfill: all %d symbols succeeded", succeeded)
     except Exception as e:
         log.warning("_ensure_held_symbols_fresh failed for %s: %s", user_id, e)
 

@@ -17,7 +17,7 @@ import { useAuth } from "@/providers/AuthProvider";
 
 type Props = {
   onOpenResearch: (symbol: string) => void;
-  onOpenHoldingDetail?: (symbol: string) => void;
+  onOpenHoldingDetail?: (symbol: string, holdingData?: any) => void;
   onUploadCSV?: () => void;
 };
 
@@ -329,9 +329,9 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
       .map(([sector, weight]) => ({ sector, weight }));
   }, [holdings, xray]);
 
-  const onHoldingClick = (symbol: string) => {
-    if (onOpenHoldingDetail) onOpenHoldingDetail(symbol);
-    else onOpenResearch(symbol);
+  const onHoldingClick = (h: EnrichedHolding) => {
+    if (onOpenHoldingDetail) onOpenHoldingDetail(h.symbol, h);
+    else onOpenResearch(h.symbol);
   };
 
   const handleAddPosition = async () => {
@@ -855,7 +855,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
 
             // ── Normal row ──
             return (
-              <div key={h.symbol} className="htRow" onClick={() => onHoldingClick(h.symbol)}>
+              <div key={h.symbol} className="htRow" onClick={() => onHoldingClick(h)}>
                 <div className="htCellSymbol">
                   <span className="htSymbol">{h.symbol}</span>
                   <span className="htSector">
@@ -950,7 +950,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
             const verdict = getVerdict(h);
 
             return (
-              <div key={h.symbol} className="htMobileCard" onClick={() => onHoldingClick(h.symbol)}>
+              <div key={h.symbol} className="htMobileCard" onClick={() => onHoldingClick(h)}>
                 <div className="htMobileTop">
                   <div className="htMobileLeft">
                     <span className="htSymbol">{h.symbol}</span>
