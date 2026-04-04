@@ -331,6 +331,13 @@ def run_filing_sentiment(symbols: list[str], region: str = "us") -> dict:
                     filing_text, doc_type = _get_latest_filing_text(conn, symbol)
 
                 if not filing_text:
+                    # No filing text available — mark freshness so we don't retry
+                    # every cycle, but there's nothing to analyze
+                    try:
+                        from .symbol_priority import mark_refreshed
+                        mark_refreshed(symbol, "sentiment", region)
+                    except Exception:
+                        pass
                     continue
 
                 result = _analyze_filing_text(symbol, filing_text, doc_type or "unknown")

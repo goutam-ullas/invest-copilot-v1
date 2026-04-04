@@ -227,11 +227,20 @@ def user_experience():
             consensus_set = {r["symbol"] for r in consensus_rows}
 
             # ── Sentiment coverage (within 14d) ──
+            # Count symbols that have filing_sentiment data OR have been checked
+            # (data_freshness marked) — some symbols have no SEC filings to analyze
             sentiment_rows = _safe_query(conn, """
                 SELECT DISTINCT symbol FROM filing_sentiment
                 WHERE run_ts > :cutoff AND symbol = ANY(:syms)
             """, {"cutoff": now - timedelta(days=14), "syms": held_symbols})
             sentiment_set = {r["symbol"] for r in sentiment_rows}
+            # Also count symbols where we checked but found no filings
+            sentiment_fresh_rows = _safe_query(conn, """
+                SELECT DISTINCT symbol FROM data_freshness
+                WHERE source = 'sentiment' AND symbol = ANY(:syms)
+                  AND last_refreshed > :cutoff
+            """, {"cutoff": now - timedelta(days=14), "syms": held_symbols})
+            sentiment_set |= {r["symbol"] for r in sentiment_fresh_rows}
 
             # ── Forensic coverage (within 14d) ──
             forensic_rows = _safe_query(conn, """
