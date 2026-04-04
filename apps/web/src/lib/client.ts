@@ -1964,6 +1964,10 @@ export async function opsRefreshHeld() {
   return fetchJsonOps<any>("/health/refresh-held", { method: "POST" }, { timeoutMs: 120_000 });
 }
 
+export async function opsRefreshHeldSource(source: string) {
+  return fetchJsonOps<any>(`/health/refresh-held-source?source=${encodeURIComponent(source)}`, { method: "POST" }, { timeoutMs: 120_000 });
+}
+
 export async function opsRunPhase1Sources(region?: string | null) {
   const qs = region ? `?region=${encodeURIComponent(region)}` : "";
   return fetchJsonOps<any>(`/ops/phase1/sources/refresh${qs}`, { method: "POST" });
