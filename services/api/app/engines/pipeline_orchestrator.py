@@ -104,14 +104,21 @@ def _refresh_technical(symbol: str, region: str = "us") -> bool:
 
 
 def _refresh_ratings(symbol: str, region: str = "us") -> bool:
-    """Refresh sell-side ratings via FMP."""
+    """Refresh sell-side ratings via Finnhub (market_data layer).
+
+    Previously used FMP get_upgrades_downgrades_consensus which returns 404 on
+    Starter tier.  Switched to the Finnhub path that the analyst pipeline already
+    uses successfully.  Marks freshness even when Finnhub has no coverage for the
+    symbol (same pattern as _refresh_sentiment) so the dashboard doesn't show
+    perpetual 0%.
+    """
     try:
-        from ..integrations.fmp import get_upgrades_downgrades_consensus
-        data = get_upgrades_downgrades_consensus(symbol)
-        if data:
-            mark_refreshed(symbol, "ratings", region)
-            return True
-        return False
+        from ..data.market_data import fetch_sell_side_consensus
+        data = fetch_sell_side_consensus(symbol, region=region)
+        # Mark refreshed regardless — the symbol was checked.  If Finnhub has
+        # no analyst coverage for it, that's valid "no data", not stale data.
+        mark_refreshed(symbol, "ratings", region)
+        return True
     except Exception as e:
         log.warning("ratings refresh failed for %s: %s", symbol, e)
         return False

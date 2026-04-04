@@ -212,11 +212,14 @@ def user_experience():
 
             total = len(held_symbols)
 
-            # ── Verdict coverage (analyst_rankings within 7d) ──
+            # ── Verdict coverage (any analyst_rankings row per held symbol) ──
+            # Matches portfolio_rebalance.py which uses DISTINCT ON (symbol)
+            # ORDER BY run_ts DESC — i.e. each symbol's own latest verdict,
+            # not just symbols from the single most recent batch run.
             verdict_rows = _safe_query(conn, """
                 SELECT DISTINCT symbol FROM analyst_rankings
-                WHERE run_ts > :cutoff AND symbol = ANY(:syms)
-            """, {"cutoff": now - timedelta(days=7), "syms": held_symbols})
+                WHERE symbol = ANY(:syms)
+            """, {"syms": held_symbols})
             verdict_set = {r["symbol"] for r in verdict_rows}
 
             # ── Consensus coverage (within 48h) ──
