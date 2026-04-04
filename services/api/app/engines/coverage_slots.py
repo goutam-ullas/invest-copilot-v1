@@ -378,7 +378,7 @@ def compute_user_coverage(user_id: str, region: str = "us") -> dict:
 
 
 def get_coverage_symbols_for_batch(
-    user_id: str, batch_size: int = 15, region: str = "us"
+    user_id: str, batch_size: int = 30, region: str = "us"
 ) -> list[dict]:
     """Get the next batch of symbols to analyze, ordered by staleness.
 

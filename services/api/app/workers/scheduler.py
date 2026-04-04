@@ -74,7 +74,7 @@ def _build_analyst_universe() -> list[str]:
         # 3) Top screener results
         try:
             rows = conn.execute(_text(
-                "SELECT symbol FROM user_screener_rankings ORDER BY user_rank ASC LIMIT 200"
+                "SELECT symbol FROM user_screener_rankings ORDER BY user_rank ASC LIMIT 500"
             )).fetchall()
             _add(r[0] for r in rows)
         except Exception:
@@ -361,7 +361,7 @@ def job_forensic_signals():
         eng = get_engine()
         with eng.connect() as conn:
             rows = conn.execute(text(
-                "SELECT symbol FROM screen_results ORDER BY rank LIMIT 200"
+                "SELECT symbol FROM screen_results ORDER BY rank LIMIT 500"
             )).fetchall()
         symbols = [str(r[0]) for r in rows if r[0]]
         result = run_forensic_signals(symbols=symbols, region="us")
@@ -381,7 +381,7 @@ def job_comps_engine():
             from sqlalchemy import text
             from app.db import get_engine
             with get_engine().connect() as conn:
-                rows = conn.execute(text("SELECT symbol FROM screen_results ORDER BY rank LIMIT 100")).fetchall()
+                rows = conn.execute(text("SELECT symbol FROM screen_results ORDER BY rank LIMIT 200")).fetchall()
             symbols = [r[0] for r in rows]
         result = run_comps_engine(symbols=symbols, region="us")
         log.info("scheduler: comps_engine done: %s", result)
@@ -399,7 +399,7 @@ def job_insider_refresh():
         eng = get_engine()
         with eng.connect() as conn:
             rows = conn.execute(text(
-                "SELECT DISTINCT symbol FROM screen_results ORDER BY rank LIMIT 100"
+                "SELECT DISTINCT symbol FROM screen_results ORDER BY rank LIMIT 300"
             )).fetchall()
         symbols = [str(r[0]) for r in rows if r[0]]
         result = run_insider_refresh(symbols=symbols, region="us")
@@ -433,7 +433,7 @@ def job_earnings_calendar_refresh():
             try:
                 with _get_engine().connect() as _conn:
                     rows = _conn.execute(_text(
-                        "SELECT symbol FROM screen_results ORDER BY score_total DESC NULLS LAST LIMIT 100"
+                        "SELECT symbol FROM screen_results ORDER BY score_total DESC NULLS LAST LIMIT 300"
                     )).fetchall()
                     symbols = [str(r[0]) for r in rows if r[0]]
                 log.info("scheduler: earnings_calendar_refresh using %d screener symbols (no coverage)", len(symbols))
@@ -649,9 +649,9 @@ def job_expire_stale_actions():
 
 
 FILING_SENTIMENT_ENABLED = os.getenv("FILING_SENTIMENT_ENABLED", "1").lower() in ("1", "true", "yes")
-FILING_SENTIMENT_TOP_N = int(os.getenv("FILING_SENTIMENT_TOP_N", "50"))
+FILING_SENTIMENT_TOP_N = int(os.getenv("FILING_SENTIMENT_TOP_N", "150"))
 PRICE_HISTORY_ENABLED = os.getenv("PRICE_HISTORY_REFRESH_ENABLED", "1").lower() in ("1", "true", "yes")
-PRICE_HISTORY_TOP_N = int(os.getenv("PRICE_HISTORY_TOP_N", "100"))
+PRICE_HISTORY_TOP_N = int(os.getenv("PRICE_HISTORY_TOP_N", "300"))
 PRICE_HISTORY_LOOKBACK = int(os.getenv("PRICE_HISTORY_LOOKBACK_DAYS", "400"))
 
 

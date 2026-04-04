@@ -1645,14 +1645,15 @@ def _facts_signals(symbol: str, facts_ref_ts: datetime) -> dict[str, Any]:
     else:
         signals["balance_sheet"] = {"label": "unknown", "confidence": 0.30}
 
+    _facts_n = ANALYST_FACTS_MAX_PERIODS  # env-configurable, default 12
     facts_payload = {
-        "revenue": {"concept": rev_concept, "points": rev_series[:6]},
-        "profit": {"concept": prof_concept, "points": prof_series[:6]},
+        "revenue": {"concept": rev_concept, "points": rev_series[:_facts_n]},
+        "profit": {"concept": prof_concept, "points": prof_series[:_facts_n]},
         "fcf": {
             "cfo_concept": "NetCashProvidedByUsedInOperatingActivities" if cfo_series else None,
             "capex_concept": capex_concept,
-            "points_used": min(len(fcf_vals), 6),
-            "series_preview": [{"fcf": fcf_vals[i]} for i in range(min(len(fcf_vals), 6))],
+            "points_used": min(len(fcf_vals), _facts_n),
+            "series_preview": [{"fcf": fcf_vals[i]} for i in range(min(len(fcf_vals), _facts_n))],
         },
         "latest": {
             "revenue": rev_vals[0] if rev_vals else None,
