@@ -230,10 +230,13 @@ export function VizPanel({ onClose }: VizPanelProps) {
                   </div>
                 ))}
               </div>
-              <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(10,14,24,0.5)", borderRadius: 6 }}>
+              <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 4, background: "rgba(10,14,24,0.5)", borderRadius: 6 }}>
                 <span style={{ fontSize: "0.82rem", fontWeight: 600, color: "rgba(255,255,255,0.9)" }}>
                   {insightsGated.count} alert{insightsGated.count !== 1 ? "s" : ""} today
                 </span>
+                <a href="/pricing" style={{ fontSize: "0.72rem", fontWeight: 500, color: "var(--accent, #3388CC)", textDecoration: "none" }}>
+                  Upgrade to view →
+                </a>
               </div>
             </div>
           ) : insights.length === 0 ? (
@@ -468,8 +471,8 @@ export function VizPanel({ onClose }: VizPanelProps) {
                     }}
                     onClick={() => window.location.href = "/pricing"}
                   >
-                    <span style={{ fontSize: "0.8rem", fontWeight: 600, color: "#6ac68e" }}>
-                      +{ideasGated.count - ideas.length} more — upgrade to Pro
+                    <span style={{ fontSize: "0.8rem", fontWeight: 600, color: "var(--accent, #3388CC)" }}>
+                      +{ideasGated.count - ideas.length} more ideas — Upgrade to Pro →
                     </span>
                   </div>
                 )}

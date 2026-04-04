@@ -749,22 +749,30 @@ function DeepSection({
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(false);
+  const [gated, setGated] = useState(false);
 
   const toggle = useCallback(async () => {
-    if (!open && data === null) {
+    if (!open && data === null && !gated) {
       setLoading(true);
       setError(false);
+      setGated(false);
       try {
         const res = await loader(symbol);
         setData(res);
-      } catch {
-        setError(true);
+      } catch (e: any) {
+        // Detect 403 (Pro-gated) vs real errors
+        const status = e?.status ?? e?.response?.status;
+        if (status === 403) {
+          setGated(true);
+        } else {
+          setError(true);
+        }
       } finally {
         setLoading(false);
       }
     }
     setOpen((prev) => !prev);
-  }, [open, data, loader, symbol]);
+  }, [open, data, gated, loader, symbol]);
 
   return (
     <div style={{ background: "var(--card)", border: "1px solid var(--border)", borderRadius: 14, marginBottom: 14, overflow: "hidden" }}>
@@ -793,8 +801,19 @@ function DeepSection({
         <div style={{ padding: "0 24px 18px" }}>
           {loading && <div style={{ color: "var(--muted)", fontSize: "0.84rem" }}>Loading...</div>}
           {error && <div style={{ color: "var(--tone-bad)", fontSize: "0.84rem" }}>Data unavailable for this holding.</div>}
-          {!loading && !error && data != null && renderFn(data)}
-          {!loading && !error && data != null && (typeof data === "object") && Object.keys(data).length === 0 && (
+          {gated && (
+            <div style={{ padding: "12px 0", textAlign: "center" }}>
+              <div style={{ fontSize: "0.84rem", color: "var(--muted)", marginBottom: 6 }}>Available on Pro plan</div>
+              <a
+                href="/pricing"
+                style={{ fontSize: "0.8rem", fontWeight: 600, color: "var(--accent, #3388CC)", textDecoration: "none" }}
+              >
+                Start 14-day free trial →
+              </a>
+            </div>
+          )}
+          {!loading && !error && !gated && data != null && renderFn(data)}
+          {!loading && !error && !gated && data != null && (typeof data === "object") && Object.keys(data).length === 0 && (
             <div style={{ color: "var(--muted)", fontSize: "0.84rem" }}>No data available.</div>
           )}
         </div>
