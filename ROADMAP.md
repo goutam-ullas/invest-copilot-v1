@@ -1,15 +1,16 @@
 # Roadmap
 
-*Last updated: 2026-03-21*
+*Last updated: 2026-04-04*
 
 ---
 
 ## Current State
 
-- **Backend**: 62+ engines across 7 phases, 612+ tests passing. 15 analyst signals per stock. Debate agent, forward models, thesis management, earnings engine, portfolio intelligence — all complete and running in production on Fly.io.
-- **Frontend**: Panels-first layout live. 8 artifact cards, streaming chat with Dawo, mobile-responsive with bottom tab bar. Deployed on Vercel.
-- **Data coverage**: S&P 500 (full), Russell 1000 (mostly), Russell 2000 (degraded). Top 50 screened stocks get daily deep analysis.
-- **Auth + Plans**: Supabase auth, 3-tier pricing (Starter / Investor / Fund Manager).
+- **Backend**: 88+ engines across 7 phases, 76 test files. 15 analyst signals per stock. Debate agent, forward models, thesis management, earnings engine, portfolio intelligence — all complete and running in production on Fly.io.
+- **Symbol lifecycle**: Unified INDEXED→TRACKED→COVERED→DEEP_COVERED system replacing 3 overlapping tier systems. Auto-syncs on every portfolio change. Plan-aware limits (Starter: 1 deep/5 covered; Pro: all holdings).
+- **Frontend**: Screen-based layout (Portfolio, Analysis, Research) with CopilotPanel + ActionsPanel. Streaming chat with Dawo. Deployed on Vercel.
+- **Pricing**: 2-tier (Starter/Pro at $19/mo) with usage tracking, rate limiting, and "show don't hide" upgrade nudges everywhere.
+- **Data coverage**: S&P 500 (full), Russell 1000 (mostly), Russell 2000 (degraded). Demand-driven pipeline refreshes holdings daily.
 
 ---
 
@@ -39,48 +40,39 @@
 - 7 CI test failures fixed (monkeypatch chain for migrations runner)
 
 ### Sprint 3 — Panels-First Layout Inversion
-- Layout flipped: CardStage (center, 1fr) + ChatDrawer (right, 360px collapsible)
-- CardStage with tab bar (permanent: Portfolio, Brief; dynamic: recent artifacts)
-- MobileTabBar (fixed bottom: Portfolio / Brief / Review / Chat)
-- Chat demoted to collapsible right drawer with "Chat with Dawo" header
-- Quick actions bypass chat (open cards directly via setArtifact)
-- ArtifactPanel simplified (no header/collapse — tab bar replaces it)
-- TopBar updated with chat toggle button
+- Layout flipped to screen-based: CopilotPanel (left) + Content Zone (center) + ActionsPanel (right)
+- Hash routing: `#` = Portfolio, `#strategy` = Analysis, `#research` = Research
+- SlideOver system for Research, HoldingDetail, BrokerConnect, GoalForm
+- CsvUploadModal for holdings + transaction history import
+
+### Sprint 4 — Data Quality + Symbol Lifecycle ✅
+- Forensic cap on conviction (high Beneish → max HOLD)
+- Evidence floor (insufficient data → NEUTRAL, not confident BUY)
+- Centralized symbol enrichment layer (single source of truth for per-symbol metadata)
+- Factor profile scoring with proper beta + fundamentals fallback
+- Deep analysis quota tightening — plugged all Starter leakage holes
+
+### Sprint 5 — Billing + Plan Gating ✅
+- user_subscriptions table + billing engine (Stripe integration)
+- Plan gating middleware (route-level tier checks, `require_plan("pro")`)
+- UpgradeGate component (blur+modal with 30+ feature definitions)
+- Unified symbol lifecycle (INDEXED→TRACKED→COVERED→DEEP_COVERED) replacing 3 overlapping systems
+- "Show don't hide" upgrade nudges everywhere — blurred previews, lock icons, upgrade CTAs
+- Deep coverage column visible for all users (lock icons for Starter, toggles for Pro)
+- StockResearchCard DeepSections detect 403 → "Available on Pro plan" instead of error
 
 ---
 
 ## Pending Sprints
 
-### Sprint 4 — Data Quality + Conviction Accuracy
-**Goal**: Conviction accuracy ≥ 60%, data freshness ≥ 90%
+### Sprint 6 — ETF Verdicts + Polish for Pilot
+**Goal**: First 10 paying users, ETF holdings get proper verdicts
 
 **Backend:**
-- [ ] Forensic cap on conviction (high Beneish → max HOLD)
-- [ ] Evidence floor (insufficient data → NEUTRAL, not confident BUY)
-- [ ] Sector momentum signal integration into analyst
-- [ ] Consensus disagreement signal (wide estimate spread → lower conviction)
-- [ ] Signal population audit (which signals are actually populated vs empty)
+- [ ] ETF verdict engine (LLM thesis for equity ETFs, rule-based for bond/alt ETFs)
+- [ ] Eligibility.py routes ETFs to ETF pipeline instead of rejecting
 
-**Ops:**
-- [ ] Data freshness monitoring dashboard
-- [ ] Eval baseline measurement + improvement delta
-- [ ] Alternative consensus data source (Finnhub premium replacement)
-
-### Sprint 5 — Billing + Plan Gating
-**Goal**: Monetization ready for pilot users
-
-**Backend:**
-- [ ] user_subscriptions table + billing engine
-- [ ] Stripe integration (checkout, webhooks, customer portal)
-- [ ] Plan gating middleware (route-level tier checks)
-- [ ] Deep coverage slot limits by plan tier
-
-**Frontend:**
-- [ ] UpgradeGate component (value-led upgrade modals at tier boundaries)
-- [ ] Settings page (plan management, billing info, account)
-- [ ] Onboarding plan picker step
-
-### Sprint 6 — Polish for Pilot
+### Sprint 7 — Polish for Pilot
 **Goal**: First 10 paying users
 
 **Backend:**
@@ -95,7 +87,7 @@
 - [ ] Error states and loading skeletons across all cards
 - [ ] First-run guided experience
 
-### Sprint 7 — Fund Manager Plan
+### Sprint 8 — Fund Manager Plan
 **Goal**: $299/mo professional tier
 
 **Backend:**

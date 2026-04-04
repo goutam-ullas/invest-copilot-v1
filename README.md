@@ -54,19 +54,20 @@ Long-term: a two-sided platform where individual investors and boutique fund man
 ### Research Engine (supporting layer)
 - **7-phase pipeline**: SEC XBRL filings + market data → screener (2,000+ stocks) → analyst (15 signals + LLM synthesis + debate agent) → structured research output
 - **Data Foundation**: Consensus estimates, forensic signals, insider activity (SEC Form 4)
-- **Coverage + Comps**: 3-tier coverage universe, peer comps with regression fair value
+- **Symbol Lifecycle**: Unified INDEXED→TRACKED→COVERED→DEEP_COVERED with plan-aware limits, auto-synced on portfolio changes
+- **Coverage + Comps**: Peer comps with regression fair value
 - **Forward Model + Thesis**: 3-scenario DCF, living thesis with conviction tracking
 - **Earnings + Events**: Pre/post-earnings analysis, SEC filing catalyst extraction, EDGAR event monitor
 - **Portfolio Analytics**: Factor exposure, risk budget, Brinson attribution
 - **Debate Agent**: Structured bull/bear/adjudicator for active coverage stocks
 
 ### Frontend (panels-first)
-- **Layout**: CardStage (center) + ChatDrawer (right, collapsible) + VizPanel (left nav)
-- **Core cards**: Portfolio Summary, Portfolio Review, New Money, Action Queue, Daily Pulse, Goals
-- **Supporting cards**: Stock Research, Broker Connect
-- **Mobile**: Full-width cards + bottom tab bar (Portfolio / Brief / Review / Chat)
-- **Chat**: Collapsible right drawer for follow-up questions and deeper analysis (power-user path, not primary)
-- **Auth**: Supabase, tiered plans (Starter / Investor / Fund Manager)
+- **Layout**: CopilotPanel (left, resizable) + Content Zone (center, 1fr) + ActionsPanel (right, collapsible)
+- **Screens**: Portfolio, Analysis (AnalysisTerminal), Research — hash-routed
+- **SlideOver modals**: Stock Research, HoldingDetail, BrokerConnect, GoalForm
+- **Chat**: Ask Dawo copilot panel (left) for AI-powered portfolio conversations
+- **Auth**: Supabase, 2-tier pricing (Starter / Pro $19/mo)
+- **Upgrade UX**: "Show don't hide" — all Pro content visible as blurred/locked with upgrade CTAs
 
 ## Tech Stack
 
@@ -74,12 +75,12 @@ Long-term: a two-sided platform where individual investors and boutique fund man
 |---|---|
 | Backend API | Python 3.12, FastAPI, SQLAlchemy, APScheduler |
 | Database | Neon PostgreSQL (prod), SQLite (tests) |
-| LLM | Claude (Anthropic) + GPT-4o (OpenAI) |
-| Data Sources | SEC EDGAR (filings), Finnhub (estimates, insider), Polygon (options) |
+| LLM | Claude claude-opus-4-6 (Anthropic, primary) + GPT-5.2 (OpenAI, fallback) |
+| Data Sources | SEC EDGAR (filings), FMP (estimates, ratings), Polygon (price history), Finnhub (fallback) |
 | Frontend | Next.js 15, TypeScript, React |
 | Auth | Supabase |
 | Hosting | Fly.io (API + scheduler + workers), Vercel (web) |
-| CI | GitHub Actions (612+ tests, auto-deploy) |
+| CI | GitHub Actions (76 test files, auto-deploy) |
 
 ## Quick Start
 
@@ -88,7 +89,7 @@ Long-term: a two-sided platform where individual investors and boutique fund man
 source .venv/bin/activate
 PYTHONPATH=. uvicorn app.main:app --host 0.0.0.0 --port 8080 --reload
 
-# Tests (612+ passing)
+# Tests (76 test files)
 ./scripts/test_local.sh                         # full suite
 ./scripts/test_local.sh tests/test_X.py -v      # single file
 

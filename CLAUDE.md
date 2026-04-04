@@ -49,10 +49,11 @@ Backend lives in `services/api/`. Frontend lives in `apps/web/`.
 ## Design Principles
 
 1. **Demand-driven data**: Only fetch/analyze symbols users actually hold or research. Never waste API calls on random screener symbols.
-2. **Freshness-aware**: Check data age before API calls. If fresh enough → skip. Pipeline orchestrator runs every 15 min with Hot/Warm/Cold priority tiers.
+2. **Freshness-aware**: Check data age before API calls. If fresh enough → skip. Pipeline orchestrator runs every 15 min with symbol lifecycle priority tiers (DEEP_COVERED → COVERED → TRACKED → INDEXED).
 3. **Additive only**: Never remove existing logic. All new code paths guarded by env vars defaulting to safe/disabled state.
 4. **Fail gracefully**: All engines return `{"ok": bool, ...}`, never raise. All per-symbol fetches return `dict | None`, never raise.
 5. **Two-tier pricing**: Starter (free) gets real value to convert. Pro ($19/mo) is truly differentiated with unlimited research, risk analytics, and portfolio intelligence.
+6. **Show, don't hide**: Never completely hide Pro-only content from Starter users. Show locked/blurred previews with upgrade CTAs so users see what they're missing. Use UpgradeGate (blur+modal) for larger sections, inline upgrade boxes for smaller ones.
 
 ---
 
@@ -62,10 +63,11 @@ Backend lives in `services/api/`. Frontend lives in `apps/web/`.
 External Sources (FMP, Polygon, SEC EDGAR, Finnhub)
         │
         ▼
-Pipeline Orchestrator (every 15 min)
-  ├── Hot:  user holdings → daily refresh
-  ├── Warm: watchlist → 3-day refresh
-  └── Cold: top screened → weekly refresh
+Symbol Lifecycle + Pipeline Orchestrator (every 15 min)
+  ├── DEEP_COVERED: top holdings by weight + pinned → daily + deep 3-day
+  ├── COVERED:      all portfolio holdings → daily refresh
+  ├── TRACKED:      watchlist + ideas → 3-day refresh
+  └── INDEXED:      screened universe → weekly refresh
         │
         ▼
 Data Tables (consensus, price, technical, ratings, sentiment)
@@ -175,8 +177,8 @@ def fetch_my_signal(symbol: str) -> dict | None:
 **Location**: `services/api/app/migrations/versions/`
 **After writing**: append to `MIGRATIONS` list in `services/api/app/migrations/runner.py`
 
-Current migration count: 66 (v20260213_0001 through v20260329_0066).
-Next migration: **v20260330_0067**. Use today's date for the version prefix.
+Current migration count: 81 (v20260213_0001 through v20260404_0081).
+Next migration: **v20260405_0082**. Use today's date for the version prefix.
 
 ```python
 # app/migrations/versions/v20260228_0025_my_table.py
@@ -271,14 +273,45 @@ def test_fetch_my_signal_missing(db_engine, monkeypatch):
 
 ---
 
+## Symbol Lifecycle (Single Source of Truth)
+
+The symbol lifecycle (`app/engines/symbol_lifecycle.py`) is the unified system for tracking what stage every symbol is in for every user. It replaces three overlapping systems (coverage_universe, symbol_priority Hot/Warm/Cold, coverage_slots).
+
+**Lifecycle stages**:
+```
+INDEXED  →  TRACKED  →  COVERED  →  DEEP_COVERED
+   ↑           ↑            ↑              ↑
+screener    watchlist    portfolio       top holdings
+universe    / ideas      holding         or pinned
+```
+
+**Asset type classification**: `classify_asset_type(symbol)` → us_stock, equity_etf, bond_etf, cash_etf, alternative, intl_stock. Cash ETFs and intl stocks max out at INDEXED.
+
+**Automatic transitions**: `sync_lifecycle_from_portfolio(user_id)` is called after every portfolio change (CSV import, broker sync, position update/delete). It promotes held symbols to COVERED, auto-promotes top-N by weight to DEEP_COVERED (respecting plan limits), and demotes sold symbols.
+
+**Plan limits**:
+| Plan | DEEP_COVERED | COVERED | TRACKED |
+|---|---|---|---|
+| Starter | Top 1 by weight | Top 5 by weight | 10 ideas |
+| Pro | All ≥ 2% + 75 pinned | All holdings | 30 + watchlist |
+
+**Old modules redirect**: `coverage_manager.py` and `symbol_priority.py` now delegate to `symbol_lifecycle.py` behind a guard (`_is_lifecycle_active()`) that only activates when the lifecycle table has data.
+
+**Key functions**:
+- `get_symbol_stage(user_id, symbol)` → stage string
+- `get_symbols_for_stage(stage, user_id=None)` → list of symbols
+- `pin_symbol(user_id, symbol)` / `unpin_symbol()`
+- `get_tracked_symbols(user_id)` → symbols at TRACKED or above
+
 ## Pipeline Orchestration (Demand-Driven)
 
-The pipeline orchestrator (`app/engines/pipeline_orchestrator.py`) replaces blind cron with demand-driven scheduling:
+The pipeline orchestrator (`app/engines/pipeline_orchestrator.py`) uses symbol lifecycle stages for scheduling priority:
 
-**Symbol priority tiers** (`app/engines/symbol_priority.py`):
-- **Hot** (daily): User holdings + active coverage + symbols with earnings within 5 days
-- **Warm** (3-day): Watchlist + recently researched symbols
-- **Cold** (weekly): Top 50 screened symbols, consensus only
+**Stage → refresh mapping**:
+- **DEEP_COVERED** (daily + deep 3-day): Full analyst + forward model + thesis + debate
+- **COVERED** (daily): LLM verdict, consensus, forensic, technical
+- **TRACKED** (3-day): Consensus, technical, forensic (no LLM)
+- **INDEXED** (weekly): Price + profile only
 
 **Freshness tracking** (`data_freshness` table):
 - Each (symbol, source) has a `last_refreshed` timestamp
@@ -290,7 +323,7 @@ The pipeline orchestrator (`app/engines/pipeline_orchestrator.py`) replaces blin
 - Only fetches stale sources — fresh data is served immediately
 - Non-blocking: returns stale data if refresh fails
 
-**Scheduler**: `job_orchestrated_refresh` runs every 15 min, processes Hot→Warm→Cold.
+**Scheduler**: `job_orchestrated_refresh` runs every 15 min, processes DEEP_COVERED→COVERED→TRACKED→INDEXED.
 
 ---
 
@@ -341,13 +374,14 @@ are additive and guarded by env vars that default to the safe/disabled state.
 
 ## Coverage Tier Awareness
 
-After Phase 2A, analyst.py routes symbols to different analysis depths based on coverage tier:
-- `active_coverage` → full deep path: forward model + comps + forensic + consensus + thesis + debate
-- `watching` → partial: consensus + forensic signals only
-- `discovery` / not in coverage → existing shallow path (current behavior)
+Analyst.py routes symbols to different analysis depths based on lifecycle stage:
+- `deep_covered` (maps to `active_coverage`) → full deep path: forward model + comps + forensic + consensus + thesis + debate
+- `covered` (maps to `watching`) → partial: consensus + forensic + LLM verdict
+- `tracked` (maps to `discovery`) → basic: consensus + forensic signals only, no LLM
+- `indexed` → price + profile only
 
-Use `coverage_manager.is_active_coverage(user_id, symbol)` and
-`coverage_manager.get_coverage_tier(user_id, symbol)` to check.
+Use `symbol_lifecycle.get_symbol_stage(user_id, symbol)` or the backward-compatible wrappers:
+`coverage_manager.get_coverage_tier(user_id, symbol)` which maps stages to old tier names.
 
 ---
 
@@ -428,7 +462,8 @@ Features that only run for `active_coverage` symbols can default to `True`
 | `sell_side_ratings` | symbol, buy_count, hold_count, sell_count, consensus_rating | Analyst ratings |
 | `filing_sentiment` | symbol, management_tone, guidance_direction, sentiment_score | Filing NLP |
 | `data_freshness` | symbol, source, last_refreshed, next_due | Pipeline orchestrator tracking |
-| `coverage_universe` | user_id, symbol, tier, removed_at | Curated coverage |
+| `symbol_lifecycle` | user_id, symbol, asset_type, stage, portfolio_weight, is_pinned | **Primary** — unified lifecycle stage per user+symbol |
+| `coverage_universe` | user_id, symbol, tier, removed_at | Legacy coverage (redirects to symbol_lifecycle) |
 | `forensic_signals` | symbol, beneish_m, beneish_flag, piotroski_f, accruals_ratio | Quality flags |
 | `insider_signals` | symbol, net_buy_90d_usd, exec_buy_count | Insider activity |
 | `forward_models` | symbol, scenario_json, intrinsic_value_json, wacc | Forward projections |
@@ -464,21 +499,25 @@ Features that only run for `active_coverage` symbols can default to `True`
 | Concentration flags | Yes | Yes |
 | Stock research | 1/day (verdict + 3 signals) | Unlimited (full depth) |
 | AI chat with Dawo | 3 messages/day | Unlimited |
-| Daily stock ideas | Top 3 | All with conviction |
-| Portfolio review + actions | No | Yes |
-| Risk analytics (VaR, correlation) | No | Yes |
-| New-money allocator | No | Yes |
-| Management sentiment, sell-side | No | Yes |
-| Deep research tools (forensic, valuation, comps, thesis) | No | Yes |
-| Copilot deep tools (forensic_check, valuation_deep_dive, peer_comparison) | No | Yes |
+| Daily stock ideas | Top 3 (+ count of hidden) | All with conviction |
+| Portfolio review + actions | Blurred preview + upgrade CTA | Yes |
+| Risk analytics (VaR, correlation) | Blurred preview + upgrade CTA | Yes |
+| New-money allocator | Blurred preview + upgrade CTA | Yes |
+| Management sentiment, sell-side | Blurred preview + upgrade CTA | Yes |
+| Deep research tools (forensic, valuation, comps, thesis) | "Available on Pro plan" nudge | Yes |
+| Deep coverage (DC) column | Lock icons + upgrade tooltip | Toggle on/off per holding |
+| Copilot deep tools (forensic_check, valuation_deep_dive, peer_comparison) | Upgrade prompt in response | Yes |
+| Symbol lifecycle | Top 1 DEEP_COVERED, top 5 COVERED | All holdings COVERED, ≥2% DEEP_COVERED |
 
-**Quota enforcement**: Starter limits are enforced via `check_limit()` / `increment()` in `usage_tracker.py`. Pro users bypass all limits. Deep research endpoints (`/forensic`, `/insider`, `/comps`, `/forward-model`, `/thesis`, `/knowledge`, `/analyst/deep-dive/*`) use `require_plan("pro")` — Starter gets HTTP 403. The `/analyst/latest` and `/analyst/latest-bundle` bulk endpoints strip deep fields for Starter users (verdict + conviction only). Copilot tools (`forensic_check`, `valuation_deep_dive`, `peer_comparison`) return upgrade prompts for Starter users in both keyword-match and LLM tool-use paths.
+**Upgrade UX principle**: Never completely hide Pro-only content. Starter users see blurred/locked previews with upgrade CTAs everywhere — UpgradeGate (blur+modal) for larger sections, inline upgrade boxes for smaller ones. This applies to: VizPanel alerts, VizPanel ideas, ResearchScreen slots, PortfolioSummaryCard DC column, StockResearchCard DeepSections (comps, insider, forward model, thesis), HoldingDetail forensic section.
+
+**Quota enforcement**: Starter limits are enforced via `check_limit()` / `increment()` in `usage_tracker.py`. Pro users bypass all limits. Deep research endpoints (`/forensic`, `/insider`, `/comps`, `/forward-model`, `/thesis`, `/knowledge`, `/analyst/deep-dive/*`) use `require_plan("pro")` — Starter gets HTTP 403. The frontend detects 403 and shows "Available on Pro plan" with trial CTA instead of error messages. The `/analyst/latest` and `/analyst/latest-bundle` bulk endpoints strip deep fields for Starter users (verdict + conviction only). Copilot tools (`forensic_check`, `valuation_deep_dive`, `peer_comparison`) return upgrade prompts for Starter users in both keyword-match and LLM tool-use paths.
 
 **On-demand research**: When `/analyst/research` finds no existing data and user has quota available, it triggers `run_analyst()` synchronously to generate the research card.
 
 **Multi-account**: Starter and Pro tiers are forced to a single MAIN account. Multi-account support is gated behind Advisor tier (not yet launched).
 
-**Coverage caps**: Active coverage symbols per user are limited by tier via `coverage_manager.py`.
+**Coverage caps**: Symbol lifecycle stages per user are limited by tier via `symbol_lifecycle.py`. Starter: 1 DEEP_COVERED (top by weight), 5 COVERED (top by weight), 10 TRACKED. Pro: all holdings ≥ 2% DEEP_COVERED + 75 pinned, all holdings COVERED, 30 TRACKED + watchlist.
 
 Usage tracking: `app/engines/usage_tracker.py` with `check_limit()` / `increment()`.
 Billing state: `app/engines/billing.py` with `is_plan_at_least()`.
@@ -512,6 +551,7 @@ Billing state: `app/engines/billing.py` with `is_plan_at_least()`.
 | `app/workers/scheduler.py` | ~900 LOC | Only add jobs. Never remove existing scheduled jobs. |
 | `app/core/config.py` | — | Only add new Settings fields. Never remove or rename existing. |
 | `app/engines/advisor.py` | ~700 LOC | Chat logic. Additive only. |
+| `app/engines/symbol_lifecycle.py` | ~850 LOC | Unified lifecycle. Read fully before changing transitions or plan limits. |
 
 ---
 
@@ -587,8 +627,11 @@ npx vercel env add KEY production
 - Institutional: 13F flow, top holders (via SEC EDGAR)
 - Portfolio: Risk analytics (VaR, CVaR, diversification, correlation matrix)
 - Pipeline: Demand-driven orchestrator with freshness tracking
-- Pricing: 2-tier (Starter/Pro) with usage tracking and rate limiting
+- Symbol lifecycle: Unified INDEXED→TRACKED→COVERED→DEEP_COVERED replacing 3 overlapping systems
+- Symbol enrichment: Centralized per-symbol metadata layer (profile, sector, market cap, asset class)
+- Pricing: 2-tier (Starter/Pro) with usage tracking, rate limiting, and upgrade nudges everywhere
 - Frontend: Screen-based layout (Portfolio, Analysis, Research), CopilotPanel + ActionsPanel, SlideOver modals, landing page, onboarding
+- Upgrade UX: Show-don't-hide pattern — all Pro-only content visible as blurred/locked with upgrade CTAs
 
 ### To Do (Launch Readiness)
 - **Custom domain**: Buy dawo.ai, point to Vercel + update CORS

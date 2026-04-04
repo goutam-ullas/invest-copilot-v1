@@ -1,5 +1,5 @@
 # Product Tiers — Definitive Feature Map
-_Owned by: Business (Role 05). Last updated: 2026-03-22._
+_Owned by: Business (Role 05). Last updated: 2026-04-04._
 _Read by: UX (to build upgrade gates), Backend (to enforce limits), Strategy (to review)._
 
 ---
@@ -37,7 +37,7 @@ The upgrade wall sits between **awareness and action**:
 
 ### Portfolio Intelligence (Core Product)
 
-| Feature | Starter | Investor |
+| Feature | Starter | Pro |
 |---|---|---|
 | Portfolio upload (CSV) | ✓ | ✓ |
 | Broker connection (Plaid / Schwab OAuth) | 1 account | 3 accounts |
@@ -52,7 +52,7 @@ The upgrade wall sits between **awareness and action**:
 
 ### Daily Pulse
 
-| Feature | Starter | Investor |
+| Feature | Starter | Pro |
 |---|---|---|
 | **Layer 1 — Portfolio Status** ("all clear" or "X items need attention") | ✓ | ✓ |
 | **Layer 2 — Portfolio Events** (earnings upcoming, thesis changes, forensic flags, conviction shifts) | ✗ | ✓ |
@@ -61,7 +61,7 @@ The upgrade wall sits between **awareness and action**:
 
 ### Stock Research (Supporting Layer)
 
-| Feature | Starter | Investor |
+| Feature | Starter | Pro |
 |---|---|---|
 | Stock research (verdict + 1-paragraph thesis) | ✓ | ✓ Full detail |
 | Conviction score | ✓ View score | ✓ Full breakdown |
@@ -75,12 +75,15 @@ The upgrade wall sits between **awareness and action**:
 | Screener (top ideas) | Top 20 | Full list |
 | Personalised screener rankings | ✗ | ✓ |
 
-### Coverage Universe (Deep Monitoring)
+### Symbol Lifecycle (Coverage Depth)
 
-| Feature | Starter | Investor |
+| Feature | Starter | Pro |
 |---|---|---|
-| Active coverage (deep monitoring) | ✗ | 5 stocks |
-| Watching tier | ✗ | 20 stocks |
+| DEEP_COVERED (thesis, forward model, debate, catalysts) | Top 1 by weight (auto) | All ≥ 2% + up to 75 pinned |
+| COVERED (LLM verdict, consensus, forensic) | Top 5 by weight | All holdings |
+| TRACKED (basic metrics, no LLM) | 10 ideas | 30 ideas + watchlist |
+| INDEXED (price + profile only) | Unlimited | Unlimited |
+| Deep coverage column in portfolio | Lock icons (visible, upgrade CTA) | Toggle on/off per holding |
 | Thesis versioning (living document) | ✗ | ✓ |
 | Earnings preview + review | ✗ | ✓ |
 | Catalyst tracking | ✗ | ✓ |
@@ -88,7 +91,7 @@ The upgrade wall sits between **awareness and action**:
 
 ### Portfolio Analytics (Advanced)
 
-| Feature | Starter | Investor |
+| Feature | Starter | Pro |
 |---|---|---|
 | Performance vs benchmark (TWR/MWR) | ✗ | ✓ |
 | Factor exposure (beta, size, value, momentum, quality) | ✗ | ✓ |
@@ -98,7 +101,7 @@ The upgrade wall sits between **awareness and action**:
 
 ### Chat
 
-| Feature | Starter | Investor |
+| Feature | Starter | Pro |
 |---|---|---|
 | Chat with Dawo (AI advisor) | 5 messages/day | Unlimited |
 | Portfolio-aware context | ✗ | ✓ |
@@ -106,17 +109,17 @@ The upgrade wall sits between **awareness and action**:
 
 ---
 
-## Pro Tier (Contact Us)
+## Enterprise / Power User Add-Ons (Contact Us)
 
-Everything in Investor, plus:
-- Unlimited active coverage stocks
+Everything in Pro, plus:
+- Unlimited pinned DEEP_COVERED symbols (beyond 75)
 - Unlimited broker connections
 - Short book (short ideas)
 - API access (1,000 calls/day)
 - CSV export of research reports
 - Priority support
 
-Pro is contact-us only (no self-serve checkout). Designed for power users, semi-professionals, and small teams who need the Fund Manager path isn't ready yet.
+Contact-us only (no self-serve checkout). Designed for power users and semi-professionals. The Fund Manager tier eventually replaces this for professional users.
 
 ---
 
@@ -147,26 +150,29 @@ Everything in Fund Manager, plus:
 
 | Limit | Starter | Pro |
 |---|---|---|
-| Chat messages / day | 10 | Unlimited |
-| Stock research lookups / day | 5 (basic: verdict + 3 signals) | Unlimited (full 15-signal depth) |
-| Top ideas visible | 3 of N | All |
-| Daily insights | 1 preview + count | All |
-| Active coverage stocks | 0 | 75 |
+| Chat messages / day | 3 | Unlimited |
+| Stock research lookups / day | 1 (basic: verdict + 3 signals) | Unlimited (full 15-signal depth) |
+| Top ideas visible | 3 (+ count of hidden with upgrade CTA) | All with conviction |
+| Daily insights / alerts | Count overlay + "Upgrade to view" CTA | All |
+| DEEP_COVERED symbols | 1 (top by weight, auto) | All ≥ 2% + 75 pinned |
+| COVERED symbols | 5 (top by weight) | All holdings |
+| TRACKED symbols | 10 ideas | 30 + watchlist |
 | Broker account connections | 1 | 3 |
 | Screener results visible | Top 25 | Full 2,500+ |
 | Investment goals | 2 | Unlimited |
-| Portfolio review | Count + blurred | Full detail + actions |
-| New money allocator | Blurred | Full recommendations |
-| Action queue | Badge count | Full interactive list |
-| Factor exposure + attribution | Blurred | Full |
-| Deep research (forensic, DCF, debate) | No | Yes |
+| Portfolio review | Blurred preview + upgrade CTA | Full detail + actions |
+| New money allocator | Blurred preview + upgrade CTA | Full recommendations |
+| Action queue | Blurred preview + upgrade CTA | Full interactive list |
+| Factor exposure + attribution | Blurred preview + upgrade CTA | Full |
+| Deep research (forensic, DCF, debate) | "Available on Pro plan" nudge | Yes |
+| Deep coverage column | Lock icons + upgrade tooltip | Toggle on/off |
 | CSV export | No | Yes |
 
 ---
 
-## Upgrade Triggers (Must Be Implemented in UX)
+## Upgrade Triggers (Implemented — "Show Don't Hide")
 
-These are the moments where Starter users see what they're missing. Each trigger shows the value, not a hard wall.
+These are the moments where Starter users see what they're missing. Each trigger shows a blurred/locked preview with an upgrade CTA — never a hard wall or completely hidden content.
 
 ### Trigger 1: Portfolio Review
 **When**: Starter user opens Portfolio Review card (or clicks "What needs attention?")
@@ -197,22 +203,32 @@ These are the moments where Starter users see what they're missing. Each trigger
 **CTA**: "Start 14-day free trial →"
 
 ### Trigger 6: Chat Limit
-**When**: Free user sends their 5th chat message in a day
-**Message**: "You've used your 5 free messages for today. Investor gives you unlimited portfolio-aware conversations with Dawo."
+**When**: Free user sends their 3rd chat message in a day
+**Message**: "You've used your 3 free messages for today. Pro gives you unlimited portfolio-aware conversations with Dawo."
 **CTA**: "Unlock unlimited chat →"
 
 ### Trigger 7: Deep Research
-**When**: Starter user views a stock and tries to access full signals, scenarios, or forward model
-**What they see**: Basic verdict + thesis visible; deep signals, scenarios, forensic detail blurred
-**Message**: "Get the full picture — 15 quantitative signals, bear/base/bull scenarios, forensic checks, and SEC evidence for every stock."
+**When**: Starter user views a stock and tries to expand deep sections (comps, insider, forward model, thesis)
+**What they see**: Section expands but shows "Available on Pro plan" with trial CTA instead of data (backend returns 403, frontend detects and renders upgrade nudge)
+**Message**: "Available on Pro plan"
 **CTA**: "Start 14-day free trial →"
+
+### Trigger 8: Deep Coverage Column
+**When**: Starter user sees lock icons in the DC column of Portfolio Summary
+**What they see**: Every holding row has a dashed lock icon in the DC column (always visible, not hidden)
+**Tooltip**: "Upgrade to Pro for deep coverage — daily thesis updates, forward models, and catalyst tracking"
+**Click**: Navigates to /pricing
+
+### Trigger 9: Research Coverage Slots
+**When**: Starter user views Research screen header
+**What they see**: "X/Y analyzed · Upgrade for coverage slots" (instead of hidden slot count)
+**CTA**: Link to /pricing
 
 ---
 
 ## Trial & Billing
 
-- **Investor**: 14-day full-access trial (no credit card required)
-- **Pro**: No trial (contact-sales, custom pricing)
+- **Pro**: 14-day full-access trial (no credit card required)
 - **Fund Manager**: 14-day trial; onboarding call included
 - **Fund Manager Scale**: No trial — sales call required; quoted annually
 - **Annual discount**: ~20% (pay for 10 months, get 12)
@@ -238,13 +254,16 @@ These are the moments where Starter users see what they're missing. Each trigger
 ## Key Design Decisions
 
 ### Why Portfolio Review is paid, not free
-The free tier answers "What do I own?" — that's enough to hook users. When they see concentration flags and think "what should I do about this?", that's the upgrade moment. Giving away the full review + actions would eliminate the primary conversion trigger.
+The free tier answers "What do I own?" — that's enough to hook users. When they see concentration flags and think "what should I do about this?", that's the upgrade moment. But instead of completely hiding the review, Starter users see a blurred preview — they know exactly what they're missing.
 
 ### Why Daily Pulse Layer 1 is free
-Layer 1 ("all clear" / "needs attention") is the anxiety reducer that drives daily engagement. A user who checks daily and sees green is a user who trusts the product. When they want to know *why* something needs attention or *what* market events affect them, that's Layers 2+3 → Investor.
+Layer 1 ("all clear" / "needs attention") is the anxiety reducer that drives daily engagement. A user who checks daily and sees green is a user who trusts the product. When they want to know *why* something needs attention, they see the alert count with "Upgrade to view →" — not a blank wall.
 
-### Why Forward Model + Debate Agent moved from Pro to Investor
-The old tiers reserved these for Pro ($79/mo). But these features support portfolio decisions about holdings — they're not power-user extras. Including them in Investor ($19/mo) makes the tier more compelling and eliminates the awkward middle tier. Pro is now contact-us for teams/API.
+### Why "Show Don't Hide" everywhere
+Never completely hide Pro-only content from Starter users. Blurred previews, lock icons, and upgrade CTAs convert better than empty space. Users who see what they're missing are more likely to upgrade than users who don't know a feature exists. This applies to: alerts, ideas, deep coverage column, deep research sections, forensic checks, and all UpgradeGate-protected content.
 
-### Why Pro is contact-us only
-Three self-serve tiers is one too many for a startup. Two tiers (free + paid) with a contact-us enterprise path is simpler to message, simpler to build, and avoids the "which paid plan?" decision paralysis. The Fund Manager tier eventually replaces Pro for professional users.
+### Why Forward Model + Debate Agent are in Pro
+These features support portfolio decisions about holdings — they're not power-user extras. Including them at $19/mo makes the tier more compelling. The Fund Manager tier ($299/mo) eventually serves professional users who need multi-portfolio + team features.
+
+### Why 2 tiers, not 3
+Two tiers (free + paid) with a contact-us enterprise path is simpler to message, simpler to build, and avoids the "which paid plan?" decision paralysis. The Fund Manager tier eventually replaces the enterprise path for professional users.

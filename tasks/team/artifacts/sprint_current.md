@@ -1,11 +1,11 @@
-# Sprint 4 — Data Quality + Conviction Accuracy
+# Sprint 6 — ETF Verdicts + Polish for Pilot
 _Target dates: TBD_
 _Owned by: Strategy_
 
 ---
 
 ## Sprint Goal
-Improve conviction accuracy to ≥ 60% and data freshness to ≥ 90%. These are prerequisites for commercial launch — we need to credibly claim institutional-grade quality before charging users.
+Get proper verdicts on ETF holdings (equity ETFs get LLM thesis, bond/alt ETFs get rule-based verdicts). Polish for first 10 paying users.
 
 ---
 
@@ -17,82 +17,71 @@ AppShell layout, ChatProvider, 5 artifact cards, VizPanel, streaming chat, conve
 ### Sprint 2 — Multi-Asset UI + Automation Engines ✅
 GoalCard, ActionQueueCard, action loop engine, new-money allocator, investment goals, portfolio X-ray, ETF reference, VizPanel enrichment, landing page consolidation.
 
-### Sprint 3 — Panels-First Layout Inversion ✅
-Layout flipped to panels-first: CardStage center, ChatDrawer right, MobileTabBar bottom. Quick actions bypass chat. ArtifactPanel simplified.
+### Sprint 3 — Screen-Based Layout ✅
+Layout flipped to screen-based: CopilotPanel (left) + Content Zone (center) + ActionsPanel (right). Hash routing. SlideOver system for modals.
+
+### Sprint 4 — Data Quality + Symbol Lifecycle ✅
+Forensic cap on conviction. Evidence floor. Centralized symbol enrichment layer. Factor profile scoring. Deep analysis quota tightening. Unified symbol lifecycle (INDEXED→TRACKED→COVERED→DEEP_COVERED) replacing 3 overlapping systems.
+
+### Sprint 5 — Billing + Plan Gating ✅
+Stripe billing + plan gating. UpgradeGate component (blur+modal, 30+ features). "Show don't hide" upgrade nudges everywhere: VizPanel alerts/ideas, ResearchScreen slots, PortfolioSummaryCard DC column (lock icons), StockResearchCard DeepSections (403→nudge), HoldingDetail forensic section. Symbol lifecycle with plan-aware limits. Holding detail fix (price backfill + position data passthrough).
 
 ---
 
-## Sprint 4 Tasks
+## Sprint 6 Tasks
 
-### [Backend] Task 1: Forensic Cap on Conviction
+### [Backend] Task 1: ETF Verdict Engine
 **Priority**: P0
-**Description**: High forensic risk should cap conviction to prevent false BUY signals.
+**Description**: LLM verdicts for equity ETFs, rule-based for bond/alt ETFs.
 
-- [ ] Beneish M > -2.22 → cap conviction at 50, add "forensic_flag_beneish" to cap_reasons
-- [ ] Piotroski F < 4 → cap conviction at 55, add "forensic_flag_piotroski"
-- [ ] Beneish < -3.0 AND Piotroski ≥ 7 → +8 bonus ("forensic_quality_bonus")
-- [ ] Guarded by `ANALYST_FORENSIC_CAP_ENABLED` env var
-- [ ] Tests in `tests/test_conviction_improvements.py`
+- [ ] New engine: `app/engines/etf_verdict_engine.py`
+- [ ] Equity ETFs (VOO, QQQ, VTI): assemble ETF metrics → Claude Haiku → view, conviction, thesis, key_risks
+- [ ] Bond/alternative ETFs: rule-based scoring (expense, yield, duration) → verdict from thresholds
+- [ ] Store in `analyst_rankings` with `asset_type` field
+- [ ] Tests in `tests/test_etf_verdict.py`
 
-### [Backend] Task 2: Evidence Floor
+### [Backend] Task 2: ETF Eligibility Routing
 **Priority**: P0
-**Description**: Insufficient data should yield NEUTRAL, not confident BUY.
+**Description**: Route ETFs to ETF pipeline instead of rejecting.
 
-- [ ] `evidence_count < 3` → cap conviction at 50 (was < 2)
-- [ ] `evidence_count < 5` → cap conviction at 60 (was < 3)
-- [ ] Tests cover all floor scenarios
+- [ ] Modify `eligibility.py`: ETFs return `{"eligible": False, "reason": "etf_pipeline", "asset_type": "equity_etf"}`
+- [ ] Analyst dispatcher routes to `etf_verdict_engine` instead of skipping
+- [ ] Cash ETFs and intl stocks stay at INDEXED (no verdict needed)
 
-### [Backend] Task 3: Sector Momentum Signal
+### [Frontend] Task 3: Morning Brief Email
 **Priority**: P1
-**Description**: Underperforming sector + POSITIVE view → penalty; outperforming sector → bonus.
+**Description**: Daily digest via scheduler.
 
-- [ ] `sector_headwind_penalty = -15` for underperforming sector
-- [ ] `sector_tailwind_bonus = +8` for outperforming sector
-- [ ] Guarded by `ANALYST_SECTOR_MOMENTUM_PENALTY_ENABLED`
+- [ ] Resend integration for transactional emails
+- [ ] Morning brief template with portfolio status + alerts
+- [ ] Scheduler job for daily send
 
-### [Backend] Task 4: Consensus Disagreement Signal
+### [Frontend] Task 4: Mobile Polish
 **Priority**: P1
-**Description**: Model disagrees with street consensus → lower conviction.
+**Description**: Touch targets 48px, test 375px layout.
 
-- [ ] Model POSITIVE + street sell/strong_sell → conviction -20
-- [ ] Model NEGATIVE + street strong_buy/buy → conviction -15
-- [ ] Guarded by `ANALYST_CONSENSUS_DISAGREEMENT_ENABLED`
+- [ ] Audit all touch targets
+- [ ] Test on 375px viewport
+- [ ] Fix responsive issues
 
-### [Backend] Task 5: Signal Population Audit
-**Priority**: P1
-**Description**: Audit which of the 15 signals are actually populated vs empty across the stock universe.
-
-- [ ] Script that scans `analyst_research` for signal population rates
-- [ ] Report: average signals populated per stock (target: 11+/15)
-- [ ] Identify data source gaps (Finnhub premium, Polygon limits)
-
-### [Ops] Task 6: Data Freshness Dashboard
+### [Ops] Task 5: Data Freshness Dashboard
 **Priority**: P1
 **Description**: Monitoring page showing freshness of all key data tables.
 
 - [ ] Endpoint: `GET /engines/ops/freshness` showing age of latest row per table
 - [ ] Tables: analyst_rankings, consensus_estimates, insider_signals, forensic_signals, market_price_daily
-- [ ] Alert when any active_coverage symbol has data > 48h old
-
-### [Analytics] Task 7: Eval Baseline + Delta
-**Priority**: P0
-**Description**: Measure conviction accuracy before and after Tasks 1-4.
-
-- [ ] Pre-improvement baseline: holistic score, G1-G5 gate status, conviction accuracy %
-- [ ] Post-improvement delta: same metrics after deploying Tasks 1-4
-- [ ] Report in `tasks/team/artifacts/reports/eval_sprint4.md`
+- [ ] Alert when any deep_covered symbol has data > 48h old
 
 ---
 
 ## Definition of Done
-- [ ] `./scripts/test_local.sh` passes (612+ tests + new tests)
-- [ ] Conviction accuracy G1 ≥ 60% (or delta documented with root cause)
-- [ ] Data freshness G2 ≥ 90%
-- [ ] Eval holistic score improvement documented
+- [ ] `./scripts/test_local.sh` passes (all test files)
+- [ ] ETF holdings get proper verdicts in UI (not "pending" or "N/A")
 - [ ] All new code paths guarded by env vars with safe defaults
+- [ ] Mobile layout tested on 375px viewport
 
-## Next Sprint Preview (Sprint 5)
-- Stripe billing + plan gating
-- UpgradeGate component
-- Settings page billing section
-- Deep coverage slot limits by tier
+## Next Sprint Preview (Sprint 7)
+- Demo mode (sample portfolio without signup)
+- First-run guided experience
+- Chat streaming quality polish
+- Error states and loading skeletons

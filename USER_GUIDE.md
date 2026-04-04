@@ -78,6 +78,29 @@ When you research a stock, the card shows verdict (BUY/HOLD/SELL), conviction sc
 
 ---
 
+## Plans
+
+Dawo has two plans:
+
+### Starter (Free)
+- Portfolio upload (CSV or broker connect), holdings, P&L, sectors, concentration flags
+- 1 stock research per day (verdict + 3 signals)
+- 3 AI chat messages per day
+- Top 3 daily stock ideas
+- Your top holding gets deep coverage automatically (thesis, forward model, debate)
+- Pro-only features are visible but locked — you'll see blurred previews and upgrade prompts showing what's available
+
+### Pro ($19/mo, 14-day free trial)
+- Unlimited stock research with full 15-signal depth
+- Unlimited AI chat with portfolio-aware context
+- All daily ideas with conviction scores
+- Full portfolio review, new-money allocator, action queue
+- Risk analytics (VaR, correlation, factor exposure)
+- Deep coverage on all major holdings (thesis updates, forward models, catalysts, debate)
+- Management sentiment, sell-side consensus, forensic checks
+
+---
+
 ## Important Notes
 
 - Dawo is portfolio analysis software, not personalized financial advice.

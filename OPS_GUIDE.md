@@ -77,7 +77,7 @@ pip install -r requirements.txt
 PYTHONPATH=. python scripts/migrate.py
 PYTHONPATH=. uvicorn app.main:app --host 0.0.0.0 --port 8080 --reload
 
-# Tests (612+ passing)
+# Tests (76 test files)
 ./scripts/test_local.sh                          # full suite
 ./scripts/test_local.sh tests/test_X.py -v       # single file
 
@@ -131,7 +131,7 @@ Key jobs in `app/workers/scheduler.py`:
 | `earnings.preview` | Daily 08:00 UTC | Pre-earnings previews |
 | `event.monitor` | Every 15 min | SEC EDGAR EFTS poll + price moves |
 | `comps.refresh` | Sunday 05:00 UTC | Peer comps for coverage symbols |
-| `forward_model.refresh` | Sunday 06:00 UTC | Forward model for active_coverage |
+| `forward_model.refresh` | Sunday 06:00 UTC | Forward model for deep_covered symbols |
 | `short_book.refresh` | Sunday 07:00 UTC | Short ideas generation |
 | `attribution.run` | Sunday 08:00 UTC | Portfolio attribution |
 | `eval.recommendation.backtest` | Daily | Shadow recommendation eval |
