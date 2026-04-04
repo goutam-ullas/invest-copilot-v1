@@ -224,6 +224,7 @@ export function LandingPage() {
         </p>
         <div className="landingCtas">
           <a href="/login" className="landingCtaPrimary">Get started — it&apos;s free</a>
+          <a href="/demo" className="landingCtaSecondary">Try demo</a>
           <a href="/login" className="landingCtaSecondary">Sign in</a>
         </div>
         {/* Stats bar */}

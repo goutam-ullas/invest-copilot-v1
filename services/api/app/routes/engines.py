@@ -13,6 +13,7 @@ from functools import lru_cache
 
 from ..core.auth import require_api_key
 from ..core.config import settings
+from ..core.rate_limit import rate_limit
 from ..core.ops_control import DEFAULT_OPS_CONFIG, get_ops_control_config, set_ops_control_config
 from ..core.user_scope import get_authenticated_user_id, get_request_user_id, normalize_user_id, require_plan
 from ..db import get_engine
@@ -4616,7 +4617,7 @@ def analyst_profile_update(
     return {"ok": True, "profile": serialize_row(row)}
 
 
-@router.get("/analyst/research")
+@router.get("/analyst/research", dependencies=[Depends(rate_limit("20/minute"))])
 def analyst_research(
     symbol: str,
     run_ts: str | None = None,

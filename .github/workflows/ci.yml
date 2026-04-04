@@ -39,6 +39,8 @@ jobs:
         run: npm ci
       - name: Run frontend tests
         run: npm run test
+      - name: Lint (non-blocking)
+        run: npm run lint || true
       - name: Build web
         env:
           NEXT_PUBLIC_SUPABASE_URL: "https://example.supabase.co"

@@ -4,6 +4,7 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from "
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import { getUserPlan, getMe, updatePreferences } from "@/lib/client";
+import { identifyUser, resetPostHog } from "@/providers/PostHogProvider";
 
 type AuthState = {
   ready: boolean;
@@ -76,8 +77,10 @@ export function AuthProvider({ children, skipRedirect = false }: { children: Rea
           maybeRedirect();
           return;
         }
-        setEmail(session.user?.email ?? null);
+        const userEmail = session.user?.email ?? null;
+        setEmail(userEmail);
         setReady(true);
+        if (session.user?.id && userEmail) identifyUser(session.user.id, userEmail);
       })
       .catch(() => {
         if (!mounted || bootstrapDone) return;
@@ -95,10 +98,13 @@ export function AuthProvider({ children, skipRedirect = false }: { children: Rea
       setReady(true);
       if (!session) {
         setEmail(null);
+        resetPostHog();
         maybeRedirect();
         return;
       }
-      setEmail(session.user?.email ?? null);
+      const userEmail = session.user?.email ?? null;
+      setEmail(userEmail);
+      if (session.user?.id && userEmail) identifyUser(session.user.id, userEmail);
     });
 
     return () => {
