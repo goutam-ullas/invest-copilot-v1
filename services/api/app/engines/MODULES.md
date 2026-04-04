@@ -2,6 +2,15 @@
 
 Monolith engines have been decomposed into focused modules. All migrations are non-breaking — modules are wired from the parent engine.
 
+## Symbol Lifecycle (unified coverage system)
+| Module | Purpose |
+|---|---|
+| `symbol_lifecycle.py` | **Single source of truth** — INDEXED→TRACKED→COVERED→DEEP_COVERED per user+symbol. Auto-syncs on portfolio change. Plan-aware limits. |
+| `symbol_enrichment.py` | Centralized per-symbol metadata (profile, sector, market cap, asset class) |
+| `coverage_manager.py` | Legacy wrapper — redirects to symbol_lifecycle via guard |
+| `coverage_slots.py` | Legacy wrapper — redirects to symbol_lifecycle |
+| `symbol_priority.py` | Legacy wrapper — redirects to symbol_lifecycle for Hot/Warm/Cold |
+
 ## analyst_modules (migrated)
 | Module | Purpose |
 |---|---|

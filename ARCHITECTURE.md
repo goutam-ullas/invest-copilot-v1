@@ -6,8 +6,8 @@
 Browser ──► Next.js (Vercel) ──► FastAPI (Fly.io) ──► Neon PostgreSQL
                 │                      │
                 │ SSE streaming        ├── Scheduler (APScheduler, 13 jobs)
-                │                      ├── 62+ engines (7 phases)
-                │                      └── LLM (Claude / GPT-4o)
+                │                      ├── 88+ engines (7 phases)
+                │                      └── LLM (Claude / GPT-5.2)
                 │
                 └── Supabase Auth
 ```
@@ -16,64 +16,68 @@ Data flows asynchronously: shared engines run on a schedule (Fly scheduler proce
 
 ---
 
-## Frontend Architecture (Panels-First)
+## Frontend Architecture (Screen-Based)
 
-The layout puts artifact cards center stage with chat as a secondary right drawer.
+Three-column layout with hash routing (`#` = Portfolio, `#strategy` = Analysis, `#research`).
 
 ```
 Desktop (3-column grid):
-┌──────────┬──────────────────────────────┬────────────┐
-│ VizPanel │       CardStage (1fr)        │ ChatDrawer │
-│  (240px) │  ┌──────────────────────┐    │  (360px,   │
-│          │  │ TabBar: Portfolio|Brief│   │ collapsible│
-│ Nav +    │  ├──────────────────────┤    │  to 40px)  │
-│ summary  │  │                      │    │            │
-│ data     │  │   Artifact Card      │    │  Messages  │
-│          │  │   (full width)       │    │  + input   │
-└──────────┴──┴──────────────────────┴────┴────────────┘
-
-Mobile:
-┌──────────────────────────────┐
-│         CardStage            │  ← full width, primary
-│     (active artifact card)   │
-├──────────────────────────────┤
-│ Portfolio | Brief | Review | Chat │  ← bottom tab bar
-└──────────────────────────────┘
+┌───────────────┬─────────────────────────────┬───────────────────┐
+│ CopilotPanel  │      Content Zone (1fr)     │   ActionsPanel    │
+│ (resizable,   │  ┌───────────────────────┐  │   (collapsible,   │
+│  280-700px)   │  │  PortfolioScreen      │  │    collapsed by   │
+│  Ask Dawo     │  │  AnalysisTerminal     │  │    default)       │
+│  chat + quick │  │  ResearchScreen       │  │   Recommend,      │
+│  actions      │  └───────────────────────┘  │   Simulate, Screen│
+├───────────────┴─────────────────────────────┴───────────────────┤
+│  SlideOver (modal): Research | HoldingDetail | BrokerConnect    │
+│  CsvUploadModal (top-level modal for CSV import)                │
+└─────────────────────────────────────────────────────────────────┘
 ```
 
 ### Key Frontend Components
 
 | Component | File | Purpose |
 |---|---|---|
-| AppShell | `components/layout/AppShell.tsx` | 3-column grid layout, resize handles |
-| CardStage | `components/layout/CardStage.tsx` | Tab bar + ArtifactPanel wrapper |
-| MobileTabBar | `components/layout/MobileTabBar.tsx` | Fixed bottom bar for mobile |
-| ChatShell | `components/chat/ChatShell.tsx` | Chat messages + input (right drawer) |
-| ArtifactPanel | `components/chat/ArtifactPanel.tsx` | Routes artifact type → card component |
-| VizPanel | `components/dashboard/VizPanel.tsx` | Left nav with portfolio summary, alerts, ideas |
-| TopBar | `components/layout/TopBar.tsx` | Logo, sidebar/viz/chat toggles, account menu |
+| AppLayout | `components/layout/AppLayout.tsx` | Production 3-column layout (CopilotPanel + Content + ActionsPanel) |
+| TopNav | `components/layout/TopNav.tsx` | Top navigation bar with screen tabs + action buttons |
+| CopilotPanel | `components/copilot/CopilotPanel.tsx` | Left panel — Ask Dawo chat (resizable 280-700px) |
+| ActionsPanel | `components/actions/ActionsPanel.tsx` | Right panel — recommendations, simulations, screener |
+| PortfolioScreen | `components/screens/PortfolioScreen.tsx` | Portfolio holdings, P&L, sectors, risk |
+| AnalysisTerminal | `components/screens/AnalysisTerminal.tsx` | Narrative analyst brief, screener, earnings |
+| ResearchScreen | `components/screens/ResearchScreen.tsx` | Deep stock research with full signal depth |
+| UpgradeGate | `app/components/UpgradeGate.tsx` | Blur+modal gate for Pro-only content (30+ feature defs) |
 | ChatProvider | `providers/ChatProvider.tsx` | Chat state, streaming, artifact tracking |
 
-### Artifact Cards (8 types)
+### Artifact Cards (in SlideOver)
 
 | Card | Component | API |
 |---|---|---|
 | Portfolio Summary | `PortfolioSummaryCard` | `portfolioMetrics()` + `portfolioEnrichedHoldings()` |
 | Stock Research | `StockResearchCard` | `analystResearch(symbol)` |
+| Holding Detail | `HoldingDetail` | `stockPrice()` + `stockForensic()` + holdingData passthrough |
 | Daily Pulse | `DailyBriefCard` | `advisorInsights()` (threshold-based alerts) |
 | Portfolio Review | `PortfolioReviewCard` | `portfolioReview()` |
 | Contribution | `ContributionCard` | `portfolioNewMoney()` |
-| Goals | `GoalCard` | `investmentGoals()` |
-| Action Queue | `ActionQueueCard` | `actionItems()` |
+| Goals | `GoalFormPanel` | `investmentGoals()` |
 | Broker Connect | `BrokerConnectCard` | Plaid / Schwab OAuth |
+
+### Tier Gating UX Pattern
+
+All Pro-only content follows a "show, don't hide" pattern:
+- **UpgradeGate** component (blur + overlay + modal) for larger sections
+- **Inline upgrade box** (blue-tinted CTA) for smaller sections
+- **403 detection** in StockResearchCard DeepSections → "Available on Pro plan" nudge
+- **Lock icons** in PortfolioSummaryCard DC column for Starter users
+- **Count + CTA** in VizPanel alerts overlay ("3 alerts today — Upgrade to view →")
 
 ### State Flow
 
 ```
-User action (tab click, VizPanel click, quick action, chat keyword)
+User action (screen tab, holding click, chat keyword)
   → setArtifact({ type, symbol? })
-    → CardStage re-renders active card
-    → recentArtifacts updated (tab bar)
+    → SlideOver opens relevant card
+    → Screen content updates
 
 Chat message
   → sendMessage(text)
@@ -108,7 +112,8 @@ All engines follow the same pattern: batch entry point returns `{"ok": bool, ...
 ### Phase 2 — Coverage + Comps
 | Engine | File | DB Table | Schedule |
 |---|---|---|---|
-| Coverage Universe (tiers: discovery/watching/active_coverage) | `coverage_manager.py` | `coverage_universe` | User-managed |
+| Symbol Lifecycle (INDEXED→TRACKED→COVERED→DEEP_COVERED) | `symbol_lifecycle.py` | `symbol_lifecycle` | Auto-synced on portfolio change |
+| Coverage Universe (legacy, redirects to lifecycle) | `coverage_manager.py` | `coverage_universe` | User-managed |
 | Comps Engine (peer multiples, regression) | `comps_engine.py` | `comps_results` | Sunday 05:00 UTC |
 
 ### Phase 3 — Forward Model + Thesis
@@ -199,7 +204,7 @@ Cards follow a consistent structure to minimize cognitive load:
 Scoring: `composite = 0.50 * quality + 0.30 * valuation + 0.20 * risk`
 Conviction: `0.6 * quality_score + 0.4 * data_quality_score` + diversity bonus.
 
-For `active_coverage` symbols: Debate Agent runs (bull → bear → adjudicator), may override thesis/conviction.
+For `deep_covered` symbols (mapped from `active_coverage`): Debate Agent runs (bull → bear → adjudicator), may override thesis/conviction.
 
 ---
 
@@ -217,7 +222,7 @@ Daily (scheduler):
 
 Weekly (Sunday):
   Comps → comps_results
-  Forward Model → forward_models (active_coverage)
+  Forward Model → forward_models (deep_covered)
   Factor Exposure → portfolio_factor_exposure
   Attribution → performance_attribution
   Short Book → user_recommendations (SELL)
@@ -226,7 +231,7 @@ Per-user (on demand):
   User rankings → user_screener_rankings
   Portfolio sync → portfolio_holdings
   Advisor chat → streaming SSE response
-  Coverage mgmt → coverage_universe
+  Symbol lifecycle → symbol_lifecycle (auto-synced on portfolio change)
 ```
 
 ---
