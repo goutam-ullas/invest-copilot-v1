@@ -82,11 +82,18 @@ def get_user_holdings_by_weight(user_id: str, region: str = "us") -> list[dict]:
             if not rows:
                 return []
 
-            # Compute weights
-            total = sum(float(r[1] or 0) for r in rows)
+            # Compute weights — fall back to qty*avg_cost when mkt_value is NULL
+            def _val(r):
+                if r[1] is not None:
+                    return float(r[1])
+                qty = float(r[2] or 0)
+                cost = float(r[3] or 0)
+                return qty * cost
+
+            total = sum(_val(r) for r in rows)
             holdings = []
             for r in rows:
-                val = float(r[1] or 0)
+                val = _val(r)
                 holdings.append({
                     "symbol": r[0],
                     "mkt_value": val,
