@@ -1712,7 +1712,7 @@ async def get_portfolio_earnings_outlook(
                 "WHERE (user_id = :uid OR user_id IS NULL) AND symbol IS NOT NULL"
             ), {"uid": user_id}).fetchall()
             symbols = [r[0] for r in rows]
-        result = predict_earnings_batch(symbols[:30])
+        result = predict_earnings_batch(symbols[:100])  # raised from 30 for large portfolios
         return {"ok": True, "predictions": result}
     except Exception as e:
         log.warning("earnings-outlook failed: %s", e)
