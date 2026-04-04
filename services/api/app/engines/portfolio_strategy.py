@@ -457,6 +457,7 @@ def _construct_trades(
     holdings: list[dict],
     opportunities: list[dict],
     total_value: float,
+    user_id: str | None = None,
 ) -> list[dict]:
     """Convert target weight deltas into specific trades with dollar amounts."""
     trades: list[dict] = []
@@ -521,6 +522,73 @@ def _construct_trades(
                 "sector": opp.get("sector"),
                 "reason": opp.get("gap_reason", "portfolio_diversification"),
             })
+
+    # Fallback: source from analyst_rankings if coverage_slots yielded nothing
+    if not any(t["action"] == "BUY NEW" for t in trades) and user_id:
+        try:
+            eng = get_engine()
+            with eng.connect() as conn:
+                rows = conn.execute(text("""
+                    SELECT DISTINCT ar.symbol, ar.analyst_view, ar.conviction,
+                           COALESCE(se.sector, '') as sector
+                    FROM analyst_rankings ar
+                    LEFT JOIN symbol_enrichment se ON se.symbol = ar.symbol
+                    WHERE ar.analyst_view IN ('POSITIVE', 'VERY_POSITIVE')
+                      AND ar.conviction >= 60
+                      AND ar.symbol NOT IN (
+                          SELECT symbol FROM portfolio_positions
+                          WHERE user_id = :uid AND COALESCE(qty, 0) > 0
+                      )
+                    ORDER BY ar.conviction DESC, ar.run_ts DESC
+                    LIMIT 5
+                """), {"uid": user_id}).fetchall()
+                for r in rows[:3]:
+                    rd = dict(r._mapping)
+                    trades.append({
+                        "symbol": rd["symbol"],
+                        "action": "BUY NEW",
+                        "current_weight_pct": 0,
+                        "target_weight_pct": 0,
+                        "delta_pct": 0,
+                        "dollar_amount": 0,
+                        "sector": rd.get("sector", ""),
+                        "reason": f"Analyst rated {rd.get('analyst_view', 'POSITIVE')} with {rd.get('conviction', 0)}% conviction",
+                    })
+        except Exception as exc:
+            log.warning("analyst_rankings opportunity fallback failed: %s", exc)
+
+    # Ultimate fallback: top sell-side rated stocks not already held
+    if not any(t["action"] == "BUY NEW" for t in trades) and user_id:
+        try:
+            eng = get_engine()
+            with eng.connect() as conn:
+                rows = conn.execute(text("""
+                    SELECT DISTINCT sr.symbol, COALESCE(se.sector, '') as sector,
+                           sr.consensus_rating
+                    FROM sell_side_ratings sr
+                    LEFT JOIN symbol_enrichment se ON se.symbol = sr.symbol
+                    WHERE sr.consensus_rating >= 4.0
+                      AND sr.symbol NOT IN (
+                          SELECT symbol FROM portfolio_positions
+                          WHERE user_id = :uid AND COALESCE(qty, 0) > 0
+                      )
+                    ORDER BY sr.consensus_rating DESC
+                    LIMIT 3
+                """), {"uid": user_id}).fetchall()
+                for r in rows:
+                    rd = dict(r._mapping)
+                    trades.append({
+                        "symbol": rd["symbol"],
+                        "action": "BUY NEW",
+                        "current_weight_pct": 0,
+                        "target_weight_pct": 0,
+                        "delta_pct": 0,
+                        "dollar_amount": 0,
+                        "sector": rd.get("sector", ""),
+                        "reason": f"Strong sell-side consensus ({rd.get('consensus_rating', 0):.1f}/5)",
+                    })
+        except Exception as exc:
+            log.warning("sell_side_ratings opportunity fallback failed: %s", exc)
 
     # Sort by absolute delta (biggest moves first)
     trades.sort(key=lambda t: abs(t.get("delta_pct", 0)), reverse=True)
@@ -1231,6 +1299,7 @@ def generate_portfolio_strategy(user_id: str, region: str = "us") -> dict:
             holdings=target_weights,
             opportunities=coverage.get("opportunities", []),
             total_value=total_value,
+            user_id=user_id,
         )
 
         # Insert SWAP trades for approved swaps

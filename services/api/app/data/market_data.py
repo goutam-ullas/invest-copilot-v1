@@ -1213,7 +1213,6 @@ def fetch_daily_history_with_source(
     sym = (symbol or "").strip().upper()
     if not sym:
         return [], None
-    sym = _SYMBOL_ALIASES.get(sym, sym)
     region_key = _normalize_region(region)
     providers = _provider_list(region=region)
     providers_key = ",".join(providers) if providers else "none"
@@ -1225,6 +1224,15 @@ def fetch_daily_history_with_source(
     to_ts = _now_ts()
     from_ts = to_ts - int(lookback_days) * 86400
     stored_rows = _history_from_store(sym, region_key, from_ts, to_ts)
+
+    # If no stored data under original symbol, try known alias (e.g. GOOG→GOOGL)
+    alias = _SYMBOL_ALIASES.get(sym)
+    if len(stored_rows) < 2 and alias:
+        alias_rows = _history_from_store(alias, region_key, from_ts, to_ts)
+        if len(alias_rows) > len(stored_rows):
+            stored_rows = alias_rows
+            sym = alias  # use alias for subsequent external provider calls
+
     if len(stored_rows) >= 2:
         _cache_set(key, {"rows": stored_rows, "source": "market_price_daily"})
         return stored_rows, "market_price_daily"
