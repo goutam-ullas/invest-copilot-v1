@@ -323,6 +323,70 @@ def compute_portfolio_xray(
             except Exception as e:
                 log.warning("xray price fallback from market_price_daily failed: %s", e)
 
+        # --- Div-yield fallback from analyst_rankings checklist ---
+        # screen_results only covers discovery universe, so held symbols often
+        # lack div_yield.  The analyst pipeline fetches it from Finnhub
+        # (dividendYieldIndicatedAnnual, a percentage like 1.35 = 1.35%) and
+        # stores in checklist_json→price_snapshot→div_yield.
+        # xray expects fraction (0.0135 = 1.35%), so we convert here.
+        syms_no_div = [
+            str(p.get("symbol") or "").upper().strip()
+            for p in positions
+            if p.get("div_yield") is None
+        ]
+        if syms_no_div:
+            try:
+                eng = get_engine()
+                is_pg = eng.dialect.name != "sqlite"
+                with eng.connect() as conn:
+                    if is_pg:
+                        drows = conn.execute(text("""
+                            SELECT DISTINCT ON (symbol) symbol, checklist_json
+                            FROM analyst_rankings
+                            WHERE symbol = ANY(:syms)
+                            ORDER BY symbol, run_ts DESC
+                        """), {"syms": syms_no_div}).mappings().all()
+                    else:
+                        ph = ", ".join(f":d{i}" for i in range(len(syms_no_div)))
+                        dp = {f"d{i}": s for i, s in enumerate(syms_no_div)}
+                        drows = conn.execute(text(
+                            f"SELECT symbol, checklist_json FROM analyst_rankings "
+                            f"WHERE symbol IN ({ph}) GROUP BY symbol HAVING run_ts = MAX(run_ts)"
+                        ), dp).mappings().all()
+                div_map: dict[str, float] = {}
+                for r in drows:
+                    sym = str(r["symbol"] or "").upper()
+                    cj = r.get("checklist_json")
+                    if isinstance(cj, str):
+                        try:
+                            cj = json.loads(cj)
+                        except Exception:
+                            continue
+                    if isinstance(cj, dict):
+                        ps = cj.get("price_snapshot") or {}
+                        dy = ps.get("div_yield")
+                        if dy is not None:
+                            try:
+                                dy = float(dy)
+                                # Analyst stores Finnhub dividendYieldIndicatedAnnual
+                                # as percentage (0.55 = 0.55%).  FMP lastDiv is a $
+                                # amount (e.g. 0.25) — skip obviously wrong values.
+                                # Values > 20 are likely $ amounts, not percentages.
+                                if dy > 20:
+                                    continue
+                                # Convert percentage → fraction for consistency
+                                # with screen_results storage format.
+                                div_map[sym] = dy / 100.0
+                            except (ValueError, TypeError):
+                                pass
+                for p in positions:
+                    if p.get("div_yield") is None:
+                        sym = str(p.get("symbol") or "").upper().strip()
+                        if sym in div_map:
+                            p["div_yield"] = div_map[sym]
+            except Exception as e:
+                log.warning("xray div_yield fallback from analyst_rankings failed: %s", e)
+
         # --- Convert mkt_value to display_currency ---
         if display_currency and display_currency != "USD":
             from ..data.fx_rates import convert_currency
