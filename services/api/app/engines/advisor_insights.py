@@ -138,6 +138,12 @@ def _build_insights(eng, user_id: str) -> list[dict]:
     except Exception as exc:
         log.warning("conviction insight build failed: %s", exc)
 
+    # News sentiment (Layer 2-3 — max 2 items)
+    try:
+        insights.extend(_news_headline_insights(eng, user_id))
+    except Exception as exc:
+        log.warning("news headline insight build failed: %s", exc)
+
     # Market context (Layer 3 — max 2 items)
     try:
         insights.extend(_market_context_insights(user_id))
@@ -456,6 +462,51 @@ def _conviction_change_insights(eng, user_id: str) -> list[dict]:
                 "urgency": "normal" if abs(delta) < 20 else "high",
             }
         )
+        if len(insights) >= 2:
+            break
+    return insights
+
+
+def _news_headline_insights(eng, user_id: str) -> list[dict]:
+    """Surface 2-3 significant news items for portfolio holdings via Polygon."""
+    from ..data import market_data
+    from ..integrations import polygon
+
+    with eng.connect() as conn:
+        rows = conn.execute(
+            text(
+                "SELECT symbol FROM portfolio_positions "
+                "WHERE user_id = :uid AND COALESCE(qty, 0) <> 0 "
+                "ORDER BY COALESCE(mkt_value, 0) DESC LIMIT 10"
+            ),
+            {"uid": user_id},
+        ).all()
+    symbols = [dict(r._mapping)["symbol"] for r in rows]
+
+    insights: list[dict] = []
+    for sym in symbols:
+        signal = market_data.fetch_news_sentiment_signal(sym)
+        if not signal or signal.get("label") == "neutral":
+            continue
+        if signal.get("articles_with_sentiment", 0) < 3:
+            continue
+
+        articles = polygon.get_ticker_news(sym, limit=3, lookback_days=7)
+        top_headline = articles[0].get("title", "") if articles else ""
+
+        label = signal["label"]
+        count = signal["total_articles"]
+        urgency = "high" if label == "negative_news" else "normal"
+
+        insights.append({
+            "type": "news_sentiment",
+            "symbol": sym,
+            "headline": f"{sym}: {'Negative' if label == 'negative_news' else 'Positive'} news trend ({count} articles)",
+            "detail": top_headline or f"Recent news coverage is {'negative' if label == 'negative_news' else 'positive'} for {sym}",
+            "action": f"Review {sym} research for details",
+            "urgency": urgency,
+            "data_json": {"label": label, "articles": count, "confidence": signal.get("confidence")},
+        })
         if len(insights) >= 2:
             break
     return insights
