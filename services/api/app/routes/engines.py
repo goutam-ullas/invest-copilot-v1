@@ -6664,3 +6664,72 @@ async def ops_treasury_refresh(background_tasks: BackgroundTasks):
     background_tasks.add_task(_run)
     return {"ok": True, "message": "Treasury yield curve refresh started"}
 
+
+# ── ETF Verdicts ──
+
+
+@router.get("/etf-verdict/{symbol}")
+def get_etf_verdict(
+    symbol: str,
+    region: str = "us",
+):
+    """Get the latest ETF verdict (analysis + thesis/conviction)."""
+    from ..engines.etf_analysis_engine import fetch_etf_analysis
+
+    result = fetch_etf_analysis(symbol.upper(), region)
+    if result is None:
+        raise HTTPException(status_code=404, detail=f"No ETF analysis for {symbol}")
+    return {
+        "symbol": result.get("symbol"),
+        "asset_class": result.get("asset_class"),
+        "verdict": result.get("verdict"),
+        "verdict_thesis": result.get("verdict_thesis"),
+        "verdict_conviction": result.get("verdict_conviction"),
+        "etf_score": result.get("etf_score"),
+        "etf_rating": result.get("etf_rating"),
+        "expense_ratio": result.get("expense_ratio"),
+        "return_1y": result.get("return_1y"),
+        "sharpe_ratio": result.get("sharpe_ratio"),
+        "holdings_count": result.get("holdings_count"),
+        "aum": result.get("aum"),
+    }
+
+
+@router.post("/ops/etf-verdict/run", dependencies=[Depends(require_api_key)])
+async def ops_etf_verdict_run(
+    background_tasks: BackgroundTasks,
+    symbols: str | None = None,
+    _api_key=Depends(require_api_key),
+):
+    """Run ETF verdict engine for specified symbols or all portfolio ETFs.
+
+    Pass ?symbols=VOO,SCHD,BND or omit to auto-detect ETFs from portfolio positions.
+    """
+    def _run(syms: list[str]):
+        from app.engines.etf_verdict_engine import run_etf_verdict
+        results = {}
+        for s in syms:
+            results[s] = run_etf_verdict(s.upper())
+        _logging.getLogger(__name__).info(
+            "ops/etf-verdict/run complete: %s",
+            {s: r.get("ok") for s, r in results.items()},
+        )
+
+    if symbols:
+        sym_list = [s.strip().upper() for s in symbols.split(",") if s.strip()]
+    else:
+        from ..db import get_engine as get_db_engine
+        eng = get_db_engine()
+        with eng.connect() as conn:
+            rows = conn.execute(text(
+                "SELECT DISTINCT p.symbol FROM portfolio_positions p "
+                "JOIN etf_reference e ON e.symbol = p.symbol"
+            )).fetchall()
+        sym_list = [r[0] for r in rows]
+
+    if not sym_list:
+        return {"ok": True, "message": "No ETFs found for verdict generation"}
+
+    background_tasks.add_task(_run, sym_list)
+    return {"ok": True, "message": f"ETF verdict started for {len(sym_list)} symbols: {sym_list}"}
+
