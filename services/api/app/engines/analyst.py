@@ -4125,6 +4125,47 @@ def run_analyst_latest(
                 _peer_med = sector_medians.get(sector or "Unknown", {})
             comp_growth = _compute_competitive_growth(row, _peer_med)
             checklist["competitive_growth"] = comp_growth
+
+            # ── Persist valuation metrics for enrichment layer ────────────
+            # These are already computed by _compute_valuation_signals() but
+            # were never saved.  symbol_enrichment.py reads them as fallback
+            # when screen_results is missing for a symbol.
+            _val_metrics: dict[str, Any] = {}
+            for _vk in ("pe_fwd", "ps_fwd", "ev_ebitda", "rev_cagr_3y",
+                         "fwd_eps_growth", "earnings_yield", "fcf_yield",
+                         "vol_1y", "market_cap", "price", "beta"):
+                _vv = valuation.get(_vk)
+                if _vv is not None:
+                    try:
+                        _val_metrics[_vk] = round(float(_vv), 6)
+                    except (TypeError, ValueError):
+                        pass
+            # roe / ebitda_margin from screen_row (if screener covered it)
+            _roe_raw = _safe_float(row.get("roe"))
+            _em_raw = _safe_float(row.get("ebitda_margin"))
+            if _roe_raw is not None:
+                _val_metrics["roe"] = _roe_raw
+            if _em_raw is not None:
+                _val_metrics["ebitda_margin"] = _em_raw
+            # Finnhub fallback (already cached from price_bundle step)
+            if not _val_metrics.get("roe") or not _val_metrics.get("ebitda_margin"):
+                try:
+                    from ..integrations.finnhub import get_basic_financials as _get_bf_enrich
+                    _bf_enrich = _get_bf_enrich(sym)
+                    if _bf_enrich:
+                        if not _val_metrics.get("roe"):
+                            _roe_fh = _safe_float(_bf_enrich.get("roeTTM"))
+                            if _roe_fh is not None:
+                                _val_metrics["roe"] = _roe_fh / 100.0 if abs(_roe_fh) > 2.0 else _roe_fh
+                        if not _val_metrics.get("ebitda_margin"):
+                            _em_fh = _safe_float(_bf_enrich.get("operatingMarginTTM"))
+                            if _em_fh is not None:
+                                _val_metrics["ebitda_margin"] = _em_fh / 100.0 if abs(_em_fh) > 2.0 else _em_fh
+                except Exception:
+                    pass
+            if _val_metrics:
+                checklist["valuation_metrics"] = _val_metrics
+
             try:
                 eq_raw = market_data.fetch_earnings_quality(sym, region=region)
             except Exception:

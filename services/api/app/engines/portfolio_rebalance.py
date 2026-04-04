@@ -230,31 +230,20 @@ def enrich_holdings(
             mv = _safe_float(p["mkt_value"])
             p["current_weight"] = round((mv / total_value * 100.0) if total_value > 0 else 0.0, 4)
 
-        # --- Enrich with sector + conviction from screen_results + analyst_rankings ---
+        # --- Enrich with sector/industry/div_yield via centralized enrichment + conviction ---
         try:
             syms_all = [str(p.get("symbol") or "").upper().strip() for p in positions]
             syms_all = [s for s in syms_all if s]
             log.info("enrich_holdings: enriching %d symbols with sector/conviction", len(syms_all))
             if syms_all:
                 is_pg = eng.dialect.name != "sqlite"
-                with eng.connect() as conn2:
-                    # Batch: sector from screen_results
-                    if is_pg:
-                        sr_rows = conn2.execute(text(
-                            "SELECT DISTINCT ON (symbol) symbol, sector, industry, div_yield "
-                            "FROM screen_results WHERE symbol = ANY(:syms) "
-                            "ORDER BY symbol, run_ts DESC"
-                        ), {"syms": syms_all}).fetchall()
-                    else:
-                        ph = ", ".join(f":s{i}" for i in range(len(syms_all)))
-                        rp = {f"s{i}": s for i, s in enumerate(syms_all)}
-                        sr_rows = conn2.execute(text(
-                            f"SELECT symbol, sector, industry, div_yield FROM screen_results "
-                            f"WHERE symbol IN ({ph}) GROUP BY symbol HAVING run_ts = MAX(run_ts)"
-                        ), rp).fetchall()
-                    sr_map = {r[0]: {"sector": r[1], "industry": r[2], "div_yield": r[3]} for r in sr_rows}
 
-                    # Batch: conviction from analyst_rankings
+                # Centralized enrichment replaces screen_results batch query
+                from .symbol_enrichment import get_enriched_symbols
+                enriched = get_enriched_symbols(syms_all, region=region)
+
+                # Batch: conviction from analyst_rankings (domain-specific, not enrichment)
+                with eng.connect() as conn2:
                     if is_pg:
                         ar_rows = conn2.execute(text(
                             "SELECT DISTINCT ON (symbol) symbol, analyst_view, conviction, upside_pct "
@@ -262,6 +251,8 @@ def enrich_holdings(
                             "ORDER BY symbol, run_ts DESC"
                         ), {"syms": syms_all}).fetchall()
                     else:
+                        ph = ", ".join(f":s{i}" for i in range(len(syms_all)))
+                        rp = {f"s{i}": s for i, s in enumerate(syms_all)}
                         ar_rows = conn2.execute(text(
                             f"SELECT symbol, analyst_view, conviction, upside_pct FROM analyst_rankings "
                             f"WHERE symbol IN ({ph}) GROUP BY symbol HAVING run_ts = MAX(run_ts)"
@@ -270,12 +261,13 @@ def enrich_holdings(
 
                 for p in positions:
                     sym = str(p.get("symbol") or "").upper().strip()
-                    sr = sr_map.get(sym)
-                    if sr:
-                        p["sector"] = sr["sector"]
-                        p["industry"] = sr["industry"]
-                        if sr.get("div_yield") is not None:
-                            p["div_yield"] = sr["div_yield"]
+                    enr = enriched.get(sym, {})
+                    if enr.get("sector"):
+                        p["sector"] = enr["sector"]
+                    if enr.get("industry"):
+                        p["industry"] = enr["industry"]
+                    if enr.get("div_yield") is not None:
+                        p["div_yield"] = enr["div_yield"]
                     ar = ar_map2.get(sym)
                     if ar:
                         p["analyst_view_raw"] = ar["analyst_view"]
@@ -479,29 +471,20 @@ def enrich_holdings(
         except Exception as e:
             log.debug("coverage_tiers_batch failed: %s", e)
 
-        # --- Batch-load asset class, dividend_yield, expense_ratio from etf_reference ---
+        # --- Batch-load asset class, dividend_yield, expense_ratio via enrichment ---
         asset_class_map: dict[str, str] = {}
         etf_info_map: dict[str, dict] = {}
         try:
             if syms:
-                ph_ac = ", ".join(f":ac{i}" for i in range(len(syms)))
-                ac_params = {f"ac{i}": s for i, s in enumerate(syms)}
-                with eng.connect() as conn:
-                    ac_rows = conn.execute(
-                        text(f"""
-                            SELECT symbol, asset_class, dividend_yield, expense_ratio
-                            FROM etf_reference
-                            WHERE symbol IN ({ph_ac})
-                        """),
-                        ac_params,
-                    ).mappings().all()
-                for r in ac_rows:
-                    s = str(r["symbol"] or "").upper()
-                    if s:
-                        asset_class_map[s] = str(r["asset_class"] or "Equities")
+                from .symbol_enrichment import get_enriched_symbols as _get_enr
+                _enr_etf = _get_enr(syms, region=region)
+                for s, edata in _enr_etf.items():
+                    if edata.get("asset_class"):
+                        asset_class_map[s] = str(edata["asset_class"])
+                    if edata.get("div_yield") is not None or edata.get("expense_ratio") is not None:
                         etf_info_map[s] = {
-                            "dividend_yield": r.get("dividend_yield"),
-                            "expense_ratio": r.get("expense_ratio"),
+                            "dividend_yield": edata.get("div_yield"),
+                            "expense_ratio": edata.get("expense_ratio"),
                         }
         except Exception as e:
             log.debug("Batch asset_class load failed: %s", e)

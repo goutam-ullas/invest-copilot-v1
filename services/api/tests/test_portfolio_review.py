@@ -53,6 +53,25 @@ def db_engine(tmp_path):
                 industry TEXT
             )
         """))
+        conn.execute(text("""
+            CREATE TABLE IF NOT EXISTS analyst_rankings (
+                run_ts TEXT,
+                symbol TEXT NOT NULL,
+                region TEXT NOT NULL DEFAULT 'us',
+                user_id TEXT,
+                rank INTEGER,
+                analyst_view TEXT,
+                conviction INTEGER,
+                analyst_score REAL,
+                explanation_short TEXT,
+                checklist_json TEXT,
+                price_snapshot TEXT,
+                target_range TEXT,
+                upside_pct REAL,
+                sources_used TEXT,
+                PRIMARY KEY (run_ts, symbol)
+            )
+        """))
     return eng
 
 
@@ -144,6 +163,8 @@ def _monkeypatch_engines(monkeypatch, db_engine):
     monkeypatch.setattr("app.engines.portfolio_rebalance.get_engine", lambda: db_engine)
     monkeypatch.setattr("app.engines.portfolio_overlap.get_engine", lambda: db_engine)
     monkeypatch.setattr("app.engines.user_analyst_orchestrator.get_engine", lambda: db_engine)
+    monkeypatch.setattr("app.engines.symbol_enrichment.get_engine", lambda: db_engine)
+    monkeypatch.setattr("app.engines.symbol_enrichment._CACHE", {})
     monkeypatch.setattr("app.migrations.runner.get_engine", lambda: db_engine)
 
 
