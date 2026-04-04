@@ -101,7 +101,7 @@ def _diagnose(user_id: str, region: str = "us") -> dict:
     try:
         from .coverage_slots import get_user_holdings_by_weight
         _holdings = get_user_holdings_by_weight(user_id, region=region)
-        total_value = sum(h.get("mkt_value", 0) for h in _holdings)
+        total_value = sum(h.get("mkt_value") or 0 for h in _holdings)
     except Exception:
         pass
 
