@@ -92,6 +92,15 @@ def fetch_todays_insights(user_id: str) -> list[dict]:
             except Exception as exc2:
                 log.warning("Live insight build fallback failed: %s", exc2)
 
+        # Supplement persisted insights with live news if missing
+        has_news = any(o.get("type") == "news_sentiment" for o in out)
+        if not has_news and len(out) < 5:
+            try:
+                news = _news_headline_insights(eng, user_id)
+                out.extend(news[:5 - len(out)])
+            except Exception:
+                pass
+
         return out
     except Exception as exc:
         log.warning("fetch_todays_insights failed for %s: %s", user_id, exc)
@@ -240,7 +249,7 @@ def _goal_progress_insights(user_id: str) -> list[dict]:
         if not progress:
             return []
 
-        behind = [g for g in progress if not g.get("on_track")]
+        behind = [g for g in progress if not g.get("on_track") and g.get("shortfall_pct", 0) > 0 and g.get("target_amount", 0) > 0]
         on_track = [g for g in progress if g.get("on_track")]
 
         insights: list[dict] = []
@@ -486,9 +495,30 @@ def _news_headline_insights(eng, user_id: str) -> list[dict]:
     insights: list[dict] = []
     for sym in symbols:
         signal = market_data.fetch_news_sentiment_signal(sym)
-        if not signal or signal.get("label") == "neutral":
+
+        # If no sentiment signal, try getting raw headlines from Polygon directly
+        if not signal:
+            try:
+                articles = polygon.get_ticker_news(sym, limit=3, lookback_days=7)
+                if articles:
+                    insights.append({
+                        "type": "news_sentiment",
+                        "symbol": sym,
+                        "headline": f"{sym}: Recent news coverage",
+                        "detail": articles[0].get("title", f"Recent articles about {sym}"),
+                        "action": f"Review {sym} research for details",
+                        "urgency": "normal",
+                        "data_json": {"label": "mixed", "articles": len(articles)},
+                    })
+                    if len(insights) >= 2:
+                        break
+            except Exception:
+                pass
             continue
-        if signal.get("articles_with_sentiment", 0) < 3:
+
+        if signal.get("label") == "neutral":
+            continue
+        if signal.get("articles_with_sentiment", 0) < 1:
             continue
 
         articles = polygon.get_ticker_news(sym, limit=3, lookback_days=7)
