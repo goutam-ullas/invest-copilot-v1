@@ -385,8 +385,11 @@ def user_experience():
                         "syms": held_symbols,
                     }).mappings().one()
 
-                    t = int(row["total"] or 0)
+                    tracked = int(row["total"] or 0)
                     f = int(row["fresh_count"] or 0)
+                    # Use held symbol count as denominator — symbols with no
+                    # data_freshness entry are implicitly stale
+                    t = len(held_symbols)
                     held_freshness[source] = {
                         "fresh_pct": round(100 * f / t, 1) if t > 0 else None,
                         "total": t,
