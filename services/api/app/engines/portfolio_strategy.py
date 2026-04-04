@@ -491,37 +491,18 @@ def _construct_trades(
             "reason": reason,
         })
 
-    # Add new positions from opportunities using freed capital
-    freed = sum(t["dollar_amount"] for t in trades if t["action"] == "TRIM")
+    # Add best opportunities as BUY NEW — always show top picks regardless of trim capital
     for opp in opportunities[:5]:
-        if freed <= 0:
-            break
-        alloc = min(freed, total_value * MAX_NEW_POSITION_PCT)
         trades.append({
             "symbol": opp.get("symbol", ""),
             "action": "BUY NEW",
             "current_weight_pct": 0,
-            "target_weight_pct": round((alloc / total_value) * 100, 1) if total_value else 0,
-            "delta_pct": round((alloc / total_value) * 100, 1) if total_value else 0,
-            "dollar_amount": round(alloc, 0),
+            "target_weight_pct": 0,
+            "delta_pct": 0,
+            "dollar_amount": 0,
             "sector": opp.get("sector"),
             "reason": opp.get("gap_reason", "portfolio_diversification"),
         })
-        freed -= alloc
-
-    # Surface top gap-filling candidates as research suggestions even without freed capital
-    if not any(t["action"] == "BUY NEW" for t in trades):
-        for opp in opportunities[:3]:
-            trades.append({
-                "symbol": opp.get("symbol", ""),
-                "action": "BUY NEW",
-                "current_weight_pct": 0,
-                "target_weight_pct": 0,
-                "delta_pct": 0,
-                "dollar_amount": 0,
-                "sector": opp.get("sector"),
-                "reason": opp.get("gap_reason", "portfolio_diversification"),
-            })
 
     # Fallback: source from analyst_rankings if coverage_slots yielded nothing
     if not any(t["action"] == "BUY NEW" for t in trades) and user_id:
@@ -529,7 +510,7 @@ def _construct_trades(
             eng = get_engine()
             with eng.connect() as conn:
                 rows = conn.execute(text("""
-                    SELECT DISTINCT ar.symbol, ar.analyst_view, ar.conviction
+                    SELECT ar.symbol, ar.analyst_view, MAX(ar.conviction) as conviction
                     FROM analyst_rankings ar
                     WHERE ar.analyst_view IN ('POSITIVE', 'VERY_POSITIVE')
                       AND ar.conviction >= 60
@@ -537,7 +518,8 @@ def _construct_trades(
                           SELECT symbol FROM portfolio_positions
                           WHERE user_id = :uid AND COALESCE(qty, 0) > 0
                       )
-                    ORDER BY ar.conviction DESC, ar.run_ts DESC
+                    GROUP BY ar.symbol, ar.analyst_view
+                    ORDER BY conviction DESC
                     LIMIT 5
                 """), {"uid": user_id}).fetchall()
                 for r in rows[:3]:
