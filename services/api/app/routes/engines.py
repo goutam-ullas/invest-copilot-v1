@@ -6586,13 +6586,13 @@ async def ops_etf_analysis_run(
 
 
 @router.get("/treasury/yield-curve")
-def get_treasury_yield_curve(user=Depends(get_current_user_optional)):
+def get_treasury_yield_curve():
     from app.engines.treasury_yield import get_current_yield_curve
     return get_current_yield_curve()
 
 
 @router.get("/treasury/rate-sensitivity")
-def get_rate_sensitivity(duration: float, user=Depends(get_current_user_optional)):
+def get_rate_sensitivity(duration: float):
     from app.engines.treasury_yield import compute_rate_sensitivity
     scenarios = compute_rate_sensitivity(duration)
     return {"ok": True, "duration": duration, "scenarios": scenarios}
