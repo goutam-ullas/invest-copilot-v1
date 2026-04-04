@@ -64,6 +64,7 @@ ANALYST_MODEL = os.getenv("ANALYST_MODEL", "") or getattr(settings, "ANALYST_MOD
 ANALYST_DISABLE_LLM = os.getenv("ANALYST_DISABLE_LLM", "0").lower() in ("1", "true", "yes")
 ANALYST_TIMEOUT_SECONDS = float(os.getenv("ANALYST_TIMEOUT_SECONDS", "90"))
 ANALYST_COVERAGE_AWARE = os.getenv("ANALYST_COVERAGE_AWARE", "1").lower() in ("1", "true", "yes")
+ETF_VERDICT_IN_ANALYST = os.getenv("ETF_VERDICT_IN_ANALYST", "1").lower() in ("1", "true", "yes")
 ANALYST_INSIDER_ENABLED = os.getenv("ANALYST_INSIDER_ENABLED", "1").lower() in ("1", "true", "yes")
 ANALYST_OPTIONS_FLOW_ENABLED = os.getenv("ANALYST_OPTIONS_FLOW_ENABLED", "1").lower() in ("1", "true", "yes")
 ANALYST_NEWS_SENTIMENT_ENABLED = os.getenv("ANALYST_NEWS_SENTIMENT_ENABLED", "1").lower() in ("1", "true", "yes")
@@ -3992,6 +3993,25 @@ def run_analyst_latest(
         if not sym:
             continue
         _processed_count += 1
+
+        # --- ETF routing (Sprint 6) -------------------------------------------
+        # Route ETFs to the ETF verdict engine instead of the stock analyst pipeline.
+        # Must run BEFORE eligibility check, which rejects ETFs by name pattern.
+        if ETF_VERDICT_IN_ANALYST:
+            try:
+                from .symbol_lifecycle import classify_asset_type
+                _asset_type = classify_asset_type(sym)
+                if _asset_type in ("equity_etf", "bond_etf", "cash_etf", "alternative"):
+                    from .etf_verdict_engine import run_etf_verdict
+                    _etf_result = run_etf_verdict(sym, region=region)
+                    if _etf_result.get("ok"):
+                        eligible_considered += 1
+                    else:
+                        log.warning("ETF verdict failed for %s: %s", sym, _etf_result.get("error"))
+                    continue  # skip stock pipeline either way
+            except Exception as e:
+                log.warning("ETF routing failed for %s, falling through: %s", sym, e)
+        # -----------------------------------------------------------------------
 
         name = row.get("name")
         sector = row.get("sector")
