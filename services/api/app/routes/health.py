@@ -523,3 +523,80 @@ def refresh_held():
         "analyst_triggered": analyst_triggered,
         "details": details,
     }
+
+
+@router.post("/refresh-held-source")
+def refresh_held_source(source: str):
+    """Refresh a single data source for all held symbols where that source is stale.
+
+    Lighter than refresh-held — only touches one source type.
+    Example: POST /health/refresh-held-source?source=consensus
+    """
+    from ..engines.symbol_priority import get_stale_sources, FRESHNESS_HOURS
+    from ..engines.pipeline_orchestrator import refresh_stale_sources
+
+    now = datetime.now(timezone.utc)
+
+    # Validate source
+    if source not in FRESHNESS_HOURS:
+        return {"ok": False, "error": f"Unknown source '{source}'. Valid: {sorted(FRESHNESS_HOURS.keys())}"}
+
+    engine = get_engine()
+    try:
+        with engine.connect() as conn:
+            rows = conn.execute(text("""
+                SELECT DISTINCT symbol
+                FROM portfolio_positions
+                WHERE qty > 0
+                LIMIT 50
+            """)).fetchall()
+        held_symbols = [r[0] for r in rows]
+    except Exception as exc:
+        log.exception("refresh-held-source: failed to query held symbols: %s", exc)
+        return {"ok": False, "ts_utc": now.isoformat(), "error": str(exc)}
+
+    if not held_symbols:
+        return {"ok": True, "ts_utc": now.isoformat(), "source": source,
+                "held_count": 0, "stale_count": 0, "refreshed": 0, "failed": 0, "details": []}
+
+    refreshed_total = 0
+    failed_total = 0
+    stale_count = 0
+    details: list[dict] = []
+
+    for sym in held_symbols:
+        try:
+            stale = get_stale_sources(sym, sources=[source])
+        except Exception as exc:
+            log.warning("refresh-held-source: get_stale_sources(%s, %s) failed: %s", sym, source, exc)
+            stale = []
+
+        if not stale:
+            continue
+
+        stale_count += 1
+        try:
+            results = refresh_stale_sources(sym, [source])
+            ok_count = sum(1 for v in results.values() if v)
+            fail_count = sum(1 for v in results.values() if not v)
+            refreshed_total += ok_count
+            failed_total += fail_count
+            details.append({
+                "symbol": sym,
+                "success": ok_count > 0,
+            })
+        except Exception as exc:
+            log.warning("refresh-held-source: refresh %s/%s failed: %s", sym, source, exc)
+            failed_total += 1
+            details.append({"symbol": sym, "success": False, "error": str(exc)})
+
+    return {
+        "ok": True,
+        "ts_utc": now.isoformat(),
+        "source": source,
+        "held_count": len(held_symbols),
+        "stale_count": stale_count,
+        "refreshed": refreshed_total,
+        "failed": failed_total,
+        "details": details,
+    }

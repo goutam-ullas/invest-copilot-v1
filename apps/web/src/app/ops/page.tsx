@@ -14,6 +14,7 @@ import {
   opsRunMarketDataSync,
   opsRetryRun,
   opsRefreshHeld,
+  opsRefreshHeldSource,
 } from "@/lib/client";
 
 /* ------------------------------------------------------------------ */
@@ -526,6 +527,16 @@ export default function OpsPage() {
                           {d.stale > 0 && ` · ${d.stale}/${d.total} stale`}
                         </div>
                         <div style={{ fontSize: "0.72rem", color: "var(--muted)" }}>threshold: {fmtHours(d.max_age_h)}</div>
+                        {pct != null && pct < 100 && (
+                          <button
+                            className="btnSmall"
+                            style={{ marginTop: 6 }}
+                            disabled={busy !== null}
+                            onClick={() => triggerAction(`Refresh ${meta.label}`, () => opsRefreshHeldSource(key))}
+                          >
+                            {busy === `Refresh ${meta.label}` ? "Refreshing…" : "↻ Refresh"}
+                          </button>
+                        )}
                       </div>
                     );
                   })}
