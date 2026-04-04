@@ -529,10 +529,8 @@ def _construct_trades(
             eng = get_engine()
             with eng.connect() as conn:
                 rows = conn.execute(text("""
-                    SELECT DISTINCT ar.symbol, ar.analyst_view, ar.conviction,
-                           COALESCE(se.sector, '') as sector
+                    SELECT DISTINCT ar.symbol, ar.analyst_view, ar.conviction
                     FROM analyst_rankings ar
-                    LEFT JOIN symbol_enrichment se ON se.symbol = ar.symbol
                     WHERE ar.analyst_view IN ('POSITIVE', 'VERY_POSITIVE')
                       AND ar.conviction >= 60
                       AND ar.symbol NOT IN (
@@ -551,7 +549,7 @@ def _construct_trades(
                         "target_weight_pct": 0,
                         "delta_pct": 0,
                         "dollar_amount": 0,
-                        "sector": rd.get("sector", ""),
+                        "sector": "",
                         "reason": f"Analyst rated {rd.get('analyst_view', 'POSITIVE')} with {rd.get('conviction', 0)}% conviction",
                     })
         except Exception as exc:
@@ -563,10 +561,8 @@ def _construct_trades(
             eng = get_engine()
             with eng.connect() as conn:
                 rows = conn.execute(text("""
-                    SELECT DISTINCT sr.symbol, COALESCE(se.sector, '') as sector,
-                           sr.consensus_rating
+                    SELECT DISTINCT sr.symbol, sr.consensus_rating
                     FROM sell_side_ratings sr
-                    LEFT JOIN symbol_enrichment se ON se.symbol = sr.symbol
                     WHERE sr.consensus_rating >= 4.0
                       AND sr.symbol NOT IN (
                           SELECT symbol FROM portfolio_positions
@@ -584,7 +580,7 @@ def _construct_trades(
                         "target_weight_pct": 0,
                         "delta_pct": 0,
                         "dollar_amount": 0,
-                        "sector": rd.get("sector", ""),
+                        "sector": "",
                         "reason": f"Strong sell-side consensus ({rd.get('consensus_rating', 0):.1f}/5)",
                     })
         except Exception as exc:

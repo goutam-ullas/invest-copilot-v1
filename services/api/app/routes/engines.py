@@ -4738,7 +4738,7 @@ def analyst_research(
 
 # ── Single-stock price history ────────────────────────────────────────────────
 
-@router.get("/stock/price-history", dependencies=[Depends(require_api_key)])
+@router.get("/stock/price-history")
 def stock_price_history(
     symbol: str,
     window: str = "year",
