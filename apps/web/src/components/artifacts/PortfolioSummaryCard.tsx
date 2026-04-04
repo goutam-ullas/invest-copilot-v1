@@ -316,8 +316,8 @@ export function PortfolioSummaryCard() {
 
   // Coverage: free user detection
   const isFreeUser = covSlots != null && covSlots.slots_max === 0;
-  const showDcColumn = !isFreeUser;
-  const gridCols = showDcColumn ? "64px 1fr 70px 64px 64px 30px" : "64px 1fr 70px 64px 64px";
+  const showDcColumn = true; // Always show — Starter sees lock icons as upgrade nudge
+  const gridCols = "64px 1fr 70px 64px 64px 30px";
 
   // Factor tilts
   const tilts = factors?.tilts_json || {};
@@ -1191,26 +1191,45 @@ export function PortfolioSummaryCard() {
                     {h.delta_weight != null ? `${h.delta_weight > 0 ? "+" : ""}${h.delta_weight.toFixed(1)}%` : "—"}
                   </div>
                   {showDcColumn && (
-                    <div style={{ textAlign: "center" }}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        if (!h.asset_class || h.asset_class === "Equities") handleCoverageToggle(h.symbol, h.coverage_tier);
-                      }}
-                      title={h.asset_class && h.asset_class !== "Equities" ? "Deep coverage available for equities only" : isDeep ? "Remove from deep coverage" : "Add to deep coverage"}
-                    >
-                      <span style={{
-                        display: "inline-block", width: 18, height: 18, borderRadius: "50%",
-                        border: isDeep ? "none" : "1.5px solid var(--muted)",
-                        background: isDeep ? "var(--accent, #6b9bd2)" : "transparent",
-                        cursor: (!h.asset_class || h.asset_class === "Equities") ? "pointer" : "default",
-                        opacity: (!h.asset_class || h.asset_class === "Equities") ? 1 : 0.3,
-                        transition: "all 0.2s",
-                        fontSize: "0.6rem", lineHeight: "18px", color: isDeep ? "#fff" : "var(--muted)",
-                        textAlign: "center",
-                      }}>
-                        {isDeep ? "\u2713" : ""}
-                      </span>
-                    </div>
+                    isFreeUser ? (
+                      <div style={{ textAlign: "center" }}
+                        onClick={(e) => { e.stopPropagation(); window.location.href = "/pricing"; }}
+                        title="Upgrade to Pro for deep coverage — daily thesis updates, forward models, and catalyst tracking"
+                      >
+                        <span style={{
+                          display: "inline-block", width: 18, height: 18, borderRadius: "50%",
+                          border: "1.5px dashed var(--muted)",
+                          background: "transparent",
+                          cursor: "pointer",
+                          opacity: 0.4,
+                          fontSize: "0.55rem", lineHeight: "18px", color: "var(--muted)",
+                          textAlign: "center",
+                        }}>
+                          &#x1F512;
+                        </span>
+                      </div>
+                    ) : (
+                      <div style={{ textAlign: "center" }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (!h.asset_class || h.asset_class === "Equities") handleCoverageToggle(h.symbol, h.coverage_tier);
+                        }}
+                        title={h.asset_class && h.asset_class !== "Equities" ? "Deep coverage available for equities only" : isDeep ? "Remove from deep coverage" : "Add to deep coverage"}
+                      >
+                        <span style={{
+                          display: "inline-block", width: 18, height: 18, borderRadius: "50%",
+                          border: isDeep ? "none" : "1.5px solid var(--muted)",
+                          background: isDeep ? "var(--accent, #6b9bd2)" : "transparent",
+                          cursor: (!h.asset_class || h.asset_class === "Equities") ? "pointer" : "default",
+                          opacity: (!h.asset_class || h.asset_class === "Equities") ? 1 : 0.3,
+                          transition: "all 0.2s",
+                          fontSize: "0.6rem", lineHeight: "18px", color: isDeep ? "#fff" : "var(--muted)",
+                          textAlign: "center",
+                        }}>
+                          {isDeep ? "\u2713" : ""}
+                        </span>
+                      </div>
+                    )
                   )}
                 </div>
               );

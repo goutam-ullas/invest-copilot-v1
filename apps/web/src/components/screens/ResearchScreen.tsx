@@ -179,7 +179,13 @@ export function ResearchScreen({ onOpenResearch }: Props) {
         <h1 className="researchTitle">Research</h1>
         <span className="researchCoverage">
           {analyzedCount}/{holdings.length} analyzed
-          {isPro && <span className="researchCoveragePro"> · {totalSlots - holdings.length} slots available</span>}
+          {isPro ? (
+            <span className="researchCoveragePro"> · {totalSlots - holdings.length} slots available</span>
+          ) : (
+            <span className="researchCoveragePro" style={{ opacity: 0.7 }}>
+              {" · "}<a href="/pricing" style={{ color: "var(--accent)", textDecoration: "none", fontSize: "inherit" }}>Upgrade for coverage slots</a>
+            </span>
+          )}
         </span>
       </div>
 
