@@ -508,6 +508,20 @@ def _construct_trades(
         })
         freed -= alloc
 
+    # Surface top gap-filling candidates as research suggestions even without freed capital
+    if not any(t["action"] == "BUY NEW" for t in trades):
+        for opp in opportunities[:3]:
+            trades.append({
+                "symbol": opp.get("symbol", ""),
+                "action": "BUY NEW",
+                "current_weight_pct": 0,
+                "target_weight_pct": 0,
+                "delta_pct": 0,
+                "dollar_amount": 0,
+                "sector": opp.get("sector"),
+                "reason": opp.get("gap_reason", "portfolio_diversification"),
+            })
+
     # Sort by absolute delta (biggest moves first)
     trades.sort(key=lambda t: abs(t.get("delta_pct", 0)), reverse=True)
     return trades[:MAX_TRADES]

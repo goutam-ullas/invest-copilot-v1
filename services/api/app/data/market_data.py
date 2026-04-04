@@ -1197,6 +1197,9 @@ def _history_from_stooq(sym: str, from_ts: int, to_ts: int) -> list[dict[str, An
     return rows
 
 
+_SYMBOL_ALIASES: dict[str, str] = {"GOOG": "GOOGL", "BRK.B": "BRK-B", "BF.B": "BF-B"}
+
+
 def fetch_daily_history_with_source(
     symbol: str,
     *,
@@ -1210,6 +1213,7 @@ def fetch_daily_history_with_source(
     sym = (symbol or "").strip().upper()
     if not sym:
         return [], None
+    sym = _SYMBOL_ALIASES.get(sym, sym)
     region_key = _normalize_region(region)
     providers = _provider_list(region=region)
     providers_key = ",".join(providers) if providers else "none"
@@ -1221,7 +1225,7 @@ def fetch_daily_history_with_source(
     to_ts = _now_ts()
     from_ts = to_ts - int(lookback_days) * 86400
     stored_rows = _history_from_store(sym, region_key, from_ts, to_ts)
-    if len(stored_rows) >= max(1, _MARKET_DATA_DB_MIN_ROWS):
+    if len(stored_rows) >= 2:
         _cache_set(key, {"rows": stored_rows, "source": "market_price_daily"})
         return stored_rows, "market_price_daily"
 
@@ -1245,6 +1249,8 @@ def fetch_daily_history_with_source(
     if stored_rows:
         _cache_set(key, {"rows": stored_rows, "source": "market_price_daily"})
         return stored_rows, "market_price_daily"
+    logger.warning("market_data: no history found for %s (region=%s, stored=%d, providers=%s)",
+                    sym, region_key, len(stored_rows), providers_key)
     return [], None
 
 
