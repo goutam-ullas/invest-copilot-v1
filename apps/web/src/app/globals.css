@@ -12513,7 +12513,7 @@ html { scroll-behavior: smooth; }
 .dawoLoadingMsg { margin-bottom: 10px; }
 .dawoLoadingBarTrack { width: 200px; height: 4px; background: rgba(255,255,255,0.08); border-radius: 2px; overflow: hidden; margin: 0 auto; }
 .dawoLoadingBar { width: 60%; height: 100%; background: var(--accent); border-radius: 2px; animation: dawoLoadPulse 1.5s ease-in-out infinite; }
-@keyframes dawoLoadPulse { 0%, 100% { opacity: 0.4; transform: translateX(-20%); } 50% { opacity: 1; transform: translateX(40%); } }
+@keyframes dawoLoadPulse { 0%, 100% { opacity: 0.4; transform: translateX(0%); } 50% { opacity: 1; transform: translateX(67%); } }
 
 /* ── VizPanel Goal CTA ────────────────────────────────────────── */
 .vizGoalCta {

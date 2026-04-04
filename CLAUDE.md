@@ -24,7 +24,7 @@ Worktrees carry stale file copies. Merging without care has caused **multiple pr
 **Dawo** is an AI-powered portfolio intelligence platform. FastAPI backend (Python 3.12) + Next.js frontend.
 Backend lives in `services/api/`. Frontend lives in `apps/web/`.
 
-**Backend**: 88 engines, 66 migrations, 76 test files. Demand-driven data pipeline with ~95% institutional signal coverage. SEC filings + FMP estimates + Polygon price history → screener → analyst (valuation, forensic, technical, sell-side, sentiment + LLM synthesis + debate agent) → user recommendations.
+**Backend**: 90 engines, 80 migrations, 77 test files. Demand-driven data pipeline with ~95% institutional signal coverage. SEC filings + FMP estimates + Polygon price history → screener → analyst (valuation, forensic, technical, sell-side, sentiment + LLM synthesis + debate agent) → user recommendations.
 
 **Frontend**: Screen-based layout with hash routing (`#`, `#strategy`, `#research`). Three screens: Portfolio, Analysis, Research. Ask Dawo (AI copilot) is a resizable left panel. ActionsPanel (recommendations, simulations) is a collapsible right panel.
 
@@ -177,8 +177,8 @@ def fetch_my_signal(symbol: str) -> dict | None:
 **Location**: `services/api/app/migrations/versions/`
 **After writing**: append to `MIGRATIONS` list in `services/api/app/migrations/runner.py`
 
-Current migration count: 81 (v20260213_0001 through v20260404_0081).
-Next migration: **v20260405_0082**. Use today's date for the version prefix.
+Current migration count: 80 (v20260213_0001 through v20260405_0082).
+Next migration: **v20260405_0083**. Use today's date for the version prefix.
 
 ```python
 # app/migrations/versions/v20260228_0025_my_table.py
@@ -632,6 +632,7 @@ npx vercel env add KEY production
 - Pricing: 2-tier (Starter/Pro) with usage tracking, rate limiting, and upgrade nudges everywhere
 - Frontend: Screen-based layout (Portfolio, Analysis, Research), CopilotPanel + ActionsPanel, SlideOver modals, landing page, onboarding
 - Upgrade UX: Show-don't-hide pattern — all Pro-only content visible as blurred/locked with upgrade CTAs
+- ETF verdicts: LLM verdicts (Haiku) for equity ETFs, rule-based for bond/cash/alt ETFs, unified research cards
 
 ### To Do (Launch Readiness)
 - **Custom domain**: Buy dawo.ai, point to Vercel + update CORS

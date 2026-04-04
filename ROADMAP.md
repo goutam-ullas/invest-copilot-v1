@@ -1,12 +1,12 @@
 # Roadmap
 
-*Last updated: 2026-04-04*
+*Last updated: 2026-04-05*
 
 ---
 
 ## Current State
 
-- **Backend**: 88+ engines across 7 phases, 76 test files. 15 analyst signals per stock. Debate agent, forward models, thesis management, earnings engine, portfolio intelligence — all complete and running in production on Fly.io.
+- **Backend**: 90+ engines, 77 test files, 80 migrations, 1264 tests passing. 15 analyst signals per stock. ETF verdict engine (LLM for equity ETFs, rule-based for bond/cash/alt). Debate agent, forward models, thesis management, earnings engine, portfolio intelligence — all complete and running in production on Fly.io.
 - **Symbol lifecycle**: Unified INDEXED→TRACKED→COVERED→DEEP_COVERED system replacing 3 overlapping tier systems. Auto-syncs on every portfolio change. Plan-aware limits (Starter: 1 deep/5 covered; Pro: all holdings).
 - **Frontend**: Screen-based layout (Portfolio, Analysis, Research) with CopilotPanel + ActionsPanel. Streaming chat with Dawo. Deployed on Vercel.
 - **Pricing**: 2-tier (Starter/Pro at $19/mo) with usage tracking, rate limiting, and "show don't hide" upgrade nudges everywhere.
@@ -61,25 +61,22 @@
 - Deep coverage column visible for all users (lock icons for Starter, toggles for Pro)
 - StockResearchCard DeepSections detect 403 → "Available on Pro plan" instead of error
 
+### Sprint 6 — ETF Verdicts ✅
+- ETF verdict engine: LLM verdicts (Haiku) for equity ETFs, rule-based for bond/cash/alt ETFs
+- Analyst routing: ETFs detected via classify_asset_type() before eligibility check, routed to verdict engine
+- Verdicts persist to analyst_research (unified research cards) + etf_analysis (verdict columns)
+- Routes: GET /etf-verdict/{symbol}, POST /ops/etf-verdict/run
+- Pipeline cap audit: raised 10 caps across scheduler, analyst, routes, coverage_slots
+
 ---
 
 ## Pending Sprints
-
-### Sprint 6 — ETF Verdicts + Polish for Pilot
-**Goal**: First 10 paying users, ETF holdings get proper verdicts
-
-**Backend:**
-- [ ] ETF verdict engine (LLM thesis for equity ETFs, rule-based for bond/alt ETFs)
-- [ ] Eligibility.py routes ETFs to ETF pipeline instead of rejecting
 
 ### Sprint 7 — Polish for Pilot
 **Goal**: First 10 paying users
 
 **Backend:**
-- [ ] Morning brief email (daily digest via scheduler)
-- [ ] Earnings countdown alerts (3 days before for held stocks)
-- [ ] Thesis change notifications
-- [ ] Advisor persona refinement + portfolio context injection
+- [ ] Surface advisor insights in current UI (backend generates daily insights — earnings, thesis changes, portfolio pulse — but orphaned TodayScreen/DailyBriefCard are not in current layout; need to integrate into AnalysisTerminal or PortfolioScreen)
 
 **Frontend:**
 - [ ] Chat streaming quality (typing indicator, error retry)
