@@ -1813,7 +1813,7 @@ export async function getAdvisorInsights() {
     count: number;
     gated?: boolean;
     upgrade_feature?: string;
-  }>("/advisor/insights", undefined, { timeoutMs: 30_000, directBackend: true });
+  }>("/advisor/insights", undefined, { timeoutMs: 60_000, directBackend: true });
 }
 
 export async function dismissAdvisorInsight(insightId: number) {
