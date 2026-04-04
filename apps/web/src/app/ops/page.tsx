@@ -527,7 +527,7 @@ export default function OpsPage() {
                           {d.stale > 0 && ` · ${d.stale}/${d.total} stale`}
                         </div>
                         <div style={{ fontSize: "0.72rem", color: "var(--muted)" }}>threshold: {fmtHours(d.max_age_h)}</div>
-                        {pct != null && pct < 100 && (
+                        {(pct == null || pct < 100) && (
                           <button
                             className="btnSmall"
                             style={{ marginTop: 6 }}
