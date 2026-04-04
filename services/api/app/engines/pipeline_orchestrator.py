@@ -118,9 +118,14 @@ def _refresh_ratings(symbol: str, region: str = "us") -> bool:
 
 
 def _refresh_sentiment(symbol: str, region: str = "us") -> bool:
-    """Refresh filing sentiment — requires LLM, skip in orchestrator to save cost."""
-    # Filing sentiment is expensive (LLM call per symbol) — only run via scheduled batch
-    return False
+    """Refresh filing sentiment for a single symbol (LLM call)."""
+    try:
+        from .filing_sentiment import run_filing_sentiment
+        result = run_filing_sentiment(symbols=[symbol], region=region)
+        return result.get("ok", False) and not result.get("skipped", False)
+    except Exception as e:
+        log.warning("sentiment refresh failed for %s: %s", symbol, e)
+        return False
 
 
 def _refresh_forensic(symbol: str, region: str = "us") -> bool:
