@@ -462,6 +462,15 @@ def enrich_holdings(
             except Exception as e:
                 log.debug("Auto-promote failed: %s", e)
 
+        # --- Sync symbol lifecycle (unified tiering) ---
+        try:
+            from .symbol_lifecycle import sync_lifecycle_from_portfolio
+            from .coverage_manager import invalidate_lifecycle_check
+            sync_lifecycle_from_portfolio(uid, region=region)
+            invalidate_lifecycle_check()
+        except Exception as e:
+            log.debug("Lifecycle sync failed: %s", e)
+
         # --- Batch-load coverage tiers ---
         coverage_tier_map: dict[str, str | None] = {}
         try:

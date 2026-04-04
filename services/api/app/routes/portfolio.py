@@ -148,6 +148,14 @@ def _run_enrich(user_id: str, account_id: str) -> None:
         # 3. Enrich holdings (now with fresh data available)
         from ..engines.portfolio_rebalance import enrich_holdings
         enrich_holdings(user_id=user_id, region="us", account_id=account_id)
+        # 4. Sync symbol lifecycle (unified tiering)
+        try:
+            from ..engines.symbol_lifecycle import sync_lifecycle_from_portfolio
+            from ..engines.coverage_manager import invalidate_lifecycle_check
+            sync_lifecycle_from_portfolio(user_id, region="us")
+            invalidate_lifecycle_check()
+        except Exception as e2:
+            log.debug("post-import lifecycle sync failed for %s: %s", user_id, e2)
     except Exception as e:
         log.warning("post-import enrich_holdings failed for %s: %s", user_id, e)
 
@@ -617,6 +625,14 @@ def update_position(
         """), params)
         if result.rowcount == 0:
             raise HTTPException(status_code=404, detail=f"Position {sym} not found")
+    # Sync lifecycle after position update
+    try:
+        from ..engines.symbol_lifecycle import sync_lifecycle_from_portfolio
+        from ..engines.coverage_manager import invalidate_lifecycle_check
+        sync_lifecycle_from_portfolio(uid, region="us")
+        invalidate_lifecycle_check()
+    except Exception:
+        pass
     return {"ok": True, "symbol": sym, "updated": list(body.keys())}
 
 
@@ -648,6 +664,14 @@ def delete_position(
     if result.rowcount == 0:
         raise HTTPException(status_code=404, detail=f"Position {sym} not found")
     _invalidate_all_portfolio_caches(uid)
+    # Sync lifecycle after position delete
+    try:
+        from ..engines.symbol_lifecycle import sync_lifecycle_from_portfolio
+        from ..engines.coverage_manager import invalidate_lifecycle_check
+        sync_lifecycle_from_portfolio(uid, region="us")
+        invalidate_lifecycle_check()
+    except Exception:
+        pass
     return {"ok": True, "deleted": sym}
 
 

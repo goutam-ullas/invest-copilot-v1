@@ -409,6 +409,11 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260403_0078",
         module="app.migrations.versions.v20260403_0079_bond_etf_analytics",
     ),
+    Migration(
+        revision="20260404_0080",
+        down_revision="20260403_0079",
+        module="app.migrations.versions.v20260404_0080_symbol_lifecycle",
+    ),
 ]
 
 
