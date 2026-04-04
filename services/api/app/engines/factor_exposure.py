@@ -42,6 +42,18 @@ _FACTOR_VOLS: dict[str, float] = {
 }
 
 _SP500_ANNUAL_VOL = 0.18  # approximate S&P 500 annualized return volatility
+_SPY_SYMBOL = "SPY"       # market proxy for beta regression
+
+# Sector median forward PE for value scoring (approximate S&P 500 sector medians)
+_SECTOR_MEDIAN_PE: dict[str, float] = {
+    "Technology": 28.0, "Communication Services": 22.0,
+    "Consumer Cyclical": 22.0, "Consumer Defensive": 21.0,
+    "Healthcare": 20.0, "Industrials": 20.0,
+    "Financial Services": 14.0, "Energy": 12.0,
+    "Utilities": 17.0, "Real Estate": 18.0,
+    "Basic Materials": 16.0,
+}
+_DEFAULT_SECTOR_PE = 20.0
 
 # ---------------------------------------------------------------------------
 # Process-level TTL cache
@@ -77,12 +89,13 @@ def invalidate_factor_cache(user_id: str | None = None) -> None:
 
 def _get_position_factor_scores(symbol: str, conn) -> dict | None:
     """
-    Query screen_scores for the latest row for a symbol.
-    Falls back to screen_results if screen_scores is unavailable.
-    Returns {score_value, score_growth, score_quality, score_momentum, score_risk} or None.
+    Get factor scores for a symbol. Priority chain:
+    1. screen_scores (best — screener z-scores)
+    2. _compute_factor_scores_from_fundamentals (good — from raw data)
+    3. None (honest — no data)
     """
+    # Priority 1: screen_scores (screener z-scores)
     try:
-        # Try screen_scores first
         row = conn.execute(text("""
             SELECT score_value, score_growth, score_quality, score_momentum
             FROM screen_scores
@@ -93,10 +106,7 @@ def _get_position_factor_scores(symbol: str, conn) -> dict | None:
 
         if row:
             scores = dict(row)
-            # score_risk may or may not exist; default to 0 if absent
             scores.setdefault("score_risk", 0.0)
-            # Screener stores z-scores (centered at 0, range ~[-2, +2]).
-            # Clip to [-1, 1] for factor tilt computation.
             for k in ("score_value", "score_growth", "score_quality", "score_momentum", "score_risk"):
                 v = scores.get(k)
                 if v is not None:
@@ -104,42 +114,22 @@ def _get_position_factor_scores(symbol: str, conn) -> dict | None:
                 else:
                     scores[k] = 0.0
             return scores
-
     except Exception:
         pass
 
-    # Fallback to screen_results for basic factor approximation
+    # Priority 2: compute from fundamentals (consensus, forensic, prices)
     try:
-        row = conn.execute(text("""
-            SELECT score_total
-            FROM screen_results
-            WHERE symbol = :sym
-            ORDER BY run_ts DESC
-            LIMIT 1
-        """), {"sym": symbol}).mappings().first()
-
-        if row:
-            # score_total is a weighted sum of z-scores (centered ~0, range ~[-3,+3])
-            score_total = float(row["score_total"] or 0.0)
-            normalized = max(-1.0, min(1.0, score_total))
-            return {
-                "score_value": normalized,
-                "score_growth": normalized,
-                "score_quality": normalized,
-                "score_momentum": normalized,
-                "score_risk": 0.0,
-            }
+        result = _compute_factor_scores_from_fundamentals(symbol, conn)
+        if result:
+            return result
     except Exception:
         pass
 
     return None
 
 
-def _compute_beta_from_prices(symbol: str, conn, lookback_days: int = 252) -> float | None:
-    """
-    Approximate beta from price volatility: beta ≈ vol_symbol / SP500_vol.
-    Returns None if fewer than 60 rows of history.
-    """
+def _get_daily_returns(symbol: str, conn, lookback_days: int = 252) -> list[float] | None:
+    """Fetch daily close prices and return daily returns (chronological)."""
     try:
         rows = conn.execute(text("""
             SELECT close
@@ -153,27 +143,182 @@ def _compute_beta_from_prices(symbol: str, conn, lookback_days: int = 252) -> fl
         if len(closes) < 60:
             return None
 
-        # Compute daily returns (rows are DESC so reverse for chronological order)
-        closes.reverse()
+        closes.reverse()  # chronological
         returns = [(closes[i] - closes[i - 1]) / closes[i - 1]
                    for i in range(1, len(closes))
                    if closes[i - 1] > 0]
+        return returns if len(returns) >= 20 else None
+    except Exception:
+        return None
 
-        if len(returns) < 20:
+
+def _compute_beta_from_prices(symbol: str, conn, lookback_days: int = 252) -> float | None:
+    """
+    Compute CAPM beta via covariance regression against SPY.
+    Falls back to volatility-ratio if SPY data unavailable.
+    """
+    try:
+        stock_returns = _get_daily_returns(symbol, conn, lookback_days)
+        if not stock_returns:
             return None
 
-        n = len(returns)
-        mean = sum(returns) / n
-        variance = sum((r - mean) ** 2 for r in returns) / (n - 1)
-        daily_vol = math.sqrt(variance)
-        annual_vol = daily_vol * math.sqrt(252)
+        # Try proper beta = cov(stock, market) / var(market)
+        market_returns = _get_daily_returns(_SPY_SYMBOL, conn, lookback_days)
+        if market_returns and len(market_returns) >= 20:
+            # Align to same length (use shorter)
+            n = min(len(stock_returns), len(market_returns))
+            sr = stock_returns[-n:]
+            mr = market_returns[-n:]
 
+            mean_s = sum(sr) / n
+            mean_m = sum(mr) / n
+            cov_sm = sum((sr[i] - mean_s) * (mr[i] - mean_m) for i in range(n)) / (n - 1)
+            var_m = sum((mr[i] - mean_m) ** 2 for i in range(n)) / (n - 1)
+
+            if var_m > 1e-12:
+                beta = cov_sm / var_m
+                return max(0.3, min(3.0, round(beta, 4)))
+
+        # Fallback: volatility ratio
+        n = len(stock_returns)
+        mean = sum(stock_returns) / n
+        variance = sum((r - mean) ** 2 for r in stock_returns) / (n - 1)
+        annual_vol = math.sqrt(variance) * math.sqrt(252)
         beta = annual_vol / _SP500_ANNUAL_VOL
-        return max(0.3, min(3.0, beta))
+        return max(0.3, min(3.0, round(beta, 4)))
 
     except Exception as e:
         log.warning("_compute_beta_from_prices(%s) failed: %s", symbol, e)
         return None
+
+
+def _compute_factor_scores_from_fundamentals(symbol: str, conn) -> dict | None:
+    """
+    Compute factor scores from raw data when screen_scores is unavailable.
+    Uses consensus estimates, forensic signals, and price history.
+    Returns {score_value, score_growth, score_quality, score_momentum, score_risk} or None.
+    """
+    scores: dict[str, float] = {}
+    has_any = False
+
+    # --- Value: forward PE vs sector median ---
+    try:
+        row = conn.execute(text("""
+            SELECT ce.eps_est_mean, pp.mkt_price, sr.sector
+            FROM consensus_estimates ce
+            JOIN portfolio_positions pp ON UPPER(pp.symbol) = UPPER(ce.symbol)
+            LEFT JOIN screen_results sr ON UPPER(sr.symbol) = UPPER(ce.symbol)
+            WHERE UPPER(ce.symbol) = :sym AND ce.eps_est_mean IS NOT NULL AND ce.eps_est_mean > 0
+            ORDER BY ce.fetched_at DESC
+            LIMIT 1
+        """), {"sym": symbol.upper()}).fetchone()
+
+        if row and row[0] and row[1] and float(row[1]) > 0 and float(row[0]) > 0:
+            fwd_pe = float(row[1]) / float(row[0])
+            sector = row[2] if row[2] else None
+            median_pe = _SECTOR_MEDIAN_PE.get(sector, _DEFAULT_SECTOR_PE) if sector else _DEFAULT_SECTOR_PE
+            # Lower PE = more value. Score as (median - actual) / median, clipped.
+            value_score = (median_pe - fwd_pe) / median_pe
+            scores["score_value"] = max(-1.0, min(1.0, round(value_score, 4)))
+            has_any = True
+    except Exception:
+        pass
+
+    # --- Growth: consensus revenue growth estimate ---
+    try:
+        rows = conn.execute(text("""
+            SELECT rev_est_mean, period_end
+            FROM consensus_estimates
+            WHERE UPPER(symbol) = :sym AND rev_est_mean IS NOT NULL AND rev_est_mean > 0
+            ORDER BY period_end DESC
+            LIMIT 2
+        """), {"sym": symbol.upper()}).fetchall()
+
+        if len(rows) >= 2:
+            rev_future = float(rows[0][0])
+            rev_past = float(rows[1][0])
+            if rev_past > 0:
+                growth_rate = (rev_future - rev_past) / rev_past
+                # Normalize: 10% growth = ~0, 30%+ = +1, -10% = -1
+                growth_score = (growth_rate - 0.10) / 0.20
+                scores["score_growth"] = max(-1.0, min(1.0, round(growth_score, 4)))
+                has_any = True
+    except Exception:
+        pass
+
+    # --- Momentum: 12m-1m price momentum ---
+    try:
+        returns = _get_daily_returns(symbol, conn, lookback_days=270)
+        if returns and len(returns) >= 230:
+            # 12-month return (skip last 21 days for momentum reversal)
+            mom_12m = 1.0
+            for r in returns[-252:-21] if len(returns) >= 252 else returns[:-21]:
+                mom_12m *= (1 + r)
+            mom_12m -= 1.0
+            # Normalize: 0% = ~0, ±40% = ±1
+            mom_score = mom_12m / 0.40
+            scores["score_momentum"] = max(-1.0, min(1.0, round(mom_score, 4)))
+            has_any = True
+        elif returns and len(returns) >= 60:
+            # Shorter momentum: 3-month
+            mom_3m = 1.0
+            for r in returns[-63:]:
+                mom_3m *= (1 + r)
+            mom_3m -= 1.0
+            mom_score = mom_3m / 0.20  # 20% = strong
+            scores["score_momentum"] = max(-1.0, min(1.0, round(mom_score, 4)))
+            has_any = True
+    except Exception:
+        pass
+
+    # --- Quality: Piotroski F-score from forensic_signals ---
+    try:
+        row = conn.execute(text("""
+            SELECT piotroski_f, accruals_ratio
+            FROM forensic_signals
+            WHERE UPPER(symbol) = :sym
+            ORDER BY run_ts DESC
+            LIMIT 1
+        """), {"sym": symbol.upper()}).fetchone()
+
+        if row and row[0] is not None:
+            piotroski = float(row[0])
+            # Piotroski 0-9: map to [-1, 1] where 4.5 = neutral
+            quality_score = (piotroski - 4.5) / 4.5
+            # Adjust for accruals: high accruals = lower quality
+            if row[1] is not None:
+                accruals = float(row[1])
+                if abs(accruals) > 0.10:  # high accruals penalty
+                    quality_score -= 0.2 if accruals > 0 else -0.1
+            scores["score_quality"] = max(-1.0, min(1.0, round(quality_score, 4)))
+            has_any = True
+    except Exception:
+        pass
+
+    # --- Risk: annualized volatility vs market ---
+    try:
+        returns = _get_daily_returns(symbol, conn, lookback_days=252)
+        if returns:
+            n = len(returns)
+            mean = sum(returns) / n
+            variance = sum((r - mean) ** 2 for r in returns) / (n - 1)
+            annual_vol = math.sqrt(variance) * math.sqrt(252)
+            # Higher vol = higher risk score. Market vol ~18%.
+            # Normalize: 18% = 0 (neutral), 36% = +1, 9% = -1
+            risk_score = (annual_vol - _SP500_ANNUAL_VOL) / _SP500_ANNUAL_VOL
+            scores["score_risk"] = max(-1.0, min(1.0, round(risk_score, 4)))
+            has_any = True
+    except Exception:
+        pass
+
+    if not has_any:
+        return None
+
+    # Fill missing factors with 0 (neutral)
+    for k in ("score_value", "score_growth", "score_quality", "score_momentum", "score_risk"):
+        scores.setdefault(k, 0.0)
+
+    return scores
 
 
 def _safe_json_dumps(obj) -> str:

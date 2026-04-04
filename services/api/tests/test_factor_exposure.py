@@ -13,6 +13,8 @@ from app.engines.factor_exposure import (
     compute_portfolio_factor_loadings,
     run_factor_exposure,
     fetch_factor_exposure,
+    _compute_factor_scores_from_fundamentals,
+    _compute_beta_from_prices,
     BENCHMARK_FACTORS,
 )
 
@@ -223,3 +225,160 @@ def test_fetch_factor_exposure_missing(db_engine, monkeypatch):
 
     result = fetch_factor_exposure("nonexistent_account")
     assert result is None
+
+
+# ---------------------------------------------------------------------------
+# Test 7: _compute_factor_scores_from_fundamentals — with consensus data
+# ---------------------------------------------------------------------------
+
+def test_compute_factor_scores_from_fundamentals(db_engine, monkeypatch):
+    """Fundamentals fallback produces meaningful factor scores from consensus + forensic."""
+    monkeypatch.setattr("app.engines.factor_exposure.get_engine", lambda: db_engine)
+
+    with db_engine.begin() as conn:
+        # Seed position (needed for value score JOIN)
+        _seed_position(conn, "acct_fund", "AAPL", 10.0, 200.0)
+
+        # Seed consensus estimates (two periods for growth)
+        conn.execute(text("""
+            INSERT INTO consensus_estimates (symbol, region, period_end, eps_est_mean, rev_est_mean, fetched_at)
+            VALUES ('AAPL', 'us', '2027-01-01', 8.0, 420000000000, CURRENT_TIMESTAMP)
+        """))
+        conn.execute(text("""
+            INSERT INTO consensus_estimates (symbol, region, period_end, eps_est_mean, rev_est_mean, fetched_at)
+            VALUES ('AAPL', 'us', '2026-01-01', 7.0, 380000000000, CURRENT_TIMESTAMP)
+        """))
+
+        # Seed forensic signals
+        conn.execute(text("""
+            INSERT INTO forensic_signals (symbol, region, run_ts, piotroski_f, accruals_ratio)
+            VALUES ('AAPL', 'us', CURRENT_TIMESTAMP, 7.0, 0.03)
+        """))
+
+        # Seed price history (100 days for momentum + risk)
+        import random
+        random.seed(42)
+        price = 150.0
+        for i in range(200):
+            price *= (1 + random.gauss(0.0003, 0.015))
+            conn.execute(text("""
+                INSERT INTO market_price_daily (symbol, region, ts, close, volume)
+                VALUES ('AAPL', 'us', date('now', :offset), :price, 50000000)
+            """), {"offset": f"-{200 - i} days", "price": round(price, 2)})
+
+    with db_engine.connect() as conn:
+        result = _compute_factor_scores_from_fundamentals("AAPL", conn)
+
+    assert result is not None
+    # Value: PE = 200/8 = 25, Tech median = 28, (28-25)/28 ≈ 0.107
+    assert -1.0 <= result["score_value"] <= 1.0
+    assert result["score_value"] != 0.0, "Value score should be non-zero with consensus data"
+
+    # Growth: (420B - 380B) / 380B ≈ 10.5%, normalized (0.105-0.10)/0.20 ≈ 0.026
+    assert -1.0 <= result["score_growth"] <= 1.0
+
+    # Quality: Piotroski 7 → (7 - 4.5) / 4.5 ≈ 0.556
+    assert result["score_quality"] > 0.3, "Piotroski 7 should produce positive quality score"
+
+    # Momentum + Risk should be non-zero with price history
+    assert -1.0 <= result["score_momentum"] <= 1.0
+    assert -1.0 <= result["score_risk"] <= 1.0
+
+
+# ---------------------------------------------------------------------------
+# Test 8: _compute_factor_scores_from_fundamentals — no data returns None
+# ---------------------------------------------------------------------------
+
+def test_compute_factor_scores_no_data(db_engine, monkeypatch):
+    """No consensus/forensic/price data → fundamentals computation returns None."""
+    monkeypatch.setattr("app.engines.factor_exposure.get_engine", lambda: db_engine)
+
+    with db_engine.connect() as conn:
+        result = _compute_factor_scores_from_fundamentals("ZZZZ", conn)
+
+    assert result is None
+
+
+# ---------------------------------------------------------------------------
+# Test 9: beta regression with SPY data
+# ---------------------------------------------------------------------------
+
+def test_beta_with_spy_correlation(db_engine, monkeypatch):
+    """Beta computation uses SPY correlation when available."""
+    monkeypatch.setattr("app.engines.factor_exposure.get_engine", lambda: db_engine)
+
+    import random
+    random.seed(123)
+
+    with db_engine.begin() as conn:
+        # Seed correlated price histories for TSLA (high beta) and SPY
+        spy_price = 500.0
+        tsla_price = 250.0
+        for i in range(200):
+            market_move = random.gauss(0.0003, 0.01)
+            spy_price *= (1 + market_move)
+            # TSLA moves ~2x the market + noise
+            tsla_price *= (1 + 2.0 * market_move + random.gauss(0, 0.005))
+            conn.execute(text("""
+                INSERT INTO market_price_daily (symbol, region, ts, close, volume)
+                VALUES ('SPY', 'us', date('now', :offset), :p, 80000000)
+            """), {"offset": f"-{200 - i} days", "p": round(spy_price, 2)})
+            conn.execute(text("""
+                INSERT INTO market_price_daily (symbol, region, ts, close, volume)
+                VALUES ('TSLA', 'us', date('now', :offset), :p, 30000000)
+            """), {"offset": f"-{200 - i} days", "p": round(tsla_price, 2)})
+
+    with db_engine.connect() as conn:
+        beta = _compute_beta_from_prices("TSLA", conn)
+
+    assert beta is not None
+    # TSLA should have beta > 1.5 given 2x market sensitivity
+    assert beta > 1.3, f"Expected high beta for 2x market sensitivity, got {beta}"
+    assert beta < 3.0  # capped
+
+
+# ---------------------------------------------------------------------------
+# Test 10: portfolio with fundamentals fallback shows non-zero factors
+# ---------------------------------------------------------------------------
+
+def test_portfolio_with_fundamentals_fallback(db_engine, monkeypatch):
+    """Portfolio without screen_scores uses fundamentals fallback → non-zero factors."""
+    monkeypatch.setattr("app.engines.factor_exposure.get_engine", lambda: db_engine)
+
+    with db_engine.begin() as conn:
+        _seed_position(conn, "acct_fallback", "MSFT", 20.0, 400.0)
+
+        # Seed consensus for MSFT
+        conn.execute(text("""
+            INSERT INTO consensus_estimates (symbol, region, period_end, eps_est_mean, rev_est_mean, fetched_at)
+            VALUES ('MSFT', 'us', '2027-01-01', 14.0, 280000000000, CURRENT_TIMESTAMP)
+        """))
+        conn.execute(text("""
+            INSERT INTO consensus_estimates (symbol, region, period_end, eps_est_mean, rev_est_mean, fetched_at)
+            VALUES ('MSFT', 'us', '2026-01-01', 12.0, 250000000000, CURRENT_TIMESTAMP)
+        """))
+
+        # Seed forensic
+        conn.execute(text("""
+            INSERT INTO forensic_signals (symbol, region, run_ts, piotroski_f, accruals_ratio)
+            VALUES ('MSFT', 'us', CURRENT_TIMESTAMP, 8.0, 0.02)
+        """))
+
+        # Seed prices for momentum + risk
+        import random
+        random.seed(99)
+        price = 380.0
+        for i in range(150):
+            price *= (1 + random.gauss(0.0005, 0.012))
+            conn.execute(text("""
+                INSERT INTO market_price_daily (symbol, region, ts, close, volume)
+                VALUES ('MSFT', 'us', date('now', :offset), :price, 40000000)
+            """), {"offset": f"-{150 - i} days", "price": round(price, 2)})
+
+    result = run_factor_exposure(account_id="acct_fallback", user_id="default")
+
+    assert result["ok"] is True
+    fj = result["factor_json"]
+    # At least some factors should be non-zero
+    non_zero = sum(1 for k in ("value", "growth", "quality", "momentum", "risk") if abs(fj.get(k, 0)) > 0.001)
+    assert non_zero >= 2, f"Expected at least 2 non-zero factors from fundamentals, got {non_zero}: {fj}"
