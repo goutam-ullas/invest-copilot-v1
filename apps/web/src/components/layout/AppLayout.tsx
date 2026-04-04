@@ -346,14 +346,34 @@ export function AppLayout() {
 
       {/* Mobile: Chat FAB */}
       <button
-        className="mobileChatFab"
+        className={`mobileChatFab ${chatDrawerOpen ? "mobileChatFabActive" : ""}`}
         onClick={toggleChatDrawer}
-        aria-label="Ask Dawo"
+        aria-label={chatDrawerOpen ? "Close chat" : "Ask Dawo"}
       >
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-        </svg>
+        {chatDrawerOpen ? (
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+          </svg>
+        ) : (
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+          </svg>
+        )}
       </button>
+
+      {/* Mobile: Chat Drawer Overlay */}
+      {chatDrawerOpen && (
+        <div className="mobileChatOverlay" onClick={(e) => { if (e.target === e.currentTarget) toggleChatDrawer(); }}>
+          <div className="mobileChatDrawer">
+            <CopilotPanel
+              screen={screen}
+              onOpenResearch={openResearch}
+              onNavigate={(s) => { navigate(s); toggleChatDrawer(); }}
+              onClose={toggleChatDrawer}
+            />
+          </div>
+        </div>
+      )}
 
       {/* Mobile: Bottom Tab Bar */}
       <nav className="mobileBottomBar">

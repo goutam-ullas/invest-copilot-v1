@@ -4,7 +4,7 @@ import json
 import logging
 from typing import Any, AsyncGenerator, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
@@ -304,6 +304,35 @@ def get_advisor_insights(user_id: str = Depends(get_authenticated_user_id)):
             pass  # On error, show full insights
 
     return {"ok": True, "insights": insights, "count": len(insights)}
+
+
+# ---------------------------------------------------------------------------
+# POST /advisor/insights/{id}/dismiss — dismiss a single insight
+# ---------------------------------------------------------------------------
+
+@router.post("/insights/{insight_id}/dismiss")
+def dismiss_advisor_insight(
+    insight_id: int,
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    """Mark an advisor insight as dismissed so it no longer appears."""
+    try:
+        from ..db import get_engine
+        from sqlalchemy import text
+        eng = get_engine()
+        with eng.connect() as conn:
+            result = conn.execute(text(
+                "UPDATE user_advisor_insights SET dismissed = :val "
+                "WHERE id = :id AND user_id = :uid"
+            ), {"id": insight_id, "uid": user_id, "val": True})
+            conn.commit()
+            if result.rowcount == 0:
+                raise HTTPException(status_code=404, detail="Insight not found")
+        return {"ok": True}
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
 
 
 # ---------------------------------------------------------------------------

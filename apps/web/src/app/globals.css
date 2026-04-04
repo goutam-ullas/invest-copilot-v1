@@ -8947,8 +8947,35 @@ html { scroll-behavior: smooth; }
   box-shadow: 0 4px 12px rgba(0,0,0,0.3);
   cursor: pointer;
   align-items: center; justify-content: center;
-  z-index: 50;
+  z-index: 120; /* above overlay backdrop */
+  transition: background 0.15s;
 }
+.mobileChatFabActive { background: var(--card2); border: 1px solid var(--border); }
+
+/* ── Mobile Chat Drawer Overlay ──────────────────────────────── */
+.mobileChatOverlay {
+  display: none; /* shown only at ≤768px */
+  position: fixed; inset: 0;
+  background: rgba(0, 0, 0, 0.5);
+  z-index: 110;
+}
+.mobileChatDrawer {
+  position: absolute;
+  bottom: 0; left: 0; right: 0;
+  top: 52px; /* below top nav */
+  background: var(--bg);
+  display: flex; flex-direction: column;
+  animation: mobileChatSlideUp 0.2s ease-out;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+.mobileChatDrawer .copilotPanel {
+  height: 100%; border: none; border-radius: 0;
+}
+@keyframes mobileChatSlideUp {
+  from { transform: translateY(30%); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
+
 .mobileBottomBar {
   display: none;
   position: fixed; bottom: 0; left: 0; right: 0;
@@ -8962,8 +8989,10 @@ html { scroll-behavior: smooth; }
   .copilotZone { display: none; }
   .topNavLinks { display: none; }
   .topNavCopilotBtn { display: none; }
+  .topNavActionBtn { display: none; } /* Fix 3: hide action buttons on mobile — available via chat/onboarding */
   .contentZone { padding: 16px; padding-bottom: 80px; }
   .mobileChatFab { display: flex; }
+  .mobileChatOverlay { display: block; } /* Fix 1: show chat drawer overlay on mobile */
   .mobileBottomBar {
     display: flex;
     justify-content: space-around;
@@ -8971,10 +9000,15 @@ html { scroll-behavior: smooth; }
   .mobileTab {
     display: flex; flex-direction: column; align-items: center; gap: 2px;
     background: none; border: none; color: var(--muted); cursor: pointer;
-    font-size: 0.7rem; padding: 6px 12px;
+    font-size: 0.7rem; padding: 6px 12px; min-height: 44px; /* Fix 2: touch target */
   }
   .mobileTabActive { color: var(--accent); }
   .slideOverPanel { width: 100% !important; }
+  .slideOverClose { padding: 12px; min-width: 44px; min-height: 44px; } /* Fix 2: touch target */
+  /* Fix 2: touch targets for interactive elements */
+  .quickActionBtn { padding: 10px 16px; }
+  .anJumpBtn { padding: 12px 14px; }
+  .anJumpBar { padding: 0 12px; }
   /* Mobile holdings: hide desktop grid, show mobile list */
   .htGrid { display: none !important; }
   .htMobileList { display: flex !important; }
@@ -8988,7 +9022,38 @@ html { scroll-behavior: smooth; }
   .todayQuickBtn { width: 100%; justify-content: center; }
   .todayMoversGrid { grid-template-columns: repeat(2, 1fr); }
   .hdPositionGrid { grid-template-columns: repeat(2, 1fr); }
+  /* Fix 4: insights card headline wrapping on mobile */
+  .anInsightHeadline { white-space: normal; }
+  .anInsightMain { flex-wrap: wrap; }
 }
+
+/* ── Fix 4: Intermediate breakpoint at 640px ─────────────────── */
+@media (max-width: 640px) {
+  .contentZone { padding: 12px; padding-bottom: 80px; }
+  .anJumpBar { padding: 0 8px; }
+  .portfolioStickyHeader { padding: 0; }
+  /* Fix 5: CSV modal table scrollable */
+  .csvPreview { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .csvPreviewTable { min-width: 400px; }
+}
+
+/* ── Fix 4: Intermediate breakpoint at 480px ─────────────────── */
+@media (max-width: 480px) {
+  .quickActions { padding: 0 12px; }
+  .contentZone { padding: 8px; padding-bottom: 80px; }
+  /* Fix 5: CSV modal reduced padding */
+  .modalCard { padding: 16px; }
+  .csvDropZone { padding: 20px 16px; }
+  /* Tighter insights cards */
+  .anInsightsSection { padding: 12px 12px 8px; }
+  .anInsightCard { padding: 8px 10px; }
+  .anInsightUrgencyBadge { display: none; } /* save horizontal space, urgency shown via icon color */
+  /* Portfolio empty state on very small screens */
+  .portfolioEmptyState { padding: 32px 16px; min-height: 40vh; }
+}
+
+/* Fix 6: hide scrollbar on jump bar (touch-scroll with momentum) */
+.anJumpBar::-webkit-scrollbar { display: none; }
 
 /* ══════════════════════════════════════════════════════════════════
    NEW COMPONENTS: Performance Chart, Holdings Table, Explanation,
@@ -9085,6 +9150,35 @@ html { scroll-behavior: smooth; }
   border-bottom: 1px solid var(--border);
 }
 .portfolioScreen > section { scroll-margin-top: 120px; }
+
+/* ── Portfolio Empty State ───────────────────────────────────── */
+.portfolioEmptyState {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  min-height: 50vh; padding: 48px 24px; text-align: center;
+}
+.portfolioEmptyTitle {
+  font-size: 1.3rem; font-weight: 600; color: var(--text); margin: 20px 0 8px;
+}
+.portfolioEmptyDesc {
+  font-size: 0.92rem; color: var(--muted); max-width: 380px; line-height: 1.5;
+}
+.portfolioEmptyActions {
+  display: flex; gap: 12px; margin-top: 24px; flex-wrap: wrap; justify-content: center;
+}
+.portfolioEmptyBtn {
+  display: inline-flex; align-items: center; gap: 8px;
+  padding: 10px 20px; border-radius: 8px; font-size: 0.88rem; font-weight: 500;
+  cursor: pointer; transition: background 0.15s, border-color 0.15s;
+}
+.portfolioEmptyBtnPrimary {
+  background: var(--accent); color: #fff; border: 1px solid var(--accent);
+}
+.portfolioEmptyBtnPrimary:hover { background: #2a77b8; }
+.portfolioEmptyBtnSecondary {
+  background: transparent; color: var(--text); border: 1px solid var(--border);
+}
+.portfolioEmptyBtnSecondary:hover { border-color: var(--accent); color: var(--accent); }
+
 /* Refreshing state: dim chart while loading new data */
 .perfChartRefreshing { opacity: 0.5; transition: opacity 0.2s; }
 /* MWR upload link in chart empty state */
@@ -11687,6 +11781,72 @@ html { scroll-behavior: smooth; }
   overflow: hidden;
 }
 
+/* ── Advisor Insights Section ─────────────────────────────────── */
+.anInsightsSection {
+  padding: 16px 24px 8px; border-bottom: 1px solid var(--border);
+}
+.anInsightsHeader {
+  display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px;
+}
+.anInsightsTitle {
+  display: flex; align-items: center; gap: 8px;
+  font-size: 0.88rem; font-weight: 600; color: var(--text); margin: 0;
+}
+.anInsightsCount { font-size: 0.78rem; color: var(--muted); }
+.anInsightsList { display: flex; flex-direction: column; gap: 6px; }
+.anInsightCard {
+  background: var(--card); border: 1px solid var(--border); border-radius: 8px;
+  padding: 10px 12px; cursor: pointer; transition: border-color 0.15s;
+}
+.anInsightCard:hover { border-color: rgba(255,255,255,0.12); }
+.anInsightCardExpanded { border-color: var(--accent); }
+.anInsightMain {
+  display: flex; align-items: center; gap: 10px;
+}
+.anInsightIcon { flex-shrink: 0; display: flex; }
+.anInsightContent { flex: 1; min-width: 0; }
+.anInsightHeadline {
+  font-size: 0.84rem; color: var(--text); font-weight: 500;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block;
+}
+.anInsightSymbol {
+  display: inline-block; margin-left: 6px;
+  padding: 1px 6px; border-radius: 4px; font-size: 0.72rem; font-weight: 600;
+  background: var(--accent-subtle); color: var(--accent); vertical-align: middle;
+}
+.anInsightUrgencyBadge {
+  flex-shrink: 0; padding: 2px 8px; border-radius: 4px;
+  font-size: 0.7rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.3px;
+}
+.anInsightUrgencyActNow { background: rgba(248,113,113,0.15); color: var(--tone-bad); }
+.anInsightUrgencyHigh { background: rgba(251,191,36,0.15); color: var(--tone-warn); }
+.anInsightDismiss {
+  flex-shrink: 0; width: 22px; height: 22px; border-radius: 4px;
+  border: none; background: transparent; color: var(--muted);
+  font-size: 1.1rem; cursor: pointer; display: flex; align-items: center; justify-content: center;
+  opacity: 0; transition: opacity 0.15s;
+}
+.anInsightCard:hover .anInsightDismiss { opacity: 1; }
+.anInsightDismiss:hover { background: rgba(255,255,255,0.06); color: var(--text); }
+.anInsightDetail {
+  margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border);
+}
+.anInsightDetailText {
+  font-size: 0.82rem; color: var(--muted); line-height: 1.5; margin: 0 0 8px;
+}
+.anInsightAction {
+  background: none; border: none; color: var(--accent); font-size: 0.82rem;
+  font-weight: 500; cursor: pointer; padding: 0;
+}
+.anInsightAction:hover { text-decoration: underline; }
+.anInsightsGated {
+  display: flex; align-items: center; justify-content: space-between;
+  margin-top: 8px; padding: 8px 12px; border-radius: 6px;
+  background: var(--accent-subtle); font-size: 0.8rem; color: var(--muted);
+}
+.anInsightsUpgrade { color: var(--accent); text-decoration: none; font-weight: 500; }
+.anInsightsUpgrade:hover { text-decoration: underline; }
+
 /* Portfolio Header */
 .anHeader {
   display: flex; align-items: center; justify-content: space-between;
@@ -11706,6 +11866,7 @@ html { scroll-behavior: smooth; }
   display: flex; gap: 0; padding: 0 24px;
   border-bottom: 1px solid var(--border);
   flex-shrink: 0; overflow-x: auto;
+  -webkit-overflow-scrolling: touch; scrollbar-width: none;
 }
 .anJumpBtn {
   padding: 10px 16px; border: none; background: transparent;
