@@ -539,6 +539,47 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   const var95 = risk?.portfolio_var_95 || 0;
   const varStatus = var95 < 0.03 ? "good" as const : var95 < 0.05 ? "caution" as const : "concern" as const;
 
+  // ── Empty state for new users with no holdings ────────────────────────
+  if (!loading && holdings.length === 0) {
+    return (
+      <div className="portfolioScreen">
+        <div className="portfolioEmptyState">
+          <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M21 12V7H5a2 2 0 0 1 0-4h14v4" /><path d="M3 5v14a2 2 0 0 0 2 2h16v-5" /><path d="M18 12a2 2 0 0 0 0 4h4v-4Z" />
+          </svg>
+          <h2 className="portfolioEmptyTitle">No holdings yet</h2>
+          <p className="portfolioEmptyDesc">
+            Import your portfolio to unlock research, analysis, and AI-powered recommendations.
+          </p>
+          <div className="portfolioEmptyActions">
+            <button className="portfolioEmptyBtn portfolioEmptyBtnPrimary" onClick={() => setShowCsvImport(true)}>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+              Upload CSV
+            </button>
+            <button className="portfolioEmptyBtn portfolioEmptyBtnSecondary" onClick={() => {
+              // Trigger broker connect via hash navigation
+              window.location.hash = "connect";
+            }}>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+              Connect Broker
+            </button>
+          </div>
+        </div>
+        {showCsvImport && (
+          <CsvUploadModal
+            busy={false}
+            onUpload={async (file: File, mode?: string, accountId?: string | null) => {
+              await portfolioImportCsv(file, accountId ?? undefined, mode);
+              setShowCsvImport(false);
+              window.location.reload();
+            }}
+            onClose={() => setShowCsvImport(false)}
+          />
+        )}
+      </div>
+    );
+  }
+
   return (
     <div className="portfolioScreen">
       {/* ══════════════════════════════════════════

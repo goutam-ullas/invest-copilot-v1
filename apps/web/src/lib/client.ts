@@ -1811,10 +1811,19 @@ export async function getAdvisorInsights() {
       urgency: string;
     }>;
     count: number;
+    gated?: boolean;
+    upgrade_feature?: string;
   }>("/advisor/insights", undefined, { timeoutMs: 30_000 });
 }
 
-// ── Action Items ─────────────────────────────────────────────────────────────
+export async function dismissAdvisorInsight(insightId: number) {
+  return fetchJson<{ ok: boolean }>(
+    `/advisor/insights/${insightId}/dismiss`,
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({}) },
+  );
+}
+
+// ── Action Items ───────────────────────────────────────────────────────���─────
 
 export async function syncActionItems() {
   return fetchJson<{ ok: boolean; created: number; skipped_duplicates: number }>(
