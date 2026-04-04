@@ -114,16 +114,19 @@ export function HoldingDetail({ symbol, onOpenResearch, holdingData, onClose, on
     return () => { cancelled = true; };
   }, [symbol]);
 
-  // Filter price data by range
+  // Filter price data by range, auto-widen if selected range has no data
   const rangeDays = RANGES.find(r => r.key === range)?.days || 90;
   const cutoff = new Date();
   cutoff.setDate(cutoff.getDate() - rangeDays);
-  const filteredPrices = priceData
+  const rangeFiltered = priceData
     .filter((p: any) => new Date(p.date || p.ts) >= cutoff)
-    .map((p: any) => ({
-      date: p.date || p.ts,
-      close: p.close || p.price,
-    }));
+    .map((p: any) => ({ date: p.date || p.ts, close: p.close || p.price }));
+  // If selected range has <2 points but we have data in a wider range, show all
+  const filteredPrices = rangeFiltered.length >= 2
+    ? rangeFiltered
+    : priceData.length >= 2
+      ? priceData.map((p: any) => ({ date: p.date || p.ts, close: p.close || p.price }))
+      : rangeFiltered;
 
   const lastPrice = filteredPrices.length > 0 ? filteredPrices[filteredPrices.length - 1].close : null;
   const firstPrice = filteredPrices.length > 0 ? filteredPrices[0].close : null;
