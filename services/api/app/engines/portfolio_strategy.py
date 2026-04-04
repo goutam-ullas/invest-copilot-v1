@@ -568,9 +568,9 @@ def _construct_trades(
         except Exception as exc:
             log.warning("sell_side_ratings opportunity fallback failed: %s", exc)
 
-    # Sort by absolute delta (biggest moves first)
-    trades.sort(key=lambda t: abs(t.get("delta_pct", 0)), reverse=True)
-    return trades[:MAX_TRADES]
+    # Sort: BUY NEW first, then by absolute delta (biggest moves first)
+    trades.sort(key=lambda t: (0 if t.get("action") == "BUY NEW" else 1, -abs(t.get("delta_pct", 0))))
+    return trades
 
 
 def _trim_reason(h: dict, delta: float) -> str:
@@ -1302,13 +1302,16 @@ def generate_portfolio_strategy(user_id: str, region: str = "us") -> dict:
                     "priority": vs.get("priority", 99),
                 })
 
-        # Sort: swaps by priority, then other trades by delta
+        # Sort: swaps first, then BUY NEW, then rebalances by delta
         trades.sort(key=lambda t: (
-            0 if t["action"] == "SWAP" else 1,
+            0 if t["action"] == "SWAP" else (1 if t["action"] == "BUY NEW" else 2),
             t.get("priority", 99) if t["action"] == "SWAP" else 99,
             -abs(t.get("delta_pct", 0)),
         ))
-        trades = trades[:MAX_TRADES]
+        # Keep BUY NEW opportunities even if over MAX_TRADES
+        buy_new = [t for t in trades if t["action"] == "BUY NEW"]
+        others = [t for t in trades if t["action"] != "BUY NEW"][:MAX_TRADES]
+        trades = others + buy_new
 
         # ── Step 7: IMPACT + MONITOR ─────────────────────────────────
         impact = _project_impact(diagnosis, trades)
