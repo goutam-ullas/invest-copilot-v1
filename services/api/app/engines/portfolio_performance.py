@@ -359,24 +359,27 @@ def _compute_metrics(
     else:
         annualized_return = None
 
-    # Sharpe (annualized, excess over benchmark daily mean)
-    rf_daily = _mean(bench_daily) if bench_daily else 0.0
-    excess = [r - rf_daily for r in daily_rets]
-    excess_std = _std(excess)
-    sharpe = _safe_div(_mean(excess) * math.sqrt(252), excess_std)
+    # ── Annualized risk metrics: require ≥ 30 days (same guard as annualized_return) ──
+    if n_days >= 30:
+        rf_daily = _mean(bench_daily) if bench_daily else 0.0
+        excess = [r - rf_daily for r in daily_rets]
+        excess_std = _std(excess)
+        sharpe = _safe_div(_mean(excess) * math.sqrt(252), excess_std)
 
-    # Sortino (downside deviation only)
-    downside = [min(r, 0.0) for r in excess]
-    downside_std = _std(downside) if any(d < 0 for d in downside) else None
-    sortino = (
-        _safe_div(_mean(excess) * math.sqrt(252), downside_std)
-        if downside_std and downside_std > 0
-        else None
-    )
+        downside = [min(r, 0.0) for r in excess]
+        downside_std = _std(downside) if any(d < 0 for d in downside) else None
+        sortino = (
+            _safe_div(_mean(excess) * math.sqrt(252), downside_std)
+            if downside_std and downside_std > 0
+            else None
+        )
 
-    # Volatility (annualized)
-    daily_std = _std(daily_rets)
-    volatility = daily_std * math.sqrt(252) if daily_std > 0 else None
+        daily_std = _std(daily_rets)
+        volatility = daily_std * math.sqrt(252) if daily_std > 0 else None
+    else:
+        sharpe = None
+        sortino = None
+        volatility = None
 
     # Max drawdown
     peak = nav_values[0]
