@@ -480,6 +480,15 @@ async def import_csv_v2(
     if imported > 0:
         background_tasks.add_task(_run_enrich, uid, acct)
 
+    # Auto-create client metadata for non-MAIN accounts (Advisor tier)
+    if imported > 0 and acct != settings.DEFAULT_ACCOUNT_ID and has_table("client_portfolio_metadata"):
+        try:
+            with engine.connect() as conn:
+                _ensure_client_metadata(conn, uid, acct)
+                conn.commit()
+        except Exception as e:
+            log.warning("import-csv: failed to create client metadata for %s: %s", acct, e)
+
     log.info("import-csv: user=%s mode=%s imported=%d skipped=%d warnings=%d",
              uid, import_mode, imported, len(skipped) + len(parse_errors), len(warnings))
 
@@ -769,7 +778,35 @@ def portfolio_accounts(user_id: str = Depends(get_authenticated_user_id)):
     if "MAIN" not in accounts:
         accounts.insert(0, "MAIN")
 
-    return {"ok": True, "accounts": accounts}
+    # Enrich with client metadata (if table exists)
+    metadata_map: dict[str, dict] = {}
+    if has_table("client_portfolio_metadata"):
+        with engine.connect() as conn:
+            meta_rows = conn.execute(
+                text("""
+                    SELECT account_id, client_name, portfolio_type, status, notes, created_at
+                    FROM client_portfolio_metadata
+                    WHERE user_id = :uid
+                """),
+                {"uid": uid},
+            ).all()
+            for r in meta_rows:
+                metadata_map[r[0]] = {
+                    "client_name": r[1],
+                    "portfolio_type": r[2],
+                    "status": r[3],
+                    "notes": r[4],
+                    "created_at": str(r[5]) if r[5] else None,
+                }
+
+    enriched = []
+    for acct_id in accounts:
+        entry: dict = {"account_id": acct_id}
+        if acct_id in metadata_map:
+            entry.update(metadata_map[acct_id])
+        enriched.append(entry)
+
+    return {"ok": True, "accounts": enriched}
 
 
 @router.delete("/accounts/{account_id}", dependencies=[])
@@ -802,6 +839,82 @@ def delete_portfolio_account(
         "positions_deleted": pos_result.rowcount,
         "lots_deleted": lots_result.rowcount,
     }
+
+
+# ---------------------------------------------------------------------------
+# Client portfolio metadata (Advisor tier)
+# ---------------------------------------------------------------------------
+
+
+@router.put("/accounts/{account_id}/metadata", dependencies=[])
+def upsert_account_metadata(
+    account_id: str,
+    request: Request,
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    """Create or update client metadata for an account. Advisor tier only."""
+    import json
+    uid = user_id
+    if not uid:
+        raise HTTPException(status_code=401, detail="Authentication required")
+    from ..engines.billing import is_plan_at_least
+    if not is_plan_at_least(uid, "advisor"):
+        raise HTTPException(status_code=403, detail="Client metadata requires Advisor plan")
+
+    import asyncio
+    body = asyncio.get_event_loop().run_until_complete(request.json()) if hasattr(request, "json") else {}
+    client_name = body.get("client_name", "")
+    portfolio_type = body.get("portfolio_type", "client")
+    notes = body.get("notes", "")
+    status = body.get("status", "active")
+
+    engine = get_engine()
+    is_sqlite = engine.dialect.name == "sqlite"
+    with engine.connect() as conn:
+        if is_sqlite:
+            conn.execute(text("""
+                INSERT INTO client_portfolio_metadata (user_id, account_id, client_name, portfolio_type, status, notes, updated_at)
+                VALUES (:uid, :acct, :name, :ptype, :status, :notes, CURRENT_TIMESTAMP)
+                ON CONFLICT(user_id, account_id) DO UPDATE SET
+                    client_name = :name, portfolio_type = :ptype, status = :status,
+                    notes = :notes, updated_at = CURRENT_TIMESTAMP
+            """), {"uid": uid, "acct": account_id, "name": client_name, "ptype": portfolio_type, "status": status, "notes": notes})
+        else:
+            conn.execute(text("""
+                INSERT INTO client_portfolio_metadata (user_id, account_id, client_name, portfolio_type, status, notes, updated_at)
+                VALUES (:uid, :acct, :name, :ptype, :status, :notes, now())
+                ON CONFLICT(user_id, account_id) DO UPDATE SET
+                    client_name = :name, portfolio_type = :ptype, status = :status,
+                    notes = :notes, updated_at = now()
+            """), {"uid": uid, "acct": account_id, "name": client_name, "ptype": portfolio_type, "status": status, "notes": notes})
+        conn.commit()
+
+    return {"ok": True, "account_id": account_id, "client_name": client_name}
+
+
+def _ensure_client_metadata(conn, user_id: str, account_id: str, client_name: str | None = None) -> None:
+    """Auto-create metadata row for a new client account (called on CSV import / broker connect)."""
+    if account_id == "MAIN":
+        return
+    is_sqlite = conn.engine.dialect.name == "sqlite"
+    existing = conn.execute(
+        text("SELECT 1 FROM client_portfolio_metadata WHERE user_id = :uid AND account_id = :acct"),
+        {"uid": user_id, "acct": account_id},
+    ).fetchone()
+    if existing:
+        return
+    display_name = client_name or account_id.replace("_", " ").title()
+    if is_sqlite:
+        conn.execute(text("""
+            INSERT OR IGNORE INTO client_portfolio_metadata (user_id, account_id, client_name, portfolio_type, status)
+            VALUES (:uid, :acct, :name, 'client', 'active')
+        """), {"uid": user_id, "acct": account_id, "name": display_name})
+    else:
+        conn.execute(text("""
+            INSERT INTO client_portfolio_metadata (user_id, account_id, client_name, portfolio_type, status)
+            VALUES (:uid, :acct, :name, 'client', 'active')
+            ON CONFLICT DO NOTHING
+        """), {"uid": user_id, "acct": account_id, "name": display_name})
 
 
 # ---------------------------------------------------------------------------

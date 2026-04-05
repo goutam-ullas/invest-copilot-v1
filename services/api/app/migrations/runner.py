@@ -434,6 +434,11 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260405_0084",
         module="app.migrations.versions.v20260405_0085_demo_user_flag",
     ),
+    Migration(
+        revision="20260405_0086",
+        down_revision="20260405_0085",
+        module="app.migrations.versions.v20260405_0086_client_portfolio_metadata",
+    ),
 ]
 
 

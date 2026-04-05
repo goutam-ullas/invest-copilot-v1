@@ -184,8 +184,8 @@ export function PortfolioSummaryCard() {
           setCovSlots({ slots_used: v.slots_used, slots_max: v.slots_max, plan_tier: v.plan_tier });
         }
         if (opts?.initial && rest[0]?.status === "fulfilled") {
-          const accts = (rest[0].value as any)?.accounts || [];
-          setAccounts(accts);
+          const rawAccts = (rest[0].value as any)?.accounts || [];
+          setAccounts(rawAccts.map((a: any) => typeof a === "string" ? a : a.account_id).filter(Boolean));
         }
         setLoadError(false);
         setLoading(false);

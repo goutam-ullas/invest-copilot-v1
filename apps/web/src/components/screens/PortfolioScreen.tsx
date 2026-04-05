@@ -139,7 +139,8 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
         if (!selectedAccount) {
           import("@/lib/client").then(({ portfolioAccounts }) =>
             portfolioAccounts().then(r => {
-              if (!cancelled) setAccounts(r?.accounts || []);
+              const raw = r?.accounts || [];
+              if (!cancelled) setAccounts(raw.map((a: any) => typeof a === "string" ? a : a.account_id).filter(Boolean));
             }).catch(() => {})
           );
         }

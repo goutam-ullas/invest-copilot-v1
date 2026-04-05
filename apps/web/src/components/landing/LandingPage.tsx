@@ -18,17 +18,18 @@ const PLANS = [
     ctaHref: "/login",
     featured: false,
     isPro: false,
+    comingSoon: false,
     features: [
-      { text: "Unified portfolio (CSV + 1 broker connection)", included: true },
+      { text: "Unified portfolio (CSV + broker sync)", included: true },
       { text: "Holdings, P&L, sector breakdown", included: true },
-      { text: "Concentration flags + risk alerts", included: true },
-      { text: "Stock research (1/day — verdict + 3 signals)", included: true },
+      { text: "Concentration flags", included: true },
+      { text: "Stock research (1 per day — verdict + key signals)", included: true },
       { text: "Top 3 daily stock ideas", included: true },
       { text: "AI chat with Dawo (3 messages/day)", included: true },
-      { text: "Screener (top 25 results)", included: true },
-      { text: "Full portfolio review + actions", included: false },
-      { text: "Deep research (forensics, valuation, sentiment)", included: false },
+      { text: "Portfolio simulation + screener", included: false },
+      { text: "Deep research (forensics, valuation, sell-side, sentiment)", included: false },
       { text: "Risk analytics + new-money allocator", included: false },
+      { text: "Unlimited chat + research", included: false },
     ],
   },
   {
@@ -38,21 +39,22 @@ const PLANS = [
     annualPrice: 149,
     annualMonthly: 12,
     badge: "Best value" as string | null,
-    desc: "Deep research on every holding. Portfolio reviews, risk analytics, and unlimited AI analysis.",
+    desc: "Unlimited research, portfolio reviews, risk analytics, and deep AI analysis on every holding.",
     cta: "Start 14-day free trial",
     ctaHref: "/login?plan=pro",
     featured: true,
     isPro: false,
+    comingSoon: false,
     features: [
       { text: "Everything in Free — unlimited", included: true },
       { text: "Unlimited AI chat + stock research", included: true },
-      { text: "3 broker connections (unified portfolio)", included: true },
       { text: "Portfolio review + action recommendations", included: true },
+      { text: "Trade simulation + natural language screener", included: true },
       { text: "Deep research: forensics, valuation, sell-side, sentiment", included: true },
-      { text: "Active coverage (75 stocks, living thesis)", included: true },
-      { text: "Risk analytics (VaR, correlation, factors)", included: true },
+      { text: "Deep coverage on all your holdings with living thesis", included: true },
+      { text: "Risk analytics (VaR, drawdown, volatility)", included: true },
       { text: "New-money allocator with impact preview", included: true },
-      { text: "Full screener results", included: true },
+      { text: "Management tone + guidance analysis from SEC filings", included: true },
     ],
   },
   {
@@ -61,20 +63,21 @@ const PLANS = [
     monthlyPrice: 49,
     annualPrice: 399,
     annualMonthly: 33,
-    badge: null as string | null,
-    desc: "For independent advisors and power users. Team seats, client portfolios, PDF reports.",
-    cta: "Start 14-day free trial",
-    ctaHref: "/login?plan=advisor",
+    badge: "Coming soon" as string | null,
+    desc: "For financial advisors managing client portfolios. Multi-account support, team seats, and client-ready reports.",
+    cta: "Join the waitlist",
+    ctaHref: "mailto:contact@example.com?subject=Advisor%20tier%20waitlist",
     featured: false,
     isPro: false,
+    comingSoon: true,
     features: [
       { text: "Everything in Pro", included: true },
-      { text: "Up to 25 client portfolios", included: true },
+      { text: "Manage up to 25 client portfolios", included: true },
+      { text: "Client names, labels, and notes per account", included: true },
+      { text: "Up to 10 broker connections", included: true },
+      { text: "Deep coverage on 200+ stocks", included: true },
       { text: "Up to 3 team seats", included: true },
-      { text: "10 broker connections", included: true },
-      { text: "200 stock coverage slots", included: true },
-      { text: "Client-ready PDF exports", included: true },
-      { text: "Priority data refresh (2x faster)", included: true },
+      { text: "Client-ready PDF reports", included: true },
       { text: "Batch research (20 stocks at once)", included: true },
     ],
   },
@@ -103,11 +106,11 @@ const FAQS = [
   },
   {
     q: "What kind of analysis does Dawo run?",
-    a: "Forensic quality checks (Beneish M-Score, Piotroski F-Score), valuation models (DCF, peer comps, FCF yield, reverse DCF), risk analytics (VaR, correlation, factor attribution, stress tests), sell-side consensus, and management sentiment from SEC filings. Each analysis is benchmarked against published research — see our benchmarks page for details.",
+    a: "Earnings quality and accounting checks, valuation models (cash flow, peer comparisons, growth expectations), risk analytics (downside risk, correlation, volatility), Wall Street analyst consensus, and management sentiment from SEC filings. Each stock gets a clear verdict with supporting evidence.",
   },
   {
     q: "How accurate is Dawo's analysis?",
-    a: "We publish 73 benchmark tests that validate Dawo's outputs against peer-reviewed methods (Beneish, Piotroski, Sharpe, Damodaran) and Wall Street consensus. We believe in showing our work — not just claiming accuracy. View our benchmarks for full transparency.",
+    a: "We run over 70 automated tests that validate Dawo's outputs against established financial methods and Wall Street consensus. We believe in showing our work — not just claiming accuracy.",
   },
 ];
 
@@ -566,7 +569,7 @@ export function LandingPage() {
               </div>
 
               {/* row 5: CTA button */}
-              <a href={plan.ctaHref} className={`pricingCta ${plan.featured ? "pricingCtaFeatured" : "pricingCtaSecondary"}`}>
+              <a href={plan.ctaHref} className={`pricingCta ${plan.featured ? "pricingCtaFeatured" : "pricingCtaSecondary"}`} style={plan.comingSoon ? { opacity: 0.7 } : undefined}>
                 {plan.cta}
               </a>
 
