@@ -111,6 +111,9 @@ def _fetch_from_db(eng, user_id: str) -> list[dict]:
                 d["data_json"] = json.loads(d["data_json"])
             except Exception:
                 pass
+        # Surface action_type from data_json for frontend routing
+        if isinstance(d.get("data_json"), dict) and "action_type" in d["data_json"]:
+            d["action_type"] = d["data_json"]["action_type"]
         out.append(d)
     return out
 
@@ -258,18 +261,21 @@ def _portfolio_pulse_insights(user_id: str) -> list[dict]:
                 "symbol": None,
                 "headline": headline,
                 "detail": detail,
-                "action": "Open your portfolio review to see what needs attention.",
+                "action": "What needs attention in my portfolio?",
+                "action_type": "navigate_chat",
                 "urgency": "high",
+                "data_json": {"action_type": "navigate_chat"},
             }]
         elif attention_items:
-            # Items exist but none are urgent
+            # Items exist but none are urgent — no CTA needed
             count = len(attention_items)
             return [{
                 "type": "portfolio_pulse",
                 "symbol": None,
                 "headline": f"Portfolio has {count} item{'s' if count > 1 else ''} to monitor — no action needed now",
                 "detail": "Everything is within normal range. We'll alert you if anything changes.",
-                "action": "No action required. Check your review anytime for details.",
+                "action": None,
+                "action_type": None,
                 "urgency": "normal",
             }]
         else:
@@ -280,6 +286,7 @@ def _portfolio_pulse_insights(user_id: str) -> list[dict]:
                 "headline": "Your portfolio looks stable. Nothing needs attention today.",
                 "detail": "No concentration issues, no forensic flags, no significant drift.",
                 "action": None,
+                "action_type": None,
                 "urgency": "normal",
             }]
 
@@ -325,7 +332,8 @@ def _goal_progress_insights(user_id: str) -> list[dict]:
                 "symbol": None,
                 "headline": headline,
                 "detail": detail,
-                "action": "Consider increasing contributions or extending your timeline.",
+                "action": None,
+                "action_type": None,
                 "urgency": "high",
             })
         elif on_track:
@@ -381,8 +389,10 @@ def _earnings_insights(eng, user_id: str) -> list[dict]:
                     "and any revisions to forward estimates — these are the key "
                     "thesis checkpoints."
                 ),
-                "action": f"Review your thesis for {sym} before earnings.",
+                "action": sym,
+                "action_type": "open_research",
                 "urgency": "high",
+                "data_json": {"action_type": "open_research"},
             }
         )
     return insights
@@ -423,8 +433,10 @@ def _thesis_update_insights(eng, user_id: str) -> list[dict]:
                     f"Current view: {view} with {conviction}% conviction. "
                     "Open the stock panel to see what changed."
                 ),
-                "action": f"Review updated thesis for {sym}.",
+                "action": sym,
+                "action_type": "open_research",
                 "urgency": "normal",
+                "data_json": {"action_type": "open_research"},
             }
         )
     return insights
@@ -464,8 +476,10 @@ def _forensic_flag_insights(eng, user_id: str) -> list[dict]:
                     f"{interp} This doesn't mean fraud — but warrants closer scrutiny of "
                     "accruals and cash flow vs reported earnings."
                 ),
-                "action": f"Review forensic signals for {sym} in the stock panel.",
+                "action": sym,
+                "action_type": "open_research",
                 "urgency": "high",
+                "data_json": {"action_type": "open_research"},
             }
         )
     return insights
@@ -517,13 +531,44 @@ def _conviction_change_insights(eng, user_id: str) -> list[dict]:
                     f"The analyst conviction for {sym} moved {delta:+d} points to {conv}%. "
                     "Open the stock panel to see what drove the change."
                 ),
-                "action": f"Check updated analysis for {sym}.",
+                "action": sym,
+                "action_type": "open_research",
                 "urgency": "normal" if abs(delta) < 20 else "high",
+                "data_json": {"action_type": "open_research"},
             }
         )
         if len(insights) >= 2:
             break
     return insights
+
+
+def _summarize_news_for_holding(symbol: str, headlines: list[str], sentiment_label: str) -> str:
+    """Use Haiku to produce a 1-2 sentence summary of news impact on a holding."""
+    if not headlines:
+        return f"Recent news coverage for {symbol}."
+    try:
+        import anthropic
+        api_key = os.getenv("ANTHROPIC_API_KEY", "").strip()
+        if not api_key:
+            return headlines[0]
+        client = anthropic.Anthropic(api_key=api_key, timeout=5.0)
+        prompt = (
+            f"The user holds {symbol} in their portfolio. "
+            f"Recent news sentiment is {sentiment_label}. Headlines:\n"
+            + "\n".join(f"- {h}" for h in headlines[:3])
+            + f"\n\nIn 1-2 sentences, explain what this news means for someone holding {symbol}. "
+            "Be specific and direct. No hedging."
+        )
+        response = client.messages.create(
+            model="claude-haiku-4-5-20250315",
+            max_tokens=120,
+            messages=[{"role": "user", "content": prompt}],
+        )
+        text_out = response.content[0].text.strip() if response.content else ""
+        return text_out or headlines[0]
+    except Exception as exc:
+        log.debug("_summarize_news_for_holding(%s) LLM failed: %s", symbol, exc)
+        return headlines[0]
 
 
 def _news_headline_insights(eng, user_id: str) -> list[dict]:
@@ -551,14 +596,17 @@ def _news_headline_insights(eng, user_id: str) -> list[dict]:
             try:
                 articles = polygon.get_ticker_news(sym, limit=3, lookback_days=7)
                 if articles:
+                    headlines = [a.get("title", "") for a in articles if a.get("title")]
+                    detail = _summarize_news_for_holding(sym, headlines, "mixed")
                     insights.append({
                         "type": "news_sentiment",
                         "symbol": sym,
                         "headline": f"{sym}: Recent news coverage",
-                        "detail": articles[0].get("title", f"Recent articles about {sym}"),
-                        "action": f"Review {sym} research for details",
+                        "detail": detail,
+                        "action": sym,
+                        "action_type": "open_research",
                         "urgency": "normal",
-                        "data_json": {"label": "mixed", "articles": len(articles)},
+                        "data_json": {"label": "mixed", "articles": len(articles), "action_type": "open_research"},
                     })
                     if len(insights) >= 2:
                         break
@@ -572,20 +620,24 @@ def _news_headline_insights(eng, user_id: str) -> list[dict]:
             continue
 
         articles = polygon.get_ticker_news(sym, limit=3, lookback_days=7)
-        top_headline = articles[0].get("title", "") if articles else ""
+        headlines = [a.get("title", "") for a in articles if a.get("title")] if articles else []
 
         label = signal["label"]
         count = signal["total_articles"]
         urgency = "high" if label == "negative_news" else "normal"
+        detail = _summarize_news_for_holding(sym, headlines, label) if headlines else (
+            f"Recent news coverage is {'negative' if label == 'negative_news' else 'positive'} for {sym}"
+        )
 
         insights.append({
             "type": "news_sentiment",
             "symbol": sym,
             "headline": f"{sym}: {'Negative' if label == 'negative_news' else 'Positive'} news trend ({count} articles)",
-            "detail": top_headline or f"Recent news coverage is {'negative' if label == 'negative_news' else 'positive'} for {sym}",
-            "action": f"Review {sym} research for details",
+            "detail": detail,
+            "action": sym,
+            "action_type": "open_research",
             "urgency": urgency,
-            "data_json": {"label": label, "articles": count, "confidence": signal.get("confidence")},
+            "data_json": {"label": label, "articles": count, "confidence": signal.get("confidence"), "action_type": "open_research"},
         })
         if len(insights) >= 2:
             break
@@ -637,8 +689,10 @@ def _pending_action_reminders(eng, user_id: str) -> list[dict]:
                     f"{'have' if count > 1 else 'has'} been waiting for more than 3 days. "
                     "Open your action queue to act on or dismiss them."
                 ),
-                "action": "Open action queue to review pending items.",
+                "action": "Show my pending actions",
+                "action_type": "navigate_chat",
                 "urgency": "normal" if count <= 2 else "high",
+                "data_json": {"action_type": "navigate_chat"},
             })
     except Exception as exc:
         log.warning("_pending_action_reminders failed for %s: %s", user_id, exc)

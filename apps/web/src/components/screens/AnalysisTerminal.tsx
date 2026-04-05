@@ -437,15 +437,21 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
                   ×
                 </button>
               </div>
-              {expandedInsight === ins.id && (ins.detail || ins.action) && (
+              {expandedInsight === ins.id && (ins.detail || (ins.action && ins.action_type)) && (
                 <div className="anInsightDetail">
                   {ins.detail && <p className="anInsightDetailText">{ins.detail}</p>}
-                  {ins.action && (
+                  {ins.action && ins.action_type && (
                     <button className="anInsightAction" onClick={(e) => {
                       e.stopPropagation();
-                      investigate(ins.action);
+                      if (ins.action_type === "open_research") {
+                        onOpenResearch(ins.action);
+                      } else if (ins.action_type === "navigate_chat") {
+                        investigate(ins.action);
+                      }
                     }}>
-                      {ins.action} →
+                      {ins.action_type === "open_research"
+                        ? `Open ${ins.action} research →`
+                        : `${ins.action} →`}
                     </button>
                   )}
                 </div>
