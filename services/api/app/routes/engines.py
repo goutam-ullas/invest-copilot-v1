@@ -1225,6 +1225,26 @@ def _backfill_valuation_metrics(symbol: str, region: str = "us") -> dict[str, An
                         for k in ("beta", "div_yield", "fcf_yield", "market_cap"):
                             if raw_ps.get(k) is not None:
                                 result.setdefault(k, float(raw_ps[k]))
+
+            # Live FMP profile fallback for beta (only if still missing after all DB lookups)
+            if not result.get("beta"):
+                try:
+                    from ..integrations.fmp import get_company_profile as _fmp_profile
+                    prof = _fmp_profile(symbol)
+                    if prof:
+                        _b = prof.get("beta")
+                        if _b is not None:
+                            result.setdefault("beta", float(_b))
+                        _d = prof.get("lastDiv")
+                        if _d is not None and float(_d) > 0:
+                            _p = prof.get("price")
+                            if _p and float(_p) > 0:
+                                result.setdefault("div_yield", round(float(_d) / float(_p) * 100, 2))
+                        _mc = prof.get("mktCap")
+                        if _mc is not None:
+                            result.setdefault("market_cap", float(_mc))
+                except Exception:
+                    pass
     except Exception as e:
         logger.warning("_backfill_valuation_metrics(%s) failed: %s", symbol, e)
     return result
@@ -1304,6 +1324,53 @@ def _shape_research_dual_channel(row: dict[str, Any]) -> dict[str, Any]:
                         valuation[k] = v
         except Exception:
             pass
+
+    # ── Enrich momentum signal if "unknown" — recompute from current price history ──
+    _mom_sig = (signals_best or {}).get("price_momentum_signal") if isinstance(signals_best, dict) else None
+    if not _mom_sig or not isinstance(_mom_sig, dict):
+        _mom_sig = checklist.get("price_momentum_signal")
+    _mom_label = (_mom_sig or {}).get("label") if isinstance(_mom_sig, dict) else None
+    if symbol and (not _mom_label or _mom_label == "unknown"):
+        try:
+            from ..data import market_data as _md
+            _hist = _md.fetch_daily_history(symbol, lookback_days=400, region=region)
+            if _hist:
+                _ps_comp = _md.compute_price_signals(_hist)
+                _m3 = _ps_comp.get("price_momentum_3m") if isinstance(_ps_comp, dict) else None
+                if _m3 is not None:
+                    # Inline classification — mirrors analyst._classify_price_momentum (analyst.py:771)
+                    _m = float(_m3)
+                    if _m > 0.15:
+                        _lbl, _cf = "strong", 0.65
+                    elif _m > 0.05:
+                        _lbl, _cf = "positive", 0.60
+                    elif _m >= -0.10:
+                        _lbl, _cf = "neutral", 0.50
+                    elif _m >= -0.20:
+                        _lbl, _cf = "weak", 0.60
+                    else:
+                        _lbl, _cf = "negative", 0.65
+                    _fresh_mom = {"label": _lbl, "confidence": _cf, "mom_3m_pct": round(_m * 100, 1)}
+                    if signals_best and isinstance(signals_best, dict):
+                        signals_best["price_momentum_signal"] = _fresh_mom
+                    if _ps_comp.get("price_momentum_3m") is not None:
+                        scorecard["momentum_3m"] = round(float(_ps_comp["price_momentum_3m"]) * 100, 1)
+                    if _ps_comp.get("rsi_14") is not None:
+                        scorecard["rsi_14d"] = round(float(_ps_comp["rsi_14"]), 1)
+        except Exception:
+            pass
+
+    # ── Enrich guidance_outlook: treat "not_given" as neutral rather than unknown ──
+    _guidance = (signals_best or {}).get("guidance_outlook") if isinstance(signals_best, dict) else None
+    _g_label = (_guidance or {}).get("label") if isinstance(_guidance, dict) else None
+    if symbol and (not _g_label or _g_label == "unknown"):
+        _gd = checklist.get("guidance_direction")
+        if _gd == "not_given":
+            if signals_best and isinstance(signals_best, dict):
+                signals_best["guidance_outlook"] = {
+                    "label": "neutral", "confidence": 0.30,
+                    "note": "No forward guidance provided in latest filing",
+                }
 
     # Return the same dual channel blocks, plus preserve raw checklist_json
     return {
@@ -5095,7 +5162,7 @@ def stock_comps_endpoint(
 
 # ── Price snapshot (standalone, no full analyst run) ──────────────────────────
 
-@router.get("/engines/price-snapshot/{symbol}", dependencies=[Depends(require_api_key)])
+@router.get("/engines/price-snapshot/{symbol}")
 def price_snapshot_endpoint(
     symbol: str,
     region: str | None = None,
