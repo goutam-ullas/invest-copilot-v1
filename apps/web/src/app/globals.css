@@ -7623,6 +7623,68 @@ html { scroll-behavior: smooth; }
   content: "•"; position: absolute; left: 2px; color: var(--muted);
 }
 
+/* ── Financial coloring in chat ─────────────────────────────────────── */
+.chatPctUp { color: #4ade80; font-weight: 600; }
+.chatPctDown { color: #f87171; font-weight: 600; }
+.chatDollar { font-weight: 600; font-variant-numeric: tabular-nums; }
+
+/* Verdict badges */
+.chatVerdict {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 3px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  vertical-align: middle;
+}
+.chatVerdict--buy, .chatVerdict--strongbuy { background: rgba(74,222,128,0.15); color: #4ade80; }
+.chatVerdict--sell, .chatVerdict--strongsell { background: rgba(248,113,113,0.15); color: #f87171; }
+.chatVerdict--hold { background: rgba(251,191,36,0.15); color: #fbbf24; }
+.chatVerdict--trim { background: rgba(251,146,60,0.15); color: #fb923c; }
+.chatVerdict--add { background: rgba(96,165,250,0.15); color: #60a5fa; }
+
+/* Section divider in chat */
+.chatMsg.assistant .chatDivider {
+  border: none;
+  border-top: 1px solid var(--border);
+  margin: 12px 0;
+}
+
+/* Numbered list items */
+.chatMsg.assistant .chatNumberedItem {
+  padding-left: 20px;
+  position: relative;
+  margin: 2px 0;
+}
+.chatMsg.assistant .chatNumberedItem::before {
+  content: attr(data-num) ".";
+  position: absolute;
+  left: 0;
+  color: var(--accent);
+  font-weight: 600;
+  font-size: 0.82rem;
+}
+
+/* Tool card spinner + timing */
+.chatToolSpinner {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--accent);
+  border-top-color: transparent;
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+  flex-shrink: 0;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+.chatToolTiming {
+  font-size: 0.7rem;
+  color: var(--muted);
+  margin-left: auto;
+  padding-left: 8px;
+}
+
 /* Inline code in chat */
 .chatInlineCode {
   background: rgba(255,255,255,0.06);
