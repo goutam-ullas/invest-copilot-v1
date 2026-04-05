@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, useMemo } from "react";
-import { portfolioEnrichedHoldings, portfolioStrategy, getAdvisorUsage } from "@/lib/client";
+import { portfolioEnrichedHoldings, portfolioStrategy, getAdvisorUsage, analystResearch } from "@/lib/client";
 import type { EnrichedHolding } from "@/lib/types";
 import { useAuth } from "@/providers/AuthProvider";
 
@@ -294,14 +294,18 @@ export function ResearchScreen({ onOpenResearch }: Props) {
             Pending analysis <span className="researchGroupCount">({pending.length})</span>
           </h2>
           <p className="researchPendingDesc">
-            Dawo will analyze these in the next cycle. Click to request priority analysis.
+            Click a symbol to generate research now, or it will be analyzed in the next pipeline cycle.
           </p>
           <div className="researchPendingGrid">
             {pending.map((h) => (
               <button
                 key={h.symbol}
                 className="researchPendingPill"
-                onClick={() => onOpenResearch(h.symbol)}
+                onClick={() => {
+                  // Trigger on-demand research then open the card
+                  analystResearch(h.symbol).catch(() => {});
+                  onOpenResearch(h.symbol);
+                }}
               >
                 {h.symbol}
                 {h.sector && <span className="researchPendingSector">{h.sector.split(" ")[0]}</span>}

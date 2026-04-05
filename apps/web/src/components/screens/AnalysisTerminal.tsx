@@ -880,7 +880,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
       const title = s.type === "international_allocation" ? "International Allocation Gap" : s.type || "Rebalance Opportunity";
       const detail = s.note || `Current: ${s.current_pct?.toFixed(1)}% → Target: ${s.target_pct}%`;
       const extra = s.gap_dollars != null
-        ? ` Gap: $${s.gap_dollars.toLocaleString(undefined, { maximumFractionDigits: 0 })}${s.recommended_etf ? ` — consider ${s.recommended_etf}` : ""}${s.months_to_target_via_contributions != null ? ` (~${s.months_to_target_via_contributions} months via contributions)` : ""}.`
+        ? ` Gap: $${Math.round(s.gap_dollars).toLocaleString("en-US")}${s.recommended_etf ? ` — consider ${s.recommended_etf}` : ""}${s.months_to_target_via_contributions != null ? ` (~${s.months_to_target_via_contributions} months via contributions)` : ""}.`
         : "";
       items.push({
         severity: "info",

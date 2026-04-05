@@ -91,7 +91,7 @@ export function HoldingsView({ onOpenResearch }: Props) {
       <div className="holdingsMetrics">
         <div className="holdingsMetric">
           <span className="holdingsMetricLabel">Total Value</span>
-          <span className="holdingsMetricValue">${totalValue.toLocaleString(undefined, { maximumFractionDigits: 0 })}</span>
+          <span className="holdingsMetricValue">${Math.round(totalValue).toLocaleString("en-US")}</span>
         </div>
         <div className="holdingsMetric">
           <span className="holdingsMetricLabel">Positions</span>
@@ -100,7 +100,7 @@ export function HoldingsView({ onOpenResearch }: Props) {
         <div className="holdingsMetric">
           <span className="holdingsMetricLabel">Unrealized P&L</span>
           <span className={`holdingsMetricValue ${totalPnl >= 0 ? "positive" : "negative"}`}>
-            {totalPnl >= 0 ? "+" : ""}${Math.abs(totalPnl).toLocaleString(undefined, { maximumFractionDigits: 0 })}
+            {totalPnl >= 0 ? "+" : ""}${Math.round(Math.abs(totalPnl)).toLocaleString("en-US")}
           </span>
         </div>
         {beta && (
@@ -330,9 +330,9 @@ export function HoldingsView({ onOpenResearch }: Props) {
           const weight = (h.current_weight || h.weight || 0) / 100;
           const pnl = h.unrealized_pnl || h.pnl || 0;
           const conviction = h.conviction || 0;
-          const action = h.analyst_action || "";
-          const verdictLabel = action === "BUY" ? "BUY MORE" : action === "SELL" ? "TRIM" : action === "HOLD" ? "HOLD" : "";
-          const verdictClass = action === "BUY" ? "verdictBuy" : action === "SELL" ? "verdictTrim" : "verdictHold";
+          const view = (h.analyst_view_raw || "").toUpperCase();
+          const verdictLabel = view === "POSITIVE" ? "UNDERVALUED" : view === "NEGATIVE" ? "OVERVALUED" : view === "NEUTRAL" ? "FAIR VALUE" : "";
+          const verdictClass = view === "POSITIVE" ? "verdictBuy" : view === "NEGATIVE" ? "verdictTrim" : "verdictHold";
 
           return (
             <div key={h.symbol} className="holdingsRow" onClick={() => onOpenResearch(h.symbol)}>
@@ -347,7 +347,7 @@ export function HoldingsView({ onOpenResearch }: Props) {
               <div className="holdingsRowCenter">
                 <span className="holdingsWeight">{(weight * 100).toFixed(1)}%</span>
                 <span className={`holdingsPnl ${pnl >= 0 ? "positive" : "negative"}`}>
-                  {pnl >= 0 ? "+" : ""}${Math.abs(pnl).toLocaleString(undefined, { maximumFractionDigits: 0 })}
+                  {pnl >= 0 ? "+" : ""}${Math.round(Math.abs(pnl)).toLocaleString("en-US")}
                 </span>
               </div>
               <div className="holdingsRowRight">

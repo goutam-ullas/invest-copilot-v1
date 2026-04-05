@@ -47,7 +47,7 @@ export function FanChart({ data, currentValue, height = CHART_HEIGHTS.full }: Pr
           tick={{ fontSize: 11, fill: CHART_COLORS.axis }}
           axisLine={false}
           tickLine={false}
-          tickFormatter={(v: number) => `$${(v / 1000).toFixed(0)}k`}
+          tickFormatter={(v: number) => v >= 1000 ? `$${(v / 1000).toFixed(0)}k` : `$${v.toFixed(0)}`}
           width={55}
         />
         <Tooltip
@@ -55,7 +55,7 @@ export function FanChart({ data, currentValue, height = CHART_HEIGHTS.full }: Pr
           formatter={(value: number, name: string) => {
             const label = name === "p5" ? "5th %ile" : name === "p25" ? "25th %ile"
               : name === "median" ? "Median" : name === "p75" ? "75th %ile" : "95th %ile";
-            return [`$${value.toLocaleString(undefined, { maximumFractionDigits: 0 })}`, label];
+            return [`$${Math.round(value).toLocaleString("en-US")}`, label];
           }}
           labelFormatter={(d: number) => d === 0 ? "Today" : `Day ${d}`}
         />

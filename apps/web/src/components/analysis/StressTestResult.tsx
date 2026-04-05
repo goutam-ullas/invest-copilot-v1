@@ -42,7 +42,7 @@ export function StressTestResult({ data, onOpenResearch, onAskDawo }: Props) {
     <div className="analysisResultPanel">
       <h3 className="analysisResultTitle">Portfolio Stress Test</h3>
       <p className="analysisResultDesc">
-        How your ${totalValue.toLocaleString(undefined, { maximumFractionDigits: 0 })} portfolio reacts under different scenarios.
+        How your ${Math.round(totalValue).toLocaleString("en-US")} portfolio reacts under different scenarios.
       </p>
 
       {/* Scenario tabs */}
@@ -63,7 +63,7 @@ export function StressTestResult({ data, onOpenResearch, onAskDawo }: Props) {
         <div className="stressSummaryItem">
           <span className="stressSummaryLabel">Estimated portfolio loss</span>
           <span className="stressSummaryValue negative">
-            -${Math.abs(totalLoss).toLocaleString(undefined, { maximumFractionDigits: 0 })}
+            -${Math.round(Math.abs(totalLoss)).toLocaleString("en-US")}
           </span>
         </div>
         <div className="stressSummaryItem">
@@ -75,7 +75,7 @@ export function StressTestResult({ data, onOpenResearch, onAskDawo }: Props) {
         <div className="stressSummaryItem">
           <span className="stressSummaryLabel">Post-stress value</span>
           <span className="stressSummaryValue">
-            ${(totalValue + totalLoss).toLocaleString(undefined, { maximumFractionDigits: 0 })}
+            ${Math.round(totalValue + totalLoss).toLocaleString("en-US")}
           </span>
         </div>
       </div>
@@ -95,7 +95,7 @@ export function StressTestResult({ data, onOpenResearch, onAskDawo }: Props) {
                 />
               </div>
               <span className="stressWfValue negative">
-                -${Math.abs(p.estimated_loss || 0).toLocaleString(undefined, { maximumFractionDigits: 0 })}
+                -${Math.round(Math.abs(p.estimated_loss || 0)).toLocaleString("en-US")}
               </span>
               <span className="stressWfPct negative">
                 {(p.estimated_loss_pct || 0).toFixed(0)}%
@@ -120,7 +120,7 @@ export function StressTestResult({ data, onOpenResearch, onAskDawo }: Props) {
                   />
                 </div>
                 <span className="stressWfValue">
-                  -${Math.abs(p.estimated_loss || 0).toLocaleString(undefined, { maximumFractionDigits: 0 })}
+                  -${Math.round(Math.abs(p.estimated_loss || 0)).toLocaleString("en-US")}
                 </span>
               </div>
             ))}

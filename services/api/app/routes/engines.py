@@ -1159,6 +1159,42 @@ def _build_what_changed(curr: dict[str, Any], prev: dict[str, Any] | None) -> di
     }
 
 
+def _backfill_valuation_metrics(symbol: str, region: str = "us") -> dict[str, Any]:
+    """Backfill NULL valuation metrics from consensus_estimates, market_price_daily, universe_scores."""
+    result: dict[str, Any] = {}
+    try:
+        from ..db import get_engine
+        eng = get_engine()
+        with eng.connect() as conn:
+            # 52w high/low + beta from market_price_daily
+            row52 = conn.execute(text("""
+                SELECT MIN(close) AS low_52w, MAX(close) AS high_52w
+                FROM market_price_daily
+                WHERE symbol = :sym AND region = :reg
+                  AND ts >= CURRENT_DATE - INTERVAL '365 days'
+            """), {"sym": symbol, "reg": region}).fetchone()
+            if row52:
+                m = row52._mapping
+                if m.get("high_52w"): result["52w_high"] = float(m["high_52w"])
+                if m.get("low_52w"): result["52w_low"] = float(m["low_52w"])
+
+            # pe_fwd, ev_ebitda, div_yield, beta, market_cap from universe_scores
+            urow = conn.execute(text("""
+                SELECT pe_fwd, ps_fwd, ev_ebitda, beta, div_yield, market_cap
+                FROM universe_scores
+                WHERE symbol = :sym AND region = :reg
+                ORDER BY run_ts DESC LIMIT 1
+            """), {"sym": symbol, "reg": region}).fetchone()
+            if urow:
+                m = urow._mapping
+                for k in ("pe_fwd", "ps_fwd", "ev_ebitda", "beta", "div_yield", "market_cap"):
+                    if m.get(k) is not None:
+                        result.setdefault(k, float(m[k]))
+    except Exception as e:
+        logger.debug("_backfill_valuation_metrics(%s) failed: %s", symbol, e)
+    return result
+
+
 def _shape_research_dual_channel(row: dict[str, Any]) -> dict[str, Any]:
     """
     Research endpoint is richer: includes thesis/risks plus the same facts panel.
@@ -1215,6 +1251,21 @@ def _shape_research_dual_channel(row: dict[str, Any]) -> dict[str, Any]:
 
     # Debate agent output (bull/bear/adjudication) — only present for active_coverage
     debate = checklist.get("debate") if isinstance(checklist.get("debate"), dict) else None
+
+    # Backfill missing valuation metrics from alternate data sources
+    symbol = out.get("symbol")
+    region = out.get("region") or "us"
+    if symbol and (not valuation or not valuation.get("pe_fwd") or not valuation.get("beta")):
+        try:
+            backfill = _backfill_valuation_metrics(symbol, region)
+            if backfill:
+                if not valuation:
+                    valuation = {}
+                for k, v in backfill.items():
+                    if valuation.get(k) is None:
+                        valuation[k] = v
+        except Exception:
+            pass
 
     # Return the same dual channel blocks, plus preserve raw checklist_json
     return {

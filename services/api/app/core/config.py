@@ -51,7 +51,7 @@ class Settings:
 
     # Advisor
     ADVISOR_USE_LLM: bool = os.getenv("ADVISOR_USE_LLM", "false").lower() in {"1", "true", "yes"}
-    ADVISOR_MODEL: str = os.getenv("ADVISOR_MODEL", "claude-opus-4-6")
+    ADVISOR_MODEL: str = os.getenv("ADVISOR_MODEL", "claude-sonnet-4-20250514")
 
     # Broker integrations
     PLAID_CLIENT_ID: str = os.getenv("PLAID_CLIENT_ID", "")

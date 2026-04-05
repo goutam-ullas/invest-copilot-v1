@@ -44,10 +44,10 @@ function convictionBar(pct: number) {
 function fmtMktCap(v: number | null | undefined, cc?: (n: number) => string): string {
   if (!v || v <= 0) return "\u2014";
   if (cc) return cc(v);
-  if (v >= 1e12) return `$${(v / 1e12).toFixed(2)}T`;
-  if (v >= 1e9) return `$${(v / 1e9).toFixed(1)}B`;
-  if (v >= 1e6) return `$${(v / 1e6).toFixed(0)}M`;
-  return `$${v.toFixed(0)}`;
+  if (v >= 1e12) return `\$${(v / 1e12).toFixed(2)}T`;
+  if (v >= 1e9) return `\$${(v / 1e9).toFixed(1)}B`;
+  if (v >= 1e6) return `\$${(v / 1e6).toFixed(0)}M`;
+  return `\$${v.toFixed(0)}`;
 }
 
 function signalLabel(v: any): { text: string; positive: boolean | null } {
@@ -197,7 +197,7 @@ export function StockResearchCard({ symbol }: { symbol: string }) {
   const price = data.price_snapshot?.price || research.price_snapshot?.price;
   const target = data.target_range || research.target_range;
   const upside = data.upside_pct ?? research.upside_pct;
-  const conviction = research.conviction || 50;
+  const conviction = research.conviction ?? null;
   const signals = data.signals || ck.signals_merged || {};
   const scorecard = data.scorecard || {};
 
@@ -277,7 +277,7 @@ export function StockResearchCard({ symbol }: { symbol: string }) {
           </div>
           <div style={{ minWidth: 200 }}>
             <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginBottom: 6, letterSpacing: "0.08em", textTransform: "uppercase" as const, fontWeight: 600 }}>Conviction</div>
-            {convictionBar(conviction)}
+            {conviction != null ? convictionBar(conviction) : <div style={{ fontSize: "0.84rem", color: "var(--muted)" }}>—</div>}
             {((scenarios?.bear?.price || scenarios?.base?.price) || (target && (target.target_low || target.target_base))) && (
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8, marginTop: 16 }}>
                 {[
@@ -603,7 +603,7 @@ export function StockResearchCard({ symbol }: { symbol: string }) {
               <div key={t.label} style={{ textAlign: "center", padding: "10px 0" }}>
                 <div style={{ fontSize: "0.68rem", color: "var(--muted)", marginBottom: 4 }}>{t.label}</div>
                 <div style={{ fontSize: "1.2rem", fontWeight: 700, color: t.color }}>
-                  {t.v != null ? `$${Number(t.v).toFixed(0)}` : "\u2014"}
+                  {t.v != null ? `$${Math.round(Number(t.v)).toLocaleString("en-US")}` : "\u2014"}
                 </div>
               </div>
             ))}
@@ -836,7 +836,7 @@ function renderComps(data: any): React.ReactNode {
           <div style={{ display: "flex", gap: 16, color: "var(--muted)" }}>
             {c.pe_fwd != null && <span>P/E {Number(c.pe_fwd).toFixed(1)}x</span>}
             {c.ev_ebitda != null && <span>EV/EBITDA {Number(c.ev_ebitda).toFixed(1)}x</span>}
-            {c.market_cap != null && <span>{c.market_cap >= 1e9 ? `$${(c.market_cap / 1e9).toFixed(0)}B` : `$${(c.market_cap / 1e6).toFixed(0)}M`}</span>}
+            {c.market_cap != null && <span>{c.market_cap >= 1e9 ? `$${(c.market_cap / 1e9).toFixed(0)}B` : c.market_cap >= 1e6 ? `$${(c.market_cap / 1e6).toFixed(0)}M` : `$${Math.round(c.market_cap).toLocaleString("en-US")}`}</span>}
           </div>
         </div>
       ))}
@@ -854,7 +854,7 @@ function renderInsider(data: any): React.ReactNode {
     <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 12 }}>
       <div style={{ textAlign: "center", padding: "12px 8px", background: "rgba(255,255,255,0.04)", borderRadius: 10 }}>
         <div style={{ fontSize: "1.1rem", fontWeight: 700, color: netBuy != null && netBuy > 0 ? "var(--tone-good)" : netBuy != null && netBuy < 0 ? "var(--tone-bad)" : "var(--muted)" }}>
-          {netBuy != null ? `$${(Math.abs(netBuy) / 1000).toFixed(0)}K` : "—"}
+          {netBuy != null ? `$${Math.round(Math.abs(netBuy) / 1000).toLocaleString("en-US")}K` : "—"}
         </div>
         <div style={{ fontSize: "0.68rem", color: "var(--muted)", marginTop: 4 }}>Net 90d {netBuy != null && netBuy >= 0 ? "Buy" : "Sell"}</div>
       </div>
@@ -919,7 +919,7 @@ function renderForwardModel(data: any): React.ReactNode {
           {impliedPrice != null && (
             <div style={metricStyle}>
               <div style={metricLabel}>Fair Value</div>
-              <div style={{ ...metricVal, color: "var(--accent)" }}>${Number(impliedPrice).toFixed(0)}</div>
+              <div style={{ ...metricVal, color: "var(--accent)" }}>${Math.round(Number(impliedPrice)).toLocaleString("en-US")}</div>
             </div>
           )}
         </div>
