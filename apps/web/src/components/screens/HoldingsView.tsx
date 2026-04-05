@@ -100,7 +100,7 @@ export function HoldingsView({ onOpenResearch }: Props) {
         <div className="holdingsMetric">
           <span className="holdingsMetricLabel">Unrealized P&L</span>
           <span className={`holdingsMetricValue ${totalPnl >= 0 ? "positive" : "negative"}`}>
-            {totalPnl >= 0 ? "+" : ""}${Math.round(Math.abs(totalPnl)).toLocaleString("en-US")}
+            {totalPnl >= 0 ? "+$" : "-$"}{Math.round(Math.abs(totalPnl)).toLocaleString("en-US")}
           </span>
         </div>
         {beta && (
@@ -347,7 +347,7 @@ export function HoldingsView({ onOpenResearch }: Props) {
               <div className="holdingsRowCenter">
                 <span className="holdingsWeight">{(weight * 100).toFixed(1)}%</span>
                 <span className={`holdingsPnl ${pnl >= 0 ? "positive" : "negative"}`}>
-                  {pnl >= 0 ? "+" : ""}${Math.round(Math.abs(pnl)).toLocaleString("en-US")}
+                  {pnl >= 0 ? "+$" : "-$"}{Math.round(Math.abs(pnl)).toLocaleString("en-US")}
                 </span>
               </div>
               <div className="holdingsRowRight">

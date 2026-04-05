@@ -1616,16 +1616,28 @@ def _facts_signals(symbol: str, facts_ref_ts: datetime) -> dict[str, Any]:
     _net_cash_override = False
     _cash_val = 0.0
     _debt_val = 0.0
+    _cash_concepts = [
+        "CashAndCashEquivalentsAtCarryingValue",
+        "CashCashEquivalentsAndShortTermInvestments",
+        "CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents",
+        "ShortTermInvestments",
+    ]
+    _debt_concepts = [
+        "LongTermDebt",
+        "LongTermDebtNoncurrent",
+        "LongTermDebtAndCapitalLeaseObligations",
+        "DebtCurrent",
+    ]
     if ANALYST_BALANCE_SHEET_V2_ENABLED and (_ic_lbl in ("tight", "stressed") or _wc_lbl == "deteriorating"):
         try:
             cash_by = _fetch_facts_series(
                 symbol, facts_ref_ts,
-                ["CashAndCashEquivalentsAtCarryingValue", "CashCashEquivalentsAndShortTermInvestments"],
+                _cash_concepts,
                 max_periods=2, unit=ANALYST_FACTS_TARGET_UNIT,
             )
             debt_by = _fetch_facts_series(
                 symbol, facts_ref_ts,
-                ["LongTermDebt", "LongTermDebtNoncurrent"],
+                _debt_concepts,
                 max_periods=2, unit=ANALYST_FACTS_TARGET_UNIT,
             )
             _, cash_series = _pick_best_series(cash_by)
@@ -1641,7 +1653,7 @@ def _facts_signals(symbol: str, facts_ref_ts: datetime) -> dict[str, Any]:
                 log.debug("balance_sheet v2: %s net cash ($%.0fB > $%.0fB debt), upgraded ic=%s wc=%s",
                           symbol, _cash_val / 1e9, _debt_val / 1e9, _ic_lbl, _wc_lbl)
         except Exception as e:
-            log.debug("balance_sheet v2 net-cash check failed for %s: %s", symbol, e)
+            log.warning("balance_sheet v2 net-cash check failed for %s: %s", symbol, e)
 
     if _ic_lbl in ("strong", "adequate", "safe") and _wc_lbl in ("improving", "stable"):
         signals["balance_sheet"] = {"label": "strong", "confidence": 0.75 if _net_cash_override else 0.70}
@@ -1655,6 +1667,28 @@ def _facts_signals(symbol: str, facts_ref_ts: datetime) -> dict[str, Any]:
         signals["balance_sheet"] = {"label": "ok", "confidence": 0.55}
     else:
         signals["balance_sheet"] = {"label": "unknown", "confidence": 0.30}
+
+    # Post-classification safety net: net-cash companies should never be "risky"
+    if signals["balance_sheet"]["label"] == "risky" and not _net_cash_override:
+        try:
+            cash_by = _fetch_facts_series(
+                symbol, facts_ref_ts, _cash_concepts,
+                max_periods=2, unit=ANALYST_FACTS_TARGET_UNIT,
+            )
+            debt_by = _fetch_facts_series(
+                symbol, facts_ref_ts, _debt_concepts,
+                max_periods=2, unit=ANALYST_FACTS_TARGET_UNIT,
+            )
+            _, cash_s = _pick_best_series(cash_by)
+            _, debt_s = _pick_best_series(debt_by)
+            _cv = float(cash_s[0]["value"]) if cash_s else 0.0
+            _dv = float(debt_s[0]["value"]) if debt_s else 0.0
+            if _cv > 2 * _dv and _cv > 0:
+                signals["balance_sheet"] = {"label": "ok", "confidence": 0.55, "note": "net_cash_mitigant"}
+                log.info("balance_sheet safety: %s downgraded risky→ok (cash $%.0fB > 2× debt $%.0fB)",
+                         symbol, _cv / 1e9, _dv / 1e9)
+        except Exception as e:
+            log.warning("balance_sheet safety net-cash check failed for %s: %s", symbol, e)
 
     _facts_n = ANALYST_FACTS_MAX_PERIODS  # env-configurable, default 12
     facts_payload = {

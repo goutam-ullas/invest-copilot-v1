@@ -343,12 +343,24 @@ export function HoldingDetail({ symbol, onOpenResearch, holdingData, onClose, on
         <div className="hdStats">
           <h3 className="hdSectionTitle">Key signals</h3>
           <div className="hdStatsGrid">
-            {Object.entries(signals).slice(0, 8).map(([key, val]) => (
+            {Object.entries(signals).slice(0, 8).map(([key, val]) => {
+              const SIGNAL_LABELS: Record<string, string> = {
+                balance_sheet: "Balance Sheet",
+                revenue_trend: "Revenue Trend",
+                profitability_fcf: "Profitability / FCF",
+                earnings_accrual_signal: "Earnings Quality",
+                interest_coverage_signal: "Interest Coverage",
+                working_capital_signal: "Working Capital",
+                guidance: "Guidance",
+              };
+              const label = SIGNAL_LABELS[key] || key.replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase());
+              return (
               <div key={key} className="hdStatItem">
-                <span className="hdStatLabel">{key.replace(/_/g, " ")}</span>
+                <span className="hdStatLabel">{label}</span>
                 <span className="hdStatValue">{formatSignalValue(val)}</span>
               </div>
-            ))}
+            );
+            })}
           </div>
         </div>
       )}

@@ -188,6 +188,16 @@ export function PerformanceChart({ onUploadCSV }: Props) {
         </div>
       </div>
 
+      {/* MWR/TWR explainer when gap is large */}
+      {twr != null && mwr != null && Math.abs((mwr - twr) * 100) > 10 && (
+        <div style={{ padding: "6px 12px", margin: "0 0 8px", background: "rgba(51,136,204,0.08)", borderRadius: 8, fontSize: "0.75rem", color: "var(--muted)", lineHeight: 1.4 }}>
+          <strong style={{ color: "var(--fg)" }}>Why the gap?</strong>{" "}
+          TWR ({(twr * 100).toFixed(1)}%) measures pure market performance.
+          MWR ({(mwr * 100).toFixed(1)}%) reflects your actual experience, accounting for contribution timing.
+          A large gap means the timing of deposits or withdrawals significantly affected your returns.
+        </div>
+      )}
+
       {/* Metrics (left) + benchmark pills (right) — single row */}
       <div className="perfChartMetricsRow" style={{ minHeight: 38, visibility: initialLoading ? "hidden" : "visible" }}>
         {!showMwrEmpty && (
