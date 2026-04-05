@@ -167,7 +167,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
       for (const id of sectionOrder) {
         if (visibleSections.has(id)) { setActiveSection(id as Section); break; }
       }
-    }, { root: scrollRef.current, rootMargin: "0px 0px -70% 0px", threshold: 0 });
+    }, { root: scrollRef.current, rootMargin: "0px 0px -40% 0px", threshold: 0 });
     Object.values(sectionRefs.current).forEach((el) => el && observer.observe(el));
     return () => observer.disconnect();
   }, [dataLoading]);

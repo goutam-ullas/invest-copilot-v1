@@ -2,6 +2,8 @@
 
 import { useState, useMemo } from "react";
 import { useChat } from "@/providers/ChatProvider";
+import { useAuth } from "@/providers/AuthProvider";
+import UpgradeGate from "@/app/components/UpgradeGate";
 
 type Trade = { action: string; symbol: string; amount: string; note: string };
 
@@ -17,6 +19,7 @@ type Props = {
 
 export function ActionsPanel({ positions, totalValue, attentionItems, missingSectors, collapsed, onToggle, dataLoaded }: Props) {
   const { streaming, sendMessage } = useChat();
+  const { planTier } = useAuth();
   const [executionPlan, setExecutionPlan] = useState<Trade[]>([]);
   const [activeSection, setActiveSection] = useState<"recommend" | "simulate" | "screen" | "plan">("recommend");
 
@@ -125,6 +128,7 @@ export function ActionsPanel({ positions, totalValue, attentionItems, missingSec
 
         {/* Simulate */}
         {activeSection === "simulate" && (
+          <UpgradeGate feature="portfolio_review" currentTier={planTier ?? "starter"}>
           <div className="actionsSection">
             <p className="actionsSectionDesc">Test hypothetical trades. Results appear in the copilot.</p>
             {topHoldings.map((p) => {
@@ -147,10 +151,12 @@ export function ActionsPanel({ positions, totalValue, attentionItems, missingSec
             <button className="actionsSuggBtn" onClick={() => ask("What if I rebalance to equal weight?")} disabled={streaming}>Equal-weight rebalance</button>
             <button className="actionsSuggBtn" onClick={() => ask("Compute optimal position sizing for adding a new stock")} disabled={streaming}>Position sizing</button>
           </div>
+          </UpgradeGate>
         )}
 
         {/* Screen */}
         {activeSection === "screen" && (
+          <UpgradeGate feature="screener_full" currentTier={planTier ?? "starter"}>
           <div className="actionsSection">
             <p className="actionsSectionDesc">Find new stocks using natural language. Results appear in the copilot.</p>
             {[
@@ -166,6 +172,7 @@ export function ActionsPanel({ positions, totalValue, attentionItems, missingSec
               </button>
             ))}
           </div>
+          </UpgradeGate>
         )}
 
         {/* Execution Plan */}

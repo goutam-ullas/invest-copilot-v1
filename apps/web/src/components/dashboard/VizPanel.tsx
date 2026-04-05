@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useChat } from "@/providers/ChatProvider";
+import { useAuth } from "@/providers/AuthProvider";
+import UpgradeGate from "@/app/components/UpgradeGate";
 import { useFormat } from "@/lib/useFormat";
 import {
   getAdvisorInsights,
@@ -38,6 +40,7 @@ type VizPanelProps = {
 export function VizPanel({ onClose }: VizPanelProps) {
   const { fmtCC, fmtP: fmtPctFn } = useFormat();
   const { setArtifact } = useChat();
+  const { planTier } = useAuth();
   const [loading, setLoading] = useState(true);
   const [insights, setInsights] = useState<Insight[]>([]);
   const [metrics, setMetrics] = useState<Metrics | null>(null);
@@ -299,6 +302,7 @@ export function VizPanel({ onClose }: VizPanelProps) {
                 </div>
               )}
               {portfolioVaR != null && (
+                <UpgradeGate feature="factor_exposure" currentTier={planTier ?? "starter"}>
                 <div className="vizMetricItem" style={{ gridColumn: "1 / -1" }}>
                   <span className="vizMetricLabel">1-Day Risk (VaR 95%)</span>
                   <span
@@ -308,6 +312,7 @@ export function VizPanel({ onClose }: VizPanelProps) {
                     {(Math.abs(portfolioVaR) * 100).toFixed(1)}%
                   </span>
                 </div>
+                </UpgradeGate>
               )}
             </div>
           )}

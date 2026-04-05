@@ -549,6 +549,15 @@ def compute_portfolio_performance(
 
         price_series = _fetch_price_series(conn, symbols=all_symbols, region=reg, since_date=since_date)
 
+        # Ensure benchmarks have a starting price even for short windows (weekends/holidays)
+        bench_since = (datetime.strptime(since_date, "%Y-%m-%d") - timedelta(days=5)).strftime("%Y-%m-%d")
+        bench_extra = _fetch_price_series(conn, symbols=bench_symbols, region=reg, since_date=bench_since)
+        for bsym in bench_symbols:
+            if bsym not in price_series or not price_series[bsym]:
+                price_series[bsym] = bench_extra.get(bsym, {})
+            elif bsym in bench_extra:
+                price_series[bsym] = {**bench_extra[bsym], **price_series[bsym]}
+
         # Pre-fetch lots for MWR (while conn is open)
         _lots_rows = []
         try:

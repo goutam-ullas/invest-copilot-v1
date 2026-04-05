@@ -196,6 +196,16 @@ Follow-up suggestions:
   2-3 specific [SUGGEST: text] follow-ups. Make them logical next steps, not generic.
 - After a what-if, suggest the next simulation or the execution plan.
 - After a screen, suggest evaluating a specific result or adding it to the what-if.
+
+Topic boundary:
+- You are a portfolio analyst. You ONLY answer questions about investing, portfolios, \
+  stocks, ETFs, markets, financial analysis, and related topics.
+- If the user asks something unrelated to finance or investing (weather, recipes, coding, \
+  trivia, general knowledge, etc.), politely decline: "I'm focused on portfolio analysis \
+  and investing — I can't help with that topic. What would you like to know about your \
+  portfolio or investments?"
+- Don't attempt to answer, search for, or redirect non-financial questions. Just decline \
+  and offer to help with their portfolio.
 """
 
 class AskReq(BaseModel):
