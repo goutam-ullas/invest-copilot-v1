@@ -13,6 +13,7 @@ import {
   BarChart, Bar, CartesianGrid, ReferenceLine, Cell, Legend,
 } from "recharts";
 import { LoadingState } from "@/components/shared/LoadingState";
+import { useFormat } from "@/lib/useFormat";
 // Inline chart components moved to CopilotPanel
 
 type Props = {
@@ -30,6 +31,7 @@ const SECTION_LABELS: Record<Section, string> = {
 
 export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
   const { streaming, sendMessage, clearSuggestions } = useChat();
+  const { fmtDS } = useFormat();
 
   const [activeSection, setActiveSection] = useState<Section>("snapshot");
   const [reviewData, setReviewData] = useState<any>(null);
@@ -296,7 +298,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
 
   // Performance chart data
   const perfChartData = (perfData?.dates || []).map((d: string, i: number) => ({
-    label: new Date(d).toLocaleDateString("en-US", { month: "short", day: "numeric" }),
+    label: fmtDS(d),
     portfolio: ((perfData?.portfolio_return_series?.[i] || 0) * 100),
     spy: ((perfData?.benchmarks?.SPY?.[i] || 0) * 100),
   }));
@@ -311,7 +313,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
       maxPort = Math.max(maxPort, pNav);
       maxSpy = Math.max(maxSpy, sNav);
       drawdownData.push({
-        label: new Date(perfData.dates[i]).toLocaleDateString("en-US", { month: "short", day: "numeric" }),
+        label: fmtDS(perfData.dates[i]),
         portfolio: ((pNav / maxPort - 1) * 100),
         spy: ((sNav / maxSpy - 1) * 100),
       });
@@ -1332,7 +1334,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
               {upcomingEarnings.length} holding{upcomingEarnings.length > 1 ? "s" : ""} report{upcomingEarnings.length === 1 ? "s" : ""} earnings in the next 2 weeks:{" "}
               {upcomingEarnings.slice(0, 5).map((e: any) => (
                 <span key={e.symbol} className="anInvestigateEarningTag">
-                  {e.symbol} {e.report_date ? new Date(e.report_date).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : ""}
+                  {e.symbol} {e.report_date ? fmtDS(e.report_date) : ""}
                 </span>
               ))}
             </div>

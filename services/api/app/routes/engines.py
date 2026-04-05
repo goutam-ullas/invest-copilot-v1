@@ -4695,8 +4695,8 @@ def analyst_research(
                     from app.engines.usage_tracker import check_limit
                     _can_trigger = check_limit(user_id, "research").get("allowed", False)
             if _can_trigger:
-                from app.engines.analyst import run_analyst
-                run_analyst(symbols=[symbol.upper()], region=region or "us", user_id=user_id)
+                from app.engines.analyst import run_analyst_latest
+                run_analyst_latest(symbols_override=[symbol.upper()], region=region or "us", user_id=user_id)
                 row = get_analyst_research(symbol=symbol, run_ts=None, region=region, user_id=user_id)
                 deep = get_latest_deep_insight(symbol=symbol, user_id=user_id, region=region)
                 _triggered = True
@@ -5053,6 +5053,41 @@ def stock_comps_endpoint(
         }
     except Exception as exc:
         return {"ok": False, "symbol": sym, "comps": None, "error": str(exc)}
+
+
+# ── Price snapshot (standalone, no full analyst run) ──────────────────────────
+
+@router.get("/engines/price-snapshot/{symbol}", dependencies=[Depends(require_api_key)])
+def price_snapshot_endpoint(
+    symbol: str,
+    region: str | None = None,
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    """Return fresh price snapshot (beta, 52w high/low, div_yield, market_cap)
+    without triggering a full analyst run."""
+    sym = (symbol or "").strip().upper()
+    if not sym:
+        return {"ok": False, "error": "symbol required"}
+    try:
+        from app.engines.analyst import _compute_price_bundle  # noqa: internal use
+        bundle = _compute_price_bundle(symbol=sym, currency=None, region=region or "us")
+        ps = bundle.get("price_snapshot", {})
+        return {"ok": True, "symbol": sym, "price_snapshot": ps}
+    except Exception as exc:
+        # Fallback: try reading from existing analyst_research
+        try:
+            from app.engines.analyst import get_analyst_research
+            row = get_analyst_research(symbol=sym, region=region or "us", user_id=user_id)
+            if row:
+                import json as _json
+                raw_ps = row.get("price_snapshot")
+                if isinstance(raw_ps, str):
+                    raw_ps = _json.loads(raw_ps)
+                if raw_ps:
+                    return {"ok": True, "symbol": sym, "price_snapshot": raw_ps}
+        except Exception:
+            pass
+        return {"ok": False, "symbol": sym, "error": str(exc)}
 
 
 # ── Monitoring summary ─────────────────────────────────────────────────────────

@@ -15,9 +15,11 @@ import {
 import type { BrokerConnection } from "@/lib/types";
 import CsvUploadModal from "@/app/portfolio/CsvUploadModal";
 import { useAuth } from "@/providers/AuthProvider";
+import { useFormat } from "@/lib/useFormat";
 
 export function BrokerConnectCard() {
   const { planTier } = useAuth();
+  const { fmtD } = useFormat();
   const isAdvisor = planTier === "advisor";
   const [connections, setConnections] = useState<BrokerConnection[]>([]);
   const [accounts, setAccounts] = useState<string[]>([]);
@@ -179,7 +181,7 @@ export function BrokerConnectCard() {
                 </div>
                 <div style={{ fontSize: "0.75rem", color: "var(--muted)", marginTop: 2 }}>
                   {c.broker.toUpperCase()} {c.status === "active" ? "" : ` \u00b7 ${c.status}`}
-                  {c.last_sync_at && ` \u00b7 Last sync: ${new Date(c.last_sync_at).toLocaleDateString()}`}
+                  {c.last_sync_at && ` \u00b7 Last sync: ${fmtD(c.last_sync_at)}`}
                 </div>
                 {c.last_error && (
                   <div style={{ fontSize: "0.72rem", color: "#ef4444", marginTop: 2 }}>{c.last_error}</div>

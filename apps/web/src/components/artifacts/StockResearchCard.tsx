@@ -1,14 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { analystResearch, stockForensic, stockCatalysts, stockComps, stockInsider, stockForwardModel, stockThesisHistory, fetchEtfReference, filingSentiment } from "@/lib/client";
+import { analystResearch, stockForensic, stockCatalysts, stockComps, stockInsider, stockForwardModel, stockThesisHistory, fetchEtfReference, filingSentiment, fetchPriceSnapshot } from "@/lib/client";
 import type { ForensicSignalsResponse, CatalystItem, FilingSentimentResponse, DebateOutput } from "@/lib/types";
 import type { EtfReference } from "@/lib/client";
 import { InfoTooltip } from "@/components/shared/InfoTooltip";
 import { LoadingState } from "@/components/shared/LoadingState";
 import { EtfResearchCard } from "./EtfResearchCard";
 import { useFormat } from "@/lib/useFormat";
-import { fmtCurrency } from "@/lib/format";
+import { fmtCurrency, fmtDate } from "@/lib/format";
 import { useAuth } from "@/providers/AuthProvider";
 import UpgradeGate from "@/app/components/UpgradeGate";
 
@@ -172,12 +172,23 @@ export function StockResearchCard({ symbol }: { symbol: string }) {
       fetchEtfReference(symbol),
       filingSentiment(symbol),
     ]).then(([r, f, c, e, s]) => {
-      setData(r.status === "fulfilled" ? r.value as any : null);
+      const resData = r.status === "fulfilled" ? r.value as any : null;
+      setData(resData);
       setForensic(f.status === "fulfilled" ? f.value : null);
       setCatalysts(c.status === "fulfilled" ? (Array.isArray(c.value) ? c.value : []) : []);
       setEtfRef(e.status === "fulfilled" ? e.value : null);
       setSentiment(s.status === "fulfilled" ? s.value : null);
       setLoading(false);
+
+      // Fallback: if key metrics (beta, 52w) are missing, fetch standalone price snapshot
+      const ps = resData?.price_snapshot || resData?.research?.price_snapshot || {};
+      if (resData?.research && ps.beta == null && ps["52w_high"] == null) {
+        fetchPriceSnapshot(symbol).then((snap) => {
+          if (snap?.ok && snap.price_snapshot) {
+            setData((prev: any) => prev ? { ...prev, price_snapshot: { ...ps, ...snap.price_snapshot } } : prev);
+          }
+        }).catch(() => {});
+      }
     });
   }, [symbol]);
 
@@ -972,7 +983,7 @@ function renderThesisHistory(data: any): React.ReactNode {
             <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 4 }}>
               <span style={{ fontSize: "0.82rem", fontWeight: 600, color: viewColor }}>{v.view || "—"}</span>
               <span style={{ fontSize: "0.72rem", color: "var(--muted)" }}>
-                {v.created_at ? new Date(v.created_at).toLocaleDateString() : ""}
+                {v.created_at ? fmtDate(v.created_at) : ""}
               </span>
             </div>
             {v.conviction != null && (

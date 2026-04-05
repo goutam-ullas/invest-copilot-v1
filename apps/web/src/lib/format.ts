@@ -66,3 +66,12 @@ export function fmtDateShort(date: Date | string, locale = "en-US"): string {
   const d = typeof date === "string" ? new Date(date) : date;
   return new Intl.DateTimeFormat(locale, { month: "numeric", day: "numeric" }).format(d);
 }
+
+/** Date + time: "Apr 5, 2026, 2:30 PM" */
+export function fmtDateTime(date: Date | string, locale = "en-US"): string {
+  const d = typeof date === "string" ? new Date(date) : date;
+  return new Intl.DateTimeFormat(locale, {
+    month: "short", day: "numeric", year: "numeric",
+    hour: "numeric", minute: "2-digit",
+  }).format(d);
+}

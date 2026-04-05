@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { useAuth } from "@/providers/AuthProvider";
-import { fmtCurrency, fmtCurrencyCompact, fmtDate, fmtDateShort, fmtPct, fmtNumber } from "./format";
+import { fmtCurrency, fmtCurrencyCompact, fmtDate, fmtDateShort, fmtDateTime, fmtPct, fmtNumber } from "./format";
 
 /**
  * Hook that returns formatter functions bound to the current user's locale and currency.
@@ -25,6 +25,8 @@ export function useFormat() {
     fmtD: (date: Date | string) => fmtDate(date, locale),
     /** Short date (chart axis) */
     fmtDS: (date: Date | string) => fmtDateShort(date, locale),
+    /** Date + time */
+    fmtDT: (date: Date | string) => fmtDateTime(date, locale),
     /** Percentage */
     fmtP: fmtPct,
     /** Plain number */

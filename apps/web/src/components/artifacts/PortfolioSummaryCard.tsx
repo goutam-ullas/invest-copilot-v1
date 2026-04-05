@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useChat } from "@/providers/ChatProvider";
+import { useFormat } from "@/lib/useFormat";
 import { InfoTooltip } from "@/components/shared/InfoTooltip";
 import {
   portfolioMetrics,
@@ -122,6 +123,7 @@ const subLabelStyle: React.CSSProperties = {
 
 export function PortfolioSummaryCard() {
   const { setArtifact } = useChat();
+  const { fmtD, fmtDS, fmtDT } = useFormat();
   const [metrics, setMetrics] = useState<PortfolioMetricsResponse | null>(null);
   const [holdings, setHoldings] = useState<EnrichedHolding[]>([]);
   const [health, setHealth] = useState<PortfolioHealth | null>(null);
@@ -988,10 +990,7 @@ export function PortfolioSummaryCard() {
                   tick={{ fontSize: 10, fill: "var(--muted)" }}
                   tickLine={false}
                   axisLine={{ stroke: "rgba(255,255,255,0.1)" }}
-                  tickFormatter={(v: string) => {
-                    const d = new Date(v);
-                    return d.toLocaleDateString("en-US", { month: "short", year: "2-digit" });
-                  }}
+                  tickFormatter={(v: string) => fmtDS(v)}
                   interval="preserveStartEnd"
                   minTickGap={40}
                 />
@@ -1012,10 +1011,7 @@ export function PortfolioSummaryCard() {
                   }}
                   labelStyle={{ color: "var(--muted)" }}
                   itemStyle={{ color: "var(--text)" }}
-                  labelFormatter={(v: string) => {
-                    const d = new Date(v);
-                    return d.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
-                  }}
+                  labelFormatter={(v: string) => fmtD(v)}
                   formatter={(value: number, name: string) => [
                     `${value > 0 ? "+" : ""}${value.toFixed(2)}%`,
                     name === "portfolio" ? "Portfolio" : name,
@@ -1352,7 +1348,7 @@ export function PortfolioSummaryCard() {
           if (!raw) return "today";
           try {
             const d = new Date(raw);
-            return d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
+            return fmtDT(d);
           } catch { return "today"; }
         })()}. Click any holding for detailed research.
       </div>

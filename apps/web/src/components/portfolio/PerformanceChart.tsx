@@ -136,10 +136,7 @@ export function PerformanceChart({ onUploadCSV }: Props) {
       case "ytd":
         return (v: string) => fmtDS(v);
       default: // year, 5y, all
-        return (v: string) => {
-          const d = new Date(v);
-          return d.toLocaleDateString("en-US", { month: "short", year: "2-digit" });
-        };
+        return (v: string) => fmtDS(v);
     }
   }, [window]);
 

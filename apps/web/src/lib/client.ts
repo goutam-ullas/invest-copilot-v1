@@ -2128,3 +2128,35 @@ export async function sendFeedback(body: { category: string; message: string; pa
     body: JSON.stringify(body),
   });
 }
+
+// ── Chat persistence ──────────────────────────────────────────────────────
+
+export async function listChatSessions() {
+  return fetchJson<{ ok: boolean; sessions: any[] }>("/advisor/chat/sessions");
+}
+
+export async function upsertChatSession(sessionId: string, data: { title?: string; last_message?: string; updated_at?: number }) {
+  return fetchJson<{ ok: boolean }>(`/advisor/chat/sessions/${sessionId}`, {
+    method: "PUT",
+    body: JSON.stringify(data),
+  });
+}
+
+export async function deleteChatSession(sessionId: string) {
+  return fetchJson<{ ok: boolean }>(`/advisor/chat/sessions/${sessionId}`, { method: "DELETE" });
+}
+
+export async function getChatMessages(sessionId: string) {
+  return fetchJson<{ ok: boolean; messages: any[] }>(`/advisor/chat/sessions/${sessionId}/messages`);
+}
+
+export async function upsertChatMessages(sessionId: string, messages: any[]) {
+  return fetchJson<{ ok: boolean; count: number }>(`/advisor/chat/sessions/${sessionId}/messages`, {
+    method: "PUT",
+    body: JSON.stringify({ messages }),
+  });
+}
+
+export async function fetchPriceSnapshot(symbol: string) {
+  return fetchJson<{ ok: boolean; symbol: string; price_snapshot: any }>(`/engines/price-snapshot/${symbol}`);
+}

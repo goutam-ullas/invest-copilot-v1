@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { portfolioReview } from "@/lib/client";
+import { useFormat } from "@/lib/useFormat";
 import type {
   PortfolioReviewResponse,
   PortfolioReviewAttentionItem,
@@ -409,6 +410,7 @@ export default function PortfolioReviewCard({
   accountId?: string;
   onAskQuestion?: (question: string) => void;
 }) {
+  const { fmtD } = useFormat();
   const [data, setData] = useState<PortfolioReviewResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -505,11 +507,7 @@ export default function PortfolioReviewCard({
             Your Portfolio Review
           </div>
           <div style={{ fontSize: "0.75rem", color: "var(--muted)", marginTop: 2 }}>
-            {new Date(review.generated_at).toLocaleDateString("en-US", {
-              month: "long",
-              day: "numeric",
-              year: "numeric",
-            })}
+            {fmtD(review.generated_at)}
           </div>
         </div>
         <div style={{

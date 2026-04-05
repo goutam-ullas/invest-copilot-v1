@@ -1612,3 +1612,199 @@ async def stream_analysis(
             "X-Accel-Buffering": "no",
         },
     )
+
+
+# ---------------------------------------------------------------------------
+# Chat persistence — session + message sync
+# ---------------------------------------------------------------------------
+
+class ChatSessionUpsert(BaseModel):
+    title: Optional[str] = None
+    last_message: Optional[str] = None
+    updated_at: Optional[float] = None  # epoch ms from client
+
+
+class ChatMessageItem(BaseModel):
+    id: str
+    type: str
+    content: Optional[str] = None
+    tool: Optional[str] = None
+    tool_id: Optional[str] = None
+    result_json: Optional[Dict[str, Any]] = None
+    summary: Optional[str] = None
+    ts: int
+
+
+class ChatMessagesBatch(BaseModel):
+    messages: List[ChatMessageItem]
+
+
+@router.get("/chat/sessions")
+def list_chat_sessions(user_id: str = Depends(get_authenticated_user_id)):
+    """List user's chat sessions, most recent first."""
+    from ..db import get_engine
+    from sqlalchemy import text as sa_text
+    eng = get_engine()
+    try:
+        with eng.connect() as conn:
+            rows = conn.execute(sa_text("""
+                SELECT id, title, last_message, updated_at, created_at
+                FROM chat_sessions
+                WHERE user_id = :uid
+                ORDER BY updated_at DESC NULLS LAST
+                LIMIT 50
+            """), {"uid": user_id}).mappings().all()
+        return {"ok": True, "sessions": [dict(r) for r in rows]}
+    except Exception as exc:
+        logger.warning("list_chat_sessions failed: %s", exc)
+        return {"ok": True, "sessions": []}
+
+
+@router.put("/chat/sessions/{session_id}")
+def upsert_chat_session(
+    session_id: str,
+    body: ChatSessionUpsert,
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    """Create or update a chat session."""
+    from ..db import get_engine
+    from sqlalchemy import text as sa_text
+    eng = get_engine()
+    is_sqlite = eng.dialect.name == "sqlite"
+    now_ts = body.updated_at or None
+    try:
+        with eng.connect() as conn:
+            if is_sqlite:
+                conn.execute(sa_text("""
+                    INSERT INTO chat_sessions (id, user_id, title, last_message, updated_at)
+                    VALUES (:id, :uid, :title, :last_msg, :upd)
+                    ON CONFLICT(id) DO UPDATE SET
+                        title = COALESCE(:title, chat_sessions.title),
+                        last_message = COALESCE(:last_msg, chat_sessions.last_message),
+                        updated_at = COALESCE(:upd, chat_sessions.updated_at)
+                """), {"id": session_id, "uid": user_id, "title": body.title,
+                       "last_msg": body.last_message, "upd": now_ts})
+            else:
+                conn.execute(sa_text("""
+                    INSERT INTO chat_sessions (id, user_id, title, last_message, updated_at)
+                    VALUES (:id, :uid, :title, :last_msg, COALESCE(to_timestamp(:upd / 1000.0), now()))
+                    ON CONFLICT(id) DO UPDATE SET
+                        title = COALESCE(EXCLUDED.title, chat_sessions.title),
+                        last_message = COALESCE(EXCLUDED.last_message, chat_sessions.last_message),
+                        updated_at = COALESCE(EXCLUDED.updated_at, chat_sessions.updated_at)
+                """), {"id": session_id, "uid": user_id, "title": body.title,
+                       "last_msg": body.last_message, "upd": now_ts})
+            conn.commit()
+        return {"ok": True}
+    except Exception as exc:
+        logger.warning("upsert_chat_session failed: %s", exc)
+        return {"ok": False, "error": str(exc)}
+
+
+@router.delete("/chat/sessions/{session_id}")
+def delete_chat_session(
+    session_id: str,
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    """Delete a chat session and its messages."""
+    from ..db import get_engine
+    from sqlalchemy import text as sa_text
+    eng = get_engine()
+    try:
+        with eng.connect() as conn:
+            conn.execute(sa_text(
+                "DELETE FROM chat_messages WHERE session_id = :sid AND user_id = :uid"
+            ), {"sid": session_id, "uid": user_id})
+            conn.execute(sa_text(
+                "DELETE FROM chat_sessions WHERE id = :sid AND user_id = :uid"
+            ), {"sid": session_id, "uid": user_id})
+            conn.commit()
+        return {"ok": True}
+    except Exception as exc:
+        logger.warning("delete_chat_session failed: %s", exc)
+        return {"ok": False, "error": str(exc)}
+
+
+@router.get("/chat/sessions/{session_id}/messages")
+def get_chat_messages(
+    session_id: str,
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    """Load all messages for a session."""
+    from ..db import get_engine
+    from sqlalchemy import text as sa_text
+    import json as _json
+    eng = get_engine()
+    try:
+        with eng.connect() as conn:
+            rows = conn.execute(sa_text("""
+                SELECT id, type, content, tool, tool_id, result_json, summary, ts
+                FROM chat_messages
+                WHERE session_id = :sid AND user_id = :uid
+                ORDER BY ts ASC
+            """), {"sid": session_id, "uid": user_id}).mappings().all()
+        messages = []
+        for r in rows:
+            m = dict(r)
+            # Parse result_json if it's a string (SQLite)
+            if isinstance(m.get("result_json"), str):
+                try:
+                    m["result_json"] = _json.loads(m["result_json"])
+                except Exception:
+                    pass
+            messages.append(m)
+        return {"ok": True, "messages": messages}
+    except Exception as exc:
+        logger.warning("get_chat_messages failed: %s", exc)
+        return {"ok": True, "messages": []}
+
+
+@router.put("/chat/sessions/{session_id}/messages")
+def upsert_chat_messages(
+    session_id: str,
+    body: ChatMessagesBatch,
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    """Bulk upsert messages for a session (batched sync from frontend)."""
+    from ..db import get_engine
+    from sqlalchemy import text as sa_text
+    import json as _json
+    eng = get_engine()
+    is_sqlite = eng.dialect.name == "sqlite"
+    try:
+        with eng.connect() as conn:
+            for m in body.messages:
+                result_str = _json.dumps(m.result_json) if m.result_json else None
+                if is_sqlite:
+                    conn.execute(sa_text("""
+                        INSERT INTO chat_messages (id, session_id, user_id, type, content, tool, tool_id, result_json, summary, ts)
+                        VALUES (:id, :sid, :uid, :type, :content, :tool, :tool_id, :result_json, :summary, :ts)
+                        ON CONFLICT(id) DO UPDATE SET
+                            content = EXCLUDED.content,
+                            result_json = EXCLUDED.result_json,
+                            summary = EXCLUDED.summary
+                    """), {
+                        "id": m.id, "sid": session_id, "uid": user_id,
+                        "type": m.type, "content": m.content, "tool": m.tool,
+                        "tool_id": m.tool_id, "result_json": result_str,
+                        "summary": m.summary, "ts": m.ts,
+                    })
+                else:
+                    conn.execute(sa_text("""
+                        INSERT INTO chat_messages (id, session_id, user_id, type, content, tool, tool_id, result_json, summary, ts)
+                        VALUES (:id, :sid, :uid, :type, :content, :tool, :tool_id, :result_json::jsonb, :summary, :ts)
+                        ON CONFLICT(id) DO UPDATE SET
+                            content = EXCLUDED.content,
+                            result_json = EXCLUDED.result_json,
+                            summary = EXCLUDED.summary
+                    """), {
+                        "id": m.id, "sid": session_id, "uid": user_id,
+                        "type": m.type, "content": m.content, "tool": m.tool,
+                        "tool_id": m.tool_id, "result_json": result_str,
+                        "summary": m.summary, "ts": m.ts,
+                    })
+            conn.commit()
+        return {"ok": True, "count": len(body.messages)}
+    except Exception as exc:
+        logger.warning("upsert_chat_messages failed: %s", exc)
+        return {"ok": False, "error": str(exc)}
