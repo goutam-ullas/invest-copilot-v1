@@ -1364,12 +1364,34 @@ def _shape_research_dual_channel(row: dict[str, Any]) -> dict[str, Any]:
     _guidance = (signals_best or {}).get("guidance_outlook") if isinstance(signals_best, dict) else None
     _g_label = (_guidance or {}).get("label") if isinstance(_guidance, dict) else None
     if symbol and (not _g_label or _g_label == "unknown"):
+        # First check checklist, then fall back to filing_sentiment table directly
         _gd = checklist.get("guidance_direction")
-        if _gd == "not_given":
+        if not _gd or _gd == "unknown":
+            try:
+                from ..engines.filing_sentiment import fetch_filing_sentiment as _fetch_fs
+                _fs_row = _fetch_fs(symbol)
+                if _fs_row and isinstance(_fs_row, dict):
+                    _gd = _fs_row.get("guidance_direction")
+            except Exception:
+                pass
+        if _gd in ("not_given", "maintained"):
             if signals_best and isinstance(signals_best, dict):
                 signals_best["guidance_outlook"] = {
                     "label": "neutral", "confidence": 0.30,
-                    "note": "No forward guidance provided in latest filing",
+                    "note": "No forward guidance provided in latest filing" if _gd == "not_given"
+                    else "Management maintained existing guidance",
+                }
+        elif _gd in ("raised", "upbeat"):
+            if signals_best and isinstance(signals_best, dict):
+                signals_best["guidance_outlook"] = {
+                    "label": "positive", "confidence": 0.55,
+                    "note": "Management raised or gave upbeat forward guidance",
+                }
+        elif _gd in ("lowered", "cautious"):
+            if signals_best and isinstance(signals_best, dict):
+                signals_best["guidance_outlook"] = {
+                    "label": "negative", "confidence": 0.55,
+                    "note": "Management lowered or gave cautious forward guidance",
                 }
 
     # Return the same dual channel blocks, plus preserve raw checklist_json
