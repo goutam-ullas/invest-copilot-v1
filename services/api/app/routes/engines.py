@@ -1160,13 +1160,14 @@ def _build_what_changed(curr: dict[str, Any], prev: dict[str, Any] | None) -> di
 
 
 def _backfill_valuation_metrics(symbol: str, region: str = "us") -> dict[str, Any]:
-    """Backfill NULL valuation metrics from consensus_estimates, market_price_daily, universe_scores."""
+    """Backfill NULL valuation metrics from multiple sources."""
     result: dict[str, Any] = {}
     try:
         from ..db import get_engine
+        import json as _json
         eng = get_engine()
         with eng.connect() as conn:
-            # 52w high/low + beta from market_price_daily
+            # 52w high/low from market_price_daily
             row52 = conn.execute(text("""
                 SELECT MIN(close) AS low_52w, MAX(close) AS high_52w
                 FROM market_price_daily
@@ -1178,18 +1179,49 @@ def _backfill_valuation_metrics(symbol: str, region: str = "us") -> dict[str, An
                 if m.get("high_52w"): result["52w_high"] = float(m["high_52w"])
                 if m.get("low_52w"): result["52w_low"] = float(m["low_52w"])
 
-            # pe_fwd, ev_ebitda, div_yield, beta, market_cap from universe_scores
+            # pe_fwd, ev_ebitda, fcf_yield, market_cap from universe_scores
             urow = conn.execute(text("""
-                SELECT pe_fwd, ps_fwd, ev_ebitda, beta, div_yield, market_cap
+                SELECT pe_fwd, ps_fwd, ev_ebitda, fcf_yield, market_cap
                 FROM universe_scores
                 WHERE symbol = :sym AND region = :reg
                 ORDER BY run_ts DESC LIMIT 1
             """), {"sym": symbol, "reg": region}).fetchone()
             if urow:
                 m = urow._mapping
-                for k in ("pe_fwd", "ps_fwd", "ev_ebitda", "beta", "div_yield", "market_cap"):
+                for k in ("pe_fwd", "ps_fwd", "ev_ebitda", "fcf_yield", "market_cap"):
                     if m.get(k) is not None:
                         result.setdefault(k, float(m[k]))
+
+            # ev_ebitda, fcf_yield fallback from screen_results
+            if not result.get("ev_ebitda") or not result.get("fcf_yield"):
+                srow = conn.execute(text("""
+                    SELECT pe_fwd, ev_ebitda, market_cap
+                    FROM screen_results
+                    WHERE symbol = :sym AND region = :reg
+                    ORDER BY run_ts DESC LIMIT 1
+                """), {"sym": symbol, "reg": region}).fetchone()
+                if srow:
+                    m = srow._mapping
+                    for k in ("pe_fwd", "ev_ebitda", "market_cap"):
+                        if m.get(k) is not None:
+                            result.setdefault(k, float(m[k]))
+
+            # beta, div_yield from analyst_research.price_snapshot (JSONB)
+            if not result.get("beta") or not result.get("div_yield"):
+                ps_row = conn.execute(text("""
+                    SELECT price_snapshot FROM analyst_research
+                    WHERE symbol = :sym AND region = :reg
+                    ORDER BY run_ts DESC LIMIT 1
+                """), {"sym": symbol, "reg": region}).fetchone()
+                if ps_row:
+                    raw_ps = ps_row[0]
+                    if isinstance(raw_ps, str):
+                        try: raw_ps = _json.loads(raw_ps)
+                        except Exception: raw_ps = None
+                    if isinstance(raw_ps, dict):
+                        for k in ("beta", "div_yield", "market_cap"):
+                            if raw_ps.get(k) is not None:
+                                result.setdefault(k, float(raw_ps[k]))
     except Exception as e:
         logger.debug("_backfill_valuation_metrics(%s) failed: %s", symbol, e)
     return result
@@ -1255,7 +1287,8 @@ def _shape_research_dual_channel(row: dict[str, Any]) -> dict[str, Any]:
     # Backfill missing valuation metrics from alternate data sources
     symbol = out.get("symbol")
     region = out.get("region") or "us"
-    if symbol and (not valuation or not valuation.get("pe_fwd") or not valuation.get("beta")):
+    _val_missing = not valuation or not valuation.get("pe_fwd") or not valuation.get("beta") or not valuation.get("ev_ebitda") or not valuation.get("div_yield")
+    if symbol and _val_missing:
         try:
             backfill = _backfill_valuation_metrics(symbol, region)
             if backfill:
