@@ -1206,8 +1206,8 @@ def _backfill_valuation_metrics(symbol: str, region: str = "us") -> dict[str, An
                         if m.get(k) is not None:
                             result.setdefault(k, float(m[k]))
 
-            # beta, div_yield from analyst_research.price_snapshot (JSONB)
-            if not result.get("beta") or not result.get("div_yield"):
+            # beta, div_yield, fcf_yield from analyst_research.price_snapshot (JSONB)
+            if not result.get("beta") or not result.get("div_yield") or not result.get("fcf_yield"):
                 ps_row = conn.execute(text("""
                     SELECT price_snapshot FROM analyst_research
                     WHERE symbol = :sym AND region = :reg
@@ -1219,7 +1219,7 @@ def _backfill_valuation_metrics(symbol: str, region: str = "us") -> dict[str, An
                         try: raw_ps = _json.loads(raw_ps)
                         except Exception: raw_ps = None
                     if isinstance(raw_ps, dict):
-                        for k in ("beta", "div_yield", "market_cap"):
+                        for k in ("beta", "div_yield", "fcf_yield", "market_cap"):
                             if raw_ps.get(k) is not None:
                                 result.setdefault(k, float(raw_ps[k]))
     except Exception as e:
@@ -1280,6 +1280,8 @@ def _shape_research_dual_channel(row: dict[str, Any]) -> dict[str, Any]:
 
     # Valuation metrics for key metrics grid
     valuation = checklist.get("valuation") if isinstance(checklist.get("valuation"), dict) else None
+    if not valuation:
+        valuation = checklist.get("valuation_metrics") if isinstance(checklist.get("valuation_metrics"), dict) else None
 
     # Debate agent output (bull/bear/adjudication) — only present for active_coverage
     debate = checklist.get("debate") if isinstance(checklist.get("debate"), dict) else None
@@ -1287,7 +1289,7 @@ def _shape_research_dual_channel(row: dict[str, Any]) -> dict[str, Any]:
     # Backfill missing valuation metrics from alternate data sources
     symbol = out.get("symbol")
     region = out.get("region") or "us"
-    _val_missing = not valuation or not valuation.get("pe_fwd") or not valuation.get("beta") or not valuation.get("ev_ebitda") or not valuation.get("div_yield")
+    _val_missing = not valuation or not valuation.get("pe_fwd") or not valuation.get("beta") or not valuation.get("ev_ebitda") or not valuation.get("div_yield") or not valuation.get("fcf_yield")
     if symbol and _val_missing:
         try:
             backfill = _backfill_valuation_metrics(symbol, region)
