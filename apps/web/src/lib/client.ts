@@ -919,8 +919,10 @@ export async function portfolioPerformance(
   return fetchJson<import("./types").PortfolioPerfResponse>(`/portfolio/performance?${q.toString()}`, undefined, { directBackend: true, timeoutMs: 30_000 });
 }
 
+export type AccountInfo = { account_id: string; client_name?: string; portfolio_type?: string; status?: string; notes?: string; created_at?: string };
+
 export async function portfolioAccounts() {
-  return fetchJson<{ ok: boolean; accounts: string[] }>("/portfolio/accounts", undefined, { directBackend: true });
+  return fetchJson<{ ok: boolean; accounts: AccountInfo[] }>("/portfolio/accounts", undefined, { directBackend: true });
 }
 
 export async function portfolioDeleteAccount(accountId: string) {

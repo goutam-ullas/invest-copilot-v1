@@ -42,7 +42,10 @@ export function BrokerConnectCard() {
         isAdvisor ? portfolioAccounts() : Promise.resolve({ accounts: [] }),
       ]);
       if (connRes.status === "fulfilled") setConnections(connRes.value.connections ?? []);
-      if (acctsRes.status === "fulfilled") setAccounts(acctsRes.value.accounts ?? []);
+      if (acctsRes.status === "fulfilled") {
+        const raw = acctsRes.value.accounts ?? [];
+        setAccounts(raw.map((a: any) => typeof a === "string" ? a : a.account_id).filter(Boolean));
+      }
     } catch {
       // broker integration may not be enabled
     } finally {

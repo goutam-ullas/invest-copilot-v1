@@ -137,7 +137,8 @@ export function AppLayout() {
         const holdings = enrichedResp.status === "fulfilled" ? (enrichedResp.value?.holdings || enrichedResp.value || []) : [];
         if (Array.isArray(holdings) && holdings.length > 0) setEnrichedHoldings(holdings);
         setHeaderLoading(false);
-        const accts: string[] = acctsResp.status === "fulfilled" ? (acctsResp.value?.accounts || []) : [];
+        const rawAccts = acctsResp.status === "fulfilled" ? (acctsResp.value?.accounts || []) : [];
+        const accts: string[] = rawAccts.map((a: any) => typeof a === "string" ? a : a.account_id).filter(Boolean);
         if (accts.length > 0) setUserAccounts(accts);
         setAnalysisData((prev) => ({
           positions: positions.length > 0 ? positions : prev.positions,
