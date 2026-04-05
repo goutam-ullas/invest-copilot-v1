@@ -52,6 +52,10 @@ export function AppLayout() {
     positions: [], totalValue: 0, attentionItems: [], missingSectors: [],
   });
   const [actionsDataLoaded, setActionsDataLoaded] = useState(false);
+  const handleAnalysisDataReady = useCallback((data: { positions: any[]; totalValue: number; attentionItems: any[]; missingSectors: string[] }) => {
+    setAnalysisData(data);
+    setActionsDataLoaded(true);
+  }, []);
   const [refreshKey, setRefreshKey] = useState(0);
   const [enrichedHoldings, setEnrichedHoldings] = useState<any[]>([]);
   const [headerLoading, setHeaderLoading] = useState(true);
@@ -287,7 +291,7 @@ export function AppLayout() {
             <AnalysisTerminal
               key={refreshKey}
               onOpenResearch={openResearch}
-              onDataReady={(data: any) => { setAnalysisData(data); setActionsDataLoaded(true); }}
+              onDataReady={handleAnalysisDataReady}
             />
           )}
           {screen === "research" && (

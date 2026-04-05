@@ -136,7 +136,8 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
         missingSectors: xray?.missing_sectors || [],
       });
     }
-  }, [dataLoading, positions, metricsData, reviewData, xray, onDataReady]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dataLoading, positions, metricsData, reviewData, xray]);
 
   // Reload performance on window change
   useEffect(() => {
