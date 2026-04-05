@@ -9,7 +9,7 @@ import { useAuth } from "@/providers/AuthProvider";
 const PLANS = [
   {
     id: "starter",
-    name: "Free",
+    name: "Starter",
     monthlyPrice: 0,
     annualPrice: 0,
     badge: null as string | null,
@@ -46,7 +46,7 @@ const PLANS = [
     isPro: false,
     comingSoon: false,
     features: [
-      { text: "Everything in Free — unlimited", included: true },
+      { text: "Everything in Starter — unlimited", included: true },
       { text: "Unlimited AI chat + stock research", included: true },
       { text: "Portfolio review + action recommendations", included: true },
       { text: "Trade simulation + natural language screener", included: true },
@@ -89,7 +89,7 @@ const FAQS = [
     a: "Yes. The Pro trial runs for 14 days with full access — no credit card required. We'll remind you before it ends.",
   },
   {
-    q: "What can I do on the free plan?",
+    q: "What can I do on the Starter plan?",
     a: "Upload your portfolio and see your holdings with sector breakdown and risk flags. Get research on 1 stock a day, 3 daily stock ideas, and chat with Dawo 3 times a day. Upgrade to Pro for deep research, portfolio reviews, and unlimited access.",
   },
   {

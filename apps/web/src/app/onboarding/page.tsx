@@ -29,7 +29,7 @@ const PLAN_OPTIONS = [
   {
     tier: "starter",
     label: "Starter",
-    price: "Free",
+    price: "Starter",
     badge: null as string | null,
     features: ["Portfolio upload + broker sync", "Basic research (1 stock/day)", "3 daily stock ideas", "AI chat with Dawo (3/day)"],
   },
