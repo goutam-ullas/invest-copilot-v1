@@ -1611,9 +1611,12 @@ def _facts_signals(symbol: str, facts_ref_ts: datetime) -> dict[str, Any]:
     _ic_lbl = ic_signal.get("label", "unknown") if ic_signal else "unknown"
     _wc_lbl = wc_signal.get("label", "unknown") if wc_signal else "unknown"
 
-    # v2: net cash override — companies with large cash reserves offset interest coverage concerns
+    # v2: net cash override — companies with large cash reserves offset interest coverage
+    # and working capital concerns (e.g., GOOGL with $100B+ cash should never be "risky")
     _net_cash_override = False
-    if ANALYST_BALANCE_SHEET_V2_ENABLED and _ic_lbl == "tight":
+    _cash_val = 0.0
+    _debt_val = 0.0
+    if ANALYST_BALANCE_SHEET_V2_ENABLED and (_ic_lbl in ("tight", "stressed") or _wc_lbl == "deteriorating"):
         try:
             cash_by = _fetch_facts_series(
                 symbol, facts_ref_ts,
@@ -1627,13 +1630,16 @@ def _facts_signals(symbol: str, facts_ref_ts: datetime) -> dict[str, Any]:
             )
             _, cash_series = _pick_best_series(cash_by)
             _, debt_series = _pick_best_series(debt_by)
-            cash_val = float(cash_series[0]["value"]) if cash_series else 0.0
-            debt_val = float(debt_series[0]["value"]) if debt_series else 0.0
-            if cash_val > debt_val and cash_val > 0:
-                _ic_lbl = "adequate"  # override: net cash positive → adequate
+            _cash_val = float(cash_series[0]["value"]) if cash_series else 0.0
+            _debt_val = float(debt_series[0]["value"]) if debt_series else 0.0
+            if _cash_val > _debt_val and _cash_val > 0:
                 _net_cash_override = True
-                log.debug("balance_sheet v2: %s has net cash ($%.0fB > $%.0fB debt), upgrading from tight to adequate",
-                          symbol, cash_val / 1e9, debt_val / 1e9)
+                if _ic_lbl in ("tight", "stressed"):
+                    _ic_lbl = "adequate"
+                if _wc_lbl == "deteriorating":
+                    _wc_lbl = "stable"
+                log.debug("balance_sheet v2: %s net cash ($%.0fB > $%.0fB debt), upgraded ic=%s wc=%s",
+                          symbol, _cash_val / 1e9, _debt_val / 1e9, _ic_lbl, _wc_lbl)
         except Exception as e:
             log.debug("balance_sheet v2 net-cash check failed for %s: %s", symbol, e)
 

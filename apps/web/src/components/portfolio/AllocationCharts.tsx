@@ -39,38 +39,27 @@ const ALL_SECTORS = [
 
 type SectorEntry = { sector: string; weight: number };
 
-function buildSectorExplanation(chartData: { name: string; value: number }[]): string {
+function buildSectorExplanation(chartData: { name: string; value: number }[], missingSectorsFromApi?: string[]): string {
   if (!chartData.length) return "";
   const sorted = [...chartData].sort((a, b) => b.value - a.value);
   const top = sorted[0];
-  const presentSectors = new Set(chartData.map((d) => d.name));
-  const missingSectors = ALL_SECTORS.filter(
-    (s) => !presentSectors.has(s) && !presentSectors.has(s.replace("Information ", "").replace("Health ", "Health"))
-  );
-  // Deduplicate aliases
-  const uniqueMissing = new Set<string>();
-  missingSectors.forEach((s) => {
-    if (s === "Information Technology" && presentSectors.has("Technology")) return;
-    if (s === "Health Care" && presentSectors.has("Healthcare")) return;
-    if (s === "Technology" && presentSectors.has("Information Technology")) return;
-    if (s === "Healthcare" && presentSectors.has("Health Care")) return;
-    uniqueMissing.add(s);
-  });
   const parts: string[] = [];
   if (top.value >= 50) {
     parts.push(`${top.name} dominates at ${top.value.toFixed(0)}%`);
   } else {
     parts.push(`Top sector: ${top.name} at ${top.value.toFixed(0)}%`);
   }
-  if (uniqueMissing.size > 0 && uniqueMissing.size <= 4) {
-    parts.push(`No exposure to ${Array.from(uniqueMissing).slice(0, 3).join(", ")}${uniqueMissing.size > 3 ? ` +${uniqueMissing.size - 3} more` : ""}`);
-  } else if (uniqueMissing.size > 4) {
-    parts.push(`Missing ${uniqueMissing.size} sectors`);
+  // Use backend-computed missing sectors (source of truth) when available
+  const missingCount = missingSectorsFromApi?.length ?? 0;
+  if (missingCount > 0 && missingCount <= 4) {
+    parts.push(`No exposure to ${missingSectorsFromApi!.slice(0, 3).join(", ")}${missingCount > 3 ? ` +${missingCount - 3} more` : ""}`);
+  } else if (missingCount > 4) {
+    parts.push(`Missing ${missingCount} sectors`);
   }
   return parts.join(". ") + ".";
 }
 
-export function SectorDonut({ data }: { data: SectorEntry[] }) {
+export function SectorDonut({ data, missingSectors }: { data: SectorEntry[]; missingSectors?: string[] }) {
   if (!data.length) return null;
 
   const chartData = data.map((d) => ({
@@ -78,7 +67,7 @@ export function SectorDonut({ data }: { data: SectorEntry[] }) {
     value: Math.round(d.weight * 1000) / 10,
   }));
 
-  const explanation = buildSectorExplanation(chartData);
+  const explanation = buildSectorExplanation(chartData, missingSectors);
 
   return (
     <div className="allocationChart">

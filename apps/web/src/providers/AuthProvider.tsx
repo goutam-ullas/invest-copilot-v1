@@ -32,14 +32,8 @@ export function useAuth() {
   return useContext(AuthContext);
 }
 
-/** Detect locale defaults from browser language. */
+/** Locale defaults — US-stock-only platform, always USD regardless of browser locale. */
 function _detectDefaults(): { country_code: string; display_currency: string; locale: string } {
-  const lang = typeof navigator !== "undefined" ? navigator.language : "en-US";
-  // en-GB → GB/GBP, de-DE → DE/EUR, fr-FR → FR/EUR, etc.
-  const region = lang.split("-")[1]?.toUpperCase();
-  if (region === "GB") return { country_code: "GB", display_currency: "GBP", locale: lang };
-  const euCountries = new Set(["DE", "FR", "NL", "IE", "AT", "BE", "ES", "IT", "PT", "FI", "LU"]);
-  if (region && euCountries.has(region)) return { country_code: region, display_currency: "EUR", locale: lang };
   return { country_code: "US", display_currency: "USD", locale: "en-US" };
 }
 

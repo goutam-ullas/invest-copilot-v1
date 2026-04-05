@@ -698,7 +698,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
                 ? (xrayVol > 30 ? "High volatility" : xrayVol > 20 ? "Above average" : "Moderate")
                 : "Pending"}
             explanation={var95 && totalValue
-              ? `On a bad day (5% chance), you could lose up to $${Math.round(var95 * totalValue).toLocaleString()}. This is your 1-day Value at Risk.`
+              ? `On a bad day (5% chance), you could lose up to $${Math.round(var95 * totalValue).toLocaleString("en-US")}. This is your 1-day Value at Risk.`
               : xrayVol
                 ? `Your portfolio's 1-year volatility is ${xrayVol.toFixed(1)}%.${xrayDD ? ` Max drawdown over the past year: ${xrayDD.toFixed(1)}%.` : ""} Higher volatility means bigger daily swings.`
                 : "Risk analytics require sufficient price history."}
@@ -715,7 +715,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
       <section className="strategySection allocationSection" ref={allocationRef}>
         <div className="allocationGrid">
           <AssetClassDonut data={xray?.asset_class_weights || []} />
-          <SectorDonut data={sectorEntries} />
+          <SectorDonut data={sectorEntries} missingSectors={xray?.missing_sectors} />
           <GeographyDonut data={geoWeights} />
           <FactorRadar tilts={factorTilts} loading={loading} />
         </div>

@@ -105,7 +105,7 @@ export function PerformanceChart({ accountId, region }: Props) {
                 tick={{ fill: "#6b7280", fontSize: 11 }}
                 tickLine={false}
                 axisLine={false}
-                tickFormatter={(v: number) => `$${(v / 1000).toFixed(0)}K`}
+                tickFormatter={(v: number) => v >= 1000 ? `$${(v / 1000).toFixed(0)}K` : `$${v.toFixed(0)}`}
                 width={55}
                 domain={["auto", "auto"]}
               />
@@ -119,7 +119,7 @@ export function PerformanceChart({ accountId, region }: Props) {
                 }}
                 labelFormatter={(d: string) => new Date(d).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
                 formatter={(value: number, name: string) => [
-                  `$${value.toLocaleString(undefined, { maximumFractionDigits: 0 })}`,
+                  `$${Math.round(value).toLocaleString("en-US")}`,
                   name === "portfolio" ? "Portfolio" : "S&P 500",
                 ]}
               />
