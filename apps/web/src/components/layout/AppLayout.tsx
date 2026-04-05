@@ -263,7 +263,7 @@ export function AppLayout() {
                     <div className="holdingsMetric">
                       <span className="holdingsMetricLabel">Unrealized P&L</span>
                       <span className={`holdingsMetricValue ${pnl >= 0 ? "positive" : "negative"}`}>
-                        {headerLoading ? "—" : <>{pnl >= 0 ? "+" : ""}${Math.abs(pnl).toLocaleString(undefined, { maximumFractionDigits: 0 })} ({pnlPct >= 0 ? "+" : ""}{pnlPct.toFixed(1)}%)</>}
+                        {headerLoading ? "—" : <>{pnl >= 0 ? "+$" : "-$"}{Math.abs(pnl).toLocaleString(undefined, { maximumFractionDigits: 0 })} ({pnlPct >= 0 ? "+" : ""}{pnlPct.toFixed(1)}%)</>}
                       </span>
                     </div>
                     <div className="holdingsMetric">

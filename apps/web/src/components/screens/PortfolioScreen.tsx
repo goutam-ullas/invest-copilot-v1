@@ -818,7 +818,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
           {sorted.map((h) => {
             const price = h.price || h.mkt_price || 0;
             const dayPct = h.day_change_pct;
-            const hasDayChange = dayPct != null && dayPct !== 0;
+            const hasDayChange = dayPct != null;
             const dayDollar = price && hasDayChange ? price - price / (1 + (dayPct || 0) / 100) : 0;
             const pnl = h.unrealized_pnl || 0;
             const pnlPct = h.unrealized_pnl_pct || 0;
@@ -925,7 +925,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
                   {holdingsView === "day" ? (
                     <>
                       <span className={`htPnl ${dayDollar >= 0 ? "positive" : "negative"}`}>
-                        {dayDollar >= 0 ? "+" : ""}${Math.abs(dayDollar * (h.qty || 0)).toLocaleString(undefined, { maximumFractionDigits: 0 })}
+                        {dayDollar >= 0 ? "+$" : "-$"}{Math.abs(dayDollar * (h.qty || 0)).toLocaleString(undefined, { maximumFractionDigits: 0 })}
                       </span>
                       <span className={`htPnlPct ${(dayPct || 0) >= 0 ? "positive" : "negative"}`}>
                         {hasDayChange ? `${(dayPct || 0) >= 0 ? "+" : ""}${(dayPct || 0).toFixed(2)}%` : "\u2014"}
@@ -934,7 +934,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
                   ) : (
                     <>
                       <span className={`htPnl ${pnl >= 0 ? "positive" : "negative"}`}>
-                        {pnl >= 0 ? "+" : ""}${Math.abs(pnl).toLocaleString(undefined, { maximumFractionDigits: 0 })}
+                        {pnl >= 0 ? "+$" : "-$"}{Math.abs(pnl).toLocaleString(undefined, { maximumFractionDigits: 0 })}
                       </span>
                       <span className={`htPnlPct ${pnlPct >= 0 ? "positive" : "negative"}`}>
                         {pnlPct >= 0 ? "+" : ""}{pnlPct.toFixed(1)}%
@@ -987,7 +987,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
           {sorted.map((h) => {
             const price = h.price || h.mkt_price || 0;
             const dayPct = h.day_change_pct;
-            const hasDayChange = dayPct != null && dayPct !== 0;
+            const hasDayChange = dayPct != null;
             const pnl = h.unrealized_pnl || 0;
             const verdict = getVerdict(h);
 
@@ -1009,7 +1009,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
                   <span className="htShares">${(h.mkt_value || 0).toLocaleString(undefined, { maximumFractionDigits: 0 })} · {(h.qty || 0).toFixed(1)} shares</span>
                   {h.avg_cost ? <span className="htAvgCost">Avg ${h.avg_cost.toFixed(2)}</span> : null}
                   <span className={`htPnl ${pnl >= 0 ? "positive" : "negative"}`}>
-                    {pnl >= 0 ? "+" : ""}${Math.abs(pnl).toLocaleString(undefined, { maximumFractionDigits: 0 })}
+                    {pnl >= 0 ? "+$" : "-$"}{Math.abs(pnl).toLocaleString(undefined, { maximumFractionDigits: 0 })}
                   </span>
                   <span className={`holdingsVerdict ${verdict ? verdictClass(verdict) : "verdictPending"}`}>
                     {verdict || "Pending"}

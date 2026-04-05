@@ -1006,7 +1006,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
             ["Beta", perfData.metrics.beta, "neutral"],
             ["Alpha", perfData.metrics.alpha, "pct"],
             ["Max Drawdown", perfData.metrics.max_drawdown, "pct"],
-            ["Volatility", perfData.metrics.volatility, "neutral"],
+            ["Volatility", perfData.metrics.volatility, "pct_abs"],
           ] as [string, number | null, string][]).map(([label, val, colorType]) => {
             let colorClass = "";
             if (val != null) {
@@ -1014,11 +1014,12 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
               else if (colorType === "negative_bad") colorClass = val < 0 ? "anRed" : "";
             }
             const isPct = colorType === "pct";
+            const isPctAbs = colorType === "pct_abs";
             return (
               <div key={label} className="anPerfMetric">
                 <div className="anPerfMetricLabel">{label}</div>
                 <div className={`anPerfMetricValue ${colorClass}`}>
-                  {val != null ? (isPct ? fmtPctDelta(val) : val.toFixed(2)) : "—"}
+                  {val != null ? (isPct ? fmtPctDelta(val) : isPctAbs ? `${(val * 100).toFixed(1)}%` : val.toFixed(2)) : "—"}
                 </div>
                 {metricInterp[label] && <div className="anPerfMetricInterp">{metricInterp[label]}</div>}
               </div>
