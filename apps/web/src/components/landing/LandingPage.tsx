@@ -563,10 +563,10 @@ export function LandingPage() {
                     return <>
                       {annual && "annualMonthly" in plan && (
                         <span style={{ fontSize: "1.4rem", color: "var(--muted)", textDecoration: "line-through", marginRight: 6, alignSelf: "center" }}>
-                          {lp ? "~" : ""}{sym}{conv(plan.monthlyPrice)}
+                          {sym}{conv(plan.monthlyPrice)}
                         </span>
                       )}
-                      <span className="pricingCurrency">{lp ? "~" : ""}{sym}</span>
+                      <span className="pricingCurrency">{sym}</span>
                       <span className="pricingAmount">{displayPrice}</span>
                       <span className="pricingPeriod">/mo</span>
                     </>;
@@ -586,10 +586,10 @@ export function LandingPage() {
                   const sym = lp ? lp.symbol : "$";
                   const conv = (usd: number) => lp ? Math.round(usd * lp.rate) : usd;
                   if (plan.monthlyPrice > 0 && annual && "annualPrice" in plan) {
-                    return <>Billed {lp ? "~" : ""}{sym}{conv(plan.annualPrice as number)}/yr · Save {Math.round((1 - (plan.annualPrice as number) / (plan.monthlyPrice * 12)) * 100)}%</>;
+                    return <>Billed {sym}{conv(plan.annualPrice as number)}/yr · Save {Math.round((1 - (plan.annualPrice as number) / (plan.monthlyPrice * 12)) * 100)}%</>;
                   }
                   if (plan.monthlyPrice > 0 && !annual && "annualMonthly" in plan) {
-                    return <span style={{ color: "var(--muted)", opacity: 0.7 }}>or {lp ? "~" : ""}{sym}{conv(plan.annualMonthly as number)}/mo billed annually</span>;
+                    return <span style={{ color: "var(--muted)", opacity: 0.7 }}>or {sym}{conv(plan.annualMonthly as number)}/mo billed annually</span>;
                   }
                   return <span>&nbsp;</span>;
                 })()}
