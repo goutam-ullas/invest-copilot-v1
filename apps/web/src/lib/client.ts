@@ -835,7 +835,7 @@ export async function portfolioPositions(accountId?: string | null, region?: str
   if (accountId) q.set("account_id", accountId);
   if (region) q.set("region", region);
   const qs = q.toString() ? `?${q.toString()}` : "";
-  return fetchJson<PortfolioPositionsResponse>(`/portfolio/positions${qs}`, undefined, { directBackend: true });
+  return fetchJson<PortfolioPositionsResponse>(`/portfolio/positions${qs}`, undefined, { directBackend: true, timeoutMs: 30_000 });
 }
 
 export async function portfolioImportCsv(file: File, accountId?: string | null, mode?: string) {
@@ -1332,7 +1332,7 @@ export async function stockEarningsPreview(symbol: string) {
 
 export async function portfolioFactorExposure(accountId?: string) {
   const qs = accountId ? `?account_id=${accountId}` : "";
-  return fetchJson<FactorExposureResponse>(`/portfolio/factor-exposure${qs}`, undefined, { directBackend: true });
+  return fetchJson<FactorExposureResponse>(`/portfolio/factor-exposure${qs}`, undefined, { directBackend: true, timeoutMs: 60_000 });
 }
 export async function portfolioAttribution(period = "1y") {
   return fetchJson<AttributionResponse>(`/engines/attribution?period=${period}`);
@@ -1346,7 +1346,7 @@ export async function portfolioXray(accountId?: string, region?: string, display
   if (region) params.set("region", region);
   if (displayCurrency) params.set("display_currency", displayCurrency);
   const qs = params.toString() ? `?${params}` : "";
-  const result = await fetchJson<PortfolioXrayResponse>(`/portfolio/xray${qs}`, undefined, { directBackend: true });
+  const result = await fetchJson<PortfolioXrayResponse>(`/portfolio/xray${qs}`, undefined, { directBackend: true, timeoutMs: 45_000 });
   // Don't cache degraded responses (data still warming up after import)
   const xray = (result as any)?.xray;
   const isDegraded = (result as any)?.data_warming

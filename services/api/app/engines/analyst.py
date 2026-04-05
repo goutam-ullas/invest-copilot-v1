@@ -3996,6 +3996,15 @@ def run_analyst_latest(
     _process_cap = process_limit or len(universe)
     _processed_count = 0
 
+    # Pre-compute billing tier once (used inside loop for on-demand depth promotion)
+    _is_pro_user = False
+    if symbols_override and scope_user_id:
+        try:
+            from .billing import is_plan_at_least
+            _is_pro_user = is_plan_at_least(scope_user_id, "pro")
+        except Exception:
+            pass
+
     for i, row in enumerate(universe, start=1):
         if _processed_count >= _process_cap:
             break
@@ -4039,13 +4048,8 @@ def run_analyst_latest(
             coverage_tier = None
 
         # On-demand research for Pro users: promote to active_coverage for full depth
-        if symbols_override and scope_user_id and coverage_tier != "active_coverage":
-            try:
-                from .billing import is_plan_at_least
-                if is_plan_at_least(scope_user_id, "pro"):
-                    coverage_tier = "active_coverage"
-            except Exception:
-                pass
+        if symbols_override and _is_pro_user and coverage_tier != "active_coverage":
+            coverage_tier = "active_coverage"
 
         elig = classify_symbol_eligibility(
             row,
