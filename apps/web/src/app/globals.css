@@ -8991,7 +8991,7 @@ html { scroll-behavior: smooth; }
   .topNavCopilotBtn { display: none; }
   .topNavActionBtn { display: none; } /* Fix 3: hide action buttons on mobile — available via chat/onboarding */
   .contentZone { padding: 16px; padding-bottom: 80px; }
-  .mobileChatFab { display: flex; }
+  .mobileChatFab { display: flex; width: 56px; height: 56px; font-size: 1.4rem; }
   .mobileChatOverlay { display: block; } /* Fix 1: show chat drawer overlay on mobile */
   .mobileBottomBar {
     display: flex;
@@ -9000,7 +9000,7 @@ html { scroll-behavior: smooth; }
   .mobileTab {
     display: flex; flex-direction: column; align-items: center; gap: 2px;
     background: none; border: none; color: var(--muted); cursor: pointer;
-    font-size: 0.7rem; padding: 6px 12px; min-height: 44px; /* Fix 2: touch target */
+    font-size: 0.7rem; padding: 8px 12px; min-height: 48px; /* Touch target ≥ 48px */
   }
   .mobileTabActive { color: var(--accent); }
   .slideOverPanel { width: 100% !important; }
@@ -9050,6 +9050,73 @@ html { scroll-behavior: smooth; }
   .anInsightUrgencyBadge { display: none; } /* save horizontal space, urgency shown via icon color */
   /* Portfolio empty state on very small screens */
   .portfolioEmptyState { padding: 32px 16px; min-height: 40vh; }
+}
+
+/* ── Demo banner ───────────────────────────────────────────────── */
+.demoBanner {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 0.5rem 1rem;
+  background: linear-gradient(90deg, #3388CC22, #3388CC33);
+  border-bottom: 1px solid #3388CC44;
+  font-size: 0.82rem;
+  color: #ccc;
+}
+.demoBannerCta {
+  color: #3388CC;
+  font-weight: 600;
+  text-decoration: none;
+}
+.demoBannerCta:hover { text-decoration: underline; }
+
+/* ── Mobile "More" sheet ───────────────────────────────────────── */
+.mobileMoreSheet {
+  position: absolute;
+  bottom: 100%;
+  right: 0;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px 12px 0 0;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 180px;
+  box-shadow: 0 -4px 20px rgba(0,0,0,0.3);
+  z-index: 200;
+}
+.mobileMoreBtn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  min-height: 48px;
+  background: none;
+  border: none;
+  color: var(--text-primary);
+  font-size: 0.9rem;
+  cursor: pointer;
+  border-radius: 8px;
+  transition: background 0.15s;
+}
+.mobileMoreBtn:hover,
+.mobileMoreBtn:active { background: var(--hover); }
+
+/* ── 375px breakpoint (small phones) ───────────────────────────── */
+@media (max-width: 375px) {
+  .contentZone { padding: 4px; padding-bottom: 80px; }
+  .quickActions { padding: 0 8px; }
+  .quickActions button,
+  .quickActionBtn { font-size: 0.68rem; padding: 6px 8px; }
+  .mobileTabBar { padding: 0 4px; }
+  .mobileTab { font-size: 0.6rem; padding: 6px 4px; }
+  .mobileChatFab { bottom: 72px; right: 10px; }
+  .portfolioStickyHeader { gap: 4px; }
+  .anInsightCard { padding: 6px 8px; }
+  .modalCard { padding: 12px; }
+  .slideOverPanel { border-radius: 0; }
 }
 
 /* Fix 6: hide scrollbar on jump bar (touch-scroll with momentum) */

@@ -560,6 +560,61 @@ def compute_guidance_vs_consensus_gap(symbol: str, conn) -> float | None:
         return None
 
 
+SELL_SIDE_RATINGS_ENABLED = os.getenv("SELL_SIDE_RATINGS_ENABLED", "1").lower() in ("1", "true", "yes")
+
+
+def _persist_sell_side_ratings(symbol: str, conn) -> bool:
+    """Fetch Finnhub recommendation data and persist to sell_side_ratings table."""
+    if not SELL_SIDE_RATINGS_ENABLED:
+        return False
+    sym = (symbol or "").strip().upper()
+    if not sym:
+        return False
+    try:
+        rec = finnhub.get_recommendation(sym)
+        if not rec or not isinstance(rec, dict):
+            return False
+        buy = rec.get("buy") or 0
+        hold = rec.get("hold") or 0
+        sell = rec.get("sell") or 0
+        strong_buy = rec.get("strongBuy") or 0
+        strong_sell = rec.get("strongSell") or 0
+        total = buy + hold + sell + strong_buy + strong_sell
+        consensus_rating = (
+            (strong_buy * 5 + buy * 4 + hold * 3 + sell * 2 + strong_sell * 1) / total
+        ) if total > 0 else None
+
+        # Also fetch price target
+        try:
+            target = finnhub.get_price_target(sym) or {}
+        except Exception:
+            target = {}
+
+        is_sqlite = conn.engine.dialect.name == "sqlite"
+        now_str = datetime.now(tz=timezone.utc).strftime("%Y-%m-%d %H:%M:%S") if is_sqlite else None
+
+        conn.execute(text("""
+            INSERT INTO sell_side_ratings
+              (symbol, region, buy_count, hold_count, sell_count,
+               strong_buy_count, strong_sell_count, consensus_rating,
+               target_mean, target_low, target_high, source, run_ts)
+            VALUES (:sym, :reg, :buy, :hold, :sell, :sb, :ss, :cr,
+                    :tm, :tl, :th, 'finnhub', :ts)
+        """), {
+            "sym": sym, "reg": _region,
+            "buy": buy, "hold": hold, "sell": sell,
+            "sb": strong_buy, "ss": strong_sell, "cr": consensus_rating,
+            "tm": target.get("targetMean") if isinstance(target, dict) else None,
+            "tl": target.get("targetLow") if isinstance(target, dict) else None,
+            "th": target.get("targetHigh") if isinstance(target, dict) else None,
+            "ts": now_str or datetime.now(tz=timezone.utc),
+        })
+        return True
+    except Exception as e:
+        log.warning("_persist_sell_side_ratings(%s) failed: %s", sym, e)
+        return False
+
+
 def _snapshot_ratings(symbol: str, conn) -> bool:
     """
     Persist current sell_side_ratings as a snapshot for momentum tracking.
@@ -617,6 +672,7 @@ def run_consensus_refresh(symbols: list[str], region: str = "us") -> dict[str, A
             for sym in symbols:
                 ok = _fetch_and_store(sym, conn)
                 if ok:
+                    _persist_sell_side_ratings(sym, conn)
                     _snapshot_ratings(sym, conn)
                     count += 1
                 else:

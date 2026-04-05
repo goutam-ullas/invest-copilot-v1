@@ -24,10 +24,10 @@ function LoadingScreen() {
 }
 
 function AuthGate() {
-  const { ready, email } = useAuth();
+  const { ready, email, isDemoSession } = useAuth();
 
   if (!ready) return <LoadingScreen />;
-  if (!email) return <LandingPage />;
+  if (!email && !isDemoSession) return <LandingPage />;
 
   return (
     <ChatProvider>

@@ -1,5 +1,7 @@
 from __future__ import annotations
 import io
+import logging
+import os
 import re
 import uuid
 import pandas as pd
@@ -9,6 +11,9 @@ from sqlalchemy import text
 from ..db import get_engine
 from ..core.config import settings
 from ..data.exchange_registry import parse_symbol, get_currency_for_symbol, get_region_for_symbol
+
+log = logging.getLogger(__name__)
+MKT_VALUE_REFRESH_ENABLED = os.getenv("MKT_VALUE_REFRESH_ENABLED", "1").lower() in ("1", "true", "yes")
 
 REQUIRED_POSITIONS_COLS = {"symbol", "qty"}
 REQUIRED_LOTS_COLS = {"symbol", "action", "qty", "price"}
@@ -280,5 +285,85 @@ def import_positions_csv(
     uid = user_id or "default"
 
     if fmt == "lots":
-        return _import_lots(df, account_id=acct, user_id=uid, engine=engine)
-    return _import_positions(df, account_id=acct, user_id=uid, engine=engine)
+        result = _import_lots(df, account_id=acct, user_id=uid, engine=engine)
+    else:
+        result = _import_positions(df, account_id=acct, user_id=uid, engine=engine)
+
+    # Post-import: enrich mkt_value with latest market prices
+    if result.get("ok") and MKT_VALUE_REFRESH_ENABLED:
+        try:
+            enriched = enrich_mkt_values(account_id=acct, user_id=uid)
+            result["mkt_value_enriched"] = enriched.get("enriched", 0)
+        except Exception as e:
+            log.warning("post-import mkt_value enrichment failed: %s", e)
+
+    return result
+
+
+def enrich_mkt_values(
+    account_id: str = "MAIN",
+    user_id: str | None = None,
+    region: str = "us",
+) -> dict:
+    """
+    Fill mkt_price and mkt_value for positions missing market price data.
+    Uses latest close from market_price_daily, falling back to external providers.
+    Returns {"ok": bool, "enriched": int}. Never raises.
+    """
+    if not MKT_VALUE_REFRESH_ENABLED:
+        return {"ok": True, "enriched": 0, "skipped": True}
+    try:
+        eng = get_engine()
+        with eng.connect() as conn:
+            # Find positions needing enrichment
+            uid_filter = "AND user_id = :uid" if user_id else ""
+            rows = conn.execute(text(f"""
+                SELECT symbol, qty FROM portfolio_positions
+                WHERE account_id = :acct {uid_filter}
+                  AND COALESCE(qty, 0) > 0
+                  AND (mkt_price IS NULL OR mkt_price <= 0)
+            """), {"acct": account_id, **({"uid": user_id} if user_id else {})}).fetchall()
+
+            if not rows:
+                return {"ok": True, "enriched": 0}
+
+            symbols = [str(r[0]).upper() for r in rows]
+            qty_map = {str(r[0]).upper(): float(r[1] or 0) for r in rows}
+
+            # Batch fetch latest prices from market_price_daily
+            from ..engines.portfolio_metrics import _latest_price_by_symbol
+            price_map = _latest_price_by_symbol(region, symbols)
+
+            # Fallback: fetch live price for symbols not in DB
+            missing = [s for s in symbols if s not in price_map]
+            if missing:
+                try:
+                    from ..data.market_data import fetch_price_snapshot
+                    for sym in missing[:20]:  # cap live fetches
+                        snap = fetch_price_snapshot(sym, region=region)
+                        if snap and snap.price and snap.price > 0:
+                            price_map[sym] = snap.price
+                except Exception as e:
+                    log.warning("live price fallback failed: %s", e)
+
+            # Update positions
+            enriched = 0
+            for sym in symbols:
+                price = price_map.get(sym)
+                if not price or price <= 0:
+                    continue
+                qty = qty_map.get(sym, 0)
+                mkt_val = qty * price
+                conn.execute(text(f"""
+                    UPDATE portfolio_positions
+                    SET mkt_price = :price, mkt_value = :val
+                    WHERE account_id = :acct AND symbol = :sym
+                      {uid_filter}
+                """), {"price": price, "val": mkt_val, "acct": account_id,
+                       "sym": sym, **({"uid": user_id} if user_id else {})})
+                enriched += 1
+            conn.commit()
+            return {"ok": True, "enriched": enriched}
+    except Exception as e:
+        log.warning("enrich_mkt_values failed: %s", e)
+        return {"ok": False, "error": str(e)}

@@ -6734,3 +6734,65 @@ async def ops_etf_verdict_run(
     background_tasks.add_task(_run, sym_list)
     return {"ok": True, "message": f"ETF verdict started for {len(sym_list)} symbols: {sym_list}"}
 
+
+
+# ---------------------------------------------------------------------------
+#  Public research endpoint (no auth) — SEO pages
+# ---------------------------------------------------------------------------
+_PUBLIC_RESEARCH_ENABLED = os.getenv("PUBLIC_RESEARCH_ENABLED", "1").lower() in ("1", "true", "yes")
+
+@lru_cache(maxsize=100)
+def _cached_public_research(symbol: str) -> dict | None:
+    """Return basic public research data for a symbol. Cached in-process."""
+    try:
+        eng = get_engine()
+        with eng.connect() as conn:
+            # Latest analyst ranking
+            ar = conn.execute(text("""
+                SELECT analyst_view, conviction, upside_pct
+                FROM analyst_rankings
+                WHERE symbol = :sym
+                ORDER BY run_ts DESC
+                LIMIT 1
+            """), {"sym": symbol}).fetchone()
+
+            # Sector from screener rankings
+            sector_row = conn.execute(text("""
+                SELECT sector
+                FROM user_screener_rankings
+                WHERE symbol = :sym
+                LIMIT 1
+            """), {"sym": symbol}).fetchone()
+
+            # Latest price
+            price_row = conn.execute(text("""
+                SELECT close
+                FROM market_price_daily
+                WHERE symbol = :sym
+                ORDER BY ts DESC
+                LIMIT 1
+            """), {"sym": symbol}).fetchone()
+
+        return {
+            "symbol": symbol,
+            "analyst_view": ar._mapping["analyst_view"] if ar else None,
+            "conviction": ar._mapping["conviction"] if ar else None,
+            "upside_pct": float(ar._mapping["upside_pct"]) if ar and ar._mapping.get("upside_pct") is not None else None,
+            "sector": sector_row._mapping["sector"] if sector_row else None,
+            "latest_price": float(price_row._mapping["close"]) if price_row else None,
+        }
+    except Exception as e:
+        import logging as _pub_log
+        _pub_log.getLogger(__name__).warning("public_research(%s) failed: %s", symbol, e)
+        return None
+
+
+@router.get("/engines/research/public/{symbol}")
+async def get_public_research(symbol: str):
+    """Public (no auth) endpoint returning basic research data for SEO pages."""
+    if not _PUBLIC_RESEARCH_ENABLED:
+        raise HTTPException(status_code=404, detail="Public research disabled")
+    result = _cached_public_research(symbol.upper())
+    if result is None:
+        raise HTTPException(status_code=404, detail=f"No data for {symbol}")
+    return result

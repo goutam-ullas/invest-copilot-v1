@@ -13,6 +13,8 @@ type AuthState = {
   displayCurrency: string;
   locale: string;
   countryCode: string;
+  isDemoSession: boolean;
+  startDemoSession: () => Promise<boolean>;
 };
 
 const AuthContext = createContext<AuthState>({
@@ -22,6 +24,8 @@ const AuthContext = createContext<AuthState>({
   displayCurrency: "USD",
   locale: "en-US",
   countryCode: "US",
+  isDemoSession: false,
+  startDemoSession: async () => false,
 });
 
 export function useAuth() {
@@ -47,6 +51,39 @@ export function AuthProvider({ children, skipRedirect = false }: { children: Rea
   const [displayCurrency, setDisplayCurrency] = useState("USD");
   const [locale, setLocale] = useState("en-US");
   const [countryCode, setCountryCode] = useState("US");
+  const [isDemoSession, setIsDemoSession] = useState(false);
+
+  const startDemoSession = async (): Promise<boolean> => {
+    try {
+      const API = process.env.NEXT_PUBLIC_STREAM_BASE || process.env.NEXT_PUBLIC_API_BASE || "";
+      const res = await fetch(`${API}/auth/demo-session`, { method: "POST" });
+      if (!res.ok) return false;
+      const data = await res.json();
+      if (data.access_token) {
+        // Store demo token for API calls
+        localStorage.setItem("dawo_demo_token", data.access_token);
+        localStorage.setItem("dawo_demo_user_id", data.user_id);
+        setIsDemoSession(true);
+        setEmail("contact@example.com");
+        setPlanTier("starter");
+        setReady(true);
+        return true;
+      }
+      return false;
+    } catch {
+      return false;
+    }
+  };
+
+  // Check for existing demo session on mount
+  useEffect(() => {
+    const demoToken = localStorage.getItem("dawo_demo_token");
+    if (demoToken) {
+      setIsDemoSession(true);
+      setEmail("contact@example.com");
+      setReady(true);
+    }
+  }, []);
 
   useEffect(() => {
     let mounted = true;
@@ -147,7 +184,7 @@ export function AuthProvider({ children, skipRedirect = false }: { children: Rea
   }, [ready, email]);
 
   return (
-    <AuthContext.Provider value={{ ready, email, planTier, displayCurrency, locale, countryCode }}>
+    <AuthContext.Provider value={{ ready, email, planTier, displayCurrency, locale, countryCode, isDemoSession, startDemoSession }}>
       {children}
     </AuthContext.Provider>
   );

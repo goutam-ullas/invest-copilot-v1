@@ -175,6 +175,9 @@ class Settings:
     STARTER_MAX_GOALS: int = int(os.getenv("STARTER_MAX_GOALS", "2"))
     STARTER_MAX_BROKER_CONNECTIONS: int = int(os.getenv("STARTER_MAX_BROKER_CONNECTIONS", "1"))
 
+    # Demo mode
+    DEMO_MODE_ENABLED: bool = os.getenv("DEMO_MODE_ENABLED", "0").lower() in {"1", "true", "yes"}
+
     # Sentry error monitoring
     SENTRY_DSN: str = os.getenv("SENTRY_DSN", "")
     SENTRY_TRACES_SAMPLE_RATE: float = float(os.getenv("SENTRY_TRACES_SAMPLE_RATE", "0.1"))

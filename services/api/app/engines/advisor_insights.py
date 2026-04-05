@@ -14,6 +14,8 @@ from __future__ import annotations
 import json
 import logging
 import os
+import threading
+import time
 from datetime import datetime, timezone
 
 from sqlalchemy import text
@@ -27,6 +29,12 @@ ADVISOR_PROACTIVE_INSIGHTS_ENABLED = os.getenv("ADVISOR_PROACTIVE_INSIGHTS_ENABL
     "true",
     "yes",
 )
+INSIGHTS_CACHE_TTL = int(os.getenv("INSIGHTS_CACHE_TTL", "300"))  # 5 minutes
+INSIGHTS_BACKGROUND_BUILD = os.getenv("INSIGHTS_BACKGROUND_BUILD", "1").lower() in ("1", "true", "yes")
+
+# Process-level TTL cache: user_id → (timestamp, insights_list)
+_INSIGHTS_CACHE: dict[str, tuple[float, list[dict]]] = {}
+_BUILDING: set[str] = set()  # users currently being built in background
 
 
 def generate_proactive_insights(user_id: str) -> dict:
@@ -49,48 +57,88 @@ def generate_proactive_insights(user_id: str) -> dict:
         return {"ok": False, "error": str(exc)}
 
 
+def _trigger_background_build(user_id: str) -> None:
+    """Trigger a background thread to build and persist insights."""
+    if not INSIGHTS_BACKGROUND_BUILD:
+        return
+    if user_id in _BUILDING:
+        return
+    _BUILDING.add(user_id)
+
+    def _build():
+        try:
+            result = generate_proactive_insights(user_id)
+            if result.get("ok") and result.get("count", 0) > 0:
+                # Refresh cache with freshly built insights
+                eng = get_engine()
+                fresh = _fetch_from_db(eng, user_id)
+                if fresh:
+                    _INSIGHTS_CACHE[user_id] = (time.monotonic(), fresh)
+        except Exception as exc:
+            log.warning("background insight build failed for %s: %s", user_id, exc)
+        finally:
+            _BUILDING.discard(user_id)
+
+    threading.Thread(target=_build, daemon=True).start()
+
+
+def _fetch_from_db(eng, user_id: str) -> list[dict]:
+    """Fetch today's persisted insights from DB. Returns list or empty."""
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    is_sqlite = eng.dialect.name == "sqlite"
+    dismissed_expr = "dismissed = 0" if is_sqlite else "dismissed = false"
+    with eng.connect() as conn:
+        rows = conn.execute(
+            text(
+                f"""
+                SELECT id, type, symbol, headline, detail, action, urgency,
+                       data_json, created_at
+                FROM user_advisor_insights
+                WHERE user_id = :user_id
+                  AND insight_date = :today
+                  AND {dismissed_expr}
+                ORDER BY id ASC
+                LIMIT 5
+                """
+            ),
+            {"user_id": user_id, "today": today},
+        ).all()
+    out = []
+    for r in rows:
+        d = dict(r._mapping)
+        if d.get("data_json"):
+            try:
+                d["data_json"] = json.loads(d["data_json"])
+            except Exception:
+                pass
+        out.append(d)
+    return out
+
+
 def fetch_todays_insights(user_id: str) -> list[dict]:
     """
     Return today's non-dismissed insights for a user.  Never raises.
+    Uses process-level TTL cache + background build to avoid slow live generation.
     """
     try:
-        eng = get_engine()
-        today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-        is_sqlite = eng.dialect.name == "sqlite"
-        dismissed_expr = "dismissed = 0" if is_sqlite else "dismissed = false"
-        with eng.connect() as conn:
-            rows = conn.execute(
-                text(
-                    f"""
-                    SELECT id, type, symbol, headline, detail, action, urgency,
-                           data_json, created_at
-                    FROM user_advisor_insights
-                    WHERE user_id = :user_id
-                      AND insight_date = :today
-                      AND {dismissed_expr}
-                    ORDER BY id ASC
-                    LIMIT 5
-                    """
-                ),
-                {"user_id": user_id, "today": today},
-            ).all()
-        out = []
-        for r in rows:
-            d = dict(r._mapping)
-            if d.get("data_json"):
-                try:
-                    d["data_json"] = json.loads(d["data_json"])
-                except Exception:
-                    pass
-            out.append(d)
+        # Check process cache first
+        cached = _INSIGHTS_CACHE.get(user_id)
+        if cached:
+            ts, insights = cached
+            if time.monotonic() - ts < INSIGHTS_CACHE_TTL and insights:
+                return insights
 
-        # Fallback: if no saved insights, build them live from portfolio review
+        eng = get_engine()
+        out = _fetch_from_db(eng, user_id)
+
+        # If no persisted insights, trigger background build and return empty
+        # (next request will get cached results once build completes)
         if not out:
-            try:
-                out = _build_insights(eng, user_id)[:5]
-                log.info("Built %d live insights for %s (no saved insights found)", len(out), user_id)
-            except Exception as exc2:
-                log.warning("Live insight build fallback failed: %s", exc2)
+            _trigger_background_build(user_id)
+            # Return cached stale data if available, otherwise empty
+            if cached and cached[1]:
+                return cached[1]
+            return []
 
         # Supplement persisted insights with live news if missing
         has_news = any(o.get("type") == "news_sentiment" for o in out)
@@ -101,6 +149,8 @@ def fetch_todays_insights(user_id: str) -> list[dict]:
             except Exception:
                 pass
 
+        # Update cache
+        _INSIGHTS_CACHE[user_id] = (time.monotonic(), out)
         return out
     except Exception as exc:
         log.warning("fetch_todays_insights failed for %s: %s", user_id, exc)
