@@ -83,16 +83,7 @@ function toolLabel(raw: string): string {
   return TOOL_LABELS[raw] || raw.replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase());
 }
 
-/** Parse **bold** markdown into <strong> elements */
-function parseBold(text: string): React.ReactNode {
-  const parts = text.split(/(\*\*.*?\*\*)/g);
-  return parts.map((part, i) => {
-    if (part.startsWith("**") && part.endsWith("**")) {
-      return <strong key={i}>{part.slice(2, -2)}</strong>;
-    }
-    return part;
-  });
-}
+import { parseMessageContent } from "@/lib/chatParser";
 
 export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, initialShowSessions }: Props) {
   const {
@@ -110,6 +101,7 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
   const bottomRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const toolTimesRef = useRef<Map<string, number>>(new Map());
 
   const handleFile = useCallback(async (file: File) => {
     if (!file.name.toLowerCase().endsWith(".csv")) {
@@ -270,35 +262,31 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
           );
           if (m.type === "assistant") return (
             <div key={m.id} className="chatMsg assistant">
-              {m.content.split("\n").map((line, i) => {
-                const trimmed = line.trim();
-                if (!trimmed) return null; // skip empty lines
-                // Headings
-                if (trimmed.startsWith("### ")) return <p key={i} className="chatHeading3">{parseBold(trimmed.slice(4))}</p>;
-                if (trimmed.startsWith("## ")) return <p key={i} className="chatHeading2">{parseBold(trimmed.slice(3))}</p>;
-                // Bullets
-                if (trimmed.startsWith("- ") || trimmed.startsWith("• ")) return <p key={i} className="chatBullet">{parseBold(trimmed.slice(2))}</p>;
-                // Regular paragraph
-                return <p key={i}>{parseBold(trimmed)}</p>;
-              })}
+              {parseMessageContent(m.content, m.streaming)}
               {m.streaming && <span className="streamCursor" />}
             </div>
           );
-          if (m.type === "tool_start") return (
-            <div key={m.id} className="chatToolEvent chatToolRunning">
-              <span className="chatToolIcon">⚙</span>
-              <span>Running <strong>{toolLabel((m as any).tool)}</strong>...</span>
-            </div>
-          );
+          if (m.type === "tool_start") {
+            toolTimesRef.current.set((m as any).toolId || m.id, m.ts);
+            return (
+              <div key={m.id} className="chatToolEvent chatToolRunning">
+                <span className="chatToolSpinner" />
+                <span>Running <strong>{toolLabel((m as any).tool)}</strong>...</span>
+              </div>
+            );
+          }
           if (m.type === "tool_complete") {
             const toolId = (m as any).toolId || m.id;
             const isExpanded = expandedTools.has(toolId);
             const toolResult = (m as any).result;
+            const startTs = toolTimesRef.current.get(toolId);
+            const elapsed = startTs ? ((m.ts - startTs) / 1000).toFixed(1) : null;
             return (
               <div key={m.id} className="chatToolEvent chatToolDone">
                 <div className="chatToolHeader">
                   <span className="chatToolIcon">✓</span>
                   <span><strong>{toolLabel((m as any).tool)}</strong> — {(m as any).summary}</span>
+                  {elapsed && <span className="chatToolTiming">{elapsed}s</span>}
                   <button className="chatToolViewBtn" onClick={() => setExpandedTools(prev => {
                     const next = new Set(prev);
                     if (next.has(toolId)) next.delete(toolId); else next.add(toolId);
