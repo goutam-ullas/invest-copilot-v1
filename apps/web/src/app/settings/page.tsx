@@ -21,6 +21,7 @@ import {
   updateTaxConfig,
 } from "@/lib/client";
 import type { BrokerConnection } from "@/lib/types";
+import { useFormat } from "@/lib/useFormat";
 
 type PlanInfo = {
   tier: string;
@@ -32,6 +33,7 @@ type PlanInfo = {
 
 export default function SettingsPage() {
   const router = useRouter();
+  const { fmtDT } = useFormat();
   const [email, setEmail] = useState<string | null>(null);
   const [connections, setConnections] = useState<BrokerConnection[]>([]);
   const [busy, setBusy] = useState(false);
@@ -578,9 +580,7 @@ export default function SettingsPage() {
                   {bc.status === "error" && bc.last_error
                     ? bc.last_error.slice(0, 50)
                     : bc.last_sync_at
-                      ? new Date(bc.last_sync_at).toLocaleString(undefined, {
-                          month: "short", day: "numeric", hour: "2-digit", minute: "2-digit",
-                        })
+                      ? fmtDT(bc.last_sync_at)
                       : "never synced"}
                 </span>
                 <button

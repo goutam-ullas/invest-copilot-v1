@@ -40,7 +40,7 @@ const RANGES = [
 ] as const;
 
 export function HoldingDetail({ symbol, onOpenResearch, holdingData, onClose, onRefresh }: Props) {
-  const { fmtC, fmtCC, fmtDS } = useFormat();
+  const { fmtC, fmtCC, fmtD, fmtDS } = useFormat();
   const { planTier } = useAuth();
   const isPro = planTier === "pro" || planTier === "investor" || planTier === "advisor";
   const stockCcy = holdingData?.local_currency || "USD";
@@ -299,7 +299,7 @@ export function HoldingDetail({ symbol, onOpenResearch, holdingData, onClose, on
                   }}
                   labelStyle={{ color: "#9ca3af" }}
                   itemStyle={{ color: "#e8eaed" }}
-                  labelFormatter={(v: string) => new Date(v).toLocaleDateString()}
+                  labelFormatter={(v: string) => fmtD(v)}
                   formatter={(v: number) => [fmtC(v, stockCcy), "Price"]}
                 />
                 <Line

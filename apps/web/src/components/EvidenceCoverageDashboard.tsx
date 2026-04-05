@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import { useFormat } from "@/lib/useFormat";
 import type { DocCoverageResponse } from "@/lib/types";
 
 type Props = {
@@ -10,19 +11,21 @@ type Props = {
   onRefresh: () => Promise<void>;
 };
 
-function fmt(ts?: string | null) {
-  if (!ts) return "—";
-  const d = new Date(ts);
-  if (Number.isNaN(d.getTime())) return ts;
-  return d.toLocaleString();
-}
-
 export default function EvidenceCoverageDashboard({
   coverage,
   loading,
   error,
   onRefresh,
 }: Props) {
+  const { fmtDT } = useFormat();
+
+  function fmt(ts?: string | null) {
+    if (!ts) return "\u2014";
+    const d = new Date(ts);
+    if (Number.isNaN(d.getTime())) return ts;
+    return fmtDT(d);
+  }
+
   return (
     <div className="rounded-xl border bg-white p-4 shadow-sm">
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">

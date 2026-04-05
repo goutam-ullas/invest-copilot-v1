@@ -439,6 +439,11 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260405_0085",
         module="app.migrations.versions.v20260405_0086_client_portfolio_metadata",
     ),
+    Migration(
+        revision="20260405_0087",
+        down_revision="20260405_0086",
+        module="app.migrations.versions.v20260405_0087_chat_history",
+    ),
 ]
 
 

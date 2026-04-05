@@ -9,7 +9,8 @@ import {
   type ReactNode,
 } from "react";
 import type { UnifiedMessage, ChatArtifact, ChatSession } from "@/lib/chat-types";
-import { streamAnalysis } from "@/lib/client";
+import { streamAnalysis, listChatSessions, upsertChatSession, upsertChatMessages, getChatMessages, deleteChatSession as apiDeleteSession } from "@/lib/client";
+import { useAuth } from "@/providers/AuthProvider";
 
 function genId() {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -94,6 +95,7 @@ function saveMessages(sessionId: string, messages: UnifiedMessage[]) {
 }
 
 export function ChatProvider({ children }: { children: ReactNode }) {
+  const { email: authEmail } = useAuth();
   const [sessions, setSessions] = useState<ChatSession[]>([]);
   const [currentSessionId, setCurrentSessionId] = useState<string>("");
   const [messages, setMessages] = useState<UnifiedMessage[]>([]);
@@ -176,6 +178,95 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       saveMessages(currentSessionId, messages);
     }
   }, [messages, currentSessionId]);
+
+  // ── Backend sync: debounced save to server ──────────────────────────
+  const syncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    if (!mountedRef.current || !authEmail || !currentSessionId || messages.length === 0) return;
+    if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
+    syncTimerRef.current = setTimeout(() => {
+      // Find current session metadata
+      const sess = sessions.find((s) => s.id === currentSessionId);
+      if (sess) {
+        upsertChatSession(currentSessionId, {
+          title: sess.title,
+          last_message: sess.lastMessage,
+          updated_at: sess.updatedAt,
+        }).catch(() => {});
+      }
+      // Sync messages (filter system messages, strip streaming state)
+      const toSync = messages
+        .filter((m) => m.type !== "system" && m.type !== "suggestions")
+        .map((m) => {
+          const base: any = { id: m.id, type: m.type, ts: m.ts };
+          if ("content" in m) base.content = m.content;
+          if ("tool" in m) base.tool = (m as any).tool;
+          if ("toolId" in m) base.tool_id = (m as any).toolId;
+          if ("result" in m) base.result_json = (m as any).result;
+          if ("summary" in m) base.summary = (m as any).summary;
+          return base;
+        });
+      if (toSync.length > 0) {
+        upsertChatMessages(currentSessionId, toSync).catch(() => {});
+      }
+    }, 2000); // 2s debounce
+    return () => { if (syncTimerRef.current) clearTimeout(syncTimerRef.current); };
+  }, [messages, currentSessionId, authEmail, sessions]);
+
+  // ── Backend sync: hydrate from server on login ──────────────────────
+  const hydratedRef = useRef(false);
+  useEffect(() => {
+    if (!authEmail || hydratedRef.current) return;
+    hydratedRef.current = true;
+    listChatSessions().then((res) => {
+      if (!res?.ok || !res.sessions?.length) return;
+      const localSessions = loadSessions();
+      const localMap = new Map(localSessions.map((s) => [s.id, s]));
+      const merged: ChatSession[] = [];
+      const seen = new Set<string>();
+      // Backend sessions win on conflict by updatedAt
+      for (const remote of res.sessions) {
+        const local = localMap.get(remote.id);
+        const remoteTs = remote.updated_at ? new Date(remote.updated_at).getTime() : 0;
+        if (local && local.updatedAt > remoteTs) {
+          merged.push(local);
+        } else {
+          merged.push({
+            id: remote.id,
+            title: remote.title || "Conversation",
+            lastMessage: remote.last_message || "",
+            updatedAt: remoteTs || Date.now(),
+          });
+        }
+        seen.add(remote.id);
+      }
+      // Add local-only sessions
+      for (const local of localSessions) {
+        if (!seen.has(local.id)) merged.push(local);
+      }
+      merged.sort((a, b) => b.updatedAt - a.updatedAt);
+      setSessions(merged);
+      saveSessions(merged);
+      // If current session has no local messages, try loading from backend
+      if (currentSessionId && messages.length === 0) {
+        getChatMessages(currentSessionId).then((msgRes) => {
+          if (msgRes?.ok && msgRes.messages?.length) {
+            const restored: UnifiedMessage[] = msgRes.messages.map((m: any) => {
+              if (m.type === "user") return { id: m.id, type: "user", content: m.content || "", ts: m.ts };
+              if (m.type === "assistant") return { id: m.id, type: "assistant", content: m.content || "", streaming: false, ts: m.ts };
+              if (m.type === "tool_start") return { id: m.id, type: "tool_start", tool: m.tool || "", toolId: m.tool_id || "", ts: m.ts };
+              if (m.type === "tool_complete") return { id: m.id, type: "tool_complete", tool: m.tool || "", toolId: m.tool_id || "", result: m.result_json, summary: m.summary || "", ts: m.ts };
+              if (m.type === "tool_error") return { id: m.id, type: "tool_error", tool: m.tool || "", toolId: m.tool_id || "", error: m.content || "", ts: m.ts };
+              return { id: m.id, type: "user" as const, content: m.content || "", ts: m.ts };
+            });
+            setMessages(restored);
+            saveMessages(currentSessionId, restored);
+          }
+        }).catch(() => {});
+      }
+    }).catch(() => {});
+  }, [authEmail]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Send message via agentic stream ─────────────────────────────────
   const sendMessage = useCallback(
@@ -377,6 +468,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 
   const deleteSession = useCallback((id: string) => {
     try { localStorage.removeItem(MESSAGES_PREFIX + id); } catch {}
+    if (authEmail) apiDeleteSession(id).catch(() => {});
     setSessions((prev) => {
       const updated = prev.filter((s) => s.id !== id);
       if (updated.length === 0) {

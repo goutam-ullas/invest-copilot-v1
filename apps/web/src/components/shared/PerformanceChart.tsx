@@ -5,6 +5,7 @@ import {
   AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, Line,
 } from "recharts";
 import { portfolioPerformance } from "@/lib/client";
+import { useFormat } from "@/lib/useFormat";
 
 const WINDOWS = [
   { key: "month", label: "1M" },
@@ -21,6 +22,7 @@ type Props = {
 };
 
 export function PerformanceChart({ accountId, region }: Props) {
+  const { fmtD, fmtDS } = useFormat();
   const [window, setWindow] = useState("year");
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
@@ -92,12 +94,7 @@ export function PerformanceChart({ accountId, region }: Props) {
                 tick={{ fill: "#6b7280", fontSize: 11 }}
                 tickLine={false}
                 axisLine={false}
-                tickFormatter={(d: string) => {
-                  const dt = new Date(d);
-                  return window === "month"
-                    ? `${dt.getMonth() + 1}/${dt.getDate()}`
-                    : `${dt.toLocaleString("default", { month: "short" })} ${dt.getFullYear().toString().slice(2)}`;
-                }}
+                tickFormatter={(d: string) => fmtDS(d)}
                 interval="preserveStartEnd"
                 minTickGap={50}
               />
@@ -117,7 +114,7 @@ export function PerformanceChart({ accountId, region }: Props) {
                   fontSize: 12,
                   color: "#e8eaed",
                 }}
-                labelFormatter={(d: string) => new Date(d).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
+                labelFormatter={(d: string) => fmtD(d)}
                 formatter={(value: number, name: string) => [
                   `$${Math.round(value).toLocaleString("en-US")}`,
                   name === "portfolio" ? "Portfolio" : "S&P 500",

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
+import { useFormat } from "@/lib/useFormat";
 import type {
   ScreenerLatestMeta,
   DocLoaderLatestMeta,
@@ -20,13 +21,6 @@ type Props = {
   onRefreshAll: () => Promise<void>;
 };
 
-function fmt(ts?: string | null) {
-  if (!ts) return "—";
-  const d = new Date(ts);
-  if (Number.isNaN(d.getTime())) return ts;
-  return d.toLocaleString();
-}
-
 function badge(status: string, tone: "ok" | "warn" | "bad" | "neutral" = "neutral") {
   const base =
     "inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium";
@@ -42,7 +36,15 @@ function badge(status: string, tone: "ok" | "warn" | "bad" | "neutral" = "neutra
 }
 
 export default function PipelineFreshnessBanner(props: Props) {
+  const { fmtDT } = useFormat();
   const [busy, setBusy] = useState<string | null>(null);
+
+  function fmt(ts?: string | null) {
+    if (!ts) return "\u2014";
+    const d = new Date(ts);
+    if (Number.isNaN(d.getTime())) return ts;
+    return fmtDT(d);
+  }
 
   const screenerTone = useMemo(() => {
     if (!props.screenerMeta?.run_ts) return "warn";

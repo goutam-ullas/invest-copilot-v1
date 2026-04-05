@@ -4038,6 +4038,15 @@ def run_analyst_latest(
         else:
             coverage_tier = None
 
+        # On-demand research for Pro users: promote to active_coverage for full depth
+        if symbols_override and scope_user_id and coverage_tier != "active_coverage":
+            try:
+                from .billing import is_plan_at_least
+                if is_plan_at_least(scope_user_id, "pro"):
+                    coverage_tier = "active_coverage"
+            except Exception:
+                pass
+
         elig = classify_symbol_eligibility(
             row,
             min_market_cap=ANALYST_ELIGIBILITY_MIN_MARKET_CAP,
