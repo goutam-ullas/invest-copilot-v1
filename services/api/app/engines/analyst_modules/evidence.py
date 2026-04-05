@@ -217,6 +217,9 @@ def analyze_narrative_and_facts(
 
         f_signals = (facts_out.get("signals") or {}) if isinstance(facts_out, dict) else {}
         merged = merge_signals({}, f_signals)
+        # Inject deterministic signals for frontend display
+        if checklist.get("price_momentum_signal"):
+            merged["price_momentum_signal"] = checklist["price_momentum_signal"]
         merged_signals = merged
         if isinstance(merged.get("revenue_trend"), dict) or isinstance(merged.get("profitability_fcf"), dict):
             score2, conviction2_f, view2 = score_from_signals(merged, red_flags=None)
@@ -316,6 +319,10 @@ def analyze_narrative_and_facts(
         risks = "\n".join(risks_lines).strip()
         if not risks:
             risks = _build_fallback_risks(symbol, merged_signals, checklist)
+
+        # Inject deterministic signals into merged_signals for frontend display
+        if checklist.get("price_momentum_signal"):
+            merged_signals["price_momentum_signal"] = checklist["price_momentum_signal"]
 
         checklist.update(
             {

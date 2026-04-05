@@ -189,6 +189,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
   const lookThrough = conc.look_through || {};
   const hhi = lookThrough.effective_hhi || conc.hhi || 0;
   const ltTopHoldings = lookThrough.effective_top_holdings || [];
+  const hasEtfs = (xray?.sector_look_through?.etfs_decomposed?.length || 0) > 0;
   const maxSingle = ltTopHoldings.length > 0
     ? { symbol: ltTopHoldings[0].symbol, weight: ltTopHoldings[0].weight_pct }
     : (typeof conc.max_single === "object" ? conc.max_single : null);
@@ -488,7 +489,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
           ? ` Your portfolio is up ${(totalReturn * 100).toFixed(1)}%${spReturn != null ? ` ${totalReturn > spReturn ? "ahead of" : "trailing"} the S&P 500's ${(spReturn * 100).toFixed(1)}%` : ""}.`
           : totalReturn != null ? ` Returns are roughly flat at ${fmtPctDelta(totalReturn)}.` : ""}
         {beta != null && beta > 1.2 ? ` Your portfolio moves ${((beta - 1) * 100).toFixed(0)}% more than the market on average, which amplifies both gains and losses.` : ""}
-        {hhi > 2000 ? ` Concentration is elevated — your top effective holding (${topSym}) accounts for ${topPct.toFixed(1)}% of your portfolio${ltTopHoldings.length > 0 ? " (including through ETFs)" : ""}.` : hhi > 0 ? ` Concentration is low — your portfolio is well-diversified across underlying holdings.` : ""}
+        {hhi > 2000 ? ` Concentration is elevated — your top effective holding (${topSym}) accounts for ${topPct.toFixed(1)}% of your portfolio${hasEtfs ? " (including through ETFs)" : ""}.` : hhi > 0 ? ` Concentration is low — your portfolio is well-diversified across underlying holdings.` : ""}
       </p>
 
       {/* Donut + Benchmark side-by-side */}
@@ -841,7 +842,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
       items.push({ severity: "medium", type: "missing_sectors", title: `Missing ${missingSectors.length} sectors`, explanation: `No exposure to: ${missingSectors.slice(0, 3).join(", ")}${missingSectors.length > 3 ? ` +${missingSectors.length - 3} more` : ""}` });
     }
     if (hhi > 2000) {
-      items.push({ severity: hhi > 2500 ? "high" : "medium", type: "concentration", title: `Effective HHI: ${hhi.toLocaleString()} (Concentrated)`, explanation: `Look-through HHI above 2,000 indicates concentrated exposure across underlying holdings. ETFs are decomposed into constituents for true concentration. S&P 500 HHI is ~222.` });
+      items.push({ severity: hhi > 2500 ? "high" : "medium", type: "concentration", title: `Effective HHI: ${hhi.toLocaleString("en-US")} (Concentrated)`, explanation: `Look-through HHI above 2,000 indicates concentrated exposure across underlying holdings. ${hasEtfs ? "ETFs are decomposed into constituents for true concentration. " : "Concentration measured across all individual positions. "}S&P 500 HHI is ~222.` });
     }
     // Merge forensic quality flags into attention items
     for (const h of flaggedHoldings) {
@@ -1126,7 +1127,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
           <div className="riskMetricCardLabel">Effective Concentration</div>
           <div className={`riskMetricCardValue ${hhi > 2500 ? "anRed" : hhi > 2000 ? "rptAmber" : "anGreen"}`}>{hhi > 0 ? hhi.toLocaleString() : "—"}</div>
           <div className="riskMetricCardExplain">
-            {hhi > 2500 ? "Highly concentrated — a few holdings dominate your look-through exposure. Consider diversifying." : hhi > 2000 ? "Moderately concentrated — your largest underlying holdings carry meaningful weight." : "Well-diversified. ETFs are decomposed into constituents — no single underlying stock dominates."}
+            {hhi > 2500 ? "Highly concentrated — a few holdings dominate your exposure. Consider diversifying." : hhi > 2000 ? "Moderately concentrated — your largest holdings carry meaningful weight." : `Well-diversified — no single stock dominates.${hasEtfs ? " ETFs are decomposed into constituents." : ""}`}
           </div>
         </div>
       </div>
@@ -1286,7 +1287,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
             </div>
             <div className="anInvestigateCardTitle">Concentration: {p.symbol}</div>
             <div className="anInvestigateCardDesc">
-              {(p.weight * 100).toFixed(1)}% effective exposure{ltTop.length > 0 ? " (including through ETFs)" : ""}. A 30% drop would cost you {fmtMoney(totalValue * p.weight * 0.3)} ({(p.weight * 30).toFixed(1)}% portfolio loss).
+              {(p.weight * 100).toFixed(1)}% effective exposure{hasEtfs ? " (including through ETFs)" : ""}. A 30% drop would cost you {fmtMoney(totalValue * p.weight * 0.3)} ({(p.weight * 30).toFixed(1)}% portfolio loss).
             </div>
             <button className="anInvestigateCardCta" onClick={() => investigate(`Should I reduce my ${p.symbol} exposure? It's ${(p.weight * 100).toFixed(0)}% of my portfolio across direct and ETF holdings. Analyze the risk and suggest how to reduce concentration.`)} disabled={streaming}>
               Evaluate trimming →
