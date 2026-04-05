@@ -54,9 +54,10 @@ async function fetchPublicResearch(
 export async function generateMetadata({
   params,
 }: {
-  params: { symbol: string };
+  params: Promise<{ symbol: string }>;
 }): Promise<Metadata> {
-  const sym = params.symbol.toUpperCase();
+  const { symbol } = await params;
+  const sym = symbol.toUpperCase();
   const data = await fetchPublicResearch(sym);
   const verdict = data?.analyst_view ?? "Analysis";
   const sector = data?.sector ? ` | ${data.sector}` : "";
@@ -83,9 +84,10 @@ export async function generateMetadata({
 export default async function PublicResearchPage({
   params,
 }: {
-  params: { symbol: string };
+  params: Promise<{ symbol: string }>;
 }) {
-  const sym = params.symbol.toUpperCase();
+  const { symbol } = await params;
+  const sym = symbol.toUpperCase();
   const data = await fetchPublicResearch(sym);
 
   return (
