@@ -155,8 +155,6 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
     const tickerMatch = lower.match(/(?:analy[sz]e|research|look at|tell me about)\s+([a-z]{1,5})\b/i);
     if (tickerMatch && !STOP_WORDS.has(tickerMatch[1])) {
       onOpenResearch(tickerMatch[1].toUpperCase());
-    } else if (lower.includes("insight") || lower.includes("analysis") || lower.includes("what did dawo find") || lower.includes("what should i do") || lower.includes("strategy") || lower.includes("my holdings") || lower.includes("my positions") || lower.includes("my portfolio") || lower.includes("review")) {
-      onNavigate("portfolio");
     }
 
     sendMessage(text);

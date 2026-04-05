@@ -14,6 +14,7 @@ from typing import Any
 from sqlalchemy import text
 
 from ..db import get_engine
+from .portfolio_xray import GICS_SECTORS
 
 log = logging.getLogger(__name__)
 
@@ -56,12 +57,7 @@ def generate_portfolio_ideas(
             held_sectors[sec] = held_sectors.get(sec, 0) + h.get("weight", 0)
 
         # 2. Identify sector gaps
-        all_sectors = {
-            "Technology", "Healthcare", "Financials", "Consumer Discretionary",
-            "Communication Services", "Industrials", "Consumer Staples",
-            "Energy", "Utilities", "Real Estate", "Materials",
-        }
-        missing_sectors = list(all_sectors - set(held_sectors.keys()))
+        missing_sectors = list(GICS_SECTORS - set(held_sectors.keys()))
         underweight_sectors = [s for s, w in held_sectors.items() if w < 0.05]
 
         # 3. Get POSITIVE-rated candidates not already held

@@ -163,7 +163,7 @@ def test_build_peer_group_same_sector(db_engine, monkeypatch):
         _seed_screen_result(conn, "MSFT", "Technology", 3_500_000_000, rank=2)
         _seed_screen_result(conn, "GOOG", "Technology", 2_800_000_000, rank=3)
         # Out-of-sector
-        _seed_screen_result(conn, "JPM", "Financials", 4_000_000_000, rank=4)
+        _seed_screen_result(conn, "JPM", "Financial Services", 4_000_000_000, rank=4)
         # Way too large (> 2.5x AAPL's 3B = 7.5B)
         _seed_screen_result(conn, "AMZN", "Technology", 15_000_000_000, rank=5)
         conn.commit()
