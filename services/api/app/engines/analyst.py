@@ -1645,8 +1645,12 @@ def _facts_signals(symbol: str, facts_ref_ts: datetime) -> dict[str, Any]:
 
     if _ic_lbl in ("strong", "adequate", "safe") and _wc_lbl in ("improving", "stable"):
         signals["balance_sheet"] = {"label": "strong", "confidence": 0.75 if _net_cash_override else 0.70}
-    elif _ic_lbl == "stressed" or _wc_lbl == "deteriorating":
+    elif _ic_lbl in ("stressed", "negative") or (_ic_lbl == "tight" and _wc_lbl == "deteriorating"):
+        # Risky requires stressed/negative coverage, OR tight coverage + deteriorating WC
         signals["balance_sheet"] = {"label": "risky", "confidence": 0.65}
+    elif _wc_lbl == "deteriorating":
+        # Deteriorating WC alone (with safe/adequate coverage) is not "risky", just pressure
+        signals["balance_sheet"] = {"label": "ok", "confidence": 0.55, "note": "working_capital_pressure"}
     elif _ic_lbl != "unknown" or _wc_lbl != "unknown":
         signals["balance_sheet"] = {"label": "ok", "confidence": 0.55}
     else:

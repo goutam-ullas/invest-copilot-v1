@@ -104,6 +104,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const [streamError, setStreamError] = useState<string | null>(null);
   const [chatLimitReached, setChatLimitReached] = useState(false);
   const lastUserMessageRef = useRef<string>("");
+  const mountedRef = useRef(false);
   const thinkingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // autoAnalyzeDone removed — Analysis tab shows static tiles instead of auto-running LLM
   const [artifact, setArtifactRaw] = useState<ChatArtifact | null>(null);
@@ -166,11 +167,12 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       setCurrentSessionId(id);
       saveSessions([initial]);
     }
+    mountedRef.current = true;
   }, []);
 
-  // Persist messages
+  // Persist messages — only after mount completes to avoid overwriting on init
   useEffect(() => {
-    if (currentSessionId && messages.length > 0) {
+    if (mountedRef.current && currentSessionId && messages.length > 0) {
       saveMessages(currentSessionId, messages);
     }
   }, [messages, currentSessionId]);
@@ -303,13 +305,17 @@ export function ChatProvider({ children }: { children: ReactNode }) {
           if (tokenRafRef.current) { cancelAnimationFrame(tokenRafRef.current); tokenRafRef.current = null; }
           if (thinkingTimerRef.current) { clearTimeout(thinkingTimerRef.current); thinkingTimerRef.current = null; }
           setStreamError(err);
+          const isUpgradeRequired = err.includes("__UPGRADE_REQUIRED__");
+          if (isUpgradeRequired) setChatLimitReached(true);
           const isOverloaded = err.includes("529") || err.includes("overloaded");
           setMessages((prev) => [
             ...prev.filter((m) => m.type !== "system"),
-            { id: genId(), type: "assistant" as const, content: isOverloaded
+            { id: genId(), type: "assistant" as const, content: isUpgradeRequired
+              ? "You've used your 3 free messages today. Upgrade to Pro for unlimited conversations, or come back tomorrow."
+              : isOverloaded
               ? "Dawo's AI is temporarily overloaded. Try again in a few seconds."
               : `Analysis encountered an issue: ${err}`, streaming: false, ts: Date.now() },
-            { id: genId(), type: "suggestions" as const, items: ["Try again"], ts: Date.now() },
+            ...(isUpgradeRequired ? [] : [{ id: genId(), type: "suggestions" as const, items: ["Try again"], ts: Date.now() }]),
           ]);
           textAccumRef.current = "";
           assistantMsgId = null;

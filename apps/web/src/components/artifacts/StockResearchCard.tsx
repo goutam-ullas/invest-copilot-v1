@@ -9,6 +9,8 @@ import { LoadingState } from "@/components/shared/LoadingState";
 import { EtfResearchCard } from "./EtfResearchCard";
 import { useFormat } from "@/lib/useFormat";
 import { fmtCurrency } from "@/lib/format";
+import { useAuth } from "@/providers/AuthProvider";
+import UpgradeGate from "@/app/components/UpgradeGate";
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -153,6 +155,7 @@ interface ResearchResponse {
 
 export function StockResearchCard({ symbol }: { symbol: string }) {
   const { fmtC, fmtCC } = useFormat();
+  const { planTier } = useAuth();
   const [data, setData] = useState<ResearchResponse | null>(null);
   const [forensic, setForensic] = useState<ForensicSignalsResponse | null>(null);
   const [catalysts, setCatalysts] = useState<CatalystItem[]>([]);
@@ -556,6 +559,7 @@ export function StockResearchCard({ symbol }: { symbol: string }) {
 
       {/* Management Sentiment */}
       {sentiment && sentiment.management_tone && (
+        <UpgradeGate feature="deep_research" currentTier={planTier ?? "starter"}>
         <Section title={<>Management sentiment<InfoTooltip text="AI analysis of management tone and guidance direction from the latest 10-K/10-Q filing. Powered by Claude NLP on SEC EDGAR filings." /></>}>
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
             <div style={{ padding: "14px 16px", background: "rgba(255,255,255,0.03)", border: "1px solid var(--border)", borderRadius: 10 }}>
@@ -591,10 +595,12 @@ export function StockResearchCard({ symbol }: { symbol: string }) {
             </div>
           )}
         </Section>
+        </UpgradeGate>
       )}
 
       {/* Sell-Side Consensus */}
       {ck?.sell_side_pt != null && (
+        <UpgradeGate feature="deep_research" currentTier={planTier ?? "starter"}>
         <Section title={<>Sell-side consensus<InfoTooltip text="Aggregated analyst ratings and 12-month price targets from sell-side coverage. Source: Financial Modeling Prep, refreshed daily." /></>}>
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 14 }}>
             {[
@@ -624,6 +630,7 @@ export function StockResearchCard({ symbol }: { symbol: string }) {
             )}
           </div>
         </Section>
+        </UpgradeGate>
       )}
 
       {/* Implied Growth (Reverse DCF) */}

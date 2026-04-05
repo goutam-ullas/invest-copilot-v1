@@ -33,7 +33,7 @@ interface Props {
 }
 
 export function PerformanceChart({ onUploadCSV }: Props) {
-  const { fmtC, fmtDS } = useFormat();
+  const { fmtC, fmtD, fmtDS } = useFormat();
   const [window, setWindow] = useState<WindowKey>("ytd");
   const [chartMode, setChartMode] = useState<ChartMode>("value");
   const [returnMode, setReturnMode] = useState<ReturnMode>("twr");
@@ -304,7 +304,7 @@ export function PerformanceChart({ onUploadCSV }: Props) {
                   borderRadius: 8,
                   fontSize: 12,
                 }}
-                labelFormatter={(v: string) => new Date(v).toLocaleDateString()}
+                labelFormatter={(v: string) => fmtD(v)}
                 formatter={(v: number, name: string) => {
                   const formatted = chartMode === "value"
                     ? fmtC(v, undefined, { maximumFractionDigits: 0, minimumFractionDigits: 0 })

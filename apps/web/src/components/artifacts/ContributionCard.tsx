@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { newMoneyAllocation } from "@/lib/client";
 import type { NewMoneyResponse, NewMoneyAllocation } from "@/lib/types";
+import { useAuth } from "@/providers/AuthProvider";
+import UpgradeGate from "@/app/components/UpgradeGate";
 
 /* ── Helpers ── */
 
@@ -154,6 +156,7 @@ export default function ContributionCard({
   initialAmount?: number;
   onAskQuestion?: (question: string) => void;
 }) {
+  const { planTier } = useAuth();
   const [amount, setAmount] = useState(initialAmount);
   const [inputValue, setInputValue] = useState(String(initialAmount));
   const [data, setData] = useState<NewMoneyResponse | null>(null);
@@ -364,6 +367,7 @@ export default function ContributionCard({
         </div>
       </div>
 
+      <UpgradeGate feature="new_money" currentTier={planTier ?? "starter"}>
       {/* Asset class split summary */}
       {(() => {
         const acMap: Record<string, number> = {};
@@ -484,6 +488,7 @@ export default function ContributionCard({
         diversification principles and your current holdings. Consult a financial advisor before
         making changes.
       </div>
+      </UpgradeGate>
     </div>
   );
 }
