@@ -309,7 +309,7 @@ export default async function PublicResearchPage({
               marginTop: 12,
             }}
           >
-            Free tier includes 1 research card per day.
+            Starter plan includes 1 research card per day.
             Pro unlocks unlimited depth.
           </p>
         </div>
