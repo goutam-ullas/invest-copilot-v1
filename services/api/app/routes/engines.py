@@ -4954,6 +4954,19 @@ def stock_comps_endpoint(
                 ORDER BY market_cap DESC NULLS LAST LIMIT 60
             """), {"sector": sector, "reg": reg, "sym": sym}).mappings().all()
 
+            # Fallback: if screen_results has no peers, try analyst_rankings
+            if not peer_rows:
+                peer_rows = conn.execute(text("""
+                    SELECT ar.symbol, ar.market_cap,
+                           NULL AS pe_fwd, NULL AS ps_fwd,
+                           NULL AS ev_ebitda, NULL AS ebitda_margin,
+                           NULL AS rev_cagr_3y
+                    FROM analyst_rankings ar
+                    WHERE ar.sector = :sector AND ar.region = :reg AND ar.symbol != :sym
+                      AND ar.run_ts = (SELECT MAX(run_ts) FROM analyst_rankings WHERE region = :reg)
+                    ORDER BY ar.market_cap DESC NULLS LAST LIMIT 60
+                """), {"sector": sector, "reg": reg, "sym": sym}).mappings().all()
+
         # Filter to size peers: 0.2x–5x market cap of target
         if target_cap and target_cap > 0:
             peers = [r for r in peer_rows
@@ -4991,7 +5004,7 @@ def stock_comps_endpoint(
         peer_vals = {m: [_safe_float(r.get(m)) for r in peers] for m in metrics}
         medians = {m: _median(peer_vals[m]) for m in metrics}
 
-        # Get target's own values from latest screen_results
+        # Get target's own values from latest screen_results (or analyst_rankings fallback)
         with engine.connect() as conn:
             tgt_row = conn.execute(text("""
                 SELECT pe_fwd, ps_fwd, ev_ebitda, ebitda_margin, rev_cagr_3y
@@ -4999,6 +5012,14 @@ def stock_comps_endpoint(
                 WHERE symbol = :sym AND region = :reg
                 ORDER BY run_ts DESC LIMIT 1
             """), {"sym": sym, "reg": reg}).mappings().first()
+            if not tgt_row:
+                tgt_row = conn.execute(text("""
+                    SELECT market_cap, NULL AS pe_fwd, NULL AS ps_fwd,
+                           NULL AS ev_ebitda, NULL AS ebitda_margin, NULL AS rev_cagr_3y
+                    FROM analyst_rankings
+                    WHERE symbol = :sym AND region = :reg
+                    ORDER BY run_ts DESC LIMIT 1
+                """), {"sym": sym, "reg": reg}).mappings().first()
         tgt = dict(tgt_row) if tgt_row else {}
         percentiles = {m: _pctile(_safe_float(tgt.get(m)), peer_vals[m]) for m in metrics}
 
