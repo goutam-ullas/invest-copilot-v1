@@ -196,13 +196,29 @@ def _benchmark_return_series(
 ) -> list[float]:
     """
     Given the portfolio date list, return the cumulative return series for a benchmark symbol.
+    Uses forward-fill: if the first portfolio date has no benchmark price, look back to
+    the most recent available benchmark price as the starting base.
     """
     px_map = price_series.get(symbol, {})
     if not px_map:
         return []
 
+    # Find the best starting price: the most recent benchmark price on or before
+    # the first portfolio date (handles short windows where portfolio dates may not
+    # align with benchmark trading days).
+    first_date = portfolio_dates[0] if portfolio_dates else None
+    start_px = 0.0
+    if first_date:
+        # Look for exact match first, then most recent earlier date
+        if first_date in px_map:
+            start_px = px_map[first_date]
+        else:
+            earlier = [d for d in sorted(px_map.keys()) if d <= first_date]
+            if earlier:
+                start_px = px_map[earlier[-1]]
+
     prices: list[float] = []
-    last_px = 0.0
+    last_px = start_px
     for d in portfolio_dates:
         if d in px_map:
             last_px = px_map[d]
