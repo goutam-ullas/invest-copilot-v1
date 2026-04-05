@@ -2791,7 +2791,7 @@ def _build_why_now(
         if reason:
             parts.append(f"Valuation signal is gated ({reason.replace('_', ' ')}).")
     if price is not None and asof_day:
-        parts.append(f"Latest observed price: {price:.2f} ({asof_day}).")
+        parts.append(f"Latest observed price: ${price:.2f} ({asof_day}).")
     if catalysts:
         clean = [c.strip() for c in catalysts if isinstance(c, str) and c.strip()]
         if clean:

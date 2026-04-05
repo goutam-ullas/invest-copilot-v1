@@ -201,14 +201,16 @@ export function StockResearchCard({ symbol }: { symbol: string }) {
   const signals = data.signals || ck.signals_merged || {};
   const scorecard = data.scorecard || {};
 
-  // Valuation metrics — prefer top-level, fallback to checklist, then price_snapshot
+  // Valuation metrics — merge all sources: valuation (backfilled) > price_snapshot > checklist
   const val = data.valuation || ck.valuation || {};
   const ps = data.price_snapshot || research.price_snapshot || {};
-  const mktCap = val.market_cap || ck.market_cap || ps.market_cap;
-  const beta = ck.beta || ps.beta;
-  const high52 = ck["52w_high"] || ps["52w_high"];
-  const low52 = ck["52w_low"] || ps["52w_low"];
-  const divYield = val.div_yield || ps.div_yield;
+  const allMetrics: Record<string, any> = { ...ck, ...ps, ...val };
+
+  const mktCap = allMetrics.market_cap;
+  const beta = allMetrics.beta;
+  const high52 = allMetrics["52w_high"];
+  const low52 = allMetrics["52w_low"];
+  const divYield = allMetrics.div_yield;
   const metrics = [
     { label: "Fwd P/E", value: val.pe_fwd ? `${Number(val.pe_fwd).toFixed(1)}x` : "\u2014" },
     { label: "EV/EBITDA", value: val.ev_ebitda ? `${Number(val.ev_ebitda).toFixed(1)}x` : "\u2014" },
