@@ -1192,19 +1192,22 @@ def _backfill_valuation_metrics(symbol: str, region: str = "us") -> dict[str, An
                     if m.get(k) is not None:
                         result.setdefault(k, float(m[k]))
 
-            # ev_ebitda, fcf_yield fallback from screen_results
-            if not result.get("ev_ebitda") or not result.get("fcf_yield"):
-                srow = conn.execute(text("""
-                    SELECT pe_fwd, ev_ebitda, market_cap
-                    FROM screen_results
-                    WHERE symbol = :sym AND region = :reg
-                    ORDER BY run_ts DESC LIMIT 1
-                """), {"sym": symbol, "reg": region}).fetchone()
-                if srow:
-                    m = srow._mapping
-                    for k in ("pe_fwd", "ev_ebitda", "market_cap"):
-                        if m.get(k) is not None:
-                            result.setdefault(k, float(m[k]))
+            # ev_ebitda, div_yield fallback from screen_results
+            if not result.get("ev_ebitda") or not result.get("div_yield"):
+                try:
+                    srow = conn.execute(text("""
+                        SELECT pe_fwd, ev_ebitda, market_cap, div_yield
+                        FROM screen_results
+                        WHERE symbol = :sym AND region = :reg
+                        ORDER BY run_ts DESC LIMIT 1
+                    """), {"sym": symbol, "reg": region}).fetchone()
+                    if srow:
+                        m = srow._mapping
+                        for k in ("pe_fwd", "ev_ebitda", "market_cap", "div_yield"):
+                            if m.get(k) is not None:
+                                result.setdefault(k, float(m[k]))
+                except Exception:
+                    pass  # column may not exist in older schemas
 
             # beta, div_yield, fcf_yield from analyst_research.price_snapshot (JSONB)
             if not result.get("beta") or not result.get("div_yield") or not result.get("fcf_yield"):
@@ -1223,7 +1226,7 @@ def _backfill_valuation_metrics(symbol: str, region: str = "us") -> dict[str, An
                             if raw_ps.get(k) is not None:
                                 result.setdefault(k, float(raw_ps[k]))
     except Exception as e:
-        logger.debug("_backfill_valuation_metrics(%s) failed: %s", symbol, e)
+        logger.warning("_backfill_valuation_metrics(%s) failed: %s", symbol, e)
     return result
 
 
