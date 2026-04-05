@@ -626,6 +626,37 @@ def job_broker_auto_sync():
         log.exception("scheduler: broker_auto_sync failed: %s", e)
 
 
+def job_refresh_mkt_values():
+    """Refresh mkt_price and mkt_value for all portfolio positions using latest market prices."""
+    log.info("scheduler: starting mkt_value refresh")
+    try:
+        from ..db import get_engine
+        from sqlalchemy import text
+        from ..integrations.csv_import import enrich_mkt_values
+
+        eng = get_engine()
+        with eng.connect() as conn:
+            pairs = conn.execute(text(
+                "SELECT DISTINCT account_id, user_id FROM portfolio_positions "
+                "WHERE COALESCE(qty, 0) > 0"
+            )).fetchall()
+
+        total_enriched = 0
+        for acct, uid in pairs:
+            try:
+                result = enrich_mkt_values(
+                    account_id=str(acct or "MAIN"),
+                    user_id=str(uid) if uid else None,
+                )
+                total_enriched += result.get("enriched", 0)
+            except Exception as e:
+                log.warning("mkt_value refresh failed for %s/%s: %s", acct, uid, e)
+
+        log.info("scheduler: mkt_value refresh done, enriched %d positions", total_enriched)
+    except Exception as e:
+        log.exception("scheduler: mkt_value refresh failed: %s", e)
+
+
 def job_orchestrated_refresh():
     """Demand-driven data refresh — processes user holdings first, then watchlist, then cold."""
     log.info("scheduler: starting orchestrated_refresh")
@@ -1085,7 +1116,7 @@ def start_scheduler():
     if settings.ADVISOR_PROACTIVE_INSIGHTS_ENABLED:
         sched.add_job(
             job_advisor_insights,
-            CronTrigger(hour=6, minute=30),
+            CronTrigger(hour="*/6", minute=30),
             id="advisor.insights",
             replace_existing=True,
             max_instances=1,
@@ -1190,6 +1221,15 @@ def start_scheduler():
         job_trial_expiry_emails,
         CronTrigger(hour=9, minute=0),
         id="trial_expiry_emails",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+
+    sched.add_job(
+        job_refresh_mkt_values,
+        CronTrigger(hour="*/4", minute=15),
+        id="refresh_mkt_values",
         replace_existing=True,
         max_instances=1,
         coalesce=True,

@@ -82,11 +82,26 @@ def get_user_holdings_by_weight(user_id: str, region: str = "us") -> list[dict]:
             if not rows:
                 return []
 
-            # Compute weights — fall back to qty*avg_cost when mkt_value is NULL
+            # Pre-fetch latest market prices for fallback
+            _price_map: dict[str, float] = {}
+            needs_price = [str(r[0]).upper() for r in rows
+                           if r[1] is None or float(r[1] or 0) <= 0]
+            if needs_price:
+                try:
+                    from .portfolio_metrics import _latest_price_by_symbol
+                    _price_map = _latest_price_by_symbol(region, needs_price)
+                except Exception:
+                    pass
+
+            # Compute weights — use latest market price > avg_cost > 0
             def _val(r):
-                if r[1] is not None:
+                if r[1] is not None and float(r[1]) > 0:
                     return float(r[1])
+                sym = str(r[0]).upper()
                 qty = float(r[2] or 0)
+                latest = _price_map.get(sym, 0)
+                if latest > 0:
+                    return qty * latest
                 cost = float(r[3] or 0)
                 return qty * cost
 

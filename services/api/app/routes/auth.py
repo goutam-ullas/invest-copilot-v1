@@ -1,13 +1,16 @@
 from __future__ import annotations
 
+import logging
 from datetime import datetime, timezone
-from fastapi import APIRouter, Depends, Header
+from fastapi import APIRouter, Depends, Header, HTTPException
 from sqlalchemy import text
 
 from ..core.config import settings
 from ..core.rate_limit import rate_limit
 from ..db import get_engine
 from ..security.supabase_auth import decode_access_token, get_current_user_id
+
+log = logging.getLogger(__name__)
 
 router = APIRouter(tags=["auth"])
 
@@ -86,17 +89,31 @@ def _get_user_prefs(user_id: str) -> dict:
 
 
 def _me_payload(user_id: str, authorization: str):
-    token = authorization.split(" ", 1)[1].strip()
-    payload = decode_access_token(token)
-    email = payload.get("email")
-    _touch_user(user_id, str(email) if email else None)
-    prefs = _get_user_prefs(user_id)
-    return {
-        "user_id": user_id,
-        "email": email,
-        "auth_provider": payload.get("app_metadata", {}).get("provider"),
-        **prefs,
-    }
+    try:
+        parts = authorization.split(" ", 1)
+        token = parts[1].strip() if len(parts) > 1 else ""
+        if not token:
+            return {"user_id": user_id, "email": None, "auth_provider": None,
+                    "country_code": "US", "display_currency": "USD", "locale": "en-US"}
+        payload = decode_access_token(token)
+        email = payload.get("email")
+        try:
+            _touch_user(user_id, str(email) if email else None)
+        except Exception:
+            pass  # Don't fail /me if touch_user has a DB issue
+        prefs = _get_user_prefs(user_id)
+        return {
+            "user_id": user_id,
+            "email": email,
+            "auth_provider": payload.get("app_metadata", {}).get("provider"),
+            **prefs,
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        log.warning("/auth/me payload failed for %s: %s", user_id, e)
+        return {"user_id": user_id, "email": None, "auth_provider": None,
+                "country_code": "US", "display_currency": "USD", "locale": "en-US"}
 
 
 @router.get("/auth/me", dependencies=[Depends(rate_limit("30/minute"))])
@@ -148,6 +165,76 @@ def update_preferences(
                 updates,
             )
     return _get_user_prefs(user_id)
+
+
+@router.post("/auth/demo-session")
+def demo_session():
+    """
+    Create a temporary demo user with a sample portfolio.
+    Returns a JWT token (1 hour expiry) that authenticates as the demo user.
+    Gated by DEMO_MODE_ENABLED env var (default "0").
+    """
+    import uuid
+    import jwt as pyjwt
+
+    if not settings.SUPABASE_JWT_SECRET:
+        raise HTTPException(status_code=503, detail="Auth signing not configured")
+
+    demo_enabled = settings.DEMO_MODE_ENABLED
+    if not demo_enabled:
+        raise HTTPException(status_code=403, detail="Demo mode is not enabled")
+
+    demo_user_id = f"demo-{uuid.uuid4()}"
+    now = datetime.now(timezone.utc)
+
+    # Create the demo user in app_users
+    _ensure_app_users_table()
+    now_iso = now.isoformat()
+    try:
+        with get_engine().begin() as conn:
+            conn.execute(
+                text(
+                    """
+                    INSERT INTO app_users (id, email, is_demo, created_at, updated_at, last_seen_at)
+                    VALUES (:id, :email, :is_demo, :ts, :ts, :ts)
+                    """
+                ),
+                {
+                    "id": demo_user_id,
+                    "email": None,
+                    "is_demo": True,
+                    "ts": now_iso,
+                },
+            )
+    except Exception as e:
+        log.warning("Failed to create demo user row: %s", e)
+
+    # Seed demo portfolio
+    from ..engines.demo_seeder import seed_demo_portfolio
+
+    seed_result = seed_demo_portfolio(demo_user_id)
+    log.info("Demo seed result for %s: %s", demo_user_id, seed_result)
+
+    # Sign a JWT matching Supabase format (HS256)
+    from datetime import timedelta
+
+    payload = {
+        "sub": demo_user_id,
+        "aud": settings.SUPABASE_JWT_AUD,
+        "iat": int(now.timestamp()),
+        "exp": int((now + timedelta(hours=1)).timestamp()),
+        "role": "authenticated",
+        "is_demo": True,
+    }
+    token = pyjwt.encode(payload, settings.SUPABASE_JWT_SECRET, algorithm="HS256")
+
+    return {
+        "access_token": token,
+        "user_id": demo_user_id,
+        "expires_in": 3600,
+        "is_demo": True,
+        "seed": seed_result,
+    }
 
 
 @router.get("/auth/login-methods")

@@ -175,6 +175,14 @@ async function authHeadersWithOptions(opts?: { required?: boolean; forceRefresh?
     const session = await getSessionWithTimeout();
     const token = session?.access_token;
     if (!token) {
+      // Fallback: check for demo session token
+      if (typeof window !== "undefined") {
+        const demoToken = localStorage.getItem("dawo_demo_token");
+        if (demoToken) {
+          cachedAccessToken = demoToken;
+          return { Authorization: `Bearer ${demoToken}` };
+        }
+      }
       cachedAccessToken = null;
       if (required) {
         throw new Error("Please sign in to continue.");
@@ -184,6 +192,14 @@ async function authHeadersWithOptions(opts?: { required?: boolean; forceRefresh?
     cachedAccessToken = token;
     return { Authorization: `Bearer ${token}` };
   } catch {
+    // Fallback: check for demo session token
+    if (typeof window !== "undefined") {
+      const demoToken = localStorage.getItem("dawo_demo_token");
+      if (demoToken) {
+        cachedAccessToken = demoToken;
+        return { Authorization: `Bearer ${demoToken}` };
+      }
+    }
     if (required) {
       throw new Error("Please sign in to continue.");
     }
@@ -369,7 +385,7 @@ export async function health() {
 /* Screener */
 export async function screenerLatest(limit = 20, region?: string | null) {
   const qs = region ? `&region=${encodeURIComponent(region)}` : "";
-  return fetchJson<ScreenerLatestResponse>(`/engines/screener/latest?limit=${limit}${qs}`);
+  return fetchJson<ScreenerLatestResponse>(`/engines/screener/latest?limit=${limit}${qs}`, undefined, { directBackend: true });
 }
 
 export async function symbolLookup(q: string, region?: string | null, limit = 8) {
@@ -382,7 +398,7 @@ export async function symbolLookup(q: string, region?: string | null, limit = 8)
 
 export async function screenerLatestMeta(region?: string | null) {
   const qs = region ? `?region=${encodeURIComponent(region)}` : "";
-  return fetchJson<ScreenerLatestMetaResponse>(`/engines/screener/latest-meta${qs}`);
+  return fetchJson<ScreenerLatestMetaResponse>(`/engines/screener/latest-meta${qs}`, undefined, { directBackend: true });
 }
 
 export async function getScreenerConfig() {

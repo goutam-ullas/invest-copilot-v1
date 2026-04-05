@@ -424,6 +424,16 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260405_0082",
         module="app.migrations.versions.v20260405_0083_trial_email_tracking",
     ),
+    Migration(
+        revision="20260405_0084",
+        down_revision="20260405_0083",
+        module="app.migrations.versions.v20260405_0084_sell_side_ratings",
+    ),
+    Migration(
+        revision="20260405_0085",
+        down_revision="20260405_0084",
+        module="app.migrations.versions.v20260405_0085_demo_user_flag",
+    ),
 ]
 
 

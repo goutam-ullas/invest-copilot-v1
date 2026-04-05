@@ -1,6 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
+import { useRouter } from "next/navigation";
+import { useAuth } from "@/providers/AuthProvider";
 
 // ─── Plan data (extracted from pricing page) ─────────────────────────────────
 
@@ -171,6 +173,21 @@ export function LandingPage() {
   const [annual, setAnnual] = useState(true);
   const [openFaq, setOpenFaq] = useState<number | null>(null);
   const [localePricing, setLocalePricing] = useState<LocalePricing | null>(null);
+  const [demoLoading, setDemoLoading] = useState(false);
+  const { startDemoSession } = useAuth();
+  const router = useRouter();
+
+  const handleTryDemo = useCallback(async () => {
+    setDemoLoading(true);
+    try {
+      const ok = await startDemoSession();
+      if (ok) {
+        router.push("/");
+      }
+    } finally {
+      setDemoLoading(false);
+    }
+  }, [startDemoSession, router]);
 
   // Detect visitor locale for approximate pricing
   useEffect(() => { setLocalePricing(_detectLocalePricing()); }, []);
@@ -224,7 +241,7 @@ export function LandingPage() {
         </p>
         <div className="landingCtas">
           <a href="/login" className="landingCtaPrimary">Get started — it&apos;s free</a>
-          <a href="/demo" className="landingCtaSecondary">Try demo</a>
+          <button className="landingCtaSecondary" onClick={handleTryDemo} disabled={demoLoading} style={{ cursor: demoLoading ? "wait" : "pointer" }}>{demoLoading ? "Loading…" : "Try demo"}</button>
           <a href="/login" className="landingCtaSecondary">Sign in</a>
         </div>
         {/* Stats bar */}
