@@ -610,11 +610,20 @@ def compute_portfolio_performance(
     # Primary benchmark for risk metrics — use first found
     primary_bench = benchmark_series.get(bench_found[0], []) if bench_found else []
 
+    # Use calendar days (not trading-day count) for annualisation.
+    # len(dates) gives ~252 trading days/year, which would over-annualise.
+    if len(dates) >= 2:
+        _d0 = datetime.strptime(dates[0], "%Y-%m-%d")
+        _d1 = datetime.strptime(dates[-1], "%Y-%m-%d")
+        calendar_days = max((_d1 - _d0).days, 1)
+    else:
+        calendar_days = max(len(dates), 1)
+
     metrics = _compute_metrics(
         nav_values=nav_values,
         return_series=port_return_series,
         bench_series=primary_bench,
-        n_days=max(len(dates), 1),
+        n_days=calendar_days,
     )
 
     # Compute MWR from lots + NAV
