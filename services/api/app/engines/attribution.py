@@ -27,15 +27,15 @@ ATTRIBUTION_PERIOD_DAYS = int(os.getenv("ATTRIBUTION_PERIOD_DAYS", "365"))
 BENCHMARK_SECTOR_WEIGHTS: dict[str, float] = {
     "Technology": 0.29,
     "Healthcare": 0.13,
-    "Financials": 0.13,
-    "Consumer Discretionary": 0.10,
+    "Financial Services": 0.13,
+    "Consumer Cyclical": 0.10,
     "Industrials": 0.09,
     "Communication Services": 0.08,
-    "Consumer Staples": 0.06,
+    "Consumer Defensive": 0.06,
     "Energy": 0.04,
     "Utilities": 0.03,
     "Real Estate": 0.02,
-    "Materials": 0.02,
+    "Basic Materials": 0.02,
     "Other": 0.01,
 }
 
@@ -43,15 +43,15 @@ BENCHMARK_SECTOR_WEIGHTS: dict[str, float] = {
 BENCHMARK_SECTOR_ANNUAL_RETURNS: dict[str, float] = {
     "Technology": 0.18,
     "Healthcare": 0.08,
-    "Financials": 0.12,
-    "Consumer Discretionary": 0.10,
+    "Financial Services": 0.12,
+    "Consumer Cyclical": 0.10,
     "Industrials": 0.11,
     "Communication Services": 0.14,
-    "Consumer Staples": 0.05,
+    "Consumer Defensive": 0.05,
     "Energy": 0.06,
     "Utilities": 0.04,
     "Real Estate": 0.05,
-    "Materials": 0.07,
+    "Basic Materials": 0.07,
     "Other": 0.08,
 }
 

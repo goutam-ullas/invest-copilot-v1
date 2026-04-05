@@ -218,12 +218,8 @@ def _diagnose_portfolio(user_id: str, account_id: str | None, region: str) -> di
             top_sector = max(sector_weights.items(), key=lambda x: x[1]) if sector_weights else ("Unknown", 0)
 
             # Missing sectors
-            all_sectors = {
-                "Technology", "Healthcare", "Financials", "Consumer Discretionary",
-                "Communication Services", "Industrials", "Consumer Staples",
-                "Energy", "Utilities", "Real Estate", "Materials",
-            }
-            missing = sorted(all_sectors - set(sector_weights.keys()))
+            from .portfolio_xray import GICS_SECTORS
+            missing = sorted(GICS_SECTORS - set(sector_weights.keys()))
 
             # Risk flags
             risk_flags = []

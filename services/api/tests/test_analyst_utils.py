@@ -165,7 +165,7 @@ def test_target_range_applies_sector_method_policy_financials():
             "vol_1y": 0.18,
         },
         sector_medians={"pe_fwd": 14.0, "ps_fwd": 1.8, "ev_ebitda": 11.0, "fcf_yield": 0.06},
-        sector="Financials",
+        sector="Financial Services",
     )
     if out["available"] is True:
         methods = set(out.get("methods") or [])
@@ -192,7 +192,7 @@ def test_target_range_supports_normalized_earnings_anchor():
             "vol_1y": 0.20,
         },
         sector_medians={"pe_fwd": None, "ps_fwd": None, "ev_ebitda": None, "earnings_yield": 0.06, "fcf_yield": None},
-        sector="Financials",
+        sector="Financial Services",
     )
     # Single-anchor cases should be gated, but the method must be visible for auditability.
     assert out["available"] is False

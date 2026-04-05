@@ -73,8 +73,8 @@ def test_get_user_symbols_no_positions(db_engine):
 def test_sector_etf_map_coverage():
     """Ensure all major GICS sectors have ETF proxies."""
     expected = [
-        "Technology", "Healthcare", "Financials",
-        "Energy", "Industrials", "Materials",
+        "Technology", "Healthcare", "Financial Services",
+        "Energy", "Industrials", "Basic Materials",
     ]
     for s in expected:
         assert s in SECTOR_ETF_MAP

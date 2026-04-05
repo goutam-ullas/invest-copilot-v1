@@ -3320,7 +3320,7 @@ def _score_from_signals(signals: dict[str, Any], red_flags: list[str] | None) ->
 
     if score >= 62:
         view = "POSITIVE"
-    elif score >= 45:
+    elif score >= 50:
         view = "NEUTRAL"
     else:
         view = "NEGATIVE"
@@ -3636,7 +3636,7 @@ def _heuristic_fallback(
     score = _clamp(50.0 + 20.0 * raw, 0.0, 100.0)
     if score >= 62:
         view = "POSITIVE"
-    elif score >= 45:
+    elif score >= 50:
         view = "NEUTRAL"
     else:
         view = "NEGATIVE"

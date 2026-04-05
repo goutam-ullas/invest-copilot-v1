@@ -235,7 +235,7 @@ class TestFindingExtractor:
         result = {
             "concentration": {"hhi": 3000, "position_count": 10, "max_single": {"symbol": "NVDA", "weight": 0.25}},
             "sector_weights": [{"sector": "Technology", "weight": 0.7}],
-            "missing_sectors": ["Utilities", "Materials", "Consumer Defensive", "Industrials"],
+            "missing_sectors": ["Utilities", "Basic Materials", "Consumer Defensive", "Industrials"],
         }
         findings = fe.extract_findings("concentration_analysis", result, "u1", persist=False)
 

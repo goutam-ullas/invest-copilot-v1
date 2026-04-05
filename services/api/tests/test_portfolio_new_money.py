@@ -101,8 +101,8 @@ def _seed_portfolio(eng, user_id="u1", positions=None):
         ]
     sectors = {
         "AAPL": "Technology", "MSFT": "Technology", "GOOGL": "Communication Services",
-        "JPM": "Financials", "JNJ": "Healthcare", "XOM": "Energy",
-        "PG": "Consumer Staples", "UNH": "Healthcare", "NVDA": "Technology",
+        "JPM": "Financial Services", "JNJ": "Healthcare", "XOM": "Energy",
+        "PG": "Consumer Defensive", "UNH": "Healthcare", "NVDA": "Technology",
     }
     with eng.connect() as conn:
         _seed_positions(conn, positions, user_id)
