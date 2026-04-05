@@ -11,7 +11,7 @@ from typing import Any
 from sqlalchemy import text
 
 from ..db import get_engine
-from ..integrations import finnhub, alphavantage, polygon, stooq
+from ..integrations import finnhub, alphavantage, polygon, stooq, fmp
 from .exchange_registry import is_international, get_currency_for_symbol
 
 _HISTORY_CACHE: dict[str, dict[str, Any]] = {}
@@ -316,7 +316,7 @@ def _legacy_provider_list() -> list[str]:
 
 def _thin_vendor() -> str:
     vendor = (_MARKET_DATA_THIN_VENDOR or "polygon").strip().lower()
-    return vendor if vendor in {"finnhub", "polygon", "alphavantage", "stooq"} else "polygon"
+    return vendor if vendor in {"finnhub", "polygon", "alphavantage", "stooq", "fmp"} else "polygon"
 
 
 def _provider_list(region: str | None = None) -> list[str]:
@@ -327,6 +327,9 @@ def _provider_list(region: str | None = None) -> list[str]:
     providers: list[str] = [_thin_vendor()]
     if _MARKET_DATA_ENABLE_DELAYED_FALLBACK and "stooq" not in providers:
         providers.append("stooq")
+    # Always add FMP as ultimate fallback if not already present
+    if "fmp" not in providers:
+        providers.append("fmp")
     return providers
 
 
@@ -1197,6 +1200,39 @@ def _history_from_stooq(sym: str, from_ts: int, to_ts: int) -> list[dict[str, An
     return rows
 
 
+def _history_from_fmp(sym: str, from_ts: int, to_ts: int) -> list[dict[str, Any]]:
+    """Fetch daily OHLCV from FMP historical-price-full endpoint (Starter tier)."""
+    raw = fmp.get_historical_daily(sym, limit=600)
+    if not raw:
+        return []
+    start = int(from_ts)
+    end = int(to_ts)
+    rows: list[dict[str, Any]] = []
+    for row in raw:
+        try:
+            date_str = row.get("date")
+            close = row.get("close") or row.get("adjClose")
+            if not date_str or close is None:
+                continue
+            dt = datetime.fromisoformat(date_str).replace(tzinfo=timezone.utc)
+            ts_epoch = int(dt.timestamp())
+            if ts_epoch < start or ts_epoch > end:
+                continue
+            out: dict[str, Any] = {"ts": dt.isoformat(), "close": float(close)}
+            raw_vol = row.get("volume")
+            if raw_vol is not None:
+                out["volume"] = float(raw_vol)
+            rows.append(out)
+        except Exception:
+            continue
+    rows.sort(key=lambda x: str(x.get("ts") or ""))
+    return rows
+
+
+# ── Staleness threshold for stored price data (days) ───────────────────────
+_STALE_DAYS = int(os.getenv("MARKET_DATA_STALE_DAYS", "3"))
+
+
 _SYMBOL_ALIASES: dict[str, str] = {"GOOG": "GOOGL", "BRK.B": "BRK-B", "BF.B": "BF-B"}
 
 
@@ -1233,7 +1269,24 @@ def fetch_daily_history_with_source(
             stored_rows = alias_rows
             sym = alias  # use alias for subsequent external provider calls
 
+    # Check if stored data is stale (latest row older than _STALE_DAYS)
+    _stored_is_stale = False
     if len(stored_rows) >= 2:
+        try:
+            latest_ts_str = str(stored_rows[-1].get("ts") or "")
+            if latest_ts_str:
+                latest_dt = datetime.fromisoformat(latest_ts_str.replace("Z", "+00:00"))
+                age_days = (datetime.now(timezone.utc) - latest_dt).days
+                if age_days > _STALE_DAYS:
+                    _stored_is_stale = True
+                    logger.info(
+                        "market_data stored data stale for %s: latest=%s age=%dd threshold=%dd",
+                        sym, latest_ts_str[:10], age_days, _STALE_DAYS,
+                    )
+        except Exception:
+            pass
+
+    if len(stored_rows) >= 2 and not _stored_is_stale:
         _cache_set(key, {"rows": stored_rows, "source": "market_price_daily"})
         return stored_rows, "market_price_daily"
 
@@ -1245,6 +1298,8 @@ def fetch_daily_history_with_source(
                 rows = _history_from_polygon(sym, from_ts, to_ts)
             elif provider == "stooq":
                 rows = _history_from_stooq(sym, from_ts, to_ts)
+            elif provider == "fmp":
+                rows = _history_from_fmp(sym, from_ts, to_ts)
             else:
                 rows = []
         except Exception as exc:
@@ -1313,6 +1368,8 @@ def sync_daily_history(
                 rows = _history_from_polygon(sym, from_ts, to_ts)
             elif provider == "stooq":
                 rows = _history_from_stooq(sym, from_ts, to_ts)
+            elif provider == "fmp":
+                rows = _history_from_fmp(sym, from_ts, to_ts)
             else:
                 rows = []
         except Exception as exc:

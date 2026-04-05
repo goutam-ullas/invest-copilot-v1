@@ -13,7 +13,8 @@ def test_active_source_config_primary_plus_thin_us_defaults(monkeypatch):
     _reset_policy(monkeypatch)
     cfg = market_data.active_source_config(region="us")
     assert cfg["policy"] == "primary_plus_thin_us"
-    assert cfg["market_price"] == ["finnhub"]
+    assert cfg["market_price"][:1] == ["finnhub"]
+    assert "fmp" in cfg["market_price"]  # FMP always added as fallback
     assert cfg["consensus"] == []
 
 

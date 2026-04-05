@@ -260,6 +260,29 @@ def get_quote(symbol: str) -> dict[str, Any] | None:
     return None
 
 
+# ── Historical Daily Prices ─────────────────────────────────────────────────
+
+
+def get_historical_daily(symbol: str, limit: int = 500) -> list[dict[str, Any]] | None:
+    """Fetch historical daily OHLCV from FMP.
+
+    Returns list of dicts with keys: date, open, high, low, close, volume,
+    adjClose, changePercent, etc.  Sorted most-recent-first by FMP.
+    Works on Starter tier.  Returns None on failure.
+    """
+    data = _get(
+        "historical-price-eod/full",
+        {"symbol": symbol.upper(), "from": "2024-01-01"},
+    )
+    if isinstance(data, list) and data:
+        return data
+    if isinstance(data, dict):
+        rows = data.get("historical")
+        if isinstance(rows, list):
+            return rows
+    return None
+
+
 # ── Forex Rates ─────────────────────────────────────────────────────────────
 
 
