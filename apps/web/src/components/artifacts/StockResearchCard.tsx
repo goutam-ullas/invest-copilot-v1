@@ -212,13 +212,22 @@ export function StockResearchCard({ symbol }: { symbol: string }) {
   const target = data.target_range || research.target_range;
   const upside = data.upside_pct ?? research.upside_pct;
   const conviction = research.conviction ?? null;
-  const signals = data.signals || ck.signals_merged || {};
+  const _mergedSignals = data.signals || ck.signals_merged || {};
+  // Enrich with checklist-level signals not included in the 4-key merge (momentum, sector momentum)
+  const signals: Record<string, any> = {
+    ..._mergedSignals,
+    ...(!_mergedSignals.price_momentum_signal && ck.price_momentum_signal ? { price_momentum_signal: ck.price_momentum_signal } : {}),
+    ...(!_mergedSignals.sector_momentum_signal && ck.sector_momentum_signal ? { sector_momentum_signal: ck.sector_momentum_signal } : {}),
+  };
   const scorecard = data.scorecard || {};
 
   // Valuation metrics — merge all sources: valuation (backfilled) > price_snapshot > checklist
+  // Filter out null/undefined values so higher-priority sources don't clobber valid data
+  // from lower-priority sources (e.g. valuation_metrics.beta=null shouldn't overwrite price_snapshot.beta)
+  const _nonNull = (obj: Record<string, any>) => Object.fromEntries(Object.entries(obj).filter(([, v]) => v != null));
   const val = data.valuation || ck.valuation || {};
   const ps = data.price_snapshot || research.price_snapshot || {};
-  const allMetrics: Record<string, any> = { ...ck, ...ps, ...val };
+  const allMetrics: Record<string, any> = { ..._nonNull(ck), ..._nonNull(ps), ..._nonNull(val) };
 
   const mktCap = allMetrics.market_cap;
   const beta = allMetrics.beta;
