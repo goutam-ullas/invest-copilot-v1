@@ -6334,7 +6334,7 @@ html { scroll-behavior: smooth; }
   margin-bottom: 0;
   border: none;
   font-family: var(--sans);
-  align-self: start;
+  align-self: end;
 }
 
 .pricingCtaFeatured { background: var(--accent); color: white; }
