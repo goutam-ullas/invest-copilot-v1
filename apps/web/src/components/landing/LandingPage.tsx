@@ -145,25 +145,46 @@ const DEMO_STRESS_ROWS = [
 type LocalePricing = { symbol: string; rate: number; code: string };
 
 const _LOCALE_PRICING: Record<string, LocalePricing> = {
-  GB: { symbol: "£", rate: 0.79, code: "GBP" },
-  DE: { symbol: "€", rate: 0.92, code: "EUR" },
-  FR: { symbol: "€", rate: 0.92, code: "EUR" },
-  NL: { symbol: "€", rate: 0.92, code: "EUR" },
-  AT: { symbol: "€", rate: 0.92, code: "EUR" },
-  BE: { symbol: "€", rate: 0.92, code: "EUR" },
-  IE: { symbol: "€", rate: 0.92, code: "EUR" },
-  IT: { symbol: "€", rate: 0.92, code: "EUR" },
-  ES: { symbol: "€", rate: 0.92, code: "EUR" },
-  PT: { symbol: "€", rate: 0.92, code: "EUR" },
+  GB: { symbol: "\u00a3", rate: 0.79, code: "GBP" },
+  DE: { symbol: "\u20ac", rate: 0.92, code: "EUR" },
+  FR: { symbol: "\u20ac", rate: 0.92, code: "EUR" },
+  NL: { symbol: "\u20ac", rate: 0.92, code: "EUR" },
+  AT: { symbol: "\u20ac", rate: 0.92, code: "EUR" },
+  BE: { symbol: "\u20ac", rate: 0.92, code: "EUR" },
+  IE: { symbol: "\u20ac", rate: 0.92, code: "EUR" },
+  IT: { symbol: "\u20ac", rate: 0.92, code: "EUR" },
+  ES: { symbol: "\u20ac", rate: 0.92, code: "EUR" },
+  PT: { symbol: "\u20ac", rate: 0.92, code: "EUR" },
+};
+
+const _LOCALE_PRICING_BY_CODE: Record<string, LocalePricing> = {
+  EUR: { symbol: "\u20ac", rate: 0.92, code: "EUR" },
+  GBP: { symbol: "\u00a3", rate: 0.79, code: "GBP" },
+};
+
+// Timezone → country code (more reliable than navigator.language for physical location)
+const _TZ_COUNTRY: Record<string, string> = {
+  "Europe/Amsterdam": "NL", "Europe/Berlin": "DE", "Europe/Paris": "FR",
+  "Europe/Brussels": "BE", "Europe/Vienna": "AT", "Europe/Dublin": "IE",
+  "Europe/Rome": "IT", "Europe/Madrid": "ES", "Europe/Lisbon": "PT",
+  "Europe/London": "GB", "Europe/Zurich": "DE", "Europe/Luxembourg": "BE",
+  "Europe/Helsinki": "DE", "Europe/Stockholm": "DE", "Europe/Copenhagen": "DE",
+  "Europe/Oslo": "DE", "Europe/Warsaw": "DE", "Europe/Prague": "DE",
 };
 
 function _detectLocalePricing(): LocalePricing | null {
   if (typeof navigator === "undefined") return null;
+  // 1. Try timezone (most reliable for physical location)
+  try {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const tzCountry = _TZ_COUNTRY[tz];
+    if (tzCountry && _LOCALE_PRICING[tzCountry]) return _LOCALE_PRICING[tzCountry];
+  } catch {}
+  // 2. Fall back to navigator.language country code
   const lang = navigator.language || "";
-  // e.g. "en-GB" → "GB", "de-DE" → "DE"
   const cc = lang.split("-")[1]?.toUpperCase();
   if (cc && _LOCALE_PRICING[cc]) return _LOCALE_PRICING[cc];
-  // Fallback: "de" → "DE"
+  // 3. Language-only fallback
   const langUpper = lang.split("-")[0]?.toUpperCase();
   const byLang: Record<string, string> = { DE: "DE", FR: "FR", NL: "NL", IT: "IT", ES: "ES", PT: "PT" };
   if (langUpper && byLang[langUpper]) return _LOCALE_PRICING[byLang[langUpper]];
@@ -176,6 +197,7 @@ export function LandingPage() {
   const [annual, setAnnual] = useState(true);
   const [openFaq, setOpenFaq] = useState<number | null>(null);
   const [localePricing, setLocalePricing] = useState<LocalePricing | null>(null);
+  const [currencyOverride, setCurrencyOverride] = useState<string | null>(null);
   const [demoLoading, setDemoLoading] = useState(false);
   const { startDemoSession } = useAuth();
   const router = useRouter();
@@ -194,6 +216,11 @@ export function LandingPage() {
 
   // Detect visitor locale for approximate pricing
   useEffect(() => { setLocalePricing(_detectLocalePricing()); }, []);
+
+  // Effective pricing: manual override > auto-detected > null (USD)
+  const effectivePricing = currencyOverride === "USD" ? null
+    : currencyOverride ? (_LOCALE_PRICING_BY_CODE[currencyOverride] ?? localePricing)
+    : localePricing;
 
   // Scroll to hash section on mount (e.g. arriving from /benchmarks#pricing)
   useEffect(() => {
@@ -528,7 +555,7 @@ export function LandingPage() {
               {/* row 3: price */}
               <div className="pricingPrice">
                 {(() => {
-                  const lp = localePricing;
+                  const lp = effectivePricing;
                   const sym = lp ? lp.symbol : "$";
                   const conv = (usd: number) => lp ? Math.round(usd * lp.rate) : usd;
                   const displayPrice = annual && "annualMonthly" in plan ? conv(plan.annualMonthly as number) : conv(plan.monthlyPrice);
@@ -555,7 +582,7 @@ export function LandingPage() {
               {/* row 4: annual line */}
               <div className="pricingPriceAnnual">
                 {(() => {
-                  const lp = localePricing;
+                  const lp = effectivePricing;
                   const sym = lp ? lp.symbol : "$";
                   const conv = (usd: number) => lp ? Math.round(usd * lp.rate) : usd;
                   if (plan.monthlyPrice > 0 && annual && "annualPrice" in plan) {
@@ -592,11 +619,33 @@ export function LandingPage() {
             </div>
           ))}
         </div>
-        {localePricing && (
-          <p style={{ textAlign: "center", color: "var(--muted)", fontSize: "0.8rem", marginTop: 16, opacity: 0.7 }}>
-            Approximate {localePricing.code} prices shown. Billed in USD via Stripe.
-          </p>
-        )}
+        <div style={{ textAlign: "center", marginTop: 16, fontSize: "0.8rem", color: "var(--muted)", opacity: 0.7, display: "flex", alignItems: "center", justifyContent: "center", gap: 10, flexWrap: "wrap" }}>
+          <span>{effectivePricing ? `Approximate ${effectivePricing.code} prices.` : "Prices in USD."} Billed in USD via Stripe.</span>
+          <span style={{ display: "inline-flex", gap: 2, background: "rgba(255,255,255,0.04)", borderRadius: 6, padding: 2 }}>
+            {["USD", "EUR", "GBP"].map(c => {
+              const isActive = effectivePricing ? effectivePricing.code === c : c === "USD";
+              return (
+                <button
+                  key={c}
+                  onClick={() => setCurrencyOverride(c)}
+                  style={{
+                    padding: "3px 10px",
+                    borderRadius: 4,
+                    border: "none",
+                    background: isActive ? "rgba(51,136,204,0.2)" : "transparent",
+                    color: isActive ? "var(--accent)" : "var(--muted)",
+                    fontSize: "0.75rem",
+                    fontWeight: isActive ? 600 : 400,
+                    cursor: "pointer",
+                    transition: "all 0.15s",
+                  }}
+                >
+                  {c}
+                </button>
+              );
+            })}
+          </span>
+        </div>
       </section>
 
       {/* ── FAQ ──────────────────────────────────────────────────── */}
