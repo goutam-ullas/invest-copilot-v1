@@ -4417,6 +4417,17 @@ def run_analyst_latest(
                 except Exception as e:
                     log.debug("filing_sentiment fetch failed for %s: %s", sym, e)
 
+            # Convert filing_sentiment guidance_direction → guidance_outlook facts signal
+            # so _merge_signals has a facts-based fallback when LLM doesn't produce one
+            _gd = checklist.get("guidance_direction")
+            if _gd and _gd != "not_given" and isinstance(facts_out, dict):
+                _gd_map = {"raised": "positive", "lowered": "negative", "maintained": "mixed"}
+                _gd_label = _gd_map.get(_gd)
+                if _gd_label:
+                    facts_out.setdefault("signals", {})["guidance_outlook"] = {
+                        "label": _gd_label, "confidence": 0.55,
+                    }
+
             # Factor scores (Phase 2: per-symbol factor loadings)
             if ANALYST_FACTOR_SCORES_ENABLED:
                 try:
