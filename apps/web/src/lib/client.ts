@@ -1073,6 +1073,25 @@ export async function schwabCallback(code: string, state: string) {
   );
 }
 
+export async function snaptradeConnectUrl(accountId?: string | null) {
+  const qs = accountId ? `?account_id=${encodeURIComponent(accountId)}` : "";
+  return fetchJson<{ redirect_url: string; state: string }>(
+    `/portfolio/brokers/snaptrade/connect-url${qs}`,
+    { method: "POST" }
+  );
+}
+
+export async function snaptradeCallback(authorizationId: string) {
+  return fetchJson<{ ok: boolean; connections_created: number }>(
+    "/portfolio/brokers/snaptrade/callback",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ authorization_id: authorizationId }),
+    }
+  );
+}
+
 export async function syncBrokerConnection(connectionId: string) {
   return fetchJson<{ ok: boolean; positions_synced: number; lots_inserted: number }>(
     `/portfolio/brokers/${encodeURIComponent(connectionId)}/sync`,

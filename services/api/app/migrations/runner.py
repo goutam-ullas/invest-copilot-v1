@@ -444,6 +444,11 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260405_0086",
         module="app.migrations.versions.v20260405_0087_chat_history",
     ),
+    Migration(
+        revision="20260406_0088",
+        down_revision="20260405_0087",
+        module="app.migrations.versions.v20260406_0088_snaptrade_support",
+    ),
 ]
 
 

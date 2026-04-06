@@ -596,7 +596,7 @@ export type StockChatResponse = {
 
 export type BrokerConnection = {
   connection_id: string;
-  broker: "plaid" | "schwab" | string;
+  broker: "plaid" | "schwab" | "snaptrade" | string;
   display_name?: string | null;
   account_id: string;
   plaid_institution_name?: string | null;

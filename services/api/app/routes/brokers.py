@@ -102,6 +102,10 @@ class SchwabCallbackReq(BaseModel):
     state: str
 
 
+class SnapTradeCallbackReq(BaseModel):
+    authorization_id: str
+
+
 # ---------------------------------------------------------------------------
 # Plaid endpoints
 # ---------------------------------------------------------------------------
@@ -356,6 +360,182 @@ def schwab_callback(req: SchwabCallbackReq, user_id: str = Depends(get_authentic
 
 
 # ---------------------------------------------------------------------------
+# SnapTrade endpoints
+# ---------------------------------------------------------------------------
+
+@router.post("/snaptrade/connect-url", dependencies=[Depends(require_api_key)])
+def snaptrade_connect_url(
+    user_id: str = Depends(get_authenticated_user_id),
+    account_id: str | None = None,
+):
+    if not settings.SNAPTRADE_ENABLED:
+        raise HTTPException(status_code=503, detail="SnapTrade integration not enabled")
+
+    # Enforce broker connection + account limits before proceeding
+    _check_broker_limit(user_id)
+    target_account = _resolve_account_id(user_id, account_id)
+    _check_account_limit(user_id, target_account)
+
+    eng = get_engine()
+    now = datetime.now(timezone.utc)
+
+    # Auto-register user with SnapTrade if not already registered
+    with eng.connect() as conn:
+        existing = conn.execute(
+            text("SELECT snaptrade_user_id FROM snaptrade_user_secrets WHERE user_id = :uid"),
+            {"uid": user_id},
+        ).first()
+
+    if existing:
+        snap_user_id = existing[0]
+        with eng.connect() as conn:
+            row = conn.execute(
+                text("SELECT user_secret_enc FROM snaptrade_user_secrets WHERE user_id = :uid"),
+                {"uid": user_id},
+            ).first()
+        user_secret = decrypt_token(row[0])
+    else:
+        from ..integrations.snaptrade.client import register_user
+        snap_user_id, user_secret = register_user(user_id)
+        enc_secret = encrypt_token(user_secret)
+        with eng.begin() as conn:
+            conn.execute(
+                text(
+                    """
+                    INSERT INTO snaptrade_user_secrets
+                        (user_id, snaptrade_user_id, user_secret_enc, created_at, updated_at)
+                    VALUES (:uid, :snap_uid, :secret_enc, :now, :now)
+                    """
+                ),
+                {"uid": user_id, "snap_uid": snap_user_id, "secret_enc": enc_secret, "now": now},
+            )
+
+    # Store target_account in a pending connection so callback can retrieve it
+    state_token = secrets.token_urlsafe(24)
+    pending_cid = f"snaptrade_pending_{state_token}"
+    with eng.begin() as conn:
+        conn.execute(
+            text(
+                """
+                INSERT INTO broker_connections
+                    (connection_id, user_id, broker, account_id, status, created_at, updated_at)
+                VALUES
+                    (:cid, :uid, 'snaptrade', :account_id, 'pending', :now, :now)
+                """
+            ),
+            {"cid": pending_cid, "uid": user_id, "account_id": target_account, "now": now},
+        )
+
+    # Get SnapTrade Connection Portal URL
+    from ..integrations.snaptrade.client import get_redirect_uri
+    redirect_url = get_redirect_uri(snap_user_id, user_secret)
+
+    return {"redirect_url": redirect_url, "state": state_token}
+
+
+@router.post("/snaptrade/callback", dependencies=[Depends(require_api_key)])
+def snaptrade_callback(req: SnapTradeCallbackReq, user_id: str = Depends(get_authenticated_user_id)):
+    if not settings.SNAPTRADE_ENABLED:
+        raise HTTPException(status_code=503, detail="SnapTrade integration not enabled")
+
+    eng = get_engine()
+    now = datetime.now(timezone.utc)
+
+    # Load SnapTrade user secrets
+    with eng.connect() as conn:
+        secret_row = conn.execute(
+            text("SELECT snaptrade_user_id, user_secret_enc FROM snaptrade_user_secrets WHERE user_id = :uid"),
+            {"uid": user_id},
+        ).mappings().first()
+
+    if not secret_row:
+        raise HTTPException(status_code=400, detail="No SnapTrade registration found. Call connect-url first.")
+
+    snap_user_id = secret_row["snaptrade_user_id"]
+    user_secret = decrypt_token(secret_row["user_secret_enc"])
+
+    # Find the most recent pending SnapTrade connection for this user to get target_account
+    with eng.connect() as conn:
+        pending = conn.execute(
+            text(
+                """
+                SELECT connection_id, account_id FROM broker_connections
+                WHERE user_id = :uid AND broker = 'snaptrade' AND status = 'pending'
+                ORDER BY created_at DESC LIMIT 1
+                """
+            ),
+            {"uid": user_id},
+        ).first()
+
+    target_account = (pending[1] if pending else None) or settings.DEFAULT_ACCOUNT_ID
+
+    # Remove pending row(s)
+    with eng.begin() as conn:
+        conn.execute(
+            text(
+                "DELETE FROM broker_connections WHERE user_id = :uid AND broker = 'snaptrade' AND status = 'pending'"
+            ),
+            {"uid": user_id},
+        )
+
+    # List new accounts from SnapTrade
+    from ..integrations.snaptrade.client import list_accounts
+    accounts = list_accounts(snap_user_id, user_secret)
+
+    created = 0
+    for acct in accounts:
+        snap_acct_id = acct.get("id", "")
+        institution_name = acct.get("institution_name", "SnapTrade")
+        acct_name = acct.get("name", "")
+        display_name = f"{institution_name} – {acct_name}" if acct_name else institution_name
+        connection_id = f"snaptrade_{snap_acct_id}"
+
+        with eng.begin() as conn:
+            conn.execute(
+                text(
+                    """
+                    INSERT INTO broker_connections
+                        (connection_id, user_id, broker, display_name, account_id,
+                         broker_account_ref, snaptrade_account_id, snaptrade_authorization_id,
+                         status, created_at, updated_at)
+                    VALUES
+                        (:cid, :uid, 'snaptrade', :display_name, :account_id,
+                         :broker_acct_ref, :snap_acct_id, :auth_id,
+                         'active', :now, :now)
+                    ON CONFLICT (connection_id) DO UPDATE SET
+                        display_name = EXCLUDED.display_name,
+                        snaptrade_authorization_id = EXCLUDED.snaptrade_authorization_id,
+                        status = 'active',
+                        updated_at = EXCLUDED.updated_at
+                    """
+                ),
+                {
+                    "cid": connection_id,
+                    "uid": user_id,
+                    "display_name": display_name,
+                    "account_id": target_account,
+                    "broker_acct_ref": snap_acct_id,
+                    "snap_acct_id": snap_acct_id,
+                    "auth_id": req.authorization_id,
+                    "now": now,
+                },
+            )
+        created += 1
+
+    # Trigger immediate sync for each new connection
+    from ..integrations.snaptrade.sync import sync_snaptrade_connection
+    for acct in accounts:
+        snap_acct_id = acct.get("id", "")
+        cid = f"snaptrade_{snap_acct_id}"
+        try:
+            sync_snaptrade_connection(cid, user_id, engine=eng)
+        except Exception as e:
+            logger.warning("Initial SnapTrade sync failed for %s: %s", cid, e)
+
+    return {"ok": True, "connections_created": created}
+
+
+# ---------------------------------------------------------------------------
 # Connection list, sync, delete
 # ---------------------------------------------------------------------------
 
@@ -406,6 +586,9 @@ def sync_connection(connection_id: str, user_id: str = Depends(get_authenticated
         elif broker == "schwab":
             from ..integrations.schwab.sync import sync_schwab_connection
             result = sync_schwab_connection(connection_id, user_id, engine=eng)
+        elif broker == "snaptrade":
+            from ..integrations.snaptrade.sync import sync_snaptrade_connection
+            result = sync_snaptrade_connection(connection_id, user_id, engine=eng)
         else:
             raise HTTPException(status_code=400, detail=f"Unknown broker: {broker}")
     except Exception as e:

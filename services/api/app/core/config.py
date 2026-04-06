@@ -64,6 +64,11 @@ class Settings:
     SCHWAB_REDIRECT_URI: str = os.getenv("SCHWAB_REDIRECT_URI", "")
     SCHWAB_ENABLED: bool = os.getenv("SCHWAB_ENABLED", "false").lower() in {"1", "true", "yes"}
 
+    SNAPTRADE_CLIENT_ID: str = os.getenv("SNAPTRADE_CLIENT_ID", "")
+    SNAPTRADE_CONSUMER_KEY: str = os.getenv("SNAPTRADE_CONSUMER_KEY", "")
+    SNAPTRADE_REDIRECT_URI: str = os.getenv("SNAPTRADE_REDIRECT_URI", "")
+    SNAPTRADE_ENABLED: bool = os.getenv("SNAPTRADE_ENABLED", "false").lower() in {"1", "true", "yes"}
+
     BROKER_ENCRYPTION_KEY: str = os.getenv("BROKER_ENCRYPTION_KEY", "")
 
     # IBKR (note: Fly cannot reach your local TWS/Gateway unless you tunnel/VPN)
