@@ -14,7 +14,9 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy import text
 
-from ..core.auth import require_api_key
+# require_api_key removed — next.config.js rewrites bypass the Vercel API
+# route handler that injects X-API-Key. Bearer token auth via
+# get_authenticated_user_id is sufficient for user-facing endpoints.
 from ..core.config import settings
 from ..core.user_scope import get_authenticated_user_id
 from ..db import get_engine
@@ -110,7 +112,7 @@ class SnapTradeCallbackReq(BaseModel):
 # Plaid endpoints
 # ---------------------------------------------------------------------------
 
-@router.post("/plaid/link-token", dependencies=[Depends(require_api_key)])
+@router.post("/plaid/link-token")
 def plaid_link_token(user_id: str = Depends(get_authenticated_user_id)):
     if not settings.PLAID_ENABLED:
         raise HTTPException(status_code=503, detail="Plaid integration not enabled")
@@ -123,7 +125,7 @@ def plaid_link_token(user_id: str = Depends(get_authenticated_user_id)):
     return {"link_token": link_token}
 
 
-@router.post("/plaid/exchange", dependencies=[Depends(require_api_key)])
+@router.post("/plaid/exchange")
 def plaid_exchange(req: PlaidExchangeReq, user_id: str = Depends(get_authenticated_user_id)):
     if not settings.PLAID_ENABLED:
         raise HTTPException(status_code=503, detail="Plaid integration not enabled")
@@ -210,7 +212,7 @@ def plaid_exchange(req: PlaidExchangeReq, user_id: str = Depends(get_authenticat
 # Schwab endpoints
 # ---------------------------------------------------------------------------
 
-@router.get("/schwab/auth-url", dependencies=[Depends(require_api_key)])
+@router.get("/schwab/auth-url")
 def schwab_auth_url(
     user_id: str = Depends(get_authenticated_user_id),
     account_id: str | None = None,
@@ -248,7 +250,7 @@ def schwab_auth_url(
     return {"auth_url": auth_url, "state": state}
 
 
-@router.post("/schwab/callback", dependencies=[Depends(require_api_key)])
+@router.post("/schwab/callback")
 def schwab_callback(req: SchwabCallbackReq, user_id: str = Depends(get_authenticated_user_id)):
     if not settings.SCHWAB_ENABLED:
         raise HTTPException(status_code=503, detail="Schwab integration not enabled")
@@ -363,7 +365,7 @@ def schwab_callback(req: SchwabCallbackReq, user_id: str = Depends(get_authentic
 # SnapTrade endpoints
 # ---------------------------------------------------------------------------
 
-@router.post("/snaptrade/connect-url", dependencies=[Depends(require_api_key)])
+@router.post("/snaptrade/connect-url")
 def snaptrade_connect_url(
     user_id: str = Depends(get_authenticated_user_id),
     account_id: str | None = None,
@@ -433,7 +435,7 @@ def snaptrade_connect_url(
     return {"redirect_url": redirect_url, "state": state_token}
 
 
-@router.post("/snaptrade/callback", dependencies=[Depends(require_api_key)])
+@router.post("/snaptrade/callback")
 def snaptrade_callback(req: SnapTradeCallbackReq, user_id: str = Depends(get_authenticated_user_id)):
     if not settings.SNAPTRADE_ENABLED:
         raise HTTPException(status_code=503, detail="SnapTrade integration not enabled")
@@ -539,7 +541,7 @@ def snaptrade_callback(req: SnapTradeCallbackReq, user_id: str = Depends(get_aut
 # Connection list, sync, delete
 # ---------------------------------------------------------------------------
 
-@router.get("/connections", dependencies=[Depends(require_api_key)])
+@router.get("/connections")
 def list_connections(user_id: str = Depends(get_authenticated_user_id)):
     eng = get_engine()
     with eng.connect() as conn:
@@ -566,7 +568,7 @@ def list_connections(user_id: str = Depends(get_authenticated_user_id)):
     return {"ok": True, "connections": connections}
 
 
-@router.post("/{connection_id}/sync", dependencies=[Depends(require_api_key)])
+@router.post("/{connection_id}/sync")
 def sync_connection(connection_id: str, user_id: str = Depends(get_authenticated_user_id)):
     eng = get_engine()
     with eng.connect() as conn:
@@ -607,7 +609,7 @@ def sync_connection(connection_id: str, user_id: str = Depends(get_authenticated
     return result
 
 
-@router.delete("/{connection_id}", dependencies=[Depends(require_api_key)])
+@router.delete("/{connection_id}")
 def delete_connection(connection_id: str, user_id: str = Depends(get_authenticated_user_id)):
     eng = get_engine()
     with eng.begin() as conn:
