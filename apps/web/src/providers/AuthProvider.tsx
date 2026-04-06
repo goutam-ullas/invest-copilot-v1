@@ -49,8 +49,7 @@ export function AuthProvider({ children, skipRedirect = false }: { children: Rea
 
   const startDemoSession = async (): Promise<boolean> => {
     try {
-      const API = process.env.NEXT_PUBLIC_STREAM_BASE || process.env.NEXT_PUBLIC_API_BASE || "";
-      const res = await fetch(`${API}/auth/demo-session`, { method: "POST" });
+      const res = await fetch("/api/auth/demo-session", { method: "POST" });
       if (!res.ok) return false;
       const data = await res.json();
       if (data.access_token) {
