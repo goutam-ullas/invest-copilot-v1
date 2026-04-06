@@ -633,23 +633,27 @@ export default function CsvUploadModal({ busy, onUpload, onClose, planTier, acco
         {error && <div className="csvUploadError">{error}</div>}
 
         {/* Accepted formats hint */}
-        <div className="csvUploadTemplateHint">
-          {isTransactions
-            ? <>We also accept headers like <code>type</code>, <code>side</code>, <code>settlement_date</code> — or no headers (columns in order: symbol, action, qty, price, trade_date).</>
-            : <>We also accept headers like <code>ticker</code>, <code>shares</code>, <code>cost_basis</code> — or no headers at all (columns in order: symbol, qty, avg_cost).</>
-          }
-        </div>
+        {mode !== "demo" && (
+          <div className="csvUploadTemplateHint">
+            {isTransactions
+              ? <>We also accept headers like <code>type</code>, <code>side</code>, <code>settlement_date</code> — or no headers (columns in order: symbol, action, qty, price, trade_date).</>
+              : <>We also accept headers like <code>ticker</code>, <code>shares</code>, <code>cost_basis</code> — or no headers at all (columns in order: symbol, qty, avg_cost).</>
+            }
+          </div>
+        )}
 
         {/* Actions */}
         <div className="csvUploadActions">
           <button className="btn" onClick={onClose} disabled={busy}>Cancel</button>
-          <button
-            className="btn btnPrimary"
-            onClick={handleSubmit}
-            disabled={busy || (mode === "file" && !selectedFile) || (mode === "paste" && !pasteText.trim()) || (!isTransactions && importMode === "new_account" && !accountName.trim()) || (!isTransactions && importMode === "existing_account" && !selectedAccount)}
-          >
-            {buttonLabel}
-          </button>
+          {mode !== "demo" && (
+            <button
+              className="btn btnPrimary"
+              onClick={handleSubmit}
+              disabled={busy || (mode === "file" && !selectedFile) || (mode === "paste" && !pasteText.trim()) || (!isTransactions && importMode === "new_account" && !accountName.trim()) || (!isTransactions && importMode === "existing_account" && !selectedAccount)}
+            >
+              {buttonLabel}
+            </button>
+          )}
         </div>
       </div>
     </div>

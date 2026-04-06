@@ -124,6 +124,12 @@ export function AuthProvider({ children, skipRedirect = false }: { children: Rea
         const userEmail = session.user?.email ?? null;
         setEmail(userEmail);
         setReady(true);
+        // Clear demo session if user has a real auth session
+        if (userEmail) {
+          localStorage.removeItem("dawo_demo_token");
+          localStorage.removeItem("dawo_demo_user_id");
+          setIsDemoSession(false);
+        }
         if (session.user?.id && userEmail) identifyUser(session.user.id, userEmail);
       })
       .catch(() => {
