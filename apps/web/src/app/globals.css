@@ -3962,7 +3962,6 @@ select.input,
   display: grid;
   grid-template-columns: repeat(2, 1fr);
   gap: 16px;
-  align-items: start;
 }
 
 .settingsCardWide { grid-column: 1 / -1; }
