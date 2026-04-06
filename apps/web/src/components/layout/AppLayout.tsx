@@ -44,6 +44,7 @@ export function AppLayout() {
   const [showAllConvos, setShowAllConvos] = useState(false);
   const [actionsOpen, setActionsOpen] = useState(false);
   const [showCsvModal, setShowCsvModal] = useState(false);
+  const [connectError, setConnectError] = useState<string | null>(null);
   const [headerCollapsed, setHeaderCollapsed] = useState(false);
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
   const [analysisData, setAnalysisData] = useState<{ positions: any[]; totalValue: number; attentionItems: any[]; missingSectors: string[] }>({
@@ -175,11 +176,17 @@ export function AppLayout() {
   }, []);
 
   const handleConnectBroker = useCallback(async () => {
+    setConnectError(null);
     try {
-      const { redirect_url } = await snaptradeConnectUrl();
-      window.location.href = redirect_url;
+      const res = await snaptradeConnectUrl();
+      if (res?.redirect_url) {
+        window.location.href = res.redirect_url;
+      } else {
+        setConnectError("No redirect URL received. Please try again.");
+      }
     } catch (e: any) {
-      console.error("Failed to connect brokerage:", e);
+      const msg = e?.message || "Failed to connect brokerage. Please sign out and sign in again.";
+      setConnectError(msg);
     }
   }, []);
 
@@ -194,6 +201,21 @@ export function AppLayout() {
         onConnectBroker={handleConnectBroker}
         onSetGoal={() => setSlideOver({ type: "goal_form", onSave: () => setRefreshKey(k => k + 1) })}
       />
+
+      {connectError && (
+        <div style={{
+          position: "fixed", top: 60, left: "50%", transform: "translateX(-50%)", zIndex: 9999,
+          background: "rgba(239,68,68,0.95)", color: "#fff", padding: "10px 20px", borderRadius: 10,
+          fontSize: "0.84rem", fontWeight: 500, maxWidth: 500, textAlign: "center",
+          boxShadow: "0 4px 20px rgba(0,0,0,0.3)",
+        }}>
+          {connectError}
+          <button onClick={() => setConnectError(null)} style={{
+            marginLeft: 12, background: "rgba(255,255,255,0.2)", border: "none", color: "#fff",
+            borderRadius: 4, padding: "2px 8px", cursor: "pointer", fontSize: "0.78rem",
+          }}>✕</button>
+        </div>
+      )}
 
       {isDemoSession && (
         <div className="demoBanner">
