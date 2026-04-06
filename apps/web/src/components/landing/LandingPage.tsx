@@ -66,7 +66,7 @@ const PLANS = [
     badge: "Coming soon" as string | null,
     desc: "For financial advisors managing client portfolios. Multi-account support, team seats, and client-ready reports.",
     cta: "Join the waitlist",
-    ctaHref: "https://form.typeform.com/to/REPLACE_ME",
+    ctaHref: "https://form.typeform.com/to/jumMEkzh",
     featured: false,
     isPro: false,
     comingSoon: true,
