@@ -283,7 +283,7 @@ export function LandingPage() {
         </p>
         <div className="landingCtas">
           <a href="/login" className="landingCtaPrimary">Start free</a>
-          <button className="landingCtaSecondary" onClick={handleTryDemo} disabled={demoLoading} style={{ cursor: demoLoading ? "wait" : "pointer" }}>{demoLoading ? "Loading…" : "Try demo"}</button>
+          <a href="/demo" className="landingCtaSecondary" onClick={(e) => { e.preventDefault(); if (!demoLoading) handleTryDemo(); }} style={{ cursor: demoLoading ? "wait" : "pointer", pointerEvents: demoLoading ? "none" : undefined }}>{demoLoading ? "Loading…" : "Try demo"}</a>
           <a href="/login" className="landingCtaSecondary">Sign in</a>
         </div>
         {/* Stats bar */}
