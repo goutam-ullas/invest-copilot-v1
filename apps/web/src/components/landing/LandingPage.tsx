@@ -263,7 +263,7 @@ export function LandingPage() {
         </a>
         <div className="landingNavLinks">
           <a href="#how" className="landingNavLink">How it works</a>
-          <a href="#sample" className="landingNavLink">Analysis</a>
+          <a href="#sample" className="landingNavLink">Sample</a>
           <a href="/benchmarks" className="landingNavLink">Benchmarks</a>
           <a href="#pricing" className="landingNavLink">Pricing</a>
           <a href="#faq" className="landingNavLink">FAQ</a>
@@ -745,7 +745,7 @@ export function LandingPage() {
       {/* ── Footer ──────────────────────────────────────────────── */}
       <footer className="landingFooter">
         <div className="landingFooterLinks">
-          <a href="#sample">Analysis</a>
+          <a href="#sample">Sample</a>
           <a href="/benchmarks">Benchmarks</a>
           <a href="/terms">Terms</a>
           <a href="/privacy">Privacy</a>
