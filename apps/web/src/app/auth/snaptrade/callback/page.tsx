@@ -16,13 +16,13 @@ function SnapTradeCallbackInner() {
 
     if (error) {
       setStatus("error");
-      setMessage(`SnapTrade authorization failed: ${error}`);
+      setMessage(`Brokerage authorization failed: ${error}`);
       return;
     }
 
     if (!authorizationId) {
       setStatus("error");
-      setMessage("Missing authorizationId parameter from SnapTrade.");
+      setMessage("Missing authorization details. Please try connecting again.");
       return;
     }
 
@@ -43,7 +43,7 @@ function SnapTradeCallbackInner() {
       {status === "loading" && (
         <>
           <div className="schwabCallbackSpinner" />
-          <p>Connecting your brokerage account...</p>
+          <p>Connecting your brokerage account…</p>
         </>
       )}
       {status === "success" && (
