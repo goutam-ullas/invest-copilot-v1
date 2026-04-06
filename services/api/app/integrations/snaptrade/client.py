@@ -78,6 +78,8 @@ def get_redirect_uri(
         user_id=snaptrade_user_id,
         user_secret=user_secret,
         custom_redirect=redirect_uri or None,
+        dark_mode=True,
+        connection_portal_version="v4",
     )
     url = response.body.get("redirectURI") or response.body.get("loginLink", "")
     return url

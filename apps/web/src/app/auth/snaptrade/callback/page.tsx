@@ -13,20 +13,21 @@ function SnapTradeCallbackInner() {
   useEffect(() => {
     const authorizationId = searchParams.get("authorizationId");
     const error = searchParams.get("error");
+    const statusParam = searchParams.get("status");
 
-    if (error) {
-      setStatus("error");
-      setMessage(`Brokerage authorization failed: ${error}`);
+    // User cancelled or closed the portal — silently redirect home
+    if (!authorizationId && !error) {
+      router.replace("/");
       return;
     }
 
-    if (!authorizationId) {
+    if (error || statusParam === "error") {
       setStatus("error");
-      setMessage("Missing authorization details. Please try connecting again.");
+      setMessage(`Brokerage authorization failed: ${error || "Unknown error"}`);
       return;
     }
 
-    snaptradeCallback(authorizationId)
+    snaptradeCallback(authorizationId!)
       .then((res) => {
         setStatus("success");
         setMessage(`Successfully connected ${res.connections_created} account${res.connections_created !== 1 ? "s" : ""}.`);
@@ -50,7 +51,7 @@ function SnapTradeCallbackInner() {
         <>
           <div className="schwabCallbackIcon schwabCallbackIcon--success">&#10003;</div>
           <p>{message}</p>
-          <p className="schwabCallbackSub">Redirecting you back...</p>
+          <p className="schwabCallbackSub">Redirecting you back…</p>
         </>
       )}
       {status === "error" && (
@@ -68,7 +69,7 @@ function SnapTradeCallbackInner() {
 
 export default function SnapTradeCallbackPage() {
   return (
-    <Suspense fallback={<div className="schwabCallbackPage"><div className="schwabCallbackSpinner" /><p>Loading...</p></div>}>
+    <Suspense fallback={<div className="schwabCallbackPage"><div className="schwabCallbackSpinner" /><p>Loading…</p></div>}>
       <SnapTradeCallbackInner />
     </Suspense>
   );
