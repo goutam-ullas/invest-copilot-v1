@@ -267,7 +267,7 @@ export type AnalystAgentArtifact = {
 async function fetchJson<T>(
   path: string,
   init?: RequestInit,
-  opts?: { requireAuth?: boolean; timeoutMs?: number; _retry?: boolean; directBackend?: boolean }
+  opts?: { requireAuth?: boolean; timeoutMs?: number; _retry?: boolean; directBackend?: boolean; soft404?: boolean }
 ): Promise<T> {
   // ── In-flight dedup for GET requests ──────────────────────────────────
   const isGet = !init?.method || init.method === "GET";
@@ -286,7 +286,7 @@ async function fetchJson<T>(
 async function _fetchJsonInner<T>(
   path: string,
   init?: RequestInit,
-  opts?: { requireAuth?: boolean; timeoutMs?: number; _retry?: boolean; directBackend?: boolean }
+  opts?: { requireAuth?: boolean; timeoutMs?: number; _retry?: boolean; directBackend?: boolean; soft404?: boolean }
 ): Promise<T> {
   const requireAuth = opts?.requireAuth !== false;
   const timeoutMs = Number.isFinite(opts?.timeoutMs) ? Number(opts?.timeoutMs) : FETCH_TIMEOUT_MS;
@@ -322,6 +322,10 @@ async function _fetchJsonInner<T>(
   }
 
   if (!res.ok) {
+    // soft404: return null instead of throwing for expected "no data" 404s
+    if (res.status === 404 && opts?.soft404) {
+      return null as T;
+    }
     const text = await res.text().catch(() => "");
     throw new Error(userFacingHttpError(res.status, res.statusText, text));
   }

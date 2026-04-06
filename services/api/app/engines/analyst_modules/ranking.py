@@ -106,12 +106,18 @@ def _apply_conviction_caps(
         capped = min(capped, 65)
         applied.append("dq_lt_70_cap_65")
 
-    if evidence_count < 3:
+    if evidence_count < 2:
+        capped = min(capped, 40)
+        applied.append("evidence_lt_2_cap_40")
+    elif evidence_count < 3:
         capped = min(capped, 50)
         applied.append("evidence_lt_3_cap_50")
     elif evidence_count < 5:
-        capped = min(capped, 60)
-        applied.append("evidence_lt_5_cap_60")
+        # Graduated cap: 3 docs → 58, 4 docs → 66 (differentiates symbols)
+        soft_cap = 34 + evidence_count * 8
+        if capped > soft_cap:
+            capped = soft_cap
+            applied.append(f"evidence_lt_5_soft_cap_{soft_cap}")
 
     if not target_available:
         capped = min(capped, 70)

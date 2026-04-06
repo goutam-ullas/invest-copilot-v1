@@ -272,8 +272,15 @@ def _compute_mwr_from_rows(
     start_date_str: str,
     end_date_str: str,
 ) -> float | None:
-    """Compute MWR using pre-fetched portfolio_lots rows + start/end NAV."""
-    if not lots_rows and start_nav == 0:
+    """Compute MWR using pre-fetched portfolio_lots rows + start/end NAV.
+
+    Returns None when there are no intermediate cash flows (lots_rows empty),
+    because MWR without real transaction data is just an annualized TWR via XIRR
+    which can produce misleading extreme values for short periods.
+    """
+    if not lots_rows:
+        return None
+    if start_nav == 0:
         return None
 
     cashflows: list[tuple[datetime, float]] = []
