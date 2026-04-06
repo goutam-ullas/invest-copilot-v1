@@ -9,11 +9,10 @@ import { AnalysisTerminal } from "@/components/screens/AnalysisTerminal";
 import { ResearchScreen } from "@/components/screens/ResearchScreen";
 import { SlideOver } from "@/components/shared/SlideOver";
 import { StockResearchCard } from "@/components/artifacts/StockResearchCard";
-import { BrokerConnectCard } from "@/components/artifacts/BrokerConnectCard";
 import { GoalFormPanel } from "@/components/strategy/GoalFormPanel";
 import { HoldingDetail } from "@/components/portfolio/HoldingDetail";
 import CsvUploadModal from "@/app/portfolio/CsvUploadModal";
-import { portfolioImportCsv, portfolioReview, portfolioPositions, portfolioXray, portfolioEnrichedHoldings, portfolioAccounts } from "@/lib/client";
+import { portfolioImportCsv, portfolioReview, portfolioPositions, portfolioXray, portfolioEnrichedHoldings, portfolioAccounts, snaptradeConnectUrl } from "@/lib/client";
 import { useAuth } from "@/providers/AuthProvider";
 import { ActionsPanel } from "@/components/actions/ActionsPanel";
 import { FeedbackButton } from "@/components/feedback/FeedbackButton";
@@ -23,7 +22,6 @@ export type Screen = "portfolio" | "analysis" | "research";
 export type SlideOverContent =
   | { type: "research"; symbol: string }
   | { type: "holding_detail"; symbol: string; holdingData?: any }
-  | { type: "broker_connect" }
   | { type: "csv_import" }
   | { type: "goal_form"; onSave?: () => void }
   | null;
@@ -176,6 +174,15 @@ export function AppLayout() {
     window.location.hash = s === "portfolio" ? "" : s;
   }, []);
 
+  const handleConnectBroker = useCallback(async () => {
+    try {
+      const { redirect_url } = await snaptradeConnectUrl();
+      window.location.href = redirect_url;
+    } catch (e: any) {
+      console.error("Failed to connect brokerage:", e);
+    }
+  }, []);
+
   return (
     <div className="appLayout">
       <TopNav
@@ -184,7 +191,7 @@ export function AppLayout() {
         copilotOpen={copilotOpen}
         onToggleCopilot={() => setCopilotOpen((p) => !p)}
         onImportCsv={() => setShowCsvModal(true)}
-        onConnectBroker={() => setSlideOver({ type: "broker_connect" })}
+        onConnectBroker={handleConnectBroker}
         onSetGoal={() => setSlideOver({ type: "goal_form", onSave: () => setRefreshKey(k => k + 1) })}
       />
 
@@ -285,7 +292,7 @@ export function AppLayout() {
               key={refreshKey}
               onOpenResearch={openResearch}
               onOpenHoldingDetail={openHoldingDetail}
-              onUploadCSV={() => setSlideOver({ type: "broker_connect" })}
+              onUploadCSV={() => setShowCsvModal(true)}
             />
           )}
           {screen === "analysis" && (
@@ -328,8 +335,7 @@ export function AppLayout() {
               holdingData={slideOver.holdingData}
             />
           )}
-          {slideOver.type === "broker_connect" && <BrokerConnectCard />}
-          {/* csv_import now uses top-level modal instead of SlideOver */}
+          {/* csv_import and broker_connect now handled directly (no SlideOver) */}
           {slideOver.type === "goal_form" && (
             <GoalFormPanel onClose={() => { setSlideOver(null); slideOver.onSave?.(); }} />
           )}
@@ -422,7 +428,7 @@ export function AppLayout() {
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
               Import CSV
             </button>
-            <button className="mobileMoreBtn" onClick={() => { setMobileMoreOpen(false); setSlideOver({ type: "broker_connect" }); }}>
+            <button className="mobileMoreBtn" onClick={() => { setMobileMoreOpen(false); handleConnectBroker(); }}>
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M10 13a5 5 0 007.54.54l3-3a5 5 0 00-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 00-7.54-.54l-3 3a5 5 0 007.07 7.07l1.71-1.71"/></svg>
               Connect Broker
             </button>
