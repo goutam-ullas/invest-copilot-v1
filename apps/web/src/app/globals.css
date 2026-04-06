@@ -5419,7 +5419,7 @@ html { scroll-behavior: smooth; }
 .landingPricingGrid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  grid-template-rows: subgrid;
+  grid-template-rows: repeat(7, auto);
   gap: 20px;
   max-width: 960px;
 }
@@ -6216,11 +6216,11 @@ html { scroll-behavior: smooth; }
 .pricingGrid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
+  grid-template-rows: repeat(7, auto);
   gap: 20px;
   max-width: 1100px;
   margin: 0 auto;
   padding: 0 20px;
-  align-items: start;
 }
 
 @media (max-width: 900px) {
