@@ -14,10 +14,57 @@ log = logging.getLogger(__name__)
 router = APIRouter(prefix="/feedback", tags=["feedback"])
 
 
+class ContactRequest(BaseModel):
+    name: str = ""
+    email: str
+    message: str
+
+
 class FeedbackRequest(BaseModel):
     category: str = "general"  # bug, feature, praise, general
     message: str
     page: str = ""  # which page/screen the user was on
+
+
+@router.post("/contact")
+async def submit_contact(body: ContactRequest):
+    """Public contact form — no auth required."""
+    if not body.message.strip():
+        return {"ok": False, "error": "Message is required"}
+    if not body.email.strip() or "@" not in body.email:
+        return {"ok": False, "error": "Valid email is required"}
+
+    sender_name = body.name.strip() or "Anonymous"
+    subject = f"[Dawo Contact] Message from {sender_name}"
+    html = (
+        f"<h3>Contact form submission</h3>"
+        f"<p><strong>Name:</strong> {sender_name}</p>"
+        f"<p><strong>Email:</strong> {body.email.strip()}</p>"
+        f"<hr/>"
+        f"<p>{body.message.strip()}</p>"
+    )
+
+    if not settings.RESEND_API_KEY:
+        log.warning("RESEND_API_KEY not set — logging contact instead of emailing")
+        log.info("Contact from %s <%s>: %s", sender_name, body.email, body.message)
+        return {"ok": True, "method": "logged"}
+
+    try:
+        import resend
+        resend.api_key = settings.RESEND_API_KEY
+
+        resend.Emails.send({
+            "from": settings.FEEDBACK_FROM_EMAIL,
+            "to": [settings.FEEDBACK_TO_EMAIL],
+            "reply_to": body.email.strip(),
+            "subject": subject,
+            "html": html,
+        })
+        return {"ok": True, "method": "email"}
+    except Exception as e:
+        log.exception("Failed to send contact email: %s", e)
+        log.info("Contact from %s <%s>: %s", sender_name, body.email, body.message)
+        return {"ok": True, "method": "logged", "email_error": True}
 
 
 @router.post("")

@@ -1092,6 +1092,15 @@ export async function snaptradeCallback(authorizationId: string) {
   );
 }
 
+/* ── Contact form (public, no auth) ── */
+export async function submitContact(body: { name: string; email: string; message: string }) {
+  return fetchJsonNoAuth<{ ok: boolean; error?: string }>("/feedback/contact", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
 export async function syncBrokerConnection(connectionId: string) {
   return fetchJson<{ ok: boolean; positions_synced: number; lots_inserted: number }>(
     `/portfolio/brokers/${encodeURIComponent(connectionId)}/sync`,
