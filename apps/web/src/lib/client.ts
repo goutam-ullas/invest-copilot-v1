@@ -1588,15 +1588,19 @@ export async function activateTrial(tier: string) {
   );
 }
 
-export async function createCheckoutSession(tier: string, successUrl?: string, cancelUrl?: string) {
+export async function createCheckoutSession(
+  tier: string,
+  opts?: { billingPeriod?: "monthly" | "annual"; successUrl?: string; cancelUrl?: string },
+) {
   return fetchJson<{ ok: boolean; checkout_url: string }>(
     "/billing/checkout",
     {
       method: "POST",
       body: JSON.stringify({
         tier,
-        success_url: successUrl ?? window.location.origin + "/settings?upgraded=1",
-        cancel_url: cancelUrl ?? window.location.href,
+        billing_period: opts?.billingPeriod ?? "monthly",
+        success_url: opts?.successUrl ?? window.location.origin + "/settings?upgraded=1",
+        cancel_url: opts?.cancelUrl ?? window.location.href,
       }),
     }
   );
