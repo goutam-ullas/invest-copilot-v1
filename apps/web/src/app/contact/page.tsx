@@ -1,14 +1,32 @@
 "use client";
 
-import { useState, FormEvent } from "react";
+import { Suspense, useState, useEffect, FormEvent } from "react";
+import { useSearchParams } from "next/navigation";
 import { submitContact } from "@/lib/client";
 
-export default function ContactPage() {
+const PRESETS: Record<string, { title: string; subtitle: string; placeholder: string; prefill: string }> = {
+  waitlist: {
+    title: "Join the Advisor Waitlist",
+    subtitle: "Interested in the Advisor plan for managing client portfolios? Leave your details and we'll notify you as soon as it launches.",
+    placeholder: "Tell us about your practice — how many clients, what tools you use today, etc.",
+    prefill: "[Advisor waitlist] ",
+  },
+};
+
+function ContactPageInner() {
+  const searchParams = useSearchParams();
+  const reason = searchParams.get("reason") || "";
+  const preset = PRESETS[reason];
+
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [message, setMessage] = useState("");
   const [sending, setSending] = useState(false);
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
+
+  useEffect(() => {
+    if (preset?.prefill) setMessage(preset.prefill);
+  }, [preset?.prefill]);
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -17,10 +35,13 @@ export default function ContactPage() {
     try {
       const res = await submitContact({ name, email, message });
       if (res.ok) {
-        setResult({ ok: true, text: "Message sent! We'll get back to you soon." });
+        const successText = preset
+          ? "You're on the list! We'll reach out when the Advisor plan launches."
+          : "Message sent! We'll get back to you soon.";
+        setResult({ ok: true, text: successText });
         setName("");
         setEmail("");
-        setMessage("");
+        setMessage(preset?.prefill || "");
       } else {
         setResult({ ok: false, text: res.error || "Something went wrong. Please try again." });
       }
@@ -30,6 +51,10 @@ export default function ContactPage() {
       setSending(false);
     }
   }
+
+  const title = preset?.title || "Contact Us";
+  const subtitle = preset?.subtitle || "Have a question, feedback, or just want to say hi? Fill out the form below and we'll get back to you as soon as we can.";
+  const placeholder = preset?.placeholder || "How can we help?";
 
   return (
     <main className="legalPage">
@@ -43,10 +68,9 @@ export default function ContactPage() {
         </div>
       </nav>
 
-      <h1 className="legalTitle">Contact Us</h1>
+      <h1 className="legalTitle">{title}</h1>
       <p style={{ color: "var(--muted)", marginBottom: "2rem", maxWidth: 520 }}>
-        Have a question, feedback, or just want to say hi? Fill out the form below
-        and we'll get back to you as soon as we can.
+        {subtitle}
       </p>
 
       {result && (
@@ -90,13 +114,13 @@ export default function ContactPage() {
         </label>
 
         <label style={labelStyle}>
-          Message <span style={{ color: "#dc3c3c" }}>*</span>
+          Message {!preset && <span style={{ color: "#dc3c3c" }}>*</span>}
           <textarea
-            required
+            required={!preset}
             rows={5}
             value={message}
             onChange={(e) => setMessage(e.target.value)}
-            placeholder="How can we help?"
+            placeholder={placeholder}
             style={{ ...inputStyle, resize: "vertical", minHeight: 100 }}
           />
         </label>
@@ -117,7 +141,7 @@ export default function ContactPage() {
             alignSelf: "flex-start",
           }}
         >
-          {sending ? "Sending..." : "Send Message"}
+          {sending ? "Sending..." : preset ? "Join Waitlist" : "Send Message"}
         </button>
       </form>
 
@@ -126,6 +150,14 @@ export default function ContactPage() {
         <a href="mailto:contact@dawo.ai" style={{ color: "var(--accent)" }}>contact@dawo.ai</a>
       </p>
     </main>
+  );
+}
+
+export default function ContactPage() {
+  return (
+    <Suspense fallback={<div className="legalPage" style={{ padding: 40, textAlign: "center", color: "var(--muted)" }}>Loading...</div>}>
+      <ContactPageInner />
+    </Suspense>
   );
 }
 
