@@ -279,7 +279,7 @@ export function LandingPage() {
           Not just tracked.
         </h1>
         <p className="landingSub">
-          Dawo runs forensic checks, valuation models, and stress tests on your holdings — and screens the broader market so you know exactly what deserves your attention. Every result explained in plain English. Not a chatbot with opinions. A research engine with receipts.
+          Dawo analyzes every holding you own — valuation, risk, and quality — then screens the market for what you&apos;re missing. Every result in plain English with sources. Not a chatbot. A research engine with receipts.
         </p>
         <div className="landingCtas">
           <a href="/login" className="landingCtaPrimary">Start free</a>
@@ -288,11 +288,11 @@ export function LandingPage() {
         </div>
         {/* Stats bar */}
         <div className="landingStats">
-          <div className="landingStat">Forensic checks on every holding</div>
+          <div className="landingStat">SEC + Wall Street data — no ads, no selling your data</div>
           <div className="landingStatDot" />
           <a href="/benchmarks" className="landingStat" style={{ color: "var(--accent)", textDecoration: "none" }}>73 published benchmarks</a>
           <div className="landingStatDot" />
-          <div className="landingStat">Valuation + risk + quality per stock</div>
+          <div className="landingStat">Sources cited on every result</div>
           <div className="landingStatDot" />
           <div className="landingStat">Free to start</div>
         </div>
@@ -316,7 +316,7 @@ export function LandingPage() {
             {
               icon: "3",
               title: "Get answers, not opinions",
-              desc: "Each stock gets a verdict — Undervalued, Fair Value, or Overvalued — with a conviction score, forensic flags, and stress test results. Plus daily stock ideas and screener results to find what's missing from your portfolio.",
+              desc: "Every stock gets a verdict with a conviction score — backed by forensic, valuation, and risk data. Sources cited, not hallucinated.",
             },
           ].map((step) => (
             <div key={step.icon} className="landingStep">
