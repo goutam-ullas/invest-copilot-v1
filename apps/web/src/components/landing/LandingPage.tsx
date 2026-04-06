@@ -747,6 +747,7 @@ export function LandingPage() {
         <div className="landingFooterLinks">
           <a href="#sample">Sample</a>
           <a href="/benchmarks">Benchmarks</a>
+          <a href="/contact">Contact</a>
           <a href="/terms">Terms</a>
           <a href="/privacy">Privacy</a>
         </div>
