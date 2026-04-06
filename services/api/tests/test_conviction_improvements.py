@@ -1,9 +1,10 @@
 """
-Tests for Sprint 2 conviction accuracy improvements (B7-B10):
-- B7: Forensic cap (Beneish M / Piotroski F)
-- B8: Evidence floor tightening (< 3 docs → cap 50, < 5 docs → cap 60)
-- B9: Sector momentum penalty (underperforming sector + POSITIVE view → -15)
-- B10: Consensus disagreement penalty (model BUY + street SELL → -20)
+Tests for conviction accuracy improvements:
+- Data sufficiency scoring (replaces evidence-count-only caps)
+- Forensic cap (Beneish M / Piotroski F)
+- Sector momentum penalty
+- Consensus disagreement penalty
+- Sell-side target fallback
 """
 from __future__ import annotations
 
@@ -12,47 +13,130 @@ import pytest
 import app.engines.analyst_modules.ranking as ranking_mod
 from app.engines.analyst_modules.ranking import (
     _apply_conviction_caps,
+    _compute_data_sufficiency,
     finalize_symbol_decision,
 )
 
 
 # ---------------------------------------------------------------------------
-# B8 — evidence floor tightening
+# Data sufficiency scoring
 # ---------------------------------------------------------------------------
 
-def test_evidence_floor_lt3_caps_at_50():
+def test_data_sufficiency_empty():
+    score, sources = _compute_data_sufficiency(
+        checklist={}, evidence_count=0, facts_out=None,
+        price_signals=None, sell_side_consensus=None, target_range=None,
+    )
+    assert score == 0
+    assert sources == []
+
+
+def test_data_sufficiency_full_coverage():
+    score, sources = _compute_data_sufficiency(
+        checklist={
+            "consensus": {"ntm_eps_est": 5.0},
+            "extra_context": {
+                "forensic": {"piotroski_f": 7, "beneish_m": -3.0},
+                "insider": {"net_buy_90d_usd": 100000},
+                "forward_model": {"intrinsic_value_json": {}},
+            },
+            "management_tone": "positive",
+        },
+        evidence_count=5,
+        facts_out={"signals": {}},
+        price_signals={"rsi_14": 55},
+        sell_side_consensus={"rating": "BUY"},
+        target_range={"available": True},
+    )
+    # consensus(15) + forensic(15) + technical(15) + sell_side(10) +
+    # sentiment(10) + insider(10) + forward_model(10) + evidence_5+(15) = 100
+    assert score == 100
+    assert len(sources) >= 7
+
+
+def test_data_sufficiency_partial():
+    score, sources = _compute_data_sufficiency(
+        checklist={
+            "consensus": {"ntm_eps_est": 5.0},
+            "extra_context": {"forensic": {"piotroski_f": 7}},
+        },
+        evidence_count=3,
+        facts_out=None,
+        price_signals={"rsi_14": 55},
+        sell_side_consensus={"rating": "BUY"},
+        target_range=None,
+    )
+    # consensus(15) + forensic(15) + technical(15) + sell_side(10) + evidence_3(10) = 65
+    assert score == 65
+
+
+# ---------------------------------------------------------------------------
+# Conviction caps with data sufficiency
+# ---------------------------------------------------------------------------
+
+def test_low_data_sufficiency_caps():
     conviction, applied = _apply_conviction_caps(
         conviction=80,
         data_quality_score=85.0,
         evidence_count=2,
         target_available=True,
         target_reason=None,
+        data_sufficiency=20,
     )
-    assert conviction <= 50
-    assert any("lt_3" in r for r in applied)
+    assert conviction <= 45
+    assert any("data_sufficiency" in r for r in applied)
 
 
-def test_evidence_floor_lt5_caps_at_60():
+def test_medium_data_sufficiency_caps():
     conviction, applied = _apply_conviction_caps(
         conviction=80,
         data_quality_score=85.0,
-        evidence_count=4,
+        evidence_count=3,
         target_available=True,
         target_reason=None,
+        data_sufficiency=45,
     )
-    assert conviction <= 60
-    assert any("lt_5" in r for r in applied)
+    assert conviction <= 70
+    assert any("data_sufficiency" in r for r in applied)
 
 
-def test_evidence_floor_5_or_more_no_evidence_cap():
+def test_high_data_sufficiency_no_cap():
     conviction, applied = _apply_conviction_caps(
+        conviction=80,
+        data_quality_score=85.0,
+        evidence_count=3,
+        target_available=True,
+        target_reason=None,
+        data_sufficiency=65,
+    )
+    assert conviction == 80
+    assert not any("data_sufficiency" in r for r in applied)
+
+
+def test_sellside_target_softens_no_target_cap():
+    # Without sell-side target
+    conv_no_ss, caps_no_ss = _apply_conviction_caps(
         conviction=80,
         data_quality_score=85.0,
         evidence_count=5,
-        target_available=True,
+        target_available=False,
         target_reason=None,
+        data_sufficiency=65,
+        has_sellside_target=False,
     )
-    assert not any("lt_3" in r or "lt_5" in r for r in applied)
+    # With sell-side target
+    conv_with_ss, caps_with_ss = _apply_conviction_caps(
+        conviction=80,
+        data_quality_score=85.0,
+        evidence_count=5,
+        target_available=False,
+        target_reason=None,
+        data_sufficiency=65,
+        has_sellside_target=True,
+    )
+    assert conv_with_ss > conv_no_ss
+    assert any("no_target" in r for r in caps_no_ss)
+    assert not any("no_target" in r for r in caps_with_ss)
 
 
 # ---------------------------------------------------------------------------

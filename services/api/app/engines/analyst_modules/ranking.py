@@ -85,6 +85,77 @@ def _derive_falsifier(thesis: str | None, risks: str | None) -> str | None:
     return None
 
 
+def _compute_data_sufficiency(
+    *,
+    checklist: dict[str, Any],
+    evidence_count: int,
+    facts_out: dict[str, Any] | None,
+    price_signals: dict[str, Any] | None,
+    sell_side_consensus: dict[str, Any] | None,
+    target_range: dict[str, Any] | None,
+) -> tuple[int, list[str]]:
+    """Compute a data sufficiency score (0-100) based on distinct populated source categories.
+
+    Unlike evidence_count (which only counts SEC filing docs), this reflects
+    how many different types of analytical data are available for the symbol.
+    """
+    score = 0
+    sources: list[str] = []
+
+    # Consensus estimates (forward EPS/revenue)
+    _consensus = checklist.get("consensus")
+    if isinstance(_consensus, dict) and (_consensus.get("ntm_eps_est") or _consensus.get("ntm_rev_est")):
+        score += 15
+        sources.append("consensus")
+
+    # Forensic signals (Beneish, Piotroski, accruals)
+    _extra = checklist.get("extra_context") or {}
+    _forensic = _extra.get("forensic") if isinstance(_extra, dict) else None
+    if isinstance(_forensic, dict) and (_forensic.get("piotroski_f") is not None or _forensic.get("beneish_m") is not None):
+        score += 15
+        sources.append("forensic")
+
+    # Technical / price data
+    if isinstance(price_signals, dict) and price_signals:
+        score += 15
+        sources.append("technical")
+
+    # Sell-side ratings
+    if isinstance(sell_side_consensus, dict) and sell_side_consensus.get("rating"):
+        score += 10
+        sources.append("sell_side")
+
+    # Filing sentiment (management tone from NLP)
+    if checklist.get("management_tone") or checklist.get("filing_sentiment_score") is not None:
+        score += 10
+        sources.append("sentiment")
+
+    # Insider signals
+    _insider = _extra.get("insider") if isinstance(_extra, dict) else None
+    if isinstance(_insider, dict) and _insider:
+        score += 10
+        sources.append("insider")
+
+    # Forward model (DCF)
+    _fwd = _extra.get("forward_model") if isinstance(_extra, dict) else None
+    if isinstance(_fwd, dict) and _fwd:
+        score += 10
+        sources.append("forward_model")
+
+    # SEC filing docs (narrative evidence) — graduated
+    if evidence_count >= 5:
+        score += 15
+        sources.append("evidence_5+")
+    elif evidence_count >= 3:
+        score += 10
+        sources.append(f"evidence_{evidence_count}")
+    elif evidence_count >= 1:
+        score += 5
+        sources.append(f"evidence_{evidence_count}")
+
+    return min(score, 100), sources
+
+
 def _apply_conviction_caps(
     *,
     conviction: int,
@@ -92,39 +163,47 @@ def _apply_conviction_caps(
     evidence_count: int,
     target_available: bool,
     target_reason: str | None,
+    data_sufficiency: int = 0,
+    has_sellside_target: bool = False,
 ) -> tuple[int, list[str]]:
     capped = int(conviction)
     applied: list[str] = []
 
-    if data_quality_score < 50.0:
+    # Data quality caps — only apply for genuinely low data quality
+    if data_quality_score < 40.0:
         capped = min(capped, 45)
-        applied.append("dq_lt_50_cap_45")
-    elif data_quality_score < 60.0:
+        applied.append("dq_lt_40_cap_45")
+    elif data_quality_score < 50.0:
         capped = min(capped, 55)
-        applied.append("dq_lt_60_cap_55")
-    elif data_quality_score < 70.0:
-        capped = min(capped, 65)
-        applied.append("dq_lt_70_cap_65")
+        applied.append("dq_lt_50_cap_55")
 
-    if evidence_count < 2:
-        capped = min(capped, 40)
-        applied.append("evidence_lt_2_cap_40")
-    elif evidence_count < 3:
-        capped = min(capped, 50)
-        applied.append("evidence_lt_3_cap_50")
-    elif evidence_count < 5:
-        # Graduated cap: 3 docs → 58, 4 docs → 66 (differentiates symbols)
-        soft_cap = 34 + evidence_count * 8
-        if capped > soft_cap:
-            capped = soft_cap
-            applied.append(f"evidence_lt_5_soft_cap_{soft_cap}")
-
-    if not target_available:
+    # Data sufficiency caps — replace old evidence_count-only caps
+    # A symbol with consensus + forensic + technical + ratings + sentiment
+    # scores 65+ and escapes the cap entirely, even with few SEC filings.
+    if data_sufficiency < 25:
+        capped = min(capped, 45)
+        applied.append("data_sufficiency_lt_25_cap_45")
+    elif data_sufficiency < 40:
+        capped = min(capped, 55)
+        applied.append("data_sufficiency_lt_40_cap_55")
+    elif data_sufficiency < 55:
         capped = min(capped, 70)
-        applied.append("no_target_cap_70")
-        if str(target_reason or "").strip() in {"high_anchor_disagreement", "insufficient_anchors"}:
-            capped = min(capped, 60)
-            applied.append("uncertain_target_cap_60")
+        applied.append("data_sufficiency_lt_55_cap_70")
+    # data_sufficiency >= 55: no cap — sufficient source diversity for high conviction
+
+    # Target availability caps — only apply hard cap when we have NO target whatsoever
+    # (not even a sell-side consensus target). The base valuation score (40 for no-target)
+    # already penalizes missing targets in the formula; the cap was triple-penalizing.
+    if not target_available and not has_sellside_target:
+        capped = min(capped, 75)
+        applied.append("no_target_no_sellside_cap_75")
+    elif not target_available and has_sellside_target:
+        # We have sell-side targets as fallback — lighter penalty
+        # The valuation score already reflects the uncertainty
+        pass  # No additional cap
+    if target_available and str(target_reason or "").strip() == "high_anchor_disagreement":
+        capped = min(capped, 70)
+        applied.append("high_anchor_disagreement_cap_70")
 
     return int(capped), applied
 
@@ -291,18 +370,57 @@ def finalize_symbol_decision(
                        -8 if neg_count >= 7 else -4 if neg_count >= 5 else 0)
     conviction = int(clamp(conviction + diversity_bonus, 0, 100))
 
+    # Compute data sufficiency score from all available source categories
+    data_sufficiency, data_sources = _compute_data_sufficiency(
+        checklist=checklist,
+        evidence_count=evidence_count,
+        facts_out=facts_out,
+        price_signals=price_signals,
+        sell_side_consensus=sell_side_consensus,
+        target_range=target_range,
+    )
+
+    # Check for sell-side price target as fallback when valuation engine has no target
+    _sell_side_pt = None
+    _has_sellside_target = False
+    if isinstance(sell_side_consensus, dict):
+        _sell_side_pt = sell_side_consensus.get("price_target_median") or checklist.get("sell_side_pt")
+    if _sell_side_pt and isinstance(price_snapshot, dict):
+        _current_price = price_snapshot.get("price")
+        if _current_price and float(_current_price) > 0 and float(_sell_side_pt) > 0:
+            _has_sellside_target = True
+            # If main valuation target is missing, use sell-side as fallback for upside
+            if upside_pct is None and not bool((target_range or {}).get("available")):
+                upside_pct = (float(_sell_side_pt) - float(_current_price)) / float(_current_price)
+                # Re-score valuation with the fallback upside
+                valuation_score = score_valuation_component(
+                    upside_pct=safe_pct(upside_pct),
+                    target_range={"available": True, "reason": "sell_side_fallback"},
+                    target_reason="sell_side_fallback",
+                )
+                # Recompute base conviction with updated valuation score
+                conviction = int(round(clamp(
+                    0.50 * quality_score
+                    + 0.30 * float(data_quality.get("score_0_100") or 0.0)
+                    + 0.20 * valuation_score,
+                    0.0, 100.0,
+                )))
+                conviction = int(clamp(conviction + diversity_bonus, 0, 100))
+
     conviction, conviction_caps = _apply_conviction_caps(
         conviction=conviction,
         data_quality_score=float(data_quality.get("score_0_100") or 0.0),
         evidence_count=evidence_count,
         target_available=bool((target_range or {}).get("available")),
         target_reason=(target_range or {}).get("reason"),
+        data_sufficiency=data_sufficiency,
+        has_sellside_target=_has_sellside_target,
     )
     # Margin-of-safety floor: thin upside → cap conviction even when target is available
     conviction, mos_caps = apply_margin_of_safety_cap(
         conviction=conviction,
         upside_pct=safe_pct(upside_pct),
-        target_available=bool((target_range or {}).get("available")),
+        target_available=bool((target_range or {}).get("available")) or _has_sellside_target,
     )
     conviction_caps = conviction_caps + mos_caps
 
@@ -355,12 +473,15 @@ def finalize_symbol_decision(
     uncertainty_flags: list[str] = []
     if str(data_quality.get("grade") or "").lower() == "low":
         uncertainty_flags.append("data_quality_low")
-    if (price_sanity or "unknown") != "ok":
+    # Price staleness: only flag if price data is genuinely missing (not just weekend stale)
+    # price_sanity "unknown" often means market-closed stale data (2h window too tight for weekends)
+    # Only flag as uncertain if we have NO price data at all
+    if price_sanity == "missing" or (price_sanity == "unknown" and not isinstance(price_snapshot, dict)):
         uncertainty_flags.append("price_context_not_fresh")
-    if not bool((target_range or {}).get("available")):
+    if not bool((target_range or {}).get("available")) and not _has_sellside_target:
         uncertainty_flags.append("valuation_not_actionable")
-    if evidence_count < 3:
-        uncertainty_flags.append("evidence_depth_limited")
+    if data_sufficiency < 25:
+        uncertainty_flags.append("data_sufficiency_very_low")
     conflicts = (merged_signals or {}).get("_conflicts") if isinstance(merged_signals, dict) else None
     if isinstance(conflicts, dict) and len(conflicts) >= 2:
         uncertainty_flags.append("signal_conflicts")
@@ -423,6 +544,9 @@ def finalize_symbol_decision(
                 "composite": clamp(score, 0.0, 100.0),
             },
             "data_quality": json_safe(data_quality),
+            "data_sufficiency": data_sufficiency,
+            "data_sources": data_sources,
+            "has_sellside_target": _has_sellside_target,
             "valuation_view_guard": valuation_view_reason,
             "action_gate": action_gate_reason,
             "conviction_caps_applied": conviction_caps,

@@ -316,17 +316,20 @@ def _make_no_op_finalize_kwargs(
         target_range={"available": True, "reason": None},
         upside_pct=0.20,
         risk_band="low",
-        price_signals=None,
+        price_signals={"rsi_14": 55},  # Provides technical data sufficiency
         price_fetch_errors=None,
-        price_snapshot=None,
+        price_snapshot={"price": 100.0},
         price_sanity_detail=None,
-        sell_side_consensus=None,
+        sell_side_consensus={"rating": "HOLD"},  # Provides sell-side data sufficiency
         valuation=None,
         catalysts=None,
         valuation_gap_label="fair_value",
         valuation_gap_conf=0.5,
         margin_of_safety=None,
-        checklist={},
+        checklist={
+            "consensus": {"ntm_eps_est": 5.0},  # Provides consensus data sufficiency
+            "extra_context": {"forensic": {"piotroski_f": 6}},  # Provides forensic data sufficiency
+        },
         thesis="Bull case.",
         risks="Bear case.",
         explanation_short="Test.",
