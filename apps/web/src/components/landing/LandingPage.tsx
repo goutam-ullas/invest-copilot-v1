@@ -66,7 +66,7 @@ const PLANS = [
     badge: "Coming soon" as string | null,
     desc: "For financial advisors managing client portfolios. Multi-account support, team seats, and client-ready reports.",
     cta: "Join the waitlist",
-    ctaHref: "mailto:contact@example.com?subject=Advisor%20tier%20waitlist",
+    ctaHref: "https://form.typeform.com/to/REPLACE_ME",
     featured: false,
     isPro: false,
     comingSoon: true,
@@ -608,7 +608,7 @@ export function LandingPage() {
               </div>
 
               {/* row 5: CTA button */}
-              <a href={plan.ctaHref} className={`pricingCta ${plan.featured ? "pricingCtaFeatured" : "pricingCtaSecondary"}`} style={plan.comingSoon ? { opacity: 0.7 } : undefined}>
+              <a href={plan.ctaHref} className={`pricingCta ${plan.featured ? "pricingCtaFeatured" : "pricingCtaSecondary"}`} style={plan.comingSoon ? { opacity: 0.7 } : undefined} {...(plan.ctaHref.startsWith("http") ? { target: "_blank", rel: "noopener noreferrer" } : {})}>
                 {plan.cta}
               </a>
 
