@@ -827,7 +827,12 @@ export async function portfolioMetrics(
   qs.set("window", window);
   if (accountId) qs.set("account_id", accountId);
   if (region) qs.set("region", region);
-  return fetchJson<PortfolioMetricsResponse>(`/portfolio/metrics?${qs.toString()}`, undefined, { directBackend: true });
+  const cacheKey = `metrics-${window}-${region || ""}-${accountId || ""}`;
+  const cached = getCached<PortfolioMetricsResponse>(cacheKey);
+  if (cached) return cached;
+  const result = await fetchJson<PortfolioMetricsResponse>(`/portfolio/metrics?${qs.toString()}`, undefined, { directBackend: true, timeoutMs: 45_000 });
+  if (result) setCache(cacheKey, result);
+  return result;
 }
 
 export async function portfolioPositions(accountId?: string | null, region?: string | null) {
@@ -835,7 +840,12 @@ export async function portfolioPositions(accountId?: string | null, region?: str
   if (accountId) q.set("account_id", accountId);
   if (region) q.set("region", region);
   const qs = q.toString() ? `?${q.toString()}` : "";
-  return fetchJson<PortfolioPositionsResponse>(`/portfolio/positions${qs}`, undefined, { directBackend: true, timeoutMs: 30_000 });
+  const cacheKey = `positions-${region || ""}-${accountId || ""}`;
+  const cached = getCached<PortfolioPositionsResponse>(cacheKey);
+  if (cached) return cached;
+  const result = await fetchJson<PortfolioPositionsResponse>(`/portfolio/positions${qs}`, undefined, { directBackend: true, timeoutMs: 30_000 });
+  if (result) setCache(cacheKey, result);
+  return result;
 }
 
 export async function portfolioImportCsv(file: File, accountId?: string | null, mode?: string) {
@@ -1332,7 +1342,12 @@ export async function stockEarningsPreview(symbol: string) {
 
 export async function portfolioFactorExposure(accountId?: string) {
   const qs = accountId ? `?account_id=${accountId}` : "";
-  return fetchJson<FactorExposureResponse>(`/portfolio/factor-exposure${qs}`, undefined, { directBackend: true, timeoutMs: 60_000 });
+  const cacheKey = `factors-${accountId || ""}`;
+  const cached = getCached<FactorExposureResponse>(cacheKey);
+  if (cached) return cached;
+  const result = await fetchJson<FactorExposureResponse>(`/portfolio/factor-exposure${qs}`, undefined, { directBackend: true, timeoutMs: 60_000 });
+  if (result) setCache(cacheKey, result);
+  return result;
 }
 export async function portfolioAttribution(period = "1y") {
   return fetchJson<AttributionResponse>(`/engines/attribution?period=${period}`);
@@ -1462,11 +1477,16 @@ export async function portfolioHealthCheck(accountId?: string, region = "us") {
 export async function portfolioReview(accountId?: string, region = "us") {
   const params = new URLSearchParams({ region });
   if (accountId) params.set("account_id", accountId);
-  return fetchJson<import("@/lib/types").PortfolioReviewResponse>(
+  const cacheKey = `review-${region}-${accountId || ""}`;
+  const cached = getCached<import("@/lib/types").PortfolioReviewResponse>(cacheKey);
+  if (cached) return cached;
+  const result = await fetchJson<import("@/lib/types").PortfolioReviewResponse>(
     `/portfolio/review?${params}`,
     undefined,
     { directBackend: true, timeoutMs: 30_000 },
   );
+  if (result) setCache(cacheKey, result);
+  return result;
 }
 export async function newMoneyAllocation(amount: number, accountId?: string, region = "us") {
   const params = new URLSearchParams({ amount: String(amount), region });
@@ -1885,7 +1905,12 @@ export async function filingSentiment(symbol: string) {
 // Portfolio risk analytics (VaR, CVaR, correlation, diversification)
 export async function portfolioRiskAnalytics(accountId?: string) {
   const q = accountId ? `?account_id=${accountId}` : "";
-  return fetchJson<import("./types").PortfolioRiskAnalyticsResponse>(`/portfolio/risk-analytics${q}`, undefined, { directBackend: true, timeoutMs: 45_000 });
+  const cacheKey = `risk-${accountId || ""}`;
+  const cached = getCached<import("./types").PortfolioRiskAnalyticsResponse>(cacheKey);
+  if (cached) return cached;
+  const result = await fetchJson<import("./types").PortfolioRiskAnalyticsResponse>(`/portfolio/risk-analytics${q}`, undefined, { directBackend: true, timeoutMs: 45_000 });
+  if (result) setCache(cacheKey, result);
+  return result;
 }
 
 export async function portfolioActionPlan(accountId?: string) {

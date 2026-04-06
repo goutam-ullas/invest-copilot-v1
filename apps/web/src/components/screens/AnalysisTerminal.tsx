@@ -95,7 +95,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
             if (retry[2].status === "fulfilled" && retry[2].value) setEnrichedHoldings((retry[2].value as any)?.holdings || []);
             if (retry[3].status === "fulfilled" && retry[3].value) setReviewData(retry[3].value);
           });
-        }, 8000);
+        }, 3000);
       }
     };
 
@@ -121,8 +121,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
       }).catch(() => {});
     };
 
-    loadCore();
-    loadSecondary();
+    loadCore().then(() => loadSecondary());
 
     return () => { mounted = false; };
   }, []);

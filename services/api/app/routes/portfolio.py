@@ -22,7 +22,12 @@ from ..engines.portfolio_metrics import compute_portfolio_metrics
 from ..engines.portfolio_performance import compute_portfolio_performance, portfolio_chat_response
 from ..data.market_data import fetch_price_snapshot
 
+import os
+
 log = logging.getLogger(__name__)
+
+POST_IMPORT_ANALYST_ENABLED = os.getenv("POST_IMPORT_ANALYST_ENABLED", "1").lower() in ("1", "true", "yes")
+EXTENDED_HISTORY_ENABLED = os.getenv("EXTENDED_HISTORY_ENABLED", "1").lower() in ("1", "true", "yes")
 
 router = APIRouter(prefix="/portfolio", tags=["portfolio"])
 
@@ -156,6 +161,17 @@ def _run_enrich(user_id: str, account_id: str) -> None:
             invalidate_lifecycle_check()
         except Exception as e2:
             log.debug("post-import lifecycle sync failed for %s: %s", user_id, e2)
+        # 5. Trigger analyst for holdings missing research (eliminates PENDING state)
+        if POST_IMPORT_ANALYST_ENABLED:
+            try:
+                from ..engines.analyst import run_analyst_latest
+                missing = _find_symbols_missing_research(user_id)
+                if missing:
+                    log.info("post-import: triggering analyst for %d unanalyzed symbols: %s",
+                             len(missing), missing[:10])
+                    run_analyst_latest(symbols_override=missing, user_id=user_id)
+            except Exception as e3:
+                log.warning("post-import analyst trigger failed for %s: %s", user_id, e3)
     except Exception as e:
         log.warning("post-import enrich_holdings failed for %s: %s", user_id, e)
 
@@ -186,8 +202,8 @@ def _ensure_held_symbols_fresh(user_id: str, account_id: str | None = None) -> N
         failed_syms = []
         for sym in symbols:
             try:
-                # Backfill 400 days of price history for chart data
-                sync_daily_history(sym, lookback_days=400, region="us")
+                # Backfill 730 days (2 years) of price history for chart data
+                sync_daily_history(sym, lookback_days=730, region="us")
                 succeeded += 1
             except Exception as e:
                 log.warning("price backfill for %s failed: %s", sym, e)
@@ -209,10 +225,69 @@ def _ensure_held_symbols_fresh(user_id: str, account_id: str | None = None) -> N
         log.warning("_ensure_held_symbols_fresh failed for %s: %s", user_id, e)
 
 
+def _find_symbols_missing_research(user_id: str) -> list[str]:
+    """Return held symbols that have no analyst_rankings row (PENDING)."""
+    try:
+        eng = get_engine()
+        with eng.connect() as conn:
+            rows = conn.execute(text(
+                "SELECT DISTINCT UPPER(p.symbol) "
+                "FROM portfolio_positions p "
+                "LEFT JOIN analyst_rankings a ON UPPER(p.symbol) = UPPER(a.symbol) "
+                "WHERE (p.user_id = :uid OR p.user_id IS NULL) "
+                "AND p.symbol IS NOT NULL AND a.symbol IS NULL"
+            ), {"uid": user_id}).fetchall()
+        return [str(r[0]) for r in rows if r[0]]
+    except Exception as e:
+        log.warning("_find_symbols_missing_research failed: %s", e)
+        return []
+
+
+def _backfill_extended_history(user_id: str) -> None:
+    """Backfill 5 years of price history for symbols with sparse data.
+
+    Runs as part of _warm_and_invalidate to ensure YTD/1Y/5Y charts
+    have sufficient data. Only processes symbols with < 500 rows.
+    """
+    if not EXTENDED_HISTORY_ENABLED:
+        return
+    try:
+        from ..data.market_data import sync_daily_history
+        eng = get_engine()
+        with eng.connect() as conn:
+            rows = conn.execute(text(
+                "SELECT DISTINCT symbol FROM portfolio_positions "
+                "WHERE (user_id = :uid OR user_id IS NULL) AND symbol IS NOT NULL"
+            ), {"uid": user_id}).fetchall()
+            symbols = [str(r[0]).upper().strip() for r in rows if r[0]]
+            if not symbols:
+                return
+            # Check which symbols have sparse history
+            sparse = []
+            for sym in symbols:
+                cnt = conn.execute(text(
+                    "SELECT COUNT(*) FROM market_price_daily "
+                    "WHERE symbol = :sym AND region = 'us'"
+                ), {"sym": sym}).scalar() or 0
+                if cnt < 500:
+                    sparse.append(sym)
+        if not sparse:
+            return
+        log.info("extended backfill: %d/%d symbols need more history", len(sparse), len(symbols))
+        for sym in sparse:
+            try:
+                sync_daily_history(sym, lookback_days=1825, region="us")
+            except Exception as e:
+                log.warning("extended backfill for %s failed: %s", sym, e)
+    except Exception as e:
+        log.warning("_backfill_extended_history failed: %s", e)
+
+
 def _warm_and_invalidate(user_id: str, account_id: str | None = None) -> None:
     """Background task: refresh stale data then bust caches so the next
     frontend request gets fresh results instead of cached degraded data."""
     _ensure_held_symbols_fresh(user_id, account_id)
+    _backfill_extended_history(user_id)
     _invalidate_all_portfolio_caches(user_id)
     log.info("_warm_and_invalidate done for user %s", user_id)
 
