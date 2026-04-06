@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import { usePlaidLink } from "react-plaid-link";
 import {
@@ -33,6 +33,7 @@ type PlanInfo = {
 
 export default function SettingsPage() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const { fmtDT } = useFormat();
   const [email, setEmail] = useState<string | null>(null);
   const [connections, setConnections] = useState<BrokerConnection[]>([]);
@@ -68,6 +69,15 @@ export default function SettingsPage() {
     void loadPrefs();
     void loadTaxConfig();
   }, [router]);
+
+  // Show success message after Stripe checkout redirect
+  useEffect(() => {
+    if (searchParams.get("upgraded") === "1") {
+      setBillingMsg("Welcome to Pro! Your subscription is active.");
+      // Clean URL without reload
+      window.history.replaceState({}, "", "/settings");
+    }
+  }, [searchParams]);
 
   async function loadPlan() {
     try {
@@ -152,10 +162,10 @@ export default function SettingsPage() {
     } finally { setTaxBusy(false); }
   }
 
-  async function handleUpgrade(tier: string) {
+  async function handleUpgrade(tier: string, billingPeriod: "monthly" | "annual" = "monthly") {
     setBillingBusy(true);
     try {
-      const res = await createCheckoutSession(tier);
+      const res = await createCheckoutSession(tier, { billingPeriod });
       if (res.checkout_url) window.location.href = res.checkout_url;
     } catch (e: any) {
       setBillingMsg(`Billing error: ${e?.message || "unknown"}`);
@@ -326,7 +336,7 @@ export default function SettingsPage() {
                   disabled={billingBusy}
                   style={{ fontSize: "0.85rem" }}
                 >
-                  Upgrade to Pro — $15/mo
+                  Upgrade to Pro — $19/mo
                 </button>
               </>
             )}
