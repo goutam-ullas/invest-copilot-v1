@@ -615,3 +615,93 @@ def refresh_held_source(source: str):
         "failed": failed_total,
         "details": details,
     }
+
+
+@router.get("/conviction-diagnostics")
+def conviction_diagnostics():
+    """Diagnostic: shows conviction formula inputs for all held symbols.
+
+    Returns scores, caps, evidence_count, data_quality, uncertainty_flags
+    from the latest analyst_rankings checklist_json for each held symbol.
+    Temporary endpoint for production debugging.
+    """
+    engine = get_engine()
+    now = datetime.now(timezone.utc)
+
+    try:
+        with engine.connect() as conn:
+            # Get held symbols
+            held_rows = conn.execute(text("""
+                SELECT DISTINCT symbol FROM portfolio_positions WHERE qty > 0
+            """)).fetchall()
+            held_symbols = [r[0] for r in held_rows]
+
+            if not held_symbols:
+                return {"ok": True, "ts_utc": now.isoformat(), "symbols": []}
+
+            # Get latest analyst_rankings with checklist_json for each symbol
+            rows = conn.execute(text("""
+                SELECT DISTINCT ON (symbol)
+                    symbol, analyst_view, conviction, analyst_score, upside_pct,
+                    checklist_json, run_ts, user_id
+                FROM analyst_rankings
+                WHERE symbol = ANY(:syms)
+                ORDER BY symbol, run_ts DESC
+            """), {"syms": held_symbols}).mappings().all()
+
+            results = []
+            for r in rows:
+                cj = r["checklist_json"] or {}
+                if isinstance(cj, str):
+                    import json as _json
+                    try:
+                        cj = _json.loads(cj)
+                    except Exception:
+                        cj = {}
+
+                scores = cj.get("scores") or {}
+                dq = cj.get("data_quality") or {}
+
+                results.append({
+                    "symbol": r["symbol"],
+                    "analyst_view": r["analyst_view"],
+                    "conviction": r["conviction"],
+                    "analyst_score": r["analyst_score"],
+                    "upside_pct": r["upside_pct"],
+                    "run_ts": str(r["run_ts"]),
+                    "user_id": str(r["user_id"])[:8] + "…" if r["user_id"] else None,
+                    "scores": {
+                        "quality": scores.get("quality"),
+                        "valuation": scores.get("valuation"),
+                        "risk": scores.get("risk"),
+                        "composite": scores.get("composite"),
+                    },
+                    "data_quality": {
+                        "score_0_100": dq.get("score_0_100"),
+                        "grade": dq.get("grade"),
+                        "penalties": dq.get("penalties"),
+                    },
+                    "evidence_count": cj.get("evidence_count"),
+                    "data_sufficiency": cj.get("data_sufficiency"),
+                    "data_sources": cj.get("data_sources"),
+                    "has_sellside_target": cj.get("has_sellside_target"),
+                    "conviction_caps_applied": cj.get("conviction_caps_applied", []),
+                    "uncertainty_flags": cj.get("uncertainty_flags", []),
+                    "action_gate": cj.get("action_gate"),
+                    "valuation_gap": cj.get("valuation_gap"),
+                    "price_sanity": cj.get("price_sanity"),
+                })
+
+            # Sort by conviction desc for easy reading
+            results.sort(key=lambda x: x["conviction"] or 0, reverse=True)
+
+            return {
+                "ok": True,
+                "ts_utc": now.isoformat(),
+                "count": len(results),
+                "symbols": results,
+            }
+
+    except Exception as exc:
+        log.exception("conviction-diagnostics failed: %s", exc)
+        return {"ok": False, "ts_utc": now.isoformat(), "error": str(exc)}
