@@ -184,7 +184,7 @@ def demo_session():
     if not demo_enabled:
         raise HTTPException(status_code=403, detail="Demo mode is not enabled")
 
-    demo_user_id = f"demo-{uuid.uuid4()}"
+    demo_user_id = str(uuid.uuid4())
     now = datetime.now(timezone.utc)
 
     # Create the demo user in app_users
