@@ -7,6 +7,7 @@ import {
   plaidCreateLinkToken,
   plaidExchangeToken,
   schwabGetAuthUrl,
+  snaptradeConnectUrl,
   syncBrokerConnection,
   deleteBrokerConnection,
   portfolioImportCsv,
@@ -85,6 +86,17 @@ export function BrokerConnectCard() {
       window.location.href = auth_url;
     } catch (e: any) {
       setMsg(`Failed to start Schwab: ${e?.message || "unknown"}`);
+      setBusy(false);
+    }
+  }
+
+  async function handleSnapTradeConnect() {
+    setBusy(true); setMsg(null);
+    try {
+      const { redirect_url } = await snaptradeConnectUrl(getTargetAccountId());
+      window.location.href = redirect_url;
+    } catch (e: any) {
+      setMsg(`Failed to start SnapTrade: ${e?.message || "unknown"}`);
       setBusy(false);
     }
   }
@@ -186,6 +198,11 @@ export function BrokerConnectCard() {
                 {c.last_error && (
                   <div style={{ fontSize: "0.72rem", color: "#ef4444", marginTop: 2 }}>{c.last_error}</div>
                 )}
+                {c.broker === "plaid" && (
+                  <div style={{ fontSize: "0.72rem", color: "var(--accent)", marginTop: 3 }}>
+                    Upgrade: remove and re-connect via SnapTrade for better reliability.
+                  </div>
+                )}
               </div>
               <div style={{ display: "flex", gap: 8 }}>
                 <button
@@ -278,7 +295,7 @@ export function BrokerConnectCard() {
 
         <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
           <button
-            onClick={handlePlaidConnect}
+            onClick={handleSnapTradeConnect}
             disabled={busy}
             style={{
               background: "var(--accent)", color: "#fff", border: "none",
@@ -286,7 +303,7 @@ export function BrokerConnectCard() {
               cursor: busy ? "wait" : "pointer", opacity: busy ? 0.6 : 1,
             }}
           >
-            Connect via Plaid
+            Connect Brokerage
           </button>
           <button
             onClick={handleSchwabConnect}
@@ -298,6 +315,17 @@ export function BrokerConnectCard() {
             }}
           >
             Connect Schwab
+          </button>
+          <button
+            onClick={handlePlaidConnect}
+            disabled={busy}
+            style={{
+              background: "rgba(255,255,255,0.06)", color: "var(--text)", border: "1px solid var(--border)",
+              borderRadius: 8, padding: "10px 20px", fontSize: "0.88rem", fontWeight: 600,
+              cursor: busy ? "wait" : "pointer", opacity: busy ? 0.6 : 1,
+            }}
+          >
+            Connect via Plaid
           </button>
           <button
             onClick={() => setShowCsvUpload(true)}
@@ -312,7 +340,7 @@ export function BrokerConnectCard() {
           </button>
         </div>
         <div style={{ fontSize: "0.72rem", color: "rgba(107,114,128,0.5)", marginTop: 14, lineHeight: 1.5 }}>
-          Plaid supports 10,000+ institutions including Fidelity, Vanguard, E*TRADE, and more.
+          Connect Brokerage supports 20+ retail brokerages including Fidelity, Vanguard, E*TRADE, Interactive Brokers, and more.
           Or upload a CSV with your holdings or transaction history. Your credentials are never stored by Dawo.
         </div>
       </div>
