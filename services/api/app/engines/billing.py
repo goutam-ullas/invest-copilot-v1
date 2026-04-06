@@ -284,6 +284,90 @@ def handle_stripe_webhook(event_type: str, event_data: dict) -> dict:
 
 
 # ---------------------------------------------------------------------------
+# Cancel subscription (downgrade to starter)
+# ---------------------------------------------------------------------------
+
+def cancel_subscription(user_id: str) -> dict:
+    """
+    Cancel the user's subscription. If Stripe subscription exists, set
+    cancel_at_period_end=True so user keeps access until period end.
+    For local trials (no Stripe sub), cancel immediately.
+
+    Returns: {"ok": True, "cancel_at": <iso_date> | None}
+    Never raises.
+    """
+    try:
+        eng = get_engine()
+        with eng.connect() as conn:
+            row = conn.execute(
+                text("""
+                    SELECT stripe_subscription_id, status, current_period_end, plan_tier
+                    FROM user_subscriptions
+                    WHERE user_id = :uid
+                    LIMIT 1
+                """),
+                {"uid": user_id},
+            ).fetchone()
+
+        if row is None:
+            return {"ok": False, "error": "No subscription found"}
+
+        d = dict(row._mapping)
+        stripe_sub_id = d.get("stripe_subscription_id")
+        status = d.get("status", "")
+        tier = _normalize_tier(d.get("plan_tier", "starter"))
+
+        if tier == "starter":
+            return {"ok": False, "error": "Already on Starter plan"}
+
+        if status == "cancelled":
+            return {"ok": False, "error": "Subscription already cancelled"}
+
+        cancel_at: str | None = None
+
+        # If there's a Stripe subscription, cancel at period end
+        if stripe_sub_id and settings.STRIPE_SECRET_KEY:
+            try:
+                import stripe  # type: ignore
+                stripe.api_key = settings.STRIPE_SECRET_KEY
+                updated_sub = stripe.Subscription.modify(
+                    stripe_sub_id,
+                    cancel_at_period_end=True,
+                )
+                period_end = updated_sub.get("current_period_end")
+                if period_end:
+                    cancel_at = datetime.fromtimestamp(
+                        int(period_end), tz=timezone.utc
+                    ).isoformat()
+                log.info("Stripe subscription %s set to cancel at period end for user %s", stripe_sub_id, user_id)
+            except Exception as e:
+                log.exception("Failed to cancel Stripe subscription %s: %s", stripe_sub_id, e)
+                return {"ok": False, "error": f"Stripe cancellation failed: {e}"}
+        else:
+            # Local trial or no Stripe — cancel immediately
+            is_sqlite = _is_sqlite()
+            now_expr = "CURRENT_TIMESTAMP" if is_sqlite else "now()"
+            with eng.connect() as conn:
+                conn.execute(
+                    text(f"""
+                        UPDATE user_subscriptions
+                        SET status = 'cancelled',
+                            plan_tier = 'starter',
+                            updated_at = {now_expr}
+                        WHERE user_id = :uid
+                    """),
+                    {"uid": user_id},
+                )
+                conn.commit()
+            log.info("Local subscription cancelled for user %s", user_id)
+
+        return {"ok": True, "cancel_at": cancel_at}
+    except Exception as e:
+        log.exception("cancel_subscription(%s) failed: %s", user_id, e)
+        return {"ok": False, "error": str(e)}
+
+
+# ---------------------------------------------------------------------------
 # Internal helpers
 # ---------------------------------------------------------------------------
 

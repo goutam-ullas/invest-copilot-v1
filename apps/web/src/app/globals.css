@@ -3951,11 +3951,28 @@ select.input,
 
 /* ── Settings / Account page ─────────────────────────────────────────────── */
 .settingsPage {
-  max-width: 640px;
+  max-width: 960px;
   margin: 32px auto 64px;
   padding: 0 24px;
   font-family: var(--sans);
   color: var(--text);
+}
+
+.settingsGrid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.settingsCardWide { grid-column: 1 / -1; }
+
+.settingsCardDanger {
+  border-color: rgba(220, 60, 60, 0.3);
+}
+
+@media (max-width: 700px) {
+  .settingsGrid { grid-template-columns: 1fr; }
 }
 
 .settingsHeader {
@@ -3989,7 +4006,6 @@ select.input,
   border: 1px solid var(--border-soft);
   border-radius: 14px;
   padding: 22px 24px;
-  margin-bottom: 16px;
 }
 
 .settingsSectionTitle {

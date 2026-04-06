@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, Header, HTTPException
+from pydantic import BaseModel
 from sqlalchemy import text
 
 from ..core.config import settings
@@ -235,6 +236,33 @@ def demo_session():
         "is_demo": True,
         "seed": seed_result,
     }
+
+
+class DeleteAccountRequest(BaseModel):
+    confirmation: str
+
+
+@router.post("/auth/delete-account", dependencies=[Depends(rate_limit("3/hour"))])
+def delete_account(
+    body: DeleteAccountRequest,
+    user_id: str = Depends(get_current_user_id),
+):
+    """
+    Permanently delete the authenticated user's account and all data.
+    Requires confirmation field to equal "DELETE".
+    """
+    if not settings.ACCOUNT_DELETION_ENABLED:
+        raise HTTPException(status_code=503, detail="Account deletion is not enabled")
+
+    if body.confirmation != "DELETE":
+        raise HTTPException(status_code=400, detail="Confirmation must be 'DELETE'")
+
+    from ..engines.account import delete_user_account
+
+    result = delete_user_account(user_id)
+    if not result.get("ok"):
+        raise HTTPException(status_code=500, detail="Account deletion failed")
+    return result
 
 
 @router.get("/auth/login-methods")
