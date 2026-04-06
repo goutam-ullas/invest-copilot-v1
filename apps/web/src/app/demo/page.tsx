@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { useAuth } from "@/providers/AuthProvider";
+import { AuthProvider, useAuth } from "@/providers/AuthProvider";
 import { useRouter } from "next/navigation";
 
 /**
@@ -9,7 +9,7 @@ import { useRouter } from "next/navigation";
  * This exists so "Try demo" can be a real <a href="/demo"> link
  * that works with right-click → open in new tab and no-JS fallback.
  */
-export default function DemoPage() {
+function DemoLoader() {
   const { startDemoSession } = useAuth();
   const router = useRouter();
   const started = useRef(false);
@@ -22,7 +22,6 @@ export default function DemoPage() {
       if (ok) {
         router.replace("/");
       } else {
-        // If demo session fails, send them to the landing page
         router.replace("/login");
       }
     });
@@ -43,5 +42,13 @@ export default function DemoPage() {
         <div style={{ color: "var(--muted, #8899a6)", fontSize: "0.95rem" }}>Loading demo portfolio…</div>
       </div>
     </div>
+  );
+}
+
+export default function DemoPage() {
+  return (
+    <AuthProvider skipRedirect>
+      <DemoLoader />
+    </AuthProvider>
   );
 }
