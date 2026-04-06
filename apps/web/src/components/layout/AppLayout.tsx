@@ -47,6 +47,7 @@ export function AppLayout() {
   const [connectError, setConnectError] = useState<string | null>(null);
   const [headerCollapsed, setHeaderCollapsed] = useState(false);
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
+  const [mobileActionsOpen, setMobileActionsOpen] = useState(false);
   const [analysisData, setAnalysisData] = useState<{ positions: any[]; totalValue: number; attentionItems: any[]; missingSectors: string[] }>({
     positions: [], totalValue: 0, attentionItems: [], missingSectors: [],
   });
@@ -388,7 +389,7 @@ export function AppLayout() {
       {/* Mobile: Chat FAB */}
       <button
         className={`mobileChatFab ${chatDrawerOpen ? "mobileChatFabActive" : ""}`}
-        onClick={toggleChatDrawer}
+        onClick={() => { toggleChatDrawer(); setMobileActionsOpen(false); setMobileMoreOpen(false); }}
         aria-label={chatDrawerOpen ? "Close chat" : "Ask Dawo"}
       >
         {chatDrawerOpen ? (
@@ -416,6 +417,23 @@ export function AppLayout() {
         </div>
       )}
 
+      {/* Mobile: Actions Drawer Overlay */}
+      {mobileActionsOpen && (
+        <div className="mobileActionsOverlay" onClick={(e) => { if (e.target === e.currentTarget) setMobileActionsOpen(false); }}>
+          <div className="mobileActionsDrawer">
+            <ActionsPanel
+              positions={analysisData.positions}
+              totalValue={analysisData.totalValue}
+              attentionItems={analysisData.attentionItems}
+              missingSectors={analysisData.missingSectors}
+              collapsed={false}
+              onToggle={() => setMobileActionsOpen(false)}
+              dataLoaded={actionsDataLoaded}
+            />
+          </div>
+        </div>
+      )}
+
       {/* Mobile: Bottom Tab Bar */}
       <nav className="mobileBottomBar">
         {(["portfolio", "analysis", "research"] as Screen[]).map((s) => (
@@ -436,7 +454,14 @@ export function AppLayout() {
             <span>{s === "analysis" ? "Analysis" : s.charAt(0).toUpperCase() + s.slice(1)}</span>
           </button>
         ))}
-        <button className="mobileTab" onClick={() => setMobileMoreOpen(!mobileMoreOpen)}>
+        <button
+          className={`mobileTab ${mobileActionsOpen ? "mobileTabActive" : ""}`}
+          onClick={() => { setMobileActionsOpen((p) => !p); toggleChatDrawer && chatDrawerOpen && toggleChatDrawer(); setMobileMoreOpen(false); }}
+        >
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+          <span>Actions</span>
+        </button>
+        <button className="mobileTab" onClick={() => { setMobileMoreOpen(!mobileMoreOpen); setMobileActionsOpen(false); }}>
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/></svg>
           <span>More</span>
         </button>
