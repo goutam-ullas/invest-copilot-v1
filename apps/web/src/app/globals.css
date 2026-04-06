@@ -6719,7 +6719,7 @@ html { scroll-behavior: smooth; }
   /* ── Stock panel: full-screen sheet on mobile */
   .stockPanelBackdrop { align-items: flex-end !important; }
   .stockPanel {
-    width: 100vw !important;
+    width: 100% !important;
     height: 95dvh !important;
     max-height: 95dvh !important;
     border-radius: 16px 16px 0 0 !important;
@@ -8029,6 +8029,7 @@ html { scroll-behavior: smooth; }
   height: 100vh;
   background: var(--bg);
   color: var(--text);
+  overflow-x: hidden;
 }
 
 /* ── Top Navigation ────────────────────────────────────────────────────── */
@@ -9056,6 +9057,29 @@ html { scroll-behavior: smooth; }
   to { transform: translateY(0); opacity: 1; }
 }
 
+/* ── Mobile Actions Drawer Overlay ──────────────────────────── */
+.mobileActionsOverlay {
+  display: none; /* shown only at ≤768px */
+  position: fixed; inset: 0;
+  background: rgba(0, 0, 0, 0.5);
+  z-index: 110;
+}
+.mobileActionsDrawer {
+  position: absolute;
+  bottom: 0; left: 0; right: 0;
+  top: 52px; /* below top nav */
+  background: var(--bg);
+  display: flex; flex-direction: column;
+  animation: mobileChatSlideUp 0.2s ease-out;
+  overflow-y: auto;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+.mobileActionsDrawer .actionsPanel {
+  display: flex !important; /* override mobile display:none */
+  height: 100%; border: none; border-radius: 0; border-left: none;
+  width: 100%;
+}
+
 .mobileBottomBar {
   display: none;
   position: fixed; bottom: 0; left: 0; right: 0;
@@ -9071,8 +9095,10 @@ html { scroll-behavior: smooth; }
   .topNavCopilotBtn { display: none; }
   .topNavActionBtn { display: none; } /* Fix 3: hide action buttons on mobile — available via chat/onboarding */
   .contentZone { padding: 16px; padding-bottom: 80px; }
+  .actionsCollapsed { display: none; }
   .mobileChatFab { display: flex; width: 56px; height: 56px; font-size: 1.4rem; }
   .mobileChatOverlay { display: block; } /* Fix 1: show chat drawer overlay on mobile */
+  .mobileActionsOverlay { display: block; }
   .mobileBottomBar {
     display: flex;
     justify-content: space-around;
@@ -9193,6 +9219,7 @@ html { scroll-behavior: smooth; }
   .mobileTabBar { padding: 0 4px; }
   .mobileTab { font-size: 0.6rem; padding: 6px 4px; }
   .mobileChatFab { bottom: 72px; right: 10px; }
+  .feedbackContainer { bottom: 72px; right: 74px; }
   .portfolioStickyHeader { gap: 4px; }
   .anInsightCard { padding: 6px 8px; }
   .modalCard { padding: 12px; }
@@ -13227,7 +13254,7 @@ html { scroll-behavior: smooth; }
   position: fixed;
   bottom: 24px;
   right: 24px;
-  z-index: 9999;
+  z-index: 120;
 }
 .feedbackFab {
   width: 44px;
@@ -13336,8 +13363,8 @@ html { scroll-behavior: smooth; }
   font-size: 0.9rem;
 }
 @media (max-width: 768px) {
-  .feedbackContainer { bottom: 80px; right: 16px; }
-  .feedbackPopover { width: 280px; }
+  .feedbackContainer { bottom: 80px; right: 80px; }
+  .feedbackPopover { width: 280px; right: -60px; }
 }
 
 /* ── Beta Welcome Modal ───────────────────────────────────────────── */
