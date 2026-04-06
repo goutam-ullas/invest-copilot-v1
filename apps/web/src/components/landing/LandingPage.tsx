@@ -270,7 +270,7 @@ export function LandingPage() {
           Dawo runs forensic checks, valuation models, and stress tests on your holdings — and screens the broader market so you know exactly what deserves your attention. Every result explained in plain English. Not a chatbot with opinions. A research engine with receipts.
         </p>
         <div className="landingCtas">
-          <a href="/login" className="landingCtaPrimary">Get started — it&apos;s free</a>
+          <a href="/login" className="landingCtaPrimary">Start free</a>
           <button className="landingCtaSecondary" onClick={handleTryDemo} disabled={demoLoading} style={{ cursor: demoLoading ? "wait" : "pointer" }}>{demoLoading ? "Loading…" : "Try demo"}</button>
           <a href="/login" className="landingCtaSecondary">Sign in</a>
         </div>
