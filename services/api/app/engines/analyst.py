@@ -4174,8 +4174,9 @@ def run_analyst_latest(
                 if mkt_cap is None:
                     _px = _safe_float(price_snapshot.get("price"))
                     _shares = None
-                    if isinstance(facts_out, dict):
-                        _facts = facts_out.get("facts") or {}
+                    _facts_out_early = prepared.get("facts_out")
+                    if isinstance(_facts_out_early, dict):
+                        _facts = _facts_out_early.get("facts") or {}
                         _shares = _safe_float(_facts.get("shares_outstanding") or _facts.get("EntityCommonStockSharesOutstanding"))
                     if _px and _shares and _shares > 0:
                         mkt_cap = _px * _shares
