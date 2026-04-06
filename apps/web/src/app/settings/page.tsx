@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import { usePlaidLink } from "react-plaid-link";
@@ -31,7 +31,7 @@ type PlanInfo = {
   trial_ends_at: string | null;
 };
 
-export default function SettingsPage() {
+function SettingsPageInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { fmtDT } = useFormat();
@@ -645,5 +645,13 @@ export default function SettingsPage() {
         <a href="/terms" className="settingsMuted small">Terms of Service</a>
       </div>
     </div>
+  );
+}
+
+export default function SettingsPage() {
+  return (
+    <Suspense fallback={<div className="settingsPage" style={{ padding: 40, textAlign: "center", color: "var(--muted)" }}>Loading settings...</div>}>
+      <SettingsPageInner />
+    </Suspense>
   );
 }
