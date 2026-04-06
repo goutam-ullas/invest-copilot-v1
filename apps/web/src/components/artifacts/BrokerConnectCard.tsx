@@ -1,12 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { usePlaidLink } from "react-plaid-link";
 import {
   brokerConnections as fetchBrokerConnections,
-  plaidCreateLinkToken,
-  plaidExchangeToken,
-  schwabGetAuthUrl,
   snaptradeConnectUrl,
   syncBrokerConnection,
   deleteBrokerConnection,
@@ -27,7 +23,6 @@ export function BrokerConnectCard() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
-  const [plaidToken, setPlaidToken] = useState<string | null>(null);
   const [showCsvUpload, setShowCsvUpload] = useState(false);
   // Advisor account targeting
   const [accountMode, setAccountMode] = useState<"existing" | "new">("existing");
@@ -68,57 +63,16 @@ export function BrokerConnectCard() {
     return null; // defaults to MAIN on backend
   }
 
-  async function handlePlaidConnect() {
-    setBusy(true); setMsg(null);
-    try {
-      const { link_token } = await plaidCreateLinkToken();
-      setPlaidToken(link_token);
-    } catch (e: any) {
-      setMsg(`Failed to start Plaid: ${e?.message || "unknown"}`);
-      setBusy(false);
-    }
-  }
-
-  async function handleSchwabConnect() {
-    setBusy(true); setMsg(null);
-    try {
-      const { auth_url } = await schwabGetAuthUrl(getTargetAccountId());
-      window.location.href = auth_url;
-    } catch (e: any) {
-      setMsg(`Failed to start Schwab: ${e?.message || "unknown"}`);
-      setBusy(false);
-    }
-  }
-
-  async function handleSnapTradeConnect() {
+  async function handleConnect() {
     setBusy(true); setMsg(null);
     try {
       const { redirect_url } = await snaptradeConnectUrl(getTargetAccountId());
       window.location.href = redirect_url;
     } catch (e: any) {
-      setMsg(`Failed to start SnapTrade: ${e?.message || "unknown"}`);
+      setMsg(`Failed to connect: ${e?.message || "unknown"}`);
       setBusy(false);
     }
   }
-
-  const { open: openPlaid, ready: plaidReady } = usePlaidLink({
-    token: plaidToken ?? "",
-    onSuccess: async (publicToken, metadata) => {
-      setBusy(true); setMsg(null);
-      try {
-        const res = await plaidExchangeToken(publicToken, metadata as Record<string, any>, getTargetAccountId());
-        setMsg(`Connected ${res.connections_created} account${res.connections_created !== 1 ? "s" : ""} via Plaid.`);
-        await loadConnections();
-      } catch (e: any) {
-        setMsg(`Plaid error: ${e?.message || "unknown"}`);
-      } finally { setBusy(false); setPlaidToken(null); }
-    },
-    onExit: () => { setPlaidToken(null); setBusy(false); },
-  });
-
-  useEffect(() => {
-    if (plaidToken && plaidReady) openPlaid();
-  }, [plaidToken, plaidReady, openPlaid]);
 
   async function handleSync(id: string) {
     setBusy(true); setMsg(null);
@@ -162,7 +116,7 @@ export function BrokerConnectCard() {
     return <div style={{ padding: 40, textAlign: "center", color: "var(--muted)" }}>Loading connections...</div>;
   }
 
-  const isError = msg && (msg.startsWith("Sync failed") || msg.startsWith("Failed") || msg.startsWith("Error") || msg.startsWith("Plaid error"));
+  const isError = msg && (msg.startsWith("Sync failed") || msg.startsWith("Failed") || msg.startsWith("Error"));
 
   return (
     <div>
@@ -192,16 +146,11 @@ export function BrokerConnectCard() {
                   {c.display_name || c.plaid_institution_name || c.broker}
                 </div>
                 <div style={{ fontSize: "0.75rem", color: "var(--muted)", marginTop: 2 }}>
-                  {c.broker.toUpperCase()} {c.status === "active" ? "" : ` \u00b7 ${c.status}`}
-                  {c.last_sync_at && ` \u00b7 Last sync: ${fmtD(c.last_sync_at)}`}
+                  {c.status === "active" ? "Connected" : c.status}
+                  {c.last_sync_at && ` · Last sync: ${fmtD(c.last_sync_at)}`}
                 </div>
                 {c.last_error && (
                   <div style={{ fontSize: "0.72rem", color: "#ef4444", marginTop: 2 }}>{c.last_error}</div>
-                )}
-                {c.broker === "plaid" && (
-                  <div style={{ fontSize: "0.72rem", color: "var(--accent)", marginTop: 3 }}>
-                    Upgrade: remove and re-connect via SnapTrade for better reliability.
-                  </div>
                 )}
               </div>
               <div style={{ display: "flex", gap: 8 }}>
@@ -295,7 +244,7 @@ export function BrokerConnectCard() {
 
         <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
           <button
-            onClick={handleSnapTradeConnect}
+            onClick={handleConnect}
             disabled={busy}
             style={{
               background: "var(--accent)", color: "#fff", border: "none",
@@ -304,28 +253,6 @@ export function BrokerConnectCard() {
             }}
           >
             Connect Brokerage
-          </button>
-          <button
-            onClick={handleSchwabConnect}
-            disabled={busy}
-            style={{
-              background: "rgba(255,255,255,0.06)", color: "var(--text)", border: "1px solid var(--border)",
-              borderRadius: 8, padding: "10px 20px", fontSize: "0.88rem", fontWeight: 600,
-              cursor: busy ? "wait" : "pointer", opacity: busy ? 0.6 : 1,
-            }}
-          >
-            Connect Schwab
-          </button>
-          <button
-            onClick={handlePlaidConnect}
-            disabled={busy}
-            style={{
-              background: "rgba(255,255,255,0.06)", color: "var(--text)", border: "1px solid var(--border)",
-              borderRadius: 8, padding: "10px 20px", fontSize: "0.88rem", fontWeight: 600,
-              cursor: busy ? "wait" : "pointer", opacity: busy ? 0.6 : 1,
-            }}
-          >
-            Connect via Plaid
           </button>
           <button
             onClick={() => setShowCsvUpload(true)}
@@ -340,7 +267,7 @@ export function BrokerConnectCard() {
           </button>
         </div>
         <div style={{ fontSize: "0.72rem", color: "rgba(107,114,128,0.5)", marginTop: 14, lineHeight: 1.5 }}>
-          Connect Brokerage supports 20+ retail brokerages including Fidelity, Vanguard, E*TRADE, Interactive Brokers, and more.
+          Supports 20+ brokerages including Fidelity, Vanguard, Schwab, E*TRADE, Interactive Brokers, and more.
           Or upload a CSV with your holdings or transaction history. Your credentials are never stored by Dawo.
         </div>
       </div>

@@ -3,12 +3,9 @@
 import { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { supabase } from "@/lib/supabase";
-import { usePlaidLink } from "react-plaid-link";
 import {
   brokerConnections as fetchBrokerConnections,
-  plaidCreateLinkToken,
-  plaidExchangeToken,
-  schwabGetAuthUrl,
+  snaptradeConnectUrl,
   syncBrokerConnection,
   deleteBrokerConnection,
   getUserPlan,
@@ -40,7 +37,6 @@ function SettingsPageInner() {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [billingMsg, setBillingMsg] = useState<string | null>(null);
-  const [plaidToken, setPlaidToken] = useState<string | null>(null);
   const [plan, setPlan] = useState<PlanInfo | null>(null);
   const [billingBusy, setBillingBusy] = useState(false);
   const [country, setCountry] = useState("US");
@@ -213,46 +209,16 @@ function SettingsPageInner() {
     router.replace("/login");
   }
 
-  async function handlePlaidConnect() {
+  async function handleConnect() {
     setBusy(true); setMsg(null);
     try {
-      const { link_token } = await plaidCreateLinkToken();
-      setPlaidToken(link_token);
+      const { redirect_url } = await snaptradeConnectUrl();
+      window.location.href = redirect_url;
     } catch (e: any) {
-      setMsg(`Failed to start Plaid: ${e?.message || "unknown"}`);
+      setMsg(`Failed to connect: ${e?.message || "unknown"}`);
       setBusy(false);
     }
   }
-
-  async function handleSchwabConnect() {
-    setBusy(true); setMsg(null);
-    try {
-      const { auth_url } = await schwabGetAuthUrl();
-      window.location.href = auth_url;
-    } catch (e: any) {
-      setMsg(`Failed to start Schwab: ${e?.message || "unknown"}`);
-      setBusy(false);
-    }
-  }
-
-  const { open: openPlaid, ready: plaidReady } = usePlaidLink({
-    token: plaidToken ?? "",
-    onSuccess: async (publicToken, metadata) => {
-      setBusy(true); setMsg(null);
-      try {
-        const res = await plaidExchangeToken(publicToken, metadata as Record<string, any>);
-        setMsg(`Connected ${res.connections_created} account${res.connections_created !== 1 ? "s" : ""} via Plaid.`);
-        await loadConnections();
-      } catch (e: any) {
-        setMsg(`Plaid error: ${e?.message || "unknown"}`);
-      } finally { setBusy(false); setPlaidToken(null); }
-    },
-    onExit: () => { setPlaidToken(null); setBusy(false); },
-  });
-
-  useEffect(() => {
-    if (plaidToken && plaidReady) openPlaid();
-  }, [plaidToken, plaidReady, openPlaid]);
 
   async function handleSync(id: string) {
     setBusy(true); setMsg(null);
@@ -559,14 +525,10 @@ function SettingsPageInner() {
         </p>
 
         <div className="settingsConnectRow">
-          <button className="btn btnPrimary" onClick={() => void handlePlaidConnect()} disabled={busy}>
-            Connect via Plaid
+          <button className="btn btnPrimary" onClick={() => void handleConnect()} disabled={busy}>
+            Connect Brokerage Account
           </button>
-          <span className="small settingsMuted">IBKR, Fidelity, Vanguard, E*Trade + 10,000 more</span>
-          <button className="btn" onClick={() => void handleSchwabConnect()} disabled={busy}>
-            Connect Schwab
-          </button>
-          <span className="small settingsMuted">Direct OAuth</span>
+          <span className="small settingsMuted">Fidelity, Vanguard, Schwab, E*TRADE, IBKR + more</span>
         </div>
 
         {connections.length > 0 ? (
