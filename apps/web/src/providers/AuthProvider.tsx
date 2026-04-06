@@ -68,10 +68,24 @@ export function AuthProvider({ children, skipRedirect = false }: { children: Rea
     }
   };
 
-  // Check for existing demo session on mount
+  // Check for existing demo session on mount — clear if expired
   useEffect(() => {
     const demoToken = localStorage.getItem("dawo_demo_token");
     if (demoToken) {
+      try {
+        const payload = JSON.parse(atob(demoToken.split(".")[1]));
+        if (payload.exp && payload.exp * 1000 < Date.now()) {
+          // Token expired — clean up
+          localStorage.removeItem("dawo_demo_token");
+          localStorage.removeItem("dawo_demo_user_id");
+          return;
+        }
+      } catch {
+        // Malformed token — clean up
+        localStorage.removeItem("dawo_demo_token");
+        localStorage.removeItem("dawo_demo_user_id");
+        return;
+      }
       setIsDemoSession(true);
       setEmail("contact@example.com");
       setReady(true);
