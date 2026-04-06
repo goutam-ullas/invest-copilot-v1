@@ -592,7 +592,7 @@ function SettingsPageInner() {
           Found a bug, have a suggestion, or want to share what&apos;s working? We read every message.
         </p>
         <a
-          href={`mailto:contact@dawo.ai?subject=Dawo feedback${email ? `&body=Account: ${email}%0A%0A` : ""}`}
+          href="/contact"
           className="btn"
           style={{ display: "inline-block", textDecoration: "none" }}
         >
@@ -605,6 +605,8 @@ function SettingsPageInner() {
         <a href="/privacy" className="settingsMuted small">Privacy Policy</a>
         <span className="settingsMuted small" style={{ margin: "0 8px" }}>·</span>
         <a href="/terms" className="settingsMuted small">Terms of Service</a>
+        <span className="settingsMuted small" style={{ margin: "0 8px" }}>·</span>
+        <a href="/contact" className="settingsMuted small">Contact</a>
       </div>
     </div>
   );
