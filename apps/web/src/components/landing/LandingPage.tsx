@@ -112,6 +112,18 @@ const FAQS = [
     q: "How accurate is Dawo's analysis?",
     a: "We run over 70 automated tests that validate Dawo's outputs against established financial methods and Wall Street consensus. We believe in showing our work — not just claiming accuracy.",
   },
+  {
+    q: "Where does Dawo get its data?",
+    a: "SEC EDGAR for financial statements and insider filings, FMP and Polygon for consensus estimates, price history, and analyst ratings, and Finnhub as a fallback. AI analysis uses Anthropic Claude and OpenAI as a fallback. Every data point is traceable to its source.",
+  },
+  {
+    q: "Can I use Dawo with index funds / ETFs?",
+    a: "Yes. Dawo analyzes equity ETFs (like QQQ, VOO, SPY) with full verdicts including expense ratios, tracking error, and holdings overlap. Bond, cash, and alternative ETFs get rule-based assessments. Your portfolio view shows everything together.",
+  },
+  {
+    q: "Is my portfolio data used to train AI models?",
+    a: "No. Your data is never used for training. Anthropic and OpenAI API terms explicitly prohibit using API inputs for model training. Portfolio context is sent only for your analysis, encrypted in transit, and isolated per account. We don\u2019t sell data or show ads.",
+  },
 ];
 
 // ─── Static demo data (hardcoded, no API dependency) ─────────────────────────
