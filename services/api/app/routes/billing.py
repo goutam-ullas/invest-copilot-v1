@@ -17,6 +17,7 @@ from ..engines.billing import (
     create_trial,
     create_checkout_session,
     get_billing_portal_url,
+    cancel_subscription,
     handle_stripe_webhook,
 )
 
@@ -119,6 +120,20 @@ async def billing_portal(
     except Exception as e:
         log.exception("billing portal failed for user %s: %s", user_id, e)
         raise HTTPException(status_code=500, detail="Failed to create billing portal session")
+
+
+@router.post("/billing/cancel", dependencies=[Depends(rate_limit("5/minute"))])
+async def cancel_sub(
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    """Cancel the user's subscription (downgrade to Starter)."""
+    if not settings.BILLING_ENABLED:
+        raise HTTPException(status_code=503, detail="Billing not enabled")
+
+    result = cancel_subscription(user_id)
+    if not result.get("ok"):
+        raise HTTPException(status_code=400, detail=result.get("error", "Cancellation failed"))
+    return result
 
 
 @router.post("/billing/webhook")

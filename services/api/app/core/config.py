@@ -180,6 +180,10 @@ class Settings:
     STARTER_MAX_GOALS: int = int(os.getenv("STARTER_MAX_GOALS", "2"))
     STARTER_MAX_BROKER_CONNECTIONS: int = int(os.getenv("STARTER_MAX_BROKER_CONNECTIONS", "1"))
 
+    # Account management
+    SUPABASE_SERVICE_ROLE_KEY: str = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "")
+    ACCOUNT_DELETION_ENABLED: bool = os.getenv("ACCOUNT_DELETION_ENABLED", "true").lower() in {"1", "true", "yes"}
+
     # Demo mode
     DEMO_MODE_ENABLED: bool = os.getenv("DEMO_MODE_ENABLED", "0").lower() in {"1", "true", "yes"}
 

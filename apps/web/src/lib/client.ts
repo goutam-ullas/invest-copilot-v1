@@ -1101,6 +1101,19 @@ export async function submitContact(body: { name: string; email: string; message
   });
 }
 
+/* ── Subscription management ── */
+export async function cancelSubscription() {
+  return fetchJson<{ ok: boolean; cancel_at?: string }>("/billing/cancel", { method: "POST" });
+}
+
+export async function deleteAccount(confirmation: string) {
+  return fetchJson<{ ok: boolean; tables_cleaned?: number }>("/auth/delete-account", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ confirmation }),
+  });
+}
+
 export async function syncBrokerConnection(connectionId: string) {
   return fetchJson<{ ok: boolean; positions_synced: number; lots_inserted: number }>(
     `/portfolio/brokers/${encodeURIComponent(connectionId)}/sync`,

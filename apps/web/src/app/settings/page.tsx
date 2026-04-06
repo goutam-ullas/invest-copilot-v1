@@ -16,6 +16,8 @@ import {
   updatePreferences,
   getTaxConfig,
   updateTaxConfig,
+  cancelSubscription,
+  deleteAccount,
 } from "@/lib/client";
 import type { BrokerConnection } from "@/lib/types";
 import { useFormat } from "@/lib/useFormat";
@@ -55,6 +57,15 @@ function SettingsPageInner() {
   const [taxBusy, setTaxBusy] = useState(false);
   const [taxMsg, setTaxMsg] = useState<string | null>(null);
 
+  // Danger zone state
+  const [showCancelConfirm, setShowCancelConfirm] = useState(false);
+  const [cancelBusy, setCancelBusy] = useState(false);
+  const [cancelMsg, setCancelMsg] = useState<string | null>(null);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [deleteInput, setDeleteInput] = useState("");
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteMsg, setDeleteMsg] = useState<string | null>(null);
+
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => {
       if (!data.session) { router.replace("/login"); return; }
@@ -66,22 +77,15 @@ function SettingsPageInner() {
     void loadTaxConfig();
   }, [router]);
 
-  // Show success message after Stripe checkout redirect
   useEffect(() => {
     if (searchParams.get("upgraded") === "1") {
       setBillingMsg("Welcome to Pro! Your subscription is active.");
-      // Clean URL without reload
       window.history.replaceState({}, "", "/settings");
     }
   }, [searchParams]);
 
   async function loadPlan() {
-    try {
-      const res = await getUserPlan();
-      setPlan(res);
-    } catch {
-      // billing may not be enabled in dev
-    }
+    try { const res = await getUserPlan(); setPlan(res); } catch { /* billing may not be enabled */ }
   }
 
   const COUNTRY_CURRENCY: Record<string, string> = {
@@ -117,7 +121,7 @@ function SettingsPageInner() {
     setPrefsBusy(true); setPrefsMsg(null);
     try {
       await updatePreferences({ country_code: country, display_currency: currency });
-      setPrefsMsg("Saved! Changes will apply across the app.");
+      setPrefsMsg("Saved!");
     } catch (e: any) {
       setPrefsMsg(`Error: ${e?.message || "unknown"}`);
     } finally { setPrefsBusy(false); }
@@ -135,15 +139,14 @@ function SettingsPageInner() {
       if (cfg.uk_basic_rate != null) setTaxUkBasicRate(String(cfg.uk_basic_rate));
       if (cfg.uk_higher_rate != null) setTaxUkHigherRate(String(cfg.uk_higher_rate));
       if (cfg.uk_annual_exempt != null) setTaxUkExempt(String(cfg.uk_annual_exempt));
-    } catch { /* tax config may not exist yet for free users */ }
+    } catch { /* tax config may not exist yet */ }
   }
 
   async function handleSaveTaxConfig() {
     setTaxBusy(true); setTaxMsg(null);
     try {
       await updateTaxConfig({
-        jurisdiction: taxJurisdiction,
-        filing_status: taxFiling,
+        jurisdiction: taxJurisdiction, filing_status: taxFiling,
         federal_bracket: parseFloat(taxFedBracket) || null,
         state_rate: parseFloat(taxStateRate) || 0,
         ltcg_rate: parseFloat(taxLtcgRate) || 0.15,
@@ -199,9 +202,7 @@ function SettingsPageInner() {
     try {
       const res = await fetchBrokerConnections();
       setConnections(res.connections ?? []);
-    } catch {
-      // broker integration may not be enabled
-    }
+    } catch { /* broker integration may not be enabled */ }
   }
 
   async function handleSignOut() {
@@ -243,369 +244,345 @@ function SettingsPageInner() {
     } finally { setBusy(false); }
   }
 
+  async function handleCancelSubscription() {
+    setCancelBusy(true); setCancelMsg(null);
+    try {
+      const res = await cancelSubscription();
+      if (res.cancel_at) {
+        setCancelMsg(`Subscription will end on ${new Date(res.cancel_at).toLocaleDateString()}.`);
+      } else {
+        setCancelMsg("Subscription cancelled. You're now on the Starter plan.");
+      }
+      setShowCancelConfirm(false);
+      await loadPlan();
+    } catch (e: any) {
+      setCancelMsg(`Error: ${e?.message || "unknown"}`);
+    } finally { setCancelBusy(false); }
+  }
+
+  async function handleDeleteAccount() {
+    setDeleteBusy(true); setDeleteMsg(null);
+    try {
+      await deleteAccount("DELETE");
+      await supabase.auth.signOut().catch(() => {});
+      router.replace("/login");
+    } catch (e: any) {
+      setDeleteMsg(`Error: ${e?.message || "unknown"}`);
+      setDeleteBusy(false);
+    }
+  }
+
   const isError = (m: string) =>
     m.startsWith("Sync failed") || m.startsWith("Failed") || m.startsWith("Error") || m.startsWith("Plaid error");
+
+  const isPro = plan && plan.tier === "pro";
+  const isCancelled = plan && plan.status === "cancelled";
 
   return (
     <div className="settingsPage">
       <div className="settingsHeader">
-        <a href="/" className="settingsBack">← Back to app</a>
+        <a href="/" className="settingsBack">&larr; Back to app</a>
         <h1 className="settingsTitle">Settings</h1>
       </div>
 
-      {/* Plan & Billing */}
-      {plan && (
-        <div className="settingsCard">
-          <h2 className="settingsSectionTitle">Plan &amp; Billing</h2>
-          <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 10 }}>
-            <span
-              className="small"
-              style={{
-                padding: "3px 10px",
-                borderRadius: 20,
-                fontWeight: 700,
-                background: plan.tier === "pro"
-                  ? "rgba(10,132,255,0.15)" : "rgba(255,255,255,0.07)",
-                color: plan.tier === "pro"
-                  ? "#4a9eff" : "var(--muted)",
-              }}
-            >
-              {tierLabel(plan.tier)}
-            </span>
-            {plan.trialing && plan.days_remaining != null && (
-              <span className="small" style={{ color: plan.days_remaining <= 3 ? "#e8a94d" : "var(--muted)" }}>
-                Trial expires in {plan.days_remaining} day{plan.days_remaining !== 1 ? "s" : ""}
+      <div className="settingsGrid">
+        {/* ── Plan & Billing ── */}
+        {plan && (
+          <div className="settingsCard">
+            <h2 className="settingsSectionTitle">Plan &amp; Billing</h2>
+            <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 10 }}>
+              <span
+                className="small"
+                style={{
+                  padding: "3px 10px", borderRadius: 20, fontWeight: 700,
+                  background: isPro ? "rgba(10,132,255,0.15)" : "rgba(255,255,255,0.07)",
+                  color: isPro ? "#4a9eff" : "var(--muted)",
+                }}
+              >
+                {tierLabel(plan.tier)}
               </span>
-            )}
-            {(plan.status === "past_due") && (
-              <span className="small" style={{ color: "#e05c5c" }}>Payment past due</span>
-            )}
-            {(plan.status === "cancelled") && (
-              <span className="small" style={{ color: "#e05c5c" }}>Subscription cancelled</span>
-            )}
-          </div>
-
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            {plan.tier === "starter" && (
-              <>
-                <button
-                  className="btn btnPrimary"
-                  onClick={() => void handleStartTrial("pro")}
-                  disabled={billingBusy}
-                  style={{ fontSize: "0.85rem" }}
-                >
-                  Start 14-day Pro trial (free)
-                </button>
-                <button
-                  className="btn"
-                  onClick={() => void handleUpgrade("pro")}
-                  disabled={billingBusy}
-                  style={{ fontSize: "0.85rem" }}
-                >
-                  Upgrade to Pro — $19/mo
-                </button>
-              </>
-            )}
-            {plan.tier === "pro" && (
-              <button
-                className="btn"
-                onClick={() => void handleManageBilling()}
-                disabled={billingBusy}
-                style={{ fontSize: "0.85rem" }}
-              >
-                Manage billing
-              </button>
-            )}
-            {(plan.status === "past_due" || plan.status === "cancelled") && (
-              <button
-                className="btn btnPrimary"
-                onClick={() => void handleUpgrade("pro")}
-                disabled={billingBusy}
-                style={{ fontSize: "0.85rem" }}
-              >
-                Reactivate subscription
-              </button>
-            )}
-          </div>
-
-          {billingMsg && (
-            <div className="small" style={{ marginTop: 10, color: billingMsg.includes("error") || billingMsg.includes("Error") ? "#e05c5c" : "#6ac68e" }}>
-              {billingMsg}
+              {plan.trialing && plan.days_remaining != null && (
+                <span className="small" style={{ color: plan.days_remaining <= 3 ? "#e8a94d" : "var(--muted)" }}>
+                  Trial: {plan.days_remaining}d left
+                </span>
+              )}
+              {plan.status === "past_due" && <span className="small" style={{ color: "#e05c5c" }}>Payment past due</span>}
+              {isCancelled && <span className="small" style={{ color: "#e05c5c" }}>Cancelled</span>}
             </div>
-          )}
-        </div>
-      )}
 
-      {/* Account section */}
-      <div className="settingsCard">
-        <h2 className="settingsSectionTitle">Account</h2>
-        <p className="settingsEmail">{email || "—"}</p>
-        <button className="btn" onClick={() => void handleSignOut()}>Sign out</button>
-      </div>
-
-      {/* Region & Currency */}
-      <div className="settingsCard">
-        <h2 className="settingsSectionTitle">Region &amp; Currency</h2>
-        <p className="small settingsMuted" style={{ marginBottom: 12 }}>
-          Controls how prices, dates, and portfolio totals are displayed.
-        </p>
-        <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
-          <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-            <span className="small settingsMuted">Country</span>
-            <select
-              value={country}
-              onChange={(e) => handleCountryChange(e.target.value)}
-              className="settingsSelect"
-            >
-              {COUNTRIES.map((c) => (
-                <option key={c.code} value={c.code}>{c.label}</option>
-              ))}
-            </select>
-          </label>
-          <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-            <span className="small settingsMuted">Display currency</span>
-            <select
-              value={currency}
-              onChange={(e) => setCurrency(e.target.value)}
-              className="settingsSelect"
-            >
-              {CURRENCIES.map((c) => (
-                <option key={c.code} value={c.code}>{c.label}</option>
-              ))}
-            </select>
-          </label>
-          <button
-            className="btn btnPrimary"
-            onClick={() => void handleSavePrefs()}
-            disabled={prefsBusy}
-            style={{ fontSize: "0.85rem", alignSelf: "flex-end" }}
-          >
-            {prefsBusy ? "Saving…" : "Save"}
-          </button>
-        </div>
-        {prefsMsg && (
-          <div className="small" style={{ marginTop: 8, color: prefsMsg.startsWith("Error") ? "#e05c5c" : "#6ac68e" }}>
-            {prefsMsg}
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              {plan.tier === "starter" && (
+                <>
+                  <button className="btn btnPrimary" onClick={() => void handleStartTrial("pro")} disabled={billingBusy} style={{ fontSize: "0.82rem" }}>
+                    Start 14-day Pro trial
+                  </button>
+                  <button className="btn" onClick={() => void handleUpgrade("pro")} disabled={billingBusy} style={{ fontSize: "0.82rem" }}>
+                    Upgrade to Pro
+                  </button>
+                </>
+              )}
+              {isPro && (
+                <button className="btn" onClick={() => void handleManageBilling()} disabled={billingBusy} style={{ fontSize: "0.82rem" }}>
+                  Manage billing
+                </button>
+              )}
+              {(plan.status === "past_due" || isCancelled) && (
+                <button className="btn btnPrimary" onClick={() => void handleUpgrade("pro")} disabled={billingBusy} style={{ fontSize: "0.82rem" }}>
+                  Reactivate
+                </button>
+              )}
+            </div>
+            {billingMsg && (
+              <div className="small" style={{ marginTop: 10, color: billingMsg.includes("error") || billingMsg.includes("Error") ? "#e05c5c" : "#6ac68e" }}>
+                {billingMsg}
+              </div>
+            )}
           </div>
         )}
-      </div>
 
-      {/* Tax Settings (Pro) */}
-      {plan && plan.tier === "pro" && (
+        {/* ── Account ── */}
         <div className="settingsCard">
-          <h2 className="settingsSectionTitle">Tax Settings</h2>
-          <p className="small settingsMuted" style={{ marginBottom: 12 }}>
-            Configure your tax rates for accurate gain/loss and harvesting estimates.
-          </p>
-          <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "flex-end", marginBottom: 12 }}>
+          <h2 className="settingsSectionTitle">Account</h2>
+          <p className="settingsEmail">{email || "\u2014"}</p>
+          <button className="btn" onClick={() => void handleSignOut()} style={{ fontSize: "0.82rem" }}>Sign out</button>
+        </div>
+
+        {/* ── Region & Currency ── */}
+        <div className="settingsCard">
+          <h2 className="settingsSectionTitle">Region &amp; Currency</h2>
+          <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "flex-end" }}>
             <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-              <span className="small settingsMuted">Jurisdiction</span>
-              <select value={taxJurisdiction} onChange={(e) => setTaxJurisdiction(e.target.value)} className="settingsSelect">
-                <option value="US">United States</option>
-                <option value="UK">United Kingdom</option>
+              <span className="small settingsMuted">Country</span>
+              <select value={country} onChange={(e) => handleCountryChange(e.target.value)} className="settingsSelect">
+                {COUNTRIES.map((c) => <option key={c.code} value={c.code}>{c.label}</option>)}
               </select>
             </label>
-          </div>
-
-          {/* US Tax Fields */}
-          {taxJurisdiction === "US" && (
-            <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "flex-end" }}>
-              <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                <span className="small settingsMuted">Filing status</span>
-                <select value={taxFiling} onChange={(e) => setTaxFiling(e.target.value)} className="settingsSelect">
-                  <option value="single">Single</option>
-                  <option value="married_joint">Married filing jointly</option>
-                  <option value="married_separate">Married filing separately</option>
-                  <option value="head_of_household">Head of household</option>
-                </select>
-              </label>
-              <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                <span className="small settingsMuted">Federal bracket</span>
-                <select value={taxFedBracket} onChange={(e) => setTaxFedBracket(e.target.value)} className="settingsSelect" style={{ minWidth: 100 }}>
-                  <option value="0.10">10%</option>
-                  <option value="0.12">12%</option>
-                  <option value="0.22">22%</option>
-                  <option value="0.24">24%</option>
-                  <option value="0.32">32%</option>
-                  <option value="0.35">35%</option>
-                  <option value="0.37">37%</option>
-                </select>
-              </label>
-              <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                <span className="small settingsMuted">State tax rate</span>
-                <input
-                  type="number" step="0.001" min="0" max="0.15"
-                  value={taxStateRate}
-                  onChange={(e) => setTaxStateRate(e.target.value)}
-                  className="settingsSelect"
-                  style={{ minWidth: 80 }}
-                />
-              </label>
-              <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                <span className="small settingsMuted">LTCG rate</span>
-                <select value={taxLtcgRate} onChange={(e) => setTaxLtcgRate(e.target.value)} className="settingsSelect" style={{ minWidth: 80 }}>
-                  <option value="0">0%</option>
-                  <option value="0.15">15%</option>
-                  <option value="0.20">20%</option>
-                </select>
-              </label>
-              <label style={{ display: "flex", flexDirection: "column", gap: 4, cursor: "pointer" }}>
-                <span className="small settingsMuted">NIIT (3.8%)</span>
-                <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "6px 0" }}>
-                  <input type="checkbox" checked={taxNiit} onChange={(e) => setTaxNiit(e.target.checked)} />
-                  <span className="small">{taxNiit ? "Yes" : "No"}</span>
-                </div>
-              </label>
-            </div>
-          )}
-
-          {/* UK Tax Fields */}
-          {taxJurisdiction === "UK" && (
-            <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "flex-end" }}>
-              <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                <span className="small settingsMuted">Basic rate (10%)</span>
-                <input
-                  type="number" step="0.01" min="0" max="1"
-                  value={taxUkBasicRate}
-                  onChange={(e) => setTaxUkBasicRate(e.target.value)}
-                  className="settingsSelect"
-                  style={{ minWidth: 80 }}
-                />
-              </label>
-              <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                <span className="small settingsMuted">Higher rate (20%)</span>
-                <input
-                  type="number" step="0.01" min="0" max="1"
-                  value={taxUkHigherRate}
-                  onChange={(e) => setTaxUkHigherRate(e.target.value)}
-                  className="settingsSelect"
-                  style={{ minWidth: 80 }}
-                />
-              </label>
-              <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                <span className="small settingsMuted">Annual exempt amount</span>
-                <input
-                  type="number" step="100" min="0"
-                  value={taxUkExempt}
-                  onChange={(e) => setTaxUkExempt(e.target.value)}
-                  className="settingsSelect"
-                  style={{ minWidth: 100 }}
-                />
-              </label>
-              <div style={{ fontSize: "0.72rem", color: "var(--muted)", maxWidth: 280 }}>
-                UK uses Section 104 pooled cost basis. Tax year runs Apr 6 to Apr 5.
-                30-day bed-and-breakfasting rules apply.
-              </div>
-            </div>
-          )}
-
-          <div style={{ marginTop: 12 }}>
-            <button
-              className="btn btnPrimary"
-              onClick={() => void handleSaveTaxConfig()}
-              disabled={taxBusy}
-              style={{ fontSize: "0.85rem" }}
-            >
-              {taxBusy ? "Saving..." : "Save"}
+            <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+              <span className="small settingsMuted">Currency</span>
+              <select value={currency} onChange={(e) => setCurrency(e.target.value)} className="settingsSelect">
+                {CURRENCIES.map((c) => <option key={c.code} value={c.code}>{c.label}</option>)}
+              </select>
+            </label>
+            <button className="btn btnPrimary" onClick={() => void handleSavePrefs()} disabled={prefsBusy} style={{ fontSize: "0.82rem" }}>
+              {prefsBusy ? "Saving\u2026" : "Save"}
             </button>
           </div>
-          {taxMsg && (
-            <div className="small" style={{ marginTop: 8, color: taxMsg.startsWith("Error") ? "#e05c5c" : "#6ac68e" }}>
-              {taxMsg}
+          {prefsMsg && <div className="small" style={{ marginTop: 8, color: prefsMsg.startsWith("Error") ? "#e05c5c" : "#6ac68e" }}>{prefsMsg}</div>}
+        </div>
+
+        {/* ── Broker Connections ── */}
+        <div className="settingsCard">
+          <h2 className="settingsSectionTitle">Broker Connections</h2>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 10 }}>
+            <button className="btn btnPrimary" onClick={() => void handleConnect()} disabled={busy} style={{ fontSize: "0.82rem" }}>
+              Connect Brokerage
+            </button>
+            <span className="small settingsMuted">Fidelity, Vanguard, Schwab + more</span>
+          </div>
+
+          {connections.length > 0 ? (
+            <div className="brokerConnectedList">
+              {connections.map((bc) => (
+                <div key={bc.connection_id} className="brokerConnectedRow">
+                  <span className="brokerConnectedName">{bc.display_name || bc.plaid_institution_name || bc.account_id}</span>
+                  <span className="brokerStatusDot" style={{ background: bc.status === "active" ? "#6ac68e" : bc.status === "error" ? "#e05c5c" : "#8a8fa8" }} />
+                  <span className="small settingsMuted">
+                    {bc.status === "error" && bc.last_error ? bc.last_error.slice(0, 40) : bc.last_sync_at ? fmtDT(bc.last_sync_at) : "never synced"}
+                  </span>
+                  <button className="btn" onClick={() => void handleSync(bc.connection_id)} disabled={busy} style={{ padding: "2px 8px", fontSize: "0.75rem" }}>Sync</button>
+                  <button className="btn" onClick={() => void handleDelete(bc.connection_id)} disabled={busy} style={{ padding: "2px 8px", fontSize: "0.75rem", color: "#e05c5c" }}>&times;</button>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="small settingsMuted">No broker accounts connected.</p>
+          )}
+          {msg && <div className="small" style={{ marginTop: 8, color: isError(msg) ? "#e05c5c" : "#6ac68e" }}>{msg}</div>}
+        </div>
+
+        {/* ── Tax Settings (Pro, full-width) ── */}
+        {isPro && (
+          <div className="settingsCard settingsCardWide">
+            <h2 className="settingsSectionTitle">Tax Settings</h2>
+            <p className="small settingsMuted" style={{ marginBottom: 12 }}>
+              Configure tax rates for accurate gain/loss and harvesting estimates.
+            </p>
+            <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "flex-end", marginBottom: 12 }}>
+              <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                <span className="small settingsMuted">Jurisdiction</span>
+                <select value={taxJurisdiction} onChange={(e) => setTaxJurisdiction(e.target.value)} className="settingsSelect">
+                  <option value="US">United States</option>
+                  <option value="UK">United Kingdom</option>
+                </select>
+              </label>
+            </div>
+
+            {taxJurisdiction === "US" && (
+              <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "flex-end" }}>
+                <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                  <span className="small settingsMuted">Filing status</span>
+                  <select value={taxFiling} onChange={(e) => setTaxFiling(e.target.value)} className="settingsSelect">
+                    <option value="single">Single</option>
+                    <option value="married_joint">Married filing jointly</option>
+                    <option value="married_separate">Married filing separately</option>
+                    <option value="head_of_household">Head of household</option>
+                  </select>
+                </label>
+                <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                  <span className="small settingsMuted">Federal bracket</span>
+                  <select value={taxFedBracket} onChange={(e) => setTaxFedBracket(e.target.value)} className="settingsSelect" style={{ minWidth: 100 }}>
+                    <option value="0.10">10%</option><option value="0.12">12%</option><option value="0.22">22%</option>
+                    <option value="0.24">24%</option><option value="0.32">32%</option><option value="0.35">35%</option><option value="0.37">37%</option>
+                  </select>
+                </label>
+                <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                  <span className="small settingsMuted">State tax rate</span>
+                  <input type="number" step="0.001" min="0" max="0.15" value={taxStateRate} onChange={(e) => setTaxStateRate(e.target.value)} className="settingsSelect" style={{ minWidth: 80 }} />
+                </label>
+                <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                  <span className="small settingsMuted">LTCG rate</span>
+                  <select value={taxLtcgRate} onChange={(e) => setTaxLtcgRate(e.target.value)} className="settingsSelect" style={{ minWidth: 80 }}>
+                    <option value="0">0%</option><option value="0.15">15%</option><option value="0.20">20%</option>
+                  </select>
+                </label>
+                <label style={{ display: "flex", flexDirection: "column", gap: 4, cursor: "pointer" }}>
+                  <span className="small settingsMuted">NIIT (3.8%)</span>
+                  <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "6px 0" }}>
+                    <input type="checkbox" checked={taxNiit} onChange={(e) => setTaxNiit(e.target.checked)} />
+                    <span className="small">{taxNiit ? "Yes" : "No"}</span>
+                  </div>
+                </label>
+              </div>
+            )}
+
+            {taxJurisdiction === "UK" && (
+              <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "flex-end" }}>
+                <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                  <span className="small settingsMuted">Basic rate (10%)</span>
+                  <input type="number" step="0.01" min="0" max="1" value={taxUkBasicRate} onChange={(e) => setTaxUkBasicRate(e.target.value)} className="settingsSelect" style={{ minWidth: 80 }} />
+                </label>
+                <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                  <span className="small settingsMuted">Higher rate (20%)</span>
+                  <input type="number" step="0.01" min="0" max="1" value={taxUkHigherRate} onChange={(e) => setTaxUkHigherRate(e.target.value)} className="settingsSelect" style={{ minWidth: 80 }} />
+                </label>
+                <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                  <span className="small settingsMuted">Annual exempt amount</span>
+                  <input type="number" step="100" min="0" value={taxUkExempt} onChange={(e) => setTaxUkExempt(e.target.value)} className="settingsSelect" style={{ minWidth: 100 }} />
+                </label>
+                <div style={{ fontSize: "0.72rem", color: "var(--muted)", maxWidth: 280 }}>
+                  UK uses Section 104 pooled cost basis. Tax year Apr 6 to Apr 5. 30-day bed-and-breakfasting rules apply.
+                </div>
+              </div>
+            )}
+
+            <div style={{ marginTop: 12 }}>
+              <button className="btn btnPrimary" onClick={() => void handleSaveTaxConfig()} disabled={taxBusy} style={{ fontSize: "0.82rem" }}>
+                {taxBusy ? "Saving..." : "Save"}
+              </button>
+            </div>
+            {taxMsg && <div className="small" style={{ marginTop: 8, color: taxMsg.startsWith("Error") ? "#e05c5c" : "#6ac68e" }}>{taxMsg}</div>}
+          </div>
+        )}
+
+        {/* ── Feedback ── */}
+        <div className="settingsCard">
+          <h2 className="settingsSectionTitle">Feedback</h2>
+          <p className="small settingsMuted" style={{ marginBottom: 12 }}>
+            Bug, suggestion, or just want to share what&apos;s working? We read every message.
+          </p>
+          <a href="/contact" className="btn" style={{ display: "inline-block", textDecoration: "none", fontSize: "0.82rem" }}>
+            Send feedback &rarr;
+          </a>
+        </div>
+
+        {/* ── Danger Zone ── */}
+        <div className="settingsCard settingsCardDanger">
+          <h2 className="settingsSectionTitle" style={{ color: "#e05c5c" }}>Account Management</h2>
+
+          {/* Cancel subscription */}
+          {isPro && !isCancelled && (
+            <div style={{ marginBottom: 16 }}>
+              {!showCancelConfirm ? (
+                <button
+                  className="btn"
+                  onClick={() => setShowCancelConfirm(true)}
+                  style={{ fontSize: "0.82rem", color: "#e8a94d", borderColor: "rgba(232,169,77,0.3)" }}
+                >
+                  Cancel subscription
+                </button>
+              ) : (
+                <div style={{ padding: 12, background: "rgba(232,169,77,0.08)", borderRadius: 8 }}>
+                  <p className="small" style={{ marginBottom: 8, color: "#e8a94d" }}>
+                    Are you sure? You&apos;ll keep Pro access until the end of your billing period, then downgrade to Starter.
+                  </p>
+                  <div style={{ display: "flex", gap: 8 }}>
+                    <button className="btn" onClick={() => void handleCancelSubscription()} disabled={cancelBusy}
+                      style={{ fontSize: "0.82rem", color: "#e8a94d", borderColor: "rgba(232,169,77,0.4)" }}>
+                      {cancelBusy ? "Cancelling\u2026" : "Yes, cancel"}
+                    </button>
+                    <button className="btn" onClick={() => setShowCancelConfirm(false)} style={{ fontSize: "0.82rem" }}>
+                      Keep Pro
+                    </button>
+                  </div>
+                </div>
+              )}
+              {cancelMsg && <div className="small" style={{ marginTop: 8, color: cancelMsg.startsWith("Error") ? "#e05c5c" : "#6ac68e" }}>{cancelMsg}</div>}
             </div>
           )}
-        </div>
-      )}
 
-      {/* Broker connections */}
-      <div className="settingsCard">
-        <h2 className="settingsSectionTitle">Broker connections</h2>
-        <p className="small settingsMuted">
-          Connect your brokerage accounts to automatically sync positions and transactions.
-        </p>
-
-        <div className="settingsConnectRow">
-          <button className="btn btnPrimary" onClick={() => void handleConnect()} disabled={busy}>
-            Connect Brokerage Account
-          </button>
-          <span className="small settingsMuted">Fidelity, Vanguard, Schwab, E*TRADE, IBKR + more</span>
-        </div>
-
-        {connections.length > 0 ? (
-          <div className="brokerConnectedList" style={{ marginTop: 14 }}>
-            {connections.map((bc) => (
-              <div key={bc.connection_id} className="brokerConnectedRow">
-                <span className="brokerConnectedName">
-                  {bc.display_name || bc.plaid_institution_name || bc.account_id}
-                </span>
-                <span className="small settingsMuted" style={{ textTransform: "capitalize" }}>{bc.broker}</span>
-                <span
-                  className="brokerStatusDot"
-                  style={{
-                    background:
-                      bc.status === "active" ? "#6ac68e"
-                      : bc.status === "error" ? "#e05c5c"
-                      : "#8a8fa8",
-                  }}
+          {/* Delete account */}
+          {!showDeleteConfirm ? (
+            <button
+              className="btn"
+              onClick={() => setShowDeleteConfirm(true)}
+              style={{ fontSize: "0.82rem", color: "#e05c5c", borderColor: "rgba(220,60,60,0.3)" }}
+            >
+              Delete account
+            </button>
+          ) : (
+            <div style={{ padding: 12, background: "rgba(220,60,60,0.08)", borderRadius: 8 }}>
+              <p className="small" style={{ marginBottom: 8, color: "#e05c5c" }}>
+                This will permanently delete your account and all data. This action cannot be undone.
+              </p>
+              <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                <input
+                  type="text"
+                  value={deleteInput}
+                  onChange={(e) => setDeleteInput(e.target.value)}
+                  placeholder='Type "DELETE" to confirm'
+                  className="settingsSelect"
+                  style={{ minWidth: 180, borderColor: "rgba(220,60,60,0.3)" }}
                 />
-                <span className="small settingsMuted">
-                  {bc.status === "error" && bc.last_error
-                    ? bc.last_error.slice(0, 50)
-                    : bc.last_sync_at
-                      ? fmtDT(bc.last_sync_at)
-                      : "never synced"}
-                </span>
                 <button
                   className="btn"
-                  onClick={() => void handleSync(bc.connection_id)}
-                  disabled={busy}
-                  style={{ padding: "2px 8px", fontSize: "0.78rem" }}
+                  onClick={() => void handleDeleteAccount()}
+                  disabled={deleteBusy || deleteInput !== "DELETE"}
+                  style={{
+                    fontSize: "0.82rem",
+                    color: "#fff",
+                    background: deleteInput === "DELETE" ? "#e05c5c" : "rgba(220,60,60,0.2)",
+                    borderColor: "transparent",
+                    opacity: deleteInput === "DELETE" ? 1 : 0.5,
+                  }}
                 >
-                  Sync
+                  {deleteBusy ? "Deleting\u2026" : "Delete permanently"}
                 </button>
-                <button
-                  className="btn"
-                  onClick={() => void handleDelete(bc.connection_id)}
-                  disabled={busy}
-                  style={{ padding: "2px 8px", fontSize: "0.78rem", color: "#e05c5c" }}
-                >
-                  ✕
+                <button className="btn" onClick={() => { setShowDeleteConfirm(false); setDeleteInput(""); }} style={{ fontSize: "0.82rem" }}>
+                  Cancel
                 </button>
               </div>
-            ))}
-          </div>
-        ) : (
-          <p className="small settingsMuted" style={{ marginTop: 10 }}>No broker accounts connected yet.</p>
-        )}
-
-        {msg && (
-          <div className="small" style={{ marginTop: 8, color: isError(msg) ? "#e05c5c" : "#6ac68e" }}>
-            {msg}
-          </div>
-        )}
-      </div>
-
-      {/* Feedback */}
-      <div className="settingsCard">
-        <h2 className="settingsSectionTitle">Feedback</h2>
-        <p className="small settingsMuted" style={{ marginBottom: 12 }}>
-          Found a bug, have a suggestion, or want to share what&apos;s working? We read every message.
-        </p>
-        <a
-          href="/contact"
-          className="btn"
-          style={{ display: "inline-block", textDecoration: "none" }}
-        >
-          Send feedback →
-        </a>
+            </div>
+          )}
+          {deleteMsg && <div className="small" style={{ marginTop: 8, color: "#e05c5c" }}>{deleteMsg}</div>}
+        </div>
       </div>
 
       {/* Footer */}
       <div className="settingsFooter">
         <a href="/privacy" className="settingsMuted small">Privacy Policy</a>
-        <span className="settingsMuted small" style={{ margin: "0 8px" }}>·</span>
+        <span className="settingsMuted small" style={{ margin: "0 8px" }}>&middot;</span>
         <a href="/terms" className="settingsMuted small">Terms of Service</a>
-        <span className="settingsMuted small" style={{ margin: "0 8px" }}>·</span>
+        <span className="settingsMuted small" style={{ margin: "0 8px" }}>&middot;</span>
         <a href="/contact" className="settingsMuted small">Contact</a>
       </div>
     </div>
