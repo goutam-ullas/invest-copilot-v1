@@ -1095,6 +1095,9 @@ REVENUE_CONCEPTS = _concepts_from_env(
         "Revenues",
         "RevenueFromContractWithCustomerExcludingAssessedTax",
         "SalesRevenueNet",
+        # IFRS concepts (foreign filers using 20-F)
+        "RevenueFromContractsWithCustomers",
+        "Revenue",
     ],
 )
 
@@ -1104,6 +1107,9 @@ PROFIT_CONCEPTS = _concepts_from_env(
         "NetIncomeLoss",
         "ProfitLoss",
         "IncomeLossFromContinuingOperations",
+        # IFRS concepts (foreign filers using 20-F)
+        "ProfitLossAttributableToOwnersOfParent",
+        "ComprehensiveIncomeAttributableToOwnersOfParent",
     ],
 )
 
@@ -1113,6 +1119,9 @@ FCF_CONCEPTS = _concepts_from_env(
         "NetCashProvidedByUsedInOperatingActivities",
         "PaymentsToAcquirePropertyPlantAndEquipment",
         "CapitalExpenditures",  # sometimes used
+        # IFRS concepts (foreign filers using 20-F)
+        "CashFlowsFromUsedInOperatingActivities",
+        "PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities",
     ],
 )
 
