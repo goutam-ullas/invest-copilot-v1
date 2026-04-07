@@ -73,6 +73,11 @@ function setCache(key: string, data: any) {
   _apiCache.set(key, { data, ts: Date.now() });
 }
 
+/** Clear all cached API data — call after portfolio imports to force re-fetch. */
+export function clearApiCache() {
+  _apiCache.clear();
+}
+
 // ── In-flight request deduplication ─────────────────────────────────────────
 // If two components fire the same GET request simultaneously (e.g. AppLayout +
 // PortfolioScreen both calling enriched-holdings), return the same Promise

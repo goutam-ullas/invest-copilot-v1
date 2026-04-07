@@ -58,6 +58,13 @@ export function AppLayout() {
     setActionsDataLoaded(true);
   }, []);
   const [refreshKey, setRefreshKey] = useState(0);
+
+  // Listen for portfolio-imported events (from chat file drops) to refresh screens
+  useEffect(() => {
+    const handler = () => setRefreshKey((k) => k + 1);
+    window.addEventListener("portfolio-imported", handler);
+    return () => window.removeEventListener("portfolio-imported", handler);
+  }, []);
   const [enrichedHoldings, setEnrichedHoldings] = useState<any[]>([]);
   const [headerLoading, setHeaderLoading] = useState(true);
   const [copilotWidth, setCopilotWidth] = useState(() => {
