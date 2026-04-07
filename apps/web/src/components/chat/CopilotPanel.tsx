@@ -23,6 +23,8 @@ type Props = {
   onNavigate: (s: Screen) => void;
   onClose: () => void;
   initialShowSessions?: boolean;
+  expanded?: boolean;
+  onToggleExpand?: () => void;
 };
 
 const PLACEHOLDERS: Record<Screen, string> = {
@@ -85,7 +87,7 @@ function toolLabel(raw: string): string {
 
 import { parseMessageContent } from "@/lib/chatParser";
 
-export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, initialShowSessions }: Props) {
+export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, initialShowSessions, expanded, onToggleExpand }: Props) {
   const {
     messages, streaming, thinking, thinkingSlow, thinkingText, streamError,
     sendMessage, stopStreaming, retryLastMessage, setArtifact,
@@ -180,7 +182,7 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
   };
 
   return (
-    <div className="copilotPanel">
+    <div className={`copilotPanel ${expanded ? "copilotExpanded" : ""}`}>
       {/* ── Header ──────────────────────────────────────────── */}
       <div className="copilotHeader">
         <span className="copilotTitle">Ask Dawo</span>
@@ -202,6 +204,15 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
             {/* Chat bubbles — all conversations */}
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><line x1="9" y1="10" x2="15" y2="10"/></svg>
           </button>
+          {onToggleExpand && (
+            <button className="copilotIconBtn" onClick={onToggleExpand} aria-label={expanded ? "Collapse" : "Expand"} title={expanded ? "Exit full width" : "Full width"}>
+              {expanded ? (
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+              ) : (
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+              )}
+            </button>
+          )}
           <button className="copilotIconBtn" onClick={onClose} aria-label="Minimize" title="Minimize">
             {/* Left-pointing chevron to collapse */}
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="15 18 9 12 15 6"/></svg>

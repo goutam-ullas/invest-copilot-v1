@@ -43,6 +43,7 @@ export function AppLayout() {
   const [copilotOpen, setCopilotOpen] = useState(true);
   const [showAllConvos, setShowAllConvos] = useState(false);
   const [actionsOpen, setActionsOpen] = useState(false);
+  const [copilotExpanded, setCopilotExpanded] = useState(false);
   const [showCsvModal, setShowCsvModal] = useState(false);
   const [connectError, setConnectError] = useState<string | null>(null);
   const [headerCollapsed, setHeaderCollapsed] = useState(false);
@@ -229,16 +230,18 @@ export function AppLayout() {
         {/* Ask Dawo Panel — LEFT side on all tabs */}
         {copilotOpen ? (
           <>
-            <aside className="copilotZone" style={{ width: copilotWidth }}>
+            <aside className="copilotZone" style={copilotExpanded ? { flex: 1 } : { width: copilotWidth }}>
               <CopilotPanel
                 screen={screen}
                 onOpenResearch={openResearch}
                 onNavigate={navigate}
-                onClose={() => { setCopilotOpen(false); setShowAllConvos(false); }}
+                onClose={() => { setCopilotOpen(false); setShowAllConvos(false); setCopilotExpanded(false); }}
                 initialShowSessions={showAllConvos}
+                expanded={copilotExpanded}
+                onToggleExpand={() => setCopilotExpanded((p) => !p)}
               />
             </aside>
-            <div className="resizeHandle" onMouseDown={handleResizeStart} />
+            {!copilotExpanded && <div className="resizeHandle" onMouseDown={handleResizeStart} />}
           </>
         ) : (
           <div className="copilotCollapsed">
@@ -255,7 +258,7 @@ export function AppLayout() {
         )}
 
         {/* Content Zone */}
-        <main className="contentZone">
+        <main className="contentZone" style={copilotExpanded ? { display: "none" } : undefined}>
           {/* Persistent header metrics — inside content zone only */}
           {(() => {
             const tv = analysisData.totalValue || enrichedHoldings.reduce((s: number, h: any) => s + (h.mkt_value || 0), 0);
@@ -331,18 +334,22 @@ export function AppLayout() {
         </main>
 
         {/* Actions Panel — RIGHT side, all tabs (collapsed by default) */}
-        {actionsOpen && <div className="resizeHandle" onMouseDown={handleActionsResizeStart} />}
-        <div style={actionsOpen ? { width: actionsWidth, flexShrink: 0 } : undefined}>
-          <ActionsPanel
-            positions={analysisData.positions}
-            totalValue={analysisData.totalValue}
-            attentionItems={analysisData.attentionItems}
-            missingSectors={analysisData.missingSectors}
-            collapsed={!actionsOpen}
-            onToggle={() => setActionsOpen((p) => !p)}
-            dataLoaded={actionsDataLoaded}
-          />
-        </div>
+        {!copilotExpanded && (
+          <>
+            {actionsOpen && <div className="resizeHandle" onMouseDown={handleActionsResizeStart} />}
+            <div style={actionsOpen ? { width: actionsWidth, flexShrink: 0 } : undefined}>
+              <ActionsPanel
+                positions={analysisData.positions}
+                totalValue={analysisData.totalValue}
+                attentionItems={analysisData.attentionItems}
+                missingSectors={analysisData.missingSectors}
+                collapsed={!actionsOpen}
+                onToggle={() => setActionsOpen((p) => !p)}
+                dataLoaded={actionsDataLoaded}
+              />
+            </div>
+          </>
+        )}
       </div>
 
       {/* Slide-over for Research / HoldingDetail / Broker */}
