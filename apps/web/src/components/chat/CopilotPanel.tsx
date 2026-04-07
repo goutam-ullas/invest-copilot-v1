@@ -86,6 +86,17 @@ function toolLabel(raw: string): string {
 }
 
 import { parseMessageContent } from "@/lib/chatParser";
+import { useAuth } from "@/providers/AuthProvider";
+import { getAdvisorUsage, portfolioEnrichedHoldings } from "@/lib/client";
+
+type DepthMode = "quick" | "auto" | "deep";
+
+const TOOL_SHORTCUTS = [
+  { icon: "M13 10V3L4 14h7v7l9-11h-7z", label: "Stress Test", prefill: "Run stress test scenarios on my portfolio" },
+  { icon: "M17 1l4 4-4 4M7 23l-4-4 4-4M14 4l-4 16", label: "What-If", prefill: "What if I " },
+  { icon: "M11 19a8 8 0 100-16 8 8 0 000 16zM21 21l-4.3-4.3", label: "Screen", prefill: "Screen for stocks that " },
+  { icon: "M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2", label: "Forensics", prefill: "Run forensic checks on my holdings" },
+];
 
 export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, initialShowSessions, expanded, onToggleExpand }: Props) {
   const {
@@ -93,6 +104,8 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
     sendMessage, stopStreaming, retryLastMessage, setArtifact,
     sessions, currentSessionId, newSession, switchSession, deleteSession,
   } = useChat();
+  const { planTier } = useAuth();
+  const isStarter = !planTier || planTier === "starter";
   const [thinkingCollapsed, setThinkingCollapsed] = useState(true);
   const [expandedTools, setExpandedTools] = useState<Set<string>>(new Set());
   const [showSessions, setShowSessions] = useState(!!initialShowSessions);
@@ -100,10 +113,35 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
   const [input, setInput] = useState("");
   const [uploading, setUploading] = useState(false);
   const [dragging, setDragging] = useState(false);
+  const [depth, setDepth] = useState<DepthMode>("auto");
+  const [chatUsage, setChatUsage] = useState<{ used: number; limit: number; remaining: number } | null>(null);
+  const [portfolioSymbols, setPortfolioSymbols] = useState<{ symbol: string; sector?: string }[]>([]);
+  const [mentionOpen, setMentionOpen] = useState(false);
+  const [mentionQuery, setMentionQuery] = useState("");
+  const [mentionIndex, setMentionIndex] = useState(0);
   const bottomRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const toolTimesRef = useRef<Map<string, number>>(new Map());
+
+  // Fetch usage for Starter users
+  useEffect(() => {
+    if (!isStarter) return;
+    getAdvisorUsage().then((res) => {
+      if (res?.chat) setChatUsage(res.chat);
+    }).catch(() => {});
+  }, [isStarter, messages.length]);
+
+  // Fetch portfolio symbols for @ mention
+  useEffect(() => {
+    portfolioEnrichedHoldings().then((res) => {
+      if (res?.holdings) {
+        setPortfolioSymbols(
+          (res.holdings as any[]).map((h: any) => ({ symbol: h.symbol, sector: h.sector || undefined }))
+        );
+      }
+    }).catch(() => {});
+  }, []);
 
   const handleFile = useCallback(async (file: File) => {
     if (!file.name.toLowerCase().endsWith(".csv")) {
@@ -147,10 +185,47 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
 
+  // @ mention filtering
+  const mentionFiltered = mentionOpen
+    ? portfolioSymbols.filter((s) => s.symbol.toLowerCase().startsWith(mentionQuery.toLowerCase())).slice(0, 8)
+    : [];
+
+  const handleInputChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
+    const val = e.target.value;
+    setInput(val);
+    // Detect @ mention trigger
+    const cursor = e.target.selectionStart ?? val.length;
+    const before = val.slice(0, cursor);
+    const atMatch = before.match(/@([A-Za-z]{0,5})$/);
+    if (atMatch) {
+      setMentionOpen(true);
+      setMentionQuery(atMatch[1]);
+      setMentionIndex(0);
+    } else {
+      setMentionOpen(false);
+    }
+  };
+
+  const insertMention = (symbol: string) => {
+    const cursor = inputRef.current?.selectionStart ?? input.length;
+    const before = input.slice(0, cursor);
+    const after = input.slice(cursor);
+    const atPos = before.lastIndexOf("@");
+    const newVal = before.slice(0, atPos) + symbol + " " + after;
+    setInput(newVal);
+    setMentionOpen(false);
+    setTimeout(() => {
+      const pos = atPos + symbol.length + 1;
+      inputRef.current?.setSelectionRange(pos, pos);
+      inputRef.current?.focus();
+    }, 0);
+  };
+
   const handleSend = () => {
     const text = input.trim();
     if (!text || streaming) return;
     setInput("");
+    setMentionOpen(false);
 
     const lower = text.toLowerCase();
     const STOP_WORDS = new Set(["a","an","the","at","me","my","it","is","on","to","do","in","up","if","or","so","no","of","for"]);
@@ -159,11 +234,17 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
       onOpenResearch(tickerMatch[1].toUpperCase());
     }
 
-    sendMessage(text);
+    sendMessage(text, depth !== "auto" ? { depth } : undefined);
     trackEvent("chat_message_sent");
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (mentionOpen && mentionFiltered.length > 0) {
+      if (e.key === "ArrowDown") { e.preventDefault(); setMentionIndex((i) => Math.min(i + 1, mentionFiltered.length - 1)); return; }
+      if (e.key === "ArrowUp") { e.preventDefault(); setMentionIndex((i) => Math.max(i - 1, 0)); return; }
+      if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); insertMention(mentionFiltered[mentionIndex].symbol); return; }
+      if (e.key === "Escape") { e.preventDefault(); setMentionOpen(false); return; }
+    }
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       handleSend();
@@ -391,7 +472,23 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
       />
 
       {/* ── Input at BOTTOM ─────────────────────────────────── */}
-      <div className="copilotInputArea copilotInputBottom">
+      <div className="copilotInputArea copilotInputBottom" style={{ position: "relative" }}>
+        {/* @ Mention dropdown */}
+        {mentionOpen && mentionFiltered.length > 0 && (
+          <div className="copilotMentionDropdown">
+            {mentionFiltered.map((s, i) => (
+              <div
+                key={s.symbol}
+                className={`copilotMentionItem ${i === mentionIndex ? "copilotMentionItemActive" : ""}`}
+                onMouseDown={(e) => { e.preventDefault(); insertMention(s.symbol); }}
+                onMouseEnter={() => setMentionIndex(i)}
+              >
+                <span className="copilotMentionSymbol">{s.symbol}</span>
+                {s.sector && <span className="copilotMentionSector">{s.sector}</span>}
+              </div>
+            ))}
+          </div>
+        )}
         <button
           className="copilotAttachBtn"
           onClick={() => fileInputRef.current?.click()}
@@ -399,7 +496,6 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
           title="Attach CSV"
           disabled={uploading}
         >
-          {/* Paperclip icon */}
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.19 9.19a2 2 0 01-2.83-2.83l8.49-8.49"/></svg>
         </button>
         <textarea
@@ -407,7 +503,7 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
           className="copilotInput"
           placeholder={PLACEHOLDERS[screen]}
           value={input}
-          onChange={(e) => setInput(e.target.value)}
+          onChange={handleInputChange}
           onKeyDown={handleKeyDown}
           rows={1}
         />
@@ -419,13 +515,48 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
           title={streaming ? "Stop generating" : "Send message"}
         >
           {streaming ? (
-            /* Stop icon (square) */
             <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="1"/></svg>
           ) : (
-            /* Send arrow icon — upward arrow */
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M12 19V5"/><path d="M5 12l7-7 7 7"/></svg>
           )}
         </button>
+      </div>
+
+      {/* ── Depth toggle + Usage counter ─────────────────────── */}
+      <div className="copilotInputMeta">
+        <div className="copilotDepthToggle">
+          {(["quick", "auto", "deep"] as DepthMode[]).map((d) => (
+            <button
+              key={d}
+              className={`copilotDepthOption ${depth === d ? "copilotDepthActive" : ""}`}
+              onClick={() => setDepth(d)}
+              title={d === "quick" ? "Fast, 1-2 tools" : d === "deep" ? "Thorough, 3-5+ tools" : "Let Dawo decide"}
+            >
+              {d.charAt(0).toUpperCase() + d.slice(1)}
+            </button>
+          ))}
+        </div>
+        {isStarter && chatUsage && (
+          <div className="copilotUsage">
+            {chatUsage.remaining} of {chatUsage.limit} left{" "}
+            <a href="/pricing" className="copilotUsageUpgrade">Upgrade</a>
+          </div>
+        )}
+      </div>
+
+      {/* ── Tool Shortcuts ───────────────────────────────────── */}
+      <div className="copilotToolShortcuts">
+        {TOOL_SHORTCUTS.map((t) => (
+          <button
+            key={t.label}
+            className="copilotToolShortcut"
+            onClick={() => { setInput(t.prefill); inputRef.current?.focus(); }}
+            title={t.label}
+          >
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d={t.icon}/></svg>
+            <span>{t.label}</span>
+          </button>
+        ))}
       </div>
       </>
       )}

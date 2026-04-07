@@ -41,7 +41,7 @@ type ChatContextValue = {
   chatDrawerOpen: boolean;
   chatLimitReached: boolean;
   investigationId: string | null;
-  sendMessage: (text: string, opts?: { hidden?: boolean; investigationId?: string }) => void;
+  sendMessage: (text: string, opts?: { hidden?: boolean; investigationId?: string; depth?: string }) => void;
   stopStreaming: () => void;
   retryLastMessage: () => void;
   setArtifact: (a: ChatArtifact | null) => void;
@@ -270,7 +270,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 
   // ── Send message via agentic stream ─────────────────────────────────
   const sendMessage = useCallback(
-    (text: string, opts?: { hidden?: boolean; investigationId?: string }) => {
+    (text: string, opts?: { hidden?: boolean; investigationId?: string; depth?: string }) => {
       if (!text.trim() || streaming) return;
       const effectiveInvId = opts?.investigationId ?? investigationId;
 
@@ -418,6 +418,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         (text: string) => {
           setThinkingText((prev) => prev + text);
         },
+        opts?.depth,
       );
       abortRef.current = abort;
     },

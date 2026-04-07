@@ -1055,6 +1055,7 @@ class StreamReq(BaseModel):
     session_id: Optional[str] = None
     history: Optional[List[Dict[str, str]]] = None
     investigation_id: Optional[str] = None
+    depth: Optional[str] = "auto"  # "quick", "deep", or "auto"
 
 
 # ---------------------------------------------------------------------------
@@ -1066,6 +1067,7 @@ async def _stream_agentic_analysis(
     user_id: str,
     history: List[Dict[str, str]] | None = None,
     investigation_id: str | None = None,
+    depth: str = "auto",
 ) -> AsyncGenerator[str, None]:
     """Agentic loop: LLM decides tools, executes them, sees results, chains more.
 
@@ -1093,6 +1095,12 @@ async def _stream_agentic_analysis(
         logger.warning("agentic: user context failed: %s", e)
 
     system += "\n\nWhen the user asks a question about their portfolio, use the available tools to compute real data. Run multiple tools if needed to give a complete answer. CRITICAL: After receiving tool results, you MUST produce a clear narrative synthesis — flowing paragraphs that explain what the data shows, what matters most for this user's specific situation and goals, and what the logical priorities are. Never dump raw tool results. For portfolio reviews, follow the review approach in your instructions (thesis → deep insights → what's working → priorities). For other questions, end with [SUGGEST: ...] follow-up actions."
+
+    # Depth mode — adjust tool usage and verbosity
+    if depth == "quick":
+        system += "\n\nDEPTH MODE: QUICK. Be concise and fast. Use at most 1-2 tools. Give a brief, direct answer — no lengthy analysis. Skip optional deep dives. Prioritize speed over comprehensiveness."
+    elif depth == "deep":
+        system += "\n\nDEPTH MODE: DEEP. Be thorough and comprehensive. Use all relevant tools — run 3-5+ tools to build a complete picture. Provide detailed analysis with supporting data. Cover multiple angles (valuation, quality, technicals, sentiment). Leave no stone unturned."
 
     # Inject active findings into context (workspace layer)
     if settings.WORKSPACE_FINDINGS_IN_CONTEXT:
@@ -1605,7 +1613,7 @@ async def stream_analysis(
     - done:          {"type": "done"}
     """
     return StreamingResponse(
-        _stream_agentic_analysis(req.message, user_id, history=req.history, investigation_id=req.investigation_id),
+        _stream_agentic_analysis(req.message, user_id, history=req.history, investigation_id=req.investigation_id, depth=req.depth or "auto"),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",
