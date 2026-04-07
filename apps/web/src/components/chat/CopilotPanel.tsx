@@ -101,7 +101,7 @@ const TOOL_SHORTCUTS = [
 export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, initialShowSessions, expanded, onToggleExpand }: Props) {
   const {
     messages, streaming, thinking, thinkingSlow, thinkingText, streamError,
-    sendMessage, stopStreaming, retryLastMessage, setArtifact,
+    sendMessage, addLocalMessage, stopStreaming, retryLastMessage, setArtifact,
     sessions, currentSessionId, newSession, switchSession, deleteSession,
   } = useChat();
   const { planTier } = useAuth();
@@ -143,26 +143,67 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
     }).catch(() => {});
   }, []);
 
+  // Pending file awaiting import mode selection
+  const [pendingImportFile, setPendingImportFile] = useState<File | null>(null);
+  const [pendingImportInfo, setPendingImportInfo] = useState<string>("");
+
+  const doImport = useCallback(async (file: File, mode: string, info: string) => {
+    setUploading(true);
+    try {
+      const result = await portfolioImportCsv(file, null, mode) as any;
+      if (result?.ok) {
+        const count = result.imported ?? result.rows_upserted ?? 0;
+        let msg = `${info} — ${count} positions imported (${mode}). Ask me anything about your portfolio when you're ready.`;
+        if (result.warnings?.length) msg += ` Warnings: ${result.warnings.join(", ")}.`;
+        addLocalMessage("assistant", msg);
+        setArtifact({ type: "portfolio_summary" });
+        // Refresh portfolio symbols for @ mentions
+        portfolioEnrichedHoldings().then((res) => {
+          if (res?.holdings) {
+            setPortfolioSymbols((res.holdings as any[]).map((h: any) => ({ symbol: h.symbol, sector: h.sector || undefined })));
+          }
+        }).catch(() => {});
+      } else {
+        addLocalMessage("assistant", `Import failed: ${result?.error || "Unknown error"}. You can try the Import button for more control.`);
+      }
+    } catch {
+      addLocalMessage("assistant", `Import failed. Please check your file and try again.`);
+    } finally {
+      setUploading(false);
+      setPendingImportFile(null);
+      setPendingImportInfo("");
+    }
+  }, [addLocalMessage, setArtifact]);
+
+  const handleImportMode = useCallback((mode: string) => {
+    if (!pendingImportFile) return;
+    addLocalMessage("user", mode === "merge" ? "Merge with existing" : mode === "replace" ? "Replace existing portfolio" : "Append new positions only");
+    doImport(pendingImportFile, mode, pendingImportInfo);
+  }, [pendingImportFile, pendingImportInfo, doImport, addLocalMessage]);
+
   const handleFile = useCallback(async (file: File) => {
     const isImage = file.type.startsWith("image/") || /\.(png|jpe?g|webp|gif|bmp|heic)$/i.test(file.name);
     const isCsv = file.name.toLowerCase().endsWith(".csv");
 
     if (!isCsv && !isImage) {
-      sendMessage("Please upload a .csv file or a screenshot (PNG, JPG, etc.) of your portfolio.");
+      addLocalMessage("assistant", "Please upload a .csv file or a screenshot (PNG, JPG, etc.) of your portfolio.");
       return;
     }
 
     setUploading(true);
+    let csvFile: File;
+    let info: string;
+
     try {
       if (isImage) {
-        // Screenshot path: extract via Claude Vision → convert to CSV → import
+        addLocalMessage("assistant", "Extracting portfolio data from your screenshot...");
         const extract = await portfolioExtractScreenshot(file);
         if (!extract?.ok || !extract.rows?.length) {
           const detail = extract?.error || "Could not extract portfolio data from this image.";
-          sendMessage(`Screenshot extraction failed: ${detail}. Try a clearer screenshot of a table with stock symbols and quantities.`);
+          addLocalMessage("assistant", `Screenshot extraction failed: ${detail}. Try a clearer screenshot of a table with stock symbols and quantities.`);
+          setUploading(false);
           return;
         }
-        // Convert extracted rows to CSV
         let csvText: string;
         if (extract.format === "transactions") {
           csvText = "symbol,action,qty,price,trade_date\n" +
@@ -171,35 +212,31 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
           csvText = "symbol,qty,avg_cost\n" +
             extract.rows.map((r: any) => `${r.symbol},${r.qty},${r.avg_cost ?? 0}`).join("\n");
         }
-        const csvFile = new File([csvText], "screenshot_import.csv", { type: "text/csv" });
-        const result = await portfolioImportCsv(csvFile) as any;
-        if (result?.ok) {
-          const count = result.imported ?? result.rows_upserted ?? 0;
-          sendMessage(`I extracted ${extract.row_count} ${extract.format} from your screenshot and imported ${count} positions. Show me a summary.`);
-          setArtifact({ type: "portfolio_summary" });
-        } else {
-          sendMessage(`Screenshot extracted ${extract.row_count} rows but import failed: ${result?.error || "Unknown error"}. You can try the CSV upload modal for more control.`);
-        }
+        csvFile = new File([csvText], "screenshot_import.csv", { type: "text/csv" });
+        info = `Extracted ${extract.row_count} ${extract.format} from screenshot`;
+        addLocalMessage("assistant", `Found ${extract.row_count} ${extract.format} in your screenshot.`);
       } else {
-        // CSV path (existing)
-        const result = await portfolioImportCsv(file) as any;
-        if (result?.ok) {
-          let msg = `I've uploaded my portfolio (${file.name}) — ${result.imported ?? result.rows_upserted ?? 0} positions imported.`;
-          if (result.warnings?.length) msg += ` Warnings: ${result.warnings.join(", ")}.`;
-          if (result.errors?.length) msg += ` Some rows skipped: ${result.errors.join(", ")}.`;
-          sendMessage(msg + " Show me a summary.");
-          setArtifact({ type: "portfolio_summary" });
-        } else {
-          const detail = result?.error || "Unknown format issue";
-          sendMessage(`Upload failed: ${detail}. Your CSV needs columns: symbol, qty (and optionally avg_cost).`);
-        }
+        addLocalMessage("assistant", `Reading ${file.name}...`);
+        csvFile = file;
+        info = `Imported from ${file.name}`;
       }
+
+      // If user has existing portfolio, ask how to handle it
+      if (portfolioSymbols.length > 0) {
+        setUploading(false);
+        setPendingImportFile(csvFile);
+        setPendingImportInfo(info);
+        addLocalMessage("assistant", `You already have ${portfolioSymbols.length} positions. How would you like to import?`);
+        return;
+      }
+
+      // No existing portfolio — import directly
+      await doImport(csvFile, "merge", info);
     } catch {
-      sendMessage(`Upload failed for ${file.name}. Please check your file and try again.`);
-    } finally {
+      addLocalMessage("assistant", `Upload failed for ${file.name}. Please check your file and try again.`);
       setUploading(false);
     }
-  }, [sendMessage, setArtifact]);
+  }, [addLocalMessage, setArtifact, doImport, portfolioSymbols]);
 
   // Drag-and-drop handlers
   const handleDragOver = useCallback((e: React.DragEvent) => {
@@ -471,6 +508,23 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
             <span>{streamError}</span>
             <button className="copilotRetryBtn" onClick={retryLastMessage}>
               Retry
+            </button>
+          </div>
+        )}
+        {/* Import mode chooser */}
+        {pendingImportFile && (
+          <div className="copilotImportChoices">
+            <button className="copilotImportChoice" onClick={() => handleImportMode("merge")}>
+              <strong>Merge</strong>
+              <span>Update existing, add new</span>
+            </button>
+            <button className="copilotImportChoice" onClick={() => handleImportMode("replace")}>
+              <strong>Replace</strong>
+              <span>Start fresh with this data</span>
+            </button>
+            <button className="copilotImportChoice" onClick={() => handleImportMode("append")}>
+              <strong>Append</strong>
+              <span>Only add new positions</span>
             </button>
           </div>
         )}

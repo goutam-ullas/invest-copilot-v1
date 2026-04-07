@@ -42,6 +42,7 @@ type ChatContextValue = {
   chatLimitReached: boolean;
   investigationId: string | null;
   sendMessage: (text: string, opts?: { hidden?: boolean; investigationId?: string; depth?: string }) => void;
+  addLocalMessage: (role: "user" | "assistant", content: string) => void;
   stopStreaming: () => void;
   retryLastMessage: () => void;
   setArtifact: (a: ChatArtifact | null) => void;
@@ -267,6 +268,14 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       }
     }).catch(() => {});
   }, [authEmail]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ── Add a local message without triggering AI response ──────────────
+  const addLocalMessage = useCallback((role: "user" | "assistant", content: string) => {
+    setMessages((prev) => [...prev, role === "assistant"
+      ? { id: genId(), type: "assistant" as const, content, streaming: false, ts: Date.now() }
+      : { id: genId(), type: "user" as const, content, ts: Date.now() }
+    ]);
+  }, []);
 
   // ── Send message via agentic stream ─────────────────────────────────
   const sendMessage = useCallback(
@@ -495,7 +504,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       value={{
         messages, sessions, currentSessionId, streaming, thinking, thinkingSlow, thinkingText, streamError,
         chatLimitReached, artifact, recentArtifacts, vizPanelOpen, chatDrawerOpen, investigationId,
-        sendMessage, stopStreaming, retryLastMessage, setArtifact, toggleVizPanel, toggleChatDrawer,
+        sendMessage, addLocalMessage, stopStreaming, retryLastMessage, setArtifact, toggleVizPanel, toggleChatDrawer,
         newSession, switchSession, deleteSession, removeArtifact,
         clearSuggestions, setInvestigationId,
         onFindingsUpdate: onFindingsUpdateCb,
