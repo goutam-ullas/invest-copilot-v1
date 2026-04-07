@@ -3,14 +3,13 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
-import { usePlaidLink } from "react-plaid-link";
 import {
   userStrategyPlan,
-  plaidCreateLinkToken,
-  plaidExchangeToken,
-  schwabGetAuthUrl,
+  snaptradeConnectUrl,
+  portfolioImportCsv,
   activateTrial,
 } from "@/lib/client";
+import CsvUploadModal from "@/app/portfolio/CsvUploadModal";
 
 function getOnboardingKey(userId: string) {
   return `onboarding_done_${userId}`;
@@ -29,16 +28,29 @@ const PLAN_OPTIONS = [
   {
     tier: "starter",
     label: "Starter",
-    price: "Starter",
+    price: "Free",
     badge: null as string | null,
-    features: ["Portfolio upload + broker sync", "Basic research (1 stock/day)", "3 daily stock ideas", "AI chat with Dawo (3/day)"],
+    features: [
+      "Portfolio upload (CSV + brokers)",
+      "Holdings, P&L, sector breakdown",
+      "Concentration flags",
+      "Stock research (1/day)",
+      "AI chat with Dawo (3/day)",
+    ],
   },
   {
     tier: "pro",
     label: "Pro",
     price: "$19/mo",
     badge: "Recommended",
-    features: ["Full portfolio review + actions", "Deep research (forensics, valuation, sell-side, sentiment)", "New-money allocator", "Unlimited AI chat", "14-day free trial"],
+    features: [
+      "Everything in Starter",
+      "Unlimited research & AI chat",
+      "Portfolio review + recommendations",
+      "Risk analytics (VaR, correlation)",
+      "Deep research (forensic, valuation, sentiment, sell-side)",
+      "14-day free trial",
+    ],
   },
 ] as const;
 
@@ -211,7 +223,7 @@ function Step1({
 }
 
 // ─────────────────────────────────────────────────────────────
-// Step 2 — Connect Portfolio
+// Step 2 — Connect Portfolio (SnapTrade + CSV)
 // ─────────────────────────────────────────────────────────────
 function Step2({
   onConnected,
@@ -222,106 +234,62 @@ function Step2({
 }) {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
-  const [plaidToken, setPlaidToken] = useState<string | null>(null);
+  const [showCsvModal, setShowCsvModal] = useState(false);
 
-  async function handlePlaid() {
+  async function handleSnapTrade() {
     setBusy(true);
     setMsg(null);
     try {
-      const { link_token } = await plaidCreateLinkToken();
-      setPlaidToken(link_token);
-    } catch (e: any) {
-      setMsg(`Plaid error: ${e?.message || "unknown"}`);
-      setBusy(false);
-    }
-  }
-
-  async function handleSchwab() {
-    setBusy(true);
-    setMsg(null);
-    try {
-      const { auth_url } = await schwabGetAuthUrl();
-      window.location.href = auth_url;
-    } catch (e: any) {
-      setMsg(`Schwab error: ${e?.message || "unknown"}`);
-      setBusy(false);
-    }
-  }
-
-  const { open: openPlaid, ready: plaidReady } = usePlaidLink({
-    token: plaidToken ?? "",
-    onSuccess: async (publicToken, metadata) => {
-      setBusy(true);
-      setMsg(null);
-      try {
-        const res = await plaidExchangeToken(publicToken, metadata as Record<string, any>);
-        setMsg(`Connected ${res.connections_created} account${res.connections_created !== 1 ? "s" : ""} via Plaid.`);
-        setTimeout(() => onConnected("plaid"), 1200);
-      } catch (e: any) {
-        setMsg(`Plaid error: ${e?.message || "unknown"}`);
-      } finally {
+      const res = await snaptradeConnectUrl();
+      if (res?.redirect_url) {
+        window.location.href = res.redirect_url;
+      } else {
+        setMsg("Error: No redirect URL received. Please try again.");
         setBusy(false);
-        setPlaidToken(null);
       }
-    },
-    onExit: () => { setPlaidToken(null); setBusy(false); },
-  });
-
-  useEffect(() => {
-    if (plaidToken && plaidReady) openPlaid();
-  }, [plaidToken, plaidReady, openPlaid]);
+    } catch (e: any) {
+      setMsg(`Connection error: ${e?.message || "unknown"}`);
+      setBusy(false);
+    }
+  }
 
   return (
     <>
       <div className="onboardingStepLabel">Step 3 of 4</div>
       <h1 className="onboardingTitle">Connect your portfolio</h1>
       <p className="onboardingSubtitle">
-        Link your brokerage to get alignment scores, a rebalance plan, and trade ideas
-        tailored to your actual holdings. You can always connect later in Settings.
+        Link your brokerage or upload a CSV to get portfolio health scores,
+        concentration alerts, and AI-powered research on your holdings.
+        You can always import later from the top bar.
       </p>
 
       <div className="onboardingConnectRow">
         <div className="onboardingConnectOption">
           <div className="onboardingConnectMeta">
-            <div className="onboardingConnectLabel">Connect via Plaid</div>
-            <div className="onboardingConnectSub">IBKR, Fidelity, Vanguard, E*Trade + 10,000 brokers</div>
+            <div className="onboardingConnectLabel">Connect Brokerage</div>
+            <div className="onboardingConnectSub">Fidelity, Schwab, Vanguard, IBKR, and 400+ brokers</div>
           </div>
           <button
             className="btn btnPrimary"
-            onClick={handlePlaid}
+            onClick={handleSnapTrade}
             disabled={busy}
             style={{ flexShrink: 0 }}
           >
-            Connect
+            {busy ? "Connecting..." : "Connect"}
           </button>
         </div>
 
         <div className="onboardingConnectOption">
           <div className="onboardingConnectMeta">
-            <div className="onboardingConnectLabel">Connect Schwab</div>
-            <div className="onboardingConnectSub">Direct OAuth — syncs positions & transactions</div>
-          </div>
-          <button
-            className="btn"
-            onClick={handleSchwab}
-            disabled={busy}
-            style={{ flexShrink: 0 }}
-          >
-            Connect
-          </button>
-        </div>
-
-        <div className="onboardingConnectOption">
-          <div className="onboardingConnectMeta">
-            <div className="onboardingConnectLabel">Upload a CSV</div>
+            <div className="onboardingConnectLabel">Upload CSV</div>
             <div className="onboardingConnectSub">Import positions from any broker via spreadsheet</div>
           </div>
           <button
             className="btn"
-            onClick={() => onConnected("csv-later")}
+            onClick={() => setShowCsvModal(true)}
             style={{ flexShrink: 0 }}
           >
-            Do later
+            Upload CSV
           </button>
         </div>
       </div>
@@ -333,9 +301,9 @@ function Step2({
             marginTop: 8,
             padding: "8px 12px",
             borderRadius: 8,
-            background: msg.includes("error") ? "rgba(255,80,80,0.08)" : "rgba(106,198,142,0.08)",
-            color: msg.includes("error") ? "#ff9090" : "#7edc9a",
-            border: `1px solid ${msg.includes("error") ? "rgba(255,80,80,0.18)" : "rgba(106,198,142,0.18)"}`,
+            background: msg.includes("rror") ? "rgba(255,80,80,0.08)" : "rgba(106,198,142,0.08)",
+            color: msg.includes("rror") ? "#ff9090" : "#7edc9a",
+            border: `1px solid ${msg.includes("rror") ? "rgba(255,80,80,0.18)" : "rgba(106,198,142,0.18)"}`,
           }}
         >
           {msg}
@@ -355,6 +323,19 @@ function Step2({
           Next →
         </button>
       </div>
+
+      {showCsvModal && (
+        <CsvUploadModal
+          busy={false}
+          onUpload={async (file: File, mode?: string, accountId?: string | null) => {
+            await portfolioImportCsv(file, accountId ?? undefined, mode);
+            setShowCsvModal(false);
+            setMsg("Portfolio imported successfully!");
+            setTimeout(() => onConnected("csv"), 1200);
+          }}
+          onClose={() => setShowCsvModal(false)}
+        />
+      )}
     </>
   );
 }
@@ -369,29 +350,29 @@ function Step3({ email, onFinish }: { email: string | null; onFinish: () => void
       <h1 className="onboardingTitle">You&apos;re all set{email ? ` 👋` : "!"}</h1>
       <p className="onboardingSubtitle">
         {email ? `Welcome, ${email.split("@")[0]}.` : "Welcome."}{" "}
-        Your AI analysts are ready. Here&apos;s what Dawo will do for you every day:
+        Your AI analysts are ready. Here&apos;s what Dawo does for you:
       </p>
 
       <div className="onboardingReadyGrid">
         <div className="onboardingReadyCard">
-          <div className="onboardingReadyIcon">⚡</div>
-          <div className="onboardingReadyTitle">Daily brief</div>
+          <div className="onboardingReadyIcon">💬</div>
+          <div className="onboardingReadyTitle">Ask Dawo anything</div>
           <div className="onboardingReadySub">
-            Earnings alerts, stock ideas, and portfolio insights — refreshed every morning.
+            Your AI copilot knows your portfolio. Ask about any holding, simulate trades, or get recommendations.
           </div>
         </div>
         <div className="onboardingReadyCard">
           <div className="onboardingReadyIcon">📊</div>
           <div className="onboardingReadyTitle">Portfolio intelligence</div>
           <div className="onboardingReadySub">
-            Concentration alerts, forensic checks, and what needs attention — always up to date.
+            Health scores, concentration alerts, sector gaps, and risk analytics — updated daily.
           </div>
         </div>
         <div className="onboardingReadyCard">
           <div className="onboardingReadyIcon">🔍</div>
           <div className="onboardingReadyTitle">Deep research</div>
           <div className="onboardingReadySub">
-            15-signal analysis on every holding — thesis, scenarios, and conviction scores.
+            Multi-signal analysis on every holding — valuation, forensics, sentiment, sell-side consensus, and more.
           </div>
         </div>
       </div>
