@@ -475,22 +475,36 @@ export default function BenchmarksPage() {
             </div>
           ) : (
             <>
-              <div style={{ background: "#0b1a0b", border: "1px solid #166534", borderRadius: 8, padding: "12px 18px", marginBottom: 16, display: "flex", alignItems: "center", gap: 10 }}>
-                <div style={{ width: 8, height: 8, borderRadius: "50%", background: "#22c55e", boxShadow: "0 0 6px #22c55e44" }} />
-                <span style={{ fontWeight: 600, color: "#4ade80", fontSize: "0.88rem" }}>
-                  Validated on {extVal?.metrics?.universe_size ?? 0} analyst assessments
-                </span>
-                <span style={{ color: "#71717a", fontSize: "0.8rem" }}>Live from production</span>
-              </div>
+              {(extVal?.metrics?.universe_size ?? 0) > 0 ? (
+                <div style={{ background: "#0b1a0b", border: "1px solid #166534", borderRadius: 8, padding: "12px 18px", marginBottom: 16, display: "flex", alignItems: "center", gap: 10 }}>
+                  <div style={{ width: 8, height: 8, borderRadius: "50%", background: "#22c55e", boxShadow: "0 0 6px #22c55e44" }} />
+                  <span style={{ fontWeight: 600, color: "#4ade80", fontSize: "0.88rem" }}>
+                    Validated on {extVal?.metrics?.universe_size} analyst assessments
+                  </span>
+                  <span style={{ color: "#71717a", fontSize: "0.8rem" }}>Live from production</span>
+                </div>
+              ) : (
+                <div style={{ background: "#1a1a0b", border: "1px solid #854d0e", borderRadius: 8, padding: "12px 18px", marginBottom: 16, display: "flex", alignItems: "center", gap: 10 }}>
+                  <div style={{ width: 8, height: 8, borderRadius: "50%", background: "#eab308", boxShadow: "0 0 6px #eab30844" }} />
+                  <span style={{ fontWeight: 600, color: "#facc15", fontSize: "0.88rem" }}>
+                    Validation pending
+                  </span>
+                  <span style={{ color: "#71717a", fontSize: "0.8rem" }}>Analyst pipeline building coverage — metrics appear after 10+ assessments</span>
+                </div>
+              )}
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: 14 }}>
                 {EXT_VAL_METRICS.map((m) => {
                   const metric = extVal?.metrics?.[m.key as keyof typeof extVal.metrics] as ExtValMetric | undefined;
                   if (!metric || metric.skipped) {
                     return (
                       <div key={m.key} style={{ background: "#111118", border: "1px solid #27272a", borderRadius: 8, padding: "18px 20px" }}>
-                        <div style={{ fontWeight: 700, color: "#e4e4e7", fontSize: "0.9rem", marginBottom: 8 }}>{m.title}</div>
-                        <div style={{ fontSize: "1.4rem", fontWeight: 800, color: "#71717a", marginBottom: 4 }}>--</div>
-                        <div style={{ fontSize: "0.82rem", color: "#71717a" }}>Insufficient data</div>
+                        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
+                          <span style={{ fontWeight: 700, color: "#e4e4e7", fontSize: "0.9rem" }}>{m.title}</span>
+                          <div style={{ width: 7, height: 7, borderRadius: "50%", background: "#71717a" }} />
+                        </div>
+                        <div style={{ fontSize: "1.4rem", fontWeight: 800, color: "#52525b", marginBottom: 4 }}>Pending</div>
+                        <div style={{ fontSize: "0.82rem", color: "#71717a" }}>{m.desc}</div>
+                        <div style={{ fontSize: "0.72rem", color: "#52525b", marginTop: 6 }}>Requires 10+ analyst assessments</div>
                       </div>
                     );
                   }
