@@ -1800,7 +1800,7 @@ def upsert_chat_messages(
                 else:
                     conn.execute(sa_text("""
                         INSERT INTO chat_messages (id, session_id, user_id, type, content, tool, tool_id, result_json, summary, ts)
-                        VALUES (:id, :sid, :uid, :type, :content, :tool, :tool_id, :result_json::jsonb, :summary, :ts)
+                        VALUES (:id, :sid, :uid, :type, :content, :tool, :tool_id, CAST(:result_json AS jsonb), :summary, :ts)
                         ON CONFLICT(id) DO UPDATE SET
                             content = EXCLUDED.content,
                             result_json = EXCLUDED.result_json,
