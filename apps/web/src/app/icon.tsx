@@ -15,27 +15,18 @@ export default function Icon() {
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
-          position: "relative",
         }}
       >
-        {/* White border */}
-        <div
-          style={{
-            position: "absolute",
-            inset: 1,
-            border: "1.5px solid white",
-            display: "flex",
-          }}
-        />
         <span
           style={{
-            fontSize: 11,
-            fontWeight: 700,
+            fontSize: 24,
+            fontWeight: 800,
             color: "white",
             lineHeight: 1,
+            fontFamily: "Inter, sans-serif",
           }}
         >
-          Dawo
+          D
         </span>
       </div>
     ),
