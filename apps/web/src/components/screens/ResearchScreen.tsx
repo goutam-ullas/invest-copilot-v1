@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, useMemo } from "react";
-import { portfolioEnrichedHoldings, portfolioStrategy, getAdvisorUsage, analystResearch } from "@/lib/client";
+import { portfolioEnrichedHoldings, portfolioEnrichedHoldingsSWR, portfolioStrategy, getAdvisorUsage, analystResearch } from "@/lib/client";
 import type { EnrichedHolding } from "@/lib/types";
 import { useAuth } from "@/providers/AuthProvider";
 
@@ -44,33 +44,45 @@ export function ResearchScreen({ onOpenResearch }: Props) {
   const [opportunities, setOpportunities] = useState<any[]>([]);
   const [usage, setUsage] = useState<{ used: number; limit: number; remaining: number } | null>(null);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [sortMode, setSortMode] = useState<SortMode>("verdict");
   const [searchQuery, setSearchQuery] = useState("");
 
   useEffect(() => {
     let cancelled = false;
-    (async () => {
-      try {
-        const results = await Promise.allSettled([
-          getAdvisorUsage().catch(() => null),
-          portfolioEnrichedHoldings().catch(() => null),
-          portfolioStrategy().catch(() => null),
-        ]);
+
+    // SWR: return stale cached data instantly, refresh in background
+    const stale = portfolioEnrichedHoldingsSWR((fresh) => {
+      if (cancelled) return;
+      setHoldings(fresh?.holdings || []);
+      setLoading(false);
+      setRefreshing(false);
+    });
+
+    if (stale?.holdings?.length) {
+      // Instant render from cache
+      setHoldings(stale.holdings);
+      setLoading(false);
+      setRefreshing(true);
+    } else {
+      // No cache — wait for fresh fetch (already fired by SWR above)
+      // portfolioEnrichedHoldings deduplicates, so this is a no-op fetch
+      portfolioEnrichedHoldings().then(r => {
         if (cancelled) return;
-        if (results[0].status === "fulfilled" && results[0].value) {
-          setUsage(results[0].value.research || null);
-        }
-        if (results[1].status === "fulfilled" && results[1].value) {
-          setHoldings(results[1].value?.holdings || results[1].value || []);
-        }
-        if (results[2].status === "fulfilled" && results[2].value) {
-          const trades = results[2].value?.trades || [];
-          setOpportunities(trades.filter((t: any) => t.action === "BUY NEW"));
-        }
-      } finally {
+        setHoldings(r?.holdings || []);
+      }).catch(() => {}).finally(() => {
         if (!cancelled) setLoading(false);
-      }
-    })();
+      });
+    }
+
+    // Independent: don't block holdings render
+    getAdvisorUsage().then(r => { if (!cancelled) setUsage(r?.research || null); }).catch(() => {});
+    portfolioStrategy().then(r => {
+      if (cancelled) return;
+      const trades = r?.trades || [];
+      setOpportunities(trades.filter((t: any) => t.action === "BUY NEW"));
+    }).catch(() => {});
+
     return () => { cancelled = true; };
   }, []);
 
@@ -147,24 +159,24 @@ export function ResearchScreen({ onOpenResearch }: Props) {
     return groups;
   }, [sorted, sortMode]);
 
-  // Progressive: show search immediately, cards load in background
+  // Progressive: show search bar + message immediately while data loads
   if (loading && holdings.length === 0) return (
     <div className="researchScreen">
       <div className="researchHeader">
-        <div className="skeletonLine" style={{ width: 120, height: 24 }} />
-        <div className="skeletonLine" style={{ width: 80, height: 16 }} />
+        <h1 className="researchTitle">Research</h1>
       </div>
-      <div className="skeletonLine" style={{ width: "100%", height: 40, marginTop: 16, borderRadius: 8 }} />
-      <div className="skeletonLine" style={{ width: 180, height: 14, marginTop: 20 }} />
-      <div className="researchCardGrid" style={{ marginTop: 12 }}>
-        {[1, 2, 3, 4, 5, 6].map((i) => (
-          <div key={i} className="skeletonCard">
-            <div className="skeletonLine" style={{ width: "40%", height: 16 }} />
-            <div className="skeletonLine" style={{ width: "90%", height: 12, marginTop: 10 }} />
-            <div className="skeletonLine" style={{ width: "70%", height: 12, marginTop: 6 }} />
-            <div className="skeletonLine" style={{ width: "50%", height: 10, marginTop: 12 }} />
-          </div>
-        ))}
+      <form onSubmit={handleSearch} className="researchSearchForm">
+        <input
+          type="text"
+          className="researchSearchInput"
+          placeholder="Search any stock or ETF..."
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+        />
+      </form>
+      <div className="researchLoadingState">
+        <div className="researchSpinner" />
+        <p className="researchLoadingText">Loading research data...</p>
       </div>
     </div>
   );
@@ -178,6 +190,7 @@ export function ResearchScreen({ onOpenResearch }: Props) {
         <h1 className="researchTitle">Research</h1>
         <span className="researchCoverage">
           {analyzedCount}/{holdings.length} analyzed
+          {refreshing && <span className="researchRefreshing">Updating...</span>}
           {isPro ? (
             <span className="researchCoveragePro"> · Unlimited</span>
           ) : (

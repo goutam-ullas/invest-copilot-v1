@@ -1496,11 +1496,25 @@ export async function portfolioEnrichedHoldings(accountId?: string, region = "us
     undefined,
     { timeoutMs: 90_000, directBackend: true },
   );
-  // Don't cache if most holdings lack sector data (data still warming up)
+  // Always cache if we got holdings — stale data is better than 30s blank screen
   const holdings = result?.holdings || [];
-  const hasSectors = holdings.length > 0 && holdings.filter((h: any) => h.sector && h.sector !== "Unknown").length > holdings.length * 0.3;
-  if (hasSectors) setCache(cacheKey, result);
+  if (holdings.length > 0) setCache(cacheKey, result);
   return result;
+}
+
+/**
+ * SWR wrapper: returns stale cached data instantly, fires background refetch,
+ * calls onFresh when new data arrives. Use for instant render on tab switch.
+ */
+export function portfolioEnrichedHoldingsSWR(
+  onFresh: (data: { ok: boolean; holdings: EnrichedHolding[] }) => void,
+  accountId?: string, region = "us"
+): { ok: boolean; holdings: EnrichedHolding[] } | null {
+  const cacheKey = `enriched-holdings-${region}-${accountId || ""}`;
+  const stale = _apiCache.get(cacheKey); // raw entry, ignore TTL
+  // Always fire background refetch
+  portfolioEnrichedHoldings(accountId, region).then(onFresh).catch(() => {});
+  return stale ? (stale.data as { ok: boolean; holdings: EnrichedHolding[] }) : null;
 }
 export async function portfolioRebalancePlan(accountId?: string, region = "us") {
   return fetchJson<RebalancePlan>(
@@ -1644,7 +1658,7 @@ export async function getAdvisorUsage() {
     chat: { used: number; limit: number; remaining: number };
     research: { used: number; limit: number; remaining: number };
     date: string;
-  }>("/advisor/usage");
+  }>("/advisor/usage", undefined, { directBackend: true });
 }
 
 export async function activateTrial(tier: string) {
