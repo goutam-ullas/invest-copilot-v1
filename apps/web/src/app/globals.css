@@ -5487,6 +5487,33 @@ html { scroll-behavior: smooth; }
   padding-right: 32px;
 }
 
+/* Demo stock ticker pills */
+.landingDemoPills {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  margin-bottom: 20px;
+}
+.landingDemoPill {
+  padding: 6px 18px;
+  border-radius: 999px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  background: rgba(255,255,255,0.04);
+  border: 1px solid var(--border-soft);
+  color: var(--muted);
+  cursor: pointer;
+  transition: all 0.25s ease;
+  font-family: var(--mono);
+}
+.landingDemoPill:hover { border-color: var(--accent); color: var(--text); }
+.landingDemoPillActive {
+  background: rgba(51,136,204,0.12);
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+
 /* Demo card (stock research + portfolio health) */
 .landingDemoCard {
   background: var(--card);

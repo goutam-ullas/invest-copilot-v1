@@ -126,14 +126,54 @@ const FAQS = [
   },
 ];
 
-// ─── Static demo data (hardcoded, no API dependency) ─────────────────────────
+// ─── Cycling demo data (multiple stocks, animated) ──────────────────────────
 
-const DEMO_SIGNALS = [
-  { label: "Revenue trend", value: "Growing", positive: true },
-  { label: "Profitability", value: "Strong margins", positive: true },
-  { label: "Balance sheet", value: "Healthy", positive: true },
-  { label: "Guidance", value: "Raised", positive: true },
-  { label: "Momentum", value: "Neutral", positive: null },
+const DEMO_STOCKS = [
+  {
+    name: "Apple Inc.", ticker: "AAPL", price: "$227.48",
+    verdict: "Undervalued", verdictColor: "good" as const, conviction: 72, convictionLabel: "High",
+    thesis: "Strong ecosystem lock-in with Services revenue accelerating. Trading below intrinsic value on forward FCF basis. Beneish clean, Piotroski strong at 7/9. Main risk: China revenue concentration at 19%.",
+    signals: [
+      { label: "Revenue trend", value: "Growing", positive: true },
+      { label: "Profitability", value: "Strong margins", positive: true },
+      { label: "Balance sheet", value: "Healthy", positive: true },
+      { label: "Guidance", value: "Raised", positive: true },
+      { label: "Momentum", value: "Neutral", positive: null as boolean | null },
+    ],
+    forensics: [{ label: "Beneish", value: "Pass", pass: true }, { label: "Piotroski", value: "7/9", pass: true }],
+    metrics: [{ label: "Fwd P/E", value: "28.4x" }, { label: "EV/EBITDA", value: "22.1x" }, { label: "FCF Yield", value: "3.8%" }, { label: "Div Yield", value: "0.5%" }],
+    targets: { bear: "$195", base: "$260", bull: "$295" },
+  },
+  {
+    name: "NVIDIA Corp.", ticker: "NVDA", price: "$131.29",
+    verdict: "Fairly valued", verdictColor: "warn" as const, conviction: 58, convictionLabel: "Medium",
+    thesis: "Dominant AI/datacenter moat with 80%+ GPU market share. Revenue tripled YoY but priced for perfection at 55x forward earnings. Piotroski 8/9 shows operational strength. Key risk: customer concentration in hyperscalers.",
+    signals: [
+      { label: "Revenue trend", value: "Surging", positive: true },
+      { label: "Profitability", value: "Expanding", positive: true },
+      { label: "Balance sheet", value: "Strong", positive: true },
+      { label: "Guidance", value: "Beat & raised", positive: true },
+      { label: "Momentum", value: "Overbought", positive: false as boolean | null },
+    ],
+    forensics: [{ label: "Beneish", value: "Pass", pass: true }, { label: "Piotroski", value: "8/9", pass: true }],
+    metrics: [{ label: "Fwd P/E", value: "55.2x" }, { label: "EV/EBITDA", value: "48.7x" }, { label: "FCF Yield", value: "1.2%" }, { label: "Div Yield", value: "0.02%" }],
+    targets: { bear: "$95", base: "$145", bull: "$180" },
+  },
+  {
+    name: "Costco Wholesale", ticker: "COST", price: "$1,048.32",
+    verdict: "Overvalued", verdictColor: "bad" as const, conviction: 41, convictionLabel: "Low",
+    thesis: "Best-in-class membership moat with 93% renewal rate. Premium valuation at 53x forward PE — 2x sector median. Piotroski 6/9 signals solid but not exceptional quality. Membership fee increase partially priced in.",
+    signals: [
+      { label: "Revenue trend", value: "Steady +5%", positive: true },
+      { label: "Profitability", value: "Stable margins", positive: true },
+      { label: "Balance sheet", value: "Healthy", positive: true },
+      { label: "Guidance", value: "In-line", positive: null as boolean | null },
+      { label: "Momentum", value: "Stretched", positive: false as boolean | null },
+    ],
+    forensics: [{ label: "Beneish", value: "Pass", pass: true }, { label: "Piotroski", value: "6/9", pass: false }],
+    metrics: [{ label: "Fwd P/E", value: "53.1x" }, { label: "EV/EBITDA", value: "37.8x" }, { label: "FCF Yield", value: "1.5%" }, { label: "Div Yield", value: "0.5%" }],
+    targets: { bear: "$820", base: "$980", bull: "$1,150" },
+  },
 ];
 
 const DEMO_HEALTH_TILES = [
@@ -211,6 +251,8 @@ export function LandingPage() {
   const [localePricing, setLocalePricing] = useState<LocalePricing | null>(null);
   const [currencyOverride, setCurrencyOverride] = useState<string | null>(null);
   const [demoLoading, setDemoLoading] = useState(false);
+  const [demoIdx, setDemoIdx] = useState(0);
+  const [demoFade, setDemoFade] = useState(true);
   const { startDemoSession } = useAuth();
   const router = useRouter();
 
@@ -225,6 +267,27 @@ export function LandingPage() {
       setDemoLoading(false);
     }
   }, [startDemoSession, router]);
+
+  // Cycle demo stocks every 5s with crossfade
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setDemoFade(false);
+      setTimeout(() => {
+        setDemoIdx((i) => (i + 1) % DEMO_STOCKS.length);
+        setDemoFade(true);
+      }, 400);
+    }, 5000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const demoStock = DEMO_STOCKS[demoIdx];
+  const verdictColors: Record<string, { bg: string; border: string; text: string }> = {
+    good: { bg: "rgba(52,199,89,0.12)", border: "1px solid rgba(52,199,89,0.3)", text: "var(--tone-good)" },
+    warn: { bg: "rgba(255,204,0,0.12)", border: "1px solid rgba(255,204,0,0.3)", text: "var(--tone-warn)" },
+    bad: { bg: "rgba(255,69,58,0.12)", border: "1px solid rgba(255,69,58,0.3)", text: "var(--tone-bad)" },
+  };
+  const vc = verdictColors[demoStock.verdictColor] || verdictColors.good;
+  const convColor = demoStock.conviction >= 65 ? "var(--tone-good)" : demoStock.conviction >= 45 ? "var(--tone-warn)" : "var(--tone-bad)";
 
   // Detect visitor locale for approximate pricing
   useEffect(() => { setLocalePricing(_detectLocalePricing()); }, []);
@@ -328,24 +391,37 @@ export function LandingPage() {
         </div>
       </section>
 
-      {/* ── Sample Stock Research ───────────────────────────────── */}
+      {/* ── Sample Stock Research (animated cycling) ─────────────── */}
       <section id="sample" className="landingSection">
         <h2 className="landingSectionTitle">See what Dawo finds in a single stock</h2>
         <p className="landingSectionSub">
-          Research any stock or ETF on demand — whether you own it or not. Here&apos;s a sample.
+          Research any stock or ETF on demand — whether you own it or not.
         </p>
 
-        <div className="landingDemoCard">
+        {/* Stock ticker pills */}
+        <div className="landingDemoPills">
+          {DEMO_STOCKS.map((s, i) => (
+            <button
+              key={s.ticker}
+              className={`landingDemoPill${i === demoIdx ? " landingDemoPillActive" : ""}`}
+              onClick={() => { setDemoFade(false); setTimeout(() => { setDemoIdx(i); setDemoFade(true); }, 200); }}
+            >
+              {s.ticker}
+            </button>
+          ))}
+        </div>
+
+        <div className="landingDemoCard" style={{ opacity: demoFade ? 1 : 0, transition: "opacity 0.4s ease" }}>
           {/* Header */}
           <div className="landingDemoHeader">
             <div>
-              <div style={{ fontSize: "1.15rem", fontWeight: 700, color: "var(--text)" }}>Apple Inc.</div>
-              <div className="landingDemoTicker">AAPL</div>
+              <div style={{ fontSize: "1.15rem", fontWeight: 700, color: "var(--text)" }}>{demoStock.name}</div>
+              <div className="landingDemoTicker">{demoStock.ticker}</div>
             </div>
             <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 12 }}>
-              <div className="landingDemoPrice">$227.48</div>
-              <span className="landingDemoVerdictBadge" style={{ background: "rgba(52,199,89,0.12)", border: "1px solid rgba(52,199,89,0.3)", color: "var(--tone-good)" }}>
-                Undervalued
+              <div className="landingDemoPrice">{demoStock.price}</div>
+              <span className="landingDemoVerdictBadge" style={{ background: vc.bg, border: vc.border, color: vc.text }}>
+                {demoStock.verdict}
               </span>
             </div>
           </div>
@@ -354,20 +430,20 @@ export function LandingPage() {
           <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 16 }}>
             <span style={{ fontSize: "0.72rem", letterSpacing: "0.08em", textTransform: "uppercase", color: "var(--muted)", fontWeight: 600 }}>Conviction</span>
             <div style={{ flex: 1, background: "rgba(255,255,255,0.08)", borderRadius: 6, height: 8, overflow: "hidden" }}>
-              <div style={{ width: "72%", background: "var(--tone-good)", height: "100%", borderRadius: 6 }} />
+              <div style={{ width: `${demoStock.conviction}%`, background: convColor, height: "100%", borderRadius: 6, transition: "width 0.6s ease, background 0.4s ease" }} />
             </div>
-            <div style={{ fontSize: "1.1rem", fontWeight: 700, color: "var(--tone-good)", minWidth: 36, textAlign: "right" }}>72</div>
-            <div style={{ fontSize: "0.72rem", color: "var(--tone-good)", fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase", minWidth: 40 }}>High</div>
+            <div style={{ fontSize: "1.1rem", fontWeight: 700, color: convColor, minWidth: 36, textAlign: "right" }}>{demoStock.conviction}</div>
+            <div style={{ fontSize: "0.72rem", color: convColor, fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase", minWidth: 40 }}>{demoStock.convictionLabel}</div>
           </div>
 
           {/* Thesis */}
           <p style={{ fontSize: "0.88rem", lineHeight: 1.65, color: "var(--muted)", margin: "0 0 16px", borderLeft: "2px solid var(--accent)", paddingLeft: 12 }}>
-            Strong ecosystem lock-in with Services revenue accelerating. Trading below intrinsic value on forward FCF basis. Beneish clean, Piotroski strong at 7/9. Main risk: China revenue concentration at 19%.
+            {demoStock.thesis}
           </p>
 
           {/* Signal rows */}
           <div style={{ marginBottom: 16 }}>
-            {DEMO_SIGNALS.map((s) => (
+            {demoStock.signals.map((s) => (
               <div key={s.label} className="landingDemoSignalRow">
                 <span style={{ color: "var(--muted)" }}>{s.label}</span>
                 <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
@@ -383,22 +459,16 @@ export function LandingPage() {
 
           {/* Forensic badges */}
           <div style={{ display: "flex", gap: 8, marginBottom: 16, flexWrap: "wrap" }}>
-            <span className="landingDemoForensicBadge">
-              <span style={{ color: "var(--tone-good)", marginRight: 6 }}>&#10003;</span> Beneish: Pass
-            </span>
-            <span className="landingDemoForensicBadge">
-              <span style={{ color: "var(--tone-good)", marginRight: 6 }}>&#10003;</span> Piotroski: 7/9
-            </span>
+            {demoStock.forensics.map((f) => (
+              <span key={f.label} className="landingDemoForensicBadge">
+                <span style={{ color: f.pass ? "var(--tone-good)" : "var(--tone-warn)", marginRight: 6 }}>{f.pass ? "\u2713" : "\u26A0"}</span> {f.label}: {f.value}
+              </span>
+            ))}
           </div>
 
           {/* Metric cells */}
           <div className="landingDemoMetricGrid" style={{ marginBottom: 16 }}>
-            {[
-              { label: "Fwd P/E", value: "28.4x" },
-              { label: "EV/EBITDA", value: "22.1x" },
-              { label: "FCF Yield", value: "3.8%" },
-              { label: "Div Yield", value: "0.5%" },
-            ].map((m) => (
+            {demoStock.metrics.map((m) => (
               <div key={m.label} className="landingDemoMetricCell">
                 <div className="landingDemoMetricLabel">{m.label}</div>
                 <div className="landingDemoMetricValue">{m.value}</div>
@@ -410,17 +480,17 @@ export function LandingPage() {
           <div className="landingDemoPriceTargets">
             <div className="landingDemoPtItem">
               <div className="landingDemoPtLabel">Bear</div>
-              <div className="landingDemoPtValue" style={{ color: "var(--tone-bad)" }}>$195</div>
+              <div className="landingDemoPtValue" style={{ color: "var(--tone-bad)" }}>{demoStock.targets.bear}</div>
             </div>
             <div style={{ width: 1, height: 28, background: "var(--border-soft)" }} />
             <div className="landingDemoPtItem">
               <div className="landingDemoPtLabel">Base</div>
-              <div className="landingDemoPtValue" style={{ color: "var(--accent)" }}>$260</div>
+              <div className="landingDemoPtValue" style={{ color: "var(--accent)" }}>{demoStock.targets.base}</div>
             </div>
             <div style={{ width: 1, height: 28, background: "var(--border-soft)" }} />
             <div className="landingDemoPtItem">
               <div className="landingDemoPtLabel">Bull</div>
-              <div className="landingDemoPtValue" style={{ color: "var(--tone-good)" }}>$295</div>
+              <div className="landingDemoPtValue" style={{ color: "var(--tone-good)" }}>{demoStock.targets.bull}</div>
             </div>
           </div>
         </div>
