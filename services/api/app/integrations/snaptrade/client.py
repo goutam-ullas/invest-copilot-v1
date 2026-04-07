@@ -74,13 +74,21 @@ def get_redirect_uri(
     """
     client = _client()
     redirect_uri = custom_redirect or settings.SNAPTRADE_REDIRECT_URI
-    response = client.authentication.login_snap_trade_user(
-        user_id=snaptrade_user_id,
-        user_secret=user_secret,
-        custom_redirect=redirect_uri or None,
-        dark_mode=True,
-        connection_portal_version="v4",
-    )
+    kwargs: dict = {
+        "user_id": snaptrade_user_id,
+        "user_secret": user_secret,
+    }
+    if redirect_uri:
+        kwargs["custom_redirect"] = redirect_uri
+    # Newer SDK versions support dark_mode and connection_portal_version;
+    # pass them only if the SDK accepts them to avoid TypeError.
+    import inspect
+    sig_params = set(inspect.signature(client.authentication.login_snap_trade_user).parameters.keys())
+    if "dark_mode" in sig_params:
+        kwargs["dark_mode"] = True
+    if "connection_portal_version" in sig_params:
+        kwargs["connection_portal_version"] = "v4"
+    response = client.authentication.login_snap_trade_user(**kwargs)
     url = response.body.get("redirectURI") or response.body.get("loginLink", "")
     return url
 
