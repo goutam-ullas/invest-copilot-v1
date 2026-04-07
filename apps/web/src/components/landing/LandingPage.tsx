@@ -2,7 +2,6 @@
 
 import { useEffect, useState, useCallback } from "react";
 import { useRouter } from "next/navigation";
-import { useAuth } from "@/providers/AuthProvider";
 
 // ─── Plan data (extracted from pricing page) ─────────────────────────────────
 
@@ -250,23 +249,9 @@ export function LandingPage() {
   const [openFaq, setOpenFaq] = useState<number | null>(null);
   const [localePricing, setLocalePricing] = useState<LocalePricing | null>(null);
   const [currencyOverride, setCurrencyOverride] = useState<string | null>(null);
-  const [demoLoading, setDemoLoading] = useState(false);
   const [demoIdx, setDemoIdx] = useState(0);
   const [demoFade, setDemoFade] = useState(true);
-  const { startDemoSession } = useAuth();
   const router = useRouter();
-
-  const handleTryDemo = useCallback(async () => {
-    setDemoLoading(true);
-    try {
-      const ok = await startDemoSession();
-      if (ok) {
-        router.push("/");
-      }
-    } finally {
-      setDemoLoading(false);
-    }
-  }, [startDemoSession, router]);
 
   // Cycle demo stocks every 5s with crossfade
   useEffect(() => {
@@ -346,7 +331,7 @@ export function LandingPage() {
         </p>
         <div className="landingCtas">
           <a href="/login" className="landingCtaPrimary">Start free</a>
-          <a href="/demo" className="landingCtaSecondary" onClick={(e) => { e.preventDefault(); if (!demoLoading) handleTryDemo(); }} style={{ cursor: demoLoading ? "wait" : "pointer", pointerEvents: demoLoading ? "none" : undefined }}>{demoLoading ? "Loading…" : "Try demo"}</a>
+          <a href="/demo" className="landingCtaSecondary">Try demo</a>
           <a href="/login" className="landingCtaSecondary">Sign in</a>
         </div>
         {/* Stats bar */}
