@@ -657,6 +657,41 @@ def portfolio_positions(
 
 
 # ---------------------------------------------------------------------------
+# Screenshot portfolio extraction (Claude Vision)
+# ---------------------------------------------------------------------------
+
+@router.post("/extract-screenshot", dependencies=[Depends(rate_limit("5/minute"))])
+async def extract_screenshot(
+    request: Request,
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    """Extract portfolio positions or transactions from a screenshot using Claude Vision."""
+    if not settings.SCREENSHOT_EXTRACT_ENABLED:
+        raise HTTPException(status_code=503, detail="Screenshot extraction not enabled")
+
+    form = await request.form()
+    file = form.get("file")
+    if file is None or not hasattr(file, "read"):
+        raise HTTPException(status_code=400, detail="No file uploaded")
+
+    image_bytes = await file.read()
+    if len(image_bytes) > 10 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="Image too large (max 10 MB)")
+
+    content_type = getattr(file, "content_type", "image/png") or "image/png"
+    if not content_type.startswith("image/"):
+        raise HTTPException(status_code=400, detail=f"Invalid file type: {content_type}. Please upload an image.")
+
+    from ..engines.screenshot_extract import extract_portfolio_from_screenshot
+
+    result = extract_portfolio_from_screenshot(image_bytes, content_type)
+    if not result.get("ok"):
+        raise HTTPException(status_code=422, detail=result.get("error", "Extraction failed"))
+
+    return result
+
+
+# ---------------------------------------------------------------------------
 # Position management — add, edit, delete individual positions
 # ---------------------------------------------------------------------------
 

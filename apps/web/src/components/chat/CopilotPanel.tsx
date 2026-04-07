@@ -2,7 +2,7 @@
 
 import React, { useRef, useEffect, useState, useCallback } from "react";
 import { useChat } from "@/providers/ChatProvider";
-import { portfolioImportCsv } from "@/lib/client";
+import { portfolioImportCsv, portfolioExtractScreenshot } from "@/lib/client";
 import { trackEvent } from "@/providers/PostHogProvider";
 import type { UnifiedMessage } from "@/lib/chat-types";
 import type { Screen } from "@/components/layout/AppLayout";
@@ -144,25 +144,58 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
   }, []);
 
   const handleFile = useCallback(async (file: File) => {
-    if (!file.name.toLowerCase().endsWith(".csv")) {
-      sendMessage("That file isn't a CSV. Please upload a .csv portfolio file (columns: symbol, qty, and optionally avg_cost).");
+    const isImage = file.type.startsWith("image/") || /\.(png|jpe?g|webp|gif|bmp|heic)$/i.test(file.name);
+    const isCsv = file.name.toLowerCase().endsWith(".csv");
+
+    if (!isCsv && !isImage) {
+      sendMessage("Please upload a .csv file or a screenshot (PNG, JPG, etc.) of your portfolio.");
       return;
     }
+
     setUploading(true);
     try {
-      const result = await portfolioImportCsv(file) as any;
-      if (result?.ok) {
-        let msg = `I've uploaded my portfolio (${file.name}) — ${result.imported ?? result.rows_upserted ?? 0} positions imported.`;
-        if (result.warnings?.length) msg += ` Warnings: ${result.warnings.join(", ")}.`;
-        if (result.errors?.length) msg += ` Some rows skipped: ${result.errors.join(", ")}.`;
-        sendMessage(msg + " Show me a summary.");
-        setArtifact({ type: "portfolio_summary" });
+      if (isImage) {
+        // Screenshot path: extract via Claude Vision → convert to CSV → import
+        const extract = await portfolioExtractScreenshot(file);
+        if (!extract?.ok || !extract.rows?.length) {
+          const detail = extract?.error || "Could not extract portfolio data from this image.";
+          sendMessage(`Screenshot extraction failed: ${detail}. Try a clearer screenshot of a table with stock symbols and quantities.`);
+          return;
+        }
+        // Convert extracted rows to CSV
+        let csvText: string;
+        if (extract.format === "transactions") {
+          csvText = "symbol,action,qty,price,trade_date\n" +
+            extract.rows.map((r: any) => `${r.symbol},${r.action},${r.qty},${r.price},${r.trade_date}`).join("\n");
+        } else {
+          csvText = "symbol,qty,avg_cost\n" +
+            extract.rows.map((r: any) => `${r.symbol},${r.qty},${r.avg_cost ?? 0}`).join("\n");
+        }
+        const csvFile = new File([csvText], "screenshot_import.csv", { type: "text/csv" });
+        const result = await portfolioImportCsv(csvFile) as any;
+        if (result?.ok) {
+          const count = result.imported ?? result.rows_upserted ?? 0;
+          sendMessage(`I extracted ${extract.row_count} ${extract.format} from your screenshot and imported ${count} positions. Show me a summary.`);
+          setArtifact({ type: "portfolio_summary" });
+        } else {
+          sendMessage(`Screenshot extracted ${extract.row_count} rows but import failed: ${result?.error || "Unknown error"}. You can try the CSV upload modal for more control.`);
+        }
       } else {
-        const detail = result?.error || "Unknown format issue";
-        sendMessage(`Upload failed: ${detail}. Your CSV needs columns: symbol, qty (and optionally avg_cost).`);
+        // CSV path (existing)
+        const result = await portfolioImportCsv(file) as any;
+        if (result?.ok) {
+          let msg = `I've uploaded my portfolio (${file.name}) — ${result.imported ?? result.rows_upserted ?? 0} positions imported.`;
+          if (result.warnings?.length) msg += ` Warnings: ${result.warnings.join(", ")}.`;
+          if (result.errors?.length) msg += ` Some rows skipped: ${result.errors.join(", ")}.`;
+          sendMessage(msg + " Show me a summary.");
+          setArtifact({ type: "portfolio_summary" });
+        } else {
+          const detail = result?.error || "Unknown format issue";
+          sendMessage(`Upload failed: ${detail}. Your CSV needs columns: symbol, qty (and optionally avg_cost).`);
+        }
       }
     } catch {
-      sendMessage(`Upload failed for ${file.name}. Please check your CSV has columns: symbol, qty (and optionally avg_cost).`);
+      sendMessage(`Upload failed for ${file.name}. Please check your file and try again.`);
     } finally {
       setUploading(false);
     }
@@ -334,7 +367,7 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
       <div className="copilotMessages" onDragOver={handleDragOver} onDragLeave={handleDragLeave} onDrop={handleDrop} style={{ position: "relative" }}>
         {dragging && (
           <div className="copilotDropOverlay">
-            <div className="copilotDropOverlayInner">Drop CSV here</div>
+            <div className="copilotDropOverlayInner">Drop CSV or screenshot here</div>
           </div>
         )}
         {messages.length === 0 && (
@@ -462,7 +495,7 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
       <input
         ref={fileInputRef}
         type="file"
-        accept=".csv"
+        accept=".csv,image/*"
         style={{ display: "none" }}
         onChange={(e) => {
           const f = e.target.files?.[0];

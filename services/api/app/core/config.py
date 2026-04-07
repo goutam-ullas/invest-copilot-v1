@@ -187,6 +187,10 @@ class Settings:
     # Demo mode
     DEMO_MODE_ENABLED: bool = os.getenv("DEMO_MODE_ENABLED", "0").lower() in {"1", "true", "yes"}
 
+    # Screenshot portfolio extraction
+    SCREENSHOT_EXTRACT_ENABLED: bool = os.getenv("SCREENSHOT_EXTRACT_ENABLED", "1").lower() in {"1", "true", "yes"}
+    SCREENSHOT_EXTRACT_MODEL: str = os.getenv("SCREENSHOT_EXTRACT_MODEL", "claude-haiku-4-5-20250315")
+
     # Sentry error monitoring
     SENTRY_DSN: str = os.getenv("SENTRY_DSN", "")
     SENTRY_TRACES_SAMPLE_RATE: float = float(os.getenv("SENTRY_TRACES_SAMPLE_RATE", "0.1"))

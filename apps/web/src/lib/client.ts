@@ -880,6 +880,22 @@ export async function portfolioImportCsv(file: File, accountId?: string | null, 
   );
 }
 
+export async function portfolioExtractScreenshot(file: File): Promise<{
+  ok: boolean;
+  format?: "positions" | "transactions";
+  rows?: any[];
+  row_count?: number;
+  error?: string;
+}> {
+  const form = new FormData();
+  form.append("file", file);
+  return fetchJson<any>(
+    "/portfolio/extract-screenshot",
+    { method: "POST", body: form },
+    { directBackend: true },
+  );
+}
+
 export async function addPosition(symbol: string, qty: number, avgCost: number, accountId?: string) {
   const q = accountId ? `?account_id=${encodeURIComponent(accountId)}` : "";
   return fetchJson(`/portfolio/positions${q}`, {
