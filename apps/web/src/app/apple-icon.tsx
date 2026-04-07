@@ -15,27 +15,18 @@ export default function AppleIcon() {
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
-          position: "relative",
         }}
       >
-        {/* White border */}
-        <div
-          style={{
-            position: "absolute",
-            inset: 4,
-            border: "3.5px solid white",
-            display: "flex",
-          }}
-        />
         <span
           style={{
-            fontSize: 52,
-            fontWeight: 700,
+            fontSize: 130,
+            fontWeight: 800,
             color: "white",
             lineHeight: 1,
+            fontFamily: "Inter, sans-serif",
           }}
         >
-          Dawo
+          D
         </span>
       </div>
     ),
