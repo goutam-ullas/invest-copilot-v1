@@ -6352,7 +6352,8 @@ html { scroll-behavior: smooth; }
   margin-bottom: 0;
   border: none;
   font-family: var(--sans);
-  align-self: end;
+  align-self: center;
+  justify-self: stretch;
 }
 
 .pricingCtaFeatured { background: var(--accent); color: white; }
