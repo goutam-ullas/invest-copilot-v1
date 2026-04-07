@@ -560,7 +560,7 @@ def _summarize_news_for_holding(symbol: str, headlines: list[str], sentiment_lab
             "Be specific and direct. No hedging."
         )
         response = client.messages.create(
-            model="claude-haiku-4-5-20250315",
+            model="claude-haiku-4-5",
             max_tokens=120,
             messages=[{"role": "user", "content": prompt}],
         )

@@ -28,7 +28,7 @@ ETF_VERDICT_ENABLED = os.getenv("ETF_VERDICT_ENABLED", "1").lower() in ("1", "tr
 
 # LLM model for equity ETF verdicts — Haiku is cheap + fast, sufficient for
 # generating a 2-4 sentence thesis from structured metrics.
-ETF_VERDICT_MODEL = os.getenv("ETF_VERDICT_MODEL", "claude-haiku-4-5-20250315")
+ETF_VERDICT_MODEL = os.getenv("ETF_VERDICT_MODEL", "claude-haiku-4-5")
 
 # Risk-free rate for cash ETF scoring
 RISK_FREE_RATE = float(os.getenv("ETF_VERDICT_RISK_FREE_RATE", "0.045"))
