@@ -9593,7 +9593,7 @@ html { scroll-behavior: smooth; }
 .htGrid { display: flex; flex-direction: column; gap: 2px; }
 .htHeaderRow {
   display: grid;
-  grid-template-columns: minmax(80px, 1.8fr) minmax(55px, 1fr) minmax(55px, 1fr) minmax(55px, 1fr) minmax(40px, 0.7fr) minmax(50px, 0.8fr) minmax(45px, 0.7fr) 60px;
+  grid-template-columns: minmax(80px, 1.8fr) minmax(55px, 1fr) minmax(40px, 0.6fr) minmax(55px, 1fr) minmax(55px, 1fr) minmax(40px, 0.7fr) minmax(50px, 0.8fr) minmax(45px, 0.7fr) 60px;
   gap: 6px; padding: 8px 12px;
   font-size: 0.72rem; font-weight: 600; text-transform: uppercase;
   letter-spacing: 0.04em; color: var(--muted);
@@ -9607,7 +9607,7 @@ html { scroll-behavior: smooth; }
 
 .htRow {
   display: grid;
-  grid-template-columns: minmax(80px, 1.8fr) minmax(55px, 1fr) minmax(55px, 1fr) minmax(55px, 1fr) minmax(40px, 0.7fr) minmax(50px, 0.8fr) minmax(45px, 0.7fr) 60px;
+  grid-template-columns: minmax(80px, 1.8fr) minmax(55px, 1fr) minmax(40px, 0.6fr) minmax(55px, 1fr) minmax(55px, 1fr) minmax(40px, 0.7fr) minmax(50px, 0.8fr) minmax(45px, 0.7fr) 60px;
   gap: 6px; padding: 10px 12px;
   background: var(--card); border: 1px solid var(--border); border-radius: 8px;
   cursor: pointer; transition: border-color 0.15s; align-items: center;
@@ -9721,6 +9721,8 @@ html { scroll-behavior: smooth; }
 .htDayChange.positive { color: var(--tone-good); }
 .htDayChange.negative { color: var(--tone-bad); }
 
+.htCellQty { display: flex; flex-direction: column; justify-content: center; overflow: hidden; }
+.htQtyValue { font-size: 0.85rem; font-weight: 500; }
 .htCellNum { display: flex; flex-direction: column; gap: 1px; overflow: hidden; }
 .htValue { font-size: 0.85rem; }
 .htShares { font-size: 0.72rem; color: var(--muted); }
