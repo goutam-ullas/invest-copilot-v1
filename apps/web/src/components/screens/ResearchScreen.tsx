@@ -77,11 +77,21 @@ export function ResearchScreen({ onOpenResearch }: Props) {
 
     // Independent: don't block holdings render
     getAdvisorUsage().then(r => { if (!cancelled) setUsage(r?.research || null); }).catch(() => {});
-    portfolioStrategy().then(r => {
-      if (cancelled) return;
-      const trades = r?.trades || [];
-      setOpportunities(trades.filter((t: any) => t.action === "BUY NEW"));
-    }).catch(() => {});
+
+    // Strategy with retry — opportunities depend on this completing
+    const loadStrategy = (attempt = 1) => {
+      portfolioStrategy().then(r => {
+        if (cancelled) return;
+        const trades = r?.trades || [];
+        setOpportunities(trades.filter((t: any) => t.action === "BUY NEW"));
+      }).catch(() => {
+        // Retry once after timeout (strategy is slow on first compute)
+        if (!cancelled && attempt < 2) {
+          setTimeout(() => loadStrategy(attempt + 1), 3000);
+        }
+      });
+    };
+    loadStrategy();
 
     return () => { cancelled = true; };
   }, []);
