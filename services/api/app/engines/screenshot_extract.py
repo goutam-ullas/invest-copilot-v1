@@ -74,7 +74,7 @@ _SYSTEM_PROMPT = """You are a portfolio data extraction assistant. You receive s
 
 Your job:
 1. Determine if the image shows POSITIONS (current holdings) or TRANSACTIONS (trade history with buy/sell actions and dates).
-2. Extract ALL visible rows into structured data.
+2. Extract EVERY SINGLE visible row into structured data. Do NOT truncate or skip any rows — include all of them even if there are 50+.
 3. Normalize data:
    - Ticker symbols: UPPERCASE, strip exchange prefixes (e.g. "NYSE:AAPL" → "AAPL", "MSFT.US" → "MSFT")
    - Numbers: strip currency symbols ($, €), commas, parentheses (negative)
@@ -110,7 +110,7 @@ def extract_portfolio_from_screenshot(image_bytes: bytes, mime_type: str = "imag
 
         response = client.messages.create(
             model=SCREENSHOT_EXTRACT_MODEL,
-            max_tokens=4096,
+            max_tokens=8192,
             system=_SYSTEM_PROMPT,
             tools=[_TOOL_POSITIONS, _TOOL_TRANSACTIONS],
             tool_choice={"type": "any"},

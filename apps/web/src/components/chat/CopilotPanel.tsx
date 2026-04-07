@@ -2,7 +2,7 @@
 
 import React, { useRef, useEffect, useState, useCallback } from "react";
 import { useChat } from "@/providers/ChatProvider";
-import { portfolioImportCsv, portfolioExtractScreenshot } from "@/lib/client";
+import { portfolioImportCsv, portfolioExtractScreenshot, clearApiCache } from "@/lib/client";
 import { trackEvent } from "@/providers/PostHogProvider";
 import type { UnifiedMessage } from "@/lib/chat-types";
 import type { Screen } from "@/components/layout/AppLayout";
@@ -156,6 +156,9 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
         let msg = `${info} — ${count} positions imported (${mode}). Ask me anything about your portfolio when you're ready.`;
         if (result.warnings?.length) msg += ` Warnings: ${result.warnings.join(", ")}.`;
         addLocalMessage("assistant", msg);
+        // Clear stale cache and notify screens to refresh
+        clearApiCache();
+        window.dispatchEvent(new Event("portfolio-imported"));
         setArtifact({ type: "portfolio_summary" });
         // Refresh portfolio symbols for @ mentions
         portfolioEnrichedHoldings().then((res) => {
