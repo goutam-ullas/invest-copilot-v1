@@ -585,9 +585,10 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
         </div>
         <div className="rptMetric">
           <span className="rptMetricLabel">Effective Concentration</span>
-          <span className={`rptMetricValue ${hhi > 2500 ? "anRed" : hhi > 2000 ? "rptAmber" : "anGreen"}`}>{hhi > 2500 ? "High" : hhi > 2000 ? "Moderate" : "Low"}</span>
+          <span className={`rptMetricValue ${hhi > 2500 ? "anRed" : hhi > 1500 ? "rptAmber" : "anGreen"}`}>{hhi > 2500 ? "Very concentrated" : hhi > 1500 ? "Concentrated" : hhi > 1000 ? "Moderate" : "Well diversified"}</span>
           <span className="rptMetricInterp">{hhi > 2500 ? `HHI ${hhi.toLocaleString()} (look-through) — top-heavy, consider diversifying`
-            : hhi > 2000 ? `HHI ${hhi.toLocaleString()} (look-through) — moderately concentrated`
+            : hhi > 1500 ? `HHI ${hhi.toLocaleString()} (look-through) — concentrated, consider diversifying`
+            : hhi > 1000 ? `HHI ${hhi.toLocaleString()} (look-through) — moderately concentrated`
             : `HHI ${hhi.toLocaleString()} (look-through) — well-diversified across underlying holdings`}</span>
         </div>
         <div className="rptMetric">
