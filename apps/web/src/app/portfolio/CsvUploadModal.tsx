@@ -175,7 +175,7 @@ const TEMPLATE_TXN_CSV = "symbol,action,qty,price,trade_date\nAAPL,buy,10,180.50
 
 export default function CsvUploadModal({ busy, onUpload, onClose, planTier, accounts }: Props) {
   const [importTab, setImportTab] = useState<ImportTab>("holdings");
-  const [mode, setMode] = useState<"file" | "paste" | "demo" | "screenshot">("file");
+  const [mode, setMode] = useState<"file" | "paste" | "demo">("file");
   const [dragging, setDragging] = useState(false);
   const [pasteText, setPasteText] = useState("");
   const [preview, setPreview] = useState<ParseResult | null>(null);
@@ -188,7 +188,6 @@ export default function CsvUploadModal({ busy, onUpload, onClose, planTier, acco
   const [screenshotFile, setScreenshotFile] = useState<File | null>(null);
   const [extracting, setExtracting] = useState(false);
   const [extractError, setExtractError] = useState<string | null>(null);
-  const screenshotInputRef = useRef<HTMLInputElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const isAdvisor = planTier === "advisor";
@@ -222,7 +221,16 @@ export default function CsvUploadModal({ busy, onUpload, onClose, planTier, acco
 
   function handleFile(file: File) {
     setError(null);
+    // Route image files to screenshot extraction
+    const isImage = file.type.startsWith("image/") || /\.(png|jpe?g|webp|gif|bmp|heic)$/i.test(file.name);
+    if (isImage) {
+      setSelectedFile(null);
+      handleScreenshot(file);
+      return;
+    }
     setSelectedFile(file);
+    setScreenshotFile(null);
+    setExtractError(null);
     setPreview(null);
     setTxnPreview(null);
     const reader = new FileReader();
@@ -318,8 +326,8 @@ export default function CsvUploadModal({ busy, onUpload, onClose, planTier, acco
       return;
     }
     let file: File;
-    if (mode === "screenshot") {
-      // Convert extracted preview data back to CSV for the import pipeline
+    if (mode === "file" && screenshotFile) {
+      // Screenshot extraction: convert extracted preview data back to CSV for the import pipeline
       if (isTransactions && txnPreview) {
         const validRows = txnPreview.rows.filter((r) => !r.error);
         if (validRows.length === 0) { setError("No valid rows to import."); return; }
@@ -551,55 +559,84 @@ export default function CsvUploadModal({ busy, onUpload, onClose, planTier, acco
           >
             Demo Portfolio
           </button>
-          <button
-            className={`csvUploadTab ${mode === "screenshot" ? "csvUploadTabActive" : ""}`}
-            onClick={() => { setMode("screenshot"); }}
-          >
-            Screenshot
-          </button>
         </div>
 
-        {/* File upload */}
+        {/* File / Screenshot upload (unified) */}
         {mode === "file" && (
-          <div
-            className={`csvDropZone ${dragging ? "csvDropZoneDragging" : ""} ${selectedFile ? "csvDropZoneHasFile" : ""}`}
-            onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
-            onDragLeave={() => setDragging(false)}
-            onDrop={(e) => {
-              e.preventDefault();
-              setDragging(false);
-              const f = e.dataTransfer.files[0];
-              if (f) handleFile(f);
-            }}
-            onClick={() => fileInputRef.current?.click()}
-          >
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept=".csv,text/csv"
-              style={{ display: "none" }}
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (f) handleFile(f);
-                e.currentTarget.value = "";
-              }}
-            />
-            {selectedFile ? (
-              <div className="csvDropZoneFileInfo">
-                <span className="csvDropZoneFileIcon">📄</span>
-                <div>
-                  <div className="csvDropZoneFileName">{selectedFile.name}</div>
-                  <div className="csvDropZoneFileMeta">{(selectedFile.size / 1024).toFixed(1)} KB · click to change</div>
-                </div>
-              </div>
-            ) : (
-              <div className="csvDropZonePlaceholder">
-                <div className="csvDropZoneIcon">↑</div>
-                <div className="csvDropZoneLabel">Drop CSV here or click to select</div>
-                <div className="csvDropZoneHint">{isTransactions ? "symbol, action, qty, price, trade_date" : "symbol, qty, avg_cost · any order · headers optional"}</div>
+          <>
+            {!extracting && !screenshotFile && (
+              <div
+                className={`csvDropZone ${dragging ? "csvDropZoneDragging" : ""} ${selectedFile ? "csvDropZoneHasFile" : ""}`}
+                onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
+                onDragLeave={() => setDragging(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setDragging(false);
+                  const f = e.dataTransfer.files[0];
+                  if (f) handleFile(f);
+                }}
+                onClick={() => fileInputRef.current?.click()}
+              >
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".csv,text/csv,image/*"
+                  style={{ display: "none" }}
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) handleFile(f);
+                    e.currentTarget.value = "";
+                  }}
+                />
+                {selectedFile ? (
+                  <div className="csvDropZoneFileInfo">
+                    <span className="csvDropZoneFileIcon">📄</span>
+                    <div>
+                      <div className="csvDropZoneFileName">{selectedFile.name}</div>
+                      <div className="csvDropZoneFileMeta">{(selectedFile.size / 1024).toFixed(1)} KB · click to change</div>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="csvDropZonePlaceholder">
+                    <div className="csvDropZoneIcon">↑</div>
+                    <div className="csvDropZoneLabel">Drop a CSV or screenshot here</div>
+                    <div className="csvDropZoneHint">CSV file or screenshot of your broker, spreadsheet, or any table</div>
+                  </div>
+                )}
               </div>
             )}
-          </div>
+            {extracting && (
+              <div className="csvDropZone" style={{ cursor: "default" }}>
+                <div className="skeletonLine" style={{ width: 200, height: 16, marginBottom: 8 }} />
+                <span style={{ fontSize: "0.85rem", color: "var(--muted)" }}>Extracting portfolio data from screenshot...</span>
+              </div>
+            )}
+            {screenshotFile && !extracting && (
+              <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 0" }}>
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+                  <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/>
+                </svg>
+                <span style={{ fontSize: "0.82rem", color: "var(--text)" }}>{screenshotFile.name}</span>
+                <button
+                  style={{ background: "none", border: "none", color: "var(--muted)", cursor: "pointer", fontSize: "0.78rem", textDecoration: "underline" }}
+                  onClick={() => { setScreenshotFile(null); setPreview(null); setTxnPreview(null); setExtractError(null); }}
+                >
+                  Clear
+                </button>
+              </div>
+            )}
+            {extractError && (
+              <div className="csvUploadError" style={{ marginTop: 8 }}>
+                {extractError}
+                <button
+                  style={{ marginLeft: 12, background: "none", border: "1px solid var(--border)", borderRadius: 6, color: "var(--text)", padding: "3px 10px", cursor: "pointer", fontSize: "0.78rem" }}
+                  onClick={() => { setScreenshotFile(null); setExtractError(null); }}
+                >
+                  Try again
+                </button>
+              </div>
+            )}
+          </>
         )}
 
         {/* Paste input */}
@@ -631,75 +668,6 @@ export default function CsvUploadModal({ busy, onUpload, onClose, planTier, acco
           />
         )}
 
-        {/* Screenshot upload */}
-        {mode === "screenshot" && (
-          <div>
-            <input
-              ref={screenshotInputRef}
-              type="file"
-              accept="image/*"
-              style={{ display: "none" }}
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (f) handleScreenshot(f);
-                e.target.value = "";
-              }}
-            />
-            {!screenshotFile && !extracting && (
-              <div
-                className={`csvDropZone ${dragging ? "csvDropZoneDragging" : ""}`}
-                onClick={() => screenshotInputRef.current?.click()}
-                onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
-                onDragLeave={(e) => { e.preventDefault(); setDragging(false); }}
-                onDrop={(e) => {
-                  e.preventDefault(); setDragging(false);
-                  const f = e.dataTransfer.files?.[0];
-                  if (f && f.type.startsWith("image/")) handleScreenshot(f);
-                }}
-              >
-                <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="var(--muted)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" style={{ marginBottom: 8 }}>
-                  <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
-                  <circle cx="8.5" cy="8.5" r="1.5"/>
-                  <polyline points="21 15 16 10 5 21"/>
-                </svg>
-                <span style={{ fontSize: "0.85rem", fontWeight: 600, color: "var(--text)" }}>
-                  Drop a screenshot here or click to browse
-                </span>
-                <span style={{ fontSize: "0.75rem", color: "var(--muted)", marginTop: 4 }}>
-                  Screenshot of your broker, spreadsheet, or any table with holdings or trades
-                </span>
-              </div>
-            )}
-            {extracting && (
-              <div className="csvDropZone" style={{ cursor: "default" }}>
-                <div className="skeletonLine" style={{ width: 200, height: 16, marginBottom: 8 }} />
-                <span style={{ fontSize: "0.85rem", color: "var(--muted)" }}>Extracting portfolio data from screenshot...</span>
-              </div>
-            )}
-            {screenshotFile && !extracting && (
-              <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 0" }}>
-                <span style={{ fontSize: "0.82rem", color: "var(--text)" }}>{screenshotFile.name}</span>
-                <button
-                  style={{ background: "none", border: "none", color: "var(--muted)", cursor: "pointer", fontSize: "0.78rem", textDecoration: "underline" }}
-                  onClick={() => { setScreenshotFile(null); setPreview(null); setTxnPreview(null); setExtractError(null); }}
-                >
-                  Clear
-                </button>
-              </div>
-            )}
-            {extractError && (
-              <div className="csvUploadError" style={{ marginTop: 8 }}>
-                {extractError}
-                <button
-                  style={{ marginLeft: 12, background: "none", border: "1px solid var(--border)", borderRadius: 6, color: "var(--text)", padding: "3px 10px", cursor: "pointer", fontSize: "0.78rem" }}
-                  onClick={() => { setScreenshotFile(null); setExtractError(null); }}
-                >
-                  Try again
-                </button>
-              </div>
-            )}
-          </div>
-        )}
 
         {/* Preview — Holdings */}
         {!isTransactions && preview && preview.headerError && (
@@ -797,7 +765,7 @@ export default function CsvUploadModal({ busy, onUpload, onClose, planTier, acco
             <button
               className="btn btnPrimary"
               onClick={handleSubmit}
-              disabled={busy || (mode === "file" && !selectedFile) || (mode === "paste" && !pasteText.trim()) || (!isTransactions && importMode === "new_account" && !accountName.trim()) || (!isTransactions && importMode === "existing_account" && !selectedAccount)}
+              disabled={busy || (mode === "file" && !selectedFile && !screenshotFile) || (mode === "paste" && !pasteText.trim()) || (!isTransactions && importMode === "new_account" && !accountName.trim()) || (!isTransactions && importMode === "existing_account" && !selectedAccount)}
             >
               {buttonLabel}
             </button>
