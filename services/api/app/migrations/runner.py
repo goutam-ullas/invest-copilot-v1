@@ -449,6 +449,11 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260405_0087",
         module="app.migrations.versions.v20260406_0088_snaptrade_support",
     ),
+    Migration(
+        revision="20260407_0089",
+        down_revision="20260406_0088",
+        module="app.migrations.versions.v20260407_0089_fix_user_id_uuid_to_text",
+    ),
 ]
 
 

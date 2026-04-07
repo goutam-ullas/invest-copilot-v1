@@ -174,6 +174,8 @@ def compute_unrealized_gains(
         return {"ok": True, "skipped": True, "reason": "tax_engine_disabled"}
     try:
         eng = get_engine()
+        is_pg = eng.dialect.name != "sqlite"
+        _uid_cast = "p.user_id::text" if is_pg else "p.user_id"
         with eng.connect() as conn:
             # Get open buy lots (remaining_qty > 0)
             acct_filter = "AND l.account_id = :acct" if account_id else ""
@@ -183,7 +185,7 @@ def compute_unrealized_gains(
                        p.mkt_price
                 FROM portfolio_lots l
                 LEFT JOIN portfolio_positions p
-                    ON p.user_id = l.user_id AND p.symbol = l.symbol
+                    ON {_uid_cast} = l.user_id AND p.symbol = l.symbol
                     AND p.account_id = l.account_id
                 WHERE l.user_id = :uid
                   AND l.action = 'buy'
@@ -763,6 +765,8 @@ def compute_uk_cgt(
         pools = pools_result.get("pools", {}) if pools_result.get("ok") else {}
 
         eng = get_engine()
+        is_pg = eng.dialect.name != "sqlite"
+        _uid_cast = "p.user_id::text" if is_pg else "p.user_id"
         with eng.connect() as conn:
             acct_filter = "AND l.account_id = :acct" if account_id else ""
 
@@ -772,7 +776,7 @@ def compute_uk_cgt(
                        p.mkt_price
                 FROM portfolio_lots l
                 LEFT JOIN portfolio_positions p
-                    ON p.user_id = l.user_id AND p.symbol = l.symbol
+                    ON {_uid_cast} = l.user_id AND p.symbol = l.symbol
                     AND p.account_id = l.account_id
                 WHERE l.user_id = :uid
                   AND l.action = 'sell'
