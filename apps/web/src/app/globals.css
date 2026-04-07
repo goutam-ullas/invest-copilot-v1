@@ -9915,9 +9915,9 @@ html { scroll-behavior: smooth; }
 .csvModeOption { flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 7px 4px; border: 1px solid var(--border); cursor: pointer; }
 .csvModeOption:first-child { border-radius: 6px 0 0 6px; }
 .csvModeOption:last-child { border-radius: 0 6px 6px 0; }
-.csvModeOption:not(:first-child) { border-left: none; }
-.csvModeOption:hover { border-color: var(--accent); }
-.csvModeOptionSelected { border-color: var(--accent); background: rgba(51,136,204,0.08); }
+.csvModeOption:not(:first-child) { margin-left: -1px; }
+.csvModeOption:hover { border-color: var(--accent); z-index: 1; }
+.csvModeOptionSelected { border-color: var(--accent); background: rgba(51,136,204,0.08); z-index: 2; }
 .csvModeRadio { display: none; }
 .csvModeLabel { font-size: 0.8rem; font-weight: 600; color: var(--fg); }
 .csvModeDesc { display: none; }
