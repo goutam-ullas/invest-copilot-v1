@@ -184,12 +184,15 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
     doImport(pendingImportFile, mode, pendingImportInfo);
   }, [pendingImportFile, pendingImportInfo, doImport, addLocalMessage]);
 
-  const handleFile = useCallback(async (file: File) => {
-    const isImage = file.type.startsWith("image/") || /\.(png|jpe?g|webp|gif|bmp|heic)$/i.test(file.name);
-    const isCsv = file.name.toLowerCase().endsWith(".csv");
+  const handleFiles = useCallback(async (files: File[]) => {
+    if (files.length === 0) return;
 
-    if (!isCsv && !isImage) {
-      addLocalMessage("assistant", "Please upload a .csv file or a screenshot (PNG, JPG, etc.) of your portfolio.");
+    const images = files.filter(f => f.type.startsWith("image/") || /\.(png|jpe?g|webp|gif|bmp|heic)$/i.test(f.name));
+    const csvs = files.filter(f => f.name.toLowerCase().endsWith(".csv"));
+    const other = files.filter(f => !images.includes(f) && !csvs.includes(f));
+
+    if (other.length > 0 && images.length === 0 && csvs.length === 0) {
+      addLocalMessage("assistant", "Please upload .csv files or screenshots (PNG, JPG, etc.) of your portfolio.");
       return;
     }
 
@@ -198,30 +201,51 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
     let info: string;
 
     try {
-      if (isImage) {
-        addLocalMessage("assistant", "Extracting portfolio data from your screenshot...");
-        const extract = await portfolioExtractScreenshot(file);
-        if (!extract?.ok || !extract.rows?.length) {
-          const detail = extract?.error || "Could not extract portfolio data from this image.";
-          addLocalMessage("assistant", `Screenshot extraction failed: ${detail}. Try a clearer screenshot of a table with stock symbols and quantities.`);
+      if (images.length > 0) {
+        // Extract from all screenshots, combine rows
+        addLocalMessage("assistant", `Extracting portfolio data from ${images.length} screenshot${images.length > 1 ? "s" : ""}...`);
+        const allRows: any[] = [];
+        let detectedFormat: string = "positions";
+        let failCount = 0;
+
+        // Process all screenshots in parallel
+        const results = await Promise.all(images.map(f => portfolioExtractScreenshot(f)));
+        for (let i = 0; i < results.length; i++) {
+          const extract = results[i];
+          if (extract?.ok && extract.rows?.length) {
+            allRows.push(...extract.rows);
+            if (extract.format === "transactions") detectedFormat = "transactions";
+          } else {
+            failCount++;
+          }
+        }
+
+        if (allRows.length === 0) {
+          addLocalMessage("assistant", "Could not extract portfolio data from your screenshots. Try clearer images of a table with stock symbols and quantities.");
           setUploading(false);
           return;
         }
+
         let csvText: string;
-        if (extract.format === "transactions") {
+        if (detectedFormat === "transactions") {
           csvText = "symbol,action,qty,price,trade_date\n" +
-            extract.rows.map((r: any) => `${r.symbol},${r.action},${r.qty},${r.price},${r.trade_date}`).join("\n");
+            allRows.map((r: any) => `${r.symbol},${r.action},${r.qty},${r.price},${r.trade_date}`).join("\n");
         } else {
           csvText = "symbol,qty,avg_cost\n" +
-            extract.rows.map((r: any) => `${r.symbol},${r.qty},${r.avg_cost ?? 0}`).join("\n");
+            allRows.map((r: any) => `${r.symbol},${r.qty},${r.avg_cost ?? 0}`).join("\n");
         }
         csvFile = new File([csvText], "screenshot_import.csv", { type: "text/csv" });
-        info = `Extracted ${extract.row_count} ${extract.format} from screenshot`;
-        addLocalMessage("assistant", `Found ${extract.row_count} ${extract.format} in your screenshot.`);
+        info = `Extracted ${allRows.length} ${detectedFormat} from ${images.length} screenshot${images.length > 1 ? "s" : ""}`;
+        let msg = `Found ${allRows.length} ${detectedFormat} across ${images.length} screenshot${images.length > 1 ? "s" : ""}.`;
+        if (failCount > 0) msg += ` (${failCount} screenshot${failCount > 1 ? "s" : ""} could not be read.)`;
+        addLocalMessage("assistant", msg);
+      } else if (csvs.length > 0) {
+        addLocalMessage("assistant", `Reading ${csvs[0].name}...`);
+        csvFile = csvs[0];
+        info = `Imported from ${csvs[0].name}`;
       } else {
-        addLocalMessage("assistant", `Reading ${file.name}...`);
-        csvFile = file;
-        info = `Imported from ${file.name}`;
+        setUploading(false);
+        return;
       }
 
       // If user has existing portfolio, ask how to handle it
@@ -236,7 +260,7 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
       // No existing portfolio — import directly
       await doImport(csvFile, "merge", info);
     } catch {
-      addLocalMessage("assistant", `Upload failed for ${file.name}. Please check your file and try again.`);
+      addLocalMessage("assistant", "Upload failed. Please check your files and try again.");
       setUploading(false);
     }
   }, [addLocalMessage, setArtifact, doImport, portfolioSymbols]);
@@ -250,9 +274,9 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
   }, []);
   const handleDrop = useCallback((e: React.DragEvent) => {
     e.preventDefault(); e.stopPropagation(); setDragging(false);
-    const f = e.dataTransfer.files?.[0];
-    if (f) handleFile(f);
-  }, [handleFile]);
+    const dt = e.dataTransfer.files;
+    if (dt?.length) handleFiles(Array.from(dt));
+  }, [handleFiles]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -553,10 +577,11 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
         ref={fileInputRef}
         type="file"
         accept=".csv,image/*"
+        multiple
         style={{ display: "none" }}
         onChange={(e) => {
-          const f = e.target.files?.[0];
-          if (f) handleFile(f);
+          const fl = e.target.files;
+          if (fl?.length) handleFiles(Array.from(fl));
           e.target.value = "";
         }}
       />
