@@ -1793,6 +1793,7 @@ export function streamAnalysis(
   investigationId?: string | null,
   onFindingsUpdate?: (findings: any[]) => void,
   onThinking?: (text: string) => void,
+  depth?: string,
 ): () => void {
   let aborted = false;
   const controller = new AbortController();
@@ -1813,6 +1814,7 @@ export function streamAnalysis(
         history: history || [],
       };
       if (investigationId) payload.investigation_id = investigationId;
+      if (depth && depth !== "auto") payload.depth = depth;
       const body = JSON.stringify(payload);
       const streamUrl = typeof window !== "undefined" && window.location.hostname !== "localhost"
         ? "https://api-morning-silence-6501.fly.dev/advisor/analysis-stream"
