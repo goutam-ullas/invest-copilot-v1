@@ -429,8 +429,12 @@ def snaptrade_connect_url(
         )
 
     # Get SnapTrade Connection Portal URL
-    from ..integrations.snaptrade.client import get_redirect_uri
-    redirect_url = get_redirect_uri(snap_user_id, user_secret)
+    try:
+        from ..integrations.snaptrade.client import get_redirect_uri
+        redirect_url = get_redirect_uri(snap_user_id, user_secret)
+    except Exception as exc:
+        logger.exception("SnapTrade connect URL failed: %s", exc)
+        raise HTTPException(status_code=502, detail=f"Brokerage connection error: {exc}") from exc
 
     return {"redirect_url": redirect_url, "state": state_token}
 
