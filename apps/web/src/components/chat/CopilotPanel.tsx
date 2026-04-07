@@ -45,7 +45,7 @@ const QUICK_ACTIONS: Record<Screen, QuickAction[]> = {
     { label: "Biggest risk?", message: "What is the single biggest risk in my portfolio right now? Be specific with numbers." },
     { label: "What if tech crashes?", message: "Run a stress test — what happens to my portfolio if tech stocks drop 30%? Show me the worst-hit positions." },
     { label: "Missing sectors?", message: "What sectors am I missing and what would quality stocks in those sectors do for my diversification?" },
-    { label: "Upload CSV", action: "upload" },
+    { label: "Upload Portfolio", action: "upload" },
   ],
   analysis: [
     { label: "Full portfolio review", message: "Give me a comprehensive portfolio review. Start with the single most important thing about my portfolio right now. Then give me a ranked list of 5 specific actions with exact tickers and target weights. Use actual numbers from my holdings." },
@@ -374,7 +374,7 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
           <div className="copilotEmpty">
             Ask Dawo anything about your portfolio, strategy, or any stock.
             <div className="copilotEmptyHint">
-              Have a portfolio CSV? Drag it here or{" "}
+              Have a portfolio? Drop a CSV or screenshot here, or{" "}
               <button className="copilotTemplateLink" onClick={downloadTemplate}>download template</button>
             </div>
           </div>
