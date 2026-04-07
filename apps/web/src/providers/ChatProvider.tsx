@@ -194,7 +194,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
           title: sess.title,
           last_message: sess.lastMessage,
           updated_at: sess.updatedAt,
-        }).catch(() => {});
+        }).catch((e) => console.warn("[chat-sync] session:", e.message));
       }
       // Sync messages (filter system messages, strip streaming state)
       const toSync = messages
@@ -209,7 +209,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
           return base;
         });
       if (toSync.length > 0) {
-        upsertChatMessages(currentSessionId, toSync).catch(() => {});
+        upsertChatMessages(currentSessionId, toSync).catch((e) => console.warn("[chat-sync] messages:", e.message));
       }
     }, 2000); // 2s debounce
     return () => { if (syncTimerRef.current) clearTimeout(syncTimerRef.current); };

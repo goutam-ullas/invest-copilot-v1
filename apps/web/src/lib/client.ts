@@ -2243,29 +2243,29 @@ export async function sendFeedback(body: { category: string; message: string; pa
 // ── Chat persistence ──────────────────────────────────────────────────────
 
 export async function listChatSessions() {
-  return fetchJson<{ ok: boolean; sessions: any[] }>("/advisor/chat/sessions");
+  return fetchJson<{ ok: boolean; sessions: any[] }>("/advisor/chat/sessions", undefined, { directBackend: true });
 }
 
 export async function upsertChatSession(sessionId: string, data: { title?: string; last_message?: string; updated_at?: number }) {
   return fetchJson<{ ok: boolean }>(`/advisor/chat/sessions/${sessionId}`, {
     method: "PUT",
     body: JSON.stringify(data),
-  });
+  }, { directBackend: true });
 }
 
 export async function deleteChatSession(sessionId: string) {
-  return fetchJson<{ ok: boolean }>(`/advisor/chat/sessions/${sessionId}`, { method: "DELETE" });
+  return fetchJson<{ ok: boolean }>(`/advisor/chat/sessions/${sessionId}`, { method: "DELETE" }, { directBackend: true });
 }
 
 export async function getChatMessages(sessionId: string) {
-  return fetchJson<{ ok: boolean; messages: any[] }>(`/advisor/chat/sessions/${sessionId}/messages`);
+  return fetchJson<{ ok: boolean; messages: any[] }>(`/advisor/chat/sessions/${sessionId}/messages`, undefined, { directBackend: true });
 }
 
 export async function upsertChatMessages(sessionId: string, messages: any[]) {
   return fetchJson<{ ok: boolean; count: number }>(`/advisor/chat/sessions/${sessionId}/messages`, {
     method: "PUT",
     body: JSON.stringify({ messages }),
-  });
+  }, { directBackend: true });
 }
 
 export async function fetchPriceSnapshot(symbol: string) {
