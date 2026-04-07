@@ -50,7 +50,7 @@ export function BetaWelcomeModal() {
             <span className="betaFeatureIcon">&#128274;</span>
             <div>
               <strong>Your data is private</strong>
-              <span>Portfolio data is encrypted and never shared. AI analysis stays between you and Dawo.</span>
+              <span>Portfolio data is not used for AI model training. Analysis stays between you and Dawo.</span>
             </div>
           </div>
         </div>
