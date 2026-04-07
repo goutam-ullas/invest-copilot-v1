@@ -1,5 +1,5 @@
 import { LandingPage } from "@/components/landing/LandingPage";
-import { AuthenticatedApp } from "@/components/AuthenticatedApp";
+import AuthenticatedAppLoader from "@/components/AuthenticatedAppLoader";
 
 export default function Home() {
   return (
@@ -7,7 +7,7 @@ export default function Home() {
       {/* SSR: Landing page renders immediately in the HTML — instant FCP */}
       <LandingPage />
       {/* Client: Auth check runs after hydration; overlays app if logged in */}
-      <AuthenticatedApp />
+      <AuthenticatedAppLoader />
     </>
   );
 }

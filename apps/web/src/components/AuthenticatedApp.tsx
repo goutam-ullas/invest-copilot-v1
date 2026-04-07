@@ -1,5 +1,6 @@
 "use client";
 
+import "@/app/app.css";
 import { Suspense } from "react";
 import { AuthProvider, useAuth } from "@/providers/AuthProvider";
 import { ChatProvider } from "@/providers/ChatProvider";
