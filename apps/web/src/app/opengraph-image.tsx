@@ -12,7 +12,7 @@ export default function OGImage() {
         style={{
           width: 1200,
           height: 630,
-          background: "#0D1117",
+          background: "black",
           display: "flex",
           flexDirection: "column",
           alignItems: "center",
@@ -22,66 +22,60 @@ export default function OGImage() {
           overflow: "hidden",
         }}
       >
-        {/* Accent gradient glow */}
+        {/* White border matching logo style */}
         <div
           style={{
             position: "absolute",
-            top: -120,
-            right: -120,
+            inset: 20,
+            border: "4px solid white",
+            display: "flex",
+          }}
+        />
+
+        {/* Subtle accent glow */}
+        <div
+          style={{
+            position: "absolute",
+            top: -150,
+            right: -150,
             width: 500,
             height: 500,
             borderRadius: "50%",
-            background: "radial-gradient(circle, rgba(51,136,204,0.15) 0%, transparent 70%)",
+            background: "radial-gradient(circle, rgba(51,136,204,0.12) 0%, transparent 70%)",
           }}
         />
         <div
           style={{
             position: "absolute",
-            bottom: -80,
-            left: -80,
+            bottom: -100,
+            left: -100,
             width: 400,
             height: 400,
             borderRadius: "50%",
-            background: "radial-gradient(circle, rgba(51,136,204,0.1) 0%, transparent 70%)",
+            background: "radial-gradient(circle, rgba(51,136,204,0.08) 0%, transparent 70%)",
           }}
         />
 
-        {/* Logo mark */}
-        <div
-          style={{
-            width: 80,
-            height: 80,
-            borderRadius: 20,
-            background: "#3388CC",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            marginBottom: 32,
-          }}
-        >
-          <span style={{ fontSize: 52, fontWeight: 800, color: "white", lineHeight: 1, marginTop: -2 }}>D</span>
-        </div>
-
-        {/* Title */}
-        <div style={{ fontSize: 64, fontWeight: 800, color: "#E6EDF3", letterSpacing: "-0.02em", lineHeight: 1, display: "flex" }}>
+        {/* Logo text */}
+        <div style={{ fontSize: 80, fontWeight: 700, color: "white", letterSpacing: "-0.02em", lineHeight: 1, display: "flex" }}>
           Dawo
         </div>
 
         {/* Tagline */}
-        <div style={{ fontSize: 28, fontWeight: 400, color: "#8B949E", marginTop: 16, display: "flex" }}>
+        <div style={{ fontSize: 28, fontWeight: 400, color: "#8B949E", marginTop: 20, display: "flex" }}>
           AI Portfolio Intelligence
         </div>
 
         {/* Feature pills */}
-        <div style={{ display: "flex", gap: 16, marginTop: 40 }}>
+        <div style={{ display: "flex", gap: 16, marginTop: 44 }}>
           {["Forensic Checks", "Valuation Verdicts", "Risk Analytics", "Stress Tests"].map((label) => (
             <div
               key={label}
               style={{
                 padding: "10px 24px",
                 borderRadius: 999,
-                border: "1px solid rgba(51,136,204,0.3)",
-                background: "rgba(51,136,204,0.08)",
+                border: "1px solid rgba(255,255,255,0.2)",
+                background: "rgba(255,255,255,0.05)",
                 color: "#58A6FF",
                 fontSize: 18,
                 fontWeight: 500,
@@ -94,7 +88,7 @@ export default function OGImage() {
         </div>
 
         {/* Bottom URL */}
-        <div style={{ position: "absolute", bottom: 32, fontSize: 18, color: "#484F58", display: "flex" }}>
+        <div style={{ position: "absolute", bottom: 36, fontSize: 18, color: "#484F58", display: "flex" }}>
           www.dawo.ai
         </div>
       </div>
