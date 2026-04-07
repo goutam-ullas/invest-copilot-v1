@@ -1,6 +1,10 @@
 // apps/web/src/app/terms/page.tsx
-export const metadata = {
-  title: "Terms of Service – Dawo",
+import type { Metadata } from "next";
+
+export const metadata: Metadata = {
+  title: "Terms of Service",
+  description: "Terms of Service for Dawo — AI-powered portfolio intelligence platform.",
+  alternates: { canonical: "/terms" },
 };
 
 const EFFECTIVE_DATE = "March 3, 2026";

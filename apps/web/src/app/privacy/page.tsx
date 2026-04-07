@@ -1,6 +1,10 @@
 // apps/web/src/app/privacy/page.tsx
-export const metadata = {
-  title: "Privacy Policy – Dawo",
+import type { Metadata } from "next";
+
+export const metadata: Metadata = {
+  title: "Privacy Policy",
+  description: "Privacy Policy for Dawo. Learn how we handle your portfolio data, AI processing, and account security.",
+  alternates: { canonical: "/privacy" },
 };
 
 const EFFECTIVE_DATE = "February 25, 2026";

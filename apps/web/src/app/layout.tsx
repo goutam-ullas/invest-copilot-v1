@@ -1,6 +1,7 @@
 // apps/web/src/app/layout.tsx
 import "./globals.css";
 import { Inter } from "next/font/google";
+import type { Metadata, Viewport } from "next";
 
 const inter = Inter({
   subsets: ["latin"],
@@ -8,25 +9,32 @@ const inter = Inter({
   variable: "--font-inter",
 });
 
-export const metadata = {
-  title: "Dawo — AI Portfolio Intelligence",
-  description: "Free AI-powered stock research and portfolio analysis. Get institutional-grade signals, forensic checks, and actionable insights for your investments.",
+const SITE_URL = "https://www.dawo.ai";
+const DESCRIPTION = "Free AI-powered stock research and portfolio analysis. Get institutional-grade signals, forensic checks, and actionable insights for your investments.";
+
+export const metadata: Metadata = {
+  metadataBase: new URL(SITE_URL),
+  title: { default: "Dawo — AI Portfolio Intelligence", template: "%s — Dawo" },
+  description: DESCRIPTION,
+  robots: { index: true, follow: true },
+  alternates: { canonical: "/" },
   openGraph: {
     title: "Dawo — AI Portfolio Intelligence",
-    description: "Free AI-powered stock research and portfolio analysis. Get institutional-grade signals, forensic checks, and actionable insights for your investments.",
+    description: DESCRIPTION,
     type: "website",
+    siteName: "Dawo",
+    url: SITE_URL,
   },
   twitter: {
     card: "summary_large_image",
     title: "Dawo — AI Portfolio Intelligence",
-    description: "Free AI-powered stock research and portfolio analysis. Get institutional-grade signals, forensic checks, and actionable insights for your investments.",
+    description: DESCRIPTION,
   },
 };
 
-export const viewport = {
+export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  maximumScale: 1,
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
