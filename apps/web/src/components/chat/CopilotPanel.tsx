@@ -367,14 +367,14 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
       <div className="copilotMessages" onDragOver={handleDragOver} onDragLeave={handleDragLeave} onDrop={handleDrop} style={{ position: "relative" }}>
         {dragging && (
           <div className="copilotDropOverlay">
-            <div className="copilotDropOverlayInner">Drop CSV or screenshot here</div>
+            <div className="copilotDropOverlayInner">Drop a CSV or screenshot of your portfolio</div>
           </div>
         )}
         {messages.length === 0 && (
           <div className="copilotEmpty">
             Ask Dawo anything about your portfolio, strategy, or any stock.
             <div className="copilotEmptyHint">
-              Have a portfolio? Drop a CSV or screenshot here, or{" "}
+              Drop a CSV or screenshot of your portfolio here, or{" "}
               <button className="copilotTemplateLink" onClick={downloadTemplate}>download template</button>
             </div>
           </div>
