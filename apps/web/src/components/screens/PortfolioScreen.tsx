@@ -21,7 +21,7 @@ type Props = {
   onUploadCSV?: () => void;
 };
 
-type SortKey = "weight" | "pnl" | "dayChange" | "value" | "symbol";
+type SortKey = "weight" | "pnl" | "dayChange" | "value" | "symbol" | "qty";
 type SortDir = "asc" | "desc";
 type SectionId = "overview" | "health" | "allocation" | "holdings";
 type HoldingsView = "all" | "day";
@@ -303,6 +303,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
         case "pnl": av = a.unrealized_pnl || 0; bv = b.unrealized_pnl || 0; break;
         case "dayChange": av = a.day_change_pct || 0; bv = b.day_change_pct || 0; break;
         case "value": av = a.mkt_value || 0; bv = b.mkt_value || 0; break;
+        case "qty": av = a.qty || 0; bv = b.qty || 0; break;
       }
       return (av - bv) * mult;
     });
@@ -802,6 +803,9 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
             <button className="htHeaderCell htCellPrice" onClick={() => handleSort("dayChange")}>
               Price{sortIndicator("dayChange")}
             </button>
+            <button className="htHeaderCell htCellQty" onClick={() => handleSort("qty")}>
+              Qty{sortIndicator("qty")}
+            </button>
             <button className="htHeaderCell htCellNum" onClick={() => handleSort("value")}>
               {bulkEditMode || editingSymbol ? "Shares" : "Value"}{!bulkEditMode && !editingSymbol ? sortIndicator("value") : ""}
             </button>
@@ -840,7 +844,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
                   <div className="htCellPrice">
                     <span className="htPrice">${price.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                   </div>
-                  <div className="htCellNum">
+                  <div className="htCellQty">
                     <input className="htEditInputInline" type="number"
                       value={bulkEdits[h.symbol]?.qty ?? ""}
                       onChange={e => setBulkEdits(prev => ({ ...prev, [h.symbol]: { ...prev[h.symbol], qty: e.target.value } }))}
@@ -872,7 +876,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
                   <div className="htCellPrice">
                     <span className="htPrice">${price.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                   </div>
-                  <div className="htCellNum">
+                  <div className="htCellQty">
                     <input className="htEditInputInline" type="number" value={editQty}
                       onChange={e => setEditQty(e.target.value)} placeholder="Shares"
                       autoFocus />
@@ -915,9 +919,12 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
                   {h.avg_cost ? <span className="htAvgCost">Avg ${h.avg_cost.toFixed(2)}</span> : null}
                 </div>
 
+                <div className="htCellQty">
+                  <span className="htQtyValue">{(h.qty || 0).toLocaleString(undefined, { maximumFractionDigits: 2 })}</span>
+                </div>
+
                 <div className="htCellNum">
                   <span className="htValue">${(h.mkt_value || 0).toLocaleString(undefined, { maximumFractionDigits: 0 })}</span>
-                  <span className="htShares">{(h.qty || 0).toLocaleString(undefined, { maximumFractionDigits: 1 })} shares</span>
                   {h.avg_cost && h.qty ? <span className="htCostBasis">Cost ${(h.avg_cost * h.qty).toLocaleString(undefined, { maximumFractionDigits: 0 })}</span> : null}
                 </div>
 
