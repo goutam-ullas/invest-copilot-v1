@@ -16,7 +16,7 @@ import os
 log = logging.getLogger(__name__)
 
 SCREENSHOT_EXTRACT_ENABLED = os.getenv("SCREENSHOT_EXTRACT_ENABLED", "1").lower() in ("1", "true", "yes")
-SCREENSHOT_EXTRACT_MODEL = os.getenv("SCREENSHOT_EXTRACT_MODEL", "claude-haiku-4-5-20250315")
+SCREENSHOT_EXTRACT_MODEL = os.getenv("SCREENSHOT_EXTRACT_MODEL", "claude-haiku-4-5")
 
 # ---------------------------------------------------------------------------
 # Tool definitions — Claude picks which to call based on the image content
