@@ -248,17 +248,15 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
         return;
       }
 
-      // If user has existing portfolio, ask how to handle it
+      // Always ask how to import
+      setUploading(false);
+      setPendingImportFile(csvFile);
+      setPendingImportInfo(info);
       if (portfolioSymbols.length > 0) {
-        setUploading(false);
-        setPendingImportFile(csvFile);
-        setPendingImportInfo(info);
         addLocalMessage("assistant", `You already have ${portfolioSymbols.length} positions. How would you like to import?`);
-        return;
+      } else {
+        addLocalMessage("assistant", "How would you like to import?");
       }
-
-      // No existing portfolio — import directly
-      await doImport(csvFile, "merge", info);
     } catch {
       addLocalMessage("assistant", "Upload failed. Please check your files and try again.");
       setUploading(false);
