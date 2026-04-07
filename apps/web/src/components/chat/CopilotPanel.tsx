@@ -416,7 +416,7 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
           )}
         </button>
       </div>
-      <p style={{ margin: "4px 12px 0", fontSize: "10px", lineHeight: "1.3", color: "var(--text-tertiary, #666)", textAlign: "center" }}>
+      <p className="copilotDisclaimer">
         Portfolio data is shared with AI providers (Anthropic, OpenAI) to power analysis. Your data is not used for model training.
       </p>
       </>
