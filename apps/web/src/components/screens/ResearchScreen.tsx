@@ -169,7 +169,6 @@ export function ResearchScreen({ onOpenResearch }: Props) {
     </div>
   );
 
-  const totalSlots = 75; // Pro cap
   const analyzedCount = analyzed.length;
 
   return (
@@ -180,7 +179,7 @@ export function ResearchScreen({ onOpenResearch }: Props) {
         <span className="researchCoverage">
           {analyzedCount}/{holdings.length} analyzed
           {isPro ? (
-            <span className="researchCoveragePro"> · {totalSlots - holdings.length} slots available</span>
+            <span className="researchCoveragePro"> · Unlimited</span>
           ) : (
             <span className="researchCoveragePro" style={{ opacity: 0.7 }}>
               {" · "}<a href="/pricing" style={{ color: "var(--accent)", textDecoration: "none", fontSize: "inherit" }}>Upgrade for coverage slots</a>
