@@ -44,6 +44,7 @@ const QUICK_ACTIONS: Record<Screen, QuickAction[]> = {
     { label: "Full portfolio review", message: "Give me a comprehensive portfolio review. Start with the single most important thing about my portfolio right now. Then give me a ranked list of 5 specific actions with exact tickers and target weights. Use actual numbers from my holdings." },
     { label: "Biggest risk?", message: "What is the single biggest risk in my portfolio right now? Be specific with numbers." },
     { label: "What if tech crashes?", message: "Run a stress test — what happens to my portfolio if tech stocks drop 30%? Show me the worst-hit positions." },
+    { label: "Monte Carlo", message: "Run a Monte Carlo simulation — what's the range of outcomes for my portfolio over the next 6 months?" },
     { label: "Missing sectors?", message: "What sectors am I missing and what would quality stocks in those sectors do for my diversification?" },
     { label: "Upload Portfolio", action: "upload" },
   ],
@@ -57,6 +58,7 @@ const QUICK_ACTIONS: Record<Screen, QuickAction[]> = {
   research: [
     { label: "Compare top holdings", message: "Compare my top 3 holdings head to head — valuation, quality, momentum. Which is the strongest and which is the weakest?" },
     { label: "Quality red flags?", message: "Run forensic checks on all my holdings. Are there any earnings manipulation or quality flags I should know about?" },
+    { label: "Monte Carlo", message: "Run a Monte Carlo simulation — what's the range of outcomes for my portfolio over the next 6 months?" },
     { label: "Best opportunity?", message: "Which stock in my portfolio has the most upside potential based on valuation and consensus estimates?" },
     { label: "Weakest positions", message: "Which positions in my portfolio are the weakest and why? Give me a ranked list of candidates to exit." },
   ],
