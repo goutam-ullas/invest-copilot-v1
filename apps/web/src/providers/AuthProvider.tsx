@@ -103,6 +103,8 @@ export function AuthProvider({ children, skipRedirect = false }: { children: Rea
     const timeoutId = window.setTimeout(() => {
       if (!mounted || bootstrapDone) return;
       bootstrapDone = true;
+      // Don't blank state or redirect if demo session is active
+      if (localStorage.getItem("dawo_demo_token")) { setReady(true); return; }
       setEmail(null);
       setReady(true);
       maybeRedirect();
@@ -116,6 +118,8 @@ export function AuthProvider({ children, skipRedirect = false }: { children: Rea
         window.clearTimeout(timeoutId);
         const session = data.session;
         if (!session) {
+          // Don't blank state if demo session is active
+          if (localStorage.getItem("dawo_demo_token")) { setReady(true); return; }
           setEmail(null);
           setReady(true);
           maybeRedirect();
@@ -147,6 +151,8 @@ export function AuthProvider({ children, skipRedirect = false }: { children: Rea
       bootstrapDone = true;
       setReady(true);
       if (!session) {
+        // Don't blank state or redirect if demo session is active
+        if (localStorage.getItem("dawo_demo_token")) return;
         setEmail(null);
         resetPostHog();
         maybeRedirect();

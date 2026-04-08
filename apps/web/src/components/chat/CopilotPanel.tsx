@@ -64,6 +64,13 @@ const QUICK_ACTIONS: Record<Screen, QuickAction[]> = {
   ],
 };
 
+const DEMO_QUICK_ACTIONS: QuickAction[] = [
+  { label: "Review this portfolio", message: "Give me a quick review of this sample portfolio. What stands out?" },
+  { label: "Biggest risk?", message: "What is the single biggest risk in this portfolio?" },
+  { label: "Stress test: tech crash", message: "What happens to this portfolio if tech stocks drop 30%?" },
+  { label: "Missing sectors?", message: "What sectors is this portfolio missing? Suggest quality stocks to fill the gaps." },
+];
+
 const TOOL_LABELS: Record<string, string> = {
   concentration_analysis: "Concentration Analysis",
   peer_comparison: "Peer Comparison",
@@ -106,7 +113,7 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
     sendMessage, addLocalMessage, stopStreaming, retryLastMessage, setArtifact,
     sessions, currentSessionId, newSession, switchSession, deleteSession,
   } = useChat();
-  const { planTier } = useAuth();
+  const { planTier, isDemoSession } = useAuth();
   const isStarter = !planTier || planTier === "starter";
   const [thinkingCollapsed, setThinkingCollapsed] = useState(true);
   const [expandedTools, setExpandedTools] = useState<Set<string>>(new Set());
@@ -125,6 +132,18 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const toolTimesRef = useRef<Map<string, number>>(new Map());
+
+  // Inject welcome message for demo sessions
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (isDemoSession && messages.length === 0) {
+      addLocalMessage("assistant",
+        "Welcome! You\u2019re exploring a sample 8-stock tech-heavy portfolio.\n\n" +
+        "Try asking me anything \u2014 tap a suggestion below or type your own question.\n\n" +
+        "When you\u2019re ready, [sign up free](/login) to import your own holdings."
+      );
+    }
+  }, [isDemoSession]);
 
   // Fetch usage for Starter users
   useEffect(() => {
@@ -560,7 +579,7 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
 
       {/* ── Quick Actions (between messages and input) ───────── */}
       <div className="copilotChips">
-        {QUICK_ACTIONS[screen]?.map((a) => (
+        {(isDemoSession ? DEMO_QUICK_ACTIONS : QUICK_ACTIONS[screen])?.map((a) => (
           <button
             key={a.label}
             className="copilotChip"
