@@ -9,7 +9,7 @@ const inter = Inter({
   variable: "--font-inter",
 });
 
-const SITE_URL = "https://www.dawo.ai";
+const SITE_URL = "https://dawo.ai";
 const DESCRIPTION = "Free AI-powered stock research and portfolio analysis. Get institutional-grade signals, forensic checks, and actionable insights for your investments.";
 
 export const metadata: Metadata = {

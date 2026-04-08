@@ -18,6 +18,17 @@ const nextConfig = {
       },
     ];
   },
+  async redirects() {
+    // 301 redirect Vercel preview domain to canonical domain for SEO
+    return [
+      {
+        source: "/:path*",
+        has: [{ type: "host", value: "web-inky-tau-12.vercel.app" }],
+        destination: "https://dawo.ai/:path*",
+        permanent: true,
+      },
+    ];
+  },
   async headers() {
     return [
       {
