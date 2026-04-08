@@ -24,7 +24,7 @@ const nextConfig = {
       {
         source: "/:path*",
         has: [{ type: "host", value: "web-inky-tau-12.vercel.app" }],
-        destination: "https://dawo.ai/:path*",
+        destination: "https://www.dawo.ai/:path*",
         permanent: true,
       },
     ];
