@@ -1717,6 +1717,136 @@ html { scroll-behavior: smooth; }
   .onboardingCard { padding: 24px 18px !important; }
 }
 
+/* ── Auth / Login page styles ── */
+.authFormPanel {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 48px 36px;
+  background: rgba(12, 15, 20, 0.5);
+}
+.authFormInner { width: 100%; max-width: 340px; }
+.authFormTitle {
+  font-size: 1.45rem;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  color: var(--text);
+  margin: 0 0 24px 0;
+  text-transform: none;
+}
+.authLogo {
+  font-size: 2.2rem;
+  font-weight: 800;
+  letter-spacing: -0.05em;
+  color: var(--text);
+  margin-bottom: 24px;
+}
+.authOAuthBtn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 11px 16px;
+  border-radius: 11px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+  margin-bottom: 10px;
+}
+.authOAuthBtn:hover {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.18);
+}
+.authOAuthBtn:disabled { opacity: 0.5; cursor: not-allowed; }
+.authDivider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 16px 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.authDivider::before,
+.authDivider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+.authInput { margin-bottom: 10px !important; }
+.authSubmit {
+  width: 100%;
+  padding: 12px;
+  font-size: 15px;
+  margin-top: 4px;
+}
+.authMsg {
+  margin-top: 12px;
+  font-size: 13px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  line-height: 1.4;
+}
+.authMsgInfo { background: rgba(91, 143, 185, 0.10); color: #9ecbff; border: 1px solid rgba(91, 143, 185, 0.2); }
+.authMsgError { background: rgba(255, 80, 80, 0.08); color: #ff9090; border: 1px solid rgba(255, 80, 80, 0.18); }
+.authMsgSuccess { background: rgba(91, 143, 185, 0.10); color: #7edc9a; border: 1px solid rgba(91, 143, 185, 0.18); }
+.authSwitchRow {
+  margin-top: 20px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--muted);
+}
+.authSwitchRow button {
+  background: none;
+  border: none;
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 0;
+  text-decoration: underline;
+}
+.authSwitchRow button:hover { opacity: 0.8; }
+.authFooter {
+  margin-top: 28px;
+  text-align: center;
+  font-size: 11px;
+  color: rgba(166, 176, 192, 0.5);
+}
+.authFooter a { color: rgba(166, 176, 192, 0.6); text-decoration: none; }
+.authFooter a:hover { color: var(--muted); }
+.authPageCentered {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background:
+    radial-gradient(600px 400px at 50% 30%, rgba(91, 143, 185, 0.08), transparent 70%),
+    var(--bg);
+}
+.authPageCentered .authFormPanel {
+  background: rgba(12, 15, 20, 0.6);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  padding: 40px 36px;
+  max-width: 400px;
+  width: 100%;
+  margin: 20px;
+}
+.authBackHome {
+  display: block;
+  font-size: 12px;
+  color: var(--muted);
+  text-decoration: none;
+  margin-bottom: 20px;
+}
+.authBackHome:hover { color: var(--text); }
+
 /* ── Auth page on mobile: hide value props list to get form in view faster */
 @media (max-width: 640px) {
   .authValueProps { display: none; }
