@@ -157,7 +157,12 @@ function userFacingHttpError(status: number, statusText: string, bodyText: strin
     return "We could not verify your sign-in session. Please refresh the page. If this keeps happening, sign out and sign in again.";
   }
   if (status === 403) {
-    return "You do not have access to this workspace.";
+    // Plan-gating returns {"detail": {"detail": "upgrade_required", ...}}
+    // Suppress console noise — UpgradeGate UI handles these visually.
+    if (low.includes("upgrade_required")) {
+      return "__PLAN_LIMIT__";
+    }
+    return "You do not have access to this feature.";
   }
   if (status === 404) {
     return "Requested resource not found.";
@@ -332,7 +337,13 @@ async function _fetchJsonInner<T>(
       return null as T;
     }
     const text = await res.text().catch(() => "");
-    throw new Error(userFacingHttpError(res.status, res.statusText, text));
+    const msg = userFacingHttpError(res.status, res.statusText, text);
+    // Plan-limit 403s are expected for Starter/demo users — swallow silently.
+    // The UpgradeGate component already handles the UI for gated features.
+    if (msg === "__PLAN_LIMIT__") {
+      return null as T;
+    }
+    throw new Error(msg);
   }
 
   return (await res.json()) as T;

@@ -228,8 +228,9 @@ export function AppLayout() {
 
       {isDemoSession && (
         <div className="demoBanner">
-          <span>Exploring with sample data.</span>
-          <a href="/login" className="demoBannerCta">Sign up to save your portfolio →</a>
+          <span className="demoBannerText">You&apos;re exploring a sample portfolio&ensp;·&ensp;Sign up free to analyse your own holdings</span>
+          <a href="/login" className="demoBannerBtn">Create account</a>
+          <a href="/login?plan=pro" className="demoBannerBtnPro">Start Pro trial</a>
         </div>
       )}
 
