@@ -5,6 +5,7 @@ import {
   portfolioMetrics, portfolioEnrichedHoldings, portfolioPositions,
   portfolioRiskAnalytics, portfolioFactorExposure,
   portfolioXray, portfolioImportCsv, portfolioPerformance,
+  clearApiCache,
 } from "@/lib/client";
 import type { EnrichedHolding } from "@/lib/types";
 import { PerformanceChart } from "@/components/portfolio/PerformanceChart";
@@ -62,6 +63,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   const [editQty, setEditQty] = useState("");
   const [editCost, setEditCost] = useState("");
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
+  const [dataWarming, setDataWarming] = useState(false);
   const [addingSaving, setAddingSaving] = useState(false);
   // Bulk edit state
   const [bulkEditMode, setBulkEditMode] = useState(false);
@@ -182,7 +184,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
         if (results[4].status === "fulfilled" && results[4].value) setFactors(results[4].value);
         if (results[6].status === "fulfilled" && results[6].value) setPerfData(results[6].value);
 
-        // Determine if we need a background retry (data warming or missing factors/perf)
+        // Determine if we need background retries (data warming or missing data)
         const needsWarmup = results[5].status === "fulfilled" && (results[5].value as any)?.data_warming;
         const factorsMissing = !(results[4].status === "fulfilled" && (results[4].value as any)?.tilts_json);
         const perfMissing = !(results[6].status === "fulfilled" && results[6].value);
@@ -191,27 +193,53 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
           setXray(results[5].value?.xray || results[5].value);
         }
 
-        // Auto-retry once if backend signals data warming OR if factors/perf failed on first load
-        if ((needsWarmup || factorsMissing || perfMissing) && !cancelled) {
-          setTimeout(() => {
-            if (cancelled) return;
-            Promise.allSettled([
-              portfolioMetrics(undefined, acct),
-              portfolioEnrichedHoldings(acct),
-              portfolioXray(acct).catch(() => null),
-              portfolioRiskAnalytics(acct).catch(() => null),
-              portfolioFactorExposure(acct).catch(() => null),
-              portfolioPerformance("year").catch(() => null),
-            ]).then(retry => {
+        // Exponential backoff retries: 3s, 8s, 18s — up to 3 attempts
+        const needsRetry = needsWarmup || factorsMissing || perfMissing;
+        if (needsRetry) setDataWarming(true);
+
+        if (needsRetry && !cancelled) {
+          const retryDelays = [3000, 8000, 18000];
+          let attempt = 0;
+          const doRetry = () => {
+            if (cancelled || attempt >= retryDelays.length) {
+              if (!cancelled) setDataWarming(false);
+              return;
+            }
+            setTimeout(() => {
               if (cancelled) return;
-              if (retry[0].status === "fulfilled") { setMetrics(retry[0].value); setMetricsReady(true); }
-              if (retry[1].status === "fulfilled") setHoldings(retry[1].value?.holdings || []);
-              if (retry[2].status === "fulfilled" && retry[2].value) setXray(retry[2].value?.xray || retry[2].value);
-              if (retry[3].status === "fulfilled" && retry[3].value) setRisk(retry[3].value);
-              if (retry[4].status === "fulfilled" && retry[4].value) setFactors(retry[4].value);
-              if (retry[5].status === "fulfilled" && retry[5].value) setPerfData(retry[5].value);
-            });
-          }, 8000);
+              Promise.allSettled([
+                portfolioMetrics(undefined, acct),
+                portfolioEnrichedHoldings(acct),
+                portfolioXray(acct).catch(() => null),
+                portfolioRiskAnalytics(acct).catch(() => null),
+                portfolioFactorExposure(acct).catch(() => null),
+                portfolioPerformance("year").catch(() => null),
+              ]).then(retry => {
+                if (cancelled) return;
+                if (retry[0].status === "fulfilled") { setMetrics(retry[0].value); setMetricsReady(true); }
+                if (retry[1].status === "fulfilled") {
+                  const h = retry[1].value?.holdings || [];
+                  if (h.length > 0) setHoldings(h);
+                }
+                if (retry[2].status === "fulfilled" && retry[2].value) setXray(retry[2].value?.xray || retry[2].value);
+                if (retry[3].status === "fulfilled" && retry[3].value) setRisk(retry[3].value);
+                if (retry[4].status === "fulfilled" && retry[4].value) setFactors(retry[4].value);
+                if (retry[5].status === "fulfilled" && retry[5].value) setPerfData(retry[5].value);
+
+                // Check if still warming
+                const stillWarming = (retry[2].status === "fulfilled" && (retry[2].value as any)?.data_warming);
+                const stillMissingFactors = !(retry[4].status === "fulfilled" && (retry[4].value as any)?.tilts_json);
+                const stillMissingPerf = !(retry[5].status === "fulfilled" && retry[5].value);
+                if (stillWarming || stillMissingFactors || stillMissingPerf) {
+                  attempt++;
+                  doRetry();
+                } else {
+                  setDataWarming(false);
+                }
+              });
+            }, retryDelays[attempt]);
+          };
+          doRetry();
         }
       } finally {
         if (!cancelled) setLoading(false);
@@ -573,7 +601,8 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
             onUpload={async (file: File, mode?: string, accountId?: string | null) => {
               await portfolioImportCsv(file, accountId ?? undefined, mode);
               setShowCsvImport(false);
-              window.location.reload();
+              clearApiCache();
+              window.dispatchEvent(new Event("portfolio-imported"));
             }}
             onClose={() => setShowCsvImport(false)}
           />
@@ -584,6 +613,14 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
 
   return (
     <div className="portfolioScreen">
+      {/* Data warming banner */}
+      {dataWarming && (
+        <div className="dataWarmingBanner">
+          <span className="dataWarmingSpinner" />
+          Setting up your portfolio data… Some metrics may take a moment to appear.
+        </div>
+      )}
+
       {/* ══════════════════════════════════════════
           STICKY HEADER: Summary + Section Tabs
           ══════════════════════════════════════════ */}

@@ -4550,6 +4550,34 @@ html { scroll-behavior: smooth; }
 }
 
 /* ── Onboarding Checklist ─────────────────────────────────── */
+/* Data warming banner — shown while backend enriches portfolio data */
+.dataWarmingBanner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 16px;
+  margin: 8px 0;
+  background: rgba(51,136,204,0.08);
+  border: 1px solid rgba(51,136,204,0.2);
+  border-radius: 8px;
+  color: #9ab;
+  font-size: 0.82rem;
+  line-height: 1.4;
+}
+.dataWarmingSpinner {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border: 2px solid rgba(51,136,204,0.3);
+  border-top-color: #3388CC;
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+  flex-shrink: 0;
+}
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
 .onboardChecklist {
   margin: 0 8px 8px;
   padding: 10px 12px;

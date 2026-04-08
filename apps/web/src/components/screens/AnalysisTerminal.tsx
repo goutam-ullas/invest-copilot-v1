@@ -60,6 +60,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
   const donutRef = useRef<HTMLDivElement>(null);
   const geoDonutRef = useRef<HTMLDivElement>(null);
   const [hoveredGeo, setHoveredGeo] = useState<{ name: string; weight: number; x: number; y: number } | null>(null);
+  const [dataWarming, setDataWarming] = useState(false);
 
 
   // Load portfolio data progressively — show UI as soon as core data arrives
@@ -79,23 +80,42 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
       if (x.status === "fulfilled" && x.value) setXray(x.value?.xray || x.value);
       setDataLoading(false);
       setPerfLoading(false);
-      // Auto-retry if backend signals data is still warming up (cold start)
-      if (x.status === "fulfilled" && (x.value as any)?.data_warming && mounted) {
-        setTimeout(() => {
-          if (!mounted) return;
-          Promise.allSettled([
-            portfolioMetrics().catch(() => null),
-            portfolioXray().catch(() => null),
-            portfolioEnrichedHoldings().catch(() => null),
-            portfolioReview().catch(() => null),
-          ]).then((retry) => {
+      // Exponential backoff retries if backend signals data warming
+      const warming = x.status === "fulfilled" && (x.value as any)?.data_warming;
+      if (warming) setDataWarming(true);
+      if (warming && mounted) {
+        const retryDelays = [3000, 8000, 18000];
+        let attempt = 0;
+        const doRetry = () => {
+          if (!mounted || attempt >= retryDelays.length) {
+            if (mounted) setDataWarming(false);
+            return;
+          }
+          setTimeout(() => {
             if (!mounted) return;
-            if (retry[0].status === "fulfilled" && retry[0].value) setMetricsData(retry[0].value);
-            if (retry[1].status === "fulfilled" && retry[1].value) setXray((retry[1].value as any)?.xray || retry[1].value);
-            if (retry[2].status === "fulfilled" && retry[2].value) setEnrichedHoldings((retry[2].value as any)?.holdings || []);
-            if (retry[3].status === "fulfilled" && retry[3].value) setReviewData(retry[3].value);
-          });
-        }, 3000);
+            Promise.allSettled([
+              portfolioMetrics().catch(() => null),
+              portfolioXray().catch(() => null),
+              portfolioEnrichedHoldings().catch(() => null),
+              portfolioReview().catch(() => null),
+            ]).then((retry) => {
+              if (!mounted) return;
+              if (retry[0].status === "fulfilled" && retry[0].value) setMetricsData(retry[0].value);
+              if (retry[1].status === "fulfilled" && retry[1].value) setXray((retry[1].value as any)?.xray || retry[1].value);
+              if (retry[2].status === "fulfilled" && retry[2].value) setEnrichedHoldings((retry[2].value as any)?.holdings || []);
+              if (retry[3].status === "fulfilled" && retry[3].value) setReviewData(retry[3].value);
+              // Check if still warming
+              const stillWarming = retry[1].status === "fulfilled" && (retry[1].value as any)?.data_warming;
+              if (stillWarming) {
+                attempt++;
+                doRetry();
+              } else {
+                setDataWarming(false);
+              }
+            });
+          }, retryDelays[attempt]);
+        };
+        doRetry();
       }
     };
 
@@ -1413,6 +1433,12 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
 
       {/* ── Intelligence Report (all sections) ────────── */}
       <div className="anContent" ref={scrollRef}>
+        {dataWarming && !dataLoading && (
+          <div className="dataWarmingBanner">
+            <span className="dataWarmingSpinner" />
+            Setting up your portfolio data… Some metrics may take a moment to appear.
+          </div>
+        )}
         {dataLoading ? (
           <LoadingState message="Analyzing your portfolio..." variant="screen" showProgress />
         ) : (
