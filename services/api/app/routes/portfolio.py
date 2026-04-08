@@ -140,15 +140,15 @@ class _CsvRow(BaseModel):
     avg_cost_usd: Optional[float] = None
 
 
-def _run_enrich(user_id: str, account_id: str) -> None:
-    """Background task: enrich holdings after CSV import.
+def _run_enrich_critical(user_id: str, account_id: str) -> None:
+    """Synchronous critical enrichment: prices, lifecycle, and holdings.
 
-    Also ensures price/consensus data is fresh for all held symbols so that
-    the first page load after import shows real metrics instead of blanks.
+    Called synchronously in the import endpoint so the frontend sees real
+    data immediately on first page load. Must complete within ~15s.
     """
     try:
         _invalidate_all_portfolio_caches(user_id)
-        # 1. Ensure price + consensus data for held symbols (populates market_price_daily etc.)
+        # 1. Ensure price + consensus data for held symbols
         _ensure_held_symbols_fresh(user_id, account_id)
         # 2. Re-invalidate caches (ensure_fresh may have populated new data)
         _invalidate_all_portfolio_caches(user_id)
@@ -163,7 +163,18 @@ def _run_enrich(user_id: str, account_id: str) -> None:
             invalidate_lifecycle_check()
         except Exception as e2:
             log.debug("post-import lifecycle sync failed for %s: %s", user_id, e2)
-        # 5. Trigger analyst for holdings missing research (eliminates PENDING state)
+    except Exception as e:
+        log.warning("post-import critical enrich failed for %s: %s", user_id, e)
+
+
+def _run_enrich_secondary(user_id: str, account_id: str) -> None:
+    """Background task: slower enrichment after CSV import.
+
+    Runs analyst rankings, extended history backfill, and other non-critical
+    tasks that don't need to complete before the frontend first loads.
+    """
+    try:
+        # Trigger analyst for holdings missing research (eliminates PENDING state)
         if POST_IMPORT_ANALYST_ENABLED:
             try:
                 from ..engines.analyst import run_analyst_latest
@@ -174,8 +185,22 @@ def _run_enrich(user_id: str, account_id: str) -> None:
                     run_analyst_latest(symbols_override=missing, user_id=user_id)
             except Exception as e3:
                 log.warning("post-import analyst trigger failed for %s: %s", user_id, e3)
+        # Extended history backfill for chart data
+        _backfill_extended_history(user_id)
+        # Final cache invalidation after all background work
+        _invalidate_all_portfolio_caches(user_id)
     except Exception as e:
-        log.warning("post-import enrich_holdings failed for %s: %s", user_id, e)
+        log.warning("post-import secondary enrich failed for %s: %s", user_id, e)
+
+
+def _run_enrich(user_id: str, account_id: str) -> None:
+    """Legacy combined enrichment — used by transaction lot import path.
+
+    For standard CSV import, prefer _run_enrich_critical (sync) +
+    _run_enrich_secondary (async) for better UX.
+    """
+    _run_enrich_critical(user_id, account_id)
+    _run_enrich_secondary(user_id, account_id)
 
 
 def _ensure_held_symbols_fresh(user_id: str, account_id: str | None = None) -> None:
@@ -553,9 +578,16 @@ async def import_csv_v2(
             })
             imported += 1
 
-    # Trigger async enrichment (non-blocking)
+    # Critical enrichment: prices + lifecycle + holdings (synchronous, ~5-15s)
+    # This ensures the frontend sees real data on first load after import.
     if imported > 0:
-        background_tasks.add_task(_run_enrich, uid, acct)
+        try:
+            from starlette.concurrency import run_in_threadpool
+            await run_in_threadpool(_run_enrich_critical, uid, acct)
+        except Exception as e:
+            log.warning("sync enrich failed for %s, deferring to background: %s", uid, e)
+        # Slower enrichment: analyst rankings, extended history (background)
+        background_tasks.add_task(_run_enrich_secondary, uid, acct)
 
     # Auto-create client metadata for non-MAIN accounts (Advisor tier)
     if imported > 0 and acct != settings.DEFAULT_ACCOUNT_ID and has_table("client_portfolio_metadata"):

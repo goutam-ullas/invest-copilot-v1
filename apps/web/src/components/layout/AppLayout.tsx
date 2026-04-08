@@ -12,7 +12,7 @@ import { StockResearchCard } from "@/components/artifacts/StockResearchCard";
 import { GoalFormPanel } from "@/components/strategy/GoalFormPanel";
 import { HoldingDetail } from "@/components/portfolio/HoldingDetail";
 import CsvUploadModal from "@/app/portfolio/CsvUploadModal";
-import { portfolioImportCsv, portfolioReview, portfolioPositions, portfolioXray, portfolioEnrichedHoldings, portfolioAccounts, snaptradeConnectUrl } from "@/lib/client";
+import { portfolioImportCsv, portfolioReview, portfolioPositions, portfolioXray, portfolioEnrichedHoldings, portfolioAccounts, snaptradeConnectUrl, clearApiCache } from "@/lib/client";
 import { useAuth } from "@/providers/AuthProvider";
 import { ActionsPanel } from "@/components/actions/ActionsPanel";
 import { FeedbackButton } from "@/components/feedback/FeedbackButton";
@@ -59,11 +59,15 @@ export function AppLayout() {
   }, []);
   const [refreshKey, setRefreshKey] = useState(0);
 
-  // Listen for portfolio-imported events (from chat file drops) to refresh screens
+  // Listen for portfolio-imported events to refresh screens + AppLayout data
   useEffect(() => {
-    const handler = () => setRefreshKey((k) => k + 1);
+    const handler = () => {
+      setRefreshKey((k) => k + 1);
+      refetchAppData();
+    };
     window.addEventListener("portfolio-imported", handler);
     return () => window.removeEventListener("portfolio-imported", handler);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Escape key exits demo mode
@@ -137,44 +141,44 @@ export function AppLayout() {
     document.addEventListener("mouseup", onUp);
   }, [actionsWidth]);
 
-  // Fetch portfolio data on mount for ActionsPanel (so it has data on all tabs)
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const [reviewResp, posResp, xrayResp, enrichedResp, acctsResp] = await Promise.allSettled([
-          portfolioReview().catch(() => null),
-          portfolioPositions().catch(() => null),
-          portfolioXray().catch(() => null),
-          portfolioEnrichedHoldings().catch(() => null),
-          portfolioAccounts().catch(() => null),
-        ]);
-        if (cancelled) return;
-        const items = reviewResp.status === "fulfilled" ? (reviewResp.value?.review?.attention_items || []) : [];
-        const positions = posResp.status === "fulfilled" ? (posResp.value?.positions || []) : [];
-        const xrayRaw: any = xrayResp.status === "fulfilled" ? (xrayResp.value?.xray || xrayResp.value || null) : null;
-        const totalValue = positions.reduce((sum: number, p: any) => sum + (p.mkt_value || 0), 0);
-        const missingSectors: string[] = xrayRaw?.missing_sectors || [];
-        const holdings = enrichedResp.status === "fulfilled" ? (enrichedResp.value?.holdings || enrichedResp.value || []) : [];
-        if (Array.isArray(holdings) && holdings.length > 0) setEnrichedHoldings(holdings);
-        setHeaderLoading(false);
-        const rawAccts = acctsResp.status === "fulfilled" ? (acctsResp.value?.accounts || []) : [];
-        const accts: string[] = rawAccts.map((a: any) => typeof a === "string" ? a : a.account_id).filter(Boolean);
-        if (accts.length > 0) setUserAccounts(accts);
-        setAnalysisData((prev) => ({
-          positions: positions.length > 0 ? positions : prev.positions,
-          totalValue: totalValue > 0 ? totalValue : prev.totalValue,
-          attentionItems: items.length > 0 ? items : prev.attentionItems,
-          missingSectors: missingSectors.length > 0 ? missingSectors : prev.missingSectors,
-        }));
-      } catch {
-        // Non-critical — ActionsPanel will derive items client-side
-      } finally {
-        if (!cancelled) setActionsDataLoaded(true);
-      }
-    })();
-    return () => { cancelled = true; };
+  // Fetch portfolio data for header metrics + ActionsPanel
+  const refetchAppData = useCallback(async () => {
+    try {
+      const [reviewResp, posResp, xrayResp, enrichedResp, acctsResp] = await Promise.allSettled([
+        portfolioReview().catch(() => null),
+        portfolioPositions().catch(() => null),
+        portfolioXray().catch(() => null),
+        portfolioEnrichedHoldings().catch(() => null),
+        portfolioAccounts().catch(() => null),
+      ]);
+      const items = reviewResp.status === "fulfilled" ? (reviewResp.value?.review?.attention_items || []) : [];
+      const positions = posResp.status === "fulfilled" ? (posResp.value?.positions || []) : [];
+      const xrayRaw: any = xrayResp.status === "fulfilled" ? (xrayResp.value?.xray || xrayResp.value || null) : null;
+      const totalValue = positions.reduce((sum: number, p: any) => sum + (p.mkt_value || 0), 0);
+      const missingSectors: string[] = xrayRaw?.missing_sectors || [];
+      const holdings = enrichedResp.status === "fulfilled" ? (enrichedResp.value?.holdings || enrichedResp.value || []) : [];
+      if (Array.isArray(holdings) && holdings.length > 0) setEnrichedHoldings(holdings);
+      setHeaderLoading(false);
+      const rawAccts = acctsResp.status === "fulfilled" ? (acctsResp.value?.accounts || []) : [];
+      const accts: string[] = rawAccts.map((a: any) => typeof a === "string" ? a : a.account_id).filter(Boolean);
+      if (accts.length > 0) setUserAccounts(accts);
+      setAnalysisData((prev) => ({
+        positions: positions.length > 0 ? positions : prev.positions,
+        totalValue: totalValue > 0 ? totalValue : prev.totalValue,
+        attentionItems: items.length > 0 ? items : prev.attentionItems,
+        missingSectors: missingSectors.length > 0 ? missingSectors : prev.missingSectors,
+      }));
+    } catch {
+      // Non-critical — ActionsPanel will derive items client-side
+    } finally {
+      setActionsDataLoaded(true);
+    }
   }, []);
+
+  // Fetch on mount
+  useEffect(() => {
+    refetchAppData();
+  }, [refetchAppData]);
 
   // Sync hash → state on popstate (browser back/forward)
   useEffect(() => {
@@ -403,7 +407,8 @@ export function AppLayout() {
           onUpload={async (file: File, mode?: string, accountId?: string | null) => {
             await portfolioImportCsv(file, accountId ?? undefined, mode);
             setShowCsvModal(false);
-            window.location.reload();
+            clearApiCache();
+            window.dispatchEvent(new Event("portfolio-imported"));
           }}
           onClose={() => setShowCsvModal(false)}
           planTier={planTier || undefined}
