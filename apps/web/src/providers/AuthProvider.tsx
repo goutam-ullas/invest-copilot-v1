@@ -15,6 +15,7 @@ type AuthState = {
   countryCode: string;
   isDemoSession: boolean;
   startDemoSession: () => Promise<boolean>;
+  endDemoSession: () => void;
 };
 
 const AuthContext = createContext<AuthState>({
@@ -26,6 +27,7 @@ const AuthContext = createContext<AuthState>({
   countryCode: "US",
   isDemoSession: false,
   startDemoSession: async () => false,
+  endDemoSession: () => {},
 });
 
 export function useAuth() {
@@ -74,6 +76,21 @@ export function AuthProvider({ children, skipRedirect = false }: { children: Rea
     } catch {
       return false;
     }
+  };
+
+  const endDemoSession = () => {
+    localStorage.removeItem("dawo_demo_token");
+    localStorage.removeItem("dawo_demo_user_id");
+    sessionStorage.removeItem("dawo_demo_active");
+    // Clear chat state from demo
+    try {
+      Object.keys(localStorage)
+        .filter((k) => k.startsWith("dawo_chat_"))
+        .forEach((k) => localStorage.removeItem(k));
+    } catch {}
+    setIsDemoSession(false);
+    setEmail(null);
+    setReady(true);
   };
 
   // Check for existing demo session on mount — only restore if actively in demo (same tab)
@@ -221,7 +238,7 @@ export function AuthProvider({ children, skipRedirect = false }: { children: Rea
   }, [ready, email]);
 
   return (
-    <AuthContext.Provider value={{ ready, email, planTier, displayCurrency, locale, countryCode, isDemoSession, startDemoSession }}>
+    <AuthContext.Provider value={{ ready, email, planTier, displayCurrency, locale, countryCode, isDemoSession, startDemoSession, endDemoSession }}>
       {children}
     </AuthContext.Provider>
   );
