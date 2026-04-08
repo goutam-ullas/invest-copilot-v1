@@ -976,12 +976,14 @@ export async function portfolioPerformance(
   accountId?: string | null,
   region?: string | null,
   benchmarks: string[] = ["SPY"],
+  { includeSummary = false }: { includeSummary?: boolean } = {},
 ) {
   const q = new URLSearchParams();
   q.set("window", window);
   if (accountId) q.set("account_id", accountId);
   if (region) q.set("region", region);
   if (benchmarks.length) q.set("benchmarks", benchmarks.join(","));
+  if (!includeSummary) q.set("include_summary", "false");
   return fetchJson<import("./types").PortfolioPerfResponse>(`/portfolio/performance?${q.toString()}`, undefined, { directBackend: true, timeoutMs: 30_000 });
 }
 
