@@ -53,6 +53,13 @@ export function AuthProvider({ children, skipRedirect = false }: { children: Rea
       if (!res.ok) return false;
       const data = await res.json();
       if (data.access_token) {
+        // Clear stale chat state from any previous demo session
+        try {
+          Object.keys(localStorage)
+            .filter((k) => k.startsWith("dawo_chat_"))
+            .forEach((k) => localStorage.removeItem(k));
+          sessionStorage.removeItem("dawo_demo_welcomed");
+        } catch {}
         // Store demo token for API calls
         localStorage.setItem("dawo_demo_token", data.access_token);
         localStorage.setItem("dawo_demo_user_id", data.user_id);

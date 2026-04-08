@@ -6,6 +6,7 @@ import {
 } from "recharts";
 import { portfolioPerformance } from "@/lib/client";
 import { useFormat } from "@/lib/useFormat";
+import { useAuth } from "@/providers/AuthProvider";
 
 const WINDOWS = [
   { key: "week", label: "1W" },
@@ -34,6 +35,7 @@ interface Props {
 
 export function PerformanceChart({ onUploadCSV }: Props) {
   const { fmtC, fmtD, fmtDS } = useFormat();
+  const { isDemoSession } = useAuth();
   const [window, setWindow] = useState<WindowKey>("ytd");
   const [chartMode, setChartMode] = useState<ChartMode>("value");
   const [returnMode, setReturnMode] = useState<ReturnMode>("twr");
@@ -280,7 +282,7 @@ export function PerformanceChart({ onUploadCSV }: Props) {
             )}
           </div>
         ) : chartData.length <= 1 ? (
-          <div className="perfChartEmpty">Not enough price history for this window</div>
+          <div className="perfChartEmpty">{isDemoSession ? "Performance tracking starts when you import your real portfolio" : "Not enough price history for this window"}</div>
         ) : (
           <ResponsiveContainer width="100%" height={220}>
             <LineChart data={chartData} margin={{ top: 8, right: 8, bottom: 0, left: 8 }}>
