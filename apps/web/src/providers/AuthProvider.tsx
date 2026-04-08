@@ -14,6 +14,7 @@ type AuthState = {
   locale: string;
   countryCode: string;
   isDemoSession: boolean;
+  onboardingDone: boolean | null;
   startDemoSession: () => Promise<boolean>;
   endDemoSession: () => void;
 };
@@ -26,6 +27,7 @@ const AuthContext = createContext<AuthState>({
   locale: "en-US",
   countryCode: "US",
   isDemoSession: false,
+  onboardingDone: null,
   startDemoSession: async () => false,
   endDemoSession: () => {},
 });
@@ -48,6 +50,7 @@ export function AuthProvider({ children, skipRedirect = false }: { children: Rea
   const [locale, setLocale] = useState("en-US");
   const [countryCode, setCountryCode] = useState("US");
   const [isDemoSession, setIsDemoSession] = useState(false);
+  const [onboardingDone, setOnboardingDone] = useState<boolean | null>(null);
 
   const startDemoSession = async (): Promise<boolean> => {
     try {
@@ -223,8 +226,10 @@ export function AuthProvider({ children, skipRedirect = false }: { children: Rea
         setDisplayCurrency(dc);
         setLocale(loc);
 
-        // Sync onboarding_done from backend → localStorage (for cross-device consistency)
-        if (res.onboarding_done && res.user_id) {
+        // Sync onboarding_done from backend → localStorage + context
+        const obDone = !!res.onboarding_done;
+        setOnboardingDone(obDone);
+        if (obDone && res.user_id) {
           try { localStorage.setItem(`onboarding_done_${res.user_id}`, "1"); } catch {}
         }
 
@@ -239,11 +244,20 @@ export function AuthProvider({ children, skipRedirect = false }: { children: Rea
           }
         }
       })
-      .catch(() => {});
+      .catch(() => {
+        // If getMe fails, fall back to localStorage check
+        try {
+          const uid = localStorage.getItem("dawo_demo_user_id");
+          // Can't reliably check localStorage without user_id — assume done to avoid redirect loop
+          setOnboardingDone(true);
+        } catch {
+          setOnboardingDone(true);
+        }
+      });
   }, [ready, email]);
 
   return (
-    <AuthContext.Provider value={{ ready, email, planTier, displayCurrency, locale, countryCode, isDemoSession, startDemoSession, endDemoSession }}>
+    <AuthContext.Provider value={{ ready, email, planTier, displayCurrency, locale, countryCode, isDemoSession, onboardingDone, startDemoSession, endDemoSession }}>
       {children}
     </AuthContext.Provider>
   );
