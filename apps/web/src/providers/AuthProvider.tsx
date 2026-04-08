@@ -3,7 +3,7 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
-import { getUserPlan, getMe, updatePreferences } from "@/lib/client";
+import { getUserPlan, getMe, updatePreferences, portfolioPositions } from "@/lib/client";
 import { identifyUser, resetPostHog } from "@/providers/PostHogProvider";
 
 type AuthState = {
@@ -218,7 +218,7 @@ export function AuthProvider({ children, skipRedirect = false }: { children: Rea
       .catch(() => {});
 
     getMe()
-      .then((res) => {
+      .then(async (res) => {
         const cc = res.country_code || "US";
         const dc = res.display_currency || "USD";
         const loc = res.locale || "en-US";
@@ -226,11 +226,28 @@ export function AuthProvider({ children, skipRedirect = false }: { children: Rea
         setDisplayCurrency(dc);
         setLocale(loc);
 
-        // Sync onboarding_done from backend → localStorage + context
-        const obDone = !!res.onboarding_done;
+        // Sync onboarding_done — check multiple sources:
+        // 1. Backend flag (most authoritative)
+        // 2. localStorage (may have been set before backend persistence)
+        // 3. Existing portfolio data (user clearly completed onboarding if they have positions)
+        let obDone = !!res.onboarding_done;
+        if (!obDone && res.user_id) {
+          try { obDone = localStorage.getItem(`onboarding_done_${res.user_id}`) === "1"; } catch {}
+        }
+        if (!obDone) {
+          // Final fallback: if user has portfolio positions, they've onboarded
+          try {
+            const pos = await portfolioPositions();
+            if (pos?.positions && pos.positions.length > 0) obDone = true;
+          } catch {}
+        }
         setOnboardingDone(obDone);
         if (obDone && res.user_id) {
           try { localStorage.setItem(`onboarding_done_${res.user_id}`, "1"); } catch {}
+          // Sync to backend if not already set there
+          if (!res.onboarding_done) {
+            updatePreferences({ onboarding_done: true }).catch(() => {});
+          }
         }
 
         // Auto-detect on first login if all defaults (never been set)
