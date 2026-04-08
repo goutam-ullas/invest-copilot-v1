@@ -25,6 +25,13 @@ type Props = {
   initialShowSessions?: boolean;
   expanded?: boolean;
   onToggleExpand?: () => void;
+  /** Onboarding callbacks — threaded from AppLayout */
+  onSetGoal?: () => void;
+  onImportCsv?: () => void;
+  /** Whether portfolio has any positions (for onboarding checklist) */
+  hasPositions?: boolean;
+  /** Whether user has a goal set (for onboarding checklist) */
+  hasGoal?: boolean;
 };
 
 const PLACEHOLDERS: Record<Screen, string> = {
@@ -97,6 +104,7 @@ function toolLabel(raw: string): string {
 import { parseMessageContent } from "@/lib/chatParser";
 import { useAuth } from "@/providers/AuthProvider";
 import { getAdvisorUsage, portfolioEnrichedHoldings } from "@/lib/client";
+import { OnboardingChecklist } from "@/components/onboarding/OnboardingChecklist";
 
 type DepthMode = "quick" | "auto" | "deep";
 
@@ -107,7 +115,7 @@ const TOOL_SHORTCUTS = [
   { icon: "M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2", label: "Forensics", prefill: "Run forensic checks on my holdings" },
 ];
 
-export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, initialShowSessions, expanded, onToggleExpand }: Props) {
+export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, initialShowSessions, expanded, onToggleExpand, onSetGoal, onImportCsv, hasPositions = false, hasGoal = false }: Props) {
   const {
     messages, streaming, thinking, thinkingSlow, thinkingText, streamError,
     sendMessage, addLocalMessage, stopStreaming, retryLastMessage, setArtifact,
@@ -567,6 +575,19 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
         )}
         <div ref={bottomRef} />
       </div>
+
+      {/* ── Onboarding Checklist (for new authenticated users) ───── */}
+      {!isDemoSession && onSetGoal && onImportCsv && (
+        <OnboardingChecklist
+          hasPositions={hasPositions}
+          hasGoal={hasGoal}
+          chatMessageCount={messages.filter(m => m.type === "user").length}
+          onSetGoal={onSetGoal}
+          onImportCsv={onImportCsv}
+          onFocusChat={() => inputRef.current?.focus()}
+          isDemoSession={isDemoSession}
+        />
+      )}
 
       {/* ── Quick Actions (between messages and input) ───────── */}
       <div className="copilotChips">

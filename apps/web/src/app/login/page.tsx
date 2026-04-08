@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
+import { getMe } from "@/lib/client";
 
 async function withTimeout<T>(promise: Promise<T>, timeoutMs = 12000): Promise<T> {
   let timeoutId: ReturnType<typeof setTimeout> | null = null;
@@ -19,9 +20,27 @@ function getOnboardingKey(userId: string) {
   return `onboarding_done_${userId}`;
 }
 
-function needsOnboarding(userId: string): boolean {
+function needsOnboardingLocal(userId: string): boolean {
   if (typeof window === "undefined") return false;
   return !localStorage.getItem(getOnboardingKey(userId));
+}
+
+/** Two-phase check: localStorage (fast) → backend (fallback). */
+async function needsOnboarding(userId: string): Promise<boolean> {
+  // Fast path: localStorage says done
+  if (!needsOnboardingLocal(userId)) return false;
+  // Slow path: check backend
+  try {
+    const me = await getMe();
+    if (me?.onboarding_done) {
+      // Cache locally for future fast-path
+      localStorage.setItem(getOnboardingKey(userId), "1");
+      return false;
+    }
+  } catch {
+    // Backend unreachable — fall through to onboarding
+  }
+  return true;
 }
 
 type Mode = "signin" | "signup" | "reset";
@@ -75,7 +94,7 @@ export default function LoginPage() {
       if (error) { setError(error.message); return; }
       if (data.session) {
         const userId = data.session.user.id;
-        if (needsOnboarding(userId)) {
+        if (await needsOnboarding(userId)) {
           router.replace("/onboarding");
         } else {
           router.replace("/");
@@ -105,7 +124,7 @@ export default function LoginPage() {
       if (error) { setError(error.message); return; }
       if (!data?.session) { setError("Sign-in completed, but no session was created. Please try again."); return; }
       const userId = data.session.user.id;
-      if (needsOnboarding(userId)) {
+      if (await needsOnboarding(userId)) {
         router.replace("/onboarding");
       } else {
         router.replace("/");

@@ -1,7 +1,7 @@
 "use client";
 
 import "@/app/app.css";
-import { Suspense } from "react";
+import { Suspense, useEffect } from "react";
 import { AuthProvider, useAuth } from "@/providers/AuthProvider";
 import { ChatProvider } from "@/providers/ChatProvider";
 import { PostHogProvider } from "@/providers/PostHogProvider";
@@ -33,6 +33,12 @@ function AuthGate() {
 
   // Not authenticated — hide overlay, landing page stays visible
   if (!email && !isDemoSession) return null;
+
+  // Lock body scroll so the landing page underneath can't be scrolled
+  useEffect(() => {
+    document.body.style.overflow = "hidden";
+    return () => { document.body.style.overflow = ""; };
+  }, []);
 
   // Authenticated — show the app (covers the landing page)
   return (

@@ -8,6 +8,7 @@ import {
   snaptradeConnectUrl,
   portfolioImportCsv,
   activateTrial,
+  updatePreferences,
 } from "@/lib/client";
 import CsvUploadModal from "@/app/portfolio/CsvUploadModal";
 
@@ -22,147 +23,28 @@ function markOnboardingDone(userId: string) {
 }
 
 // ─────────────────────────────────────────────────────────────
-// Step 0 — Plan Selection
+// Step 0 — Investment Profile
 // ─────────────────────────────────────────────────────────────
-const PLAN_OPTIONS = [
-  {
-    tier: "starter",
-    label: "Starter",
-    price: "Free",
-    badge: null as string | null,
-    features: [
-      "Portfolio upload (CSV + brokers)",
-      "Holdings, P&L, sector breakdown",
-      "Concentration flags",
-      "Stock research (1/day)",
-      "AI chat with Dawo (3/day)",
-    ],
-  },
-  {
-    tier: "pro",
-    label: "Pro",
-    price: "$19/mo",
-    badge: "Recommended",
-    features: [
-      "Everything in Starter",
-      "Unlimited research & AI chat",
-      "Portfolio review + recommendations",
-      "Risk analytics (VaR, correlation)",
-      "Deep research (forensic, valuation, sentiment, sell-side)",
-      "14-day free trial",
-    ],
-  },
-] as const;
-
-function Step0({
-  selectedTier,
-  onSelect,
-  onNext,
-}: {
-  selectedTier: string;
-  onSelect: (tier: string) => void;
-  onNext: () => void;
-}) {
-  return (
-    <>
-      <div className="onboardingStepLabel">Step 1 of 4</div>
-      <h1 className="onboardingTitle">Choose your plan</h1>
-      <p className="onboardingSubtitle">
-        Pro is pre-selected with a 14-day free trial — no credit card required.
-        You can upgrade or downgrade any time.
-      </p>
-
-      <div style={{ display: "flex", flexDirection: "column", gap: 12, marginBottom: 24 }}>
-        {PLAN_OPTIONS.map((plan) => {
-          const isSelected = selectedTier === plan.tier;
-          return (
-            <button
-              key={plan.tier}
-              onClick={() => onSelect(plan.tier)}
-              style={{
-                background: isSelected ? "rgba(10,132,255,0.1)" : "rgba(255,255,255,0.03)",
-                border: `2px solid ${isSelected ? "#3b82f6" : "rgba(255,255,255,0.08)"}`,
-                borderRadius: 10,
-                padding: "14px 16px",
-                cursor: "pointer",
-                textAlign: "left",
-                width: "100%",
-                transition: "border-color 0.15s",
-              }}
-            >
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                  <span style={{ fontWeight: 700, fontSize: "0.95rem", color: "#f0f4f8" }}>{plan.label}</span>
-                  {plan.badge && (
-                    <span style={{
-                      fontSize: "0.7rem", fontWeight: 700, padding: "2px 8px", borderRadius: 20,
-                      background: "rgba(106,198,142,0.15)", color: "#6ac68e",
-                    }}>
-                      {plan.badge}
-                    </span>
-                  )}
-                  {plan.tier === "pro" && (
-                    <span style={{ fontSize: "0.7rem", color: "var(--muted)" }}>14-day free trial</span>
-                  )}
-                </div>
-                <span style={{ fontWeight: 700, fontSize: "0.95rem", color: plan.tier === "pro" ? "#6ac68e" : "#f0f4f8" }}>
-                  {plan.price}
-                </span>
-              </div>
-              <ul style={{ margin: 0, padding: 0, listStyle: "none", display: "flex", flexWrap: "wrap", gap: "4px 16px" }}>
-                {plan.features.map((f) => (
-                  <li key={f} style={{ fontSize: "0.78rem", color: "var(--muted)" }}>
-                    &#10003; {f}
-                  </li>
-                ))}
-              </ul>
-            </button>
-          );
-        })}
-      </div>
-
-      <div className="onboardingActions">
-        <button
-          className="btn btnPrimary"
-          onClick={onNext}
-          style={{ padding: "11px 28px" }}
-        >
-          {selectedTier === "pro" ? "Start free trial →" : "Continue →"}
-        </button>
-      </div>
-
-      <p style={{ fontSize: "0.75rem", color: "var(--muted)", textAlign: "center", marginTop: 12 }}>
-        <a href="/pricing" target="_blank" rel="noopener noreferrer" style={{ color: "var(--muted)", textDecoration: "underline" }}>
-          Compare all plans →
-        </a>
-      </p>
-    </>
-  );
-}
-
-// ─────────────────────────────────────────────────────────────
-// Step 1 — Investment Profile
-// ─────────────────────────────────────────────────────────────
-interface Step1Data {
+interface ProfileData {
   objective: string;
   riskProfile: string;
   horizonYears: number;
 }
 
-function Step1({
+function StepProfile({
   data,
   onChange,
   onNext,
   busy,
 }: {
-  data: Step1Data;
-  onChange: (d: Step1Data) => void;
+  data: ProfileData;
+  onChange: (d: ProfileData) => void;
   onNext: () => void;
   busy: boolean;
 }) {
   return (
     <>
-      <div className="onboardingStepLabel">Step 2 of 4</div>
+      <div className="onboardingStepLabel">Step 1 of 3</div>
       <h1 className="onboardingTitle">Your investment profile</h1>
       <p className="onboardingSubtitle">
         Tell Dawo what you&apos;re trying to achieve. This shapes your personalized research
@@ -223,9 +105,9 @@ function Step1({
 }
 
 // ─────────────────────────────────────────────────────────────
-// Step 2 — Connect Portfolio (SnapTrade + CSV)
+// Step 1 — Connect Portfolio (SnapTrade + CSV)
 // ─────────────────────────────────────────────────────────────
-function Step2({
+function StepConnect({
   onConnected,
   onSkip,
 }: {
@@ -255,7 +137,7 @@ function Step2({
 
   return (
     <>
-      <div className="onboardingStepLabel">Step 3 of 4</div>
+      <div className="onboardingStepLabel">Step 2 of 3</div>
       <h1 className="onboardingTitle">Connect your portfolio</h1>
       <p className="onboardingSubtitle">
         Link your brokerage or upload a CSV to get portfolio health scores,
@@ -341,35 +223,36 @@ function Step2({
 }
 
 // ─────────────────────────────────────────────────────────────
-// Step 3 — Ready
+// Step 2 — Ready
 // ─────────────────────────────────────────────────────────────
-function Step3({ email, onFinish }: { email: string | null; onFinish: () => void }) {
+function StepReady({ email, onFinish }: { email: string | null; onFinish: () => void }) {
   return (
     <>
-      <div className="onboardingStepLabel">Step 4 of 4</div>
-      <h1 className="onboardingTitle">You&apos;re all set{email ? ` 👋` : "!"}</h1>
+      <div className="onboardingStepLabel">Step 3 of 3</div>
+      <h1 className="onboardingTitle">You&apos;re all set{email ? " \u{1F44B}" : "!"}</h1>
       <p className="onboardingSubtitle">
         {email ? `Welcome, ${email.split("@")[0]}.` : "Welcome."}{" "}
-        Your AI analysts are ready. Here&apos;s what Dawo does for you:
+        You have <strong>14 days of full Pro access</strong> — unlimited research, AI chat,
+        and risk analytics. Your AI analysts are ready.
       </p>
 
       <div className="onboardingReadyGrid">
         <div className="onboardingReadyCard">
-          <div className="onboardingReadyIcon">💬</div>
+          <div className="onboardingReadyIcon">{"\u{1F4AC}"}</div>
           <div className="onboardingReadyTitle">Ask Dawo anything</div>
           <div className="onboardingReadySub">
             Your AI copilot knows your portfolio. Ask about any holding, simulate trades, or get recommendations.
           </div>
         </div>
         <div className="onboardingReadyCard">
-          <div className="onboardingReadyIcon">📊</div>
+          <div className="onboardingReadyIcon">{"\u{1F4CA}"}</div>
           <div className="onboardingReadyTitle">Portfolio intelligence</div>
           <div className="onboardingReadySub">
             Health scores, concentration alerts, sector gaps, and risk analytics — updated daily.
           </div>
         </div>
         <div className="onboardingReadyCard">
-          <div className="onboardingReadyIcon">🔍</div>
+          <div className="onboardingReadyIcon">{"\u{1F50D}"}</div>
           <div className="onboardingReadyTitle">Deep research</div>
           <div className="onboardingReadySub">
             Multi-signal analysis on every holding — valuation, forensics, sentiment, sell-side consensus, and more.
@@ -391,17 +274,17 @@ function Step3({ email, onFinish }: { email: string | null; onFinish: () => void
 }
 
 // ─────────────────────────────────────────────────────────────
-// Onboarding page
+// Onboarding page — 3 steps (profile → portfolio → ready)
+// During beta, all users auto-get 14-day Pro trial.
 // ─────────────────────────────────────────────────────────────
 export default function OnboardingPage() {
   const router = useRouter();
-  const [step, setStep] = useState<0 | 1 | 2 | 3>(0);
+  const [step, setStep] = useState<0 | 1 | 2>(0);
   const [userId, setUserId] = useState<string | null>(null);
   const [userEmail, setUserEmail] = useState<string | null>(null);
   const [savingProfile, setSavingProfile] = useState(false);
-  const [selectedTier, setSelectedTier] = useState("pro");
 
-  const [profile, setProfile] = useState<Step1Data>({
+  const [profile, setProfile] = useState<ProfileData>({
     objective: "Long-term risk-adjusted equity growth",
     riskProfile: "moderate",
     horizonYears: 7,
@@ -412,18 +295,10 @@ export default function OnboardingPage() {
       if (!data.session) { router.replace("/login"); return; }
       setUserId(data.session.user.id);
       setUserEmail(data.session.user.email ?? null);
-      // Restore tier selection from localStorage if user returns mid-onboarding
-      const saved = localStorage.getItem("onboarding_tier");
-      if (saved) setSelectedTier(saved);
     }).catch(() => router.replace("/login"));
   }, [router]);
 
-  function handleStep0Next() {
-    localStorage.setItem("onboarding_tier", selectedTier);
-    setStep(1);
-  }
-
-  async function handleStep1Next() {
+  async function handleProfileNext() {
     setSavingProfile(true);
     try {
       await userStrategyPlan({
@@ -435,7 +310,6 @@ export default function OnboardingPage() {
       });
 
       // Auto-create an investment goal based on the profile
-      // This feeds the strategy engine's goal alignment layer
       try {
         const { createGoal } = await import("@/lib/client");
         const goalType = profile.objective.toLowerCase().includes("income")
@@ -448,7 +322,7 @@ export default function OnboardingPage() {
         await createGoal({
           name: profile.objective.slice(0, 50),
           goal_type: goalType,
-          target_amount: 0, // User can set later
+          target_amount: 0,
           timeline_years: profile.horizonYears,
         });
       } catch {
@@ -458,25 +332,26 @@ export default function OnboardingPage() {
       // Non-blocking — user can update IPS from Settings later
     } finally {
       setSavingProfile(false);
-      setStep(2);
+      setStep(1);
     }
   }
 
-  function handleStep2Next() {
-    setStep(3);
+  function handleConnectNext() {
+    setStep(2);
   }
 
   async function handleFinish() {
-    // Activate trial if investor or pro was selected (and tier is not starter)
-    if (selectedTier !== "starter") {
-      activateTrial(selectedTier).catch(() => {});
-    }
-    localStorage.removeItem("onboarding_tier");
+    // Always activate Pro trial during beta
+    activateTrial("pro").catch(() => {});
+
+    // Persist onboarding completion to backend + localStorage
     if (userId) markOnboardingDone(userId);
+    updatePreferences({ onboarding_done: true }).catch(() => {});
+
     router.replace("/");
   }
 
-  const dots: (0 | 1 | 2 | 3)[] = [0, 1, 2, 3];
+  const dots: (0 | 1 | 2)[] = [0, 1, 2];
 
   return (
     <div className="onboardingPage">
@@ -494,28 +369,21 @@ export default function OnboardingPage() {
 
       <div className="onboardingCard">
         {step === 0 && (
-          <Step0
-            selectedTier={selectedTier}
-            onSelect={setSelectedTier}
-            onNext={handleStep0Next}
-          />
-        )}
-        {step === 1 && (
-          <Step1
+          <StepProfile
             data={profile}
             onChange={setProfile}
-            onNext={handleStep1Next}
+            onNext={handleProfileNext}
             busy={savingProfile}
           />
         )}
-        {step === 2 && (
-          <Step2
-            onConnected={handleStep2Next}
-            onSkip={handleStep2Next}
+        {step === 1 && (
+          <StepConnect
+            onConnected={handleConnectNext}
+            onSkip={handleConnectNext}
           />
         )}
-        {step === 3 && (
-          <Step3
+        {step === 2 && (
+          <StepReady
             email={userEmail}
             onFinish={handleFinish}
           />
