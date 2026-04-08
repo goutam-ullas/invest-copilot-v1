@@ -22,20 +22,28 @@ const NAV_ITEMS: { key: Screen; label: string }[] = [
 ];
 
 export function TopNav({ screen, onNavigate, copilotOpen, onToggleCopilot, onImportCsv, onConnectBroker, onSetGoal }: Props) {
-  const { email, planTier } = useAuth();
+  const { email, planTier, isDemoSession, endDemoSession } = useAuth();
   const [menuOpen, setMenuOpen] = useState(false);
   const initials = email
     ? email.slice(0, 2).toUpperCase()
     : "?";
 
+  const handleExitDemo = () => {
+    endDemoSession();
+    window.location.href = "/";
+  };
+
   return (
     <header className="topNav">
       <div className="topNavLeft">
-        <span className="topNavLogo" onClick={() => onNavigate("portfolio")}>
+        <span className="topNavLogo" onClick={isDemoSession ? handleExitDemo : () => onNavigate("portfolio")} title={isDemoSession ? "Exit demo" : "Dawo"}>
           Dawo
         </span>
-        {planTier && planTier !== "starter" && (
+        {planTier && planTier !== "starter" && !isDemoSession && (
           <span className="topNavBadge">PRO</span>
+        )}
+        {isDemoSession && (
+          <span className="topNavDemoBadge">DEMO</span>
         )}
       </div>
 
@@ -52,31 +60,44 @@ export function TopNav({ screen, onNavigate, copilotOpen, onToggleCopilot, onImp
       </nav>
 
       <div className="topNavRight">
-        {/* Import CSV + Connect Broker — always visible */}
-        {onSetGoal && (
-          <button className="topNavActionBtn" onClick={onSetGoal} title="Set an investment goal">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/>
-            </svg>
-            <span className="topNavActionLabel">Goal</span>
-          </button>
-        )}
-        {onImportCsv && (
-          <button className="topNavActionBtn" onClick={onImportCsv} title="Import portfolio CSV">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>
-            </svg>
-            <span className="topNavActionLabel">Import</span>
-          </button>
-        )}
-        {onConnectBroker && (
-          <button className="topNavActionBtn" onClick={onConnectBroker} title="Connect brokerage account">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/>
-              <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>
-            </svg>
-            <span className="topNavActionLabel">Connect</span>
-          </button>
+        {isDemoSession ? (
+          <>
+            <a href="/login" onClick={() => endDemoSession()} className="topNavSignupBtn">Sign up free</a>
+            <button className="topNavExitDemoBtn" onClick={handleExitDemo}>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/>
+              </svg>
+              Exit demo
+            </button>
+          </>
+        ) : (
+          <>
+            {onSetGoal && (
+              <button className="topNavActionBtn" onClick={onSetGoal} title="Set an investment goal">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/>
+                </svg>
+                <span className="topNavActionLabel">Goal</span>
+              </button>
+            )}
+            {onImportCsv && (
+              <button className="topNavActionBtn" onClick={onImportCsv} title="Import portfolio CSV">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>
+                </svg>
+                <span className="topNavActionLabel">Import</span>
+              </button>
+            )}
+            {onConnectBroker && (
+              <button className="topNavActionBtn" onClick={onConnectBroker} title="Connect brokerage account">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/>
+                  <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>
+                </svg>
+                <span className="topNavActionLabel">Connect</span>
+              </button>
+            )}
+          </>
         )}
 
         <button
@@ -90,11 +111,13 @@ export function TopNav({ screen, onNavigate, copilotOpen, onToggleCopilot, onImp
           </svg>
         </button>
 
-        <div className="topNavAvatar" onClick={() => setMenuOpen((p) => !p)}>
-          {initials}
-        </div>
+        {!isDemoSession && (
+          <div className="topNavAvatar" onClick={() => setMenuOpen((p) => !p)}>
+            {initials}
+          </div>
+        )}
 
-        {menuOpen && (
+        {menuOpen && !isDemoSession && (
           <div className="topNavMenu" onMouseLeave={() => setMenuOpen(false)}>
             <div className="topNavMenuEmail">{email}</div>
             <a href="/settings" className="topNavMenuItem">Settings</a>

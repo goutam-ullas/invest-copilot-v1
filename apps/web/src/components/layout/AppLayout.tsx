@@ -65,6 +65,19 @@ export function AppLayout() {
     window.addEventListener("portfolio-imported", handler);
     return () => window.removeEventListener("portfolio-imported", handler);
   }, []);
+
+  // Escape key exits demo mode
+  useEffect(() => {
+    if (!isDemoSession) return;
+    const handler = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        endDemoSession();
+        window.location.href = "/";
+      }
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, [isDemoSession, endDemoSession]);
   const [enrichedHoldings, setEnrichedHoldings] = useState<any[]>([]);
   const [headerLoading, setHeaderLoading] = useState(true);
   const [copilotWidth, setCopilotWidth] = useState(() => {
