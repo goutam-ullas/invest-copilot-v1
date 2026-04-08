@@ -1,7 +1,7 @@
 "use client";
 
 import "@/app/app.css";
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useState, useRef } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import {
@@ -31,10 +31,22 @@ type PlanInfo = {
   trial_ends_at: string | null;
 };
 
+type SectionKey = "billing" | "account" | "preferences" | "brokers" | "tax" | "feedback";
+
+const SECTIONS: { key: SectionKey; label: string; icon: string; proOnly?: boolean }[] = [
+  { key: "billing", label: "Plan & Billing", icon: "\u{1F4B3}" },
+  { key: "account", label: "Account Management", icon: "\u{1F464}" },
+  { key: "preferences", label: "Region & Currency", icon: "\u{1F30D}" },
+  { key: "brokers", label: "Broker Connections", icon: "\u{1F517}" },
+  { key: "tax", label: "Tax Settings", icon: "\u{1F4CB}", proOnly: true },
+  { key: "feedback", label: "Feedback", icon: "\u{1F4AC}" },
+];
+
 function SettingsPageInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { fmtDT } = useFormat();
+  const [activeSection, setActiveSection] = useState<SectionKey>("billing");
   const [email, setEmail] = useState<string | null>(null);
   const [connections, setConnections] = useState<BrokerConnection[]>([]);
   const [busy, setBusy] = useState(false);
@@ -74,6 +86,11 @@ function SettingsPageInner() {
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [deleteMsg, setDeleteMsg] = useState<string | null>(null);
 
+  // Section refs for scrolling
+  const sectionRefs = useRef<Record<SectionKey, HTMLDivElement | null>>({
+    billing: null, account: null, preferences: null, brokers: null, tax: null, feedback: null,
+  });
+
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => {
       if (!data.session) { router.replace("/login"); return; }
@@ -92,6 +109,32 @@ function SettingsPageInner() {
     }
   }, [searchParams]);
 
+  function scrollToSection(key: SectionKey) {
+    setActiveSection(key);
+    sectionRefs.current[key]?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  // Track which section is in view for active menu highlight
+  useEffect(() => {
+    const container = document.querySelector(".settingsContent");
+    if (!container) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) {
+            const key = entry.target.getAttribute("data-section") as SectionKey | null;
+            if (key) setActiveSection(key);
+          }
+        }
+      },
+      { root: container, threshold: 0.3 },
+    );
+    Object.entries(sectionRefs.current).forEach(([, el]) => {
+      if (el) observer.observe(el);
+    });
+    return () => observer.disconnect();
+  }, [plan]);
+
   async function loadPlan() {
     try { const res = await getUserPlan(); setPlan(res); } catch { /* billing may not be enabled */ }
   }
@@ -109,7 +152,7 @@ function SettingsPageInner() {
     { code: "PT", label: "Portugal" },
   ];
   const CURRENCIES = [
-    { code: "USD", label: "USD ($)" }, { code: "GBP", label: "GBP (£)" }, { code: "EUR", label: "EUR (€)" },
+    { code: "USD", label: "USD ($)" }, { code: "GBP", label: "GBP (\u00A3)" }, { code: "EUR", label: "EUR (\u20AC)" },
   ];
 
   async function loadPrefs() {
@@ -316,6 +359,7 @@ function SettingsPageInner() {
 
   const isPro = plan && plan.tier === "pro";
   const isCancelled = plan && plan.status === "cancelled";
+  const visibleSections = SECTIONS.filter((s) => !s.proOnly || isPro);
 
   return (
     <div className="settingsPage">
@@ -324,339 +368,382 @@ function SettingsPageInner() {
         <h1 className="settingsTitle">Settings</h1>
       </div>
 
-      <div className="settingsGrid">
-        {/* ── Plan & Billing ── */}
-        {plan && (
-          <div className="settingsCard">
-            <h2 className="settingsSectionTitle">Plan &amp; Billing</h2>
-            <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 10 }}>
-              <span
-                className="small"
-                style={{
-                  padding: "3px 10px", borderRadius: 20, fontWeight: 700,
-                  background: isPro ? "rgba(10,132,255,0.15)" : "rgba(255,255,255,0.07)",
-                  color: isPro ? "#4a9eff" : "var(--muted)",
-                }}
-              >
-                {tierLabel(plan.tier)}
-              </span>
-              {plan.trialing && plan.days_remaining != null && (
-                <span className="small" style={{ color: plan.days_remaining <= 3 ? "#e8a94d" : "var(--muted)" }}>
-                  Trial: {plan.days_remaining}d left
-                </span>
-              )}
-              {plan.status === "past_due" && <span className="small" style={{ color: "#e05c5c" }}>Payment past due</span>}
-              {isCancelled && <span className="small" style={{ color: "#e05c5c" }}>Cancelled</span>}
-            </div>
-
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-              {plan.tier === "starter" && (
-                <>
-                  <button className="btn btnPrimary" onClick={() => void handleStartTrial("pro")} disabled={billingBusy} style={{ fontSize: "0.82rem" }}>
-                    Start 14-day Pro trial
-                  </button>
-                  <button className="btn" onClick={() => void handleUpgrade("pro")} disabled={billingBusy} style={{ fontSize: "0.82rem" }}>
-                    Upgrade to Pro
-                  </button>
-                </>
-              )}
-              {isPro && (
-                <button className="btn" onClick={() => void handleManageBilling()} disabled={billingBusy} style={{ fontSize: "0.82rem" }}>
-                  Manage billing
-                </button>
-              )}
-              {(plan.status === "past_due" || isCancelled) && (
-                <button className="btn btnPrimary" onClick={() => void handleUpgrade("pro")} disabled={billingBusy} style={{ fontSize: "0.82rem" }}>
-                  Reactivate
-                </button>
-              )}
-            </div>
-            {billingMsg && (
-              <div className="small" style={{ marginTop: 10, color: billingMsg.includes("error") || billingMsg.includes("Error") ? "#e05c5c" : "#6ac68e" }}>
-                {billingMsg}
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* ── Account ── */}
-        <div className="settingsCard">
-          <h2 className="settingsSectionTitle">Account</h2>
-          <p className="settingsEmail">{email || "\u2014"}</p>
-          <button className="btn" onClick={() => void handleSignOut()} style={{ fontSize: "0.82rem" }}>Sign out</button>
-        </div>
-
-        {/* ── Change Password ── */}
-        <div className="settingsCard">
-          <h2 className="settingsSectionTitle">Change Password</h2>
-          <div style={{ display: "flex", flexDirection: "column", gap: 10, maxWidth: 340 }}>
-            <input
-              type="password"
-              className="input"
-              placeholder="Current password"
-              value={currentPassword}
-              onChange={(e) => setCurrentPassword(e.target.value)}
-              autoComplete="current-password"
-            />
-            <input
-              type="password"
-              className="input"
-              placeholder="New password (min 8 characters)"
-              value={newPassword}
-              onChange={(e) => setNewPassword(e.target.value)}
-              autoComplete="new-password"
-            />
-            <input
-              type="password"
-              className="input"
-              placeholder="Confirm new password"
-              value={confirmPassword}
-              onChange={(e) => setConfirmPassword(e.target.value)}
-              autoComplete="new-password"
-            />
+      <div className="settingsLayout">
+        {/* ── Left sidebar nav ── */}
+        <nav className="settingsNav">
+          {visibleSections.map((s) => (
             <button
-              className="btn btnPrimary"
-              onClick={() => void handleChangePassword()}
-              disabled={pwBusy || !currentPassword || !newPassword || !confirmPassword}
-              style={{ fontSize: "0.82rem", alignSelf: "flex-start" }}
+              key={s.key}
+              className={`settingsNavItem ${activeSection === s.key ? "settingsNavItemActive" : ""}`}
+              onClick={() => scrollToSection(s.key)}
             >
-              {pwBusy ? "Changing\u2026" : "Change Password"}
+              <span className="settingsNavIcon">{s.icon}</span>
+              {s.label}
             </button>
-          </div>
-          {pwMsg && (
-            <div className="small" style={{ marginTop: 8, color: pwMsg.startsWith("Error") ? "#e05c5c" : "#6ac68e" }}>
-              {pwMsg}
-            </div>
-          )}
-        </div>
+          ))}
+        </nav>
 
-        {/* ── Region & Currency ── */}
-        <div className="settingsCard">
-          <h2 className="settingsSectionTitle">Region &amp; Currency</h2>
-          <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "flex-end" }}>
-            <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-              <span className="small settingsMuted">Country</span>
-              <select value={country} onChange={(e) => handleCountryChange(e.target.value)} className="settingsSelect">
-                {COUNTRIES.map((c) => <option key={c.code} value={c.code}>{c.label}</option>)}
-              </select>
-            </label>
-            <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-              <span className="small settingsMuted">Currency</span>
-              <select value={currency} onChange={(e) => setCurrency(e.target.value)} className="settingsSelect">
-                {CURRENCIES.map((c) => <option key={c.code} value={c.code}>{c.label}</option>)}
-              </select>
-            </label>
-            <button className="btn btnPrimary" onClick={() => void handleSavePrefs()} disabled={prefsBusy} style={{ fontSize: "0.82rem" }}>
-              {prefsBusy ? "Saving\u2026" : "Save"}
-            </button>
-          </div>
-          {prefsMsg && <div className="small" style={{ marginTop: 8, color: prefsMsg.startsWith("Error") ? "#e05c5c" : "#6ac68e" }}>{prefsMsg}</div>}
-        </div>
-
-        {/* ── Broker Connections ── */}
-        <div className="settingsCard">
-          <h2 className="settingsSectionTitle">Broker Connections</h2>
-          <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 10 }}>
-            <button className="btn btnPrimary" onClick={() => void handleConnect()} disabled={busy} style={{ fontSize: "0.82rem" }}>
-              Connect Brokerage
-            </button>
-            <span className="small settingsMuted">Fidelity, Vanguard, Schwab + more</span>
-          </div>
-
-          {connections.length > 0 ? (
-            <div className="brokerConnectedList">
-              {connections.map((bc) => (
-                <div key={bc.connection_id} className="brokerConnectedRow">
-                  <span className="brokerConnectedName">{bc.display_name || bc.plaid_institution_name || bc.account_id}</span>
-                  <span className="brokerStatusDot" style={{ background: bc.status === "active" ? "#6ac68e" : bc.status === "error" ? "#e05c5c" : "#8a8fa8" }} />
-                  <span className="small settingsMuted">
-                    {bc.status === "error" && bc.last_error ? bc.last_error.slice(0, 40) : bc.last_sync_at ? fmtDT(bc.last_sync_at) : "never synced"}
-                  </span>
-                  <button className="btn" onClick={() => void handleSync(bc.connection_id)} disabled={busy} style={{ padding: "2px 8px", fontSize: "0.75rem" }}>Sync</button>
-                  <button className="btn" onClick={() => void handleDelete(bc.connection_id)} disabled={busy} style={{ padding: "2px 8px", fontSize: "0.75rem", color: "#e05c5c" }}>&times;</button>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <p className="small settingsMuted">No broker accounts connected.</p>
-          )}
-          {msg && <div className="small" style={{ marginTop: 8, color: isError(msg) ? "#e05c5c" : "#6ac68e" }}>{msg}</div>}
-        </div>
-
-        {/* ── Tax Settings (Pro, full-width) ── */}
-        {isPro && (
-          <div className="settingsCard settingsCardWide">
-            <h2 className="settingsSectionTitle">Tax Settings</h2>
-            <p className="small settingsMuted" style={{ marginBottom: 12 }}>
-              Configure tax rates for accurate gain/loss and harvesting estimates.
-            </p>
-            <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "flex-end", marginBottom: 12 }}>
-              <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                <span className="small settingsMuted">Jurisdiction</span>
-                <select value={taxJurisdiction} onChange={(e) => setTaxJurisdiction(e.target.value)} className="settingsSelect">
-                  <option value="US">United States</option>
-                  <option value="UK">United Kingdom</option>
-                </select>
-              </label>
-            </div>
-
-            {taxJurisdiction === "US" && (
-              <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "flex-end" }}>
-                <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                  <span className="small settingsMuted">Filing status</span>
-                  <select value={taxFiling} onChange={(e) => setTaxFiling(e.target.value)} className="settingsSelect">
-                    <option value="single">Single</option>
-                    <option value="married_joint">Married filing jointly</option>
-                    <option value="married_separate">Married filing separately</option>
-                    <option value="head_of_household">Head of household</option>
-                  </select>
-                </label>
-                <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                  <span className="small settingsMuted">Federal bracket</span>
-                  <select value={taxFedBracket} onChange={(e) => setTaxFedBracket(e.target.value)} className="settingsSelect" style={{ minWidth: 100 }}>
-                    <option value="0.10">10%</option><option value="0.12">12%</option><option value="0.22">22%</option>
-                    <option value="0.24">24%</option><option value="0.32">32%</option><option value="0.35">35%</option><option value="0.37">37%</option>
-                  </select>
-                </label>
-                <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                  <span className="small settingsMuted">State tax rate</span>
-                  <input type="number" step="0.001" min="0" max="0.15" value={taxStateRate} onChange={(e) => setTaxStateRate(e.target.value)} className="settingsSelect" style={{ minWidth: 80 }} />
-                </label>
-                <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                  <span className="small settingsMuted">LTCG rate</span>
-                  <select value={taxLtcgRate} onChange={(e) => setTaxLtcgRate(e.target.value)} className="settingsSelect" style={{ minWidth: 80 }}>
-                    <option value="0">0%</option><option value="0.15">15%</option><option value="0.20">20%</option>
-                  </select>
-                </label>
-                <label style={{ display: "flex", flexDirection: "column", gap: 4, cursor: "pointer" }}>
-                  <span className="small settingsMuted">NIIT (3.8%)</span>
-                  <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "6px 0" }}>
-                    <input type="checkbox" checked={taxNiit} onChange={(e) => setTaxNiit(e.target.checked)} />
-                    <span className="small">{taxNiit ? "Yes" : "No"}</span>
-                  </div>
-                </label>
-              </div>
-            )}
-
-            {taxJurisdiction === "UK" && (
-              <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "flex-end" }}>
-                <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                  <span className="small settingsMuted">Basic rate (10%)</span>
-                  <input type="number" step="0.01" min="0" max="1" value={taxUkBasicRate} onChange={(e) => setTaxUkBasicRate(e.target.value)} className="settingsSelect" style={{ minWidth: 80 }} />
-                </label>
-                <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                  <span className="small settingsMuted">Higher rate (20%)</span>
-                  <input type="number" step="0.01" min="0" max="1" value={taxUkHigherRate} onChange={(e) => setTaxUkHigherRate(e.target.value)} className="settingsSelect" style={{ minWidth: 80 }} />
-                </label>
-                <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                  <span className="small settingsMuted">Annual exempt amount</span>
-                  <input type="number" step="100" min="0" value={taxUkExempt} onChange={(e) => setTaxUkExempt(e.target.value)} className="settingsSelect" style={{ minWidth: 100 }} />
-                </label>
-                <div style={{ fontSize: "0.72rem", color: "var(--muted)", maxWidth: 280 }}>
-                  UK uses Section 104 pooled cost basis. Tax year Apr 6 to Apr 5. 30-day bed-and-breakfasting rules apply.
-                </div>
-              </div>
-            )}
-
-            <div style={{ marginTop: 12 }}>
-              <button className="btn btnPrimary" onClick={() => void handleSaveTaxConfig()} disabled={taxBusy} style={{ fontSize: "0.82rem" }}>
-                {taxBusy ? "Saving..." : "Save"}
-              </button>
-            </div>
-            {taxMsg && <div className="small" style={{ marginTop: 8, color: taxMsg.startsWith("Error") ? "#e05c5c" : "#6ac68e" }}>{taxMsg}</div>}
-          </div>
-        )}
-
-        {/* ── Feedback ── */}
-        <div className="settingsCard">
-          <h2 className="settingsSectionTitle">Feedback</h2>
-          <p className="small settingsMuted" style={{ marginBottom: 12 }}>
-            Bug, suggestion, or just want to share what&apos;s working? We read every message.
-          </p>
-          <a href="/contact" className="btn" style={{ display: "inline-block", textDecoration: "none", fontSize: "0.82rem" }}>
-            Send feedback &rarr;
-          </a>
-        </div>
-
-        {/* ── Danger Zone ── */}
-        <div className="settingsCard settingsCardDanger">
-          <h2 className="settingsSectionTitle" style={{ color: "#e05c5c" }}>Account Management</h2>
-
-          {/* Cancel subscription */}
-          {isPro && !isCancelled && (
-            <div style={{ marginBottom: 16 }}>
-              {!showCancelConfirm ? (
-                <button
-                  className="btn"
-                  onClick={() => setShowCancelConfirm(true)}
-                  style={{ fontSize: "0.82rem", color: "#e8a94d", borderColor: "rgba(232,169,77,0.3)" }}
-                >
-                  Cancel subscription
-                </button>
-              ) : (
-                <div style={{ padding: 12, background: "rgba(232,169,77,0.08)", borderRadius: 8 }}>
-                  <p className="small" style={{ marginBottom: 8, color: "#e8a94d" }}>
-                    Are you sure? You&apos;ll keep Pro access until the end of your billing period, then downgrade to Starter.
-                  </p>
-                  <div style={{ display: "flex", gap: 8 }}>
-                    <button className="btn" onClick={() => void handleCancelSubscription()} disabled={cancelBusy}
-                      style={{ fontSize: "0.82rem", color: "#e8a94d", borderColor: "rgba(232,169,77,0.4)" }}>
-                      {cancelBusy ? "Cancelling\u2026" : "Yes, cancel"}
-                    </button>
-                    <button className="btn" onClick={() => setShowCancelConfirm(false)} style={{ fontSize: "0.82rem" }}>
-                      Keep Pro
-                    </button>
-                  </div>
-                </div>
-              )}
-              {cancelMsg && <div className="small" style={{ marginTop: 8, color: cancelMsg.startsWith("Error") ? "#e05c5c" : "#6ac68e" }}>{cancelMsg}</div>}
-            </div>
-          )}
-
-          {/* Delete account */}
-          {!showDeleteConfirm ? (
-            <button
-              className="btn"
-              onClick={() => setShowDeleteConfirm(true)}
-              style={{ fontSize: "0.82rem", color: "#e05c5c", borderColor: "rgba(220,60,60,0.3)" }}
+        {/* ── Right content ── */}
+        <div className="settingsContent">
+          {/* ── Plan & Billing ── */}
+          {plan && (
+            <div
+              className="settingsCard"
+              data-section="billing"
+              ref={(el) => { sectionRefs.current.billing = el; }}
             >
-              Delete account
-            </button>
-          ) : (
-            <div style={{ padding: 12, background: "rgba(220,60,60,0.08)", borderRadius: 8 }}>
-              <p className="small" style={{ marginBottom: 8, color: "#e05c5c" }}>
-                This will permanently delete your account and all data. This action cannot be undone.
-              </p>
-              <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-                <input
-                  type="text"
-                  value={deleteInput}
-                  onChange={(e) => setDeleteInput(e.target.value)}
-                  placeholder='Type "DELETE" to confirm'
-                  className="settingsSelect"
-                  style={{ minWidth: 180, borderColor: "rgba(220,60,60,0.3)" }}
-                />
-                <button
-                  className="btn"
-                  onClick={() => void handleDeleteAccount()}
-                  disabled={deleteBusy || deleteInput !== "DELETE"}
+              <h2 className="settingsSectionTitle">Plan &amp; Billing</h2>
+              <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 10 }}>
+                <span
+                  className="small"
                   style={{
-                    fontSize: "0.82rem",
-                    color: "#fff",
-                    background: deleteInput === "DELETE" ? "#e05c5c" : "rgba(220,60,60,0.2)",
-                    borderColor: "transparent",
-                    opacity: deleteInput === "DELETE" ? 1 : 0.5,
+                    padding: "3px 10px", borderRadius: 20, fontWeight: 700,
+                    background: isPro ? "rgba(10,132,255,0.15)" : "rgba(255,255,255,0.07)",
+                    color: isPro ? "#4a9eff" : "var(--muted)",
                   }}
                 >
-                  {deleteBusy ? "Deleting\u2026" : "Delete permanently"}
-                </button>
-                <button className="btn" onClick={() => { setShowDeleteConfirm(false); setDeleteInput(""); }} style={{ fontSize: "0.82rem" }}>
-                  Cancel
-                </button>
+                  {tierLabel(plan.tier)}
+                </span>
+                {plan.trialing && plan.days_remaining != null && (
+                  <span className="small" style={{ color: plan.days_remaining <= 3 ? "#e8a94d" : "var(--muted)" }}>
+                    Trial: {plan.days_remaining}d left
+                  </span>
+                )}
+                {plan.status === "past_due" && <span className="small" style={{ color: "#e05c5c" }}>Payment past due</span>}
+                {isCancelled && <span className="small" style={{ color: "#e05c5c" }}>Cancelled</span>}
               </div>
+
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                {plan.tier === "starter" && (
+                  <>
+                    <button className="btn btnPrimary" onClick={() => void handleStartTrial("pro")} disabled={billingBusy} style={{ fontSize: "0.82rem" }}>
+                      Start 14-day Pro trial
+                    </button>
+                    <button className="btn" onClick={() => void handleUpgrade("pro")} disabled={billingBusy} style={{ fontSize: "0.82rem" }}>
+                      Upgrade to Pro
+                    </button>
+                  </>
+                )}
+                {isPro && (
+                  <button className="btn" onClick={() => void handleManageBilling()} disabled={billingBusy} style={{ fontSize: "0.82rem" }}>
+                    Manage billing
+                  </button>
+                )}
+                {(plan.status === "past_due" || isCancelled) && (
+                  <button className="btn btnPrimary" onClick={() => void handleUpgrade("pro")} disabled={billingBusy} style={{ fontSize: "0.82rem" }}>
+                    Reactivate
+                  </button>
+                )}
+              </div>
+              {billingMsg && (
+                <div className="small" style={{ marginTop: 10, color: billingMsg.includes("error") || billingMsg.includes("Error") ? "#e05c5c" : "#6ac68e" }}>
+                  {billingMsg}
+                </div>
+              )}
             </div>
           )}
-          {deleteMsg && <div className="small" style={{ marginTop: 8, color: "#e05c5c" }}>{deleteMsg}</div>}
+
+          {/* ── Account Management ── */}
+          <div
+            className="settingsCard"
+            data-section="account"
+            ref={(el) => { sectionRefs.current.account = el; }}
+          >
+            <h2 className="settingsSectionTitle">Account Management</h2>
+
+            {/* Email + Sign out */}
+            <div style={{ marginBottom: 20 }}>
+              <p className="settingsEmail">{email || "\u2014"}</p>
+              <button className="btn" onClick={() => void handleSignOut()} style={{ fontSize: "0.82rem" }}>Sign out</button>
+            </div>
+
+            {/* Change Password */}
+            <div style={{ borderTop: "1px solid var(--border-soft)", paddingTop: 18, marginBottom: 20 }}>
+              <h3 style={{ margin: "0 0 12px", fontSize: "0.9rem", fontWeight: 600, color: "var(--text)" }}>Change Password</h3>
+              <div style={{ display: "flex", flexDirection: "column", gap: 10, maxWidth: 340 }}>
+                <input
+                  type="password"
+                  className="input"
+                  placeholder="Current password"
+                  value={currentPassword}
+                  onChange={(e) => setCurrentPassword(e.target.value)}
+                  autoComplete="current-password"
+                />
+                <input
+                  type="password"
+                  className="input"
+                  placeholder="New password (min 8 characters)"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  autoComplete="new-password"
+                />
+                <input
+                  type="password"
+                  className="input"
+                  placeholder="Confirm new password"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  autoComplete="new-password"
+                />
+                <button
+                  className="btn btnPrimary"
+                  onClick={() => void handleChangePassword()}
+                  disabled={pwBusy || !currentPassword || !newPassword || !confirmPassword}
+                  style={{ fontSize: "0.82rem", alignSelf: "flex-start" }}
+                >
+                  {pwBusy ? "Changing\u2026" : "Change Password"}
+                </button>
+              </div>
+              {pwMsg && (
+                <div className="small" style={{ marginTop: 8, color: pwMsg.startsWith("Error") ? "#e05c5c" : "#6ac68e" }}>
+                  {pwMsg}
+                </div>
+              )}
+            </div>
+
+            {/* Cancel subscription */}
+            {isPro && !isCancelled && (
+              <div style={{ borderTop: "1px solid var(--border-soft)", paddingTop: 18, marginBottom: 16 }}>
+                {!showCancelConfirm ? (
+                  <button
+                    className="btn"
+                    onClick={() => setShowCancelConfirm(true)}
+                    style={{ fontSize: "0.82rem", color: "#e8a94d", borderColor: "rgba(232,169,77,0.3)" }}
+                  >
+                    Cancel subscription
+                  </button>
+                ) : (
+                  <div style={{ padding: 12, background: "rgba(232,169,77,0.08)", borderRadius: 8 }}>
+                    <p className="small" style={{ marginBottom: 8, color: "#e8a94d" }}>
+                      Are you sure? You&apos;ll keep Pro access until the end of your billing period, then downgrade to Starter.
+                    </p>
+                    <div style={{ display: "flex", gap: 8 }}>
+                      <button className="btn" onClick={() => void handleCancelSubscription()} disabled={cancelBusy}
+                        style={{ fontSize: "0.82rem", color: "#e8a94d", borderColor: "rgba(232,169,77,0.4)" }}>
+                        {cancelBusy ? "Cancelling\u2026" : "Yes, cancel"}
+                      </button>
+                      <button className="btn" onClick={() => setShowCancelConfirm(false)} style={{ fontSize: "0.82rem" }}>
+                        Keep Pro
+                      </button>
+                    </div>
+                  </div>
+                )}
+                {cancelMsg && <div className="small" style={{ marginTop: 8, color: cancelMsg.startsWith("Error") ? "#e05c5c" : "#6ac68e" }}>{cancelMsg}</div>}
+              </div>
+            )}
+
+            {/* Delete account */}
+            <div style={{ borderTop: "1px solid rgba(220,60,60,0.2)", paddingTop: 18 }}>
+              <h3 style={{ margin: "0 0 10px", fontSize: "0.9rem", fontWeight: 600, color: "#e05c5c" }}>Danger Zone</h3>
+              {!showDeleteConfirm ? (
+                <button
+                  className="btn"
+                  onClick={() => setShowDeleteConfirm(true)}
+                  style={{ fontSize: "0.82rem", color: "#e05c5c", borderColor: "rgba(220,60,60,0.3)" }}
+                >
+                  Delete account
+                </button>
+              ) : (
+                <div style={{ padding: 12, background: "rgba(220,60,60,0.08)", borderRadius: 8 }}>
+                  <p className="small" style={{ marginBottom: 8, color: "#e05c5c" }}>
+                    This will permanently delete your account and all data. This action cannot be undone.
+                  </p>
+                  <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                    <input
+                      type="text"
+                      value={deleteInput}
+                      onChange={(e) => setDeleteInput(e.target.value)}
+                      placeholder='Type "DELETE" to confirm'
+                      className="settingsSelect"
+                      style={{ minWidth: 180, borderColor: "rgba(220,60,60,0.3)" }}
+                    />
+                    <button
+                      className="btn"
+                      onClick={() => void handleDeleteAccount()}
+                      disabled={deleteBusy || deleteInput !== "DELETE"}
+                      style={{
+                        fontSize: "0.82rem",
+                        color: "#fff",
+                        background: deleteInput === "DELETE" ? "#e05c5c" : "rgba(220,60,60,0.2)",
+                        borderColor: "transparent",
+                        opacity: deleteInput === "DELETE" ? 1 : 0.5,
+                      }}
+                    >
+                      {deleteBusy ? "Deleting\u2026" : "Delete permanently"}
+                    </button>
+                    <button className="btn" onClick={() => { setShowDeleteConfirm(false); setDeleteInput(""); }} style={{ fontSize: "0.82rem" }}>
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              )}
+              {deleteMsg && <div className="small" style={{ marginTop: 8, color: "#e05c5c" }}>{deleteMsg}</div>}
+            </div>
+          </div>
+
+          {/* ── Region & Currency ── */}
+          <div
+            className="settingsCard"
+            data-section="preferences"
+            ref={(el) => { sectionRefs.current.preferences = el; }}
+          >
+            <h2 className="settingsSectionTitle">Region &amp; Currency</h2>
+            <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "flex-end" }}>
+              <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                <span className="small settingsMuted">Country</span>
+                <select value={country} onChange={(e) => handleCountryChange(e.target.value)} className="settingsSelect">
+                  {COUNTRIES.map((c) => <option key={c.code} value={c.code}>{c.label}</option>)}
+                </select>
+              </label>
+              <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                <span className="small settingsMuted">Currency</span>
+                <select value={currency} onChange={(e) => setCurrency(e.target.value)} className="settingsSelect">
+                  {CURRENCIES.map((c) => <option key={c.code} value={c.code}>{c.label}</option>)}
+                </select>
+              </label>
+              <button className="btn btnPrimary" onClick={() => void handleSavePrefs()} disabled={prefsBusy} style={{ fontSize: "0.82rem" }}>
+                {prefsBusy ? "Saving\u2026" : "Save"}
+              </button>
+            </div>
+            {prefsMsg && <div className="small" style={{ marginTop: 8, color: prefsMsg.startsWith("Error") ? "#e05c5c" : "#6ac68e" }}>{prefsMsg}</div>}
+          </div>
+
+          {/* ── Broker Connections ── */}
+          <div
+            className="settingsCard"
+            data-section="brokers"
+            ref={(el) => { sectionRefs.current.brokers = el; }}
+          >
+            <h2 className="settingsSectionTitle">Broker Connections</h2>
+            <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 10 }}>
+              <button className="btn btnPrimary" onClick={() => void handleConnect()} disabled={busy} style={{ fontSize: "0.82rem" }}>
+                Connect Brokerage
+              </button>
+              <span className="small settingsMuted">Fidelity, Vanguard, Schwab + more</span>
+            </div>
+
+            {connections.length > 0 ? (
+              <div className="brokerConnectedList">
+                {connections.map((bc) => (
+                  <div key={bc.connection_id} className="brokerConnectedRow">
+                    <span className="brokerConnectedName">{bc.display_name || bc.plaid_institution_name || bc.account_id}</span>
+                    <span className="brokerStatusDot" style={{ background: bc.status === "active" ? "#6ac68e" : bc.status === "error" ? "#e05c5c" : "#8a8fa8" }} />
+                    <span className="small settingsMuted">
+                      {bc.status === "error" && bc.last_error ? bc.last_error.slice(0, 40) : bc.last_sync_at ? fmtDT(bc.last_sync_at) : "never synced"}
+                    </span>
+                    <button className="btn" onClick={() => void handleSync(bc.connection_id)} disabled={busy} style={{ padding: "2px 8px", fontSize: "0.75rem" }}>Sync</button>
+                    <button className="btn" onClick={() => void handleDelete(bc.connection_id)} disabled={busy} style={{ padding: "2px 8px", fontSize: "0.75rem", color: "#e05c5c" }}>&times;</button>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="small settingsMuted">No broker accounts connected.</p>
+            )}
+            {msg && <div className="small" style={{ marginTop: 8, color: isError(msg) ? "#e05c5c" : "#6ac68e" }}>{msg}</div>}
+          </div>
+
+          {/* ── Tax Settings (Pro only) ── */}
+          {isPro && (
+            <div
+              className="settingsCard"
+              data-section="tax"
+              ref={(el) => { sectionRefs.current.tax = el; }}
+            >
+              <h2 className="settingsSectionTitle">Tax Settings</h2>
+              <p className="small settingsMuted" style={{ marginBottom: 12 }}>
+                Configure tax rates for accurate gain/loss and harvesting estimates.
+              </p>
+              <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "flex-end", marginBottom: 12 }}>
+                <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                  <span className="small settingsMuted">Jurisdiction</span>
+                  <select value={taxJurisdiction} onChange={(e) => setTaxJurisdiction(e.target.value)} className="settingsSelect">
+                    <option value="US">United States</option>
+                    <option value="UK">United Kingdom</option>
+                  </select>
+                </label>
+              </div>
+
+              {taxJurisdiction === "US" && (
+                <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "flex-end" }}>
+                  <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                    <span className="small settingsMuted">Filing status</span>
+                    <select value={taxFiling} onChange={(e) => setTaxFiling(e.target.value)} className="settingsSelect">
+                      <option value="single">Single</option>
+                      <option value="married_joint">Married filing jointly</option>
+                      <option value="married_separate">Married filing separately</option>
+                      <option value="head_of_household">Head of household</option>
+                    </select>
+                  </label>
+                  <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                    <span className="small settingsMuted">Federal bracket</span>
+                    <select value={taxFedBracket} onChange={(e) => setTaxFedBracket(e.target.value)} className="settingsSelect" style={{ minWidth: 100 }}>
+                      <option value="0.10">10%</option><option value="0.12">12%</option><option value="0.22">22%</option>
+                      <option value="0.24">24%</option><option value="0.32">32%</option><option value="0.35">35%</option><option value="0.37">37%</option>
+                    </select>
+                  </label>
+                  <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                    <span className="small settingsMuted">State tax rate</span>
+                    <input type="number" step="0.001" min="0" max="0.15" value={taxStateRate} onChange={(e) => setTaxStateRate(e.target.value)} className="settingsSelect" style={{ minWidth: 80 }} />
+                  </label>
+                  <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                    <span className="small settingsMuted">LTCG rate</span>
+                    <select value={taxLtcgRate} onChange={(e) => setTaxLtcgRate(e.target.value)} className="settingsSelect" style={{ minWidth: 80 }}>
+                      <option value="0">0%</option><option value="0.15">15%</option><option value="0.20">20%</option>
+                    </select>
+                  </label>
+                  <label style={{ display: "flex", flexDirection: "column", gap: 4, cursor: "pointer" }}>
+                    <span className="small settingsMuted">NIIT (3.8%)</span>
+                    <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "6px 0" }}>
+                      <input type="checkbox" checked={taxNiit} onChange={(e) => setTaxNiit(e.target.checked)} />
+                      <span className="small">{taxNiit ? "Yes" : "No"}</span>
+                    </div>
+                  </label>
+                </div>
+              )}
+
+              {taxJurisdiction === "UK" && (
+                <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "flex-end" }}>
+                  <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                    <span className="small settingsMuted">Basic rate (10%)</span>
+                    <input type="number" step="0.01" min="0" max="1" value={taxUkBasicRate} onChange={(e) => setTaxUkBasicRate(e.target.value)} className="settingsSelect" style={{ minWidth: 80 }} />
+                  </label>
+                  <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                    <span className="small settingsMuted">Higher rate (20%)</span>
+                    <input type="number" step="0.01" min="0" max="1" value={taxUkHigherRate} onChange={(e) => setTaxUkHigherRate(e.target.value)} className="settingsSelect" style={{ minWidth: 80 }} />
+                  </label>
+                  <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                    <span className="small settingsMuted">Annual exempt amount</span>
+                    <input type="number" step="100" min="0" value={taxUkExempt} onChange={(e) => setTaxUkExempt(e.target.value)} className="settingsSelect" style={{ minWidth: 100 }} />
+                  </label>
+                  <div style={{ fontSize: "0.72rem", color: "var(--muted)", maxWidth: 280 }}>
+                    UK uses Section 104 pooled cost basis. Tax year Apr 6 to Apr 5. 30-day bed-and-breakfasting rules apply.
+                  </div>
+                </div>
+              )}
+
+              <div style={{ marginTop: 12 }}>
+                <button className="btn btnPrimary" onClick={() => void handleSaveTaxConfig()} disabled={taxBusy} style={{ fontSize: "0.82rem" }}>
+                  {taxBusy ? "Saving..." : "Save"}
+                </button>
+              </div>
+              {taxMsg && <div className="small" style={{ marginTop: 8, color: taxMsg.startsWith("Error") ? "#e05c5c" : "#6ac68e" }}>{taxMsg}</div>}
+            </div>
+          )}
+
+          {/* ── Feedback ── */}
+          <div
+            className="settingsCard"
+            data-section="feedback"
+            ref={(el) => { sectionRefs.current.feedback = el; }}
+          >
+            <h2 className="settingsSectionTitle">Feedback</h2>
+            <p className="small settingsMuted" style={{ marginBottom: 12 }}>
+              Bug, suggestion, or just want to share what&apos;s working? We read every message.
+            </p>
+            <a href="/contact" className="btn" style={{ display: "inline-block", textDecoration: "none", fontSize: "0.82rem" }}>
+              Send feedback &rarr;
+            </a>
+          </div>
         </div>
       </div>
 
