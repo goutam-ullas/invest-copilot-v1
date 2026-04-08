@@ -40,7 +40,7 @@ const SECTIONS: { key: SectionKey; label: string; icon: string; proOnly?: boolea
   { key: "brokers", label: "Broker Connections", icon: "\u{1F517}" },
   { key: "tax", label: "Tax Settings", icon: "\u{1F4CB}", proOnly: true },
   { key: "feedback", label: "Feedback", icon: "\u{1F4AC}" },
-  { key: "danger", label: "Danger Zone", icon: "\u{26A0}\u{FE0F}" },
+  { key: "danger", label: "Advanced", icon: "\u{2699}\u{FE0F}" },
 ];
 
 function SettingsPageInner() {
@@ -375,7 +375,7 @@ function SettingsPageInner() {
           {visibleSections.map((s) => (
             <button
               key={s.key}
-              className={`settingsNavItem ${activeSection === s.key ? "settingsNavItemActive" : ""} ${s.key === "danger" ? "settingsNavItemDanger" : ""}`}
+              className={`settingsNavItem ${activeSection === s.key ? "settingsNavItemActive" : ""}`}
               onClick={() => scrollToSection(s.key)}
             >
               <span className="settingsNavIcon">{s.icon}</span>
@@ -698,16 +698,13 @@ function SettingsPageInner() {
             </a>
           </div>
 
-          {/* ── Danger Zone ── */}
+          {/* ── Advanced ── */}
           <div
-            className="settingsCard settingsCardDanger"
+            className="settingsCard"
             data-section="danger"
             ref={(el) => { sectionRefs.current.danger = el; }}
           >
-            <h2 className="settingsSectionTitle" style={{ color: "#e05c5c" }}>Danger Zone</h2>
-            <p className="small settingsMuted" style={{ marginBottom: 14 }}>
-              Irreversible actions. Proceed with caution.
-            </p>
+            <h2 className="settingsSectionTitle">Advanced</h2>
             {!showDeleteConfirm ? (
               <button
                 className="btn"
