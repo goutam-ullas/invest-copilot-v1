@@ -3912,27 +3912,93 @@ select.input,
 
 /* ── Settings / Account page ─────────────────────────────────────────────── */
 .settingsPage {
-  max-width: 960px;
+  max-width: 1060px;
   margin: 32px auto 64px;
   padding: 0 24px;
   font-family: var(--sans);
   color: var(--text);
 }
 
-.settingsGrid {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
+.settingsLayout {
+  display: flex;
+  gap: 28px;
+  align-items: flex-start;
+}
+
+/* ── Left sidebar nav ── */
+.settingsNav {
+  position: sticky;
+  top: 32px;
+  flex-shrink: 0;
+  width: 200px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.settingsNavItem {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: none;
+  border: none;
+  border-radius: 8px;
+  padding: 9px 12px;
+  font-size: 0.85rem;
+  color: #8a9ab0;
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.15s, color 0.15s;
+  white-space: nowrap;
+}
+
+.settingsNavItem:hover {
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text);
+}
+
+.settingsNavItemActive {
+  background: rgba(51, 136, 204, 0.12);
+  color: #5ab0f0;
+  font-weight: 600;
+}
+
+.settingsNavIcon {
+  font-size: 1rem;
+  width: 22px;
+  text-align: center;
+  flex-shrink: 0;
+}
+
+/* ── Right content column ── */
+.settingsContent {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
   gap: 16px;
 }
 
-.settingsCardWide { grid-column: 1 / -1; }
-
-.settingsCardDanger {
-  border-color: rgba(220, 60, 60, 0.3);
-}
-
+/* ── Mobile: stack sidebar above content ── */
 @media (max-width: 700px) {
-  .settingsGrid { grid-template-columns: 1fr; }
+  .settingsLayout {
+    flex-direction: column;
+    gap: 16px;
+  }
+  .settingsNav {
+    position: static;
+    width: 100%;
+    flex-direction: row;
+    overflow-x: auto;
+    gap: 0;
+    border-bottom: 1px solid var(--border-soft);
+    padding-bottom: 8px;
+  }
+  .settingsNavItem {
+    padding: 7px 10px;
+    font-size: 0.78rem;
+  }
+  .settingsNavIcon { display: none; }
 }
 
 .settingsHeader {
