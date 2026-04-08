@@ -133,18 +133,18 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
   const fileInputRef = useRef<HTMLInputElement>(null);
   const toolTimesRef = useRef<Map<string, number>>(new Map());
 
-  // Inject welcome message for demo sessions (ref guards against StrictMode double-fire)
-  const demoWelcomeSent = useRef(false);
+  // Inject welcome message for demo sessions
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => {
-    if (isDemoSession && messages.length === 0 && !demoWelcomeSent.current) {
-      demoWelcomeSent.current = true;
-      addLocalMessage("assistant",
-        "Welcome! You\u2019re exploring a sample 8-stock tech-heavy portfolio.\n\n" +
-        "Try asking me anything \u2014 tap a suggestion below or type your own question.\n\n" +
-        "When you\u2019re ready, sign up free to import your own holdings."
-      );
-    }
+    if (!isDemoSession || messages.length > 0) return;
+    const key = "dawo_demo_welcomed";
+    if (sessionStorage.getItem(key)) return;
+    sessionStorage.setItem(key, "1");
+    addLocalMessage("assistant",
+      "Welcome! You\u2019re exploring a sample 8-stock tech-heavy portfolio.\n\n" +
+      "Try asking me anything \u2014 tap a suggestion below or type your own question.\n\n" +
+      "When you\u2019re ready, sign up free to import your own holdings."
+    );
   }, [isDemoSession]);
 
   // Fetch usage for Starter users
