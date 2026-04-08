@@ -101,6 +101,7 @@ export function GoalFormPanel({ onClose }: Props) {
       } else {
         await createGoal(data);
       }
+      window.dispatchEvent(new Event("goal-saved"));
       onClose();
     } finally { setSaving(false); }
   };
