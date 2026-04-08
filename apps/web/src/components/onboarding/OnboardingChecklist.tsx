@@ -2,12 +2,9 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { supabase } from "@/lib/supabase";
+import { fetchGoals, portfolioPositions } from "@/lib/client";
 
 type Props = {
-  /** Whether user has any portfolio positions loaded */
-  hasPositions: boolean;
-  /** Whether user has an investment goal set */
-  hasGoal: boolean;
   /** Number of chat messages sent this session */
   chatMessageCount: number;
   /** Callbacks to trigger actions */
@@ -39,8 +36,6 @@ function getDismissKey(uid: string) {
 }
 
 export function OnboardingChecklist({
-  hasPositions,
-  hasGoal,
   chatMessageCount,
   onSetGoal,
   onImportCsv,
@@ -51,51 +46,71 @@ export function OnboardingChecklist({
   const [dismissed, setDismissed] = useState(true); // default hidden until we know
   const [done, setDone] = useState<Record<string, boolean>>({ goal: false, portfolio: false, chat: false });
 
-  // Get user ID on mount
+  // Get user ID on mount + detect existing state
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => {
       const userId = data?.session?.user?.id;
       if (!userId) return;
       setUid(userId);
+
       // Check if dismissed
       if (localStorage.getItem(getDismissKey(userId))) {
         setDismissed(true);
-      } else {
-        setDismissed(false);
+        return; // No need to load state if dismissed
       }
+      setDismissed(false);
+
       // Load completion state from localStorage
-      setDone({
+      const savedDone = {
         goal: !!localStorage.getItem(getKey(userId, "goal")),
         portfolio: !!localStorage.getItem(getKey(userId, "portfolio")),
         chat: !!localStorage.getItem(getKey(userId, "chat")),
-      });
+      };
+      setDone(savedDone);
+
+      // Detect pre-existing goals and positions from the backend
+      if (!savedDone.goal) {
+        fetchGoals().then((res) => {
+          const goals = res?.goals;
+          if (goals && goals.length > 0) {
+            localStorage.setItem(getKey(userId, "goal"), "1");
+            setDone((prev) => ({ ...prev, goal: true }));
+          }
+        }).catch(() => {});
+      }
+      if (!savedDone.portfolio) {
+        portfolioPositions().then((res) => {
+          if (res?.positions && res.positions.length > 0) {
+            localStorage.setItem(getKey(userId, "portfolio"), "1");
+            setDone((prev) => ({ ...prev, portfolio: true }));
+          }
+        }).catch(() => {});
+      }
     });
   }, []);
 
-  // Auto-mark items based on live props
+  // Mark item as done
   const markDone = useCallback((item: string) => {
     if (!uid) return;
     localStorage.setItem(getKey(uid, item), "1");
     setDone((prev) => ({ ...prev, [item]: true }));
   }, [uid]);
 
-  useEffect(() => {
-    if (hasGoal && !done.goal) markDone("goal");
-  }, [hasGoal, done.goal, markDone]);
-
-  useEffect(() => {
-    if (hasPositions && !done.portfolio) markDone("portfolio");
-  }, [hasPositions, done.portfolio, markDone]);
-
+  // Auto-mark chat when user sends a message
   useEffect(() => {
     if (chatMessageCount > 0 && !done.chat) markDone("chat");
   }, [chatMessageCount, done.chat, markDone]);
 
-  // Listen for portfolio-imported event
+  // Listen for goal-saved and portfolio-imported events
   useEffect(() => {
-    const handler = () => markDone("portfolio");
-    window.addEventListener("portfolio-imported", handler);
-    return () => window.removeEventListener("portfolio-imported", handler);
+    const onGoal = () => markDone("goal");
+    const onPortfolio = () => markDone("portfolio");
+    window.addEventListener("goal-saved", onGoal);
+    window.addEventListener("portfolio-imported", onPortfolio);
+    return () => {
+      window.removeEventListener("goal-saved", onGoal);
+      window.removeEventListener("portfolio-imported", onPortfolio);
+    };
   }, [markDone]);
 
   // Don't show for demo, dismissed, or no uid

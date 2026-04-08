@@ -263,7 +263,6 @@ export function AppLayout() {
                 onToggleExpand={() => setCopilotExpanded((p) => !p)}
                 onSetGoal={() => setSlideOver({ type: "goal_form", onSave: () => setRefreshKey(k => k + 1) })}
                 onImportCsv={() => setShowCsvModal(true)}
-                hasPositions={enrichedHoldings.length > 0 || analysisData.positions.length > 0}
               />
             </aside>
             {!copilotExpanded && <div className="resizeHandle" onMouseDown={handleResizeStart} />}

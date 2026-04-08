@@ -28,10 +28,6 @@ type Props = {
   /** Onboarding callbacks — threaded from AppLayout */
   onSetGoal?: () => void;
   onImportCsv?: () => void;
-  /** Whether portfolio has any positions (for onboarding checklist) */
-  hasPositions?: boolean;
-  /** Whether user has a goal set (for onboarding checklist) */
-  hasGoal?: boolean;
 };
 
 const PLACEHOLDERS: Record<Screen, string> = {
@@ -115,7 +111,7 @@ const TOOL_SHORTCUTS = [
   { icon: "M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2", label: "Forensics", prefill: "Run forensic checks on my holdings" },
 ];
 
-export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, initialShowSessions, expanded, onToggleExpand, onSetGoal, onImportCsv, hasPositions = false, hasGoal = false }: Props) {
+export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, initialShowSessions, expanded, onToggleExpand, onSetGoal, onImportCsv }: Props) {
   const {
     messages, streaming, thinking, thinkingSlow, thinkingText, streamError,
     sendMessage, addLocalMessage, stopStreaming, retryLastMessage, setArtifact,
@@ -140,6 +136,7 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const toolTimesRef = useRef<Map<string, number>>(new Map());
+  const [chatSendCount, setChatSendCount] = useState(0);
 
   // Demo welcome message is injected by ChatProvider during session init
   // (avoids duplicate due to mount/restore race conditions)
@@ -350,6 +347,7 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
     }
 
     sendMessage(text, depth !== "auto" ? { depth } : undefined);
+    setChatSendCount((c) => c + 1);
     trackEvent("chat_message_sent");
   };
 
@@ -374,6 +372,7 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
     if (a.message) {
       setInput("");
       sendMessage(a.message);
+      setChatSendCount((c) => c + 1);
     }
   };
 
@@ -513,7 +512,7 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
           if (m.type === "suggestions") return (
             <div key={m.id} className="copilotChips" style={{ padding: "4px 0" }}>
               {(m as any).items.map((s: string, i: number) => (
-                <button key={i} className="copilotChip" onClick={() => { sendMessage(s); }} disabled={streaming}>{s}</button>
+                <button key={i} className="copilotChip" onClick={() => { sendMessage(s); setChatSendCount((c) => c + 1); }} disabled={streaming}>{s}</button>
               ))}
             </div>
           );
@@ -579,9 +578,7 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
       {/* ── Onboarding Checklist (for new authenticated users) ───── */}
       {!isDemoSession && onSetGoal && onImportCsv && (
         <OnboardingChecklist
-          hasPositions={hasPositions}
-          hasGoal={hasGoal}
-          chatMessageCount={messages.filter(m => m.type === "user").length}
+          chatMessageCount={chatSendCount}
           onSetGoal={onSetGoal}
           onImportCsv={onImportCsv}
           onFocusChat={() => inputRef.current?.focus()}
