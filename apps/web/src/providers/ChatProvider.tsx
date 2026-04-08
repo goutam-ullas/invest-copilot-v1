@@ -95,8 +95,10 @@ function saveMessages(sessionId: string, messages: UnifiedMessage[]) {
   } catch {}
 }
 
+const DEMO_WELCOME = "Welcome! You\u2019re exploring a sample 8-stock tech-heavy portfolio.\n\nTry asking me anything \u2014 tap a suggestion below or type your own question.\n\nWhen you\u2019re ready, sign up free to import your own holdings.";
+
 export function ChatProvider({ children }: { children: ReactNode }) {
-  const { email: authEmail } = useAuth();
+  const { email: authEmail, isDemoSession } = useAuth();
   const [sessions, setSessions] = useState<ChatSession[]>([]);
   const [currentSessionId, setCurrentSessionId] = useState<string>("");
   const [messages, setMessages] = useState<UnifiedMessage[]>([]);
@@ -161,17 +163,30 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     if (stored.length > 0) {
       setSessions(stored);
       setCurrentSessionId(stored[0].id);
-      setMessages(loadMessages(stored[0].id));
-      // Session restored
+      const restored = loadMessages(stored[0].id);
+      // For demo sessions: if the restored messages are empty, seed the welcome message
+      if (isDemoSession && restored.length === 0) {
+        const welcomeMsg: UnifiedMessage = { id: genId(), type: "assistant", content: DEMO_WELCOME, streaming: false, ts: Date.now() };
+        setMessages([welcomeMsg]);
+        saveMessages(stored[0].id, [welcomeMsg]);
+      } else {
+        setMessages(restored);
+      }
     } else {
       const id = genId();
       const initial: ChatSession = { id, title: "New conversation", lastMessage: "", updatedAt: Date.now() };
       setSessions([initial]);
       setCurrentSessionId(id);
       saveSessions([initial]);
+      // Seed demo welcome message into the fresh session
+      if (isDemoSession) {
+        const welcomeMsg: UnifiedMessage = { id: genId(), type: "assistant", content: DEMO_WELCOME, streaming: false, ts: Date.now() };
+        setMessages([welcomeMsg]);
+        saveMessages(id, [welcomeMsg]);
+      }
     }
     mountedRef.current = true;
-  }, []);
+  }, [isDemoSession]);
 
   // Persist messages — only after mount completes to avoid overwriting on init
   useEffect(() => {
