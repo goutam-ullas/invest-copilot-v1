@@ -88,7 +88,7 @@ let authCacheInitialized = false;
 let cachedAccessToken: string | null = null;
 
 function isDemoMode(): boolean {
-  return typeof window !== "undefined" && !!localStorage.getItem("dawo_demo_token");
+  return typeof window !== "undefined" && !!sessionStorage.getItem("dawo_demo_active") && !!localStorage.getItem("dawo_demo_token");
 }
 
 async function getSessionWithTimeout(timeoutMs = SESSION_TIMEOUT_MS): Promise<any | null> {
