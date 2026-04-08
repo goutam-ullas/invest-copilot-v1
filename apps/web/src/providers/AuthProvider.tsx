@@ -63,6 +63,7 @@ export function AuthProvider({ children, skipRedirect = false }: { children: Rea
         // Store demo token for API calls
         localStorage.setItem("dawo_demo_token", data.access_token);
         localStorage.setItem("dawo_demo_user_id", data.user_id);
+        sessionStorage.setItem("dawo_demo_active", "1");
         setIsDemoSession(true);
         setEmail("contact@example.com");
         setPlanTier("starter");
@@ -75,8 +76,15 @@ export function AuthProvider({ children, skipRedirect = false }: { children: Rea
     }
   };
 
-  // Check for existing demo session on mount — clear if expired
+  // Check for existing demo session on mount — only restore if actively in demo (same tab)
   useEffect(() => {
+    // sessionStorage flag ensures fresh visits always land on landing page
+    if (!sessionStorage.getItem("dawo_demo_active")) {
+      // Clean up any stale demo tokens from previous visits
+      localStorage.removeItem("dawo_demo_token");
+      localStorage.removeItem("dawo_demo_user_id");
+      return;
+    }
     const demoToken = localStorage.getItem("dawo_demo_token");
     if (demoToken) {
       try {
@@ -85,12 +93,14 @@ export function AuthProvider({ children, skipRedirect = false }: { children: Rea
           // Token expired — clean up
           localStorage.removeItem("dawo_demo_token");
           localStorage.removeItem("dawo_demo_user_id");
+          sessionStorage.removeItem("dawo_demo_active");
           return;
         }
       } catch {
         // Malformed token — clean up
         localStorage.removeItem("dawo_demo_token");
         localStorage.removeItem("dawo_demo_user_id");
+        sessionStorage.removeItem("dawo_demo_active");
         return;
       }
       setIsDemoSession(true);
@@ -111,7 +121,7 @@ export function AuthProvider({ children, skipRedirect = false }: { children: Rea
       if (!mounted || bootstrapDone) return;
       bootstrapDone = true;
       // Don't blank state or redirect if demo session is active
-      if (localStorage.getItem("dawo_demo_token")) { setReady(true); return; }
+      if (sessionStorage.getItem("dawo_demo_active")) { setReady(true); return; }
       setEmail(null);
       setReady(true);
       maybeRedirect();
@@ -126,7 +136,7 @@ export function AuthProvider({ children, skipRedirect = false }: { children: Rea
         const session = data.session;
         if (!session) {
           // Don't blank state if demo session is active
-          if (localStorage.getItem("dawo_demo_token")) { setReady(true); return; }
+          if (sessionStorage.getItem("dawo_demo_active")) { setReady(true); return; }
           setEmail(null);
           setReady(true);
           maybeRedirect();
@@ -139,6 +149,7 @@ export function AuthProvider({ children, skipRedirect = false }: { children: Rea
         if (userEmail) {
           localStorage.removeItem("dawo_demo_token");
           localStorage.removeItem("dawo_demo_user_id");
+          sessionStorage.removeItem("dawo_demo_active");
           setIsDemoSession(false);
         }
         if (session.user?.id && userEmail) identifyUser(session.user.id, userEmail);
@@ -159,7 +170,7 @@ export function AuthProvider({ children, skipRedirect = false }: { children: Rea
       setReady(true);
       if (!session) {
         // Don't blank state or redirect if demo session is active
-        if (localStorage.getItem("dawo_demo_token")) return;
+        if (sessionStorage.getItem("dawo_demo_active")) return;
         setEmail(null);
         resetPostHog();
         maybeRedirect();
