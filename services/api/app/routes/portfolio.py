@@ -93,6 +93,7 @@ def portfolio_performance(
     account_id: str | None = None,
     region: str | None = None,
     benchmarks: str = "SPY",
+    include_summary: bool = True,
     user_id: str = Depends(get_authenticated_user_id),
 ):
     bench_list = [s.strip().upper() for s in benchmarks.split(",") if s.strip()][:5]
@@ -102,6 +103,7 @@ def portfolio_performance(
         window=window,
         region=region,
         benchmarks=bench_list or None,
+        include_summary=include_summary,
     )
 
 

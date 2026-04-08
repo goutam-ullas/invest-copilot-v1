@@ -529,6 +529,7 @@ def compute_portfolio_performance(
     window: str = "year",
     region: str | None = None,
     benchmarks: list[str] | None = None,
+    include_summary: bool = True,
 ) -> dict:
     acct = account_id or settings.DEFAULT_ACCOUNT_ID
     uid = user_id or ""
@@ -659,7 +660,7 @@ def compute_portfolio_performance(
     )
     metrics["mwr"] = round(mwr, 4) if mwr is not None else None
 
-    plain_english = _plain_english_summary(metrics, positions, window, bench_found)
+    plain_english = _plain_english_summary(metrics, positions, window, bench_found) if include_summary else ""
 
     # Build benchmark NAV series (scale return series to portfolio starting NAV)
     benchmark_nav: dict[str, list[float]] = {}
