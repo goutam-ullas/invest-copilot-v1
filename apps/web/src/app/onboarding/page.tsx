@@ -9,6 +9,7 @@ import {
   portfolioImportCsv,
   activateTrial,
   updatePreferences,
+  fetchGoals,
 } from "@/lib/client";
 import CsvUploadModal from "@/app/portfolio/CsvUploadModal";
 
@@ -291,10 +292,26 @@ export default function OnboardingPage() {
   });
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => {
+    supabase.auth.getSession().then(async ({ data }) => {
       if (!data.session) { router.replace("/login"); return; }
       setUserId(data.session.user.id);
       setUserEmail(data.session.user.email ?? null);
+
+      // Pre-populate from existing goal if user has one (e.g. returning to onboarding)
+      try {
+        const res = await fetchGoals();
+        const goals = res?.goals;
+        if (goals && goals.length > 0) {
+          const g = goals[0] as any;
+          setProfile((prev) => ({
+            objective: g.name || g.goal_type || prev.objective,
+            riskProfile: g.risk_tolerance || prev.riskProfile,
+            horizonYears: g.timeline_years || prev.horizonYears,
+          }));
+        }
+      } catch {
+        // Non-blocking — use defaults
+      }
     }).catch(() => router.replace("/login"));
   }, [router]);
 
@@ -341,12 +358,18 @@ export default function OnboardingPage() {
   }
 
   async function handleFinish() {
-    // Always activate Pro trial during beta
-    activateTrial("pro").catch(() => {});
-
-    // Persist onboarding completion to backend + localStorage
+    // Persist to localStorage immediately (fast path for same-device)
     if (userId) markOnboardingDone(userId);
-    updatePreferences({ onboarding_done: true }).catch(() => {});
+
+    // Await backend persistence before navigating — prevents re-trigger on next login
+    try {
+      await Promise.all([
+        activateTrial("pro").catch(() => {}),
+        updatePreferences({ onboarding_done: true }),
+      ]);
+    } catch {
+      // Non-blocking — localStorage already set as fallback
+    }
 
     router.replace("/");
   }

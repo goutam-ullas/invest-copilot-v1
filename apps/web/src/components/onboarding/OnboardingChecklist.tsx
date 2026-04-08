@@ -1,8 +1,8 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { supabase } from "@/lib/supabase";
-import { fetchGoals, portfolioPositions } from "@/lib/client";
+import { fetchGoals, portfolioPositions, updatePreferences } from "@/lib/client";
 
 type Props = {
   /** Number of chat messages sent this session */
@@ -112,6 +112,18 @@ export function OnboardingChecklist({
       window.removeEventListener("portfolio-imported", onPortfolio);
     };
   }, [markDone]);
+
+  // When all steps are done, persist onboarding_done to backend as safety net
+  const persistedRef = useRef(false);
+  useEffect(() => {
+    if (!uid || persistedRef.current) return;
+    const allDone = done.goal && done.portfolio && done.chat;
+    if (allDone) {
+      persistedRef.current = true;
+      try { localStorage.setItem(`onboarding_done_${uid}`, "1"); } catch {}
+      updatePreferences({ onboarding_done: true }).catch(() => {});
+    }
+  }, [done, uid]);
 
   // Don't show for demo, dismissed, or no uid
   if (isDemoSession || dismissed || !uid) return null;
