@@ -140,22 +140,124 @@ class _CsvRow(BaseModel):
     avg_cost_usd: Optional[float] = None
 
 
+QUICK_PROFILE_MAX_SYMBOLS = int(os.getenv("QUICK_PROFILE_MAX_SYMBOLS", "20"))
+
+
+def _quick_profile_enrich(user_id: str, account_id: str | None = None) -> None:
+    """Fetch FMP profiles + key-metrics for held symbols → seed screen_results.
+
+    This bridges the gap between CSV import and the full screener/analyst
+    pipeline. Without this, xray metrics (PE, ROE, div_yield, sector) are
+    blank until the analyst background job completes (~30-120s).
+
+    Processes at most QUICK_PROFILE_MAX_SYMBOLS symbols by portfolio weight.
+    """
+    try:
+        from ..integrations.fmp import get_company_profile, get_key_metrics
+        eng = get_engine()
+        with eng.connect() as conn:
+            rows = conn.execute(text(
+                "SELECT DISTINCT symbol, COALESCE(mkt_value, 0) AS mv "
+                "FROM portfolio_positions "
+                "WHERE (user_id = :uid OR user_id IS NULL) AND symbol IS NOT NULL "
+                "ORDER BY mv DESC"
+            ), {"uid": user_id}).fetchall()
+        symbols = [str(r[0]).upper().strip() for r in rows if r[0]][:QUICK_PROFILE_MAX_SYMBOLS]
+        if not symbols:
+            return
+
+        now = datetime.now(timezone.utc)
+        upserted = 0
+        for sym in symbols:
+            try:
+                prof = get_company_profile(sym)
+                if not prof:
+                    continue
+                # Extract profile data
+                sector = prof.get("sector") or None
+                industry = prof.get("industry") or None
+                country = prof.get("country") or None
+                mkt_cap = prof.get("mktCap") or None
+                price = prof.get("price") or None
+                last_div = prof.get("lastDiv")
+                beta = prof.get("beta")
+
+                # Compute div_yield as fraction (e.g., 0.013 = 1.3%)
+                div_yield = None
+                if last_div and price and price > 0:
+                    div_yield = round(float(last_div) / float(price), 6)
+
+                # Fetch key metrics for valuation + quality fields
+                pe_fwd = None
+                ps_fwd = None
+                ev_ebitda = None
+                roe = None
+                ebitda_margin = None
+                try:
+                    km = get_key_metrics(sym, period="annual", limit=1)
+                    if km and isinstance(km, list) and len(km) > 0:
+                        latest = km[0]
+                        pe_fwd = latest.get("peRatioTTM") or latest.get("peRatio")
+                        ps_fwd = latest.get("priceToSalesRatioTTM") or latest.get("priceToSalesRatio")
+                        ev_ebitda = latest.get("enterpriseValueOverEBITDATTM") or latest.get("evToEbitda")
+                        roe = latest.get("roeTTM") or latest.get("roe")
+                        _dy = latest.get("dividendYieldTTM") or latest.get("dividendYield")
+                        if _dy and div_yield is None:
+                            div_yield = round(float(_dy), 6)
+                except Exception:
+                    pass  # Key metrics are optional; profile data alone is valuable
+
+                # Upsert into screen_results
+                with eng.begin() as conn:
+                    conn.execute(text("""
+                        INSERT INTO screen_results (
+                            symbol, region, run_ts, sector, industry, country,
+                            market_cap, price, div_yield, pe_fwd, ps_fwd,
+                            ev_ebitda, roe, ebitda_margin
+                        ) VALUES (
+                            :sym, 'us', :ts, :sector, :industry, :country,
+                            :mkt_cap, :price, :div_yield, :pe_fwd, :ps_fwd,
+                            :ev_ebitda, :roe, :ebitda_margin
+                        )
+                    """), {
+                        "sym": sym, "ts": now, "sector": sector,
+                        "industry": industry, "country": country,
+                        "mkt_cap": mkt_cap, "price": price,
+                        "div_yield": div_yield, "pe_fwd": pe_fwd,
+                        "ps_fwd": ps_fwd, "ev_ebitda": ev_ebitda,
+                        "roe": roe, "ebitda_margin": ebitda_margin,
+                    })
+                upserted += 1
+            except Exception as e:
+                log.debug("quick profile enrich for %s failed: %s", sym, e)
+
+        if upserted > 0:
+            log.info("quick_profile_enrich: seeded %d/%d symbols into screen_results", upserted, len(symbols))
+            # Clear enrichment cache so get_enriched_symbols() picks up new data
+            from ..engines.symbol_enrichment import invalidate_enrichment_cache
+            invalidate_enrichment_cache()
+    except Exception as e:
+        log.warning("_quick_profile_enrich failed for %s: %s", user_id, e)
+
+
 def _run_enrich_critical(user_id: str, account_id: str) -> None:
-    """Synchronous critical enrichment: prices, lifecycle, and holdings.
+    """Synchronous critical enrichment: prices, profiles, lifecycle, and holdings.
 
     Called synchronously in the import endpoint so the frontend sees real
-    data immediately on first page load. Must complete within ~15s.
+    data immediately on first page load. Must complete within ~30s.
     """
     try:
         _invalidate_all_portfolio_caches(user_id)
         # 1. Ensure price + consensus data for held symbols
         _ensure_held_symbols_fresh(user_id, account_id)
-        # 2. Re-invalidate caches (ensure_fresh may have populated new data)
+        # 2. Fetch FMP profiles + key-metrics → seed screen_results
+        _quick_profile_enrich(user_id, account_id)
+        # 3. Re-invalidate caches (fresh data now available)
         _invalidate_all_portfolio_caches(user_id)
-        # 3. Enrich holdings (now with fresh data available)
+        # 4. Enrich holdings (now with profile data in screen_results)
         from ..engines.portfolio_rebalance import enrich_holdings
         enrich_holdings(user_id=user_id, region="us", account_id=account_id)
-        # 4. Sync symbol lifecycle (unified tiering)
+        # 5. Sync symbol lifecycle (unified tiering)
         try:
             from ..engines.symbol_lifecycle import sync_lifecycle_from_portfolio
             from ..engines.coverage_manager import invalidate_lifecycle_check

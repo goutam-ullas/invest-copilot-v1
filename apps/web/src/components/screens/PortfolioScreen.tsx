@@ -193,12 +193,16 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
           setXray(results[5].value?.xray || results[5].value);
         }
 
-        // Exponential backoff retries: 3s, 8s, 18s — up to 3 attempts
-        const needsRetry = needsWarmup || factorsMissing || perfMissing;
+        // Also check if critical xray fields are still empty
+        const xrayVal: any = results[5].status === "fulfilled" ? (results[5].value?.xray || results[5].value) : null;
+        const xrayIncomplete = !xrayVal?.valuation?.pe && !xrayVal?.quality?.roe && !xrayVal?.income?.div_yield;
+
+        // Exponential backoff retries: 3s, 8s, 18s, 30s — up to 4 attempts
+        const needsRetry = needsWarmup || factorsMissing || perfMissing || xrayIncomplete;
         if (needsRetry) setDataWarming(true);
 
         if (needsRetry && !cancelled) {
-          const retryDelays = [3000, 8000, 18000];
+          const retryDelays = [3000, 8000, 18000, 30000];
           let attempt = 0;
           const doRetry = () => {
             if (cancelled || attempt >= retryDelays.length) {
@@ -226,11 +230,13 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
                 if (retry[4].status === "fulfilled" && retry[4].value) setFactors(retry[4].value);
                 if (retry[5].status === "fulfilled" && retry[5].value) setPerfData(retry[5].value);
 
-                // Check if still warming
+                // Check if still warming or data incomplete
                 const stillWarming = (retry[2].status === "fulfilled" && (retry[2].value as any)?.data_warming);
+                const retryXray = retry[2].status === "fulfilled" ? ((retry[2].value as any)?.xray || retry[2].value) : null;
+                const stillXrayIncomplete = !retryXray?.valuation?.pe && !retryXray?.quality?.roe && !retryXray?.income?.div_yield;
                 const stillMissingFactors = !(retry[4].status === "fulfilled" && (retry[4].value as any)?.tilts_json);
                 const stillMissingPerf = !(retry[5].status === "fulfilled" && retry[5].value);
-                if (stillWarming || stillMissingFactors || stillMissingPerf) {
+                if (stillWarming || stillXrayIncomplete || stillMissingFactors || stillMissingPerf) {
                   attempt++;
                   doRetry();
                 } else {
@@ -613,14 +619,6 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
 
   return (
     <div className="portfolioScreen">
-      {/* Data warming banner */}
-      {dataWarming && (
-        <div className="dataWarmingBanner">
-          <span className="dataWarmingSpinner" />
-          Setting up your portfolio data… Some metrics may take a moment to appear.
-        </div>
-      )}
-
       {/* ══════════════════════════════════════════
           STICKY HEADER: Summary + Section Tabs
           ══════════════════════════════════════════ */}
@@ -651,6 +649,14 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
           )}
         </div>
       </div>
+
+      {/* Data warming banner — below sticky header so it's never overlapped */}
+      {dataWarming && (
+        <div className="dataWarmingBanner">
+          <span className="dataWarmingSpinner" />
+          Setting up your portfolio data… Some metrics may take a moment to appear.
+        </div>
+      )}
 
       {/* ══════════════════════════════════════════
           SECTION 2: PERFORMANCE CHART (Overview)

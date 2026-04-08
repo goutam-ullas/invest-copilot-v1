@@ -198,7 +198,11 @@ export function AppLayout() {
   const navigate = useCallback((s: Screen) => {
     setScreen(s);
     setSlideOver(null);
-    window.location.hash = s === "portfolio" ? "" : s;
+    if (s === "portfolio") {
+      history.replaceState(null, "", window.location.pathname);
+    } else {
+      window.location.hash = s;
+    }
   }, []);
 
   const handleConnectBroker = useCallback(async () => {
