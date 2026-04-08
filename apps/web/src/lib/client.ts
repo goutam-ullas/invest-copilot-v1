@@ -87,6 +87,10 @@ const _inflight = new Map<string, Promise<any>>();
 let authCacheInitialized = false;
 let cachedAccessToken: string | null = null;
 
+function isDemoMode(): boolean {
+  return typeof window !== "undefined" && !!localStorage.getItem("dawo_demo_token");
+}
+
 async function getSessionWithTimeout(timeoutMs = SESSION_TIMEOUT_MS): Promise<any | null> {
   try {
     const result = await Promise.race([
@@ -105,6 +109,13 @@ function initAuthCache() {
   if (authCacheInitialized) return;
   if (typeof window === "undefined") return;
   authCacheInitialized = true;
+
+  // Demo mode: seed cache with demo token, skip Supabase entirely
+  if (isDemoMode()) {
+    cachedAccessToken = localStorage.getItem("dawo_demo_token");
+    return;
+  }
+
   supabase.auth.getSession()
     .then(({ data }) => {
       cachedAccessToken = data?.session?.access_token ?? null;
@@ -113,6 +124,8 @@ function initAuthCache() {
       cachedAccessToken = null;
     });
   supabase.auth.onAuthStateChange((_event, session) => {
+    // Guard: never wipe a demo token
+    if (isDemoMode()) return;
     cachedAccessToken = session?.access_token ?? null;
   });
 }
@@ -180,6 +193,13 @@ function userFacingHttpError(status: number, statusText: string, bodyText: strin
 async function authHeadersWithOptions(opts?: { required?: boolean; forceRefresh?: boolean }): Promise<Record<string, string>> {
   initAuthCache();
   const required = opts?.required !== false;
+
+  // Demo mode: always use demo token, skip Supabase entirely
+  if (isDemoMode()) {
+    const dt = localStorage.getItem("dawo_demo_token");
+    if (dt) { cachedAccessToken = dt; return { Authorization: `Bearer ${dt}` }; }
+  }
+
   try {
     if (!opts?.forceRefresh && cachedAccessToken) return { Authorization: `Bearer ${cachedAccessToken}` };
     const session = await getSessionWithTimeout();
