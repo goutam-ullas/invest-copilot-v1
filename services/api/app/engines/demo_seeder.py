@@ -186,14 +186,16 @@ def seed_demo_portfolio(user_id: str, template: str = "tech_heavy") -> dict:
 
         with eng.connect() as conn:
             # ── 0. Register the demo account so /portfolio/accounts lists it
+            # Use a savepoint so a failure here doesn't abort the whole txn
             try:
-                conn.execute(
-                    text("""
-                        INSERT INTO portfolio_accounts (account_id, user_id, label, source, created_at)
-                        VALUES (:acct, :uid, 'Demo Portfolio', 'demo', :ts)
-                    """),
-                    {"acct": demo_account_id, "uid": user_id, "ts": now_iso},
-                )
+                with conn.begin_nested():
+                    conn.execute(
+                        text("""
+                            INSERT INTO portfolio_accounts (account_id, user_id, label, source, created_at)
+                            VALUES (:acct, :uid, 'Demo Portfolio', 'demo', :ts)
+                        """),
+                        {"acct": demo_account_id, "uid": user_id, "ts": now_iso},
+                    )
             except Exception:
                 pass  # table may not exist or constraint — not critical
 
@@ -228,38 +230,40 @@ def seed_demo_portfolio(user_id: str, template: str = "tech_heavy") -> dict:
             # ── 2. Thesis versions (user-scoped) ────────────────────────
             for sym, thesis in _DEMO_THESES.items():
                 try:
-                    conn.execute(
-                        text("""
-                            INSERT INTO thesis_versions
-                                (symbol, user_id, view, conviction, thesis_json,
-                                 status, version_number, created_at)
-                            VALUES
-                                (:symbol, :uid, :view, :conviction, :thesis_json,
-                                 'active', 1, :ts)
-                        """),
-                        {
-                            "symbol": sym,
-                            "uid": user_id,
-                            "view": thesis["view"],
-                            "conviction": thesis["conviction"],
-                            "thesis_json": json.dumps(thesis["thesis_json"]),
-                            "ts": now_iso,
-                        },
-                    )
+                    with conn.begin_nested():
+                        conn.execute(
+                            text("""
+                                INSERT INTO thesis_versions
+                                    (symbol, user_id, view, conviction, thesis_json,
+                                     status, version_number, created_at)
+                                VALUES
+                                    (:symbol, :uid, :view, :conviction, :thesis_json,
+                                     'active', 1, :ts)
+                            """),
+                            {
+                                "symbol": sym,
+                                "uid": user_id,
+                                "view": thesis["view"],
+                                "conviction": thesis["conviction"],
+                                "thesis_json": json.dumps(thesis["thesis_json"]),
+                                "ts": now_iso,
+                            },
+                        )
                 except Exception as e:
                     log.debug("demo thesis insert %s: %s", sym, e)
 
             # ── 3. Advisor insights (attention items) ────────────────────
             for insight in _DEMO_INSIGHTS:
                 try:
-                    conn.execute(
-                        text("""
-                            INSERT INTO user_advisor_insights
-                                (user_id, insight_date, type, headline, detail, urgency)
-                            VALUES
-                                (:user_id, :insight_date, :type, :headline, :detail, :urgency)
-                        """),
-                        {
+                    with conn.begin_nested():
+                        conn.execute(
+                            text("""
+                                INSERT INTO user_advisor_insights
+                                    (user_id, insight_date, type, headline, detail, urgency)
+                                VALUES
+                                    (:user_id, :insight_date, :type, :headline, :detail, :urgency)
+                            """),
+                            {
                             "user_id": user_id,
                             "insight_date": today_str,
                             "type": insight["type"],
