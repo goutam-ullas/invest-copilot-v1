@@ -16,7 +16,7 @@ import { portfolioImportCsv, portfolioReview, portfolioPositions, portfolioXray,
 import { useAuth } from "@/providers/AuthProvider";
 import { ActionsPanel } from "@/components/actions/ActionsPanel";
 import { FeedbackButton } from "@/components/feedback/FeedbackButton";
-import { BetaWelcomeModal } from "@/components/beta/BetaWelcomeModal";
+// BetaWelcomeModal retired — Pro trial now auto-activated during onboarding
 
 export type Screen = "portfolio" | "analysis" | "research";
 export type SlideOverContent =
@@ -261,6 +261,9 @@ export function AppLayout() {
                 initialShowSessions={showAllConvos}
                 expanded={copilotExpanded}
                 onToggleExpand={() => setCopilotExpanded((p) => !p)}
+                onSetGoal={() => setSlideOver({ type: "goal_form", onSave: () => setRefreshKey(k => k + 1) })}
+                onImportCsv={() => setShowCsvModal(true)}
+                hasPositions={enrichedHoldings.length > 0 || analysisData.positions.length > 0}
               />
             </aside>
             {!copilotExpanded && <div className="resizeHandle" onMouseDown={handleResizeStart} />}
@@ -409,8 +412,7 @@ export function AppLayout() {
         />
       )}
 
-      {/* Beta Welcome Modal */}
-      <BetaWelcomeModal />
+      {/* BetaWelcomeModal retired — Pro trial now auto-activated during onboarding */}
 
       {/* Feedback Button (bottom-right) */}
       <FeedbackButton />

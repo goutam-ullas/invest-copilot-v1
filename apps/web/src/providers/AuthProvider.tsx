@@ -223,6 +223,11 @@ export function AuthProvider({ children, skipRedirect = false }: { children: Rea
         setDisplayCurrency(dc);
         setLocale(loc);
 
+        // Sync onboarding_done from backend → localStorage (for cross-device consistency)
+        if (res.onboarding_done && res.user_id) {
+          try { localStorage.setItem(`onboarding_done_${res.user_id}`, "1"); } catch {}
+        }
+
         // Auto-detect on first login if all defaults (never been set)
         if (cc === "US" && dc === "USD" && loc === "en-US") {
           const detected = _detectDefaults();

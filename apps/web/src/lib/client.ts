@@ -1657,6 +1657,7 @@ export async function getMe() {
     country_code: string;
     display_currency: string;
     locale: string;
+    onboarding_done?: boolean;
   }>("/auth/me");
 }
 
@@ -1664,8 +1665,9 @@ export async function updatePreferences(prefs: {
   country_code?: string;
   display_currency?: string;
   locale?: string;
+  onboarding_done?: boolean;
 }) {
-  return fetchJson<{ country_code: string; display_currency: string; locale: string }>(
+  return fetchJson<{ country_code: string; display_currency: string; locale: string; onboarding_done?: boolean }>(
     "/auth/preferences",
     { method: "PATCH", body: JSON.stringify(prefs), headers: { "Content-Type": "application/json" } },
   );

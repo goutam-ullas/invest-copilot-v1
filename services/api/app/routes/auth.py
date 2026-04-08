@@ -69,12 +69,12 @@ def _touch_user(user_id: str, email: str | None) -> None:
 
 
 def _get_user_prefs(user_id: str) -> dict:
-    """Read locale preferences from app_users."""
+    """Read locale preferences + onboarding state from app_users."""
     try:
         with get_engine().connect() as conn:
             row = conn.execute(
                 text(
-                    "SELECT country_code, display_currency, locale FROM app_users WHERE id = :uid"
+                    "SELECT country_code, display_currency, locale, onboarding_done FROM app_users WHERE id = :uid"
                 ),
                 {"uid": user_id},
             ).fetchone()
@@ -83,10 +83,11 @@ def _get_user_prefs(user_id: str) -> dict:
                 "country_code": row[0] or "US",
                 "display_currency": row[1] or "USD",
                 "locale": row[2] or "en-US",
+                "onboarding_done": bool(row[3]) if row[3] is not None else False,
             }
     except Exception:
         pass
-    return {"country_code": "US", "display_currency": "USD", "locale": "en-US"}
+    return {"country_code": "US", "display_currency": "USD", "locale": "en-US", "onboarding_done": False}
 
 
 def _me_payload(user_id: str, authorization: str):
@@ -156,6 +157,8 @@ def update_preferences(
         loc = str(body["locale"]).strip()
         if 2 <= len(loc) <= 10:
             updates["locale"] = loc
+    if "onboarding_done" in body:
+        updates["onboarding_done"] = bool(body["onboarding_done"])
 
     if updates:
         set_clause = ", ".join(f"{k} = :{k}" for k in updates)

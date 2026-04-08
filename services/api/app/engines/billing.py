@@ -139,6 +139,15 @@ def create_trial(user_id: str, tier: str = "pro", days: int = None) -> dict:
     tier = _normalize_tier(tier)  # investor → pro
     if days is None:
         days = settings.TRIAL_DAYS_PRO
+
+    # Don't overwrite an active paid subscription with a trial
+    try:
+        existing = get_user_plan(user_id)
+        if existing.get("tier") in ("pro", "advisor") and existing.get("status") == "active":
+            return {"ok": True, "tier": existing["tier"], "already_active": True}
+    except Exception:
+        pass  # If check fails, proceed with trial creation
+
     try:
         trial_end = datetime.now(timezone.utc) + timedelta(days=days)
         is_sqlite = _is_sqlite()
