@@ -31,15 +31,16 @@ type PlanInfo = {
   trial_ends_at: string | null;
 };
 
-type SectionKey = "billing" | "account" | "preferences" | "brokers" | "tax" | "feedback";
+type SectionKey = "billing" | "account" | "preferences" | "brokers" | "tax" | "feedback" | "danger";
 
 const SECTIONS: { key: SectionKey; label: string; icon: string; proOnly?: boolean }[] = [
   { key: "billing", label: "Plan & Billing", icon: "\u{1F4B3}" },
-  { key: "account", label: "Account Management", icon: "\u{1F464}" },
+  { key: "account", label: "Account", icon: "\u{1F464}" },
   { key: "preferences", label: "Region & Currency", icon: "\u{1F30D}" },
   { key: "brokers", label: "Broker Connections", icon: "\u{1F517}" },
   { key: "tax", label: "Tax Settings", icon: "\u{1F4CB}", proOnly: true },
   { key: "feedback", label: "Feedback", icon: "\u{1F4AC}" },
+  { key: "danger", label: "Danger Zone", icon: "\u{26A0}\u{FE0F}" },
 ];
 
 function SettingsPageInner() {
@@ -88,7 +89,7 @@ function SettingsPageInner() {
 
   // Section refs for scrolling
   const sectionRefs = useRef<Record<SectionKey, HTMLDivElement | null>>({
-    billing: null, account: null, preferences: null, brokers: null, tax: null, feedback: null,
+    billing: null, account: null, preferences: null, brokers: null, tax: null, feedback: null, danger: null,
   });
 
   useEffect(() => {
@@ -374,7 +375,7 @@ function SettingsPageInner() {
           {visibleSections.map((s) => (
             <button
               key={s.key}
-              className={`settingsNavItem ${activeSection === s.key ? "settingsNavItemActive" : ""}`}
+              className={`settingsNavItem ${activeSection === s.key ? "settingsNavItemActive" : ""} ${s.key === "danger" ? "settingsNavItemDanger" : ""}`}
               onClick={() => scrollToSection(s.key)}
             >
               <span className="settingsNavIcon">{s.icon}</span>
@@ -440,16 +441,47 @@ function SettingsPageInner() {
                   {billingMsg}
                 </div>
               )}
+
+              {/* Cancel subscription — lives in billing (reversible action) */}
+              {isPro && !isCancelled && (
+                <div style={{ borderTop: "1px solid var(--border-soft)", marginTop: 16, paddingTop: 16 }}>
+                  {!showCancelConfirm ? (
+                    <button
+                      className="btn"
+                      onClick={() => setShowCancelConfirm(true)}
+                      style={{ fontSize: "0.82rem", color: "#e8a94d", borderColor: "rgba(232,169,77,0.3)" }}
+                    >
+                      Cancel subscription
+                    </button>
+                  ) : (
+                    <div style={{ padding: 12, background: "rgba(232,169,77,0.08)", borderRadius: 8 }}>
+                      <p className="small" style={{ marginBottom: 8, color: "#e8a94d" }}>
+                        Are you sure? You&apos;ll keep Pro access until the end of your billing period, then downgrade to Starter.
+                      </p>
+                      <div style={{ display: "flex", gap: 8 }}>
+                        <button className="btn" onClick={() => void handleCancelSubscription()} disabled={cancelBusy}
+                          style={{ fontSize: "0.82rem", color: "#e8a94d", borderColor: "rgba(232,169,77,0.4)" }}>
+                          {cancelBusy ? "Cancelling\u2026" : "Yes, cancel"}
+                        </button>
+                        <button className="btn" onClick={() => setShowCancelConfirm(false)} style={{ fontSize: "0.82rem" }}>
+                          Keep Pro
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                  {cancelMsg && <div className="small" style={{ marginTop: 8, color: cancelMsg.startsWith("Error") ? "#e05c5c" : "#6ac68e" }}>{cancelMsg}</div>}
+                </div>
+              )}
             </div>
           )}
 
-          {/* ── Account Management ── */}
+          {/* ── Account ── */}
           <div
             className="settingsCard"
             data-section="account"
             ref={(el) => { sectionRefs.current.account = el; }}
           >
-            <h2 className="settingsSectionTitle">Account Management</h2>
+            <h2 className="settingsSectionTitle">Account</h2>
 
             {/* Email + Sign out */}
             <div style={{ marginBottom: 20 }}>
@@ -458,7 +490,7 @@ function SettingsPageInner() {
             </div>
 
             {/* Change Password */}
-            <div style={{ borderTop: "1px solid var(--border-soft)", paddingTop: 18, marginBottom: 20 }}>
+            <div style={{ borderTop: "1px solid var(--border-soft)", paddingTop: 18 }}>
               <h3 style={{ margin: "0 0 12px", fontSize: "0.9rem", fontWeight: 600, color: "var(--text)" }}>Change Password</h3>
               <div style={{ display: "flex", flexDirection: "column", gap: 10, maxWidth: 340 }}>
                 <input
@@ -499,85 +531,6 @@ function SettingsPageInner() {
                   {pwMsg}
                 </div>
               )}
-            </div>
-
-            {/* Cancel subscription */}
-            {isPro && !isCancelled && (
-              <div style={{ borderTop: "1px solid var(--border-soft)", paddingTop: 18, marginBottom: 16 }}>
-                {!showCancelConfirm ? (
-                  <button
-                    className="btn"
-                    onClick={() => setShowCancelConfirm(true)}
-                    style={{ fontSize: "0.82rem", color: "#e8a94d", borderColor: "rgba(232,169,77,0.3)" }}
-                  >
-                    Cancel subscription
-                  </button>
-                ) : (
-                  <div style={{ padding: 12, background: "rgba(232,169,77,0.08)", borderRadius: 8 }}>
-                    <p className="small" style={{ marginBottom: 8, color: "#e8a94d" }}>
-                      Are you sure? You&apos;ll keep Pro access until the end of your billing period, then downgrade to Starter.
-                    </p>
-                    <div style={{ display: "flex", gap: 8 }}>
-                      <button className="btn" onClick={() => void handleCancelSubscription()} disabled={cancelBusy}
-                        style={{ fontSize: "0.82rem", color: "#e8a94d", borderColor: "rgba(232,169,77,0.4)" }}>
-                        {cancelBusy ? "Cancelling\u2026" : "Yes, cancel"}
-                      </button>
-                      <button className="btn" onClick={() => setShowCancelConfirm(false)} style={{ fontSize: "0.82rem" }}>
-                        Keep Pro
-                      </button>
-                    </div>
-                  </div>
-                )}
-                {cancelMsg && <div className="small" style={{ marginTop: 8, color: cancelMsg.startsWith("Error") ? "#e05c5c" : "#6ac68e" }}>{cancelMsg}</div>}
-              </div>
-            )}
-
-            {/* Delete account */}
-            <div style={{ borderTop: "1px solid rgba(220,60,60,0.2)", paddingTop: 18 }}>
-              <h3 style={{ margin: "0 0 10px", fontSize: "0.9rem", fontWeight: 600, color: "#e05c5c" }}>Danger Zone</h3>
-              {!showDeleteConfirm ? (
-                <button
-                  className="btn"
-                  onClick={() => setShowDeleteConfirm(true)}
-                  style={{ fontSize: "0.82rem", color: "#e05c5c", borderColor: "rgba(220,60,60,0.3)" }}
-                >
-                  Delete account
-                </button>
-              ) : (
-                <div style={{ padding: 12, background: "rgba(220,60,60,0.08)", borderRadius: 8 }}>
-                  <p className="small" style={{ marginBottom: 8, color: "#e05c5c" }}>
-                    This will permanently delete your account and all data. This action cannot be undone.
-                  </p>
-                  <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-                    <input
-                      type="text"
-                      value={deleteInput}
-                      onChange={(e) => setDeleteInput(e.target.value)}
-                      placeholder='Type "DELETE" to confirm'
-                      className="settingsSelect"
-                      style={{ minWidth: 180, borderColor: "rgba(220,60,60,0.3)" }}
-                    />
-                    <button
-                      className="btn"
-                      onClick={() => void handleDeleteAccount()}
-                      disabled={deleteBusy || deleteInput !== "DELETE"}
-                      style={{
-                        fontSize: "0.82rem",
-                        color: "#fff",
-                        background: deleteInput === "DELETE" ? "#e05c5c" : "rgba(220,60,60,0.2)",
-                        borderColor: "transparent",
-                        opacity: deleteInput === "DELETE" ? 1 : 0.5,
-                      }}
-                    >
-                      {deleteBusy ? "Deleting\u2026" : "Delete permanently"}
-                    </button>
-                    <button className="btn" onClick={() => { setShowDeleteConfirm(false); setDeleteInput(""); }} style={{ fontSize: "0.82rem" }}>
-                      Cancel
-                    </button>
-                  </div>
-                </div>
-              )}
-              {deleteMsg && <div className="small" style={{ marginTop: 8, color: "#e05c5c" }}>{deleteMsg}</div>}
             </div>
           </div>
 
@@ -743,6 +696,61 @@ function SettingsPageInner() {
             <a href="/contact" className="btn" style={{ display: "inline-block", textDecoration: "none", fontSize: "0.82rem" }}>
               Send feedback &rarr;
             </a>
+          </div>
+
+          {/* ── Danger Zone ── */}
+          <div
+            className="settingsCard settingsCardDanger"
+            data-section="danger"
+            ref={(el) => { sectionRefs.current.danger = el; }}
+          >
+            <h2 className="settingsSectionTitle" style={{ color: "#e05c5c" }}>Danger Zone</h2>
+            <p className="small settingsMuted" style={{ marginBottom: 14 }}>
+              Irreversible actions. Proceed with caution.
+            </p>
+            {!showDeleteConfirm ? (
+              <button
+                className="btn"
+                onClick={() => setShowDeleteConfirm(true)}
+                style={{ fontSize: "0.82rem", color: "#e05c5c", borderColor: "rgba(220,60,60,0.3)" }}
+              >
+                Delete account
+              </button>
+            ) : (
+              <div style={{ padding: 12, background: "rgba(220,60,60,0.08)", borderRadius: 8 }}>
+                <p className="small" style={{ marginBottom: 8, color: "#e05c5c" }}>
+                  This will permanently delete your account and all data. This action cannot be undone.
+                </p>
+                <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                  <input
+                    type="text"
+                    value={deleteInput}
+                    onChange={(e) => setDeleteInput(e.target.value)}
+                    placeholder='Type "DELETE" to confirm'
+                    className="settingsSelect"
+                    style={{ minWidth: 180, borderColor: "rgba(220,60,60,0.3)" }}
+                  />
+                  <button
+                    className="btn"
+                    onClick={() => void handleDeleteAccount()}
+                    disabled={deleteBusy || deleteInput !== "DELETE"}
+                    style={{
+                      fontSize: "0.82rem",
+                      color: "#fff",
+                      background: deleteInput === "DELETE" ? "#e05c5c" : "rgba(220,60,60,0.2)",
+                      borderColor: "transparent",
+                      opacity: deleteInput === "DELETE" ? 1 : 0.5,
+                    }}
+                  >
+                    {deleteBusy ? "Deleting\u2026" : "Delete permanently"}
+                  </button>
+                  <button className="btn" onClick={() => { setShowDeleteConfirm(false); setDeleteInput(""); }} style={{ fontSize: "0.82rem" }}>
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            )}
+            {deleteMsg && <div className="small" style={{ marginTop: 8, color: "#e05c5c" }}>{deleteMsg}</div>}
           </div>
         </div>
       </div>
