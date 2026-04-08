@@ -3970,6 +3970,23 @@ select.input,
   flex-shrink: 0;
 }
 
+.settingsNavItemDanger {
+  margin-top: 8px;
+  color: #a05050;
+}
+.settingsNavItemDanger:hover {
+  color: #e05c5c;
+  background: rgba(220, 60, 60, 0.06);
+}
+.settingsNavItemDanger.settingsNavItemActive {
+  color: #e05c5c;
+  background: rgba(220, 60, 60, 0.10);
+}
+
+.settingsCardDanger {
+  border-color: rgba(220, 60, 60, 0.25);
+}
+
 /* ── Right content column ── */
 .settingsContent {
   flex: 1;
