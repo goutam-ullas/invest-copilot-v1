@@ -4495,9 +4495,21 @@ html { scroll-behavior: smooth; }
   transition: all 0.15s;
 }
 .demoBannerBtnPro:hover { opacity: 0.9; }
+.demoBannerExit {
+  background: none;
+  border: 1px solid rgba(255,255,255,0.15);
+  color: rgba(255,255,255,0.6);
+  font-size: 0.78rem;
+  padding: 3px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+  margin-left: 4px;
+  transition: all 0.15s;
+}
+.demoBannerExit:hover { color: #fff; border-color: rgba(255,255,255,0.3); }
 @media (max-width: 600px) {
   .demoBannerText { font-size: 0.75rem; }
-  .demoBannerBtn, .demoBannerBtnPro { padding: 3px 10px; font-size: 0.72rem; }
+  .demoBannerBtn, .demoBannerBtnPro, .demoBannerExit { padding: 3px 10px; font-size: 0.72rem; }
 }
 
 /* ── Mobile "More" sheet ───────────────────────────────────────── */

@@ -38,7 +38,7 @@ export function AppLayout() {
   const [screen, setScreen] = useState<Screen>(screenFromHash);
   const [slideOver, setSlideOver] = useState<SlideOverContent>(null);
   const { chatDrawerOpen, toggleChatDrawer } = useChat();
-  const { planTier, isDemoSession } = useAuth();
+  const { planTier, isDemoSession, endDemoSession } = useAuth();
   const [userAccounts, setUserAccounts] = useState<string[]>([]);
   const [copilotOpen, setCopilotOpen] = useState(true);
   const [showAllConvos, setShowAllConvos] = useState(false);
@@ -229,8 +229,9 @@ export function AppLayout() {
       {isDemoSession && (
         <div className="demoBanner">
           <span className="demoBannerText">You&apos;re exploring a sample portfolio&ensp;·&ensp;Sign up free to analyse your own holdings</span>
-          <a href="/login" className="demoBannerBtn">Create account</a>
-          <a href="/login?plan=pro" className="demoBannerBtnPro">Start Pro trial</a>
+          <a href="/login" onClick={() => endDemoSession()} className="demoBannerBtn">Create account</a>
+          <a href="/login?plan=pro" onClick={() => endDemoSession()} className="demoBannerBtnPro">Start Pro trial</a>
+          <button onClick={() => { endDemoSession(); window.location.href = "/"; }} className="demoBannerExit">✕ Exit demo</button>
         </div>
       )}
 
