@@ -80,11 +80,14 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
       if (x.status === "fulfilled" && x.value) setXray(x.value?.xray || x.value);
       setDataLoading(false);
       setPerfLoading(false);
-      // Exponential backoff retries if backend signals data warming
+      // Exponential backoff retries if backend signals data warming or xray incomplete
       const warming = x.status === "fulfilled" && (x.value as any)?.data_warming;
-      if (warming) setDataWarming(true);
-      if (warming && mounted) {
-        const retryDelays = [3000, 8000, 18000];
+      const xrayVal = x.status === "fulfilled" ? ((x.value as any)?.xray || x.value) : null;
+      const xrayIncomplete = !xrayVal?.valuation?.pe && !xrayVal?.quality?.roe && !xrayVal?.income?.div_yield;
+      const needsRetry = warming || xrayIncomplete;
+      if (needsRetry) setDataWarming(true);
+      if (needsRetry && mounted) {
+        const retryDelays = [3000, 8000, 18000, 30000];
         let attempt = 0;
         const doRetry = () => {
           if (!mounted || attempt >= retryDelays.length) {
@@ -104,9 +107,11 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
               if (retry[1].status === "fulfilled" && retry[1].value) setXray((retry[1].value as any)?.xray || retry[1].value);
               if (retry[2].status === "fulfilled" && retry[2].value) setEnrichedHoldings((retry[2].value as any)?.holdings || []);
               if (retry[3].status === "fulfilled" && retry[3].value) setReviewData(retry[3].value);
-              // Check if still warming
+              // Check if still warming or data incomplete
               const stillWarming = retry[1].status === "fulfilled" && (retry[1].value as any)?.data_warming;
-              if (stillWarming) {
+              const retryXray = retry[1].status === "fulfilled" ? ((retry[1].value as any)?.xray || retry[1].value) : null;
+              const stillIncomplete = !retryXray?.valuation?.pe && !retryXray?.quality?.roe && !retryXray?.income?.div_yield;
+              if (stillWarming || stillIncomplete) {
                 attempt++;
                 doRetry();
               } else {
