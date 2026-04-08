@@ -1,5 +1,6 @@
 "use client";
 
+import "@/app/app.css";
 import { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { supabase } from "@/lib/supabase";
