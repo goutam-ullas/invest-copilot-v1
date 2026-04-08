@@ -746,11 +746,7 @@ def portfolio_positions(
                 pp.avg_cost,
                 CASE WHEN COALESCE(pp.avg_cost, 0.0) > 0 THEN TRUE ELSE FALSE END AS cost_basis_known,
                 COALESCE(NULLIF(pp.mkt_price, 0.0), lp.close, 0.0) AS mkt_price,
-                COALESCE(
-                    NULLIF(pp.mkt_value, 0.0),
-                    pp.qty * COALESCE(NULLIF(pp.mkt_price, 0.0), lp.close, 0.0),
-                    0.0
-                ) AS mkt_value,
+                pp.qty * COALESCE(NULLIF(pp.mkt_price, 0.0), lp.close, 0.0) AS mkt_value,
                 pp.currency,
                 pp.updated_at
             FROM portfolio_positions pp
@@ -759,11 +755,7 @@ def portfolio_positions(
             WHERE pp.account_id = :acct
               AND (pp.user_id = :uid OR pp.user_id IS NULL)
               AND COALESCE(pp.qty, 0) <> 0
-            ORDER BY COALESCE(
-              NULLIF(pp.mkt_value, 0.0),
-              pp.qty * COALESCE(NULLIF(pp.mkt_price, 0.0), lp.close, 0.0),
-              0.0
-            ) DESC, pp.symbol ASC
+            ORDER BY pp.qty * COALESCE(NULLIF(pp.mkt_price, 0.0), lp.close, 0.0) DESC, pp.symbol ASC
             """
         )
         params = {"acct": acct, "uid": uid, "region": reg}
@@ -776,14 +768,14 @@ def portfolio_positions(
                 avg_cost,
                 CASE WHEN COALESCE(avg_cost, 0.0) > 0 THEN TRUE ELSE FALSE END AS cost_basis_known,
                 mkt_price,
-                mkt_value,
+                qty * COALESCE(mkt_price, 0.0) AS mkt_value,
                 currency,
                 updated_at
             FROM portfolio_positions
             WHERE account_id = :acct
               AND (user_id = :uid OR user_id IS NULL)
               AND COALESCE(qty, 0) <> 0
-            ORDER BY COALESCE(mkt_value, qty * COALESCE(mkt_price, 0.0)) DESC, symbol ASC
+            ORDER BY qty * COALESCE(mkt_price, 0.0) DESC, symbol ASC
             """
         )
         params = {"acct": acct, "uid": uid}
