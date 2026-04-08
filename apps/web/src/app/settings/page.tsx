@@ -58,6 +58,13 @@ function SettingsPageInner() {
   const [taxBusy, setTaxBusy] = useState(false);
   const [taxMsg, setTaxMsg] = useState<string | null>(null);
 
+  // Password change state
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [pwBusy, setPwBusy] = useState(false);
+  const [pwMsg, setPwMsg] = useState<string | null>(null);
+
   // Danger zone state
   const [showCancelConfirm, setShowCancelConfirm] = useState(false);
   const [cancelBusy, setCancelBusy] = useState(false);
@@ -211,6 +218,37 @@ function SettingsPageInner() {
     router.replace("/login");
   }
 
+  async function handleChangePassword() {
+    setPwMsg(null);
+    if (!currentPassword) { setPwMsg("Error: Please enter your current password."); return; }
+    if (newPassword.length < 8) { setPwMsg("Error: New password must be at least 8 characters."); return; }
+    if (newPassword !== confirmPassword) { setPwMsg("Error: New passwords do not match."); return; }
+    if (newPassword === currentPassword) { setPwMsg("Error: New password must be different from current."); return; }
+
+    setPwBusy(true);
+    try {
+      // Verify current password by re-authenticating
+      const { error: signInErr } = await supabase.auth.signInWithPassword({
+        email: email || "",
+        password: currentPassword,
+      });
+      if (signInErr) { setPwMsg("Error: Current password is incorrect."); return; }
+
+      // Update to new password
+      const { error: updateErr } = await supabase.auth.updateUser({ password: newPassword });
+      if (updateErr) { setPwMsg(`Error: ${updateErr.message}`); return; }
+
+      setPwMsg("Password changed successfully.");
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+    } catch (e: any) {
+      setPwMsg(`Error: ${e?.message || "Something went wrong."}`);
+    } finally {
+      setPwBusy(false);
+    }
+  }
+
   async function handleConnect() {
     setBusy(true); setMsg(null);
     try {
@@ -346,6 +384,50 @@ function SettingsPageInner() {
           <h2 className="settingsSectionTitle">Account</h2>
           <p className="settingsEmail">{email || "\u2014"}</p>
           <button className="btn" onClick={() => void handleSignOut()} style={{ fontSize: "0.82rem" }}>Sign out</button>
+        </div>
+
+        {/* ── Change Password ── */}
+        <div className="settingsCard">
+          <h2 className="settingsSectionTitle">Change Password</h2>
+          <div style={{ display: "flex", flexDirection: "column", gap: 10, maxWidth: 340 }}>
+            <input
+              type="password"
+              className="input"
+              placeholder="Current password"
+              value={currentPassword}
+              onChange={(e) => setCurrentPassword(e.target.value)}
+              autoComplete="current-password"
+            />
+            <input
+              type="password"
+              className="input"
+              placeholder="New password (min 8 characters)"
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+              autoComplete="new-password"
+            />
+            <input
+              type="password"
+              className="input"
+              placeholder="Confirm new password"
+              value={confirmPassword}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+              autoComplete="new-password"
+            />
+            <button
+              className="btn btnPrimary"
+              onClick={() => void handleChangePassword()}
+              disabled={pwBusy || !currentPassword || !newPassword || !confirmPassword}
+              style={{ fontSize: "0.82rem", alignSelf: "flex-start" }}
+            >
+              {pwBusy ? "Changing\u2026" : "Change Password"}
+            </button>
+          </div>
+          {pwMsg && (
+            <div className="small" style={{ marginTop: 8, color: pwMsg.startsWith("Error") ? "#e05c5c" : "#6ac68e" }}>
+              {pwMsg}
+            </div>
+          )}
         </div>
 
         {/* ── Region & Currency ── */}
