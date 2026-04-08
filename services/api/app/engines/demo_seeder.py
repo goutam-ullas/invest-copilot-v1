@@ -175,7 +175,28 @@ def seed_demo_portfolio(user_id: str, template: str = "tech_heavy") -> dict:
         now_iso = datetime.now(timezone.utc).isoformat()
         today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
 
+        # PK on portfolio_positions is (account_id, symbol).  Using "MAIN"
+        # would cause all demo users to collide on the same rows.  Each
+        # demo user gets a unique account_id (DEMO-<prefix>) so rows never
+        # collide.  enrich_holdings loads ALL positions for a user_id
+        # regardless of account_id, so the portfolio page works.  For the
+        # positions endpoint (day_change overlay), we also register the
+        # account in portfolio_accounts.
+        demo_account_id = f"DEMO-{user_id[:8]}"
+
         with eng.connect() as conn:
+            # ── 0. Register the demo account so /portfolio/accounts lists it
+            try:
+                conn.execute(
+                    text("""
+                        INSERT INTO portfolio_accounts (account_id, user_id, label, source, created_at)
+                        VALUES (:acct, :uid, 'Demo Portfolio', 'demo', :ts)
+                    """),
+                    {"acct": demo_account_id, "uid": user_id, "ts": now_iso},
+                )
+            except Exception:
+                pass  # table may not exist or constraint — not critical
+
             # ── 1. Portfolio positions ────────────────────────────────────
             for h in holdings:
                 mkt_value = h["qty"] * h["avg_cost"]
@@ -192,7 +213,7 @@ def seed_demo_portfolio(user_id: str, template: str = "tech_heavy") -> dict:
                             updated_at = EXCLUDED.updated_at
                     """),
                     {
-                        "account_id": "MAIN",
+                        "account_id": demo_account_id,
                         "symbol": h["symbol"],
                         "user_id": user_id,
                         "qty": h["qty"],
