@@ -140,7 +140,7 @@ export function CopilotPanel({ screen, onOpenResearch, onNavigate, onClose, init
       addLocalMessage("assistant",
         "Welcome! You\u2019re exploring a sample 8-stock tech-heavy portfolio.\n\n" +
         "Try asking me anything \u2014 tap a suggestion below or type your own question.\n\n" +
-        "When you\u2019re ready, [sign up free](/login) to import your own holdings."
+        "When you\u2019re ready, sign up free to import your own holdings."
       );
     }
   }, [isDemoSession]);
