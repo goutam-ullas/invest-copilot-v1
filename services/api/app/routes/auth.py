@@ -249,6 +249,14 @@ def demo_session():
     except Exception as e:
         log.warning("Failed to create demo user row: %s", e)
 
+    # Grant demo user a Pro trial so all features are accessible
+    try:
+        from ..engines.billing import create_trial
+        trial_result = create_trial(demo_user_id, tier="pro", days=1)
+        log.info("Demo trial for %s: %s", demo_user_id, trial_result)
+    except Exception as e:
+        log.warning("Failed to create demo trial: %s", e)
+
     # Seed demo portfolio
     from ..engines.demo_seeder import seed_demo_portfolio
 
