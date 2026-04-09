@@ -333,6 +333,18 @@ def seed_demo_portfolio(user_id: str, template: str = "tech_heavy") -> dict:
 
             conn.commit()
 
+        # Invalidate enrichment + xray caches so freshly seeded data is used
+        try:
+            from .symbol_enrichment import invalidate_enrichment_cache
+            invalidate_enrichment_cache(list(_DEMO_SCREEN_DATA.keys()))
+        except Exception:
+            pass
+        try:
+            from .portfolio_xray import invalidate_xray_cache
+            invalidate_xray_cache(user_id)
+        except Exception:
+            pass
+
         return {"ok": True, "positions": len(holdings), "theses": len(_DEMO_THESES), "insights": len(_DEMO_INSIGHTS), "screen_results": len(_DEMO_SCREEN_DATA), "template": template}
 
     except Exception as e:
