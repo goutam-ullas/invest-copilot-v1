@@ -146,10 +146,38 @@ def _build_nav_series(
     if not covered_syms:
         return [], []
 
-    # Find the earliest date each covered symbol has a price — NAV starts from
-    # the latest of these (i.e. when ALL covered symbols first have data).
-    first_dates = [min(price_series[sym].keys()) for sym in covered_syms]
-    nav_start = max(first_dates)
+    # Determine NAV start date using a coverage-threshold approach:
+    # Start when ≥80% of portfolio value (by latest prices) is covered,
+    # rather than waiting for ALL symbols.  This prevents a few symbols
+    # with short history from capping the entire chart window.
+    _COV_THRESHOLD = 0.80
+
+    # Latest price per covered symbol → estimate portfolio weight
+    _latest_px: dict[str, float] = {}
+    for sym in covered_syms:
+        px_map = price_series[sym]
+        _latest_px[sym] = px_map[max(px_map.keys())]
+
+    _pos_val: dict[str, float] = {}
+    for pos in positions:
+        sym = pos["symbol"]
+        if sym in _latest_px:
+            _pos_val[sym] = _pos_val.get(sym, 0) + abs(pos["qty"]) * _latest_px[sym]
+    _total_val = sum(_pos_val.values()) or 1.0
+
+    # Sort symbols by first-available date (earliest first)
+    _sym_first = sorted(
+        [(min(price_series[sym].keys()), sym) for sym in covered_syms]
+    )
+
+    # Walk forward accumulating value-weight; start NAV when threshold met
+    _cum_w = 0.0
+    nav_start = _sym_first[-1][0]  # fallback: wait for all (old behavior)
+    for _fd, _s in _sym_first:
+        _cum_w += _pos_val.get(_s, 0) / _total_val
+        if _cum_w >= _COV_THRESHOLD:
+            nav_start = _fd
+            break
 
     all_dates: set[str] = set()
     for sym in covered_syms:
@@ -680,6 +708,8 @@ def compute_portfolio_performance(
         "metrics": metrics,
         "benchmark_symbols_found": bench_found,
         "plain_english": plain_english,
+        "data_start": dates[0] if dates else None,
+        "data_limited": len(dates) > 0 and n_days > calendar_days + 30,
     }
     _perf_cache_set(cache_key, result)
     return result

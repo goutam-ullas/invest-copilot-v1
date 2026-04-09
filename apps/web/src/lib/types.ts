@@ -560,6 +560,8 @@ export type PortfolioPerfResponse = {
   metrics: PortfolioPerfMetrics;
   benchmark_symbols_found: string[];
   plain_english: string;
+  data_start?: string | null;
+  data_limited?: boolean;
 };
 
 export type PortfolioChatResponse = {

@@ -248,6 +248,13 @@ export function PerformanceChart({ onUploadCSV }: Props) {
         </div>
       </div>
 
+      {/* Limited data note */}
+      {data?.data_limited && data?.data_start && !initialLoading && (
+        <div style={{ padding: "4px 10px", margin: "0 0 4px", fontSize: "0.7rem", color: "var(--muted)", opacity: 0.8 }}>
+          Price history starts {new Date(data.data_start + "T00:00:00").toLocaleDateString("en-US", { month: "short", year: "numeric" })} — longer windows may show similar results
+        </div>
+      )}
+
       {/* Chart */}
       <div className={`perfChartContainer ${refreshing ? "perfChartRefreshing" : ""}`}>
         {initialLoading ? (
