@@ -178,6 +178,7 @@ def compute_portfolio_xray(
     account_id: str | None = None,
     region: str = "us",
     display_currency: str = "USD",
+    skip_cache: bool = False,
 ) -> dict:
     """
     Compute portfolio X-Ray: concentration, sector breakdown, style profile,
@@ -195,10 +196,11 @@ def compute_portfolio_xray(
         return {"ok": True, "xray": None, "reason": "no_user_id"}
 
     cache_key = f"{uid}:{account_id or ''}:{region}"
-    cached = _xray_cache_get(cache_key)
-    if cached is not None:
-        log.info("xray cache hit for %s", cache_key)
-        return cached
+    if not skip_cache:
+        cached = _xray_cache_get(cache_key)
+        if cached is not None:
+            log.info("xray cache hit for %s", cache_key)
+            return cached
 
     try:
         eng = get_engine()
@@ -231,7 +233,7 @@ def compute_portfolio_xray(
         # + sector fallback + GICS override + country fallback + div_yield fallback
         from .symbol_enrichment import get_enriched_symbols
         syms_all = [str(p.get("symbol") or "").upper().strip() for p in positions]
-        enriched = get_enriched_symbols(syms_all, region=region)
+        enriched = get_enriched_symbols(syms_all, region=region, skip_cache=skip_cache)
         for pos in positions:
             sym = str(pos.get("symbol") or "").upper().strip()
             enr = enriched.get(sym, {})
