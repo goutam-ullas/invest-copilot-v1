@@ -74,6 +74,7 @@ def invalidate_enrichment_cache(symbols: list[str] | None = None, region: str = 
 def get_enriched_symbols(
     symbols: list[str],
     region: str = "us",
+    skip_cache: bool = False,
 ) -> dict[str, dict[str, Any]]:
     """
     Return canonical per-symbol enrichment data from best available source.
@@ -95,12 +96,15 @@ def get_enriched_symbols(
     # Partition into cache hits / misses
     result: dict[str, dict[str, Any]] = {}
     misses: list[str] = []
-    for sym in norm:
-        cached = _cache_get(f"{region}:{sym}")
-        if cached is not None:
-            result[sym] = cached
-        else:
-            misses.append(sym)
+    if skip_cache:
+        misses = norm
+    else:
+        for sym in norm:
+            cached = _cache_get(f"{region}:{sym}")
+            if cached is not None:
+                result[sym] = cached
+            else:
+                misses.append(sym)
 
     if misses:
         fresh = _fetch_and_merge(misses, region)

@@ -1459,6 +1459,8 @@ export async function portfolioXray(accountId?: string, region?: string, display
   if (accountId) params.set("account_id", accountId);
   if (region) params.set("region", region);
   if (displayCurrency) params.set("display_currency", displayCurrency);
+  // Demo sessions need cache bypass so freshly seeded data is used
+  if (typeof window !== "undefined" && localStorage.getItem("dawo_demo_token")) params.set("no_cache", "true");
   const qs = params.toString() ? `?${params}` : "";
   const result = await fetchJson<PortfolioXrayResponse>(`/portfolio/xray${qs}`, undefined, { directBackend: true, timeoutMs: 45_000 });
   // Don't cache degraded responses (data still warming up after import)
