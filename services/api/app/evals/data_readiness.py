@@ -426,6 +426,7 @@ def _get_latest_eval_runs(conn) -> list[dict]:
 
 def _get_fill_symbols(limit: int = 50) -> list[str]:
     """Get symbols from eval cohort portfolios + screener for gap-filling."""
+    syms: list[str] = []
     try:
         eng = get_engine()
         with eng.connect() as conn:
@@ -434,19 +435,22 @@ def _get_fill_symbols(limit: int = 50) -> list[str]:
                 WHERE CAST(user_id AS TEXT) LIKE 'eval_%%' AND qty > 0
             """)).fetchall()
             syms = [r[0] for r in rows]
-            if len(syms) < limit:
+    except Exception as e:
+        log.warning("_get_fill_symbols portfolio query failed: %s", e)
+    if len(syms) < limit:
+        try:
+            eng = get_engine()
+            with eng.connect() as conn:
                 extra = conn.execute(text("""
                     SELECT DISTINCT symbol FROM user_screener_rankings
-                    ORDER BY score_total DESC NULLS LAST
                     LIMIT :lim
                 """), {"lim": limit - len(syms)}).fetchall()
                 for r in extra:
                     if r[0] not in syms:
                         syms.append(r[0])
-        return syms[:limit]
-    except Exception as e:
-        log.warning("_get_fill_symbols failed: %s", e)
-        return []
+        except Exception as e:
+            log.warning("_get_fill_symbols screener fallback failed: %s", e)
+    return syms[:limit]
 
 
 def fill_sell_side_ratings(limit: int = 50) -> dict:
