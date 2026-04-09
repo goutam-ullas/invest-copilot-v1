@@ -298,6 +298,18 @@ def job_eval_offline_calibration():
     return {"ok": True, "queued": True, "run_id": state.run_id, "status": state.status}
 
 
+def job_predictive_accuracy_snapshot():
+    """Daily predictive accuracy snapshot for external publishing."""
+    log.info("scheduler: predictive_accuracy_snapshot starting")
+    try:
+        from app.evals.predictive_accuracy import run_predictive_accuracy_snapshot
+        result = run_predictive_accuracy_snapshot(region="us")
+        log.info("scheduler: predictive_accuracy_snapshot done: ready=%s/%s",
+                 result.get("metrics_ready", 0), result.get("metrics_total", 0))
+    except Exception as e:
+        log.exception("scheduler: predictive_accuracy_snapshot failed: %s", e)
+
+
 def job_strategy_eval_snapshot():
     """Record strategy recommendations for eval cohort users.
 
@@ -309,7 +321,7 @@ def job_strategy_eval_snapshot():
         from app.evals.eval_strategy_outcomes import record_strategy_snapshot
         eval_user_ids = get_eval_cohort_user_ids()
         results = []
-        for uid in eval_user_ids[:3]:  # limit to 3 users to stay fast
+        for uid in eval_user_ids:
             r = record_strategy_snapshot(uid, "us")
             results.append(r)
             log.info("strategy_eval_snapshot %s: %s", uid, r.get("recorded", r.get("error", "?")))
@@ -1001,6 +1013,16 @@ def start_scheduler():
         coalesce=True,
     )
 
+    # Predictive accuracy snapshot (daily 4:30 AM UTC — after all eval runs complete)
+    sched.add_job(
+        job_predictive_accuracy_snapshot,
+        CronTrigger(hour=4, minute=30),
+        id="predictive_accuracy_snapshot",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+
     # Strategy eval snapshot (daily 5:30 AM UTC — after analyst pipeline)
     sched.add_job(
         job_strategy_eval_snapshot,
@@ -1234,6 +1256,15 @@ def start_scheduler():
         max_instances=1,
         coalesce=True,
     )
+
+    # Auto-provision eval cohort (idempotent)
+    if os.getenv("EVAL_COHORT_AUTO_PROVISION", "1").lower() in ("1", "true", "yes"):
+        try:
+            from app.engines.eval_cohort_provision import ensure_eval_cohort_ready
+            prov = ensure_eval_cohort_ready(region="us")
+            log.info("scheduler: eval cohort ready: %s", prov)
+        except Exception as e:
+            log.warning("scheduler: eval cohort provision failed (non-fatal): %s", e)
 
     sched.start()
     _scheduler = sched

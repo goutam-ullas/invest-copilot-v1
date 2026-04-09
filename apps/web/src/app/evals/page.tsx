@@ -1,5 +1,6 @@
 "use client";
 
+import "@/app/app.css";
 import { useEffect, useRef, useState, useCallback } from "react";
 import {
   opsEvalBenchmarks,
@@ -7,6 +8,8 @@ import {
   opsEvalSuiteCategories,
   opsEvalSuiteRunCategory,
   opsEvalSuiteRunAll,
+  opsEvalDataReadiness,
+  opsEvalPredictiveAccuracy,
 } from "@/lib/client";
 
 /* ------------------------------------------------------------------ */
@@ -161,12 +164,14 @@ export default function EvalsPage() {
   const [categoryResults, setCategoryResults] = useState<Record<string, CategoryResult>>({});
   const [benchmarks, setBenchmarks] = useState<BenchmarkReport | null>(null);
   const [holistic, setHolistic] = useState<HolisticReport | null>(null);
+  const [dataReadiness, setDataReadiness] = useState<any>(null);
+  const [predAccuracy, setPredAccuracy] = useState<any>(null);
   const [loading, setLoading] = useState<Record<string, boolean>>({});
   const [runAllLoading, setRunAllLoading] = useState(false);
   const [lastRefresh, setLastRefresh] = useState<string | null>(null);
   const inflight = useRef<Set<string>>(new Set());
 
-  // Load category metadata on mount
+  // Load category metadata + data readiness on mount
   useEffect(() => {
     opsEvalSuiteCategories()
       .then((res: any) => {
@@ -175,6 +180,12 @@ export default function EvalsPage() {
       .catch(() => {});
     opsEvalHolistic(true)
       .then((res: any) => setHolistic(res))
+      .catch(() => {});
+    opsEvalDataReadiness()
+      .then((res: any) => setDataReadiness(res))
+      .catch(() => {});
+    opsEvalPredictiveAccuracy()
+      .then((res: any) => setPredAccuracy(res))
       .catch(() => {});
   }, []);
 
@@ -326,6 +337,8 @@ export default function EvalsPage() {
             categoryResults={categoryResults}
             benchmarks={benchmarks}
             holistic={holistic}
+            dataReadiness={dataReadiness}
+            predAccuracy={predAccuracy}
             loading={loading}
             runAllLoading={runAllLoading}
             onSelectTab={setActiveTab}
@@ -357,6 +370,8 @@ function OverviewTab({
   categoryResults,
   benchmarks,
   holistic,
+  dataReadiness,
+  predAccuracy,
   loading,
   runAllLoading,
   onSelectTab,
@@ -365,6 +380,8 @@ function OverviewTab({
   categoryResults: Record<string, CategoryResult>;
   benchmarks: BenchmarkReport | null;
   holistic: HolisticReport | null;
+  dataReadiness: any;
+  predAccuracy: any;
   loading: Record<string, boolean>;
   runAllLoading: boolean;
   onSelectTab: (id: TabId) => void;
@@ -379,6 +396,161 @@ function OverviewTab({
 
   return (
     <>
+      {/* ═══ DATA READINESS DASHBOARD ═══ */}
+      {dataReadiness?.ok && (
+        <section className="opsPanel" style={{ marginBottom: 16, padding: 16 }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 12 }}>
+            <h2 className="opsSectionTitle" style={{ margin: 0 }}>Data Readiness</h2>
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <Pill
+                label={`${dataReadiness.summary?.ready_evals ?? 0}/${dataReadiness.summary?.total_evals ?? 0} evals ready`}
+                tone={dataReadiness.summary?.blocked_evals === 0 ? "ok" : "warn"}
+              />
+            </div>
+          </div>
+
+          {/* Rankings overview */}
+          {dataReadiness.rankings_overview && (
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: 8, marginBottom: 12 }}>
+              <div style={{ background: "var(--bg-inset)", borderRadius: 6, padding: "8px 12px" }}>
+                <div style={{ fontSize: "1.2rem", fontWeight: 700, color: "var(--text)" }}>{dataReadiness.rankings_overview.total?.toLocaleString()}</div>
+                <div style={{ fontSize: "0.72rem", color: "var(--muted)" }}>Total Rankings</div>
+              </div>
+              {Object.entries(dataReadiness.rankings_overview.by_view || {}).map(([view, count]: [string, any]) => (
+                <div key={view} style={{ background: "var(--bg-inset)", borderRadius: 6, padding: "8px 12px" }}>
+                  <div style={{ fontSize: "1.2rem", fontWeight: 700, color: view === "POSITIVE" ? "var(--tone-good)" : view === "NEGATIVE" ? "var(--tone-bad)" : "var(--muted)" }}>
+                    {count?.toLocaleString()}
+                  </div>
+                  <div style={{ fontSize: "0.72rem", color: "var(--muted)" }}>{view}</div>
+                </div>
+              ))}
+              <div style={{ background: "var(--bg-inset)", borderRadius: 6, padding: "8px 12px" }}>
+                <div style={{ fontSize: "1.2rem", fontWeight: 700, color: "var(--text)" }}>{dataReadiness.rankings_overview.unique_symbols}</div>
+                <div style={{ fontSize: "0.72rem", color: "var(--muted)" }}>Unique Symbols</div>
+              </div>
+            </div>
+          )}
+
+          {/* Matured samples */}
+          {dataReadiness.matured_samples && (
+            <div style={{ marginBottom: 12 }}>
+              <div style={{ fontSize: "0.82rem", fontWeight: 600, color: "var(--text)", marginBottom: 6 }}>Matured Samples</div>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(120px, 1fr))", gap: 6 }}>
+                {["30d", "60d", "90d", "180d"].map((horizon) => {
+                  const bucket = dataReadiness.matured_samples[horizon] || {};
+                  return (
+                    <div key={horizon} style={{ background: "var(--bg-inset)", borderRadius: 6, padding: "6px 10px", fontSize: "0.78rem" }}>
+                      <div style={{ fontWeight: 600, color: "var(--text)", marginBottom: 2 }}>{horizon}+</div>
+                      <div style={{ color: "var(--muted)" }}>
+                        All: {bucket.all ?? 0} &middot;
+                        <span style={{ color: "var(--tone-good)" }}> +{bucket.POSITIVE ?? 0}</span> &middot;
+                        <span style={{ color: "var(--tone-bad)" }}> -{bucket.NEGATIVE ?? 0}</span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Empty tables alert */}
+          {dataReadiness.table_counts && (() => {
+            const empty = Object.entries(dataReadiness.table_counts)
+              .filter(([, v]: [string, any]) => v === 0 || v === -1);
+            if (empty.length === 0) return null;
+            return (
+              <div style={{ background: "rgba(239,68,68,0.08)", border: "1px solid rgba(239,68,68,0.2)", borderRadius: 6, padding: "8px 12px", marginBottom: 12, fontSize: "0.8rem" }}>
+                <strong style={{ color: "var(--tone-bad)" }}>Empty Tables:</strong>{" "}
+                <span style={{ color: "var(--muted)" }}>
+                  {empty.map(([t, v]) => `${t} (${v === -1 ? "missing" : "0 rows"})`).join(", ")}
+                </span>
+              </div>
+            );
+          })()}
+
+          {/* Per-eval readiness */}
+          {dataReadiness.eval_readiness && (
+            <div>
+              <div style={{ fontSize: "0.82rem", fontWeight: 600, color: "var(--text)", marginBottom: 6 }}>Eval Readiness</div>
+              <div style={{ display: "grid", gap: 4 }}>
+                {Object.entries(dataReadiness.eval_readiness).map(([evalName, info]: [string, any]) => (
+                  <div key={evalName} style={{
+                    display: "flex", alignItems: "center", gap: 8,
+                    background: "var(--bg-inset)", borderRadius: 4, padding: "6px 10px", fontSize: "0.78rem",
+                  }}>
+                    <span style={{
+                      width: 7, height: 7, borderRadius: "50%", flexShrink: 0,
+                      background: info.ready ? "var(--tone-good)" : info.blocker?.includes("blocked") ? "var(--tone-bad)" : "var(--tone-warn)",
+                    }} />
+                    <span style={{ fontWeight: 600, color: "var(--text)", minWidth: 200 }}>{info.display}</span>
+                    <span style={{ color: "var(--muted)", flex: 1 }}>
+                      {info.ready ? `✓ ${info.current_samples} samples` : info.blocker}
+                    </span>
+                    {info.eta && !info.ready && (
+                      <span style={{ color: "var(--muted)", fontSize: "0.72rem", whiteSpace: "nowrap" }}>{info.eta}</span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Scheduled job status */}
+          {dataReadiness.scheduled_jobs?.length > 0 && (
+            <div style={{ marginTop: 12 }}>
+              <div style={{ fontSize: "0.82rem", fontWeight: 600, color: "var(--text)", marginBottom: 6 }}>Recent Eval Runs (7d)</div>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 4 }}>
+                {dataReadiness.scheduled_jobs.slice(0, 12).map((job: any, i: number) => (
+                  <div key={i} style={{ display: "flex", alignItems: "center", gap: 6, background: "var(--bg-inset)", borderRadius: 4, padding: "4px 8px", fontSize: "0.75rem" }}>
+                    <span style={{
+                      width: 6, height: 6, borderRadius: "50%",
+                      background: job.status === "complete" ? "var(--tone-good)" : job.status === "failed" ? "var(--tone-bad)" : "var(--tone-warn)",
+                    }} />
+                    <span style={{ color: "var(--text)", fontWeight: 500 }}>{job.eval_type}</span>
+                    <span style={{ color: "var(--muted)" }}>{job.runs_7d}x</span>
+                    <span style={{ color: "var(--muted)", marginLeft: "auto" }}>{ago(job.last_run)}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* ═══ PREDICTIVE ACCURACY OVERVIEW ═══ */}
+      {predAccuracy?.ok && !predAccuracy?.skipped && predAccuracy?.metrics && (
+        <section className="opsPanel" style={{ marginBottom: 16, padding: 16 }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 12 }}>
+            <h2 className="opsSectionTitle" style={{ margin: 0 }}>Predictive Accuracy</h2>
+            <Pill
+              label={`${predAccuracy.metrics_ready ?? 0}/${predAccuracy.metrics_total ?? 0} metrics`}
+              tone={(predAccuracy.metrics_ready ?? 0) > 3 ? "ok" : "warn"}
+            />
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 8 }}>
+            {Object.entries(predAccuracy.metrics).map(([key, metric]: [string, any]) => (
+              <div key={key} style={{ background: "var(--bg-inset)", borderRadius: 6, padding: "8px 12px" }}>
+                <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginBottom: 2 }}>{key.replace(/_/g, " ")}</div>
+                <div style={{
+                  fontSize: "1.1rem", fontWeight: 700,
+                  color: metric.publishable ? "var(--tone-good)" : "var(--muted)",
+                }}>
+                  {metric.value != null ? (typeof metric.value === "number" ? metric.value.toFixed(3) : metric.value) : "Pending"}
+                </div>
+                <div style={{ fontSize: "0.68rem", color: "var(--muted)" }}>
+                  {metric.publishable ? `✓ ${metric.sample_size ?? ""} samples` : "accumulating"}
+                </div>
+              </div>
+            ))}
+          </div>
+          {predAccuracy.skipped_evals?.length > 0 && (
+            <div style={{ marginTop: 8, fontSize: "0.75rem", color: "var(--muted)" }}>
+              Skipped: {predAccuracy.skipped_evals.join(", ")}
+            </div>
+          )}
+        </section>
+      )}
+
       {/* Summary cards */}
       <div className="evalsGrid4" style={{ marginBottom: 16 }}>
         <div className="opsPanel evalsMetricCard">

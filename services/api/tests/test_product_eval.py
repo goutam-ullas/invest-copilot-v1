@@ -364,3 +364,188 @@ def test_signal_population_rate_low(db_engine, monkeypatch):
     assert result["ok"] is True
     assert result["passed"] is False
     assert result["metrics"]["avg_signals_populated"] == 5.0
+
+
+# ---------------------------------------------------------------------------
+# eval_profit_factor
+# ---------------------------------------------------------------------------
+
+def test_profit_factor_no_data(db_engine, monkeypatch):
+    monkeypatch.setattr("app.evals.product_eval.get_engine", lambda: db_engine)
+    from app.evals.product_eval import eval_profit_factor
+    result = eval_profit_factor()
+    assert result["ok"] is True
+    assert result.get("skipped") is True
+
+
+def test_profit_factor_profitable(db_engine, monkeypatch):
+    """12 BUY recs with 10% gains → profit_factor > 1.0."""
+    monkeypatch.setattr("app.evals.product_eval.get_engine", lambda: db_engine)
+    from app.evals.product_eval import eval_profit_factor
+
+    with db_engine.connect() as conn:
+        for i in range(12):
+            sym = f"PF{i}"
+            conn.execute(text("""
+                INSERT INTO analyst_rankings (symbol, analyst_view, run_ts)
+                VALUES (:sym, 'POSITIVE', :ts)
+            """), {"sym": sym, "ts": _ts(120 + i)})
+            _seed_prices(conn, sym, 120 + i, 100.0, 60 + i, 110.0)
+        conn.commit()
+
+    result = eval_profit_factor()
+    assert result["ok"] is True
+    assert result.get("skipped") is not True
+    assert result["passed"] is True
+    assert result["metrics"]["profit_factor"] > 1.0
+
+
+def test_profit_factor_unprofitable(db_engine, monkeypatch):
+    """12 BUY recs with 15% losses → profit_factor < 1.0."""
+    monkeypatch.setattr("app.evals.product_eval.get_engine", lambda: db_engine)
+    from app.evals.product_eval import eval_profit_factor
+
+    with db_engine.connect() as conn:
+        for i in range(12):
+            sym = f"LOS{i}"
+            conn.execute(text("""
+                INSERT INTO analyst_rankings (symbol, analyst_view, run_ts)
+                VALUES (:sym, 'POSITIVE', :ts)
+            """), {"sym": sym, "ts": _ts(120 + i)})
+            _seed_prices(conn, sym, 120 + i, 100.0, 60 + i, 85.0)
+        conn.commit()
+
+    result = eval_profit_factor()
+    assert result["ok"] is True
+    assert result["passed"] is False
+
+
+# ---------------------------------------------------------------------------
+# eval_win_loss_ratio
+# ---------------------------------------------------------------------------
+
+def test_win_loss_ratio_no_data(db_engine, monkeypatch):
+    monkeypatch.setattr("app.evals.product_eval.get_engine", lambda: db_engine)
+    from app.evals.product_eval import eval_win_loss_ratio
+    result = eval_win_loss_ratio()
+    assert result["ok"] is True
+    assert result.get("skipped") is True
+
+
+def test_win_loss_ratio_good(db_engine, monkeypatch):
+    """Mix of wins and losses with wins being larger → ratio > 1.0."""
+    monkeypatch.setattr("app.evals.product_eval.get_engine", lambda: db_engine)
+    from app.evals.product_eval import eval_win_loss_ratio
+
+    with db_engine.connect() as conn:
+        for i in range(12):
+            sym = f"WL{i}"
+            conn.execute(text("""
+                INSERT INTO analyst_rankings (symbol, analyst_view, run_ts)
+                VALUES (:sym, 'POSITIVE', :ts)
+            """), {"sym": sym, "ts": _ts(120 + i)})
+            # 8 winners (+15%), 4 losers (-5%)
+            if i < 8:
+                _seed_prices(conn, sym, 120 + i, 100.0, 60 + i, 115.0)
+            else:
+                _seed_prices(conn, sym, 120 + i, 100.0, 60 + i, 95.0)
+        conn.commit()
+
+    result = eval_win_loss_ratio()
+    assert result["ok"] is True
+    assert result.get("skipped") is not True
+    assert result["passed"] is True
+    assert result["metrics"]["win_loss_ratio"] > 1.0
+    assert result["metrics"]["hit_rate"] > 0.5
+
+
+# ---------------------------------------------------------------------------
+# eval_max_drawdown
+# ---------------------------------------------------------------------------
+
+def test_max_drawdown_no_data(db_engine, monkeypatch):
+    monkeypatch.setattr("app.evals.product_eval.get_engine", lambda: db_engine)
+    from app.evals.product_eval import eval_max_drawdown
+    result = eval_max_drawdown()
+    assert result["ok"] is True
+    assert result.get("skipped") is True
+
+
+def test_max_drawdown_moderate(db_engine, monkeypatch):
+    """12 BUY recs with positive returns → max_drawdown within threshold."""
+    monkeypatch.setattr("app.evals.product_eval.get_engine", lambda: db_engine)
+    from app.evals.product_eval import eval_max_drawdown
+
+    with db_engine.connect() as conn:
+        for i in range(12):
+            sym = f"DD{i}"
+            conn.execute(text("""
+                INSERT INTO analyst_rankings (symbol, analyst_view, run_ts)
+                VALUES (:sym, 'POSITIVE', :ts)
+            """), {"sym": sym, "ts": _ts(120 + i)})
+            _seed_prices(conn, sym, 120 + i, 100.0, 60 + i, 110.0)
+        conn.commit()
+
+    result = eval_max_drawdown()
+    assert result["ok"] is True
+    assert result.get("skipped") is not True
+    assert result["passed"] is True
+    assert result["metrics"]["max_drawdown_pct"] >= -30
+
+
+# ---------------------------------------------------------------------------
+# eval_brier_score
+# ---------------------------------------------------------------------------
+
+def test_brier_score_no_data(db_engine, monkeypatch):
+    monkeypatch.setattr("app.evals.product_eval.get_engine", lambda: db_engine)
+    from app.evals.product_eval import eval_brier_score
+    result = eval_brier_score()
+    assert result["ok"] is True
+    assert result.get("skipped") is True
+
+
+def test_brier_score_well_calibrated(db_engine, monkeypatch):
+    """High conviction + correct direction → good Brier score."""
+    monkeypatch.setattr("app.evals.product_eval.get_engine", lambda: db_engine)
+    from app.evals.product_eval import eval_brier_score
+
+    with db_engine.connect() as conn:
+        for i in range(12):
+            sym = f"BR{i}"
+            conn.execute(text("""
+                INSERT INTO analyst_rankings (symbol, analyst_view, conviction, run_ts)
+                VALUES (:sym, 'POSITIVE', :conv, :ts)
+            """), {"sym": sym, "conv": 80, "ts": _ts(120 + i)})
+            # All correctly predicted (price up) with high conviction
+            _seed_prices(conn, sym, 120 + i, 100.0, 30 + i, 115.0)
+        conn.commit()
+
+    result = eval_brier_score()
+    assert result["ok"] is True
+    assert result.get("skipped") is not True
+    assert result["passed"] is True
+    assert result["metrics"]["brier_score"] < 0.25
+
+
+def test_brier_score_poorly_calibrated(db_engine, monkeypatch):
+    """High conviction but all wrong → bad Brier score."""
+    monkeypatch.setattr("app.evals.product_eval.get_engine", lambda: db_engine)
+    from app.evals.product_eval import eval_brier_score
+
+    with db_engine.connect() as conn:
+        for i in range(12):
+            sym = f"BAD{i}"
+            conn.execute(text("""
+                INSERT INTO analyst_rankings (symbol, analyst_view, conviction, run_ts)
+                VALUES (:sym, 'POSITIVE', :conv, :ts)
+            """), {"sym": sym, "conv": 90, "ts": _ts(120 + i)})
+            # All wrong (price down) despite high conviction
+            _seed_prices(conn, sym, 120 + i, 100.0, 30 + i, 80.0)
+        conn.commit()
+
+    result = eval_brier_score()
+    assert result["ok"] is True
+    assert result.get("skipped") is not True
+    assert result["passed"] is False
+    assert result["metrics"]["brier_score"] > 0.25

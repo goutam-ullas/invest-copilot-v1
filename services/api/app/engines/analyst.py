@@ -77,6 +77,7 @@ TARGET_GATE_MAX_DISPERSION = float(os.getenv("ANALYST_TARGET_GATE_MAX_DISPERSION
 TARGET_GATE_MIN_ANCHORS = int(os.getenv("ANALYST_TARGET_GATE_MIN_ANCHORS", "2"))
 TARGET_GATE_MIN_SINGLE_ANCHOR_CONF = float(os.getenv("ANALYST_TARGET_GATE_MIN_SINGLE_ANCHOR_CONF", "0.6"))
 TARGET_UNCERTAINTY_REASONS = {"high_anchor_disagreement", "insufficient_anchors", "implied_move_exceeds_vol_cap"}
+ANALYST_VIEW_THRESHOLDS_V2 = os.getenv("ANALYST_VIEW_THRESHOLDS_V2", "1").lower() in ("1", "true", "yes")
 TARGET_DCF_YEARS = int(os.getenv("ANALYST_TARGET_DCF_YEARS", "5"))
 TARGET_DCF_MIN_GROWTH = float(os.getenv("ANALYST_TARGET_DCF_MIN_GROWTH", "-0.03"))
 TARGET_DCF_MAX_GROWTH = float(os.getenv("ANALYST_TARGET_DCF_MAX_GROWTH", "0.10"))
@@ -3048,14 +3049,21 @@ def _final_action_from_components(
     # Conservative gates for credibility.
     if data_quality_grade == "low":
         return ("NEUTRAL", "data_quality_low")
+
+    v2 = ANALYST_VIEW_THRESHOLDS_V2
+
     if not target_available:
         if (target_reason or "") in TARGET_UNCERTAINTY_REASONS:
             if composite_score < 40.0:
                 return ("NEGATIVE", "uncertain_valuation_low_composite")
             return ("NEUTRAL", "uncertain_valuation_watchlist")
+        # V2: allow POSITIVE even without target range if composite is very high
+        if v2 and composite_score >= 68.0:
+            return ("POSITIVE", "high_composite_no_target")
         if composite_score >= 68.0:
             return ("NEUTRAL", "no_target_range")
-        if composite_score < 45.0:
+        neg_thresh = 48.0 if v2 else 45.0
+        if composite_score < neg_thresh:
             return ("NEGATIVE", "no_target_range_low_score")
         return ("NEUTRAL", "no_target_range")
 
@@ -3064,6 +3072,24 @@ def _final_action_from_components(
         return ("NEUTRAL", "missing_upside")
     if up <= -0.10:
         return ("NEGATIVE", "negative_upside_gate")
+
+    if v2:
+        # V2 thresholds: wider POSITIVE/NEGATIVE bands (~40-50% non-NEUTRAL)
+        # POSITIVE: upside >= 5% AND composite >= 50, OR composite >= 60 AND upside >= 2%
+        if up >= 0.05 and composite_score >= 50.0:
+            return ("POSITIVE", None)
+        if composite_score >= 60.0 and up >= 0.02:
+            return ("POSITIVE", None)
+        # Slightly negative upside: use composite to decide instead of auto-NEUTRAL
+        if up < 0.0:
+            if composite_score < 48.0:
+                return ("NEGATIVE", "negative_upside_low_composite")
+            return ("NEUTRAL", "slightly_negative_upside")
+        if composite_score < 48.0:
+            return ("NEGATIVE", "low_composite")
+        return ("NEUTRAL", None)
+
+    # V1 (legacy) thresholds
     if up < 0.0:
         return ("NEUTRAL", "slightly_negative_upside")
     if up >= 0.10 and composite_score >= 55.0:

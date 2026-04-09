@@ -18,6 +18,7 @@
   --tone-good: #4ade80;
   --tone-warn: #fbbf24;
   --tone-bad: #f87171;
+  --bg-inset: rgba(255, 255, 255, 0.04);
   --shadow: none;
   /* ── Typography: system-first, clean ── */
   --title: var(--font-inter, "Inter"), -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;

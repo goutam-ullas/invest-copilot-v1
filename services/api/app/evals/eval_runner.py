@@ -72,6 +72,10 @@ _DIMENSIONS: dict[str, dict[str, Any]] = {
             "eval_short_book_alpha",
             "eval_conviction_calibration",
             "eval_strategy_outcomes",
+            "eval_profit_factor",
+            "eval_win_loss_ratio",
+            "eval_max_drawdown",
+            "eval_brier_score",
         ],
     },
     "signal_alpha": {
@@ -328,6 +332,35 @@ IMPROVEMENT_MAP: dict[str, dict[str, str]] = {
         "action": (
             "Portfolio diagnosis has computation errors. Check HHI calculation in "
             "portfolio_strategy.py and sector weight aggregation logic."
+        ),
+    },
+    "eval_profit_factor": {
+        "priority": "critical",
+        "action": (
+            "Profit factor < 1.0 means system generates net losses. Review conviction "
+            "thresholds and margin-of-safety floor in analyst.py scoring."
+        ),
+    },
+    "eval_win_loss_ratio": {
+        "priority": "high",
+        "action": (
+            "Losing trades are larger than winners. Review stop-loss logic and "
+            "conviction calibration; tighten position sizing for low-conviction ideas."
+        ),
+    },
+    "eval_max_drawdown": {
+        "priority": "high",
+        "action": (
+            "Signal portfolio max drawdown exceeds threshold. Review sector concentration "
+            "in BUY recommendations and consider adding drawdown-aware position sizing."
+        ),
+    },
+    "eval_brier_score": {
+        "priority": "high",
+        "action": (
+            "Conviction scores are poorly calibrated as probabilities. Review the "
+            "conviction computation in analyst.py; consider logistic calibration of "
+            "raw scores to improve probability accuracy."
         ),
     },
 }
@@ -710,6 +743,18 @@ def _run_eval(name: str) -> dict:
         if name == "eval_signal_population_rate":
             from .product_eval import eval_signal_population_rate
             return eval_signal_population_rate()
+        if name == "eval_profit_factor":
+            from .product_eval import eval_profit_factor
+            return eval_profit_factor()
+        if name == "eval_win_loss_ratio":
+            from .product_eval import eval_win_loss_ratio
+            return eval_win_loss_ratio()
+        if name == "eval_max_drawdown":
+            from .product_eval import eval_max_drawdown
+            return eval_max_drawdown()
+        if name == "eval_brier_score":
+            from .product_eval import eval_brier_score
+            return eval_brier_score()
 
         # Conviction calibration (special return format — wrap it)
         if name == "eval_conviction_calibration":

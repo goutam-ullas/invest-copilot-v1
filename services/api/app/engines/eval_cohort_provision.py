@@ -403,3 +403,222 @@ def provision_eval_cohort(region: str = "us") -> dict[str, Any]:
 def get_eval_cohort_user_ids() -> list[str]:
     """Return the canonical list of eval cohort user IDs."""
     return list(_EVAL_USER_IDS)
+
+
+# ---------------------------------------------------------------------------
+# Seed portfolio positions for eval cohort
+# ---------------------------------------------------------------------------
+
+_EVAL_PORTFOLIOS: dict[str, list[dict[str, Any]]] = {
+    # Conservative users: defensive, income-oriented stocks
+    "eval_us_cons_short": [
+        {"symbol": "JNJ", "qty": 60, "avg_cost": 155.0},
+        {"symbol": "PG", "qty": 55, "avg_cost": 165.0},
+        {"symbol": "KO", "qty": 130, "avg_cost": 62.0},
+        {"symbol": "PEP", "qty": 45, "avg_cost": 175.0},
+        {"symbol": "NEE", "qty": 100, "avg_cost": 78.0},
+        {"symbol": "SO", "qty": 90, "avg_cost": 72.0},
+        {"symbol": "O", "qty": 120, "avg_cost": 58.0},
+        {"symbol": "VZ", "qty": 140, "avg_cost": 42.0},
+        {"symbol": "XOM", "qty": 60, "avg_cost": 110.0},
+        {"symbol": "CVX", "qty": 40, "avg_cost": 160.0},
+    ],
+    "eval_us_cons_medium": [
+        {"symbol": "JNJ", "qty": 50, "avg_cost": 155.0},
+        {"symbol": "ABT", "qty": 70, "avg_cost": 110.0},
+        {"symbol": "MRK", "qty": 65, "avg_cost": 120.0},
+        {"symbol": "PFE", "qty": 200, "avg_cost": 28.0},
+        {"symbol": "BMY", "qty": 100, "avg_cost": 52.0},
+        {"symbol": "AMT", "qty": 30, "avg_cost": 210.0},
+        {"symbol": "PSA", "qty": 25, "avg_cost": 290.0},
+        {"symbol": "WBA", "qty": 300, "avg_cost": 12.0},
+        {"symbol": "MDT", "qty": 80, "avg_cost": 85.0},
+        {"symbol": "ABBV", "qty": 50, "avg_cost": 175.0},
+    ],
+    "eval_us_cons_long": [
+        {"symbol": "JPM", "qty": 40, "avg_cost": 195.0},
+        {"symbol": "BAC", "qty": 150, "avg_cost": 38.0},
+        {"symbol": "WFC", "qty": 100, "avg_cost": 58.0},
+        {"symbol": "GS", "qty": 15, "avg_cost": 470.0},
+        {"symbol": "BLK", "qty": 8, "avg_cost": 820.0},
+        {"symbol": "CAT", "qty": 20, "avg_cost": 360.0},
+        {"symbol": "HON", "qty": 35, "avg_cost": 205.0},
+        {"symbol": "UNP", "qty": 30, "avg_cost": 245.0},
+        {"symbol": "GE", "qty": 35, "avg_cost": 175.0},
+        {"symbol": "MMM", "qty": 60, "avg_cost": 105.0},
+    ],
+    # Moderate users: balanced growth
+    "eval_us_mod_short": [
+        {"symbol": "AAPL", "qty": 50, "avg_cost": 195.0},
+        {"symbol": "MSFT", "qty": 25, "avg_cost": 410.0},
+        {"symbol": "GOOGL", "qty": 40, "avg_cost": 170.0},
+        {"symbol": "META", "qty": 15, "avg_cost": 510.0},
+        {"symbol": "AMZN", "qty": 40, "avg_cost": 195.0},
+        {"symbol": "V", "qty": 25, "avg_cost": 285.0},
+        {"symbol": "MA", "qty": 15, "avg_cost": 480.0},
+        {"symbol": "CRM", "qty": 25, "avg_cost": 290.0},
+        {"symbol": "ADBE", "qty": 15, "avg_cost": 480.0},
+        {"symbol": "NOW", "qty": 8, "avg_cost": 850.0},
+    ],
+    "eval_us_mod_medium": [
+        {"symbol": "HD", "qty": 20, "avg_cost": 380.0},
+        {"symbol": "LOW", "qty": 30, "avg_cost": 250.0},
+        {"symbol": "TJX", "qty": 60, "avg_cost": 110.0},
+        {"symbol": "NKE", "qty": 80, "avg_cost": 78.0},
+        {"symbol": "SBUX", "qty": 70, "avg_cost": 95.0},
+        {"symbol": "FCX", "qty": 120, "avg_cost": 45.0},
+        {"symbol": "NEM", "qty": 100, "avg_cost": 45.0},
+        {"symbol": "APD", "qty": 25, "avg_cost": 280.0},
+        {"symbol": "ECL", "qty": 30, "avg_cost": 235.0},
+        {"symbol": "SHW", "qty": 15, "avg_cost": 350.0},
+    ],
+    "eval_us_mod_long": [
+        {"symbol": "GE", "qty": 40, "avg_cost": 175.0},
+        {"symbol": "RTX", "qty": 55, "avg_cost": 120.0},
+        {"symbol": "LMT", "qty": 15, "avg_cost": 460.0},
+        {"symbol": "DE", "qty": 18, "avg_cost": 400.0},
+        {"symbol": "EMR", "qty": 60, "avg_cost": 115.0},
+        {"symbol": "XOM", "qty": 55, "avg_cost": 110.0},
+        {"symbol": "CVX", "qty": 35, "avg_cost": 160.0},
+        {"symbol": "SLB", "qty": 100, "avg_cost": 48.0},
+        {"symbol": "EOG", "qty": 50, "avg_cost": 125.0},
+        {"symbol": "HAL", "qty": 150, "avg_cost": 35.0},
+    ],
+    # Aggressive users: high-growth, higher-beta
+    "eval_us_agg_short": [
+        {"symbol": "NVDA", "qty": 70, "avg_cost": 130.0},
+        {"symbol": "TSLA", "qty": 30, "avg_cost": 250.0},
+        {"symbol": "AMD", "qty": 50, "avg_cost": 155.0},
+        {"symbol": "SHOP", "qty": 60, "avg_cost": 95.0},
+        {"symbol": "SQ", "qty": 70, "avg_cost": 78.0},
+        {"symbol": "PLTR", "qty": 200, "avg_cost": 25.0},
+        {"symbol": "SNOW", "qty": 30, "avg_cost": 165.0},
+        {"symbol": "CRWD", "qty": 18, "avg_cost": 350.0},
+        {"symbol": "NET", "qty": 50, "avg_cost": 105.0},
+        {"symbol": "DDOG", "qty": 40, "avg_cost": 125.0},
+    ],
+    "eval_us_agg_medium": [
+        {"symbol": "MRNA", "qty": 50, "avg_cost": 110.0},
+        {"symbol": "ISRG", "qty": 15, "avg_cost": 450.0},
+        {"symbol": "DXCM", "qty": 60, "avg_cost": 80.0},
+        {"symbol": "VEEV", "qty": 30, "avg_cost": 220.0},
+        {"symbol": "ALGN", "qty": 25, "avg_cost": 280.0},
+        {"symbol": "NVDA", "qty": 50, "avg_cost": 130.0},
+        {"symbol": "AVGO", "qty": 35, "avg_cost": 185.0},
+        {"symbol": "MELI", "qty": 4, "avg_cost": 1750.0},
+        {"symbol": "SE", "qty": 50, "avg_cost": 80.0},
+        {"symbol": "ABNB", "qty": 40, "avg_cost": 145.0},
+    ],
+    "eval_us_agg_long": [
+        {"symbol": "FSLR", "qty": 30, "avg_cost": 220.0},
+        {"symbol": "ENPH", "qty": 50, "avg_cost": 110.0},
+        {"symbol": "ALB", "qty": 60, "avg_cost": 85.0},
+        {"symbol": "MP", "qty": 200, "avg_cost": 18.0},
+        {"symbol": "CLF", "qty": 300, "avg_cost": 15.0},
+        {"symbol": "AA", "qty": 100, "avg_cost": 35.0},
+        {"symbol": "CF", "qty": 60, "avg_cost": 80.0},
+        {"symbol": "MOS", "qty": 120, "avg_cost": 48.0},
+        {"symbol": "DVN", "qty": 100, "avg_cost": 45.0},
+        {"symbol": "OXY", "qty": 80, "avg_cost": 55.0},
+    ],
+}
+
+
+def seed_eval_portfolios(region: str = "us") -> dict[str, Any]:
+    """Seed portfolio_positions for all 9 eval cohort users.
+
+    Uses ON CONFLICT DO UPDATE for idempotency. Each user gets 10 positions
+    (~$100k total) in symbols matching their risk profile and sector focus.
+    Each eval user gets a unique account_id (``eval_<user_id>``) so that
+    positions are isolated even when different users hold the same symbol.
+    """
+    import logging
+    log = logging.getLogger(__name__)
+    reg = (region or "us").strip().lower() or "us"
+    engine = get_engine()
+    is_sqlite = engine.dialect.name == "sqlite"
+    now = datetime.now(timezone.utc).isoformat()
+
+    users_seeded = 0
+    positions_total = 0
+
+    with engine.begin() as conn:
+        for user_id, holdings in _EVAL_PORTFOLIOS.items():
+            account_id = f"eval_{user_id}"
+            for h in holdings:
+                sym = h["symbol"]
+                qty = h["qty"]
+                avg_cost = h["avg_cost"]
+                mkt_value = qty * avg_cost  # approximate
+
+                if is_sqlite:
+                    conn.execute(text("""
+                        INSERT INTO portfolio_positions
+                          (account_id, symbol, user_id, qty, avg_cost,
+                           mkt_price, mkt_value, currency, updated_at, source)
+                        VALUES (:aid, :sym, :uid, :qty, :avg_cost,
+                                :mkt_price, :mkt_value, 'USD', :now, 'eval_seed')
+                        ON CONFLICT(account_id, symbol) DO UPDATE SET
+                          user_id = excluded.user_id,
+                          qty = excluded.qty,
+                          avg_cost = excluded.avg_cost,
+                          mkt_price = excluded.mkt_price,
+                          mkt_value = excluded.mkt_value,
+                          updated_at = excluded.updated_at,
+                          source = excluded.source
+                    """), {
+                        "aid": account_id, "sym": sym, "uid": user_id,
+                        "qty": qty, "avg_cost": avg_cost,
+                        "mkt_price": avg_cost, "mkt_value": mkt_value,
+                        "now": now,
+                    })
+                else:
+                    conn.execute(text("""
+                        INSERT INTO portfolio_positions
+                          (account_id, symbol, user_id, qty, avg_cost,
+                           mkt_price, mkt_value, currency, updated_at, source)
+                        VALUES (:aid, :sym, :uid, :qty, :avg_cost,
+                                :mkt_price, :mkt_value, 'USD', now(), 'eval_seed')
+                        ON CONFLICT(account_id, symbol) DO UPDATE SET
+                          user_id = EXCLUDED.user_id,
+                          qty = EXCLUDED.qty,
+                          avg_cost = EXCLUDED.avg_cost,
+                          mkt_price = EXCLUDED.mkt_price,
+                          mkt_value = EXCLUDED.mkt_value,
+                          updated_at = now(),
+                          source = EXCLUDED.source
+                    """), {
+                        "aid": account_id, "sym": sym, "uid": user_id,
+                        "qty": qty, "avg_cost": avg_cost,
+                        "mkt_price": avg_cost, "mkt_value": mkt_value,
+                    })
+                positions_total += 1
+            users_seeded += 1
+
+    log.info("seed_eval_portfolios: %d users, %d positions", users_seeded, positions_total)
+    return {
+        "ok": True,
+        "region": reg,
+        "users_seeded": users_seeded,
+        "positions_total": positions_total,
+    }
+
+
+def ensure_eval_cohort_ready(region: str = "us") -> dict[str, Any]:
+    """Provision eval cohort users AND seed their portfolios.
+
+    Safe to call repeatedly — all operations are idempotent.
+    """
+    import logging
+    log = logging.getLogger(__name__)
+    try:
+        prov = provision_eval_cohort(region=region)
+        seed = seed_eval_portfolios(region=region)
+        return {
+            "ok": True,
+            "provision": prov,
+            "seed": seed,
+        }
+    except Exception as e:
+        log.exception("ensure_eval_cohort_ready failed: %s", e)
+        return {"ok": False, "error": str(e)}

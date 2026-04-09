@@ -563,14 +563,120 @@ def compute_guidance_vs_consensus_gap(symbol: str, conn) -> float | None:
 SELL_SIDE_RATINGS_ENABLED = os.getenv("SELL_SIDE_RATINGS_ENABLED", "1").lower() in ("1", "true", "yes")
 
 
+def _persist_sell_side_ratings_fmp(symbol: str, conn) -> bool:
+    """Fetch FMP price targets and derive sell-side ratings. Returns True on success."""
+    sym = (symbol or "").strip().upper()
+    if not sym:
+        return False
+    try:
+        _region = get_region_for_symbol(sym) or "us"
+        is_sqlite = conn.engine.dialect.name == "sqlite"
+
+        # --- Get consensus price target aggregates ---
+        pt_consensus = fmp_client.get_price_target_consensus(sym)
+        target_high = None
+        target_low = None
+        target_mean = None
+        target_median = None
+        if isinstance(pt_consensus, dict):
+            target_high = pt_consensus.get("targetHigh")
+            target_low = pt_consensus.get("targetLow")
+            target_mean = pt_consensus.get("targetConsensus")
+            target_median = pt_consensus.get("targetMedian")
+
+        # --- Get individual analyst targets (last 20) ---
+        individual_targets = fmp_client.get_price_targets(sym, limit=20)
+        if not individual_targets:
+            return False
+
+        # --- Get current price from market_price_daily ---
+        price_row = conn.execute(text("""
+            SELECT close FROM market_price_daily
+            WHERE symbol = :sym AND close IS NOT NULL
+            ORDER BY ts DESC LIMIT 1
+        """), {"sym": sym}).fetchone()
+        if not price_row or not price_row[0]:
+            return False
+        current_price = float(price_row[0])
+        if current_price <= 0:
+            return False
+
+        # --- Classify each target from the last 90 days ---
+        cutoff = datetime.now(tz=timezone.utc) - timedelta(days=90)
+        strong_buy = 0
+        buy = 0
+        hold = 0
+        sell = 0
+        strong_sell = 0
+
+        for tgt in individual_targets:
+            pub_date_str = tgt.get("publishedDate") or tgt.get("date") or ""
+            try:
+                pub_date = datetime.strptime(pub_date_str[:10], "%Y-%m-%d").replace(tzinfo=timezone.utc)
+            except (ValueError, TypeError):
+                continue
+            if pub_date < cutoff:
+                continue
+
+            analyst_target = tgt.get("priceTarget") or tgt.get("adjPriceTarget")
+            if analyst_target is None:
+                continue
+            analyst_target = float(analyst_target)
+
+            if analyst_target > current_price * 1.25:
+                strong_buy += 1
+            elif analyst_target > current_price * 1.10:
+                buy += 1
+            elif analyst_target < current_price * 0.75:
+                strong_sell += 1
+            elif analyst_target < current_price * 0.90:
+                sell += 1
+            else:
+                hold += 1
+
+        total = strong_buy + buy + hold + sell + strong_sell
+        if total < 1:
+            return False
+
+        consensus_rating = (
+            (strong_buy * 5 + buy * 4 + hold * 3 + sell * 2 + strong_sell * 1) / total
+        )
+
+        now_str = datetime.now(tz=timezone.utc).strftime("%Y-%m-%d %H:%M:%S") if is_sqlite else None
+
+        conn.execute(text("""
+            INSERT INTO sell_side_ratings
+              (symbol, region, buy_count, hold_count, sell_count,
+               strong_buy_count, strong_sell_count, consensus_rating,
+               target_mean, target_low, target_high, source, run_ts)
+            VALUES (:sym, :reg, :buy, :hold, :sell, :sb, :ss, :cr,
+                    :tm, :tl, :th, 'fmp', :ts)
+        """), {
+            "sym": sym, "reg": _region,
+            "buy": buy, "hold": hold, "sell": sell,
+            "sb": strong_buy, "ss": strong_sell, "cr": consensus_rating,
+            "tm": target_mean, "tl": target_low, "th": target_high,
+            "ts": now_str or datetime.now(tz=timezone.utc),
+        })
+        return True
+    except Exception as e:
+        log.warning("_persist_sell_side_ratings_fmp(%s) failed: %s", sym, e)
+        return False
+
+
 def _persist_sell_side_ratings(symbol: str, conn) -> bool:
-    """Fetch Finnhub recommendation data and persist to sell_side_ratings table."""
+    """Fetch sell-side ratings and persist. Tries FMP first, Finnhub fallback."""
     if not SELL_SIDE_RATINGS_ENABLED:
         return False
     sym = (symbol or "").strip().upper()
     if not sym:
         return False
+    # Try FMP first (more reliable, no separate rate limit)
+    if _persist_sell_side_ratings_fmp(sym, conn):
+        return True
+    # Fallback to Finnhub
     try:
+        _region = get_region_for_symbol(sym) or "us"
         rec = finnhub.get_recommendation(sym)
         if not rec or not isinstance(rec, dict):
             return False

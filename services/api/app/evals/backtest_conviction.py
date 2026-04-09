@@ -1,13 +1,13 @@
 # app/evals/backtest_conviction.py
 """Conviction calibration harness.
 
-Queries analyst_rankings for historical runs, fetches current prices for
-the symbols, and computes calibration metrics showing how well conviction
+Queries analyst_rankings for historical runs, fetches fixed-horizon prices
+for the symbols, and computes calibration metrics showing how well conviction
 predicts actual 3-month returns.
 
 Usage (via API endpoint GET /engines/conviction/calibration):
   - Pulls ideas older than `lookback_days` (default 90)
-  - Fetches current price for each symbol to compute return since analysis
+  - Fetches price at run_ts + 90 days (fixed horizon) to compute return
   - Bins ideas by conviction bracket (0-30, 30-50, 50-70, 70-100)
   - Returns hit_rate, median_return, accuracy_pct per bracket
 
@@ -20,6 +20,7 @@ Phase 9 additions:
 from __future__ import annotations
 
 import logging
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from sqlalchemy import text
@@ -56,9 +57,10 @@ def run_conviction_calibration(
 ) -> dict[str, Any]:
     """Compute conviction calibration from historical analyst_rankings rows.
 
-    For each symbol in historical runs, computes the return from run_ts to
-    the most recently stored price in market_price_daily. Ideas without
-    a resolvable return are excluded.
+    For each symbol in historical runs, computes the fixed-horizon return
+    from run_ts to run_ts + 90 days using market_price_daily. Ideas that
+    haven't matured yet (run_ts + 90d > now) are excluded to avoid
+    look-ahead bias.
 
     Returns a calibration dict:
     {
@@ -124,31 +126,83 @@ def run_conviction_calibration(
 
     import json as _json
 
-    # Batch-fetch latest price for all unique symbols in one query.
-    symbols_needed = list({str(r["symbol"]) for r in rows})
+    _HORIZON_DAYS = 90  # fixed evaluation horizon
+
+    # Filter to matured ideas only (run_ts + 90d <= now) to avoid look-ahead bias
+    now_dt = datetime.now(timezone.utc)
+    matured_rows = []
+    for row in rows:
+        run_ts_raw = row.get("run_ts")
+        if run_ts_raw is None:
+            continue
+        try:
+            if isinstance(run_ts_raw, datetime):
+                run_dt = run_ts_raw if run_ts_raw.tzinfo else run_ts_raw.replace(tzinfo=timezone.utc)
+            else:
+                run_dt = datetime.fromisoformat(str(run_ts_raw).replace("Z", "+00:00"))
+        except Exception:
+            continue
+        if run_dt + timedelta(days=_HORIZON_DAYS) > now_dt:
+            continue  # not matured yet — skip
+        matured_rows.append((row, run_dt))
+
+    if not matured_rows:
+        return {"bins": {}, "ideas_evaluated": 0,
+                "notes": ["No matured ideas found (need run_ts + 90d <= now)"]}
+
+    # Batch-fetch all prices for the date range we need
+    symbols_needed = list({str(r["symbol"]) for r, _ in matured_rows})
+    min_date = min(dt.strftime("%Y-%m-%d") for _, dt in matured_rows)
+    max_date = (max(dt for _, dt in matured_rows) + timedelta(days=_HORIZON_DAYS + 5)).strftime("%Y-%m-%d")
+
     sym_binds = ", ".join(f":s{i}" for i in range(len(symbols_needed)))
-    price_map: dict[str, float] = {}
+    # price_series[symbol] = [(date_str, close), ...] sorted by date
+    price_series: dict[str, list[tuple[str, float]]] = {}
     try:
         with engine.connect() as conn:
             price_rows = conn.execute(
                 text(f"""
-                    SELECT DISTINCT ON (symbol)
-                        symbol, close AS latest_price
+                    SELECT symbol, ts, close
                     FROM market_price_daily
                     WHERE symbol IN ({sym_binds})
-                    ORDER BY symbol, ts DESC
+                      AND ts >= :min_d AND ts <= :max_d
+                    ORDER BY symbol, ts ASC
                 """),
-                {f"s{i}": s for i, s in enumerate(symbols_needed)},
+                {**{f"s{i}": s for i, s in enumerate(symbols_needed)},
+                 "min_d": min_date, "max_d": max_date},
             ).mappings().all()
         for pr in price_rows:
-            if pr.get("latest_price") is not None:
-                price_map[str(pr["symbol"])] = float(pr["latest_price"])
+            sym = str(pr["symbol"])
+            close = pr.get("close")
+            if close is not None:
+                try:
+                    close_f = float(close)
+                except (TypeError, ValueError):
+                    continue
+                if close_f > 0:
+                    if sym not in price_series:
+                        price_series[sym] = []
+                    price_series[sym].append((str(pr["ts"])[:10], close_f))
     except Exception as exc:
         log.warning("conviction_calibration: price batch fetch failed: %s", exc)
 
+    def _price_on_or_after(series: list[tuple[str, float]], date_str: str) -> float | None:
+        """Find the first price on or after the given date."""
+        from bisect import bisect_left
+        if not series:
+            return None
+        dates = [p[0] for p in series]
+        idx = bisect_left(dates, date_str)
+        # Allow up to 5 business days after target date
+        if idx < len(series) and series[idx][0] <= (
+            datetime.strptime(date_str, "%Y-%m-%d") + timedelta(days=7)
+        ).strftime("%Y-%m-%d"):
+            return series[idx][1]
+        return None
+
     ideas_with_return: list[dict[str, Any]] = []
 
-    for row in rows:
+    for row, run_dt in matured_rows:
         sym = str(row["symbol"])
         view = str(row["view"])
         conviction = int(row["conviction"])
@@ -184,11 +238,13 @@ def run_conviction_calibration(
         if price_at_analysis <= 0:
             continue
 
-        latest_price = price_map.get(sym)
-        if latest_price is None:
+        # Fixed-horizon price: price at run_ts + 90 days
+        exit_date = (run_dt + timedelta(days=_HORIZON_DAYS)).strftime("%Y-%m-%d")
+        exit_price = _price_on_or_after(price_series.get(sym, []), exit_date)
+        if exit_price is None:
             continue
 
-        ret = (latest_price / price_at_analysis) - 1.0
+        ret = (exit_price / price_at_analysis) - 1.0
         accurate = (view == "POSITIVE" and ret > 0) or (view == "NEGATIVE" and ret < 0)
 
         # ── Phase 9: extract score components and new signal data ──────────────
