@@ -1,5 +1,6 @@
 // apps/web/src/app/terms/page.tsx
 import type { Metadata } from "next";
+import LegalNav from "@/components/legal/LegalNav";
 
 export const metadata: Metadata = {
   title: "Terms of Service",
@@ -13,15 +14,7 @@ const CONTACT_EMAIL = "contact@dawo.ai";
 export default function TermsPage() {
   return (
     <main className="legalPage">
-      <nav className="legalNav">
-        <a href="/" className="legalNavBrand">Dawo</a>
-        <div className="legalNavLinks">
-          <a href="/#sample" className="legalNavLink">Sample</a>
-          <a href="/#pricing" className="legalNavLink">Pricing</a>
-          <a href="/login" className="legalNavLink">Sign in</a>
-          <a href="/login" className="legalNavCta">Get started</a>
-        </div>
-      </nav>
+      <LegalNav />
 
       <h1 className="legalTitle">Terms of Service</h1>
       <p className="legalDate">Effective date: {EFFECTIVE_DATE}</p>

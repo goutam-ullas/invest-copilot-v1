@@ -569,17 +569,17 @@ export default function BenchmarksPage() {
 
   return (
     <div style={{ background: "#09090b", minHeight: "100vh", color: "#d4d4d8", fontFamily: "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif" }}>
-      {/* Nav */}
-      <nav style={{ position: "sticky", top: 0, zIndex: 100, background: "rgba(10,12,16,0.85)", backdropFilter: "blur(12px)", WebkitBackdropFilter: "blur(12px)", borderBottom: "1px solid rgba(255,255,255,0.06)", padding: "14px 28px", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-        <a href="/" style={{ color: "#e4e4e7", fontWeight: 700, fontSize: "1.3rem", textDecoration: "none", letterSpacing: "-0.02em" }}>Dawo</a>
-        <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-          <a href="/#how" style={{ fontSize: "0.85rem", fontWeight: 500, color: "#a1a1aa", textDecoration: "none", padding: "6px 10px", borderRadius: 6 }}>How it works</a>
-          <a href="/#sample" style={{ fontSize: "0.85rem", fontWeight: 500, color: "#a1a1aa", textDecoration: "none", padding: "6px 10px", borderRadius: 6 }}>Analysis</a>
-          <a href="/benchmarks" style={{ fontSize: "0.85rem", fontWeight: 500, color: "#a1a1aa", textDecoration: "none", padding: "6px 10px", borderRadius: 6 }}>Benchmarks</a>
-          <a href="/#pricing" style={{ fontSize: "0.85rem", fontWeight: 500, color: "#a1a1aa", textDecoration: "none", padding: "6px 10px", borderRadius: 6 }}>Pricing</a>
-          <a href="/#faq" style={{ fontSize: "0.85rem", fontWeight: 500, color: "#a1a1aa", textDecoration: "none", padding: "6px 10px", borderRadius: 6 }}>FAQ</a>
-          <a href="/login" style={{ fontSize: "0.85rem", fontWeight: 500, color: "#a1a1aa", textDecoration: "none", padding: "6px 10px", borderRadius: 6 }}>Sign in</a>
-          <a href="/login" style={{ fontSize: "0.85rem", fontWeight: 700, color: "#fff", background: "#3388CC", textDecoration: "none", padding: "8px 18px", borderRadius: 8, marginLeft: 6 }}>Get started</a>
+      {/* Nav — uses landing page CSS classes for visual consistency */}
+      <nav className="landingNav">
+        <a href="/" className="landingNavBrand">Dawo</a>
+        <div className="landingNavLinks">
+          <a href="/#how" className="landingNavLink">How it works</a>
+          <a href="/#sample" className="landingNavLink">Analysis</a>
+          <a href="/benchmarks" className="landingNavLink">Benchmarks</a>
+          <a href="/#pricing" className="landingNavLink">Pricing</a>
+          <a href="/#faq" className="landingNavLink">FAQ</a>
+          <a href="/login" className="landingNavLink">Sign in</a>
+          <a href="/login" className="landingNavCta">Get started</a>
         </div>
       </nav>
 
@@ -617,8 +617,9 @@ export default function BenchmarksPage() {
 
         {/* ═══════════════════════════════════════════════════════════════════
             SECTION 1: Valuation Quality — External Validation
+            Only shown when real validated data exists (not pending/skipped)
            ═══════════════════════════════════════════════════════════════════ */}
-        <div style={{ marginBottom: 56 }}>
+        {extVal && !extVal.skipped && (extVal.metrics?.universe_size ?? 0) > 0 && <div style={{ marginBottom: 56 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 8 }}>
             <div style={{ width: 3, height: 24, background: "#3388CC", borderRadius: 2 }} />
             <h2 style={{ fontSize: "1.3rem", fontWeight: 800, color: "#e4e4e7", letterSpacing: "-0.02em" }}>
@@ -764,7 +765,7 @@ export default function BenchmarksPage() {
               </div>
             </>
           )}
-        </div>
+        </div>}
 
         {/* ═══════════════════════════════════════════════════════════════════
             SECTION 2: Predictive Accuracy — Real-World Outcomes
@@ -895,15 +896,16 @@ export default function BenchmarksPage() {
           </div>
         </div>
 
-        {/* Footer */}
-        <footer style={{ textAlign: "center", padding: "24px 0", borderTop: "1px solid rgba(255,255,255,0.06)" }}>
-          <div style={{ display: "flex", justifyContent: "center", gap: 24, fontSize: "0.82rem", color: "#52525b", marginBottom: 8 }}>
-            <a href="/" style={{ color: "#52525b", textDecoration: "none" }}>Home</a>
-            <a href="/terms" style={{ color: "#52525b", textDecoration: "none" }}>Terms</a>
-            <a href="/privacy" style={{ color: "#52525b", textDecoration: "none" }}>Privacy</a>
+        {/* Footer — uses landing page CSS classes for consistency */}
+        <footer className="landingFooter">
+          <div className="landingFooterLinks">
+            <a href="/">Home</a>
+            <a href="/benchmarks">Accuracy</a>
+            <a href="/terms">Terms</a>
+            <a href="/privacy">Privacy</a>
           </div>
-          <div style={{ fontSize: "0.78rem", color: "#3f3f46" }}>&copy; 2026 Dawo</div>
-          <p style={{ fontSize: "0.72rem", color: "#27272a", maxWidth: 600, margin: "12px auto 0", lineHeight: 1.5 }}>
+          <div className="landingFooterCopy">&copy; 2026 Dawo</div>
+          <p className="landingDisclaimer">
             Dawo provides data-driven portfolio analysis for informational and educational purposes only.
             Nothing on this page constitutes investment advice. Past performance does not guarantee future results.
           </p>

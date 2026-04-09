@@ -182,7 +182,7 @@ export function LandingPage() {
         <div className="landingStats">
           <div className="landingStat">SEC + Wall Street data — no ads, no selling your data</div>
           <div className="landingStatDot" />
-          <a href="/benchmarks" className="landingStat" style={{ color: "var(--accent)", textDecoration: "none" }}>73 published benchmarks</a>
+          <a href="/benchmarks" className="landingStat" style={{ color: "var(--accent)", textDecoration: "none" }}>67 published benchmarks</a>
           <div className="landingStatDot" />
           <div className="landingStat">Sources cited on every result</div>
           <div className="landingStatDot" />
@@ -280,7 +280,7 @@ export function LandingPage() {
         <div className="landingTrustSection">
           <h2 className="landingSectionTitle">Verified, not just claimed</h2>
           <div className="landingTrustStats">
-            <div className="landingTrustStat"><div className="landingTrustStatNum">73</div><div className="landingTrustStatLabel">Benchmark tests<br />against published research</div></div>
+            <div className="landingTrustStat"><div className="landingTrustStatNum">67</div><div className="landingTrustStatLabel">Benchmark tests<br />against published research</div></div>
             <div className="landingTrustStat"><div className="landingTrustStatNum">6</div><div className="landingTrustStatLabel">Validation metrics<br />vs Wall Street consensus</div></div>
             <div className="landingTrustStat"><div className="landingTrustStatNum">4</div><div className="landingTrustStatLabel">Peer-reviewed sources<br />Beneish, Piotroski, Sharpe, Damodaran</div></div>
           </div>
