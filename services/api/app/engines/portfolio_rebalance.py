@@ -214,14 +214,16 @@ def enrich_holdings(
             except Exception as e:
                 log.info("enrich_holdings: price fallback failed: %s", e)
 
-        # Apply price fallback and recalculate mkt_value
+        # Apply price fallback and always recalculate mkt_value from qty * price
         for p in positions:
             sym = str(p.get("symbol") or "").upper().strip()
             mkt_price = _safe_float(p.get("mkt_price"))
             if mkt_price <= 0 and sym in price_fallback:
                 p["mkt_price"] = price_fallback[sym]
-                qty = _safe_float(p.get("qty"))
-                p["mkt_value"] = round(qty * price_fallback[sym], 2)
+                mkt_price = price_fallback[sym]
+            qty = _safe_float(p.get("qty"))
+            if mkt_price > 0:
+                p["mkt_value"] = round(qty * mkt_price, 2)
 
         total_value = sum(_safe_float(r["mkt_value"]) for r in positions)
 
