@@ -27,6 +27,28 @@ import os
 log = logging.getLogger(__name__)
 
 POST_IMPORT_ANALYST_ENABLED = os.getenv("POST_IMPORT_ANALYST_ENABLED", "1").lower() in ("1", "true", "yes")
+
+
+def _resolve_account_id(user_id: str, account_id: str | None) -> str:
+    """Resolve effective account_id: explicit > user's first account > default.
+
+    Demo users have DEMO-{uid[:8]} accounts, not MAIN. Without this,
+    endpoints that filter by account_id return empty results.
+    """
+    if account_id:
+        return account_id
+    try:
+        eng = get_engine()
+        with eng.connect() as conn:
+            row = conn.execute(text(
+                "SELECT account_id FROM portfolio_accounts "
+                "WHERE user_id = :uid ORDER BY created_at ASC LIMIT 1"
+            ), {"uid": user_id}).fetchone()
+            if row and row[0]:
+                return str(row[0])
+    except Exception:
+        pass
+    return settings.DEFAULT_ACCOUNT_ID
 EXTENDED_HISTORY_ENABLED = os.getenv("EXTENDED_HISTORY_ENABLED", "1").lower() in ("1", "true", "yes")
 
 router = APIRouter(prefix="/portfolio", tags=["portfolio"])
@@ -84,7 +106,8 @@ def portfolio_metrics(
     region: str | None = None,
     user_id: str = Depends(get_authenticated_user_id),
 ):
-    return compute_portfolio_metrics(window=window, account_id=account_id, region=region, user_id=user_id)
+    acct = _resolve_account_id(user_id, account_id)
+    return compute_portfolio_metrics(window=window, account_id=acct, region=region, user_id=user_id)
 
 
 @router.get("/performance", dependencies=[])
@@ -97,8 +120,9 @@ def portfolio_performance(
     user_id: str = Depends(get_authenticated_user_id),
 ):
     bench_list = [s.strip().upper() for s in benchmarks.split(",") if s.strip()][:5]
+    acct = _resolve_account_id(user_id, account_id)
     return compute_portfolio_performance(
-        account_id=account_id,
+        account_id=acct,
         user_id=user_id,
         window=window,
         region=region,
@@ -445,7 +469,7 @@ async def import_csv_v2(
 
     Returns {imported, skipped, errors, warnings}.
     """
-    acct = account_id or settings.DEFAULT_ACCOUNT_ID
+    acct = _resolve_account_id(user_id, account_id)
     uid = user_id
     if not uid:
         raise HTTPException(status_code=401, detail="Authentication required")
@@ -719,7 +743,7 @@ def portfolio_positions(
     region: str | None = None,
     user_id: str = Depends(get_authenticated_user_id),
 ):
-    acct = account_id or settings.DEFAULT_ACCOUNT_ID
+    acct = _resolve_account_id(user_id, account_id)
     uid = user_id
     if not uid:
         raise HTTPException(status_code=401, detail="Authentication required")
@@ -835,7 +859,7 @@ def add_position(
         raise HTTPException(status_code=422, detail="symbol is required")
     qty = float(body.get("qty", body.get("quantity", 0)))
     avg_cost = float(body.get("avg_cost", body.get("avg_cost_usd", 0)))
-    acct = account_id or body.get("account_id") or settings.DEFAULT_ACCOUNT_ID
+    acct = _resolve_account_id(user_id, account_id or body.get("account_id"))
     uid = user_id
     if not uid:
         raise HTTPException(status_code=401, detail="Authentication required")
@@ -860,7 +884,7 @@ def update_position(
 ):
     """Update qty and/or avg_cost for a single position."""
     sym = symbol.strip().upper()
-    acct = account_id or settings.DEFAULT_ACCOUNT_ID
+    acct = _resolve_account_id(user_id, account_id)
     uid = user_id
     if not uid:
         raise HTTPException(status_code=401, detail="Authentication required")
@@ -906,7 +930,7 @@ def delete_position(
 ):
     """Delete a single position (and its lots)."""
     sym = symbol.strip().upper()
-    acct = account_id or settings.DEFAULT_ACCOUNT_ID
+    acct = _resolve_account_id(user_id, account_id)
     uid = user_id
     if not uid:
         raise HTTPException(status_code=401, detail="Authentication required")
@@ -944,7 +968,7 @@ def export_csv(
 ):
     """Export portfolio positions as a CSV download."""
     import io as _io
-    acct = account_id or settings.DEFAULT_ACCOUNT_ID
+    acct = _resolve_account_id(user_id, account_id)
     uid = user_id
     if not uid:
         raise HTTPException(status_code=401, detail="Authentication required")
@@ -1164,7 +1188,7 @@ def list_lots(
     account_id: str | None = None,
     user_id: str = Depends(get_authenticated_user_id),
 ):
-    acct = account_id or settings.DEFAULT_ACCOUNT_ID
+    acct = _resolve_account_id(user_id, account_id)
     uid = user_id
     if not uid:
         raise HTTPException(status_code=401, detail="Authentication required")
@@ -1189,7 +1213,7 @@ def add_lot(
     account_id: str | None = None,
     user_id: str = Depends(get_authenticated_user_id),
 ):
-    acct = account_id or settings.DEFAULT_ACCOUNT_ID
+    acct = _resolve_account_id(user_id, account_id)
     uid = user_id
     if not uid:
         raise HTTPException(status_code=401, detail="Authentication required")
@@ -1280,7 +1304,7 @@ def delete_lot(
     account_id: str | None = None,
     user_id: str = Depends(get_authenticated_user_id),
 ):
-    acct = account_id or settings.DEFAULT_ACCOUNT_ID
+    acct = _resolve_account_id(user_id, account_id)
     uid = user_id
     if not uid:
         raise HTTPException(status_code=401, detail="Authentication required")
@@ -1555,7 +1579,7 @@ def get_factor_exposure(
     from ..migrations import has_table
     if not has_table("portfolio_factor_exposure"):
         raise HTTPException(status_code=503, detail="Factor exposure not available — run migrations first")
-    acct_id = account_id or settings.DEFAULT_ACCOUNT_ID
+    acct_id = _resolve_account_id(user_id, account_id)
     existing = fetch_factor_exposure(acct_id)
     if existing is not None and existing.get("tilts_json") and not force:
         # Auto-refresh if older than 24h
