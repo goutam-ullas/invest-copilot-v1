@@ -224,6 +224,20 @@ def _parse_junit_xml(xml_path: str) -> list[dict]:
         file_attr = testcase.get("file", "")
         time_s = float(testcase.get("time", "0") or "0")
 
+        # Derive file path from classname if file attribute is missing
+        # pytest JUnit XML classname: "tests.test_file" or "tests.test_file.TestClass"
+        if not file_attr and classname:
+            parts = classname.rsplit(".", 1)
+            if len(parts) == 2 and parts[1][:1].isupper():
+                file_name = parts[0].replace(".", "/") + ".py"
+                class_name = parts[1]
+            else:
+                file_name = classname.replace(".", "/") + ".py"
+                class_name = ""
+            file_attr = file_name
+        else:
+            class_name = ""
+
         status = "passed"
         error = None
         failure = testcase.find("failure")
@@ -240,7 +254,7 @@ def _parse_junit_xml(xml_path: str) -> list[dict]:
 
         tests.append({
             "name": name,
-            "class": classname,
+            "class": class_name or classname,
             "file": file_attr,
             "status": status,
             "error": error,
@@ -268,8 +282,8 @@ def upload_results(results: dict) -> None:
         print("ERROR: DAWO_API_KEY not set. Set it or use DAWO_LOCAL=1 for local storage.")
         sys.exit(1)
 
-    url = f"{api_url}/ops/eval/suite/upload"
-    headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
+    url = f"{api_url}/engines/ops/eval/suite/upload"
+    headers = {"X-API-Key": api_key, "Content-Type": "application/json"}
     print(f"Uploading to {url}...")
     resp = requests.post(url, json=results, headers=headers, timeout=30)
     if resp.status_code == 200:

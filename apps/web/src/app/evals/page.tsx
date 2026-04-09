@@ -58,6 +58,8 @@ type CategoryResult = {
   duration_s: number;
   skipped_reason?: string;
   stdout_tail?: string;
+  cached?: boolean;
+  cached_at?: string;
 };
 
 type BenchmarkTestResult = {
@@ -871,7 +873,14 @@ function SuiteTab({
 
   return (
     <>
-      {meta && <div style={{ marginBottom: 16, color: "var(--muted)", fontSize: "0.88rem" }}>{meta.description}</div>}
+      {meta && <div style={{ marginBottom: 16, color: "var(--muted)", fontSize: "0.88rem" }}>
+        {meta.description}
+        {result.cached && result.cached_at && (
+          <span style={{ marginLeft: 12, fontSize: "0.8rem", opacity: 0.7 }}>
+            Cached from CI run {new Date(result.cached_at).toLocaleString()}
+          </span>
+        )}
+      </div>}
 
       <div className="evalsGrid4" style={{ marginBottom: 16 }}>
         <div className="opsPanel evalsMetricCard">
