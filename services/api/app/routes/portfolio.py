@@ -40,9 +40,10 @@ def _resolve_account_id(user_id: str, account_id: str | None) -> str:
     try:
         eng = get_engine()
         with eng.connect() as conn:
+            # Check portfolio_positions directly — most reliable source
             row = conn.execute(text(
-                "SELECT account_id FROM portfolio_accounts "
-                "WHERE user_id = :uid ORDER BY created_at ASC LIMIT 1"
+                "SELECT DISTINCT account_id FROM portfolio_positions "
+                "WHERE user_id = :uid LIMIT 1"
             ), {"uid": user_id}).fetchone()
             if row and row[0]:
                 return str(row[0])
