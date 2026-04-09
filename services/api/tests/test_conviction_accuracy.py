@@ -263,23 +263,23 @@ def test_freshness_fresh_analyst(db_engine, monkeypatch):
     from app.evals.conviction_accuracy import compute_ops_data_freshness
     result = compute_ops_data_freshness()
     assert result["analyst_rankings_fresh"] is True
-    assert result["analyst_rankings_age_hours"] < 25
+    assert result["analyst_rankings_age_hours"] < 48
 
 
 def test_freshness_stale_analyst(db_engine, monkeypatch):
-    """analyst_rankings > 25h → analyst_rankings_fresh=False, in stale_components."""
+    """analyst_rankings > 48h → analyst_rankings_fresh=False, in stale_components."""
     monkeypatch.setattr("app.evals.conviction_accuracy.get_engine", lambda: db_engine)
     with db_engine.connect() as conn:
         conn.execute(text("""
             INSERT INTO analyst_rankings (symbol, region, analyst_view, conviction, run_ts)
             VALUES ('AAPL', 'us', 'POSITIVE', 80, :ts)
-        """), {"ts": _ts_ago(hours=30)})
+        """), {"ts": _ts_ago(hours=50)})
         conn.commit()
 
     from app.evals.conviction_accuracy import compute_ops_data_freshness
     result = compute_ops_data_freshness()
     assert result["analyst_rankings_fresh"] is False
-    assert result["analyst_rankings_age_hours"] >= 29
+    assert result["analyst_rankings_age_hours"] >= 49
     assert "analyst_rankings" in result["stale_components"]
 
 
