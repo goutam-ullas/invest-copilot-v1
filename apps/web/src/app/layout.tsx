@@ -10,7 +10,7 @@ const inter = Inter({
 });
 
 const SITE_URL = "https://www.dawo.ai";
-const DESCRIPTION = "Free AI-powered stock research and portfolio analysis. Get institutional-grade signals, forensic checks, and actionable insights for your investments.";
+const DESCRIPTION = "Free AI-powered stock research and portfolio analysis. Get institutional-grade valuation analysis, forensic checks, and actionable insights for your investments.";
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
