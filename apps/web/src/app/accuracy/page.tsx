@@ -320,7 +320,7 @@ function GaugeBar({ config, value }: { config: GaugeConfig; value: number }) {
       }}>
         <div style={{ fontSize: "0.6rem", fontWeight: 700, color: "#3388CC", marginBottom: 2 }}>Dawo</div>
         <div style={{
-          width: 10, height: 10, borderRadius: "50%", background: "#e4e4e7",
+          width: 10, height: 10, borderRadius: "50%", background: "var(--text)",
           border: "2px solid #3388CC", boxShadow: "0 0 6px rgba(51,136,204,0.5)",
         }} />
       </div>
@@ -333,7 +333,7 @@ function GaugeBar({ config, value }: { config: GaugeConfig; value: number }) {
           <div key={i} style={{ position: "absolute", top: 22, left: `${lmPct}%`, transform: "translateX(-50%)", textAlign: "center" }}>
             <div style={{ width: 1, height: 5, background: "#3f3f46", margin: "0 auto 1px" }} />
             {!tooClose && (
-              <div style={{ fontSize: "0.58rem", color: "#52525b", whiteSpace: "nowrap" }}>{lm.label}</div>
+              <div style={{ fontSize: "0.58rem", color: "var(--muted)", whiteSpace: "nowrap" }}>{lm.label}</div>
             )}
           </div>
         );
@@ -426,7 +426,7 @@ function PredictiveAccuracySection({ data, loading }: { data: any; loading: bool
           Real-World Outcomes
         </span>
       </div>
-      <p style={{ fontSize: "0.9rem", color: "#a1a1aa", lineHeight: 1.7, marginBottom: 24, maxWidth: 700 }}>
+      <p style={{ fontSize: "0.9rem", color: "var(--muted)", lineHeight: 1.7, marginBottom: 24, maxWidth: 700 }}>
         Are Dawo&apos;s valuation assessments predictive? These metrics track real forward returns
         after each Undervalued / Overvalued / Fair assessment, measured against industry benchmarks.
       </p>
@@ -434,7 +434,7 @@ function PredictiveAccuracySection({ data, loading }: { data: any; loading: bool
       {loading ? (
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 14 }}>
           {[1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
-            <div key={i} style={{ background: "#111118", border: "1px solid #27272a", borderRadius: 8, padding: "20px", height: 110 }}>
+            <div key={i} style={{ background: "var(--card)", border: "1px solid var(--border)", borderRadius: 8, padding: "20px", height: 110 }}>
               <div style={{ width: "50%", height: 12, background: "#1e1e2e", borderRadius: 4, marginBottom: 12 }} />
               <div style={{ width: "40%", height: 28, background: "#1e1e2e", borderRadius: 4, marginBottom: 12 }} />
               <div style={{ width: "70%", height: 10, background: "#1e1e2e", borderRadius: 4 }} />
@@ -442,36 +442,36 @@ function PredictiveAccuracySection({ data, loading }: { data: any; loading: bool
           ))}
         </div>
       ) : isSkipped ? (
-        <div style={{ background: "#111118", border: "1px solid #27272a", borderRadius: 8, padding: "32px 28px", textAlign: "center" }}>
+        <div style={{ background: "var(--card)", border: "1px solid var(--border)", borderRadius: 8, padding: "32px 28px", textAlign: "center" }}>
           <div style={{ fontSize: "2rem", marginBottom: 12 }}>&#128202;</div>
-          <div style={{ fontWeight: 700, color: "#e4e4e7", fontSize: "1.05rem", marginBottom: 8 }}>
+          <div style={{ fontWeight: 700, color: "var(--text)", fontSize: "1.05rem", marginBottom: 8 }}>
             Accumulating Assessment History
           </div>
-          <p style={{ fontSize: "0.88rem", color: "#a1a1aa", lineHeight: 1.7, maxWidth: 560, margin: "0 auto 16px" }}>
+          <p style={{ fontSize: "0.88rem", color: "var(--muted)", lineHeight: 1.7, maxWidth: 560, margin: "0 auto 16px" }}>
             Predictive accuracy metrics require 60-90 days of forward returns after each recommendation.
             Metrics will appear here automatically as predictions mature.
           </p>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 14, marginTop: 24, textAlign: "left" }}>
             {PRED_ACC_METRICS.map((m) => (
-              <div key={m.key} style={{ background: "#0d0d14", border: "1px solid #1e1e2e", borderRadius: 8, padding: "14px 16px" }}>
+              <div key={m.key} style={{ background: "var(--card)", border: "1px solid var(--border-soft)", borderRadius: 8, padding: "14px 16px" }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
                   <div style={{ width: 6, height: 6, borderRadius: "50%", background: "#3f3f46" }} />
-                  <span style={{ fontWeight: 600, color: "#9ca3af", fontSize: "0.85rem" }}>{m.title}</span>
+                  <span style={{ fontWeight: 600, color: "var(--muted)", fontSize: "0.85rem" }}>{m.title}</span>
                 </div>
-                <p style={{ fontSize: "0.78rem", color: "#71717a", lineHeight: 1.5, margin: "0 0 4px" }}>{m.desc}</p>
-                <div style={{ fontSize: "0.7rem", color: "#52525b" }}>{m.industry}</div>
+                <p style={{ fontSize: "0.78rem", color: "var(--muted)", lineHeight: 1.5, margin: "0 0 4px" }}>{m.desc}</p>
+                <div style={{ fontSize: "0.7rem", color: "var(--muted)" }}>{m.industry}</div>
               </div>
             ))}
           </div>
         </div>
       ) : (
         <>
-          <div style={{ background: publishableCount > 0 ? "#0b1a0b" : "#1a1a0b", border: `1px solid ${publishableCount > 0 ? "#166534" : "#854d0e"}`, borderRadius: 8, padding: "12px 18px", marginBottom: 16, display: "flex", alignItems: "center", gap: 10 }}>
+          <div style={{ background: publishableCount > 0 ? "var(--card)" : "var(--card)", border: `1px solid ${publishableCount > 0 ? "#166534" : "#854d0e"}`, borderRadius: 8, padding: "12px 18px", marginBottom: 16, display: "flex", alignItems: "center", gap: 10 }}>
             <div style={{ width: 8, height: 8, borderRadius: "50%", background: publishableCount > 0 ? "#22c55e" : "#eab308", boxShadow: `0 0 6px ${publishableCount > 0 ? "#22c55e44" : "#eab30844"}` }} />
             <span style={{ fontWeight: 600, color: publishableCount > 0 ? "#4ade80" : "#facc15", fontSize: "0.88rem" }}>
               {publishableCount} of {PRED_ACC_METRICS.length} metrics ready
             </span>
-            <span style={{ color: "#71717a", fontSize: "0.8rem" }}>
+            <span style={{ color: "var(--muted)", fontSize: "0.8rem" }}>
               {data?.generated_at ? `Updated ${new Date(data.generated_at).toLocaleDateString()}` : ""}
             </span>
           </div>
@@ -484,14 +484,14 @@ function PredictiveAccuracySection({ data, loading }: { data: any; loading: bool
 
               if (!metric || !publishable || value == null) {
                 return (
-                  <div key={m.key} style={{ background: "#111118", border: "1px solid #27272a", borderRadius: 8, padding: "16px 18px" }}>
+                  <div key={m.key} style={{ background: "var(--card)", border: "1px solid var(--border)", borderRadius: 8, padding: "16px 18px" }}>
                     <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 6 }}>
-                      <span style={{ fontWeight: 700, color: "#e4e4e7", fontSize: "0.85rem" }}>{m.title}</span>
-                      <div style={{ width: 7, height: 7, borderRadius: "50%", background: "#71717a" }} />
+                      <span style={{ fontWeight: 700, color: "var(--text)", fontSize: "0.85rem" }}>{m.title}</span>
+                      <div style={{ width: 7, height: 7, borderRadius: "50%", background: "var(--muted)" }} />
                     </div>
-                    <div style={{ fontSize: "1.3rem", fontWeight: 800, color: "#52525b", marginBottom: 4 }}>Pending</div>
-                    <div style={{ fontSize: "0.78rem", color: "#71717a" }}>{m.desc}</div>
-                    <div style={{ fontSize: "0.68rem", color: "#52525b", marginTop: 4 }}>
+                    <div style={{ fontSize: "1.3rem", fontWeight: 800, color: "var(--muted)", marginBottom: 4 }}>Pending</div>
+                    <div style={{ fontSize: "0.78rem", color: "var(--muted)" }}>{m.desc}</div>
+                    <div style={{ fontSize: "0.68rem", color: "var(--muted)", marginTop: 4 }}>
                       {metric ? `${sampleSize ?? 0} samples (need more)` : "Awaiting matured data"}
                     </div>
                   </div>
@@ -499,27 +499,27 @@ function PredictiveAccuracySection({ data, loading }: { data: any; loading: bool
               }
 
               return (
-                <div key={m.key} style={{ background: "#111118", border: "1px solid #27272a", borderRadius: 8, padding: "16px 18px" }}>
+                <div key={m.key} style={{ background: "var(--card)", border: "1px solid var(--border)", borderRadius: 8, padding: "16px 18px" }}>
                   <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 6 }}>
-                    <span style={{ fontWeight: 700, color: "#e4e4e7", fontSize: "0.85rem" }}>{m.title}</span>
+                    <span style={{ fontWeight: 700, color: "var(--text)", fontSize: "0.85rem" }}>{m.title}</span>
                     <div style={{ width: 7, height: 7, borderRadius: "50%", background: "#22c55e" }} />
                   </div>
                   <div style={{ fontSize: "1.5rem", fontWeight: 800, color: m.color(value), marginBottom: 4, letterSpacing: "-0.02em" }}>
                     {m.format(value)}
                   </div>
-                  <div style={{ fontSize: "0.78rem", color: "#a1a1aa", marginBottom: 2 }}>{m.desc}</div>
+                  <div style={{ fontSize: "0.78rem", color: "var(--muted)", marginBottom: 2 }}>{m.desc}</div>
                   {sampleSize != null && (
-                    <div style={{ fontSize: "0.68rem", color: "#52525b", marginTop: 4 }}>
+                    <div style={{ fontSize: "0.68rem", color: "var(--muted)", marginTop: 4 }}>
                       Based on {sampleSize} recommendations
                     </div>
                   )}
-                  <div style={{ fontSize: "0.68rem", color: "#52525b", marginTop: 2 }}>{m.industry}</div>
+                  <div style={{ fontSize: "0.68rem", color: "var(--muted)", marginTop: 2 }}>{m.industry}</div>
                 </div>
               );
             })}
           </div>
-          <div style={{ marginTop: 16, padding: "12px 18px", background: "#0d0d14", border: "1px solid #1e1e2e", borderRadius: 8, fontSize: "0.8rem", color: "#71717a", lineHeight: 1.6 }}>
-            <strong style={{ color: "#9ca3af" }}>Note: </strong>
+          <div style={{ marginTop: 16, padding: "12px 18px", background: "var(--card)", border: "1px solid var(--border-soft)", borderRadius: 8, fontSize: "0.8rem", color: "var(--muted)", lineHeight: 1.6 }}>
+            <strong style={{ color: "var(--muted)" }}>Note: </strong>
             Predictive accuracy metrics use real forward returns after each recommendation. Only statistically
             significant results are shown. Metrics update daily as new predictions mature.
           </div>
@@ -629,7 +629,7 @@ export default function BenchmarksPage() {
               External Validation
             </span>
           </div>
-          <p style={{ fontSize: "0.9rem", color: "#a1a1aa", lineHeight: 1.7, marginBottom: 24, maxWidth: 700 }}>
+          <p style={{ fontSize: "0.9rem", color: "var(--muted)", lineHeight: 1.7, marginBottom: 24, maxWidth: 700 }}>
             Are Dawo&apos;s Undervalued / Overvalued / Fair assessments reasonable? We cross-reference every
             valuation against sell-side consensus, price targets, and internal consistency.
           </p>
@@ -637,7 +637,7 @@ export default function BenchmarksPage() {
           {evLoading ? (
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: 14 }}>
               {[1, 2, 3, 4, 5, 6].map((i) => (
-                <div key={i} style={{ background: "#111118", border: "1px solid #27272a", borderRadius: 8, padding: "20px", height: 120 }}>
+                <div key={i} style={{ background: "var(--card)", border: "1px solid var(--border)", borderRadius: 8, padding: "20px", height: 120 }}>
                   <div style={{ width: "40%", height: 12, background: "#1e1e2e", borderRadius: 4, marginBottom: 12 }} />
                   <div style={{ width: "30%", height: 28, background: "#1e1e2e", borderRadius: 4, marginBottom: 12 }} />
                   <div style={{ width: "80%", height: 10, background: "#1e1e2e", borderRadius: 4 }} />
@@ -645,24 +645,24 @@ export default function BenchmarksPage() {
               ))}
             </div>
           ) : extVal?.skipped ? (
-            <div style={{ background: "#111118", border: "1px solid #27272a", borderRadius: 8, padding: "32px 28px", textAlign: "center" }}>
+            <div style={{ background: "var(--card)", border: "1px solid var(--border)", borderRadius: 8, padding: "32px 28px", textAlign: "center" }}>
               <div style={{ fontSize: "2rem", marginBottom: 12 }}>&#128202;</div>
-              <div style={{ fontWeight: 700, color: "#e4e4e7", fontSize: "1.05rem", marginBottom: 8 }}>
+              <div style={{ fontWeight: 700, color: "var(--text)", fontSize: "1.05rem", marginBottom: 8 }}>
                 Accumulating Assessment History
               </div>
-              <p style={{ fontSize: "0.88rem", color: "#a1a1aa", lineHeight: 1.7, maxWidth: 560, margin: "0 auto 16px" }}>
+              <p style={{ fontSize: "0.88rem", color: "var(--muted)", lineHeight: 1.7, maxWidth: 560, margin: "0 auto 16px" }}>
                 External validation requires at least 10 analyst assessments with sell-side consensus data.
                 Metrics will appear here automatically as the platform generates more valuations.
               </p>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: 14, marginTop: 24, textAlign: "left" }}>
                 {EXT_VAL_METRICS.map((m) => (
-                  <div key={m.key} style={{ background: "#0d0d14", border: "1px solid #1e1e2e", borderRadius: 8, padding: "16px 18px" }}>
+                  <div key={m.key} style={{ background: "var(--card)", border: "1px solid var(--border-soft)", borderRadius: 8, padding: "16px 18px" }}>
                     <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
                       <div style={{ width: 6, height: 6, borderRadius: "50%", background: "#3f3f46" }} />
-                      <span style={{ fontWeight: 600, color: "#9ca3af", fontSize: "0.88rem" }}>{m.title}</span>
+                      <span style={{ fontWeight: 600, color: "var(--muted)", fontSize: "0.88rem" }}>{m.title}</span>
                     </div>
-                    <p style={{ fontSize: "0.8rem", color: "#71717a", lineHeight: 1.5, margin: "0 0 6px" }}>{m.desc}</p>
-                    <div style={{ fontSize: "0.72rem", color: "#52525b" }}>{m.industry}</div>
+                    <p style={{ fontSize: "0.8rem", color: "var(--muted)", lineHeight: 1.5, margin: "0 0 6px" }}>{m.desc}</p>
+                    <div style={{ fontSize: "0.72rem", color: "var(--muted)" }}>{m.industry}</div>
                   </div>
                 ))}
               </div>
@@ -670,20 +670,20 @@ export default function BenchmarksPage() {
           ) : (
             <>
               {(extVal?.metrics?.universe_size ?? 0) > 0 ? (
-                <div style={{ background: "#0b1a0b", border: "1px solid #166534", borderRadius: 8, padding: "12px 18px", marginBottom: 16, display: "flex", alignItems: "center", gap: 10 }}>
+                <div style={{ background: "var(--card)", border: "1px solid #166534", borderRadius: 8, padding: "12px 18px", marginBottom: 16, display: "flex", alignItems: "center", gap: 10 }}>
                   <div style={{ width: 8, height: 8, borderRadius: "50%", background: "#22c55e", boxShadow: "0 0 6px #22c55e44" }} />
                   <span style={{ fontWeight: 600, color: "#4ade80", fontSize: "0.88rem" }}>
                     Validated on {extVal?.metrics?.universe_size} analyst assessments
                   </span>
-                  <span style={{ color: "#71717a", fontSize: "0.8rem" }}>Live from production</span>
+                  <span style={{ color: "var(--muted)", fontSize: "0.8rem" }}>Live from production</span>
                 </div>
               ) : (
-                <div style={{ background: "#1a1a0b", border: "1px solid #854d0e", borderRadius: 8, padding: "12px 18px", marginBottom: 16, display: "flex", alignItems: "center", gap: 10 }}>
+                <div style={{ background: "var(--card)", border: "1px solid #854d0e", borderRadius: 8, padding: "12px 18px", marginBottom: 16, display: "flex", alignItems: "center", gap: 10 }}>
                   <div style={{ width: 8, height: 8, borderRadius: "50%", background: "#eab308", boxShadow: "0 0 6px #eab30844" }} />
                   <span style={{ fontWeight: 600, color: "#facc15", fontSize: "0.88rem" }}>
                     Validation pending
                   </span>
-                  <span style={{ color: "#71717a", fontSize: "0.8rem" }}>Analyst pipeline building coverage — metrics appear after 10+ assessments</span>
+                  <span style={{ color: "var(--muted)", fontSize: "0.8rem" }}>Analyst pipeline building coverage — metrics appear after 10+ assessments</span>
                 </div>
               )}
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: 14 }}>
@@ -691,19 +691,19 @@ export default function BenchmarksPage() {
                   const metric = extVal?.metrics?.[m.key as keyof typeof extVal.metrics] as ExtValMetric | undefined;
                   if (!metric || metric.skipped) {
                     return (
-                      <div key={m.key} style={{ background: "#111118", border: "1px solid #27272a", borderRadius: 8, padding: "18px 20px" }}>
+                      <div key={m.key} style={{ background: "var(--card)", border: "1px solid var(--border)", borderRadius: 8, padding: "18px 20px" }}>
                         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
-                          <span style={{ fontWeight: 700, color: "#e4e4e7", fontSize: "0.9rem" }}>{m.title}</span>
-                          <div style={{ width: 7, height: 7, borderRadius: "50%", background: "#71717a" }} />
+                          <span style={{ fontWeight: 700, color: "var(--text)", fontSize: "0.9rem" }}>{m.title}</span>
+                          <div style={{ width: 7, height: 7, borderRadius: "50%", background: "var(--muted)" }} />
                         </div>
-                        <div style={{ fontSize: "1.4rem", fontWeight: 800, color: "#52525b", marginBottom: 4 }}>Pending</div>
-                        <div style={{ fontSize: "0.82rem", color: "#71717a" }}>{m.desc}</div>
-                        <div style={{ fontSize: "0.72rem", color: "#52525b", marginTop: 6 }}>Requires 10+ analyst assessments</div>
+                        <div style={{ fontSize: "1.4rem", fontWeight: 800, color: "var(--muted)", marginBottom: 4 }}>Pending</div>
+                        <div style={{ fontSize: "0.82rem", color: "var(--muted)" }}>{m.desc}</div>
+                        <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginTop: 6 }}>Requires 10+ analyst assessments</div>
                       </div>
                     );
                   }
                   let display = "--";
-                  let color = "#71717a";
+                  let color = "var(--muted)";
                   if (m.format === "pct" && metric.value != null) {
                     display = `${(metric.value * 100).toFixed(1)}%`;
                     color = metric.passed ? "#22c55e" : "#eab308";
@@ -719,13 +719,13 @@ export default function BenchmarksPage() {
                     color = metric.passed ? "#22c55e" : "#eab308";
                   }
                   return (
-                    <div key={m.key} style={{ background: "#111118", border: "1px solid #27272a", borderRadius: 8, padding: "18px 20px" }}>
+                    <div key={m.key} style={{ background: "var(--card)", border: "1px solid var(--border)", borderRadius: 8, padding: "18px 20px" }}>
                       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
-                        <span style={{ fontWeight: 700, color: "#e4e4e7", fontSize: "0.9rem" }}>{m.title}</span>
+                        <span style={{ fontWeight: 700, color: "var(--text)", fontSize: "0.9rem" }}>{m.title}</span>
                         <div style={{ width: 7, height: 7, borderRadius: "50%", background: metric.passed ? "#22c55e" : "#ef4444" }} />
                       </div>
                       <div style={{ fontSize: "1.6rem", fontWeight: 800, color, marginBottom: 4, letterSpacing: "-0.02em" }}>{display}</div>
-                      <div style={{ fontSize: "0.82rem", color: "#a1a1aa", marginBottom: 2 }}>{m.desc}</div>
+                      <div style={{ fontSize: "0.82rem", color: "var(--muted)", marginBottom: 2 }}>{m.desc}</div>
                       {(() => {
                         const gc = GAUGE_CONFIGS[m.key];
                         if (!gc) return null;
@@ -738,28 +738,28 @@ export default function BenchmarksPage() {
                         if (pt.normalized_mae == null) return null;
                         const maeGc = GAUGE_CONFIGS.price_target_mae;
                         return (
-                          <div style={{ marginTop: 6, paddingTop: 10, borderTop: "1px solid #1e1e2e" }}>
+                          <div style={{ marginTop: 6, paddingTop: 10, borderTop: "1px solid var(--border-soft)" }}>
                             <div style={{ display: "flex", alignItems: "baseline", gap: 8, marginBottom: 2 }}>
-                              <span style={{ fontSize: "0.82rem", fontWeight: 600, color: "#d4d4d8" }}>Target Price MAE</span>
+                              <span style={{ fontSize: "0.82rem", fontWeight: 600, color: "var(--text)" }}>Target Price MAE</span>
                               <span style={{ fontSize: "1.1rem", fontWeight: 800, color: pt.normalized_mae <= 0.40 ? "#22c55e" : "#eab308" }}>
                                 {(pt.normalized_mae * 100).toFixed(1)}%
                               </span>
                             </div>
-                            <div style={{ fontSize: "0.75rem", color: "#71717a", marginBottom: 0 }}>
+                            <div style={{ fontSize: "0.75rem", color: "var(--muted)", marginBottom: 0 }}>
                               Average deviation from Street targets. Dawo beats the sell-side average of ~40%.
                             </div>
                             <GaugeBar config={maeGc} value={pt.normalized_mae} />
                           </div>
                         );
                       })()}
-                      {metric.n != null && <div style={{ fontSize: "0.72rem", color: "#52525b", marginTop: 4 }}>{metric.n} assessments evaluated</div>}
-                      <div style={{ fontSize: "0.72rem", color: "#52525b", marginTop: 2 }}>{m.industry}</div>
+                      {metric.n != null && <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginTop: 4 }}>{metric.n} assessments evaluated</div>}
+                      <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginTop: 2 }}>{m.industry}</div>
                     </div>
                   );
                 })}
               </div>
-              <div style={{ marginTop: 16, padding: "12px 18px", background: "#0d0d14", border: "1px solid #1e1e2e", borderRadius: 8, fontSize: "0.8rem", color: "#71717a", lineHeight: 1.6 }}>
-                <strong style={{ color: "#9ca3af" }}>Note: </strong>
+              <div style={{ marginTop: 16, padding: "12px 18px", background: "var(--card)", border: "1px solid var(--border-soft)", borderRadius: 8, fontSize: "0.8rem", color: "var(--muted)", lineHeight: 1.6 }}>
+                <strong style={{ color: "var(--muted)" }}>Note: </strong>
                 These metrics validate that Dawo&apos;s assessments are reasonable and internally consistent.
                 Forward-return backtests (IC, hit rate, quintile spread) will appear as predictions mature over 90+ days.
               </div>
@@ -785,18 +785,18 @@ export default function BenchmarksPage() {
               {totalTests} Tests
             </span>
           </div>
-          <p style={{ fontSize: "0.9rem", color: "#a1a1aa", lineHeight: 1.7, marginBottom: 24, maxWidth: 700 }}>
+          <p style={{ fontSize: "0.9rem", color: "var(--muted)", lineHeight: 1.7, marginBottom: 24, maxWidth: 700 }}>
             Every financial metric is validated against its original published academic paper, regulatory
             standard, or mathematical identity. If a computation deviates from the reference, deployment is blocked.
           </p>
 
           {/* Live status bar */}
-          <div style={{ background: passRate >= 95 ? "#0b1a0b" : "#1a1a0b", border: `1px solid ${passRate >= 95 ? "#166534" : "#854d0e"}`, borderRadius: 8, padding: "12px 18px", marginBottom: 24, display: "flex", alignItems: "center", gap: 10 }}>
+          <div style={{ background: passRate >= 95 ? "var(--card)" : "var(--card)", border: `1px solid ${passRate >= 95 ? "#166534" : "#854d0e"}`, borderRadius: 8, padding: "12px 18px", marginBottom: 24, display: "flex", alignItems: "center", gap: 10 }}>
             <div style={{ width: 8, height: 8, borderRadius: "50%", background: passRate >= 95 ? "#22c55e" : "#eab308", boxShadow: `0 0 6px ${passRate >= 95 ? "#22c55e44" : "#eab30844"}` }} />
             <span style={{ fontWeight: 600, color: passRate >= 95 ? "#4ade80" : "#fbbf24", fontSize: "0.88rem" }}>
               {loading ? "Loading..." : `${passed}/${totalTests} benchmarks passing`}
             </span>
-            <span style={{ color: "#71717a", fontSize: "0.8rem" }}>
+            <span style={{ color: "var(--muted)", fontSize: "0.8rem" }}>
               {loading ? "" : "Live from production"}
             </span>
           </div>
@@ -806,7 +806,7 @@ export default function BenchmarksPage() {
             const items = cat.ids.map((id) => BENCHMARKS.find((b) => b.id === id)!).filter(Boolean);
             return (
               <div key={cat.name} style={{ marginBottom: 32 }}>
-                <h3 style={{ fontSize: "1rem", fontWeight: 700, color: "#e4e4e7", marginBottom: 12 }}>
+                <h3 style={{ fontSize: "1rem", fontWeight: 700, color: "var(--text)", marginBottom: 12 }}>
                   {cat.name}
                 </h3>
                 <div style={{ display: "grid", gap: 10 }}>
@@ -814,12 +814,12 @@ export default function BenchmarksPage() {
                     const live = resultMap.get(b.id);
                     const allPass = live ? live.passed === live.total : true;
                     return (
-                      <div key={b.id} style={{ background: "#111118", border: "1px solid #27272a", borderRadius: 8, padding: "16px 18px" }}>
+                      <div key={b.id} style={{ background: "var(--card)", border: "1px solid var(--border)", borderRadius: 8, padding: "16px 18px" }}>
                         <div style={{ display: "flex", alignItems: "flex-start", gap: 12 }}>
                           <div style={{ width: 7, height: 7, borderRadius: "50%", background: allPass ? "#22c55e" : "#ef4444", marginTop: 7, flexShrink: 0 }} />
                           <div style={{ flex: 1, minWidth: 0 }}>
                             <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 4 }}>
-                              <span style={{ fontWeight: 700, color: "#e4e4e7", fontSize: "0.9rem" }}>{b.title}</span>
+                              <span style={{ fontWeight: 700, color: "var(--text)", fontSize: "0.9rem" }}>{b.title}</span>
                               <span style={{ fontSize: "0.7rem", padding: "1px 7px", borderRadius: 4, background: "#3388CC18", color: "#3388CC", fontWeight: 600 }}>
                                 {b.metrics} metrics
                               </span>
@@ -829,12 +829,12 @@ export default function BenchmarksPage() {
                                 </span>
                               )}
                             </div>
-                            <p style={{ fontSize: "0.82rem", color: "#a1a1aa", lineHeight: 1.5, margin: "0 0 6px" }}>{b.description}</p>
-                            <div style={{ fontSize: "0.78rem", color: "#71717a", marginBottom: 6 }}>
-                              <span style={{ color: "#9ca3af", fontWeight: 600 }}>Validates: </span>{b.what}
+                            <p style={{ fontSize: "0.82rem", color: "var(--muted)", lineHeight: 1.5, margin: "0 0 6px" }}>{b.description}</p>
+                            <div style={{ fontSize: "0.78rem", color: "var(--muted)", marginBottom: 6 }}>
+                              <span style={{ color: "var(--muted)", fontWeight: 600 }}>Validates: </span>{b.what}
                             </div>
                             <div style={{ display: "flex", gap: 14, flexWrap: "wrap", fontSize: "0.75rem" }}>
-                              <span><span style={{ color: "#52525b" }}>Source: </span><span style={{ color: "#3388CC" }}>{b.source}</span></span>
+                              <span><span style={{ color: "var(--muted)" }}>Source: </span><span style={{ color: "#3388CC" }}>{b.source}</span></span>
                               <span style={{ color: "#3f3f46" }}>{b.journal}</span>
                             </div>
                           </div>
@@ -849,7 +849,7 @@ export default function BenchmarksPage() {
         </div>
 
         {/* Methodology section */}
-        <div style={{ background: "#111118", border: "1px solid #27272a", borderRadius: 8, padding: "28px 24px", marginBottom: 40 }}>
+        <div style={{ background: "var(--card)", border: "1px solid var(--border)", borderRadius: 8, padding: "28px 24px", marginBottom: 40 }}>
           <h2 style={{ fontSize: "1.15rem", fontWeight: 600, color: "var(--text)", marginBottom: 16 }}>Our Methodology</h2>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 20 }}>
             {[
@@ -871,8 +871,8 @@ export default function BenchmarksPage() {
               },
             ].map((m) => (
               <div key={m.title}>
-                <div style={{ fontWeight: 600, color: "#e4e4e7", fontSize: "0.9rem", marginBottom: 6 }}>{m.title}</div>
-                <p style={{ fontSize: "0.82rem", color: "#a1a1aa", lineHeight: 1.6, margin: 0 }}>{m.desc}</p>
+                <div style={{ fontWeight: 600, color: "var(--text)", fontSize: "0.9rem", marginBottom: 6 }}>{m.title}</div>
+                <p style={{ fontSize: "0.82rem", color: "var(--muted)", lineHeight: 1.6, margin: 0 }}>{m.desc}</p>
               </div>
             ))}
           </div>

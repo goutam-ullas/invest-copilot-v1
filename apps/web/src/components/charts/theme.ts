@@ -75,3 +75,53 @@ export const CHART_HEIGHTS = {
 
 /** Default Recharts margin for consistent spacing */
 export const CHART_MARGIN = { top: 8, right: 12, bottom: 4, left: 12 };
+
+/* ── Light-mode overrides ── */
+
+const CHART_COLORS_LIGHT = {
+  ...CHART_COLORS,
+  bg: "#f5f6f8",
+  cardBg: "rgba(0,0,0,0.02)",
+  cardBorder: "rgba(0,0,0,0.10)",
+  grid: "rgba(0,0,0,0.08)",
+  axis: "#6b7280",
+  mutedBar: "rgba(0,0,0,0.08)",
+  muted: "#5f6672",
+};
+
+const TOOLTIP_STYLE_LIGHT = {
+  contentStyle: {
+    background: "#ffffff",
+    border: "1px solid rgba(0,0,0,0.10)",
+    borderRadius: 8,
+    fontSize: 12,
+    color: "#1a1a2e",
+  },
+  itemStyle: { color: "#1a1a2e" },
+  labelStyle: { color: "#5f6672", fontWeight: 600 },
+};
+
+const AXIS_STYLE_LIGHT = {
+  tick: { fontSize: 11, fill: "#6b7280" },
+  axisLine: { stroke: "rgba(0,0,0,0.08)" },
+  tickLine: false as const,
+};
+
+function isLightMode(): boolean {
+  return typeof window !== "undefined" && document.documentElement.dataset.theme === "light";
+}
+
+/** Returns theme-aware chart colors (call at render time, not module scope). */
+export function getChartColors() {
+  return isLightMode() ? CHART_COLORS_LIGHT : CHART_COLORS;
+}
+
+/** Returns theme-aware tooltip style. */
+export function getTooltipStyle() {
+  return isLightMode() ? TOOLTIP_STYLE_LIGHT : TOOLTIP_STYLE;
+}
+
+/** Returns theme-aware axis style. */
+export function getAxisStyle() {
+  return isLightMode() ? AXIS_STYLE_LIGHT : AXIS_STYLE;
+}

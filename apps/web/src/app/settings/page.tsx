@@ -22,6 +22,7 @@ import {
 } from "@/lib/client";
 import type { BrokerConnection } from "@/lib/types";
 import { useFormat } from "@/lib/useFormat";
+import { useTheme } from "@/lib/useTheme";
 
 type PlanInfo = {
   tier: string;
@@ -31,11 +32,12 @@ type PlanInfo = {
   trial_ends_at: string | null;
 };
 
-type SectionKey = "billing" | "account" | "preferences" | "brokers" | "tax" | "feedback" | "danger";
+type SectionKey = "billing" | "account" | "appearance" | "preferences" | "brokers" | "tax" | "feedback" | "danger";
 
 const SECTIONS: { key: SectionKey; label: string; icon: string; proOnly?: boolean }[] = [
   { key: "billing", label: "Plan & Billing", icon: "\u{1F4B3}" },
   { key: "account", label: "Account", icon: "\u{1F464}" },
+  { key: "appearance", label: "Appearance", icon: "\u{1F3A8}" },
   { key: "preferences", label: "Region & Currency", icon: "\u{1F30D}" },
   { key: "brokers", label: "Broker Connections", icon: "\u{1F517}" },
   { key: "tax", label: "Tax Settings", icon: "\u{1F4CB}", proOnly: true },
@@ -47,6 +49,7 @@ function SettingsPageInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { fmtDT } = useFormat();
+  const { theme, setTheme } = useTheme();
   const [activeSection, setActiveSection] = useState<SectionKey>("billing");
   const [email, setEmail] = useState<string | null>(null);
   const [connections, setConnections] = useState<BrokerConnection[]>([]);
@@ -89,7 +92,7 @@ function SettingsPageInner() {
 
   // Section refs for scrolling
   const sectionRefs = useRef<Record<SectionKey, HTMLDivElement | null>>({
-    billing: null, account: null, preferences: null, brokers: null, tax: null, feedback: null, danger: null,
+    billing: null, account: null, appearance: null, preferences: null, brokers: null, tax: null, feedback: null, danger: null,
   });
 
   useEffect(() => {
@@ -531,6 +534,28 @@ function SettingsPageInner() {
                   {pwMsg}
                 </div>
               )}
+            </div>
+          </div>
+
+          {/* ── Appearance ── */}
+          <div
+            className="settingsCard"
+            data-section="appearance"
+            ref={(el) => { sectionRefs.current.appearance = el; }}
+          >
+            <h2 className="settingsSectionTitle">Appearance</h2>
+            <p className="small settingsMuted" style={{ marginBottom: 12 }}>Choose your preferred color theme.</p>
+            <div style={{ display: "flex", gap: 12 }}>
+              {(["dark", "light"] as const).map((t) => (
+                <button
+                  key={t}
+                  onClick={() => setTheme(t)}
+                  className={`settingsThemeBtn${theme === t ? " settingsThemeBtnActive" : ""}`}
+                >
+                  <span className="settingsThemePreview" data-preview={t} />
+                  <span style={{ textTransform: "capitalize" }}>{t}</span>
+                </button>
+              ))}
             </div>
           </div>
 
