@@ -234,6 +234,33 @@ def compute_portfolio_xray(
         from .symbol_enrichment import get_enriched_symbols
         syms_all = [str(p.get("symbol") or "").upper().strip() for p in positions]
         enriched = get_enriched_symbols(syms_all, region=region, skip_cache=skip_cache)
+
+        # Demo user override: inject static enrichment data directly.
+        # screen_results INSERT may fail in production due to missing columns,
+        # so we bypass DB entirely and merge demo data with highest priority.
+        try:
+            _is_demo = False
+            with eng.connect() as _dc:
+                _dr = _dc.execute(
+                    text("SELECT is_demo FROM app_users WHERE id = :uid"),
+                    {"uid": uid},
+                ).fetchone()
+                if _dr and _dr[0]:
+                    _is_demo = True
+            if _is_demo:
+                from .demo_seeder import _DEMO_SCREEN_DATA
+                for sym in syms_all:
+                    demo_d = _DEMO_SCREEN_DATA.get(sym)
+                    if demo_d:
+                        if sym not in enriched:
+                            enriched[sym] = {}
+                        # Demo data takes priority — overwrite enriched fields
+                        for k, v in demo_d.items():
+                            if v is not None:
+                                enriched[sym][k] = v
+        except Exception as _de:
+            log.debug("xray demo enrichment override: %s", _de)
+
         for pos in positions:
             sym = str(pos.get("symbol") or "").upper().strip()
             enr = enriched.get(sym, {})
