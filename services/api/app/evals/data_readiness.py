@@ -198,9 +198,9 @@ def _get_table_counts(conn) -> dict:
     tables = [
         "analyst_rankings", "market_price_daily", "evaluation_runs",
         "evaluation_metrics", "sell_side_ratings", "rating_snapshots",
-        "earnings_events", "strategy_eval_snapshots", "forensic_signals",
-        "insider_signals", "consensus_estimates", "thesis_versions",
-        "forward_models", "comps_analysis", "filing_sentiment",
+        "earnings_events", "earnings_calendar", "strategy_eval_snapshots",
+        "forensic_signals", "insider_signals", "consensus_estimates",
+        "thesis_versions", "forward_models", "comps_analysis", "filing_sentiment",
     ]
     counts = {}
     for tbl in tables:
@@ -418,3 +418,144 @@ def _get_latest_eval_runs(conn) -> list[dict]:
         ]
     except Exception:
         return []
+
+
+# ---------------------------------------------------------------------------
+# Fill-gap helpers: trigger existing pipelines to populate empty tables
+# ---------------------------------------------------------------------------
+
+def _get_fill_symbols(limit: int = 50) -> list[str]:
+    """Get symbols from eval cohort portfolios + screener for gap-filling."""
+    try:
+        eng = get_engine()
+        with eng.connect() as conn:
+            rows = conn.execute(text("""
+                SELECT DISTINCT symbol FROM portfolio_positions
+                WHERE CAST(user_id AS TEXT) LIKE 'eval_%%' AND qty > 0
+            """)).fetchall()
+            syms = [r[0] for r in rows]
+            if len(syms) < limit:
+                extra = conn.execute(text("""
+                    SELECT DISTINCT symbol FROM user_screener_rankings
+                    ORDER BY score_total DESC NULLS LAST
+                    LIMIT :lim
+                """), {"lim": limit - len(syms)}).fetchall()
+                for r in extra:
+                    if r[0] not in syms:
+                        syms.append(r[0])
+        return syms[:limit]
+    except Exception as e:
+        log.warning("_get_fill_symbols failed: %s", e)
+        return []
+
+
+def fill_sell_side_ratings(limit: int = 50) -> dict:
+    """Populate sell_side_ratings by calling the FMP path for active symbols."""
+    try:
+        from ..engines.consensus_engine import _persist_sell_side_ratings_fmp
+
+        symbols = _get_fill_symbols(limit)
+        if not symbols:
+            return {"ok": False, "error": "no symbols to process"}
+
+        eng = get_engine()
+        filled = 0
+        errors = 0
+        with eng.connect() as conn:
+            for sym in symbols:
+                try:
+                    if _persist_sell_side_ratings_fmp(sym, conn):
+                        filled += 1
+                except Exception:
+                    errors += 1
+            conn.commit()
+
+        log.info("fill_sell_side_ratings: %d filled, %d errors from %d symbols",
+                 filled, errors, len(symbols))
+        return {"ok": True, "filled": filled, "errors": errors, "symbols_tried": len(symbols)}
+    except Exception as e:
+        log.exception("fill_sell_side_ratings failed: %s", e)
+        return {"ok": False, "error": str(e)}
+
+
+def fill_earnings_events() -> dict:
+    """Refresh earnings calendar and generate previews for upcoming earnings."""
+    try:
+        from ..engines.earnings_engine import refresh_earnings_calendar
+
+        # Step 1: refresh calendar with active symbols
+        symbols = _get_fill_symbols(100)
+        if not symbols:
+            return {"ok": False, "error": "no symbols to process"}
+
+        cal_result = refresh_earnings_calendar(symbols, region="us")
+        cal_count = cal_result.get("count", 0)
+
+        # Step 2: generate previews for upcoming earnings
+        preview_count = 0
+        try:
+            from ..engines.earnings_engine import generate_preview
+
+            eng = get_engine()
+            with eng.connect() as conn:
+                upcoming = conn.execute(text("""
+                    SELECT DISTINCT symbol, report_date FROM earnings_calendar
+                    WHERE report_date >= CURRENT_DATE
+                    ORDER BY report_date
+                    LIMIT 20
+                """)).fetchall()
+                # generate_preview(symbol, user_id, report_date, conn)
+                # Use a generic eval user_id for preview generation
+                eval_uid = "eval_us_mod_medium"
+                for row in upcoming:
+                    try:
+                        result = generate_preview(row[0], eval_uid, str(row[1]), conn)
+                        if result and result.get("ok"):
+                            preview_count += 1
+                    except Exception:
+                        pass
+                if preview_count > 0:
+                    conn.commit()
+        except Exception as e:
+            log.warning("fill_earnings_events preview step failed: %s", e)
+
+        log.info("fill_earnings_events: calendar=%d, previews=%d", cal_count, preview_count)
+        return {"ok": True, "calendar_refreshed": cal_count, "previews_generated": preview_count}
+    except Exception as e:
+        log.exception("fill_earnings_events failed: %s", e)
+        return {"ok": False, "error": str(e)}
+
+
+def fill_strategy_snapshots() -> dict:
+    """Record strategy snapshots for eval cohort users."""
+    try:
+        from ..engines.eval_cohort_provision import get_eval_cohort_user_ids
+        from .eval_strategy_outcomes import record_strategy_snapshot
+
+        user_ids = get_eval_cohort_user_ids()
+        if not user_ids:
+            return {"ok": False, "error": "no eval cohort users"}
+
+        recorded = 0
+        errors_list: list[str] = []
+        for uid in user_ids:
+            try:
+                result = record_strategy_snapshot(uid)
+                if result.get("ok"):
+                    recorded += result.get("recorded", 0)
+                else:
+                    errors_list.append(f"{uid}: {result.get('error', 'unknown')}")
+            except Exception as e:
+                errors_list.append(f"{uid}: {e}")
+
+        log.info("fill_strategy_snapshots: %d trades recorded from %d users (%d errors)",
+                 recorded, len(user_ids), len(errors_list))
+        return {
+            "ok": True,
+            "users_processed": len(user_ids),
+            "trades_recorded": recorded,
+            "errors": errors_list[:5] if errors_list else [],
+        }
+    except Exception as e:
+        log.exception("fill_strategy_snapshots failed: %s", e)
+        return {"ok": False, "error": str(e)}

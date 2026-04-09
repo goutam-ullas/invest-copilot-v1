@@ -6201,6 +6201,22 @@ async def ops_eval_suite_upload(request: Request):
     return {"ok": True, "message": "Suite results cached"}
 
 
+@router.post("/ops/eval/fill-gaps", dependencies=[Depends(require_api_key)])
+def ops_eval_fill_gaps():
+    """Trigger pipelines to fill empty data readiness tables (sell_side_ratings, earnings, strategy)."""
+    from ..evals.data_readiness import (
+        fill_sell_side_ratings,
+        fill_earnings_events,
+        fill_strategy_snapshots,
+    )
+    return {
+        "ok": True,
+        "sell_side_ratings": fill_sell_side_ratings(),
+        "earnings_events": fill_earnings_events(),
+        "strategy_eval_snapshots": fill_strategy_snapshots(),
+    }
+
+
 @router.get("/ops/eval/valuation-backtest", dependencies=[Depends(require_api_key)])
 def ops_eval_valuation_backtest():
     """Run valuation quality backtest: IC, quintile spread, hit rate, MAE, calibration, bias."""

@@ -29,14 +29,31 @@ CATEGORIES = [
         "id": "benchmarks",
         "title": "External Benchmarks",
         "icon": "\u2295",
+        "kind": "eval",
         "description": "Financial metrics validated against published academic references (Beneish, Piotroski, Sloan, CAPM, Gordon Growth, DOJ/FTC)",
         "files": ["tests/test_metric_benchmarks.py"],
+    },
+    {
+        "id": "llm",
+        "title": "LLM Evals",
+        "icon": "\u2604",
+        "kind": "eval",
+        "description": "LLM output quality — sentiment accuracy, narrative grounding, advisor guardrails, red-team safety",
+        "files": [
+            "tests/llm/test_advisor_responses.py",
+            "tests/llm/test_analyst_narrative.py",
+            "tests/llm/test_filing_sentiment.py",
+            "tests/llm/test_forensic_golden.py",
+        ],
+        "requires_api_key": True,
+        "extra_args": ["--run-llm"],
     },
     {
         "id": "engines",
         "title": "Analytical Engines",
         "icon": "\u2699",
-        "description": "Core signal computation — consensus, catalyst, earnings, insider, technical, forensic, options, conviction",
+        "kind": "test",
+        "description": "Core signal computation \u2014 consensus, catalyst, earnings, insider, technical, forensic, options, conviction",
         "files": [
             "tests/test_consensus_engine.py",
             "tests/test_catalyst_engine.py",
@@ -58,6 +75,7 @@ CATEGORIES = [
         "id": "analyst",
         "title": "Analyst Pipeline",
         "icon": "\u2316",
+        "kind": "test",
         "description": "Analyst workflow, coverage management, narrative generation, and regression tests",
         "files": [
             "tests/test_phase9_analyst.py",
@@ -74,6 +92,7 @@ CATEGORIES = [
         "id": "portfolio",
         "title": "Portfolio & Risk",
         "icon": "\u25ce",
+        "kind": "test",
         "description": "Portfolio analysis, allocation, risk analytics, attribution, and factor exposure",
         "files": [
             "tests/test_portfolio_strategy.py",
@@ -95,6 +114,7 @@ CATEGORIES = [
         "id": "advisor",
         "title": "Advisor & Research",
         "icon": "\u2637",
+        "kind": "test",
         "description": "AI advisor, intent detection, research planning, debate agent, and investment goals",
         "files": [
             "tests/test_advisor_core.py",
@@ -116,6 +136,7 @@ CATEGORIES = [
         "id": "valuation",
         "title": "Valuation & Signals",
         "icon": "\u2261",
+        "kind": "test",
         "description": "Valuation models, signal monitoring, event detection, and market context",
         "files": [
             "tests/test_valuation_eval.py",
@@ -136,6 +157,7 @@ CATEGORIES = [
         "id": "infra",
         "title": "Infrastructure",
         "icon": "\u2692",
+        "kind": "test",
         "description": "API routes, contracts, migrations, billing, workspace, usage tracking, and data import",
         "files": [
             "tests/test_routes_advisor.py",
@@ -163,6 +185,7 @@ CATEGORIES = [
         "id": "evals",
         "title": "Eval Framework",
         "icon": "\u2713",
+        "kind": "test",
         "description": "Eval calibration, recommendation logic, product evals, and shared modules",
         "files": [
             "tests/test_eval_calibration_unit.py",
@@ -183,20 +206,6 @@ CATEGORIES = [
             "tests/test_sprint2_automation.py",
             "tests/test_forensic_golden.py",
         ],
-    },
-    {
-        "id": "llm",
-        "title": "LLM Evals",
-        "icon": "\u2604",
-        "description": "Tests requiring LLM API keys — sentiment analysis, narrative generation, advisor guardrails",
-        "files": [
-            "tests/llm/test_advisor_responses.py",
-            "tests/llm/test_analyst_narrative.py",
-            "tests/llm/test_filing_sentiment.py",
-            "tests/llm/test_forensic_golden.py",
-        ],
-        "requires_api_key": True,
-        "extra_args": ["--run-llm"],
     },
 ]
 
@@ -483,6 +492,7 @@ def _cat_meta(cat: dict) -> dict:
         "id": cat["id"],
         "title": cat["title"],
         "icon": cat["icon"],
+        "kind": cat.get("kind", "test"),
         "description": cat["description"],
         "file_count": len(cat["files"]),
         "requires_api_key": cat.get("requires_api_key", False),
