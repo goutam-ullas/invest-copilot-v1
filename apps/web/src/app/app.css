@@ -5678,6 +5678,61 @@ select.input,
   .anInvestigateCards { grid-template-columns: 1fr; }
 }
 
+/* ── Opportunities section ── */
+.anOpportunities { display: flex; flex-direction: column; gap: 16px; }
+.anOppGroup {}
+.anOppGroupLabel {
+  font-size: 0.7rem; font-weight: 600; text-transform: uppercase;
+  letter-spacing: 0.04em; color: var(--muted); margin-bottom: 8px;
+}
+.anOppGrid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px;
+}
+.anOppCard {
+  background: var(--card); border: 1px solid var(--border); border-radius: 10px;
+  padding: 12px 14px; cursor: pointer; transition: border-color 0.15s, box-shadow 0.15s;
+  display: flex; flex-direction: column; gap: 6px;
+}
+.anOppCard:hover {
+  border-color: var(--accent); box-shadow: 0 2px 12px rgba(51,136,204,0.08);
+}
+.anOppCardHeld { border-left: 3px solid rgba(74,222,128,0.4); }
+.anOppCardHeader {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+}
+.anOppSymbol { font-size: 0.88rem; font-weight: 700; color: var(--fg); }
+.anOppSector {
+  font-size: 0.65rem; color: var(--muted); background: rgba(255,255,255,0.05);
+  padding: 1px 6px; border-radius: 4px;
+}
+.anOppBadge {
+  font-size: 0.6rem; font-weight: 700; padding: 2px 7px; border-radius: 4px;
+  text-transform: uppercase; letter-spacing: 0.03em; margin-left: auto;
+}
+.anOppBadgeBuy { background: rgba(74,222,128,0.12); color: var(--tone-good, #4ade80); }
+.anOppBadgeHold { background: rgba(96,165,250,0.12); color: #60a5fa; }
+.anOppSummary {
+  font-size: 0.78rem; color: var(--muted); line-height: 1.45; margin: 0;
+}
+.anOppMeta {
+  display: flex; align-items: center; gap: 10px; margin-top: 2px;
+}
+.anOppConviction { font-size: 0.7rem; color: var(--accent); letter-spacing: 1px; }
+.anOppUpside {
+  font-size: 0.72rem; font-weight: 600; color: var(--tone-good, #4ade80);
+}
+.anOppUpgrade {
+  display: block; text-align: center; font-size: 0.8rem; font-weight: 600;
+  color: var(--accent); padding: 8px 12px; border-radius: 8px;
+  background: rgba(51,136,204,0.06); border: 1px dashed rgba(51,136,204,0.25);
+  text-decoration: none; transition: background 0.15s;
+}
+.anOppUpgrade:hover { background: rgba(51,136,204,0.12); }
+
+@media (max-width: 600px) {
+  .anOppGrid { grid-template-columns: 1fr; }
+}
+
 /* AI Input Bar — persistent at bottom */
 .anInputBar {
   display: flex; gap: 8px; align-items: center;

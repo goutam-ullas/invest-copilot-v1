@@ -5356,6 +5356,37 @@ html { scroll-behavior: smooth; }
 
 /* ── Allocation Charts ───────────────────────────────────── */
 .allocationSection { }
+/* ── Opportunities teaser (Portfolio page) ── */
+.oppTeaser { margin-bottom: 4px; }
+.oppTeaserTitle {
+  font-size: 0.82rem; font-weight: 700; color: var(--fg);
+  display: flex; align-items: center; gap: 6px; margin: 0 0 10px;
+}
+.oppTeaserTitle svg { color: var(--accent); }
+.oppTeaserRow {
+  display: flex; gap: 10px; align-items: center; flex-wrap: wrap;
+}
+.oppTeaserCard {
+  display: flex; align-items: center; gap: 8px;
+  background: var(--card); border: 1px solid var(--border); border-radius: 8px;
+  padding: 8px 12px; cursor: pointer; transition: border-color 0.15s;
+}
+.oppTeaserCard:hover { border-color: var(--accent); }
+.oppTeaserSym { font-size: 0.82rem; font-weight: 700; color: var(--fg); }
+.oppTeaserSector {
+  font-size: 0.62rem; color: var(--muted); background: rgba(255,255,255,0.05);
+  padding: 1px 5px; border-radius: 3px;
+}
+.oppTeaserUpside {
+  font-size: 0.75rem; font-weight: 600; color: var(--tone-good, #4ade80);
+}
+.oppTeaserMore {
+  font-size: 0.75rem; font-weight: 600; color: var(--accent);
+  background: none; border: none; cursor: pointer; padding: 4px 0;
+  white-space: nowrap;
+}
+.oppTeaserMore:hover { text-decoration: underline; }
+
 .allocationGrid {
   display: grid;
   grid-template-columns: repeat(2, 1fr);

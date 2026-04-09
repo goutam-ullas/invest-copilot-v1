@@ -5,9 +5,9 @@ import {
   portfolioMetrics, portfolioEnrichedHoldings, portfolioPositions,
   portfolioRiskAnalytics, portfolioFactorExposure,
   portfolioXray, portfolioImportCsv, portfolioPerformance,
-  clearApiCache,
+  clearApiCache, ideasToday,
 } from "@/lib/client";
-import type { EnrichedHolding } from "@/lib/types";
+import type { EnrichedHolding, AnalystIdea } from "@/lib/types";
 import { PerformanceChart } from "@/components/portfolio/PerformanceChart";
 import { MetricTile } from "@/components/shared/MetricTile";
 import { SectorDonut, AssetClassDonut, GeographyDonut, FactorRadar } from "@/components/portfolio/AllocationCharts";
@@ -64,6 +64,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   const [editCost, setEditCost] = useState("");
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [dataWarming, setDataWarming] = useState(false);
+  const [ideas, setIdeas] = useState<AnalystIdea[]>([]);
   const [addingSaving, setAddingSaving] = useState(false);
   // Bulk edit state
   const [bulkEditMode, setBulkEditMode] = useState(false);
@@ -146,6 +147,9 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
             }).catch(() => {})
           );
         }
+
+        // Non-blocking: load ideas for the opportunities teaser
+        ideasToday(5).then(d => { if (!cancelled && d?.ideas) setIdeas(d.ideas); }).catch(() => {});
 
         const results = await Promise.allSettled([
           portfolioMetrics(undefined, acct),
@@ -765,6 +769,37 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
           <FactorRadar tilts={factorTilts} loading={loading} />
         </div>
       </section>
+
+      {/* ── Opportunities teaser ── */}
+      {(() => {
+        const heldSet = new Set(holdings.map(h => (h.symbol || "").toUpperCase()));
+        const newIdeas = ideas.filter(i => !heldSet.has(i.symbol) && (i.view || "").toUpperCase() === "POSITIVE");
+        if (newIdeas.length === 0) return null;
+        return (
+          <section className="strategySection" style={{ paddingBottom: 0 }}>
+            <div className="oppTeaser">
+              <h3 className="oppTeaserTitle">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+                Opportunities
+              </h3>
+              <div className="oppTeaserRow">
+                {newIdeas.slice(0, 3).map((idea) => (
+                  <div key={idea.symbol} className="oppTeaserCard" onClick={() => onOpenResearch(idea.symbol)}>
+                    <span className="oppTeaserSym">{idea.symbol}</span>
+                    {idea.sector && <span className="oppTeaserSector">{idea.sector}</span>}
+                    {idea.upside_pct != null && (
+                      <span className="oppTeaserUpside">+{(idea.upside_pct * 100).toFixed(0)}%</span>
+                    )}
+                  </div>
+                ))}
+                <button className="oppTeaserMore" onClick={() => window.location.hash = "#strategy"}>
+                  See all in Analysis →
+                </button>
+              </div>
+            </div>
+          </section>
+        );
+      })()}
 
       {/* ══════════════════════════════════════════
           SECTION 5: HOLDINGS TABLE

@@ -6,8 +6,9 @@ import {
   portfolioXray, portfolioRiskAnalytics, portfolioFactorExposure, portfolioMetrics,
   portfolioPerformance, portfolioPositions, portfolioStressTestAll, portfolioEnrichedHoldings,
   portfolioReview, screenerLatest, earningsCalendar, portfolioEtfStrategy, portfolioRebalancing,
-  getAdvisorInsights, dismissAdvisorInsight,
+  getAdvisorInsights, dismissAdvisorInsight, ideasToday,
 } from "@/lib/client";
+import type { AnalystIdea } from "@/lib/types";
 import {
   LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, Area, AreaChart,
   BarChart, Bar, CartesianGrid, ReferenceLine, Cell, Legend,
@@ -21,11 +22,11 @@ type Props = {
   onDataReady?: (data: { positions: any[]; totalValue: number; attentionItems: any[]; missingSectors: string[] }) => void;
 };
 
-type Section = "snapshot" | "exposure" | "attention" | "performance" | "risk" | "next_steps";
+type Section = "snapshot" | "exposure" | "attention" | "opportunities" | "performance" | "risk" | "next_steps";
 
 const SECTION_LABELS: Record<Section, string> = {
-  snapshot: "Overview", exposure: "Exposure", attention: "Attention", performance: "Performance",
-  risk: "Risk", next_steps: "Next Steps",
+  snapshot: "Overview", exposure: "Exposure", attention: "Attention", opportunities: "Opportunities",
+  performance: "Performance", risk: "Risk", next_steps: "Next Steps",
 };
 
 
@@ -57,6 +58,8 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
   const [insightsGated, setInsightsGated] = useState(false);
   const [insightsTotalCount, setInsightsTotalCount] = useState(0);
   const [expandedInsight, setExpandedInsight] = useState<number | null>(null);
+  const [ideas, setIdeas] = useState<AnalystIdea[]>([]);
+  const [ideasGated, setIdeasGated] = useState<{ gated: boolean; count: number }>({ gated: false, count: 0 });
   const donutRef = useRef<HTMLDivElement>(null);
   const geoDonutRef = useRef<HTMLDivElement>(null);
   const [hoveredGeo, setHoveredGeo] = useState<{ name: string; weight: number; x: number; y: number } | null>(null);
@@ -138,6 +141,11 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
       // ETF strategy + rebalancing (new enrichment endpoints)
       portfolioEtfStrategy().then((d) => mounted && d?.ok && setEtfStrategy(d.etf_details || [])).catch(() => {});
       portfolioRebalancing().then((d) => mounted && d?.ok && setRebalancing(d.rebalancing)).catch(() => {});
+      ideasToday(10).then((d) => {
+        if (!mounted || !d) return;
+        setIdeas(d.ideas || []);
+        setIdeasGated({ gated: !!(d as any).gated, count: (d as any).count || 0 });
+      }).catch(() => {});
       getAdvisorInsights().then((d) => {
         if (!mounted || !d) return;
         setInsights(d.insights || []);
@@ -957,6 +965,88 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
 
   // (Exposure section merged into Snapshot)
 
+  // ── Section: Opportunities ──────────────────────────────────────────
+  const renderOpportunities = () => {
+    // Held symbols to separate new ideas from convictions
+    const heldSet = new Set((enrichedHoldings || []).map((h: any) => (h.symbol || "").toUpperCase()));
+    const newIdeas = ideas.filter(i => !heldSet.has(i.symbol) && (i.view || "").toUpperCase() === "POSITIVE");
+    const strongHoldings = ideas.filter(i => heldSet.has(i.symbol) && (i.view || "").toUpperCase() === "POSITIVE");
+
+    if (newIdeas.length === 0 && strongHoldings.length === 0) return null;
+
+    return (
+      <section className="rptSection">
+        <h2 className="rptSectionTitle">Opportunities</h2>
+        <div className="anOpportunities">
+          {newIdeas.length > 0 && (
+            <div className="anOppGroup">
+              <div className="anOppGroupLabel">New ideas — stocks you don&apos;t own</div>
+              <div className="anOppGrid">
+                {newIdeas.slice(0, 5).map((idea) => (
+                  <div
+                    key={idea.symbol}
+                    className="anOppCard"
+                    onClick={() => onOpenResearch(idea.symbol)}
+                  >
+                    <div className="anOppCardHeader">
+                      <span className="anOppSymbol">{idea.symbol}</span>
+                      {idea.sector && <span className="anOppSector">{idea.sector}</span>}
+                      <span className="anOppBadge anOppBadgeBuy">BUY</span>
+                    </div>
+                    {idea.summary && (
+                      <p className="anOppSummary">{idea.summary.length > 120 ? idea.summary.slice(0, 120) + "…" : idea.summary}</p>
+                    )}
+                    <div className="anOppMeta">
+                      {idea.conviction != null && (
+                        <span className="anOppConviction" title="Conviction">{"●".repeat(Math.round(idea.conviction / 20))}{"○".repeat(5 - Math.round(idea.conviction / 20))}</span>
+                      )}
+                      {idea.upside_pct != null && (
+                        <span className="anOppUpside">+{(idea.upside_pct * 100).toFixed(0)}% upside</span>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+          {strongHoldings.length > 0 && (
+            <div className="anOppGroup">
+              <div className="anOppGroupLabel">Strong convictions — stocks you own</div>
+              <div className="anOppGrid">
+                {strongHoldings.slice(0, 4).map((idea) => (
+                  <div
+                    key={idea.symbol}
+                    className="anOppCard anOppCardHeld"
+                    onClick={() => onOpenResearch(idea.symbol)}
+                  >
+                    <div className="anOppCardHeader">
+                      <span className="anOppSymbol">{idea.symbol}</span>
+                      {idea.sector && <span className="anOppSector">{idea.sector}</span>}
+                      <span className="anOppBadge anOppBadgeHold">HOLD</span>
+                    </div>
+                    {idea.summary && (
+                      <p className="anOppSummary">{idea.summary.length > 100 ? idea.summary.slice(0, 100) + "…" : idea.summary}</p>
+                    )}
+                    <div className="anOppMeta">
+                      {idea.conviction != null && (
+                        <span className="anOppConviction" title="Conviction">{"●".repeat(Math.round(idea.conviction / 20))}{"○".repeat(5 - Math.round(idea.conviction / 20))}</span>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+          {ideasGated.gated && ideasGated.count > ideas.length && (
+            <a href="/pricing" className="anOppUpgrade">
+              +{ideasGated.count - ideas.length} more ideas — Upgrade to Pro →
+            </a>
+          )}
+        </div>
+      </section>
+    );
+  };
+
   // ── Section: Performance (from Performance tab — full with heatmap) ──
   const renderPerformanceSection = () => {
     const totalReturn = perfData?.metrics?.total_return;
@@ -1454,6 +1544,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
             <div id="snapshot" ref={setSectionRef("snapshot")}>{renderSnapshot()}</div>
             <div id="exposure" ref={setSectionRef("exposure")}>{renderExposure()}</div>
             <div id="attention" ref={setSectionRef("attention")}>{renderAttention()}</div>
+            <div id="opportunities" ref={setSectionRef("opportunities")}>{renderOpportunities()}</div>
             <div id="performance" ref={setSectionRef("performance")}>{renderPerformanceSection()}</div>
             <div id="risk" ref={setSectionRef("risk")}>{renderRiskSection()}</div>
             <div id="next_steps" ref={setSectionRef("next_steps")}>{renderNextSteps()}</div>
