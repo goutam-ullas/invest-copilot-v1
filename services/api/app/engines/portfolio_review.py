@@ -834,45 +834,47 @@ def _detect_attention_items(
         })
 
     # --- 11. Single-stock + ETF double exposure ---
-    # If user holds a stock directly AND via ETFs, flag the combined exposure
-    look_through = xray_data.get("concentration", {}).get("look_through", {})
-    effective_top = look_through.get("effective_top_holdings", [])
-    direct_syms = {
-        str(h.get("symbol") or "").upper().strip()
-        for h in holdings
-        if str(h.get("symbol") or "").upper().strip() not in _etf_syms
-    }
-    for eth in effective_top:
-        esym = str(eth.get("symbol") or "").upper().strip()
-        ew = _safe_float(eth.get("weight_pct"))
-        if esym in direct_syms and ew > 5.0:
-            # Check if this stock also appears in ETFs
-            direct_w = 0.0
-            for h in holdings:
-                if str(h.get("symbol") or "").upper().strip() == esym:
-                    direct_w = _safe_float(h.get("current_weight"))
-                    break
-            etf_w = ew - direct_w
-            if etf_w > 1.0:  # meaningful ETF exposure
-                items.append({
-                    "severity": "medium",
-                    "type": "double_exposure",
-                    "title": f"{esym}: {direct_w:.0f}% direct + {etf_w:.1f}% via ETFs = {ew:.1f}% total",
-                    "explanation": (
-                        f"You hold {esym} directly ({direct_w:.0f}%) and also through your ETFs "
-                        f"(~{etf_w:.1f}% effective). Your true exposure is {ew:.1f}%."
-                    ),
-                    "symbol": esym,
-                    "data": {
-                        "direct_weight_pct": round(direct_w, 1),
-                        "etf_weight_pct": round(etf_w, 1),
-                        "total_effective_pct": round(ew, 1),
-                    },
-                    "if_act": f"If you want exactly {direct_w:.0f}% in {esym}, reduce your direct position to account for ETF exposure.",
-                    "if_ignore": f"Your true {esym} exposure is {ew:.1f}%, not the {direct_w:.0f}% shown in your holdings.",
-                    "assumptions": "ETF constituent weights are approximate based on top-10 holdings.",
-                    "uncertainty": "medium",
-                })
+    # If user holds a stock directly AND via ETFs, flag the combined exposure.
+    # Skip entirely if portfolio has no ETFs — no ETF overlap is possible.
+    if _etf_syms:
+        look_through = xray_data.get("concentration", {}).get("look_through", {})
+        effective_top = look_through.get("effective_top_holdings", [])
+        direct_syms = {
+            str(h.get("symbol") or "").upper().strip()
+            for h in holdings
+            if str(h.get("symbol") or "").upper().strip() not in _etf_syms
+        }
+        for eth in effective_top:
+            esym = str(eth.get("symbol") or "").upper().strip()
+            ew = _safe_float(eth.get("weight_pct"))
+            if esym in direct_syms and ew > 5.0:
+                # Check if this stock also appears in ETFs
+                direct_w = 0.0
+                for h in holdings:
+                    if str(h.get("symbol") or "").upper().strip() == esym:
+                        direct_w = _safe_float(h.get("current_weight"))
+                        break
+                etf_w = ew - direct_w
+                if etf_w > 1.0:  # meaningful ETF exposure
+                    items.append({
+                        "severity": "medium",
+                        "type": "double_exposure",
+                        "title": f"{esym}: {direct_w:.0f}% direct + {etf_w:.1f}% via ETFs = {ew:.1f}% total",
+                        "explanation": (
+                            f"You hold {esym} directly ({direct_w:.0f}%) and also through your ETFs "
+                            f"(~{etf_w:.1f}% effective). Your true exposure is {ew:.1f}%."
+                        ),
+                        "symbol": esym,
+                        "data": {
+                            "direct_weight_pct": round(direct_w, 1),
+                            "etf_weight_pct": round(etf_w, 1),
+                            "total_effective_pct": round(ew, 1),
+                        },
+                        "if_act": f"If you want exactly {direct_w:.0f}% in {esym}, reduce your direct position to account for ETF exposure.",
+                        "if_ignore": f"Your true {esym} exposure is {ew:.1f}%, not the {direct_w:.0f}% shown in your holdings.",
+                        "assumptions": "ETF constituent weights are approximate based on top-10 holdings.",
+                        "uncertainty": "medium",
+                    })
 
     # --- 12. Goal-alignment items ---
     # Use goals queried in section 8 (goal_rows_all, shortest_horizon)
