@@ -10,6 +10,7 @@ import {
   opsEvalSuiteRunAll,
   opsEvalDataReadiness,
   opsEvalPredictiveAccuracy,
+  opsEvalFillGaps,
 } from "@/lib/client";
 
 /* ------------------------------------------------------------------ */
@@ -37,6 +38,7 @@ type CategoryMeta = {
   id: string;
   title: string;
   icon: string;
+  kind?: "eval" | "test";
   description: string;
   file_count: number;
   requires_api_key?: boolean;
@@ -264,25 +266,25 @@ export default function EvalsPage() {
   }, [activeTab, benchmarks, categoryResults, loading, runBenchmarks, runCategory]);
 
   // Build tab list
-  const tabs: { id: TabId; label: string; icon?: string }[] = [
+  const tabs: { id: TabId; label: string; icon?: string; kind?: string }[] = [
     { id: "overview", label: "Overview", icon: "\u25a3" },
   ];
   if (categories.length > 0) {
     for (const cat of categories) {
-      tabs.push({ id: cat.id as TabId, label: cat.title, icon: cat.icon });
+      tabs.push({ id: cat.id as TabId, label: cat.title, icon: cat.icon, kind: cat.kind });
     }
   } else {
     // Fallback before categories load
     tabs.push(
-      { id: "benchmarks", label: "Benchmarks", icon: "\u2295" },
-      { id: "engines", label: "Engines", icon: "\u2699" },
-      { id: "analyst", label: "Analyst", icon: "\u2316" },
-      { id: "portfolio", label: "Portfolio", icon: "\u25ce" },
-      { id: "advisor", label: "Advisor", icon: "\u2637" },
-      { id: "valuation", label: "Valuation", icon: "\u2261" },
-      { id: "infra", label: "Infrastructure", icon: "\u2692" },
-      { id: "evals", label: "Eval Framework", icon: "\u2713" },
-      { id: "llm", label: "LLM", icon: "\u2604" },
+      { id: "benchmarks", label: "Benchmarks", icon: "\u2295", kind: "eval" },
+      { id: "llm", label: "LLM Evals", icon: "\u2604", kind: "eval" },
+      { id: "engines", label: "Engines", icon: "\u2699", kind: "test" },
+      { id: "analyst", label: "Analyst", icon: "\u2316", kind: "test" },
+      { id: "portfolio", label: "Portfolio", icon: "\u25ce", kind: "test" },
+      { id: "advisor", label: "Advisor", icon: "\u2637", kind: "test" },
+      { id: "valuation", label: "Valuation", icon: "\u2261", kind: "test" },
+      { id: "infra", label: "Infrastructure", icon: "\u2692", kind: "test" },
+      { id: "evals", label: "Eval Framework", icon: "\u2713", kind: "test" },
     );
   }
 
@@ -306,27 +308,45 @@ export default function EvalsPage() {
 
       {/* ===== TABS ===== */}
       <div className="evalsTabBar">
-        {tabs.map((tab) => {
+        {tabs.map((tab, i) => {
           const isActive = activeTab === tab.id;
           const result = categoryResults[tab.id];
           const hasFails = result && (result.summary.failed > 0 || result.summary.errors > 0);
           const benchFails = tab.id === "benchmarks" && benchmarks && benchmarks.summary.failed > 0;
           const hasResults = !!result || (tab.id === "benchmarks" && !!benchmarks);
+          // Show separator between eval tabs and test tabs
+          const prevTab = i > 0 ? tabs[i - 1] : null;
+          const showSep = prevTab && prevTab.kind === "eval" && tab.kind === "test";
           return (
-            <button
-              key={tab.id}
-              className={`evalsTab ${isActive ? "evalsTabActive" : ""}`}
-              onClick={() => setActiveTab(tab.id)}
-            >
-              <span className="evalsTabIcon">{tab.icon}</span>
-              <span className="evalsTabLabel">{tab.label}</span>
-              {hasResults && (
-                <span
-                  className="evalsTabDot"
-                  style={{ background: hasFails || benchFails ? "var(--tone-bad)" : "var(--tone-good)" }}
-                />
-              )}
-            </button>
+            <span key={tab.id} style={{ display: "contents" }}>
+              {showSep && <span className="evalsTabSep" />}
+              <button
+                className={`evalsTab ${isActive ? "evalsTabActive" : ""}`}
+                onClick={() => setActiveTab(tab.id)}
+              >
+                <span className="evalsTabIcon">{tab.icon}</span>
+                <span className="evalsTabLabel">{tab.label}</span>
+                {tab.kind && tab.id !== "overview" && (
+                  <span
+                    className="evalsTabKind"
+                    style={{
+                      color: tab.kind === "eval" ? "var(--tone-good)" : "var(--muted)",
+                      fontSize: "0.6rem",
+                      textTransform: "uppercase",
+                      letterSpacing: "0.05em",
+                    }}
+                  >
+                    {tab.kind === "eval" ? "Eval" : "Tests"}
+                  </span>
+                )}
+                {hasResults && (
+                  <span
+                    className="evalsTabDot"
+                    style={{ background: hasFails || benchFails ? "var(--tone-bad)" : "var(--tone-good)" }}
+                  />
+                )}
+              </button>
+            </span>
           );
         })}
       </div>
@@ -360,6 +380,44 @@ export default function EvalsPage() {
         )}
       </div>
     </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/*  Fill Gaps Button                                                   */
+/* ------------------------------------------------------------------ */
+
+function FillGapsButton({ onDone }: { onDone: () => void }) {
+  const [filling, setFilling] = useState(false);
+  const [result, setResult] = useState<any>(null);
+
+  async function handleFill() {
+    setFilling(true);
+    setResult(null);
+    try {
+      const r = await opsEvalFillGaps();
+      setResult(r);
+      setTimeout(onDone, 3000);
+    } catch (e: any) {
+      setResult({ ok: false, error: e.message });
+    } finally {
+      setFilling(false);
+    }
+  }
+
+  return (
+    <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+      <button className="btnSmall" onClick={handleFill} disabled={filling} style={{ fontSize: "0.72rem" }}>
+        {filling ? "Filling..." : "Fill Gaps"}
+      </button>
+      {result && (
+        <span style={{ fontSize: "0.7rem", color: result.ok ? "var(--tone-good)" : "var(--tone-bad)" }}>
+          {result.ok
+            ? `Sell-side: ${result.sell_side_ratings?.filled ?? 0}, Earnings: ${result.earnings_events?.calendar_refreshed ?? 0}, Strategy: ${result.strategy_eval_snapshots?.trades_recorded ?? 0}`
+            : result.error || "Failed"}
+        </span>
+      )}
+    </span>
   );
 }
 
@@ -408,6 +466,9 @@ function OverviewTab({
                 label={`${dataReadiness.summary?.ready_evals ?? 0}/${dataReadiness.summary?.total_evals ?? 0} evals ready`}
                 tone={dataReadiness.summary?.blocked_evals === 0 ? "ok" : "warn"}
               />
+              {(dataReadiness.summary?.blocked_evals ?? 0) > 0 && (
+                <FillGapsButton onDone={() => window.location.reload()} />
+              )}
             </div>
           </div>
 
@@ -616,9 +677,12 @@ function OverviewTab({
         </section>
       )}
 
-      {/* Category grid */}
-      <h2 className="opsSectionTitle" style={{ marginBottom: 12 }}>Test Categories</h2>
-      <div className="evalsCategoryGrid">
+      {/* Quality Evals */}
+      <h2 className="opsSectionTitle" style={{ marginBottom: 12 }}>
+        Quality Evals
+        <span style={{ fontSize: "0.7rem", color: "var(--muted)", fontWeight: 400, marginLeft: 8 }}>Output correctness validated against external references</span>
+      </h2>
+      <div className="evalsCategoryGrid" style={{ marginBottom: 20 }}>
         {/* Benchmarks card */}
         <div className="opsPanel evalsCategoryGridCard" onClick={() => onSelectTab("benchmarks")}>
           <div className="evalsCategoryGridIcon">{"\u2295"}</div>
@@ -634,8 +698,39 @@ function OverviewTab({
           )}
         </div>
 
-        {/* Suite category cards */}
-        {categories.filter((c) => c.id !== "benchmarks").map((cat) => {
+        {/* Other eval-kind categories */}
+        {categories.filter((c) => c.kind === "eval" && c.id !== "benchmarks").map((cat) => {
+          const result = categoryResults[cat.id];
+          const isLoading = loading[cat.id];
+          return (
+            <div key={cat.id} className="opsPanel evalsCategoryGridCard" onClick={() => onSelectTab(cat.id as TabId)}>
+              <div className="evalsCategoryGridIcon">{cat.icon}</div>
+              <div className="evalsCategoryGridTitle">{cat.title}</div>
+              <div className="evalsCategoryGridDesc">{cat.file_count} test files</div>
+              {isLoading ? (
+                <div className="evalsCategoryGridStats"><span className="evalsCategoryGridPending">Running...</span></div>
+              ) : result ? (
+                <div className="evalsCategoryGridStats">
+                  <Pill label={`${result.summary.passed}/${result.summary.total}`} tone={result.summary.failed + result.summary.errors === 0 ? "ok" : "bad"} />
+                  <span className="evalsCategoryGridDuration">{result.duration_s}s</span>
+                </div>
+              ) : (
+                <div className="evalsCategoryGridStats">
+                  <span className="evalsCategoryGridPending">{cat.requires_api_key ? "Needs API key" : "Not run"}</span>
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Unit Test Suites */}
+      <h2 className="opsSectionTitle" style={{ marginBottom: 12 }}>
+        Unit Test Suites
+        <span style={{ fontSize: "0.7rem", color: "var(--muted)", fontWeight: 400, marginLeft: 8 }}>Code correctness and regression tests</span>
+      </h2>
+      <div className="evalsCategoryGrid">
+        {categories.filter((c) => c.kind !== "eval").map((cat) => {
           const result = categoryResults[cat.id];
           const isLoading = loading[cat.id];
           return (

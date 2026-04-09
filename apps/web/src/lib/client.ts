@@ -2187,6 +2187,10 @@ export async function opsEvalDataReadiness(region = "us") {
   return fetchJsonOps<any>(`/engines/ops/eval/data-readiness?region=${region}`, undefined, { timeoutMs: 60_000 });
 }
 
+export async function opsEvalFillGaps() {
+  return fetchJsonOps<any>("/engines/ops/eval/fill-gaps", { method: "POST" }, { timeoutMs: 300_000 });
+}
+
 // ── Additional engine endpoints ────────────────────────────────────────────
 
 export async function getConsensusEstimates(symbol: string) {

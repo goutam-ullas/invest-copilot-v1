@@ -6634,6 +6634,18 @@ select.input,
   border-radius: 50%;
   flex-shrink: 0;
 }
+.evalsTabKind {
+  display: inline;
+  line-height: 1;
+}
+.evalsTabSep {
+  width: 1px;
+  height: 24px;
+  background: var(--border-soft);
+  margin: 0 4px;
+  flex-shrink: 0;
+  align-self: center;
+}
 .evalsTabContent {
   min-height: 200px;
 }
