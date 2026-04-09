@@ -110,8 +110,11 @@ def test_run_orchestrated_refresh_disabled(db_engine, monkeypatch):
 
 
 def test_run_orchestrated_refresh_no_symbols(db_engine, monkeypatch):
+    from app.engines.coverage_manager import invalidate_lifecycle_check
+    invalidate_lifecycle_check()
     monkeypatch.setattr("app.engines.symbol_priority.get_engine", lambda: db_engine)
     monkeypatch.setattr("app.engines.pipeline_orchestrator.get_engine", lambda: db_engine)
+    monkeypatch.setattr("app.engines.coverage_manager.get_engine", lambda: db_engine)
     monkeypatch.setattr("app.engines.pipeline_orchestrator.ORCHESTRATOR_ENABLED", True)
     result = run_orchestrated_refresh()
     assert result["ok"] is True

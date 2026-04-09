@@ -28,6 +28,9 @@ from .symbol_priority import (
 log = logging.getLogger(__name__)
 
 ORCHESTRATOR_ENABLED = os.getenv("ORCHESTRATOR_ENABLED", "1").lower() in ("1", "true", "yes")
+
+# Benchmark symbols — refreshed every orchestrator cycle for performance chart comparisons
+BENCHMARK_SYMBOLS = ["SPY", "QQQ", "IWM", "AGG"]
 ORCHESTRATOR_HOT_BATCH = int(os.getenv("ORCHESTRATOR_HOT_BATCH", "30"))
 ORCHESTRATOR_WARM_BATCH = int(os.getenv("ORCHESTRATOR_WARM_BATCH", "20"))
 ORCHESTRATOR_COLD_BATCH = int(os.getenv("ORCHESTRATOR_COLD_BATCH", "10"))
@@ -311,6 +314,16 @@ def run_orchestrated_refresh(region: str = "us") -> dict:
     stats = {"hot": 0, "warm": 0, "cold": 0, "refreshed": 0, "failed": 0}
 
     try:
+        # Benchmark tier — always keep comparison symbols fresh for perf charts
+        for bsym in BENCHMARK_SYMBOLS:
+            if not is_fresh(bsym, "price", region=region):
+                try:
+                    _refresh_price(bsym, region)
+                    mark_refreshed(bsym, "price", region=region)
+                    stats["refreshed"] += 1
+                except Exception:
+                    stats["failed"] += 1
+
         # Hot tier — user holdings, daily freshness
         hot = get_hot_symbols(region)[:ORCHESTRATOR_HOT_BATCH]
         for symbol in hot:
