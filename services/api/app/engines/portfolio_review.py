@@ -152,7 +152,11 @@ def generate_portfolio_review(
 
         # Sort by severity: high > medium > low
         severity_order = {"high": 0, "medium": 1, "low": 2}
-        attention_items.sort(key=lambda x: severity_order.get(x["severity"], 3))
+        attention_items.sort(key=lambda x: (
+            severity_order.get(x["severity"], 3),
+            -(x.get("data", {}).get("weight_pct", 0) or 0),
+            x.get("symbol") or "",
+        ))
         attention_items = attention_items[:_MAX_ATTENTION_ITEMS]
 
         # --- Generate actions (contribution-first, then sell-oriented) ---
