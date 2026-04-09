@@ -296,56 +296,15 @@ def seed_demo_portfolio(user_id: str, template: str = "tech_heavy") -> dict:
                 except Exception as e:
                     log.debug("demo insight insert: %s", e)
 
-            # ── 4. Screen results (fundamental data for health cards) ──
-            # Use a far-future run_ts so demo rows always win DISTINCT ON
-            # ordering over production screener rows for the same symbols.
-            demo_run_ts = "2099-01-01T00:00:00+00:00"
-            for sym, sd in _DEMO_SCREEN_DATA.items():
-                try:
-                    with conn.begin_nested():
-                        conn.execute(
-                            text("""
-                                INSERT INTO screen_results
-                                    (symbol, user_id, region, run_ts, name,
-                                     sector, industry, market_cap, price,
-                                     pe_fwd, ps_fwd, ev_ebitda,
-                                     roe, ebitda_margin, div_yield,
-                                     vol_1y, beta, drawdown_1y,
-                                     rev_cagr_3y, mom_12m)
-                                VALUES
-                                    (:symbol, :user_id, 'us', :ts, :name,
-                                     :sector, :industry, :market_cap, :price,
-                                     :pe_fwd, :ps_fwd, :ev_ebitda,
-                                     :roe, :ebitda_margin, :div_yield,
-                                     :vol_1y, :beta, :drawdown_1y,
-                                     :rev_cagr_3y, :mom_12m)
-                            """),
-                            {
-                                "symbol": sym,
-                                "user_id": user_id,
-                                "ts": demo_run_ts,
-                                "name": sym,
-                                **sd,
-                            },
-                        )
-                except Exception as e:
-                    log.debug("demo screen_results insert %s: %s", sym, e)
+            # ── 4. Screen results ──
+            # Demo enrichment data (_DEMO_SCREEN_DATA) is injected directly
+            # in compute_portfolio_xray() when is_demo=True, bypassing
+            # screen_results entirely.  This avoids schema mismatches
+            # (screen_results may lack columns like roe, ebitda_margin, etc.)
 
             conn.commit()
 
-        # Invalidate enrichment + xray caches so freshly seeded data is used
-        try:
-            from .symbol_enrichment import invalidate_enrichment_cache
-            invalidate_enrichment_cache(list(_DEMO_SCREEN_DATA.keys()))
-        except Exception:
-            pass
-        try:
-            from .portfolio_xray import invalidate_xray_cache
-            invalidate_xray_cache(user_id)
-        except Exception:
-            pass
-
-        return {"ok": True, "positions": len(holdings), "theses": len(_DEMO_THESES), "insights": len(_DEMO_INSIGHTS), "screen_results": len(_DEMO_SCREEN_DATA), "template": template}
+        return {"ok": True, "positions": len(holdings), "theses": len(_DEMO_THESES), "insights": len(_DEMO_INSIGHTS), "template": template}
 
     except Exception as e:
         log.exception("seed_demo_portfolio failed for user %s: %s", user_id, e)
