@@ -238,7 +238,7 @@ def compute_portfolio_xray(
             for field in ("sector", "industry", "country", "asset_class",
                           "pe_fwd", "ps_fwd", "ev_ebitda", "market_cap", "price",
                           "roe", "ebitda_margin", "div_yield", "expense_ratio",
-                          "rev_cagr_3y", "mom_12m", "vol_1y", "drawdown_1y",
+                          "rev_cagr_3y", "mom_12m", "vol_1y", "drawdown_1y", "beta",
                           "score_value", "score_growth", "score_quality",
                           "score_momentum", "score_risk"):
                 if pos.get(field) is None and enr.get(field) is not None:

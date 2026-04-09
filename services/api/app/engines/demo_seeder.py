@@ -297,6 +297,9 @@ def seed_demo_portfolio(user_id: str, template: str = "tech_heavy") -> dict:
                     log.debug("demo insight insert: %s", e)
 
             # ── 4. Screen results (fundamental data for health cards) ──
+            # Use a far-future run_ts so demo rows always win DISTINCT ON
+            # ordering over production screener rows for the same symbols.
+            demo_run_ts = "2099-01-01T00:00:00+00:00"
             for sym, sd in _DEMO_SCREEN_DATA.items():
                 try:
                     with conn.begin_nested():
@@ -320,7 +323,7 @@ def seed_demo_portfolio(user_id: str, template: str = "tech_heavy") -> dict:
                             {
                                 "symbol": sym,
                                 "user_id": user_id,
-                                "ts": now_iso,
+                                "ts": demo_run_ts,
                                 "name": sym,
                                 **sd,
                             },
