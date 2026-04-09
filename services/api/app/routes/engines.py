@@ -6192,6 +6192,15 @@ def ops_eval_suite_run_all():
     return run_all_categories()
 
 
+@router.post("/ops/eval/suite/upload", dependencies=[Depends(require_api_key)])
+async def ops_eval_suite_upload(request: Request):
+    """Upload test suite results (from CI or local run) for caching."""
+    body = await request.json()
+    from ..evals.suite_report import cache_suite_results
+    cache_suite_results(body)
+    return {"ok": True, "message": "Suite results cached"}
+
+
 @router.get("/ops/eval/valuation-backtest", dependencies=[Depends(require_api_key)])
 def ops_eval_valuation_backtest():
     """Run valuation quality backtest: IC, quintile spread, hit rate, MAE, calibration, bias."""

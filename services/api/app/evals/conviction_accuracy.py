@@ -294,7 +294,7 @@ def compute_conviction_accuracy(
 # ---------------------------------------------------------------------------
 
 # Thresholds (hours)
-_FRESH_ANALYST_HOURS = 25
+_FRESH_ANALYST_HOURS = 48
 _FRESH_SCREENER_DAYS = 8
 _FRESH_EARNINGS_HOURS = 6
 

@@ -5,12 +5,14 @@ for structured display in the evals dashboard.
 """
 from __future__ import annotations
 
+import json
 import logging
 import os
 import subprocess
 import sys
 import tempfile
 import time
+import uuid
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from pathlib import Path
@@ -275,6 +277,9 @@ def run_category(category_id: str, timeout: int = 180) -> dict:
         return {"ok": False, "error": f"Unknown category: {category_id}"}
 
     if _is_fly():
+        cached = get_cached_category(category_id)
+        if cached:
+            return cached
         return {
             "ok": True,
             "category": _cat_meta(cat),
@@ -282,7 +287,7 @@ def run_category(category_id: str, timeout: int = 180) -> dict:
             "files": [{"name": f, "tests": []} for f in cat["files"]],
             "summary": {"total": 0, "passed": 0, "failed": 0, "skipped": 0, "errors": 0, "pass_rate": 0},
             "duration_s": 0,
-            "skipped_reason": "Test suite runs locally only (pytest subprocess unavailable on Fly.io)",
+            "skipped_reason": "No cached results yet. Push to main to trigger CI, or run locally with: python scripts/push_test_results.py",
         }
 
     # Check which files actually exist
@@ -407,6 +412,9 @@ def list_categories() -> dict:
 def run_all_categories(timeout_per: int = 180) -> dict:
     """Run every category and return a full suite report."""
     if _is_fly():
+        cached = get_cached_suite_results()
+        if cached:
+            return cached
         return {
             "ok": True,
             "generated_at": datetime.now(timezone.utc).isoformat(),
@@ -420,7 +428,7 @@ def run_all_categories(timeout_per: int = 180) -> dict:
                     "ok": True, "category": _cat_meta(c), "tests": [], "files": [],
                     "summary": {"total": 0, "passed": 0, "failed": 0, "errors": 0, "skipped": 0, "pass_rate": 0},
                     "duration_s": 0,
-                    "skipped_reason": "Test suite runs locally only (pytest subprocess unavailable on Fly.io)",
+                    "skipped_reason": "No cached results yet. Push to main to trigger CI, or run locally with: python scripts/push_test_results.py",
                 }
                 for c in CATEGORIES
             ],
@@ -479,3 +487,80 @@ def _cat_meta(cat: dict) -> dict:
         "file_count": len(cat["files"]),
         "requires_api_key": cat.get("requires_api_key", False),
     }
+
+
+# ---------------------------------------------------------------------------
+# Cache layer: store/retrieve test results from evaluation_runs table
+# ---------------------------------------------------------------------------
+
+def cache_suite_results(results: dict) -> None:
+    """Store full suite run results in evaluation_runs for later retrieval."""
+    try:
+        from ..db import get_engine
+        from sqlalchemy import text
+
+        eng = get_engine()
+        eval_id = f"suite_{uuid.uuid4().hex[:12]}"
+        now = datetime.now(timezone.utc).isoformat()
+        summary_str = json.dumps(results, default=str, ensure_ascii=False)
+
+        with eng.connect() as conn:
+            is_sqlite = conn.engine.dialect.name == "sqlite"
+            if is_sqlite:
+                conn.execute(text("""
+                    INSERT INTO evaluation_runs
+                      (eval_id, eval_type, region, status, summary_json, created_at, updated_at)
+                    VALUES (:eid, 'test_suite', 'us', 'complete', :summary, :now, :now)
+                """), {"eid": eval_id, "summary": summary_str, "now": now})
+            else:
+                conn.execute(text("""
+                    INSERT INTO evaluation_runs
+                      (eval_id, eval_type, region, status, summary_json, created_at, updated_at)
+                    VALUES (:eid, 'test_suite', 'us', 'complete', CAST(:summary AS jsonb), now(), now())
+                """), {"eid": eval_id, "summary": summary_str})
+            conn.commit()
+        log.info("cache_suite_results: stored eval_id=%s (%d categories)",
+                 eval_id, len(results.get("categories", [])))
+    except Exception as e:
+        log.warning("cache_suite_results failed: %s", e)
+
+
+def get_cached_suite_results() -> dict | None:
+    """Retrieve the most recent cached full suite run."""
+    try:
+        from ..db import get_engine
+        from sqlalchemy import text
+
+        eng = get_engine()
+        with eng.connect() as conn:
+            row = conn.execute(text("""
+                SELECT summary_json, created_at FROM evaluation_runs
+                WHERE eval_type = 'test_suite' AND status = 'complete'
+                ORDER BY created_at DESC LIMIT 1
+            """)).fetchone()
+        if not row or not row[0]:
+            return None
+        data = row[0]
+        if isinstance(data, str):
+            data = json.loads(data)
+        # Add cache metadata
+        data["cached"] = True
+        data["cached_at"] = str(row[1]) if row[1] else None
+        return data
+    except Exception as e:
+        log.warning("get_cached_suite_results failed: %s", e)
+        return None
+
+
+def get_cached_category(category_id: str) -> dict | None:
+    """Extract a single category's results from the cached full suite run."""
+    cached = get_cached_suite_results()
+    if not cached or not cached.get("categories"):
+        return None
+    for cat_result in cached["categories"]:
+        cat_meta = cat_result.get("category") or {}
+        if cat_meta.get("id") == category_id:
+            cat_result["cached"] = True
+            cat_result["cached_at"] = cached.get("cached_at")
+            return cat_result
+    return None

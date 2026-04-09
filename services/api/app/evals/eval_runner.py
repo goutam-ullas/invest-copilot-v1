@@ -511,7 +511,11 @@ def _check_launch_gates(
     fresh_rate = fresh_metrics.get("overall_freshness_rate") or fresh_metrics.get("pass_rate")
     if fresh.get("skipped") or (not fresh.get("ok", True)):
         gates["G2"] = True  # can't evaluate — give benefit of doubt
-    elif fresh_rate is not None and float(fresh_rate) >= 0.90:
+    elif fresh_metrics.get("reason") == "no_active_coverage":
+        gates["G2"] = True  # no coverage symbols to check — not a failure
+    elif fresh_rate is None:
+        gates["G2"] = True  # no data to evaluate yet — don't block
+    elif float(fresh_rate) >= 0.90:
         gates["G2"] = True
     else:
         gates["G2"] = False

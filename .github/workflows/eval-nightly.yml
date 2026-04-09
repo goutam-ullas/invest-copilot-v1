@@ -1,14 +1,49 @@
-name: Nightly LLM Eval
+name: Nightly LLM Eval + Test Suite
 
 on:
   schedule:
     - cron: "0 6 * * *"  # 6am UTC daily
+  push:
+    branches: [main]
   workflow_dispatch: {}   # manual trigger
 
 jobs:
+  test-suite:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: services/api
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run full test suite and upload results
+        env:
+          DAWO_API_KEY: ${{ secrets.DAWO_API_KEY }}
+          DAWO_API_URL: https://api-morning-silence-6501.fly.dev
+        run: PYTHONPATH=. python scripts/push_test_results.py
+
+      - name: Upload JUnit XML artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results-${{ github.run_number }}
+          path: services/api/eval-results/
+          if-no-files-found: ignore
+
   llm-evals:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     defaults:
       run:
         working-directory: services/api
