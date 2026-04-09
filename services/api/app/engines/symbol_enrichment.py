@@ -187,16 +187,13 @@ def _batch_screen_results(
     out: dict[str, dict[str, Any]] = {}
     try:
         with eng.connect() as conn:
-            # beta column exists in production (Neon PG) but may be absent
-            # in older SQLite test schemas — include it only for PG.
-            _beta_col = ", beta" if is_pg else ""
             if is_pg:
-                rows = conn.execute(text(f"""
+                rows = conn.execute(text("""
                     SELECT DISTINCT ON (symbol)
                         symbol, sector, industry, country,
                         pe_fwd, ps_fwd, ev_ebitda, market_cap, price,
                         roe, ebitda_margin, div_yield,
-                        rev_cagr_3y, mom_12m, vol_1y, drawdown_1y{_beta_col},
+                        rev_cagr_3y, mom_12m, vol_1y, drawdown_1y,
                         score_value, score_growth, score_quality,
                         score_momentum, score_risk
                     FROM screen_results
