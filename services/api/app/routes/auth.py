@@ -68,6 +68,42 @@ def _touch_user(user_id: str, email: str | None) -> None:
             pass
 
 
+def backfill_app_users() -> dict:
+    """Create app_users rows for portfolio_positions users who don't have one.
+
+    Called once at startup. Doesn't set email (filled on next login via JWT).
+    Safe to call repeatedly — uses INSERT ... ON CONFLICT DO NOTHING.
+    """
+    try:
+        _ensure_app_users_table()
+        engine = get_engine()
+        now_iso = datetime.now(timezone.utc).isoformat()
+        with engine.begin() as conn:
+            # Find user_ids in portfolio_positions but not in app_users
+            rows = conn.execute(text("""
+                SELECT DISTINCT pp.user_id
+                FROM portfolio_positions pp
+                LEFT JOIN app_users au ON CAST(pp.user_id AS TEXT) = CAST(au.id AS TEXT)
+                WHERE au.id IS NULL
+                  AND pp.user_id NOT LIKE 'eval_%'
+                  AND pp.qty > 0
+            """)).fetchall()
+            backfilled = 0
+            for row in rows:
+                uid = str(row[0])
+                conn.execute(text("""
+                    INSERT INTO app_users (id, email, created_at, updated_at, last_seen_at)
+                    VALUES (:id, NULL, :ts, :ts, :ts)
+                    ON CONFLICT (id) DO NOTHING
+                """), {"id": uid, "ts": now_iso})
+                backfilled += 1
+        log.info("backfill_app_users: %d users backfilled", backfilled)
+        return {"ok": True, "backfilled": backfilled}
+    except Exception as e:
+        log.warning("backfill_app_users failed: %s", e)
+        return {"ok": False, "error": str(e)}
+
+
 def _get_user_prefs(user_id: str) -> dict:
     """Read locale preferences + onboarding state from app_users."""
     try:

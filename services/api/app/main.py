@@ -113,6 +113,13 @@ def _startup():
         from .workers.scheduler import start_scheduler
         start_scheduler()
 
+    # Backfill app_users for portfolio holders who don't have a row yet
+    try:
+        from .routes.auth import backfill_app_users
+        backfill_app_users()
+    except Exception as _e:
+        log.warning("app_users backfill failed (non-fatal): %s", _e)
+
     # Bootstrap: if analyst_rankings is empty, trigger an immediate run so new
     # users see data without waiting for the next scheduled run (up to 24h away).
     import threading
