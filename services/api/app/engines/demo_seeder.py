@@ -113,6 +113,27 @@ _DEMO_THESES: dict[str, dict] = {
 # Demo advisor insights
 # ---------------------------------------------------------------------------
 
+# ---------------------------------------------------------------------------
+# Demo screen results — realistic fundamental data for health cards
+# (Valuation, Quality, Income, Risk Profile all depend on screen_results)
+# ---------------------------------------------------------------------------
+
+_DEMO_SCREEN_DATA: dict[str, dict] = {
+    # ROE as fraction (1.47 = 147%), ebitda_margin as fraction, div_yield as fraction, vol_1y as fraction
+    "AAPL":  {"sector": "Technology", "industry": "Consumer Electronics",   "market_cap": 3400e9, "price": 228.0, "pe_fwd": 31.2, "ps_fwd": 8.9,  "ev_ebitda": 25.4, "roe": 1.47, "ebitda_margin": 0.34, "div_yield": 0.005,  "vol_1y": 0.22, "beta": 1.18, "drawdown_1y": -0.14, "rev_cagr_3y": 0.08, "mom_12m": 0.18},
+    "MSFT":  {"sector": "Technology", "industry": "Software - Infrastructure", "market_cap": 3200e9, "price": 430.0, "pe_fwd": 33.5, "ps_fwd": 13.2, "ev_ebitda": 26.1, "roe": 0.38, "ebitda_margin": 0.52, "div_yield": 0.007,  "vol_1y": 0.21, "beta": 0.92, "drawdown_1y": -0.12, "rev_cagr_3y": 0.14, "mom_12m": 0.12},
+    "GOOGL": {"sector": "Technology", "industry": "Internet Content & Info",  "market_cap": 2100e9, "price": 172.0, "pe_fwd": 22.8, "ps_fwd": 6.5,  "ev_ebitda": 17.9, "roe": 0.31, "ebitda_margin": 0.38, "div_yield": 0.004,  "vol_1y": 0.25, "beta": 1.08, "drawdown_1y": -0.18, "rev_cagr_3y": 0.12, "mom_12m": 0.22},
+    "AMZN":  {"sector": "Technology", "industry": "Internet Retail",          "market_cap": 2200e9, "price": 192.0, "pe_fwd": 35.1, "ps_fwd": 3.4,  "ev_ebitda": 19.8, "roe": 0.22, "ebitda_margin": 0.28, "div_yield": 0.0,    "vol_1y": 0.27, "beta": 1.15, "drawdown_1y": -0.19, "rev_cagr_3y": 0.11, "mom_12m": 0.15},
+    "NVDA":  {"sector": "Technology", "industry": "Semiconductors",           "market_cap": 2800e9, "price": 118.0, "pe_fwd": 38.5, "ps_fwd": 28.1, "ev_ebitda": 35.2, "roe": 1.15, "ebitda_margin": 0.65, "div_yield": 0.0003, "vol_1y": 0.48, "beta": 1.72, "drawdown_1y": -0.28, "rev_cagr_3y": 0.82, "mom_12m": 0.45},
+    "META":  {"sector": "Technology", "industry": "Internet Content & Info",  "market_cap": 1500e9, "price": 590.0, "pe_fwd": 24.6, "ps_fwd": 9.1,  "ev_ebitda": 17.5, "roe": 0.35, "ebitda_margin": 0.42, "div_yield": 0.003,  "vol_1y": 0.30, "beta": 1.22, "drawdown_1y": -0.22, "rev_cagr_3y": 0.15, "mom_12m": 0.35},
+    "TSLA":  {"sector": "Consumer Cyclical", "industry": "Auto Manufacturers", "market_cap": 800e9,  "price": 252.0, "pe_fwd": 95.0, "ps_fwd": 8.2,  "ev_ebitda": 55.3, "roe": 0.20, "ebitda_margin": 0.17, "div_yield": 0.0,    "vol_1y": 0.55, "beta": 2.05, "drawdown_1y": -0.35, "rev_cagr_3y": 0.25, "mom_12m": 0.42},
+    "JPM":   {"sector": "Financial Services", "industry": "Banks - Diversified", "market_cap": 680e9, "price": 235.0, "pe_fwd": 12.8, "ps_fwd": 3.8, "ev_ebitda": None,  "roe": 0.17, "ebitda_margin": None, "div_yield": 0.022,  "vol_1y": 0.20, "beta": 1.05, "drawdown_1y": -0.10, "rev_cagr_3y": 0.09, "mom_12m": 0.28},
+}
+
+# ---------------------------------------------------------------------------
+# Demo advisor insights
+# ---------------------------------------------------------------------------
+
 _DEMO_INSIGHTS: list[dict] = [
     {
         "type": "portfolio_pulse",
@@ -275,9 +296,41 @@ def seed_demo_portfolio(user_id: str, template: str = "tech_heavy") -> dict:
                 except Exception as e:
                     log.debug("demo insight insert: %s", e)
 
+            # ── 4. Screen results (fundamental data for health cards) ──
+            for sym, sd in _DEMO_SCREEN_DATA.items():
+                try:
+                    with conn.begin_nested():
+                        conn.execute(
+                            text("""
+                                INSERT INTO screen_results
+                                    (symbol, user_id, region, run_ts, name,
+                                     sector, industry, market_cap, price,
+                                     pe_fwd, ps_fwd, ev_ebitda,
+                                     roe, ebitda_margin, div_yield,
+                                     vol_1y, beta, drawdown_1y,
+                                     rev_cagr_3y, mom_12m)
+                                VALUES
+                                    (:symbol, :user_id, 'us', :ts, :name,
+                                     :sector, :industry, :market_cap, :price,
+                                     :pe_fwd, :ps_fwd, :ev_ebitda,
+                                     :roe, :ebitda_margin, :div_yield,
+                                     :vol_1y, :beta, :drawdown_1y,
+                                     :rev_cagr_3y, :mom_12m)
+                            """),
+                            {
+                                "symbol": sym,
+                                "user_id": user_id,
+                                "ts": now_iso,
+                                "name": sym,
+                                **sd,
+                            },
+                        )
+                except Exception as e:
+                    log.debug("demo screen_results insert %s: %s", sym, e)
+
             conn.commit()
 
-        return {"ok": True, "positions": len(holdings), "theses": len(_DEMO_THESES), "insights": len(_DEMO_INSIGHTS), "template": template}
+        return {"ok": True, "positions": len(holdings), "theses": len(_DEMO_THESES), "insights": len(_DEMO_INSIGHTS), "screen_results": len(_DEMO_SCREEN_DATA), "template": template}
 
     except Exception as e:
         log.exception("seed_demo_portfolio failed for user %s: %s", user_id, e)
