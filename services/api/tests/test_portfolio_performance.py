@@ -21,6 +21,11 @@ class TestBuildNavSeries:
         BUG REPRO: if a symbol has no price on day 1 and gets a price on day 2,
         the old code used 0.0 as default, creating a 0 → real_price jump.
         After fix, the symbol should be skipped until it has a real price.
+
+        With coverage-threshold NAV start (≥80% by value), AAPL alone
+        ($1000 = 80% of $1250 total) is enough to start the NAV series
+        from 2025-01-02. LATE joins on 2025-01-06 without a 0→50 spike
+        because _build_nav_series skips symbols until their first real price.
         """
         positions = [
             {"symbol": "AAPL", "qty": 10.0},
@@ -31,12 +36,13 @@ class TestBuildNavSeries:
             "LATE": {"2025-01-06": 50.0},  # no data on day 2 or 3
         }
 
-        # NAV start is max(first_dates) = max("2025-01-02", "2025-01-06") = "2025-01-06"
-        # so only one day of data. That's fine — the key thing is LATE doesn't
-        # cause a 0 → 50 jump in the series.
         dates, nav = _build_nav_series(positions, price_series)
-        assert len(dates) == 1
-        assert nav[0] == round(10 * 102.0 + 5 * 50.0, 2)
+        # NAV starts from 2025-01-02 (AAPL ≥ 80% of value).
+        # LATE is skipped on days 1-2 (no price yet), joins on day 3.
+        assert len(dates) == 3
+        assert nav[0] == round(10 * 100.0, 2)             # day 1: AAPL only
+        assert nav[1] == round(10 * 101.0, 2)             # day 2: AAPL only
+        assert nav[2] == round(10 * 102.0 + 5 * 50.0, 2)  # day 3: both
 
     def test_symbol_with_sparse_data_no_zero_jump(self):
         """
