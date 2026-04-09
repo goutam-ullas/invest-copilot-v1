@@ -1,5 +1,6 @@
 "use client";
 
+import "@/app/app.css";
 import React, { useEffect, useRef, useState } from "react";
 import {
   opsHealth,
