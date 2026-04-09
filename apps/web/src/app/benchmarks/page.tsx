@@ -419,7 +419,7 @@ function PredictiveAccuracySection({ data, loading }: { data: any; loading: bool
     <div style={{ marginBottom: 56 }}>
       <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 8 }}>
         <div style={{ width: 3, height: 24, background: "#a855f7", borderRadius: 2 }} />
-        <h2 style={{ fontSize: "1.3rem", fontWeight: 800, color: "#e4e4e7", letterSpacing: "-0.02em" }}>
+        <h2 style={{ fontSize: "1.3rem", fontWeight: 600, color: "var(--text)", letterSpacing: "-0.02em" }}>
           Predictive Accuracy
         </h2>
         <span style={{ fontSize: "0.72rem", padding: "2px 10px", borderRadius: 10, background: "#a855f718", color: "#a855f7", fontWeight: 600 }}>
@@ -568,10 +568,10 @@ export default function BenchmarksPage() {
   }
 
   return (
-    <div style={{ background: "#09090b", minHeight: "100vh", color: "#d4d4d8", fontFamily: "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif" }}>
+    <div className="landing">
       {/* Nav — uses landing page CSS classes for visual consistency */}
       <nav className="landingNav">
-        <a href="/" className="landingNavBrand">Dawo</a>
+        <a href="/" className="landingBrand">Dawo</a>
         <div className="landingNavLinks">
           <a href="/#how" className="landingNavLink">How it works</a>
           <a href="/#sample" className="landingNavLink">Analysis</a>
@@ -583,17 +583,17 @@ export default function BenchmarksPage() {
         </div>
       </nav>
 
-      <div style={{ maxWidth: 960, margin: "0 auto", padding: "48px 24px" }}>
+      <div style={{ maxWidth: 960, margin: "0 auto", padding: "56px 24px" }}>
         {/* Hero */}
         <div style={{ textAlign: "center", marginBottom: 48 }}>
-          <div style={{ fontSize: "0.82rem", color: "#3388CC", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.1em", marginBottom: 12 }}>
+          <div style={{ fontSize: "0.82rem", color: "var(--accent)", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.1em", marginBottom: 12 }}>
             Validation &amp; Accuracy
           </div>
-          <h1 style={{ fontSize: "clamp(1.8rem, 3vw, 2.6rem)", fontWeight: 800, color: "#e4e4e7", letterSpacing: "-0.03em", lineHeight: 1.15, marginBottom: 16 }}>
+          <h1 style={{ fontSize: "clamp(2rem, 4vw, 3rem)", fontWeight: 600, color: "var(--text)", letterSpacing: "-0.03em", lineHeight: 1.15, marginBottom: 16 }}>
             Every metric validated against<br />
-            <span style={{ color: "#3388CC" }}>published academic research</span>
+            <span style={{ color: "var(--accent)" }}>published academic research</span>
           </h1>
-          <p style={{ fontSize: "1.05rem", color: "#a1a1aa", lineHeight: 1.7, maxWidth: 680, margin: "0 auto 32px" }}>
+          <p style={{ fontSize: "clamp(0.95rem, 2vw, 1.12rem)", color: "var(--muted)", lineHeight: 1.6, maxWidth: 680, margin: "0 auto 32px" }}>
             Dawo&apos;s analytical engines don&apos;t just compute numbers — every calculation is tested against
             peer-reviewed academic papers, regulatory standards, and mathematical identities.
             {totalTests} tests across {BENCHMARKS.length} benchmark categories, running continuously.
@@ -608,8 +608,8 @@ export default function BenchmarksPage() {
               { value: String(BENCHMARKS.length), label: "Academic References" },
             ].map((s) => (
               <div key={s.label} style={{ textAlign: "center" }}>
-                <div style={{ fontSize: "2rem", fontWeight: 800, color: s.color || "#e4e4e7" }}>{s.value}</div>
-                <div style={{ fontSize: "0.78rem", color: "#71717a" }}>{s.label}</div>
+                <div style={{ fontSize: "2rem", fontWeight: 700, color: s.color || "var(--text)" }}>{s.value}</div>
+                <div style={{ fontSize: "0.78rem", color: "var(--muted)" }}>{s.label}</div>
               </div>
             ))}
           </div>
@@ -622,7 +622,7 @@ export default function BenchmarksPage() {
         {extVal && !extVal.skipped && (extVal.metrics?.universe_size ?? 0) > 0 && <div style={{ marginBottom: 56 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 8 }}>
             <div style={{ width: 3, height: 24, background: "#3388CC", borderRadius: 2 }} />
-            <h2 style={{ fontSize: "1.3rem", fontWeight: 800, color: "#e4e4e7", letterSpacing: "-0.02em" }}>
+            <h2 style={{ fontSize: "1.3rem", fontWeight: 600, color: "var(--text)", letterSpacing: "-0.02em" }}>
               Valuation Quality
             </h2>
             <span style={{ fontSize: "0.72rem", padding: "2px 10px", borderRadius: 10, background: "#3388CC18", color: "#3388CC", fontWeight: 600 }}>
@@ -778,7 +778,7 @@ export default function BenchmarksPage() {
         <div style={{ marginBottom: 40 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 8 }}>
             <div style={{ width: 3, height: 24, background: "#22c55e", borderRadius: 2 }} />
-            <h2 style={{ fontSize: "1.3rem", fontWeight: 800, color: "#e4e4e7", letterSpacing: "-0.02em" }}>
+            <h2 style={{ fontSize: "1.3rem", fontWeight: 600, color: "var(--text)", letterSpacing: "-0.02em" }}>
               Computational Accuracy
             </h2>
             <span style={{ fontSize: "0.72rem", padding: "2px 10px", borderRadius: 10, background: "#22c55e18", color: "#22c55e", fontWeight: 600 }}>
@@ -850,7 +850,7 @@ export default function BenchmarksPage() {
 
         {/* Methodology section */}
         <div style={{ background: "#111118", border: "1px solid #27272a", borderRadius: 8, padding: "28px 24px", marginBottom: 40 }}>
-          <h2 style={{ fontSize: "1.15rem", fontWeight: 700, color: "#e4e4e7", marginBottom: 16 }}>Our Methodology</h2>
+          <h2 style={{ fontSize: "1.15rem", fontWeight: 600, color: "var(--text)", marginBottom: 16 }}>Our Methodology</h2>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 20 }}>
             {[
               {
@@ -880,17 +880,17 @@ export default function BenchmarksPage() {
 
         {/* CTA */}
         <div style={{ textAlign: "center", padding: "32px 0 48px" }}>
-          <h2 style={{ fontSize: "1.3rem", fontWeight: 700, color: "#e4e4e7", marginBottom: 12 }}>
+          <h2 style={{ fontSize: "1.3rem", fontWeight: 600, color: "var(--text)", marginBottom: 12 }}>
             Analysis you can trust
           </h2>
-          <p style={{ fontSize: "0.92rem", color: "#a1a1aa", marginBottom: 20, maxWidth: 520, margin: "0 auto 20px" }}>
+          <p style={{ fontSize: "0.92rem", color: "var(--muted)", marginBottom: 20, maxWidth: 520, margin: "0 auto 20px" }}>
             Every number is validated against the original academic paper. See the difference yourself.
           </p>
           <div style={{ display: "flex", justifyContent: "center", gap: 12 }}>
-            <a href="/login?plan=pro" style={{ display: "inline-flex", alignItems: "center", padding: "10px 24px", background: "#3388CC", color: "#fff", borderRadius: 6, fontWeight: 600, fontSize: "0.9rem", textDecoration: "none" }}>
+            <a href="/login?plan=pro" style={{ display: "inline-flex", alignItems: "center", padding: "10px 24px", background: "var(--accent)", color: "#fff", borderRadius: 8, fontWeight: 600, fontSize: "0.9rem", textDecoration: "none" }}>
               Start 14-day free trial
             </a>
-            <a href="/login" style={{ display: "inline-flex", alignItems: "center", padding: "10px 24px", background: "transparent", border: "1px solid #3f3f46", color: "#d4d4d8", borderRadius: 6, fontWeight: 600, fontSize: "0.9rem", textDecoration: "none" }}>
+            <a href="/login" style={{ display: "inline-flex", alignItems: "center", padding: "10px 24px", background: "transparent", border: "1px solid var(--border)", color: "var(--text)", borderRadius: 8, fontWeight: 600, fontSize: "0.9rem", textDecoration: "none" }}>
               or start free
             </a>
           </div>
