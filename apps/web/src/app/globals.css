@@ -25,6 +25,7 @@
   --tone-bad: #f87171;
   --bg-inset: rgba(255, 255, 255, 0.04);
   --shadow: none;
+  --fg: #e8eaed;
   /* ── Typography: system-first, clean ── */
   --title: var(--font-inter, "Inter"), -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
   --sans: var(--font-inter, "Inter"), -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
@@ -45,12 +46,12 @@
   --card2: #eceef1;
   --card-hover: #e8eaed;
   --input-bg: #f0f1f3;
-  --border: rgba(0, 0, 0, 0.10);
-  --border-soft: rgba(0, 0, 0, 0.06);
+  --border: rgba(0, 0, 0, 0.12);
+  --border-soft: rgba(0, 0, 0, 0.08);
   --overlay-rgb: 0, 0, 0;
   --text: #1a1a2e;
   --text-inv: #e8eaed;
-  --muted: #5f6672;
+  --muted: #4b5563;
   --accent: #2a75b3;
   --accent-2: #2a75b3;
   --accent-subtle: rgba(42, 117, 179, 0.10);
@@ -62,6 +63,7 @@
   --tone-bad: #dc2626;
   --bg-inset: rgba(0, 0, 0, 0.03);
   --shadow: 0 1px 3px rgba(0,0,0,0.08);
+  --fg: #1a1a2e;
 }
 
 html,
@@ -4383,9 +4385,9 @@ html { scroll-behavior: smooth; }
   font-size: 0.7rem; font-weight: 700; text-transform: uppercase;
   padding: 3px 8px; border-radius: 4px;
 }
-.verdictBuy, .verdictPositive { background: rgba(74, 222, 128, 0.15); color: var(--tone-good); }
-.verdictTrim, .verdictNegative { background: rgba(248, 113, 113, 0.15); color: var(--tone-bad); }
-.verdictHold, .verdictNeutral { background: var(--card2); color: var(--muted); }
+.verdictBuy, .verdictPositive { background: rgba(74, 222, 128, 0.15); color: var(--tone-good); font-weight: 600; }
+.verdictTrim, .verdictNegative { background: rgba(248, 113, 113, 0.15); color: var(--tone-bad); font-weight: 600; }
+.verdictHold, .verdictNeutral { background: var(--card2); color: var(--muted); font-weight: 600; border: 1px solid var(--border); }
 .verdictNA { background: none; color: var(--muted); opacity: 0.4; font-style: italic; }
 .verdictPending { background: none; color: var(--muted); opacity: 0.6; font-style: italic; font-size: 0.68rem; }
 .verdictAlternative { background: rgba(51, 136, 204, 0.15); color: var(--accent); }
