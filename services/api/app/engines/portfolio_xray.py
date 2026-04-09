@@ -654,6 +654,7 @@ def compute_portfolio_xray(
         risk_profile = {
             "vol_1y": _weighted_avg("vol_1y"),
             "drawdown_1y": _weighted_avg("drawdown_1y"),
+            "beta": _weighted_avg("beta"),
         }
 
         # --- Coverage ---

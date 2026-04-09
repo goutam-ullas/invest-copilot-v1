@@ -309,10 +309,11 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   const concentration = xray?.concentration || {};
   const missingSectors = xray?.missing_sectors || [];
   const factorTilts = factors?.tilts_json || factors || {};
-  // Cascading beta lookup: performance metrics → factor tilts → risk analytics → fallback null
+  // Cascading beta lookup: performance metrics → factor tilts → risk analytics → xray → fallback null
   let betaRaw: any = perfData?.metrics?.beta;
   if (!betaRaw) { betaRaw = factorTilts?.beta; if (betaRaw && typeof betaRaw === "object") betaRaw = betaRaw.portfolio ?? betaRaw.tilt ?? betaRaw.value; }
   if (!betaRaw && risk?.portfolio_beta) betaRaw = risk.portfolio_beta;
+  if (!betaRaw && xray?.risk_profile?.beta) betaRaw = xray.risk_profile.beta;
   const beta = betaRaw && !isNaN(Number(betaRaw)) ? Number(betaRaw) : null;
 
   // Sort + filter
