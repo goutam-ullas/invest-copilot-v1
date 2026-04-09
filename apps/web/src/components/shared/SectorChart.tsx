@@ -2,6 +2,7 @@
 
 import { useMemo } from "react";
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip } from "recharts";
+import { getTooltipStyle } from "../charts/theme";
 
 const SECTOR_COLORS: Record<string, string> = {
   "Technology": "#3388CC",
@@ -94,13 +95,7 @@ export function SectorChart({ sectors, missingSectors = [] }: Props) {
                 ))}
               </Pie>
               <Tooltip
-                contentStyle={{
-                  background: "#1a1b1e",
-                  border: "1px solid rgba(255,255,255,0.1)",
-                  borderRadius: 8,
-                  fontSize: 12,
-                  color: "#e8eaed",
-                }}
+                {...getTooltipStyle()}
                 formatter={(value: number) => [`${(value * 100).toFixed(1)}%`, ""]}
               />
             </PieChart>

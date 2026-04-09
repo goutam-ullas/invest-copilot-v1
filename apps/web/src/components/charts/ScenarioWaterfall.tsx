@@ -3,7 +3,7 @@
 import {
   BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell, ReferenceLine,
 } from "recharts";
-import { CHART_COLORS, TOOLTIP_STYLE, CHART_HEIGHTS, CHART_MARGIN } from "./theme";
+import { CHART_COLORS, getTooltipStyle, CHART_HEIGHTS, CHART_MARGIN } from "./theme";
 
 type ScenarioData = {
   name: string;
@@ -39,7 +39,7 @@ export function ScenarioWaterfall({ data, height = CHART_HEIGHTS.medium }: Props
           width={85}
         />
         <Tooltip
-          {...TOOLTIP_STYLE}
+          {...getTooltipStyle()}
           formatter={(value: number, name: string) => [`${value.toFixed(1)}%`, name === "portfolio" ? "Your Portfolio" : "S&P 500"]}
           cursor={{ fill: "rgba(255,255,255,0.03)" }}
         />

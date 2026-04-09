@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { getTooltipStyle } from "../charts/theme";
 import {
   LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer,
 } from "recharts";
@@ -290,15 +291,7 @@ export function HoldingDetail({ symbol, onOpenResearch, holdingData, onClose, on
                   domain={["auto", "auto"]}
                 />
                 <Tooltip
-                  contentStyle={{
-                    background: "#111214",
-                    border: "1px solid rgba(255,255,255,0.1)",
-                    borderRadius: 8,
-                    fontSize: 12,
-                    color: "#e8eaed",
-                  }}
-                  labelStyle={{ color: "#9ca3af" }}
-                  itemStyle={{ color: "#e8eaed" }}
+                  {...getTooltipStyle()}
                   labelFormatter={(v: string) => fmtD(v)}
                   formatter={(v: number) => [fmtC(v, stockCcy), "Price"]}
                 />

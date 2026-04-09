@@ -4,6 +4,7 @@ import {
   PieChart, Pie, Cell, Tooltip, ResponsiveContainer,
   RadarChart, PolarGrid, PolarAngleAxis, PolarRadiusAxis, Radar,
 } from "recharts";
+import { getTooltipStyle } from "../charts/theme";
 
 /* ═══════════════════════════════════════════════
    SECTOR DONUT
@@ -93,14 +94,8 @@ export function SectorDonut({ data, missingSectors }: { data: SectorEntry[]; mis
                 ))}
               </Pie>
               <Tooltip
-                contentStyle={{
-                  background: "#111214",
-                  border: "1px solid rgba(255,255,255,0.1)",
-                  borderRadius: 8,
-                  fontSize: 12,
-                }}
+                {...getTooltipStyle()}
                 labelStyle={{ display: "none" }}
-                itemStyle={{ color: "#e8eaed" }}
                 formatter={(v: number, name: string) => [`${v.toFixed(1)}%`, name]}
               />
             </PieChart>
@@ -191,14 +186,8 @@ export function AssetClassDonut({ data }: { data: AssetClassEntry[] }) {
                 ))}
               </Pie>
               <Tooltip
-                contentStyle={{
-                  background: "#111214",
-                  border: "1px solid rgba(255,255,255,0.1)",
-                  borderRadius: 8,
-                  fontSize: 12,
-                }}
+                {...getTooltipStyle()}
                 labelStyle={{ display: "none" }}
-                itemStyle={{ color: "#e8eaed" }}
                 formatter={(v: number, name: string) => [`${v.toFixed(1)}%`, name]}
               />
             </PieChart>
@@ -293,14 +282,8 @@ export function GeographyDonut({ data }: { data: GeoEntry[] }) {
                 ))}
               </Pie>
               <Tooltip
-                contentStyle={{
-                  background: "#111214",
-                  border: "1px solid rgba(255,255,255,0.1)",
-                  borderRadius: 8,
-                  fontSize: 12,
-                }}
+                {...getTooltipStyle()}
                 labelStyle={{ display: "none" }}
-                itemStyle={{ color: "#e8eaed" }}
                 formatter={(v: number, name: string) => [`${v.toFixed(1)}%`, name]}
               />
             </PieChart>
