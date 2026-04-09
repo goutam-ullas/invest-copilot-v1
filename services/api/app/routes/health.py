@@ -189,9 +189,10 @@ def user_experience():
             held_symbols = [r["symbol"] for r in held_rows]
             holder_map = {r["symbol"]: int(r["holders"]) for r in held_rows}
 
-            # Active users
+            # Active users (exclude eval_* synthetic users)
             active_rows = _safe_query(conn, """
-                SELECT COUNT(DISTINCT user_id) AS cnt FROM portfolio_positions WHERE qty > 0
+                SELECT COUNT(DISTINCT user_id) AS cnt FROM portfolio_positions
+                WHERE qty > 0 AND user_id NOT LIKE 'eval_%'
             """)
             active_users = int(active_rows[0]["cnt"]) if active_rows else 0
 
