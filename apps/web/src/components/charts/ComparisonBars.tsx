@@ -3,7 +3,7 @@
 import {
   BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Legend,
 } from "recharts";
-import { CHART_COLORS, TOOLTIP_STYLE, CHART_HEIGHTS, CHART_MARGIN } from "./theme";
+import { CHART_COLORS, getTooltipStyle, CHART_HEIGHTS, CHART_MARGIN } from "./theme";
 
 type ComparisonEntry = {
   metric: string;
@@ -38,7 +38,7 @@ export function ComparisonBars({ data, height = CHART_HEIGHTS.compact }: Props) 
           width={75}
         />
         <Tooltip
-          {...TOOLTIP_STYLE}
+          {...getTooltipStyle()}
           formatter={(value: number, name: string) => [
             value.toLocaleString(undefined, { maximumFractionDigits: 1 }),
             name === "before" ? "Before" : "After",

@@ -1,7 +1,7 @@
 "use client";
 
 import { Treemap, ResponsiveContainer, Tooltip } from "recharts";
-import { SECTOR_COLORS, CHART_COLORS, TOOLTIP_STYLE } from "./theme";
+import { SECTOR_COLORS, CHART_COLORS, getTooltipStyle } from "./theme";
 
 type HoldingEntry = {
   name: string;
@@ -73,7 +73,7 @@ export function ConcentrationTreemap({ data, height = 200 }: Props) {
         content={<TreemapContent />}
       >
         <Tooltip
-          {...TOOLTIP_STYLE}
+          {...getTooltipStyle()}
           formatter={(value: number, name: string, props: any) => [
             `${value.toFixed(1)}% · ${props.payload?.sector || ""}`,
             props.payload?.name || "",

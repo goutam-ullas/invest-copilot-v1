@@ -7,6 +7,7 @@ import {
 import { portfolioPerformance } from "@/lib/client";
 import { useFormat } from "@/lib/useFormat";
 import { useAuth } from "@/providers/AuthProvider";
+import { getTooltipStyle } from "../charts/theme";
 
 const WINDOWS = [
   { key: "week", label: "1W" },
@@ -314,12 +315,7 @@ export function PerformanceChart({ onUploadCSV }: Props) {
                 domain={["auto", "auto"]}
               />
               <Tooltip
-                contentStyle={{
-                  background: "#111214",
-                  border: "1px solid rgba(255,255,255,0.1)",
-                  borderRadius: 8,
-                  fontSize: 12,
-                }}
+                {...getTooltipStyle()}
                 labelFormatter={(v: string) => fmtD(v)}
                 formatter={(v: number, name: string) => {
                   const formatted = chartMode === "value"

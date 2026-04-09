@@ -3,7 +3,7 @@
 import {
   AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, ReferenceLine, Line,
 } from "recharts";
-import { CHART_COLORS, TOOLTIP_STYLE, CHART_HEIGHTS, CHART_MARGIN } from "./theme";
+import { CHART_COLORS, getTooltipStyle, CHART_HEIGHTS, CHART_MARGIN } from "./theme";
 
 type FanPoint = {
   day: number;
@@ -51,7 +51,7 @@ export function FanChart({ data, currentValue, height = CHART_HEIGHTS.full }: Pr
           width={55}
         />
         <Tooltip
-          {...TOOLTIP_STYLE}
+          {...getTooltipStyle()}
           formatter={(value: number, name: string) => {
             const label = name === "p5" ? "5th %ile" : name === "p25" ? "25th %ile"
               : name === "median" ? "Median" : name === "p75" ? "75th %ile" : "95th %ile";

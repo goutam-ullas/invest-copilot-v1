@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useCallback, useRef } from "react";
 import { useChat } from "@/providers/ChatProvider";
+import { getTooltipStyle, getChartColors } from "../charts/theme";
 import {
   portfolioXray, portfolioRiskAnalytics, portfolioFactorExposure, portfolioMetrics,
   portfolioPerformance, portfolioPositions, portfolioStressTestAll, portfolioEnrichedHoldings,
@@ -1100,10 +1101,10 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
         <div className="anChartWrap" style={{ marginTop: 12 }}>
           <ResponsiveContainer width="100%" height={280}>
             <LineChart data={perfChartData} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)" />
+              <CartesianGrid strokeDasharray="3 3" stroke={getChartColors().grid} />
               <XAxis dataKey="label" tick={{ fill: "#888", fontSize: 11 }} tickLine={false} interval="preserveStartEnd" minTickGap={60} />
               <YAxis tick={{ fill: "#888", fontSize: 11 }} tickLine={false} tickFormatter={(v: number) => `${v.toFixed(0)}%`} domain={[(dataMin: number) => Math.floor(dataMin - Math.max(Math.abs(dataMin) * 0.15, 0.5)), (dataMax: number) => Math.ceil(dataMax + Math.max(Math.abs(dataMax) * 0.15, 0.5))]} />
-              <Tooltip contentStyle={{ background: "#1a1b1e", border: "1px solid #333", borderRadius: 8, fontSize: 12, color: "#e8eaed" }} labelStyle={{ color: "#9ca3af" }} itemStyle={{ color: "#e8eaed" }} formatter={(v: number, name: string) => [`${v.toFixed(2)}%`, name === "portfolio" ? "Portfolio" : "S&P 500"]} />
+              <Tooltip {...getTooltipStyle()} formatter={(v: number, name: string) => [`${v.toFixed(2)}%`, name === "portfolio" ? "Portfolio" : "S&P 500"]} />
               <Legend wrapperStyle={{ fontSize: 11 }} formatter={(v: string) => v === "portfolio" ? "Portfolio" : "S&P 500"} />
               <Line type="monotone" dataKey="portfolio" stroke="#3388CC" strokeWidth={2} dot={false} name="portfolio" />
               <Line type="monotone" dataKey="spy" stroke="#888" strokeWidth={1.5} dot={false} strokeDasharray="4 4" name="spy" />
@@ -1196,10 +1197,10 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
           </p>
           <ResponsiveContainer width="100%" height={320}>
             <BarChart data={stressChartData} layout="vertical" margin={{ top: 5, right: 40, left: 120, bottom: 5 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)" horizontal={false} />
+              <CartesianGrid strokeDasharray="3 3" stroke={getChartColors().grid} horizontal={false} />
               <XAxis type="number" tick={{ fill: "#888", fontSize: 11 }} tickFormatter={(v: number) => `${v.toFixed(0)}%`} />
               <YAxis type="category" dataKey="name" tick={{ fill: "#ccc", fontSize: 11 }} width={110} />
-              <Tooltip cursor={false} contentStyle={{ background: "#1a1b1e", border: "1px solid #333", borderRadius: 8, fontSize: 12, color: "#e8eaed" }} labelStyle={{ color: "#9ca3af" }} itemStyle={{ color: "#e8eaed" }} formatter={(v: number, name: string) => [`${v.toFixed(1)}%`, name === "portfolio" ? "Your Portfolio" : "S&P 500"]} />
+              <Tooltip cursor={false} {...getTooltipStyle()} formatter={(v: number, name: string) => [`${v.toFixed(1)}%`, name === "portfolio" ? "Your Portfolio" : "S&P 500"]} />
               <Legend wrapperStyle={{ fontSize: 11 }} payload={[{ value: "Your Portfolio", type: "rect", color: "#ef4444" }, { value: "S&P 500", type: "rect", color: "#6b7280" }]} />
               {/* @ts-expect-error recharts cursor prop accepts object but conflicts with React SVG cursor type */}
               <Bar dataKey="portfolio" name="portfolio" radius={[0, 4, 4, 0]} cursor={{ fill: 'transparent' }}>{stressChartData.map((_: any, i: number) => <Cell key={i} fill="#ef4444" fillOpacity={0.85} />)}</Bar>
@@ -1277,11 +1278,11 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
           <div className="anChartWrap">
             <ResponsiveContainer width="100%" height={280}>
               <AreaChart data={drawdownData} margin={{ top: 5, right: 10, left: 0, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)" />
+                <CartesianGrid strokeDasharray="3 3" stroke={getChartColors().grid} />
                 <XAxis dataKey="label" tick={{ fill: "#888", fontSize: 10 }} tickLine={false} interval="preserveStartEnd" minTickGap={60} />
                 <YAxis tick={{ fill: "#888", fontSize: 10 }} tickLine={false} tickFormatter={(v: number) => `${v.toFixed(0)}%`} />
                 <ReferenceLine y={0} stroke="#444" />
-                <Tooltip contentStyle={{ background: "#1a1b1e", border: "1px solid #333", borderRadius: 8, fontSize: 12, color: "#e8eaed" }} />
+                <Tooltip {...getTooltipStyle()} />
                 <Legend wrapperStyle={{ fontSize: 11 }} formatter={(v: string) => v === "portfolio" ? "Portfolio" : "S&P 500"} />
                 <Area type="monotone" dataKey="portfolio" stroke="#ef4444" fill="#ef4444" fillOpacity={0.15} strokeWidth={1.5} name="portfolio" />
                 <Area type="monotone" dataKey="spy" stroke="#888" fill="transparent" strokeWidth={1} strokeDasharray="4 4" name="spy" />

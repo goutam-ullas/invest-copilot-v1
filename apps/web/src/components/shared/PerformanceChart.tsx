@@ -6,6 +6,7 @@ import {
 } from "recharts";
 import { portfolioPerformance } from "@/lib/client";
 import { useFormat } from "@/lib/useFormat";
+import { getTooltipStyle } from "../charts/theme";
 
 const WINDOWS = [
   { key: "month", label: "1M" },
@@ -107,13 +108,7 @@ export function PerformanceChart({ accountId, region }: Props) {
                 domain={["auto", "auto"]}
               />
               <Tooltip
-                contentStyle={{
-                  background: "#1a1b1e",
-                  border: "1px solid rgba(255,255,255,0.1)",
-                  borderRadius: 8,
-                  fontSize: 12,
-                  color: "#e8eaed",
-                }}
+                {...getTooltipStyle()}
                 labelFormatter={(d: string) => fmtD(d)}
                 formatter={(value: number, name: string) => [
                   `$${Math.round(value).toLocaleString("en-US")}`,
