@@ -574,8 +574,8 @@ export default function BenchmarksPage() {
         <a href="/" className="landingBrand">Dawo</a>
         <div className="landingNavLinks">
           <a href="/#how" className="landingNavLink">How it works</a>
-          <a href="/#sample" className="landingNavLink">Analysis</a>
-          <a href="/benchmarks" className="landingNavLink">Benchmarks</a>
+          <a href="/#sample" className="landingNavLink">Sample</a>
+          <a href="/accuracy" className="landingNavLink">Accuracy</a>
           <a href="/#pricing" className="landingNavLink">Pricing</a>
           <a href="/#faq" className="landingNavLink">FAQ</a>
           <a href="/login" className="landingNavLink">Sign in</a>
@@ -900,7 +900,7 @@ export default function BenchmarksPage() {
         <footer className="landingFooter">
           <div className="landingFooterLinks">
             <a href="/">Home</a>
-            <a href="/benchmarks">Accuracy</a>
+            <a href="/accuracy">Accuracy</a>
             <a href="/terms">Terms</a>
             <a href="/privacy">Privacy</a>
           </div>

@@ -157,7 +157,7 @@ export function LandingPage() {
         <div className="landingNavLinks">
           <a href="#how" className="landingNavLink">How it works</a>
           <a href="#sample" className="landingNavLink">Sample</a>
-          <a href="/benchmarks" className="landingNavLink">Accuracy</a>
+          <a href="/accuracy" className="landingNavLink">Accuracy</a>
           <a href="#pricing" className="landingNavLink">Pricing</a>
           <a href="#faq" className="landingNavLink">FAQ</a>
           <a href="/login" className="landingNavLink">Sign in</a>
@@ -182,7 +182,7 @@ export function LandingPage() {
         <div className="landingStats">
           <div className="landingStat">SEC + Wall Street data — no ads, no selling your data</div>
           <div className="landingStatDot" />
-          <a href="/benchmarks" className="landingStat" style={{ color: "var(--accent)", textDecoration: "none" }}>67 published benchmarks</a>
+          <a href="/accuracy" className="landingStat" style={{ color: "var(--accent)", textDecoration: "none" }}>67 published benchmarks</a>
           <div className="landingStatDot" />
           <div className="landingStat">Sources cited on every result</div>
           <div className="landingStatDot" />
@@ -284,7 +284,7 @@ export function LandingPage() {
             <div className="landingTrustStat"><div className="landingTrustStatNum">6</div><div className="landingTrustStatLabel">Validation metrics<br />vs Wall Street consensus</div></div>
             <div className="landingTrustStat"><div className="landingTrustStatNum">4</div><div className="landingTrustStatLabel">Peer-reviewed sources<br />Beneish, Piotroski, Sharpe, Damodaran</div></div>
           </div>
-          <a href="/benchmarks" style={{ fontSize: "0.92rem", color: "var(--accent)", textDecoration: "none", fontWeight: 600 }}>View benchmarks &rarr;</a>
+          <a href="/accuracy" style={{ fontSize: "0.92rem", color: "var(--accent)", textDecoration: "none", fontWeight: 600 }}>View benchmarks &rarr;</a>
         </div>
       </section>
 
@@ -349,7 +349,7 @@ export function LandingPage() {
       <footer className="landingFooter">
         <div className="landingFooterLinks">
           <a href="#sample">Sample</a>
-          <a href="/benchmarks">Accuracy</a>
+          <a href="/accuracy">Accuracy</a>
           <a href="/contact">Contact</a>
           <a href="/terms">Terms</a>
           <a href="/privacy">Privacy</a>

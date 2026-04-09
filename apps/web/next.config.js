@@ -27,6 +27,11 @@ const nextConfig = {
         destination: "https://www.dawo.ai/:path*",
         permanent: true,
       },
+      {
+        source: "/benchmarks",
+        destination: "/accuracy",
+        permanent: true,
+      },
     ];
   },
   async headers() {
