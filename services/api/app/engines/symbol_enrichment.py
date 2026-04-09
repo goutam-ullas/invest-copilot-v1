@@ -39,7 +39,7 @@ ENRICHMENT_FIELDS = (
     # Growth
     "rev_cagr_3y",
     # Technicals
-    "mom_12m", "vol_1y", "drawdown_1y",
+    "mom_12m", "vol_1y", "drawdown_1y", "beta",
     # Factor scores
     "score_value", "score_growth", "score_quality", "score_momentum", "score_risk",
 )
@@ -183,13 +183,16 @@ def _batch_screen_results(
     out: dict[str, dict[str, Any]] = {}
     try:
         with eng.connect() as conn:
+            # beta column exists in production (Neon PG) but may be absent
+            # in older SQLite test schemas — include it only for PG.
+            _beta_col = ", beta" if is_pg else ""
             if is_pg:
-                rows = conn.execute(text("""
+                rows = conn.execute(text(f"""
                     SELECT DISTINCT ON (symbol)
                         symbol, sector, industry, country,
                         pe_fwd, ps_fwd, ev_ebitda, market_cap, price,
                         roe, ebitda_margin, div_yield,
-                        rev_cagr_3y, mom_12m, vol_1y, drawdown_1y,
+                        rev_cagr_3y, mom_12m, vol_1y, drawdown_1y{_beta_col},
                         score_value, score_growth, score_quality,
                         score_momentum, score_risk
                     FROM screen_results
@@ -204,7 +207,7 @@ def _batch_screen_results(
                     f"SELECT symbol, sector, industry, country, "
                     f"pe_fwd, ps_fwd, ev_ebitda, market_cap, price, "
                     f"roe, ebitda_margin, div_yield, "
-                    f"rev_cagr_3y, mom_12m, vol_1y, drawdown_1y, "
+                    f"rev_cagr_3y, mom_12m, vol_1y, drawdown_1y{_beta_col}, "
                     f"score_value, score_growth, score_quality, "
                     f"score_momentum, score_risk "
                     f"FROM screen_results "
