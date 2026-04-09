@@ -64,7 +64,7 @@ export async function generateMetadata({
 
   return {
     title: `${sym} Stock Research — ${verdict}${sector} | Dawo`,
-    description: `Free AI-powered research for ${sym}. Get institutional-grade signals, forensic checks, valuation analysis, and actionable insights. Current verdict: ${verdict}.`,
+    description: `Free AI-powered research for ${sym}. Get institutional-grade valuation analysis, forensic checks, and actionable insights. Current verdict: ${verdict}.`,
     openGraph: {
       title: `${sym} Stock Research | Dawo`,
       description: `AI-powered analysis for ${sym}. Verdict: ${verdict}.`,

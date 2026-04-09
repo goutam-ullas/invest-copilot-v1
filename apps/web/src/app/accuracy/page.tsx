@@ -396,15 +396,15 @@ const PRED_ACC_METRICS = [
   {
     key: "max_drawdown",
     title: "Max Drawdown",
-    desc: "Worst peak-to-trough decline of the signal portfolio.",
+    desc: "Worst peak-to-trough decline of the assessed portfolio.",
     industry: "Acceptable: >-25%, Good: >-15%",
     format: (v: number) => `${(v * 100).toFixed(1)}%`,
     color: (v: number) => v >= -0.15 ? "#22c55e" : v >= -0.25 ? "#7dd87d" : v >= -0.30 ? "#eab308" : "#ef4444",
   },
   {
     key: "short_book_alpha",
-    title: "Short Book Accuracy",
-    desc: "Percentage of SELL/NEGATIVE calls where the stock actually declined.",
+    title: "Overvalued Accuracy",
+    desc: "Percentage of Overvalued assessments where the stock actually declined.",
     industry: "Good: >55%, Excellent: >65%",
     format: (v: number) => `${(v * 100).toFixed(1)}%`,
     color: (v: number) => v >= 0.65 ? "#22c55e" : v >= 0.55 ? "#7dd87d" : v >= 0.50 ? "#eab308" : "#ef4444",
@@ -427,8 +427,8 @@ function PredictiveAccuracySection({ data, loading }: { data: any; loading: bool
         </span>
       </div>
       <p style={{ fontSize: "0.9rem", color: "#a1a1aa", lineHeight: 1.7, marginBottom: 24, maxWidth: 700 }}>
-        Do Dawo&apos;s recommendations actually make money? These metrics track real forward returns
-        after each BUY/SELL call, measuring signal quality against industry benchmarks.
+        Are Dawo&apos;s valuation assessments predictive? These metrics track real forward returns
+        after each Undervalued / Overvalued / Fair assessment, measured against industry benchmarks.
       </p>
 
       {loading ? (
@@ -587,14 +587,14 @@ export default function BenchmarksPage() {
         {/* Hero */}
         <div style={{ textAlign: "center", marginBottom: 48 }}>
           <div style={{ fontSize: "0.82rem", color: "var(--accent)", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.1em", marginBottom: 12 }}>
-            Validation &amp; Accuracy
+            Analytical Integrity
           </div>
           <h1 style={{ fontSize: "clamp(2rem, 4vw, 3rem)", fontWeight: 600, color: "var(--text)", letterSpacing: "-0.03em", lineHeight: 1.15, marginBottom: 16 }}>
             Every metric validated against<br />
             <span style={{ color: "var(--accent)" }}>published academic research</span>
           </h1>
           <p style={{ fontSize: "clamp(0.95rem, 2vw, 1.12rem)", color: "var(--muted)", lineHeight: 1.6, maxWidth: 680, margin: "0 auto 32px" }}>
-            Dawo&apos;s analytical engines don&apos;t just compute numbers — every calculation is tested against
+            Analytical integrity means showing our work. Every calculation is tested against
             peer-reviewed academic papers, regulatory standards, and mathematical identities.
             {totalTests} tests across {BENCHMARKS.length} benchmark categories, running continuously.
           </p>
@@ -631,7 +631,7 @@ export default function BenchmarksPage() {
           </div>
           <p style={{ fontSize: "0.9rem", color: "#a1a1aa", lineHeight: 1.7, marginBottom: 24, maxWidth: 700 }}>
             Are Dawo&apos;s Undervalued / Overvalued / Fair assessments reasonable? We cross-reference every
-            valuation against sell-side consensus, price targets, and internal signal consistency.
+            valuation against sell-side consensus, price targets, and internal consistency.
           </p>
 
           {evLoading ? (
