@@ -450,9 +450,9 @@ def _get_fill_symbols(limit: int = 50) -> list[str]:
 
 
 def fill_sell_side_ratings(limit: int = 50) -> dict:
-    """Populate sell_side_ratings by calling the FMP path for active symbols."""
+    """Populate sell_side_ratings using FMP consensus price targets."""
     try:
-        from ..engines.consensus_engine import _persist_sell_side_ratings_fmp
+        from ..integrations import fmp as fmp_client
 
         symbols = _get_fill_symbols(limit)
         if not symbols:
@@ -464,8 +464,55 @@ def fill_sell_side_ratings(limit: int = 50) -> dict:
         with eng.connect() as conn:
             for sym in symbols:
                 try:
+                    # Try the full individual-targets path first
+                    from ..engines.consensus_engine import _persist_sell_side_ratings_fmp
                     if _persist_sell_side_ratings_fmp(sym, conn):
                         filled += 1
+                        continue
+                    # Fallback: use consensus targets to derive a basic rating
+                    consensus = fmp_client.get_price_target_consensus(sym)
+                    if not consensus or not consensus.get("targetConsensus"):
+                        continue
+                    price_row = conn.execute(text("""
+                        SELECT close FROM market_price_daily
+                        WHERE symbol = :sym AND close IS NOT NULL
+                        ORDER BY ts DESC LIMIT 1
+                    """), {"sym": sym}).fetchone()
+                    if not price_row or not price_row[0] or float(price_row[0]) <= 0:
+                        continue
+                    price = float(price_row[0])
+                    target = float(consensus["targetConsensus"])
+                    upside = (target - price) / price
+                    # Derive simple rating from consensus upside
+                    if upside > 0.20:
+                        buy, hold, sell, sb, ss = 3, 1, 0, 1, 0
+                    elif upside > 0.05:
+                        buy, hold, sell, sb, ss = 2, 2, 0, 0, 0
+                    elif upside > -0.05:
+                        buy, hold, sell, sb, ss = 1, 3, 1, 0, 0
+                    elif upside > -0.20:
+                        buy, hold, sell, sb, ss = 0, 2, 2, 0, 1
+                    else:
+                        buy, hold, sell, sb, ss = 0, 1, 2, 0, 1
+                    total = buy + hold + sell + sb + ss
+                    cr = (sb * 5 + buy * 4 + hold * 3 + sell * 2 + ss * 1) / total
+                    region = "us"
+                    conn.execute(text("""
+                        INSERT INTO sell_side_ratings
+                          (symbol, region, buy_count, hold_count, sell_count,
+                           strong_buy_count, strong_sell_count, consensus_rating,
+                           target_mean, target_low, target_high, source, run_ts)
+                        VALUES (:sym, :reg, :buy, :hold, :sell, :sb, :ss, :cr,
+                                :tm, :tl, :th, 'fmp_consensus', now())
+                    """), {
+                        "sym": sym, "reg": region,
+                        "buy": buy, "hold": hold, "sell": sell,
+                        "sb": sb, "ss": ss, "cr": cr,
+                        "tm": consensus.get("targetConsensus"),
+                        "tl": consensus.get("targetLow"),
+                        "th": consensus.get("targetHigh"),
+                    })
+                    filled += 1
                 except Exception:
                     errors += 1
             conn.commit()
@@ -485,6 +532,18 @@ def fill_earnings_events() -> dict:
 
         # Step 1: refresh calendar with active symbols
         symbols = _get_fill_symbols(100)
+        if not symbols:
+            log.warning("fill_earnings_events: _get_fill_symbols returned empty, retrying with direct query")
+            try:
+                eng = get_engine()
+                with eng.connect() as conn:
+                    rows = conn.execute(text(
+                        "SELECT DISTINCT symbol FROM user_screener_rankings "
+                        "ORDER BY score_total DESC NULLS LAST LIMIT 50"
+                    )).fetchall()
+                    symbols = [r[0] for r in rows]
+            except Exception as e2:
+                log.warning("fill_earnings_events fallback query failed: %s", e2)
         if not symbols:
             return {"ok": False, "error": "no symbols to process"}
 
