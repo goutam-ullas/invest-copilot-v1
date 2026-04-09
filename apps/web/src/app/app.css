@@ -73,7 +73,7 @@ h2 {
 .input,
 select.input {
   width: 100%;
-  background: #0d0e10;
+  background: var(--input-bg);
   border: 1px solid var(--border);
   border-radius: 11px;
   padding: 10px 12px;
@@ -114,7 +114,7 @@ input[type="number"]::-webkit-inner-spin-button {
 }
 
 .btn {
-  background: #141517;
+  background: var(--card);
   border: 1px solid var(--border);
   color: var(--text);
   border-radius: 11px;
@@ -126,9 +126,9 @@ input[type="number"]::-webkit-inner-spin-button {
 }
 
 .btn:hover {
-  background: #1a1b1e;
-  border-color: rgba(255, 255, 255, 0.12);
-  color: #ffffff;
+  background: var(--card-hover);
+  border-color: rgba(var(--overlay-rgb), 0.12);
+  color: var(--text);
 }
 
 .btn:disabled {
@@ -182,7 +182,7 @@ input[type="number"]::-webkit-inner-spin-button {
 }
 
 .btnTopSubtle:hover {
-  background: rgba(255, 255, 255, 0.03);
+  background: rgba(var(--overlay-rgb), 0.03);
   border-color: #475463;
   color: #e6edf5;
 }
@@ -709,7 +709,7 @@ input[type="number"]::-webkit-inner-spin-button {
 /* ── Research / Investment Thesis Drawer ─────────────────────────────────── */
 .thesisRule {
   border: none;
-  border-top: 1px solid rgba(255, 255, 255, 0.07);
+  border-top: 1px solid rgba(var(--overlay-rgb), 0.07);
   margin: 14px 0;
 }
 .thesisLabel {
@@ -747,8 +747,8 @@ input[type="number"]::-webkit-inner-spin-button {
   letter-spacing: 0.1em;
 }
 .verdictTarget {
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(var(--overlay-rgb), 0.05);
+  border: 1px solid rgba(var(--overlay-rgb), 0.1);
   border-radius: 8px;
   padding: 4px 12px;
   font-size: 13px;
@@ -762,7 +762,7 @@ input[type="number"]::-webkit-inner-spin-button {
   margin-top: 8px;
 }
 .bullBearBlock {
-  background: rgba(255, 255, 255, 0.03);
+  background: rgba(var(--overlay-rgb), 0.03);
   border-radius: 8px;
   padding: 10px 12px;
 }
@@ -791,7 +791,7 @@ input[type="number"]::-webkit-inner-spin-button {
   margin-top: 8px;
 }
 .scorecardCell {
-  background: rgba(255, 255, 255, 0.04);
+  background: rgba(var(--overlay-rgb), 0.04);
   border-radius: 8px;
   padding: 9px 10px;
   text-align: center;
@@ -814,7 +814,7 @@ input[type="number"]::-webkit-inner-spin-button {
   align-items: center;
   gap: 10px;
   padding: 6px 0;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+  border-bottom: 1px solid rgba(var(--overlay-rgb), 0.04);
 }
 .signalRow:last-child { border-bottom: none; }
 .signalKey {
@@ -1428,7 +1428,7 @@ input[type="range"].input {
   border-radius: 14px;
   padding: 13px;
   background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.02), rgba(255, 255, 255, 0)),
+    linear-gradient(180deg, rgba(var(--overlay-rgb), 0.02), rgba(var(--overlay-rgb), 0)),
     var(--card2);
   min-width: 0;
   box-shadow: 0 10px 20px rgba(0, 0, 0, 0.26);
@@ -1466,7 +1466,7 @@ input[type="range"].input {
   border-radius: 14px;
   overflow: auto;
   background: #11161c;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  box-shadow: inset 0 1px 0 rgba(var(--overlay-rgb), 0.05);
 }
 
 .ledgerTable tbody tr:nth-child(even) {
@@ -1579,7 +1579,7 @@ input[type="range"].input {
 
 .input,
 select.input {
-  background: rgba(255, 255, 255, 0.05);
+  background: rgba(var(--overlay-rgb), 0.05);
   border: 1px solid var(--border-soft);
   border-radius: 10px;
   padding: 10px 12px;
@@ -1590,11 +1590,11 @@ select.input {
 select.input:focus {
   border-color: color-mix(in srgb, var(--accent) 48%, var(--border-soft));
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
-  background: rgba(255, 255, 255, 0.08);
+  background: rgba(var(--overlay-rgb), 0.08);
 }
 
 .btn {
-  background: rgba(255, 255, 255, 0.05);
+  background: rgba(var(--overlay-rgb), 0.05);
   border: 1px solid var(--border-soft);
   color: var(--text);
   border-radius: 10px;
@@ -1602,7 +1602,7 @@ select.input:focus {
 }
 
 .btn:hover {
-  background: rgba(255, 255, 255, 0.1);
+  background: rgba(var(--overlay-rgb), 0.1);
   border-color: var(--border);
 }
 
@@ -1636,7 +1636,7 @@ select.input:focus {
 
 .modeSwitch {
   border: 1px solid var(--border-soft);
-  background: rgba(255, 255, 255, 0.03);
+  background: rgba(var(--overlay-rgb), 0.03);
   border-radius: 999px;
   padding: 2px;
   min-height: 0;
@@ -1950,7 +1950,7 @@ body {
 
 .input,
 select.input {
-  background: rgba(255, 255, 255, 0.05);
+  background: rgba(var(--overlay-rgb), 0.05);
   border: 1px solid var(--border-soft);
   border-radius: 10px;
   padding: 10px 12px;
@@ -1961,11 +1961,11 @@ select.input {
 select.input:focus {
   border-color: color-mix(in srgb, var(--accent) 48%, var(--border-soft));
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
-  background: rgba(255, 255, 255, 0.08);
+  background: rgba(var(--overlay-rgb), 0.08);
 }
 
 .btn {
-  background: rgba(255, 255, 255, 0.05);
+  background: rgba(var(--overlay-rgb), 0.05);
   border: 1px solid var(--border-soft);
   color: var(--text);
   border-radius: 10px;
@@ -1973,7 +1973,7 @@ select.input:focus {
 }
 
 .btn:hover {
-  background: rgba(255, 255, 255, 0.1);
+  background: rgba(var(--overlay-rgb), 0.1);
   border-color: var(--border);
 }
 
@@ -2007,7 +2007,7 @@ select.input:focus {
 
 .modeSwitch {
   border: 1px solid var(--border-soft);
-  background: rgba(255, 255, 255, 0.03);
+  background: rgba(var(--overlay-rgb), 0.03);
   border-radius: 999px;
   padding: 2px;
   min-height: 0;
@@ -2558,7 +2558,7 @@ select.input,
 .brokerSection {
   margin-top: 14px;
   padding-top: 14px;
-  border-top: 1px solid rgba(255,255,255,0.07);
+  border-top: 1px solid rgba(var(--overlay-rgb),0.07);
 }
 
 .brokerConnectRow {
@@ -2580,7 +2580,7 @@ select.input,
   align-items: center;
   gap: 10px;
   padding: 6px 10px;
-  background: rgba(255,255,255,0.03);
+  background: rgba(var(--overlay-rgb),0.03);
   border-radius: 6px;
   flex-wrap: wrap;
 }
@@ -2681,7 +2681,7 @@ select.input,
 .portfolioBarTrack {
   height: 8px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.08);
+  background: rgba(var(--overlay-rgb), 0.08);
   overflow: hidden;
 }
 
@@ -2716,7 +2716,7 @@ select.input,
   padding: 12px;
   border: 1px solid var(--border-soft);
   border-radius: 10px;
-  background: rgba(255,255,255,0.025);
+  background: rgba(var(--overlay-rgb),0.025);
 }
 
 .portfolioLotFormRow {
@@ -2747,7 +2747,7 @@ select.input,
   grid-template-columns: 90px 60px 52px 52px 70px 70px 1fr 32px;
   gap: 8px;
   padding: 6px 0;
-  border-bottom: 1px solid rgba(255,255,255,0.04);
+  border-bottom: 1px solid rgba(var(--overlay-rgb),0.04);
   align-items: center;
 }
 
@@ -2796,7 +2796,7 @@ select.input,
   padding: 5px 28px 5px 10px;
   font-size: 12px;
   background: transparent;
-  border-color: rgba(255, 255, 255, 0.1);
+  border-color: rgba(var(--overlay-rgb), 0.1);
   font-weight: 700;
   letter-spacing: 0.05em;
   text-transform: uppercase;
@@ -2908,7 +2908,7 @@ select.input,
   padding: 9px 10px;
   font-size: 12.5px;
   text-align: right;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.035);
+  border-bottom: 1px solid rgba(var(--overlay-rgb), 0.035);
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   white-space: nowrap;
 }
@@ -2926,7 +2926,7 @@ select.input,
 }
 
 .pfTable tbody tr:hover {
-  background: rgba(255, 255, 255, 0.03);
+  background: rgba(var(--overlay-rgb), 0.03);
 }
 
 .pfTable tbody tr:last-child td {
@@ -2944,7 +2944,7 @@ select.input,
   width: 36px;
   height: 3px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.1);
+  background: rgba(var(--overlay-rgb), 0.1);
   overflow: hidden;
 }
 
@@ -2962,7 +2962,7 @@ select.input,
 }
 
 .btnActive {
-  background: rgba(255, 255, 255, 0.12) !important;
+  background: rgba(var(--overlay-rgb), 0.12) !important;
   border-color: rgba(200, 220, 255, 0.35) !important;
   color: #ffffff !important;
 }
@@ -3139,7 +3139,7 @@ select.input,
   display: inline-flex;
   align-items: center;
   border: 1px solid var(--border-soft);
-  background: color-mix(in srgb, var(--accent) 9%, rgba(255, 255, 255, 0.04));
+  background: color-mix(in srgb, var(--accent) 9%, rgba(var(--overlay-rgb), 0.04));
   color: var(--text);
 }
 
@@ -3230,8 +3230,8 @@ select.input,
   background:
     linear-gradient(
       180deg,
-      color-mix(in srgb, var(--accent) 10%, rgba(255, 255, 255, 0.03)),
-      rgba(255, 255, 255, 0.02)
+      color-mix(in srgb, var(--accent) 10%, rgba(var(--overlay-rgb), 0.03)),
+      rgba(var(--overlay-rgb), 0.02)
     ) !important;
   padding: 12px !important;
 }
@@ -3253,7 +3253,7 @@ select.input,
 .opsRoot input:not([type="checkbox"]):not([type="radio"]),
 .opsRoot select,
 .opsRoot textarea {
-  background: color-mix(in srgb, var(--accent) 8%, rgba(255, 255, 255, 0.04)) !important;
+  background: color-mix(in srgb, var(--accent) 8%, rgba(var(--overlay-rgb), 0.04)) !important;
   border: 1px solid color-mix(in srgb, var(--accent) 20%, var(--border-soft)) !important;
   border-radius: 10px !important;
   color: var(--text) !important;
@@ -3286,7 +3286,7 @@ select.input,
 .opsBtn {
   border-radius: 10px !important;
   border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--border-soft)) !important;
-  background: color-mix(in srgb, var(--accent) 16%, rgba(255, 255, 255, 0.04)) !important;
+  background: color-mix(in srgb, var(--accent) 16%, rgba(var(--overlay-rgb), 0.04)) !important;
   color: var(--text) !important;
   cursor: pointer;
   padding: 8px 11px !important;
@@ -3295,7 +3295,7 @@ select.input,
 
 .opsRoot button:hover,
 .opsBtn:hover {
-  background: color-mix(in srgb, var(--accent) 24%, rgba(255, 255, 255, 0.08)) !important;
+  background: color-mix(in srgb, var(--accent) 24%, rgba(var(--overlay-rgb), 0.08)) !important;
   border-color: color-mix(in srgb, var(--accent) 58%, var(--border)) !important;
 }
 
@@ -3361,8 +3361,8 @@ select.input,
   background:
     linear-gradient(
       180deg,
-      color-mix(in srgb, var(--accent) 10%, rgba(255, 255, 255, 0.03)),
-      rgba(255, 255, 255, 0.02)
+      color-mix(in srgb, var(--accent) 10%, rgba(var(--overlay-rgb), 0.03)),
+      rgba(var(--overlay-rgb), 0.02)
     );
 }
 
@@ -3706,7 +3706,7 @@ select.input,
   align-items: center;
   gap: 8px;
   border: 1px solid var(--border-soft);
-  background: rgba(255, 255, 255, 0.03);
+  background: rgba(var(--overlay-rgb), 0.03);
   color: var(--text);
   border-radius: 999px;
   padding: 6px 10px;
@@ -3715,7 +3715,7 @@ select.input,
 }
 
 .advancedToggle:hover {
-  background: rgba(255, 255, 255, 0.08);
+  background: rgba(var(--overlay-rgb), 0.08);
   border-color: var(--border);
 }
 
@@ -3737,7 +3737,7 @@ select.input,
   height: 20px;
   border-radius: 999px;
   border: 1px solid var(--border-soft);
-  background: rgba(255, 255, 255, 0.08);
+  background: rgba(var(--overlay-rgb), 0.08);
   transition: background 0.18s ease, border-color 0.18s ease;
 }
 
@@ -3778,7 +3778,7 @@ select.input,
 .schwabCallbackSpinner {
   width: 36px;
   height: 36px;
-  border: 3px solid rgba(255,255,255,0.15);
+  border: 3px solid rgba(var(--overlay-rgb),0.15);
   border-top-color: var(--accent, #6ab3fa);
   border-radius: 50%;
   animation: spin 0.8s linear infinite;
@@ -3953,7 +3953,7 @@ select.input,
 }
 
 .settingsNavItem:hover {
-  background: rgba(255, 255, 255, 0.05);
+  background: rgba(var(--overlay-rgb), 0.05);
   color: var(--text);
 }
 
@@ -4029,7 +4029,7 @@ select.input,
 }
 
 .settingsCard {
-  background: rgba(255, 255, 255, 0.03);
+  background: rgba(var(--overlay-rgb), 0.03);
   border: 1px solid var(--border-soft);
   border-radius: 14px;
   padding: 22px 24px;
@@ -4074,6 +4074,24 @@ select.input,
   outline: none;
   border-color: var(--accent, #3388CC);
 }
+
+/* ── Theme toggle buttons ── */
+.settingsThemeBtn {
+  display: flex; flex-direction: column; align-items: center; gap: 8px;
+  padding: 14px 28px; border-radius: 10px;
+  border: 2px solid var(--border);
+  background: var(--card); color: var(--text);
+  cursor: pointer; transition: border-color 0.15s, background 0.15s;
+  font-size: 0.85rem; font-weight: 500;
+}
+.settingsThemeBtn:hover { border-color: var(--accent); }
+.settingsThemeBtnActive { border-color: var(--accent); background: var(--accent-subtle); }
+.settingsThemePreview {
+  display: block; width: 72px; height: 48px; border-radius: 6px;
+  border: 1px solid var(--border);
+}
+.settingsThemePreview[data-preview="dark"] { background: #0a0b0d; }
+.settingsThemePreview[data-preview="light"] { background: #ffffff; border-color: rgba(0,0,0,0.12); }
 
 .settingsFooter {
   text-align: center;
@@ -4128,14 +4146,14 @@ select.input,
 }
 .csvUploadTitle { font-size: 1.05rem; font-weight: 600; color: var(--text); margin-bottom: 4px; }
 .csvUploadSub { font-size: 0.82rem; color: var(--muted); line-height: 1.5; }
-.csvUploadSub code { background: rgba(255,255,255,0.07); border-radius: 4px; padding: 1px 4px; font-family: ui-monospace, monospace; font-size: 0.78rem; }
+.csvUploadSub code { background: rgba(var(--overlay-rgb),0.07); border-radius: 4px; padding: 1px 4px; font-family: ui-monospace, monospace; font-size: 0.78rem; }
 .csvUploadClose { background: none; border: none; color: var(--muted); font-size: 1.1rem; cursor: pointer; padding: 2px 6px; border-radius: 6px; }
-.csvUploadClose:hover { color: var(--text); background: rgba(255,255,255,0.07); }
+.csvUploadClose:hover { color: var(--text); background: rgba(var(--overlay-rgb),0.07); }
 
-.csvUploadTabs { display: flex; gap: 4px; margin-bottom: 16px; background: rgba(255,255,255,0.04); border-radius: 10px; padding: 3px; }
+.csvUploadTabs { display: flex; gap: 4px; margin-bottom: 16px; background: rgba(var(--overlay-rgb),0.04); border-radius: 10px; padding: 3px; }
 .csvUploadTab { flex: 1; background: none; border: none; padding: 7px 12px; border-radius: 8px; font-size: 0.85rem; color: var(--muted); cursor: pointer; transition: all 0.12s; }
 .csvUploadTab:hover { color: var(--text); }
-.csvUploadTabActive { background: rgba(255,255,255,0.1); color: var(--text) !important; font-weight: 500; }
+.csvUploadTabActive { background: rgba(var(--overlay-rgb),0.1); color: var(--text) !important; font-weight: 500; }
 
 .csvDropZone {
   border: 2px dashed var(--border);
@@ -4146,7 +4164,7 @@ select.input,
   transition: all 0.15s;
   margin-bottom: 16px;
 }
-.csvDropZone:hover { border-color: rgba(255,255,255,0.25); background: rgba(255,255,255,0.03); }
+.csvDropZone:hover { border-color: rgba(var(--overlay-rgb),0.25); background: rgba(var(--overlay-rgb),0.03); }
 .csvDropZoneDragging { border-color: var(--accent); background: rgba(91,143,185,0.08); }
 .csvDropZoneHasFile { border-style: solid; border-color: rgba(91,143,185,0.5); background: rgba(91,143,185,0.04); }
 .csvDropZoneIcon { font-size: 1.6rem; margin-bottom: 8px; opacity: 0.6; }
@@ -4181,8 +4199,8 @@ select.input,
 .csvPreviewBad { font-size: 0.82rem; color: var(--tone-bad); background: rgba(255,142,142,0.1); border-radius: 6px; padding: 3px 8px; }
 .csvPreviewTable { max-height: 200px; overflow-y: auto; border: 1px solid var(--border-soft); border-radius: 8px; }
 .csvPreviewTable table { width: 100%; border-collapse: collapse; font-size: 0.8rem; }
-.csvPreviewTable th { padding: 6px 10px; text-align: left; color: var(--muted); font-weight: 500; border-bottom: 1px solid var(--border-soft); background: rgba(255,255,255,0.02); font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.05em; }
-.csvPreviewTable td { padding: 5px 10px; border-bottom: 1px solid rgba(255,255,255,0.04); }
+.csvPreviewTable th { padding: 6px 10px; text-align: left; color: var(--muted); font-weight: 500; border-bottom: 1px solid var(--border-soft); background: rgba(var(--overlay-rgb),0.02); font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.05em; }
+.csvPreviewTable td { padding: 5px 10px; border-bottom: 1px solid rgba(var(--overlay-rgb),0.04); }
 .csvPreviewRowOk td:first-child { color: var(--text); font-weight: 500; }
 .csvPreviewRowErr td:first-child { color: var(--tone-warn); }
 .csvPreviewRowErrMsg { color: var(--tone-bad); font-size: 0.75rem; }
@@ -4197,7 +4215,7 @@ select.input,
 
 /* CSV format guide (inside upload modal) */
 .csvFormatGuide {
-  background: rgba(255,255,255,0.03);
+  background: rgba(var(--overlay-rgb),0.03);
   border: 1px solid var(--border);
   border-radius: 10px;
   padding: 14px 16px;
@@ -4232,7 +4250,7 @@ select.input,
   color: var(--accent-text);
 }
 .csvFormatColTag.csvOptional {
-  background: rgba(255,255,255,0.06);
+  background: rgba(var(--overlay-rgb),0.06);
   color: var(--muted);
 }
 .csvDownloadTemplate {
@@ -4259,7 +4277,7 @@ select.input,
 }
 .csvUploadTemplateHint code {
   font-family: monospace;
-  background: rgba(255,255,255,0.06);
+  background: rgba(var(--overlay-rgb),0.06);
   padding: 1px 5px;
   border-radius: 3px;
   font-size: 0.72rem;
@@ -4308,7 +4326,7 @@ select.input,
   margin-bottom: 12px;
   line-height: 1.4;
   padding: 10px 14px;
-  background: rgba(255, 255, 255, 0.04);
+  background: rgba(var(--overlay-rgb), 0.04);
   border-left: 3px solid var(--accent);
   border-radius: 0 8px 8px 0;
 }
@@ -4324,8 +4342,8 @@ select.input,
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(var(--overlay-rgb), 0.06);
+  border: 1px solid rgba(var(--overlay-rgb), 0.1);
   border-radius: 8px;
   padding: 5px 10px;
   font-size: 12px;
@@ -4349,7 +4367,7 @@ select.input,
   display: flex;
   flex-direction: column;
   margin-bottom: 14px;
-  border: 1px solid rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(var(--overlay-rgb), 0.07);
   border-radius: 10px;
   overflow: hidden;
 }
@@ -4360,7 +4378,7 @@ select.input,
   gap: 10px;
   align-items: baseline;
   padding: 9px 14px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  border-bottom: 1px solid rgba(var(--overlay-rgb), 0.05);
 }
 
 .ipsRuleRow:last-child {
@@ -4368,7 +4386,7 @@ select.input,
 }
 
 .ipsRuleRow:nth-child(odd) {
-  background: rgba(255, 255, 255, 0.015);
+  background: rgba(var(--overlay-rgb), 0.015);
 }
 
 .ipsRuleMetric {
@@ -4398,7 +4416,7 @@ select.input,
   color: #8899aa;
   line-height: 1.6;
   padding: 8px 12px;
-  background: rgba(255, 255, 255, 0.03);
+  background: rgba(var(--overlay-rgb), 0.03);
   border-radius: 8px;
   margin-bottom: 4px;
 }
@@ -4424,11 +4442,11 @@ select.input,
   gap: 8px;
   align-items: center;
   padding: 10px 6px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  border-bottom: 1px solid rgba(var(--overlay-rgb), 0.05);
 }
 
 .watchlistRow:hover {
-  background: rgba(255, 255, 255, 0.02);
+  background: rgba(var(--overlay-rgb), 0.02);
   border-radius: 8px;
 }
 
@@ -4438,7 +4456,7 @@ select.input,
   letter-spacing: 0.1em;
   text-transform: uppercase;
   color: #4a6a85;
-  border-bottom-color: rgba(255, 255, 255, 0.08);
+  border-bottom-color: rgba(var(--overlay-rgb), 0.08);
 }
 
 .priceUp   { color: #4caf7d; font-weight: 700; font-size: 13px; }
@@ -4460,7 +4478,7 @@ select.input,
 }
 
 .watchAddInput {
-  background: rgba(255, 255, 255, 0.05);
+  background: rgba(var(--overlay-rgb), 0.05);
   border: 1px solid var(--border);
   border-radius: 8px;
   padding: 8px 12px;
@@ -4589,7 +4607,7 @@ select.input,
   font-size: 12px;
   line-height: 1.55;
   padding: 6px 0;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  border-bottom: 1px solid rgba(var(--overlay-rgb), 0.05);
 }
 .stockChatMsg.user {
   color: rgba(200, 220, 255, 0.6);
@@ -4634,8 +4652,8 @@ select.input,
 /* Comparable companies table */
 .compsTable   { width: 100%; border-collapse: collapse; font-size: 11px; margin-top: 8px; }
 .compsTable th { color: #4a6a85; font-size: 9px; text-transform: uppercase; padding: 3px 6px; text-align: right; }
-.compsTable td { padding: 4px 6px; text-align: right; border-top: 1px solid rgba(255,255,255,0.04); }
-.compsTable tr:hover td { background: rgba(255,255,255,0.03); }
+.compsTable td { padding: 4px 6px; text-align: right; border-top: 1px solid rgba(var(--overlay-rgb),0.04); }
+.compsTable tr:hover td { background: rgba(var(--overlay-rgb),0.03); }
 .compsTarget  { background: rgba(76,175,125,0.08); }
 .compsTarget td { font-weight: 700; }
 .compsPctBadge { display: inline-block; font-size: 9px; color: #4a6a85; margin: 4px 6px 0 0; }
@@ -4644,8 +4662,8 @@ select.input,
 .monitoringTable { width: 100%; border-collapse: collapse; font-size: 12px; }
 .monitoringTable th { color: #4a6a85; font-size: 9px; text-transform: uppercase;
                       padding: 6px 8px; text-align: left; border-bottom: 1px solid #1e2830; }
-.monitoringTable td { padding: 8px; border-bottom: 1px solid rgba(255,255,255,0.04); vertical-align: top; }
-.monitoringTable tr:hover td { background: rgba(255,255,255,0.03); }
+.monitoringTable td { padding: 8px; border-bottom: 1px solid rgba(var(--overlay-rgb),0.04); vertical-align: top; }
+.monitoringTable tr:hover td { background: rgba(var(--overlay-rgb),0.03); }
 .triggerPill  { display: inline-block; background: rgba(76,175,125,0.12); color: #4caf7d;
                 border-radius: 10px; padding: 2px 8px; font-size: 10px; margin: 2px 3px 2px 0; }
 .falsifierText { color: #e05c4b; font-size: 11px; font-style: italic; }
@@ -4667,13 +4685,13 @@ select.input,
   white-space: nowrap;
   transition: all 0.13s ease;
 }
-.topNavTab:hover { background: rgba(255,255,255,0.06); color: var(--text); }
+.topNavTab:hover { background: rgba(var(--overlay-rgb),0.06); color: var(--text); }
 .topNavTabActive { background: rgba(91,143,185,0.15) !important; color: #e8f2ff !important; }
 
 /* Top bar portfolio metrics strip (right section) */
 .topMetrics { display:flex; align-items:center; gap:6px; flex-shrink:0; }
 .metricChip {
-  background: rgba(255,255,255,0.05);
+  background: rgba(var(--overlay-rgb),0.05);
   border: 1px solid var(--border-soft);
   border-radius: 8px;
   padding: 5px 10px;
@@ -4776,7 +4794,7 @@ select.input,
 .eventsFeedRow:last-child { border-bottom: none; }
 .eventsFeedRow:hover { color: #fff; }
 .eventType {
-  background: rgba(255,255,255,0.06);
+  background: rgba(var(--overlay-rgb),0.06);
   border-radius: 5px;
   padding: 2px 7px;
   font-size: 10px;
@@ -4796,7 +4814,7 @@ select.input,
   margin-bottom: 16px;
 }
 .outcomeChip {
-  background: rgba(255,255,255,0.05);
+  background: rgba(var(--overlay-rgb),0.05);
   border: 1px solid var(--border-soft);
   border-radius: 8px;
   padding: 6px 12px;
@@ -4842,14 +4860,14 @@ select.input,
 .convictionBars { display:flex; flex-direction:column; gap:10px; }
 .convBar { display:flex; align-items:center; gap:10px; font-size:13px; }
 .convBarLabel { width: 70px; color: var(--muted); flex-shrink: 0; font-size: 12px; }
-.convBarTrack { flex:1; height:8px; background:rgba(255,255,255,0.08); border-radius:4px; overflow:hidden; }
+.convBarTrack { flex:1; height:8px; background:rgba(var(--overlay-rgb),0.08); border-radius:4px; overflow:hidden; }
 .convBarFill { height:100%; background: var(--accent); border-radius:4px; transition: width 0.4s ease; }
 .convBarFillGood { background: var(--tone-good); }
 .convBarPct { width:36px; text-align:right; font-weight:700; color:var(--text); font-size:12px; }
 
 .attributionGrid { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; margin-top:10px; }
 @media(max-width:700px){ .attributionGrid { grid-template-columns:1fr; } }
-.attributionBlock { background:rgba(255,255,255,0.03); border-radius:10px; padding:12px 14px; }
+.attributionBlock { background:rgba(var(--overlay-rgb),0.03); border-radius:10px; padding:12px 14px; }
 .attributionBlockLabel { font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:0.04em; }
 .attributionBlockVal { font-size:20px; font-weight:700; margin-top:4px; }
 
@@ -5016,7 +5034,7 @@ select.input,
   padding: 11px 16px;
   border-radius: 11px;
   border: 1px solid var(--border);
-  background: rgba(255, 255, 255, 0.04);
+  background: rgba(var(--overlay-rgb), 0.04);
   color: var(--text);
   font-size: 14px;
   font-weight: 500;
@@ -5026,8 +5044,8 @@ select.input,
 }
 
 .authOAuthBtn:hover {
-  background: rgba(255, 255, 255, 0.08);
-  border-color: rgba(255, 255, 255, 0.18);
+  background: rgba(var(--overlay-rgb), 0.08);
+  border-color: rgba(var(--overlay-rgb), 0.18);
 }
 
 .authOAuthBtn:disabled { opacity: 0.5; cursor: not-allowed; }
@@ -5144,7 +5162,7 @@ select.input,
 .vizMetricRow { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
 .vizMetricCard {
   flex: 1 1 100px; min-width: 90px;
-  border: 1px solid rgba(255,255,255,0.06);
+  border: 1px solid rgba(var(--overlay-rgb),0.06);
   border-radius: 8px;
 }
 .vizMetricLabel { font-size: 0.68rem; color: #9ca3af; text-transform: uppercase; letter-spacing: 0.03em; margin-bottom: 2px; }
@@ -5159,7 +5177,7 @@ select.input,
   display: flex; align-items: center; gap: 10px;
   padding: 8px 16px;
   background: rgba(51,136,204,0.08);
-  border-bottom: 1px solid rgba(255,255,255,0.06);
+  border-bottom: 1px solid rgba(var(--overlay-rgb),0.06);
   font-size: 0.82rem;
 }
 .at2InvToggle {
@@ -5167,13 +5185,13 @@ select.input,
 }
 .at2InvToggle:hover { color: var(--fg); }
 .at2InvTitle { font-weight: 600; color: var(--fg); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.at2InvStatus { font-size: 0.72rem; padding: 2px 8px; border-radius: 10px; background: rgba(255,255,255,0.06); color: var(--muted); }
+.at2InvStatus { font-size: 0.72rem; padding: 2px 8px; border-radius: 10px; background: rgba(var(--overlay-rgb),0.06); color: var(--muted); }
 .at2InvStatus--open { background: rgba(51,136,204,0.15); color: #3388CC; }
 .at2InvStatus--concluded { background: rgba(34,197,94,0.12); color: #22c55e; }
 .at2InvMeta { font-size: 0.72rem; color: var(--muted); }
 .at2InvConclude {
   font-size: 0.72rem; padding: 3px 10px; border-radius: 6px;
-  background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.1);
+  background: rgba(var(--overlay-rgb),0.06); border: 1px solid rgba(var(--overlay-rgb),0.1);
   color: var(--muted); cursor: pointer;
 }
 .at2InvConclude:hover { background: rgba(51,136,204,0.15); color: #3388CC; }
@@ -5181,7 +5199,7 @@ select.input,
 /* Sidebar toggle float */
 .at2SidebarToggleFloat {
   position: absolute; top: 42px; left: 8px; z-index: 5;
-  background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08);
+  background: rgba(var(--overlay-rgb),0.04); border: 1px solid rgba(var(--overlay-rgb),0.08);
   border-radius: 6px; padding: 6px; color: var(--muted); cursor: pointer;
 }
 .at2SidebarToggleFloat:hover { background: rgba(51,136,204,0.12); color: #3388CC; }
@@ -5190,7 +5208,7 @@ select.input,
 .invSidebar {
   width: 240px; min-width: 240px;
   background: rgba(0,0,0,0.25);
-  border-right: 1px solid rgba(255,255,255,0.06);
+  border-right: 1px solid rgba(var(--overlay-rgb),0.06);
   display: flex; flex-direction: column;
   overflow-y: auto;
 }
@@ -5219,7 +5237,7 @@ select.input,
   cursor: pointer; border-left: 3px solid transparent;
   font-size: 0.78rem;
 }
-.invSidebarItem:hover { background: rgba(255,255,255,0.04); }
+.invSidebarItem:hover { background: rgba(var(--overlay-rgb),0.04); }
 .invSidebarItemActive { border-left-color: #3388CC; background: rgba(51,136,204,0.06); }
 .invSidebarItemTitle { font-weight: 500; margin-bottom: 2px; }
 .invSidebarItemReason { font-size: 0.7rem; color: var(--muted); line-height: 1.3; }
@@ -5235,8 +5253,8 @@ select.input,
 .at2FindingsGrid { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
 
 .findingCard {
-  background: rgba(255,255,255,0.03);
-  border: 1px solid rgba(255,255,255,0.08);
+  background: rgba(var(--overlay-rgb),0.03);
+  border: 1px solid rgba(var(--overlay-rgb),0.08);
   border-radius: 8px; padding: 8px 10px;
   font-size: 0.76rem; flex: 1 1 180px; max-width: 280px; min-width: 160px;
 }
@@ -5256,7 +5274,7 @@ select.input,
 .findingCardDesc { color: var(--muted); font-size: 0.72rem; margin-bottom: 4px; line-height: 1.4; }
 
 .findingCardMeta { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 4px; }
-.findingCardType { font-size: 0.68rem; color: var(--muted); background: rgba(255,255,255,0.04); padding: 1px 6px; border-radius: 4px; }
+.findingCardType { font-size: 0.68rem; color: var(--muted); background: rgba(var(--overlay-rgb),0.04); padding: 1px 6px; border-radius: 4px; }
 .findingCardSev { font-size: 0.68rem; padding: 1px 6px; border-radius: 4px; }
 .findingCardSev--critical { background: rgba(239,68,68,0.12); color: #ef4444; }
 .findingCardSev--warning { background: rgba(245,158,11,0.12); color: #f59e0b; }
@@ -5275,7 +5293,7 @@ select.input,
 .findingCardActions { display: flex; gap: 6px; margin-top: 6px; }
 .findingCardActBtn {
   font-size: 0.68rem; padding: 2px 8px; border-radius: 4px;
-  background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.08);
+  background: rgba(var(--overlay-rgb),0.06); border: 1px solid rgba(var(--overlay-rgb),0.08);
   color: var(--muted); cursor: pointer;
 }
 .findingCardActBtn:hover { background: rgba(51,136,204,0.12); color: #3388CC; }
@@ -5355,7 +5373,7 @@ select.input,
   background: var(--card); border: 1px solid var(--border); border-radius: 8px;
   padding: 10px 12px; cursor: pointer; transition: border-color 0.15s;
 }
-.anInsightCard:hover { border-color: rgba(255,255,255,0.12); }
+.anInsightCard:hover { border-color: rgba(var(--overlay-rgb),0.12); }
 .anInsightCardExpanded { border-color: var(--accent); }
 .anInsightMain {
   display: flex; align-items: center; gap: 10px;
@@ -5384,7 +5402,7 @@ select.input,
   opacity: 0; transition: opacity 0.15s;
 }
 .anInsightCard:hover .anInsightDismiss { opacity: 1; }
-.anInsightDismiss:hover { background: rgba(255,255,255,0.06); color: var(--text); }
+.anInsightDismiss:hover { background: rgba(var(--overlay-rgb),0.06); color: var(--text); }
 .anInsightDetail {
   margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border);
 }
@@ -5536,7 +5554,7 @@ select.input,
 }
 .rptObsItem {
   display: flex; align-items: baseline; gap: 12px; padding: 6px 0;
-  border-bottom: 1px solid rgba(255,255,255,0.03);
+  border-bottom: 1px solid rgba(var(--overlay-rgb),0.03);
   font-size: 0.82rem; flex-wrap: wrap;
 }
 .rptObsSymbol { font-weight: 700; color: var(--accent); min-width: 120px; }
@@ -5627,7 +5645,7 @@ select.input,
 }
 .anInvestigateEarningTag {
   display: inline-block;
-  background: rgba(255,255,255,0.05);
+  background: rgba(var(--overlay-rgb),0.05);
   border-radius: 4px;
   padding: 1px 6px;
   font-size: 0.72rem;
@@ -5702,7 +5720,7 @@ select.input,
 }
 .anOppSymbol { font-size: 0.88rem; font-weight: 700; color: var(--fg); }
 .anOppSector {
-  font-size: 0.65rem; color: var(--muted); background: rgba(255,255,255,0.05);
+  font-size: 0.65rem; color: var(--muted); background: rgba(var(--overlay-rgb),0.05);
   padding: 1px 6px; border-radius: 4px;
 }
 .anOppBadge {
@@ -5802,8 +5820,8 @@ select.input,
 }
 .anTh:hover { color: var(--fg); }
 .anThRight { text-align: right; }
-.anTr { border-bottom: 1px solid rgba(255,255,255,0.03); cursor: pointer; }
-.anTr:hover { background: rgba(255,255,255,0.02); }
+.anTr { border-bottom: 1px solid rgba(var(--overlay-rgb),0.03); cursor: pointer; }
+.anTr:hover { background: rgba(var(--overlay-rgb),0.02); }
 .anTd { padding: 8px 10px; white-space: nowrap; }
 .anTdRight { text-align: right; }
 .anTdSymbol { font-weight: 600; color: var(--accent); }
@@ -5822,7 +5840,7 @@ select.input,
   margin-right: 8px; vertical-align: middle;
 }
 .anBar {
-  height: 6px; background: rgba(255,255,255,0.06); border-radius: 3px;
+  height: 6px; background: rgba(var(--overlay-rgb),0.06); border-radius: 3px;
   overflow: hidden;
 }
 .anBarFill { height: 100%; border-radius: 3px; transition: width 0.3s ease; }
@@ -5836,7 +5854,7 @@ select.input,
 /* ── Performance tab ──────────────────────────── */
 .anPerfWindows {
   display: flex; gap: 2px; margin-bottom: 16px;
-  background: rgba(255,255,255,0.04); border-radius: 8px; padding: 2px;
+  background: rgba(var(--overlay-rgb),0.04); border-radius: 8px; padding: 2px;
   width: fit-content;
 }
 .anPerfWindowBtn {
@@ -5968,7 +5986,7 @@ select.input,
   background: none; border: none; color: var(--muted); font-size: 1.1rem;
   cursor: pointer; padding: 2px 6px; border-radius: 4px;
 }
-.anAiPanelClose:hover { color: var(--fg); background: rgba(255,255,255,0.04); }
+.anAiPanelClose:hover { color: var(--fg); background: rgba(var(--overlay-rgb),0.04); }
 .anAiPanelBody {
   flex: 1; overflow-y: auto; padding: 12px 24px;
 }
@@ -5980,7 +5998,7 @@ select.input,
 }
 .anBadgeOk { background: rgba(34,197,94,0.12); color: #22c55e; }
 .anBadgeWarn { background: rgba(245,158,11,0.12); color: #f59e0b; }
-.anBadgeMuted { background: rgba(255,255,255,0.04); color: var(--muted); }
+.anBadgeMuted { background: rgba(var(--overlay-rgb),0.04); color: var(--muted); }
 
 /* ── Charts ─────────────────────────────────────── */
 .anChartWrap {
@@ -5988,11 +6006,11 @@ select.input,
   border-radius: 10px; padding: 16px 8px 8px;
 }
 .recharts-cartesian-grid-horizontal line,
-.recharts-cartesian-grid-vertical line { stroke: rgba(255,255,255,0.04); }
+.recharts-cartesian-grid-vertical line { stroke: rgba(var(--overlay-rgb),0.04); }
 .recharts-default-tooltip,
-.recharts-default-tooltip * { color: #e8eaed !important; }
+.recharts-default-tooltip * { color: var(--text) !important; }
 .recharts-tooltip-label { color: #9ca3af !important; }
-.recharts-tooltip-item { color: #e8eaed !important; }
+.recharts-tooltip-item { color: var(--text) !important; }
 
 /* ── Monthly heatmap ───────────────────────────── */
 .anHeatmap { overflow-x: auto; }
@@ -6006,7 +6024,7 @@ select.input,
 }
 .anHeatYearCell { min-width: 48px; max-width: 48px; font-weight: 600; color: var(--muted); font-size: 0.72rem; }
 .anHeatMonthLabel { font-weight: 600; color: var(--muted); font-size: 0.65rem; text-transform: uppercase; }
-.anHeatEmpty { background: rgba(255,255,255,0.02); }
+.anHeatEmpty { background: rgba(var(--overlay-rgb),0.02); }
 
 /* ── Risk grid ─────────────────────────────────── */
 .anRiskGrid {
@@ -6036,7 +6054,7 @@ select.input,
 .anCorrCell {
   padding: 4px 2px; text-align: center; font-variant-numeric: tabular-nums;
   color: var(--fg); min-height: 28px; display: flex; align-items: center;
-  justify-content: center; font-size: 0.65rem; border: 1px solid rgba(255,255,255,0.03);
+  justify-content: center; font-size: 0.65rem; border: 1px solid rgba(var(--overlay-rgb),0.03);
 }
 .anCorrHeader {
   font-weight: 600; color: var(--muted); font-size: 0.6rem;
@@ -6111,7 +6129,7 @@ select.input,
   100% { background-position: 200% 0; }
 }
 .skeletonLine {
-  background: linear-gradient(90deg, var(--card2) 25%, rgba(255,255,255,0.04) 50%, var(--card2) 75%);
+  background: linear-gradient(90deg, var(--card2) 25%, rgba(var(--overlay-rgb),0.04) 50%, var(--card2) 75%);
   background-size: 200% 100%;
   animation: shimmer 1.8s infinite;
   border-radius: 4px;
@@ -6153,9 +6171,9 @@ select.input,
 
 /* InfoTooltip (merged from repo) */
 .infoTooltipWrap { position: relative; display: inline-flex; align-items: center; margin-left: 6px; cursor: help; }
-.infoTooltipIcon { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; border-radius: 50%; background: rgba(255,255,255,0.08); border: 1px solid var(--border); color: var(--muted); font-size: 0.6rem; font-weight: 700; font-style: italic; }
+.infoTooltipIcon { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; border-radius: 50%; background: rgba(var(--overlay-rgb),0.08); border: 1px solid var(--border); color: var(--muted); font-size: 0.6rem; font-weight: 700; font-style: italic; }
 .infoTooltipBubble { position: absolute; bottom: calc(100% + 8px); left: 50%; transform: translateX(-50%); width: 260px; padding: 10px 12px; background: var(--card, #1a1a2e); border: 1px solid var(--border); border-radius: 8px; color: var(--text); font-size: 0.75rem; line-height: 1.45; font-weight: 400; font-style: normal; box-shadow: 0 4px 16px rgba(0,0,0,0.4); z-index: 100; pointer-events: none; }
-.forensicDisclaimer { margin-top: 10px; padding: 8px 12px; background: rgba(255,255,255,0.02); border-radius: 6px; font-size: 0.72rem; color: var(--muted); line-height: 1.4; font-style: italic; }
+.forensicDisclaimer { margin-top: 10px; padding: 8px 12px; background: rgba(var(--overlay-rgb),0.02); border-radius: 6px; font-size: 0.72rem; color: var(--muted); line-height: 1.4; font-style: italic; }
 
 /* ─── Extended Thinking Block ───────────────────────────────────────────── */
 .copilotThinkingBlock {
@@ -6284,7 +6302,7 @@ select.input,
 .dawoLoading--screen { min-height: 300px; }
 .dawoLoading--card { padding: 60px 20px; }
 .dawoLoadingMsg { margin-bottom: 10px; }
-.dawoLoadingBarTrack { width: 200px; height: 4px; background: rgba(255,255,255,0.08); border-radius: 2px; overflow: hidden; margin: 0 auto; }
+.dawoLoadingBarTrack { width: 200px; height: 4px; background: rgba(var(--overlay-rgb),0.08); border-radius: 2px; overflow: hidden; margin: 0 auto; }
 .dawoLoadingBar { width: 60%; height: 100%; background: var(--accent); border-radius: 2px; animation: dawoLoadPulse 1.5s ease-in-out infinite; }
 @keyframes dawoLoadPulse { 0%, 100% { opacity: 0.4; transform: translateX(0%); } 50% { opacity: 1; transform: translateX(67%); } }
 
