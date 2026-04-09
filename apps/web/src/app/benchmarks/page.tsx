@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { opsEvalPredictiveAccuracy } from "@/lib/client";
 
 // ── Benchmark catalog: matches backend BENCHMARK_CATALOG exactly ──────────
 
@@ -341,13 +342,202 @@ function GaugeBar({ config, value }: { config: GaugeConfig; value: number }) {
   );
 }
 
+// ── Predictive accuracy metric definitions ───────────────────────────────
+
+const PRED_ACC_METRICS = [
+  {
+    key: "information_coefficient",
+    title: "Information Coefficient",
+    desc: "Spearman rank correlation between predicted upside and realized returns.",
+    industry: "Good: >0.05, Excellent: >0.10",
+    format: (v: number) => v.toFixed(3),
+    color: (v: number) => v >= 0.10 ? "#22c55e" : v >= 0.05 ? "#7dd87d" : v >= 0.02 ? "#eab308" : "#ef4444",
+  },
+  {
+    key: "hit_rate_90d",
+    title: "Hit Rate (90-day)",
+    desc: "Percentage of BUY calls that outperformed the market over 90 days.",
+    industry: "Good: >55%, Excellent: >60%",
+    format: (v: number) => `${(v * 100).toFixed(1)}%`,
+    color: (v: number) => v >= 0.60 ? "#22c55e" : v >= 0.55 ? "#7dd87d" : v >= 0.50 ? "#eab308" : "#ef4444",
+  },
+  {
+    key: "profit_factor",
+    title: "Profit Factor",
+    desc: "Total gains divided by total losses across all recommendations.",
+    industry: "Good: >1.5, Excellent: >2.0",
+    format: (v: number) => v.toFixed(2),
+    color: (v: number) => v >= 2.0 ? "#22c55e" : v >= 1.5 ? "#7dd87d" : v >= 1.0 ? "#eab308" : "#ef4444",
+  },
+  {
+    key: "brier_score",
+    title: "Brier Score",
+    desc: "Calibration quality of conviction scores as probabilities. Lower is better.",
+    industry: "Good: <0.20, Acceptable: <0.25",
+    format: (v: number) => v.toFixed(3),
+    color: (v: number) => v <= 0.15 ? "#22c55e" : v <= 0.20 ? "#7dd87d" : v <= 0.25 ? "#eab308" : "#ef4444",
+  },
+  {
+    key: "quintile_spread",
+    title: "Quintile Spread",
+    desc: "Return gap between top-ranked and bottom-ranked quintiles.",
+    industry: "Good: >8%, Excellent: >12%",
+    format: (v: number) => `${(v * 100).toFixed(1)}%`,
+    color: (v: number) => v >= 0.12 ? "#22c55e" : v >= 0.08 ? "#7dd87d" : v >= 0.04 ? "#eab308" : "#ef4444",
+  },
+  {
+    key: "win_loss_ratio",
+    title: "Win/Loss Ratio",
+    desc: "Average winning return divided by average losing return.",
+    industry: "Good: >1.2, Excellent: >1.5",
+    format: (v: number) => v.toFixed(2),
+    color: (v: number) => v >= 1.5 ? "#22c55e" : v >= 1.2 ? "#7dd87d" : v >= 0.8 ? "#eab308" : "#ef4444",
+  },
+  {
+    key: "max_drawdown",
+    title: "Max Drawdown",
+    desc: "Worst peak-to-trough decline of the signal portfolio.",
+    industry: "Acceptable: >-25%, Good: >-15%",
+    format: (v: number) => `${(v * 100).toFixed(1)}%`,
+    color: (v: number) => v >= -0.15 ? "#22c55e" : v >= -0.25 ? "#7dd87d" : v >= -0.30 ? "#eab308" : "#ef4444",
+  },
+  {
+    key: "short_book_alpha",
+    title: "Short Book Accuracy",
+    desc: "Percentage of SELL/NEGATIVE calls where the stock actually declined.",
+    industry: "Good: >55%, Excellent: >65%",
+    format: (v: number) => `${(v * 100).toFixed(1)}%`,
+    color: (v: number) => v >= 0.65 ? "#22c55e" : v >= 0.55 ? "#7dd87d" : v >= 0.50 ? "#eab308" : "#ef4444",
+  },
+];
+
+function PredictiveAccuracySection({ data, loading }: { data: any; loading: boolean }) {
+  const isSkipped = !data || data.skipped || !data.metrics || Object.keys(data.metrics).length === 0;
+  const publishableCount = data?.publishable_count ?? 0;
+
+  return (
+    <div style={{ marginBottom: 56 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 8 }}>
+        <div style={{ width: 3, height: 24, background: "#a855f7", borderRadius: 2 }} />
+        <h2 style={{ fontSize: "1.3rem", fontWeight: 800, color: "#e4e4e7", letterSpacing: "-0.02em" }}>
+          Predictive Accuracy
+        </h2>
+        <span style={{ fontSize: "0.72rem", padding: "2px 10px", borderRadius: 10, background: "#a855f718", color: "#a855f7", fontWeight: 600 }}>
+          Real-World Outcomes
+        </span>
+      </div>
+      <p style={{ fontSize: "0.9rem", color: "#a1a1aa", lineHeight: 1.7, marginBottom: 24, maxWidth: 700 }}>
+        Do Dawo&apos;s recommendations actually make money? These metrics track real forward returns
+        after each BUY/SELL call, measuring signal quality against industry benchmarks.
+      </p>
+
+      {loading ? (
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 14 }}>
+          {[1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
+            <div key={i} style={{ background: "#111118", border: "1px solid #27272a", borderRadius: 8, padding: "20px", height: 110 }}>
+              <div style={{ width: "50%", height: 12, background: "#1e1e2e", borderRadius: 4, marginBottom: 12 }} />
+              <div style={{ width: "40%", height: 28, background: "#1e1e2e", borderRadius: 4, marginBottom: 12 }} />
+              <div style={{ width: "70%", height: 10, background: "#1e1e2e", borderRadius: 4 }} />
+            </div>
+          ))}
+        </div>
+      ) : isSkipped ? (
+        <div style={{ background: "#111118", border: "1px solid #27272a", borderRadius: 8, padding: "32px 28px", textAlign: "center" }}>
+          <div style={{ fontSize: "2rem", marginBottom: 12 }}>&#128202;</div>
+          <div style={{ fontWeight: 700, color: "#e4e4e7", fontSize: "1.05rem", marginBottom: 8 }}>
+            Accumulating Assessment History
+          </div>
+          <p style={{ fontSize: "0.88rem", color: "#a1a1aa", lineHeight: 1.7, maxWidth: 560, margin: "0 auto 16px" }}>
+            Predictive accuracy metrics require 60-90 days of forward returns after each recommendation.
+            Metrics will appear here automatically as predictions mature.
+          </p>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 14, marginTop: 24, textAlign: "left" }}>
+            {PRED_ACC_METRICS.map((m) => (
+              <div key={m.key} style={{ background: "#0d0d14", border: "1px solid #1e1e2e", borderRadius: 8, padding: "14px 16px" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
+                  <div style={{ width: 6, height: 6, borderRadius: "50%", background: "#3f3f46" }} />
+                  <span style={{ fontWeight: 600, color: "#9ca3af", fontSize: "0.85rem" }}>{m.title}</span>
+                </div>
+                <p style={{ fontSize: "0.78rem", color: "#71717a", lineHeight: 1.5, margin: "0 0 4px" }}>{m.desc}</p>
+                <div style={{ fontSize: "0.7rem", color: "#52525b" }}>{m.industry}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : (
+        <>
+          <div style={{ background: publishableCount > 0 ? "#0b1a0b" : "#1a1a0b", border: `1px solid ${publishableCount > 0 ? "#166534" : "#854d0e"}`, borderRadius: 8, padding: "12px 18px", marginBottom: 16, display: "flex", alignItems: "center", gap: 10 }}>
+            <div style={{ width: 8, height: 8, borderRadius: "50%", background: publishableCount > 0 ? "#22c55e" : "#eab308", boxShadow: `0 0 6px ${publishableCount > 0 ? "#22c55e44" : "#eab30844"}` }} />
+            <span style={{ fontWeight: 600, color: publishableCount > 0 ? "#4ade80" : "#facc15", fontSize: "0.88rem" }}>
+              {publishableCount} of {PRED_ACC_METRICS.length} metrics ready
+            </span>
+            <span style={{ color: "#71717a", fontSize: "0.8rem" }}>
+              {data?.generated_at ? `Updated ${new Date(data.generated_at).toLocaleDateString()}` : ""}
+            </span>
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 14 }}>
+            {PRED_ACC_METRICS.map((m) => {
+              const metric = data?.metrics?.[m.key];
+              const value = metric?.value;
+              const publishable = metric?.publishable;
+              const sampleSize = metric?.sample_size;
+
+              if (!metric || !publishable || value == null) {
+                return (
+                  <div key={m.key} style={{ background: "#111118", border: "1px solid #27272a", borderRadius: 8, padding: "16px 18px" }}>
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 6 }}>
+                      <span style={{ fontWeight: 700, color: "#e4e4e7", fontSize: "0.85rem" }}>{m.title}</span>
+                      <div style={{ width: 7, height: 7, borderRadius: "50%", background: "#71717a" }} />
+                    </div>
+                    <div style={{ fontSize: "1.3rem", fontWeight: 800, color: "#52525b", marginBottom: 4 }}>Pending</div>
+                    <div style={{ fontSize: "0.78rem", color: "#71717a" }}>{m.desc}</div>
+                    <div style={{ fontSize: "0.68rem", color: "#52525b", marginTop: 4 }}>
+                      {metric ? `${sampleSize ?? 0} samples (need more)` : "Awaiting matured data"}
+                    </div>
+                  </div>
+                );
+              }
+
+              return (
+                <div key={m.key} style={{ background: "#111118", border: "1px solid #27272a", borderRadius: 8, padding: "16px 18px" }}>
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 6 }}>
+                    <span style={{ fontWeight: 700, color: "#e4e4e7", fontSize: "0.85rem" }}>{m.title}</span>
+                    <div style={{ width: 7, height: 7, borderRadius: "50%", background: "#22c55e" }} />
+                  </div>
+                  <div style={{ fontSize: "1.5rem", fontWeight: 800, color: m.color(value), marginBottom: 4, letterSpacing: "-0.02em" }}>
+                    {m.format(value)}
+                  </div>
+                  <div style={{ fontSize: "0.78rem", color: "#a1a1aa", marginBottom: 2 }}>{m.desc}</div>
+                  {sampleSize != null && (
+                    <div style={{ fontSize: "0.68rem", color: "#52525b", marginTop: 4 }}>
+                      Based on {sampleSize} recommendations
+                    </div>
+                  )}
+                  <div style={{ fontSize: "0.68rem", color: "#52525b", marginTop: 2 }}>{m.industry}</div>
+                </div>
+              );
+            })}
+          </div>
+          <div style={{ marginTop: 16, padding: "12px 18px", background: "#0d0d14", border: "1px solid #1e1e2e", borderRadius: 8, fontSize: "0.8rem", color: "#71717a", lineHeight: 1.6 }}>
+            <strong style={{ color: "#9ca3af" }}>Note: </strong>
+            Predictive accuracy metrics use real forward returns after each recommendation. Only statistically
+            significant results are shown. Metrics update daily as new predictions mature.
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
 // ── Component ─────────────────────────────────────────────────────────────
 
 export default function BenchmarksPage() {
   const [result, setResult] = useState<BenchmarkResult | null>(null);
   const [extVal, setExtVal] = useState<ExtValResult | null>(null);
+  const [predAcc, setPredAcc] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [evLoading, setEvLoading] = useState(true);
+  const [paLoading, setPaLoading] = useState(true);
 
   useEffect(() => {
     const base = process.env.NEXT_PUBLIC_API_BASE || "/api";
@@ -359,6 +549,9 @@ export default function BenchmarksPage() {
       .then((r) => r.json())
       .then((d) => { setExtVal(d); setEvLoading(false); })
       .catch(() => setEvLoading(false));
+    opsEvalPredictiveAccuracy()
+      .then((d) => { setPredAcc(d); setPaLoading(false); })
+      .catch(() => setPaLoading(false));
   }, []);
 
   const totalMetrics = BENCHMARKS.reduce((s, b) => s + b.metrics, 0);
@@ -394,7 +587,7 @@ export default function BenchmarksPage() {
         {/* Hero */}
         <div style={{ textAlign: "center", marginBottom: 48 }}>
           <div style={{ fontSize: "0.82rem", color: "#3388CC", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.1em", marginBottom: 12 }}>
-            Analytical Integrity
+            Validation &amp; Accuracy
           </div>
           <h1 style={{ fontSize: "clamp(1.8rem, 3vw, 2.6rem)", fontWeight: 800, color: "#e4e4e7", letterSpacing: "-0.03em", lineHeight: 1.15, marginBottom: 16 }}>
             Every metric validated against<br />
@@ -574,7 +767,12 @@ export default function BenchmarksPage() {
         </div>
 
         {/* ═══════════════════════════════════════════════════════════════════
-            SECTION 2: Computational Accuracy — Academic References
+            SECTION 2: Predictive Accuracy — Real-World Outcomes
+           ═══════════════════════════════════════════════════════════════════ */}
+        <PredictiveAccuracySection data={predAcc} loading={paLoading} />
+
+        {/* ═══════════════════════════════════════════════════════════════════
+            SECTION 3: Computational Accuracy — Academic References
            ═══════════════════════════════════════════════════════════════════ */}
         <div style={{ marginBottom: 40 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 8 }}>

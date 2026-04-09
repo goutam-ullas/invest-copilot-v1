@@ -127,6 +127,21 @@ def get_price_targets(symbol: str, limit: int = 20) -> list[dict[str, Any]] | No
     return data
 
 
+# ── Earnings Calendar ────────────────────────────────────────────────────────
+
+
+def get_earnings_calendar(from_date: str, to_date: str) -> list[dict[str, Any]] | None:
+    """Fetch batch earnings calendar for a date range.
+
+    Returns list of dicts with keys: symbol, date, eps, epsEstimated, revenue,
+    revenueEstimated, fiscalDateEnding, updatedFromDate.
+    """
+    data = _get("earning-calendar", {"from": from_date, "to": to_date})
+    if not data or not isinstance(data, list):
+        return None
+    return data
+
+
 # ── Analyst Ratings / Recommendations ────────────────────────────────────────
 
 

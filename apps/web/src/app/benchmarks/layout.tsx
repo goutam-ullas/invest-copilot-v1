@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: "Benchmarks",
-  description: "73 published benchmarks validating Dawo's analysis against Wall Street consensus. Transparent accuracy metrics for forensic, valuation, and technical signals.",
+  title: "Validation & Accuracy — Dawo",
+  description: "Predictive accuracy, valuation quality, and 67+ computational benchmarks validating Dawo's analysis. Real forward returns, IC, hit rates, and academic-grade verification.",
   alternates: { canonical: "/benchmarks" },
 };
 

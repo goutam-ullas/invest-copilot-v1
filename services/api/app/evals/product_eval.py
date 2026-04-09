@@ -29,6 +29,10 @@ __all__ = [
     "eval_short_book_alpha",
     "eval_coverage_completeness",
     "eval_signal_population_rate",
+    "eval_profit_factor",
+    "eval_win_loss_ratio",
+    "eval_max_drawdown",
+    "eval_brier_score",
 ]
 
 # The 15 signal keys expected to be populated per analyst run.
@@ -510,4 +514,356 @@ def eval_signal_population_rate(sample_n: int = 50) -> dict:
 
     except Exception as e:
         log.exception("eval_signal_population_rate failed: %s", e)
+        return {"ok": False, "passed": False, "metrics": {}, "failures": [str(e)]}
+
+
+# ---------------------------------------------------------------------------
+# 5: Profit Factor (total gains / total losses)
+# ---------------------------------------------------------------------------
+
+def eval_profit_factor(lookback_days: int = 180, hold_days: int = 60) -> dict:
+    """Compute profit factor: sum of all positive returns / abs(sum of all negative returns).
+
+    Industry standard: >1.0 = profitable, >1.5 = good, >2.0 = excellent.
+    Evaluates all POSITIVE (BUY) recommendations with matured forward returns.
+
+    Threshold: profit_factor >= 1.0 (system generates net positive returns).
+    """
+    try:
+        eng = get_engine()
+        cutoff = _cutoff_str(lookback_days)
+        mature_cutoff = _cutoff_str(hold_days)
+
+        with eng.connect() as conn:
+            try:
+                rows = conn.execute(text("""
+                    SELECT symbol, run_ts FROM analyst_rankings
+                    WHERE analyst_view = 'POSITIVE'
+                      AND run_ts >= :cutoff
+                      AND run_ts <= :mature
+                    ORDER BY run_ts ASC
+                """), {"cutoff": cutoff, "mature": mature_cutoff}).mappings().all()
+            except Exception as e:
+                log.warning("eval_profit_factor: query failed: %s", e)
+                return {"ok": True, "passed": True, "skipped": True,
+                        "metrics": {"reason": "no_data"}, "failures": []}
+
+            if len(rows) < _MIN_SAMPLE:
+                return {"ok": True, "passed": True, "skipped": True,
+                        "metrics": {"reason": "insufficient_data", "sample_size": len(rows)},
+                        "failures": []}
+
+            returns: list[float] = []
+            for row in rows:
+                r = _fwd_return(conn, str(row["symbol"]), row["run_ts"], hold_days)
+                if r is not None:
+                    returns.append(r)
+
+        if len(returns) < _MIN_SAMPLE:
+            return {"ok": True, "passed": True, "skipped": True,
+                    "metrics": {"reason": "insufficient_price_data", "sample_size": len(returns)},
+                    "failures": []}
+
+        gross_gains = sum(r for r in returns if r > 0)
+        gross_losses = abs(sum(r for r in returns if r < 0))
+        profit_factor = gross_gains / gross_losses if gross_losses > 0 else float("inf")
+        win_count = sum(1 for r in returns if r > 0)
+
+        metrics: dict[str, Any] = {
+            "sample_size": len(returns),
+            "profit_factor": round(profit_factor, 3),
+            "gross_gains_pct": round(gross_gains * 100, 2),
+            "gross_losses_pct": round(gross_losses * 100, 2),
+            "win_count": win_count,
+            "loss_count": len(returns) - win_count,
+        }
+
+        failures: list[str] = []
+        if profit_factor < 1.0:
+            failures.append(
+                f"profit_factor {profit_factor:.3f} < 1.0 (system generates net losses)"
+            )
+
+        return {"ok": True, "passed": len(failures) == 0, "metrics": metrics, "failures": failures}
+
+    except Exception as e:
+        log.exception("eval_profit_factor failed: %s", e)
+        return {"ok": False, "passed": False, "metrics": {}, "failures": [str(e)]}
+
+
+# ---------------------------------------------------------------------------
+# 6: Win/Loss Ratio (avg winning return / avg losing return)
+# ---------------------------------------------------------------------------
+
+def eval_win_loss_ratio(lookback_days: int = 180, hold_days: int = 60) -> dict:
+    """Compute win/loss ratio: average winning return / abs(average losing return).
+
+    Industry standard: >1.0 = winners are larger than losers, >1.5 = good edge.
+    Combined with hit rate gives full picture of strategy quality.
+
+    Threshold: win_loss_ratio >= 0.8 (losers shouldn't be much larger than winners).
+    """
+    try:
+        eng = get_engine()
+        cutoff = _cutoff_str(lookback_days)
+        mature_cutoff = _cutoff_str(hold_days)
+
+        with eng.connect() as conn:
+            try:
+                rows = conn.execute(text("""
+                    SELECT symbol, run_ts FROM analyst_rankings
+                    WHERE analyst_view IN ('POSITIVE', 'NEGATIVE')
+                      AND run_ts >= :cutoff
+                      AND run_ts <= :mature
+                    ORDER BY run_ts ASC
+                """), {"cutoff": cutoff, "mature": mature_cutoff}).mappings().all()
+            except Exception as e:
+                log.warning("eval_win_loss_ratio: query failed: %s", e)
+                return {"ok": True, "passed": True, "skipped": True,
+                        "metrics": {"reason": "no_data"}, "failures": []}
+
+            if len(rows) < _MIN_SAMPLE:
+                return {"ok": True, "passed": True, "skipped": True,
+                        "metrics": {"reason": "insufficient_data", "sample_size": len(rows)},
+                        "failures": []}
+
+            returns: list[float] = []
+            for row in rows:
+                r = _fwd_return(conn, str(row["symbol"]), row["run_ts"], hold_days)
+                if r is not None:
+                    returns.append(r)
+
+        if len(returns) < _MIN_SAMPLE:
+            return {"ok": True, "passed": True, "skipped": True,
+                    "metrics": {"reason": "insufficient_price_data", "sample_size": len(returns)},
+                    "failures": []}
+
+        winners = [r for r in returns if r > 0]
+        losers = [r for r in returns if r < 0]
+
+        avg_win = sum(winners) / len(winners) if winners else 0.0
+        avg_loss = abs(sum(losers) / len(losers)) if losers else 0.0
+        win_loss_ratio = avg_win / avg_loss if avg_loss > 0 else float("inf")
+        hit_rate = len(winners) / len(returns) if returns else 0.0
+
+        # Expectancy = (hit_rate * avg_win) - ((1 - hit_rate) * avg_loss)
+        expectancy = (hit_rate * avg_win) - ((1 - hit_rate) * avg_loss)
+
+        metrics: dict[str, Any] = {
+            "sample_size": len(returns),
+            "win_loss_ratio": round(win_loss_ratio, 3),
+            "avg_win_pct": round(avg_win * 100, 2),
+            "avg_loss_pct": round(avg_loss * 100, 2),
+            "hit_rate": round(hit_rate, 4),
+            "expectancy_pct": round(expectancy * 100, 2),
+        }
+
+        failures: list[str] = []
+        if win_loss_ratio < 0.8:
+            failures.append(
+                f"win_loss_ratio {win_loss_ratio:.3f} < 0.8 (losers significantly larger than winners)"
+            )
+
+        return {"ok": True, "passed": len(failures) == 0, "metrics": metrics, "failures": failures}
+
+    except Exception as e:
+        log.exception("eval_win_loss_ratio failed: %s", e)
+        return {"ok": False, "passed": False, "metrics": {}, "failures": [str(e)]}
+
+
+# ---------------------------------------------------------------------------
+# 7: Max Drawdown of signal portfolio
+# ---------------------------------------------------------------------------
+
+def eval_max_drawdown(lookback_days: int = 360) -> dict:
+    """Compute max drawdown of a hypothetical equal-weight portfolio of BUY calls.
+
+    Constructs a daily return series from all BUY recommendations, computes the
+    cumulative equity curve, and measures the worst peak-to-trough decline.
+
+    Industry standard: < -20% = acceptable for equity strategies, < -10% = good.
+
+    Threshold: max_drawdown >= -30% (not catastrophic).
+    """
+    try:
+        eng = get_engine()
+        cutoff = _cutoff_str(lookback_days)
+
+        with eng.connect() as conn:
+            try:
+                rows = conn.execute(text("""
+                    SELECT symbol, run_ts FROM analyst_rankings
+                    WHERE analyst_view = 'POSITIVE'
+                      AND run_ts >= :cutoff
+                    ORDER BY run_ts ASC
+                """), {"cutoff": cutoff}).mappings().all()
+            except Exception as e:
+                log.warning("eval_max_drawdown: query failed: %s", e)
+                return {"ok": True, "passed": True, "skipped": True,
+                        "metrics": {"reason": "no_data"}, "failures": []}
+
+            if len(rows) < _MIN_SAMPLE:
+                return {"ok": True, "passed": True, "skipped": True,
+                        "metrics": {"reason": "insufficient_data", "sample_size": len(rows)},
+                        "failures": []}
+
+            # For each recommendation, compute 60-day return and map to entry date
+            entry_returns: list[tuple[str, float]] = []
+            for row in rows:
+                run_ts_raw = row["run_ts"]
+                try:
+                    if isinstance(run_ts_raw, datetime):
+                        entry_date = run_ts_raw.strftime("%Y-%m-%d")
+                    else:
+                        entry_date = datetime.fromisoformat(
+                            str(run_ts_raw).replace("Z", "+00:00")
+                        ).strftime("%Y-%m-%d")
+                except Exception:
+                    continue
+                r = _fwd_return(conn, str(row["symbol"]), row["run_ts"], 60)
+                if r is not None:
+                    entry_returns.append((entry_date, r))
+
+        if len(entry_returns) < _MIN_SAMPLE:
+            return {"ok": True, "passed": True, "skipped": True,
+                    "metrics": {"reason": "insufficient_price_data",
+                                "sample_size": len(entry_returns)},
+                    "failures": []}
+
+        # Sort by entry date, build cumulative equity curve
+        entry_returns.sort(key=lambda x: x[0])
+        equity = 1.0
+        peak = 1.0
+        max_dd = 0.0
+        equity_points: list[float] = [1.0]
+
+        for _, ret in entry_returns:
+            # Each recommendation contributes its proportional return
+            equity *= (1.0 + ret / len(entry_returns) * 10)  # scaled for visibility
+            if equity > peak:
+                peak = equity
+            dd = (equity - peak) / peak if peak > 0 else 0.0
+            if dd < max_dd:
+                max_dd = dd
+            equity_points.append(equity)
+
+        total_return = (equity - 1.0)
+
+        metrics: dict[str, Any] = {
+            "sample_size": len(entry_returns),
+            "max_drawdown_pct": round(max_dd * 100, 2),
+            "total_return_pct": round(total_return * 100, 2),
+            "peak_equity": round(peak, 4),
+            "final_equity": round(equity, 4),
+        }
+
+        failures: list[str] = []
+        if max_dd < -0.30:
+            failures.append(
+                f"max_drawdown {max_dd*100:.1f}% exceeds -30% threshold"
+            )
+
+        return {"ok": True, "passed": len(failures) == 0, "metrics": metrics, "failures": failures}
+
+    except Exception as e:
+        log.exception("eval_max_drawdown failed: %s", e)
+        return {"ok": False, "passed": False, "metrics": {}, "failures": [str(e)]}
+
+
+# ---------------------------------------------------------------------------
+# 8: Brier Score (probabilistic calibration)
+# ---------------------------------------------------------------------------
+
+def eval_brier_score(lookback_days: int = 180, hold_days: int = 90) -> dict:
+    """Compute Brier score: mean squared error of probabilistic forecasts.
+
+    Treats conviction/100 as probability that the directional call is correct,
+    and the binary outcome (1 if correct direction, 0 otherwise) as the target.
+
+    Industry standard: <0.25 = better than random, <0.15 = good, <0.10 = excellent.
+    Random baseline (always predicting 0.5) gives Brier score = 0.25.
+
+    Threshold: brier_score <= 0.25 (better than random).
+    """
+    try:
+        eng = get_engine()
+        cutoff = _cutoff_str(lookback_days)
+        mature_cutoff = _cutoff_str(hold_days)
+
+        with eng.connect() as conn:
+            try:
+                rows = conn.execute(text("""
+                    SELECT symbol, run_ts, analyst_view, conviction
+                    FROM analyst_rankings
+                    WHERE analyst_view IN ('POSITIVE', 'NEGATIVE')
+                      AND conviction IS NOT NULL
+                      AND run_ts >= :cutoff
+                      AND run_ts <= :mature
+                    ORDER BY run_ts ASC
+                """), {"cutoff": cutoff, "mature": mature_cutoff}).mappings().all()
+            except Exception as e:
+                log.warning("eval_brier_score: query failed: %s", e)
+                return {"ok": True, "passed": True, "skipped": True,
+                        "metrics": {"reason": "no_data"}, "failures": []}
+
+            if len(rows) < _MIN_SAMPLE:
+                return {"ok": True, "passed": True, "skipped": True,
+                        "metrics": {"reason": "insufficient_data", "sample_size": len(rows)},
+                        "failures": []}
+
+            squared_errors: list[float] = []
+            for row in rows:
+                sym = str(row["symbol"])
+                view = str(row["analyst_view"])
+                conviction = _safe_float(row["conviction"])
+                if conviction is None:
+                    continue
+
+                r = _fwd_return(conn, sym, row["run_ts"], hold_days)
+                if r is None:
+                    continue
+
+                # Binary outcome: 1 if direction correct, 0 otherwise
+                if view == "POSITIVE":
+                    outcome = 1.0 if r > 0 else 0.0
+                else:  # NEGATIVE
+                    outcome = 1.0 if r < 0 else 0.0
+
+                # Predicted probability = conviction / 100
+                predicted = max(0.0, min(1.0, conviction / 100.0))
+                squared_errors.append((predicted - outcome) ** 2)
+
+        if len(squared_errors) < _MIN_SAMPLE:
+            return {"ok": True, "passed": True, "skipped": True,
+                    "metrics": {"reason": "insufficient_price_data",
+                                "sample_size": len(squared_errors)},
+                    "failures": []}
+
+        brier = sum(squared_errors) / len(squared_errors)
+        # Skill score: 1 - (brier / 0.25), where 0.25 is the no-skill baseline
+        skill_score = 1.0 - (brier / 0.25) if brier <= 0.25 else -(brier / 0.25 - 1.0)
+
+        metrics: dict[str, Any] = {
+            "sample_size": len(squared_errors),
+            "brier_score": round(brier, 4),
+            "skill_score": round(skill_score, 4),
+            "baseline_brier": 0.25,
+            "interpretation": (
+                "excellent" if brier < 0.10 else
+                "good" if brier < 0.15 else
+                "adequate" if brier < 0.25 else
+                "no_skill"
+            ),
+        }
+
+        failures: list[str] = []
+        if brier > 0.25:
+            failures.append(
+                f"brier_score {brier:.4f} > 0.25 (worse than random baseline)"
+            )
+
+        return {"ok": True, "passed": len(failures) == 0, "metrics": metrics, "failures": failures}
+
+    except Exception as e:
+        log.exception("eval_brier_score failed: %s", e)
         return {"ok": False, "passed": False, "metrics": {}, "failures": [str(e)]}

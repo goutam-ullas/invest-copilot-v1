@@ -510,8 +510,8 @@ def _metric_internal_consistency(records: list[dict]) -> dict:
             if composite < 50 or (upside is not None and upside < -0.05):
                 consistent = False
         elif view == "NEGATIVE":
-            # Overvalued: composite should be < 50 OR upside < -5%
-            if composite > 60 and (upside is None or upside > 0.05):
+            # Overvalued: composite should be < 50 AND upside should be < 0
+            if composite > 50 or (upside is not None and upside > 0.05):
                 consistent = False
         else:
             # Fair: no extreme signals — composite between 35-70

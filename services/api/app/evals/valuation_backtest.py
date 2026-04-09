@@ -316,7 +316,8 @@ def compute_information_coefficient(
         return {"ic": None, "icir": None, "n_months": 0, "monthly_ics": [], "skipped": True}
 
     ic = sum(monthly_ics) / len(monthly_ics)
-    std_ic = (sum((x - ic) ** 2 for x in monthly_ics) / len(monthly_ics)) ** 0.5
+    # Use sample std (N-1) for ICIR — population std inflates with small N
+    std_ic = (sum((x - ic) ** 2 for x in monthly_ics) / max(len(monthly_ics) - 1, 1)) ** 0.5
     icir = ic / std_ic if std_ic > 0 else None
 
     return {
@@ -340,13 +341,13 @@ def compute_quintile_spread(
 
     evaluable.sort(key=lambda r: r["upside_pct"])
     n = len(evaluable)
-    q_size = n // 5
 
     quintiles: dict[str, dict] = {}
     medians: list[float] = []
     for q in range(5):
-        start = q * q_size
-        end = start + q_size if q < 4 else n
+        # Evenly distribute remainder across quintiles (no Q5 bloat)
+        start = q * n // 5
+        end = (q + 1) * n // 5
         bucket = evaluable[start:end]
         rets = [r["returns"][horizon] for r in bucket]
         med = _median(rets)
@@ -549,6 +550,61 @@ def compute_bias_measurement(
     }
 
 
+# ── Metric 8: Signal Decay / Half-Life ─────────────────────────────────────
+
+def compute_signal_decay(
+    records: list[dict],
+) -> dict[str, Any]:
+    """Measure how IC degrades over time across horizons (30d, 90d, 180d, 365d).
+
+    Shows whether signals are actionable or stale by the time users see them.
+    A good signal has high IC at short horizons that decays gradually.
+    Half-life = the horizon where IC drops below 50% of its peak.
+    """
+    ic_by_horizon: dict[int, float | None] = {}
+
+    for h in _HORIZONS:
+        evaluable = [r for r in records if h in r["returns"]]
+        if len(evaluable) < _MIN_SAMPLES:
+            ic_by_horizon[h] = None
+            continue
+        xs = [r["upside_pct"] for r in evaluable]
+        ys = [r["returns"][h] for r in evaluable]
+        ic_val = _spearman(xs, ys)
+        ic_by_horizon[h] = round(ic_val, 4) if ic_val is not None else None
+
+    # Find peak IC and half-life
+    valid_ics = {h: v for h, v in ic_by_horizon.items() if v is not None}
+    peak_horizon: int | None = None
+    peak_ic: float | None = None
+    half_life: int | None = None
+
+    if valid_ics:
+        peak_horizon = max(valid_ics, key=lambda h: valid_ics[h])
+        peak_ic = valid_ics[peak_horizon]
+
+        if peak_ic is not None and peak_ic > 0:
+            threshold = peak_ic * 0.5
+            # Find first horizon after peak where IC drops below 50% of peak
+            for h in sorted(valid_ics.keys()):
+                if h > peak_horizon and valid_ics[h] < threshold:
+                    half_life = h
+                    break
+
+    decay_curve = [
+        {"horizon_days": h, "ic": v, "n": len([r for r in records if h in r["returns"]])}
+        for h, v in sorted(ic_by_horizon.items())
+    ]
+
+    return {
+        "decay_curve": decay_curve,
+        "peak_horizon_days": peak_horizon,
+        "peak_ic": peak_ic,
+        "half_life_days": half_life,
+        "skipped": len(valid_ics) < 2,
+    }
+
+
 # ── Orchestrator ─────────────────────────────────────────────────────────────
 
 def eval_valuation_backtest(primary_horizon: int = 90) -> dict:
@@ -567,7 +623,7 @@ def eval_valuation_backtest(primary_horizon: int = 90) -> dict:
                 "failures": [],
             }
 
-        # Compute all 7 metrics
+        # Compute all 8 metrics (7 original + signal decay)
         ic = compute_information_coefficient(records, horizon=primary_horizon)
         quintile = compute_quintile_spread(records, horizon=primary_horizon)
         hit_rates = compute_multi_horizon_hit_rate(records)
@@ -575,6 +631,7 @@ def eval_valuation_backtest(primary_horizon: int = 90) -> dict:
         calibration = compute_calibration_curve(records, horizon=primary_horizon)
         conviction_dir = compute_conviction_directional(records, horizon=primary_horizon)
         bias = compute_bias_measurement(records, horizon=primary_horizon)
+        signal_decay = compute_signal_decay(records)
 
         # Determine pass/fail
         failures: list[str] = []
@@ -607,6 +664,7 @@ def eval_valuation_backtest(primary_horizon: int = 90) -> dict:
                 "calibration": calibration,
                 "conviction_directional": conviction_dir,
                 "bias": bias,
+                "signal_decay": signal_decay,
                 "universe_size": len(records),
                 "primary_horizon_days": primary_horizon,
             },

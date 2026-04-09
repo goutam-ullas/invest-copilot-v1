@@ -2179,6 +2179,14 @@ export async function opsEvalExternalValidation() {
   return fetchJsonOps<any>("/engines/ops/eval/external-validation", undefined, { timeoutMs: 120_000 });
 }
 
+export async function opsEvalPredictiveAccuracy(region = "us") {
+  return fetchJsonOps<any>(`/engines/ops/eval/predictive-accuracy?region=${region}`, undefined, { timeoutMs: 120_000 });
+}
+
+export async function opsEvalDataReadiness(region = "us") {
+  return fetchJsonOps<any>(`/engines/ops/eval/data-readiness?region=${region}`, undefined, { timeoutMs: 60_000 });
+}
+
 // ── Additional engine endpoints ────────────────────────────────────────────
 
 export async function getConsensusEstimates(symbol: string) {

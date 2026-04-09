@@ -6199,6 +6199,20 @@ def ops_eval_valuation_backtest():
     return eval_valuation_backtest()
 
 
+@router.get("/ops/eval/predictive-accuracy", dependencies=[Depends(require_api_key)])
+def ops_eval_predictive_accuracy(region: str = "us"):
+    """Latest predictive accuracy metrics for external publishing."""
+    from ..evals.predictive_accuracy import get_latest_predictive_accuracy
+    return get_latest_predictive_accuracy(region=region)
+
+
+@router.get("/ops/eval/data-readiness", dependencies=[Depends(require_api_key)])
+def ops_eval_data_readiness(region: str = "us"):
+    """Data gap analysis for internal eval dashboard."""
+    from ..evals.data_readiness import compute_data_readiness
+    return compute_data_readiness(region=region)
+
+
 @router.get("/ops/eval/external-validation", dependencies=[Depends(require_api_key)])
 def ops_eval_external_validation():
     """External validation: consensus agreement, price target alignment, signal consistency."""

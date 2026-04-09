@@ -9,6 +9,7 @@ from sqlalchemy import text
 
 from ..db import get_engine
 from ..integrations import finnhub
+from ..integrations import fmp as fmp_client
 
 log = logging.getLogger(__name__)
 
@@ -17,6 +18,7 @@ log = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 EARNINGS_ENGINE_ENABLED = os.getenv("EARNINGS_ENGINE_ENABLED", "1").lower() in ("1", "true", "yes")
 EARNINGS_PREVIEW_DAYS_AHEAD = int(os.getenv("EARNINGS_PREVIEW_DAYS_AHEAD", "3"))
+EARNINGS_CALENDAR_SOURCE = os.getenv("EARNINGS_CALENDAR_SOURCE", "fmp").lower()
 
 # Module-level import so tests can monkeypatch cleanly
 try:
@@ -104,6 +106,71 @@ def _classify_guidance(guidance_text: str | None) -> str:
 # Calendar refresh
 # ---------------------------------------------------------------------------
 
+def _refresh_earnings_calendar_fmp(
+    symbols: list[str], region: str, conn, is_sqlite: bool,
+) -> int:
+    """Batch-fetch earnings calendar from FMP and upsert matching symbols.
+
+    Returns count of upserted rows.
+    """
+    today = datetime.now(tz=timezone.utc)
+    from_date = today.strftime("%Y-%m-%d")
+    to_date = (today + timedelta(days=90)).strftime("%Y-%m-%d")
+
+    data = fmp_client.get_earnings_calendar(from_date, to_date)
+    if not data:
+        return 0
+
+    sym_set = {s.upper() for s in symbols}
+    now = _now_utc()
+    count = 0
+
+    for row in data:
+        sym = (row.get("symbol") or "").strip().upper()
+        if sym not in sym_set:
+            continue
+        report_date = str(row.get("date") or "").strip()
+        if not report_date:
+            continue
+        period_end = row.get("fiscalDateEnding") or None
+        try:
+            if is_sqlite:
+                conn.execute(text("""
+                    INSERT INTO earnings_calendar
+                      (symbol, region, report_date, period_type, period_end,
+                       is_confirmed, source, updated_at)
+                    VALUES (:sym, :reg, :rd, :pt, :pe, 0, 'fmp', :now)
+                    ON CONFLICT(symbol, report_date) DO UPDATE SET
+                      period_type = excluded.period_type,
+                      period_end  = excluded.period_end,
+                      source      = 'fmp',
+                      updated_at  = excluded.updated_at
+                """), {
+                    "sym": sym, "reg": region, "rd": report_date,
+                    "pt": None, "pe": period_end, "now": now,
+                })
+            else:
+                conn.execute(text("""
+                    INSERT INTO earnings_calendar
+                      (symbol, region, report_date, period_type, period_end,
+                       is_confirmed, source, updated_at)
+                    VALUES (:sym, :reg, :rd, :pt, :pe, false, 'fmp', now())
+                    ON CONFLICT(symbol, report_date) DO UPDATE SET
+                      period_type = EXCLUDED.period_type,
+                      period_end  = EXCLUDED.period_end,
+                      source      = 'fmp',
+                      updated_at  = now()
+                """), {
+                    "sym": sym, "reg": region, "rd": report_date,
+                    "pt": None, "pe": period_end,
+                })
+            count += 1
+        except Exception as e:
+            log.debug("fmp earnings_calendar upsert skip %s %s: %s", sym, report_date, e)
+
+    return count
+
+
 def refresh_earnings_calendar(symbols: list[str], region: str = "us") -> dict:
     """
     For each symbol, fetch upcoming earnings dates from Finnhub and upsert
@@ -122,6 +189,12 @@ def refresh_earnings_calendar(symbols: list[str], region: str = "us") -> dict:
         with eng.connect() as conn:
             is_sqlite = conn.engine.dialect.name == "sqlite"
             now = _now_utc()
+            # Try FMP batch endpoint first (more reliable, single API call)
+            if EARNINGS_CALENDAR_SOURCE != "finnhub":
+                fmp_count = _refresh_earnings_calendar_fmp(symbols, region, conn, is_sqlite)
+                if fmp_count > 0:
+                    conn.commit()
+                    return {"ok": True, "count": fmp_count, "source": "fmp"}
             for sym in symbols:
                 sym = (sym or "").strip().upper()
                 if not sym:
