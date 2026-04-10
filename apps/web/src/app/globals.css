@@ -66,14 +66,15 @@
   --fg: #1a1a2e;
 }
 
-html,
+html {
+  overflow-x: hidden;
+}
 body {
   padding: 0;
   margin: 0;
   background: var(--bg);
   color: var(--text);
   font-family: var(--sans);
-  overflow-x: hidden;
 }
 /* ── Base form controls ── */
 .input,
@@ -3254,6 +3255,7 @@ html { scroll-behavior: smooth; }
   height: 100vh;
   background: var(--bg);
   color: var(--text);
+  overflow-x: hidden;
   overflow-x: hidden;
 }
 
