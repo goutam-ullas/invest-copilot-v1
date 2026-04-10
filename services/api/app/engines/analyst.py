@@ -4190,6 +4190,8 @@ def run_analyst_latest(
                 _dcf_fwd_growth = _clamp(float(_fg) / 100.0, TARGET_DCF_MIN_GROWTH, TARGET_DCF_MAX_GROWTH)
 
         try:
+            _quant_baseline = None  # must be defined early — referenced before assignment at L4277
+
             prepared = prepare_symbol_inputs(
                 symbol=sym,
                 row=row,
@@ -4701,7 +4703,6 @@ def run_analyst_latest(
                     log.warning("knowledge_base fetch failed for %s: %s", sym, _kb_e)
 
             # Load quantitative baseline from universe_scores for blending
-            _quant_baseline: dict | None = None
             if ANALYST_QUANT_FALLBACK_ENABLED:
                 try:
                     _quant_baseline = _load_quant_baseline(sym, region)

@@ -28,8 +28,8 @@ ANALYST_ADVERSARIAL_DEBATE = os.getenv("ANALYST_ADVERSARIAL_DEBATE", "0").lower(
 DEBATE_ACTIVE_COVERAGE_ONLY = os.getenv("DEBATE_ACTIVE_COVERAGE_ONLY", "1").lower() in ("1", "true", "yes")
 
 # ── Model selection (per-agent) ──────────────────────────────────────────
-DEBATE_BULL_MODEL = os.getenv("DEBATE_BULL_MODEL", "claude-3-5-haiku-latest")
-DEBATE_BEAR_MODEL = os.getenv("DEBATE_BEAR_MODEL", "claude-3-5-haiku-latest")
+DEBATE_BULL_MODEL = os.getenv("DEBATE_BULL_MODEL", "claude-haiku-4-5")
+DEBATE_BEAR_MODEL = os.getenv("DEBATE_BEAR_MODEL", "claude-haiku-4-5")
 DEBATE_ARBITRATOR_MODEL = os.getenv("DEBATE_ARBITRATOR_MODEL", "claude-sonnet-4-20250514")
 # Legacy model for old debate path
 DEBATE_MODEL = os.getenv("DEBATE_MODEL", "")
