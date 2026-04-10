@@ -269,6 +269,7 @@ function SettingsPageInner() {
     setPwMsg(null);
     if (!currentPassword) { setPwMsg("Error: Please enter your current password."); return; }
     if (newPassword.length < 8) { setPwMsg("Error: New password must be at least 8 characters."); return; }
+    if (!/[A-Za-z]/.test(newPassword) || !/[0-9]/.test(newPassword)) { setPwMsg("Error: Password must include both letters and numbers."); return; }
     if (newPassword !== confirmPassword) { setPwMsg("Error: New passwords do not match."); return; }
     if (newPassword === currentPassword) { setPwMsg("Error: New password must be different from current."); return; }
 
@@ -507,7 +508,7 @@ function SettingsPageInner() {
                 <input
                   type="password"
                   className="input"
-                  placeholder="New password (min 8 characters)"
+                  placeholder="New password (min 8 chars, letters + numbers)"
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
                   autoComplete="new-password"

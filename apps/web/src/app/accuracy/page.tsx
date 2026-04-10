@@ -595,7 +595,7 @@ export default function BenchmarksPage() {
           </h1>
           <p style={{ fontSize: "clamp(0.95rem, 2vw, 1.12rem)", color: "var(--muted)", lineHeight: 1.6, maxWidth: 680, margin: "0 auto 32px" }}>
             Analytical integrity means showing our work. Every calculation is tested against
-            peer-reviewed academic papers, regulatory standards, and mathematical identities.
+            peer-reviewed academic papers, regulatory standards, and mathematical identities.{" "}
             {totalTests} tests across {BENCHMARKS.length} benchmark categories, running continuously.
           </p>
 

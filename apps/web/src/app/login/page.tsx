@@ -88,6 +88,7 @@ export default function LoginPage() {
     const { nextEmail, nextPw } = readCredentials();
     if (!nextEmail || !nextPw.trim()) { setError("Enter both email and password."); return; }
     if (nextPw.length < 8) { setError("Password must be at least 8 characters."); return; }
+    if (!/[A-Za-z]/.test(nextPw) || !/[0-9]/.test(nextPw)) { setError("Password must include both letters and numbers."); return; }
     setBusy("signup");
     try {
       setInfo("Creating account...");
@@ -250,7 +251,7 @@ export default function LoginPage() {
               <input
                 ref={pwRef}
                 className="input authInput"
-                placeholder={mode === "signup" ? "Password (min 8 characters)" : "Password"}
+                placeholder={mode === "signup" ? "Password (min 8 chars, letters + numbers)" : "Password"}
                 type="password"
                 autoComplete={mode === "signin" ? "current-password" : "new-password"}
                 value={pw}
@@ -259,7 +260,7 @@ export default function LoginPage() {
                 onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void (mode === "signin" ? signIn() : signUp()); } }}
               />
               {mode === "signup" && (
-                <p className="authPasswordHint">Must be at least 8 characters</p>
+                <p className="authPasswordHint">Min 8 characters with letters and numbers</p>
               )}
             </>
           )}
