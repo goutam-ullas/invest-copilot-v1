@@ -1902,6 +1902,12 @@ html { scroll-behavior: smooth; }
   background: var(--border);
 }
 .authInput { margin-bottom: 10px !important; }
+.authPasswordHint {
+  font-size: 0.78rem;
+  color: var(--muted);
+  margin: -6px 0 10px 2px;
+  line-height: 1;
+}
 .authSubmit {
   width: 100%;
   padding: 12px;
