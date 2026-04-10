@@ -410,3 +410,130 @@ def analyze_narrative_and_facts(
             log.warning("debate_agent failed for %s: %s — using single-pass", symbol, e)
 
     return result
+
+
+# ═══════════════════════════════════════════════════════════════════════
+# NEW: Adversarial debate verdict blending
+# ═══════════════════════════════════════════════════════════════════════
+
+ANALYST_LLM_BLEND_WEIGHT = float(os.getenv("ANALYST_LLM_BLEND_WEIGHT", "0.50"))
+ANALYST_QUALITY_ADJ_CAP = int(os.getenv("ANALYST_QUALITY_ADJ_CAP", "15"))
+
+
+def _clamp(val: float, lo: float, hi: float) -> float:
+    return max(lo, min(hi, val))
+
+
+def blend_analyst_verdict(
+    *,
+    verdict: dict[str, Any],
+    quant_briefing: Any,
+    facts_out: dict[str, Any] | None,
+    checklist: dict[str, Any],
+    merged_signals: dict[str, Any],
+    score_from_signals: Callable[..., tuple[float, str]],
+    heuristic_fallback: Callable[..., dict[str, Any]],
+    filter_quotes: Callable[..., list[dict[str, Any]]],
+    json_safe: Callable[[Any], Any],
+    symbol: str | None = None,
+) -> dict[str, Any]:
+    """Blend adversarial debate verdict with quant signals.
+
+    Produces the same output shape as analyze_narrative_and_facts() so
+    finalize_symbol_decision() works unchanged.
+
+    Blending:
+      conviction = (1-w) * quant_conviction + w * llm_conviction
+      quality_score += clamp(quality_adjustment, -CAP, +CAP)
+    """
+    # ── Quant conviction from merged_signals (existing deterministic path) ──
+    try:
+        quant_score, quant_view = score_from_signals(merged_signals)
+    except Exception:
+        quant_score, quant_view = 50.0, "NEUTRAL"
+
+    # ── LLM conviction from verdict ─────────────────────────────────────
+    llm_conviction = float(verdict.get("conviction_score") or 50)
+    llm_view = str(verdict.get("analyst_view") or "NEUTRAL")
+    quality_adj = _clamp(float(verdict.get("quality_adjustment") or 0),
+                         -ANALYST_QUALITY_ADJ_CAP, ANALYST_QUALITY_ADJ_CAP)
+
+    # ── Blend conviction ────────────────────────────────────────────────
+    w = _clamp(ANALYST_LLM_BLEND_WEIGHT, 0.0, 1.0)
+    blended_conviction = (1.0 - w) * quant_score + w * llm_conviction
+
+    # ── View: LLM view if conviction aligns, else quant view ───────────
+    # If LLM says POSITIVE with high conviction, trust it even if quant says NEUTRAL
+    if llm_conviction >= 65 and llm_view == "POSITIVE":
+        final_view = "POSITIVE"
+    elif llm_conviction <= 35 and llm_view == "NEGATIVE":
+        final_view = "NEGATIVE"
+    elif blended_conviction >= 60:
+        final_view = "POSITIVE"
+    elif blended_conviction <= 35:
+        final_view = "NEGATIVE"
+    else:
+        final_view = "NEUTRAL"
+
+    # ── Build result in same shape as analyze_narrative_and_facts ───────
+    thesis = verdict.get("thesis", "")
+    risks_text = ""
+    risks_list = verdict.get("risks") or verdict.get("bear_cases") or []
+    if isinstance(risks_list, list):
+        for r in risks_list:
+            if isinstance(r, dict):
+                risks_text += f"- {r.get('title', '')}: {r.get('body', '')}\n"
+            elif isinstance(r, str):
+                risks_text += f"- {r}\n"
+
+    catalysts = verdict.get("catalysts") or []
+    explanation_short = verdict.get("explanation_short", "")
+    why_now = verdict.get("why_now")
+
+    # Debate metadata
+    debate = verdict.get("debate")
+
+    result = {
+        "merged_signals": merged_signals,
+        "catalysts": catalysts if isinstance(catalysts, list) else [],
+        "thesis": thesis,
+        "risks": risks_text.strip(),
+        "sources_used": ["quant_briefing", "adversarial_debate"],
+        "explanation_short": explanation_short,
+        "score": blended_conviction,
+        "view": final_view,
+        "quality_adjustment": quality_adj,
+    }
+
+    # Optional fields that downstream code checks for
+    if debate:
+        result["debate"] = debate
+    if verdict.get("bull_cases"):
+        result["bull_cases"] = json_safe(verdict["bull_cases"])
+    if verdict.get("bear_cases"):
+        result["bear_cases"] = json_safe(verdict["bear_cases"])
+    if why_now:
+        result["why_now"] = why_now
+    if verdict.get("monitoring"):
+        result["monitoring"] = json_safe(verdict["monitoring"])
+    if verdict.get("scenario_triggers"):
+        result["scenario_triggers"] = json_safe(verdict["scenario_triggers"])
+    if verdict.get("probability_bull") is not None:
+        result["probability_bull"] = verdict["probability_bull"]
+    if verdict.get("dispersion_interpretation"):
+        result["dispersion_interpretation"] = verdict["dispersion_interpretation"]
+    if verdict.get("preferred_valuation_method"):
+        result["preferred_valuation_method"] = verdict["preferred_valuation_method"]
+
+    # Store blend metadata in checklist
+    checklist["adversarial_debate_used"] = True
+    checklist["llm_conviction"] = llm_conviction
+    checklist["quant_conviction"] = quant_score
+    checklist["blended_conviction"] = blended_conviction
+    checklist["quality_adjustment"] = quality_adj
+    checklist["llm_blend_weight"] = w
+    if debate:
+        checklist["debate"] = debate
+        checklist["debate_probability_bull"] = verdict.get("probability_bull", 0.5)
+
+    return result
