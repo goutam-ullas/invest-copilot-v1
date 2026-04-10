@@ -1,9 +1,21 @@
 "use client";
 
+import { useState, useEffect } from "react";
 import {
   BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Legend,
 } from "recharts";
 import { CHART_COLORS, getTooltipStyle, CHART_HEIGHTS, CHART_MARGIN } from "./theme";
+
+function useIsMobile(breakpoint = 640) {
+  const [mobile, setMobile] = useState(false);
+  useEffect(() => {
+    const check = () => setMobile(window.innerWidth < breakpoint);
+    check();
+    window.addEventListener("resize", check);
+    return () => window.removeEventListener("resize", check);
+  }, [breakpoint]);
+  return mobile;
+}
 
 type ComparisonEntry = {
   metric: string;
@@ -18,24 +30,25 @@ type Props = {
 };
 
 export function ComparisonBars({ data, height = CHART_HEIGHTS.compact }: Props) {
+  const isMobile = useIsMobile();
   if (!data.length) return null;
 
   return (
     <ResponsiveContainer width="100%" height={height}>
-      <BarChart data={data} layout="vertical" margin={{ ...CHART_MARGIN, left: 80 }}>
+      <BarChart data={data} layout="vertical" margin={{ ...CHART_MARGIN, left: isMobile ? 4 : 80 }}>
         <XAxis
           type="number"
-          tick={{ fontSize: 11, fill: CHART_COLORS.axis }}
+          tick={{ fontSize: isMobile ? 10 : 11, fill: CHART_COLORS.axis }}
           axisLine={{ stroke: CHART_COLORS.grid }}
           tickLine={false}
         />
         <YAxis
           type="category"
           dataKey="metric"
-          tick={{ fontSize: 12, fill: "#e5e7eb" }}
+          tick={{ fontSize: isMobile ? 10 : 12, fill: "#e5e7eb" }}
           axisLine={false}
           tickLine={false}
-          width={75}
+          width={isMobile ? 60 : 75}
         />
         <Tooltip
           {...getTooltipStyle()}
