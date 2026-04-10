@@ -3842,6 +3842,7 @@ def _write_rankings(
     target_range_map: dict[str, dict[str, Any] | None] | None = None,
     upside_map: dict[str, float | None] | None = None,
     why_now_map: dict[str, str | None] | None = None,
+    debate_map: dict[str, dict[str, Any]] | None = None,
 ):
     analyst_persistence.write_rankings(
         run_ts=run_ts,
@@ -3854,6 +3855,7 @@ def _write_rankings(
         target_range_map=target_range_map,
         upside_map=upside_map,
         why_now_map=why_now_map,
+        debate_map=debate_map,
         sources_used_default=SOURCES_USED_DEFAULT,
         sanitize_pg_text=_sanitize_pg_text,
         sanitize_obj=_sanitize_obj,
@@ -4103,6 +4105,7 @@ def run_analyst_latest(
     target_range_map: dict[str, dict[str, Any] | None] = {}
     upside_map: dict[str, float | None] = {}
     why_now_map: dict[str, str | None] = {}
+    debate_map: dict[str, dict[str, Any]] = {}
 
     # Cap processing to process_limit symbols. The universe may be larger (holdings merged
     # for sector median context) but we only analyze up to process_limit symbols.
@@ -4933,6 +4936,8 @@ def run_analyst_latest(
                 checklist["bear_cases"] = _json_safe(analysis["bear_cases"])
             if analysis.get("monitoring"):
                 checklist["monitoring"] = _json_safe(analysis["monitoring"])
+            if analysis.get("debate"):
+                debate_map[sym] = analysis["debate"]
 
             # Prepend competitive growth and earnings quality context to why_now
             prefixes: list[str] = []
@@ -5087,6 +5092,7 @@ def run_analyst_latest(
             target_range_map=target_range_map,
             upside_map=upside_map,
             why_now_map=why_now_map,
+            debate_map=debate_map,
         )
     except Exception as e:
         failures.append({"symbol": "__rankings__", "error": str(e)})
@@ -5590,6 +5596,21 @@ def _build_idea_payload(row: dict[str, Any]) -> dict[str, Any]:
     decision_card = checklist.get("decision_card")
     data_quality = checklist.get("data_quality")
 
+    # Debate-enriched fields (adversarial pipeline)
+    probability_bull = row.get("probability_bull") or checklist.get("debate_probability_bull")
+    primary_risk = row.get("primary_risk")
+    _kd_raw = row.get("key_disagreements")
+    if isinstance(_kd_raw, str):
+        import json as _json_mod
+        try:
+            _kd_raw = _json_mod.loads(_kd_raw)
+        except Exception:
+            _kd_raw = None
+    key_disagreements = _kd_raw if isinstance(_kd_raw, list) else None
+    bull_cases = checklist.get("bull_cases")
+    bear_cases = checklist.get("bear_cases")
+    debate_used = bool(checklist.get("adversarial_debate_used"))
+
     thesis = row.get("thesis")
     risks = row.get("risks")
     summary = _summary_from_thesis(thesis) or row.get("insight") or row.get("explanation_short")
@@ -5624,6 +5645,13 @@ def _build_idea_payload(row: dict[str, Any]) -> dict[str, Any]:
         "last_updated": row.get("run_ts") or row.get("created_at"),
         "source_list": [s for s in str(row.get("sources_used") or "").split("+") if s],
         "disclosure": DISCLOSURE_TEXT,
+        # Debate-enriched fields
+        "probability_bull": probability_bull,
+        "primary_risk": primary_risk,
+        "key_disagreements": key_disagreements,
+        "bull_cases": bull_cases if isinstance(bull_cases, list) else None,
+        "bear_cases": bear_cases if isinstance(bear_cases, list) else None,
+        "debate_used": debate_used,
     }
     return _json_safe(idea)
 

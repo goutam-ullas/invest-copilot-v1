@@ -1013,6 +1013,11 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
                     {idea.summary && (
                       <p className="anOppSummary">{idea.summary.length > 120 ? idea.summary.slice(0, 120) + "…" : idea.summary}</p>
                     )}
+                    {idea.primary_risk && (
+                      <p className="anOppRisk" style={{ fontSize: "0.7rem", color: "var(--color-red, #e55)", opacity: 0.8, marginTop: 2, lineHeight: 1.3 }}>
+                        Key risk: {idea.primary_risk.length > 80 ? idea.primary_risk.slice(0, 80) + "…" : idea.primary_risk}
+                      </p>
+                    )}
                     {idea.fit_tags && idea.fit_tags.length > 0 && (
                       <div className="anOppTags">
                         {idea.fit_tags.map((tag, i) => (
@@ -1026,6 +1031,9 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
                       )}
                       {idea.upside_pct != null && (
                         <span className="anOppUpside">+{(idea.upside_pct * 100).toFixed(0)}% upside</span>
+                      )}
+                      {idea.probability_bull != null && (
+                        <span className="anOppBull" style={{ fontSize: "0.65rem", opacity: 0.6 }} title="Bull probability">{(idea.probability_bull * 100).toFixed(0)}% bull</span>
                       )}
                     </div>
                   </div>
@@ -1051,6 +1059,11 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
                     {idea.summary && (
                       <p className="anOppSummary">{idea.summary.length > 100 ? idea.summary.slice(0, 100) + "…" : idea.summary}</p>
                     )}
+                    {idea.primary_risk && (
+                      <p style={{ fontSize: "0.7rem", color: "var(--color-red, #e55)", opacity: 0.8, marginTop: 2, lineHeight: 1.3 }}>
+                        Key risk: {idea.primary_risk.length > 80 ? idea.primary_risk.slice(0, 80) + "…" : idea.primary_risk}
+                      </p>
+                    )}
                     {idea.fit_tags && idea.fit_tags.length > 0 && (
                       <div className="anOppTags">
                         {idea.fit_tags.map((tag, i) => (
@@ -1061,6 +1074,9 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
                     <div className="anOppMeta">
                       {idea.conviction != null && (
                         <span className="anOppConviction" title="Conviction">{"●".repeat(Math.round(idea.conviction / 20))}{"○".repeat(5 - Math.round(idea.conviction / 20))}</span>
+                      )}
+                      {idea.probability_bull != null && (
+                        <span style={{ fontSize: "0.65rem", opacity: 0.6 }} title="Bull probability">{(idea.probability_bull * 100).toFixed(0)}% bull</span>
                       )}
                     </div>
                   </div>
