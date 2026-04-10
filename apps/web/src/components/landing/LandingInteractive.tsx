@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 
 // ─── Demo stock cycling ────────────────────────────────────────────────────
 
@@ -174,7 +174,7 @@ type PlanData = {
   id: string; name: string; monthlyPrice: number; annualPrice: number;
   annualMonthly?: number; badge: string | null; desc: string; cta: string;
   ctaHref: string; featured: boolean; comingSoon: boolean;
-  features: { text: string; included: boolean }[];
+  features: { text: string; included: boolean; group?: string }[];
 };
 
 const _LOCALE_PRICING: Record<string, LocalePricing> = {
@@ -296,14 +296,19 @@ export function PricingSection({ plans }: { plans: PlanData[] }) {
               <div className="pricingDivider" />
               <ul className="pricingFeatureList">
                 {plan.features.map((f, i) => (
-                  <li key={i} className={`pricingFeatureItem ${f.included ? "" : "dim"}`}>
-                    {f.included ? (
-                      <span className={`pricingCheck ${plan.featured ? "pricingCheckFeatured" : ""}`}>&#10003;</span>
-                    ) : (
-                      <span className="pricingDash">&ndash;</span>
+                  <Fragment key={i}>
+                    {f.group && (
+                      <li className={`pricingFeatureGroup ${!f.included ? "dim" : ""}`}>{f.group}</li>
                     )}
-                    {f.text}
-                  </li>
+                    <li className={`pricingFeatureItem ${f.included ? "" : "dim"}`}>
+                      {f.included ? (
+                        <span className={`pricingCheck ${plan.featured ? "pricingCheckFeatured" : ""}`}>&#10003;</span>
+                      ) : (
+                        <span className="pricingDash">&ndash;</span>
+                      )}
+                      {f.text}
+                    </li>
+                  </Fragment>
                 ))}
               </ul>
             </div>
