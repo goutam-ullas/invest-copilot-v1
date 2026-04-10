@@ -1475,6 +1475,26 @@ html { scroll-behavior: smooth; }
 
 .pricingFeatureItem.dim { color: var(--muted); }
 
+.pricingFeatureGroup {
+  font-size: 0.72rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+  margin-top: 10px;
+  padding-bottom: 2px;
+  list-style: none;
+}
+
+.pricingFeatureGroup:first-child { margin-top: 0; }
+
+.pricingFeatureGroup.dim {
+  margin-top: 14px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-soft);
+  opacity: 0.7;
+}
+
 .pricingCheck {
   flex-shrink: 0;
   width: 16px;
