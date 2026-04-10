@@ -4283,7 +4283,7 @@ select.input,
   font-size: 0.72rem;
 }
 
-.csvUploadActions { display: flex; gap: 8px; justify-content: flex-end; }
+.csvUploadActions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 20px; }
 
 .planSavedNudge {
   display: flex;
