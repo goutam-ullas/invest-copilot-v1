@@ -5656,6 +5656,46 @@ def _build_idea_payload(row: dict[str, Any]) -> dict[str, Any]:
     return _json_safe(idea)
 
 
+def fetch_latest_research_for_symbols(
+    symbols: list[str],
+) -> dict[str, dict[str, Any]]:
+    """Batch-fetch latest analyst_research rows (with checklist_json) for given symbols.
+
+    Returns {symbol: row_dict} for symbols that have research data.
+    Used by advisor context builder to enrich LLM context with debate data.
+    """
+    if not symbols:
+        return {}
+    try:
+        eng = get_engine()
+        with eng.connect() as conn:
+            placeholders = ", ".join(f":s{i}" for i in range(len(symbols)))
+            params = {f"s{i}": s for i, s in enumerate(symbols)}
+            sql = f"""
+                SELECT DISTINCT ON (symbol) symbol, checklist_json, analyst_view,
+                       conviction, run_ts
+                FROM analyst_research
+                WHERE symbol IN ({placeholders})
+                ORDER BY symbol, run_ts DESC
+            """
+            rows = conn.execute(text(sql), params).mappings().all()
+        result: dict[str, dict[str, Any]] = {}
+        for r in rows:
+            d = dict(r)
+            ck = d.get("checklist_json")
+            if isinstance(ck, str):
+                import json as _jmod
+                try:
+                    d["checklist_json"] = _jmod.loads(ck)
+                except Exception:
+                    d["checklist_json"] = {}
+            result[d["symbol"]] = d
+        return result
+    except Exception as exc:
+        log.warning("fetch_latest_research_for_symbols failed: %s", exc)
+        return {}
+
+
 def get_ideas_today(
     limit: int = 10,
     region: str | None = None,

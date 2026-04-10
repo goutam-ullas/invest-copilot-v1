@@ -328,6 +328,50 @@ export function HoldingDetail({ symbol, onOpenResearch, holdingData, onClose, on
             )}
           </div>
           {thesis && <p className="hdThesis">{typeof thesis === "string" ? thesis : thesis.thesis || thesis.summary || ""}</p>}
+
+          {/* Debate analysis (adversarial pipeline) */}
+          {research?.debate?.adjudication && (() => {
+            const adj = research.debate.adjudication;
+            const bullItems = adj.bull_cases || (adj.why_bull_wins ? [{ title: "Bull case", body: adj.why_bull_wins }] : []);
+            const bearItems = adj.bear_cases || (adj.why_bear_wins ? [{ title: "Bear case", body: adj.why_bear_wins }] : []);
+            return (
+              <div style={{ marginTop: 12 }}>
+                {adj.probability_bull != null && (
+                  <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
+                    <span style={{ fontSize: "0.72rem", color: "var(--muted)" }}>Bull probability:</span>
+                    <span style={{ fontSize: "0.82rem", fontWeight: 600, color: adj.probability_bull > 0.5 ? "#4ade80" : "#f87171" }}>
+                      {Math.round(adj.probability_bull * 100)}%
+                    </span>
+                  </div>
+                )}
+                {adj.primary_risk && (
+                  <p style={{ fontSize: "0.78rem", color: "rgba(248,113,113,0.8)", marginBottom: 8 }}>
+                    {"\u26a0"} {adj.primary_risk}
+                  </p>
+                )}
+                {bullItems.length > 0 && (
+                  <div style={{ display: "flex", flexDirection: "column", gap: 6, marginBottom: 8 }}>
+                    {bullItems.slice(0, 2).map((c: any, i: number) => (
+                      <div key={i} style={{ fontSize: "0.75rem", padding: "6px 10px", background: "rgba(74,222,128,0.06)", borderRadius: 6 }}>
+                        <span style={{ color: "#4ade80", fontWeight: 600 }}>{c.title || "Bull"}</span>
+                        {c.body && <span style={{ color: "var(--muted)", marginLeft: 6 }}>{c.body}</span>}
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {bearItems.length > 0 && (
+                  <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                    {bearItems.slice(0, 2).map((c: any, i: number) => (
+                      <div key={i} style={{ fontSize: "0.75rem", padding: "6px 10px", background: "rgba(248,113,113,0.06)", borderRadius: 6 }}>
+                        <span style={{ color: "#f87171", fontWeight: 600 }}>{c.title || "Bear"}</span>
+                        {c.body && <span style={{ color: "var(--muted)", marginLeft: 6 }}>{c.body}</span>}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
         </div>
       )}
 

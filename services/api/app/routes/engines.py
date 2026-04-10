@@ -1070,6 +1070,14 @@ def _shape_analyst_row_dual_channel(row: dict[str, Any]) -> dict[str, Any]:
     out["upside_pct"] = out.get("upside_pct")
     out["why_now"] = out.get("why_now")
 
+    # Debate data (adversarial pipeline)
+    debate_raw = checklist.get("debate")
+    if isinstance(debate_raw, dict):
+        out["debate"] = debate_raw
+        out["probability_bull"] = debate_raw.get("probability_bull") or checklist.get("debate_probability_bull")
+        out["primary_risk"] = (debate_raw.get("adjudication") or {}).get("primary_risk")
+    out["debate_used"] = bool(checklist.get("adversarial_debate_used"))
+
     return out
 
 

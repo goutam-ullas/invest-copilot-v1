@@ -435,23 +435,45 @@ export function StockResearchCard({ symbol }: { symbol: string }) {
             );
           })()}
 
-          {/* Verdict reasoning — why bull/bear wins */}
-          {(debate.adjudication.why_bull_wins || debate.adjudication.why_bear_wins) && (
-            <div style={{ display: "grid", gridTemplateColumns: debate.adjudication.why_bull_wins && debate.adjudication.why_bear_wins ? "1fr 1fr" : "1fr", gap: 12, marginBottom: 18 }}>
-              {debate.adjudication.why_bull_wins && (
-                <div style={{ padding: "12px 14px", background: "rgba(74,222,128,0.05)", border: "1px solid rgba(74,222,128,0.15)", borderRadius: 10 }}>
-                  <div style={{ fontSize: "0.72rem", color: "var(--tone-good)", fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase" as const, marginBottom: 8 }}>Why bull wins</div>
-                  <div style={{ fontSize: "0.82rem", color: "var(--muted)", lineHeight: 1.55 }}>{debate.adjudication.why_bull_wins}</div>
-                </div>
-              )}
-              {debate.adjudication.why_bear_wins && (
-                <div style={{ padding: "12px 14px", background: "rgba(248,113,113,0.05)", border: "1px solid rgba(248,113,113,0.15)", borderRadius: 10 }}>
-                  <div style={{ fontSize: "0.72rem", color: "var(--tone-bad)", fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase" as const, marginBottom: 8 }}>Why bear wins</div>
-                  <div style={{ fontSize: "0.82rem", color: "var(--muted)", lineHeight: 1.55 }}>{debate.adjudication.why_bear_wins}</div>
-                </div>
-              )}
-            </div>
-          )}
+          {/* Bull/bear cases — v2 structured cards or legacy why_bull/bear_wins */}
+          {(() => {
+            const adj = debate.adjudication;
+            const bullItems = adj.bull_cases?.length
+              ? adj.bull_cases
+              : adj.why_bull_wins
+                ? [{ title: "Bull case", body: adj.why_bull_wins }]
+                : null;
+            const bearItems = adj.bear_cases?.length
+              ? adj.bear_cases
+              : adj.why_bear_wins
+                ? [{ title: "Bear case", body: adj.why_bear_wins }]
+                : null;
+            if (!bullItems && !bearItems) return null;
+            return (
+              <div style={{ display: "grid", gridTemplateColumns: bullItems && bearItems ? "1fr 1fr" : "1fr", gap: 12, marginBottom: 18 }}>
+                {bullItems && (
+                  <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                    {bullItems.map((c, i) => (
+                      <div key={i} style={{ padding: "12px 14px", background: "rgba(74,222,128,0.05)", border: "1px solid rgba(74,222,128,0.15)", borderRadius: 10 }}>
+                        <div style={{ fontSize: "0.72rem", color: "var(--tone-good)", fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase" as const, marginBottom: 8 }}>{c.title || "Bull case"}</div>
+                        {c.body && <div style={{ fontSize: "0.82rem", color: "var(--muted)", lineHeight: 1.55 }}>{c.body}</div>}
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {bearItems && (
+                  <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                    {bearItems.map((c, i) => (
+                      <div key={i} style={{ padding: "12px 14px", background: "rgba(248,113,113,0.05)", border: "1px solid rgba(248,113,113,0.15)", borderRadius: 10 }}>
+                        <div style={{ fontSize: "0.72rem", color: "var(--tone-bad)", fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase" as const, marginBottom: 8 }}>{c.title || "Bear case"}</div>
+                        {c.body && <div style={{ fontSize: "0.82rem", color: "var(--muted)", lineHeight: 1.55 }}>{c.body}</div>}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
 
           {/* Key disagreements */}
           {debate.adjudication.key_disagreements && debate.adjudication.key_disagreements.length > 0 && (
