@@ -6831,8 +6831,8 @@ select.input,
   font-size: 0.9rem;
 }
 @media (max-width: 768px) {
-  .feedbackContainer { bottom: 80px; right: 80px; }
-  .feedbackPopover { width: 280px; right: -60px; }
+  .feedbackContainer { bottom: 80px; left: 16px; right: auto; }
+  .feedbackPopover { width: 280px; right: auto; left: 0; }
 }
 
 /* ── Beta Welcome Modal ───────────────────────────────────────────── */
