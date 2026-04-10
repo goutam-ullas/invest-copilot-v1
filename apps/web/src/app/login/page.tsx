@@ -246,17 +246,22 @@ export default function LoginPage() {
 
           {/* Password field — hidden in reset mode */}
           {mode !== "reset" && (
-            <input
-              ref={pwRef}
-              className="input authInput"
-              placeholder="Password"
-              type="password"
-              autoComplete={mode === "signin" ? "current-password" : "new-password"}
-              value={pw}
-              onChange={(e) => setPw(e.target.value)}
-              onInput={(e) => setPw((e.target as HTMLInputElement).value)}
-              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void (mode === "signin" ? signIn() : signUp()); } }}
-            />
+            <>
+              <input
+                ref={pwRef}
+                className="input authInput"
+                placeholder={mode === "signup" ? "Password (min 8 characters)" : "Password"}
+                type="password"
+                autoComplete={mode === "signin" ? "current-password" : "new-password"}
+                value={pw}
+                onChange={(e) => setPw(e.target.value)}
+                onInput={(e) => setPw((e.target as HTMLInputElement).value)}
+                onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void (mode === "signin" ? signIn() : signUp()); } }}
+              />
+              {mode === "signup" && (
+                <p className="authPasswordHint">Must be at least 8 characters</p>
+              )}
+            </>
           )}
 
           {/* Forgot password link — sign-in mode only */}
