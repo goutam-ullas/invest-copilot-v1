@@ -17,16 +17,23 @@ export type DebateSide = {
 };
 
 export type DebateAdjudication = {
-  net_view: string;
-  conviction: number;
-  net_thesis: string;
-  key_disagreements: string[];
-  probability_bull: number;
-  why_bull_wins: string | null;
-  why_bear_wins: string | null;
-  action: string;
-  target_upside_pct: number;
-  primary_risk: string;
+  // v2 fields (adversarial pipeline)
+  view?: string;
+  thesis?: string;
+  bull_cases?: Array<{ title?: string; body?: string }>;
+  bear_cases?: Array<{ title?: string; body?: string }>;
+  // Legacy fields (backward compat)
+  net_view?: string;
+  net_thesis?: string;
+  why_bull_wins?: string | null;
+  why_bear_wins?: string | null;
+  action?: string;
+  // Shared fields
+  conviction?: number;
+  probability_bull?: number;
+  key_disagreements?: string[];
+  target_upside_pct?: number;
+  primary_risk?: string;
 };
 
 export type DebateOutput = {

@@ -496,6 +496,37 @@ def _build_full_user_context(user_id: str) -> str:
 
             if portfolio_parts:
                 sections.append("## PORTFOLIO\n" + "\n".join(portfolio_parts))
+
+            # Debate-enriched context for top holdings
+            try:
+                top_syms = [p.get("symbol") for p in positions[:10] if p.get("symbol")]
+                if top_syms:
+                    from ..engines.analyst import fetch_latest_research_for_symbols
+                    research_rows = fetch_latest_research_for_symbols(top_syms)
+                    debate_lines: list[str] = []
+                    for sym, rrow in research_rows.items():
+                        ck = rrow.get("checklist_json") or {}
+                        if not isinstance(ck, dict) or not ck.get("adversarial_debate_used"):
+                            continue
+                        pb = ck.get("debate_probability_bull")
+                        adj = (ck.get("debate", {}) or {}).get("adjudication", {}) or {}
+                        pr = adj.get("primary_risk", "")
+                        bull = ck.get("bull_cases", [])[:1]
+                        bear = ck.get("bear_cases", [])[:1]
+                        line = f"{sym}: bull_prob={pb:.0%}" if pb else f"{sym}: debated"
+                        if pr:
+                            line += f", risk={pr[:80]}"
+                        if bull and isinstance(bull[0], dict):
+                            line += f", bull={bull[0].get('title', '')}"
+                        if bear and isinstance(bear[0], dict):
+                            line += f", bear={bear[0].get('title', '')}"
+                        debate_lines.append(line)
+                    if debate_lines:
+                        sections.append(
+                            "## DEBATE ANALYSIS (top holdings)\n" + "\n".join(debate_lines)
+                        )
+            except Exception as dexc:
+                logger.warning("_build_full_user_context: debate context failed: %s", dexc)
     except Exception as exc:
         logger.warning("_build_full_user_context: portfolio failed: %s", exc)
 
