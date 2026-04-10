@@ -4503,6 +4503,8 @@ html { scroll-behavior: smooth; }
 }
 
 @media (max-width: 768px) {
+  /* Prevent iOS auto-zoom on input focus (requires font-size ≥ 16px) */
+  .input, select.input, .chatInputField, textarea, input[type="text"], input[type="email"], input[type="password"], input[type="search"] { font-size: 16px; }
   .copilotZone { display: none; }
   .topNavLinks { display: none; }
   .topNavCopilotBtn { display: none; }
