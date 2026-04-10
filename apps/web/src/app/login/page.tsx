@@ -87,6 +87,7 @@ export default function LoginPage() {
     setMsg("");
     const { nextEmail, nextPw } = readCredentials();
     if (!nextEmail || !nextPw.trim()) { setError("Enter both email and password."); return; }
+    if (nextPw.length < 8) { setError("Password must be at least 8 characters."); return; }
     setBusy("signup");
     try {
       setInfo("Creating account...");

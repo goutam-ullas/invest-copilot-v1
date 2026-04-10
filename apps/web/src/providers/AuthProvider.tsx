@@ -219,6 +219,7 @@ export function AuthProvider({ children, skipRedirect = false }: { children: Rea
 
     getMe()
       .then(async (res) => {
+        if (!res) { setOnboardingDone(true); return; }
         const cc = res.country_code || "US";
         const dc = res.display_currency || "USD";
         const loc = res.locale || "en-US";

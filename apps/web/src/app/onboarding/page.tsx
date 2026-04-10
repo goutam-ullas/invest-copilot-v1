@@ -51,6 +51,9 @@ function StepProfile({
         Tell Dawo what you&apos;re trying to achieve. This shapes your personalized research
         and portfolio recommendations.
       </p>
+      <p className="onboardingHint">
+        We&apos;ve suggested common defaults below &mdash; adjust to match your situation.
+      </p>
 
       <div className="onboardingFieldRow">
         <label className="onboardingFieldLabel">Investment goal</label>
@@ -286,7 +289,7 @@ export default function OnboardingPage() {
   const [savingProfile, setSavingProfile] = useState(false);
 
   const [profile, setProfile] = useState<ProfileData>({
-    objective: "Long-term risk-adjusted equity growth",
+    objective: "",
     riskProfile: "moderate",
     horizonYears: 7,
   });

@@ -265,7 +265,7 @@ export function PricingSection({ plans }: { plans: PlanData[] }) {
                 {plan.monthlyPrice > 0 ? (
                   <>
                     {annual && plan.annualMonthly && (
-                      <span style={{ fontSize: "1.4rem", color: "var(--muted)", textDecoration: "line-through", marginRight: 6, alignSelf: "center" }}>
+                      <span className="pricingStrikethrough">
                         {sym}{conv(plan.monthlyPrice)}
                       </span>
                     )}
