@@ -188,6 +188,7 @@ export default function CsvUploadModal({ busy, onUpload, onClose, planTier, acco
   const [screenshotFiles, setScreenshotFiles] = useState<File[]>([]);
   const [extracting, setExtracting] = useState(false);
   const [extractError, setExtractError] = useState<string | null>(null);
+  const [selectedDemo, setSelectedDemo] = useState<{ name: string; csv: string } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const isAdvisor = planTier === "advisor";
@@ -693,12 +694,8 @@ export default function CsvUploadModal({ busy, onUpload, onClose, planTier, acco
         {mode === "demo" && (
           <DemoPortfolios
             loading={busy}
-            onSelect={(csv, name) => {
-              // Create a File from the CSV string and trigger upload with replace mode
-              const blob = new Blob([csv], { type: "text/csv" });
-              const file = new File([blob], `demo_${name.toLowerCase().replace(/\s+/g, "_")}.csv`, { type: "text/csv" });
-              onUpload(file, "replace", null);
-            }}
+            selected={selectedDemo?.name ?? null}
+            onSelect={(name, csv) => setSelectedDemo({ name, csv })}
           />
         )}
 
@@ -795,7 +792,20 @@ export default function CsvUploadModal({ busy, onUpload, onClose, planTier, acco
         {/* Actions */}
         <div className="csvUploadActions">
           <button className="btn" onClick={onClose} disabled={busy}>Cancel</button>
-          {mode !== "demo" && (
+          {mode === "demo" ? (
+            <button
+              className="btn btnPrimary"
+              disabled={busy || !selectedDemo}
+              onClick={() => {
+                if (!selectedDemo) return;
+                const blob = new Blob([selectedDemo.csv], { type: "text/csv" });
+                const file = new File([blob], `demo_${selectedDemo.name.toLowerCase().replace(/\s+/g, "_")}.csv`, { type: "text/csv" });
+                onUpload(file, "replace", null);
+              }}
+            >
+              {busy ? "Importing..." : selectedDemo ? `Import ${selectedDemo.name}` : "Select a demo portfolio"}
+            </button>
+          ) : (
             <button
               className="btn btnPrimary"
               onClick={handleSubmit}

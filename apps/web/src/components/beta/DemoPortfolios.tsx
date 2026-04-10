@@ -65,24 +65,22 @@ GLD,25,215.00`,
   },
 ];
 
+export type SelectedDemo = { csv: string; name: string } | null;
+
 interface DemoPortfoliosProps {
-  onSelect: (csv: string, name: string) => void;
   loading?: boolean;
+  selected: string | null;
+  onSelect: (name: string, csv: string) => void;
 }
 
-export function DemoPortfolios({ onSelect, loading }: DemoPortfoliosProps) {
-  const [selected, setSelected] = useState<string | null>(null);
-
+export function DemoPortfolios({ loading, selected, onSelect }: DemoPortfoliosProps) {
   return (
     <div className="demoPortfoliosGrid">
       {DEMO_PORTFOLIOS.map((p) => (
         <button
           key={p.name}
           className={`demoPortfolioCard ${selected === p.name ? "demoPortfolioActive" : ""}`}
-          onClick={() => {
-            setSelected(p.name);
-            onSelect(p.csv, p.name);
-          }}
+          onClick={() => onSelect(p.name, p.csv)}
           disabled={loading}
         >
           <span className="demoPortfolioEmoji">{p.emoji}</span>
