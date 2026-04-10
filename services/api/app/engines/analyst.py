@@ -118,6 +118,7 @@ ANALYST_EARNINGS_CONTEXT_ENABLED = os.getenv("ANALYST_EARNINGS_CONTEXT_ENABLED",
 ANALYST_FACTOR_SCORES_ENABLED = os.getenv("ANALYST_FACTOR_SCORES_ENABLED", "1").lower() in ("1", "true", "yes")
 ANALYST_QUANT_FALLBACK_ENABLED = os.getenv("ANALYST_QUANT_FALLBACK_ENABLED", "1").lower() in ("1", "true", "yes")
 ANALYST_QUANT_BLEND_WEIGHT = float(os.getenv("ANALYST_QUANT_BLEND_WEIGHT", "0.35"))
+ANALYST_ADVERSARIAL_DEBATE = os.getenv("ANALYST_ADVERSARIAL_DEBATE", "0").lower() in ("1", "true", "yes")
 IDEAS_LOOKBACK_DAYS = int(os.getenv("IDEAS_LOOKBACK_DAYS", "14"))
 
 
@@ -2709,6 +2710,12 @@ def _compute_target_range(
                 "implied_upside_raw": implied_upside_raw,
                 "implied_upside_capped": implied_upside,
             },
+            # Per-method anchors even on failure — useful for quant briefing
+            "anchors_detail": [
+                {"method": m, "target": round(t, 2), "weight": round(w, 3)}
+                for m, t, w in anchors
+            ] if anchors else [],
+            "dispersion_pct": round(dispersion, 4) if dispersion else None,
             "sector_policy": {
                 "sector": policy.get("sector"),
                 "allowed_methods": sorted(allowed_methods),
@@ -2731,6 +2738,12 @@ def _compute_target_range(
             "max_dev": max_dev,
             "band": band,
         },
+        # Per-method valuation anchors for quant briefing / LLM reasoning
+        "anchors_detail": [
+            {"method": m, "target": round(t, 2), "weight": round(w, 3)}
+            for m, t, w in anchors
+        ],
+        "dispersion_pct": round(dispersion, 4) if dispersion else None,
         "sector_policy": {
             "sector": policy.get("sector"),
             "allowed_methods": sorted(allowed_methods),
@@ -4698,59 +4711,122 @@ def run_analyst_latest(
                 except Exception as _qb_e:
                     log.warning("quant_baseline load failed for %s: %s", sym, _qb_e)
 
-            llm_out = _llm_analyze_symbol(
-                symbol=sym,
-                name=name,
-                sector=sector,
-                screener_score=screener_score,
-                risk_band=risk_band,
-                evidence=evidence,
-                facts_context=facts_context,
-                price_context=price_snapshot,
-                knowledge_context=_knowledge_context,
-            )
-            pp_flags: list[str] = []
-            if isinstance(llm_out, dict) and not llm_out.get("_disabled"):
-                _validate_quotes_against_evidence(llm_out, evidence)
-                pp_flags = _validate_llm_triggers(llm_out)
-            if pp_flags:
-                checklist["post_processing_flags"] = pp_flags
-            # Extract scenario triggers — support both new and legacy formats
-            _llm_scenario_triggers = llm_out.get("scenario_triggers") if isinstance(llm_out, dict) else None
-            if isinstance(_llm_scenario_triggers, dict):
-                llm_bear_trigger = _llm_scenario_triggers.get("bear")
-                llm_bull_trigger = _llm_scenario_triggers.get("bull")
-                llm_base_trigger = _llm_scenario_triggers.get("base")
-            else:
-                llm_bear_trigger = llm_out.get("bear_case_trigger") if isinstance(llm_out, dict) else None
-                llm_bull_trigger = llm_out.get("bull_case_trigger") if isinstance(llm_out, dict) else None
-                llm_base_trigger = None
+            # ── Adversarial debate path (quant briefing → bull/bear/arbitrator) ──
+            _used_adversarial = False
+            if ANALYST_ADVERSARIAL_DEBATE:
+                try:
+                    from .quant_briefing import build_quant_briefing
+                    from .debate_agent import (
+                        run_adversarial_debate as _run_adversarial,
+                        run_single_pass_analysis as _run_single_pass,
+                        is_debate_eligible as _is_debate_eligible_v2,
+                        ANALYST_ADVERSARIAL_DEBATE as _ADV_FLAG,
+                    )
+                    from .analyst_modules.evidence import blend_analyst_verdict
 
-            analysis = analyze_narrative_and_facts(
-                llm_out=llm_out,
-                screener_score=screener_score,
-                evidence=evidence,
-                facts_out=facts_out,
-                sources_used_base=sources_used_base,
-                valuation_gap_label=valuation_gap_label,
-                checklist=checklist,
-                heuristic_fallback=_heuristic_fallback,
-                merge_signals=_merge_signals,
-                score_from_signals=_score_from_signals,
-                build_rank_reason=_build_rank_reason,
-                filter_quotes=_filter_quotes,
-                json_safe=_json_safe,
-                symbol=sym,
-            )
+                    _qb = build_quant_briefing(
+                        symbol=sym, name=name, sector=sector,
+                        prepared=prepared, checklist=checklist,
+                        target_range=target_range, facts_out=facts_out,
+                        sector_medians=_peer_med,
+                        quant_baseline=_quant_baseline,
+                        coverage_tier=coverage_tier,
+                    )
+                    _quant_ctx = _qb.to_llm_context()
+                    _evidence_ctx = "\n\n".join(
+                        f"[{doc.get('doc_type', 'filing')}] {str(doc.get('content', ''))[:2000]}"
+                        for doc in (evidence or [])[:5]
+                    )
+                    if _knowledge_context:
+                        _evidence_ctx = f"{_knowledge_context}\n\n{_evidence_ctx}"
+
+                    if _is_debate_eligible_v2(sym, coverage_tier):
+                        _verdict = _run_adversarial(sym, _quant_ctx, _evidence_ctx)
+                    else:
+                        _verdict = _run_single_pass(sym, _quant_ctx, _evidence_ctx)
+
+                    # Build merged_signals base from facts (same as legacy path)
+                    _facts_sigs = (facts_out.get("signals") or {}) if isinstance(facts_out, dict) else {}
+                    _adv_merged: dict[str, Any] = {}
+                    for _fk, _fv in _facts_sigs.items():
+                        if isinstance(_fv, dict) and "label" in _fv:
+                            _adv_merged[_fk] = _fv
+
+                    analysis = blend_analyst_verdict(
+                        verdict=_verdict,
+                        quant_briefing=_qb,
+                        facts_out=facts_out,
+                        checklist=checklist,
+                        merged_signals=_adv_merged,
+                        score_from_signals=_score_from_signals,
+                        heuristic_fallback=_heuristic_fallback,
+                        filter_quotes=_filter_quotes,
+                        json_safe=_json_safe,
+                        symbol=sym,
+                    )
+                    _used_adversarial = True
+                    log.info("adversarial_debate: completed for %s (view=%s, conv=%.0f)",
+                             sym, analysis.get("view"), analysis.get("score", 0))
+                except Exception as _adv_e:
+                    log.warning("adversarial_debate failed for %s, falling back to legacy: %s", sym, _adv_e)
+                    _used_adversarial = False
+
+            # ── Legacy LLM path (single-pass narrative + optional old debate) ──
+            if not _used_adversarial:
+                llm_out = _llm_analyze_symbol(
+                    symbol=sym,
+                    name=name,
+                    sector=sector,
+                    screener_score=screener_score,
+                    risk_band=risk_band,
+                    evidence=evidence,
+                    facts_context=facts_context,
+                    price_context=price_snapshot,
+                    knowledge_context=_knowledge_context,
+                )
+                pp_flags: list[str] = []
+                if isinstance(llm_out, dict) and not llm_out.get("_disabled"):
+                    _validate_quotes_against_evidence(llm_out, evidence)
+                    pp_flags = _validate_llm_triggers(llm_out)
+                if pp_flags:
+                    checklist["post_processing_flags"] = pp_flags
+                # Extract scenario triggers — support both new and legacy formats
+                _llm_scenario_triggers = llm_out.get("scenario_triggers") if isinstance(llm_out, dict) else None
+                if isinstance(_llm_scenario_triggers, dict):
+                    llm_bear_trigger = _llm_scenario_triggers.get("bear")
+                    llm_bull_trigger = _llm_scenario_triggers.get("bull")
+                    llm_base_trigger = _llm_scenario_triggers.get("base")
+                else:
+                    llm_bear_trigger = llm_out.get("bear_case_trigger") if isinstance(llm_out, dict) else None
+                    llm_bull_trigger = llm_out.get("bull_case_trigger") if isinstance(llm_out, dict) else None
+                    llm_base_trigger = None
+
+                analysis = analyze_narrative_and_facts(
+                    llm_out=llm_out,
+                    screener_score=screener_score,
+                    evidence=evidence,
+                    facts_out=facts_out,
+                    sources_used_base=sources_used_base,
+                    valuation_gap_label=valuation_gap_label,
+                    checklist=checklist,
+                    heuristic_fallback=_heuristic_fallback,
+                    merge_signals=_merge_signals,
+                    score_from_signals=_score_from_signals,
+                    build_rank_reason=_build_rank_reason,
+                    filter_quotes=_filter_quotes,
+                    json_safe=_json_safe,
+                    symbol=sym,
+                )
+
             # Phase 7A: log debate metadata if debate ran
             if analysis.get("debate"):
                 log.debug("debate metadata stored for %s", sym)
             merged_signals = analysis["merged_signals"]
-            catalysts = analysis["catalysts"]
-            thesis = analysis["thesis"]
-            risks = analysis["risks"]
-            sources_used = analysis["sources_used"]
-            explanation_short = analysis["explanation_short"]
+            catalysts = analysis.get("catalysts") or []
+            thesis = analysis.get("thesis", "")
+            risks = analysis.get("risks", "")
+            sources_used = analysis.get("sources_used", sources_used_base)
+            explanation_short = analysis.get("explanation_short", "")
 
             # Inject competitive growth and earnings quality into merged_signals for scoring
             merged_signals["competitive_growth"] = comp_growth
@@ -4780,12 +4856,22 @@ def run_analyst_latest(
 
             # Bind quant_baseline into composite score via partial so ranking.py
             # doesn't need to know about it
+            import functools
             _composite_fn = _compute_composite_score
             if _quant_baseline:
-                import functools
                 _composite_fn = functools.partial(
                     _compute_composite_score, quant_baseline=_quant_baseline
                 )
+
+            # When adversarial debate ran, apply quality_adjustment from arbitrator
+            _quality_fn = _score_quality_component
+            if _used_adversarial and analysis.get("quality_adjustment"):
+                _q_adj = float(analysis["quality_adjustment"])
+                _orig_quality_fn = _score_quality_component
+                def _quality_fn_with_adj(merged_signals_arg: dict) -> float:
+                    base = _orig_quality_fn(merged_signals_arg)
+                    return _clamp(base + _q_adj, 0.0, 100.0)
+                _quality_fn = _quality_fn_with_adj
 
             decision = finalize_symbol_decision(
                 row=row,
@@ -4812,7 +4898,7 @@ def run_analyst_latest(
                 explanation_short=explanation_short,
                 disclosure_text=DISCLOSURE_TEXT,
                 compute_penalties=_compute_penalties,
-                score_quality_component=_score_quality_component,
+                score_quality_component=_quality_fn,
                 score_valuation_component=_score_valuation_component,
                 score_risk_component=_score_risk_component,
                 score_data_quality=_score_data_quality,
