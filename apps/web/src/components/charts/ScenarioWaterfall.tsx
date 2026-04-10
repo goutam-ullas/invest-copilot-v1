@@ -1,5 +1,6 @@
 "use client";
 
+import { useState, useEffect } from "react";
 import {
   BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell, ReferenceLine,
 } from "recharts";
@@ -16,16 +17,28 @@ type Props = {
   height?: number;
 };
 
+function useIsMobile(breakpoint = 640) {
+  const [mobile, setMobile] = useState(false);
+  useEffect(() => {
+    const check = () => setMobile(window.innerWidth < breakpoint);
+    check();
+    window.addEventListener("resize", check);
+    return () => window.removeEventListener("resize", check);
+  }, [breakpoint]);
+  return mobile;
+}
+
 export function ScenarioWaterfall({ data, height = CHART_HEIGHTS.medium }: Props) {
   if (!data.length) return null;
+  const isMobile = useIsMobile();
 
   return (
     <ResponsiveContainer width="100%" height={height}>
-      <BarChart data={data} layout="vertical" margin={{ ...CHART_MARGIN, left: 90 }}>
+      <BarChart data={data} layout="vertical" margin={{ ...CHART_MARGIN, left: isMobile ? 4 : 90 }}>
         <XAxis
           type="number"
           domain={["dataMin", 0]}
-          tick={{ fontSize: 11, fill: CHART_COLORS.axis }}
+          tick={{ fontSize: isMobile ? 10 : 11, fill: CHART_COLORS.axis }}
           axisLine={{ stroke: CHART_COLORS.grid }}
           tickLine={false}
           tickFormatter={(v: number) => `${v}%`}
@@ -33,10 +46,10 @@ export function ScenarioWaterfall({ data, height = CHART_HEIGHTS.medium }: Props
         <YAxis
           type="category"
           dataKey="name"
-          tick={{ fontSize: 12, fill: "#e5e7eb" }}
+          tick={{ fontSize: isMobile ? 10 : 12, fill: "#e5e7eb" }}
           axisLine={false}
           tickLine={false}
-          width={85}
+          width={isMobile ? 70 : 85}
         />
         <Tooltip
           {...getTooltipStyle()}
@@ -44,12 +57,12 @@ export function ScenarioWaterfall({ data, height = CHART_HEIGHTS.medium }: Props
           cursor={{ fill: "rgba(255,255,255,0.03)" }}
         />
         <ReferenceLine x={0} stroke={CHART_COLORS.grid} />
-        <Bar dataKey="benchmark" name="benchmark" radius={[4, 4, 4, 4]} barSize={10}>
+        <Bar dataKey="benchmark" name="benchmark" radius={[4, 4, 4, 4]} barSize={isMobile ? 8 : 10}>
           {data.map((_, i) => (
             <Cell key={i} fill={CHART_COLORS.mutedBar} />
           ))}
         </Bar>
-        <Bar dataKey="portfolio" name="portfolio" radius={[4, 4, 4, 4]} barSize={14}>
+        <Bar dataKey="portfolio" name="portfolio" radius={[4, 4, 4, 4]} barSize={isMobile ? 10 : 14}>
           {data.map((entry, i) => (
             <Cell key={i} fill={entry.portfolio < -35 ? "#dc2626" : CHART_COLORS.negative} />
           ))}
