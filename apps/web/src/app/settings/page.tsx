@@ -162,8 +162,8 @@ function SettingsPageInner() {
   async function loadPrefs() {
     try {
       const me = await getMe();
-      if (me.country_code) setCountry(me.country_code);
-      if (me.display_currency) setCurrency(me.display_currency);
+      if (me?.country_code) setCountry(me.country_code);
+      if (me?.display_currency) setCurrency(me.display_currency);
     } catch { /* prefs may not exist yet */ }
   }
 

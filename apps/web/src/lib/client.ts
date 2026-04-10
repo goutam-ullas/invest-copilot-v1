@@ -1660,7 +1660,7 @@ export async function getMe() {
     display_currency: string;
     locale: string;
     onboarding_done?: boolean;
-  }>("/auth/me");
+  } | null>("/auth/me", undefined, { soft404: true });
 }
 
 export async function updatePreferences(prefs: {
@@ -1686,7 +1686,7 @@ export async function getUserPlan() {
     days_remaining: number | null;
     trial_ends_at: string | null;
     current_period_end: string | null;
-  }>("/billing/plan");
+  } | null>("/billing/plan", undefined, { soft404: true });
 }
 
 export async function getAdvisorUsage() {

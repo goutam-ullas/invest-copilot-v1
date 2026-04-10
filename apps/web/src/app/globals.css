@@ -1067,6 +1067,14 @@ html { scroll-behavior: smooth; }
   line-height: 1.5;
 }
 
+.onboardingHint {
+  font-size: 0.82rem;
+  color: var(--muted);
+  opacity: 0.8;
+  margin: -20px 0 24px 0;
+  line-height: 1.4;
+}
+
 .onboardingFieldRow { margin-bottom: 18px; }
 
 .onboardingFieldLabel {
@@ -1385,6 +1393,18 @@ html { scroll-behavior: smooth; }
   font-size: 0.82rem;
   color: var(--muted);
   margin-bottom: 0;
+}
+
+.pricingStrikethrough {
+  font-size: 1.3rem;
+  font-weight: 500;
+  color: var(--muted);
+  text-decoration: line-through;
+  text-decoration-thickness: 1.5px;
+  text-decoration-color: var(--muted);
+  margin-right: 6px;
+  align-self: center;
+  opacity: 0.65;
 }
 
 .pricingPriceAnnual {
