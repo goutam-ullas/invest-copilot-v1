@@ -33,7 +33,7 @@ def _seed_positions(eng, user_id, symbols_weights):
 
 
 def test_coverage_cap_defaults():
-    assert COVERAGE_CAP_STARTER == 30
+    assert COVERAGE_CAP_STARTER == 75
     assert COVERAGE_CAP_PRO == 75
 
 

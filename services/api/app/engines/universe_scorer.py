@@ -13,6 +13,8 @@ import os
 from datetime import datetime, timezone
 from typing import Any
 
+from typing import Any
+
 from sqlalchemy import text
 
 from ..db import get_engine
@@ -103,10 +105,16 @@ def run_universe_scoring(region: str = "us") -> dict:
         # ── Step 3: Compute industry-level medians ───────────────────────
         medians = _compute_medians(universe)
 
+        # ── Step 3b: Batch-load enrichment signals ──────────────────────
+        symbols = [r["symbol"] for r in universe if r.get("symbol")]
+        enrichment = _batch_load_signals(symbols, eng)
+
         # ── Step 4: Score each symbol ────────────────────────────────────
         scores = []
         for row in universe:
-            score = _score_symbol(row, medians)
+            sym = row.get("symbol", "")
+            signals = enrichment.get(sym, {})
+            score = _score_symbol(row, medians, signals)
             if score:
                 scores.append(score)
 
@@ -229,7 +237,190 @@ def _group_medians(rows: list[dict]) -> dict[str, float | None]:
     }
 
 
-def _score_symbol(row: dict, medians: dict) -> dict | None:
+def _batch_load_signals(symbols: list[str], eng: Any) -> dict[str, dict[str, Any]]:
+    """Batch-load forensic, insider, sell-side, sentiment for enrichment.
+
+    Returns {symbol: {"forensic": {...}, "insider": {...}, "sell_side": {...}, "sentiment": {...}}}.
+    Missing data is simply absent — callers treat None gracefully.
+    """
+    result: dict[str, dict[str, Any]] = {}
+    if not symbols:
+        return result
+    try:
+        with eng.connect() as conn:
+            # Forensic signals (latest per symbol)
+            rows = conn.execute(text("""
+                SELECT DISTINCT ON (symbol) symbol,
+                       piotroski_f, accruals_ratio, cash_conversion_ratio,
+                       share_dilution_1y, goodwill_pct_assets, beneish_m
+                FROM forensic_signals
+                WHERE symbol = ANY(:syms)
+                ORDER BY symbol, run_ts DESC
+            """), {"syms": symbols}).fetchall()
+            for r in rows:
+                result.setdefault(r[0], {})["forensic"] = dict(r._mapping)
+
+            # Insider signals (latest per symbol)
+            rows = conn.execute(text("""
+                SELECT DISTINCT ON (symbol) symbol,
+                       net_buy_90d_usd, exec_buy_count, cluster_buy_flag,
+                       short_interest_pct, short_interest_trend
+                FROM insider_signals
+                WHERE symbol = ANY(:syms)
+                ORDER BY symbol, run_ts DESC
+            """), {"syms": symbols}).fetchall()
+            for r in rows:
+                result.setdefault(r[0], {})["insider"] = dict(r._mapping)
+
+            # Sell-side ratings (latest per symbol)
+            rows = conn.execute(text("""
+                SELECT DISTINCT ON (symbol) symbol,
+                       buy_count, hold_count, sell_count, consensus_rating
+                FROM sell_side_ratings
+                WHERE symbol = ANY(:syms)
+                ORDER BY symbol, fetched_at DESC
+            """), {"syms": symbols}).fetchall()
+            for r in rows:
+                result.setdefault(r[0], {})["sell_side"] = dict(r._mapping)
+
+            # Filing sentiment (latest per symbol)
+            rows = conn.execute(text("""
+                SELECT DISTINCT ON (symbol) symbol,
+                       legal_proceedings_flag, material_weakness_flag,
+                       management_tone, guidance_direction
+                FROM filing_sentiment
+                WHERE symbol = ANY(:syms)
+                ORDER BY symbol, published_at DESC
+            """), {"syms": symbols}).fetchall()
+            for r in rows:
+                result.setdefault(r[0], {})["sentiment"] = dict(r._mapping)
+
+    except Exception as e:
+        log.warning("_batch_load_signals failed: %s", e)
+    return result
+
+
+def _compute_quality_v2(row: dict, forensic: dict | None) -> float:
+    """Quality score enriched with forensic accounting signals."""
+    sq = _safe_float(row.get("score_quality")) or 0.0
+    base = _clamp(50.0 + sq * 20.0, 10.0, 90.0)
+
+    if not forensic:
+        return base
+
+    adj = 0.0
+    # Piotroski F-score: 0-9, >=7 strong, <=3 weak
+    pf = _safe_float(forensic.get("piotroski_f"))
+    if pf is not None:
+        if pf >= 7:
+            adj += 8.0
+        elif pf >= 5:
+            adj += 2.0
+        elif pf <= 3:
+            adj -= 10.0
+
+    # Accruals ratio: high = earnings not backed by cash
+    accruals = _safe_float(forensic.get("accruals_ratio"))
+    if accruals is not None:
+        if accruals > 0.10:
+            adj -= 8.0
+        elif accruals < -0.05:
+            adj += 4.0
+
+    # Cash conversion: operating CF / net income
+    ccr = _safe_float(forensic.get("cash_conversion_ratio"))
+    if ccr is not None:
+        if ccr >= 1.2:
+            adj += 5.0
+        elif ccr < 0.5:
+            adj -= 7.0
+
+    # Share dilution > 5% = shareholder unfriendly
+    dilution = _safe_float(forensic.get("share_dilution_1y"))
+    if dilution is not None and dilution > 0.05:
+        adj -= 5.0
+
+    return _clamp(base + adj, 0.0, 100.0)
+
+
+def _compute_risk_v2(
+    row: dict,
+    forensic: dict | None,
+    insider: dict | None,
+    sentiment: dict | None,
+) -> float:
+    """Risk score enriched with leverage, Beneish, short interest, legal flags."""
+    base = 65.0
+    vol_1y = _safe_float(row.get("vol_1y"))
+
+    # Volatility (unchanged)
+    if vol_1y:
+        if vol_1y >= 0.70:
+            base -= 18.0
+        elif vol_1y >= 0.50:
+            base -= 12.0
+        elif vol_1y >= 0.35:
+            base -= 6.0
+
+    # Forensic red flags
+    if forensic:
+        goodwill = _safe_float(forensic.get("goodwill_pct_assets"))
+        if goodwill is not None and goodwill > 0.30:
+            base -= 6.0
+
+        beneish = _safe_float(forensic.get("beneish_m"))
+        if beneish is not None and beneish > -1.78:
+            base -= 8.0  # likely earnings manipulator
+
+    # Short interest
+    if insider:
+        short_pct = _safe_float(insider.get("short_interest_pct"))
+        if short_pct is not None and short_pct > 10.0:
+            base -= 5.0
+
+        short_trend = (insider.get("short_interest_trend") or "").lower()
+        if short_trend == "increasing":
+            base -= 3.0
+
+    # Legal/governance flags
+    if sentiment:
+        if sentiment.get("legal_proceedings_flag"):
+            base -= 5.0
+        if sentiment.get("material_weakness_flag"):
+            base -= 8.0
+
+    return _clamp(base, 0.0, 100.0)
+
+
+def _compute_conviction_v2(
+    composite: float,
+    insider: dict | None,
+    sell_side: dict | None,
+) -> float:
+    """Conviction enriched with insider cluster buys and sell-side consensus."""
+    conv = _clamp(composite, 20.0, 90.0)
+
+    if insider:
+        if insider.get("cluster_buy_flag"):
+            conv += 8.0
+        net_buy = _safe_float(insider.get("net_buy_90d_usd"))
+        if net_buy is not None and net_buy > 1_000_000:
+            conv += 5.0
+
+    if sell_side:
+        buy_ct = _safe_float(sell_side.get("buy_count")) or 0
+        total = buy_ct + (_safe_float(sell_side.get("hold_count")) or 0) + (_safe_float(sell_side.get("sell_count")) or 0)
+        if total >= 3:
+            buy_pct = buy_ct / total
+            if buy_pct >= 0.70:
+                conv += 5.0
+            elif buy_pct <= 0.30:
+                conv -= 5.0
+
+    return _clamp(conv, 20.0, 95.0)
+
+
+def _score_symbol(row: dict, medians: dict, signals: dict | None = None) -> dict | None:
     """Score a single symbol — pure math, no LLM."""
     symbol = row.get("symbol")
     price = _safe_float(row.get("price"))
@@ -336,27 +527,24 @@ def _score_symbol(row: dict, medians: dict) -> dict | None:
 
     target_available = dispersion <= max_dispersion or len(anchors) >= 3
 
-    # ── Scores ───────────────────────────────────────────────────────
-    # Valuation score
+    # ── Scores (V2: enriched with forensic/insider/sentiment) ──────
+    signals = signals or {}
+    forensic = signals.get("forensic")
+    insider = signals.get("insider")
+    sell_side = signals.get("sell_side")
+    sentiment = signals.get("sentiment")
+
+    # Valuation score (unchanged)
     if target_available and upside is not None:
         val_score = _clamp(50.0 + 180.0 * upside, 0.0, 100.0)
     else:
         val_score = 40.0
 
-    # Quality score (pure formula — no LLM)
-    sq = _safe_float(row.get("score_quality")) or 0.0
-    # Normalize screener z-score to 0-100
-    quality_score = _clamp(50.0 + sq * 20.0, 10.0, 90.0)
+    # Quality score V2: screener z-score + Piotroski + accruals + cash conversion
+    quality_score = _compute_quality_v2(row, forensic)
 
-    # Risk score
-    risk_score = 65.0
-    if vol_1y:
-        if vol_1y >= 0.70:
-            risk_score -= 18.0
-        elif vol_1y >= 0.50:
-            risk_score -= 12.0
-        elif vol_1y >= 0.35:
-            risk_score -= 6.0
+    # Risk score V2: vol + leverage + Beneish + short interest + legal flags
+    risk_score = _compute_risk_v2(row, forensic, insider, sentiment)
 
     # Composite
     composite = (
@@ -365,14 +553,17 @@ def _score_symbol(row: dict, medians: dict) -> dict | None:
         + W_RISK * risk_score
     )
 
-    # View determination
+    # View determination (V2: tighter thresholds + quality floor)
     if not target_available:
         view = "NEUTRAL"
     elif upside is not None and upside <= -0.10:
         view = "NEGATIVE"
     elif upside is not None and upside < 0.0:
         view = "NEUTRAL"
-    elif upside is not None and upside >= 0.10 and composite >= 55.0:
+    elif quality_score < 45.0:
+        # Quality veto: cheap-but-bad stocks can't be POSITIVE
+        view = "NEUTRAL" if composite >= 45.0 else "NEGATIVE"
+    elif upside is not None and upside >= 0.08 and composite >= 58.0:
         view = "POSITIVE"
     elif upside is not None and composite >= 65.0 and upside >= 0.05:
         view = "POSITIVE"
@@ -381,7 +572,8 @@ def _score_symbol(row: dict, medians: dict) -> dict | None:
     else:
         view = "NEUTRAL"
 
-    conviction = _clamp(composite, 20.0, 90.0)
+    # Conviction V2: composite + insider cluster buys + sell-side consensus
+    conviction = _compute_conviction_v2(composite, insider, sell_side)
 
     return {
         "symbol": symbol,
