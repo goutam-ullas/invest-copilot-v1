@@ -5746,6 +5746,15 @@ select.input,
   text-decoration: none; transition: background 0.15s;
 }
 .anOppUpgrade:hover { background: rgba(51,136,204,0.12); }
+.anOppTags {
+  display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px;
+}
+.anOppTag {
+  font-size: 0.65rem; font-weight: 600; letter-spacing: 0.02em;
+  padding: 2px 7px; border-radius: 4px;
+  background: rgba(51,136,204,0.10); color: var(--accent);
+  white-space: nowrap;
+}
 
 @media (max-width: 600px) {
   .anOppGrid { grid-template-columns: 1fr; }

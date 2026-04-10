@@ -4,6 +4,11 @@ Takes the existing screener output + portfolio xray gaps and re-ranks
 candidates by portfolio-fit score. A stock that fills a missing sector,
 adds diversification, and has high conviction scores higher than a stock
 the user is already overweight in.
+
+Also provides `rerank_ideas_for_user()` which takes raw ideas from
+`get_ideas_today()` and re-ranks them by a blend of conviction,
+methodology alignment, and portfolio fit — so a growth investor sees
+different opportunities than a value investor.
 """
 from __future__ import annotations
 
@@ -14,12 +19,14 @@ from typing import Any
 from sqlalchemy import text
 
 from ..db import get_engine
+from ..core.user_scope import normalize_user_id
 from .portfolio_xray import GICS_SECTORS
 
 log = logging.getLogger(__name__)
 
 PORTFOLIO_IDEAS_ENABLED = os.getenv("PORTFOLIO_IDEAS_ENABLED", "1").lower() in ("1", "true", "yes")
 PORTFOLIO_IDEAS_LIMIT = int(os.getenv("PORTFOLIO_IDEAS_LIMIT", "5"))
+METHODOLOGY_IDEAS_ENABLED = os.getenv("METHODOLOGY_IDEAS_ENABLED", "1").lower() in ("1", "true", "yes")
 
 # Scoring weights for portfolio fit
 W_SECTOR_GAP = 30      # fills a missing sector
@@ -228,3 +235,163 @@ def _generic_ideas(region: str, limit: int) -> dict[str, Any]:
     except Exception as e:
         log.warning("_generic_ideas failed: %s", e)
         return {"ok": False, "error": str(e), "ideas": []}
+
+
+# ---------------------------------------------------------------------------
+# Methodology-personalized reranking for ideas feed
+# ---------------------------------------------------------------------------
+
+def rerank_ideas_for_user(
+    ideas: list[dict[str, Any]],
+    user_id: str,
+    region: str = "us",
+) -> list[dict[str, Any]]:
+    """Re-rank raw ideas by conviction + methodology alignment + portfolio fit.
+
+    Scoring formula:
+        final = 0.50 × conviction_norm + 0.25 × methodology_norm + 0.25 × fit_norm
+
+    Graceful degradation:
+    - No IPS → methodology = "balanced" (equal weights, minimal reranking)
+    - No portfolio → fit component skipped (conviction + methodology only)
+    - No screen_scores for a symbol → methodology_score = 0.5 (neutral)
+
+    Mutates and returns the same list (with added fields: fit_tags,
+    personalization_score, methodology).
+    """
+    if not ideas or not METHODOLOGY_IDEAS_ENABLED:
+        return ideas
+
+    uid = normalize_user_id(user_id)
+
+    # 1. Resolve methodology + weights
+    methodology, weights = _get_methodology_weights(uid, region)
+
+    # 2. Load screener factor scores for idea symbols
+    symbols = [i.get("symbol", "") for i in ideas if i.get("symbol")]
+    factor_scores = _load_factor_scores(symbols, region)
+
+    # 3. Load portfolio context (held sectors + missing sectors)
+    holdings = _get_user_holdings(uid)
+    held_symbols = {h["symbol"] for h in holdings} if holdings else set()
+    held_sectors: dict[str, float] = {}
+    for h in holdings or []:
+        sec = h.get("sector", "Unknown")
+        held_sectors[sec] = held_sectors.get(sec, 0) + h.get("weight", 0)
+    missing_sectors = list(GICS_SECTORS - set(held_sectors.keys()))
+    underweight_sectors = [s for s, w in held_sectors.items() if w < 0.05]
+    has_portfolio = len(holdings) > 0
+
+    # 4. Score each idea
+    max_fit_raw = float(W_SECTOR_GAP + W_UPSIDE)  # theoretical max for normalization
+    for idea in ideas:
+        sym = idea.get("symbol", "")
+        conviction = float(idea.get("conviction") or 50)
+        conviction_norm = conviction / 100.0
+
+        # Methodology score: apply user weights to screener factors
+        factors = factor_scores.get(sym)
+        if factors:
+            meth_raw = (
+                weights.get("w_growth", 0.2) * factors.get("score_growth", 0)
+                + weights.get("w_value", 0.2) * factors.get("score_value", 0)
+                + weights.get("w_quality", 0.2) * factors.get("score_quality", 0)
+                + weights.get("w_mom", 0.2) * factors.get("score_momentum", 0)
+                - weights.get("w_risk", 0.2) * factors.get("score_risk", 0)
+            )
+            # Screener scores are 0-100, weighted sum range roughly -20..+80
+            # Normalize to 0-1 using empirical bounds
+            methodology_norm = max(0.0, min(1.0, (meth_raw + 20) / 100.0))
+        else:
+            methodology_norm = 0.5  # neutral when no data
+
+        # Portfolio fit score
+        fit_raw = 0.0
+        fit_tags: list[str] = []
+        idea_sector = idea.get("sector", "")
+        upside = idea.get("upside_pct")
+
+        if has_portfolio:
+            if idea_sector in missing_sectors:
+                fit_raw += W_SECTOR_GAP
+                fit_tags.append(f"Fills {idea_sector} gap")
+            elif idea_sector in underweight_sectors:
+                fit_raw += W_UNDERWEIGHT
+                fit_tags.append("Underweight sector")
+
+        if upside and float(upside) > 0.05:
+            upside_bonus = min(float(upside) * 100, W_UPSIDE)
+            fit_raw += upside_bonus
+            fit_tags.append(f"+{float(upside) * 100:.0f}% upside")
+
+        fit_norm = fit_raw / max_fit_raw if max_fit_raw > 0 else 0.0
+
+        # Methodology alignment tag
+        if methodology != "balanced" and methodology_norm >= 0.6:
+            fit_tags.append(f"Fits {methodology} style")
+
+        # Blend
+        if has_portfolio:
+            final = 0.50 * conviction_norm + 0.25 * methodology_norm + 0.25 * fit_norm
+        else:
+            # No portfolio: 60% conviction, 40% methodology
+            final = 0.60 * conviction_norm + 0.40 * methodology_norm
+
+        idea["personalization_score"] = round(final, 4)
+        idea["fit_tags"] = fit_tags
+        idea["methodology"] = methodology
+
+    # 5. Re-sort by personalization_score DESC
+    ideas.sort(key=lambda x: x.get("personalization_score", 0), reverse=True)
+    return ideas
+
+
+def _get_methodology_weights(user_id: str, region: str) -> tuple[str, dict[str, float]]:
+    """Resolve methodology and return (methodology_name, weights_dict)."""
+    try:
+        from .user_rankings import _resolve_user_methodology
+        from .analyst_agent import _SCREENER_METHODOLOGY_WEIGHTS
+        methodology = _resolve_user_methodology(user_id, region)
+        weights = _SCREENER_METHODOLOGY_WEIGHTS.get(
+            methodology, _SCREENER_METHODOLOGY_WEIGHTS["balanced"]
+        )
+        return methodology, weights
+    except Exception as e:
+        log.warning("_get_methodology_weights failed: %s", e)
+        return "balanced", {"w_growth": 0.2, "w_value": 0.2, "w_quality": 0.2, "w_mom": 0.2, "w_risk": 0.2}
+
+
+def _load_factor_scores(symbols: list[str], region: str) -> dict[str, dict[str, float]]:
+    """Load latest screener factor scores for given symbols.
+
+    Returns {symbol: {score_growth, score_value, score_quality, score_momentum, score_risk}}.
+    """
+    if not symbols:
+        return {}
+    try:
+        eng = get_engine()
+        with eng.connect() as conn:
+            placeholders = ", ".join(f":s{i}" for i in range(len(symbols)))
+            params: dict[str, Any] = {f"s{i}": s for i, s in enumerate(symbols)}
+            params["region"] = region
+            rows = conn.execute(text(f"""
+                SELECT symbol, score_growth, score_value, score_quality,
+                       score_momentum, score_risk
+                FROM screen_scores
+                WHERE run_ts = (SELECT MAX(run_ts) FROM screen_scores WHERE region = :region)
+                  AND region = :region
+                  AND symbol IN ({placeholders})
+            """), params).fetchall()
+            return {
+                r[0]: {
+                    "score_growth": float(r[1] or 0),
+                    "score_value": float(r[2] or 0),
+                    "score_quality": float(r[3] or 0),
+                    "score_momentum": float(r[4] or 0),
+                    "score_risk": float(r[5] or 0),
+                }
+                for r in rows
+            }
+    except Exception as e:
+        log.warning("_load_factor_scores failed: %s", e)
+        return {}
