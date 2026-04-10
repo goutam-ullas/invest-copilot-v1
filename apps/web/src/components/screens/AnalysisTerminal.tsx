@@ -1013,6 +1013,13 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
                     {idea.summary && (
                       <p className="anOppSummary">{idea.summary.length > 120 ? idea.summary.slice(0, 120) + "…" : idea.summary}</p>
                     )}
+                    {idea.fit_tags && idea.fit_tags.length > 0 && (
+                      <div className="anOppTags">
+                        {idea.fit_tags.map((tag, i) => (
+                          <span key={i} className="anOppTag">{tag}</span>
+                        ))}
+                      </div>
+                    )}
                     <div className="anOppMeta">
                       {idea.conviction != null && (
                         <span className="anOppConviction" title="Conviction">{"●".repeat(Math.round(idea.conviction / 20))}{"○".repeat(5 - Math.round(idea.conviction / 20))}</span>
@@ -1043,6 +1050,13 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
                     </div>
                     {idea.summary && (
                       <p className="anOppSummary">{idea.summary.length > 100 ? idea.summary.slice(0, 100) + "…" : idea.summary}</p>
+                    )}
+                    {idea.fit_tags && idea.fit_tags.length > 0 && (
+                      <div className="anOppTags">
+                        {idea.fit_tags.map((tag, i) => (
+                          <span key={i} className="anOppTag">{tag}</span>
+                        ))}
+                      </div>
                     )}
                     <div className="anOppMeta">
                       {idea.conviction != null && (

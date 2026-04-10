@@ -412,6 +412,9 @@ export type AnalystIdea = {
   last_updated?: string | null;
   source_list?: string[] | null;
   disclosure?: string | null;
+  fit_tags?: string[] | null;
+  personalization_score?: number | null;
+  methodology?: string | null;
 };
 
 export type IdeasTodayResponse = {

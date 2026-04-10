@@ -5540,6 +5540,16 @@ def get_ideas_today(
         rows = conn.execute(text(sql), params).mappings().all()
 
     ideas = [_build_idea_payload(dict(r)) for r in rows]
+
+    # Personalize ideas by methodology alignment + portfolio fit
+    if user_id:
+        try:
+            from .portfolio_ideas import rerank_ideas_for_user, METHODOLOGY_IDEAS_ENABLED
+            if METHODOLOGY_IDEAS_ENABLED:
+                ideas = rerank_ideas_for_user(ideas, user_id, region or "us")
+        except Exception as e:
+            log.warning("rerank_ideas_for_user failed for %s: %s", user_id, e)
+
     return {
         "ok": True,
         "run_ts": _json_safe(rt),
