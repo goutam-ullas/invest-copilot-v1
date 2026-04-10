@@ -737,6 +737,19 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
                       const pct = g.weight / 100;
                       const startAngle = cumAngle; cumAngle += pct * 360;
                       const r = 80, cx = 100, cy = 100;
+                      // Full circle (100%) can't be drawn as a single arc — use circle instead
+                      if (pct >= 0.999) {
+                        return (
+                          <circle key={i} cx={cx} cy={cy} r={r}
+                            fill={GEO_COLORS[i % GEO_COLORS.length]}
+                            opacity={hoveredGeo?.name === g.country ? 1 : 0.85}
+                            style={{ cursor: "pointer", transition: "opacity 0.15s" }}
+                            onMouseEnter={(e) => handleGeoHover(e, g.country, g.weight)}
+                            onMouseMove={(e) => handleGeoHover(e, g.country, g.weight)}
+                            onMouseLeave={() => setHoveredGeo(null)}
+                          />
+                        );
+                      }
                       const startRad = (startAngle - 90) * Math.PI / 180;
                       const endRad = (cumAngle - 90) * Math.PI / 180;
                       const largeArc = pct > 0.5 ? 1 : 0;
