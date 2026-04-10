@@ -241,10 +241,12 @@ def compute_portfolio_xray(
         # data from _DEMO_SCREEN_DATA with highest priority.
         try:
             from .demo_seeder import _DEMO_SCREEN_DATA, TEMPLATES
-            _demo_syms = {h["symbol"] for h in TEMPLATES.get("tech_heavy", [])}
             _port_syms = set(syms_all)
-            # If portfolio matches the demo template exactly, inject demo data
-            if _demo_syms and _port_syms == _demo_syms:
+            _is_demo = any(
+                _port_syms == {h["symbol"] for h in tpl}
+                for tpl in TEMPLATES.values()
+            )
+            if _is_demo:
                 log.info("xray: detected demo portfolio, injecting enrichment overrides")
                 for sym in syms_all:
                     demo_d = _DEMO_SCREEN_DATA.get(sym)

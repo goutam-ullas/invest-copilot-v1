@@ -19,14 +19,48 @@ DEMO_MODE_ENABLED = os.getenv("DEMO_MODE_ENABLED", "0").lower() in ("1", "true",
 
 TEMPLATES: dict[str, list[dict]] = {
     "tech_heavy": [
-        {"symbol": "AAPL",  "qty": 50, "avg_cost": 170.0},
-        {"symbol": "MSFT",  "qty": 30, "avg_cost": 380.0},
-        {"symbol": "GOOGL", "qty": 20, "avg_cost": 155.0},
-        {"symbol": "AMZN",  "qty": 25, "avg_cost": 178.0},
-        {"symbol": "NVDA",  "qty": 15, "avg_cost": 875.0},
-        {"symbol": "META",  "qty": 20, "avg_cost": 485.0},
-        {"symbol": "TSLA",  "qty": 10, "avg_cost": 175.0},
-        {"symbol": "JPM",   "qty": 40, "avg_cost": 195.0},
+        {"symbol": "AAPL",  "qty": 50, "avg_cost": 178.25},
+        {"symbol": "MSFT",  "qty": 30, "avg_cost": 380.50},
+        {"symbol": "NVDA",  "qty": 25, "avg_cost": 850.00},
+        {"symbol": "GOOGL", "qty": 20, "avg_cost": 155.75},
+        {"symbol": "META",  "qty": 35, "avg_cost": 475.00},
+        {"symbol": "AMZN",  "qty": 15, "avg_cost": 185.50},
+        {"symbol": "TSM",   "qty": 40, "avg_cost": 165.00},
+        {"symbol": "AVGO",  "qty": 10, "avg_cost": 175.00},
+    ],
+    "diversified_bluechip": [
+        {"symbol": "AAPL",  "qty": 25, "avg_cost": 178.25},
+        {"symbol": "JPM",   "qty": 30, "avg_cost": 195.00},
+        {"symbol": "JNJ",   "qty": 40, "avg_cost": 155.50},
+        {"symbol": "PG",    "qty": 35, "avg_cost": 165.00},
+        {"symbol": "XOM",   "qty": 50, "avg_cost": 105.75},
+        {"symbol": "NEE",   "qty": 45, "avg_cost": 72.50},
+        {"symbol": "UNH",   "qty": 12, "avg_cost": 520.00},
+        {"symbol": "CAT",   "qty": 20, "avg_cost": 310.00},
+        {"symbol": "V",     "qty": 18, "avg_cost": 275.50},
+        {"symbol": "HD",    "qty": 15, "avg_cost": 355.00},
+    ],
+    "sketchy_picks": [
+        {"symbol": "GME",   "qty": 200, "avg_cost": 25.50},
+        {"symbol": "AMC",   "qty": 500, "avg_cost": 8.75},
+        {"symbol": "RIVN",  "qty": 150, "avg_cost": 15.00},
+        {"symbol": "LCID",  "qty": 400, "avg_cost": 3.50},
+        {"symbol": "PLTR",  "qty": 300, "avg_cost": 22.00},
+        {"symbol": "SOFI",  "qty": 250, "avg_cost": 9.50},
+        {"symbol": "MARA",  "qty": 180, "avg_cost": 18.00},
+        {"symbol": "SMCI",  "qty": 50, "avg_cost": 45.00},
+    ],
+    "etf_stock_mix": [
+        {"symbol": "VOO",   "qty": 50, "avg_cost": 480.00},
+        {"symbol": "QQQ",   "qty": 30, "avg_cost": 450.00},
+        {"symbol": "VTI",   "qty": 40, "avg_cost": 260.00},
+        {"symbol": "AAPL",  "qty": 20, "avg_cost": 178.25},
+        {"symbol": "MSFT",  "qty": 15, "avg_cost": 380.50},
+        {"symbol": "COST",  "qty": 10, "avg_cost": 750.00},
+        {"symbol": "LLY",   "qty": 8,  "avg_cost": 780.00},
+        {"symbol": "BRK-B", "qty": 12, "avg_cost": 410.00},
+        {"symbol": "SCHD",  "qty": 60, "avg_cost": 78.50},
+        {"symbol": "GLD",   "qty": 25, "avg_cost": 215.00},
     ],
 }
 
@@ -121,14 +155,51 @@ _DEMO_THESES: dict[str, dict] = {
 _DEMO_SCREEN_DATA: dict[str, dict] = {
     # ROE as fraction (1.47 = 147%), ebitda_margin as fraction, div_yield as fraction, vol_1y as fraction
     # score_* fields: 0-100 scale for factor radar chart (value, growth, quality, momentum, risk)
-    "AAPL":  {"sector": "Technology", "industry": "Consumer Electronics",   "market_cap": 3400e9, "price": 228.0, "pe_fwd": 31.2, "ps_fwd": 8.9,  "ev_ebitda": 25.4, "roe": 1.47, "ebitda_margin": 0.34, "div_yield": 0.005,  "vol_1y": 0.22, "beta": 1.18, "drawdown_1y": -0.14, "rev_cagr_3y": 0.08, "mom_12m": 0.18, "score_value": 42, "score_growth": 55, "score_quality": 88, "score_momentum": 62, "score_risk": 70},
-    "MSFT":  {"sector": "Technology", "industry": "Software - Infrastructure", "market_cap": 3200e9, "price": 430.0, "pe_fwd": 33.5, "ps_fwd": 13.2, "ev_ebitda": 26.1, "roe": 0.38, "ebitda_margin": 0.52, "div_yield": 0.007,  "vol_1y": 0.21, "beta": 0.92, "drawdown_1y": -0.12, "rev_cagr_3y": 0.14, "mom_12m": 0.12, "score_value": 38, "score_growth": 72, "score_quality": 91, "score_momentum": 55, "score_risk": 75},
-    "GOOGL": {"sector": "Technology", "industry": "Internet Content & Info",  "market_cap": 2100e9, "price": 172.0, "pe_fwd": 22.8, "ps_fwd": 6.5,  "ev_ebitda": 17.9, "roe": 0.31, "ebitda_margin": 0.38, "div_yield": 0.004,  "vol_1y": 0.25, "beta": 1.08, "drawdown_1y": -0.18, "rev_cagr_3y": 0.12, "mom_12m": 0.22, "score_value": 65, "score_growth": 68, "score_quality": 78, "score_momentum": 68, "score_risk": 65},
-    "AMZN":  {"sector": "Technology", "industry": "Internet Retail",          "market_cap": 2200e9, "price": 192.0, "pe_fwd": 35.1, "ps_fwd": 3.4,  "ev_ebitda": 19.8, "roe": 0.22, "ebitda_margin": 0.28, "div_yield": 0.0,    "vol_1y": 0.27, "beta": 1.15, "drawdown_1y": -0.19, "rev_cagr_3y": 0.11, "mom_12m": 0.15, "score_value": 35, "score_growth": 65, "score_quality": 72, "score_momentum": 58, "score_risk": 60},
-    "NVDA":  {"sector": "Technology", "industry": "Semiconductors",           "market_cap": 2800e9, "price": 118.0, "pe_fwd": 38.5, "ps_fwd": 28.1, "ev_ebitda": 35.2, "roe": 1.15, "ebitda_margin": 0.65, "div_yield": 0.0003, "vol_1y": 0.48, "beta": 1.72, "drawdown_1y": -0.28, "rev_cagr_3y": 0.82, "mom_12m": 0.45, "score_value": 22, "score_growth": 95, "score_quality": 85, "score_momentum": 88, "score_risk": 30},
-    "META":  {"sector": "Technology", "industry": "Internet Content & Info",  "market_cap": 1500e9, "price": 590.0, "pe_fwd": 24.6, "ps_fwd": 9.1,  "ev_ebitda": 17.5, "roe": 0.35, "ebitda_margin": 0.42, "div_yield": 0.003,  "vol_1y": 0.30, "beta": 1.22, "drawdown_1y": -0.22, "rev_cagr_3y": 0.15, "mom_12m": 0.35, "score_value": 58, "score_growth": 70, "score_quality": 80, "score_momentum": 75, "score_risk": 55},
-    "TSLA":  {"sector": "Consumer Cyclical", "industry": "Auto Manufacturers", "market_cap": 800e9,  "price": 252.0, "pe_fwd": 95.0, "ps_fwd": 8.2,  "ev_ebitda": 55.3, "roe": 0.20, "ebitda_margin": 0.17, "div_yield": 0.0,    "vol_1y": 0.55, "beta": 2.05, "drawdown_1y": -0.35, "rev_cagr_3y": 0.25, "mom_12m": 0.42, "score_value": 10, "score_growth": 60, "score_quality": 35, "score_momentum": 82, "score_risk": 20},
-    "JPM":   {"sector": "Financial Services", "industry": "Banks - Diversified", "market_cap": 680e9, "price": 235.0, "pe_fwd": 12.8, "ps_fwd": 3.8, "ev_ebitda": None,  "roe": 0.17, "ebitda_margin": None, "div_yield": 0.022,  "vol_1y": 0.20, "beta": 1.05, "drawdown_1y": -0.10, "rev_cagr_3y": 0.09, "mom_12m": 0.28, "score_value": 78, "score_growth": 40, "score_quality": 70, "score_momentum": 72, "score_risk": 75},
+    # country field: HQ country for geography chart
+
+    # ── Tech-Heavy Growth ──
+    "AAPL":  {"sector": "Technology", "industry": "Consumer Electronics",      "country": "United States", "market_cap": 3400e9, "price": 228.0, "pe_fwd": 31.2, "ps_fwd": 8.9,  "ev_ebitda": 25.4, "roe": 1.47, "ebitda_margin": 0.34, "div_yield": 0.005,  "vol_1y": 0.22, "beta": 1.18, "drawdown_1y": -0.14, "rev_cagr_3y": 0.08, "mom_12m": 0.18, "score_value": 42, "score_growth": 55, "score_quality": 88, "score_momentum": 62, "score_risk": 70},
+    "MSFT":  {"sector": "Technology", "industry": "Software - Infrastructure", "country": "United States", "market_cap": 3200e9, "price": 430.0, "pe_fwd": 33.5, "ps_fwd": 13.2, "ev_ebitda": 26.1, "roe": 0.38, "ebitda_margin": 0.52, "div_yield": 0.007,  "vol_1y": 0.21, "beta": 0.92, "drawdown_1y": -0.12, "rev_cagr_3y": 0.14, "mom_12m": 0.12, "score_value": 38, "score_growth": 72, "score_quality": 91, "score_momentum": 55, "score_risk": 75},
+    "GOOGL": {"sector": "Technology", "industry": "Internet Content & Info",   "country": "United States", "market_cap": 2100e9, "price": 172.0, "pe_fwd": 22.8, "ps_fwd": 6.5,  "ev_ebitda": 17.9, "roe": 0.31, "ebitda_margin": 0.38, "div_yield": 0.004,  "vol_1y": 0.25, "beta": 1.08, "drawdown_1y": -0.18, "rev_cagr_3y": 0.12, "mom_12m": 0.22, "score_value": 65, "score_growth": 68, "score_quality": 78, "score_momentum": 68, "score_risk": 65},
+    "AMZN":  {"sector": "Technology", "industry": "Internet Retail",           "country": "United States", "market_cap": 2200e9, "price": 192.0, "pe_fwd": 35.1, "ps_fwd": 3.4,  "ev_ebitda": 19.8, "roe": 0.22, "ebitda_margin": 0.28, "div_yield": 0.0,    "vol_1y": 0.27, "beta": 1.15, "drawdown_1y": -0.19, "rev_cagr_3y": 0.11, "mom_12m": 0.15, "score_value": 35, "score_growth": 65, "score_quality": 72, "score_momentum": 58, "score_risk": 60},
+    "NVDA":  {"sector": "Technology", "industry": "Semiconductors",            "country": "United States", "market_cap": 2800e9, "price": 118.0, "pe_fwd": 38.5, "ps_fwd": 28.1, "ev_ebitda": 35.2, "roe": 1.15, "ebitda_margin": 0.65, "div_yield": 0.0003, "vol_1y": 0.48, "beta": 1.72, "drawdown_1y": -0.28, "rev_cagr_3y": 0.82, "mom_12m": 0.45, "score_value": 22, "score_growth": 95, "score_quality": 85, "score_momentum": 88, "score_risk": 30},
+    "META":  {"sector": "Technology", "industry": "Internet Content & Info",   "country": "United States", "market_cap": 1500e9, "price": 590.0, "pe_fwd": 24.6, "ps_fwd": 9.1,  "ev_ebitda": 17.5, "roe": 0.35, "ebitda_margin": 0.42, "div_yield": 0.003,  "vol_1y": 0.30, "beta": 1.22, "drawdown_1y": -0.22, "rev_cagr_3y": 0.15, "mom_12m": 0.35, "score_value": 58, "score_growth": 70, "score_quality": 80, "score_momentum": 75, "score_risk": 55},
+    "TSM":   {"sector": "Technology", "industry": "Semiconductors",            "country": "Taiwan",        "market_cap": 900e9,  "price": 178.0, "pe_fwd": 22.5, "ps_fwd": 10.8, "ev_ebitda": 14.2, "roe": 0.28, "ebitda_margin": 0.55, "div_yield": 0.014,  "vol_1y": 0.28, "beta": 1.15, "drawdown_1y": -0.20, "rev_cagr_3y": 0.18, "mom_12m": 0.25, "score_value": 60, "score_growth": 78, "score_quality": 90, "score_momentum": 70, "score_risk": 55},
+    "AVGO":  {"sector": "Technology", "industry": "Semiconductors",            "country": "United States", "market_cap": 850e9,  "price": 185.0, "pe_fwd": 28.5, "ps_fwd": 16.2, "ev_ebitda": 22.8, "roe": 0.45, "ebitda_margin": 0.48, "div_yield": 0.012,  "vol_1y": 0.32, "beta": 1.25, "drawdown_1y": -0.18, "rev_cagr_3y": 0.20, "mom_12m": 0.30, "score_value": 45, "score_growth": 72, "score_quality": 82, "score_momentum": 72, "score_risk": 58},
+
+    # ── Diversified Blue-Chip ──
+    "JPM":   {"sector": "Financial Services", "industry": "Banks - Diversified",  "country": "United States", "market_cap": 680e9,  "price": 235.0, "pe_fwd": 12.8, "ps_fwd": 3.8,  "ev_ebitda": None,  "roe": 0.17, "ebitda_margin": None,  "div_yield": 0.022,  "vol_1y": 0.20, "beta": 1.05, "drawdown_1y": -0.10, "rev_cagr_3y": 0.09, "mom_12m": 0.28, "score_value": 78, "score_growth": 40, "score_quality": 70, "score_momentum": 72, "score_risk": 75},
+    "JNJ":   {"sector": "Healthcare",         "industry": "Drug Manufacturers",   "country": "United States", "market_cap": 380e9,  "price": 155.0, "pe_fwd": 14.8, "ps_fwd": 4.2,  "ev_ebitda": 13.5, "roe": 0.22, "ebitda_margin": 0.35, "div_yield": 0.031,  "vol_1y": 0.15, "beta": 0.55, "drawdown_1y": -0.08, "rev_cagr_3y": 0.03, "mom_12m": -0.05, "score_value": 72, "score_growth": 25, "score_quality": 75, "score_momentum": 30, "score_risk": 85},
+    "PG":    {"sector": "Consumer Defensive", "industry": "Household Products",   "country": "United States", "market_cap": 390e9,  "price": 168.0, "pe_fwd": 24.5, "ps_fwd": 4.6,  "ev_ebitda": 19.2, "roe": 0.30, "ebitda_margin": 0.25, "div_yield": 0.024,  "vol_1y": 0.14, "beta": 0.45, "drawdown_1y": -0.06, "rev_cagr_3y": 0.04, "mom_12m": 0.02, "score_value": 55, "score_growth": 28, "score_quality": 82, "score_momentum": 35, "score_risk": 88},
+    "XOM":   {"sector": "Energy",             "industry": "Oil & Gas Integrated", "country": "United States", "market_cap": 480e9,  "price": 110.0, "pe_fwd": 13.2, "ps_fwd": 1.4,  "ev_ebitda": 6.8,  "roe": 0.19, "ebitda_margin": 0.22, "div_yield": 0.033,  "vol_1y": 0.22, "beta": 0.85, "drawdown_1y": -0.15, "rev_cagr_3y": 0.05, "mom_12m": 0.08, "score_value": 82, "score_growth": 20, "score_quality": 65, "score_momentum": 45, "score_risk": 70},
+    "NEE":   {"sector": "Utilities",          "industry": "Utilities - Regulated","country": "United States", "market_cap": 155e9,  "price": 75.0,  "pe_fwd": 21.5, "ps_fwd": 5.8,  "ev_ebitda": 16.5, "roe": 0.12, "ebitda_margin": 0.45, "div_yield": 0.027,  "vol_1y": 0.18, "beta": 0.65, "drawdown_1y": -0.12, "rev_cagr_3y": 0.10, "mom_12m": 0.15, "score_value": 48, "score_growth": 55, "score_quality": 68, "score_momentum": 52, "score_risk": 78},
+    "UNH":   {"sector": "Healthcare",         "industry": "Healthcare Plans",     "country": "United States", "market_cap": 460e9,  "price": 525.0, "pe_fwd": 17.8, "ps_fwd": 1.2,  "ev_ebitda": 14.2, "roe": 0.25, "ebitda_margin": 0.09, "div_yield": 0.015,  "vol_1y": 0.20, "beta": 0.75, "drawdown_1y": -0.14, "rev_cagr_3y": 0.12, "mom_12m": 0.10, "score_value": 68, "score_growth": 58, "score_quality": 78, "score_momentum": 48, "score_risk": 72},
+    "CAT":   {"sector": "Industrials",        "industry": "Farm & Construction",  "country": "United States", "market_cap": 175e9,  "price": 315.0, "pe_fwd": 16.5, "ps_fwd": 2.6,  "ev_ebitda": 12.8, "roe": 0.52, "ebitda_margin": 0.22, "div_yield": 0.017,  "vol_1y": 0.24, "beta": 1.10, "drawdown_1y": -0.16, "rev_cagr_3y": 0.08, "mom_12m": 0.18, "score_value": 62, "score_growth": 42, "score_quality": 72, "score_momentum": 60, "score_risk": 65},
+    "V":     {"sector": "Financial Services", "industry": "Credit Services",      "country": "United States", "market_cap": 580e9,  "price": 280.0, "pe_fwd": 26.5, "ps_fwd": 16.8, "ev_ebitda": 22.5, "roe": 0.48, "ebitda_margin": 0.68, "div_yield": 0.008,  "vol_1y": 0.17, "beta": 0.95, "drawdown_1y": -0.10, "rev_cagr_3y": 0.11, "mom_12m": 0.12, "score_value": 45, "score_growth": 55, "score_quality": 92, "score_momentum": 50, "score_risk": 80},
+    "HD":    {"sector": "Consumer Cyclical",  "industry": "Home Improvement",     "country": "United States", "market_cap": 360e9,  "price": 360.0, "pe_fwd": 22.8, "ps_fwd": 2.3,  "ev_ebitda": 17.5, "roe": None, "ebitda_margin": 0.16, "div_yield": 0.025,  "vol_1y": 0.20, "beta": 1.02, "drawdown_1y": -0.14, "rev_cagr_3y": 0.04, "mom_12m": 0.05, "score_value": 52, "score_growth": 30, "score_quality": 65, "score_momentum": 38, "score_risk": 72},
+
+    # ── Sketchy Picks ──
+    "GME":   {"sector": "Consumer Cyclical",  "industry": "Specialty Retail",     "country": "United States", "market_cap": 12e9,   "price": 28.0,  "pe_fwd": None, "ps_fwd": 2.1,  "ev_ebitda": None,  "roe": -0.05,"ebitda_margin": -0.02,"div_yield": 0.0,    "vol_1y": 0.65, "beta": 1.85, "drawdown_1y": -0.45, "rev_cagr_3y": -0.08, "mom_12m": 0.55, "score_value": 15, "score_growth": 10, "score_quality": 12, "score_momentum": 78, "score_risk": 10},
+    "AMC":   {"sector": "Communication Services","industry": "Entertainment",     "country": "United States", "market_cap": 5e9,    "price": 9.0,   "pe_fwd": None, "ps_fwd": 1.1,  "ev_ebitda": None,  "roe": -0.80,"ebitda_margin": 0.08, "div_yield": 0.0,    "vol_1y": 0.72, "beta": 2.10, "drawdown_1y": -0.55, "rev_cagr_3y": 0.15, "mom_12m": -0.20, "score_value": 8,  "score_growth": 15, "score_quality": 8,  "score_momentum": 25, "score_risk": 5},
+    "RIVN":  {"sector": "Consumer Cyclical",  "industry": "Auto Manufacturers",   "country": "United States", "market_cap": 15e9,   "price": 16.0,  "pe_fwd": None, "ps_fwd": 3.2,  "ev_ebitda": None,  "roe": -0.55,"ebitda_margin": -0.45,"div_yield": 0.0,    "vol_1y": 0.60, "beta": 1.95, "drawdown_1y": -0.50, "rev_cagr_3y": 1.20, "mom_12m": -0.15, "score_value": 5,  "score_growth": 45, "score_quality": 5,  "score_momentum": 22, "score_risk": 8},
+    "LCID":  {"sector": "Consumer Cyclical",  "industry": "Auto Manufacturers",   "country": "United States", "market_cap": 8e9,    "price": 3.80,  "pe_fwd": None, "ps_fwd": 10.5, "ev_ebitda": None,  "roe": -0.60,"ebitda_margin": -1.20,"div_yield": 0.0,    "vol_1y": 0.58, "beta": 1.80, "drawdown_1y": -0.48, "rev_cagr_3y": 2.50, "mom_12m": -0.30, "score_value": 3,  "score_growth": 35, "score_quality": 3,  "score_momentum": 15, "score_risk": 5},
+    "PLTR":  {"sector": "Technology",         "industry": "Software - Infrastructure","country": "United States","market_cap": 55e9, "price": 24.0,  "pe_fwd": 65.0, "ps_fwd": 22.5, "ev_ebitda": 55.0, "roe": 0.08, "ebitda_margin": 0.22, "div_yield": 0.0,    "vol_1y": 0.52, "beta": 1.65, "drawdown_1y": -0.35, "rev_cagr_3y": 0.22, "mom_12m": 0.85, "score_value": 12, "score_growth": 68, "score_quality": 35, "score_momentum": 90, "score_risk": 15},
+    "SOFI":  {"sector": "Financial Services", "industry": "Credit Services",      "country": "United States", "market_cap": 10e9,   "price": 10.0,  "pe_fwd": 45.0, "ps_fwd": 4.5,  "ev_ebitda": None,  "roe": 0.04, "ebitda_margin": 0.12, "div_yield": 0.0,    "vol_1y": 0.55, "beta": 1.70, "drawdown_1y": -0.40, "rev_cagr_3y": 0.35, "mom_12m": 0.40, "score_value": 18, "score_growth": 62, "score_quality": 22, "score_momentum": 75, "score_risk": 12},
+    "MARA":  {"sector": "Financial Services", "industry": "Capital Markets",      "country": "United States", "market_cap": 6e9,    "price": 19.0,  "pe_fwd": None, "ps_fwd": 8.5,  "ev_ebitda": None,  "roe": 0.05, "ebitda_margin": 0.30, "div_yield": 0.0,    "vol_1y": 0.85, "beta": 2.80, "drawdown_1y": -0.60, "rev_cagr_3y": 0.45, "mom_12m": 0.65, "score_value": 8,  "score_growth": 55, "score_quality": 15, "score_momentum": 82, "score_risk": 5},
+    "SMCI":  {"sector": "Technology",         "industry": "Computer Hardware",     "country": "United States", "market_cap": 25e9,   "price": 48.0,  "pe_fwd": 12.5, "ps_fwd": 1.5,  "ev_ebitda": 10.2, "roe": 0.25, "ebitda_margin": 0.10, "div_yield": 0.0,    "vol_1y": 0.90, "beta": 2.20, "drawdown_1y": -0.65, "rev_cagr_3y": 0.80, "mom_12m": -0.40, "score_value": 55, "score_growth": 85, "score_quality": 28, "score_momentum": 18, "score_risk": 8},
+
+    # ── ETF + Stock Mix ──
+    "VOO":   {"sector": "ETF",    "industry": "Equity ETF",  "country": "United States", "market_cap": None, "price": 490.0, "pe_fwd": 21.5, "ps_fwd": 2.8, "ev_ebitda": None, "roe": None, "ebitda_margin": None, "div_yield": 0.013, "vol_1y": 0.16, "beta": 1.00, "drawdown_1y": -0.10, "rev_cagr_3y": None, "mom_12m": 0.22, "expense_ratio": 0.03, "asset_class": "equity_etf", "score_value": 50, "score_growth": 50, "score_quality": 50, "score_momentum": 55, "score_risk": 65},
+    "QQQ":   {"sector": "ETF",    "industry": "Equity ETF",  "country": "United States", "market_cap": None, "price": 460.0, "pe_fwd": 28.5, "ps_fwd": 5.8, "ev_ebitda": None, "roe": None, "ebitda_margin": None, "div_yield": 0.006, "vol_1y": 0.20, "beta": 1.15, "drawdown_1y": -0.14, "rev_cagr_3y": None, "mom_12m": 0.28, "expense_ratio": 0.20, "asset_class": "equity_etf", "score_value": 35, "score_growth": 72, "score_quality": 60, "score_momentum": 68, "score_risk": 55},
+    "VTI":   {"sector": "ETF",    "industry": "Equity ETF",  "country": "United States", "market_cap": None, "price": 265.0, "pe_fwd": 21.0, "ps_fwd": 2.6, "ev_ebitda": None, "roe": None, "ebitda_margin": None, "div_yield": 0.013, "vol_1y": 0.16, "beta": 1.00, "drawdown_1y": -0.10, "rev_cagr_3y": None, "mom_12m": 0.20, "expense_ratio": 0.03, "asset_class": "equity_etf", "score_value": 50, "score_growth": 50, "score_quality": 50, "score_momentum": 52, "score_risk": 65},
+    "COST":  {"sector": "Consumer Defensive", "industry": "Discount Stores",      "country": "United States", "market_cap": 370e9,  "price": 760.0, "pe_fwd": 48.5, "ps_fwd": 1.5,  "ev_ebitda": 32.5, "roe": 0.28, "ebitda_margin": 0.04, "div_yield": 0.006,  "vol_1y": 0.18, "beta": 0.78, "drawdown_1y": -0.12, "rev_cagr_3y": 0.10, "mom_12m": 0.15, "score_value": 22, "score_growth": 55, "score_quality": 85, "score_momentum": 55, "score_risk": 75},
+    "LLY":   {"sector": "Healthcare",         "industry": "Drug Manufacturers",   "country": "United States", "market_cap": 750e9,  "price": 790.0, "pe_fwd": 55.0, "ps_fwd": 18.5, "ev_ebitda": 42.0, "roe": 0.65, "ebitda_margin": 0.38, "div_yield": 0.007,  "vol_1y": 0.28, "beta": 0.85, "drawdown_1y": -0.18, "rev_cagr_3y": 0.15, "mom_12m": 0.45, "score_value": 15, "score_growth": 85, "score_quality": 78, "score_momentum": 82, "score_risk": 55},
+    "BRK-B": {"sector": "Financial Services", "industry": "Insurance - Diversified","country": "United States","market_cap": 880e9, "price": 415.0, "pe_fwd": 22.0, "ps_fwd": 2.5,  "ev_ebitda": 12.0, "roe": 0.15, "ebitda_margin": 0.25, "div_yield": 0.0,    "vol_1y": 0.15, "beta": 0.55, "drawdown_1y": -0.08, "rev_cagr_3y": 0.08, "mom_12m": 0.25, "score_value": 68, "score_growth": 35, "score_quality": 72, "score_momentum": 65, "score_risk": 82},
+    "SCHD":  {"sector": "ETF",    "industry": "Equity ETF",  "country": "United States", "market_cap": None, "price": 80.0,  "pe_fwd": 15.5, "ps_fwd": 1.8, "ev_ebitda": None, "roe": None, "ebitda_margin": None, "div_yield": 0.035, "vol_1y": 0.14, "beta": 0.82, "drawdown_1y": -0.08, "rev_cagr_3y": None, "mom_12m": 0.10, "expense_ratio": 0.06, "asset_class": "equity_etf", "score_value": 72, "score_growth": 30, "score_quality": 68, "score_momentum": 40, "score_risk": 78},
+    "GLD":   {"sector": "ETF",    "industry": "Commodity ETF","country": "United States", "market_cap": None, "price": 220.0, "pe_fwd": None, "ps_fwd": None,"ev_ebitda": None, "roe": None, "ebitda_margin": None, "div_yield": 0.0,    "vol_1y": 0.12, "beta": 0.05, "drawdown_1y": -0.05, "rev_cagr_3y": None, "mom_12m": 0.18, "expense_ratio": 0.40, "asset_class": "alternative", "score_value": None, "score_growth": None, "score_quality": None, "score_momentum": 55, "score_risk": 90},
+
+    # ── Legacy (kept for backward compat with old demo sessions) ──
+    "TSLA":  {"sector": "Consumer Cyclical", "industry": "Auto Manufacturers",  "country": "United States", "market_cap": 800e9,  "price": 252.0, "pe_fwd": 95.0, "ps_fwd": 8.2,  "ev_ebitda": 55.3, "roe": 0.20, "ebitda_margin": 0.17, "div_yield": 0.0,    "vol_1y": 0.55, "beta": 2.05, "drawdown_1y": -0.35, "rev_cagr_3y": 0.25, "mom_12m": 0.42, "score_value": 10, "score_growth": 60, "score_quality": 35, "score_momentum": 82, "score_risk": 20},
 }
 
 # ---------------------------------------------------------------------------

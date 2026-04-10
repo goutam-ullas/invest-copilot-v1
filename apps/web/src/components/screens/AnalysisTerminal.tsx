@@ -679,7 +679,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
   const qualityROE = xray?.quality?.roe;
   const benchmarkROE = xray?.benchmarks?.sp500?.roe;
 
-  const GEO_COLORS = ["#3388CC", "#22c55e", "#f59e0b", "#8b5cf6", "#ef4444", "#06b6d4", "#ec4899", "#14b8a6"];
+  const GEO_COLORS = ["#3388CC", "#22c55e", "#f59e0b", "#8b5cf6", "#ef4444", "#f97316", "#ec4899", "#14b8a6"];
   const CAP_COLORS: Record<string, string> = { "Mega Cap": "#3388CC", "Large Cap": "#22c55e", "Mid Cap": "#f59e0b", "Small Cap": "#ef4444", "Micro Cap": "#8b5cf6" };
 
   const renderExposure = () => {
@@ -755,8 +755,8 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
                     });
                   })()}
                   <circle cx="100" cy="100" r="45" fill="var(--bg)" />
-                  <text x="100" y="96" textAnchor="middle" fill="var(--fg)" fontSize="14" fontWeight="700">{intlPct.toFixed(0)}%</text>
-                  <text x="100" y="112" textAnchor="middle" fill="var(--muted)" fontSize="9">int'l</text>
+                  <text x="100" y="96" textAnchor="middle" fill="var(--fg)" fontSize="16" fontWeight="700">{intlPct.toFixed(0)}%</text>
+                  <text x="100" y="113" textAnchor="middle" fill="var(--muted)" fontSize="10">int&apos;l</text>
                 </svg>
                 {hoveredGeo && (
                   <div className="rptDonutTooltip" style={{ left: hoveredGeo.x, top: hoveredGeo.y - 10 }}>
@@ -765,12 +765,15 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
                 )}
               </div>
               {/* Geography legend */}
-              <div style={{ display: "flex", flexWrap: "wrap", gap: "4px 12px", marginTop: 6, fontSize: "0.7rem" }}>
-                {geoWeights.slice(0, 6).map((g, i) => (
-                  <span key={g.country} style={{ color: "var(--muted)" }}>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "5px 14px", marginTop: 8, fontSize: "0.8rem" }}>
+                {geoWeights.slice(0, 10).map((g, i) => (
+                  <span key={g.country} style={{ color: "var(--text)", opacity: 0.85 }}>
                     <span style={{ color: GEO_COLORS[i % GEO_COLORS.length] }}>●</span> {g.country} {g.weight.toFixed(1)}%
                   </span>
                 ))}
+                {geoWeights.length > 10 && (
+                  <span style={{ color: "var(--muted)", fontStyle: "italic" }}>& {geoWeights.length - 10} more</span>
+                )}
               </div>
             </div>
           )}
