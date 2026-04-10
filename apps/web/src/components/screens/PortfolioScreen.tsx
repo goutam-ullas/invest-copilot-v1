@@ -785,11 +785,14 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
               </h3>
               <div className="oppTeaserRow">
                 {newIdeas.slice(0, 3).map((idea) => (
-                  <div key={idea.symbol} className="oppTeaserCard" onClick={() => onOpenResearch(idea.symbol)}>
+                  <div key={idea.symbol} className="oppTeaserCard" onClick={() => onOpenResearch(idea.symbol)} title={idea.primary_risk ? `Risk: ${idea.primary_risk}` : undefined}>
                     <span className="oppTeaserSym">{idea.symbol}</span>
                     {idea.sector && <span className="oppTeaserSector">{idea.sector}</span>}
                     {idea.upside_pct != null && (
                       <span className="oppTeaserUpside">+{(idea.upside_pct * 100).toFixed(0)}%</span>
+                    )}
+                    {idea.probability_bull != null && (
+                      <span style={{ fontSize: "0.6rem", opacity: 0.5 }}>{(idea.probability_bull * 100).toFixed(0)}% bull</span>
                     )}
                   </div>
                 ))}

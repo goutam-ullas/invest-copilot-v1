@@ -415,6 +415,13 @@ export type AnalystIdea = {
   fit_tags?: string[] | null;
   personalization_score?: number | null;
   methodology?: string | null;
+  // Debate-enriched fields (adversarial pipeline)
+  probability_bull?: number | null;
+  primary_risk?: string | null;
+  key_disagreements?: string[] | null;
+  bull_cases?: Array<{ title?: string; body?: string }> | null;
+  bear_cases?: Array<{ title?: string; body?: string }> | null;
+  debate_used?: boolean;
 };
 
 export type IdeasTodayResponse = {

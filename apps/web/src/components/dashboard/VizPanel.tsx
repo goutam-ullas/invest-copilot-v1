@@ -434,10 +434,12 @@ export function VizPanel({ onClose }: VizPanelProps) {
                     key={idea.symbol}
                     className="vizRow"
                     onClick={() => setArtifact({ type: "stock_research", symbol: idea.symbol })}
+                    title={idea.primary_risk ? `Risk: ${idea.primary_risk}` : undefined}
                   >
                     <span className="vizRowSymbol">{idea.symbol}</span>
                     <span className="vizRowText">
                       {idea.upside_pct != null ? `+${(idea.upside_pct * 100).toFixed(0)}%` : ""}
+                      {idea.probability_bull != null ? ` (${(idea.probability_bull * 100).toFixed(0)}% bull)` : ""}
                     </span>
                     <span className="vizBadge" style={{ background: "rgba(74,222,128,0.12)", color: "var(--tone-good)" }}>
                       BUY
