@@ -90,8 +90,9 @@ export function ActionsPanel({ positions, totalValue, attentionItems, missingSec
     <div className="actionsPanel">
       <div className="actionsPanelHeader">
         <span className="actionsPanelTitle">Actions</span>
-        <button className="actionsPanelClose" onClick={onToggle} title="Minimize">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="9 18 15 12 9 6" /></svg>
+        <button className="actionsPanelClose" onClick={onToggle} title="Close">
+          <svg className="actionsPanelCloseChevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="9 18 15 12 9 6" /></svg>
+          <svg className="actionsPanelCloseX" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
         </button>
       </div>
 
