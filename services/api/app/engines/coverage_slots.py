@@ -23,7 +23,7 @@ from ..core.config import settings
 log = logging.getLogger(__name__)
 
 # ── Tunables ──────────────────────────────────────────────────────────────────
-COVERAGE_CAP_STARTER = int(os.getenv("COVERAGE_CAP_STARTER", "30"))
+COVERAGE_CAP_STARTER = int(os.getenv("COVERAGE_CAP_STARTER", "75"))
 COVERAGE_CAP_PRO = int(os.getenv("COVERAGE_CAP_PRO", "75"))
 COVERAGE_CAP_ADVISOR = int(os.getenv("COVERAGE_CAP_ADVISOR", "200"))
 COVERAGE_ADDON_SIZE = int(os.getenv("COVERAGE_ADDON_SIZE", "25"))

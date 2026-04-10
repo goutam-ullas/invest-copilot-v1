@@ -116,6 +116,9 @@ ANALYST_CONVICTION_V2_ENABLED = os.getenv("ANALYST_CONVICTION_V2_ENABLED", "1").
 ANALYST_BALANCE_SHEET_V2_ENABLED = os.getenv("ANALYST_BALANCE_SHEET_V2_ENABLED", "1").lower() in ("1", "true", "yes")
 ANALYST_EARNINGS_CONTEXT_ENABLED = os.getenv("ANALYST_EARNINGS_CONTEXT_ENABLED", "1").lower() in ("1", "true", "yes")
 ANALYST_FACTOR_SCORES_ENABLED = os.getenv("ANALYST_FACTOR_SCORES_ENABLED", "1").lower() in ("1", "true", "yes")
+ANALYST_QUANT_FALLBACK_ENABLED = os.getenv("ANALYST_QUANT_FALLBACK_ENABLED", "1").lower() in ("1", "true", "yes")
+ANALYST_QUANT_BLEND_WEIGHT = float(os.getenv("ANALYST_QUANT_BLEND_WEIGHT", "0.35"))
+IDEAS_LOOKBACK_DAYS = int(os.getenv("IDEAS_LOOKBACK_DAYS", "14"))
 
 
 def _facts_canonical_available() -> bool:
@@ -3019,6 +3022,24 @@ def _score_data_quality(
     return {"score_0_100": score, "grade": grade, "reasons": reasons}
 
 
+def _load_quant_baseline(symbol: str, region: str = "us") -> dict[str, Any] | None:
+    """Load latest universe_scores row for blending with analyst composite."""
+    try:
+        eng = get_engine()
+        with eng.connect() as conn:
+            row = conn.execute(text("""
+                SELECT upside_pct, score_composite, score_valuation, score_quality,
+                       score_risk, view, conviction, confidence
+                FROM universe_scores
+                WHERE symbol = :sym AND region = :reg
+                ORDER BY run_ts DESC LIMIT 1
+            """), {"sym": symbol, "reg": region}).fetchone()
+            return dict(row._mapping) if row else None
+    except Exception as e:
+        log.warning("_load_quant_baseline(%s) failed: %s", symbol, e)
+        return None
+
+
 def _compute_composite_score(
     *,
     quality_score: float,
@@ -3026,16 +3047,26 @@ def _compute_composite_score(
     risk_score: float,
     penalties: dict[str, Any] | None,
     data_quality_score: float,
+    quant_baseline: dict[str, Any] | None = None,
 ) -> float:
-    score = (
+    analyst_score = (
         COMPOSITE_W_QUALITY * float(quality_score)
         + COMPOSITE_W_VALUATION * float(valuation_score)
         + COMPOSITE_W_RISK * float(risk_score)
     )
-    score -= float((penalties or {}).get("total") or 0.0)
+    analyst_score -= float((penalties or {}).get("total") or 0.0)
     if data_quality_score < 60.0:
-        score -= (60.0 - data_quality_score) * 0.25
-    return _clamp(score, 0.0, 100.0)
+        analyst_score -= (60.0 - data_quality_score) * 0.25
+    analyst_score = _clamp(analyst_score, 0.0, 100.0)
+
+    # Blend with quantitative baseline when available
+    if quant_baseline and ANALYST_QUANT_BLEND_WEIGHT > 0:
+        qc = _safe_float(quant_baseline.get("score_composite"))
+        if qc is not None:
+            w = ANALYST_QUANT_BLEND_WEIGHT
+            return _clamp((1.0 - w) * analyst_score + w * qc, 0.0, 100.0)
+
+    return analyst_score
 
 
 def _final_action_from_components(
@@ -4228,6 +4259,26 @@ def run_analyst_latest(
             facts_meta = prepared["facts_meta"]
             target_range = prepared["target_range"]
             upside_pct = prepared["upside_pct"]
+
+            # ── Quant upside fallback when analyst target computation fails ──
+            if ANALYST_QUANT_FALLBACK_ENABLED and _quant_baseline:
+                _tr_avail = (target_range or {}).get("available") if isinstance(target_range, dict) else False
+                if not _tr_avail and _quant_baseline.get("upside_pct") is not None:
+                    _q_up = float(_quant_baseline["upside_pct"])
+                    _px = _safe_float(prepared.get("price_for_targets")) or _safe_float((prepared.get("price_snapshot") or {}).get("price"))
+                    if _px and _px > 0:
+                        target_range = {
+                            "available": True,
+                            "target_base": round(_px * (1.0 + _q_up), 2),
+                            "target_low": round(_px * (1.0 + _q_up * 0.6), 2),
+                            "target_high": round(_px * (1.0 + _q_up * 1.3), 2),
+                            "methods": ["quant_baseline_fallback"],
+                            "confidence": min(0.50, float(_quant_baseline.get("confidence") or 0.40)),
+                            "flags": ["quant_fallback"],
+                        }
+                        upside_pct = _q_up
+                        log.debug("quant_fallback: %s upside=%.2f%% from universe_scores", sym, _q_up * 100)
+
             margin_of_safety = prepared["margin_of_safety"]
             valuation_gap_label = prepared["valuation_gap_label"]
             valuation_gap_conf = prepared["valuation_gap_conf"]
@@ -4636,6 +4687,17 @@ def run_analyst_latest(
                 except Exception as _kb_e:
                     log.warning("knowledge_base fetch failed for %s: %s", sym, _kb_e)
 
+            # Load quantitative baseline from universe_scores for blending
+            _quant_baseline: dict | None = None
+            if ANALYST_QUANT_FALLBACK_ENABLED:
+                try:
+                    _quant_baseline = _load_quant_baseline(sym, region)
+                    if _quant_baseline:
+                        checklist.setdefault("extra_context", {})
+                        checklist["extra_context"]["quant_baseline"] = _quant_baseline
+                except Exception as _qb_e:
+                    log.warning("quant_baseline load failed for %s: %s", sym, _qb_e)
+
             llm_out = _llm_analyze_symbol(
                 symbol=sym,
                 name=name,
@@ -4716,6 +4778,15 @@ def run_analyst_latest(
             merged_signals["sell_side_consensus_signal"] = _classify_sell_side_consensus(sell_side_consensus)
             merged_signals["beat_acceleration_signal"] = beat_accel_signal
 
+            # Bind quant_baseline into composite score via partial so ranking.py
+            # doesn't need to know about it
+            _composite_fn = _compute_composite_score
+            if _quant_baseline:
+                import functools
+                _composite_fn = functools.partial(
+                    _compute_composite_score, quant_baseline=_quant_baseline
+                )
+
             decision = finalize_symbol_decision(
                 row=row,
                 merged_signals=merged_signals,
@@ -4745,7 +4816,7 @@ def run_analyst_latest(
                 score_valuation_component=_score_valuation_component,
                 score_risk_component=_score_risk_component,
                 score_data_quality=_score_data_quality,
-                compute_composite_score=_compute_composite_score,
+                compute_composite_score=_composite_fn,
                 clamp=_clamp,
                 final_action_from_components=_final_action_from_components,
                 apply_valuation_view_guard=_apply_valuation_view_guard,
@@ -5516,7 +5587,7 @@ def get_ideas_today(
             WHERE r.run_ts >= :cutoff
         """
         from datetime import timedelta
-        params = {"cutoff": rt - timedelta(days=7) if rt else rt}
+        params = {"cutoff": rt - timedelta(days=IDEAS_LOOKBACK_DAYS) if rt else rt}
         if region and has_region_research:
             inner_sql += " AND r.region = :region"
             params["region"] = region

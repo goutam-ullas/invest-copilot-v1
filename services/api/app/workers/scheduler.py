@@ -23,7 +23,7 @@ _DEFAULT_EVAL_MODEL_VERSION = str(os.getenv("EVAL_CONFIDENCE_MODEL_VERSION", "de
 
 # --- Analyst batching config ---
 ANALYST_BATCH_ENABLED = os.getenv("ANALYST_BATCH_ENABLED", "1").lower() in ("1", "true", "yes")
-ANALYST_BATCH_SIZE = int(os.getenv("ANALYST_BATCH_SIZE", "25"))
+ANALYST_BATCH_SIZE = int(os.getenv("ANALYST_BATCH_SIZE", "50"))
 
 
 def job_screener():
