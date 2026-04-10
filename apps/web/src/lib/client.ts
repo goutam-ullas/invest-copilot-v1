@@ -912,7 +912,7 @@ export async function portfolioImportCsv(file: File, accountId?: string | null, 
       method: "POST",
       body: form,
     },
-    { directBackend: true },
+    { directBackend: true, timeoutMs: 120_000 },
   );
 }
 
@@ -928,7 +928,7 @@ export async function portfolioExtractScreenshot(file: File): Promise<{
   return fetchJson<any>(
     "/portfolio/extract-screenshot",
     { method: "POST", body: form },
-    { directBackend: true },
+    { directBackend: true, timeoutMs: 60_000 },
   );
 }
 
