@@ -594,6 +594,12 @@ export async function ideasToday(limit = 10, region?: string | null) {
   return fetchJson<IdeasTodayResponse>(`/engines/ideas/today${suffix}`);
 }
 
+export async function opportunities(limit = 20, region?: string | null) {
+  const qs = new URLSearchParams({ limit: String(limit) });
+  if (region) qs.set("region", region);
+  return fetchJson<import("./types").OpportunitiesResponse>(`/engines/opportunities?${qs}`);
+}
+
 export async function analystChanges(limit = 10, region?: string | null) {
   const qs = new URLSearchParams();
   qs.set("limit", String(limit));

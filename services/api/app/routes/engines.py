@@ -7077,3 +7077,41 @@ async def get_public_research(symbol: str):
     if result is None:
         raise HTTPException(status_code=404, detail=f"No data for {symbol}")
     return result
+
+
+# ── Unified Opportunities ──────────────────────────────────────────────────
+
+@router.get("/opportunities")
+def opportunities(
+    limit: int = 20,
+    region: str | None = None,
+    user_id: str = Depends(get_request_user_id),
+):
+    """Unified opportunities: deep-analyzed + quant-scored, portfolio-aware."""
+    from ..engines.opportunities import get_unified_opportunities
+
+    result = get_unified_opportunities(
+        user_id=user_id,
+        region=region or "us",
+        limit=limit,
+    )
+    # Starter gating: same pattern as ideas_today
+    if settings.PLAN_GATING_ENABLED:
+        try:
+            from app.engines.billing import is_plan_at_least
+            if not is_plan_at_least(user_id, "pro"):
+                opps = result.get("opportunities", []) if isinstance(result, dict) else []
+                visible = settings.STARTER_IDEAS_VISIBLE
+                return {
+                    "ok": True,
+                    "opportunities": opps[:visible],
+                    "channels": result.get("channels", {}),
+                    "meta": result.get("meta", {}),
+                    "count": len(opps),
+                    "gated": len(opps) > visible,
+                    "upgrade_feature": "opportunities",
+                    "disclosure": result.get("disclosure"),
+                }
+        except Exception:
+            pass
+    return result

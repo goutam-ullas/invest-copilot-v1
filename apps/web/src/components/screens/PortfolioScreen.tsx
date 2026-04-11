@@ -5,7 +5,7 @@ import {
   portfolioMetrics, portfolioEnrichedHoldings, portfolioPositions,
   portfolioRiskAnalytics, portfolioFactorExposure,
   portfolioXray, portfolioImportCsv, portfolioPerformance,
-  clearApiCache, ideasToday,
+  clearApiCache, ideasToday, opportunities,
 } from "@/lib/client";
 import type { EnrichedHolding, AnalystIdea } from "@/lib/types";
 import { PerformanceChart } from "@/components/portfolio/PerformanceChart";
@@ -148,8 +148,8 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
           );
         }
 
-        // Non-blocking: load ideas for the opportunities teaser
-        ideasToday(5).then(d => { if (!cancelled && d?.ideas) setIdeas(d.ideas); }).catch(() => {});
+        // Non-blocking: load opportunities for the teaser
+        opportunities(5).then(d => { if (!cancelled && d?.opportunities) setIdeas(d.opportunities as unknown as AnalystIdea[]); }).catch(() => {});
 
         const results = await Promise.allSettled([
           portfolioMetrics(undefined, acct),

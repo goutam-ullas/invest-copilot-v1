@@ -10,7 +10,7 @@ import {
   portfolioMetrics,
   portfolioCoverage,
   portfolioEnrichedHoldings,
-  ideasToday,
+  ideasToday, opportunities,
   fetchGoals,
   listActionItems,
   portfolioRiskAnalytics,
@@ -64,7 +64,7 @@ export function VizPanel({ onClose }: VizPanelProps) {
         getAdvisorInsights(),
         portfolioMetrics(),
         portfolioEnrichedHoldings(),
-        ideasToday(5),
+        opportunities(5),
         fetchGoals(),
         listActionItems("pending"),
         portfolioRiskAnalytics(),
@@ -95,14 +95,15 @@ export function VizPanel({ onClose }: VizPanelProps) {
           .slice(0, 4);
         setTrades(sorted);
       }
-      // Ideas — Starter users get first 3 with gated=true and total count
+      // Opportunities — Starter users get first 3 with gated=true and total count
       if (results[3].status === "fulfilled") {
-        const ideasRes = results[3].value as any;
-        if (ideasRes?.ideas) {
-          setIdeas(ideasRes.ideas.slice(0, 4));
+        const oppsRes = results[3].value as any;
+        const items = oppsRes?.opportunities ?? oppsRes?.ideas ?? [];
+        if (items.length) {
+          setIdeas(items.slice(0, 4));
         }
-        if (ideasRes?.gated) {
-          setIdeasGated({ gated: true, count: ideasRes.count ?? 0 });
+        if (oppsRes?.gated) {
+          setIdeasGated({ gated: true, count: oppsRes.count ?? 0 });
         } else {
           setIdeasGated({ gated: false, count: 0 });
         }

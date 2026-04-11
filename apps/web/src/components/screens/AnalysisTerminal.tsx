@@ -7,9 +7,9 @@ import {
   portfolioXray, portfolioRiskAnalytics, portfolioFactorExposure, portfolioMetrics,
   portfolioPerformance, portfolioPositions, portfolioStressTestAll, portfolioEnrichedHoldings,
   portfolioReview, screenerLatest, earningsCalendar, portfolioEtfStrategy, portfolioRebalancing,
-  getAdvisorInsights, dismissAdvisorInsight, ideasToday,
+  getAdvisorInsights, dismissAdvisorInsight, ideasToday, opportunities,
 } from "@/lib/client";
-import type { AnalystIdea } from "@/lib/types";
+import type { AnalystIdea, UnifiedOpportunity } from "@/lib/types";
 import {
   LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, Area, AreaChart,
   BarChart, Bar, CartesianGrid, ReferenceLine, Cell, Legend,
@@ -142,10 +142,10 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
       // ETF strategy + rebalancing (new enrichment endpoints)
       portfolioEtfStrategy().then((d) => mounted && d?.ok && setEtfStrategy(d.etf_details || [])).catch(() => {});
       portfolioRebalancing().then((d) => mounted && d?.ok && setRebalancing(d.rebalancing)).catch(() => {});
-      ideasToday(10).then((d) => {
+      opportunities(10).then((d) => {
         if (!mounted || !d) return;
-        setIdeas(d.ideas || []);
-        setIdeasGated({ gated: !!(d as any).gated, count: (d as any).count || 0 });
+        setIdeas((d.opportunities || []) as unknown as AnalystIdea[]);
+        setIdeasGated({ gated: !!d.gated, count: d.count || 0 });
       }).catch(() => {});
       getAdvisorInsights().then((d) => {
         if (!mounted || !d) return;
