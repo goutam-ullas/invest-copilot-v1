@@ -66,12 +66,21 @@ def detect_reanalysis_candidates(region: str = "us") -> dict:
                          "run the initial batch first")
                 return {"ok": True, "candidates": [], "triggers": triggers}
 
-            # Run each trigger check
-            triggers["earnings"] = _check_earnings(conn, freshness, region)
-            triggers["price_move"] = _check_price_moves(conn, freshness, region)
-            triggers["new_filing"] = _check_new_filings(conn, freshness, region)
-            triggers["estimate_revision"] = _check_estimate_revisions(conn, freshness, region)
-            triggers["rating_change"] = _check_rating_changes(conn, freshness, region)
+            # Run each trigger check — each in its own savepoint so one
+            # failure doesn't abort the connection for the rest
+            for name, fn in [
+                ("earnings", _check_earnings),
+                ("price_move", _check_price_moves),
+                ("new_filing", _check_new_filings),
+                ("estimate_revision", _check_estimate_revisions),
+                ("rating_change", _check_rating_changes),
+            ]:
+                try:
+                    with conn.begin_nested():
+                        triggers[name] = fn(conn, freshness, region)
+                except Exception as e:
+                    log.warning("Trigger check %s failed (savepoint rolled back): %s", name, e)
+                    triggers[name] = []
 
         # Deduplicate across all triggers
         all_triggered = set()
@@ -121,12 +130,15 @@ def _check_earnings(conn, freshness: dict[str, datetime], region: str) -> list[s
     """Symbols that reported earnings since their last analysis."""
     try:
         ago_14d = _interval(conn, 14)
+        is_pg = conn.engine.dialect.name != "sqlite"
+        # report_date is TEXT — cast for PostgreSQL comparison with DATE
+        date_cast = "ec.report_date::date" if is_pg else "ec.report_date"
         symbols_with_dates = conn.execute(text(f"""
             SELECT ec.symbol, ec.report_date
             FROM earnings_calendar ec
             WHERE ec.region = :region
-              AND ec.report_date <= CURRENT_DATE
-              AND ec.report_date >= {ago_14d}
+              AND {date_cast} <= CURRENT_DATE
+              AND {date_cast} >= {ago_14d}
         """), {"region": region}).fetchall()
         triggered = []
         for sym, report_date in symbols_with_dates:
@@ -251,11 +263,13 @@ def _check_estimate_revisions(conn, freshness: dict[str, datetime], region: str)
     """Symbols with significant EPS estimate revisions since last analysis."""
     try:
         ago_30d = _interval(conn, 30)
+        is_pg = conn.engine.dialect.name != "sqlite"
+        rev_date_cast = "revision_date::date" if is_pg else "revision_date"
         rows = conn.execute(text(f"""
             SELECT DISTINCT symbol
             FROM estimate_revisions
             WHERE abs(revision_pct) > :threshold
-              AND revision_date >= {ago_30d}
+              AND {rev_date_cast} >= {ago_30d}
         """), {"threshold": TRIGGER_ESTIMATE_REVISION_PCT}).fetchall()
         triggered = []
         for r in rows:
