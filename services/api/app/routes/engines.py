@@ -1234,8 +1234,8 @@ def _backfill_valuation_metrics(symbol: str, region: str = "us") -> dict[str, An
                             if raw_ps.get(k) is not None:
                                 result.setdefault(k, float(raw_ps[k]))
 
-            # Live FMP profile fallback for beta (only if still missing after all DB lookups)
-            if not result.get("beta"):
+            # Live FMP profile fallback for beta, market_cap, div_yield
+            if not result.get("beta") or not result.get("market_cap"):
                 try:
                     from ..integrations.fmp import get_company_profile as _fmp_profile
                     prof = _fmp_profile(symbol)
@@ -1251,6 +1251,24 @@ def _backfill_valuation_metrics(symbol: str, region: str = "us") -> dict[str, An
                         _mc = prof.get("mktCap")
                         if _mc is not None:
                             result.setdefault("market_cap", float(_mc))
+                except Exception:
+                    pass
+
+            # Live FMP key-metrics fallback for pe_fwd, ev_ebitda, fcf_yield
+            if not result.get("pe_fwd") or not result.get("ev_ebitda") or not result.get("fcf_yield"):
+                try:
+                    from ..integrations.fmp import get_key_metrics as _fmp_km
+                    km_list = _fmp_km(symbol, period="annual", limit=1)
+                    if km_list and isinstance(km_list, list) and km_list[0]:
+                        km = km_list[0]
+                        if km.get("peRatio") is not None and not result.get("pe_fwd"):
+                            result.setdefault("pe_fwd", round(float(km["peRatio"]), 2))
+                        if km.get("enterpriseValueOverEBITDA") is not None and not result.get("ev_ebitda"):
+                            result.setdefault("ev_ebitda", round(float(km["enterpriseValueOverEBITDA"]), 2))
+                        if km.get("freeCashFlowYield") is not None and not result.get("fcf_yield"):
+                            result.setdefault("fcf_yield", round(float(km["freeCashFlowYield"]) * 100, 2))
+                        if km.get("dividendYield") is not None and not result.get("div_yield"):
+                            result.setdefault("div_yield", round(float(km["dividendYield"]) * 100, 2))
                 except Exception:
                     pass
     except Exception as e:
@@ -1282,9 +1300,125 @@ def _shape_research_dual_channel(row: dict[str, Any]) -> dict[str, Any]:
 
     signals_best = signals_merged or signals_facts or signals_llm
 
-    # Structured bull/bear cases from LLM
-    bull_cases = _as_list(checklist.get("bull_cases"))
-    bear_cases = _as_list(checklist.get("bear_cases"))
+    # ── Fill signal gaps from top-level checklist keys ──
+    # Many symbols have revenue_trend, profitability_or_fcf etc. as top-level
+    # checklist keys but NOT inside signals_merged. Extract them.
+    if not isinstance(signals_best, dict):
+        signals_best = {}
+    _ck_signal_map = {
+        "revenue_trend": "revenue_trend",
+        "profitability_fcf": "profitability_or_fcf",
+        "balance_sheet": "balance_sheet_risk",
+        "guidance_outlook": "guidance_outlook",
+        "price_momentum_signal": "price_momentum_signal",
+    }
+    for sig_key, ck_key in _ck_signal_map.items():
+        if not signals_best.get(sig_key):
+            val = checklist.get(ck_key)
+            if val is not None:
+                if isinstance(val, dict):
+                    signals_best[sig_key] = val
+                elif isinstance(val, str) and val.strip() and val.strip() != "unknown":
+                    signals_best[sig_key] = {"label": val.strip(), "confidence": 0.40}
+    # Also backfill from signals_llm if signals_best has gaps
+    if signals_llm and isinstance(signals_llm, dict):
+        for k in ("revenue_trend", "profitability_fcf", "balance_sheet", "guidance_outlook"):
+            if k not in signals_best and k in signals_llm:
+                signals_best[k] = signals_llm[k]
+
+    # ── Derive missing signals from available checklist data ──
+    # When explicit signal keys are null, synthesize from forensic/financial data
+    if not signals_best.get("balance_sheet"):
+        _pf = checklist.get("piotroski_f")
+        _wc = checklist.get("working_capital_signal")
+        _ic = checklist.get("interest_coverage_signal")
+        if _pf is not None and isinstance(_pf, (int, float)):
+            if _pf >= 7:
+                signals_best["balance_sheet"] = {"label": "strong", "confidence": 0.65, "note": f"Piotroski F-Score {int(_pf)}/9"}
+            elif _pf >= 4:
+                signals_best["balance_sheet"] = {"label": "adequate", "confidence": 0.55, "note": f"Piotroski F-Score {int(_pf)}/9"}
+            else:
+                signals_best["balance_sheet"] = {"label": "risky", "confidence": 0.60, "note": f"Piotroski F-Score {int(_pf)}/9"}
+        elif isinstance(_wc, dict) and _wc.get("label"):
+            _lbl = _wc["label"]
+            if _lbl in ("improving", "stable"):
+                signals_best["balance_sheet"] = {"label": "adequate", "confidence": 0.45, "note": f"Working capital {_lbl}"}
+            else:
+                signals_best["balance_sheet"] = {"label": _lbl, "confidence": 0.40}
+
+    if not signals_best.get("profitability_fcf"):
+        _ea = checklist.get("earnings_accrual_signal")
+        _es = checklist.get("earnings_sustainability")
+        _ar = checklist.get("accruals_ratio")
+        if isinstance(_ea, dict) and _ea.get("label"):
+            _lbl = _ea["label"]
+            if _lbl == "high_quality":
+                signals_best["profitability_fcf"] = {"label": "strong", "confidence": 0.60, "note": "High earnings quality, cash-backed"}
+            elif _lbl in ("moderate_quality", "normal"):
+                signals_best["profitability_fcf"] = {"label": "adequate", "confidence": 0.50, "note": "Moderate earnings quality"}
+            else:
+                signals_best["profitability_fcf"] = {"label": "weak", "confidence": 0.55, "note": f"Earnings quality: {_lbl}"}
+        elif isinstance(_es, (int, float)):
+            if _es >= 80:
+                signals_best["profitability_fcf"] = {"label": "strong", "confidence": 0.50, "note": f"Earnings sustainability {int(_es)}%"}
+            elif _es >= 50:
+                signals_best["profitability_fcf"] = {"label": "adequate", "confidence": 0.45}
+            else:
+                signals_best["profitability_fcf"] = {"label": "weak", "confidence": 0.50}
+
+    if not signals_best.get("revenue_trend"):
+        _ba = checklist.get("beat_acceleration_signal")
+        _cg = checklist.get("competitive_growth")
+        _consensus = checklist.get("consensus")
+        if isinstance(_ba, dict) and _ba.get("label"):
+            _lbl = _ba["label"]
+            if "acceleration" in _lbl:
+                signals_best["revenue_trend"] = {"label": "improving", "confidence": 0.50, "note": f"Beat trend: {_lbl}"}
+            elif "deceleration" in _lbl:
+                signals_best["revenue_trend"] = {"label": "slowing", "confidence": 0.50, "note": f"Beat trend: {_lbl}"}
+            else:
+                signals_best["revenue_trend"] = {"label": "stable", "confidence": 0.40, "note": f"Beat trend: {_lbl}"}
+        elif isinstance(_cg, dict) and _cg.get("label") and _cg["label"] != "unknown":
+            signals_best["revenue_trend"] = {"label": _cg["label"], "confidence": _cg.get("confidence", 0.40)}
+
+    if not signals_best.get("guidance_outlook"):
+        _gd = checklist.get("guidance_direction")
+        _fe = checklist.get("forward_estimate_signal")
+        if isinstance(_gd, str) and _gd not in ("unknown", ""):
+            if _gd in ("raised", "upbeat"):
+                signals_best["guidance_outlook"] = {"label": "positive", "confidence": 0.55}
+            elif _gd in ("lowered", "cautious"):
+                signals_best["guidance_outlook"] = {"label": "negative", "confidence": 0.55}
+            elif _gd in ("maintained", "not_given"):
+                signals_best["guidance_outlook"] = {"label": "neutral", "confidence": 0.30}
+        elif isinstance(_fe, dict) and _fe.get("label") and _fe["label"] != "unknown":
+            _lbl = _fe["label"]
+            if _lbl in ("improving", "strong"):
+                signals_best["guidance_outlook"] = {"label": "positive", "confidence": 0.45, "note": "Based on forward estimates"}
+            elif _lbl in ("deteriorating", "weak"):
+                signals_best["guidance_outlook"] = {"label": "negative", "confidence": 0.45, "note": "Based on forward estimates"}
+            else:
+                signals_best["guidance_outlook"] = {"label": "neutral", "confidence": 0.35, "note": "Based on forward estimates"}
+        else:
+            # Last resort: check if consensus estimates show growth
+            _consensus = checklist.get("consensus")
+            if isinstance(_consensus, dict):
+                _fwd_eps = _consensus.get("fwd_eps_growth") or _consensus.get("ntm_eps_est")
+                if _fwd_eps is not None:
+                    signals_best["guidance_outlook"] = {"label": "neutral", "confidence": 0.25, "note": "No explicit guidance; based on consensus"}
+
+    # Structured bull/bear cases from LLM — normalize strings → {title, body}
+    def _normalize_cases(cases: list) -> list:
+        result = []
+        for c in cases:
+            if isinstance(c, str) and c.strip():
+                result.append({"title": "", "body": c.strip()})
+            elif isinstance(c, dict) and (c.get("title") or c.get("body")):
+                result.append(c)
+        return result
+
+    bull_cases = _normalize_cases(_as_list(checklist.get("bull_cases")))
+    bear_cases = _normalize_cases(_as_list(checklist.get("bear_cases")))
 
     # Scenario triggers (bear/base/bull with metric+threshold+price)
     scenarios = checklist.get("scenarios") if isinstance(checklist.get("scenarios"), dict) else None
@@ -1316,6 +1450,14 @@ def _shape_research_dual_channel(row: dict[str, Any]) -> dict[str, Any]:
 
     # Debate agent output (bull/bear/adjudication) — only present for active_coverage
     debate = checklist.get("debate") if isinstance(checklist.get("debate"), dict) else None
+
+    # Fallback: extract bull/bear from debate adjudication if top-level cases empty
+    if not bull_cases and isinstance(debate, dict):
+        adj = debate.get("adjudication") if isinstance(debate.get("adjudication"), dict) else debate
+        bull_cases = _normalize_cases(_as_list(adj.get("bull_cases")))
+    if not bear_cases and isinstance(debate, dict):
+        adj = debate.get("adjudication") if isinstance(debate.get("adjudication"), dict) else debate
+        bear_cases = _normalize_cases(_as_list(adj.get("bear_cases")))
 
     # Backfill missing valuation metrics from alternate data sources
     symbol = out.get("symbol")
