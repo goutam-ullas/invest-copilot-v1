@@ -187,18 +187,81 @@ def _load_methodology_context(user_id: str, symbols: list[str], region: str) -> 
 # ── Deep pool (LLM-analyzed symbols) ────────────────────────────────────────
 
 def _load_deep_pool(user_id: str, region: str) -> list[dict[str, Any]]:
-    """Load POSITIVE symbols from analyst_research + analyst_rankings."""
+    """Load POSITIVE symbols from analyst_research directly.
+
+    Queries analyst_research without requiring analyst_rankings JOIN,
+    since batch adversarial runs populate research but not rankings.
+    Uses _build_idea_payload() to transform rows into rich idea format.
+    """
     try:
-        from .analyst import get_ideas_today
-        result = get_ideas_today(limit=200, region=region, user_id=user_id)
-        if result.get("ok"):
-            ideas = result.get("ideas", [])
-            # Tag each with source
-            for idea in ideas:
-                idea["_source"] = "analyst_pipeline"
-                idea["_data_depth"] = "deep"
-            return ideas
-        return []
+        from .analyst import _build_idea_payload, _json_safe as analyst_json_safe, IDEAS_LOOKBACK_DAYS as _LOOKBACK
+
+        eng = get_engine()
+        with eng.connect() as conn:
+            # Get latest run_ts to anchor the lookback window
+            latest = conn.execute(text(
+                "SELECT MAX(run_ts) FROM analyst_research "
+                "WHERE user_id = :uid AND region = :region"
+            ), {"uid": user_id, "region": region}).fetchone()
+
+            if not latest or not latest[0]:
+                # Fallback: try "default" user
+                if user_id != "default":
+                    latest = conn.execute(text(
+                        "SELECT MAX(run_ts) FROM analyst_research "
+                        "WHERE user_id = 'default' AND region = :region"
+                    ), {"region": region}).fetchone()
+                    if latest and latest[0]:
+                        user_id = "default"
+                    else:
+                        return []
+                else:
+                    return []
+
+            from datetime import timedelta
+            cutoff = latest[0] - timedelta(days=_LOOKBACK)
+
+            # Query analyst_research directly — DISTINCT ON latest per symbol,
+            # filtered to POSITIVE view only
+            rows = conn.execute(text("""
+                SELECT * FROM (
+                    SELECT DISTINCT ON (symbol) *
+                    FROM analyst_research
+                    WHERE run_ts >= :cutoff
+                      AND user_id = :uid AND region = :region
+                      AND view = 'POSITIVE'
+                    ORDER BY symbol, run_ts DESC
+                ) sub
+                ORDER BY conviction DESC NULLS LAST
+                LIMIT 200
+            """), {"cutoff": cutoff, "uid": user_id, "region": region}).mappings().all()
+
+        ideas = []
+        for r in rows:
+            row = dict(r)
+            # Parse checklist_json if it's a string
+            ck = row.get("checklist_json")
+            if isinstance(ck, str):
+                try:
+                    row["checklist_json"] = _json.loads(ck)
+                except Exception:
+                    row["checklist_json"] = {}
+            # Parse other JSON fields that _build_idea_payload expects
+            for jf in ("price_snapshot", "target_range"):
+                val = row.get(jf)
+                if isinstance(val, str):
+                    try:
+                        row[jf] = _json.loads(val)
+                    except Exception:
+                        pass
+
+            idea = _build_idea_payload(row)
+            idea["_source"] = "analyst_pipeline"
+            idea["_data_depth"] = "deep"
+            ideas.append(idea)
+
+        log.info("opportunities: deep pool loaded %d POSITIVE symbols (cutoff=%s)", len(ideas), cutoff)
+        return ideas
     except Exception as e:
         log.warning("opportunities: deep pool failed: %s", e)
         return []
