@@ -184,6 +184,65 @@ def _load_methodology_context(user_id: str, symbols: list[str], region: str) -> 
     return methodology, alignment
 
 
+# ── Sector/industry lookup for symbols missing metadata ─────────────────────
+
+def _batch_lookup_sectors(eng: Any, symbols: list[str], region: str) -> dict[str, dict]:
+    """Lookup sector, industry, upside_pct from universe_scores or screener tables."""
+    if not symbols:
+        return {}
+    result: dict[str, dict] = {}
+    try:
+        with eng.connect() as conn:
+            is_pg = conn.engine.dialect.name != "sqlite"
+            if is_pg:
+                rows = conn.execute(text("""
+                    SELECT DISTINCT ON (symbol) symbol, sector, industry, upside_pct
+                    FROM universe_scores
+                    WHERE symbol = ANY(:syms) AND region = :region
+                    ORDER BY symbol, run_ts DESC
+                """), {"syms": symbols, "region": region}).fetchall()
+            else:
+                ph = ", ".join(f":s{i}" for i in range(len(symbols)))
+                params: dict[str, Any] = {f"s{i}": s for i, s in enumerate(symbols)}
+                params["region"] = region
+                rows = conn.execute(text(f"""
+                    SELECT symbol, sector, industry, upside_pct
+                    FROM universe_scores
+                    WHERE symbol IN ({ph}) AND region = :region
+                    GROUP BY symbol
+                """), params).fetchall()
+            for r in rows:
+                result[r[0]] = {
+                    "sector": r[1],
+                    "industry": r[2],
+                    "upside_pct": float(r[3]) if r[3] is not None else None,
+                }
+
+            # Fallback: try user_screener_rankings for any still missing
+            missing = [s for s in symbols if s not in result]
+            if missing:
+                if is_pg:
+                    rows2 = conn.execute(text("""
+                        SELECT DISTINCT ON (symbol) symbol, sector
+                        FROM user_screener_rankings
+                        WHERE symbol = ANY(:syms)
+                        ORDER BY symbol, run_ts DESC
+                    """), {"syms": missing}).fetchall()
+                else:
+                    ph2 = ", ".join(f":m{i}" for i in range(len(missing)))
+                    params2 = {f"m{i}": s for i, s in enumerate(missing)}
+                    rows2 = conn.execute(text(f"""
+                        SELECT symbol, sector FROM user_screener_rankings
+                        WHERE symbol IN ({ph2}) GROUP BY symbol
+                    """), params2).fetchall()
+                for r in rows2:
+                    if r[0] not in result:
+                        result[r[0]] = {"sector": r[1], "industry": None, "upside_pct": None}
+    except Exception as e:
+        log.warning("_batch_lookup_sectors failed: %s", e)
+    return result
+
+
 # ── Deep pool (LLM-analyzed symbols) ────────────────────────────────────────
 
 def _load_deep_pool(user_id: str, region: str) -> list[dict[str, Any]]:
@@ -236,9 +295,14 @@ def _load_deep_pool(user_id: str, region: str) -> list[dict[str, Any]]:
                 LIMIT 200
             """), {"cutoff": cutoff, "uid": user_id, "region": region}).mappings().all()
 
+        # Enrich with sector/industry from universe_scores or user_screener_rankings
+        deep_syms = [dict(r)["symbol"] for r in rows]
+        sector_map = _batch_lookup_sectors(eng, deep_syms, region)
+
         ideas = []
         for r in rows:
             row = dict(r)
+            sym = row.get("symbol", "")
             # Parse checklist_json if it's a string
             ck = row.get("checklist_json")
             if isinstance(ck, str):
@@ -254,8 +318,20 @@ def _load_deep_pool(user_id: str, region: str) -> list[dict[str, Any]]:
                         row[jf] = _json.loads(val)
                     except Exception:
                         pass
+            # Inject sector from universe_scores if missing
+            if not row.get("sector") and sym in sector_map:
+                row["sector"] = sector_map[sym].get("sector")
+                row["industry"] = sector_map[sym].get("industry")
 
             idea = _build_idea_payload(row)
+            # Carry over sector/industry to the idea
+            if not idea.get("sector") and sym in sector_map:
+                idea["sector"] = sector_map[sym].get("sector")
+                idea["industry"] = sector_map[sym].get("industry")
+            # Backfill upside_pct from universe_scores if research didn't set it
+            if idea.get("upside_pct") is None and sym in sector_map:
+                idea["upside_pct"] = sector_map[sym].get("upside_pct")
+
             idea["_source"] = "analyst_pipeline"
             idea["_data_depth"] = "deep"
             ideas.append(idea)
