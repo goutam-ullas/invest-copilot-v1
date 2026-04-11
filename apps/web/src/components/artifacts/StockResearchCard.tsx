@@ -262,12 +262,25 @@ export function StockResearchCard({ symbol }: { symbol: string }) {
   const risksText = narrative.risks || research.risks || "";
   const whyNow = data.why_now || research.why_now || "";
 
-  // Bull/bear cases — prefer narrative (from API), fallback to checklist
-  const bullCases: BullBearCase[] = (narrative.bull_cases || ck.bull_cases || []).filter((c: any) => c?.title || c?.body);
-  const bearCases: BullBearCase[] = (narrative.bear_cases || ck.bear_cases || []).filter((c: any) => c?.title || c?.body);
+  // Bull/bear cases — normalize strings to {title, body} objects, then filter
+  const normalizeCases = (raw: any[]): BullBearCase[] =>
+    raw
+      .map((c: any) => (typeof c === "string" ? { title: "", body: c } : c))
+      .filter((c: any) => c?.title?.trim?.() || c?.body?.trim?.());
+
+  let bullCases: BullBearCase[] = normalizeCases(narrative.bull_cases || ck.bull_cases || []);
+  let bearCases: BullBearCase[] = normalizeCases(narrative.bear_cases || ck.bear_cases || []);
 
   // Debate agent output (active_coverage only)
   const debate: DebateOutput | null = data.debate || ck.debate || null;
+
+  // Fallback: extract bull/bear from debate adjudication if top-level cases empty
+  if (!bullCases.length && debate?.adjudication?.bull_cases) {
+    bullCases = normalizeCases(debate.adjudication.bull_cases);
+  }
+  if (!bearCases.length && debate?.adjudication?.bear_cases) {
+    bearCases = normalizeCases(debate.adjudication.bear_cases);
+  }
 
   // Scenarios
   const scenarios = data.scenarios || ck.scenarios;
@@ -387,7 +400,7 @@ export function StockResearchCard({ symbol }: { symbol: string }) {
                     <div style={{ display: "flex", gap: 6, alignItems: "flex-start" }}>
                       <span style={{ color: "var(--tone-good)", fontSize: "0.7rem", marginTop: 3, flexShrink: 0 }}>{"\u25b2"}</span>
                       <div>
-                        <div style={{ fontSize: "0.84rem", fontWeight: 600, color: "var(--text)", marginBottom: 3 }}>{c.title}</div>
+                        {c.title?.trim() && <div style={{ fontSize: "0.84rem", fontWeight: 600, color: "var(--text)", marginBottom: 3 }}>{c.title}</div>}
                         <div style={{ fontSize: "0.82rem", color: "var(--muted)", lineHeight: 1.55 }}>{c.body}</div>
                       </div>
                     </div>
@@ -403,7 +416,7 @@ export function StockResearchCard({ symbol }: { symbol: string }) {
                     <div style={{ display: "flex", gap: 6, alignItems: "flex-start" }}>
                       <span style={{ color: "var(--tone-bad)", fontSize: "0.7rem", marginTop: 3, flexShrink: 0 }}>{"\u25bc"}</span>
                       <div>
-                        <div style={{ fontSize: "0.84rem", fontWeight: 600, color: "var(--text)", marginBottom: 3 }}>{c.title}</div>
+                        {c.title?.trim() && <div style={{ fontSize: "0.84rem", fontWeight: 600, color: "var(--text)", marginBottom: 3 }}>{c.title}</div>}
                         <div style={{ fontSize: "0.82rem", color: "var(--muted)", lineHeight: 1.55 }}>{c.body}</div>
                       </div>
                     </div>
