@@ -869,6 +869,55 @@ def job_trial_expiry_emails():
         log.exception("scheduler: trial_expiry_emails failed: %s", e)
 
 
+def job_event_driven_reanalysis():
+    """Check for material events and re-analyze triggered symbols via full debate."""
+    log.info("scheduler: event_driven_reanalysis starting")
+    try:
+        from app.engines.reanalysis_triggers import detect_reanalysis_candidates
+        result = detect_reanalysis_candidates(region="us")
+        if not result.get("ok"):
+            log.warning("scheduler: trigger detection failed: %s", result.get("error"))
+            return
+        candidates = result.get("candidates", [])
+        triggers = result.get("triggers", {})
+        log.info("scheduler: event_driven_reanalysis: %d candidates (triggers: %s)",
+                 len(candidates), {k: len(v) for k, v in triggers.items() if v})
+        if not candidates:
+            log.info("scheduler: no symbols need re-analysis")
+            return
+
+        # Force full debate for all triggered symbols
+        import os as _os
+        _os.environ["DEBATE_ACTIVE_COVERAGE_ONLY"] = "0"
+
+        from app.engines.analyst import run_analyst_latest
+        from app.engines.symbol_priority import mark_refreshed
+
+        BATCH = 10
+        total_ok = 0
+        total_fail = 0
+        for i in range(0, len(candidates), BATCH):
+            batch = candidates[i:i + BATCH]
+            try:
+                r = run_analyst_latest(symbols_override=batch, region="us", user_id=None)
+                if r.get("ok"):
+                    total_ok += r.get("processed", 0)
+                    for sym in batch:
+                        try:
+                            mark_refreshed(sym, "analyst_debate", "us")
+                        except Exception:
+                            pass
+                else:
+                    total_fail += len(batch)
+            except Exception as e:
+                log.exception("scheduler: reanalysis batch failed: %s", e)
+                total_fail += len(batch)
+
+        log.info("scheduler: event_driven_reanalysis done: %d ok, %d failed", total_ok, total_fail)
+    except Exception as e:
+        log.exception("scheduler: event_driven_reanalysis failed: %s", e)
+
+
 def start_scheduler():
     global _scheduler
     if _scheduler is not None:
@@ -1252,6 +1301,18 @@ def start_scheduler():
         job_refresh_mkt_values,
         CronTrigger(hour="*/4", minute=15),
         id="refresh_mkt_values",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+
+    # Event-driven re-analysis: every 6 hours, detect material events and re-run
+    # full adversarial debate on triggered symbols (earnings, price moves, filings,
+    # estimate revisions, rating changes). Capped at 50 symbols per run (~$3.50 max).
+    sched.add_job(
+        job_event_driven_reanalysis,
+        CronTrigger(hour="4,10,16,22", minute=45),
+        id="event_driven_reanalysis",
         replace_existing=True,
         max_instances=1,
         coalesce=True,
