@@ -439,6 +439,42 @@ export type IdeasTodayResponse = {
   disclosure?: string | null;
 };
 
+// ── Unified Opportunities ────────────────────────────────────────────────
+
+export type OpportunityChannel = "high_conviction" | "portfolio_fit" | "momentum" | "contrarian";
+
+export type UnifiedOpportunity = AnalystIdea & {
+  opportunity_score: number;
+  channel: OpportunityChannel;
+  channel_reason: string;
+  data_depth: "deep" | "enriched" | "quant";
+  portfolio_tags: string[];
+  portfolio_fit_score: number;
+  methodology_alignment: number;
+  held: boolean;
+  source: "analyst_pipeline" | "universe_scorer";
+  industry?: string | null;
+  market_cap?: number | null;
+  forensic_flags?: string[] | null;
+};
+
+export type OpportunitiesResponse = {
+  ok: boolean;
+  opportunities?: UnifiedOpportunity[];
+  channels?: Record<OpportunityChannel, string[]>;
+  meta?: {
+    deep_analyzed_count?: number;
+    universe_count?: number;
+    user_methodology?: string;
+    has_portfolio?: boolean;
+  };
+  count?: number;
+  gated?: boolean;
+  upgrade_feature?: string;
+  disclosure?: string | null;
+  error?: string | null;
+};
+
 // Doc Loader
 export type DocLoaderLatestMeta = {
   run_ts?: string | null;

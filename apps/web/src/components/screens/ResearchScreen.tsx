@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useState, useMemo } from "react";
-import { portfolioEnrichedHoldings, portfolioEnrichedHoldingsSWR, portfolioStrategy, getAdvisorUsage, analystResearch } from "@/lib/client";
-import type { EnrichedHolding } from "@/lib/types";
+import { portfolioEnrichedHoldings, portfolioEnrichedHoldingsSWR, opportunities, getAdvisorUsage, analystResearch } from "@/lib/client";
+import type { EnrichedHolding, UnifiedOpportunity } from "@/lib/types";
 import { useAuth } from "@/providers/AuthProvider";
 
 type Props = {
@@ -41,7 +41,7 @@ export function ResearchScreen({ onOpenResearch }: Props) {
   const isPro = planTier && planTier !== "starter";
 
   const [holdings, setHoldings] = useState<EnrichedHolding[]>([]);
-  const [opportunities, setOpportunities] = useState<any[]>([]);
+  const [opps, setOpps] = useState<UnifiedOpportunity[]>([]);
   const [usage, setUsage] = useState<{ used: number; limit: number; remaining: number } | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -78,20 +78,11 @@ export function ResearchScreen({ onOpenResearch }: Props) {
     // Independent: don't block holdings render
     getAdvisorUsage().then(r => { if (!cancelled) setUsage(r?.research || null); }).catch(() => {});
 
-    // Strategy with retry — opportunities depend on this completing
-    const loadStrategy = (attempt = 1) => {
-      portfolioStrategy().then(r => {
-        if (cancelled) return;
-        const trades = r?.trades || [];
-        setOpportunities(trades.filter((t: any) => t.action === "BUY NEW"));
-      }).catch(() => {
-        // Retry once after timeout (strategy is slow on first compute)
-        if (!cancelled && attempt < 2) {
-          setTimeout(() => loadStrategy(attempt + 1), 3000);
-        }
-      });
-    };
-    loadStrategy();
+    // Unified opportunities — fast deterministic endpoint
+    opportunities(10).then(r => {
+      if (cancelled) return;
+      setOpps(r?.opportunities || []);
+    }).catch(() => {});
 
     return () => { cancelled = true; };
   }, []);
@@ -337,30 +328,33 @@ export function ResearchScreen({ onOpenResearch }: Props) {
         </section>
       )}
 
-      {/* ── Opportunities from Strategy ───────────────────────── */}
-      {opportunities.length > 0 && (
+      {/* ── Opportunities (unified deep + quant) ───────────────── */}
+      {opps.length > 0 && (
         <section className="researchGroup">
           <h2 className="researchGroupHeader">
             <span className="researchGroupDot researchDotBlue" />
-            Opportunities <span className="researchGroupCount">({opportunities.length})</span>
+            Opportunities <span className="researchGroupCount">({opps.length})</span>
           </h2>
           <p className="researchPendingDesc">
-            Stocks from Dawo&apos;s strategy to fill gaps in your portfolio. Research before deciding.
+            Top-scored opportunities from Dawo&apos;s analyst pipeline and quantitative universe.
           </p>
           <div className="researchCardGrid">
-            {opportunities.map((t: any) => (
-              <div key={t.symbol} className="researchReportCard researchReportCardOpp" onClick={() => onOpenResearch(t.symbol)}>
+            {opps.map((o) => (
+              <div key={o.symbol} className="researchReportCard researchReportCardOpp" onClick={() => onOpenResearch(o.symbol)}>
                 <div className="reportCardTop">
-                  <span className="reportCardSymbol">{t.symbol}</span>
-                  <span className="holdingsVerdict verdictAlternative">Opportunity</span>
+                  <span className="reportCardSymbol">{o.symbol}</span>
+                  <span className={`holdingsVerdict ${o.channel === "high_conviction" ? "verdictPositive" : o.channel === "contrarian" ? "verdictNeutral" : "verdictAlternative"}`}>
+                    {o.channel === "high_conviction" ? "High Conviction" : o.channel === "contrarian" ? "Contrarian" : o.channel === "portfolio_fit" ? "Portfolio Fit" : "Momentum"}
+                  </span>
                 </div>
                 <p className="reportCardThesis">
-                  {(t.reason || "").replace("fills_", "Fills ").replace("_gap", " gap").replace(/_/g, " ")}
+                  {o.channel_reason || o.summary || o.why_now || ""}
                 </p>
                 <div className="reportCardMeta">
-                  {t.dollar_amount > 0 && (
-                    <span className="reportCardMetaItem">Suggested: ${t.dollar_amount.toLocaleString(undefined, { maximumFractionDigits: 0 })}</span>
-                  )}
+                  {o.conviction != null && <span className="reportCardMetaItem">Conviction: {o.conviction}</span>}
+                  {o.opportunity_score != null && <span className="reportCardMetaItem">Score: {o.opportunity_score}</span>}
+                  {o.data_depth === "deep" && <span className="reportCardMetaItem" title="Full analyst pipeline">🔬 Deep</span>}
+                  {o.portfolio_tags?.length ? <span className="reportCardMetaItem">{o.portfolio_tags[0]}</span> : null}
                 </div>
                 <span className="reportCardAction">Research →</span>
               </div>
