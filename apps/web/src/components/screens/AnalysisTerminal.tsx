@@ -212,14 +212,17 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
   };
 
   // Deep-link: check sessionStorage for cross-screen scroll target (e.g., from Portfolio "See all")
+  // Wait for ideas to load (not just dataLoading) since opportunities render from secondary fetch
   useEffect(() => {
-    if (dataLoading) return;
     const target = sessionStorage.getItem("analysis_scroll_to");
-    if (target) {
-      sessionStorage.removeItem("analysis_scroll_to");
-      setTimeout(() => scrollToSection(target as Section), 300);
-    }
-  }, [dataLoading]);
+    if (!target) return;
+    // For opportunities section, wait until ideas are loaded; for others, wait for core data
+    if (target === "opportunities" && ideas.length === 0 && !dataLoading) return;
+    if (dataLoading) return;
+    sessionStorage.removeItem("analysis_scroll_to");
+    // Allow DOM to render the section before scrolling
+    setTimeout(() => scrollToSection(target as Section), 400);
+  }, [dataLoading, ideas]);
 
   // ── Actions ──────────────────────────────────────────────────────
   const investigate = useCallback(async (question: string) => {
