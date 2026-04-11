@@ -192,7 +192,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
   // IntersectionObserver for active section tracking
   useEffect(() => {
     const visibleSections = new Set<string>();
-    const sectionOrder = ["snapshot", "exposure", "attention", "performance", "risk", "next_steps"];
+    const sectionOrder = ["snapshot", "exposure", "attention", "opportunities", "performance", "risk", "next_steps"];
     const observer = new IntersectionObserver((entries) => {
       for (const entry of entries) {
         if (entry.isIntersecting) visibleSections.add(entry.target.id);
@@ -210,6 +210,16 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
   const scrollToSection = (id: Section) => {
     sectionRefs.current[id]?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
+
+  // Deep-link: check sessionStorage for cross-screen scroll target (e.g., from Portfolio "See all")
+  useEffect(() => {
+    if (dataLoading) return;
+    const target = sessionStorage.getItem("analysis_scroll_to");
+    if (target) {
+      sessionStorage.removeItem("analysis_scroll_to");
+      setTimeout(() => scrollToSection(target as Section), 300);
+    }
+  }, [dataLoading]);
 
   // ── Actions ──────────────────────────────────────────────────────
   const investigate = useCallback(async (question: string) => {
