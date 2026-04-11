@@ -15,7 +15,7 @@ import {
   listActionItems,
   portfolioRiskAnalytics,
 } from "@/lib/client";
-import type { EnrichedHolding, AnalystIdea, InvestmentGoal, ActionItem } from "@/lib/types";
+import type { EnrichedHolding, AnalystIdea, UnifiedOpportunity, InvestmentGoal, ActionItem } from "@/lib/types";
 
 type Insight = {
   id: number;
@@ -46,7 +46,7 @@ export function VizPanel({ onClose }: VizPanelProps) {
   const [metrics, setMetrics] = useState<Metrics | null>(null);
   const [trades, setTrades] = useState<EnrichedHolding[]>([]);
   const [allHoldings, setAllHoldings] = useState<EnrichedHolding[]>([]);
-  const [ideas, setIdeas] = useState<AnalystIdea[]>([]);
+  const [ideas, setIdeas] = useState<UnifiedOpportunity[]>([]);
   const [goals, setGoals] = useState<InvestmentGoal[]>([]);
   const [actionItems, setActionItems] = useState<ActionItem[]>([]);
   // Gated state for Starter users — backend returns count but no content
@@ -414,61 +414,44 @@ export function VizPanel({ onClose }: VizPanelProps) {
         </div>
       )}
 
-      {/* Opportunities — BUY ideas for stocks you DON'T own */}
+      {/* Opportunities — unified scored opportunities */}
       {!loading && (
         <div className="vizSection">
           <div className="vizSectionTitle">Opportunities</div>
           {(() => {
-            // Filter out stocks user already owns (use allHoldings, not just trades)
-            const heldSymbols = new Set(allHoldings.map(h => h.symbol));
-            const newIdeas = ideas.filter(i => !heldSymbols.has(i.symbol) && (i.view || "").toUpperCase() === "POSITIVE");
-            // Also show POSITIVE holdings separately as "Strong Convictions"
-            const strongHoldings = ideas.filter(i => heldSymbols.has(i.symbol) && (i.view || "").toUpperCase() === "POSITIVE");
+            // Already excludes held via backend; filter to POSITIVE as safety
+            const opps = ideas.filter(i => !i.held && (i.view || "").toUpperCase() === "POSITIVE");
 
-            if (newIdeas.length === 0 && strongHoldings.length === 0 && !ideasGated.gated) {
+            if (opps.length === 0 && !ideasGated.gated) {
               return <div className="vizEmpty">Analyzing your portfolio...</div>;
             }
+
+            const chColor = (ch: string) =>
+              ch === "high_conviction" ? "var(--tone-good, #4ade80)" : ch === "contrarian" ? "#fbbf24"
+              : ch === "portfolio_fit" ? "var(--accent, #3388CC)" : "var(--muted, #999)";
+            const chLabel = (ch: string) =>
+              ch === "high_conviction" ? "HC" : ch === "contrarian" ? "CTR" : ch === "portfolio_fit" ? "FIT" : "MOM";
+
             return (
               <>
-                {newIdeas.slice(0, 3).map((idea) => (
+                {opps.slice(0, 4).map((idea) => (
                   <div
                     key={idea.symbol}
                     className="vizRow"
                     onClick={() => setArtifact({ type: "stock_research", symbol: idea.symbol })}
-                    title={idea.primary_risk ? `Risk: ${idea.primary_risk}` : undefined}
+                    title={idea.channel_reason || idea.primary_risk || undefined}
                   >
                     <span className="vizRowSymbol">{idea.symbol}</span>
-                    <span className="vizRowText">
-                      {idea.upside_pct != null ? `+${(idea.upside_pct * 100).toFixed(0)}%` : ""}
-                      {idea.probability_bull != null ? ` (${(idea.probability_bull * 100).toFixed(0)}% bull)` : ""}
+                    <span className="vizRowText" style={{ display: "flex", gap: 4, alignItems: "center" }}>
+                      {idea.opportunity_score != null && <span style={{ fontSize: "0.7rem", fontWeight: 600 }}>{idea.opportunity_score}</span>}
+                      {idea.upside_pct != null && <span style={{ fontSize: "0.65rem", opacity: 0.7 }}>+{(idea.upside_pct * 100).toFixed(0)}%</span>}
+                      {idea.data_depth === "deep" && <span style={{ fontSize: "0.6rem" }} title="Full analyst pipeline">🔬</span>}
                     </span>
-                    <span className="vizBadge" style={{ background: "rgba(74,222,128,0.12)", color: "var(--tone-good)" }}>
-                      BUY
+                    <span className="vizBadge" style={{ background: `${chColor(idea.channel)}22`, color: chColor(idea.channel), fontSize: "0.6rem", fontWeight: 600 }}>
+                      {chLabel(idea.channel)}
                     </span>
                   </div>
                 ))}
-                {strongHoldings.length > 0 && (
-                  <>
-                    <div style={{ fontSize: "0.7rem", color: "var(--muted)", padding: "4px 0 2px", textTransform: "uppercase", letterSpacing: "0.05em" }}>
-                      Strong convictions (you own)
-                    </div>
-                    {strongHoldings.slice(0, 3).map((idea) => (
-                      <div
-                        key={idea.symbol}
-                        className="vizRow"
-                        onClick={() => setArtifact({ type: "stock_research", symbol: idea.symbol })}
-                      >
-                        <span className="vizRowSymbol">{idea.symbol}</span>
-                        <span className="vizRowText">
-                          {idea.conviction != null ? `Conv ${Math.round(idea.conviction / 20)}/5` : ""}
-                        </span>
-                        <span className="vizBadge" style={{ background: "rgba(74,222,128,0.12)", color: "var(--tone-good)" }}>
-                          HOLD
-                        </span>
-                      </div>
-                    ))}
-                  </>
-                )}
                 {ideasGated.gated && ideasGated.count > ideas.length && (
                   <div
                     className="vizRow"
@@ -480,7 +463,7 @@ export function VizPanel({ onClose }: VizPanelProps) {
                     onClick={() => window.location.href = "/pricing"}
                   >
                     <span style={{ fontSize: "0.8rem", fontWeight: 600, color: "var(--accent, #3388CC)" }}>
-                      +{ideasGated.count - ideas.length} more ideas — Upgrade to Pro →
+                      +{ideasGated.count - ideas.length} more — Upgrade to Pro →
                     </span>
                   </div>
                 )}

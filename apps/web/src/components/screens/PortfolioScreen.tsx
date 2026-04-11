@@ -7,7 +7,7 @@ import {
   portfolioXray, portfolioImportCsv, portfolioPerformance,
   clearApiCache, ideasToday, opportunities,
 } from "@/lib/client";
-import type { EnrichedHolding, AnalystIdea } from "@/lib/types";
+import type { EnrichedHolding, UnifiedOpportunity } from "@/lib/types";
 import { PerformanceChart } from "@/components/portfolio/PerformanceChart";
 import { MetricTile } from "@/components/shared/MetricTile";
 import { SectorDonut, AssetClassDonut, GeographyDonut, FactorRadar } from "@/components/portfolio/AllocationCharts";
@@ -64,7 +64,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   const [editCost, setEditCost] = useState("");
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [dataWarming, setDataWarming] = useState(false);
-  const [ideas, setIdeas] = useState<AnalystIdea[]>([]);
+  const [ideas, setIdeas] = useState<UnifiedOpportunity[]>([]);
   const [addingSaving, setAddingSaving] = useState(false);
   // Bulk edit state
   const [bulkEditMode, setBulkEditMode] = useState(false);
@@ -149,7 +149,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
         }
 
         // Non-blocking: load opportunities for the teaser
-        opportunities(5).then(d => { if (!cancelled && d?.opportunities) setIdeas(d.opportunities as unknown as AnalystIdea[]); }).catch(() => {});
+        opportunities(5).then(d => { if (!cancelled && d?.opportunities) setIdeas(d.opportunities as UnifiedOpportunity[]); }).catch(() => {});
 
         const results = await Promise.allSettled([
           portfolioMetrics(undefined, acct),
@@ -773,9 +773,15 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
 
       {/* ── Opportunities teaser ── */}
       {(() => {
-        const heldSet = new Set(holdings.map(h => (h.symbol || "").toUpperCase()));
-        const newIdeas = ideas.filter(i => !heldSet.has(i.symbol) && (i.view || "").toUpperCase() === "POSITIVE");
-        if (newIdeas.length === 0) return null;
+        // Backend already excludes held; filter POSITIVE as safety
+        const opps = ideas.filter(i => !i.held && (i.view || "").toUpperCase() === "POSITIVE");
+        if (opps.length === 0) return null;
+        const chColor = (ch: string) =>
+          ch === "high_conviction" ? "var(--tone-good, #4ade80)" : ch === "contrarian" ? "#fbbf24"
+          : ch === "portfolio_fit" ? "var(--accent, #3388CC)" : "var(--muted, #999)";
+        const chLabel = (ch: string) =>
+          ch === "high_conviction" ? "High Conviction" : ch === "contrarian" ? "Contrarian"
+          : ch === "portfolio_fit" ? "Portfolio Fit" : "Momentum";
         return (
           <section className="strategySection" style={{ paddingBottom: 0 }}>
             <div className="oppTeaser">
@@ -784,15 +790,19 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
                 Opportunities
               </h3>
               <div className="oppTeaserRow">
-                {newIdeas.slice(0, 3).map((idea) => (
-                  <div key={idea.symbol} className="oppTeaserCard" onClick={() => onOpenResearch(idea.symbol)} title={idea.primary_risk ? `Risk: ${idea.primary_risk}` : undefined}>
+                {opps.slice(0, 3).map((idea) => (
+                  <div key={idea.symbol} className="oppTeaserCard" onClick={() => onOpenResearch(idea.symbol)} title={idea.channel_reason || idea.primary_risk || undefined}>
                     <span className="oppTeaserSym">{idea.symbol}</span>
-                    {idea.sector && <span className="oppTeaserSector">{idea.sector}</span>}
-                    {idea.upside_pct != null && (
-                      <span className="oppTeaserUpside">+{(idea.upside_pct * 100).toFixed(0)}%</span>
-                    )}
-                    {idea.probability_bull != null && (
-                      <span style={{ fontSize: "0.6rem", opacity: 0.5 }}>{(idea.probability_bull * 100).toFixed(0)}% bull</span>
+                    <span style={{ fontSize: "0.55rem", fontWeight: 600, color: chColor(idea.channel), textTransform: "uppercase", letterSpacing: "0.03em" }}>
+                      {chLabel(idea.channel)}
+                    </span>
+                    <span style={{ display: "flex", gap: 4, alignItems: "center" }}>
+                      {idea.opportunity_score != null && <span style={{ fontSize: "0.7rem", fontWeight: 600 }}>{idea.opportunity_score}</span>}
+                      {idea.upside_pct != null && <span className="oppTeaserUpside">+{(idea.upside_pct * 100).toFixed(0)}%</span>}
+                      {idea.data_depth === "deep" && <span style={{ fontSize: "0.6rem" }} title="Full analyst pipeline">🔬</span>}
+                    </span>
+                    {idea.portfolio_tags?.[0] && (
+                      <span style={{ fontSize: "0.55rem", opacity: 0.6 }}>{idea.portfolio_tags[0]}</span>
                     )}
                   </div>
                 ))}
