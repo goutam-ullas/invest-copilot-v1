@@ -440,6 +440,7 @@ export function VizPanel({ onClose }: VizPanelProps) {
                     className="vizRow"
                     onClick={() => setArtifact({ type: "stock_research", symbol: idea.symbol })}
                     title={idea.channel_reason || idea.primary_risk || undefined}
+                    style={{ flexWrap: "wrap" }}
                   >
                     <span className="vizRowSymbol">{idea.symbol}</span>
                     <span className="vizRowText" style={{ display: "flex", gap: 4, alignItems: "center" }}>
@@ -450,6 +451,11 @@ export function VizPanel({ onClose }: VizPanelProps) {
                     <span className="vizBadge" style={{ background: `${chColor(idea.channel)}22`, color: chColor(idea.channel), fontSize: "0.6rem", fontWeight: 600 }}>
                       {chLabel(idea.channel)}
                     </span>
+                    {(idea.portfolio_tags?.[0] || idea.channel_reason) && (
+                      <span style={{ width: "100%", fontSize: "0.6rem", opacity: 0.5, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", marginTop: -2 }}>
+                        {idea.portfolio_tags?.[0] || idea.channel_reason}
+                      </span>
+                    )}
                   </div>
                 ))}
                 {ideasGated.gated && ideasGated.count > ideas.length && (

@@ -328,18 +328,24 @@ export function ResearchScreen({ onOpenResearch }: Props) {
         </section>
       )}
 
-      {/* ── Opportunities (unified deep + quant) ───────────────── */}
+      {/* ── Explore Next (unified deep + quant, deep-first) ───────────────── */}
       {opps.length > 0 && (
         <section className="researchGroup">
           <h2 className="researchGroupHeader">
             <span className="researchGroupDot researchDotBlue" />
-            Opportunities <span className="researchGroupCount">({opps.length})</span>
+            Explore Next <span className="researchGroupCount">({opps.length})</span>
           </h2>
           <p className="researchPendingDesc">
-            Top-scored opportunities from Dawo&apos;s analyst pipeline and quantitative universe.
+            Deep-analyzed and quant-scored stocks worth investigating.
           </p>
           <div className="researchCardGrid">
-            {opps.map((o) => (
+            {[...opps].sort((a, b) => {
+              const depthOrder: Record<string, number> = { deep: 0, enriched: 1, quant: 2 };
+              const da = depthOrder[a.data_depth || "quant"] ?? 2;
+              const db = depthOrder[b.data_depth || "quant"] ?? 2;
+              if (da !== db) return da - db;
+              return (b.opportunity_score || 0) - (a.opportunity_score || 0);
+            }).map((o) => (
               <div key={o.symbol} className="researchReportCard researchReportCardOpp" onClick={() => onOpenResearch(o.symbol)}>
                 <div className="reportCardTop">
                   <span className="reportCardSymbol">{o.symbol}</span>

@@ -24,13 +24,14 @@ type Props = {
 
 type SortKey = "weight" | "pnl" | "dayChange" | "value" | "symbol" | "qty";
 type SortDir = "asc" | "desc";
-type SectionId = "overview" | "health" | "allocation" | "holdings";
+type SectionId = "overview" | "health" | "allocation" | "opportunities" | "holdings";
 type HoldingsView = "all" | "day";
 
 const SECTIONS: { id: SectionId; label: string }[] = [
   { id: "overview", label: "Overview" },
   { id: "health", label: "Health" },
   { id: "allocation", label: "Allocation" },
+  { id: "opportunities", label: "Opportunities" },
   { id: "holdings", label: "Holdings" },
 ];
 
@@ -78,6 +79,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   const overviewRef = useRef<HTMLElement>(null);
   const healthRef = useRef<HTMLElement>(null);
   const allocationRef = useRef<HTMLElement>(null);
+  const opportunitiesRef = useRef<HTMLElement>(null);
   const holdingsRef = useRef<HTMLElement>(null);
   const stickyHeaderRef = useRef<HTMLDivElement>(null);
   // Scroll to section on tab click — find the scrollable .contentZone ancestor
@@ -90,7 +92,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
     }
     const refMap: Record<SectionId, React.RefObject<HTMLElement | null>> = {
       overview: overviewRef, health: healthRef,
-      allocation: allocationRef, holdings: holdingsRef,
+      allocation: allocationRef, opportunities: opportunitiesRef, holdings: holdingsRef,
     };
     const el = refMap[id].current;
     if (!el) return;
@@ -110,8 +112,8 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
 
   // IntersectionObserver to track active section
   useEffect(() => {
-    const refs = [overviewRef, healthRef, allocationRef, holdingsRef];
-    const ids: SectionId[] = ["overview", "health", "allocation", "holdings"];
+    const refs = [overviewRef, healthRef, allocationRef, opportunitiesRef, holdingsRef];
+    const ids: SectionId[] = ["overview", "health", "allocation", "opportunities", "holdings"];
     const root = overviewRef.current?.closest(".contentZone") as Element | null;
     if (!root) return;
     const handleScroll = () => {
@@ -148,8 +150,8 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
           );
         }
 
-        // Non-blocking: load opportunities for the teaser
-        opportunities(5).then(d => { if (!cancelled && d?.opportunities) setIdeas(d.opportunities as UnifiedOpportunity[]); }).catch(() => {});
+        // Non-blocking: load opportunities for the full Opportunities tab
+        opportunities(12).then(d => { if (!cancelled && d?.opportunities) setIdeas(d.opportunities as UnifiedOpportunity[]); }).catch(() => {});
 
         const results = await Promise.allSettled([
           portfolioMetrics(undefined, acct),
@@ -771,52 +773,77 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
         </div>
       </section>
 
-      {/* ── Opportunities teaser ── */}
-      {(() => {
-        // Backend already excludes held; filter POSITIVE as safety
-        const opps = ideas.filter(i => !i.held && (i.view || "").toUpperCase() === "POSITIVE");
-        if (opps.length === 0) return null;
-        const chColor = (ch: string) =>
-          ch === "high_conviction" ? "var(--tone-good, #4ade80)" : ch === "contrarian" ? "#fbbf24"
-          : ch === "portfolio_fit" ? "var(--accent, #3388CC)" : "var(--muted, #999)";
-        const chLabel = (ch: string) =>
-          ch === "high_conviction" ? "High Conviction" : ch === "contrarian" ? "Contrarian"
-          : ch === "portfolio_fit" ? "Portfolio Fit" : "Momentum";
-        return (
-          <section className="strategySection" style={{ paddingBottom: 0 }}>
-            <div className="oppTeaser">
-              <h3 className="oppTeaserTitle">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
-                Opportunities
-              </h3>
-              <div className="oppTeaserRow">
-                {opps.slice(0, 3).map((idea) => (
-                  <div key={idea.symbol} className="oppTeaserCard" onClick={() => onOpenResearch(idea.symbol)} title={idea.channel_reason || idea.primary_risk || undefined}>
-                    <span className="oppTeaserSym">{idea.symbol}</span>
-                    <span style={{ fontSize: "0.55rem", fontWeight: 600, color: chColor(idea.channel), textTransform: "uppercase", letterSpacing: "0.03em" }}>
-                      {chLabel(idea.channel)}
-                    </span>
-                    <span style={{ display: "flex", gap: 4, alignItems: "center" }}>
-                      {idea.opportunity_score != null && <span style={{ fontSize: "0.7rem", fontWeight: 600 }}>{idea.opportunity_score}</span>}
-                      {idea.upside_pct != null && <span className="oppTeaserUpside">+{(idea.upside_pct * 100).toFixed(0)}%</span>}
-                      {idea.data_depth === "deep" && <span style={{ fontSize: "0.6rem" }} title="Full analyst pipeline">🔬</span>}
-                    </span>
-                    {idea.portfolio_tags?.[0] && (
-                      <span style={{ fontSize: "0.55rem", opacity: 0.6 }}>{idea.portfolio_tags[0]}</span>
-                    )}
-                  </div>
-                ))}
-                <button className="oppTeaserMore" onClick={() => window.location.hash = "#strategy"}>
-                  See all in Analysis →
-                </button>
-              </div>
+      {/* ══════════════════════════════════════════
+          SECTION 5: OPPORTUNITIES (channel-grouped)
+          ══════════════════════════════════════════ */}
+      <section className="strategySection" ref={opportunitiesRef}>
+        {(() => {
+          const opps = ideas.filter(i => !i.held && (i.view || "").toUpperCase() === "POSITIVE");
+          if (opps.length === 0 && !loading) return (
+            <div style={{ textAlign: "center", padding: "24px 0", opacity: 0.5, fontSize: "0.85rem" }}>
+              Analyzing your portfolio for opportunities...
             </div>
-          </section>
-        );
-      })()}
+          );
+          const chColor = (ch: string) =>
+            ch === "high_conviction" ? "var(--tone-good, #4ade80)" : ch === "contrarian" ? "#fbbf24"
+            : ch === "portfolio_fit" ? "var(--accent, #3388CC)" : "var(--muted, #999)";
+          const chLabel = (ch: string) =>
+            ch === "high_conviction" ? "High Conviction" : ch === "contrarian" ? "Contrarian"
+            : ch === "portfolio_fit" ? "Portfolio Fit" : "Momentum";
+          // Group by channel, show up to 3 per channel
+          const channels = ["high_conviction", "portfolio_fit", "contrarian", "momentum"] as const;
+          const grouped = channels.map(ch => ({
+            ch, label: chLabel(ch), color: chColor(ch),
+            items: opps.filter(o => o.channel === ch).slice(0, 3),
+          })).filter(g => g.items.length > 0);
+          return (
+            <>
+              <h2 className="strategySectionTitle" style={{ marginBottom: 12 }}>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ marginRight: 6, verticalAlign: "-2px" }}><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+                Opportunities
+              </h2>
+              {grouped.map(g => (
+                <div key={g.ch} style={{ marginBottom: 16 }}>
+                  <div style={{ fontSize: "0.7rem", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.06em", color: g.color, marginBottom: 8 }}>
+                    {g.label}
+                  </div>
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))", gap: 8 }}>
+                    {g.items.map(idea => (
+                      <div key={idea.symbol} className="oppTeaserCard" onClick={() => onOpenResearch(idea.symbol)} title={idea.channel_reason || idea.primary_risk || undefined}>
+                        <span className="oppTeaserSym">{idea.symbol}</span>
+                        <span style={{ fontSize: "0.7rem", opacity: 0.7, lineHeight: 1.2 }}>
+                          {idea.channel_reason || idea.sector || ""}
+                        </span>
+                        <span style={{ display: "flex", gap: 4, alignItems: "center" }}>
+                          {idea.opportunity_score != null && <span style={{ fontSize: "0.7rem", fontWeight: 600 }}>{idea.opportunity_score}</span>}
+                          {idea.upside_pct != null && <span className="oppTeaserUpside">+{(idea.upside_pct * 100).toFixed(0)}%</span>}
+                          {idea.data_depth === "deep" && <span style={{ fontSize: "0.6rem" }} title="Full analyst pipeline">🔬</span>}
+                        </span>
+                        {idea.portfolio_tags?.length ? (
+                          <span style={{ fontSize: "0.55rem", opacity: 0.6 }}>{idea.portfolio_tags.slice(0, 2).join(" · ")}</span>
+                        ) : null}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))}
+              <button
+                className="oppTeaserMore"
+                onClick={() => {
+                  sessionStorage.setItem("analysis_scroll_to", "opportunities");
+                  window.location.hash = "#strategy";
+                }}
+                style={{ marginTop: 4 }}
+              >
+                See all in Analysis →
+              </button>
+            </>
+          );
+        })()}
+      </section>
 
       {/* ══════════════════════════════════════════
-          SECTION 5: HOLDINGS TABLE
+          SECTION 6: HOLDINGS TABLE
           ══════════════════════════════════════════ */}
       <section className="strategySection" ref={holdingsRef}>
         <div className="holdingsTableHeader">
