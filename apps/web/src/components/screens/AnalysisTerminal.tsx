@@ -9,7 +9,7 @@ import {
   portfolioReview, screenerLatest, earningsCalendar, portfolioEtfStrategy, portfolioRebalancing,
   getAdvisorInsights, dismissAdvisorInsight, ideasToday, opportunities,
 } from "@/lib/client";
-import type { AnalystIdea, UnifiedOpportunity } from "@/lib/types";
+import type { UnifiedOpportunity } from "@/lib/types";
 import {
   LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, Area, AreaChart,
   BarChart, Bar, CartesianGrid, ReferenceLine, Cell, Legend,
@@ -59,7 +59,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
   const [insightsGated, setInsightsGated] = useState(false);
   const [insightsTotalCount, setInsightsTotalCount] = useState(0);
   const [expandedInsight, setExpandedInsight] = useState<number | null>(null);
-  const [ideas, setIdeas] = useState<AnalystIdea[]>([]);
+  const [ideas, setIdeas] = useState<UnifiedOpportunity[]>([]);
   const [ideasGated, setIdeasGated] = useState<{ gated: boolean; count: number }>({ gated: false, count: 0 });
   const donutRef = useRef<HTMLDivElement>(null);
   const geoDonutRef = useRef<HTMLDivElement>(null);
@@ -144,7 +144,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
       portfolioRebalancing().then((d) => mounted && d?.ok && setRebalancing(d.rebalancing)).catch(() => {});
       opportunities(10).then((d) => {
         if (!mounted || !d) return;
-        setIdeas((d.opportunities || []) as unknown as AnalystIdea[]);
+        setIdeas((d.opportunities || []) as UnifiedOpportunity[]);
         setIdeasGated({ gated: !!d.gated, count: d.count || 0 });
       }).catch(() => {});
       getAdvisorInsights().then((d) => {
@@ -983,23 +983,39 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
   // (Exposure section merged into Snapshot)
 
   // ── Section: Opportunities ──────────────────────────────────────────
-  const renderOpportunities = () => {
-    // Held symbols to separate new ideas from convictions
-    const heldSet = new Set((enrichedHoldings || []).map((h: any) => (h.symbol || "").toUpperCase()));
-    const newIdeas = ideas.filter(i => !heldSet.has(i.symbol) && (i.view || "").toUpperCase() === "POSITIVE");
-    const strongHoldings = ideas.filter(i => heldSet.has(i.symbol) && (i.view || "").toUpperCase() === "POSITIVE");
+  const channelLabel = (ch: string) =>
+    ch === "high_conviction" ? "High Conviction" : ch === "contrarian" ? "Contrarian"
+    : ch === "portfolio_fit" ? "Portfolio Fit" : ch === "momentum" ? "Momentum" : ch;
+  const channelColor = (ch: string) =>
+    ch === "high_conviction" ? "var(--tone-good, #4ade80)" : ch === "contrarian" ? "var(--color-yellow, #fbbf24)"
+    : ch === "portfolio_fit" ? "var(--accent, #3388CC)" : "var(--muted, #999)";
 
-    if (newIdeas.length === 0 && strongHoldings.length === 0) return null;
+  const renderOpportunities = () => {
+    // Opportunities from unified engine — already excludes held symbols
+    const newIdeas = ideas.filter(i => !i.held && (i.view || "").toUpperCase() === "POSITIVE");
+
+    if (newIdeas.length === 0) return null;
+
+    // Group by channel for display
+    const byChannel: Record<string, typeof newIdeas> = {};
+    for (const idea of newIdeas) {
+      const ch = idea.channel || "momentum";
+      (byChannel[ch] ??= []).push(idea);
+    }
 
     return (
       <section className="rptSection">
         <h2 className="rptSectionTitle">Opportunities</h2>
         <div className="anOpportunities">
-          {newIdeas.length > 0 && (
-            <div className="anOppGroup">
-              <div className="anOppGroupLabel">New ideas — stocks you don&apos;t own</div>
+          {Object.entries(byChannel).map(([ch, chIdeas]) => (
+            <div key={ch} className="anOppGroup">
+              <div className="anOppGroupLabel" style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                <span style={{ width: 8, height: 8, borderRadius: "50%", background: channelColor(ch), display: "inline-block" }} />
+                {channelLabel(ch)}
+                <span style={{ fontSize: "0.7rem", opacity: 0.5 }}>({chIdeas.length})</span>
+              </div>
               <div className="anOppGrid">
-                {newIdeas.slice(0, 5).map((idea) => (
+                {chIdeas.slice(0, 5).map((idea) => (
                   <div
                     key={idea.symbol}
                     className="anOppCard"
@@ -1008,26 +1024,31 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
                     <div className="anOppCardHeader">
                       <span className="anOppSymbol">{idea.symbol}</span>
                       {idea.sector && <span className="anOppSector">{idea.sector}</span>}
-                      <span className="anOppBadge anOppBadgeBuy">BUY</span>
+                      <span className="anOppBadge" style={{ background: `${channelColor(idea.channel)}22`, color: channelColor(idea.channel), fontSize: "0.6rem" }}>
+                        {channelLabel(idea.channel)}
+                      </span>
                     </div>
-                    {idea.summary && (
-                      <p className="anOppSummary">{idea.summary.length > 120 ? idea.summary.slice(0, 120) + "…" : idea.summary}</p>
-                    )}
+                    <p className="anOppSummary">
+                      {(idea.channel_reason || idea.summary || "").slice(0, 120)}{(idea.channel_reason || idea.summary || "").length > 120 ? "…" : ""}
+                    </p>
                     {idea.primary_risk && (
                       <p className="anOppRisk" style={{ fontSize: "0.7rem", color: "var(--color-red, #e55)", opacity: 0.8, marginTop: 2, lineHeight: 1.3 }}>
-                        Key risk: {idea.primary_risk.length > 80 ? idea.primary_risk.slice(0, 80) + "…" : idea.primary_risk}
+                        Key risk: {idea.primary_risk.slice(0, 80)}{idea.primary_risk.length > 80 ? "…" : ""}
                       </p>
                     )}
-                    {idea.fit_tags && idea.fit_tags.length > 0 && (
+                    {idea.portfolio_tags && idea.portfolio_tags.length > 0 && (
                       <div className="anOppTags">
-                        {idea.fit_tags.map((tag, i) => (
+                        {idea.portfolio_tags.map((tag, i) => (
                           <span key={i} className="anOppTag">{tag}</span>
                         ))}
                       </div>
                     )}
                     <div className="anOppMeta">
-                      {idea.conviction != null && (
-                        <span className="anOppConviction" title="Conviction">{"●".repeat(Math.round(idea.conviction / 20))}{"○".repeat(5 - Math.round(idea.conviction / 20))}</span>
+                      {idea.opportunity_score != null && (
+                        <span style={{ fontSize: "0.65rem", fontWeight: 600 }} title="Opportunity score">Score {idea.opportunity_score}</span>
+                      )}
+                      {idea.data_depth === "deep" && (
+                        <span style={{ fontSize: "0.6rem", opacity: 0.7 }} title="Full analyst pipeline">🔬 Deep</span>
                       )}
                       {idea.upside_pct != null && (
                         <span className="anOppUpside">+{(idea.upside_pct * 100).toFixed(0)}% upside</span>
@@ -1040,53 +1061,10 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
                 ))}
               </div>
             </div>
-          )}
-          {strongHoldings.length > 0 && (
-            <div className="anOppGroup">
-              <div className="anOppGroupLabel">Strong convictions — stocks you own</div>
-              <div className="anOppGrid">
-                {strongHoldings.slice(0, 4).map((idea) => (
-                  <div
-                    key={idea.symbol}
-                    className="anOppCard anOppCardHeld"
-                    onClick={() => onOpenResearch(idea.symbol)}
-                  >
-                    <div className="anOppCardHeader">
-                      <span className="anOppSymbol">{idea.symbol}</span>
-                      {idea.sector && <span className="anOppSector">{idea.sector}</span>}
-                      <span className="anOppBadge anOppBadgeHold">HOLD</span>
-                    </div>
-                    {idea.summary && (
-                      <p className="anOppSummary">{idea.summary.length > 100 ? idea.summary.slice(0, 100) + "…" : idea.summary}</p>
-                    )}
-                    {idea.primary_risk && (
-                      <p style={{ fontSize: "0.7rem", color: "var(--color-red, #e55)", opacity: 0.8, marginTop: 2, lineHeight: 1.3 }}>
-                        Key risk: {idea.primary_risk.length > 80 ? idea.primary_risk.slice(0, 80) + "…" : idea.primary_risk}
-                      </p>
-                    )}
-                    {idea.fit_tags && idea.fit_tags.length > 0 && (
-                      <div className="anOppTags">
-                        {idea.fit_tags.map((tag, i) => (
-                          <span key={i} className="anOppTag">{tag}</span>
-                        ))}
-                      </div>
-                    )}
-                    <div className="anOppMeta">
-                      {idea.conviction != null && (
-                        <span className="anOppConviction" title="Conviction">{"●".repeat(Math.round(idea.conviction / 20))}{"○".repeat(5 - Math.round(idea.conviction / 20))}</span>
-                      )}
-                      {idea.probability_bull != null && (
-                        <span style={{ fontSize: "0.65rem", opacity: 0.6 }} title="Bull probability">{(idea.probability_bull * 100).toFixed(0)}% bull</span>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
+          ))}
           {ideasGated.gated && ideasGated.count > ideas.length && (
             <a href="/pricing" className="anOppUpgrade">
-              +{ideasGated.count - ideas.length} more ideas — Upgrade to Pro →
+              +{ideasGated.count - ideas.length} more opportunities — Upgrade to Pro →
             </a>
           )}
         </div>
