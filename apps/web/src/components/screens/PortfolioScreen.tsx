@@ -811,7 +811,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
                     {g.items.map(idea => (
                       <div key={idea.symbol} className="oppTeaserCard" onClick={() => onOpenResearch(idea.symbol)} title={idea.channel_reason || idea.primary_risk || undefined}>
                         <span className="oppTeaserSym">{idea.symbol}</span>
-                        <span style={{ fontSize: "0.7rem", opacity: 0.7, lineHeight: 1.2 }}>
+                        <span style={{ fontSize: "0.7rem", opacity: 0.7, lineHeight: 1.2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", width: "100%", display: "block" }}>
                           {idea.channel_reason || idea.sector || ""}
                         </span>
                         <span style={{ display: "flex", gap: 4, alignItems: "center" }}>

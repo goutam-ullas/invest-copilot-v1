@@ -5479,9 +5479,10 @@ html { scroll-behavior: smooth; }
   display: flex; gap: 10px; align-items: center; flex-wrap: wrap;
 }
 .oppTeaserCard {
-  display: flex; align-items: center; gap: 8px;
+  display: flex; flex-direction: column; align-items: flex-start; gap: 4px;
   background: var(--card); border: 1px solid var(--border); border-radius: 8px;
-  padding: 8px 12px; cursor: pointer; transition: border-color 0.15s;
+  padding: 10px 12px; cursor: pointer; transition: border-color 0.15s;
+  overflow: hidden; min-width: 0;
 }
 .oppTeaserCard:hover { border-color: var(--accent); }
 .oppTeaserSym { font-size: 0.82rem; font-weight: 700; color: var(--fg); }
