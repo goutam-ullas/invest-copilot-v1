@@ -66,6 +66,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [dataWarming, setDataWarming] = useState(false);
   const [ideas, setIdeas] = useState<UnifiedOpportunity[]>([]);
+  const [oppsMeta, setOppsMeta] = useState<{ deep_analyzed_count?: number; universe_count?: number }>({});
   const [addingSaving, setAddingSaving] = useState(false);
   // Bulk edit state
   const [bulkEditMode, setBulkEditMode] = useState(false);
@@ -151,7 +152,11 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
         }
 
         // Non-blocking: load opportunities for the full Opportunities tab
-        opportunities(12).then(d => { if (!cancelled && d?.opportunities) setIdeas(d.opportunities as UnifiedOpportunity[]); }).catch(() => {});
+        opportunities(12).then(d => {
+          if (cancelled) return;
+          if (d?.opportunities) setIdeas(d.opportunities as UnifiedOpportunity[]);
+          if (d?.meta) setOppsMeta(d.meta);
+        }).catch(() => {});
 
         const results = await Promise.allSettled([
           portfolioMetrics(undefined, acct),
@@ -780,8 +785,10 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
         {(() => {
           const opps = ideas.filter(i => !i.held && (i.view || "").toUpperCase() === "POSITIVE");
           if (opps.length === 0 && !loading) return (
-            <div style={{ textAlign: "center", padding: "24px 0", opacity: 0.5, fontSize: "0.85rem" }}>
-              Analyzing your portfolio for opportunities...
+            <div style={{ textAlign: "center", padding: "24px 0", opacity: 0.6, fontSize: "0.85rem" }}>
+              {oppsMeta.deep_analyzed_count
+                ? `Analyzed ${oppsMeta.deep_analyzed_count} of ${oppsMeta.universe_count || "~2,500"} stocks — no strong opportunities right now. Check back soon.`
+                : "Scanning the market for opportunities..."}
             </div>
           );
           const chColor = (ch: string) =>

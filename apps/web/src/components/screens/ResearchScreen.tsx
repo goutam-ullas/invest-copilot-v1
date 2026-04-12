@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useState, useMemo } from "react";
+import { useEffect, useState, useMemo, useCallback } from "react";
 import { portfolioEnrichedHoldings, portfolioEnrichedHoldingsSWR, opportunities, getAdvisorUsage, analystResearch } from "@/lib/client";
 import type { EnrichedHolding, UnifiedOpportunity } from "@/lib/types";
 import { useAuth } from "@/providers/AuthProvider";
+import { CompareTable } from "@/components/shared/CompareTable";
 
 type Props = {
   onOpenResearch: (symbol: string) => void;
@@ -47,6 +48,18 @@ export function ResearchScreen({ onOpenResearch }: Props) {
   const [refreshing, setRefreshing] = useState(false);
   const [sortMode, setSortMode] = useState<SortMode>("verdict");
   const [searchQuery, setSearchQuery] = useState("");
+  const [compareSet, setCompareSet] = useState<Set<string>>(new Set());
+  const [showCompare, setShowCompare] = useState(false);
+
+  const toggleCompare = useCallback((symbol: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    setCompareSet(prev => {
+      const next = new Set(prev);
+      if (next.has(symbol)) next.delete(symbol);
+      else if (next.size < 4) next.add(symbol);
+      return next;
+    });
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -307,7 +320,9 @@ export function ResearchScreen({ onOpenResearch }: Props) {
             Pending analysis <span className="researchGroupCount">({pending.length})</span>
           </h2>
           <p className="researchPendingDesc">
-            Click a symbol to generate research now, or it will be analyzed in the next pipeline cycle.
+            {analyzed.length > 0
+              ? `${analyzed.length} of ${holdings.length} holdings analyzed. `
+              : ""}Click a symbol to generate research now, or it will be analyzed in the next pipeline cycle.
           </p>
           <div className="researchPendingGrid">
             {pending.map((h) => (
@@ -331,13 +346,34 @@ export function ResearchScreen({ onOpenResearch }: Props) {
       {/* ── Explore Next (unified deep + quant, deep-first) ───────────────── */}
       {opps.length > 0 && (
         <section className="researchGroup">
-          <h2 className="researchGroupHeader">
-            <span className="researchGroupDot researchDotBlue" />
-            Explore Next <span className="researchGroupCount">({opps.length})</span>
-          </h2>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <h2 className="researchGroupHeader">
+              <span className="researchGroupDot researchDotBlue" />
+              Explore Next <span className="researchGroupCount">({opps.length})</span>
+            </h2>
+            {compareSet.size >= 2 && (
+              <button
+                onClick={() => setShowCompare(v => !v)}
+                style={{
+                  fontSize: "0.72rem", fontWeight: 600, color: "var(--accent, #3388CC)",
+                  background: "rgba(51,136,204,0.1)", border: "1px solid rgba(51,136,204,0.25)",
+                  borderRadius: 8, padding: "5px 12px", cursor: "pointer",
+                }}
+              >
+                {showCompare ? "Hide comparison" : `Compare (${compareSet.size})`}
+              </button>
+            )}
+          </div>
           <p className="researchPendingDesc">
-            Deep-analyzed and quant-scored stocks worth investigating.
+            Deep-analyzed and quant-scored stocks worth investigating.{compareSet.size < 2 && opps.length >= 2 ? " Select 2–4 to compare." : ""}
           </p>
+          {showCompare && compareSet.size >= 2 && (
+            <CompareTable
+              symbols={Array.from(compareSet)}
+              onClose={() => { setShowCompare(false); setCompareSet(new Set()); }}
+              onOpenResearch={onOpenResearch}
+            />
+          )}
           <div className="researchCardGrid">
             {[...opps].sort((a, b) => {
               const depthOrder: Record<string, number> = { deep: 0, enriched: 1, quant: 2 };
@@ -346,11 +382,27 @@ export function ResearchScreen({ onOpenResearch }: Props) {
               if (da !== db) return da - db;
               return (b.opportunity_score || 0) - (a.opportunity_score || 0);
             }).map((o) => (
-              <div key={o.symbol} className="researchReportCard researchReportCardOpp" onClick={() => onOpenResearch(o.symbol)}>
+              <div key={o.symbol} className="researchReportCard researchReportCardOpp" onClick={() => onOpenResearch(o.symbol)} style={{ position: "relative" }}>
                 <div className="reportCardTop">
                   <span className="reportCardSymbol">{o.symbol}</span>
-                  <span className={`holdingsVerdict ${o.channel === "high_conviction" ? "verdictPositive" : o.channel === "contrarian" ? "verdictNeutral" : "verdictAlternative"}`}>
-                    {o.channel === "high_conviction" ? "High Conviction" : o.channel === "contrarian" ? "Contrarian" : o.channel === "portfolio_fit" ? "Portfolio Fit" : "Momentum"}
+                  <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                    <span className={`holdingsVerdict ${o.channel === "high_conviction" ? "verdictPositive" : o.channel === "contrarian" ? "verdictNeutral" : "verdictAlternative"}`}>
+                      {o.channel === "high_conviction" ? "High Conviction" : o.channel === "contrarian" ? "Contrarian" : o.channel === "portfolio_fit" ? "Portfolio Fit" : "Momentum"}
+                    </span>
+                    <button
+                      onClick={(e) => toggleCompare(o.symbol, e)}
+                      title={compareSet.has(o.symbol) ? "Remove from comparison" : "Add to comparison"}
+                      style={{
+                        width: 18, height: 18, borderRadius: 4, border: "1.5px solid",
+                        borderColor: compareSet.has(o.symbol) ? "var(--accent, #3388CC)" : "var(--border)",
+                        background: compareSet.has(o.symbol) ? "var(--accent, #3388CC)" : "transparent",
+                        color: compareSet.has(o.symbol) ? "#fff" : "transparent",
+                        cursor: "pointer", display: "inline-flex", alignItems: "center", justifyContent: "center",
+                        fontSize: "0.65rem", fontWeight: 700, flexShrink: 0, padding: 0,
+                      }}
+                    >
+                      {compareSet.has(o.symbol) ? "\u2713" : ""}
+                    </button>
                   </span>
                 </div>
                 <p className="reportCardThesis">
