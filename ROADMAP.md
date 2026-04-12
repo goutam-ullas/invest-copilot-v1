@@ -7,7 +7,7 @@
 ## Current State
 
 - **Backend**: 90+ engines, 77 test files, 80 migrations, 1264 tests passing. 15 analyst signals per stock. ETF verdict engine (LLM for equity ETFs, rule-based for bond/cash/alt). Debate agent, forward models, thesis management, earnings engine, portfolio intelligence — all complete and running in production on Fly.io.
-- **Symbol lifecycle**: Unified INDEXED→TRACKED→COVERED→DEEP_COVERED system replacing 3 overlapping tier systems. Auto-syncs on every portfolio change. Plan-aware limits (Starter: 1 deep/5 covered; Pro: all holdings).
+- **Analysis pipeline**: Full adversarial debate (bull/bear/arbitrator) for ALL symbols. Event-driven refresh when material events occur (earnings, price moves, filings, estimate revisions, rating changes). Sector-aware quant briefing with EBIT proxy labeling.
 - **Frontend**: Screen-based layout (Portfolio, Analysis, Research) with CopilotPanel + ActionsPanel. Streaming chat with Dawo. Deployed on Vercel.
 - **Pricing**: 2-tier (Starter/Pro at $19/mo) with usage tracking, rate limiting, and "show don't hide" upgrade nudges everywhere.
 - **Data coverage**: S&P 500 (full), Russell 1000 (mostly), Russell 2000 (degraded). Demand-driven pipeline refreshes holdings daily.

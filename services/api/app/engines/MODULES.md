@@ -2,14 +2,17 @@
 
 Monolith engines have been decomposed into focused modules. All migrations are non-breaking — modules are wired from the parent engine.
 
-## Symbol Lifecycle (unified coverage system)
+## Symbol Management & Data Priority
 | Module | Purpose |
 |---|---|
-| `symbol_lifecycle.py` | **Single source of truth** — INDEXED→TRACKED→COVERED→DEEP_COVERED per user+symbol. Auto-syncs on portfolio change. Plan-aware limits. |
+| `coverage_manager.py` | Data refresh priority tiers (`active_coverage` / `watching`). Does NOT gate analysis depth. |
+| `symbol_priority.py` | Hot/Warm/Cold data refresh selection for pipeline orchestrator |
+| `coverage_slots.py` | Per-user coverage slot allocation for analyst batch |
 | `symbol_enrichment.py` | Centralized per-symbol metadata (profile, sector, market cap, asset class) |
-| `coverage_manager.py` | Legacy wrapper — redirects to symbol_lifecycle via guard |
-| `coverage_slots.py` | Legacy wrapper — redirects to symbol_lifecycle |
-| `symbol_priority.py` | Legacy wrapper — redirects to symbol_lifecycle for Hot/Warm/Cold |
+| `symbol_lifecycle.py` | Designed but not active in production (table is empty; system falls back to coverage_manager) |
+| `reanalysis_triggers.py` | Event-driven refresh — detects material events (earnings, price moves, filings, estimate revisions, rating changes) and triggers full debate reanalysis |
+| `quant_briefing.py` | Deterministic quant context assembly for debate agent (valuation, forensic, consensus, technical, insider, sentiment) with sector-aware guidance |
+| `debate_agent.py` | Adversarial 3-analyst debate (bull/bear/arbitrator) — runs for ALL symbols, not tiered |
 
 ## analyst_modules (migrated)
 | Module | Purpose |
