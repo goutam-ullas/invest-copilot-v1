@@ -1625,11 +1625,11 @@ def _facts_signals(symbol: str, facts_ref_ts: datetime) -> dict[str, Any]:
     _ic_lbl = ic_signal.get("label", "unknown") if ic_signal else "unknown"
     _wc_lbl = wc_signal.get("label", "unknown") if wc_signal else "unknown"
 
-    # v2: net cash override — companies with large cash reserves offset interest coverage
-    # and working capital concerns (e.g., GOOGL with $100B+ cash should never be "risky")
+    # v2: always fetch balance sheet values for LLM context + net-cash override
     _net_cash_override = False
     _cash_val = 0.0
     _debt_val = 0.0
+    _equity_val = 0.0
     _cash_concepts = [
         "CashAndCashEquivalentsAtCarryingValue",
         "CashCashEquivalentsAndShortTermInvestments",
@@ -1642,7 +1642,11 @@ def _facts_signals(symbol: str, facts_ref_ts: datetime) -> dict[str, Any]:
         "LongTermDebtAndCapitalLeaseObligations",
         "DebtCurrent",
     ]
-    if ANALYST_BALANCE_SHEET_V2_ENABLED and (_ic_lbl in ("tight", "stressed") or _wc_lbl == "deteriorating"):
+    _equity_concepts = [
+        "StockholdersEquity",
+        "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest",
+    ]
+    if ANALYST_BALANCE_SHEET_V2_ENABLED:
         try:
             cash_by = _fetch_facts_series(
                 symbol, facts_ref_ts,
@@ -1654,10 +1658,22 @@ def _facts_signals(symbol: str, facts_ref_ts: datetime) -> dict[str, Any]:
                 _debt_concepts,
                 max_periods=2, unit=ANALYST_FACTS_TARGET_UNIT,
             )
+            equity_by = _fetch_facts_series(
+                symbol, facts_ref_ts,
+                _equity_concepts,
+                max_periods=2, unit=ANALYST_FACTS_TARGET_UNIT,
+            )
             _, cash_series = _pick_best_series(cash_by)
             _, debt_series = _pick_best_series(debt_by)
+            _, equity_series = _pick_best_series(equity_by)
             _cash_val = float(cash_series[0]["value"]) if cash_series else 0.0
             _debt_val = float(debt_series[0]["value"]) if debt_series else 0.0
+            _equity_val = float(equity_series[0]["value"]) if equity_series else 0.0
+        except Exception as e:
+            log.warning("balance_sheet v2 fetch failed for %s: %s", symbol, e)
+
+        # Net-cash override: only when IC is tight/stressed or WC deteriorating
+        if _ic_lbl in ("tight", "stressed") or _wc_lbl == "deteriorating":
             if _cash_val > _debt_val and _cash_val > 0:
                 _net_cash_override = True
                 if _ic_lbl in ("tight", "stressed"):
@@ -1666,8 +1682,6 @@ def _facts_signals(symbol: str, facts_ref_ts: datetime) -> dict[str, Any]:
                     _wc_lbl = "stable"
                 log.debug("balance_sheet v2: %s net cash ($%.0fB > $%.0fB debt), upgraded ic=%s wc=%s",
                           symbol, _cash_val / 1e9, _debt_val / 1e9, _ic_lbl, _wc_lbl)
-        except Exception as e:
-            log.warning("balance_sheet v2 net-cash check failed for %s: %s", symbol, e)
 
     if _ic_lbl in ("strong", "adequate", "safe") and _wc_lbl in ("improving", "stable"):
         signals["balance_sheet"] = {"label": "strong", "confidence": 0.75 if _net_cash_override else 0.70}
@@ -1720,6 +1734,24 @@ def _facts_signals(symbol: str, facts_ref_ts: datetime) -> dict[str, Any]:
             "fcf": fcf_vals[0] if fcf_vals else None,
         },
     }
+
+    # Balance sheet snapshot for LLM context
+    _ebit_latest = ebit_vals[0] if ebit_vals else None
+    _bs: dict[str, Any] = {}
+    if _debt_val:
+        _bs["total_debt"] = _debt_val
+    if _cash_val:
+        _bs["cash"] = _cash_val
+    if _debt_val or _cash_val:
+        _bs["net_debt"] = _debt_val - _cash_val
+    if _equity_val and _equity_val > 0:
+        _bs["equity"] = _equity_val
+        if _debt_val:
+            _bs["debt_to_equity"] = round(_debt_val / _equity_val, 2)
+    if _ebit_latest and _ebit_latest > 0 and (_debt_val or _cash_val):
+        _bs["net_debt_to_ebit"] = round((_debt_val - _cash_val) / _ebit_latest, 1)
+    if _bs:
+        facts_payload["balance_sheet"] = _bs
 
     return {
         "enabled": True,
@@ -4700,6 +4732,101 @@ def run_analyst_latest(
 
             # LLM analysis (narrative) with facts_context (numbers preview)
             facts_context = facts_out.get("facts") if isinstance(facts_out, dict) else None
+
+            # ── Inject quantitative snapshot from checklist into facts_context ──
+            # The LLM previously only saw revenue/profit/FCF series + balance_sheet.
+            # This adds valuation multiples, forensic scores, sell-side targets,
+            # insider activity, and sentiment — all pre-computed by earlier phases.
+            if facts_context is not None:
+                _quant: dict[str, Any] = {}
+                # Valuation
+                _vm = checklist.get("valuation_metrics", {})
+                for _qk in ("pe_fwd", "ps_fwd", "ev_ebitda", "fcf_yield",
+                             "earnings_yield", "roe", "ebitda_margin", "peg_ratio"):
+                    _qv = _vm.get(_qk)
+                    if _qv is not None:
+                        try:
+                            _quant[_qk] = round(float(_qv), 3)
+                        except (TypeError, ValueError):
+                            pass
+                _quant["_margin_note"] = "ebitda_margin is Operating Income / Revenue (EBIT proxy, not true EBITDA)"
+                # Forensic
+                if checklist.get("beneish_flag") is not None:
+                    _quant["beneish_m_flag"] = checklist["beneish_flag"]
+                _fm = checklist.get("extra_context", {}).get("forensic", {})
+                if _fm.get("beneish_m") is not None:
+                    try:
+                        _quant["beneish_m_score"] = round(float(_fm["beneish_m"]), 2)
+                    except (TypeError, ValueError):
+                        pass
+                if checklist.get("piotroski_f") is not None:
+                    _quant["piotroski_f_score"] = checklist["piotroski_f"]
+                if checklist.get("accruals_ratio") is not None:
+                    try:
+                        _quant["accruals_ratio"] = round(float(checklist["accruals_ratio"]), 4)
+                    except (TypeError, ValueError):
+                        pass
+                # Sell-side consensus
+                for _qk in ("sell_side_pt", "sell_side_pt_high", "sell_side_pt_low",
+                             "num_analysts", "analyst_buy_pct", "revision_momentum",
+                             "beat_streak", "ntm_eps_est", "ntm_rev_est"):
+                    _qv = checklist.get(_qk)
+                    if _qv is not None:
+                        try:
+                            _quant[_qk] = round(float(_qv), 2) if isinstance(_qv, float) else _qv
+                        except (TypeError, ValueError):
+                            pass
+                # Insider activity
+                if checklist.get("insider_net_buy_90d") is not None:
+                    _quant["insider_net_buy_90d_usd"] = checklist["insider_net_buy_90d"]
+                if checklist.get("exec_buy_count") is not None:
+                    _quant["insider_exec_buy_count"] = checklist["exec_buy_count"]
+                if checklist.get("insider_buy_sell_ratio") is not None:
+                    try:
+                        _quant["insider_buy_sell_ratio"] = round(float(checklist["insider_buy_sell_ratio"]), 2)
+                    except (TypeError, ValueError):
+                        pass
+                if checklist.get("cluster_buy_flag"):
+                    _quant["insider_cluster_buy"] = True
+                # Sentiment
+                if checklist.get("management_tone") is not None:
+                    try:
+                        _quant["management_tone"] = round(float(checklist["management_tone"]), 2)
+                    except (TypeError, ValueError):
+                        pass
+                if checklist.get("filing_sentiment_score") is not None:
+                    try:
+                        _quant["filing_sentiment_score"] = round(float(checklist["filing_sentiment_score"]), 2)
+                    except (TypeError, ValueError):
+                        pass
+                if checklist.get("guidance_direction"):
+                    _quant["guidance_direction"] = checklist["guidance_direction"]
+                # Technical
+                _pms = checklist.get("price_momentum_signal", {})
+                if isinstance(_pms, dict) and _pms.get("rsi_14") is not None:
+                    try:
+                        _quant["rsi_14"] = round(float(_pms["rsi_14"]), 1)
+                    except (TypeError, ValueError):
+                        pass
+                _ics = checklist.get("interest_coverage_signal", {})
+                if isinstance(_ics, dict) and _ics.get("coverage_ratio") is not None:
+                    _quant["interest_coverage_ratio"] = _ics["coverage_ratio"]
+                # Short interest
+                if checklist.get("short_interest_pct") is not None:
+                    try:
+                        _quant["short_interest_pct"] = round(float(checklist["short_interest_pct"]), 2)
+                    except (TypeError, ValueError):
+                        pass
+                # Upcoming earnings
+                _ue = checklist.get("upcoming_earnings", {})
+                if isinstance(_ue, dict) and _ue.get("report_date"):
+                    _quant["upcoming_earnings"] = {
+                        "date": _ue["report_date"],
+                        "eps_est": _ue.get("eps_estimate"),
+                        "rev_est": _ue.get("revenue_estimate"),
+                    }
+                if _quant:
+                    facts_context["quantitative_snapshot"] = _quant
 
             merged_signals: dict[str, Any] = {}
             catalysts: list[str] = []

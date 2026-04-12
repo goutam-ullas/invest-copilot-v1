@@ -38,6 +38,12 @@ SEC_EQUITY_KEYS = [
 ]
 SEC_SHARES_KEYS = ["CommonStockSharesOutstanding", "EntityCommonStockSharesOutstanding"]
 SEC_OPERATING_INCOME_KEYS = ["OperatingIncomeLoss"]
+SEC_LT_DEBT_KEYS = ["LongTermDebt", "LongTermDebtNoncurrent"]
+SEC_ST_DEBT_KEYS = ["ShortTermBorrowings", "DebtCurrent"]
+SEC_CASH_KEYS = [
+    "CashAndCashEquivalentsAtCarryingValue",
+    "CashCashEquivalentsAndShortTermInvestments",
+]
 
 # Universe gates (Discovery)
 MIN_PRICE = 5.0
@@ -1362,6 +1368,16 @@ def run_hybrid_screener_configurable(
                     if margin_v is not None:
                         ebitda_margin = margin_v
 
+                # Net Debt / EBIT (operating income as EBITDA proxy)
+                lt_debt = _sec_last_annual_series_value_any(facts, SEC_LT_DEBT_KEYS)
+                st_debt = _sec_last_annual_series_value_any(facts, SEC_ST_DEBT_KEYS)
+                cash = _sec_last_annual_series_value_any(facts, SEC_CASH_KEYS)
+                if op_income is not None and np.isfinite(op_income) and op_income > 0:
+                    _nd_val = (lt_debt or 0) + (st_debt or 0) - (cash or 0)
+                    nd_ratio = _safe_div(_nd_val, op_income)
+                    if nd_ratio is not None:
+                        net_debt_ebitda = nd_ratio
+
             # --- Market-data enrichment (primary + thin vendor) ---
             if not SCREENER_SKIP_HISTORY_ENRICH:
                 try:
@@ -1561,11 +1577,14 @@ def run_hybrid_screener_configurable(
         # GROWTH: prefer rev CAGR if SEC present; else neutral.
         res["growth_raw"] = res["rev_cagr_3y"]
 
-        # QUALITY: ROE + EBITDA margin (both higher better), mild penalty for high net debt/ebitda
+        # QUALITY: ROE + EBITDA margin (both higher better), mild penalty for high net debt/ebitda.
+        # Clip leverage ratio to [-2, 4] so utilities (5-8x) aren't crushed and
+        # net-cash companies don't get an outsized bonus.
+        _nd_penalty = pd.to_numeric(res["net_debt_ebitda"], errors="coerce").clip(lower=-2.0, upper=4.0)
         res["quality_raw"] = (
             0.6 * pd.to_numeric(res["roe"], errors="coerce")
             + 0.4 * pd.to_numeric(res["ebitda_margin"], errors="coerce")
-            - 0.2 * pd.to_numeric(res["net_debt_ebitda"], errors="coerce")
+            - 0.2 * _nd_penalty
         )
 
         # MOMENTUM: 12m momentum + trend consistency (light)
