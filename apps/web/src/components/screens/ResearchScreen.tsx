@@ -384,7 +384,12 @@ export function ResearchScreen({ onOpenResearch }: Props) {
             }).map((o) => (
               <div key={o.symbol} className="researchReportCard researchReportCardOpp" onClick={() => onOpenResearch(o.symbol)} style={{ position: "relative" }}>
                 <div className="reportCardTop">
-                  <span className="reportCardSymbol">{o.symbol}</span>
+                  <span className="reportCardSymbol">
+                    {o.symbol}
+                    {(o as any).asset_type?.includes("etf") && (
+                      <span style={{ fontSize: "0.55rem", fontWeight: 700, color: "var(--accent, #3388CC)", background: "rgba(51,136,204,0.12)", borderRadius: 3, padding: "1px 4px", marginLeft: 5, verticalAlign: "middle", letterSpacing: "0.04em" }}>ETF</span>
+                    )}
+                  </span>
                   <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
                     <span className={`holdingsVerdict ${o.channel === "high_conviction" ? "verdictPositive" : o.channel === "contrarian" ? "verdictNeutral" : "verdictAlternative"}`}>
                       {o.channel === "high_conviction" ? "High Conviction" : o.channel === "contrarian" ? "Contrarian" : o.channel === "portfolio_fit" ? "Portfolio Fit" : "Momentum"}

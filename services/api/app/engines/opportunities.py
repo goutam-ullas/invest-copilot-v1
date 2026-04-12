@@ -659,6 +659,23 @@ def get_unified_opportunities(
     if not candidates:
         return {"ok": True, "opportunities": [], "meta": {"deep_analyzed_count": 0, "universe_count": 0}}
 
+    # 2b. Tag ETFs with asset_type so frontend can distinguish
+    try:
+        etf_syms = set(candidates.keys())
+        eng = get_engine()
+        with eng.connect() as conn:
+            etf_rows = conn.execute(text(
+                "SELECT symbol, asset_class FROM etf_reference "
+                "WHERE symbol = ANY(:syms)"
+            ), {"syms": list(etf_syms)}).fetchall()
+        etf_map = {r[0]: r[1] for r in etf_rows}
+        for sym, cls in etf_map.items():
+            if sym in candidates:
+                at = "equity_etf" if cls == "Equity" else "bond_etf" if cls in ("Bond", "Fixed Income") else "cash_etf" if cls == "Money Market" else "alternative"
+                candidates[sym]["asset_type"] = at
+    except Exception as e:
+        log.debug("opportunities: etf tagging failed (non-fatal): %s", e)
+
     # 3. Load portfolio context
     portfolio = _load_portfolio_context(uid)
 

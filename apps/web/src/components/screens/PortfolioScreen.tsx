@@ -817,7 +817,12 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
                   <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))", gap: 8 }}>
                     {g.items.map(idea => (
                       <div key={idea.symbol} className="oppTeaserCard" onClick={() => onOpenResearch(idea.symbol)} title={idea.channel_reason || idea.primary_risk || undefined}>
-                        <span className="oppTeaserSym">{idea.symbol}</span>
+                        <span className="oppTeaserSym">
+                          {idea.symbol}
+                          {(idea as any).asset_type?.includes("etf") && (
+                            <span style={{ fontSize: "0.5rem", fontWeight: 700, color: "var(--accent, #3388CC)", background: "rgba(51,136,204,0.12)", borderRadius: 3, padding: "1px 3px", marginLeft: 4, verticalAlign: "middle" }}>ETF</span>
+                          )}
+                        </span>
                         <span style={{ fontSize: "0.7rem", opacity: 0.7, lineHeight: 1.2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", width: "100%", display: "block" }}>
                           {idea.channel_reason || idea.sector || ""}
                         </span>

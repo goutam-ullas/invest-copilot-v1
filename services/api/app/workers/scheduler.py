@@ -148,6 +148,49 @@ def job_analyst():
     return {"ok": True, "queued": True, "run_id": state.run_id, "status": state.status}
 
 
+def job_etf_verdicts():
+    """Run ETF verdicts for top equity ETFs so they appear in opportunities."""
+    log.info("scheduler: etf_verdicts starting")
+    try:
+        from sqlalchemy import text
+        from ..db import get_engine
+        from ..engines.etf_verdict_engine import run_etf_verdict
+
+        eng = get_engine()
+        with eng.connect() as conn:
+            # Top equity ETFs by AUM that don't have a recent verdict (7 days)
+            etfs = conn.execute(text("""
+                SELECT er.symbol FROM etf_reference er
+                WHERE er.asset_class = 'Equity'
+                  AND er.aum > 1000000000
+                  AND er.symbol NOT IN (
+                    SELECT DISTINCT symbol FROM analyst_research
+                    WHERE run_ts > now() - interval '7 days'
+                      AND sources_used LIKE '%etf%'
+                  )
+                ORDER BY er.aum DESC NULLS LAST
+                LIMIT 30
+            """)).fetchall()
+
+        symbols = [r[0] for r in etfs]
+        log.info("scheduler: etf_verdicts found %d ETFs needing verdicts", len(symbols))
+
+        ok_count = 0
+        for sym in symbols:
+            try:
+                result = run_etf_verdict(sym, region="us")
+                if result.get("ok"):
+                    ok_count += 1
+            except Exception as e:
+                log.warning("etf_verdict failed for %s: %s", sym, e)
+
+        log.info("scheduler: etf_verdicts done: %d/%d succeeded", ok_count, len(symbols))
+        return {"ok": True, "processed": ok_count, "total": len(symbols)}
+    except Exception as e:
+        log.exception("scheduler: etf_verdicts failed: %s", e)
+        return {"ok": False, "error": str(e)}
+
+
 def job_reallocator():
     log.info("Reallocator scheduled job is currently disabled.")
     return {"ok": False, "skipped": True, "reason": "reallocator_not_configured"}
@@ -1313,6 +1356,16 @@ def start_scheduler():
         job_event_driven_reanalysis,
         CronTrigger(hour="4,10,16,22", minute=45),
         id="event_driven_reanalysis",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+
+    # ETF verdicts for opportunities — daily at 3:30 AM UTC
+    sched.add_job(
+        job_etf_verdicts,
+        CronTrigger(hour=3, minute=30),
+        id="etf_verdicts",
         replace_existing=True,
         max_instances=1,
         coalesce=True,

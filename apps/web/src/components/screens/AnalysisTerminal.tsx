@@ -1045,7 +1045,12 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
                     onClick={() => onOpenResearch(idea.symbol)}
                   >
                     <div className="anOppCardHeader">
-                      <span className="anOppSymbol">{idea.symbol}</span>
+                      <span className="anOppSymbol">
+                        {idea.symbol}
+                        {(idea as any).asset_type?.includes("etf") && (
+                          <span style={{ fontSize: "0.5rem", fontWeight: 700, color: "var(--accent, #3388CC)", background: "rgba(51,136,204,0.12)", borderRadius: 3, padding: "1px 3px", marginLeft: 4, verticalAlign: "middle" }}>ETF</span>
+                        )}
+                      </span>
                       {idea.sector && <span className="anOppSector">{idea.sector}</span>}
                       <span className="anOppBadge" style={{ background: `${channelColor(idea.channel)}22`, color: channelColor(idea.channel), fontSize: "0.6rem" }}>
                         {channelLabel(idea.channel)}
