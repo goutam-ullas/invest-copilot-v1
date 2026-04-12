@@ -49,7 +49,7 @@ Backend lives in `services/api/`. Frontend lives in `apps/web/`.
 ## Design Principles
 
 1. **Demand-driven data**: Only fetch/analyze symbols users actually hold or research. Never waste API calls on random screener symbols.
-2. **Freshness-aware**: Check data age before API calls. If fresh enough → skip. Pipeline orchestrator runs every 15 min with symbol lifecycle priority tiers (DEEP_COVERED → COVERED → TRACKED → INDEXED).
+2. **Freshness-aware**: Check data age before API calls. If fresh enough → skip. Pipeline orchestrator runs every 15 min with priority tiers (Hot → Warm → Cold). Event-driven reanalysis triggers full debate when material events occur.
 3. **Additive only**: Never remove existing logic. All new code paths guarded by env vars defaulting to safe/disabled state.
 4. **Fail gracefully**: All engines return `{"ok": bool, ...}`, never raise. All per-symbol fetches return `dict | None`, never raise.
 5. **Two-tier pricing**: Starter (free) gets real value to convert. Pro ($19/mo) is truly differentiated with unlimited research, risk analytics, and portfolio intelligence.
@@ -63,24 +63,25 @@ Backend lives in `services/api/`. Frontend lives in `apps/web/`.
 External Sources (FMP, Polygon, SEC EDGAR, Finnhub)
         │
         ▼
-Symbol Lifecycle + Pipeline Orchestrator (every 15 min)
-  ├── DEEP_COVERED: top holdings by weight + pinned → daily + deep 3-day
-  ├── COVERED:      all portfolio holdings → daily refresh
-  ├── TRACKED:      watchlist + ideas → 3-day refresh
-  └── INDEXED:      screened universe → weekly refresh
+Data Pipeline (demand-driven, every 15 min)
+  ├── Hot:  portfolio holdings + active_coverage → daily refresh (all sources)
+  ├── Warm: watchlist + recently researched → 3-day refresh (consensus, price, technical)
+  └── Cold: top screener symbols → weekly refresh (consensus only)
         │
         ▼
 Data Tables (consensus, price, technical, ratings, sentiment)
         │
         ▼
-Analyst Pipeline (LLM synthesis)
-  ├── Valuation (sector PE/PS/EV, reverse DCF, FCF yield)
-  ├── Forensic (Beneish, Piotroski, accruals, earnings quality)
-  ├── Technical (RSI, SMA, momentum, volume, VaR)
-  ├── Sell-side (ratings, upgrades, price targets)
-  ├── Sentiment (filing NLP, management tone)
-  ├── Capital allocation (buyback, dividend, capex)
-  └── Insider + institutional (Form 4, 13F flow)
+Screener (weekly, deterministic, ~2,500 symbols)
+  └── Factor scoring: growth, value, quality, momentum, risk → screen_scores
+        │
+        ▼
+Analyst Pipeline (adversarial debate for ALL symbols)
+  ├── Quant Briefing (deterministic: valuation, forensic, consensus, technical, insider, sentiment)
+  ├── Bull Analyst (Haiku) → argues investment case
+  ├── Bear Analyst (Haiku) → challenges every assumption
+  ├── Arbitrator (Sonnet) → synthesizes verdict with conviction score
+  └── Event-driven refresh: re-debate when earnings/price move/filing/revision/rating change
         │
         ▼
 Ideas + Research Cards + Chat (via Research Planner)
@@ -273,57 +274,52 @@ def test_fetch_my_signal_missing(db_engine, monkeypatch):
 
 ---
 
-## Symbol Lifecycle (Single Source of Truth)
+## Analysis Policy: Full Debate + Event-Driven Refresh
 
-The symbol lifecycle (`app/engines/symbol_lifecycle.py`) is the unified system for tracking what stage every symbol is in for every user. It replaces three overlapping systems (coverage_universe, symbol_priority Hot/Warm/Cold, coverage_slots).
+**Every symbol gets the same deep analysis** — full adversarial debate (bull/bear/arbitrator). There is no tiered analysis depth. Analysis quality is uniform across the entire universe.
 
-**Lifecycle stages**:
-```
-INDEXED  →  TRACKED  →  COVERED  →  DEEP_COVERED
-   ↑           ↑            ↑              ↑
-screener    watchlist    portfolio       top holdings
-universe    / ideas      holding         or pinned
-```
+**Initial coverage**: `scripts/trigger_adversarial_top500.py` bootstraps full debate analysis for all portfolio holdings + top 500 screener symbols in a one-time batch run.
 
-**Asset type classification**: `classify_asset_type(symbol)` → us_stock, equity_etf, bond_etf, cash_etf, alternative, intl_stock. Cash ETFs and intl stocks max out at INDEXED.
+**Ongoing refresh**: Event-driven, not scheduled. `job_event_driven_reanalysis` (every 6h) detects material events and re-runs full debate only for affected symbols:
+- Earnings reported
+- Price moved >10%
+- New SEC filing (10-K/10-Q/8-K)
+- Estimate revised >5%
+- Analyst rating changed
 
-**Automatic transitions**: `sync_lifecycle_from_portfolio(user_id)` is called after every portfolio change (CSV import, broker sync, position update/delete). It promotes held symbols to COVERED, auto-promotes top-N by weight to DEEP_COVERED (respecting plan limits), and demotes sold symbols.
-
-**Plan limits**:
-| Plan | DEEP_COVERED | COVERED | TRACKED |
-|---|---|---|---|
-| Starter | Top 1 by weight | Top 5 by weight | 10 ideas |
-| Pro | All ≥ 2% + 75 pinned | All holdings | 30 + watchlist |
-
-**Old modules redirect**: `coverage_manager.py` and `symbol_priority.py` now delegate to `symbol_lifecycle.py` behind a guard (`_is_lifecycle_active()`) that only activates when the lifecycle table has data.
-
-**Key functions**:
-- `get_symbol_stage(user_id, symbol)` → stage string
-- `get_symbols_for_stage(stage, user_id=None)` → list of symbols
-- `pin_symbol(user_id, symbol)` / `unpin_symbol()`
-- `get_tracked_symbols(user_id)` → symbols at TRACKED or above
-
-## Pipeline Orchestration (Demand-Driven)
-
-The pipeline orchestrator (`app/engines/pipeline_orchestrator.py`) uses symbol lifecycle stages for scheduling priority:
-
-**Stage → refresh mapping**:
-- **DEEP_COVERED** (daily + deep 3-day): Full analyst + forward model + thesis + debate
-- **COVERED** (daily): LLM verdict, consensus, forensic, technical
-- **TRACKED** (3-day): Consensus, technical, forensic (no LLM)
-- **INDEXED** (weekly): Price + profile only
+**Key env vars** (production values):
+- `ANALYST_ADVERSARIAL_DEBATE=1` — enables 3-analyst debate path
+- `DEBATE_ACTIVE_COVERAGE_ONLY=0` — set at runtime by event job; all symbols eligible for debate
 
 **Freshness tracking** (`data_freshness` table):
 - Each (symbol, source) has a `last_refreshed` timestamp
-- Sources: consensus (24h), price (2h), technical (4h), sentiment (7d), ratings (24h)
+- `analyst_debate` source tracks when each symbol was last fully analyzed (14-day staleness threshold)
 - `is_fresh()` checks age, `mark_refreshed()` updates timestamp
 
 **On-demand refresh** (`ensure_fresh()`):
 - Called by advisor chat and research routes before analysis
 - Only fetches stale sources — fresh data is served immediately
-- Non-blocking: returns stale data if refresh fails
 
-**Scheduler**: `job_orchestrated_refresh` runs every 15 min, processes DEEP_COVERED→COVERED→TRACKED→INDEXED.
+## Data Pipeline (Demand-Driven)
+
+The pipeline orchestrator (`app/engines/pipeline_orchestrator.py`) refreshes **data sources** (not analysis) on a priority schedule:
+
+**Priority tiers** (for data freshness only, NOT analysis depth):
+- **Hot** (portfolio holdings + active_coverage): all sources refreshed daily
+- **Warm** (watchlist + recently researched): consensus, price, technical every 3 days
+- **Cold** (top screener symbols): consensus only, weekly
+
+**Freshness thresholds**: consensus (24h), price (2h), technical (4h), sentiment (7d), ratings (24h)
+
+**Scheduler**: `job_orchestrated_refresh` runs every 15 min, processes Hot→Warm→Cold.
+
+## Symbol Lifecycle (Legacy — Not Active in Production)
+
+The `symbol_lifecycle` table exists but is empty in production. The system falls back to the legacy `coverage_universe` table with tiers `active_coverage` (~20 symbols) and `watching` (~456 symbols). These tiers manage **data refresh priority** only — they no longer gate analysis depth since all symbols get full debate.
+
+**Key functions** (still used for data priority):
+- `coverage_manager.get_coverage_tier(user_id, symbol)` → tier string
+- `symbol_priority.get_hot_symbols()` / `get_warm_symbols()` / `get_cold_symbols()` → symbol lists
 
 ---
 
@@ -372,16 +368,18 @@ are additive and guarded by env vars that default to the safe/disabled state.
 
 ---
 
-## Coverage Tier Awareness
+## Analyst Pipeline: Adversarial Debate
 
-Analyst.py routes symbols to different analysis depths based on lifecycle stage:
-- `deep_covered` (maps to `active_coverage`) → full deep path: forward model + comps + forensic + consensus + thesis + debate
-- `covered` (maps to `watching`) → partial: consensus + forensic + LLM verdict
-- `tracked` (maps to `discovery`) → basic: consensus + forensic signals only, no LLM
-- `indexed` → price + profile only
+All symbols get the same analysis path — full adversarial debate via `debate_agent.py`:
 
-Use `symbol_lifecycle.get_symbol_stage(user_id, symbol)` or the backward-compatible wrappers:
-`coverage_manager.get_coverage_tier(user_id, symbol)` which maps stages to old tier names.
+1. **Quant Briefing** (`quant_briefing.py`): Assembles deterministic data (valuation targets, forensic scores, consensus, technicals, insider, sentiment) into a structured text context
+2. **Bull Analyst** (Haiku): Argues the investment case citing quant data + SEC filings
+3. **Bear Analyst** (Haiku): Challenges every bull argument with counter-evidence
+4. **Arbitrator** (Sonnet): Synthesizes verdict (BUY/HOLD/SELL), conviction score, quality adjustment, thesis, risks, catalysts, monitoring conditions
+
+The quant briefing includes sector-aware guidance (utilities/REITs have normal high leverage) and labels `ebitda_margin` as "Operating Margin (EBIT proxy)" to prevent false risk flags.
+
+Coverage tier (`active_coverage` vs `watching`) still exists in the DB but only affects **data refresh priority**, not analysis depth.
 
 ---
 
@@ -406,7 +404,8 @@ sched.add_job(job_my_feature, CronTrigger(hour=2, minute=30),
               id="my_feature", replace_existing=True, max_instances=1, coalesce=True)
 ```
 
-**Note**: Prefer demand-driven via `pipeline_orchestrator` over new cron jobs.
+**Note**: Prefer event-driven reanalysis over new cron jobs. The analyst pipeline
+re-runs via `job_event_driven_reanalysis` when material events are detected.
 New data sources should register in `symbol_priority.FRESHNESS_HOURS` and
 add a refresher function in `pipeline_orchestrator._REFRESHERS`.
 
@@ -507,7 +506,7 @@ Features that only run for `active_coverage` symbols can default to `True`
 | Deep research tools (forensic, valuation, comps, thesis) | "Available on Pro plan" nudge | Yes |
 | Deep coverage (DC) column | Lock icons + upgrade tooltip | Toggle on/off per holding |
 | Copilot deep tools (forensic_check, valuation_deep_dive, peer_comparison) | Upgrade prompt in response | Yes |
-| Symbol lifecycle | Top 1 DEEP_COVERED, top 5 COVERED | All holdings COVERED, ≥2% DEEP_COVERED |
+| Analysis depth | Same (full debate for all symbols) | Same (full debate for all symbols) |
 
 **Upgrade UX principle**: Never completely hide Pro-only content. Starter users see blurred/locked previews with upgrade CTAs everywhere — UpgradeGate (blur+modal) for larger sections, inline upgrade boxes for smaller ones. This applies to: VizPanel alerts, VizPanel ideas, ResearchScreen slots, PortfolioSummaryCard DC column, StockResearchCard DeepSections (comps, insider, forward model, thesis), HoldingDetail forensic section.
 
@@ -517,7 +516,7 @@ Features that only run for `active_coverage` symbols can default to `True`
 
 **Multi-account**: Starter and Pro tiers are forced to a single MAIN account. Multi-account support is gated behind Advisor tier (not yet launched).
 
-**Coverage caps**: Symbol lifecycle stages per user are limited by tier via `symbol_lifecycle.py`. Starter: 1 DEEP_COVERED (top by weight), 5 COVERED (top by weight), 10 TRACKED. Pro: all holdings ≥ 2% DEEP_COVERED + 75 pinned, all holdings COVERED, 30 TRACKED + watchlist.
+**Analysis coverage**: All symbols get full adversarial debate analysis (no tiered depth). Coverage tiers (`active_coverage`/`watching`) only affect data refresh priority, not analysis quality.
 
 Usage tracking: `app/engines/usage_tracker.py` with `check_limit()` / `increment()`.
 Billing state: `app/engines/billing.py` with `is_plan_at_least()`.
@@ -626,8 +625,10 @@ npx vercel env add KEY production
 - Insider: Form 4 net buys, exec vs director activity
 - Institutional: 13F flow, top holders (via SEC EDGAR)
 - Portfolio: Risk analytics (VaR, CVaR, diversification, correlation matrix)
-- Pipeline: Demand-driven orchestrator with freshness tracking
-- Symbol lifecycle: Unified INDEXED→TRACKED→COVERED→DEEP_COVERED replacing 3 overlapping systems
+- Pipeline: Demand-driven data refresh (Hot/Warm/Cold tiers) + event-driven analyst reanalysis
+- Adversarial debate: Full 3-analyst debate (bull/bear/arbitrator) for ALL symbols, not tiered
+- Event-driven refresh: Reanalysis triggers on earnings, >10% price move, new filing, estimate revision, rating change
+- Quant briefing: Deterministic context assembly with sector-aware guidance (EBIT proxy labeling, utility-normal leverage)
 - Symbol enrichment: Centralized per-symbol metadata layer (profile, sector, market cap, asset class)
 - Pricing: 2-tier (Starter/Pro) with usage tracking, rate limiting, and upgrade nudges everywhere
 - Frontend: Screen-based layout (Portfolio, Analysis, Research), CopilotPanel + ActionsPanel, SlideOver modals, landing page, onboarding

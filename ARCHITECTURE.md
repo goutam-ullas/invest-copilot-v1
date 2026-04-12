@@ -5,7 +5,7 @@
 ```
 Browser ──► Next.js (Vercel) ──► FastAPI (Fly.io) ──► Neon PostgreSQL
                 │                      │
-                │ SSE streaming        ├── Scheduler (APScheduler, 13 jobs)
+                │ SSE streaming        ├── Scheduler (APScheduler, 40+ jobs)
                 │                      ├── 88+ engines (7 phases)
                 │                      └── LLM (Claude / GPT-5.2)
                 │
@@ -93,7 +93,7 @@ Chat message
 |---|---|---|
 | **Dawo** (Consumer Advisor) | Answers user questions via chat, portfolio-aware | `advisor.py`, SSE streaming |
 | **Analyst Agent** | Deep equity research (15 signals, LLM synthesis) | `analyst.py` (5,000 LOC) |
-| **Debate Agent** | Bull/bear thesis challenge for active_coverage | `debate_agent.py` |
+| **Debate Agent** | Adversarial bull/bear/arbitrator debate for ALL symbols | `debate_agent.py` |
 | **Data Agent** | SEC EDGAR ingestion, market data sync | `docloader.py`, `backfill.py` |
 
 ---
@@ -112,8 +112,8 @@ All engines follow the same pattern: batch entry point returns `{"ok": bool, ...
 ### Phase 2 — Coverage + Comps
 | Engine | File | DB Table | Schedule |
 |---|---|---|---|
-| Symbol Lifecycle (INDEXED→TRACKED→COVERED→DEEP_COVERED) | `symbol_lifecycle.py` | `symbol_lifecycle` | Auto-synced on portfolio change |
-| Coverage Universe (legacy, redirects to lifecycle) | `coverage_manager.py` | `coverage_universe` | User-managed |
+| Coverage Universe (data refresh priority tiers) | `coverage_manager.py` | `coverage_universe` | Auto-managed |
+| Symbol Lifecycle (designed but not active in prod) | `symbol_lifecycle.py` | `symbol_lifecycle` | Not populated |
 | Comps Engine (peer multiples, regression) | `comps_engine.py` | `comps_results` | Sunday 05:00 UTC |
 
 ### Phase 3 — Forward Model + Thesis
@@ -143,7 +143,9 @@ All engines follow the same pattern: batch entry point returns `{"ok": bool, ...
 ### Phase 7 — Agent Evolution
 | Engine | File | DB Table | Schedule |
 |---|---|---|---|
-| Debate Agent (bull/bear/adjudicator) | `debate_agent.py` | (in `analyst_research`) | During analyst runs |
+| Debate Agent (bull/bear/arbitrator, ALL symbols) | `debate_agent.py` | (in `analyst_research`) | Event-driven + analyst runs |
+| Reanalysis Triggers (event detection) | `reanalysis_triggers.py` | `data_freshness` | Every 6h |
+| Quant Briefing (deterministic context) | `quant_briefing.py` | (in-memory) | During debate runs |
 | Knowledge Base (per-company memory) | `knowledge_base.py` | `company_knowledge` | During analyst + earnings |
 | Short Book (inverted screener signals) | `short_book.py` | `user_recommendations` | Sunday 07:00 UTC |
 
@@ -204,7 +206,7 @@ Cards follow a consistent structure to minimize cognitive load:
 Scoring: `composite = 0.50 * quality + 0.30 * valuation + 0.20 * risk`
 Conviction: `0.6 * quality_score + 0.4 * data_quality_score` + diversity bonus.
 
-For `deep_covered` symbols (mapped from `active_coverage`): Debate Agent runs (bull → bear → adjudicator), may override thesis/conviction.
+All symbols get full adversarial debate: Bull Analyst (Haiku) → Bear Analyst (Haiku) → Arbitrator (Sonnet). Debate produces verdict, conviction, thesis, risks, catalysts. Event-driven refresh re-debates when material events occur (earnings, price moves, filings, estimate revisions, rating changes).
 
 ---
 
@@ -215,14 +217,14 @@ Daily (scheduler):
   SEC EDGAR → company_facts, company_docs
   Market Data → market_price_daily
   Screener → screen_results, screen_scores (2,000+ stocks)
-  Analyst → analyst_rankings (top 50 symbols)
+  Analyst → analyst_rankings (all holdings + top 500 screener, full debate)
   Consensus → consensus_estimates, earnings_actuals
   Forensic → forensic_signals
   Insider → insider_signals
 
 Weekly (Sunday):
   Comps → comps_results
-  Forward Model → forward_models (deep_covered)
+  Forward Model → forward_models (active_coverage symbols)
   Factor Exposure → portfolio_factor_exposure
   Attribution → performance_attribution
   Short Book → user_recommendations (SELL)
@@ -231,7 +233,7 @@ Per-user (on demand):
   User rankings → user_screener_rankings
   Portfolio sync → portfolio_holdings
   Advisor chat → streaming SSE response
-  Symbol lifecycle → symbol_lifecycle (auto-synced on portfolio change)
+  Event-driven reanalysis → full debate when material events detected (every 6h)
 ```
 
 ---

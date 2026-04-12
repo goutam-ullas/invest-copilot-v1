@@ -169,22 +169,23 @@ Dawo's features are organized into **5 capability areas** that answer "what can 
 
 ---
 
-## Symbol Lifecycle Limits by Tier
+## Analysis Coverage
 
-The symbol lifecycle determines how deeply each stock is analyzed:
+**All symbols get the same deep analysis** — full adversarial debate (bull/bear/arbitrator via `debate_agent.py`). There is no tiered analysis depth. Every stock in the universe (~500 holdings + top screener symbols) receives the same quality of research.
 
-```
-INDEXED  →  TRACKED  →  COVERED  →  DEEP_COVERED
-screener    watchlist    portfolio    top holdings
-universe    / ideas      holding     or pinned
-```
+**Refresh model**: Event-driven. Symbols are re-analyzed when material events occur:
+- Earnings reported
+- Price moved >10%
+- New SEC filing (10-K/10-Q/8-K)
+- Estimate revised >5%
+- Analyst rating changed
 
-| Stage | Refresh | What Runs | Starter | Pro |
-|---|---|---|---|---|
-| **DEEP_COVERED** | Daily + deep 3-day | Full analyst + forward model + thesis + debate | Top 1 by weight | All >= 2% + 75 pinned |
-| **COVERED** | Daily | LLM verdict, consensus, forensic, technical | Top 5 by weight | All holdings |
-| **TRACKED** | 3-day | Consensus, technical, forensic (no LLM) | 10 ideas | 30 + watchlist |
-| **INDEXED** | Weekly | Price + profile only | Full universe | Full universe |
+**Data refresh priority** (separate from analysis):
+| Tier | Symbols | Data Refresh |
+|---|---|---|
+| Hot (portfolio holdings) | All user holdings | Daily (all sources) |
+| Warm (watchlist + recent) | Recently researched | 3-day (consensus, price, technical) |
+| Cold (screener top) | Top screener results | Weekly (consensus only) |
 
 ---
 
@@ -220,7 +221,7 @@ How frontend gate keys map to the capability tree:
 | `action_queue` | Act | Action Queue |
 | `new_money` | Act | New-Money Allocator |
 | `screener_full` | Act | Natural Language Screener |
-| `active_coverage` | Act | Deep Coverage Toggles |
+| `active_coverage` | Act | Deep Coverage Toggles (data refresh priority) |
 | `chat_limit` | Ask | AI Chat (daily limit enforced) |
 
 **Consolidation opportunities**: `deep_research`/`research_deep` are duplicates. `daily_pulse_full`/`daily_insights` overlap. Can reduce from 16 to ~12 keys.
