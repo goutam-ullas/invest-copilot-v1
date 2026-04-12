@@ -448,16 +448,18 @@ export function StockResearchCard({ symbol }: { symbol: string }) {
             );
           })()}
 
-          {/* Bull/bear cases — v2 structured cards or legacy why_bull/bear_wins */}
+          {/* Bull/bear cases — use pre-normalized bullCases/bearCases (handles strings + objects) */}
           {(() => {
+            // Use already-normalized bullCases/bearCases from top-level (line 271-282)
+            // which handles both string[] and {title,body}[] formats via normalizeCases()
             const adj = debate.adjudication;
-            const bullItems = adj.bull_cases?.length
-              ? adj.bull_cases
+            const bullItems = bullCases.length
+              ? bullCases
               : adj.why_bull_wins
                 ? [{ title: "Bull case", body: adj.why_bull_wins }]
                 : null;
-            const bearItems = adj.bear_cases?.length
-              ? adj.bear_cases
+            const bearItems = bearCases.length
+              ? bearCases
               : adj.why_bear_wins
                 ? [{ title: "Bear case", body: adj.why_bear_wins }]
                 : null;

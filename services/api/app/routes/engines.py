@@ -5191,7 +5191,7 @@ def stock_chat_endpoint(req: StockChatReq, user_id: str = Depends(get_authentica
 
 # ── Comparable company analysis ───────────────────────────────────────────────
 
-@router.get("/stock/comps", dependencies=[Depends(require_api_key)])
+@router.get("/stock/comps")
 def stock_comps_endpoint(
     symbol: str,
     region: str | None = None,
