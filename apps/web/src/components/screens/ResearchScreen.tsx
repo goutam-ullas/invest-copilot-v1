@@ -414,7 +414,7 @@ export function ResearchScreen({ onOpenResearch }: Props) {
                   {o.channel_reason || o.summary || o.why_now || ""}
                 </p>
                 <div className="reportCardMeta">
-                  {o.conviction != null && <span className="reportCardMetaItem">Conviction: {o.conviction}</span>}
+                  {o.conviction != null && <span className="reportCardMetaItem">Conviction: {o.conviction}%</span>}
                   {o.upside_pct != null && <span className="reportCardMetaItem" style={{ color: "var(--tone-good)" }}>+{(o.upside_pct * 100).toFixed(0)}% upside</span>}
                   {o.opportunity_score != null && <span className="reportCardMetaItem">Score: {o.opportunity_score}</span>}
                   {o.data_depth === "deep" && <span className="reportCardMetaItem" title="Full analyst pipeline">🔬 Deep</span>}

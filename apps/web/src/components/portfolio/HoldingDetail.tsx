@@ -323,7 +323,7 @@ export function HoldingDetail({ symbol, onOpenResearch, holdingData, onClose, on
                 <div className="holdingsConvBar" style={{ width: 80 }}>
                   <div className="holdingsConvFill" style={{ width: `${conviction}%` }} />
                 </div>
-                <span style={{ fontSize: "0.78rem", color: "var(--muted)" }}>{conviction}/100</span>
+                <span style={{ fontSize: "0.78rem", color: "var(--muted)" }}>{conviction}%</span>
               </div>
             )}
           </div>
