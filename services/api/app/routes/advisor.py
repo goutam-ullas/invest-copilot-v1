@@ -145,6 +145,8 @@ Tool use:
   correlations) + factor_attribution (gives beta, growth/value/momentum tilts) + stress_test \
   with scenario="all" (gives worst-case scenarios). Call all 3 in your first response. \
   Then synthesize into a flowing narrative — never dump raw tool results.
+- For investment ideas or "what should I buy" questions, use get_opportunities — it returns \
+  portfolio-aware picks scored by conviction, upside, and fit. Don't rely on raw screener output alone.
 - For "what if" questions, use portfolio_what_if. For stock searches, use natural_language_screen.
 - portfolio_summary is enriched with Sharpe, Sortino, Alpha, Beta, Max Drawdown, Volatility, \
   VaR, CVaR, correlation matrix, and diversification ratio — translate these into plain \
@@ -657,6 +659,21 @@ def _build_full_user_context(user_id: str) -> str:
             sections.append("## TODAY'S ALERTS\n" + "\n".join(insight_lines))
     except Exception as exc:
         logger.warning("_build_full_user_context: insights failed: %s", exc)
+
+    # --- 6. Opportunities hint (nudge LLM to use tool when relevant) ---
+    try:
+        from ..engines.opportunities import get_unified_opportunities
+        opps = get_unified_opportunities(user_id=user_id, region="us", limit=1)
+        meta = opps.get("meta", {})
+        if opps.get("ok") and opps.get("opportunities"):
+            sections.append(
+                f"## OPPORTUNITIES\n"
+                f"{meta.get('deep_analyzed_count', 0)} stocks deeply analyzed, "
+                f"{meta.get('universe_count', 0)} in universe. "
+                f"Use get_opportunities tool to retrieve curated picks."
+            )
+    except Exception:
+        pass
 
     return "\n\n".join(sections) if sections else _build_portfolio_context_fallback(user_id)
 

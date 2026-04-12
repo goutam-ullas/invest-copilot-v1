@@ -736,6 +736,37 @@ def get_unified_opportunities(
     })
 
 
+def get_compact_opportunities_for_context(
+    user_id: str | None = None,
+    region: str = "us",
+    limit: int = 5,
+) -> list[dict[str, Any]]:
+    """Return a slim list of top opportunities suitable for LLM context injection.
+
+    Strips heavy fields (bull/bear cases, probability distributions, evidence)
+    and keeps only what the LLM needs to reference opportunities in conversation.
+    """
+    _KEEP = {
+        "symbol", "sector", "asset_type", "held",
+        "opportunity_score", "channel", "channel_reason",
+        "conviction", "upside_pct", "summary", "why_now",
+        "portfolio_fit_score", "portfolio_tags",
+    }
+    try:
+        result = get_unified_opportunities(
+            user_id=user_id, region=region, limit=max(1, min(limit, 10)),
+        )
+        if not result.get("ok") or not result.get("opportunities"):
+            return []
+        return [
+            {k: v for k, v in opp.items() if k in _KEEP and v is not None}
+            for opp in result["opportunities"][:limit]
+        ]
+    except Exception as exc:
+        log.warning("get_compact_opportunities_for_context failed: %s", exc)
+        return []
+
+
 def _score_fit_component(c: dict[str, Any], portfolio: dict[str, Any]) -> float:
     """Portfolio fit as 0-1 value for display. Same logic as in _score_opportunity."""
     fit = 0.0
