@@ -3498,6 +3498,14 @@ def _llm_analyze_symbol(
         "- why_now must name a specific catalyst with timing and dollar/percentage impact.\n"
         "- Scenario triggers must name exact metrics, threshold values, and price impact.\n"
         "- Monitoring conditions must be specific enough to be machine-checkable.\n\n"
+        "SECTOR-AWARE ANALYSIS:\n"
+        "- Utilities, REITs, and financials normally operate with high leverage — high ROE "
+        "combined with low operating margins is sector-appropriate, NOT an accounting red flag.\n"
+        "- The 'ebitda_margin' metric in the data is actually Operating Income / Revenue "
+        "(EBIT proxy, not true EBITDA). For capital-intensive sectors (utilities, industrials, "
+        "energy), true EBITDA margin is significantly higher due to large D&A.\n"
+        "- Before flagging leverage or margin inconsistencies as risks, compare against "
+        "sector norms rather than cross-sector averages.\n\n"
         "CRITICAL RULES:\n"
         "1. Ground every signal label in counted evidence: confidence = supporting/total (cap 0.90, floor 0.20).\n"
         "2. Quotes must appear VERBATIM in evidence excerpts — zero tolerance for invented quotes.\n"
@@ -4330,6 +4338,9 @@ def run_analyst_latest(
                 _val_metrics["roe"] = _roe_raw
             if _em_raw is not None:
                 _val_metrics["ebitda_margin"] = _em_raw
+                _val_metrics["_margin_note"] = (
+                    "ebitda_margin is Operating Income / Revenue (EBIT proxy, not true EBITDA)"
+                )
             # Finnhub fallback (already cached from price_bundle step)
             if not _val_metrics.get("roe") or not _val_metrics.get("ebitda_margin"):
                 try:
