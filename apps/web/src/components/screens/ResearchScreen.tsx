@@ -393,15 +393,16 @@ export function ResearchScreen({ onOpenResearch }: Props) {
                       onClick={(e) => toggleCompare(o.symbol, e)}
                       title={compareSet.has(o.symbol) ? "Remove from comparison" : "Add to comparison"}
                       style={{
-                        width: 18, height: 18, borderRadius: 4, border: "1.5px solid",
-                        borderColor: compareSet.has(o.symbol) ? "var(--accent, #3388CC)" : "var(--border)",
-                        background: compareSet.has(o.symbol) ? "var(--accent, #3388CC)" : "transparent",
-                        color: compareSet.has(o.symbol) ? "#fff" : "transparent",
+                        width: 22, height: 22, borderRadius: 5, border: "2px solid",
+                        borderColor: compareSet.has(o.symbol) ? "var(--accent, #3388CC)" : "rgba(255,255,255,0.25)",
+                        background: compareSet.has(o.symbol) ? "var(--accent, #3388CC)" : "rgba(255,255,255,0.06)",
+                        color: compareSet.has(o.symbol) ? "#fff" : "rgba(255,255,255,0.3)",
                         cursor: "pointer", display: "inline-flex", alignItems: "center", justifyContent: "center",
-                        fontSize: "0.65rem", fontWeight: 700, flexShrink: 0, padding: 0,
+                        fontSize: "0.7rem", fontWeight: 700, flexShrink: 0, padding: 0,
+                        transition: "all 0.15s ease",
                       }}
                     >
-                      {compareSet.has(o.symbol) ? "\u2713" : ""}
+                      {compareSet.has(o.symbol) ? "\u2713" : "\u002B"}
                     </button>
                   </span>
                 </div>
