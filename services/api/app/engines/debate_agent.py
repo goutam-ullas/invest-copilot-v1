@@ -295,6 +295,8 @@ def run_adversarial_debate(
             "quality_adjustment": 0,
             "thesis": "",
             "explanation_short": "Debate failed — defaulting to NEUTRAL.",
+            "bull_cases": [],
+            "bear_cases": [],
             "debate": None,
         }
 

@@ -4782,6 +4782,11 @@ def run_analyst_latest(
                     _used_adversarial = False
 
             # ── Legacy LLM path (single-pass narrative + optional old debate) ──
+            # Initialise scenario trigger vars (may be overwritten below)
+            llm_bear_trigger = None
+            llm_bull_trigger = None
+            llm_base_trigger = None
+
             if not _used_adversarial:
                 llm_out = _llm_analyze_symbol(
                     symbol=sym,
@@ -4936,9 +4941,9 @@ def run_analyst_latest(
                 why_now = llm_why_now
 
             # Store structured bull/bear cases and monitoring in checklist
-            if analysis.get("bull_cases"):
+            if analysis.get("bull_cases") is not None:
                 checklist["bull_cases"] = _json_safe(analysis["bull_cases"])
-            if analysis.get("bear_cases"):
+            if analysis.get("bear_cases") is not None:
                 checklist["bear_cases"] = _json_safe(analysis["bear_cases"])
             if analysis.get("monitoring"):
                 checklist["monitoring"] = _json_safe(analysis["monitoring"])
