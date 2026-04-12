@@ -388,8 +388,8 @@ export function StockResearchCard({ symbol }: { symbol: string }) {
         </Section>
       )}
 
-      {/* Bull & Bear Cases */}
-      {(bullCases.length > 0 || bearCases.length > 0) && (
+      {/* Bull & Bear Cases — only standalone when no debate (debate section renders them with richer context) */}
+      {(bullCases.length > 0 || bearCases.length > 0) && !debate && (
         <Section title="Bull & bear cases">
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 20 }}>
             {bullCases.length > 0 && (
@@ -817,28 +817,37 @@ function DeepSection({
   const [error, setError] = useState(false);
   const [gated, setGated] = useState(false);
 
+  const fetchData = useCallback(async () => {
+    setLoading(true);
+    setError(false);
+    setGated(false);
+    try {
+      const res = await loader(symbol);
+      setData(res);
+    } catch (e: any) {
+      // Detect 403 (Pro-gated) vs real errors
+      const status = e?.status ?? e?.response?.status;
+      if (status === 403) {
+        setGated(true);
+      } else {
+        setError(true);
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, [loader, symbol]);
+
   const toggle = useCallback(async () => {
     if (!open && data === null && !gated) {
-      setLoading(true);
-      setError(false);
-      setGated(false);
-      try {
-        const res = await loader(symbol);
-        setData(res);
-      } catch (e: any) {
-        // Detect 403 (Pro-gated) vs real errors
-        const status = e?.status ?? e?.response?.status;
-        if (status === 403) {
-          setGated(true);
-        } else {
-          setError(true);
-        }
-      } finally {
-        setLoading(false);
-      }
+      await fetchData();
     }
     setOpen((prev) => !prev);
-  }, [open, data, gated, loader, symbol]);
+  }, [open, data, gated, fetchData]);
+
+  const retry = useCallback(async () => {
+    setData(null);
+    await fetchData();
+  }, [fetchData]);
 
   return (
     <div style={{ background: "var(--card)", border: "1px solid var(--border)", borderRadius: 14, marginBottom: 14, overflow: "hidden" }}>
@@ -866,7 +875,17 @@ function DeepSection({
       {open && (
         <div style={{ padding: "0 24px 18px" }}>
           {loading && <div style={{ color: "var(--muted)", fontSize: "0.84rem" }}>Loading...</div>}
-          {error && <div style={{ color: "var(--tone-bad)", fontSize: "0.84rem" }}>Data unavailable for this holding.</div>}
+          {error && (
+            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+              <span style={{ color: "var(--tone-bad)", fontSize: "0.84rem" }}>Data unavailable.</span>
+              <button
+                onClick={(e) => { e.stopPropagation(); retry(); }}
+                style={{ fontSize: "0.78rem", fontWeight: 600, color: "var(--accent, #3388CC)", background: "none", border: "none", cursor: "pointer", padding: 0, textDecoration: "underline" }}
+              >
+                Retry
+              </button>
+            </div>
+          )}
           {gated && (
             <div style={{ padding: "12px 0", textAlign: "center" }}>
               <div style={{ fontSize: "0.84rem", color: "var(--muted)", marginBottom: 6 }}>Available on Pro plan</div>
