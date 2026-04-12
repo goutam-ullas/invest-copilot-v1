@@ -1584,3 +1584,48 @@ _register(
     },
     handler=_etf_analysis_tool,
 )
+
+
+# ---------------------------------------------------------------------------
+# Tool: get_opportunities
+# ---------------------------------------------------------------------------
+
+def _get_opportunities_tool(params: dict, user_id: str | None = None) -> dict:
+    """Return curated, portfolio-aware investment opportunities."""
+    from .opportunities import get_compact_opportunities_for_context
+
+    limit = min(max(int(params.get("limit", 5)), 1), 10)
+    opps = get_compact_opportunities_for_context(
+        user_id=user_id, region="us", limit=limit,
+    )
+    return {
+        "type": "opportunities",
+        "opportunities": opps,
+        "count": len(opps),
+        "note": (
+            "These are portfolio-aware curated opportunities — scored by conviction, "
+            "upside potential, and portfolio fit. Not raw screener output."
+        ),
+    }
+
+
+_register(
+    name="get_opportunities",
+    description=(
+        "Get curated investment opportunities scored for portfolio fit, conviction, "
+        "and upside. Use when user asks about ideas, what to buy, investment "
+        "opportunities, or when a portfolio review reveals sector gaps. Returns "
+        "portfolio-aware picks — not raw screener output."
+    ),
+    parameters={
+        "type": "object",
+        "properties": {
+            "limit": {
+                "type": "integer",
+                "description": "Max opportunities to return (default 5, max 10)",
+            },
+        },
+        "required": [],
+    },
+    handler=_get_opportunities_tool,
+)
