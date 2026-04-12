@@ -133,10 +133,14 @@ class QuantBriefing:
                 v = fun.get(key)
                 if v is not None:
                     label = key.replace("_", " ").title()
+                    suffix = ""
+                    if key == "ebitda_margin":
+                        label = "Operating Margin (EBIT proxy)"
+                        suffix = " [Note: not true EBITDA — excludes D&A]"
                     if isinstance(v, float) and abs(v) < 10:
-                        lines.append(f"  {label}: {v:.2f}")
+                        lines.append(f"  {label}: {v:.2f}{suffix}")
                     else:
-                        lines.append(f"  {label}: {v}")
+                        lines.append(f"  {label}: {v}{suffix}")
 
         # ── Consensus ───────────────────────────────────────────────
         if self.consensus:
