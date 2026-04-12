@@ -61,6 +61,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
   const [expandedInsight, setExpandedInsight] = useState<number | null>(null);
   const [ideas, setIdeas] = useState<UnifiedOpportunity[]>([]);
   const [ideasGated, setIdeasGated] = useState<{ gated: boolean; count: number }>({ gated: false, count: 0 });
+  const [oppsMeta, setOppsMeta] = useState<{ deep_analyzed_count?: number; universe_count?: number }>({});
   const donutRef = useRef<HTMLDivElement>(null);
   const geoDonutRef = useRef<HTMLDivElement>(null);
   const [hoveredGeo, setHoveredGeo] = useState<{ name: string; weight: number; x: number; y: number } | null>(null);
@@ -146,6 +147,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
         if (!mounted || !d) return;
         setIdeas((d.opportunities || []) as UnifiedOpportunity[]);
         setIdeasGated({ gated: !!d.gated, count: d.count || 0 });
+        if (d.meta) setOppsMeta(d.meta);
       }).catch(() => {});
       getAdvisorInsights().then((d) => {
         if (!mounted || !d) return;
@@ -1007,7 +1009,15 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
     // Opportunities from unified engine — already excludes held symbols
     const newIdeas = ideas.filter(i => !i.held && (i.view || "").toUpperCase() === "POSITIVE");
 
-    if (newIdeas.length === 0) return null;
+    if (newIdeas.length === 0) return (
+      <div style={{ textAlign: "center", padding: "18px 0", opacity: 0.6, fontSize: "0.84rem" }}>
+        {dataWarming
+          ? `Deep analysis in progress${oppsMeta.deep_analyzed_count ? ` — ${oppsMeta.deep_analyzed_count} stocks analyzed so far` : ""}...`
+          : oppsMeta.deep_analyzed_count
+            ? `Scanned ${oppsMeta.deep_analyzed_count} stocks — no strong opportunities right now.`
+            : "Scanning for opportunities..."}
+      </div>
+    );
 
     // Group by channel for display
     const byChannel: Record<string, typeof newIdeas> = {};
