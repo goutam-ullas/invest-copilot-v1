@@ -206,7 +206,7 @@ export default async function PublicResearchPage({
               </div>
               {data.conviction && (
                 <div style={{ fontSize: 14, color: "#a1a1aa", marginTop: 4 }}>
-                  Conviction: {data.conviction}
+                  Conviction: {data.conviction}%
                 </div>
               )}
             </div>

@@ -357,7 +357,7 @@ export function HoldingsView({ onOpenResearch }: Props) {
                 {conviction > 0 && (
                   <div className="holdingsConvBar">
                     <div className="holdingsConvFill" style={{ width: `${conviction}%` }} />
-                    <span className="holdingsConvLabel">{conviction}</span>
+                    <span className="holdingsConvLabel">{conviction}%</span>
                   </div>
                 )}
               </div>

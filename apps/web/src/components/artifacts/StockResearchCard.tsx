@@ -37,7 +37,7 @@ function convictionBar(pct: number) {
       <div style={{ flex: 1, background: "rgba(255,255,255,0.08)", borderRadius: 6, height: 8, overflow: "hidden" }}>
         <div style={{ width: `${pct}%`, background: color, height: "100%", borderRadius: 6 }} />
       </div>
-      <div style={{ fontSize: "1.1rem", fontWeight: 700, color, minWidth: 36, textAlign: "right" }}>{pct}</div>
+      <div style={{ fontSize: "1.1rem", fontWeight: 700, color, minWidth: 36, textAlign: "right" }}>{pct}%</div>
       <div style={{ fontSize: "0.72rem", color, fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase" as const, minWidth: 64 }}>{label}</div>
     </div>
   );
@@ -1052,7 +1052,7 @@ function renderThesisHistory(data: any): React.ReactNode {
               </span>
             </div>
             {v.conviction != null && (
-              <div style={{ fontSize: "0.78rem", color: "var(--muted)" }}>Conviction: {v.conviction}</div>
+              <div style={{ fontSize: "0.78rem", color: "var(--muted)" }}>Conviction: {v.conviction}%</div>
             )}
             {(v.thesis_json?.thesis_statement || v.thesis_summary) && (
               <div style={{ fontSize: "0.82rem", color: "var(--text)", marginTop: 4, lineHeight: 1.5 }}>{v.thesis_json?.thesis_statement || v.thesis_summary}</div>
