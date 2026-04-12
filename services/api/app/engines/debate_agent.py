@@ -22,6 +22,20 @@ from ..core.config import settings
 
 log = logging.getLogger(__name__)
 
+# ── Sector-aware context (shared across all debate agents) ──────────────
+_SECTOR_AWARE_NOTE = (
+    "SECTOR-AWARE ANALYSIS (IMPORTANT):\n"
+    "- Utilities, REITs, and financials normally operate with high leverage — high ROE "
+    "combined with low operating margins is sector-appropriate, NOT an accounting red flag.\n"
+    "- The 'ebitda_margin' metric in the briefing is actually Operating Income / Revenue "
+    "(EBIT proxy, not true EBITDA). For capital-intensive sectors (utilities, industrials, "
+    "energy), true EBITDA margin is significantly higher due to large D&A.\n"
+    "- Before flagging leverage or margin inconsistencies as risks, compare against "
+    "sector norms rather than cross-sector averages.\n"
+    "- A utility with 6% operating margin and 40% ROE is using normal regulated leverage, "
+    "not hiding risk.\n\n"
+)
+
 # ── Feature flags ────────────────────────────────────────────────────────
 ANALYST_USE_DEBATE = os.getenv("ANALYST_USE_DEBATE", "1").lower() in ("1", "true", "yes")
 ANALYST_ADVERSARIAL_DEBATE = os.getenv("ANALYST_ADVERSARIAL_DEBATE", "0").lower() in ("1", "true", "yes")
@@ -117,6 +131,7 @@ def argue_bull_case_v2(
         "You have received a comprehensive quantitative briefing with valuation targets from "
         "multiple methods, forensic quality scores, consensus estimates, technical signals, "
         "insider activity, and filing sentiment.\n\n"
+        f"{_SECTOR_AWARE_NOTE}"
         "Your job:\n"
         "1. Identify which valuation methods SUPPORT the bull case and WHY they're the most "
         "appropriate for this company's situation\n"
@@ -158,6 +173,7 @@ def argue_bear_case_v2(
         f"You are a short-seller analyst arguing the BEAR case for {symbol}.\n\n"
         "You have the same quantitative briefing as the bull analyst, plus their full argument. "
         "Your job is to find the STRONGEST counter-arguments.\n\n"
+        f"{_SECTOR_AWARE_NOTE}"
         "Focus on:\n"
         "1. Which valuation methods the bull is IGNORING and why they matter — if DCF says 30%% "
         "upside but comps say fair value, the market is pricing in execution risk\n"
@@ -200,6 +216,7 @@ def adjudicate_v2(
         f"You are an investment committee chair reviewing a bull/bear debate on {symbol}.\n\n"
         "You have the full quantitative briefing and both analyst arguments. "
         "You are NOT obligated to side with either — the truth often lies in between.\n\n"
+        f"{_SECTOR_AWARE_NOTE}"
         "Your job:\n"
         "1. ADJUDICATE: weigh both arguments against the quant data. Which analyst made "
         "stronger use of the evidence? Where did each cherry-pick or ignore inconvenient data?\n"
