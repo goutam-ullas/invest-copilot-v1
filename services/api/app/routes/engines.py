@@ -5204,19 +5204,13 @@ def stock_comps_endpoint(
     engine = get_engine()
     try:
         with engine.connect() as conn:
-            # Get the target stock's sector and market cap from latest analyst rankings
+            # Get the target stock's sector and market cap — screen_results is primary
+            # (analyst_rankings does NOT have a sector column)
             meta_row = conn.execute(text("""
-                SELECT sector, market_cap FROM analyst_rankings
+                SELECT sector, market_cap FROM screen_results
                 WHERE symbol = :sym AND region = :reg
                 ORDER BY run_ts DESC LIMIT 1
             """), {"sym": sym, "reg": reg}).mappings().first()
-            if not meta_row:
-                # Fallback to screen_results
-                meta_row = conn.execute(text("""
-                    SELECT sector, market_cap FROM screen_results
-                    WHERE symbol = :sym AND region = :reg
-                    ORDER BY run_ts DESC LIMIT 1
-                """), {"sym": sym, "reg": reg}).mappings().first()
             if not meta_row:
                 return {"ok": True, "symbol": sym, "comps": None}
             sector = meta_row.get("sector") or "Unknown"
@@ -5230,19 +5224,6 @@ def stock_comps_endpoint(
                   AND run_ts = (SELECT MAX(run_ts) FROM screen_results WHERE region = :reg)
                 ORDER BY market_cap DESC NULLS LAST LIMIT 60
             """), {"sector": sector, "reg": reg, "sym": sym}).mappings().all()
-
-            # Fallback: if screen_results has no peers, try analyst_rankings
-            if not peer_rows:
-                peer_rows = conn.execute(text("""
-                    SELECT ar.symbol, ar.market_cap,
-                           NULL AS pe_fwd, NULL AS ps_fwd,
-                           NULL AS ev_ebitda, NULL AS ebitda_margin,
-                           NULL AS rev_cagr_3y
-                    FROM analyst_rankings ar
-                    WHERE ar.sector = :sector AND ar.region = :reg AND ar.symbol != :sym
-                      AND ar.run_ts = (SELECT MAX(run_ts) FROM analyst_rankings WHERE region = :reg)
-                    ORDER BY ar.market_cap DESC NULLS LAST LIMIT 60
-                """), {"sector": sector, "reg": reg, "sym": sym}).mappings().all()
 
         # Filter to size peers: 0.2x–5x market cap of target
         if target_cap and target_cap > 0:

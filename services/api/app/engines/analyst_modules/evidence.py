@@ -508,9 +508,9 @@ def blend_analyst_verdict(
     # Optional fields that downstream code checks for
     if debate:
         result["debate"] = debate
-    if verdict.get("bull_cases"):
+    if verdict.get("bull_cases") is not None:
         result["bull_cases"] = json_safe(verdict["bull_cases"])
-    if verdict.get("bear_cases"):
+    if verdict.get("bear_cases") is not None:
         result["bear_cases"] = json_safe(verdict["bear_cases"])
     if why_now:
         result["why_now"] = why_now
@@ -535,5 +535,10 @@ def blend_analyst_verdict(
     if debate:
         checklist["debate"] = debate
         checklist["debate_probability_bull"] = verdict.get("probability_bull", 0.5)
+    # Persist bull/bear cases directly into checklist (not just result)
+    if verdict.get("bull_cases") is not None:
+        checklist["bull_cases"] = json_safe(verdict["bull_cases"])
+    if verdict.get("bear_cases") is not None:
+        checklist["bear_cases"] = json_safe(verdict["bear_cases"])
 
     return result
