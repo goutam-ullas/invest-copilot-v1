@@ -253,6 +253,9 @@ def adjudicate_v2(
             "target_upside_pct": 0.0,
             "primary_risk": "analysis_failure",
             "explanation_short": "Debate inconclusive — defaulting to HOLD.",
+            "bull_cases": [],
+            "bear_cases": [],
+            "adjudication_failed": True,
         }
 
 
