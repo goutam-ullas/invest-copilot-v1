@@ -170,8 +170,7 @@ export function LandingPage() {
         </div>
       </nav>
 
-      {/* ── Hero + How it works (shared background texture) ───── */}
-      <div className="landingHeroWrap">
+      {/* ── Hero ────────────────────────────────────────────────── */}
       <section id="hero" className="landingSection landingHero">
         <h1 className="landingH1">
           Your portfolio, <span style={{ color: "var(--accent)" }}>deeply analyzed.</span><br />
@@ -212,7 +211,6 @@ export function LandingPage() {
           ))}
         </div>
       </section>
-      </div>
 
       {/* ── Sample Stock Research (animated cycling — client island) ── */}
       <section id="sample" className="landingSection">
