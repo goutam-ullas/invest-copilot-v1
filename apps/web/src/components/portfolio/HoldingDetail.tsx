@@ -479,7 +479,7 @@ export function HoldingDetail({ symbol, onOpenResearch, holdingData, onClose, on
         <div className="hdStats">
           <h3 className="hdSectionTitle">Key signals</h3>
           <div className="hdStatsGrid">
-            {Object.entries(signals).slice(0, 8).map(([key, val]) => {
+            {Object.entries(signals).slice(0, 5).map(([key, val]) => {
               const SIGNAL_LABELS: Record<string, string> = {
                 balance_sheet: "Balance Sheet",
                 revenue_trend: "Revenue Trend",
