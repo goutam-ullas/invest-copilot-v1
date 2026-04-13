@@ -283,9 +283,8 @@ export function LandingPage() {
         <div className="landingTrustSection">
           <h2 className="landingSectionTitle">Verified, not just claimed</h2>
           <div className="landingTrustStats">
-            <div className="landingTrustStat"><div className="landingTrustStatNum">67</div><div className="landingTrustStatLabel">Benchmark tests<br />against published research</div></div>
-            <div className="landingTrustStat"><div className="landingTrustStatNum">6</div><div className="landingTrustStatLabel">Validation metrics<br />vs Wall Street consensus</div></div>
-            <div className="landingTrustStat"><div className="landingTrustStatNum">4</div><div className="landingTrustStatLabel">Peer-reviewed sources<br />Beneish, Piotroski, Sharpe, Damodaran</div></div>
+            <div className="landingTrustStat"><div className="landingTrustStatNum">67</div><div className="landingTrustStatLabel">Benchmark tests<br />from peer-reviewed sources</div></div>
+            <div className="landingTrustStat"><div className="landingTrustStatNum">95</div><div className="landingTrustStatLabel">Analysis engines<br />under the hood</div></div>
           </div>
           <a href="/accuracy" style={{ fontSize: "0.92rem", color: "var(--accent)", textDecoration: "none", fontWeight: 600 }}>View benchmarks &rarr;</a>
         </div>
