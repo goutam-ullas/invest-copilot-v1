@@ -1,6 +1,51 @@
 "use client";
-import { useState, useCallback } from "react";
-import { createPortfolioAccount, type AccountType } from "@/lib/client";
+import { useState, useCallback, useEffect } from "react";
+import { createPortfolioAccount, getTaxProfile, type AccountType } from "@/lib/client";
+
+/* ── Name → account type inference ─────────────────────────────────────── */
+const NAME_TYPE_MAP: [RegExp, AccountType][] = [
+  [/\broth\b/i, "roth_ira"],
+  [/\b401\s*\(?k\)?\b/i, "401k"],
+  [/\b403\s*\(?b\)?\b/i, "403b"],
+  [/\bhsa\b/i, "hsa"],
+  [/\b529\b/i, "529"],
+  [/\btrad(itional)?\s*ira\b/i, "traditional_ira"],
+  [/\bira\b/i, "traditional_ira"],
+  [/\blisa\b/i, "lisa"],
+  [/\bisa\b/i, "isa"],
+  [/\bsipp\b/i, "sipp"],
+  [/\bgia\b/i, "gia"],
+  [/\bpea\b/i, "pea"],
+  [/\btrust\b/i, "trust"],
+  [/\bjoint\b/i, "joint"],
+  [/\bcustodial\b|\bugma\b|\butma\b/i, "custodial"],
+];
+
+function inferAccountType(name: string): AccountType | null {
+  for (const [re, type] of NAME_TYPE_MAP) {
+    if (re.test(name)) return type;
+  }
+  return null;
+}
+
+/* ── Tax classification descriptions ───────────────────────────────────── */
+const TAX_DESCRIPTIONS: Record<string, { color: string; label: string; desc: string }> = {
+  tax_free:           { color: "#22c55e", label: "Tax-free",           desc: "No tax on gains or qualified withdrawals" },
+  tax_deferred:       { color: "#eab308", label: "Tax-deferred",      desc: "Tax paid on withdrawal, not on gains" },
+  taxable:            { color: "#888",    label: "Taxable",            desc: "Capital gains tax applies to realized gains" },
+  foreign_retirement: { color: "#f97316", label: "Foreign retirement", desc: "May not receive local tax relief" },
+  tax_advantaged:     { color: "#3b82f6", label: "Tax-advantaged",     desc: "Partial tax benefits apply" },
+};
+
+/* Simple client-side classification lookup (mirrors backend logic) */
+const TAX_FREE_TYPES = new Set(["roth_ira", "hsa", "529", "isa", "lisa", "tax_free_intl"]);
+const TAX_DEFERRED_TYPES = new Set(["traditional_ira", "401k", "403b", "sipp", "tax_deferred_intl"]);
+
+function getLocalTaxClass(accountType: AccountType): string {
+  if (TAX_FREE_TYPES.has(accountType)) return "tax_free";
+  if (TAX_DEFERRED_TYPES.has(accountType)) return "tax_deferred";
+  return "taxable";
+}
 
 const ACCOUNT_TYPE_GROUPS: Record<string, { value: AccountType; label: string }[]> = {
   "US Accounts": [
@@ -41,6 +86,21 @@ export default function AccountCreateModal({ onCreated, onClose }: Props) {
   const [accountType, setAccountType] = useState<AccountType>("taxable");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [inferred, setInferred] = useState(false);
+
+  // Infer account type from name as user types
+  useEffect(() => {
+    const detected = inferAccountType(name);
+    if (detected) {
+      setAccountType(detected);
+      setInferred(true);
+    } else {
+      setInferred(false);
+    }
+  }, [name]);
+
+  const taxClass = getLocalTaxClass(accountType);
+  const taxInfo = TAX_DESCRIPTIONS[taxClass];
 
   const handleCreate = useCallback(async () => {
     if (!name.trim()) {
@@ -123,6 +183,24 @@ export default function AccountCreateModal({ onCreated, onClose }: Props) {
               </optgroup>
             ))}
           </select>
+          {inferred && (
+            <span style={{ fontSize: "0.75rem", color: "var(--accent, #3388CC)", marginTop: 2 }}>
+              Detected from name
+            </span>
+          )}
+          {taxInfo && (
+            <div style={{
+              display: "flex", alignItems: "center", gap: 6, marginTop: 6,
+              fontSize: "0.8rem", color: taxInfo.color,
+            }}>
+              <span style={{
+                width: 8, height: 8, borderRadius: "50%",
+                background: taxInfo.color, flexShrink: 0,
+              }} />
+              <span style={{ fontWeight: 500 }}>{taxInfo.label}</span>
+              <span style={{ color: "var(--muted, #888)", fontWeight: 400 }}>&mdash; {taxInfo.desc}</span>
+            </div>
+          )}
         </label>
 
         {error && (

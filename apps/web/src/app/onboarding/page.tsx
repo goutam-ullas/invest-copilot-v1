@@ -10,6 +10,7 @@ import {
   activateTrial,
   updatePreferences,
   fetchGoals,
+  saveTaxResidence,
 } from "@/lib/client";
 import CsvUploadModal from "@/app/portfolio/CsvUploadModal";
 
@@ -45,7 +46,7 @@ function StepProfile({
 }) {
   return (
     <>
-      <div className="onboardingStepLabel">Step 1 of 3</div>
+      <div className="onboardingStepLabel">Step 1 of 4</div>
       <h1 className="onboardingTitle">Your investment profile</h1>
       <p className="onboardingSubtitle">
         Tell Dawo what you&apos;re trying to achieve. This shapes your personalized research
@@ -109,7 +110,112 @@ function StepProfile({
 }
 
 // ─────────────────────────────────────────────────────────────
-// Step 1 — Connect Portfolio (SnapTrade + CSV)
+// Step 1 — Tax Residence
+// ─────────────────────────────────────────────────────────────
+const TAX_COUNTRIES = [
+  { code: "US", label: "United States" },
+  { code: "GB", label: "United Kingdom" },
+  { code: "DE", label: "Germany" },
+  { code: "FR", label: "France" },
+  { code: "NL", label: "Netherlands" },
+  { code: "CA", label: "Canada" },
+  { code: "AU", label: "Australia" },
+  { code: "IE", label: "Ireland" },
+  { code: "OTHER", label: "Other" },
+];
+
+function StepTaxResidence({
+  onNext,
+  onSkip,
+}: {
+  onNext: (citizenship: string, taxResidence: string) => void;
+  onSkip: () => void;
+}) {
+  const [taxResidence, setTaxResidence] = useState("US");
+  const [citizenship, setCitizenship] = useState("US");
+  const [busy, setBusy] = useState(false);
+
+  // Pre-select from browser locale
+  useEffect(() => {
+    try {
+      const lang = navigator.language || "";
+      const region = lang.split("-")[1]?.toUpperCase();
+      if (region && TAX_COUNTRIES.some((c) => c.code === region)) {
+        setTaxResidence(region);
+        setCitizenship(region);
+      }
+    } catch { /* Non-blocking */ }
+  }, []);
+
+  async function handleNext() {
+    setBusy(true);
+    try {
+      await saveTaxResidence(citizenship, taxResidence);
+    } catch { /* Non-blocking — can set later in Settings */ }
+    setBusy(false);
+    onNext(citizenship, taxResidence);
+  }
+
+  return (
+    <>
+      <div className="onboardingStepLabel">Step 2 of 4</div>
+      <h1 className="onboardingTitle">Where do you pay taxes?</h1>
+      <p className="onboardingSubtitle">
+        This helps Dawo give you tax-aware insights for each account type.
+        You can change this anytime in Settings.
+      </p>
+
+      <div className="onboardingFieldRow">
+        <label className="onboardingFieldLabel">Tax residence</label>
+        <select
+          className="input"
+          value={taxResidence}
+          onChange={(e) => setTaxResidence(e.target.value)}
+        >
+          {TAX_COUNTRIES.map((c) => (
+            <option key={c.code} value={c.code}>{c.label}</option>
+          ))}
+        </select>
+      </div>
+
+      <div className="onboardingFieldRow">
+        <label className="onboardingFieldLabel">Citizenship</label>
+        <select
+          className="input"
+          value={citizenship}
+          onChange={(e) => setCitizenship(e.target.value)}
+        >
+          {TAX_COUNTRIES.map((c) => (
+            <option key={c.code} value={c.code}>{c.label}</option>
+          ))}
+        </select>
+      </div>
+
+      <p className="onboardingHint" style={{ marginTop: 8 }}>
+        {citizenship === taxResidence
+          ? ""
+          : "Dawo will account for cross-border tax obligations."}
+      </p>
+
+      <div className="onboardingActions">
+        <button className="onboardingSkip" onClick={onSkip}>
+          Skip for now
+        </button>
+        <button
+          className="btn btnPrimary"
+          onClick={handleNext}
+          disabled={busy}
+          style={{ padding: "11px 28px" }}
+        >
+          {busy ? "Saving..." : "Next \u2192"}
+        </button>
+      </div>
+    </>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────
+// Step 2 — Connect Portfolio (SnapTrade + CSV)
 // ─────────────────────────────────────────────────────────────
 function StepConnect({
   onConnected,
@@ -141,7 +247,7 @@ function StepConnect({
 
   return (
     <>
-      <div className="onboardingStepLabel">Step 2 of 3</div>
+      <div className="onboardingStepLabel">Step 3 of 4</div>
       <h1 className="onboardingTitle">Connect your portfolio</h1>
       <p className="onboardingSubtitle">
         Link your brokerage or upload a CSV to get portfolio health scores,
@@ -227,12 +333,12 @@ function StepConnect({
 }
 
 // ─────────────────────────────────────────────────────────────
-// Step 2 — Ready
+// Step 3 — Ready
 // ─────────────────────────────────────────────────────────────
 function StepReady({ email, onFinish }: { email: string | null; onFinish: () => void }) {
   return (
     <>
-      <div className="onboardingStepLabel">Step 3 of 3</div>
+      <div className="onboardingStepLabel">Step 4 of 4</div>
       <h1 className="onboardingTitle">You&apos;re all set{email ? " \u{1F44B}" : "!"}</h1>
       <p className="onboardingSubtitle">
         {email ? `Welcome, ${email.split("@")[0]}.` : "Welcome."}{" "}
@@ -278,12 +384,12 @@ function StepReady({ email, onFinish }: { email: string | null; onFinish: () => 
 }
 
 // ─────────────────────────────────────────────────────────────
-// Onboarding page — 3 steps (profile → portfolio → ready)
+// Onboarding page — 4 steps (profile → tax → portfolio → ready)
 // During beta, all users auto-get 14-day Pro trial.
 // ─────────────────────────────────────────────────────────────
 export default function OnboardingPage() {
   const router = useRouter();
-  const [step, setStep] = useState<0 | 1 | 2>(0);
+  const [step, setStep] = useState<0 | 1 | 2 | 3>(0);
   const [userId, setUserId] = useState<string | null>(null);
   const [userEmail, setUserEmail] = useState<string | null>(null);
   const [savingProfile, setSavingProfile] = useState(false);
@@ -357,7 +463,7 @@ export default function OnboardingPage() {
   }
 
   function handleConnectNext() {
-    setStep(2);
+    setStep(3);
   }
 
   async function handleFinish() {
@@ -377,7 +483,7 @@ export default function OnboardingPage() {
     router.replace("/");
   }
 
-  const dots: (0 | 1 | 2)[] = [0, 1, 2];
+  const dots: (0 | 1 | 2 | 3)[] = [0, 1, 2, 3];
 
   return (
     <div className="onboardingPage">
@@ -403,12 +509,18 @@ export default function OnboardingPage() {
           />
         )}
         {step === 1 && (
+          <StepTaxResidence
+            onNext={() => setStep(2)}
+            onSkip={() => setStep(2)}
+          />
+        )}
+        {step === 2 && (
           <StepConnect
             onConnected={handleConnectNext}
             onSkip={handleConnectNext}
           />
         )}
-        {step === 2 && (
+        {step === 3 && (
           <StepReady
             email={userEmail}
             onFinish={handleFinish}

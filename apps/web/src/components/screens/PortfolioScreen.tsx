@@ -15,6 +15,7 @@ import { Disclaimer } from "@/components/shared/Disclaimer";
 import { LoadingState } from "@/components/shared/LoadingState";
 import CsvUploadModal from "@/app/portfolio/CsvUploadModal";
 import AccountCreateModal from "@/components/portfolio/AccountCreateModal";
+import AccountCards, { type AccountSummary } from "@/components/portfolio/AccountCards";
 import { useAuth } from "@/providers/AuthProvider";
 
 type Props = {
@@ -58,9 +59,18 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   const [accounts, setAccounts] = useState<string[]>([]);
   const [accountTypeMap, setAccountTypeMap] = useState<Record<string, string>>({});
   const [accountNameMap, setAccountNameMap] = useState<Record<string, string>>({});
-  const [selectedAccount, setSelectedAccount] = useState<string | null>(null);
+  const [selectedAccount, _setSelectedAccount] = useState<string | null>(null);
+  const setSelectedAccount = useCallback((acct: string | null) => {
+    _setSelectedAccount(acct);
+    // Share with Dawo chat so advisor has account context
+    if (typeof window !== "undefined") {
+      if (acct) localStorage.setItem("dawo_selected_account", acct);
+      else localStorage.removeItem("dawo_selected_account");
+    }
+  }, []);
   const [editingAccountType, setEditingAccountType] = useState(false);
   const [showAccountCreate, setShowAccountCreate] = useState(false);
+  const [accountSummaries, setAccountSummaries] = useState<AccountSummary[]>([]);
   const isPro = planTier === "pro" || planTier === "investor" || planTier === "advisor";
   const [addSymbol, setAddSymbol] = useState("");
   const [addQty, setAddQty] = useState("");
@@ -164,6 +174,16 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
                 }
                 setAccountTypeMap(typeMap);
                 setAccountNameMap(nameMap);
+                // Store full account summaries for AccountCards
+                const summaries: AccountSummary[] = raw
+                  .filter((a: any) => a && typeof a === "object" && a.account_id)
+                  .map((a: any) => ({
+                    account_id: a.account_id,
+                    client_name: a.client_name,
+                    account_type: a.account_type || "taxable",
+                    tax_classification: a.tax_classification,
+                  }));
+                setAccountSummaries(summaries);
               }
             }).catch(() => {})
           );
@@ -647,6 +667,175 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
     );
   }
 
+  const renderHoldingRow = (h: EnrichedHolding) => {
+            const price = h.price || h.mkt_price || 0;
+            const dayPct = h.day_change_pct;
+            const hasDayChange = dayPct != null;
+            const dayDollar = price && hasDayChange ? price - price / (1 + (dayPct || 0) / 100) : 0;
+            const pnl = h.unrealized_pnl || 0;
+            const pnlPct = h.unrealized_pnl_pct || 0;
+            const weight = h.current_weight || 0;
+            const verdict = getVerdict(h);
+            const assetClass = h.asset_class || "";
+            const isNonEquity = assetClass && assetClass !== "Equities" && assetClass !== "equity";
+            const isEditing = editingSymbol === h.symbol;
+            const isBulk = bulkEditMode;
+
+            // ── Bulk edit row ──
+            if (isBulk) {
+              return (
+                <div key={h.symbol} className="htRow htBulkEditRow">
+                  <div className="htCellSymbol">
+                    <span className="htSymbol">{h.symbol}</span>
+                    <span className="htSector">{h.sector || ""}</span>
+                  </div>
+                  <div className="htCellPrice">
+                    <span className="htPrice">${price.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                  </div>
+                  <div className="htCellQty">
+                    <input className="htEditInputInline" type="number"
+                      value={bulkEdits[h.symbol]?.qty ?? ""}
+                      onChange={e => setBulkEdits(prev => ({ ...prev, [h.symbol]: { ...prev[h.symbol], qty: e.target.value } }))}
+                      placeholder="Shares" />
+                  </div>
+                  <div className="htCellNum">
+                    <input className="htEditInputInline" type="number" step="0.01"
+                      value={bulkEdits[h.symbol]?.avgCost ?? ""}
+                      onChange={e => setBulkEdits(prev => ({ ...prev, [h.symbol]: { ...prev[h.symbol], avgCost: e.target.value } }))}
+                      placeholder="Avg cost" />
+                  </div>
+                  <div className="htCellNum">
+                    <span className="htWeight">{weight.toFixed(1)}%</span>
+                  </div>
+                  <div className="htCellVerdict" />
+                  <div className="htCellActions" />
+                </div>
+              );
+            }
+
+            // ── Single inline edit row ──
+            if (isEditing) {
+              return (
+                <div key={h.symbol} className="htRow htEditFullRow">
+                  <div className="htCellSymbol">
+                    <span className="htSymbol">{h.symbol}</span>
+                    <span className="htSector">{h.sector || ""}</span>
+                  </div>
+                  <div className="htCellPrice">
+                    <span className="htPrice">${price.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                  </div>
+                  <div className="htCellQty">
+                    <input className="htEditInputInline" type="number" value={editQty}
+                      onChange={e => setEditQty(e.target.value)} placeholder="Shares"
+                      autoFocus />
+                  </div>
+                  <div className="htCellNum">
+                    <input className="htEditInputInline" type="number" step="0.01" value={editCost}
+                      onChange={e => setEditCost(e.target.value)} placeholder="Avg cost" />
+                  </div>
+                  <div className="htCellNum">
+                    <span className="htWeight">{weight.toFixed(1)}%</span>
+                  </div>
+                  <div className="htCellVerdict" />
+                  <div className="htCellActions" onClick={e => e.stopPropagation()}>
+                    <div className="htActionBtns" style={{ opacity: 1 }}>
+                      <button className="htEditSave" onClick={handleInlineSave}>Save</button>
+                      <button className="htEditCancel" onClick={() => setEditingSymbol(null)}>Cancel</button>
+                    </div>
+                  </div>
+                </div>
+              );
+            }
+
+            // ── Normal row ──
+            return (
+              <div key={h.symbol} className="htRow" onClick={() => onHoldingClick(h)}>
+                <div className="htCellSymbol">
+                  <span className="htSymbol">{h.symbol}</span>
+                  <span className="htSector">
+                    {h.sector || ""}
+                    {isNonEquity && <span className="htAssetClassPill">{assetClass}</span>}
+                    {h.forensic_flag && " · \u26A0"}
+                  </span>
+                </div>
+
+                <div className="htCellPrice">
+                  <span className="htPrice">${price.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                  <span className={`htDayChange ${hasDayChange ? ((dayPct || 0) >= 0 ? "positive" : "negative") : ""}`}>
+                    {hasDayChange ? `${(dayPct || 0) >= 0 ? "+" : ""}${(dayPct || 0).toFixed(2)}%` : "\u2014"}
+                  </span>
+                  {h.avg_cost ? <span className="htAvgCost">Avg ${h.avg_cost.toFixed(2)}</span> : null}
+                </div>
+
+                <div className="htCellQty">
+                  <span className="htQtyValue">{(h.qty || 0).toLocaleString(undefined, { maximumFractionDigits: 2 })}</span>
+                </div>
+
+                <div className="htCellNum">
+                  <span className="htValue">${(h.mkt_value || 0).toLocaleString(undefined, { maximumFractionDigits: 0 })}</span>
+                  {h.avg_cost && h.qty ? <span className="htCostBasis">Cost ${(h.avg_cost * h.qty).toLocaleString(undefined, { maximumFractionDigits: 0 })}</span> : null}
+                </div>
+
+                <div className="htCellNum">
+                  {holdingsView === "day" ? (
+                    <>
+                      <span className={`htPnl ${dayDollar >= 0 ? "positive" : "negative"}`}>
+                        {dayDollar >= 0 ? "+$" : "-$"}{Math.abs(dayDollar * (h.qty || 0)).toLocaleString(undefined, { maximumFractionDigits: 0 })}
+                      </span>
+                      <span className={`htPnlPct ${(dayPct || 0) >= 0 ? "positive" : "negative"}`}>
+                        {hasDayChange ? `${(dayPct || 0) >= 0 ? "+" : ""}${(dayPct || 0).toFixed(2)}%` : "\u2014"}
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <span className={`htPnl ${pnl >= 0 ? "positive" : "negative"}`}>
+                        {pnl >= 0 ? "+$" : "-$"}{Math.abs(pnl).toLocaleString(undefined, { maximumFractionDigits: 0 })}
+                      </span>
+                      <span className={`htPnlPct ${pnlPct >= 0 ? "positive" : "negative"}`}>
+                        {pnlPct >= 0 ? "+" : ""}{pnlPct.toFixed(1)}%
+                      </span>
+                    </>
+                  )}
+                </div>
+
+                <div className="htCellNum">
+                  <span className="htWeight">{weight.toFixed(1)}%</span>
+                </div>
+
+                <div className="htCellVerdict">
+                  {verdict ? (
+                    <span className={`holdingsVerdict ${verdictClass(verdict)}`}>{verdict}</span>
+                  ) : (
+                    <span className="holdingsVerdict verdictPending">Pending</span>
+                  )}
+                  {h.conviction != null && h.conviction > 0 && (
+                    <span className="htConviction">{h.conviction}%</span>
+                  )}
+                </div>
+
+                {/* Inline actions */}
+                <div className="htCellActions" onClick={e => e.stopPropagation()}>
+                  {confirmDelete === h.symbol ? (
+                    <div className="htConfirmDelete">
+                      <span className="htConfirmLabel">Remove?</span>
+                      <button className="htConfirmYes" onClick={() => handleInlineDelete(h.symbol)}>Yes</button>
+                      <button className="htConfirmNo" onClick={() => setConfirmDelete(null)}>No</button>
+                    </div>
+                  ) : (
+                    <div className="htActionBtns">
+                      <button className="htActionBtn htEditBtn" title="Edit position" onClick={() => handleInlineEdit(h)}>
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>
+                      </button>
+                      <button className="htActionBtn htRemoveBtn" title="Remove position" onClick={() => setConfirmDelete(h.symbol)}>
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            );
+  };
+
   return (
     <div className="portfolioScreen">
       {/* ══════════════════════════════════════════
@@ -665,9 +854,10 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
               </button>
             ))}
           </nav>
+          {/* Account filter: cards when multi-account or Pro, dropdown fallback for small screens */}
           {(accounts.length > 1 || isPro) && (
             <select
-              className="accountFilter"
+              className="accountFilter accountFilterMobile"
               value={selectedAccount || ""}
               onChange={e => {
                 if (e.target.value === "__add__") {
@@ -763,6 +953,21 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
           })()}
         </div>
       </div>
+
+      {/* ── Account Cards ── */}
+      {(accounts.length > 1 || isPro) && (
+        <div className="accountCardsDesktop" style={{ padding: "0 0 4px" }}>
+          <AccountCards
+            accounts={accountSummaries}
+            selectedAccount={selectedAccount}
+            onSelect={setSelectedAccount}
+            onAdd={() => setShowAccountCreate(true)}
+            isPro={isPro}
+            aggregateValue={metrics?.total_value}
+            aggregateHoldings={holdings.length}
+          />
+        </div>
+      )}
 
       {/* Data warming banner — below sticky header so it's never overlapped */}
       {dataWarming && (
@@ -1052,174 +1257,52 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
             <div className="htHeaderCell htCellActions"></div>
           </div>
 
-          {sorted.map((h) => {
-            const price = h.price || h.mkt_price || 0;
-            const dayPct = h.day_change_pct;
-            const hasDayChange = dayPct != null;
-            const dayDollar = price && hasDayChange ? price - price / (1 + (dayPct || 0) / 100) : 0;
-            const pnl = h.unrealized_pnl || 0;
-            const pnlPct = h.unrealized_pnl_pct || 0;
-            const weight = h.current_weight || 0;
-            const verdict = getVerdict(h);
-            const assetClass = h.asset_class || "";
-            const isNonEquity = assetClass && assetClass !== "Equities" && assetClass !== "equity";
-            const isEditing = editingSymbol === h.symbol;
-            const isBulk = bulkEditMode;
-
-            // ── Bulk edit row ──
-            if (isBulk) {
+          {/* Grouped holdings by account in aggregate view */}
+          {!selectedAccount && accounts.length > 1 ? (() => {
+            const grouped = new Map<string, typeof sorted>();
+            for (const h of sorted) {
+              const acct = (h as any).account_id || "primary";
+              if (!grouped.has(acct)) grouped.set(acct, []);
+              grouped.get(acct)!.push(h);
+            }
+            const TAX_FREE_SET = new Set(["roth_ira", "hsa", "529", "isa", "lisa", "tax_free_intl"]);
+            const TAX_DEFERRED_SET = new Set(["traditional_ira", "401k", "403b", "sipp", "tax_deferred_intl"]);
+            const TYPE_LABEL: Record<string, string> = {
+              taxable: "Taxable", traditional_ira: "Trad. IRA", roth_ira: "Roth IRA",
+              "401k": "401(k)", "403b": "403(b)", hsa: "HSA", "529": "529",
+              isa: "ISA", sipp: "SIPP", lisa: "Lifetime ISA", gia: "GIA", pea: "PEA",
+              trust: "Trust", joint: "Joint", custodial: "Custodial",
+              tax_deferred_intl: "Tax-Deferred", tax_free_intl: "Tax-Free", other: "Other",
+            };
+            return Array.from(grouped.entries()).map(([acct, items]) => {
+              const acctType = accountTypeMap[acct] || "taxable";
+              const acctName = acct === "primary" ? "Primary" : (accountNameMap[acct] || acct);
+              const badgeColor = TAX_FREE_SET.has(acctType) ? "#22c55e" : TAX_DEFERRED_SET.has(acctType) ? "#eab308" : "var(--muted)";
+              const acctTotal = items.reduce((s, h) => s + (h.mkt_value || 0), 0);
               return (
-                <div key={h.symbol} className="htRow htBulkEditRow">
-                  <div className="htCellSymbol">
-                    <span className="htSymbol">{h.symbol}</span>
-                    <span className="htSector">{h.sector || ""}</span>
+                <div key={acct}>
+                  <div style={{
+                    display: "flex", alignItems: "center", gap: 8,
+                    padding: "8px 12px 4px", marginTop: 8,
+                    borderBottom: "1px solid var(--border-soft, #333)",
+                  }}>
+                    <span style={{ fontWeight: 600, fontSize: "0.82rem", color: "var(--text-primary)" }}>{acctName}</span>
+                    <span style={{
+                      fontSize: "0.68rem", fontWeight: 500, padding: "1px 8px",
+                      borderRadius: 10, border: `1px solid ${badgeColor}33`,
+                      background: `${badgeColor}11`, color: badgeColor,
+                    }}>
+                      {TYPE_LABEL[acctType] || acctType}
+                    </span>
+                    <span style={{ marginLeft: "auto", fontSize: "0.8rem", fontWeight: 600, color: "var(--text-primary)" }}>
+                      ${acctTotal.toLocaleString(undefined, { maximumFractionDigits: 0 })}
+                    </span>
                   </div>
-                  <div className="htCellPrice">
-                    <span className="htPrice">${price.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
-                  </div>
-                  <div className="htCellQty">
-                    <input className="htEditInputInline" type="number"
-                      value={bulkEdits[h.symbol]?.qty ?? ""}
-                      onChange={e => setBulkEdits(prev => ({ ...prev, [h.symbol]: { ...prev[h.symbol], qty: e.target.value } }))}
-                      placeholder="Shares" />
-                  </div>
-                  <div className="htCellNum">
-                    <input className="htEditInputInline" type="number" step="0.01"
-                      value={bulkEdits[h.symbol]?.avgCost ?? ""}
-                      onChange={e => setBulkEdits(prev => ({ ...prev, [h.symbol]: { ...prev[h.symbol], avgCost: e.target.value } }))}
-                      placeholder="Avg cost" />
-                  </div>
-                  <div className="htCellNum">
-                    <span className="htWeight">{weight.toFixed(1)}%</span>
-                  </div>
-                  <div className="htCellVerdict" />
-                  <div className="htCellActions" />
+                  {items.map(renderHoldingRow)}
                 </div>
               );
-            }
-
-            // ── Single inline edit row ──
-            if (isEditing) {
-              return (
-                <div key={h.symbol} className="htRow htEditFullRow">
-                  <div className="htCellSymbol">
-                    <span className="htSymbol">{h.symbol}</span>
-                    <span className="htSector">{h.sector || ""}</span>
-                  </div>
-                  <div className="htCellPrice">
-                    <span className="htPrice">${price.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
-                  </div>
-                  <div className="htCellQty">
-                    <input className="htEditInputInline" type="number" value={editQty}
-                      onChange={e => setEditQty(e.target.value)} placeholder="Shares"
-                      autoFocus />
-                  </div>
-                  <div className="htCellNum">
-                    <input className="htEditInputInline" type="number" step="0.01" value={editCost}
-                      onChange={e => setEditCost(e.target.value)} placeholder="Avg cost" />
-                  </div>
-                  <div className="htCellNum">
-                    <span className="htWeight">{weight.toFixed(1)}%</span>
-                  </div>
-                  <div className="htCellVerdict" />
-                  <div className="htCellActions" onClick={e => e.stopPropagation()}>
-                    <div className="htActionBtns" style={{ opacity: 1 }}>
-                      <button className="htEditSave" onClick={handleInlineSave}>Save</button>
-                      <button className="htEditCancel" onClick={() => setEditingSymbol(null)}>Cancel</button>
-                    </div>
-                  </div>
-                </div>
-              );
-            }
-
-            // ── Normal row ──
-            return (
-              <div key={h.symbol} className="htRow" onClick={() => onHoldingClick(h)}>
-                <div className="htCellSymbol">
-                  <span className="htSymbol">{h.symbol}</span>
-                  <span className="htSector">
-                    {h.sector || ""}
-                    {isNonEquity && <span className="htAssetClassPill">{assetClass}</span>}
-                    {h.forensic_flag && " · \u26A0"}
-                  </span>
-                </div>
-
-                <div className="htCellPrice">
-                  <span className="htPrice">${price.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
-                  <span className={`htDayChange ${hasDayChange ? ((dayPct || 0) >= 0 ? "positive" : "negative") : ""}`}>
-                    {hasDayChange ? `${(dayPct || 0) >= 0 ? "+" : ""}${(dayPct || 0).toFixed(2)}%` : "\u2014"}
-                  </span>
-                  {h.avg_cost ? <span className="htAvgCost">Avg ${h.avg_cost.toFixed(2)}</span> : null}
-                </div>
-
-                <div className="htCellQty">
-                  <span className="htQtyValue">{(h.qty || 0).toLocaleString(undefined, { maximumFractionDigits: 2 })}</span>
-                </div>
-
-                <div className="htCellNum">
-                  <span className="htValue">${(h.mkt_value || 0).toLocaleString(undefined, { maximumFractionDigits: 0 })}</span>
-                  {h.avg_cost && h.qty ? <span className="htCostBasis">Cost ${(h.avg_cost * h.qty).toLocaleString(undefined, { maximumFractionDigits: 0 })}</span> : null}
-                </div>
-
-                <div className="htCellNum">
-                  {holdingsView === "day" ? (
-                    <>
-                      <span className={`htPnl ${dayDollar >= 0 ? "positive" : "negative"}`}>
-                        {dayDollar >= 0 ? "+$" : "-$"}{Math.abs(dayDollar * (h.qty || 0)).toLocaleString(undefined, { maximumFractionDigits: 0 })}
-                      </span>
-                      <span className={`htPnlPct ${(dayPct || 0) >= 0 ? "positive" : "negative"}`}>
-                        {hasDayChange ? `${(dayPct || 0) >= 0 ? "+" : ""}${(dayPct || 0).toFixed(2)}%` : "\u2014"}
-                      </span>
-                    </>
-                  ) : (
-                    <>
-                      <span className={`htPnl ${pnl >= 0 ? "positive" : "negative"}`}>
-                        {pnl >= 0 ? "+$" : "-$"}{Math.abs(pnl).toLocaleString(undefined, { maximumFractionDigits: 0 })}
-                      </span>
-                      <span className={`htPnlPct ${pnlPct >= 0 ? "positive" : "negative"}`}>
-                        {pnlPct >= 0 ? "+" : ""}{pnlPct.toFixed(1)}%
-                      </span>
-                    </>
-                  )}
-                </div>
-
-                <div className="htCellNum">
-                  <span className="htWeight">{weight.toFixed(1)}%</span>
-                </div>
-
-                <div className="htCellVerdict">
-                  {verdict ? (
-                    <span className={`holdingsVerdict ${verdictClass(verdict)}`}>{verdict}</span>
-                  ) : (
-                    <span className="holdingsVerdict verdictPending">Pending</span>
-                  )}
-                  {h.conviction != null && h.conviction > 0 && (
-                    <span className="htConviction">{h.conviction}%</span>
-                  )}
-                </div>
-
-                {/* Inline actions */}
-                <div className="htCellActions" onClick={e => e.stopPropagation()}>
-                  {confirmDelete === h.symbol ? (
-                    <div className="htConfirmDelete">
-                      <span className="htConfirmLabel">Remove?</span>
-                      <button className="htConfirmYes" onClick={() => handleInlineDelete(h.symbol)}>Yes</button>
-                      <button className="htConfirmNo" onClick={() => setConfirmDelete(null)}>No</button>
-                    </div>
-                  ) : (
-                    <div className="htActionBtns">
-                      <button className="htActionBtn htEditBtn" title="Edit position" onClick={() => handleInlineEdit(h)}>
-                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>
-                      </button>
-                      <button className="htActionBtn htRemoveBtn" title="Remove position" onClick={() => setConfirmDelete(h.symbol)}>
-                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
-                      </button>
-                    </div>
-                  )}
-                </div>
-              </div>
-            );
-          })}
+            });
+          })() : sorted.map(renderHoldingRow)}
         </div>
 
         {/* Mobile card layout */}
@@ -1241,12 +1324,12 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
                   <div className="htMobileRight">
                     <span className="htPrice">${price.toFixed(2)}</span>
                     <span className={`htDayChange ${hasDayChange ? ((dayPct || 0) >= 0 ? "positive" : "negative") : ""}`}>
-                      {hasDayChange ? `${(dayPct || 0) >= 0 ? "+" : ""}${(dayPct || 0).toFixed(2)}%` : "—"}
+                      {hasDayChange ? `${(dayPct || 0) >= 0 ? "+" : ""}${(dayPct || 0).toFixed(2)}%` : "\u2014"}
                     </span>
                   </div>
                 </div>
                 <div className="htMobileBottom">
-                  <span className="htShares">${(h.mkt_value || 0).toLocaleString(undefined, { maximumFractionDigits: 0 })} · {(h.qty || 0).toFixed(1)} shares</span>
+                  <span className="htShares">${(h.mkt_value || 0).toLocaleString(undefined, { maximumFractionDigits: 0 })} \u00B7 {(h.qty || 0).toFixed(1)} shares</span>
                   {h.avg_cost ? <span className="htAvgCost">Avg ${h.avg_cost.toFixed(2)}</span> : null}
                   <span className={`htPnl ${pnl >= 0 ? "positive" : "negative"}`}>
                     {pnl >= 0 ? "+$" : "-$"}{Math.abs(pnl).toLocaleString(undefined, { maximumFractionDigits: 0 })}

@@ -1168,6 +1168,7 @@ class StreamReq(BaseModel):
     history: Optional[List[Dict[str, str]]] = None
     investigation_id: Optional[str] = None
     depth: Optional[str] = "auto"  # "quick", "deep", or "auto"
+    account_id: Optional[str] = None  # selected account context from frontend
 
 
 # ---------------------------------------------------------------------------
@@ -1180,6 +1181,7 @@ async def _stream_agentic_analysis(
     history: List[Dict[str, str]] | None = None,
     investigation_id: str | None = None,
     depth: str = "auto",
+    account_id: str | None = None,
 ) -> AsyncGenerator[str, None]:
     """Agentic loop: LLM decides tools, executes them, sees results, chains more.
 
@@ -1203,6 +1205,9 @@ async def _stream_agentic_analysis(
         user_ctx = _build_full_user_context(user_id)
         if user_ctx:
             system += f"\n\n--- USER DATA ---\n{user_ctx}\n--- END USER DATA ---"
+        # Add account focus context if user has selected a specific account
+        if account_id:
+            system += f"\n\nThe user is currently viewing their '{account_id}' account. Tailor your analysis to this specific account's holdings and tax treatment."
     except Exception as e:
         logger.warning("agentic: user context failed: %s", e)
 
@@ -1725,7 +1730,7 @@ async def stream_analysis(
     - done:          {"type": "done"}
     """
     return StreamingResponse(
-        _stream_agentic_analysis(req.message, user_id, history=req.history, investigation_id=req.investigation_id, depth=req.depth or "auto"),
+        _stream_agentic_analysis(req.message, user_id, history=req.history, investigation_id=req.investigation_id, depth=req.depth or "auto", account_id=req.account_id),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",

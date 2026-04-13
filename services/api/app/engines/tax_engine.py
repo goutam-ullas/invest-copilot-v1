@@ -74,7 +74,8 @@ def get_tax_config(user_id: str) -> dict:
             row = conn.execute(text("""
                 SELECT jurisdiction, filing_status, federal_bracket, state_rate,
                        stcg_rate, ltcg_rate, niit_applies,
-                       uk_basic_rate, uk_higher_rate, uk_annual_exempt
+                       uk_basic_rate, uk_higher_rate, uk_annual_exempt,
+                       citizenship, tax_residence, nra_status, non_domiciled
                 FROM tax_config
                 WHERE user_id = :uid
             """), {"uid": user_id}).fetchone()
@@ -95,6 +96,10 @@ def get_tax_config(user_id: str) -> dict:
         "uk_basic_rate": 0.10,
         "uk_higher_rate": 0.20,
         "uk_annual_exempt": 3000,
+        "citizenship": "US",
+        "tax_residence": "US",
+        "nra_status": False,
+        "non_domiciled": False,
     }
 
 
@@ -109,18 +114,23 @@ def save_tax_config(user_id: str, config: dict) -> dict:
                     INSERT OR REPLACE INTO tax_config
                         (user_id, jurisdiction, filing_status, federal_bracket,
                          state_rate, stcg_rate, ltcg_rate, niit_applies,
-                         uk_basic_rate, uk_higher_rate, uk_annual_exempt, updated_at)
+                         uk_basic_rate, uk_higher_rate, uk_annual_exempt,
+                         citizenship, tax_residence, nra_status, non_domiciled,
+                         updated_at)
                     VALUES (:uid, :jur, :fs, :fb, :sr, :stcg, :ltcg, :niit,
-                            :ukb, :ukh, :uke, CURRENT_TIMESTAMP)
+                            :ukb, :ukh, :uke, :cit, :tr, :nra, :ndom,
+                            CURRENT_TIMESTAMP)
                 """), _config_params(user_id, config))
             else:
                 conn.execute(text("""
                     INSERT INTO tax_config
                         (user_id, jurisdiction, filing_status, federal_bracket,
                          state_rate, stcg_rate, ltcg_rate, niit_applies,
-                         uk_basic_rate, uk_higher_rate, uk_annual_exempt, updated_at)
+                         uk_basic_rate, uk_higher_rate, uk_annual_exempt,
+                         citizenship, tax_residence, nra_status, non_domiciled,
+                         updated_at)
                     VALUES (:uid, :jur, :fs, :fb, :sr, :stcg, :ltcg, :niit,
-                            :ukb, :ukh, :uke, now())
+                            :ukb, :ukh, :uke, :cit, :tr, :nra, :ndom, now())
                     ON CONFLICT (user_id) DO UPDATE SET
                         jurisdiction = EXCLUDED.jurisdiction,
                         filing_status = EXCLUDED.filing_status,
@@ -132,6 +142,10 @@ def save_tax_config(user_id: str, config: dict) -> dict:
                         uk_basic_rate = EXCLUDED.uk_basic_rate,
                         uk_higher_rate = EXCLUDED.uk_higher_rate,
                         uk_annual_exempt = EXCLUDED.uk_annual_exempt,
+                        citizenship = EXCLUDED.citizenship,
+                        tax_residence = EXCLUDED.tax_residence,
+                        nra_status = EXCLUDED.nra_status,
+                        non_domiciled = EXCLUDED.non_domiciled,
                         updated_at = now()
                 """), _config_params(user_id, config))
             conn.commit()
@@ -154,6 +168,10 @@ def _config_params(user_id: str, c: dict) -> dict:
         "ukb": c.get("uk_basic_rate", 0.10),
         "ukh": c.get("uk_higher_rate", 0.20),
         "uke": c.get("uk_annual_exempt", 3000),
+        "cit": c.get("citizenship", "US"),
+        "tr": c.get("tax_residence", "US"),
+        "nra": 1 if c.get("nra_status") else 0,
+        "ndom": 1 if c.get("non_domiciled") else 0,
     }
 
 

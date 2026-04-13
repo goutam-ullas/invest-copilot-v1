@@ -1086,11 +1086,20 @@ def portfolio_accounts(user_id: str = Depends(get_authenticated_user_id)):
                     "account_type": r[6] or "taxable",
                 }
 
+    # Add tax_classification to each account
+    from ..engines.tax_engine import get_tax_config
+    from ..engines.account_type_utils import get_tax_classification
+    tax_cfg = get_tax_config(uid)
+    user_citizenship = tax_cfg.get("citizenship", "US")
+    user_tax_residence = tax_cfg.get("tax_residence", "US")
+
     enriched = []
     for acct_id in accounts:
         entry: dict = {"account_id": acct_id}
         if acct_id in metadata_map:
             entry.update(metadata_map[acct_id])
+        acct_type = entry.get("account_type", "taxable")
+        entry["tax_classification"] = get_tax_classification(acct_type, user_tax_residence, user_citizenship)
         enriched.append(entry)
 
     return {"ok": True, "accounts": enriched}
@@ -2385,6 +2394,41 @@ async def update_tax_config_route(
         raise HTTPException(status_code=500, detail=result.get("error", "save failed"))
     from ..engines.tax_engine import get_tax_config
     return get_tax_config(user_id)
+
+
+@router.put("/portfolio/tax/profile")
+async def update_tax_profile(
+    request: Request,
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    """Save just citizenship + tax_residence — available to ALL tiers (free)."""
+    body = await request.json()
+    citizenship = body.get("citizenship", "US")
+    tax_residence = body.get("tax_residence", "US")
+
+    from ..engines.tax_engine import get_tax_config, save_tax_config
+    # Merge with existing config so we don't wipe rate settings
+    existing = get_tax_config(user_id)
+    existing["citizenship"] = citizenship
+    existing["tax_residence"] = tax_residence
+    result = save_tax_config(user_id, existing)
+    if not result.get("ok"):
+        raise HTTPException(status_code=500, detail=result.get("error", "save failed"))
+    return {"ok": True, "citizenship": citizenship, "tax_residence": tax_residence}
+
+
+@router.get("/portfolio/tax/profile")
+async def get_tax_profile(
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    """Get citizenship + tax_residence — available to ALL tiers (free)."""
+    from ..engines.tax_engine import get_tax_config
+    cfg = get_tax_config(user_id)
+    return {
+        "ok": True,
+        "citizenship": cfg.get("citizenship", "US"),
+        "tax_residence": cfg.get("tax_residence", "US"),
+    }
 
 
 @router.get("/portfolio/tax/unrealized")

@@ -588,6 +588,27 @@ export default function CsvUploadModal({ busy, onUpload, onClose, planTier, acco
                 <option value="other">Other</option>
               </optgroup>
             </select>
+            {/* Tax classification hint */}
+            {(() => {
+              const TAX_FREE = new Set(["roth_ira", "hsa", "529", "isa", "lisa", "tax_free_intl"]);
+              const TAX_DEFERRED = new Set(["traditional_ira", "401k", "403b", "sipp", "tax_deferred_intl"]);
+              const cls = TAX_FREE.has(accountType) ? "tax_free" : TAX_DEFERRED.has(accountType) ? "tax_deferred" : "taxable";
+              const info = {
+                tax_free: { color: "#22c55e", label: "Tax-free", desc: "No tax on gains or qualified withdrawals" },
+                tax_deferred: { color: "#eab308", label: "Tax-deferred", desc: "Tax paid on withdrawal, not on gains" },
+                taxable: { color: "#888", label: "Taxable", desc: "Capital gains tax applies to realized gains" },
+              }[cls];
+              return info ? (
+                <div style={{ display: "flex", alignItems: "center", gap: 5, marginTop: 4, fontSize: "0.72rem", color: info.color }}>
+                  <span style={{ width: 6, height: 6, borderRadius: "50%", background: info.color, flexShrink: 0 }} />
+                  <span style={{ fontWeight: 500 }}>{info.label}</span>
+                  <span style={{ color: "var(--muted)", fontWeight: 400 }}>&mdash; {info.desc}</span>
+                </div>
+              ) : null;
+            })()}
+            <div style={{ fontSize: "0.68rem", color: "var(--muted)", marginTop: 4, opacity: 0.7 }}>
+              Account type determines how Dawo calculates tax on your gains.
+            </div>
           </div>
         )}
 
