@@ -208,7 +208,7 @@ def _batch_screen_results(
                     f"SELECT symbol, sector, industry, country, "
                     f"pe_fwd, ps_fwd, ev_ebitda, market_cap, price, "
                     f"roe, ebitda_margin, div_yield, "
-                    f"rev_cagr_3y, mom_12m, vol_1y, drawdown_1y{_beta_col}, "
+                    f"rev_cagr_3y, mom_12m, vol_1y, drawdown_1y, "
                     f"score_value, score_growth, score_quality, "
                     f"score_momentum, score_risk "
                     f"FROM screen_results "
