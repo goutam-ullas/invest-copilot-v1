@@ -2,6 +2,18 @@
 
 import { Fragment, useEffect, useState } from "react";
 
+function useReducedMotion() {
+  const [reduced, setReduced] = useState(false);
+  useEffect(() => {
+    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+    setReduced(mq.matches);
+    const handler = (e: MediaQueryListEvent) => setReduced(e.matches);
+    mq.addEventListener("change", handler);
+    return () => mq.removeEventListener("change", handler);
+  }, []);
+  return reduced;
+}
+
 // ─── Demo stock cycling ────────────────────────────────────────────────────
 
 type DemoStock = {
@@ -23,8 +35,10 @@ const VERDICT_COLORS: Record<string, { bg: string; border: string; text: string 
 export function DemoCycler({ stocks }: { stocks: DemoStock[] }) {
   const [demoIdx, setDemoIdx] = useState(0);
   const [demoFade, setDemoFade] = useState(true);
+  const reducedMotion = useReducedMotion();
 
   useEffect(() => {
+    if (reducedMotion) return;          // no auto-cycling when reduced motion
     const timer = setInterval(() => {
       setDemoFade(false);
       setTimeout(() => {
@@ -33,7 +47,7 @@ export function DemoCycler({ stocks }: { stocks: DemoStock[] }) {
       }, 400);
     }, 5000);
     return () => clearInterval(timer);
-  }, [stocks.length]);
+  }, [stocks.length, reducedMotion]);
 
   const demoStock = stocks[demoIdx];
   const vc = VERDICT_COLORS[demoStock.verdictColor] || VERDICT_COLORS.good;
@@ -47,14 +61,14 @@ export function DemoCycler({ stocks }: { stocks: DemoStock[] }) {
           <button
             key={s.ticker}
             className={`landingDemoPill${i === demoIdx ? " landingDemoPillActive" : ""}`}
-            onClick={() => { setDemoFade(false); setTimeout(() => { setDemoIdx(i); setDemoFade(true); }, 200); }}
+            onClick={() => { if (reducedMotion) { setDemoIdx(i); } else { setDemoFade(false); setTimeout(() => { setDemoIdx(i); setDemoFade(true); }, 200); } }}
           >
             {s.ticker}
           </button>
         ))}
       </div>
 
-      <div className="landingDemoCard" style={{ opacity: demoFade ? 1 : 0, transition: "opacity 0.4s ease" }}>
+      <div className="landingDemoCard" style={{ opacity: reducedMotion ? 1 : (demoFade ? 1 : 0), transition: reducedMotion ? "none" : "opacity 0.4s ease" }}>
         {/* Header */}
         <div className="landingDemoHeader">
           <div>
@@ -73,7 +87,7 @@ export function DemoCycler({ stocks }: { stocks: DemoStock[] }) {
         <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 16 }}>
           <span style={{ fontSize: "0.72rem", letterSpacing: "0.08em", textTransform: "uppercase", color: "var(--muted)", fontWeight: 600 }}>Conviction</span>
           <div style={{ flex: 1, background: "rgba(255,255,255,0.08)", borderRadius: 6, height: 8, overflow: "hidden" }}>
-            <div style={{ width: `${demoStock.conviction}%`, background: convColor, height: "100%", borderRadius: 6, transition: "width 0.6s ease, background 0.4s ease" }} />
+            <div style={{ width: `${demoStock.conviction}%`, background: convColor, height: "100%", borderRadius: 6, transition: reducedMotion ? "none" : "width 0.6s ease, background 0.4s ease" }} />
           </div>
           <div style={{ fontSize: "1.1rem", fontWeight: 700, color: convColor, minWidth: 36, textAlign: "right" }}>{demoStock.conviction}</div>
           <div style={{ fontSize: "0.72rem", color: convColor, fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase", minWidth: 40 }}>{demoStock.convictionLabel}</div>
