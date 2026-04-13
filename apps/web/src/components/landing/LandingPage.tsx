@@ -181,7 +181,6 @@ export function LandingPage() {
         <div className="landingCtas">
           <a href="/login" className="landingCtaPrimary">Start free</a>
           <a href="/demo" className="landingCtaSecondary">Try demo</a>
-          <a href="/login" className="landingCtaSecondary">Sign in</a>
         </div>
         <div className="landingStats">
           <div className="landingStat">SEC + Wall Street data — no ads, no selling your data</div>
