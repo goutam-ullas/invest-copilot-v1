@@ -187,8 +187,11 @@ function SettingsPageInner() {
   useEffect(() => {
     const container = document.querySelector(".settingsContent");
     if (!container) return;
+    // Skip the initial observation cycle so the default "billing" isn't overwritten
+    let initialized = false;
     const observer = new IntersectionObserver(
       (entries) => {
+        if (!initialized) { initialized = true; return; }
         for (const entry of entries) {
           if (entry.isIntersecting) {
             const key = entry.target.getAttribute("data-section") as SectionKey | null;
