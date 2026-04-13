@@ -135,7 +135,7 @@ export function CompareTable({
   return (
     <div style={{ background: "var(--card)", border: "1px solid var(--border)", borderRadius: 14, padding: "16px 20px", marginBottom: 16 }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
-        <span style={{ fontSize: "0.72rem", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.08em", color: "var(--accent, #3388CC)" }}>
+        <span style={{ fontSize: "0.72rem", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.08em", color: "var(--accent, #1A8FD4)" }}>
           Compare ({symbols.length})
         </span>
         <button
@@ -160,7 +160,7 @@ export function CompareTable({
                     textAlign: "right",
                     padding: "6px 10px",
                     borderBottom: "1px solid var(--border)",
-                    color: "var(--accent, #3388CC)",
+                    color: "var(--accent, #1A8FD4)",
                     fontWeight: 700,
                     fontSize: "0.82rem",
                     cursor: onOpenResearch ? "pointer" : "default",

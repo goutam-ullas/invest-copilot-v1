@@ -376,10 +376,10 @@ function GaugeBar({ config, value }: { config: GaugeConfig; value: number }) {
         position: "absolute", top: 7, left: `${dawoPct}%`, transform: "translateX(-50%)",
         display: "flex", flexDirection: "column", alignItems: "center",
       }}>
-        <div style={{ fontSize: "0.6rem", fontWeight: 700, color: "#3388CC", marginBottom: 2 }}>Dawo</div>
+        <div style={{ fontSize: "0.6rem", fontWeight: 700, color: "#1A8FD4", marginBottom: 2 }}>Dawo</div>
         <div style={{
           width: 10, height: 10, borderRadius: "50%", background: "#e4e4e7",
-          border: "2px solid #3388CC", boxShadow: "0 0 6px rgba(51,136,204,0.5)",
+          border: "2px solid #1A8FD4", boxShadow: "0 0 6px rgba(51,136,204,0.5)",
         }} />
       </div>
       {/* Landmark ticks — placed below the bar */}
@@ -504,19 +504,19 @@ export default function BenchmarksPage() {
           <a href="/#pricing" style={{ fontSize: "0.85rem", fontWeight: 500, color: "#a1a1aa", textDecoration: "none", padding: "6px 10px", borderRadius: 6 }}>Pricing</a>
           <a href="/#faq" style={{ fontSize: "0.85rem", fontWeight: 500, color: "#a1a1aa", textDecoration: "none", padding: "6px 10px", borderRadius: 6 }}>FAQ</a>
           <a href="/login" style={{ fontSize: "0.85rem", fontWeight: 500, color: "#a1a1aa", textDecoration: "none", padding: "6px 10px", borderRadius: 6 }}>Sign in</a>
-          <a href="/login" style={{ fontSize: "0.85rem", fontWeight: 700, color: "#fff", background: "#3388CC", textDecoration: "none", padding: "8px 18px", borderRadius: 8, marginLeft: 6 }}>Get started</a>
+          <a href="/login" style={{ fontSize: "0.85rem", fontWeight: 700, color: "#fff", background: "#1A8FD4", textDecoration: "none", padding: "8px 18px", borderRadius: 8, marginLeft: 6 }}>Get started</a>
         </div>
       </nav>
 
       <div style={{ maxWidth: 960, margin: "0 auto", padding: "48px 24px" }}>
         {/* Hero */}
         <div style={{ textAlign: "center", marginBottom: 48 }}>
-          <div style={{ fontSize: "0.82rem", color: "#3388CC", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.1em", marginBottom: 12 }}>
+          <div style={{ fontSize: "0.82rem", color: "#1A8FD4", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.1em", marginBottom: 12 }}>
             Analytical Integrity
           </div>
           <h1 style={{ fontSize: "clamp(1.8rem, 3vw, 2.6rem)", fontWeight: 800, color: "#e4e4e7", letterSpacing: "-0.03em", lineHeight: 1.15, marginBottom: 16 }}>
             Predictions that perform.<br />
-            <span style={{ color: "#3388CC" }}>Math that checks out.</span>
+            <span style={{ color: "#1A8FD4" }}>Math that checks out.</span>
           </h1>
           <p style={{ fontSize: "1.05rem", color: "#a1a1aa", lineHeight: 1.7, maxWidth: 700, margin: "0 auto 32px" }}>
             We backtest every valuation call against real market outcomes, and validate every computation
@@ -545,11 +545,11 @@ export default function BenchmarksPage() {
            ═══════════════════════════════════════════════════════════════════ */}
         <div style={{ marginBottom: 56 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 8 }}>
-            <div style={{ width: 3, height: 24, background: "#3388CC", borderRadius: 2 }} />
+            <div style={{ width: 3, height: 24, background: "#1A8FD4", borderRadius: 2 }} />
             <h2 style={{ fontSize: "1.3rem", fontWeight: 800, color: "#e4e4e7", letterSpacing: "-0.02em" }}>
               Prediction Performance
             </h2>
-            <span style={{ fontSize: "0.72rem", padding: "2px 10px", borderRadius: 10, background: "#3388CC18", color: "#3388CC", fontWeight: 600 }}>
+            <span style={{ fontSize: "0.72rem", padding: "2px 10px", borderRadius: 10, background: "#1A8FD418", color: "#1A8FD4", fontWeight: 600 }}>
               Live Backtest
             </span>
           </div>
@@ -738,11 +738,11 @@ export default function BenchmarksPage() {
            ═══════════════════════════════════════════════════════════════════ */}
         <div style={{ marginBottom: 56 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 8 }}>
-            <div style={{ width: 3, height: 24, background: "#3388CC", borderRadius: 2 }} />
+            <div style={{ width: 3, height: 24, background: "#1A8FD4", borderRadius: 2 }} />
             <h2 style={{ fontSize: "1.3rem", fontWeight: 800, color: "#e4e4e7", letterSpacing: "-0.02em" }}>
               Valuation Quality
             </h2>
-            <span style={{ fontSize: "0.72rem", padding: "2px 10px", borderRadius: 10, background: "#3388CC18", color: "#3388CC", fontWeight: 600 }}>
+            <span style={{ fontSize: "0.72rem", padding: "2px 10px", borderRadius: 10, background: "#1A8FD418", color: "#1A8FD4", fontWeight: 600 }}>
               External Validation
             </span>
           </div>
@@ -918,7 +918,7 @@ export default function BenchmarksPage() {
                           <div style={{ flex: 1, minWidth: 0 }}>
                             <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 4 }}>
                               <span style={{ fontWeight: 700, color: "#e4e4e7", fontSize: "0.9rem" }}>{b.title}</span>
-                              <span style={{ fontSize: "0.7rem", padding: "1px 7px", borderRadius: 4, background: "#3388CC18", color: "#3388CC", fontWeight: 600 }}>
+                              <span style={{ fontSize: "0.7rem", padding: "1px 7px", borderRadius: 4, background: "#1A8FD418", color: "#1A8FD4", fontWeight: 600 }}>
                                 {b.metrics} metrics
                               </span>
                               {live && (
@@ -932,7 +932,7 @@ export default function BenchmarksPage() {
                               <span style={{ color: "#9ca3af", fontWeight: 600 }}>Validates: </span>{b.what}
                             </div>
                             <div style={{ display: "flex", gap: 14, flexWrap: "wrap", fontSize: "0.75rem" }}>
-                              <span><span style={{ color: "#52525b" }}>Source: </span><span style={{ color: "#3388CC" }}>{b.source}</span></span>
+                              <span><span style={{ color: "#52525b" }}>Source: </span><span style={{ color: "#1A8FD4" }}>{b.source}</span></span>
                               <span style={{ color: "#3f3f46" }}>{b.journal}</span>
                             </div>
                           </div>
@@ -985,7 +985,7 @@ export default function BenchmarksPage() {
             Every prediction is backtested. Every number is validated. See the difference yourself.
           </p>
           <div style={{ display: "flex", justifyContent: "center", gap: 12 }}>
-            <a href="/login?plan=pro" style={{ display: "inline-flex", alignItems: "center", padding: "10px 24px", background: "#3388CC", color: "#fff", borderRadius: 6, fontWeight: 600, fontSize: "0.9rem", textDecoration: "none" }}>
+            <a href="/login?plan=pro" style={{ display: "inline-flex", alignItems: "center", padding: "10px 24px", background: "#1A8FD4", color: "#fff", borderRadius: 6, fontWeight: 600, fontSize: "0.9rem", textDecoration: "none" }}>
               Start 14-day free trial
             </a>
             <a href="/login" style={{ display: "inline-flex", alignItems: "center", padding: "10px 24px", background: "transparent", border: "1px solid #3f3f46", color: "#d4d4d8", borderRadius: 6, fontWeight: 600, fontSize: "0.9rem", textDecoration: "none" }}>

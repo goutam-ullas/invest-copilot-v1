@@ -316,7 +316,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
   const attentionItems = reviewData?.review?.attention_items || [];
   const overallStatus = reviewData?.review?.overall_status || "unknown";
   const flaggedHoldings = enrichedHoldings.filter((h: any) => h.forensic_flag);
-  const COLORS = ["#3388CC", "#22c55e", "#f59e0b", "#ef4444", "#8b5cf6", "#06b6d4", "#ec4899", "#14b8a6", "#f97316", "#6366f1", "#84cc16"];
+  const COLORS = ["#1A8FD4", "#22c55e", "#f59e0b", "#ef4444", "#8b5cf6", "#06b6d4", "#ec4899", "#14b8a6", "#f97316", "#6366f1", "#84cc16"];
   const SP500_SECTORS: Record<string, number> = {
     "Technology": 32, "Healthcare": 12, "Financial Services": 13, "Consumer Cyclical": 10,
     "Communication Services": 9, "Industrials": 8, "Consumer Defensive": 6,
@@ -598,7 +598,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
                       <td className="anTd"><span style={{ color: COLORS[i % COLORS.length], marginRight: 6 }}>●</span>{s.sector}</td>
                       <td className="anTd anTdRight">{s.weight.toFixed(0)}%</td>
                       <td className="anTd anTdRight" style={{ color: "var(--muted)" }}>{spWeight}%</td>
-                      <td className="anTd"><div style={{ display: "flex", alignItems: "center", gap: 4 }}><div style={{ width: Math.min(Math.abs(diff) * 2, 50), height: 7, borderRadius: 3, background: diff > 0 ? "#3388CC" : "#ef4444", opacity: 0.7 }} /><span style={{ fontSize: "0.68rem", color: diff > 0 ? "#3388CC" : "#ef4444" }}>{diff > 0 ? "+" : ""}{diff.toFixed(0)}%</span></div></td>
+                      <td className="anTd"><div style={{ display: "flex", alignItems: "center", gap: 4 }}><div style={{ width: Math.min(Math.abs(diff) * 2, 50), height: 7, borderRadius: 3, background: diff > 0 ? "#1A8FD4" : "#ef4444", opacity: 0.7 }} /><span style={{ fontSize: "0.68rem", color: diff > 0 ? "#1A8FD4" : "#ef4444" }}>{diff > 0 ? "+" : ""}{diff.toFixed(0)}%</span></div></td>
                     </tr>
                   );
                 })}
@@ -694,8 +694,8 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
   const qualityROE = xray?.quality?.roe;
   const benchmarkROE = xray?.benchmarks?.sp500?.roe;
 
-  const GEO_COLORS = ["#3388CC", "#22c55e", "#f59e0b", "#8b5cf6", "#ef4444", "#f97316", "#ec4899", "#14b8a6"];
-  const CAP_COLORS: Record<string, string> = { "Mega Cap": "#3388CC", "Large Cap": "#22c55e", "Mid Cap": "#f59e0b", "Small Cap": "#ef4444", "Micro Cap": "#8b5cf6" };
+  const GEO_COLORS = ["#1A8FD4", "#22c55e", "#f59e0b", "#8b5cf6", "#ef4444", "#f97316", "#ec4899", "#14b8a6"];
+  const CAP_COLORS: Record<string, string> = { "Mega Cap": "#1A8FD4", "Large Cap": "#22c55e", "Mid Cap": "#f59e0b", "Small Cap": "#ef4444", "Micro Cap": "#8b5cf6" };
 
   const renderExposure = () => {
     const handleGeoHover = (e: React.MouseEvent<SVGPathElement>, country: string, weight: number) => {
@@ -1003,7 +1003,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
     : ch === "portfolio_fit" ? "Portfolio Fit" : ch === "momentum" ? "Momentum" : ch;
   const channelColor = (ch: string) =>
     ch === "high_conviction" ? "var(--tone-good, #4ade80)" : ch === "contrarian" ? "var(--color-yellow, #fbbf24)"
-    : ch === "portfolio_fit" ? "var(--accent, #3388CC)" : "var(--muted, #999)";
+    : ch === "portfolio_fit" ? "var(--accent, #1A8FD4)" : "var(--muted, #999)";
 
   const renderOpportunities = () => {
     // Opportunities from unified engine — already excludes held symbols
@@ -1048,7 +1048,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
                       <span className="anOppSymbol">
                         {idea.symbol}
                         {(idea as any).asset_type?.includes("etf") && (
-                          <span style={{ fontSize: "0.5rem", fontWeight: 700, color: "var(--accent, #3388CC)", background: "rgba(51,136,204,0.12)", borderRadius: 3, padding: "1px 3px", marginLeft: 4, verticalAlign: "middle" }}>ETF</span>
+                          <span style={{ fontSize: "0.5rem", fontWeight: 700, color: "var(--accent, #1A8FD4)", background: "rgba(51,136,204,0.12)", borderRadius: 3, padding: "1px 3px", marginLeft: 4, verticalAlign: "middle" }}>ETF</span>
                         )}
                       </span>
                       {idea.sector && <span className="anOppSector">{idea.sector}</span>}
@@ -1158,7 +1158,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
               <YAxis tick={{ fill: "#888", fontSize: 11 }} tickLine={false} tickFormatter={(v: number) => `${v.toFixed(0)}%`} domain={[(dataMin: number) => Math.floor(dataMin - Math.max(Math.abs(dataMin) * 0.15, 0.5)), (dataMax: number) => Math.ceil(dataMax + Math.max(Math.abs(dataMax) * 0.15, 0.5))]} />
               <Tooltip {...getTooltipStyle()} formatter={(v: number, name: string) => [`${v.toFixed(2)}%`, name === "portfolio" ? "Portfolio" : "S&P 500"]} />
               <Legend wrapperStyle={{ fontSize: 11 }} formatter={(v: string) => v === "portfolio" ? "Portfolio" : "S&P 500"} />
-              <Line type="monotone" dataKey="portfolio" stroke="#3388CC" strokeWidth={2} dot={false} name="portfolio" />
+              <Line type="monotone" dataKey="portfolio" stroke="#1A8FD4" strokeWidth={2} dot={false} name="portfolio" />
               <Line type="monotone" dataKey="spy" stroke="#888" strokeWidth={1.5} dot={false} strokeDasharray="4 4" name="spy" />
             </LineChart>
           </ResponsiveContainer>

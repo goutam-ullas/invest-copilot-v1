@@ -38,7 +38,7 @@ function DemoLoader() {
       fontFamily: "system-ui, -apple-system, sans-serif",
     }}>
       <div style={{ textAlign: "center" }}>
-        <div style={{ fontWeight: 700, fontSize: "1.2rem", color: "#3388CC", marginBottom: 12 }}>Dawo</div>
+        <div style={{ fontWeight: 700, fontSize: "1.2rem", color: "#1A8FD4", marginBottom: 12 }}>Dawo</div>
         <div style={{ color: "var(--muted, #8899a6)", fontSize: "0.95rem" }}>Loading demo portfolio…</div>
       </div>
     </div>

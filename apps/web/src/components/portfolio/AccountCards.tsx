@@ -135,7 +135,7 @@ export default function AccountCards({
             minHeight: 72,
           }}
         >
-          <span style={{ fontSize: "0.85rem", color: "var(--accent, #3388CC)" }}>+ Add</span>
+          <span style={{ fontSize: "0.85rem", color: "var(--accent, #1A8FD4)" }}>+ Add</span>
         </button>
       )}
       {!isPro && accounts.length <= 1 && (
@@ -178,7 +178,7 @@ const cardStyle: React.CSSProperties = {
 };
 
 const selectedCardStyle: React.CSSProperties = {
-  borderColor: "var(--accent, #3388CC)",
+  borderColor: "var(--accent, #1A8FD4)",
   background: "rgba(51,136,204,0.06)",
 };
 

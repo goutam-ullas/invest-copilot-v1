@@ -330,7 +330,7 @@ export function PerformanceChart({ onUploadCSV }: Props) {
               <Line
                 type="monotone"
                 dataKey="portfolio"
-                stroke="#3388CC"
+                stroke="#1A8FD4"
                 strokeWidth={2}
                 dot={false}
                 name="portfolio"

@@ -113,7 +113,7 @@ export default async function PublicResearchPage({
         <Link
           href="/"
           style={{
-            color: "#3388CC",
+            color: "#1A8FD4",
             fontWeight: 700,
             fontSize: 20,
             textDecoration: "none",
@@ -124,10 +124,10 @@ export default async function PublicResearchPage({
         <Link
           href="/login"
           style={{
-            color: "#3388CC",
+            color: "#1A8FD4",
             fontSize: 14,
             textDecoration: "none",
-            border: "1px solid #3388CC",
+            border: "1px solid #1A8FD4",
             borderRadius: 6,
             padding: "6px 16px",
           }}
@@ -291,7 +291,7 @@ export default async function PublicResearchPage({
             href="/login"
             style={{
               display: "inline-block",
-              background: "#3388CC",
+              background: "#1A8FD4",
               color: "#fff",
               fontWeight: 600,
               fontSize: 16,

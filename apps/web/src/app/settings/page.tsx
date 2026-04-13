@@ -836,7 +836,7 @@ function SettingsPageInner() {
                           </div>
                         )}
 
-                        <button className="small" onClick={() => setShowRateOverrides(!showRateOverrides)} style={{ background: "none", border: "none", color: "#3388CC", cursor: "pointer", padding: 0, marginBottom: 8 }}>
+                        <button className="small" onClick={() => setShowRateOverrides(!showRateOverrides)} style={{ background: "none", border: "none", color: "#1A8FD4", cursor: "pointer", padding: 0, marginBottom: 8 }}>
                           {showRateOverrides ? "Hide custom overrides" : "Customize rates"}
                         </button>
 

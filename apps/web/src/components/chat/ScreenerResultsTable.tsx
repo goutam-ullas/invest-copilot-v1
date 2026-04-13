@@ -129,7 +129,7 @@ export function ScreenerResultsTable({
                     textAlign: col.align,
                     padding: "6px 8px",
                     borderBottom: "1px solid var(--border)",
-                    color: sortKey === col.key ? "var(--accent, #3388CC)" : "var(--muted)",
+                    color: sortKey === col.key ? "var(--accent, #1A8FD4)" : "var(--muted)",
                     fontWeight: 600,
                     fontSize: "0.7rem",
                     letterSpacing: "0.04em",

@@ -355,7 +355,7 @@ export function ResearchScreen({ onOpenResearch }: Props) {
               <button
                 onClick={() => setShowCompare(v => !v)}
                 style={{
-                  fontSize: "0.72rem", fontWeight: 600, color: "var(--accent, #3388CC)",
+                  fontSize: "0.72rem", fontWeight: 600, color: "var(--accent, #1A8FD4)",
                   background: "rgba(51,136,204,0.1)", border: "1px solid rgba(51,136,204,0.25)",
                   borderRadius: 8, padding: "5px 12px", cursor: "pointer",
                 }}
@@ -387,7 +387,7 @@ export function ResearchScreen({ onOpenResearch }: Props) {
                   <span className="reportCardSymbol">
                     {o.symbol}
                     {(o as any).asset_type?.includes("etf") && (
-                      <span style={{ fontSize: "0.55rem", fontWeight: 700, color: "var(--accent, #3388CC)", background: "rgba(51,136,204,0.12)", borderRadius: 3, padding: "1px 4px", marginLeft: 5, verticalAlign: "middle", letterSpacing: "0.04em" }}>ETF</span>
+                      <span style={{ fontSize: "0.55rem", fontWeight: 700, color: "var(--accent, #1A8FD4)", background: "rgba(51,136,204,0.12)", borderRadius: 3, padding: "1px 4px", marginLeft: 5, verticalAlign: "middle", letterSpacing: "0.04em" }}>ETF</span>
                     )}
                   </span>
                   <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
@@ -399,8 +399,8 @@ export function ResearchScreen({ onOpenResearch }: Props) {
                       title={compareSet.has(o.symbol) ? "Remove from comparison" : "Add to comparison"}
                       style={{
                         width: 18, height: 18, borderRadius: 4, border: "1.5px solid",
-                        borderColor: compareSet.has(o.symbol) ? "var(--accent, #3388CC)" : "rgba(255,255,255,0.2)",
-                        background: compareSet.has(o.symbol) ? "var(--accent, #3388CC)" : "transparent",
+                        borderColor: compareSet.has(o.symbol) ? "var(--accent, #1A8FD4)" : "rgba(255,255,255,0.2)",
+                        background: compareSet.has(o.symbol) ? "var(--accent, #1A8FD4)" : "transparent",
                         color: compareSet.has(o.symbol) ? "#fff" : "transparent",
                         cursor: "pointer", display: "inline-flex", alignItems: "center", justifyContent: "center",
                         fontSize: "0.65rem", fontWeight: 700, flexShrink: 0, padding: 0,

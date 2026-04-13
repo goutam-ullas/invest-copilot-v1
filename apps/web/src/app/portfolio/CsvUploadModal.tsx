@@ -582,7 +582,7 @@ export default function CsvUploadModal({ busy, onUpload, onClose, planTier, acco
                   style={{ width: "100%", marginBottom: 4 }}
                 />
                 {inferredType && (
-                  <span style={{ fontSize: "0.7rem", color: "var(--accent, #3388CC)" }}>
+                  <span style={{ fontSize: "0.7rem", color: "var(--accent, #1A8FD4)" }}>
                     Detected from name
                   </span>
                 )}
