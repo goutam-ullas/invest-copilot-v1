@@ -413,9 +413,9 @@ export function HoldingDetail({ symbol, onOpenResearch, holdingData, onClose, on
             {conviction && (
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                 <div className="holdingsConvBar" style={{ width: 80 }}>
-                  <div className="holdingsConvFill" style={{ width: `${conviction}%` }} />
+                  <div className="holdingsConvFill" style={{ width: `${conviction}%`, background: conviction >= 60 ? 'var(--tone-good)' : conviction >= 40 ? 'var(--tone-warn)' : 'var(--tone-bad)' }} />
                 </div>
-                <span style={{ fontSize: "0.78rem", color: "var(--muted)" }}>{conviction}%</span>
+                <span style={{ fontSize: "0.75rem", color: "var(--muted)" }}>{conviction}%</span>
               </div>
             )}
           </div>
@@ -431,9 +431,9 @@ export function HoldingDetail({ symbol, onOpenResearch, holdingData, onClose, on
                     <span style={{ fontSize: "0.72rem", fontWeight: 600, color: "#4ade80" }}>Bull {bullPct}%</span>
                     <span style={{ fontSize: "0.72rem", fontWeight: 600, color: "#f87171" }}>{bearPct}% Bear</span>
                   </div>
-                  <div style={{ display: "flex", height: 6, borderRadius: 3, overflow: "hidden", background: "rgba(255,255,255,0.06)" }}>
-                    <div style={{ width: `${bullPct}%`, background: "#4ade80", borderRadius: "3px 0 0 3px", transition: "width 0.4s ease" }} />
-                    <div style={{ width: `${bearPct}%`, background: "#f87171", borderRadius: "0 3px 3px 0", transition: "width 0.4s ease" }} />
+                  <div style={{ display: "flex", height: 8, borderRadius: 4, overflow: "hidden", background: "rgba(255,255,255,0.08)" }}>
+                    <div style={{ width: `${bullPct}%`, background: "#4ade80", borderRadius: "4px 0 0 4px", transition: "width 0.4s ease" }} />
+                    <div style={{ width: `${bearPct}%`, background: "#f87171", borderRadius: "0 4px 4px 0", transition: "width 0.4s ease" }} />
                   </div>
                 </div>
               )}

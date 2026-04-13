@@ -4489,8 +4489,8 @@ html { scroll-behavior: smooth; }
 .holdingsPnl.negative { color: var(--tone-bad); }
 .holdingsRowRight { display: flex; align-items: center; gap: 12px; }
 .holdingsVerdict {
-  font-size: 0.7rem; font-weight: 700; text-transform: uppercase;
-  padding: 3px 8px; border-radius: 4px;
+  font-size: 0.72rem; font-weight: 700; text-transform: uppercase;
+  padding: 4px 12px; border-radius: 16px; letter-spacing: 0.04em;
 }
 .verdictBuy, .verdictPositive { background: rgba(74, 222, 128, 0.15); color: var(--tone-good); font-weight: 600; }
 .verdictTrim, .verdictNegative { background: rgba(248, 113, 113, 0.15); color: var(--tone-bad); font-weight: 600; }
@@ -4499,10 +4499,10 @@ html { scroll-behavior: smooth; }
 .verdictPending { background: none; color: var(--muted); opacity: 0.6; font-style: italic; font-size: 0.68rem; }
 .verdictAlternative { background: rgba(51, 136, 204, 0.15); color: var(--accent); }
 .holdingsConvBar {
-  width: 60px; height: 6px; background: var(--card2); border-radius: 3px;
+  width: 60px; height: 8px; background: rgba(255,255,255,0.08); border-radius: 4px;
   position: relative; overflow: hidden;
 }
-.holdingsConvFill { height: 100%; background: var(--accent); border-radius: 3px; }
+.holdingsConvFill { height: 100%; background: var(--accent); border-radius: 4px; }
 .holdingsConvLabel { position: absolute; right: -24px; top: -6px; font-size: 0.7rem; color: var(--muted); }
 
 /* ── Mobile ────────────────────────────────────────────────────────── */
@@ -5321,43 +5321,43 @@ html { scroll-behavior: smooth; }
   margin-bottom: 10px;
 }
 .hdPositionItem {
-  background: var(--card); border: 1px solid var(--border); border-radius: 5px;
-  padding: 4px 6px; min-width: 0;
+  background: var(--card); border: 1px solid var(--border); border-radius: 8px;
+  padding: 6px 8px; min-width: 0;
 }
-.hdPositionLabel { font-size: 0.7rem; color: var(--muted); display: block; margin-bottom: 1px; white-space: nowrap; }
-.hdPositionValue { font-size: 0.85rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hdPositionLabel { font-size: 0.72rem; color: var(--muted); display: block; margin-bottom: 1px; white-space: nowrap; }
+.hdPositionValue { font-size: 0.88rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hdPositionValue.positive { color: var(--tone-good); }
 .hdPositionValue.negative { color: var(--tone-bad); }
 
 .hdChartSection { margin-bottom: 12px; }
 .hdChartRanges { display: flex; gap: 4px; margin-bottom: 6px; }
 .hdChart {
-  background: var(--card); border: 1px solid var(--border); border-radius: 8px;
+  background: var(--card); border: 1px solid var(--border); border-radius: 10px;
   padding: 8px 6px 4px; min-height: 150px;
 }
 
 .hdAnalyst { margin-bottom: 12px; }
 .hdSectionTitle {
-  font-size: 0.76rem; font-weight: 600; text-transform: uppercase;
-  letter-spacing: 0.04em; color: var(--muted); margin-bottom: 6px;
+  font-size: 0.72rem; font-weight: 600; text-transform: uppercase;
+  letter-spacing: 0.08em; color: var(--muted); margin-bottom: 6px;
 }
 .hdAnalystRow { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
-.hdThesis { font-size: 0.82rem; color: var(--muted); line-height: 1.45; margin: 0; }
+.hdThesis { font-size: 0.88rem; color: var(--muted); line-height: 1.6; margin: 0; }
 
 .hdStats { margin-bottom: 10px; }
-.hdStatsGrid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 3px; }
+.hdStatsGrid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; }
 .hdStatItem {
-  background: var(--card); border: 1px solid var(--border); border-radius: 5px;
-  padding: 3px 6px; min-width: 0;
+  background: var(--card); border: 1px solid var(--border); border-radius: 8px;
+  padding: 6px 8px; min-width: 0;
 }
-.hdStatLabel { font-size: 0.7rem; color: var(--muted); text-transform: capitalize; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.hdStatValue { font-size: 0.82rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hdStatLabel { font-size: 0.72rem; color: var(--muted); text-transform: capitalize; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hdStatValue { font-size: 0.88rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hdStatValue.positive { color: var(--tone-good); }
 .hdStatValue.warn { color: var(--tone-warn); }
 .hdStatValue.negative { color: var(--tone-bad); }
 
 .hdResearchBtn {
-  width: 100%; padding: 10px; border-radius: 7px; font-size: 0.82rem; font-weight: 600;
+  width: 100%; padding: 10px; border-radius: 10px; font-size: 0.88rem; font-weight: 600;
   background: var(--accent-subtle); color: var(--accent); border: 1px solid var(--accent);
   cursor: pointer; box-sizing: border-box;
 }
