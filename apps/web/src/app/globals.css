@@ -982,11 +982,53 @@ html { scroll-behavior: smooth; }
   color: rgba(166,176,192,0.4);
 }
 
+/* Mobile menu — hamburger button hidden on desktop */
+.landingMobileMenuBtn {
+  display: none;
+  background: none;
+  border: none;
+  color: var(--muted);
+  cursor: pointer;
+  padding: 4px;
+  margin-left: 8px;
+}
+.landingMobileMenu {
+  display: none;
+}
+
 /* Landing responsive */
 @media (max-width: 700px) {
-  .landingNav { padding: 12px 16px; }
+  .landingNav { padding: 12px 16px; position: relative; }
   .landingNavLink { display: none; }
   .landingNavLinks { gap: 8px; }
+  .landingMobileMenuBtn { display: flex; align-items: center; }
+  .landingMobileMenu {
+    display: flex;
+    flex-direction: column;
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    background: var(--bg-card, #1a1d23);
+    border-bottom: 1px solid var(--border-soft, rgba(255,255,255,0.08));
+    padding: 12px 20px 16px;
+    gap: 2px;
+    z-index: 100;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+  }
+  .landingMobileMenu a {
+    padding: 10px 8px;
+    color: var(--muted);
+    text-decoration: none;
+    font-size: 0.92rem;
+    font-weight: 500;
+    border-radius: 6px;
+    transition: background 0.15s, color 0.15s;
+  }
+  .landingMobileMenu a:hover {
+    background: rgba(255,255,255,0.05);
+    color: var(--text);
+  }
   .landingSteps { grid-template-columns: 1fr; }
   .landingScenarioGrid { grid-template-columns: 1fr; }
   .landingPricingGrid { grid-template-columns: 1fr; grid-template-rows: auto; }

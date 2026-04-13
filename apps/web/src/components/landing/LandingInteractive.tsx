@@ -183,7 +183,6 @@ export function FaqAccordion({ faqs }: { faqs: { q: string; a: string }[] }) {
 
 // ─── Pricing Interactive (toggle + currency) ───────────────────────────────
 
-type LocalePricing = { symbol: string; rate: number; code: string };
 type PlanData = {
   id: string; name: string; monthlyPrice: number; annualPrice: number;
   annualMonthly?: number; badge: string | null; desc: string; cta: string;
@@ -191,59 +190,10 @@ type PlanData = {
   features: { text: string; included: boolean; group?: string }[];
 };
 
-const _LOCALE_PRICING: Record<string, LocalePricing> = {
-  GB: { symbol: "\u00a3", rate: 0.79, code: "GBP" },
-  DE: { symbol: "\u20ac", rate: 0.92, code: "EUR" },
-  FR: { symbol: "\u20ac", rate: 0.92, code: "EUR" },
-  NL: { symbol: "\u20ac", rate: 0.92, code: "EUR" },
-  AT: { symbol: "\u20ac", rate: 0.92, code: "EUR" },
-  BE: { symbol: "\u20ac", rate: 0.92, code: "EUR" },
-  IE: { symbol: "\u20ac", rate: 0.92, code: "EUR" },
-  IT: { symbol: "\u20ac", rate: 0.92, code: "EUR" },
-  ES: { symbol: "\u20ac", rate: 0.92, code: "EUR" },
-  PT: { symbol: "\u20ac", rate: 0.92, code: "EUR" },
-};
-
-const _LOCALE_PRICING_BY_CODE: Record<string, LocalePricing> = {
-  EUR: { symbol: "\u20ac", rate: 0.92, code: "EUR" },
-  GBP: { symbol: "\u00a3", rate: 0.79, code: "GBP" },
-};
-
-const _TZ_COUNTRY: Record<string, string> = {
-  "Europe/Amsterdam": "NL", "Europe/Berlin": "DE", "Europe/Paris": "FR",
-  "Europe/Brussels": "BE", "Europe/Vienna": "AT", "Europe/Dublin": "IE",
-  "Europe/Rome": "IT", "Europe/Madrid": "ES", "Europe/Lisbon": "PT",
-  "Europe/London": "GB", "Europe/Zurich": "DE", "Europe/Luxembourg": "BE",
-  "Europe/Helsinki": "DE", "Europe/Stockholm": "DE", "Europe/Copenhagen": "DE",
-  "Europe/Oslo": "DE", "Europe/Warsaw": "DE", "Europe/Prague": "DE",
-};
-
-function _detectLocalePricing(): LocalePricing | null {
-  if (typeof navigator === "undefined") return null;
-  try {
-    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-    const tzCountry = _TZ_COUNTRY[tz];
-    if (tzCountry && _LOCALE_PRICING[tzCountry]) return _LOCALE_PRICING[tzCountry];
-  } catch {}
-  const lang = navigator.language || "";
-  const cc = lang.split("-")[1]?.toUpperCase();
-  if (cc && _LOCALE_PRICING[cc]) return _LOCALE_PRICING[cc];
-  const langUpper = lang.split("-")[0]?.toUpperCase();
-  const byLang: Record<string, string> = { DE: "DE", FR: "FR", NL: "NL", IT: "IT", ES: "ES", PT: "PT" };
-  if (langUpper && byLang[langUpper]) return _LOCALE_PRICING[byLang[langUpper]];
-  return null;
-}
+// USD-only pricing — keep it simple for launch
 
 export function PricingSection({ plans }: { plans: PlanData[] }) {
   const [annual, setAnnual] = useState(true);
-  const [localePricing, setLocalePricing] = useState<LocalePricing | null>(null);
-  const [currencyOverride, setCurrencyOverride] = useState<string | null>(null);
-
-  useEffect(() => { setLocalePricing(_detectLocalePricing()); }, []);
-
-  const effectivePricing = currencyOverride === "USD" ? null
-    : currencyOverride ? (_LOCALE_PRICING_BY_CODE[currencyOverride] ?? localePricing)
-    : localePricing;
 
   return (
     <>
@@ -265,45 +215,53 @@ export function PricingSection({ plans }: { plans: PlanData[] }) {
       {/* Plan cards */}
       <div className="landingPricingGrid">
         {plans.map((plan) => {
-          const lp = effectivePricing;
-          const sym = lp ? lp.symbol : "$";
-          const conv = (usd: number) => lp ? Math.round(usd * lp.rate) : usd;
-          const displayPrice = annual && plan.annualMonthly ? conv(plan.annualMonthly) : conv(plan.monthlyPrice);
+          const displayPrice = annual && plan.annualMonthly ? plan.annualMonthly : plan.monthlyPrice;
 
           return (
             <div key={plan.id} className={`pricingCard ${plan.featured ? "pricingCardFeatured" : ""}`}>
               {plan.badge && <div className="pricingFeaturedBadge">{plan.badge}</div>}
               <div className={`pricingPlanName ${plan.featured ? "pricingPlanNameFeatured" : ""}`}>{plan.name}</div>
               <p className="pricingDesc">{plan.desc}</p>
-              <div className="pricingPrice">
-                {plan.monthlyPrice > 0 ? (
-                  <>
-                    {annual && plan.annualMonthly && (
-                      <span className="pricingStrikethrough">
-                        {sym}{conv(plan.monthlyPrice)}
-                      </span>
+              {plan.comingSoon ? (
+                <>
+                  <div className="pricingPrice">
+                    <span className="pricingAmount" style={{ fontSize: "1.4rem", fontWeight: 600 }}>Pricing TBD</span>
+                  </div>
+                  <div className="pricingPriceAnnual"><span>&nbsp;</span></div>
+                </>
+              ) : (
+                <>
+                  <div className="pricingPrice">
+                    {plan.monthlyPrice > 0 ? (
+                      <>
+                        {annual && plan.annualMonthly && (
+                          <span className="pricingStrikethrough">
+                            ${plan.monthlyPrice}
+                          </span>
+                        )}
+                        <span className="pricingCurrency">$</span>
+                        <span className="pricingAmount">{displayPrice}</span>
+                        <span className="pricingPeriod">/mo</span>
+                      </>
+                    ) : (
+                      <>
+                        <span className="pricingCurrency">$</span>
+                        <span className="pricingAmount">0</span>
+                        <span className="pricingPeriod">/mo</span>
+                      </>
                     )}
-                    <span className="pricingCurrency">{sym}</span>
-                    <span className="pricingAmount">{displayPrice}</span>
-                    <span className="pricingPeriod">/mo</span>
-                  </>
-                ) : (
-                  <>
-                    <span className="pricingCurrency">{sym}</span>
-                    <span className="pricingAmount">0</span>
-                    <span className="pricingPeriod">/mo</span>
-                  </>
-                )}
-              </div>
-              <div className="pricingPriceAnnual">
-                {plan.monthlyPrice > 0 && annual && plan.annualPrice ? (
-                  <>Billed {sym}{conv(plan.annualPrice)}/yr · Save {Math.round((1 - plan.annualPrice / (plan.monthlyPrice * 12)) * 100)}%</>
-                ) : plan.monthlyPrice > 0 && !annual && plan.annualMonthly ? (
-                  <span style={{ color: "var(--muted)", opacity: 0.7 }}>or {sym}{conv(plan.annualMonthly)}/mo billed annually</span>
-                ) : (
-                  <span>&nbsp;</span>
-                )}
-              </div>
+                  </div>
+                  <div className="pricingPriceAnnual">
+                    {plan.monthlyPrice > 0 && annual && plan.annualPrice ? (
+                      <>Billed ${plan.annualPrice}/yr · Save {Math.round((1 - plan.annualPrice / (plan.monthlyPrice * 12)) * 100)}%</>
+                    ) : plan.monthlyPrice > 0 && !annual && plan.annualMonthly ? (
+                      <span style={{ color: "var(--muted)", opacity: 0.7 }}>or ${plan.annualMonthly}/mo billed annually</span>
+                    ) : (
+                      <span>&nbsp;</span>
+                    )}
+                  </div>
+                </>
+              )}
               <a href={plan.ctaHref} className={`pricingCta ${plan.featured ? "pricingCtaFeatured" : "pricingCtaSecondary"}`} style={plan.comingSoon ? { opacity: 0.7 } : undefined}>
                 {plan.cta}
               </a>
@@ -329,29 +287,44 @@ export function PricingSection({ plans }: { plans: PlanData[] }) {
           );
         })}
       </div>
-      <div style={{ textAlign: "center", marginTop: 16, fontSize: "0.8rem", color: "var(--muted)", opacity: 0.7, display: "flex", alignItems: "center", justifyContent: "center", gap: 10, flexWrap: "wrap" }}>
-        <span>{effectivePricing ? `Approximate ${effectivePricing.code} prices.` : "Prices in USD."} Billed in USD via Stripe.</span>
-        <span style={{ display: "inline-flex", gap: 2, background: "rgba(255,255,255,0.04)", borderRadius: 6, padding: 2 }}>
-          {["USD", "EUR", "GBP"].map(c => {
-            const isActive = effectivePricing ? effectivePricing.code === c : c === "USD";
-            return (
-              <button
-                key={c}
-                onClick={() => setCurrencyOverride(c)}
-                style={{
-                  padding: "3px 10px", borderRadius: 4, border: "none",
-                  background: isActive ? "rgba(51,136,204,0.2)" : "transparent",
-                  color: isActive ? "var(--accent)" : "var(--muted)",
-                  fontSize: "0.75rem", fontWeight: isActive ? 600 : 400,
-                  cursor: "pointer", transition: "all 0.15s",
-                }}
-              >
-                {c}
-              </button>
-            );
-          })}
-        </span>
+      <div style={{ textAlign: "center", marginTop: 16, fontSize: "0.8rem", color: "var(--muted)", opacity: 0.7 }}>
+        Prices in USD. Billed via Stripe.
       </div>
+    </>
+  );
+}
+
+// ─── Mobile menu toggle ──────────────────────────────────────────────────
+
+export function MobileMenuToggle() {
+  const [open, setOpen] = useState(false);
+
+  return (
+    <>
+      <button
+        className="landingMobileMenuBtn"
+        onClick={() => setOpen(!open)}
+        aria-label="Toggle menu"
+      >
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+          {open ? (
+            <><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></>
+          ) : (
+            <><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></>
+          )}
+        </svg>
+      </button>
+      {open && (
+        <div className="landingMobileMenu" onClick={() => setOpen(false)}>
+          <a href="#how">How it works</a>
+          <a href="#sample">Sample</a>
+          <a href="/accuracy">Accuracy</a>
+          <a href="#pricing">Pricing</a>
+          <a href="#faq">FAQ</a>
+          <a href="/login">Sign in</a>
+          <a href="/login" className="landingNavCta" style={{ marginTop: 8, textAlign: "center" }}>Get started</a>
+        </div>
+      )}
     </>
   );
 }
