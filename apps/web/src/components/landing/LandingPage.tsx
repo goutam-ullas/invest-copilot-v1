@@ -171,7 +171,8 @@ export function LandingPage() {
       </nav>
 
       {/* ── Hero ────────────────────────────────────────────────── */}
-      <section id="hero" className="landingSection landingHero">
+      <section id="hero" className="landingHeroWrap">
+        <div className="landingSection landingHero">
         <h1 className="landingH1">
           Your portfolio, <span style={{ color: "var(--accent)" }}>deeply analyzed.</span><br />
           Not just tracked.
@@ -191,6 +192,7 @@ export function LandingPage() {
           <div className="landingStat">Sources cited on every result</div>
           <div className="landingStatDot" />
           <div className="landingStat">Free to start</div>
+        </div>
         </div>
       </section>
 

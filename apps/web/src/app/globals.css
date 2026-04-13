@@ -298,6 +298,25 @@ html { scroll-behavior: smooth; }
   scroll-margin-top: 56px;
 }
 
+.landingHeroWrap {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+}
+.landingHeroWrap::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: url("/hero-bg.png") center top / 100% auto no-repeat;
+  opacity: 0.55;
+  pointer-events: none;
+  z-index: 0;
+}
+.landingHeroWrap > * {
+  position: relative;
+  z-index: 1;
+}
+
 .landingHero {
   text-align: center;
   padding-top: 64px;
