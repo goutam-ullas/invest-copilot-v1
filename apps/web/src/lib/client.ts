@@ -1002,7 +1002,7 @@ export async function portfolioPerformance(
   return fetchJson<import("./types").PortfolioPerfResponse>(`/portfolio/performance?${q.toString()}`, undefined, { directBackend: true, timeoutMs: 30_000 });
 }
 
-export type AccountType = "taxable" | "traditional_ira" | "roth_ira" | "401k" | "403b" | "hsa" | "529" | "trust" | "joint" | "custodial" | "other";
+export type AccountType = "taxable" | "traditional_ira" | "roth_ira" | "401k" | "403b" | "hsa" | "529" | "trust" | "joint" | "custodial" | "isa" | "sipp" | "lisa" | "gia" | "pea" | "tax_deferred_intl" | "tax_free_intl" | "other";
 export type AccountInfo = { account_id: string; client_name?: string; portfolio_type?: string; account_type?: AccountType; status?: string; notes?: string; created_at?: string };
 
 export async function portfolioAccounts() {

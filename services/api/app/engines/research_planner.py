@@ -98,6 +98,8 @@ def plan_research(
     question: str,
     symbols_hint: list[str] | None = None,
     user_holdings: list[str] | None = None,
+    account_type: str | None = None,
+    tax_residence: str | None = None,
 ) -> ResearchPlan:
     """Create a research plan for a user question.
 
@@ -105,6 +107,8 @@ def plan_research(
         question: The user's natural language question
         symbols_hint: Symbols already extracted from the question (optional)
         user_holdings: List of symbols the user holds (for context)
+        account_type: User's account type (e.g., '401k', 'isa', 'taxable')
+        tax_residence: User's tax residence country code (e.g., 'US', 'GB')
 
     Returns:
         ResearchPlan with symbols, signals, peers, depth, framing
@@ -132,6 +136,20 @@ def plan_research(
         parts.append(f"Symbols mentioned: {', '.join(symbols_hint)}")
     if user_holdings:
         parts.append(f"User holds: {', '.join(user_holdings[:20])}")
+    if account_type:
+        try:
+            from .account_type_utils import ACCOUNT_TYPE_LABELS, get_tax_classification, _residence_region
+            label = ACCOUNT_TYPE_LABELS.get(account_type, account_type)
+            residence = tax_residence or "US"
+            cls = get_tax_classification(account_type, residence, "US")
+            region = _residence_region(residence)
+            parts.append(f"Account type: {label} ({cls.replace('_', '-')})")
+            if cls in ("tax_deferred", "tax_free"):
+                parts.append("Note: Tax-loss harvesting is NOT relevant for this account. Deprioritize tax_harvest signal.")
+            if region == "UK":
+                parts.append("UK tax rules: Consider Section 104 pooling and bed-and-breakfast rule.")
+        except Exception:
+            parts.append(f"Account type: {account_type}")
     user_msg = "\n".join(parts)
 
     system_prompt = _load_prompt()

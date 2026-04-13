@@ -83,7 +83,12 @@ class TestValidTypes:
             assert t in ACCOUNT_TYPE_LABELS, f"Missing label for {t}"
 
     def test_expected_types_present(self):
-        expected = {"taxable", "traditional_ira", "roth_ira", "401k", "403b", "hsa", "529", "trust", "joint", "custodial", "other"}
+        expected = {
+            "taxable", "traditional_ira", "roth_ira", "401k", "403b", "hsa", "529",
+            "trust", "joint", "custodial", "other",
+            # International types (Phase 2)
+            "isa", "sipp", "lisa", "gia", "pea", "tax_deferred_intl", "tax_free_intl",
+        }
         assert expected == VALID_ACCOUNT_TYPES
 
 

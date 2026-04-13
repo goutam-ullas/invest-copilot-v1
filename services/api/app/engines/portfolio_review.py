@@ -1691,12 +1691,44 @@ def _estimate_tax_impact(
     current_weight: float,
     target_weight: float,
     user_id: str | None = None,
+    account_id: str = "MAIN",
 ) -> str | float | dict | None:
     """Estimate tax impact of trimming a position.
 
     When user_id is provided and lot data exists, returns a detailed dict
     with short/long term breakdown. Otherwise falls back to simple estimate.
+    Now account-type aware: returns $0 for tax-advantaged accounts.
     """
+    # Account-type aware: skip tax for tax-advantaged accounts
+    if user_id:
+        try:
+            from ..db import get_engine as _get_engine
+            from .account_type_utils import get_account_type, get_tax_classification, is_tax_advantaged, ACCOUNT_TYPE_LABELS
+            from .tax_engine import get_tax_config
+            eng = _get_engine()
+            with eng.connect() as conn:
+                acct_type = get_account_type(user_id, account_id, conn)
+            cfg = get_tax_config(user_id)
+            residence = cfg.get("tax_residence", "US")
+            citizenship = cfg.get("citizenship", "US")
+            cls = get_tax_classification(acct_type, residence, citizenship)
+            label = ACCOUNT_TYPE_LABELS.get(acct_type, acct_type)
+
+            if cls in ("tax_deferred", "tax_free"):
+                return {
+                    "total_tax": 0.0,
+                    "tax_classification": cls,
+                    "note": f"No tax impact — {label} is a {cls.replace('_', '-')} account.",
+                }
+            if cls == "foreign_retirement":
+                return {
+                    "total_tax": 0.0,
+                    "tax_classification": cls,
+                    "note": f"Foreign retirement account ({label}) — complex cross-border rules. Consult a tax professional.",
+                }
+        except Exception as e:
+            log.debug("account-type check for tax impact failed: %s", e)
+
     # Try lot-aware tax engine first
     if user_id:
         try:
