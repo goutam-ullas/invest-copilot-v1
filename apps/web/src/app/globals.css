@@ -5298,76 +5298,76 @@ html { scroll-behavior: smooth; }
 .insightSymbol { color: var(--accent); font-weight: 700; }
 
 /* ── Holding Detail (SlideOver) ────────────────────────────────── */
-.holdingDetail { padding: 8px 0; }
+.holdingDetail { padding: 4px 0; }
 .hdHeader {
   display: flex; justify-content: space-between; align-items: flex-start;
-  margin-bottom: 20px; gap: 16px;
+  margin-bottom: 12px; gap: 12px;
 }
-.hdSymbol { font-size: 1.5rem; font-weight: 700; margin: 0; }
-.hdCompany { font-size: 0.85rem; color: var(--muted); display: block; margin-top: 2px; }
+.hdSymbol { font-size: 1.3rem; font-weight: 700; margin: 0; }
+.hdCompany { font-size: 0.8rem; color: var(--muted); display: block; margin-top: 1px; }
 .hdSectorTag {
-  font-size: 0.72rem; padding: 2px 8px; background: var(--card2);
-  border-radius: 4px; color: var(--muted); display: inline-block; margin-top: 4px;
+  font-size: 0.68rem; padding: 1px 6px; background: var(--card2);
+  border-radius: 4px; color: var(--muted); display: inline-block; margin-top: 3px;
 }
 .hdPriceBlock { text-align: right; }
-.hdPrice { font-size: 1.5rem; font-weight: 700; display: block; }
-.hdPriceChange { font-size: 0.85rem; }
+.hdPrice { font-size: 1.3rem; font-weight: 700; display: block; }
+.hdPriceChange { font-size: 0.8rem; }
 .hdPriceChange.positive { color: var(--tone-good); }
 .hdPriceChange.negative { color: var(--tone-bad); }
 
 .hdPositionGrid {
-  display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px;
-  margin-bottom: 20px;
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px;
+  margin-bottom: 12px;
 }
 .hdPositionItem {
-  background: var(--card); border: 1px solid var(--border); border-radius: 8px;
-  padding: 10px 12px;
+  background: var(--card); border: 1px solid var(--border); border-radius: 6px;
+  padding: 6px 8px;
 }
-.hdPositionLabel { font-size: 0.72rem; color: var(--muted); display: block; margin-bottom: 2px; }
-.hdPositionValue { font-size: 0.95rem; font-weight: 600; }
+.hdPositionLabel { font-size: 0.68rem; color: var(--muted); display: block; margin-bottom: 1px; }
+.hdPositionValue { font-size: 0.85rem; font-weight: 600; }
 .hdPositionValue.positive { color: var(--tone-good); }
 .hdPositionValue.negative { color: var(--tone-bad); }
 
-.hdChartSection { margin-bottom: 20px; }
-.hdChartRanges { display: flex; gap: 4px; margin-bottom: 8px; }
+.hdChartSection { margin-bottom: 12px; }
+.hdChartRanges { display: flex; gap: 4px; margin-bottom: 6px; }
 .hdChart {
-  background: var(--card); border: 1px solid var(--border); border-radius: 10px;
-  padding: 12px 8px 8px; min-height: 180px;
+  background: var(--card); border: 1px solid var(--border); border-radius: 8px;
+  padding: 8px 6px 4px; min-height: 150px;
 }
 
-.hdAnalyst { margin-bottom: 20px; }
+.hdAnalyst { margin-bottom: 12px; }
 .hdSectionTitle {
-  font-size: 0.78rem; font-weight: 600; text-transform: uppercase;
-  letter-spacing: 0.04em; color: var(--muted); margin-bottom: 8px;
+  font-size: 0.72rem; font-weight: 600; text-transform: uppercase;
+  letter-spacing: 0.04em; color: var(--muted); margin-bottom: 6px;
 }
-.hdAnalystRow { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
-.hdThesis { font-size: 0.85rem; color: var(--muted); line-height: 1.5; margin: 0; }
+.hdAnalystRow { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+.hdThesis { font-size: 0.82rem; color: var(--muted); line-height: 1.45; margin: 0; }
 
-.hdStats { margin-bottom: 20px; }
-.hdStatsGrid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
+.hdStats { margin-bottom: 12px; }
+.hdStatsGrid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px; }
 .hdStatItem {
-  background: var(--card); border: 1px solid var(--border); border-radius: 6px;
-  padding: 8px 10px;
+  background: var(--card); border: 1px solid var(--border); border-radius: 5px;
+  padding: 5px 8px;
 }
 .hdStatLabel { font-size: 0.72rem; color: var(--muted); text-transform: capitalize; display: block; }
 .hdStatValue { font-size: 0.88rem; font-weight: 600; }
 
 .hdResearchBtn {
-  width: 100%; padding: 12px; border-radius: 8px; font-size: 0.88rem; font-weight: 600;
+  width: 100%; padding: 10px; border-radius: 7px; font-size: 0.82rem; font-weight: 600;
   background: var(--accent-subtle); color: var(--accent); border: 1px solid var(--accent);
-  cursor: pointer;
+  cursor: pointer; box-sizing: border-box;
 }
 .hdResearchBtn:hover { background: var(--accent); color: #fff; }
 
 /* Empty research state */
 .hdNoResearch {
-  padding: 20px; text-align: center; color: var(--muted);
-  border: 1px dashed rgba(var(--overlay-rgb),0.1); border-radius: 10px; margin: 16px 0;
+  padding: 14px; text-align: center; color: var(--muted);
+  border: 1px dashed rgba(var(--overlay-rgb),0.1); border-radius: 8px; margin: 10px 0;
 }
 .hdNoResearchHint { font-size: 0.82rem; margin-top: 8px; opacity: 0.7; }
 
 /* Edit / Delete controls */
-.hdEditSection { margin: 8px 0 12px; }
+.hdEditSection { margin: 4px 0 8px; }
 .hdEditActions { display: flex; gap: 8px; align-items: center; }
 .hdEditBtn {
   padding: 6px 14px; border-radius: 6px; font-size: 0.78rem; font-weight: 600;

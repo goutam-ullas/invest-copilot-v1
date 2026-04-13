@@ -210,7 +210,7 @@ export function HoldingDetail({ symbol, onOpenResearch, holdingData, onClose, on
 
       {/* Tax lot info — Pro only */}
       {isPro && taxLots.length > 0 && (
-        <div className="hdStats" style={{ marginTop: 0 }}>
+        <div className="hdStats" style={{ marginTop: 0, marginBottom: 8 }}>
           <h3 className="hdSectionTitle">Tax lots</h3>
           {(() => {
             const stLots = taxLots.filter(l => l.term === "short");
@@ -365,7 +365,7 @@ export function HoldingDetail({ symbol, onOpenResearch, holdingData, onClose, on
               )}
             </div>
           ) : (
-            <ResponsiveContainer width="100%" height={240}>
+            <ResponsiveContainer width="100%" height={180}>
               <LineChart data={filteredPrices} margin={{ top: 8, right: 8, bottom: 0, left: 8 }}>
                 <XAxis
                   dataKey="date"
@@ -428,36 +428,36 @@ export function HoldingDetail({ symbol, onOpenResearch, holdingData, onClose, on
             const bullItems = adj.bull_cases || (adj.why_bull_wins ? [{ title: "Bull case", body: adj.why_bull_wins }] : []);
             const bearItems = adj.bear_cases || (adj.why_bear_wins ? [{ title: "Bear case", body: adj.why_bear_wins }] : []);
             return (
-              <div style={{ marginTop: 12 }}>
+              <div style={{ marginTop: 8 }}>
                 {adj.probability_bull != null && (
-                  <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
-                    <span style={{ fontSize: "0.72rem", color: "var(--muted)" }}>Bull probability:</span>
-                    <span style={{ fontSize: "0.82rem", fontWeight: 600, color: adj.probability_bull > 0.5 ? "#4ade80" : "#f87171" }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 6 }}>
+                    <span style={{ fontSize: "0.7rem", color: "var(--muted)" }}>Bull probability:</span>
+                    <span style={{ fontSize: "0.78rem", fontWeight: 600, color: adj.probability_bull > 0.5 ? "#4ade80" : "#f87171" }}>
                       {Math.round(adj.probability_bull * 100)}%
                     </span>
                   </div>
                 )}
                 {adj.primary_risk && (
-                  <p style={{ fontSize: "0.78rem", color: "rgba(248,113,113,0.8)", marginBottom: 8 }}>
+                  <p style={{ fontSize: "0.75rem", color: "rgba(248,113,113,0.8)", marginBottom: 6, margin: "0 0 6px" }}>
                     {"\u26a0"} {adj.primary_risk}
                   </p>
                 )}
                 {bullItems.length > 0 && (
-                  <div style={{ display: "flex", flexDirection: "column", gap: 6, marginBottom: 8 }}>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 3, marginBottom: 6 }}>
                     {bullItems.slice(0, 2).map((c: any, i: number) => (
-                      <div key={i} style={{ fontSize: "0.75rem", padding: "6px 10px", background: "rgba(74,222,128,0.06)", borderRadius: 6 }}>
+                      <div key={i} style={{ fontSize: "0.72rem", padding: "4px 8px", background: "rgba(74,222,128,0.06)", borderRadius: 5, lineHeight: 1.4 }}>
                         <span style={{ color: "#4ade80", fontWeight: 600 }}>{c.title || "Bull"}</span>
-                        {c.body && <span style={{ color: "var(--muted)", marginLeft: 6 }}>{c.body}</span>}
+                        {c.body && <span style={{ color: "var(--muted)", marginLeft: 5 }}>{c.body}</span>}
                       </div>
                     ))}
                   </div>
                 )}
                 {bearItems.length > 0 && (
-                  <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
                     {bearItems.slice(0, 2).map((c: any, i: number) => (
-                      <div key={i} style={{ fontSize: "0.75rem", padding: "6px 10px", background: "rgba(248,113,113,0.06)", borderRadius: 6 }}>
+                      <div key={i} style={{ fontSize: "0.72rem", padding: "4px 8px", background: "rgba(248,113,113,0.06)", borderRadius: 5, lineHeight: 1.4 }}>
                         <span style={{ color: "#f87171", fontWeight: 600 }}>{c.title || "Bear"}</span>
-                        {c.body && <span style={{ color: "var(--muted)", marginLeft: 6 }}>{c.body}</span>}
+                        {c.body && <span style={{ color: "var(--muted)", marginLeft: 5 }}>{c.body}</span>}
                       </div>
                     ))}
                   </div>
@@ -537,16 +537,16 @@ export function HoldingDetail({ symbol, onOpenResearch, holdingData, onClose, on
       {/* Upgrade nudge for Starter — show locked sections */}
       {!isPro && !loading && (
         <div style={{
-          margin: "16px 0",
-          padding: "20px 24px",
+          margin: "10px 0",
+          padding: "12px 16px",
           background: "rgba(51,136,204,0.06)",
           border: "1px solid rgba(51,136,204,0.18)",
-          borderRadius: 10,
+          borderRadius: 8,
         }}>
-          <div style={{ fontSize: "0.88rem", fontWeight: 600, marginBottom: 8 }}>
+          <div style={{ fontSize: "0.82rem", fontWeight: 600, marginBottom: 4 }}>
             Pro analysis for {symbol}
           </div>
-          <div style={{ fontSize: "0.78rem", color: "var(--muted)", lineHeight: 1.6, marginBottom: 14 }}>
+          <div style={{ fontSize: "0.75rem", color: "var(--muted)", lineHeight: 1.5, marginBottom: 10 }}>
             Quality checks (Beneish, Piotroski), all signals, valuation models, sell-side consensus, and management sentiment.
           </div>
           <a
