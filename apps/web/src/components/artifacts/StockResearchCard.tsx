@@ -23,7 +23,7 @@ function viewBadge(view: string) {
   const color = colorMap[v] || "var(--accent)";
   const label = v === "POSITIVE" ? "BUY" : v === "NEGATIVE" ? "SELL" : v || "HOLD";
   return (
-    <span style={{ display: "inline-flex", padding: "5px 16px", borderRadius: 20, background: `${color}20`, border: `1px solid ${color}50`, color, fontSize: "0.88rem", fontWeight: 700, letterSpacing: "0.04em" }}>
+    <span style={{ display: "inline-flex", padding: "4px 12px", borderRadius: 16, background: `${color}20`, border: `1px solid ${color}50`, color, fontSize: "0.72rem", fontWeight: 700, letterSpacing: "0.04em", textTransform: "uppercase" as const }}>
       {label}
     </span>
   );
@@ -34,8 +34,8 @@ function convictionBar(pct: number) {
   const label = pct >= 75 ? "Very High" : pct >= 60 ? "High" : pct >= 40 ? "Moderate" : "Low";
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 6 }}>
-      <div style={{ flex: 1, background: "rgba(255,255,255,0.08)", borderRadius: 6, height: 8, overflow: "hidden" }}>
-        <div style={{ width: `${pct}%`, background: color, height: "100%", borderRadius: 6 }} />
+      <div style={{ flex: 1, background: "rgba(255,255,255,0.08)", borderRadius: 4, height: 8, overflow: "hidden" }}>
+        <div style={{ width: `${pct}%`, background: color, height: "100%", borderRadius: 4 }} />
       </div>
       <div style={{ fontSize: "1.1rem", fontWeight: 700, color, minWidth: 36, textAlign: "right" }}>{pct}%</div>
       <div style={{ fontSize: "0.72rem", color, fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase" as const, minWidth: 64 }}>{label}</div>
@@ -91,7 +91,7 @@ function scoreColor(score: number | null | undefined): string {
 function Section({ title, children }: { title: React.ReactNode; children: React.ReactNode }) {
   return (
     <div style={{ background: "var(--card)", border: "1px solid var(--border)", borderRadius: 14, padding: "22px 24px", marginBottom: 14 }}>
-      {title && <div style={{ fontSize: "0.7rem", letterSpacing: "0.12em", textTransform: "uppercase" as const, color: "var(--muted)", fontWeight: 600, marginBottom: 14 }}>{title}</div>}
+      {title && <div style={{ fontSize: "0.72rem", letterSpacing: "0.08em", textTransform: "uppercase" as const, color: "var(--muted)", fontWeight: 600, marginBottom: 14 }}>{title}</div>}
       {children}
     </div>
   );
@@ -99,9 +99,9 @@ function Section({ title, children }: { title: React.ReactNode; children: React.
 
 function MetricCell({ label, value }: { label: string; value: string }) {
   return (
-    <div style={{ background: "rgba(255,255,255,0.04)", borderRadius: 10, padding: "12px 14px", textAlign: "center" as const }}>
-      <div style={{ fontSize: "0.7rem", color: "var(--muted)", marginBottom: 4 }}>{label}</div>
-      <div style={{ fontSize: "1rem", fontWeight: 600, color: "var(--text)" }}>{value}</div>
+    <div style={{ background: "rgba(255,255,255,0.04)", borderRadius: 8, padding: "12px 14px", textAlign: "center" as const }}>
+      <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginBottom: 4 }}>{label}</div>
+      <div style={{ fontSize: "0.95rem", fontWeight: 600, color: "var(--text)" }}>{value}</div>
     </div>
   );
 }
@@ -113,7 +113,7 @@ function SignalRow({ label, signal }: { label: string; signal: { text: string; p
     <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "10px 0", borderBottom: "1px solid var(--border)" }}>
       <div style={{ fontSize: "0.84rem", color: "var(--text)", fontWeight: 500 }}>{label}</div>
       <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
-        <span style={{ fontSize: "0.84rem", fontWeight: 600, color }}>{signal.text}</span>
+        <span style={{ fontSize: "0.88rem", fontWeight: 600, color }}>{signal.text}</span>
         <span style={{ fontSize: "0.65rem", color }}>{dot}</span>
       </div>
     </div>
@@ -337,7 +337,7 @@ export function StockResearchCard({ symbol }: { symbol: string }) {
                   { label: "Bull", val: scenarios?.bull?.price ?? target?.target_high, color: "var(--tone-good)" },
                 ].map((t) => (
                   <div key={t.label} style={{ textAlign: "center" as const }}>
-                    <div style={{ fontSize: "0.7rem", color: "var(--muted)", marginBottom: 2 }}>{t.label}</div>
+                    <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginBottom: 2 }}>{t.label}</div>
                     <div style={{ fontSize: "0.95rem", fontWeight: 700, color: t.color }}>
                       {t.val ? fmtC(Number(t.val), undefined, { maximumFractionDigits: 0, minimumFractionDigits: 0 }) : "\u2014"}
                     </div>
@@ -365,8 +365,8 @@ export function StockResearchCard({ symbol }: { symbol: string }) {
             </p>
           ))}
           {whyNow && (
-            <div style={{ padding: "12px 16px", background: "var(--accent-subtle)", borderRadius: 10, border: "1px solid rgba(91,143,185,0.18)", marginTop: 12 }}>
-              <div style={{ fontSize: "0.7rem", color: "var(--accent)", fontWeight: 700, letterSpacing: "0.1em", textTransform: "uppercase" as const, marginBottom: 5 }}>Why now</div>
+            <div style={{ padding: "12px 16px", background: "var(--accent-subtle)", borderRadius: 8, border: "1px solid rgba(91,143,185,0.18)", marginTop: 12 }}>
+              <div style={{ fontSize: "0.72rem", color: "var(--accent)", fontWeight: 700, letterSpacing: "0.1em", textTransform: "uppercase" as const, marginBottom: 5 }}>Why now</div>
               <div style={{ fontSize: "0.87rem", color: "var(--text)", lineHeight: 1.6 }}>{whyNow}</div>
             </div>
           )}
@@ -382,7 +382,7 @@ export function StockResearchCard({ symbol }: { symbol: string }) {
               { key: "base", label: "Base", color: "var(--accent)", scenario: scenarios.base },
               { key: "bull", label: "Bull", color: "var(--tone-good)", scenario: scenarios.bull },
             ].map(({ key, label, color, scenario }) => scenario && (
-              <div key={key} style={{ background: `${color}08`, border: `1px solid ${color}25`, borderRadius: 10, padding: "14px 12px" }}>
+              <div key={key} style={{ background: `${color}08`, border: `1px solid ${color}25`, borderRadius: 8, padding: "14px 12px" }}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
                   <div style={{ fontSize: "0.72rem", color, fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase" as const }}>{label}</div>
                   {scenario.weight != null && (
@@ -411,7 +411,7 @@ export function StockResearchCard({ symbol }: { symbol: string }) {
                 {bullCases.map((c, i) => (
                   <div key={i} style={{ marginBottom: 14 }}>
                     <div style={{ display: "flex", gap: 6, alignItems: "flex-start" }}>
-                      <span style={{ color: "var(--tone-good)", fontSize: "0.7rem", marginTop: 3, flexShrink: 0 }}>{"\u25b2"}</span>
+                      <span style={{ color: "var(--tone-good)", fontSize: "0.72rem", marginTop: 3, flexShrink: 0 }}>{"\u25b2"}</span>
                       <div>
                         {c.title?.trim() && <div style={{ fontSize: "0.84rem", fontWeight: 600, color: "var(--text)", marginBottom: 3 }}>{c.title}</div>}
                         <div style={{ fontSize: "0.82rem", color: "var(--muted)", lineHeight: 1.55 }}>{c.body}</div>
@@ -427,7 +427,7 @@ export function StockResearchCard({ symbol }: { symbol: string }) {
                 {bearCases.map((c, i) => (
                   <div key={i} style={{ marginBottom: 14 }}>
                     <div style={{ display: "flex", gap: 6, alignItems: "flex-start" }}>
-                      <span style={{ color: "var(--tone-bad)", fontSize: "0.7rem", marginTop: 3, flexShrink: 0 }}>{"\u25bc"}</span>
+                      <span style={{ color: "var(--tone-bad)", fontSize: "0.72rem", marginTop: 3, flexShrink: 0 }}>{"\u25bc"}</span>
                       <div>
                         {c.title?.trim() && <div style={{ fontSize: "0.84rem", fontWeight: 600, color: "var(--text)", marginBottom: 3 }}>{c.title}</div>}
                         <div style={{ fontSize: "0.82rem", color: "var(--muted)", lineHeight: 1.55 }}>{c.body}</div>
@@ -454,8 +454,8 @@ export function StockResearchCard({ symbol }: { symbol: string }) {
                   <span style={{ fontSize: "0.72rem", color: "var(--tone-good)", fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase" as const }}>Bull {pct}%</span>
                   <span style={{ fontSize: "0.72rem", color: "var(--tone-bad)", fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase" as const }}>Bear {bearPct}%</span>
                 </div>
-                <div style={{ display: "flex", height: 10, borderRadius: 5, overflow: "hidden", background: "rgba(248,113,113,0.25)" }}>
-                  <div style={{ width: `${pct}%`, background: "linear-gradient(90deg, rgba(74,222,128,0.7), rgba(74,222,128,0.3))", borderRadius: "5px 0 0 5px" }} />
+                <div style={{ display: "flex", height: 8, borderRadius: 4, overflow: "hidden", background: "rgba(248,113,113,0.25)" }}>
+                  <div style={{ width: `${pct}%`, background: "linear-gradient(90deg, rgba(74,222,128,0.7), rgba(74,222,128,0.3))", borderRadius: "4px 0 0 4px" }} />
                 </div>
               </div>
             );
@@ -482,7 +482,7 @@ export function StockResearchCard({ symbol }: { symbol: string }) {
                 {bullItems && (
                   <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                     {bullItems.map((c, i) => (
-                      <div key={i} style={{ padding: "12px 14px", background: "rgba(74,222,128,0.05)", border: "1px solid rgba(74,222,128,0.15)", borderRadius: 10 }}>
+                      <div key={i} style={{ padding: "12px 14px", background: "rgba(74,222,128,0.05)", border: "1px solid rgba(74,222,128,0.15)", borderRadius: 8 }}>
                         <div style={{ fontSize: "0.72rem", color: "var(--tone-good)", fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase" as const, marginBottom: 8 }}>{c.title || "Bull case"}</div>
                         {c.body && <div style={{ fontSize: "0.82rem", color: "var(--muted)", lineHeight: 1.55 }}>{c.body}</div>}
                       </div>
@@ -492,7 +492,7 @@ export function StockResearchCard({ symbol }: { symbol: string }) {
                 {bearItems && (
                   <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                     {bearItems.map((c, i) => (
-                      <div key={i} style={{ padding: "12px 14px", background: "rgba(248,113,113,0.05)", border: "1px solid rgba(248,113,113,0.15)", borderRadius: 10 }}>
+                      <div key={i} style={{ padding: "12px 14px", background: "rgba(248,113,113,0.05)", border: "1px solid rgba(248,113,113,0.15)", borderRadius: 8 }}>
                         <div style={{ fontSize: "0.72rem", color: "var(--tone-bad)", fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase" as const, marginBottom: 8 }}>{c.title || "Bear case"}</div>
                         {c.body && <div style={{ fontSize: "0.82rem", color: "var(--muted)", lineHeight: 1.55 }}>{c.body}</div>}
                       </div>
@@ -598,7 +598,7 @@ export function StockResearchCard({ symbol }: { symbol: string }) {
       {forensicData && (forensicData.beneish_m != null || forensicData.piotroski_f != null) && (
         <Section title="Forensic health check">
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
-            <div style={{ padding: "14px 16px", background: forensicData.beneish_flag ? "rgba(248,113,113,0.06)" : "rgba(74,222,128,0.06)", border: `1px solid ${forensicData.beneish_flag ? "rgba(248,113,113,0.2)" : "rgba(74,222,128,0.2)"}`, borderRadius: 10 }}>
+            <div style={{ padding: "14px 16px", background: forensicData.beneish_flag ? "rgba(248,113,113,0.06)" : "rgba(74,222,128,0.06)", border: `1px solid ${forensicData.beneish_flag ? "rgba(248,113,113,0.2)" : "rgba(74,222,128,0.2)"}`, borderRadius: 8 }}>
               <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginBottom: 2 }}>Beneish M-Score<InfoTooltip text="Detects potential earnings manipulation using 8 financial ratios from annual filings. Score > −2.22 flags higher risk. Source: SEC EDGAR XBRL data." /></div>
               <div style={{ fontSize: "0.75rem", color: "var(--muted)", marginBottom: 10 }}>Earnings manipulation detector</div>
               <div style={{ display: "flex", alignItems: "baseline", gap: 10 }}>
@@ -617,7 +617,7 @@ export function StockResearchCard({ symbol }: { symbol: string }) {
               const pBorder = pf >= 7 ? "rgba(74,222,128,0.2)" : pf >= 4 ? "rgba(251,191,36,0.2)" : "rgba(248,113,113,0.2)";
               const pLabel = pf >= 7 ? "Strong" : pf >= 4 ? "Moderate" : "Weak";
               return (
-              <div style={{ padding: "14px 16px", background: pBg, border: `1px solid ${pBorder}`, borderRadius: 10 }}>
+              <div style={{ padding: "14px 16px", background: pBg, border: `1px solid ${pBorder}`, borderRadius: 8 }}>
                 <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginBottom: 2 }}>Piotroski F-Score<InfoTooltip text="Measures financial strength using 9 binary tests across profitability, leverage, and efficiency. Score 7-9 = Strong, 4-6 = Moderate, 0-3 = Weak. Source: SEC EDGAR." /></div>
                 <div style={{ fontSize: "0.75rem", color: "var(--muted)", marginBottom: 10 }}>Financial strength (0-9)</div>
                 <div style={{ display: "flex", alignItems: "baseline", gap: 10 }}>
@@ -641,13 +641,13 @@ export function StockResearchCard({ symbol }: { symbol: string }) {
         <UpgradeGate feature="deep_research" currentTier={planTier ?? "starter"}>
         <Section title={<>Management sentiment<InfoTooltip text="AI analysis of management tone and guidance direction from the latest 10-K/10-Q filing. Powered by Claude NLP on SEC EDGAR filings." /></>}>
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
-            <div style={{ padding: "14px 16px", background: "rgba(255,255,255,0.03)", border: "1px solid var(--border)", borderRadius: 10 }}>
+            <div style={{ padding: "14px 16px", background: "rgba(255,255,255,0.03)", border: "1px solid var(--border)", borderRadius: 8 }}>
               <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginBottom: 6 }}>Tone</div>
               <div style={{ fontSize: "1.1rem", fontWeight: 700, color: sentiment.management_tone === "confident" ? "var(--tone-good)" : sentiment.management_tone === "defensive" ? "var(--tone-bad)" : "var(--tone-warn)", textTransform: "capitalize" }}>
                 {sentiment.management_tone}
               </div>
             </div>
-            <div style={{ padding: "14px 16px", background: "rgba(255,255,255,0.03)", border: "1px solid var(--border)", borderRadius: 10 }}>
+            <div style={{ padding: "14px 16px", background: "rgba(255,255,255,0.03)", border: "1px solid var(--border)", borderRadius: 8 }}>
               <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginBottom: 6 }}>Guidance</div>
               <div style={{ fontSize: "1.1rem", fontWeight: 700, color: sentiment.guidance_direction === "raised" ? "var(--tone-good)" : sentiment.guidance_direction === "lowered" ? "var(--tone-bad)" : "var(--tone-warn)", textTransform: "capitalize" }}>
                 {sentiment.guidance_direction === "raised" ? "Raised \u2191" : sentiment.guidance_direction === "lowered" ? "Lowered \u2193" : sentiment.guidance_direction === "maintained" ? "Maintained \u2192" : "Not given"}
@@ -715,7 +715,7 @@ export function StockResearchCard({ symbol }: { symbol: string }) {
       {/* Implied Growth (Reverse DCF) */}
       {val?.reverse_dcf_implied_growth != null && (
         <Section title="What the market expects">
-          <div style={{ padding: "14px 16px", background: "rgba(255,255,255,0.03)", border: "1px solid var(--border)", borderRadius: 10, display: "flex", alignItems: "center", gap: 16 }}>
+          <div style={{ padding: "14px 16px", background: "rgba(255,255,255,0.03)", border: "1px solid var(--border)", borderRadius: 8, display: "flex", alignItems: "center", gap: 16 }}>
             <div>
               <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginBottom: 4 }}>Implied annual growth</div>
               <div style={{ fontSize: "1.8rem", fontWeight: 700, color: val.reverse_dcf_implied_growth > 0.15 ? "var(--tone-warn)" : "var(--accent)" }}>
@@ -752,17 +752,17 @@ export function StockResearchCard({ symbol }: { symbol: string }) {
       {monitoring && (monitoring.falsifier || (monitoring.watch_triggers && monitoring.watch_triggers.length > 0)) && (
         <Section title="Thesis monitoring">
           {monitoring.falsifier && (
-            <div style={{ padding: "12px 16px", background: "rgba(248,113,113,0.06)", border: "1px solid rgba(248,113,113,0.15)", borderRadius: 10, marginBottom: 12 }}>
-              <div style={{ fontSize: "0.7rem", color: "var(--tone-bad)", fontWeight: 700, letterSpacing: "0.1em", textTransform: "uppercase" as const, marginBottom: 5 }}>Thesis falsifier</div>
+            <div style={{ padding: "12px 16px", background: "rgba(248,113,113,0.06)", border: "1px solid rgba(248,113,113,0.15)", borderRadius: 8, marginBottom: 12 }}>
+              <div style={{ fontSize: "0.72rem", color: "var(--tone-bad)", fontWeight: 700, letterSpacing: "0.1em", textTransform: "uppercase" as const, marginBottom: 5 }}>Thesis falsifier</div>
               <div style={{ fontSize: "0.85rem", color: "var(--text)", lineHeight: 1.6 }}>{monitoring.falsifier}</div>
             </div>
           )}
           {monitoring.watch_triggers && monitoring.watch_triggers.length > 0 && (
             <div>
-              <div style={{ fontSize: "0.7rem", color: "var(--muted)", fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase" as const, marginBottom: 8 }}>Watch triggers</div>
+              <div style={{ fontSize: "0.72rem", color: "var(--muted)", fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase" as const, marginBottom: 8 }}>Watch triggers</div>
               {monitoring.watch_triggers.map((t: string, i: number) => (
                 <div key={i} style={{ display: "flex", gap: 8, alignItems: "flex-start", marginBottom: 6 }}>
-                  <span style={{ color: "var(--tone-warn)", fontSize: "0.7rem", marginTop: 3, flexShrink: 0 }}>{"\u25c9"}</span>
+                  <span style={{ color: "var(--tone-warn)", fontSize: "0.72rem", marginTop: 3, flexShrink: 0 }}>{"\u25c9"}</span>
                   <span style={{ fontSize: "0.82rem", color: "var(--muted)", lineHeight: 1.55 }}>{t}</span>
                 </div>
               ))}
@@ -784,7 +784,7 @@ export function StockResearchCard({ symbol }: { symbol: string }) {
           padding: "20px 24px",
           background: "rgba(106,198,142,0.06)",
           border: "1px solid rgba(106,198,142,0.2)",
-          borderRadius: 10,
+          borderRadius: 8,
           textAlign: "center",
         }}>
           <div style={{ fontSize: "0.95rem", fontWeight: 700, marginBottom: 6 }}>
@@ -885,7 +885,7 @@ function DeepSection({
           border: "none",
           color: "var(--text)",
           cursor: "pointer",
-          fontSize: "0.7rem",
+          fontSize: "0.72rem",
           fontWeight: 600,
           letterSpacing: "0.12em",
           textTransform: "uppercase",
@@ -959,17 +959,17 @@ function renderInsider(data: any): React.ReactNode {
   const clusterBuy = signals.cluster_buy ?? signals.cluster;
   return (
     <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 12 }}>
-      <div style={{ textAlign: "center", padding: "12px 8px", background: "rgba(255,255,255,0.04)", borderRadius: 10 }}>
+      <div style={{ textAlign: "center", padding: "12px 8px", background: "rgba(255,255,255,0.04)", borderRadius: 8 }}>
         <div style={{ fontSize: "1.1rem", fontWeight: 700, color: netBuy != null && netBuy > 0 ? "var(--tone-good)" : netBuy != null && netBuy < 0 ? "var(--tone-bad)" : "var(--muted)" }}>
           {netBuy != null ? `$${Math.round(Math.abs(netBuy) / 1000).toLocaleString("en-US")}K` : "—"}
         </div>
         <div style={{ fontSize: "0.68rem", color: "var(--muted)", marginTop: 4 }}>Net 90d {netBuy != null && netBuy >= 0 ? "Buy" : "Sell"}</div>
       </div>
-      <div style={{ textAlign: "center", padding: "12px 8px", background: "rgba(255,255,255,0.04)", borderRadius: 10 }}>
+      <div style={{ textAlign: "center", padding: "12px 8px", background: "rgba(255,255,255,0.04)", borderRadius: 8 }}>
         <div style={{ fontSize: "1.1rem", fontWeight: 700, color: "var(--text)" }}>{execBuy ?? "—"}</div>
         <div style={{ fontSize: "0.68rem", color: "var(--muted)", marginTop: 4 }}>Exec Buys</div>
       </div>
-      <div style={{ textAlign: "center", padding: "12px 8px", background: "rgba(255,255,255,0.04)", borderRadius: 10 }}>
+      <div style={{ textAlign: "center", padding: "12px 8px", background: "rgba(255,255,255,0.04)", borderRadius: 8 }}>
         <div style={{ fontSize: "1.1rem", fontWeight: 700, color: clusterBuy ? "var(--tone-good)" : "var(--muted)" }}>{clusterBuy ? "Yes" : "No"}</div>
         <div style={{ fontSize: "0.68rem", color: "var(--muted)", marginTop: 4 }}>Cluster Buy</div>
       </div>
@@ -1042,7 +1042,7 @@ function renderForwardModel(data: any): React.ReactNode {
             if (price == null) return null;
             const color = s === "bear" ? "var(--tone-bad)" : s === "bull" ? "var(--tone-good)" : "var(--accent)";
             return (
-              <div key={s} style={{ textAlign: "center", padding: "14px 8px", background: "rgba(255,255,255,0.04)", borderRadius: 10 }}>
+              <div key={s} style={{ textAlign: "center", padding: "14px 8px", background: "rgba(255,255,255,0.04)", borderRadius: 8 }}>
                 <div style={{ fontSize: "1.2rem", fontWeight: 700, color }}>{typeof price === "number" ? fmtCurrency(price, "USD", "en-US", { maximumFractionDigits: 0, minimumFractionDigits: 0 }) : price}</div>
                 <div style={{ fontSize: "0.68rem", color: "var(--muted)", marginTop: 4, textTransform: "capitalize" }}>{s}</div>
               </div>
@@ -1066,7 +1066,7 @@ function renderThesisHistory(data: any): React.ReactNode {
         const viewColor = (v.view || "").toLowerCase().includes("buy") ? "var(--tone-good)"
           : (v.view || "").toLowerCase().includes("sell") ? "var(--tone-bad)" : "var(--accent)";
         return (
-          <div key={i} style={{ padding: "12px 16px", background: "rgba(255,255,255,0.04)", borderRadius: 10, borderLeft: `3px solid ${viewColor}` }}>
+          <div key={i} style={{ padding: "12px 16px", background: "rgba(255,255,255,0.04)", borderRadius: 8, borderLeft: `3px solid ${viewColor}` }}>
             <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 4 }}>
               <span style={{ fontSize: "0.82rem", fontWeight: 600, color: viewColor }}>{v.view || "—"}</span>
               <span style={{ fontSize: "0.72rem", color: "var(--muted)" }}>
