@@ -162,7 +162,7 @@ function parseTransactionCsv(text: string): TransactionParseResult {
 
 interface Props {
   busy: boolean;
-  onUpload: (file: File, mode?: string, accountId?: string | null) => Promise<void>;
+  onUpload: (file: File, mode?: string, accountId?: string | null, accountType?: string | null) => Promise<void>;
   onClose: () => void;
   planTier?: string;
   accounts?: string[];
@@ -189,6 +189,7 @@ export default function CsvUploadModal({ busy, onUpload, onClose, planTier, acco
   const [extracting, setExtracting] = useState(false);
   const [extractError, setExtractError] = useState<string | null>(null);
   const [selectedDemo, setSelectedDemo] = useState<{ name: string; csv: string } | null>(null);
+  const [accountType, setAccountType] = useState("taxable");
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const isAdvisor = planTier === "advisor";
@@ -369,8 +370,8 @@ export default function CsvUploadModal({ busy, onUpload, onClose, planTier, acco
         : !isTransactions && importMode === "existing_account"
           ? selectedAccount
           : null;
-      await onUpload(file, backendMode, accountId);
-      trackEvent("portfolio_uploaded", { mode: importMode, type: importTab });
+      await onUpload(file, backendMode, accountId, accountType || null);
+      trackEvent("portfolio_uploaded", { mode: importMode, type: importTab, accountType });
       onClose();
     } catch (e: any) {
       setError(e?.message || "Upload failed");
@@ -541,6 +542,33 @@ export default function CsvUploadModal({ busy, onUpload, onClose, planTier, acco
               </div>
             )}
           </>
+        )}
+
+        {/* Account type selector — all tiers, holdings tab only */}
+        {!isTransactions && (
+          <div style={{ margin: "0 0 12px" }}>
+            <label style={{ fontSize: "0.78rem", color: "var(--muted)", display: "block", marginBottom: 6 }}>
+              Account type
+            </label>
+            <select
+              className="hdEditInput"
+              value={accountType}
+              onChange={e => setAccountType(e.target.value)}
+              style={{ width: "100%" }}
+            >
+              <option value="taxable">Taxable Brokerage</option>
+              <option value="traditional_ira">Traditional IRA</option>
+              <option value="roth_ira">Roth IRA</option>
+              <option value="401k">401(k)</option>
+              <option value="403b">403(b)</option>
+              <option value="hsa">HSA</option>
+              <option value="529">529 Plan</option>
+              <option value="trust">Trust</option>
+              <option value="joint">Joint</option>
+              <option value="custodial">Custodial</option>
+              <option value="other">Other</option>
+            </select>
+          </div>
         )}
 
         {/* Tabs */}
@@ -800,7 +828,7 @@ export default function CsvUploadModal({ busy, onUpload, onClose, planTier, acco
                 if (!selectedDemo) return;
                 const blob = new Blob([selectedDemo.csv], { type: "text/csv" });
                 const file = new File([blob], `demo_${selectedDemo.name.toLowerCase().replace(/\s+/g, "_")}.csv`, { type: "text/csv" });
-                onUpload(file, "replace", null);
+                onUpload(file, "replace", null, null);
               }}
             >
               {busy ? "Importing..." : selectedDemo ? `Import ${selectedDemo.name}` : "Select a demo portfolio"}

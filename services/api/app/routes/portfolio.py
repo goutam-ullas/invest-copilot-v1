@@ -452,6 +452,7 @@ async def import_csv_v2(
     background_tasks: BackgroundTasks,
     account_id: Optional[str] = Query(None),
     mode: Optional[str] = Query(None),
+    account_type: Optional[str] = Query(None),
     user_id: str = Depends(get_authenticated_user_id),
 ):
     """
@@ -724,6 +725,17 @@ async def import_csv_v2(
                 conn.commit()
         except Exception as e:
             log.warning("import-csv: failed to create client metadata for %s: %s", acct, e)
+
+    # Persist account_type if provided (all tiers)
+    if imported > 0 and account_type and has_table("client_portfolio_metadata"):
+        try:
+            from ..engines.account_type_utils import upsert_account_type, VALID_ACCOUNT_TYPES
+            if account_type in VALID_ACCOUNT_TYPES:
+                with engine.connect() as conn:
+                    upsert_account_type(uid, acct, account_type, conn)
+                    conn.commit()
+        except Exception as e:
+            log.warning("import-csv: failed to set account_type for %s: %s", acct, e)
 
     log.info("import-csv: user=%s mode=%s imported=%d skipped=%d warnings=%d",
              uid, import_mode, imported, len(skipped) + len(parse_errors), len(warnings))
@@ -1047,7 +1059,7 @@ def portfolio_accounts(user_id: str = Depends(get_authenticated_user_id)):
         with engine.connect() as conn:
             meta_rows = conn.execute(
                 text("""
-                    SELECT account_id, client_name, portfolio_type, status, notes, created_at
+                    SELECT account_id, client_name, portfolio_type, status, notes, created_at, account_type
                     FROM client_portfolio_metadata
                     WHERE user_id = :uid
                 """),
@@ -1060,6 +1072,7 @@ def portfolio_accounts(user_id: str = Depends(get_authenticated_user_id)):
                     "status": r[3],
                     "notes": r[4],
                     "created_at": str(r[5]) if r[5] else None,
+                    "account_type": r[6] or "taxable",
                 }
 
     enriched = []
@@ -2293,3 +2306,39 @@ async def get_income_projections(
     if not result.get("ok"):
         raise HTTPException(status_code=500, detail=result.get("error", "failed"))
     return result
+
+
+# ---------------------------------------------------------------------------
+# Account Type (all tiers)
+# ---------------------------------------------------------------------------
+
+@router.put("/account-type", dependencies=[])
+async def set_account_type(
+    request: Request,
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    """Set the account type (taxable, 401k, roth_ira, etc.) on an account.
+    All tiers can set type on their MAIN account. Advisor tier can set on any account."""
+    uid = user_id
+    if not uid:
+        raise HTTPException(status_code=401, detail="Authentication required")
+    body = await request.json()
+    acct = body.get("account_id", settings.DEFAULT_ACCOUNT_ID) or settings.DEFAULT_ACCOUNT_ID
+    atype = body.get("account_type", "").strip().lower()
+
+    from ..engines.account_type_utils import VALID_ACCOUNT_TYPES, upsert_account_type
+    if atype not in VALID_ACCOUNT_TYPES:
+        raise HTTPException(status_code=422, detail=f"Invalid account_type '{atype}'. Valid: {sorted(VALID_ACCOUNT_TYPES)}")
+
+    # Non-Advisor users can only set type on their MAIN account
+    if acct != settings.DEFAULT_ACCOUNT_ID:
+        from ..engines.billing import is_plan_at_least
+        if not is_plan_at_least(uid, "advisor"):
+            raise HTTPException(status_code=403, detail="Only Advisor tier can set account type on non-MAIN accounts")
+
+    engine = get_engine()
+    with engine.connect() as conn:
+        upsert_account_type(uid, acct, atype, conn)
+        conn.commit()
+
+    return {"ok": True, "account_id": acct, "account_type": atype}

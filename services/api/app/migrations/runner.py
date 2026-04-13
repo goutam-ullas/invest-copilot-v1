@@ -459,6 +459,11 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260407_0089",
         module="app.migrations.versions.v20260408_0090_onboarding_done_flag",
     ),
+    Migration(
+        revision="20260413_0091",
+        down_revision="20260408_0090",
+        module="app.migrations.versions.v20260413_0091_account_type",
+    ),
 ]
 
 

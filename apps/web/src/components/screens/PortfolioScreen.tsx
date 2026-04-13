@@ -55,7 +55,9 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   const [showAddForm, setShowAddForm] = useState(false);
   const [showCsvImport, setShowCsvImport] = useState(false);
   const [accounts, setAccounts] = useState<string[]>([]);
+  const [accountTypeMap, setAccountTypeMap] = useState<Record<string, string>>({});
   const [selectedAccount, setSelectedAccount] = useState<string | null>(null);
+  const [editingAccountType, setEditingAccountType] = useState(false);
   const [addSymbol, setAddSymbol] = useState("");
   const [addQty, setAddQty] = useState("");
   const [addCost, setAddCost] = useState("");
@@ -146,7 +148,16 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
           import("@/lib/client").then(({ portfolioAccounts }) =>
             portfolioAccounts().then(r => {
               const raw = r?.accounts || [];
-              if (!cancelled) setAccounts(raw.map((a: any) => typeof a === "string" ? a : a.account_id).filter(Boolean));
+              if (!cancelled) {
+                setAccounts(raw.map((a: any) => typeof a === "string" ? a : a.account_id).filter(Boolean));
+                const typeMap: Record<string, string> = {};
+                for (const a of raw) {
+                  if (a && typeof a === "object" && a.account_id) {
+                    typeMap[a.account_id] = a.account_type || "taxable";
+                  }
+                }
+                setAccountTypeMap(typeMap);
+              }
             }).catch(() => {})
           );
         }
@@ -659,6 +670,49 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
               ))}
             </select>
           )}
+          {/* Account type badge — clickable to change */}
+          {(() => {
+            const acctKey = selectedAccount || accounts[0] || "MAIN";
+            const acctType = accountTypeMap[acctKey] || "taxable";
+            const LABELS: Record<string, string> = {
+              taxable: "Taxable", traditional_ira: "Trad. IRA", roth_ira: "Roth IRA",
+              "401k": "401(k)", "403b": "403(b)", hsa: "HSA", "529": "529",
+              trust: "Trust", joint: "Joint", custodial: "Custodial", other: "Other",
+            };
+            return editingAccountType ? (
+              <select
+                className="accountFilter"
+                value={acctType}
+                onChange={async (e) => {
+                  const val = e.target.value;
+                  try {
+                    const { setAccountType: setAcctType } = await import("@/lib/client");
+                    await setAcctType(acctKey, val);
+                    setAccountTypeMap(prev => ({ ...prev, [acctKey]: val }));
+                  } catch {}
+                  setEditingAccountType(false);
+                }}
+                onBlur={() => setEditingAccountType(false)}
+                autoFocus
+                style={{ fontSize: "0.75rem" }}
+              >
+                {Object.entries(LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+              </select>
+            ) : (
+              <button
+                onClick={() => setEditingAccountType(true)}
+                title="Change account type"
+                style={{
+                  fontSize: "0.72rem", fontWeight: 600, padding: "3px 10px",
+                  borderRadius: 12, border: "1px solid var(--border-soft)",
+                  background: "rgba(var(--overlay-rgb),0.04)", color: "var(--muted)",
+                  cursor: "pointer", whiteSpace: "nowrap",
+                }}
+              >
+                {LABELS[acctType] || acctType}
+              </button>
+            );
+          })()}
         </div>
       </div>
 

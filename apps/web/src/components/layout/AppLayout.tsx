@@ -408,8 +408,8 @@ export function AppLayout() {
       {showCsvModal && (
         <CsvUploadModal
           busy={false}
-          onUpload={async (file: File, mode?: string, accountId?: string | null) => {
-            await portfolioImportCsv(file, accountId ?? undefined, mode);
+          onUpload={async (file: File, mode?: string, accountId?: string | null, accountType?: string | null) => {
+            await portfolioImportCsv(file, accountId ?? undefined, mode, accountType ?? undefined);
             setShowCsvModal(false);
             clearApiCache();
             window.dispatchEvent(new Event("portfolio-imported"));

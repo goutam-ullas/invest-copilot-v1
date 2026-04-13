@@ -894,10 +894,11 @@ export async function portfolioPositions(accountId?: string | null, region?: str
   return result;
 }
 
-export async function portfolioImportCsv(file: File, accountId?: string | null, mode?: string) {
+export async function portfolioImportCsv(file: File, accountId?: string | null, mode?: string, accountType?: string | null) {
   const q = new URLSearchParams();
   if (accountId) q.set("account_id", accountId);
   if (mode) q.set("mode", mode);
+  if (accountType) q.set("account_type", accountType);
   const qs = q.toString() ? `?${q.toString()}` : "";
   const form = new FormData();
   form.append("file", file);
@@ -919,6 +920,14 @@ export async function portfolioImportCsv(file: File, accountId?: string | null, 
       body: form,
     },
     { directBackend: true, timeoutMs: 120_000 },
+  );
+}
+
+export async function setAccountType(accountId: string, accountType: string) {
+  return fetchJson<{ ok: boolean; account_id: string; account_type: string }>(
+    "/portfolio/account-type",
+    { method: "PUT", body: JSON.stringify({ account_id: accountId, account_type: accountType }) },
+    { directBackend: true },
   );
 }
 
@@ -993,7 +1002,8 @@ export async function portfolioPerformance(
   return fetchJson<import("./types").PortfolioPerfResponse>(`/portfolio/performance?${q.toString()}`, undefined, { directBackend: true, timeoutMs: 30_000 });
 }
 
-export type AccountInfo = { account_id: string; client_name?: string; portfolio_type?: string; status?: string; notes?: string; created_at?: string };
+export type AccountType = "taxable" | "traditional_ira" | "roth_ira" | "401k" | "403b" | "hsa" | "529" | "trust" | "joint" | "custodial" | "other";
+export type AccountInfo = { account_id: string; client_name?: string; portfolio_type?: string; account_type?: AccountType; status?: string; notes?: string; created_at?: string };
 
 export async function portfolioAccounts() {
   return fetchJson<{ ok: boolean; accounts: AccountInfo[] }>("/portfolio/accounts", undefined, { directBackend: true });
