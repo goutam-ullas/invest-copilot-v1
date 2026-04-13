@@ -254,7 +254,7 @@ export function LandingPage() {
       {/* ── Chat Preview ────────────────────────────────────────── */}
       <section className="landingSection">
         <h2 className="landingSectionTitle">Ask Dawo anything</h2>
-        <p className="landingSectionSub">Not a chatbot with opinions. A research engine that computes answers from your data.</p>
+        <p className="landingSectionSub">Not a chatbot with opinions — a research engine that queries 95 analysis engines, checks its work, and cites every claim. Ask about your portfolio, any stock, or any market scenario.</p>
         <div className="landingChatWrap">
           <div className="landingChatBubbleUser">What happens to my portfolio if tech stocks drop 30%?</div>
           <div className="landingChatBubbleBot">
