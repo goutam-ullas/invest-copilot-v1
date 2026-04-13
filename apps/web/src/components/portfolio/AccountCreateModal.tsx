@@ -224,7 +224,7 @@ export default function AccountCreateModal({ onCreated, onClose }: Props) {
             disabled={busy || !name.trim()}
             style={{
               padding: "8px 16px", borderRadius: 6, border: "none",
-              background: "#1A8FD4", color: "#fff", cursor: busy ? "wait" : "pointer",
+              background: "#1578B5", color: "#fff", cursor: busy ? "wait" : "pointer",
               fontSize: "0.85rem", opacity: busy || !name.trim() ? 0.5 : 1,
             }}
           >

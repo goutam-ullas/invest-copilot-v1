@@ -291,7 +291,7 @@ export default async function PublicResearchPage({
             href="/login"
             style={{
               display: "inline-block",
-              background: "#1A8FD4",
+              background: "#1578B5",
               color: "#fff",
               fontWeight: 600,
               fontSize: 16,
