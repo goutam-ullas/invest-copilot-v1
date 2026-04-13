@@ -165,6 +165,9 @@ def compute_unrealized_gains(
     user_id: str,
     account_id: str | None = None,
     method: str = "fifo",
+    account_type: str | None = None,
+    tax_residence: str = "US",
+    citizenship: str = "US",
 ) -> dict:
     """
     Compute per-lot unrealized gains for all open buy lots.
@@ -245,7 +248,28 @@ def compute_unrealized_gains(
             for k in summary:
                 summary[k] = round(summary[k], 2)
 
-            return {"ok": True, "positions": positions, "summary": summary}
+            # Add tax classification context if account_type provided
+            result = {"ok": True, "positions": positions, "summary": summary}
+            if account_type:
+                try:
+                    from .account_type_utils import get_tax_classification, is_tax_advantaged
+                    cls = get_tax_classification(account_type, tax_residence, citizenship)
+                    result["tax_classification"] = cls
+                    result["tax_advantaged"] = is_tax_advantaged(account_type, tax_residence, citizenship)
+                    if cls in ("tax_deferred", "tax_free"):
+                        result["tax_note"] = (
+                            f"Gains in this {cls.replace('_', '-')} account have no current tax impact."
+                        )
+                        summary["estimated_tax"] = 0.0
+                    elif cls == "foreign_retirement":
+                        result["tax_note"] = (
+                            "Foreign retirement account — cross-border tax treatment is complex."
+                        )
+                        summary["estimated_tax"] = 0.0
+                except Exception:
+                    pass
+
+            return result
     except Exception as e:
         log.exception("compute_unrealized_gains(%s) failed: %s", user_id, e)
         return {"ok": False, "error": str(e)}
@@ -417,16 +441,49 @@ def compute_realized_gains(
 # Tax liability estimation
 # ---------------------------------------------------------------------------
 
-def estimate_tax_liability(user_id: str, gains_summary: dict | None = None) -> dict:
+def estimate_tax_liability(
+    user_id: str,
+    gains_summary: dict | None = None,
+    account_type: str | None = None,
+    tax_residence: str | None = None,
+    citizenship: str | None = None,
+) -> dict:
     """
     Estimate tax owed based on gains summary and user's tax config.
     If gains_summary is None, computes current-year realized gains first.
+    If account_type is provided and tax-advantaged, returns $0.
     """
     if not TAX_ENGINE_ENABLED:
         return {"ok": True, "skipped": True}
     try:
         cfg = get_tax_config(user_id)
         jurisdiction = cfg.get("jurisdiction", "US")
+        _residence = tax_residence or cfg.get("tax_residence", "US")
+        _citizenship = citizenship or cfg.get("citizenship", "US")
+
+        # Account-type aware: skip tax computation for tax-advantaged accounts
+        if account_type:
+            try:
+                from .account_type_utils import get_tax_classification
+                cls = get_tax_classification(account_type, _residence, _citizenship)
+                if cls in ("tax_deferred", "tax_free"):
+                    return {
+                        "ok": True,
+                        "jurisdiction": jurisdiction,
+                        "tax_classification": cls,
+                        "estimated_total_tax": 0.0,
+                        "tax_note": f"No current tax liability — {cls.replace('_', '-')} account.",
+                    }
+                if cls == "foreign_retirement":
+                    return {
+                        "ok": True,
+                        "jurisdiction": jurisdiction,
+                        "tax_classification": cls,
+                        "estimated_total_tax": 0.0,
+                        "tax_note": "Foreign retirement account — cross-border tax rules are complex. Consult a qualified tax professional.",
+                    }
+            except Exception:
+                pass
 
         if gains_summary is None:
             rg = compute_realized_gains(user_id)
@@ -505,13 +562,36 @@ def _estimate_uk_tax(cfg: dict, total_gains: float) -> dict:
 def find_harvest_candidates(
     user_id: str,
     account_id: str | None = None,
+    account_type: str | None = None,
+    tax_residence: str = "US",
+    citizenship: str = "US",
 ) -> dict:
     """
     Find positions with unrealized losses suitable for tax-loss harvesting.
     Returns sorted by loss magnitude (largest loss first).
+    Returns empty for tax-advantaged accounts (harvesting is meaningless).
     """
     if not TAX_ENGINE_ENABLED:
         return {"ok": True, "skipped": True}
+
+    # Tax-advantaged accounts: harvesting is not applicable
+    if account_type:
+        try:
+            from .account_type_utils import is_tax_advantaged, has_dual_obligations
+            advantaged = is_tax_advantaged(account_type, tax_residence, citizenship)
+            dual = has_dual_obligations(tax_residence, citizenship)
+            # For tax-advantaged accounts, harvesting is meaningless
+            # Exception: US citizen abroad with locally tax-free account — harvest IS relevant for US
+            if advantaged and not dual:
+                return {
+                    "ok": True,
+                    "candidates": [],
+                    "count": 0,
+                    "tax_note": "Tax-loss harvesting is not applicable for tax-advantaged accounts.",
+                }
+        except Exception:
+            pass
+
     try:
         ug = compute_unrealized_gains(user_id, account_id=account_id)
         if not ug.get("ok"):
@@ -563,9 +643,96 @@ def find_harvest_candidates(
             })
 
         candidates.sort(key=lambda c: c["unrealized_loss"])  # Most negative first
-        return {"ok": True, "candidates": candidates, "count": len(candidates)}
+
+        # Add jurisdiction-specific note
+        result = {"ok": True, "candidates": candidates, "count": len(candidates)}
+        from .account_type_utils import _residence_region
+        region = _residence_region(tax_residence)
+        if region == "UK" and candidates:
+            result["jurisdiction_note"] = (
+                "UK rule: 30-day bed-and-breakfast rule applies. If you repurchase the same "
+                "security within 30 days of selling, the original cost basis applies instead "
+                "of the Section 104 pool cost."
+            )
+        elif region == "US" and candidates:
+            result["jurisdiction_note"] = (
+                "US rule: Wash sale rule applies. Buying substantially identical securities "
+                "within 30 days before or after a loss sale disallows the loss deduction."
+            )
+
+        return result
     except Exception as e:
         log.exception("find_harvest_candidates(%s) failed: %s", user_id, e)
+        return {"ok": False, "error": str(e)}
+
+
+# ---------------------------------------------------------------------------
+# Account tax summary — assembles snapshot for advisor context
+# ---------------------------------------------------------------------------
+
+def get_account_tax_summary(
+    user_id: str,
+    account_id: str = "MAIN",
+) -> dict:
+    """Assemble a tax snapshot for the given user/account.
+
+    Reads account_type from metadata, gets jurisdiction from tax_config,
+    and assembles: type, classification, gains summary, harvest count, notes.
+    Returns {"ok": True, ...} or {"ok": False, "error": ...}. Never raises.
+    """
+    if not TAX_ENGINE_ENABLED:
+        return {"ok": True, "skipped": True}
+    try:
+        from .account_type_utils import (
+            get_account_type as _get_acct_type,
+            get_tax_classification,
+            is_tax_advantaged,
+            ACCOUNT_TYPE_LABELS,
+        )
+
+        eng = get_engine()
+        with eng.connect() as conn:
+            acct_type = _get_acct_type(user_id, account_id, conn)
+
+        cfg = get_tax_config(user_id)
+        residence = cfg.get("tax_residence", "US")
+        citizenship = cfg.get("citizenship", "US")
+
+        cls = get_tax_classification(acct_type, residence, citizenship)
+        advantaged = is_tax_advantaged(acct_type, residence, citizenship)
+        label = ACCOUNT_TYPE_LABELS.get(acct_type, acct_type)
+
+        summary_dict: dict = {
+            "ok": True,
+            "account_type": acct_type,
+            "account_label": label,
+            "tax_classification": cls,
+            "tax_advantaged": advantaged,
+            "tax_residence": residence,
+            "citizenship": citizenship,
+        }
+
+        # Gains summary
+        ug = compute_unrealized_gains(
+            user_id, account_id,
+            account_type=acct_type, tax_residence=residence, citizenship=citizenship,
+        )
+        if ug.get("ok") and ug.get("summary"):
+            summary_dict["gains_summary"] = ug["summary"]
+
+        # Harvest candidates (only for taxable)
+        if not advantaged:
+            hc = find_harvest_candidates(
+                user_id, account_id,
+                account_type=acct_type, tax_residence=residence, citizenship=citizenship,
+            )
+            if hc.get("ok"):
+                summary_dict["harvest_count"] = hc.get("count", 0)
+                summary_dict["harvest_jurisdiction_note"] = hc.get("jurisdiction_note", "")
+
+        return summary_dict
+    except Exception as e:
+        log.exception("get_account_tax_summary(%s) failed: %s", user_id, e)
         return {"ok": False, "error": str(e)}
 
 

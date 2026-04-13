@@ -464,6 +464,11 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260408_0090",
         module="app.migrations.versions.v20260413_0091_account_type",
     ),
+    Migration(
+        revision="20260413_0092",
+        down_revision="20260413_0091",
+        module="app.migrations.versions.v20260413_0092_intl_tax_config",
+    ),
 ]
 
 

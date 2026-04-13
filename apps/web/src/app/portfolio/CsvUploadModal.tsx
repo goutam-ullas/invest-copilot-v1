@@ -556,17 +556,32 @@ export default function CsvUploadModal({ busy, onUpload, onClose, planTier, acco
               onChange={e => setAccountType(e.target.value)}
               style={{ width: "100%" }}
             >
-              <option value="taxable">Taxable Brokerage</option>
-              <option value="traditional_ira">Traditional IRA</option>
-              <option value="roth_ira">Roth IRA</option>
-              <option value="401k">401(k)</option>
-              <option value="403b">403(b)</option>
-              <option value="hsa">HSA</option>
-              <option value="529">529 Plan</option>
-              <option value="trust">Trust</option>
-              <option value="joint">Joint</option>
-              <option value="custodial">Custodial</option>
-              <option value="other">Other</option>
+              <optgroup label="US Accounts">
+                <option value="taxable">Taxable Brokerage</option>
+                <option value="traditional_ira">Traditional IRA</option>
+                <option value="roth_ira">Roth IRA</option>
+                <option value="401k">401(k)</option>
+                <option value="403b">403(b)</option>
+                <option value="hsa">HSA</option>
+                <option value="529">529 Plan</option>
+              </optgroup>
+              <optgroup label="UK Accounts">
+                <option value="isa">ISA</option>
+                <option value="sipp">SIPP</option>
+                <option value="lisa">Lifetime ISA</option>
+                <option value="gia">General Investment Account</option>
+              </optgroup>
+              <optgroup label="EU Accounts">
+                <option value="pea">PEA</option>
+              </optgroup>
+              <optgroup label="Other">
+                <option value="trust">Trust</option>
+                <option value="joint">Joint</option>
+                <option value="custodial">Custodial</option>
+                <option value="tax_deferred_intl">Tax-Deferred (Intl)</option>
+                <option value="tax_free_intl">Tax-Free (Intl)</option>
+                <option value="other">Other</option>
+              </optgroup>
             </select>
           </div>
         )}

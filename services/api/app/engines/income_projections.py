@@ -21,11 +21,15 @@ INCOME_PROJECTIONS_ENABLED = os.getenv("INCOME_PROJECTIONS_ENABLED", "1").lower(
 def compute_income_projections(
     user_id: str,
     account_id: str | None = None,
+    account_type: str | None = None,
+    tax_residence: str = "US",
+    citizenship: str = "US",
 ) -> dict:
     """
     Compute projected annual income from all held positions.
     Uses dividend_yield from etf_reference/etf_analysis for bond ETFs,
     and consensus dividend data for equities.
+    Now account-type aware: computes after-tax income for taxable accounts.
     Returns {"ok": True, "projections": {...}}.
     """
     if not INCOME_PROJECTIONS_ENABLED:
@@ -98,21 +102,71 @@ def compute_income_projections(
             portfolio_yield = round((total_income / total_value * 100), 2) if total_value > 0 else 0
             yield_on_cost = round((total_income / total_cost_basis * 100), 2) if total_cost_basis > 0 else 0
 
-            return {
-                "ok": True,
-                "projections": {
-                    "annual_income": round(total_income, 2),
-                    "monthly_income": round(total_income / 12, 2),
-                    "quarterly_income": round(total_income / 4, 2),
-                    "portfolio_yield_pct": portfolio_yield,
-                    "yield_on_cost_pct": yield_on_cost,
-                    "total_portfolio_value": round(total_value, 2),
-                    "bond_income": round(bond_income, 2),
-                    "equity_income": round(equity_income, 2),
-                    "positions": items,
-                    "position_count": len(items),
-                },
+            # Compute after-tax income based on account type
+            tax_classification = "taxable"
+            after_tax_income = total_income
+            tax_note = None
+
+            if account_type:
+                try:
+                    from .account_type_utils import get_tax_classification, ACCOUNT_TYPE_LABELS
+                    tax_classification = get_tax_classification(account_type, tax_residence, citizenship)
+                    label = ACCOUNT_TYPE_LABELS.get(account_type, account_type)
+
+                    if tax_classification == "tax_free":
+                        after_tax_income = total_income
+                        tax_note = f"Dividends in {label} are tax-free."
+                    elif tax_classification == "tax_deferred":
+                        after_tax_income = total_income  # No current tax; taxed on withdrawal
+                        tax_note = f"Dividends in {label} reinvest tax-deferred. Taxed as ordinary income on withdrawal."
+                    elif tax_classification == "taxable":
+                        # Apply approximate dividend tax
+                        try:
+                            from .tax_engine import get_tax_config
+                            cfg = get_tax_config(user_id)
+                            from .account_type_utils import _residence_region
+                            region = _residence_region(tax_residence)
+                            if region == "US":
+                                # Qualified dividends taxed at LTCG rate
+                                div_rate = cfg.get("ltcg_rate") or 0.15
+                                state_rate = cfg.get("state_rate") or 0
+                                after_tax_income = total_income * (1 - div_rate - state_rate)
+                                tax_note = f"Estimated after-tax (qualified div rate {int(div_rate * 100)}% + state)."
+                            elif region == "UK":
+                                # UK dividend allowance £1,000, then basic/higher
+                                allowance = 1000
+                                taxable_divs = max(0, total_income - allowance)
+                                higher_rate = cfg.get("uk_higher_rate") or 0.3375
+                                after_tax_income = total_income - (taxable_divs * higher_rate)
+                                tax_note = f"UK dividend allowance £1,000 applied. Higher rate {int(higher_rate * 100)}%."
+                            else:
+                                after_tax_income = total_income * 0.75  # ~25% generic estimate
+                                tax_note = "Estimated ~25% dividend tax (generic EU estimate). Consult local professional."
+                        except Exception:
+                            after_tax_income = total_income * 0.80  # ~20% fallback
+                            tax_note = "Approximate after-tax estimate."
+                except Exception:
+                    pass
+
+            projections = {
+                "annual_income": round(total_income, 2),
+                "monthly_income": round(total_income / 12, 2),
+                "quarterly_income": round(total_income / 4, 2),
+                "portfolio_yield_pct": portfolio_yield,
+                "yield_on_cost_pct": yield_on_cost,
+                "total_portfolio_value": round(total_value, 2),
+                "bond_income": round(bond_income, 2),
+                "equity_income": round(equity_income, 2),
+                "positions": items,
+                "position_count": len(items),
+                "after_tax_annual_income": round(after_tax_income, 2),
+                "after_tax_monthly_income": round(after_tax_income / 12, 2),
+                "tax_classification": tax_classification,
             }
+            if tax_note:
+                projections["tax_note"] = tax_note
+
+            return {"ok": True, "projections": projections}
     except Exception as e:
         log.exception("compute_income_projections(%s) failed: %s", user_id, e)
         return {"ok": False, "error": str(e)}

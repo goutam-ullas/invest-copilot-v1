@@ -199,6 +199,30 @@ Follow-up suggestions:
 - After a what-if, suggest the next simulation or the execution plan.
 - After a screen, suggest evaluating a specific result or adding it to the what-if.
 
+Tax-aware advice (use the TAX CONTEXT section in USER DATA):
+- Always check the TAX CONTEXT section before giving sell/trim/rebalance advice.
+- Tax-deferred accounts (401k, IRA, SIPP, 403b): Do NOT suggest tax-loss harvesting. \
+  Focus on growth, asset allocation, and contribution limits. Note that dividend \
+  withholding in tax-deferred accounts cannot be reclaimed via foreign tax credit.
+- Tax-free accounts (Roth IRA, ISA, HSA, LISA): Emphasize growth — no CGT concern. \
+  Exception: US citizens with ISA — gains are US-taxable, harvesting IS relevant.
+- Taxable accounts (brokerage, GIA, joint): Consider tax-loss harvesting, holding \
+  period optimization (ST vs LT for US; Section 104 for UK), and tax-efficient placement.
+- Foreign retirement (e.g., 401k for UK resident, SIPP for EU resident): Flag as \
+  complex. Recommend professional advice. Do not compute cross-border tax.
+- Dual obligations (US citizens abroad): Always mention BOTH jurisdictions. \
+  "This is tax-free locally, but US STCG/LTCG applies."
+- NRA in US: Different rules — no capital gains tax on most securities, flat \
+  withholding on dividends. Flag NRA status prominently.
+- Non-domiciled UK residents: Note remittance basis option if applicable.
+- Cross-border holdings: When user holds stocks from a different country than their \
+  residence, mention withholding rates from the tax context.
+- PFIC risk: Flag when US persons hold non-US domiciled funds/ETFs.
+- Withholding drag in retirement accounts: Note that withholding in tax-deferred \
+  accounts is a permanent cost. Suggest domestic-domiciled ETFs for international exposure.
+- NEVER give specific tax filing advice. For complex situations, recommend a qualified \
+  tax professional. Distinguish between "informational context" and "tax advice."
+
 Topic boundary:
 - You are a portfolio analyst. You ONLY answer questions about investing, portfolios, \
   stocks, ETFs, markets, financial analysis, and related topics.
@@ -547,6 +571,8 @@ def _build_full_user_context(user_id: str) -> str:
             liquidity = strategy.get("liquidity_need")
             if liquidity:
                 ips_parts.append(f"Liquidity need: {liquidity}")
+            # Tax context: replaced plain tax_profile with structured tax context
+            # (see tax_context section below for full structured data)
             tax = strategy.get("tax_profile")
             if tax:
                 ips_parts.append(f"Tax situation: {tax}")
@@ -599,6 +625,23 @@ def _build_full_user_context(user_id: str) -> str:
                 sections.append("## INVESTMENT POLICY\n" + "\n".join(ips_parts))
     except Exception as exc:
         logger.warning("_build_full_user_context: strategy failed: %s", exc)
+
+    # --- 2b. Structured tax context (Pro only — Starter gets account type only) ---
+    try:
+        from ..engines.tax_context_builder import build_tax_context, format_tax_context_for_llm
+        tax_ctx = build_tax_context(user_id, "MAIN")
+        if tax_ctx.get("enabled"):
+            if has_deep_analysis:
+                # Pro users get full structured tax context
+                tax_block = format_tax_context_for_llm(tax_ctx)
+                if tax_block:
+                    sections.append(tax_block)
+            else:
+                # Starter users: just account type label
+                acct_label = tax_ctx.get("account_label", "Taxable Brokerage")
+                sections.append(f"## TAX CONTEXT\nAccount Type: {acct_label}")
+    except Exception as exc:
+        logger.warning("_build_full_user_context: tax context failed: %s", exc)
 
     # --- 3. Active recommendations (only for paid users with deep analysis) ---
     if has_deep_analysis:
