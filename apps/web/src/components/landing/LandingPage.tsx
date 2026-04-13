@@ -6,7 +6,7 @@ const PLANS = [
   {
     id: "starter", name: "Starter", monthlyPrice: 0, annualPrice: 0,
     badge: null as string | null,
-    desc: "Import your portfolio, see what's working and what's not, and chat with Dawo — free forever.",
+    desc: "Import your portfolio, see what's working and what's not, and chat with Dawo. No credit card required.",
     cta: "Start for free", ctaHref: "/login", featured: false, comingSoon: false,
     features: [
       { text: "Unified portfolio (CSV + broker sync)", included: true, group: "Track your portfolio" },
