@@ -26,6 +26,29 @@ function formatSignalValue(val: any): string {
   return String(val);
 }
 
+/** Determine signal sentiment: true=good, false=bad, null=neutral */
+function getSignalSentiment(val: any): boolean | null {
+  if (val === null || val === undefined) return null;
+  // Object with explicit positive field (from API)
+  if (typeof val === "object" && "positive" in val) return val.positive;
+  // Boolean
+  if (typeof val === "boolean") return val;
+  // String keyword matching
+  const text = (typeof val === "string" ? val : typeof val === "object" && "value" in val ? String(val.value) : typeof val === "object" && "label" in val ? String(val.label) : formatSignalValue(val)).toLowerCase();
+  const POSITIVE = ["strong", "healthy", "growing", "positive", "improving", "stable", "good", "clean", "raised", "bullish", "high", "expanding", "solid", "robust", "favorable"];
+  const NEGATIVE = ["weak", "declining", "negative", "deteriorating", "poor", "flag", "lowered", "bearish", "low", "shrinking", "concern", "risk", "warning", "stressed"];
+  if (POSITIVE.some(w => text.includes(w))) return true;
+  if (NEGATIVE.some(w => text.includes(w))) return false;
+  return null;
+}
+
+function signalColor(val: any): string {
+  const s = getSignalSentiment(val);
+  if (s === true) return "var(--tone-good)";
+  if (s === false) return "var(--tone-bad)";
+  return "var(--text)";
+}
+
 type Props = {
   symbol: string;
   onOpenResearch: (symbol: string) => void;
@@ -458,7 +481,7 @@ export function HoldingDetail({ symbol, onOpenResearch, holdingData, onClose, on
               return (
               <div key={key} className="hdStatItem">
                 <span className="hdStatLabel">{label}</span>
-                <span className="hdStatValue">{formatSignalValue(val)}</span>
+                <span className="hdStatValue" style={{ color: signalColor(val) }}>{formatSignalValue(val)}</span>
               </div>
             );
             })}
@@ -490,7 +513,7 @@ export function HoldingDetail({ symbol, onOpenResearch, holdingData, onClose, on
             {forensic.accruals_ratio != null && (
               <div className="hdStatItem">
                 <span className="hdStatLabel">Accruals Ratio</span>
-                <span className={`hdStatValue ${forensic.accruals_flag ? "negative" : ""}`}>
+                <span className={`hdStatValue ${forensic.accruals_flag ? "negative" : "positive"}`}>
                   {(forensic.accruals_ratio * 100).toFixed(1)}%
                 </span>
               </div>
@@ -498,7 +521,9 @@ export function HoldingDetail({ symbol, onOpenResearch, holdingData, onClose, on
             {forensic.cash_conversion != null && (
               <div className="hdStatItem">
                 <span className="hdStatLabel">Cash Conversion</span>
-                <span className="hdStatValue">{(forensic.cash_conversion * 100).toFixed(0)}%</span>
+                <span className={`hdStatValue ${forensic.cash_conversion >= 0.8 ? "positive" : forensic.cash_conversion >= 0.5 ? "" : "negative"}`}>
+                  {(forensic.cash_conversion * 100).toFixed(0)}%
+                </span>
               </div>
             )}
           </div>
