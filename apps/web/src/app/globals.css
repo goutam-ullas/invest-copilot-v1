@@ -4619,7 +4619,7 @@ html { scroll-behavior: smooth; }
   .todayQuickAccess { flex-direction: column; }
   .todayQuickBtn { width: 100%; justify-content: center; }
   .todayMoversGrid { grid-template-columns: repeat(2, 1fr); }
-  .hdPositionGrid { gap: 2px 10px; }
+  .hdPositionGrid { grid-template-columns: repeat(3, 1fr); }
   .hdStatsGrid { grid-template-columns: repeat(2, 1fr); }
   /* Fix 4: insights card headline wrapping on mobile */
   .anInsightHeadline { white-space: normal; }
@@ -5317,16 +5317,15 @@ html { scroll-behavior: smooth; }
 .hdPriceChange.negative { color: var(--tone-bad); }
 
 .hdPositionGrid {
-  display: flex; flex-wrap: wrap; gap: 2px 12px;
+  display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px;
   margin-bottom: 10px;
-  padding: 8px 10px;
-  background: var(--card); border: 1px solid var(--border); border-radius: 6px;
 }
 .hdPositionItem {
-  display: flex; align-items: baseline; gap: 4px;
+  background: var(--card); border: 1px solid var(--border); border-radius: 5px;
+  padding: 4px 6px; min-width: 0;
 }
-.hdPositionLabel { font-size: 0.68rem; color: var(--muted); }
-.hdPositionValue { font-size: 0.82rem; font-weight: 600; }
+.hdPositionLabel { font-size: 0.62rem; color: var(--muted); display: block; margin-bottom: 1px; white-space: nowrap; }
+.hdPositionValue { font-size: 0.78rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hdPositionValue.positive { color: var(--tone-good); }
 .hdPositionValue.negative { color: var(--tone-bad); }
 
@@ -5346,13 +5345,13 @@ html { scroll-behavior: smooth; }
 .hdThesis { font-size: 0.82rem; color: var(--muted); line-height: 1.45; margin: 0; }
 
 .hdStats { margin-bottom: 10px; }
-.hdStatsGrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px; }
+.hdStatsGrid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px; }
 .hdStatItem {
   background: var(--card); border: 1px solid var(--border); border-radius: 5px;
-  padding: 4px 7px;
+  padding: 3px 6px; min-width: 0;
 }
-.hdStatLabel { font-size: 0.66rem; color: var(--muted); text-transform: capitalize; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.hdStatValue { font-size: 0.78rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hdStatLabel { font-size: 0.62rem; color: var(--muted); text-transform: capitalize; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hdStatValue { font-size: 0.75rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 .hdResearchBtn {
   width: 100%; padding: 10px; border-radius: 7px; font-size: 0.82rem; font-weight: 600;
