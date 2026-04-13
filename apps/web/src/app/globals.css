@@ -805,16 +805,15 @@ html { scroll-behavior: smooth; }
 }
 
 .landingTrustStats {
-  display: flex;
-  justify-content: center;
-  gap: 32px;
-  flex-wrap: wrap;
-  margin: 24px 0;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 24px;
+  margin: 24px auto;
+  max-width: 720px;
 }
 
 .landingTrustStat {
   text-align: center;
-  min-width: 140px;
 }
 
 .landingTrustStatNum {
@@ -1038,7 +1037,7 @@ html { scroll-behavior: smooth; }
   .landingSampleCard > div[style*="grid-template-columns: 1fr 1fr"] { grid-template-columns: 1fr !important; }
   .landingHealthGrid { grid-template-columns: repeat(2, 1fr); }
   .landingDemoMetricGrid { grid-template-columns: repeat(2, 1fr); }
-  .landingTrustStats { gap: 20px; }
+  .landingTrustStats { grid-template-columns: repeat(2, 1fr); gap: 20px; }
   .landingDemoPriceTargets { flex-wrap: wrap; }
   .landingStressTable { font-size: 0.78rem; }
   .landingStressTable th, .landingStressTable td { padding: 6px 8px; }

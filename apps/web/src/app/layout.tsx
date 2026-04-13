@@ -10,7 +10,7 @@ const inter = Inter({
 });
 
 const SITE_URL = "https://www.dawo.ai";
-const DESCRIPTION = "Free AI stock research and portfolio analysis. 95 engines run valuation models, forensic checks, and stress tests on your holdings \u2014 with every source cited. Not a chatbot. A research engine with receipts.";
+const DESCRIPTION = "Free AI stock research and portfolio analysis. 90 engines run valuation models, forensic checks, and stress tests on your holdings \u2014 with every source cited. Not a chatbot. A research engine with receipts.";
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),

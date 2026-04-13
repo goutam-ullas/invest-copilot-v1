@@ -60,6 +60,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
   const [insightsTotalCount, setInsightsTotalCount] = useState(0);
   const [expandedInsight, setExpandedInsight] = useState<number | null>(null);
   const [ideas, setIdeas] = useState<UnifiedOpportunity[]>([]);
+  const [ideasLoaded, setIdeasLoaded] = useState(false);
   const [ideasGated, setIdeasGated] = useState<{ gated: boolean; count: number }>({ gated: false, count: 0 });
   const [oppsMeta, setOppsMeta] = useState<{ deep_analyzed_count?: number; universe_count?: number }>({});
   const donutRef = useRef<HTMLDivElement>(null);
@@ -148,7 +149,8 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
         setIdeas((d.opportunities || []) as UnifiedOpportunity[]);
         setIdeasGated({ gated: !!d.gated, count: d.count || 0 });
         if (d.meta) setOppsMeta(d.meta);
-      }).catch(() => {});
+        setIdeasLoaded(true);
+      }).catch(() => { if (mounted) setIdeasLoaded(true); });
       getAdvisorInsights().then((d) => {
         if (!mounted || !d) return;
         setInsights(d.insights || []);
@@ -218,13 +220,14 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
   useEffect(() => {
     const target = sessionStorage.getItem("analysis_scroll_to");
     if (!target) return;
-    // For opportunities section, wait until ideas are loaded; for others, wait for core data
-    if (target === "opportunities" && ideas.length === 0 && !dataLoading) return;
+    // For opportunities section, wait until ideas fetch completes (success or error);
+    // for other sections, wait for core data only
+    if (target === "opportunities" && !ideasLoaded) return;
     if (dataLoading) return;
     sessionStorage.removeItem("analysis_scroll_to");
     // Allow DOM to render the section before scrolling
     setTimeout(() => scrollToSection(target as Section), 400);
-  }, [dataLoading, ideas]);
+  }, [dataLoading, ideasLoaded]);
 
   // ── Actions ──────────────────────────────────────────────────────
   const investigate = useCallback(async (question: string) => {

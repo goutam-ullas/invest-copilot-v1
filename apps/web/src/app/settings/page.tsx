@@ -185,8 +185,6 @@ function SettingsPageInner() {
 
   // Track which section is in view for active menu highlight
   useEffect(() => {
-    const container = document.querySelector(".settingsContent");
-    if (!container) return;
     // Skip the initial observation cycle so the default "billing" isn't overwritten
     let initialized = false;
     const observer = new IntersectionObserver(
@@ -199,7 +197,8 @@ function SettingsPageInner() {
           }
         }
       },
-      { root: container, threshold: 0.3 },
+      // root: null = viewport (the page scrolls via <body>, not .settingsContent)
+      { root: null, rootMargin: "-20% 0px -60% 0px", threshold: 0 },
     );
     Object.entries(sectionRefs.current).forEach(([, el]) => {
       if (el) observer.observe(el);
