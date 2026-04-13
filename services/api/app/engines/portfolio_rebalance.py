@@ -261,6 +261,26 @@ def enrich_holdings(
                         ), rp).fetchall()
                     ar_map2 = {r[0]: {"analyst_view": r[1], "conviction": r[2], "upside_pct": r[3]} for r in ar_rows}
 
+                    # Fallback: check analyst_research for symbols not in analyst_rankings
+                    # (ETFs, below-top-n stocks, data-readiness-gated symbols)
+                    missing_syms = [s for s in syms_all if s not in ar_map2]
+                    if missing_syms:
+                        if is_pg:
+                            ar_fb = conn2.execute(text(
+                                "SELECT DISTINCT ON (symbol) symbol, view, conviction, upside_pct "
+                                "FROM analyst_research WHERE symbol = ANY(:syms) "
+                                "ORDER BY symbol, run_ts DESC"
+                            ), {"syms": missing_syms}).fetchall()
+                        else:
+                            ph_fb = ", ".join(f":fb{i}" for i in range(len(missing_syms)))
+                            rp_fb = {f"fb{i}": s for i, s in enumerate(missing_syms)}
+                            ar_fb = conn2.execute(text(
+                                f"SELECT symbol, view, conviction, upside_pct FROM analyst_research "
+                                f"WHERE symbol IN ({ph_fb}) GROUP BY symbol HAVING run_ts = MAX(run_ts)"
+                            ), rp_fb).fetchall()
+                        for r in ar_fb:
+                            ar_map2[r[0]] = {"analyst_view": r[1], "conviction": r[2], "upside_pct": r[3]}
+
                 for p in positions:
                     sym = str(p.get("symbol") or "").upper().strip()
                     enr = enriched.get(sym, {})
@@ -366,6 +386,29 @@ def enrich_holdings(
                             view = rd.get("analyst_view", "")
                             action = "BUY" if view == "POSITIVE" else "SELL" if view == "NEGATIVE" else "HOLD"
                             ranking_map[s] = {"action": action, "view": view, "conviction": rd.get("conviction")}
+                        # Fallback: analyst_research for symbols not in analyst_rankings
+                        missing_rank = [s for s in syms_list if s not in ranking_map]
+                        if missing_rank:
+                            ph2 = ", ".join(f":fb{i}" for i in range(len(missing_rank)))
+                            fp2 = {f"fb{i}": s for i, s in enumerate(missing_rank)}
+                            if is_sqlite:
+                                fb_rows = conn.execute(text(
+                                    f"SELECT symbol, view, conviction FROM analyst_research "
+                                    f"WHERE symbol IN ({ph2}) GROUP BY symbol HAVING run_ts = MAX(run_ts)"
+                                ), fp2).fetchall()
+                            else:
+                                fb_rows = conn.execute(text(
+                                    f"SELECT DISTINCT ON (symbol) symbol, view, conviction "
+                                    f"FROM analyst_research WHERE symbol IN ({ph2}) "
+                                    f"ORDER BY symbol, run_ts DESC"
+                                ), fp2).fetchall()
+                            for rr in fb_rows:
+                                rd = dict(rr._mapping)
+                                s = rd.get("symbol", "")
+                                view = rd.get("view", "")
+                                action = "BUY" if view == "POSITIVE" else "SELL" if view == "NEGATIVE" else "HOLD"
+                                ranking_map[s] = {"action": action, "view": view, "conviction": rd.get("conviction")}
+                            log.info("Loaded %d analyst_research as secondary fallback", len(fb_rows))
                     log.info("Loaded %d analyst_rankings as fallback for holdings", len(ranking_map))
             except Exception as e:
                 log.debug("analyst_rankings fallback failed: %s", e)
