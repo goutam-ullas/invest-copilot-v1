@@ -305,6 +305,12 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         }]);
       }
 
+      // Auto-open tax summary card when user asks about tax topics
+      const lc = text.trim().toLowerCase();
+      if (/\b(tax|harvest|capital gains|wash sale|unrealized gain|realized gain|cost basis|holding period)\b/.test(lc)) {
+        setArtifact({ type: "tax_summary" });
+      }
+
       // Clear old suggestions and errors
       setMessages((prev) => prev.filter((m) => m.type !== "suggestions"));
       setStreamError(null);

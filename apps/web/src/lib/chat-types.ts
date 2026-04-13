@@ -1,6 +1,6 @@
 // apps/web/src/lib/chat-types.ts
 
-export type ArtifactType = "stock_research" | "portfolio_summary" | "portfolio_review" | "contribution" | "daily_brief" | "broker_connect" | "goal" | "action_queue";
+export type ArtifactType = "stock_research" | "portfolio_summary" | "portfolio_review" | "contribution" | "daily_brief" | "broker_connect" | "goal" | "action_queue" | "tax_summary";
 
 export type ChatArtifact = {
   type: ArtifactType;

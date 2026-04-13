@@ -14,7 +14,7 @@ const QUICK_ACTIONS: QuickAction[] = [
   { label: "Review portfolio", artifact: { type: "portfolio_review" } },
   { label: "Where to invest?", artifact: { type: "contribution" } },
   { label: "Daily pulse", artifact: { type: "daily_brief" } },
-  { label: "My portfolio", artifact: { type: "portfolio_summary" } },
+  { label: "Tax overview", artifact: { type: "tax_summary" } },
 ];
 
 export function ChatInput() {

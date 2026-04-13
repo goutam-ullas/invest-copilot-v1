@@ -190,8 +190,8 @@ function StepTaxResidence({
       <div className="onboardingStepLabel">Step 2 of 4</div>
       <h1 className="onboardingTitle">Where do you pay taxes?</h1>
       <p className="onboardingSubtitle">
-        This helps Dawo give you tax-aware insights for each account type.
-        You can change this anytime in Settings.
+        Your location determines how Dawo classifies accounts and calculates gains.
+        With this, you'll get holding period tracking, harvest opportunities, and estimated liability.
       </p>
 
       <div className="onboardingFieldRow">
@@ -237,9 +237,13 @@ function StepTaxResidence({
       </div>
 
       <p className="onboardingHint" style={{ marginTop: 8 }}>
-        {citizenship === taxResidence
-          ? ""
-          : "Dawo will account for cross-border tax obligations."}
+        {citizenship !== taxResidence
+          ? "Dawo will account for cross-border obligations."
+          : taxResidence === "US"
+          ? "You'll get short/long-term tracking, state rates, and harvest alerts."
+          : taxResidence === "GB"
+          ? "You'll get Section 104 pooled cost basis and CGT annual exemption tracking."
+          : "You'll get local capital gains rate defaults and gain/loss tracking."}
       </p>
 
       <div className="onboardingActions">

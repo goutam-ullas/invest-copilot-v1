@@ -298,9 +298,23 @@ function SettingsPageInner() {
     setTaxProfileBusy(true); setTaxProfileMsg(null);
     try {
       await saveTaxResidence(taxCitizenship, taxResidenceCountry, taxState || undefined);
-      setTaxProfileMsg("Tax profile saved.");
-      // Auto-derive rates after saving profile
-      void fetchDerivedRates(taxResidenceCountry, taxState);
+      // Also save rate config if Pro
+      if (isPro) {
+        await updateTaxConfig({
+          jurisdiction: taxJurisdiction, filing_status: taxFiling,
+          federal_bracket: parseFloat(taxFedBracket) || null,
+          state_rate: parseFloat(taxStateRate) || 0,
+          ltcg_rate: parseFloat(taxLtcgRate) || 0.15,
+          niit_applies: taxNiit,
+          uk_basic_rate: parseFloat(taxUkBasicRate) || 0.10,
+          uk_higher_rate: parseFloat(taxUkHigherRate) || 0.20,
+          uk_annual_exempt: parseFloat(taxUkExempt) || 3000,
+          state: taxState || null,
+          income_bracket: taxIncomeBracket,
+          tax_aware_enabled: taxAwareEnabled,
+        });
+      }
+      setTaxProfileMsg("Tax settings saved.");
     } catch (e: any) {
       setTaxProfileMsg(`Error: ${e?.message || "unknown"}`);
     } finally { setTaxProfileBusy(false); }
@@ -748,14 +762,14 @@ function SettingsPageInner() {
             <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "flex-end", marginBottom: 12 }}>
               <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
                 <span className="small settingsMuted">Residence</span>
-                <select value={taxResidenceCountry} onChange={(e) => setTaxResidenceCountry(e.target.value)} className="settingsSelect">
+                <select value={taxResidenceCountry} onChange={(e) => { setTaxResidenceCountry(e.target.value); if (isPro) void fetchDerivedRates(e.target.value, taxState); }} className="settingsSelect">
                   {TAX_COUNTRIES.map((c) => <option key={c.code} value={c.code}>{c.label}</option>)}
                 </select>
               </label>
               {taxResidenceCountry === "US" && (
                 <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
                   <span className="small settingsMuted">State</span>
-                  <select value={taxState} onChange={(e) => setTaxState(e.target.value)} className="settingsSelect">
+                  <select value={taxState} onChange={(e) => { setTaxState(e.target.value); if (isPro) void fetchDerivedRates(undefined, e.target.value); }} className="settingsSelect">
                     <option value="">Select state</option>
                     {US_STATES.map((s) => <option key={s.code} value={s.code}>{s.name}</option>)}
                   </select>
@@ -767,11 +781,7 @@ function SettingsPageInner() {
                   {TAX_COUNTRIES.map((c) => <option key={c.code} value={c.code}>{c.label}</option>)}
                 </select>
               </label>
-              <button className="btn btnPrimary" onClick={() => void handleSaveTaxProfile()} disabled={taxProfileBusy} style={{ fontSize: "0.82rem" }}>
-                {taxProfileBusy ? "Saving\u2026" : "Save"}
-              </button>
             </div>
-            {taxProfileMsg && <div className="small" style={{ marginTop: 8, color: taxProfileMsg.startsWith("Error") ? "#e05c5c" : "#6ac68e" }}>{taxProfileMsg}</div>}
 
             {/* Rate configuration — Pro only */}
             {isPro && (
@@ -814,7 +824,7 @@ function SettingsPageInner() {
                               <span>Federal: <strong>{(Number(derivedRates.federal_bracket || 0) * 100).toFixed(1)}%</strong></span>
                               <span>Long-term: <strong>{(Number(derivedRates.ltcg_rate || 0) * 100).toFixed(1)}%</strong></span>
                               <span>State: <strong>{(Number(derivedRates.state_rate || 0) * 100).toFixed(1)}%</strong></span>
-                              <span>Surcharge: <strong>{derivedRates.niit_applies ? "Yes" : "No"}</strong></span>
+                              <span>NIIT (3.8%): <strong>{derivedRates.niit_applies ? "Yes" : "No"}</strong></span>
                             </div>
                             <div style={{ display: "flex", gap: 16, flexWrap: "wrap", fontSize: "0.78rem", marginTop: 6, color: "var(--muted)" }}>
                               <span>Effective short-term: {(Number(derivedRates.effective_stcg || 0) * 100).toFixed(1)}%</span>
@@ -842,7 +852,7 @@ function SettingsPageInner() {
                               <input type="number" step="0.01" min="0" max="0.3" value={taxLtcgRate} onChange={(e) => setTaxLtcgRate(e.target.value)} className="settingsSelect" style={{ minWidth: 80 }} />
                             </label>
                             <label style={{ display: "flex", flexDirection: "column", gap: 4, cursor: "pointer" }}>
-                              <span className="small settingsMuted">Surcharge</span>
+                              <span className="small settingsMuted">NIIT surcharge</span>
                               <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "6px 0" }}>
                                 <input type="checkbox" checked={taxNiit} onChange={(e) => setTaxNiit(e.target.checked)} />
                                 <span className="small">{taxNiit ? "Yes" : "No"}</span>
@@ -907,17 +917,17 @@ function SettingsPageInner() {
                     <p className="small settingsMuted" style={{ marginBottom: 8, fontStyle: "italic" }}>
                       Approximate defaults from public rate schedules. Consult a professional for your situation.
                     </p>
-
-                    <div style={{ display: "flex", gap: 8 }}>
-                      <button className="btn btnPrimary" onClick={() => void handleSaveTaxConfig()} disabled={taxBusy} style={{ fontSize: "0.82rem" }}>
-                        {taxBusy ? "Saving..." : "Save Rates"}
-                      </button>
-                    </div>
-                    {taxMsg && <div className="small" style={{ marginTop: 8, color: taxMsg.startsWith("Error") ? "#e05c5c" : "#6ac68e" }}>{taxMsg}</div>}
                   </>
                 )}
               </>
             )}
+            <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
+              <button className="btn btnPrimary" onClick={() => void handleSaveTaxProfile()} disabled={taxProfileBusy} style={{ fontSize: "0.82rem" }}>
+                {taxProfileBusy ? "Saving\u2026" : "Save Tax Settings"}
+              </button>
+            </div>
+            {taxProfileMsg && <div className="small" style={{ marginTop: 8, color: taxProfileMsg.startsWith("Error") ? "#e05c5c" : "#6ac68e" }}>{taxProfileMsg}</div>}
+
             {!isPro && (
               <>
                 <div style={{ borderTop: "1px solid var(--border-soft, #333)", margin: "16px 0", opacity: 0.5 }} />

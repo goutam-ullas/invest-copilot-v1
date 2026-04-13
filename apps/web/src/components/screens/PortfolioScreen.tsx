@@ -5,7 +5,7 @@ import {
   portfolioMetrics, portfolioEnrichedHoldings, portfolioPositions,
   portfolioRiskAnalytics, portfolioFactorExposure,
   portfolioXray, portfolioImportCsv, portfolioPerformance,
-  clearApiCache, ideasToday, opportunities,
+  clearApiCache, ideasToday, opportunities, getTaxUnrealized,
 } from "@/lib/client";
 import type { EnrichedHolding, UnifiedOpportunity } from "@/lib/types";
 import { PerformanceChart } from "@/components/portfolio/PerformanceChart";
@@ -89,6 +89,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   const [bulkSaving, setBulkSaving] = useState(false);
   // Toast notification
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [taxSplitBySymbol, setTaxSplitBySymbol] = useState<Record<string, { st: number; lt: number }>>({});
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Section refs for scroll-to and IntersectionObserver
@@ -194,6 +195,21 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
           if (d?.opportunities) setIdeas(d.opportunities as UnifiedOpportunity[]);
           if (d?.meta) setOppsMeta(d.meta);
         }).catch(() => {});
+
+        // Non-blocking: load tax lot split for ST/LT display (Pro only)
+        if (isPro) {
+          getTaxUnrealized().then(r => {
+            if (cancelled || !r?.positions) return;
+            const bySymbol: Record<string, { st: number; lt: number }> = {};
+            for (const lot of r.positions) {
+              const sym = lot.symbol;
+              if (!bySymbol[sym]) bySymbol[sym] = { st: 0, lt: 0 };
+              if (lot.term === "short") bySymbol[sym].st += lot.total_gain;
+              else bySymbol[sym].lt += lot.total_gain;
+            }
+            setTaxSplitBySymbol(bySymbol);
+          }).catch(() => {});
+        }
 
         const results = await Promise.allSettled([
           portfolioMetrics(undefined, acct),
@@ -793,6 +809,17 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
                       <span className={`htPnlPct ${pnlPct >= 0 ? "positive" : "negative"}`}>
                         {pnlPct >= 0 ? "+" : ""}{pnlPct.toFixed(1)}%
                       </span>
+                      {isPro && taxSplitBySymbol[h.symbol] && (taxSplitBySymbol[h.symbol].st !== 0 || taxSplitBySymbol[h.symbol].lt !== 0) && (
+                        <span style={{ fontSize: "0.68rem", color: "var(--muted)", marginTop: 1 }}>
+                          {taxSplitBySymbol[h.symbol].st !== 0 && (
+                            <span style={{ color: "#fbbf24" }}>ST {taxSplitBySymbol[h.symbol].st >= 0 ? "+" : ""}{Math.round(taxSplitBySymbol[h.symbol].st).toLocaleString()}</span>
+                          )}
+                          {taxSplitBySymbol[h.symbol].st !== 0 && taxSplitBySymbol[h.symbol].lt !== 0 && " / "}
+                          {taxSplitBySymbol[h.symbol].lt !== 0 && (
+                            <span style={{ color: "#4ade80" }}>LT {taxSplitBySymbol[h.symbol].lt >= 0 ? "+" : ""}{Math.round(taxSplitBySymbol[h.symbol].lt).toLocaleString()}</span>
+                          )}
+                        </span>
+                      )}
                     </>
                   )}
                 </div>
