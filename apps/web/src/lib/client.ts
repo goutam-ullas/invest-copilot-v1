@@ -2289,14 +2289,25 @@ export async function updateTaxConfig(config: Partial<import("./types").TaxConfi
 // ── Tax Profile (free for all tiers) ──────────────────────────────────────
 
 export async function getTaxProfile() {
-  return fetchJson<{ ok: boolean; citizenship: string; tax_residence: string }>("/portfolio/tax/profile");
+  return fetchJson<{ ok: boolean; citizenship: string; tax_residence: string; state?: string }>("/portfolio/tax/profile");
 }
 
-export async function saveTaxResidence(citizenship: string, taxResidence: string) {
-  return fetchJson<{ ok: boolean; citizenship: string; tax_residence: string }>("/portfolio/tax/profile", {
+export async function saveTaxResidence(citizenship: string, taxResidence: string, state?: string) {
+  return fetchJson<{ ok: boolean; citizenship: string; tax_residence: string; state?: string }>("/portfolio/tax/profile", {
     method: "PUT",
-    body: JSON.stringify({ citizenship, tax_residence: taxResidence }),
+    body: JSON.stringify({ citizenship, tax_residence: taxResidence, ...(state != null ? { state } : {}) }),
   });
+}
+
+export async function getDerivedTaxRates(params: {
+  tax_residence?: string; state?: string; filing_status?: string; income_bracket?: string;
+}) {
+  const qs = new URLSearchParams();
+  if (params.tax_residence) qs.set("tax_residence", params.tax_residence);
+  if (params.state) qs.set("state", params.state);
+  if (params.filing_status) qs.set("filing_status", params.filing_status);
+  if (params.income_bracket) qs.set("income_bracket", params.income_bracket);
+  return fetchJson<Record<string, any>>(`/portfolio/tax/derived-rates?${qs.toString()}`);
 }
 
 export async function getTaxUnrealized(method: string = "fifo") {

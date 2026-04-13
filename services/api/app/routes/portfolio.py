@@ -2401,34 +2401,56 @@ async def update_tax_profile(
     request: Request,
     user_id: str = Depends(get_authenticated_user_id),
 ):
-    """Save just citizenship + tax_residence — available to ALL tiers (free)."""
+    """Save citizenship + tax_residence + state — available to ALL tiers (free)."""
     body = await request.json()
     citizenship = body.get("citizenship", "US")
     tax_residence = body.get("tax_residence", "US")
+    state = body.get("state")  # US state code, optional
 
     from ..engines.tax_engine import get_tax_config, save_tax_config
     # Merge with existing config so we don't wipe rate settings
     existing = get_tax_config(user_id)
     existing["citizenship"] = citizenship
     existing["tax_residence"] = tax_residence
+    if state is not None:
+        existing["state"] = state
     result = save_tax_config(user_id, existing)
     if not result.get("ok"):
         raise HTTPException(status_code=500, detail=result.get("error", "save failed"))
-    return {"ok": True, "citizenship": citizenship, "tax_residence": tax_residence}
+    return {"ok": True, "citizenship": citizenship, "tax_residence": tax_residence, "state": state}
 
 
 @router.get("/portfolio/tax/profile")
 async def get_tax_profile(
     user_id: str = Depends(get_authenticated_user_id),
 ):
-    """Get citizenship + tax_residence — available to ALL tiers (free)."""
+    """Get citizenship + tax_residence + state — available to ALL tiers (free)."""
     from ..engines.tax_engine import get_tax_config
     cfg = get_tax_config(user_id)
     return {
         "ok": True,
         "citizenship": cfg.get("citizenship", "US"),
         "tax_residence": cfg.get("tax_residence", "US"),
+        "state": cfg.get("state"),
     }
+
+
+@router.get("/portfolio/tax/derived-rates")
+async def get_derived_tax_rates(
+    tax_residence: str = "US",
+    state: str = "",
+    filing_status: str = "single",
+    income_bracket: str = "medium",
+    _user_id: str = Depends(get_authenticated_user_id),
+):
+    """Auto-derive tax rates from user profile. Free for all tiers (read-only preview)."""
+    from ..data.tax_rates import derive_rates
+    return derive_rates(
+        tax_residence=tax_residence,
+        state=state,
+        filing_status=filing_status,
+        income_bracket=income_bracket,
+    )
 
 
 @router.get("/portfolio/tax/unrealized")

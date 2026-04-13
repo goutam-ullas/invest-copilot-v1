@@ -75,7 +75,8 @@ def get_tax_config(user_id: str) -> dict:
                 SELECT jurisdiction, filing_status, federal_bracket, state_rate,
                        stcg_rate, ltcg_rate, niit_applies,
                        uk_basic_rate, uk_higher_rate, uk_annual_exempt,
-                       citizenship, tax_residence, nra_status, non_domiciled
+                       citizenship, tax_residence, nra_status, non_domiciled,
+                       state, income_bracket, tax_aware_enabled
                 FROM tax_config
                 WHERE user_id = :uid
             """), {"uid": user_id}).fetchone()
@@ -100,6 +101,9 @@ def get_tax_config(user_id: str) -> dict:
         "tax_residence": "US",
         "nra_status": False,
         "non_domiciled": False,
+        "state": None,
+        "income_bracket": "medium",
+        "tax_aware_enabled": True,
     }
 
 
@@ -116,9 +120,11 @@ def save_tax_config(user_id: str, config: dict) -> dict:
                          state_rate, stcg_rate, ltcg_rate, niit_applies,
                          uk_basic_rate, uk_higher_rate, uk_annual_exempt,
                          citizenship, tax_residence, nra_status, non_domiciled,
+                         state, income_bracket, tax_aware_enabled,
                          updated_at)
                     VALUES (:uid, :jur, :fs, :fb, :sr, :stcg, :ltcg, :niit,
                             :ukb, :ukh, :uke, :cit, :tr, :nra, :ndom,
+                            :state, :ib, :tae,
                             CURRENT_TIMESTAMP)
                 """), _config_params(user_id, config))
             else:
@@ -128,9 +134,11 @@ def save_tax_config(user_id: str, config: dict) -> dict:
                          state_rate, stcg_rate, ltcg_rate, niit_applies,
                          uk_basic_rate, uk_higher_rate, uk_annual_exempt,
                          citizenship, tax_residence, nra_status, non_domiciled,
+                         state, income_bracket, tax_aware_enabled,
                          updated_at)
                     VALUES (:uid, :jur, :fs, :fb, :sr, :stcg, :ltcg, :niit,
-                            :ukb, :ukh, :uke, :cit, :tr, :nra, :ndom, now())
+                            :ukb, :ukh, :uke, :cit, :tr, :nra, :ndom,
+                            :state, :ib, :tae, now())
                     ON CONFLICT (user_id) DO UPDATE SET
                         jurisdiction = EXCLUDED.jurisdiction,
                         filing_status = EXCLUDED.filing_status,
@@ -146,6 +154,9 @@ def save_tax_config(user_id: str, config: dict) -> dict:
                         tax_residence = EXCLUDED.tax_residence,
                         nra_status = EXCLUDED.nra_status,
                         non_domiciled = EXCLUDED.non_domiciled,
+                        state = EXCLUDED.state,
+                        income_bracket = EXCLUDED.income_bracket,
+                        tax_aware_enabled = EXCLUDED.tax_aware_enabled,
                         updated_at = now()
                 """), _config_params(user_id, config))
             conn.commit()
@@ -172,6 +183,9 @@ def _config_params(user_id: str, c: dict) -> dict:
         "tr": c.get("tax_residence", "US"),
         "nra": 1 if c.get("nra_status") else 0,
         "ndom": 1 if c.get("non_domiciled") else 0,
+        "state": c.get("state"),
+        "ib": c.get("income_bracket", "medium"),
+        "tae": 1 if c.get("tax_aware_enabled", True) else 0,
     }
 
 
