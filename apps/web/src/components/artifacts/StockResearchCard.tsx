@@ -438,11 +438,11 @@ export function StockResearchCard({ symbol }: { symbol: string }) {
             return (
               <div style={{ marginBottom: 18 }}>
                 <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 6 }}>
-                  <span style={{ fontSize: "0.72rem", color: "var(--tone-bad)", fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase" as const }}>Bear {bearPct}%</span>
                   <span style={{ fontSize: "0.72rem", color: "var(--tone-good)", fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase" as const }}>Bull {pct}%</span>
+                  <span style={{ fontSize: "0.72rem", color: "var(--tone-bad)", fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase" as const }}>Bear {bearPct}%</span>
                 </div>
-                <div style={{ height: 10, borderRadius: 5, background: "rgba(248,113,113,0.25)", overflow: "hidden", position: "relative" as const }}>
-                  <div style={{ position: "absolute" as const, right: 0, top: 0, bottom: 0, width: `${pct}%`, background: "linear-gradient(90deg, rgba(74,222,128,0.3), rgba(74,222,128,0.7))", borderRadius: 5 }} />
+                <div style={{ display: "flex", height: 10, borderRadius: 5, overflow: "hidden", background: "rgba(248,113,113,0.25)" }}>
+                  <div style={{ width: `${pct}%`, background: "linear-gradient(90deg, rgba(74,222,128,0.7), rgba(74,222,128,0.3))", borderRadius: "5px 0 0 5px" }} />
                 </div>
               </div>
             );

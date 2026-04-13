@@ -46,7 +46,7 @@ function signalColor(val: any): string {
   const s = getSignalSentiment(val);
   if (s === true) return "var(--tone-good)";
   if (s === false) return "var(--tone-bad)";
-  return "var(--text)";
+  return "var(--tone-warn)";
 }
 
 type Props = {
@@ -505,7 +505,7 @@ export function HoldingDetail({ symbol, onOpenResearch, holdingData, onClose, on
             {forensic.piotroski_f != null && (
               <div className="hdStatItem">
                 <span className="hdStatLabel">Piotroski F-Score</span>
-                <span className={`hdStatValue ${forensic.piotroski_f < 4 ? "negative" : forensic.piotroski_f >= 7 ? "positive" : ""}`}>
+                <span className={`hdStatValue ${forensic.piotroski_f < 4 ? "negative" : forensic.piotroski_f >= 7 ? "positive" : "warn"}`}>
                   {forensic.piotroski_f}/9
                 </span>
               </div>
@@ -521,7 +521,7 @@ export function HoldingDetail({ symbol, onOpenResearch, holdingData, onClose, on
             {forensic.cash_conversion != null && (
               <div className="hdStatItem">
                 <span className="hdStatLabel">Cash Conversion</span>
-                <span className={`hdStatValue ${forensic.cash_conversion >= 0.8 ? "positive" : forensic.cash_conversion >= 0.5 ? "" : "negative"}`}>
+                <span className={`hdStatValue ${forensic.cash_conversion >= 0.8 ? "positive" : forensic.cash_conversion >= 0.5 ? "warn" : "negative"}`}>
                   {(forensic.cash_conversion * 100).toFixed(0)}%
                 </span>
               </div>
