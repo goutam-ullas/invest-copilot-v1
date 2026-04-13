@@ -287,6 +287,8 @@ export function LandingPage() {
           <div className="landingTrustStats">
             <div className="landingTrustStat"><div className="landingTrustStatNum">67</div><div className="landingTrustStatLabel">Benchmark tests<br />from peer-reviewed sources</div></div>
             <div className="landingTrustStat"><div className="landingTrustStatNum">90</div><div className="landingTrustStatLabel">Analysis engines<br />under the hood</div></div>
+            <div className="landingTrustStat"><div className="landingTrustStatNum">56</div><div className="landingTrustStatLabel">Metrics validated<br />against academic models</div></div>
+            <div className="landingTrustStat"><div className="landingTrustStatNum">16</div><div className="landingTrustStatLabel">Academic references<br />backing our methods</div></div>
           </div>
           <a href="/accuracy" style={{ fontSize: "0.92rem", color: "var(--accent)", textDecoration: "none", fontWeight: 600 }}>View benchmarks &rarr;</a>
         </div>

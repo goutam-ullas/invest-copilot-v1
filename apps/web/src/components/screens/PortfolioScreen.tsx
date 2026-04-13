@@ -1099,7 +1099,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
                 className="oppTeaserMore"
                 onClick={() => {
                   sessionStorage.setItem("analysis_scroll_to", "opportunities");
-                  window.location.hash = "#strategy";
+                  window.location.hash = "analysis";
                 }}
                 style={{ marginTop: 4 }}
               >
