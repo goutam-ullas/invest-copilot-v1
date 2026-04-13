@@ -274,7 +274,7 @@ export function LandingPage() {
           <span className="landingChatPill">Monte Carlo</span>
         </div>
         <p style={{ textAlign: "center", fontSize: "0.88rem", color: "var(--muted)", marginTop: 20, lineHeight: 1.6 }}>
-          Dawo doesn&apos;t search for answers. It runs the analysis in real time and shows you the numbers.
+          Every answer runs through Dawo&apos;s engine stack — not a single LLM prompt. That&apos;s why responses include sources, not disclaimers.
         </p>
       </section>
 
