@@ -1898,6 +1898,7 @@ export function streamAnalysis(
   onFindingsUpdate?: (findings: any[]) => void,
   onThinking?: (text: string) => void,
   depth?: string,
+  accountId?: string | null,
 ): () => void {
   let aborted = false;
   const controller = new AbortController();
@@ -1919,6 +1920,9 @@ export function streamAnalysis(
       };
       if (investigationId) payload.investigation_id = investigationId;
       if (depth && depth !== "auto") payload.depth = depth;
+      // Pass account context so advisor can tailor per-account insights
+      const acctId = accountId ?? (typeof window !== "undefined" ? localStorage.getItem("dawo_selected_account") : null);
+      if (acctId) payload.account_id = acctId;
       const body = JSON.stringify(payload);
       const streamUrl = typeof window !== "undefined" && window.location.hostname !== "localhost"
         ? "https://api-morning-silence-6501.fly.dev/advisor/analysis-stream"
@@ -2279,6 +2283,19 @@ export async function updateTaxConfig(config: Partial<import("./types").TaxConfi
   return fetchJson<import("./types").TaxConfig>("/portfolio/tax/config", {
     method: "PUT",
     body: JSON.stringify(config),
+  });
+}
+
+// ── Tax Profile (free for all tiers) ──────────────────────────────────────
+
+export async function getTaxProfile() {
+  return fetchJson<{ ok: boolean; citizenship: string; tax_residence: string }>("/portfolio/tax/profile");
+}
+
+export async function saveTaxResidence(citizenship: string, taxResidence: string) {
+  return fetchJson<{ ok: boolean; citizenship: string; tax_residence: string }>("/portfolio/tax/profile", {
+    method: "PUT",
+    body: JSON.stringify({ citizenship, tax_residence: taxResidence }),
   });
 }
 

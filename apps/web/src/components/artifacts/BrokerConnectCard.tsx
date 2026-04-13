@@ -18,6 +18,7 @@ export function BrokerConnectCard() {
   const { planTier } = useAuth();
   const { fmtD } = useFormat();
   const isAdvisor = planTier === "advisor";
+  const isPro = planTier === "pro" || planTier === "investor" || isAdvisor;
   const [connections, setConnections] = useState<BrokerConnection[]>([]);
   const [accounts, setAccounts] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
@@ -51,9 +52,9 @@ export function BrokerConnectCard() {
     }
   }
 
-  // Resolve accountId for Advisor users
+  // Resolve accountId for Pro/Advisor users
   function getTargetAccountId(): string | null {
-    if (!isAdvisor) return null;
+    if (!isPro) return null;
     if (accountMode === "new" && newAccountName.trim()) {
       return newAccountName.trim().toUpperCase().replace(/\s+/g, "_");
     }
@@ -189,8 +190,8 @@ export function BrokerConnectCard() {
           Link your brokerage to automatically import holdings, track P&L, and get personalized recommendations.
         </div>
 
-        {/* Advisor: account picker */}
-        {isAdvisor && (
+        {/* Pro/Advisor: account picker */}
+        {isPro && (
           <div style={{ marginBottom: 16, padding: "14px 16px", background: "rgba(51,136,204,0.06)", borderRadius: 10, border: "1px solid rgba(51,136,204,0.12)" }}>
             <div style={{ fontSize: "0.72rem", letterSpacing: "0.1em", textTransform: "uppercase", color: "var(--accent)", fontWeight: 600, marginBottom: 10 }}>Target account</div>
             <div style={{ display: "flex", gap: 8, marginBottom: 10 }}>
