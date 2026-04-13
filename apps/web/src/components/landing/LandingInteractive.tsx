@@ -224,9 +224,7 @@ export function PricingSection({ plans }: { plans: PlanData[] }) {
               <p className="pricingDesc">{plan.desc}</p>
               {plan.comingSoon ? (
                 <>
-                  <div className="pricingPrice">
-                    <span className="pricingAmount" style={{ fontSize: "1.4rem", fontWeight: 600 }}>Pricing TBD</span>
-                  </div>
+                  <div className="pricingPrice"><span>&nbsp;</span></div>
                   <div className="pricingPriceAnnual"><span>&nbsp;</span></div>
                 </>
               ) : (
