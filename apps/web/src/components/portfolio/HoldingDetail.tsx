@@ -5,7 +5,8 @@ import { getTooltipStyle } from "../charts/theme";
 import {
   LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer,
 } from "recharts";
-import { stockPriceHistory, analystResearch, stockForensic, updatePosition, deletePosition } from "@/lib/client";
+import { stockPriceHistory, analystResearch, stockForensic, updatePosition, deletePosition, getTaxUnrealized } from "@/lib/client";
+import type { UnrealizedGainEntry } from "@/lib/types";
 import { useFormat } from "@/lib/useFormat";
 import { useAuth } from "@/providers/AuthProvider";
 
@@ -50,6 +51,7 @@ export function HoldingDetail({ symbol, onOpenResearch, holdingData, onClose, on
   const [forensic, setForensic] = useState<any>(null);
   const [range, setRange] = useState<string>("3m");
   const [loading, setLoading] = useState(true);
+  const [taxLots, setTaxLots] = useState<UnrealizedGainEntry[]>([]);
 
   // Edit form state
   const [editing, setEditing] = useState(false);
@@ -92,10 +94,11 @@ export function HoldingDetail({ symbol, onOpenResearch, holdingData, onClose, on
     (async () => {
       setLoading(true);
       try {
-        const [priceResp, researchResp, forensicResp] = await Promise.allSettled([
+        const [priceResp, researchResp, forensicResp, taxResp] = await Promise.allSettled([
           stockPriceHistory(symbol),
           analystResearch(symbol),
           isPro ? stockForensic(symbol) : Promise.resolve(null),
+          isPro ? getTaxUnrealized() : Promise.resolve(null),
         ]);
         if (cancelled) return;
         if (priceResp.status === "fulfilled" && priceResp.value) {
@@ -110,6 +113,10 @@ export function HoldingDetail({ symbol, onOpenResearch, holdingData, onClose, on
         }
         if (forensicResp.status === "fulfilled" && forensicResp.value) {
           setForensic(forensicResp.value);
+        }
+        if (taxResp.status === "fulfilled" && taxResp.value && taxResp.value.positions) {
+          const symUpper = symbol.toUpperCase();
+          setTaxLots(taxResp.value.positions.filter((p: UnrealizedGainEntry) => p.symbol === symUpper));
         }
       } finally {
         if (!cancelled) setLoading(false);
@@ -198,6 +205,92 @@ export function HoldingDetail({ symbol, onOpenResearch, holdingData, onClose, on
             <span className="hdPositionLabel">Weight</span>
             <span className="hdPositionValue">{(holdingData.current_weight || 0).toFixed(1)}%</span>
           </div>
+        </div>
+      )}
+
+      {/* Tax lot info — Pro only */}
+      {isPro && taxLots.length > 0 && (
+        <div className="hdStats" style={{ marginTop: 0 }}>
+          <h3 className="hdSectionTitle">Tax lots</h3>
+          {(() => {
+            const stLots = taxLots.filter(l => l.term === "short");
+            const ltLots = taxLots.filter(l => l.term === "long");
+            const stGain = stLots.reduce((s, l) => s + l.total_gain, 0);
+            const ltGain = ltLots.reduce((s, l) => s + l.total_gain, 0);
+            const minDaysToLT = stLots.length > 0
+              ? Math.min(...stLots.map(l => l.days_to_long_term))
+              : null;
+            const maxHoldingDays = Math.max(...taxLots.map(l => l.holding_days));
+            return (
+              <>
+                <div className="hdStatsGrid">
+                  <div className="hdStatItem">
+                    <span className="hdStatLabel">Lots</span>
+                    <span className="hdStatValue">{taxLots.length}</span>
+                  </div>
+                  <div className="hdStatItem">
+                    <span className="hdStatLabel">Held</span>
+                    <span className="hdStatValue">
+                      {maxHoldingDays >= 365
+                        ? `${(maxHoldingDays / 365).toFixed(1)}y`
+                        : `${maxHoldingDays}d`}
+                    </span>
+                  </div>
+                  {stLots.length > 0 && (
+                    <div className="hdStatItem">
+                      <span className="hdStatLabel">Short-term</span>
+                      <span className={`hdStatValue ${stGain >= 0 ? "positive" : "negative"}`}>
+                        {stGain >= 0 ? "+" : ""}{fmtC(stGain, stockCcy, { maximumFractionDigits: 0, minimumFractionDigits: 0 })}
+                      </span>
+                    </div>
+                  )}
+                  {ltLots.length > 0 && (
+                    <div className="hdStatItem">
+                      <span className="hdStatLabel">Long-term</span>
+                      <span className={`hdStatValue ${ltGain >= 0 ? "positive" : "negative"}`}>
+                        {ltGain >= 0 ? "+" : ""}{fmtC(ltGain, stockCcy, { maximumFractionDigits: 0, minimumFractionDigits: 0 })}
+                      </span>
+                    </div>
+                  )}
+                  {minDaysToLT != null && minDaysToLT > 0 && (
+                    <div className="hdStatItem">
+                      <span className="hdStatLabel">Next long-term in</span>
+                      <span className="hdStatValue" style={{ color: "var(--accent)" }}>
+                        {minDaysToLT}d
+                      </span>
+                    </div>
+                  )}
+                </div>
+                {taxLots.length <= 6 && (
+                  <div style={{ marginTop: 10, display: "flex", flexDirection: "column", gap: 4 }}>
+                    {taxLots.map((lot, i) => (
+                      <div key={lot.lot_id || i} style={{
+                        display: "flex", justifyContent: "space-between", alignItems: "center",
+                        fontSize: "0.75rem", padding: "5px 8px",
+                        background: "rgba(255,255,255,0.03)", borderRadius: 6,
+                      }}>
+                        <span style={{ color: "var(--muted)" }}>
+                          {lot.qty} @ {fmtCC(lot.buy_price, stockCcy)} · {lot.buy_date?.slice(0, 10)}
+                        </span>
+                        <span style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                          <span className={lot.total_gain >= 0 ? "positive" : "negative"} style={{ fontWeight: 600 }}>
+                            {lot.total_gain >= 0 ? "+" : ""}{fmtC(lot.total_gain, stockCcy, { maximumFractionDigits: 0, minimumFractionDigits: 0 })}
+                          </span>
+                          <span style={{
+                            padding: "1px 6px", borderRadius: 4, fontSize: "0.68rem", fontWeight: 600,
+                            background: lot.term === "long" ? "rgba(74,222,128,0.12)" : "rgba(251,191,36,0.12)",
+                            color: lot.term === "long" ? "#4ade80" : "#fbbf24",
+                          }}>
+                            {lot.term === "long" ? "LT" : "ST"}
+                          </span>
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </>
+            );
+          })()}
         </div>
       )}
 

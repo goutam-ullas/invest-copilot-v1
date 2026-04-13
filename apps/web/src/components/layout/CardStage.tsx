@@ -19,6 +19,7 @@ function tabLabel(a: ChatArtifact): string {
     case "broker_connect": return "Broker";
     case "goal": return "Goals";
     case "action_queue": return "Actions";
+    case "tax_summary": return "Tax";
     default: return "Analysis";
   }
 }

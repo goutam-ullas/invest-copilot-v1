@@ -14,12 +14,12 @@ const TYPE_LABELS: Record<string, string> = {
   other: "Other",
 };
 
-const CLASSIFICATION_LABELS: Record<string, { color: string; label: string }> = {
-  tax_free:           { color: "#22c55e", label: "Tax-free" },
-  tax_deferred:       { color: "#eab308", label: "Tax-deferred" },
-  taxable:            { color: "#888",    label: "Taxable" },
-  foreign_retirement: { color: "#f97316", label: "Foreign retirement" },
-  tax_advantaged:     { color: "#3b82f6", label: "Tax-advantaged" },
+const CLASSIFICATION_LABELS: Record<string, { color: string; label: string; tip: string }> = {
+  tax_free:           { color: "#22c55e", label: "Tax-free",           tip: "No tax on qualified gains or withdrawals (e.g., Roth IRA, ISA)" },
+  tax_deferred:       { color: "#eab308", label: "Tax-deferred",      tip: "Gains grow tax-deferred; taxed as income on withdrawal (e.g., 401k, Trad. IRA)" },
+  taxable:            { color: "#888",    label: "Taxable",            tip: "Gains are taxed in the year realized at your capital gains rate" },
+  foreign_retirement: { color: "#f97316", label: "Foreign retirement", tip: "Retirement account in a foreign jurisdiction; tax treaty rules may apply" },
+  tax_advantaged:     { color: "#3b82f6", label: "Tax-advantaged",     tip: "Receives favorable tax treatment (e.g., HSA, 529)" },
 };
 
 function getTaxBadge(accountType: string, taxClassification?: string) {
@@ -107,7 +107,7 @@ export default function AccountCards({
             <span style={cardValueStyle}>
               {a.total_value != null ? `$${a.total_value.toLocaleString(undefined, { maximumFractionDigits: 0 })}` : ""}
             </span>
-            <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 4 }} title={badge.tip}>
               <span style={{
                 width: 6, height: 6, borderRadius: "50%",
                 background: badge.color, flexShrink: 0,

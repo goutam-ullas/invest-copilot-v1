@@ -50,6 +50,7 @@ const QUICK_ACTIONS: Record<Screen, QuickAction[]> = {
     { label: "What if tech crashes?", message: "Run a stress test — what happens to my portfolio if tech stocks drop 30%? Show me the worst-hit positions." },
     { label: "Monte Carlo", message: "Run a Monte Carlo simulation — what's the range of outcomes for my portfolio over the next 6 months?" },
     { label: "Missing sectors?", message: "What sectors am I missing and what would quality stocks in those sectors do for my diversification?" },
+    { label: "Tax overview", message: "Show me my tax situation — unrealized gains split by short-term vs long-term, any harvesting opportunities, and estimated liability." },
     { label: "Upload Portfolio", action: "upload" },
   ],
   analysis: [
