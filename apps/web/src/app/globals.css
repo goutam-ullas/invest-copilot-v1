@@ -13,12 +13,12 @@
   --text: #e8eaed;
   --text-inv: #1a1a2e;
   --muted: #9ca3af;
-  --accent: #1A8FD4;
-  --accent-2: #1A8FD4;
-  --accent-subtle: rgba(26, 143, 212, 0.12);
+  --accent: #1578B5;
+  --accent-2: #1578B5;
+  --accent-subtle: rgba(21, 120, 181, 0.12);
   --accent-text: #1A8FD4;
-  --brand-blue: #1A8FD4;
-  --status-green: #1A8FD4;
+  --brand-blue: #1578B5;
+  --status-green: #1578B5;
   /* ── Signal colors (kept for data viz) ── */
   --tone-good: #4ade80;
   --tone-warn: #fbbf24;

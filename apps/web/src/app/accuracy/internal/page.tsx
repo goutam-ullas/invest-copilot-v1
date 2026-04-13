@@ -504,7 +504,7 @@ export default function BenchmarksPage() {
           <a href="/#pricing" style={{ fontSize: "0.85rem", fontWeight: 500, color: "#a1a1aa", textDecoration: "none", padding: "6px 10px", borderRadius: 6 }}>Pricing</a>
           <a href="/#faq" style={{ fontSize: "0.85rem", fontWeight: 500, color: "#a1a1aa", textDecoration: "none", padding: "6px 10px", borderRadius: 6 }}>FAQ</a>
           <a href="/login" style={{ fontSize: "0.85rem", fontWeight: 500, color: "#a1a1aa", textDecoration: "none", padding: "6px 10px", borderRadius: 6 }}>Sign in</a>
-          <a href="/login" style={{ fontSize: "0.85rem", fontWeight: 700, color: "#fff", background: "#1A8FD4", textDecoration: "none", padding: "8px 18px", borderRadius: 8, marginLeft: 6 }}>Get started</a>
+          <a href="/login" style={{ fontSize: "0.85rem", fontWeight: 700, color: "#fff", background: "#1578B5", textDecoration: "none", padding: "8px 18px", borderRadius: 8, marginLeft: 6 }}>Get started</a>
         </div>
       </nav>
 
@@ -985,7 +985,7 @@ export default function BenchmarksPage() {
             Every prediction is backtested. Every number is validated. See the difference yourself.
           </p>
           <div style={{ display: "flex", justifyContent: "center", gap: 12 }}>
-            <a href="/login?plan=pro" style={{ display: "inline-flex", alignItems: "center", padding: "10px 24px", background: "#1A8FD4", color: "#fff", borderRadius: 6, fontWeight: 600, fontSize: "0.9rem", textDecoration: "none" }}>
+            <a href="/login?plan=pro" style={{ display: "inline-flex", alignItems: "center", padding: "10px 24px", background: "#1578B5", color: "#fff", borderRadius: 6, fontWeight: 600, fontSize: "0.9rem", textDecoration: "none" }}>
               Start 14-day free trial
             </a>
             <a href="/login" style={{ display: "inline-flex", alignItems: "center", padding: "10px 24px", background: "transparent", border: "1px solid #3f3f46", color: "#d4d4d8", borderRadius: 6, fontWeight: 600, fontSize: "0.9rem", textDecoration: "none" }}>
