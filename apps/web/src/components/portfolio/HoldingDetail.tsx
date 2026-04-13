@@ -294,50 +294,7 @@ export function HoldingDetail({ symbol, onOpenResearch, holdingData, onClose, on
         </div>
       )}
 
-      {/* Edit / Delete controls */}
-      {holdingData && (
-        <div className="hdEditSection">
-          {!editing ? (
-            <div className="hdEditActions">
-              <button className="hdEditBtn" onClick={() => {
-                setEditQty(String(holdingData.qty || ""));
-                setEditCost(String(holdingData.avg_cost || ""));
-                setEditing(true);
-              }}>
-                Edit position
-              </button>
-              {!confirmDelete ? (
-                <button className="hdDeleteBtn" onClick={() => setConfirmDelete(true)}>
-                  Remove
-                </button>
-              ) : (
-                <span className="hdDeleteConfirm">
-                  <span>Remove {symbol}?</span>
-                  <button className="hdDeleteYes" onClick={handleDelete} disabled={saving}>Yes</button>
-                  <button className="hdDeleteNo" onClick={() => setConfirmDelete(false)}>No</button>
-                </span>
-              )}
-            </div>
-          ) : (
-            <div className="hdEditForm">
-              <div className="hdEditRow">
-                <label className="hdEditLabel">Shares</label>
-                <input type="number" className="hdEditInput" value={editQty} onChange={e => setEditQty(e.target.value)} />
-              </div>
-              <div className="hdEditRow">
-                <label className="hdEditLabel">Avg cost</label>
-                <input type="number" className="hdEditInput" value={editCost} onChange={e => setEditCost(e.target.value)} step="0.01" />
-              </div>
-              <div className="hdEditBtns">
-                <button className="hdSaveBtn" onClick={handleSave} disabled={saving}>{saving ? "Saving..." : "Save"}</button>
-                <button className="hdCancelBtn" onClick={() => setEditing(false)}>Cancel</button>
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Mini chart */}
+      {/* Mini chart — positioned after position/tax context, before analyst opinion */}
       <div className="hdChartSection">
         <div className="hdChartRanges">
           {RANGES.map(r => (
@@ -402,7 +359,26 @@ export function HoldingDetail({ symbol, onOpenResearch, holdingData, onClose, on
       </div>
 
       {/* Analyst snapshot */}
-      {(view || conviction || thesis) && (
+      {(view || conviction || thesis) && (() => {
+        // Unified bull/bear extraction: narrative first, then debate.adjudication fallback
+        const narrative = research?.narrative || {};
+        const debateAdj = (research?.debate?.adjudication || {}) as any;
+        const normCases = (raw: any) => {
+          if (!Array.isArray(raw)) return [];
+          return raw.map((c: any) => typeof c === "string" ? { title: "", body: c } : c)
+                     .filter((c: any) => c?.title?.trim?.() || c?.body?.trim?.());
+        };
+        const bullItems = normCases(narrative.bull_cases || debateAdj.bull_cases || []);
+        const bearItems = normCases(narrative.bear_cases || debateAdj.bear_cases || []);
+        // Also try legacy string fallbacks
+        if (bullItems.length === 0 && debateAdj.why_bull_wins) bullItems.push({ title: "Bull case", body: debateAdj.why_bull_wins });
+        if (bearItems.length === 0 && debateAdj.why_bear_wins) bearItems.push({ title: "Bear case", body: debateAdj.why_bear_wins });
+        const probabilityBull = debateAdj.probability_bull ?? narrative.probability_bull ?? null;
+        const primaryRisk = debateAdj.primary_risk ?? narrative.primary_risk ?? null;
+        const bullPct = probabilityBull != null ? Math.round(probabilityBull * 100) : null;
+        const bearPct = bullPct != null ? 100 - bullPct : null;
+
+        return (
         <div className="hdAnalyst">
           <h3 className="hdSectionTitle">Dawo&apos;s view</h3>
           <div className="hdAnalystRow">
@@ -422,59 +398,48 @@ export function HoldingDetail({ symbol, onOpenResearch, holdingData, onClose, on
           </div>
           {thesis && <p className="hdThesis">{typeof thesis === "string" ? thesis : thesis.thesis || thesis.summary || ""}</p>}
 
-          {/* Debate analysis (adversarial pipeline) */}
-          {research?.debate?.adjudication && (() => {
-            const adj = research.debate.adjudication;
-            const bullItems = adj.bull_cases || (adj.why_bull_wins ? [{ title: "Bull case", body: adj.why_bull_wins }] : []);
-            const bearItems = adj.bear_cases || (adj.why_bear_wins ? [{ title: "Bear case", body: adj.why_bear_wins }] : []);
-            return (
-              <div style={{ marginTop: 8 }}>
-                {adj.probability_bull != null && (
-                  <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 6 }}>
-                    <span style={{ fontSize: "0.7rem", color: "var(--muted)" }}>Bull probability:</span>
-                    <span style={{ fontSize: "0.78rem", fontWeight: 600, color: adj.probability_bull > 0.5 ? "#4ade80" : "#f87171" }}>
-                      {Math.round(adj.probability_bull * 100)}%
-                    </span>
+          {/* Compact debate teaser: probability gauge + primary risk + link to full analysis */}
+          {(bullPct != null || primaryRisk || bullItems.length > 0 || bearItems.length > 0) && (
+            <div style={{ marginTop: 8 }}>
+              {/* Probability gauge bar */}
+              {bullPct != null && bearPct != null && (
+                <div style={{ marginBottom: 6 }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 3 }}>
+                    <span style={{ fontSize: "0.72rem", fontWeight: 600, color: "#4ade80" }}>Bull {bullPct}%</span>
+                    <span style={{ fontSize: "0.72rem", fontWeight: 600, color: "#f87171" }}>{bearPct}% Bear</span>
                   </div>
-                )}
-                {adj.primary_risk && (
-                  <p style={{ fontSize: "0.75rem", color: "rgba(248,113,113,0.8)", marginBottom: 6, margin: "0 0 6px" }}>
-                    {"\u26a0"} {adj.primary_risk}
-                  </p>
-                )}
-                {(bullItems.length > 0 || bearItems.length > 0) && (
-                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
-                    {bullItems.length > 0 && (
-                      <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
-                        <div style={{ fontSize: "0.66rem", fontWeight: 600, color: "#4ade80", textTransform: "uppercase", letterSpacing: "0.04em" }}>Bull</div>
-                        {bullItems.slice(0, 3).map((c: any, i: number) => (
-                          <div key={i} style={{ fontSize: "0.7rem", padding: "3px 6px", background: "rgba(74,222,128,0.06)", borderRadius: 4, lineHeight: 1.4 }}>
-                            <span style={{ color: "#4ade80", fontWeight: 600 }}>{c.title || "Bull"}</span>
-                            {c.body && <div style={{ color: "var(--muted)", marginTop: 1 }}>{c.body}</div>}
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                    {bearItems.length > 0 && (
-                      <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
-                        <div style={{ fontSize: "0.66rem", fontWeight: 600, color: "#f87171", textTransform: "uppercase", letterSpacing: "0.04em" }}>Bear</div>
-                        {bearItems.slice(0, 3).map((c: any, i: number) => (
-                          <div key={i} style={{ fontSize: "0.7rem", padding: "3px 6px", background: "rgba(248,113,113,0.06)", borderRadius: 4, lineHeight: 1.4 }}>
-                            <span style={{ color: "#f87171", fontWeight: 600 }}>{c.title || "Bear"}</span>
-                            {c.body && <div style={{ color: "var(--muted)", marginTop: 1 }}>{c.body}</div>}
-                          </div>
-                        ))}
-                      </div>
-                    )}
+                  <div style={{ display: "flex", height: 6, borderRadius: 3, overflow: "hidden", background: "rgba(255,255,255,0.06)" }}>
+                    <div style={{ width: `${bullPct}%`, background: "#4ade80", borderRadius: "3px 0 0 3px", transition: "width 0.4s ease" }} />
+                    <div style={{ width: `${bearPct}%`, background: "#f87171", borderRadius: "0 3px 3px 0", transition: "width 0.4s ease" }} />
                   </div>
-                )}
-              </div>
-            );
-          })()}
+                </div>
+              )}
+              {/* Primary risk callout */}
+              {primaryRisk && (
+                <p style={{ fontSize: "0.78rem", color: "rgba(248,113,113,0.85)", margin: "0 0 6px", lineHeight: 1.4 }}>
+                  {"\u26a0"} {primaryRisk}
+                </p>
+              )}
+              {/* Teaser link to full cases in deep research */}
+              {(bullItems.length > 0 || bearItems.length > 0) && (
+                <button
+                  onClick={() => onOpenResearch(symbol)}
+                  style={{
+                    background: "none", border: "none", padding: 0, cursor: "pointer",
+                    fontSize: "0.78rem", color: "var(--accent)", fontWeight: 500,
+                    display: "flex", alignItems: "center", gap: 4,
+                  }}
+                >
+                  See {bullItems.length} bull and {bearItems.length} bear case{bearItems.length !== 1 ? "s" : ""} in full analysis &rarr;
+                </button>
+              )}
+            </div>
+          )}
         </div>
-      )}
+        );
+      })()}
 
-      {/* Key stats */}
+      {/* Key signals */}
       {signals && Object.keys(signals).length > 0 && (
         <div className="hdStats">
           <h3 className="hdSectionTitle">Key signals</h3>
@@ -537,6 +502,49 @@ export function HoldingDetail({ symbol, onOpenResearch, holdingData, onClose, on
               </div>
             )}
           </div>
+        </div>
+      )}
+
+      {/* Edit / Delete controls — low-frequency action, placed after analysis sections */}
+      {holdingData && (
+        <div className="hdEditSection">
+          {!editing ? (
+            <div className="hdEditActions">
+              <button className="hdEditBtn" onClick={() => {
+                setEditQty(String(holdingData.qty || ""));
+                setEditCost(String(holdingData.avg_cost || ""));
+                setEditing(true);
+              }}>
+                Edit position
+              </button>
+              {!confirmDelete ? (
+                <button className="hdDeleteBtn" onClick={() => setConfirmDelete(true)}>
+                  Remove
+                </button>
+              ) : (
+                <span className="hdDeleteConfirm">
+                  <span>Remove {symbol}?</span>
+                  <button className="hdDeleteYes" onClick={handleDelete} disabled={saving}>Yes</button>
+                  <button className="hdDeleteNo" onClick={() => setConfirmDelete(false)}>No</button>
+                </span>
+              )}
+            </div>
+          ) : (
+            <div className="hdEditForm">
+              <div className="hdEditRow">
+                <label className="hdEditLabel">Shares</label>
+                <input type="number" className="hdEditInput" value={editQty} onChange={e => setEditQty(e.target.value)} />
+              </div>
+              <div className="hdEditRow">
+                <label className="hdEditLabel">Avg cost</label>
+                <input type="number" className="hdEditInput" value={editCost} onChange={e => setEditCost(e.target.value)} step="0.01" />
+              </div>
+              <div className="hdEditBtns">
+                <button className="hdSaveBtn" onClick={handleSave} disabled={saving}>{saving ? "Saving..." : "Save"}</button>
+                <button className="hdCancelBtn" onClick={() => setEditing(false)}>Cancel</button>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -605,10 +613,31 @@ export function HoldingDetail({ symbol, onOpenResearch, holdingData, onClose, on
         </div>
       )}
 
-      {/* Deep research CTA */}
-      <button className="hdResearchBtn" onClick={() => onOpenResearch(symbol)}>
-        Full deep research on {symbol} →
-      </button>
+      {/* Deep research CTA with scenario preview */}
+      {(() => {
+        const scenarios = research?.scenarios;
+        const bearTarget = scenarios?.bear?.target_price || scenarios?.bear?.price;
+        const baseTarget = scenarios?.base?.target_price || scenarios?.base?.price;
+        const bullTarget = scenarios?.bull?.target_price || scenarios?.bull?.price;
+        const hasTargets = bearTarget || baseTarget || bullTarget;
+        return (
+          <div>
+            {hasTargets && (
+              <div style={{
+                display: "flex", justifyContent: "center", gap: 16,
+                fontSize: "0.75rem", color: "var(--muted)", marginBottom: 6,
+              }}>
+                {bearTarget && <span>Bear <span style={{ color: "#f87171", fontWeight: 600 }}>{fmtC(bearTarget, stockCcy)}</span></span>}
+                {baseTarget && <span>Base <span style={{ color: "var(--accent)", fontWeight: 600 }}>{fmtC(baseTarget, stockCcy)}</span></span>}
+                {bullTarget && <span>Bull <span style={{ color: "#4ade80", fontWeight: 600 }}>{fmtC(bullTarget, stockCcy)}</span></span>}
+              </div>
+            )}
+            <button className="hdResearchBtn" onClick={() => onOpenResearch(symbol)}>
+              Full deep research on {symbol} &rarr;
+            </button>
+          </div>
+        );
+      })()}
     </div>
   );
 }
