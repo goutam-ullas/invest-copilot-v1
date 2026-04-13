@@ -1,4 +1,4 @@
-import { DemoCycler, FaqAccordion, PricingSection, HashScroller } from "./LandingInteractive";
+import { DemoCycler, FaqAccordion, PricingSection, HashScroller, MobileMenuToggle } from "./LandingInteractive";
 
 // ─── Static data ────────────────────────────────────────────────────────────
 
@@ -43,7 +43,7 @@ const PLANS = [
     ],
   },
   {
-    id: "advisor", name: "Advisor", monthlyPrice: 49, annualPrice: 399, annualMonthly: 33,
+    id: "advisor", name: "Advisor", monthlyPrice: 0, annualPrice: 0,
     badge: "Coming soon" as string | null,
     desc: "For financial advisors managing client portfolios. Multi-account support, team seats, and client-ready reports.",
     cta: "Join the waitlist", ctaHref: "/contact?reason=waitlist", featured: false, comingSoon: true,
@@ -71,7 +71,7 @@ const FAQS = [
   { q: "Where does Dawo get its data?", a: "SEC EDGAR for financial statements and insider filings, FMP and Polygon for consensus estimates, price history, and analyst ratings, and Finnhub as a fallback. AI analysis uses Anthropic Claude and OpenAI as a fallback. Every data point is traceable to its source." },
   { q: "Can I use Dawo with index funds / ETFs?", a: "Yes. Dawo analyzes equity ETFs (like QQQ, VOO, SPY) with full verdicts including expense ratios, tracking error, and holdings overlap. Bond, cash, and alternative ETFs get rule-based assessments. Your portfolio view shows everything together." },
   { q: "Is my portfolio data used to train AI models?", a: "No. Your data is never used for training. Anthropic and OpenAI API terms explicitly prohibit using API inputs for model training. Portfolio context is sent only for your analysis, encrypted in transit, and isolated per account. We don\u2019t sell data or show ads." },
-  { q: "How is Dawo different from asking ChatGPT or Perplexity about stocks?", a: "ChatGPT and Perplexity generate answers from a single language model \u2014 they can summarize what they\u2019ve seen in training data, but they don\u2019t run real analysis. Dawo is different: every query activates up to 95 specialized engines that pull live SEC filings, run valuation models, perform forensic accounting checks, and benchmark results against peer-reviewed sources. You get a conviction score and cited sources, not a plausible-sounding paragraph. Think of it as the difference between asking a friend who reads the news and hiring an analyst who runs the numbers." },
+  { q: "How is Dawo different from asking ChatGPT or Perplexity about stocks?", a: "ChatGPT and Perplexity generate answers from a single language model \u2014 they can summarize what they\u2019ve seen in training data, but they don\u2019t run real analysis. Dawo is different: every query activates up to 90 specialized engines that pull live SEC filings, run valuation models, perform forensic accounting checks, and benchmark results against peer-reviewed sources. You get a conviction score and cited sources, not a plausible-sounding paragraph. Think of it as the difference between asking a friend who reads the news and hiring an analyst who runs the numbers." },
 ];
 
 const DEMO_STOCKS = [
@@ -168,6 +168,7 @@ export function LandingPage() {
           <a href="/login" className="landingNavLink">Sign in</a>
           <a href="/login" className="landingNavCta">Get started</a>
         </div>
+        <MobileMenuToggle />
       </nav>
 
       {/* ── Hero ────────────────────────────────────────────────── */}
@@ -177,7 +178,7 @@ export function LandingPage() {
           Not just tracked.
         </h1>
         <p className="landingSub">
-          Dawo analyzes every holding you own — valuation, risk, and quality — then surfaces gaps, overexposure, and opportunities you&apos;d miss on your own. Every result in plain English with sources. Not a chatbot. A research engine with receipts.
+          Dawo analyzes every holding you own — valuation, risk, and quality — then surfaces gaps, overexposure, and opportunities you&apos;d miss on your own. Not a chatbot. A research engine with receipts.
         </p>
         <div className="landingCtas">
           <a href="/login" className="landingCtaPrimary">Start free</a>
@@ -200,7 +201,7 @@ export function LandingPage() {
         <div className="landingSteps">
           {[
             { icon: "1", title: "Connect your portfolio", desc: "CSV or broker link. Dawo sees your full picture: holdings, sectors, concentration, and risk." },
-            { icon: "2", title: "Get your analysis", desc: "Dawo runs 95 engines across your portfolio — valuation, risk, quality, concentration — and delivers a full health report without you asking a thing." },
+            { icon: "2", title: "Get your analysis", desc: "Dawo runs 90 engines across your portfolio — valuation, risk, quality, concentration — and delivers a full health report without you asking a thing." },
             { icon: "3", title: "Get answers, not opinions", desc: "Every stock gets a verdict with a conviction score, forensic checks, and price targets — all sourced. Then ask follow-up questions in plain English." },
           ].map((step) => (
             <div key={step.icon} className="landingStep">
@@ -255,7 +256,7 @@ export function LandingPage() {
       {/* ── Chat Preview ────────────────────────────────────────── */}
       <section className="landingSection">
         <h2 className="landingSectionTitle">Ask Dawo anything</h2>
-        <p className="landingSectionSub">Not a chatbot with opinions — a research engine that queries 95 analysis engines, checks its work, and cites every claim. Ask about your portfolio, any stock, or any market scenario.</p>
+        <p className="landingSectionSub">Not a chatbot with opinions — a research engine that queries 90 analysis engines, checks its work, and cites every claim. Ask about your portfolio, any stock, or any market scenario.</p>
         <div className="landingChatWrap">
           <div className="landingChatBubbleUser">What happens to my portfolio if tech stocks drop 30%?</div>
           <div className="landingChatBubbleBot">
@@ -285,7 +286,7 @@ export function LandingPage() {
           <h2 className="landingSectionTitle">Verified, not just claimed</h2>
           <div className="landingTrustStats">
             <div className="landingTrustStat"><div className="landingTrustStatNum">67</div><div className="landingTrustStatLabel">Benchmark tests<br />from peer-reviewed sources</div></div>
-            <div className="landingTrustStat"><div className="landingTrustStatNum">95</div><div className="landingTrustStatLabel">Analysis engines<br />under the hood</div></div>
+            <div className="landingTrustStat"><div className="landingTrustStatNum">90</div><div className="landingTrustStatLabel">Analysis engines<br />under the hood</div></div>
           </div>
           <a href="/accuracy" style={{ fontSize: "0.92rem", color: "var(--accent)", textDecoration: "none", fontWeight: 600 }}>View benchmarks &rarr;</a>
         </div>
@@ -343,7 +344,7 @@ export function LandingPage() {
           <div className="landingTrustItem">
             <div className="landingTrustIcon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/></svg></div>
             <strong>Secure by design</strong>
-            <span>SOC 2 principles. Read-only broker connections. No trading access.</span>
+            <span>Enterprise-grade encryption. Read-only broker connections. No trading access.</span>
           </div>
         </div>
       </section>
@@ -357,17 +358,7 @@ export function LandingPage() {
           <a href="/terms">Terms</a>
           <a href="/privacy">Privacy</a>
         </div>
-        <div className="landingFooterSocials">
-          <a href="https://x.com/dawoai" target="_blank" rel="noopener noreferrer" title="X / Twitter" className="landingFooterSocialLink">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>
-          </a>
-          <a href="https://linkedin.com/company/dawoai" target="_blank" rel="noopener noreferrer" title="LinkedIn" className="landingFooterSocialLink">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.445-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.9 1.637-1.85 3.37-1.85 3.601 0 4.267 2.37 4.267 5.455v6.286zM5.337 7.433a2.062 2.062 0 01-2.063-2.065 2.064 2.064 0 112.063 2.065zm1.782 13.019H3.555V9h3.564v11.452zM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.451C23.2 24 24 23.227 24 22.271V1.729C24 .774 23.2 0 22.222 0h.003z"/></svg>
-          </a>
-          <a href="https://discord.gg/dawo" target="_blank" rel="noopener noreferrer" title="Discord" className="landingFooterSocialLink">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M20.317 4.37a19.791 19.791 0 00-4.885-1.515.074.074 0 00-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 00-5.487 0 12.64 12.64 0 00-.617-1.25.077.077 0 00-.079-.037A19.736 19.736 0 003.677 4.37a.07.07 0 00-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 00.031.057 19.9 19.9 0 005.993 3.03.078.078 0 00.084-.028c.462-.63.874-1.295 1.226-1.994a.076.076 0 00-.041-.106 13.107 13.107 0 01-1.872-.892.077.077 0 01-.008-.128 10.2 10.2 0 00.372-.292.074.074 0 01.077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 01.078.01c.12.098.246.198.373.292a.077.077 0 01-.006.127 12.299 12.299 0 01-1.873.892.077.077 0 00-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 00.084.028 19.839 19.839 0 006.002-3.03.077.077 0 00.032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 00-.031-.03zM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z"/></svg>
-          </a>
-        </div>
+        {/* Social links — add back when profiles are created */}
         <div className="landingFooterCopy">&copy; 2026 Dawo</div>
         <p className="landingDisclaimer">
           Dawo provides data-driven portfolio analysis for informational and educational purposes only.
