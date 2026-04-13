@@ -176,7 +176,7 @@ export function LandingPage() {
           Not just tracked.
         </h1>
         <p className="landingSub">
-          Dawo analyzes every holding you own — valuation, risk, and quality — then screens the market for what you&apos;re missing. Every result in plain English with sources. Not a chatbot. A research engine with receipts.
+          Dawo analyzes every holding you own — valuation, risk, and quality — then surfaces gaps, overexposure, and opportunities you&apos;d miss on your own. Every result in plain English with sources. Not a chatbot. A research engine with receipts.
         </p>
         <div className="landingCtas">
           <a href="/login" className="landingCtaPrimary">Start free</a>
@@ -199,8 +199,8 @@ export function LandingPage() {
         <div className="landingSteps">
           {[
             { icon: "1", title: "Connect your portfolio", desc: "CSV or broker link. Dawo sees your full picture: holdings, sectors, concentration, and risk." },
-            { icon: "2", title: "Ask anything", desc: "Ask about your holdings, research any stock or ETF, or screen for opportunities. Dawo runs the analysis in real time — not a search engine, a research engine." },
-            { icon: "3", title: "Get answers, not opinions", desc: "Every stock gets a verdict with a conviction score — backed by forensic, valuation, and risk data. Sources cited, not hallucinated." },
+            { icon: "2", title: "Get your analysis", desc: "Dawo runs 95 engines across your portfolio — valuation, risk, quality, concentration — and delivers a full health report without you asking a thing." },
+            { icon: "3", title: "Get answers, not opinions", desc: "Every stock gets a verdict with a conviction score, forensic checks, and price targets — all sourced. Then ask follow-up questions in plain English." },
           ].map((step) => (
             <div key={step.icon} className="landingStep">
               <div className="landingStepIcon">{step.icon}</div>
@@ -214,7 +214,7 @@ export function LandingPage() {
       {/* ── Sample Stock Research (animated cycling — client island) ── */}
       <section id="sample" className="landingSection">
         <h2 className="landingSectionTitle">See what Dawo finds in a single stock</h2>
-        <p className="landingSectionSub">Research any stock or ETF on demand — whether you own it or not.</p>
+        <p className="landingSectionSub">Research any ticker. Get a valuation verdict, forensic accounting checks, and a conviction score — with every source cited. Not a summary. A deep analysis.</p>
         <DemoCycler stocks={DEMO_STOCKS} />
         <p className="landingDemoDisclaimer">Sample analysis for illustration. Not a recommendation.</p>
       </section>
@@ -222,7 +222,7 @@ export function LandingPage() {
       {/* ── Sample Portfolio Health ─────────────────────────────── */}
       <section className="landingSection">
         <h2 className="landingSectionTitle">See how Dawo analyzes a portfolio</h2>
-        <p className="landingSectionSub">Every portfolio gets a health scorecard and stress test. Here&apos;s what it looks like.</p>
+        <p className="landingSectionSub">Every portfolio gets a health score across six dimensions — concentration, sector coverage, valuation, volatility, quality, and downside risk. Plus stress tests for real scenarios.</p>
         <div className="landingHealthGrid">
           {DEMO_HEALTH_TILES.map((tile) => (
             <div key={tile.label} className="landingHealthTile">
