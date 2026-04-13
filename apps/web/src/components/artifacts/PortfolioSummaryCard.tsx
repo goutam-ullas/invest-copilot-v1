@@ -84,7 +84,7 @@ function actionColor(action?: string | null) {
 }
 
 function friendlyAccountName(id: string): string {
-  if (id === "MAIN") return "CSV";
+  if (id === "primary") return "CSV";
   if (id.startsWith("PLAID_")) return `Plaid · ${id.slice(-4)}`;
   if (id.startsWith("IBKR_")) return `IBKR · ${id.slice(-4)}`;
   if (id.startsWith("SCHWAB_")) return `Schwab · ${id.slice(-4)}`;

@@ -127,22 +127,27 @@ def compute_portfolio_metrics(
     engine = get_engine()
     now = datetime.now(timezone.utc)
 
-    rows_sql = text(
-        """
-        SELECT
-            symbol,
-            qty,
-            avg_cost,
-            mkt_price
-        FROM portfolio_positions
-        WHERE account_id = :acct
-          AND (user_id = :uid OR user_id IS NULL)
-          AND COALESCE(qty, 0) <> 0
-        """
-    )
+    # account_id=None or "all" → aggregate all accounts for this user
+    if account_id in (None, "all", ""):
+        rows_sql = text("""
+            SELECT symbol, qty, avg_cost, mkt_price
+            FROM portfolio_positions
+            WHERE (user_id = :uid OR user_id IS NULL)
+              AND COALESCE(qty, 0) <> 0
+        """)
+        params: dict = {"uid": uid}
+    else:
+        rows_sql = text("""
+            SELECT symbol, qty, avg_cost, mkt_price
+            FROM portfolio_positions
+            WHERE account_id = :acct
+              AND (user_id = :uid OR user_id IS NULL)
+              AND COALESCE(qty, 0) <> 0
+        """)
+        params = {"acct": acct, "uid": uid}
 
     with engine.connect() as conn:
-        rows = conn.execute(rows_sql, {"acct": acct, "uid": uid}).mappings().all()
+        rows = conn.execute(rows_sql, params).mappings().all()
 
     symbols = [str(r.get("symbol") or "").upper().strip() for r in rows if str(r.get("symbol") or "").strip()]
     price_fallback = _latest_price_by_symbol(reg, symbols)
@@ -182,18 +187,24 @@ def compute_portfolio_metrics(
     total_pnl = (total_value - total_cost_known) if cost_basis_complete else None
     total_pnl_pct = (total_pnl / total_cost_known) if (cost_basis_complete and total_cost_known > 0 and total_pnl is not None) else None
 
-    missing_syms_sql = text("""
-        SELECT symbol
-        FROM portfolio_positions
-        WHERE account_id = :acct
-          AND (user_id = :uid OR user_id IS NULL)
-          AND COALESCE(qty, 0) <> 0
-          AND COALESCE(avg_cost, 0.0) <= 0
-        ORDER BY symbol ASC
-        LIMIT 12
-    """)
+    if account_id in (None, "all", ""):
+        missing_syms_sql = text("""
+            SELECT symbol FROM portfolio_positions
+            WHERE (user_id = :uid OR user_id IS NULL)
+              AND COALESCE(qty, 0) <> 0 AND COALESCE(avg_cost, 0.0) <= 0
+            ORDER BY symbol ASC LIMIT 12
+        """)
+        missing_params: dict = {"uid": uid}
+    else:
+        missing_syms_sql = text("""
+            SELECT symbol FROM portfolio_positions
+            WHERE account_id = :acct AND (user_id = :uid OR user_id IS NULL)
+              AND COALESCE(qty, 0) <> 0 AND COALESCE(avg_cost, 0.0) <= 0
+            ORDER BY symbol ASC LIMIT 12
+        """)
+        missing_params = {"acct": acct, "uid": uid}
     with engine.connect() as conn:
-        missing_rows = conn.execute(missing_syms_sql, {"acct": acct, "uid": uid}).mappings().all()
+        missing_rows = conn.execute(missing_syms_sql, missing_params).mappings().all()
     missing_symbols = [str(r.get("symbol") or "").upper() for r in missing_rows if str(r.get("symbol") or "").strip()]
 
     notes: list[str] = []

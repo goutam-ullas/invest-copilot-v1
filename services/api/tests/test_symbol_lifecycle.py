@@ -63,7 +63,7 @@ def _seed_positions(conn, user_id: str, holdings: list[dict]):
                 (account_id, symbol, user_id, qty, mkt_value, mkt_price)
             VALUES (:acct, :sym, :uid, :qty, :mv, :price)
         """), {
-            "acct": h.get("account_id", "MAIN"),
+            "acct": h.get("account_id", "primary"),
             "sym": h["symbol"],
             "uid": user_id,
             "qty": h.get("qty", 100),

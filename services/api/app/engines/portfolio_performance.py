@@ -75,13 +75,21 @@ def _window_days(window: str) -> int:
 
 
 def _fetch_positions(conn, account_id: str, user_id: str) -> list[dict]:
-    rows = conn.execute(text("""
-        SELECT symbol, qty
-        FROM portfolio_positions
-        WHERE account_id = :acct
-          AND (user_id = :uid OR user_id IS NULL)
-          AND COALESCE(qty, 0) <> 0
-    """), {"acct": account_id, "uid": user_id}).mappings().all()
+    if account_id in (None, "", "all"):
+        rows = conn.execute(text("""
+            SELECT symbol, qty
+            FROM portfolio_positions
+            WHERE (user_id = :uid OR user_id IS NULL)
+              AND COALESCE(qty, 0) <> 0
+        """), {"uid": user_id}).mappings().all()
+    else:
+        rows = conn.execute(text("""
+            SELECT symbol, qty
+            FROM portfolio_positions
+            WHERE account_id = :acct
+              AND (user_id = :uid OR user_id IS NULL)
+              AND COALESCE(qty, 0) <> 0
+        """), {"acct": account_id, "uid": user_id}).mappings().all()
     return [{"symbol": str(r["symbol"]).upper().strip(), "qty": float(r["qty"] or 0.0)} for r in rows]
 
 
@@ -613,14 +621,23 @@ def compute_portfolio_performance(
         # Pre-fetch lots for MWR (while conn is open)
         _lots_rows = []
         try:
-            _lots_rows = conn.execute(text("""
-                SELECT action, qty, price, trade_date
-                FROM portfolio_lots
-                WHERE account_id = :acct
-                  AND (user_id = :uid OR user_id IS NULL)
-                  AND trade_date >= :since
-                ORDER BY trade_date ASC
-            """), {"acct": acct, "uid": uid, "since": since_date}).mappings().all()
+            if acct in (None, "", "all"):
+                _lots_rows = conn.execute(text("""
+                    SELECT action, qty, price, trade_date
+                    FROM portfolio_lots
+                    WHERE (user_id = :uid OR user_id IS NULL)
+                      AND trade_date >= :since
+                    ORDER BY trade_date ASC
+                """), {"uid": uid, "since": since_date}).mappings().all()
+            else:
+                _lots_rows = conn.execute(text("""
+                    SELECT action, qty, price, trade_date
+                    FROM portfolio_lots
+                    WHERE account_id = :acct
+                      AND (user_id = :uid OR user_id IS NULL)
+                      AND trade_date >= :since
+                    ORDER BY trade_date ASC
+                """), {"acct": acct, "uid": uid, "since": since_date}).mappings().all()
         except Exception:
             pass  # table may not exist
 

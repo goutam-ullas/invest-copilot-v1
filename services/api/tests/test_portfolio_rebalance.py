@@ -41,7 +41,7 @@ def _seed_position(conn, user_id="u1", symbol="AAPL", qty=10.0, avg_cost=100.0, 
         INSERT INTO portfolio_positions
           (user_id, account_id, symbol, qty, avg_cost, mkt_price, mkt_value, source, updated_at)
         VALUES
-          (:uid, 'MAIN', :sym, :qty, :avg_cost, :mkt_price, :mkt_value, 'manual', CURRENT_TIMESTAMP)
+          (:uid, 'primary', :sym, :qty, :avg_cost, :mkt_price, :mkt_value, 'manual', CURRENT_TIMESTAMP)
     """), {
         "uid": user_id, "sym": symbol, "qty": qty,
         "avg_cost": avg_cost, "mkt_price": mkt_price, "mkt_value": mkt_value,

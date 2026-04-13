@@ -130,7 +130,7 @@ class TestMigration:
         with db_engine.connect() as conn:
             conn.execute(text("""
                 INSERT INTO portfolio_positions (account_id, symbol, user_id, qty, exchange_suffix, region, local_currency)
-                VALUES ('MAIN', 'HSBA.L', 'u1', 100, '.L', 'uk', 'GBP')
+                VALUES ('primary', 'HSBA.L', 'u1', 100, '.L', 'uk', 'GBP')
             """))
             conn.commit()
             row = conn.execute(text(
@@ -194,7 +194,7 @@ class TestXrayIntlGeography:
             # US stock with screen_results
             conn.execute(text("""
                 INSERT INTO portfolio_positions (account_id, symbol, user_id, qty, mkt_value, mkt_price)
-                VALUES ('MAIN', 'AAPL', 'u1', 50, 8000, 160)
+                VALUES ('primary', 'AAPL', 'u1', 50, 8000, 160)
             """))
             conn.execute(text("""
                 INSERT INTO screen_results (symbol, region, country, sector, price, market_cap, run_ts)
@@ -203,7 +203,7 @@ class TestXrayIntlGeography:
             # International stock (no screen_results, no etf_reference)
             conn.execute(text("""
                 INSERT INTO portfolio_positions (account_id, symbol, user_id, qty, mkt_value, mkt_price, exchange_suffix, region, local_currency)
-                VALUES ('MAIN', 'HSBA.L', 'u1', 200, 2000, 10, '.L', 'uk', 'GBP')
+                VALUES ('primary', 'HSBA.L', 'u1', 200, 2000, 10, '.L', 'uk', 'GBP')
             """))
             conn.commit()
 

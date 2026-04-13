@@ -67,7 +67,7 @@ def _seed_positions(conn, positions, user_id="u1"):
         """), {
             "sym": p["symbol"], "qty": p["qty"], "mv": mkt_value,
             "price": p["mkt_price"], "cost": p["avg_cost"],
-            "acct": p.get("account_id", "MAIN"), "uid": user_id,
+            "acct": p.get("account_id", "primary"), "uid": user_id,
         })
 
 

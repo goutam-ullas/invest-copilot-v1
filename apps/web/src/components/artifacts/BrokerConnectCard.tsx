@@ -224,8 +224,8 @@ export function BrokerConnectCard() {
                 onChange={e => setTargetAccount(e.target.value)}
                 style={{ width: "100%", fontSize: "0.84rem" }}
               >
-                <option value="">MAIN (default)</option>
-                {accounts.filter(a => a !== "MAIN").map(a => (
+                <option value="">Primary (default)</option>
+                {accounts.filter(a => a !== "primary").map(a => (
                   <option key={a} value={a}>{a}</option>
                 ))}
               </select>

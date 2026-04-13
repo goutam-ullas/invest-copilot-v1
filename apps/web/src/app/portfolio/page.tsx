@@ -4,7 +4,7 @@ import { apiFetch } from "@/lib/api";
 import CsvUploadModal from "./CsvUploadModal";
 
 export default function PortfolioPage() {
-  const [accountId, setAccountId] = useState("MAIN");
+  const [accountId, setAccountId] = useState("primary");
   const [status, setStatus] = useState("");
   const [statusType, setStatusType] = useState<"info" | "error" | "success">("info");
   const [showUpload, setShowUpload] = useState(false);
@@ -62,7 +62,7 @@ export default function PortfolioPage() {
       <div className="settingsCard">
         <h2 className="settingsSectionTitle">Account</h2>
         <p className="small settingsMuted" style={{ marginBottom: 12 }}>
-          Your portfolio account ID. Most users can leave this as MAIN.
+          Your portfolio account ID. Most users can leave this as primary.
         </p>
         <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
           <input

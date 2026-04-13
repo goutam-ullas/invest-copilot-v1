@@ -83,7 +83,7 @@ def _seed_positions(conn, positions: list[dict], user_id: str = "u1") -> None:
     for p in positions:
         conn.execute(text("""
             INSERT INTO portfolio_positions (symbol, qty, mkt_value, mkt_price, avg_cost, account_id, user_id)
-            VALUES (:sym, :qty, :mv, :price, :cost, 'MAIN', :uid)
+            VALUES (:sym, :qty, :mv, :price, :cost, 'primary', :uid)
         """), {
             "sym": p["symbol"],
             "qty": p.get("qty", 10),

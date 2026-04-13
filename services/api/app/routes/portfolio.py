@@ -1049,9 +1049,20 @@ def portfolio_accounts(user_id: str = Depends(get_authenticated_user_id)):
                 if acct_id not in accounts:
                     accounts.append(acct_id)
 
-    # Always include MAIN
-    if "MAIN" not in accounts:
-        accounts.insert(0, "MAIN")
+    # Always include the default account
+    if settings.DEFAULT_ACCOUNT_ID not in accounts:
+        accounts.insert(0, settings.DEFAULT_ACCOUNT_ID)
+
+    # Also include metadata-only accounts (created but no positions yet)
+    if has_table("client_portfolio_metadata"):
+        with engine.connect() as conn:
+            meta_acct_rows = conn.execute(
+                text("SELECT DISTINCT account_id FROM client_portfolio_metadata WHERE user_id = :uid"),
+                {"uid": uid},
+            ).all()
+            for (acct_id,) in meta_acct_rows:
+                if acct_id not in accounts:
+                    accounts.append(acct_id)
 
     # Enrich with client metadata (if table exists)
     metadata_map: dict[str, dict] = {}
@@ -1085,6 +1096,178 @@ def portfolio_accounts(user_id: str = Depends(get_authenticated_user_id)):
     return {"ok": True, "accounts": enriched}
 
 
+# ---------------------------------------------------------------------------
+# Create / update portfolio accounts (multi-account support)
+# ---------------------------------------------------------------------------
+
+import re
+import secrets
+
+
+def _slugify_account_name(name: str) -> str:
+    """Convert a human-friendly account name to a URL-safe account_id."""
+    slug = re.sub(r"[^a-z0-9]+", "-", name.strip().lower())
+    slug = slug.strip("-")[:32]
+    return slug or "account"
+
+
+class _CreateAccountBody(BaseModel):
+    name: str
+    account_type: str = "taxable"
+
+
+@router.post("/accounts", dependencies=[])
+async def create_portfolio_account(
+    request: Request,
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    """Create a new portfolio account. Starter: 1 account. Pro: unlimited."""
+    uid = user_id
+    if not uid:
+        raise HTTPException(status_code=401, detail="Authentication required")
+
+    try:
+        raw = await request.json()
+        body = _CreateAccountBody(**raw)
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid request body (need name, optional account_type)")
+
+    name = body.name.strip()
+    account_type = body.account_type.strip()
+
+    if not name:
+        raise HTTPException(status_code=400, detail="Account name is required")
+
+    from ..engines.account_type_utils import VALID_ACCOUNT_TYPES
+    if account_type not in VALID_ACCOUNT_TYPES:
+        raise HTTPException(status_code=400, detail=f"Invalid account_type: {account_type}")
+
+    # Check tier limits
+    from ..engines.billing import get_user_plan
+    plan = get_user_plan(uid)
+    tier = plan.get("tier", "starter") if plan else "starter"
+    is_pro = tier in ("pro", "investor", "advisor")
+
+    engine = get_engine()
+
+    if not is_pro:
+        # Starter: only 1 account allowed (the primary account)
+        with engine.connect() as conn:
+            count = 0
+            # Count from positions
+            row = conn.execute(text(
+                "SELECT COUNT(DISTINCT account_id) FROM portfolio_positions "
+                "WHERE (user_id = :uid OR user_id IS NULL) AND COALESCE(qty, 0) <> 0"
+            ), {"uid": uid}).fetchone()
+            count = row[0] if row else 0
+            # Also count from metadata
+            if has_table("client_portfolio_metadata"):
+                row2 = conn.execute(text(
+                    "SELECT COUNT(DISTINCT account_id) FROM client_portfolio_metadata WHERE user_id = :uid"
+                ), {"uid": uid}).fetchone()
+                count = max(count, row2[0] if row2 else 0)
+
+        if count >= settings.STARTER_MAX_ACCOUNTS:
+            raise HTTPException(
+                status_code=403,
+                detail="upgrade_required",
+                headers={"X-Upgrade-Reason": "multi-account"},
+            )
+
+    # Generate account_id from name
+    account_id = _slugify_account_name(name)
+    if account_id == settings.DEFAULT_ACCOUNT_ID:
+        account_id = f"{account_id}-{secrets.token_hex(2)}"
+
+    # Check collision
+    with engine.connect() as conn:
+        if has_table("client_portfolio_metadata"):
+            existing = conn.execute(text(
+                "SELECT 1 FROM client_portfolio_metadata WHERE user_id = :uid AND account_id = :acct"
+            ), {"uid": uid, "acct": account_id}).fetchone()
+            if existing:
+                account_id = f"{account_id}-{secrets.token_hex(2)}"
+
+        # Create metadata row
+        from ..engines.account_type_utils import upsert_account_type
+        if has_table("client_portfolio_metadata"):
+            is_sqlite = conn.engine.dialect.name == "sqlite"
+            now_expr = "CURRENT_TIMESTAMP" if is_sqlite else "now()"
+            conn.execute(text(f"""
+                INSERT INTO client_portfolio_metadata (user_id, account_id, client_name, account_type, created_at, updated_at)
+                VALUES (:uid, :acct, :name, :atype, {now_expr}, {now_expr})
+            """), {"uid": uid, "acct": account_id, "name": name, "atype": account_type})
+            conn.commit()
+
+    return {"ok": True, "account_id": account_id, "name": name, "account_type": account_type}
+
+
+class _UpdateAccountBody(BaseModel):
+    name: Optional[str] = None
+    account_type: Optional[str] = None
+
+
+@router.patch("/accounts/{account_id}", dependencies=[])
+async def update_portfolio_account(
+    account_id: str,
+    request: Request,
+    user_id: str = Depends(get_authenticated_user_id),
+):
+    """Update account name and/or account_type."""
+    uid = user_id
+    if not uid:
+        raise HTTPException(status_code=401, detail="Authentication required")
+
+    try:
+        raw = await request.json()
+        body = _UpdateAccountBody(**raw)
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid request body")
+
+    name = body.name
+    account_type = body.account_type
+
+    if account_type:
+        from ..engines.account_type_utils import VALID_ACCOUNT_TYPES
+        if account_type not in VALID_ACCOUNT_TYPES:
+            raise HTTPException(status_code=400, detail=f"Invalid account_type: {account_type}")
+
+    if not name and not account_type:
+        raise HTTPException(status_code=400, detail="Nothing to update (provide name and/or account_type)")
+
+    engine = get_engine()
+    if not has_table("client_portfolio_metadata"):
+        raise HTTPException(status_code=404, detail="Account metadata not available")
+
+    with engine.connect() as conn:
+        existing = conn.execute(text(
+            "SELECT 1 FROM client_portfolio_metadata WHERE user_id = :uid AND account_id = :acct"
+        ), {"uid": uid, "acct": account_id}).fetchone()
+        if not existing:
+            raise HTTPException(status_code=404, detail=f"Account '{account_id}' not found")
+
+        updates = []
+        params: dict = {"uid": uid, "acct": account_id}
+        if name:
+            updates.append("client_name = :name")
+            params["name"] = name.strip()
+        if account_type:
+            updates.append("account_type = :atype")
+            params["atype"] = account_type
+
+        is_sqlite = conn.engine.dialect.name == "sqlite"
+        now_expr = "CURRENT_TIMESTAMP" if is_sqlite else "now()"
+        updates.append(f"updated_at = {now_expr}")
+
+        conn.execute(text(f"""
+            UPDATE client_portfolio_metadata SET {', '.join(updates)}
+            WHERE user_id = :uid AND account_id = :acct
+        """), params)
+        conn.commit()
+
+    return {"ok": True, "account_id": account_id}
+
+
 @router.delete("/accounts/{account_id}", dependencies=[])
 def delete_portfolio_account(
     account_id: str,
@@ -1094,9 +1277,9 @@ def delete_portfolio_account(
     uid = user_id
     if not uid:
         raise HTTPException(status_code=401, detail="Authentication required")
-    if account_id == "MAIN":
+    if account_id == settings.DEFAULT_ACCOUNT_ID:
         from fastapi import HTTPException
-        raise HTTPException(status_code=400, detail="Cannot delete the MAIN account via this endpoint. Delete individual lots instead.")
+        raise HTTPException(status_code=400, detail="Cannot delete the primary account. Delete individual lots instead.")
     engine = get_engine()
     with engine.connect() as conn:
         pos_result = conn.execute(
@@ -1107,6 +1290,12 @@ def delete_portfolio_account(
             text("DELETE FROM portfolio_lots WHERE account_id = :acct AND (user_id = :uid OR user_id IS NULL)"),
             {"acct": account_id, "uid": uid},
         )
+        # Also remove metadata
+        if has_table("client_portfolio_metadata"):
+            conn.execute(
+                text("DELETE FROM client_portfolio_metadata WHERE account_id = :acct AND user_id = :uid"),
+                {"acct": account_id, "uid": uid},
+            )
         conn.commit()
     _invalidate_all_portfolio_caches(uid)
     return {
@@ -1170,7 +1359,7 @@ def upsert_account_metadata(
 
 def _ensure_client_metadata(conn, user_id: str, account_id: str, client_name: str | None = None) -> None:
     """Auto-create metadata row for a new client account (called on CSV import / broker connect)."""
-    if account_id == "MAIN":
+    if account_id == settings.DEFAULT_ACCOUNT_ID:
         return
     is_sqlite = conn.engine.dialect.name == "sqlite"
     existing = conn.execute(

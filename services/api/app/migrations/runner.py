@@ -469,6 +469,11 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260413_0091",
         module="app.migrations.versions.v20260413_0092_intl_tax_config",
     ),
+    Migration(
+        revision="20260413_0093",
+        down_revision="20260413_0092",
+        module="app.migrations.versions.v20260413_0093_rename_main_to_primary",
+    ),
 ]
 
 

@@ -94,7 +94,7 @@ def _seed_portfolio(eng, symbols=None):
             conn.execute(text("""
                 INSERT INTO portfolio_positions
                     (user_id, account_id, symbol, qty, avg_cost, mkt_value, region)
-                VALUES ('default', 'MAIN', :sym, 100, :cost, :val, 'us')
+                VALUES ('default', 'primary', :sym, 100, :cost, :val, 'us')
             """), {"sym": sym, "cost": mkt_val / 100, "val": mkt_val})
         conn.commit()
 

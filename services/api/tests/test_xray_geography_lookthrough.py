@@ -85,7 +85,7 @@ def _seed_portfolio(conn, user_id: str, holdings: list[dict]):
             INSERT OR REPLACE INTO portfolio_positions (account_id, symbol, user_id, qty, mkt_value, mkt_price)
             VALUES (:acct, :sym, :uid, :qty, :mv, :price)
         """), {
-            "acct": "MAIN",
+            "acct": "primary",
             "sym": h["symbol"],
             "uid": user_id,
             "qty": h.get("qty", 100),

@@ -8,7 +8,7 @@ describe('CsvUploadModal', () => {
     onUpload: vi.fn().mockResolvedValue(undefined),
     onClose: vi.fn(),
     planTier: 'pro',
-    accounts: ['MAIN'],
+    accounts: ['primary'],
   }
 
   it('renders modal with title', () => {

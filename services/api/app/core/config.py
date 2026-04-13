@@ -75,8 +75,11 @@ class Settings:
     IBKR_HOST: str = os.getenv("IBKR_HOST", "127.0.0.1")
     IBKR_PORT: int = int(os.getenv("IBKR_PORT", "7497"))
     IBKR_CLIENT_ID: int = int(os.getenv("IBKR_CLIENT_ID", "7"))
-    DEFAULT_ACCOUNT_ID: str = os.getenv("DEFAULT_ACCOUNT_ID", "MAIN")
+    DEFAULT_ACCOUNT_ID: str = os.getenv("DEFAULT_ACCOUNT_ID", "primary")
     IBKR_ENABLED: bool = os.getenv("IBKR_ENABLED", "false").lower() in {"1", "true", "yes"}
+
+    # Multi-account limits
+    STARTER_MAX_ACCOUNTS: int = int(os.getenv("STARTER_MAX_ACCOUNTS", "1"))
 
     # Consensus engine (Phase 1A)
     CONSENSUS_ENABLED: bool = os.getenv("CONSENSUS_ENABLED", "1").lower() in {"1", "true", "yes"}
