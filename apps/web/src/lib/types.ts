@@ -1246,6 +1246,9 @@ export type TaxConfig = {
   uk_basic_rate: number;
   uk_higher_rate: number;
   uk_annual_exempt: number;
+  state: string | null;
+  income_bracket: string;
+  tax_aware_enabled: boolean;
 };
 
 export type UnrealizedGainEntry = {

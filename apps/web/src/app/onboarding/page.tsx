@@ -113,15 +113,43 @@ function StepProfile({
 // Step 1 — Tax Residence
 // ─────────────────────────────────────────────────────────────
 const TAX_COUNTRIES = [
-  { code: "US", label: "United States" },
-  { code: "GB", label: "United Kingdom" },
-  { code: "DE", label: "Germany" },
-  { code: "FR", label: "France" },
-  { code: "NL", label: "Netherlands" },
-  { code: "CA", label: "Canada" },
-  { code: "AU", label: "Australia" },
-  { code: "IE", label: "Ireland" },
-  { code: "OTHER", label: "Other" },
+  { code: "US", label: "United States" }, { code: "GB", label: "United Kingdom" },
+  { code: "DE", label: "Germany" }, { code: "FR", label: "France" },
+  { code: "NL", label: "Netherlands" }, { code: "IE", label: "Ireland" },
+  { code: "IT", label: "Italy" }, { code: "ES", label: "Spain" },
+  { code: "BE", label: "Belgium" }, { code: "AT", label: "Austria" },
+  { code: "PT", label: "Portugal" }, { code: "SE", label: "Sweden" },
+  { code: "CH", label: "Switzerland" }, { code: "CA", label: "Canada" },
+  { code: "AU", label: "Australia" }, { code: "OTHER", label: "Other" },
+];
+
+const US_STATES_ONBOARDING = [
+  { code: "AL", name: "Alabama" }, { code: "AK", name: "Alaska" },
+  { code: "AZ", name: "Arizona" }, { code: "AR", name: "Arkansas" },
+  { code: "CA", name: "California" }, { code: "CO", name: "Colorado" },
+  { code: "CT", name: "Connecticut" }, { code: "DE", name: "Delaware" },
+  { code: "DC", name: "District of Columbia" }, { code: "FL", name: "Florida" },
+  { code: "GA", name: "Georgia" }, { code: "HI", name: "Hawaii" },
+  { code: "ID", name: "Idaho" }, { code: "IL", name: "Illinois" },
+  { code: "IN", name: "Indiana" }, { code: "IA", name: "Iowa" },
+  { code: "KS", name: "Kansas" }, { code: "KY", name: "Kentucky" },
+  { code: "LA", name: "Louisiana" }, { code: "ME", name: "Maine" },
+  { code: "MD", name: "Maryland" }, { code: "MA", name: "Massachusetts" },
+  { code: "MI", name: "Michigan" }, { code: "MN", name: "Minnesota" },
+  { code: "MS", name: "Mississippi" }, { code: "MO", name: "Missouri" },
+  { code: "MT", name: "Montana" }, { code: "NE", name: "Nebraska" },
+  { code: "NV", name: "Nevada" }, { code: "NH", name: "New Hampshire" },
+  { code: "NJ", name: "New Jersey" }, { code: "NM", name: "New Mexico" },
+  { code: "NY", name: "New York" }, { code: "NC", name: "North Carolina" },
+  { code: "ND", name: "North Dakota" }, { code: "OH", name: "Ohio" },
+  { code: "OK", name: "Oklahoma" }, { code: "OR", name: "Oregon" },
+  { code: "PA", name: "Pennsylvania" }, { code: "RI", name: "Rhode Island" },
+  { code: "SC", name: "South Carolina" }, { code: "SD", name: "South Dakota" },
+  { code: "TN", name: "Tennessee" }, { code: "TX", name: "Texas" },
+  { code: "UT", name: "Utah" }, { code: "VT", name: "Vermont" },
+  { code: "VA", name: "Virginia" }, { code: "WA", name: "Washington" },
+  { code: "WV", name: "West Virginia" }, { code: "WI", name: "Wisconsin" },
+  { code: "WY", name: "Wyoming" },
 ];
 
 function StepTaxResidence({
@@ -133,6 +161,7 @@ function StepTaxResidence({
 }) {
   const [taxResidence, setTaxResidence] = useState("US");
   const [citizenship, setCitizenship] = useState("US");
+  const [taxState, setTaxState] = useState("");
   const [busy, setBusy] = useState(false);
 
   // Pre-select from browser locale
@@ -150,7 +179,7 @@ function StepTaxResidence({
   async function handleNext() {
     setBusy(true);
     try {
-      await saveTaxResidence(citizenship, taxResidence);
+      await saveTaxResidence(citizenship, taxResidence, taxState || undefined);
     } catch { /* Non-blocking — can set later in Settings */ }
     setBusy(false);
     onNext(citizenship, taxResidence);
@@ -177,6 +206,22 @@ function StepTaxResidence({
           ))}
         </select>
       </div>
+
+      {taxResidence === "US" && (
+        <div className="onboardingFieldRow">
+          <label className="onboardingFieldLabel">State</label>
+          <select
+            className="input"
+            value={taxState}
+            onChange={(e) => setTaxState(e.target.value)}
+          >
+            <option value="">Select state</option>
+            {US_STATES_ONBOARDING.map((s) => (
+              <option key={s.code} value={s.code}>{s.name}</option>
+            ))}
+          </select>
+        </div>
+      )}
 
       <div className="onboardingFieldRow">
         <label className="onboardingFieldLabel">Citizenship</label>

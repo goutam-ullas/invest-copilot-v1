@@ -474,6 +474,16 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260413_0092",
         module="app.migrations.versions.v20260413_0093_rename_main_to_primary",
     ),
+    Migration(
+        revision="20260413_0094",
+        down_revision="20260413_0093",
+        module="app.migrations.versions.v20260413_0094_tax_state_income_bracket",
+    ),
+    Migration(
+        revision="20260413_0095",
+        down_revision="20260413_0094",
+        module="app.migrations.versions.v20260413_0095_tax_aware_toggle",
+    ),
 ]
 
 

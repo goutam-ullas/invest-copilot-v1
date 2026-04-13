@@ -19,6 +19,7 @@ import {
   updateTaxConfig,
   getTaxProfile,
   saveTaxResidence,
+  getDerivedTaxRates,
   cancelSubscription,
   deleteAccount,
 } from "@/lib/client";
@@ -35,6 +36,58 @@ type PlanInfo = {
 };
 
 type SectionKey = "billing" | "account" | "appearance" | "preferences" | "brokers" | "tax" | "feedback" | "danger";
+
+const TAX_COUNTRIES = [
+  { code: "US", label: "United States" }, { code: "GB", label: "United Kingdom" },
+  { code: "DE", label: "Germany" }, { code: "FR", label: "France" },
+  { code: "NL", label: "Netherlands" }, { code: "IE", label: "Ireland" },
+  { code: "IT", label: "Italy" }, { code: "ES", label: "Spain" },
+  { code: "BE", label: "Belgium" }, { code: "AT", label: "Austria" },
+  { code: "PT", label: "Portugal" }, { code: "SE", label: "Sweden" },
+  { code: "DK", label: "Denmark" }, { code: "FI", label: "Finland" },
+  { code: "NO", label: "Norway" }, { code: "CH", label: "Switzerland" },
+  { code: "PL", label: "Poland" }, { code: "CZ", label: "Czech Republic" },
+  { code: "GR", label: "Greece" }, { code: "HU", label: "Hungary" },
+  { code: "RO", label: "Romania" }, { code: "LU", label: "Luxembourg" },
+  { code: "CA", label: "Canada" }, { code: "AU", label: "Australia" },
+  { code: "OTHER", label: "Other" },
+];
+
+const US_STATES = [
+  { code: "AL", name: "Alabama" }, { code: "AK", name: "Alaska" },
+  { code: "AZ", name: "Arizona" }, { code: "AR", name: "Arkansas" },
+  { code: "CA", name: "California" }, { code: "CO", name: "Colorado" },
+  { code: "CT", name: "Connecticut" }, { code: "DE", name: "Delaware" },
+  { code: "DC", name: "District of Columbia" }, { code: "FL", name: "Florida" },
+  { code: "GA", name: "Georgia" }, { code: "HI", name: "Hawaii" },
+  { code: "ID", name: "Idaho" }, { code: "IL", name: "Illinois" },
+  { code: "IN", name: "Indiana" }, { code: "IA", name: "Iowa" },
+  { code: "KS", name: "Kansas" }, { code: "KY", name: "Kentucky" },
+  { code: "LA", name: "Louisiana" }, { code: "ME", name: "Maine" },
+  { code: "MD", name: "Maryland" }, { code: "MA", name: "Massachusetts" },
+  { code: "MI", name: "Michigan" }, { code: "MN", name: "Minnesota" },
+  { code: "MS", name: "Mississippi" }, { code: "MO", name: "Missouri" },
+  { code: "MT", name: "Montana" }, { code: "NE", name: "Nebraska" },
+  { code: "NV", name: "Nevada" }, { code: "NH", name: "New Hampshire" },
+  { code: "NJ", name: "New Jersey" }, { code: "NM", name: "New Mexico" },
+  { code: "NY", name: "New York" }, { code: "NC", name: "North Carolina" },
+  { code: "ND", name: "North Dakota" }, { code: "OH", name: "Ohio" },
+  { code: "OK", name: "Oklahoma" }, { code: "OR", name: "Oregon" },
+  { code: "PA", name: "Pennsylvania" }, { code: "RI", name: "Rhode Island" },
+  { code: "SC", name: "South Carolina" }, { code: "SD", name: "South Dakota" },
+  { code: "TN", name: "Tennessee" }, { code: "TX", name: "Texas" },
+  { code: "UT", name: "Utah" }, { code: "VT", name: "Vermont" },
+  { code: "VA", name: "Virginia" }, { code: "WA", name: "Washington" },
+  { code: "WV", name: "West Virginia" }, { code: "WI", name: "Wisconsin" },
+  { code: "WY", name: "Wyoming" },
+];
+
+const INCOME_RANGES = [
+  { value: "low", label: "Under $50k" },
+  { value: "medium", label: "$50k \u2013 $190k" },
+  { value: "high", label: "$190k \u2013 $600k" },
+  { value: "very_high", label: "Over $600k" },
+];
 
 const SECTIONS: { key: SectionKey; label: string; icon: string; proOnly?: boolean }[] = [
   { key: "billing", label: "Plan & Billing", icon: "\u{1F4B3}" },
@@ -77,8 +130,13 @@ function SettingsPageInner() {
   const [taxMsg, setTaxMsg] = useState<string | null>(null);
   const [taxCitizenship, setTaxCitizenship] = useState("US");
   const [taxResidenceCountry, setTaxResidenceCountry] = useState("US");
+  const [taxState, setTaxState] = useState("");
+  const [taxIncomeBracket, setTaxIncomeBracket] = useState("medium");
   const [taxProfileBusy, setTaxProfileBusy] = useState(false);
   const [taxProfileMsg, setTaxProfileMsg] = useState<string | null>(null);
+  const [derivedRates, setDerivedRates] = useState<Record<string, any> | null>(null);
+  const [taxAwareEnabled, setTaxAwareEnabled] = useState(true);
+  const [showRateOverrides, setShowRateOverrides] = useState(false);
 
   // Password change state
   const [currentPassword, setCurrentPassword] = useState("");
@@ -201,6 +259,8 @@ function SettingsPageInner() {
       if (cfg.uk_basic_rate != null) setTaxUkBasicRate(String(cfg.uk_basic_rate));
       if (cfg.uk_higher_rate != null) setTaxUkHigherRate(String(cfg.uk_higher_rate));
       if (cfg.uk_annual_exempt != null) setTaxUkExempt(String(cfg.uk_annual_exempt));
+      if (cfg.tax_aware_enabled != null) setTaxAwareEnabled(!!cfg.tax_aware_enabled);
+      if (cfg.income_bracket) setTaxIncomeBracket(cfg.income_bracket);
     } catch { /* tax config may not exist yet */ }
   }
 
@@ -209,14 +269,38 @@ function SettingsPageInner() {
       const profile = await getTaxProfile();
       if (profile?.citizenship) setTaxCitizenship(profile.citizenship);
       if (profile?.tax_residence) setTaxResidenceCountry(profile.tax_residence);
+      if (profile?.state) setTaxState(profile.state);
     } catch { /* may not exist yet */ }
+  }
+
+  async function fetchDerivedRates(residence?: string, state?: string, filing?: string, bracket?: string) {
+    try {
+      const rates = await getDerivedTaxRates({
+        tax_residence: residence || taxResidenceCountry,
+        state: state ?? taxState,
+        filing_status: filing || taxFiling,
+        income_bracket: bracket || taxIncomeBracket,
+      });
+      setDerivedRates(rates);
+      // Auto-fill rate fields from derived rates
+      if (rates.federal_bracket != null) setTaxFedBracket(String(rates.federal_bracket));
+      if (rates.state_rate != null) setTaxStateRate(String(rates.state_rate));
+      if (rates.ltcg_rate != null) setTaxLtcgRate(String(rates.ltcg_rate));
+      if (rates.niit_applies != null) setTaxNiit(!!rates.niit_applies);
+      if (rates.uk_basic_rate != null) setTaxUkBasicRate(String(rates.uk_basic_rate));
+      if (rates.uk_higher_rate != null) setTaxUkHigherRate(String(rates.uk_higher_rate));
+      if (rates.uk_annual_exempt != null) setTaxUkExempt(String(rates.uk_annual_exempt));
+      if (rates.jurisdiction) setTaxJurisdiction(rates.jurisdiction);
+    } catch { /* derive not available */ }
   }
 
   async function handleSaveTaxProfile() {
     setTaxProfileBusy(true); setTaxProfileMsg(null);
     try {
-      await saveTaxResidence(taxCitizenship, taxResidenceCountry);
+      await saveTaxResidence(taxCitizenship, taxResidenceCountry, taxState || undefined);
       setTaxProfileMsg("Tax profile saved.");
+      // Auto-derive rates after saving profile
+      void fetchDerivedRates(taxResidenceCountry, taxState);
     } catch (e: any) {
       setTaxProfileMsg(`Error: ${e?.message || "unknown"}`);
     } finally { setTaxProfileBusy(false); }
@@ -234,6 +318,9 @@ function SettingsPageInner() {
         uk_basic_rate: parseFloat(taxUkBasicRate) || 0.10,
         uk_higher_rate: parseFloat(taxUkHigherRate) || 0.20,
         uk_annual_exempt: parseFloat(taxUkExempt) || 3000,
+        state: taxState || null,
+        income_bracket: taxIncomeBracket,
+        tax_aware_enabled: taxAwareEnabled,
       });
       setTaxMsg("Tax settings saved.");
     } catch (e: any) {
@@ -656,35 +743,28 @@ function SettingsPageInner() {
 
             {/* Tax Profile — free for all tiers */}
             <p className="small settingsMuted" style={{ marginBottom: 12 }}>
-              Set your tax jurisdiction so Dawo can classify each account correctly.
+              Set your residence so Dawo can classify each account correctly.
             </p>
             <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "flex-end", marginBottom: 12 }}>
               <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                <span className="small settingsMuted">Tax Residence</span>
+                <span className="small settingsMuted">Residence</span>
                 <select value={taxResidenceCountry} onChange={(e) => setTaxResidenceCountry(e.target.value)} className="settingsSelect">
-                  <option value="US">United States</option>
-                  <option value="GB">United Kingdom</option>
-                  <option value="DE">Germany</option>
-                  <option value="FR">France</option>
-                  <option value="NL">Netherlands</option>
-                  <option value="CA">Canada</option>
-                  <option value="AU">Australia</option>
-                  <option value="IE">Ireland</option>
-                  <option value="OTHER">Other</option>
+                  {TAX_COUNTRIES.map((c) => <option key={c.code} value={c.code}>{c.label}</option>)}
                 </select>
               </label>
+              {taxResidenceCountry === "US" && (
+                <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                  <span className="small settingsMuted">State</span>
+                  <select value={taxState} onChange={(e) => setTaxState(e.target.value)} className="settingsSelect">
+                    <option value="">Select state</option>
+                    {US_STATES.map((s) => <option key={s.code} value={s.code}>{s.name}</option>)}
+                  </select>
+                </label>
+              )}
               <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
                 <span className="small settingsMuted">Citizenship</span>
                 <select value={taxCitizenship} onChange={(e) => setTaxCitizenship(e.target.value)} className="settingsSelect">
-                  <option value="US">United States</option>
-                  <option value="GB">United Kingdom</option>
-                  <option value="DE">Germany</option>
-                  <option value="FR">France</option>
-                  <option value="NL">Netherlands</option>
-                  <option value="CA">Canada</option>
-                  <option value="AU">Australia</option>
-                  <option value="IE">Ireland</option>
-                  <option value="OTHER">Other</option>
+                  {TAX_COUNTRIES.map((c) => <option key={c.code} value={c.code}>{c.label}</option>)}
                 </select>
               </label>
               <button className="btn btnPrimary" onClick={() => void handleSaveTaxProfile()} disabled={taxProfileBusy} style={{ fontSize: "0.82rem" }}>
@@ -693,99 +773,160 @@ function SettingsPageInner() {
             </div>
             {taxProfileMsg && <div className="small" style={{ marginTop: 8, color: taxProfileMsg.startsWith("Error") ? "#e05c5c" : "#6ac68e" }}>{taxProfileMsg}</div>}
 
-            {/* Tax Rates — Pro only */}
+            {/* Rate configuration — Pro only */}
             {isPro && (
               <>
                 <div style={{ borderTop: "1px solid var(--border-soft, #333)", margin: "16px 0", opacity: 0.5 }} />
-                <h3 style={{ fontSize: "0.95rem", color: "var(--text-primary)", marginBottom: 8 }}>Tax Rates</h3>
-                <p className="small settingsMuted" style={{ marginBottom: 12 }}>
-                  Configure tax rates for accurate gain/loss and harvesting estimates.
-                </p>
-                <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "flex-end", marginBottom: 12 }}>
-                  <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                    <span className="small settingsMuted">Jurisdiction</span>
-                    <select value={taxJurisdiction} onChange={(e) => setTaxJurisdiction(e.target.value)} className="settingsSelect">
-                      <option value="US">United States</option>
-                      <option value="UK">United Kingdom</option>
-                    </select>
+                <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 8 }}>
+                  <h3 style={{ fontSize: "0.95rem", color: "var(--text-primary)", margin: 0 }}>Rate Configuration</h3>
+                  <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer", marginLeft: "auto" }}>
+                    <span className="small settingsMuted">Enable</span>
+                    <input type="checkbox" checked={taxAwareEnabled} onChange={(e) => setTaxAwareEnabled(e.target.checked)} />
                   </label>
                 </div>
 
-                {taxJurisdiction === "US" && (
-                  <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "flex-end" }}>
-                    <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                      <span className="small settingsMuted">Filing status</span>
-                      <select value={taxFiling} onChange={(e) => setTaxFiling(e.target.value)} className="settingsSelect">
-                        <option value="single">Single</option>
-                        <option value="married_joint">Married filing jointly</option>
-                        <option value="married_separate">Married filing separately</option>
-                        <option value="head_of_household">Head of household</option>
-                      </select>
-                    </label>
-                    <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                      <span className="small settingsMuted">Federal bracket</span>
-                      <select value={taxFedBracket} onChange={(e) => setTaxFedBracket(e.target.value)} className="settingsSelect" style={{ minWidth: 100 }}>
-                        <option value="0.10">10%</option><option value="0.12">12%</option><option value="0.22">22%</option>
-                        <option value="0.24">24%</option><option value="0.32">32%</option><option value="0.35">35%</option><option value="0.37">37%</option>
-                      </select>
-                    </label>
-                    <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                      <span className="small settingsMuted">State tax rate</span>
-                      <input type="number" step="0.001" min="0" max="0.15" value={taxStateRate} onChange={(e) => setTaxStateRate(e.target.value)} className="settingsSelect" style={{ minWidth: 80 }} />
-                    </label>
-                    <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                      <span className="small settingsMuted">LTCG rate</span>
-                      <select value={taxLtcgRate} onChange={(e) => setTaxLtcgRate(e.target.value)} className="settingsSelect" style={{ minWidth: 80 }}>
-                        <option value="0">0%</option><option value="0.15">15%</option><option value="0.20">20%</option>
-                      </select>
-                    </label>
-                    <label style={{ display: "flex", flexDirection: "column", gap: 4, cursor: "pointer" }}>
-                      <span className="small settingsMuted">NIIT (3.8%)</span>
-                      <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "6px 0" }}>
-                        <input type="checkbox" checked={taxNiit} onChange={(e) => setTaxNiit(e.target.checked)} />
-                        <span className="small">{taxNiit ? "Yes" : "No"}</span>
+                {taxAwareEnabled && (
+                  <>
+                    {/* US-specific configuration */}
+                    {taxResidenceCountry === "US" && (
+                      <>
+                        <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "flex-end", marginBottom: 12 }}>
+                          <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                            <span className="small settingsMuted">Filing status</span>
+                            <select value={taxFiling} onChange={(e) => { setTaxFiling(e.target.value); void fetchDerivedRates(undefined, undefined, e.target.value, undefined); }} className="settingsSelect">
+                              <option value="single">Single</option>
+                              <option value="married_joint">Married filing jointly</option>
+                              <option value="married_separate">Married filing separately</option>
+                              <option value="head_of_household">Head of household</option>
+                            </select>
+                          </label>
+                          <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                            <span className="small settingsMuted">Income range</span>
+                            <select value={taxIncomeBracket} onChange={(e) => { setTaxIncomeBracket(e.target.value); void fetchDerivedRates(undefined, undefined, undefined, e.target.value); }} className="settingsSelect">
+                              {INCOME_RANGES.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
+                            </select>
+                          </label>
+                        </div>
+
+                        {derivedRates && (
+                          <div style={{ padding: "10px 14px", background: "rgba(51,136,204,0.06)", borderRadius: 8, border: "1px solid rgba(51,136,204,0.12)", marginBottom: 12 }}>
+                            <div style={{ display: "flex", gap: 16, flexWrap: "wrap", fontSize: "0.82rem" }}>
+                              <span>Federal: <strong>{(Number(derivedRates.federal_bracket || 0) * 100).toFixed(1)}%</strong></span>
+                              <span>Long-term: <strong>{(Number(derivedRates.ltcg_rate || 0) * 100).toFixed(1)}%</strong></span>
+                              <span>State: <strong>{(Number(derivedRates.state_rate || 0) * 100).toFixed(1)}%</strong></span>
+                              <span>Surcharge: <strong>{derivedRates.niit_applies ? "Yes" : "No"}</strong></span>
+                            </div>
+                            <div style={{ display: "flex", gap: 16, flexWrap: "wrap", fontSize: "0.78rem", marginTop: 6, color: "var(--muted)" }}>
+                              <span>Effective short-term: {(Number(derivedRates.effective_stcg || 0) * 100).toFixed(1)}%</span>
+                              <span>Effective long-term: {(Number(derivedRates.effective_ltcg || 0) * 100).toFixed(1)}%</span>
+                            </div>
+                          </div>
+                        )}
+
+                        <button className="small" onClick={() => setShowRateOverrides(!showRateOverrides)} style={{ background: "none", border: "none", color: "#3388CC", cursor: "pointer", padding: 0, marginBottom: 8 }}>
+                          {showRateOverrides ? "Hide custom overrides" : "Customize rates"}
+                        </button>
+
+                        {showRateOverrides && (
+                          <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "flex-end", marginBottom: 8, padding: "10px", background: "rgba(255,255,255,0.02)", borderRadius: 6 }}>
+                            <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                              <span className="small settingsMuted">Federal rate</span>
+                              <input type="number" step="0.01" min="0" max="0.5" value={taxFedBracket} onChange={(e) => setTaxFedBracket(e.target.value)} className="settingsSelect" style={{ minWidth: 80 }} />
+                            </label>
+                            <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                              <span className="small settingsMuted">State rate</span>
+                              <input type="number" step="0.001" min="0" max="0.15" value={taxStateRate} onChange={(e) => setTaxStateRate(e.target.value)} className="settingsSelect" style={{ minWidth: 80 }} />
+                            </label>
+                            <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                              <span className="small settingsMuted">Long-term rate</span>
+                              <input type="number" step="0.01" min="0" max="0.3" value={taxLtcgRate} onChange={(e) => setTaxLtcgRate(e.target.value)} className="settingsSelect" style={{ minWidth: 80 }} />
+                            </label>
+                            <label style={{ display: "flex", flexDirection: "column", gap: 4, cursor: "pointer" }}>
+                              <span className="small settingsMuted">Surcharge</span>
+                              <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "6px 0" }}>
+                                <input type="checkbox" checked={taxNiit} onChange={(e) => setTaxNiit(e.target.checked)} />
+                                <span className="small">{taxNiit ? "Yes" : "No"}</span>
+                              </div>
+                            </label>
+                          </div>
+                        )}
+                      </>
+                    )}
+
+                    {/* UK-specific configuration */}
+                    {taxResidenceCountry === "GB" && (
+                      <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "flex-end", marginBottom: 8 }}>
+                        <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                          <span className="small settingsMuted">Basic rate</span>
+                          <input type="number" step="0.01" min="0" max="1" value={taxUkBasicRate} onChange={(e) => setTaxUkBasicRate(e.target.value)} className="settingsSelect" style={{ minWidth: 80 }} />
+                        </label>
+                        <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                          <span className="small settingsMuted">Higher rate</span>
+                          <input type="number" step="0.01" min="0" max="1" value={taxUkHigherRate} onChange={(e) => setTaxUkHigherRate(e.target.value)} className="settingsSelect" style={{ minWidth: 80 }} />
+                        </label>
+                        <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                          <span className="small settingsMuted">Annual exempt amount</span>
+                          <input type="number" step="100" min="0" value={taxUkExempt} onChange={(e) => setTaxUkExempt(e.target.value)} className="settingsSelect" style={{ minWidth: 100 }} />
+                        </label>
+                        <div style={{ fontSize: "0.72rem", color: "var(--muted)", maxWidth: 280 }}>
+                          Section 104 pooled cost basis. Year runs Apr 6 to Apr 5.
+                        </div>
                       </div>
-                    </label>
-                  </div>
-                )}
+                    )}
 
-                {taxJurisdiction === "UK" && (
-                  <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "flex-end" }}>
-                    <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                      <span className="small settingsMuted">Basic rate (10%)</span>
-                      <input type="number" step="0.01" min="0" max="1" value={taxUkBasicRate} onChange={(e) => setTaxUkBasicRate(e.target.value)} className="settingsSelect" style={{ minWidth: 80 }} />
-                    </label>
-                    <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                      <span className="small settingsMuted">Higher rate (20%)</span>
-                      <input type="number" step="0.01" min="0" max="1" value={taxUkHigherRate} onChange={(e) => setTaxUkHigherRate(e.target.value)} className="settingsSelect" style={{ minWidth: 80 }} />
-                    </label>
-                    <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                      <span className="small settingsMuted">Annual exempt amount</span>
-                      <input type="number" step="100" min="0" value={taxUkExempt} onChange={(e) => setTaxUkExempt(e.target.value)} className="settingsSelect" style={{ minWidth: 100 }} />
-                    </label>
-                    <div style={{ fontSize: "0.72rem", color: "var(--muted)", maxWidth: 280 }}>
-                      UK uses Section 104 pooled cost basis. Tax year Apr 6 to Apr 5. 30-day bed-and-breakfasting rules apply.
+                    {/* Other countries — show derived info if available */}
+                    {taxResidenceCountry !== "US" && taxResidenceCountry !== "GB" && (
+                      <div style={{ marginBottom: 8 }}>
+                        {derivedRates && derivedRates.label ? (
+                          <div style={{ padding: "10px 14px", background: "rgba(51,136,204,0.06)", borderRadius: 8, border: "1px solid rgba(51,136,204,0.12)", marginBottom: 10 }}>
+                            <div style={{ fontSize: "0.85rem" }}>
+                              <strong>{(Number(derivedRates.cgt_rate || derivedRates.ltcg_rate || 0) * 100).toFixed(1)}%</strong>
+                              <span className="small settingsMuted" style={{ marginLeft: 8 }}>{derivedRates.label}</span>
+                            </div>
+                            {derivedRates.exemption > 0 && (
+                              <div className="small settingsMuted" style={{ marginTop: 4 }}>
+                                Annual exemption: {derivedRates.exemption.toLocaleString()}
+                              </div>
+                            )}
+                            {derivedRates.note && (
+                              <div className="small settingsMuted" style={{ marginTop: 4, fontStyle: "italic" }}>{derivedRates.note}</div>
+                            )}
+                          </div>
+                        ) : (
+                          <p className="small settingsMuted">No pre-filled defaults for this country. Enter your rates below.</p>
+                        )}
+                        <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "flex-end" }}>
+                          <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                            <span className="small settingsMuted">Gains rate</span>
+                            <input type="number" step="0.01" min="0" max="1" value={taxLtcgRate} onChange={(e) => setTaxLtcgRate(e.target.value)} className="settingsSelect" style={{ minWidth: 80 }} />
+                          </label>
+                        </div>
+                      </div>
+                    )}
+
+                    <p className="small settingsMuted" style={{ marginBottom: 8, fontStyle: "italic" }}>
+                      Approximate defaults from public rate schedules. Consult a professional for your situation.
+                    </p>
+
+                    <div style={{ display: "flex", gap: 8 }}>
+                      <button className="btn btnPrimary" onClick={() => void handleSaveTaxConfig()} disabled={taxBusy} style={{ fontSize: "0.82rem" }}>
+                        {taxBusy ? "Saving..." : "Save Rates"}
+                      </button>
                     </div>
-                  </div>
+                    {taxMsg && <div className="small" style={{ marginTop: 8, color: taxMsg.startsWith("Error") ? "#e05c5c" : "#6ac68e" }}>{taxMsg}</div>}
+                  </>
                 )}
-
-                <div style={{ marginTop: 12 }}>
-                  <button className="btn btnPrimary" onClick={() => void handleSaveTaxConfig()} disabled={taxBusy} style={{ fontSize: "0.82rem" }}>
-                    {taxBusy ? "Saving..." : "Save"}
-                  </button>
-                </div>
-                {taxMsg && <div className="small" style={{ marginTop: 8, color: taxMsg.startsWith("Error") ? "#e05c5c" : "#6ac68e" }}>{taxMsg}</div>}
               </>
             )}
             {!isPro && (
-              <div style={{ borderTop: "1px solid var(--border-soft, #333)", margin: "16px 0", opacity: 0.5 }} />
-            )}
-            {!isPro && (
-              <div style={{ padding: "12px 16px", background: "rgba(51,136,204,0.06)", borderRadius: 8, border: "1px solid rgba(51,136,204,0.15)" }}>
-                <p className="small" style={{ color: "var(--text-secondary)", margin: 0 }}>
-                  Upgrade to Pro for detailed tax rate configuration, gain/loss tracking, and tax-loss harvesting.
-                </p>
-              </div>
+              <>
+                <div style={{ borderTop: "1px solid var(--border-soft, #333)", margin: "16px 0", opacity: 0.5 }} />
+                <div style={{ padding: "12px 16px", background: "rgba(51,136,204,0.06)", borderRadius: 8, border: "1px solid rgba(51,136,204,0.15)" }}>
+                  <p className="small" style={{ color: "var(--text-secondary)", margin: 0 }}>
+                    Upgrade to Pro for rate configuration, gain/loss tracking, and harvesting estimates.
+                  </p>
+                </div>
+              </>
             )}
           </div>
 
