@@ -219,8 +219,10 @@ export function PricingSection({ plans }: { plans: PlanData[] }) {
 
           return (
             <div key={plan.id} className={`pricingCard ${plan.featured ? "pricingCardFeatured" : ""}`}>
-              {plan.badge && <div className="pricingFeaturedBadge">{plan.badge}</div>}
-              <div className={`pricingPlanName ${plan.featured ? "pricingPlanNameFeatured" : ""}`}>{plan.name}</div>
+              <div className={`pricingPlanName ${plan.featured ? "pricingPlanNameFeatured" : ""}`}>
+                {plan.badge && <div className="pricingFeaturedBadge">{plan.badge}</div>}
+                {plan.name}
+              </div>
               <p className="pricingDesc">{plan.desc}</p>
               <div className="pricingPriceWrap">
                 {plan.comingSoon ? (
