@@ -67,7 +67,7 @@ const FAQS = [
   { q: "Will Dawo tell me what stocks to buy?", a: "Dawo is not a stock-picking tool. It analyzes YOUR portfolio — finds concentration risk, quality issues, and missing sectors. It shows you what to consider with clear tradeoffs. You decide what to do." },
   { q: "Can I cancel anytime?", a: "Absolutely. Cancel from Settings at any time. You keep access until the end of your billing period." },
   { q: "What kind of analysis does Dawo run?", a: "Earnings quality and accounting checks, valuation models (cash flow, peer comparisons, growth expectations), risk analytics (downside risk, correlation, volatility), Wall Street analyst consensus, and management sentiment from SEC filings. Each stock gets a clear verdict with supporting evidence." },
-  { q: "How accurate is Dawo's analysis?", a: "We run over 70 automated tests that validate Dawo's outputs against established financial methods and Wall Street consensus. We believe in showing our work — not just claiming accuracy." },
+  { q: "How accurate is Dawo's analysis?", a: "We run 67 automated tests that validate Dawo's outputs against peer-reviewed academic papers, regulatory standards, and Wall Street consensus. We believe in showing our work — not just claiming accuracy." },
   { q: "Where does Dawo get its data?", a: "SEC EDGAR for financial statements and insider filings, FMP and Polygon for consensus estimates, price history, and analyst ratings, and Finnhub as a fallback. AI analysis uses Anthropic Claude and OpenAI as a fallback. Every data point is traceable to its source." },
   { q: "Can I use Dawo with index funds / ETFs?", a: "Yes. Dawo analyzes equity ETFs (like QQQ, VOO, SPY) with full verdicts including expense ratios, tracking error, and holdings overlap. Bond, cash, and alternative ETFs get rule-based assessments. Your portfolio view shows everything together." },
   { q: "Is my portfolio data used to train AI models?", a: "No. Your data is never used for training. Anthropic and OpenAI API terms explicitly prohibit using API inputs for model training. Portfolio context is sent only for your analysis, encrypted in transit, and isolated per account. We don\u2019t sell data or show ads." },
@@ -285,7 +285,7 @@ export function LandingPage() {
         <div className="landingTrustSection">
           <h2 className="landingSectionTitle">Verified, not just claimed</h2>
           <div className="landingTrustStats">
-            <div className="landingTrustStat"><div className="landingTrustStatNum">67</div><div className="landingTrustStatLabel">Benchmark tests<br />from peer-reviewed sources</div></div>
+            <div className="landingTrustStat"><div className="landingTrustStatNum">67</div><div className="landingTrustStatLabel">Published benchmarks<br />running continuously</div></div>
             <div className="landingTrustStat"><div className="landingTrustStatNum">90</div><div className="landingTrustStatLabel">Analysis engines<br />under the hood</div></div>
             <div className="landingTrustStat"><div className="landingTrustStatNum">56</div><div className="landingTrustStatLabel">Metrics validated<br />against academic models</div></div>
             <div className="landingTrustStat"><div className="landingTrustStatNum">16</div><div className="landingTrustStatLabel">Academic references<br />backing our methods</div></div>
