@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { DemoPortfolios } from "@/components/beta/DemoPortfolios";
 import { trackEvent } from "@/providers/PostHogProvider";
 import { portfolioExtractScreenshot } from "@/lib/client";
@@ -39,15 +39,53 @@ type TransactionParseResult = {
   format: "transactions";
 };
 
-type ImportMode = "merge" | "replace" | "append" | "new_account" | "existing_account";
+type ImportMode = "merge" | "replace" | "append";
+type AccountTarget = "primary" | "existing" | "new";
 
-const IMPORT_MODES: { id: ImportMode; label: string; desc: string; advisorOnly?: boolean; proOnly?: boolean }[] = [
+const IMPORT_MODES: { id: ImportMode; label: string; desc: string }[] = [
   { id: "merge", label: "Merge", desc: "Update existing positions, add new ones" },
   { id: "replace", label: "Replace", desc: "Delete all existing, start fresh" },
   { id: "append", label: "Append", desc: "Only add positions not already in portfolio" },
-  { id: "existing_account", label: "Existing account", desc: "Import into a specific account", proOnly: true },
-  { id: "new_account", label: "New account", desc: "Import as a separate account", proOnly: true },
 ];
+
+/* ── Name → account type inference (matches AccountCreateModal) ──────── */
+const NAME_TYPE_MAP: [RegExp, string][] = [
+  [/\broth\b/i, "roth_ira"],
+  [/\b401\s*\(?k\)?\b/i, "401k"],
+  [/\b403\s*\(?b\)?\b/i, "403b"],
+  [/\bhsa\b/i, "hsa"],
+  [/\b529\b/i, "529"],
+  [/\btrad(itional)?\s*ira\b/i, "traditional_ira"],
+  [/\bira\b/i, "traditional_ira"],
+  [/\blisa\b/i, "lisa"],
+  [/\bisa\b/i, "isa"],
+  [/\bsipp\b/i, "sipp"],
+  [/\bgia\b/i, "gia"],
+  [/\bpea\b/i, "pea"],
+  [/\btrust\b/i, "trust"],
+  [/\bjoint\b/i, "joint"],
+  [/\bcustodial\b|\bugma\b|\butma\b/i, "custodial"],
+];
+
+function inferAccountType(name: string): string | null {
+  for (const [re, type] of NAME_TYPE_MAP) {
+    if (re.test(name)) return type;
+  }
+  return null;
+}
+
+/* ── Tax classification helpers ──────────────────────────────────────── */
+const TAX_FREE_TYPES = new Set(["roth_ira", "hsa", "529", "isa", "lisa", "tax_free_intl"]);
+const TAX_DEFERRED_TYPES = new Set(["traditional_ira", "401k", "403b", "sipp", "tax_deferred_intl"]);
+
+function getTaxInfo(accountType: string) {
+  const cls = TAX_FREE_TYPES.has(accountType) ? "tax_free" : TAX_DEFERRED_TYPES.has(accountType) ? "tax_deferred" : "taxable";
+  return {
+    tax_free: { color: "#22c55e", label: "Tax-free", desc: "No tax on gains or qualified withdrawals" },
+    tax_deferred: { color: "#eab308", label: "Tax-deferred", desc: "Tax paid on withdrawal, not on gains" },
+    taxable: { color: "#888", label: "Taxable", desc: "Capital gains tax applies to realized gains" },
+  }[cls]!;
+}
 
 // ─── CSV parser ───────────────────────────────────────────────────────────────
 
@@ -183,6 +221,7 @@ export default function CsvUploadModal({ busy, onUpload, onClose, planTier, acco
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [importMode, setImportMode] = useState<ImportMode>("merge");
+  const [accountTarget, setAccountTarget] = useState<AccountTarget>("primary");
   const [accountName, setAccountName] = useState("");
   const [selectedAccount, setSelectedAccount] = useState("");
   const [screenshotFiles, setScreenshotFiles] = useState<File[]>([]);
@@ -190,17 +229,26 @@ export default function CsvUploadModal({ busy, onUpload, onClose, planTier, acco
   const [extractError, setExtractError] = useState<string | null>(null);
   const [selectedDemo, setSelectedDemo] = useState<{ name: string; csv: string } | null>(null);
   const [accountType, setAccountType] = useState("taxable");
+  const [inferredType, setInferredType] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const isAdvisor = planTier === "advisor";
   const isPro = planTier === "pro" || planTier === "investor" || isAdvisor;
-  const filteredModes = IMPORT_MODES.filter(m => {
-    if (m.advisorOnly) return isAdvisor;
-    if (m.proOnly) return isPro;
-    return true;
-  });
-  // Non-MAIN accounts for the existing_account picker
+  // Non-MAIN accounts for the existing account picker
   const clientAccounts = (accounts ?? []).filter(a => a !== "primary");
+
+  // Infer account type from new account name
+  useEffect(() => {
+    if (accountTarget === "new") {
+      const detected = inferAccountType(accountName);
+      if (detected) {
+        setAccountType(detected);
+        setInferredType(true);
+      } else {
+        setInferredType(false);
+      }
+    }
+  }, [accountName, accountTarget]);
 
   const isTransactions = importTab === "transactions";
 
@@ -327,11 +375,11 @@ export default function CsvUploadModal({ busy, onUpload, onClose, planTier, acco
 
   async function handleSubmit() {
     setError(null);
-    if (!isTransactions && importMode === "new_account" && !accountName.trim()) {
+    if (!isTransactions && accountTarget === "new" && !accountName.trim()) {
       setError("Enter an account name for the new account.");
       return;
     }
-    if (!isTransactions && importMode === "existing_account" && !selectedAccount) {
+    if (!isTransactions && accountTarget === "existing" && !selectedAccount) {
       setError("Select an account to import into.");
       return;
     }
@@ -369,14 +417,14 @@ export default function CsvUploadModal({ busy, onUpload, onClose, planTier, acco
       file = selectedFile;
     }
     try {
-      const backendMode = isTransactions ? "merge" : (importMode === "new_account" || importMode === "existing_account" ? "merge" : importMode);
-      const accountId = !isTransactions && importMode === "new_account"
+      const backendMode = isTransactions ? "merge" : importMode;
+      const accountId = !isTransactions && accountTarget === "new"
         ? accountName.trim().toUpperCase().replace(/\s+/g, "_")
-        : !isTransactions && importMode === "existing_account"
+        : !isTransactions && accountTarget === "existing"
           ? selectedAccount
           : null;
       await onUpload(file, backendMode, accountId, accountType || null);
-      trackEvent("portfolio_uploaded", { mode: importMode, type: importTab, accountType });
+      trackEvent("portfolio_uploaded", { mode: importMode, accountTarget, type: importTab, accountType });
       onClose();
     } catch (e: any) {
       setError(e?.message || "Upload failed");
@@ -387,17 +435,20 @@ export default function CsvUploadModal({ busy, onUpload, onClose, planTier, acco
   const validCount = activePreview?.rows.filter((r: any) => !r.error).length ?? 0;
   const errorCount = activePreview?.rows.filter((r: any) => !!r.error).length ?? 0;
 
-  // Button label reflects import mode
+  // Button label reflects import mode + account target
   const itemLabel = isTransactions ? "transaction" : "holding";
+  const targetLabel = accountTarget === "new" && accountName.trim()
+    ? ` to ${accountName.trim()}`
+    : accountTarget === "existing" && selectedAccount
+      ? ` to ${selectedAccount}`
+      : "";
   const buttonLabel = busy
     ? "Importing..."
     : isTransactions
       ? validCount > 0 ? `Import ${validCount} ${itemLabel}${validCount !== 1 ? "s" : ""}` : "Import transactions"
-      : importMode === "new_account"
-        ? `Import to "${accountName || "..."}" account`
-        : validCount > 0
-          ? `Import ${validCount} ${itemLabel}${validCount !== 1 ? "s" : ""} (${importMode})`
-          : "Import";
+      : validCount > 0
+        ? `Import ${validCount} ${itemLabel}${validCount !== 1 ? "s" : ""}${targetLabel}`
+        : "Import";
 
   return (
     <div className="modalBackdrop" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
@@ -486,12 +537,126 @@ export default function CsvUploadModal({ busy, onUpload, onClose, planTier, acco
           </div>
         )}
 
-        {/* Import mode selector — holdings tab only */}
+        {/* ── Section 1: Account targeting — holdings tab only ─────────── */}
+        {!isTransactions && (
+          <div style={{ margin: "0 0 12px", padding: "10px 12px", background: "rgba(255,255,255,0.02)", borderRadius: 8, border: "1px solid var(--border-soft, #222)" }}>
+            <div style={{ fontSize: "0.72rem", color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: 8, fontWeight: 600 }}>
+              Import to
+            </div>
+
+            {isPro ? (
+              /* Pro: dropdown with accounts + create new */
+              <select
+                className="hdEditInput"
+                value={accountTarget === "primary" ? "__primary__" : accountTarget === "new" ? "__new__" : selectedAccount}
+                onChange={e => {
+                  const v = e.target.value;
+                  if (v === "__primary__") { setAccountTarget("primary"); setSelectedAccount(""); }
+                  else if (v === "__new__") { setAccountTarget("new"); setSelectedAccount(""); }
+                  else { setAccountTarget("existing"); setSelectedAccount(v); }
+                }}
+                style={{ width: "100%", marginBottom: 8 }}
+              >
+                <option value="__primary__">My Portfolio (primary)</option>
+                {clientAccounts.map(a => (
+                  <option key={a} value={a}>{a}</option>
+                ))}
+                <option value="__new__">+ Create new account</option>
+              </select>
+            ) : (
+              /* Starter: fixed label */
+              <div style={{ fontSize: "0.85rem", color: "var(--text-primary, #e0e0e0)", marginBottom: 8 }}>
+                My Portfolio
+              </div>
+            )}
+
+            {/* New account: name input + type + inference */}
+            {accountTarget === "new" && (
+              <div style={{ marginBottom: 8 }}>
+                <input
+                  type="text"
+                  className="hdEditInput"
+                  placeholder="Account name (e.g. Roth IRA, Joint Account)"
+                  value={accountName}
+                  onChange={e => setAccountName(e.target.value)}
+                  style={{ width: "100%", marginBottom: 4 }}
+                />
+                {inferredType && (
+                  <span style={{ fontSize: "0.7rem", color: "var(--accent, #3388CC)" }}>
+                    Detected from name
+                  </span>
+                )}
+              </div>
+            )}
+
+            {/* Account type selector — shown for primary + new, hidden for existing */}
+            {accountTarget !== "existing" && (
+              <div>
+                <label style={{ fontSize: "0.72rem", color: "var(--muted)", display: "block", marginBottom: 4 }}>
+                  Account type
+                </label>
+                <select
+                  className="hdEditInput"
+                  value={accountType}
+                  onChange={e => { setAccountType(e.target.value); setInferredType(false); }}
+                  style={{ width: "100%" }}
+                >
+                  <optgroup label="US Accounts">
+                    <option value="taxable">Taxable Brokerage</option>
+                    <option value="traditional_ira">Traditional IRA</option>
+                    <option value="roth_ira">Roth IRA</option>
+                    <option value="401k">401(k)</option>
+                    <option value="403b">403(b)</option>
+                    <option value="hsa">HSA</option>
+                    <option value="529">529 Plan</option>
+                  </optgroup>
+                  <optgroup label="UK Accounts">
+                    <option value="isa">ISA</option>
+                    <option value="sipp">SIPP</option>
+                    <option value="lisa">Lifetime ISA</option>
+                    <option value="gia">General Investment Account</option>
+                  </optgroup>
+                  <optgroup label="EU Accounts">
+                    <option value="pea">PEA</option>
+                  </optgroup>
+                  <optgroup label="Other">
+                    <option value="trust">Trust</option>
+                    <option value="joint">Joint</option>
+                    <option value="custodial">Custodial</option>
+                    <option value="tax_deferred_intl">Tax-Deferred (Intl)</option>
+                    <option value="tax_free_intl">Tax-Free (Intl)</option>
+                    <option value="other">Other</option>
+                  </optgroup>
+                </select>
+                {/* Tax classification hint */}
+                {(() => {
+                  const info = getTaxInfo(accountType);
+                  return (
+                    <div style={{ display: "flex", alignItems: "center", gap: 5, marginTop: 4, fontSize: "0.72rem", color: info.color }}>
+                      <span style={{ width: 6, height: 6, borderRadius: "50%", background: info.color, flexShrink: 0 }} />
+                      <span style={{ fontWeight: 500 }}>{info.label}</span>
+                      <span style={{ color: "var(--muted)", fontWeight: 400 }}>&mdash; {info.desc}</span>
+                    </div>
+                  );
+                })()}
+              </div>
+            )}
+
+            {/* Existing account: read-only tax badge */}
+            {accountTarget === "existing" && selectedAccount && (
+              <div style={{ display: "flex", alignItems: "center", gap: 5, fontSize: "0.72rem", color: "var(--muted)", marginTop: 2 }}>
+                Importing into existing account &mdash; type already set
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ── Section 2: Import mode — holdings tab only ──────────────── */}
         {!isTransactions && (
           <>
             <div className="csvModeSelector">
-              {filteredModes.map(m => (
-                <label key={m.id} className={`csvModeOption ${importMode === m.id ? "csvModeOptionSelected" : ""}`}>
+              {IMPORT_MODES.map(m => (
+                <label key={m.id} className={`csvModeOption ${importMode === m.id ? "csvModeOptionSelected" : ""}`} title={m.desc}>
                   <input type="radio" className="csvModeRadio" checked={importMode === m.id} onChange={() => setImportMode(m.id)} />
                   <span className="csvModeLabel">{m.label}</span>
                 </label>
@@ -500,116 +665,10 @@ export default function CsvUploadModal({ busy, onUpload, onClose, planTier, acco
 
             {importMode === "replace" && (
               <div className="csvModeWarning">
-                ⚠ This will remove all existing positions before importing.
-              </div>
-            )}
-
-            {importMode === "existing_account" && clientAccounts.length > 0 && (
-              <div style={{ margin: "0 0 12px" }}>
-                <label style={{ fontSize: "0.78rem", color: "var(--muted)", display: "block", marginBottom: 6 }}>
-                  Select account
-                </label>
-                <select
-                  className="hdEditInput"
-                  value={selectedAccount}
-                  onChange={e => setSelectedAccount(e.target.value)}
-                  style={{ width: "100%" }}
-                >
-                  <option value="">Choose an account...</option>
-                  {clientAccounts.map(a => (
-                    <option key={a} value={a}>{a}</option>
-                  ))}
-                </select>
-              </div>
-            )}
-            {importMode === "existing_account" && clientAccounts.length === 0 && (
-              <div style={{ margin: "0 0 12px", fontSize: "0.78rem", color: "var(--muted)" }}>
-                No client accounts yet. Use &quot;New account&quot; to create one.
-              </div>
-            )}
-
-            {importMode === "new_account" && (
-              <div style={{ margin: "0 0 12px" }}>
-                <label style={{ fontSize: "0.78rem", color: "var(--muted)", display: "block", marginBottom: 6 }}>
-                  Account name
-                </label>
-                <input
-                  type="text"
-                  className="hdEditInput"
-                  placeholder="e.g. Client Name, Roth IRA"
-                  value={accountName}
-                  onChange={e => setAccountName(e.target.value)}
-                  style={{ width: "100%" }}
-                />
-                <p style={{ fontSize: "0.68rem", color: "var(--muted)", marginTop: 4 }}>
-                  This creates a separate client account you can view individually or combined.
-                </p>
+                This will remove all existing positions{accountTarget !== "primary" && selectedAccount ? ` in ${selectedAccount}` : ""} before importing.
               </div>
             )}
           </>
-        )}
-
-        {/* Account type selector — all tiers, holdings tab only */}
-        {!isTransactions && (
-          <div style={{ margin: "0 0 12px" }}>
-            <label style={{ fontSize: "0.78rem", color: "var(--muted)", display: "block", marginBottom: 6 }}>
-              Account type
-            </label>
-            <select
-              className="hdEditInput"
-              value={accountType}
-              onChange={e => setAccountType(e.target.value)}
-              style={{ width: "100%" }}
-            >
-              <optgroup label="US Accounts">
-                <option value="taxable">Taxable Brokerage</option>
-                <option value="traditional_ira">Traditional IRA</option>
-                <option value="roth_ira">Roth IRA</option>
-                <option value="401k">401(k)</option>
-                <option value="403b">403(b)</option>
-                <option value="hsa">HSA</option>
-                <option value="529">529 Plan</option>
-              </optgroup>
-              <optgroup label="UK Accounts">
-                <option value="isa">ISA</option>
-                <option value="sipp">SIPP</option>
-                <option value="lisa">Lifetime ISA</option>
-                <option value="gia">General Investment Account</option>
-              </optgroup>
-              <optgroup label="EU Accounts">
-                <option value="pea">PEA</option>
-              </optgroup>
-              <optgroup label="Other">
-                <option value="trust">Trust</option>
-                <option value="joint">Joint</option>
-                <option value="custodial">Custodial</option>
-                <option value="tax_deferred_intl">Tax-Deferred (Intl)</option>
-                <option value="tax_free_intl">Tax-Free (Intl)</option>
-                <option value="other">Other</option>
-              </optgroup>
-            </select>
-            {/* Tax classification hint */}
-            {(() => {
-              const TAX_FREE = new Set(["roth_ira", "hsa", "529", "isa", "lisa", "tax_free_intl"]);
-              const TAX_DEFERRED = new Set(["traditional_ira", "401k", "403b", "sipp", "tax_deferred_intl"]);
-              const cls = TAX_FREE.has(accountType) ? "tax_free" : TAX_DEFERRED.has(accountType) ? "tax_deferred" : "taxable";
-              const info = {
-                tax_free: { color: "#22c55e", label: "Tax-free", desc: "No tax on gains or qualified withdrawals" },
-                tax_deferred: { color: "#eab308", label: "Tax-deferred", desc: "Tax paid on withdrawal, not on gains" },
-                taxable: { color: "#888", label: "Taxable", desc: "Capital gains tax applies to realized gains" },
-              }[cls];
-              return info ? (
-                <div style={{ display: "flex", alignItems: "center", gap: 5, marginTop: 4, fontSize: "0.72rem", color: info.color }}>
-                  <span style={{ width: 6, height: 6, borderRadius: "50%", background: info.color, flexShrink: 0 }} />
-                  <span style={{ fontWeight: 500 }}>{info.label}</span>
-                  <span style={{ color: "var(--muted)", fontWeight: 400 }}>&mdash; {info.desc}</span>
-                </div>
-              ) : null;
-            })()}
-            <div style={{ fontSize: "0.68rem", color: "var(--muted)", marginTop: 4, opacity: 0.7 }}>
-              Account type determines how Dawo calculates tax on your gains.
-            </div>
-          </div>
         )}
 
         {/* Tabs */}
@@ -878,7 +937,7 @@ export default function CsvUploadModal({ busy, onUpload, onClose, planTier, acco
             <button
               className="btn btnPrimary"
               onClick={handleSubmit}
-              disabled={busy || (mode === "file" && !selectedFile && screenshotFiles.length === 0) || (mode === "paste" && !pasteText.trim()) || (!isTransactions && importMode === "new_account" && !accountName.trim()) || (!isTransactions && importMode === "existing_account" && !selectedAccount)}
+              disabled={busy || (mode === "file" && !selectedFile && screenshotFiles.length === 0) || (mode === "paste" && !pasteText.trim()) || (!isTransactions && accountTarget === "new" && !accountName.trim()) || (!isTransactions && accountTarget === "existing" && !selectedAccount)}
             >
               {buttonLabel}
             </button>
