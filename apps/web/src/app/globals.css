@@ -5373,6 +5373,14 @@ html { scroll-behavior: smooth; }
 }
 .accountFilter:focus { border-color: var(--accent); outline: none; }
 
+/* Account cards (desktop) vs dropdown (mobile) — avoid showing both */
+.accountCardsDesktop { display: block; }
+.accountFilterMobile { display: none; }
+@media (max-width: 768px) {
+  .accountCardsDesktop { display: none !important; }
+  .accountFilterMobile { display: inline-block; }
+}
+
 .portfolioActionBtns { display: flex; gap: 6px; align-items: center; }
 .portfolioActionBtn { padding: 6px 12px; border-radius: 6px; font-size: 0.75rem; font-weight: 600; background: none; border: 1px solid var(--border); color: var(--muted); cursor: pointer; display: flex; align-items: center; gap: 4px; }
 .portfolioActionBtn:hover { border-color: var(--accent); color: var(--accent); }

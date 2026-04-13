@@ -68,7 +68,6 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
       else localStorage.removeItem("dawo_selected_account");
     }
   }, []);
-  const [editingAccountType, setEditingAccountType] = useState(false);
   const [showAccountCreate, setShowAccountCreate] = useState(false);
   const [accountSummaries, setAccountSummaries] = useState<AccountSummary[]>([]);
   const isPro = planTier === "pro" || planTier === "investor" || planTier === "advisor";
@@ -854,8 +853,8 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
               </button>
             ))}
           </nav>
-          {/* Account filter: cards when multi-account or Pro, dropdown fallback for small screens */}
-          {(accounts.length > 1 || isPro) && (
+          {/* Account filter: dropdown fallback for mobile when multi-account */}
+          {accounts.length > 1 && (
             <select
               className="accountFilter accountFilterMobile"
               value={selectedAccount || ""}
@@ -874,88 +873,11 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
               {isPro && <option value="__add__">＋ Add Account</option>}
             </select>
           )}
-          {/* Account type badge — clickable to change */}
-          {(() => {
-            const acctKey = selectedAccount || accounts[0] || "primary";
-            const acctType = accountTypeMap[acctKey] || "taxable";
-            const LABELS: Record<string, string> = {
-              taxable: "Taxable", traditional_ira: "Trad. IRA", roth_ira: "Roth IRA",
-              "401k": "401(k)", "403b": "403(b)", hsa: "HSA", "529": "529",
-              trust: "Trust", joint: "Joint", custodial: "Custodial",
-              isa: "ISA", sipp: "SIPP", lisa: "Lifetime ISA", gia: "GIA", pea: "PEA",
-              tax_deferred_intl: "Tax-Deferred", tax_free_intl: "Tax-Free",
-              other: "Other",
-            };
-            // Badge color by tax classification
-            const TAX_FREE_TYPES = new Set(["roth_ira", "hsa", "529", "isa", "lisa", "tax_free_intl"]);
-            const TAX_DEFERRED_TYPES = new Set(["traditional_ira", "401k", "403b", "sipp", "tax_deferred_intl"]);
-            const badgeColor = TAX_FREE_TYPES.has(acctType) ? "#22c55e" : TAX_DEFERRED_TYPES.has(acctType) ? "#eab308" : "var(--muted)";
-            const badgeBg = TAX_FREE_TYPES.has(acctType) ? "rgba(34,197,94,0.08)" : TAX_DEFERRED_TYPES.has(acctType) ? "rgba(234,179,8,0.08)" : "rgba(var(--overlay-rgb),0.04)";
-            const badgeBorder = TAX_FREE_TYPES.has(acctType) ? "rgba(34,197,94,0.25)" : TAX_DEFERRED_TYPES.has(acctType) ? "rgba(234,179,8,0.25)" : "var(--border-soft)";
-            return editingAccountType ? (
-              <select
-                className="accountFilter"
-                value={acctType}
-                onChange={async (e) => {
-                  const val = e.target.value;
-                  try {
-                    const { setAccountType: setAcctType } = await import("@/lib/client");
-                    await setAcctType(acctKey, val);
-                    setAccountTypeMap(prev => ({ ...prev, [acctKey]: val }));
-                  } catch {}
-                  setEditingAccountType(false);
-                }}
-                onBlur={() => setEditingAccountType(false)}
-                autoFocus
-                style={{ fontSize: "0.75rem" }}
-              >
-                <optgroup label="US Accounts">
-                  <option value="taxable">Taxable</option>
-                  <option value="traditional_ira">Trad. IRA</option>
-                  <option value="roth_ira">Roth IRA</option>
-                  <option value="401k">401(k)</option>
-                  <option value="403b">403(b)</option>
-                  <option value="hsa">HSA</option>
-                  <option value="529">529</option>
-                </optgroup>
-                <optgroup label="UK Accounts">
-                  <option value="isa">ISA</option>
-                  <option value="sipp">SIPP</option>
-                  <option value="lisa">Lifetime ISA</option>
-                  <option value="gia">GIA</option>
-                </optgroup>
-                <optgroup label="EU Accounts">
-                  <option value="pea">PEA</option>
-                </optgroup>
-                <optgroup label="Other">
-                  <option value="trust">Trust</option>
-                  <option value="joint">Joint</option>
-                  <option value="custodial">Custodial</option>
-                  <option value="tax_deferred_intl">Tax-Deferred</option>
-                  <option value="tax_free_intl">Tax-Free</option>
-                  <option value="other">Other</option>
-                </optgroup>
-              </select>
-            ) : (
-              <button
-                onClick={() => setEditingAccountType(true)}
-                title="Change account type"
-                style={{
-                  fontSize: "0.72rem", fontWeight: 600, padding: "3px 10px",
-                  borderRadius: 12, border: `1px solid ${badgeBorder}`,
-                  background: badgeBg, color: badgeColor,
-                  cursor: "pointer", whiteSpace: "nowrap",
-                }}
-              >
-                {LABELS[acctType] || acctType}
-              </button>
-            );
-          })()}
         </div>
       </div>
 
-      {/* ── Account Cards ── */}
-      {(accounts.length > 1 || isPro) && (
+      {/* ── Account Cards — multi-account only, desktop ── */}
+      {accounts.length > 1 && (
         <div className="accountCardsDesktop" style={{ padding: "0 0 4px" }}>
           <AccountCards
             accounts={accountSummaries}
