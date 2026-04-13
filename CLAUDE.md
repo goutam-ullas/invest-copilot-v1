@@ -536,7 +536,7 @@ Billing state: `app/engines/billing.py` with `is_plan_at_least()`.
 - Use `AUTOINCREMENT` for SQLite, `GENERATED ALWAYS AS IDENTITY` for PostgreSQL on PK columns
 - JSONB columns in PostgreSQL → TEXT columns in SQLite (use `json_type` variable)
 - Brand name is **Dawo** everywhere (company and AI advisor are the same entity)
-- Accent color: `#3388CC` (vivid navy)
+- Accent color: `#1A8FD4` (vivid navy)
 
 ---
 
@@ -569,7 +569,7 @@ Three-column layout: CopilotPanel (left, resizable) | Content Zone (center, 1fr)
 | File | Purpose |
 |---|---|
 | `apps/web/src/app/page.tsx` | Main page, AuthGate → AppLayout |
-| `apps/web/src/app/globals.css` | Design system (dark theme + #3388CC accent) |
+| `apps/web/src/app/globals.css` | Design system (dark theme + #1A8FD4 accent) |
 | `apps/web/src/lib/client.ts` | All API functions (1,500+ lines) |
 | `apps/web/src/lib/types.ts` | TypeScript type definitions |
 | `apps/web/src/providers/ChatProvider.tsx` | Chat state, streaming, artifact tracking |

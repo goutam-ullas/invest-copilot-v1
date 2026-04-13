@@ -11,8 +11,8 @@ import { getTooltipStyle } from "../charts/theme";
    ═══════════════════════════════════════════════ */
 
 const SECTOR_COLORS: Record<string, string> = {
-  "Technology": "#3388CC",
-  "Information Technology": "#3388CC",
+  "Technology": "#1A8FD4",
+  "Information Technology": "#1A8FD4",
   "Healthcare": "#4ade80",
   "Health Care": "#4ade80",
   "Financials": "#f59e0b",
@@ -28,7 +28,7 @@ const SECTOR_COLORS: Record<string, string> = {
 };
 
 const DEFAULT_COLORS = [
-  "#3388CC", "#4ade80", "#f59e0b", "#f97316", "#a78bfa",
+  "#1A8FD4", "#4ade80", "#f59e0b", "#f97316", "#a78bfa",
   "#6b7280", "#22d3ee", "#ef4444", "#84cc16", "#e879f9", "#fb923c",
 ];
 
@@ -124,8 +124,8 @@ export function SectorDonut({ data, missingSectors }: { data: SectorEntry[]; mis
    ═══════════════════════════════════════════════ */
 
 const ASSET_CLASS_COLORS: Record<string, string> = {
-  "Equities": "#3388CC",
-  "equity": "#3388CC",
+  "Equities": "#1A8FD4",
+  "equity": "#1A8FD4",
   "Fixed Income": "#4ade80",
   "fixed_income": "#4ade80",
   "Cash": "#f59e0b",
@@ -216,7 +216,7 @@ export function AssetClassDonut({ data }: { data: AssetClassEntry[] }) {
    ═══════════════════════════════════════════════ */
 
 const GEO_COLORS: Record<string, string> = {
-  "United States": "#3388CC",
+  "United States": "#1A8FD4",
   "International": "#4ade80",
   "Europe": "#f59e0b",
   "Asia": "#a78bfa",
@@ -228,7 +228,7 @@ const GEO_COLORS: Record<string, string> = {
 };
 
 const GEO_DEFAULT_COLORS = [
-  "#3388CC", "#4ade80", "#f59e0b", "#a78bfa", "#f97316",
+  "#1A8FD4", "#4ade80", "#f59e0b", "#a78bfa", "#f97316",
   "#ef4444", "#22d3ee", "#84cc16", "#e879f9", "#fb923c",
 ];
 
@@ -372,8 +372,8 @@ export function FactorRadar({ tilts, loading }: { tilts: FactorTilts; loading?: 
               <PolarRadiusAxis domain={[0, 100]} tick={false} axisLine={false} />
               <Radar
                 dataKey="value"
-                stroke="#3388CC"
-                fill="#3388CC"
+                stroke="#1A8FD4"
+                fill="#1A8FD4"
                 fillOpacity={0.25}
                 strokeWidth={2}
               />

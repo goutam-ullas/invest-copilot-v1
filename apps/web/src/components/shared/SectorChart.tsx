@@ -5,7 +5,7 @@ import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip } from "recharts";
 import { getTooltipStyle } from "../charts/theme";
 
 const SECTOR_COLORS: Record<string, string> = {
-  "Technology": "#3388CC",
+  "Technology": "#1A8FD4",
   "Communication Services": "#22d3ee",
   "Consumer Cyclical": "#f87171",
   "Consumer Defensive": "#a78bfa",

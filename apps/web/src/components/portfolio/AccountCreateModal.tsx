@@ -184,7 +184,7 @@ export default function AccountCreateModal({ onCreated, onClose }: Props) {
             ))}
           </select>
           {inferred && (
-            <span style={{ fontSize: "0.75rem", color: "var(--accent, #3388CC)", marginTop: 2 }}>
+            <span style={{ fontSize: "0.75rem", color: "var(--accent, #1A8FD4)", marginTop: 2 }}>
               Detected from name
             </span>
           )}
@@ -224,7 +224,7 @@ export default function AccountCreateModal({ onCreated, onClose }: Props) {
             disabled={busy || !name.trim()}
             style={{
               padding: "8px 16px", borderRadius: 6, border: "none",
-              background: "#3388CC", color: "#fff", cursor: busy ? "wait" : "pointer",
+              background: "#1A8FD4", color: "#fff", cursor: busy ? "wait" : "pointer",
               fontSize: "0.85rem", opacity: busy || !name.trim() ? 0.5 : 1,
             }}
           >

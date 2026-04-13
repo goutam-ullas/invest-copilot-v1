@@ -132,7 +132,7 @@ function ContactPageInner() {
             padding: "0.7rem 1.5rem",
             borderRadius: 8,
             border: "none",
-            background: "var(--accent, #3388CC)",
+            background: "var(--accent, #1A8FD4)",
             color: "#fff",
             fontWeight: 600,
             fontSize: "0.95rem",

@@ -318,10 +318,10 @@ function GaugeBar({ config, value }: { config: GaugeConfig; value: number }) {
         position: "absolute", top: 7, left: `${dawoPct}%`, transform: "translateX(-50%)",
         display: "flex", flexDirection: "column", alignItems: "center",
       }}>
-        <div style={{ fontSize: "0.6rem", fontWeight: 700, color: "#3388CC", marginBottom: 2 }}>Dawo</div>
+        <div style={{ fontSize: "0.6rem", fontWeight: 700, color: "#1A8FD4", marginBottom: 2 }}>Dawo</div>
         <div style={{
           width: 10, height: 10, borderRadius: "50%", background: "var(--text)",
-          border: "2px solid #3388CC", boxShadow: "0 0 6px rgba(51,136,204,0.5)",
+          border: "2px solid #1A8FD4", boxShadow: "0 0 6px rgba(51,136,204,0.5)",
         }} />
       </div>
       {/* Landmark ticks — placed below the bar */}
@@ -621,11 +621,11 @@ export default function BenchmarksPage() {
            ═══════════════════════════════════════════════════════════════════ */}
         {extVal && !extVal.skipped && (extVal.metrics?.universe_size ?? 0) > 0 && <div style={{ marginBottom: 56 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 8 }}>
-            <div style={{ width: 3, height: 24, background: "#3388CC", borderRadius: 2 }} />
+            <div style={{ width: 3, height: 24, background: "#1A8FD4", borderRadius: 2 }} />
             <h2 style={{ fontSize: "1.3rem", fontWeight: 600, color: "var(--text)", letterSpacing: "-0.02em" }}>
               Valuation Quality
             </h2>
-            <span style={{ fontSize: "0.72rem", padding: "2px 10px", borderRadius: 10, background: "#3388CC18", color: "#3388CC", fontWeight: 600 }}>
+            <span style={{ fontSize: "0.72rem", padding: "2px 10px", borderRadius: 10, background: "#1A8FD418", color: "#1A8FD4", fontWeight: 600 }}>
               External Validation
             </span>
           </div>
@@ -820,7 +820,7 @@ export default function BenchmarksPage() {
                           <div style={{ flex: 1, minWidth: 0 }}>
                             <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 4 }}>
                               <span style={{ fontWeight: 700, color: "var(--text)", fontSize: "0.9rem" }}>{b.title}</span>
-                              <span style={{ fontSize: "0.7rem", padding: "1px 7px", borderRadius: 4, background: "#3388CC18", color: "#3388CC", fontWeight: 600 }}>
+                              <span style={{ fontSize: "0.7rem", padding: "1px 7px", borderRadius: 4, background: "#1A8FD418", color: "#1A8FD4", fontWeight: 600 }}>
                                 {b.metrics} metrics
                               </span>
                               {live && (
@@ -834,7 +834,7 @@ export default function BenchmarksPage() {
                               <span style={{ color: "var(--muted)", fontWeight: 600 }}>Validates: </span>{b.what}
                             </div>
                             <div style={{ display: "flex", gap: 14, flexWrap: "wrap", fontSize: "0.75rem" }}>
-                              <span><span style={{ color: "var(--muted)" }}>Source: </span><span style={{ color: "#3388CC" }}>{b.source}</span></span>
+                              <span><span style={{ color: "var(--muted)" }}>Source: </span><span style={{ color: "#1A8FD4" }}>{b.source}</span></span>
                               <span style={{ color: "#3f3f46" }}>{b.journal}</span>
                             </div>
                           </div>

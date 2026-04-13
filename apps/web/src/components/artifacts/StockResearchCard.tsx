@@ -880,7 +880,7 @@ function DeepSection({
               <span style={{ color: "var(--tone-bad)", fontSize: "0.84rem" }}>Data unavailable.</span>
               <button
                 onClick={(e) => { e.stopPropagation(); retry(); }}
-                style={{ fontSize: "0.78rem", fontWeight: 600, color: "var(--accent, #3388CC)", background: "none", border: "none", cursor: "pointer", padding: 0, textDecoration: "underline" }}
+                style={{ fontSize: "0.78rem", fontWeight: 600, color: "var(--accent, #1A8FD4)", background: "none", border: "none", cursor: "pointer", padding: 0, textDecoration: "underline" }}
               >
                 Retry
               </button>
@@ -891,7 +891,7 @@ function DeepSection({
               <div style={{ fontSize: "0.84rem", color: "var(--muted)", marginBottom: 6 }}>Available on Pro plan</div>
               <a
                 href="/pricing"
-                style={{ fontSize: "0.8rem", fontWeight: 600, color: "var(--accent, #3388CC)", textDecoration: "none" }}
+                style={{ fontSize: "0.8rem", fontWeight: 600, color: "var(--accent, #1A8FD4)", textDecoration: "none" }}
               >
                 Start 14-day free trial →
               </a>

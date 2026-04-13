@@ -13,12 +13,12 @@
   --text: #e8eaed;
   --text-inv: #1a1a2e;
   --muted: #9ca3af;
-  --accent: #3388CC;
-  --accent-2: #3388CC;
-  --accent-subtle: rgba(51, 136, 204, 0.12);
-  --accent-text: #3388CC;
-  --brand-blue: #3388CC;
-  --status-green: #3388CC;
+  --accent: #1A8FD4;
+  --accent-2: #1A8FD4;
+  --accent-subtle: rgba(26, 143, 212, 0.12);
+  --accent-text: #1A8FD4;
+  --brand-blue: #1A8FD4;
+  --status-green: #1A8FD4;
   /* ── Signal colors (kept for data viz) ── */
   --tone-good: #4ade80;
   --tone-warn: #fbbf24;
@@ -52,12 +52,12 @@
   --text: #1a1a2e;
   --text-inv: #e8eaed;
   --muted: #4b5563;
-  --accent: #2a75b3;
-  --accent-2: #2a75b3;
-  --accent-subtle: rgba(42, 117, 179, 0.10);
-  --accent-text: #2a75b3;
-  --brand-blue: #2a75b3;
-  --status-green: #2a75b3;
+  --accent: #1478B5;
+  --accent-2: #1478B5;
+  --accent-subtle: rgba(20, 120, 181, 0.10);
+  --accent-text: #1478B5;
+  --brand-blue: #1478B5;
+  --status-green: #1478B5;
   --tone-good: #16a34a;
   --tone-warn: #d97706;
   --tone-bad: #dc2626;
@@ -4690,7 +4690,7 @@ html { scroll-behavior: smooth; }
   width: 14px;
   height: 14px;
   border: 2px solid rgba(51,136,204,0.3);
-  border-top-color: #3388CC;
+  border-top-color: #1A8FD4;
   border-radius: 50%;
   animation: spin 0.8s linear infinite;
   flex-shrink: 0;

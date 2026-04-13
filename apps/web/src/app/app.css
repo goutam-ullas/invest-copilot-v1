@@ -4072,7 +4072,7 @@ select.input,
 }
 .settingsSelect:focus {
   outline: none;
-  border-color: var(--accent, #3388CC);
+  border-color: var(--accent, #1A8FD4);
 }
 
 /* ── Theme toggle buttons ── */
@@ -5186,7 +5186,7 @@ select.input,
 .at2InvToggle:hover { color: var(--fg); }
 .at2InvTitle { font-weight: 600; color: var(--fg); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .at2InvStatus { font-size: 0.72rem; padding: 2px 8px; border-radius: 10px; background: rgba(var(--overlay-rgb),0.06); color: var(--muted); }
-.at2InvStatus--open { background: rgba(51,136,204,0.15); color: #3388CC; }
+.at2InvStatus--open { background: rgba(51,136,204,0.15); color: #1A8FD4; }
 .at2InvStatus--concluded { background: rgba(34,197,94,0.12); color: #22c55e; }
 .at2InvMeta { font-size: 0.72rem; color: var(--muted); }
 .at2InvConclude {
@@ -5194,7 +5194,7 @@ select.input,
   background: rgba(var(--overlay-rgb),0.06); border: 1px solid rgba(var(--overlay-rgb),0.1);
   color: var(--muted); cursor: pointer;
 }
-.at2InvConclude:hover { background: rgba(51,136,204,0.15); color: #3388CC; }
+.at2InvConclude:hover { background: rgba(51,136,204,0.15); color: #1A8FD4; }
 
 /* Sidebar toggle float */
 .at2SidebarToggleFloat {
@@ -5202,7 +5202,7 @@ select.input,
   background: rgba(var(--overlay-rgb),0.04); border: 1px solid rgba(var(--overlay-rgb),0.08);
   border-radius: 6px; padding: 6px; color: var(--muted); cursor: pointer;
 }
-.at2SidebarToggleFloat:hover { background: rgba(51,136,204,0.12); color: #3388CC; }
+.at2SidebarToggleFloat:hover { background: rgba(51,136,204,0.12); color: #1A8FD4; }
 
 /* ── Investigation Sidebar ─────────────────────────────────────── */
 .invSidebar {
@@ -5238,14 +5238,14 @@ select.input,
   font-size: 0.78rem;
 }
 .invSidebarItem:hover { background: rgba(var(--overlay-rgb),0.04); }
-.invSidebarItemActive { border-left-color: #3388CC; background: rgba(51,136,204,0.06); }
+.invSidebarItemActive { border-left-color: #1A8FD4; background: rgba(51,136,204,0.06); }
 .invSidebarItemTitle { font-weight: 500; margin-bottom: 2px; }
 .invSidebarItemReason { font-size: 0.7rem; color: var(--muted); line-height: 1.3; }
 .invSidebarItemMeta { font-size: 0.68rem; color: var(--muted); }
 .invSidebarItemDone .invSidebarItemTitle { color: var(--muted); }
 
 .invSidebarSuggested { border-left-color: rgba(51,136,204,0.3); }
-.invSidebarSuggested:hover { border-left-color: #3388CC; }
+.invSidebarSuggested:hover { border-left-color: #1A8FD4; }
 
 /* ── Finding Cards ──────────────────────────────────────────────── */
 .at2FindingsStrip { padding: 8px 12px 0; }
@@ -5285,7 +5285,7 @@ select.input,
 .findingCardNext { margin-top: 4px; }
 .findingCardNextBtn {
   display: block; width: 100%; text-align: left;
-  background: none; border: none; color: #3388CC; font-size: 0.7rem;
+  background: none; border: none; color: #1A8FD4; font-size: 0.7rem;
   cursor: pointer; padding: 2px 0;
 }
 .findingCardNextBtn:hover { text-decoration: underline; }
@@ -5296,7 +5296,7 @@ select.input,
   background: rgba(var(--overlay-rgb),0.06); border: 1px solid rgba(var(--overlay-rgb),0.08);
   color: var(--muted); cursor: pointer;
 }
-.findingCardActBtn:hover { background: rgba(51,136,204,0.12); color: #3388CC; }
+.findingCardActBtn:hover { background: rgba(51,136,204,0.12); color: #1A8FD4; }
 .findingCardActBtnDim { opacity: 0.6; }
 .findingCardActBtnDim:hover { opacity: 1; }
 
@@ -5527,7 +5527,7 @@ select.input,
 
 /* Info / warning callouts */
 .rptCallout { padding: 12px 16px; border-radius: 8px; font-size: 0.82rem; margin: 12px 0; line-height: 1.5; }
-.rptCalloutInfo { background: rgba(51,136,204,0.08); border-left: 3px solid #3388CC; color: var(--muted); }
+.rptCalloutInfo { background: rgba(51,136,204,0.08); border-left: 3px solid #1A8FD4; color: var(--muted); }
 
 /* Attention cards */
 .rptAttentionCard {
@@ -5536,7 +5536,7 @@ select.input,
 }
 .rptAttentionCard--critical, .rptAttentionCard--high { border-left-color: #ef4444; }
 .rptAttentionCard--medium { border-left-color: #f59e0b; }
-.rptAttentionCard--low, .rptAttentionCard--info { border-left-color: #3388CC; }
+.rptAttentionCard--low, .rptAttentionCard--info { border-left-color: #1A8FD4; }
 .rptAttentionTitle { font-weight: 600; font-size: 0.88rem; margin-bottom: 4px; }
 .rptAttentionDetail { font-size: 0.82rem; color: var(--muted); line-height: 1.5; margin-bottom: 8px; }
 .rptExploreBtn {

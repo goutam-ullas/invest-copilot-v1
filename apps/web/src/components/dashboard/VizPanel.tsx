@@ -238,7 +238,7 @@ export function VizPanel({ onClose }: VizPanelProps) {
                 <span style={{ fontSize: "0.82rem", fontWeight: 600, color: "rgba(255,255,255,0.9)" }}>
                   {insightsGated.count} alert{insightsGated.count !== 1 ? "s" : ""} today
                 </span>
-                <a href="/pricing" style={{ fontSize: "0.72rem", fontWeight: 500, color: "var(--accent, #3388CC)", textDecoration: "none" }}>
+                <a href="/pricing" style={{ fontSize: "0.72rem", fontWeight: 500, color: "var(--accent, #1A8FD4)", textDecoration: "none" }}>
                   Upgrade to view →
                 </a>
               </div>
@@ -428,7 +428,7 @@ export function VizPanel({ onClose }: VizPanelProps) {
 
             const chColor = (ch: string) =>
               ch === "high_conviction" ? "var(--tone-good, #4ade80)" : ch === "contrarian" ? "#fbbf24"
-              : ch === "portfolio_fit" ? "var(--accent, #3388CC)" : "var(--muted, #999)";
+              : ch === "portfolio_fit" ? "var(--accent, #1A8FD4)" : "var(--muted, #999)";
             const chLabel = (ch: string) =>
               ch === "high_conviction" ? "HC" : ch === "contrarian" ? "CTR" : ch === "portfolio_fit" ? "FIT" : "MOM";
 
@@ -468,7 +468,7 @@ export function VizPanel({ onClose }: VizPanelProps) {
                     }}
                     onClick={() => window.location.href = "/pricing"}
                   >
-                    <span style={{ fontSize: "0.8rem", fontWeight: 600, color: "var(--accent, #3388CC)" }}>
+                    <span style={{ fontSize: "0.8rem", fontWeight: 600, color: "var(--accent, #1A8FD4)" }}>
                       +{ideasGated.count - ideas.length} more — Upgrade to Pro →
                     </span>
                   </div>

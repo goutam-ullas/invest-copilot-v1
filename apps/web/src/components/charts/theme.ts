@@ -4,7 +4,7 @@
  */
 
 export const CHART_COLORS = {
-  accent: "#3388CC",
+  accent: "#1A8FD4",
   accentLight: "rgba(51,136,204,0.25)",
   accentFaint: "rgba(51,136,204,0.08)",
   negative: "#ef4444",
@@ -25,8 +25,8 @@ export const CHART_COLORS = {
 };
 
 export const SECTOR_COLORS: Record<string, string> = {
-  Technology: "#3388CC",
-  "Information Technology": "#3388CC",
+  Technology: "#1A8FD4",
+  "Information Technology": "#1A8FD4",
   Healthcare: "#4ade80",
   "Health Care": "#4ade80",
   Financials: "#f59e0b",
