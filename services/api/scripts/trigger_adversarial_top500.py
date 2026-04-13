@@ -44,10 +44,16 @@ def main():
 
     with engine.connect() as conn:
         # ── 2. Find symbols already debated in last N days ──
+        # Only skip symbols that have ACTUAL bull/bear content —
+        # not just the adversarial_debate_used flag (which gets set
+        # even when the adjudicator fails and returns empty cases).
         debated_rows = conn.execute(text(
             "SELECT DISTINCT symbol FROM analyst_research "
             "WHERE run_ts >= (now() - interval '3 days') "
-            "AND checklist_json::text LIKE '%%adversarial_debate_used%%'"
+            "AND checklist_json::text LIKE '%%adversarial_debate_used%%' "
+            "AND checklist_json::text LIKE '%%bull_cases%%' "
+            "AND checklist_json::text NOT LIKE '%%\"bull_cases\": []%%' "
+            "AND checklist_json::text NOT LIKE '%%\"bull_cases\":[]%%'"
         )).fetchall()
         already_done = {r[0] for r in debated_rows}
         log.info("Already debated (last %d days): %d symbols", SKIP_DAYS, len(already_done))

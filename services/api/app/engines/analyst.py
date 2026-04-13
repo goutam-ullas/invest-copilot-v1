@@ -4909,12 +4909,21 @@ def run_analyst_latest(
                     _used_adversarial = True
                     log.info("adversarial_debate: completed for %s (view=%s, conv=%.0f)",
                              sym, analysis.get("view"), analysis.get("score", 0))
-                    # Track freshness for event-driven re-analysis
-                    try:
-                        from .symbol_priority import mark_refreshed as _mark_fresh
-                        _mark_fresh(sym, "analyst_debate", region or "us")
-                    except Exception:
-                        pass
+                    # Track freshness for event-driven re-analysis —
+                    # but only if debate produced actual content (bull/bear cases).
+                    # Empty debate data means adjudicator failed; leave stale so
+                    # next run retries instead of skipping for 14 days.
+                    _has_debate_content = bool(
+                        checklist.get("bull_cases") or checklist.get("bear_cases")
+                    )
+                    if _has_debate_content:
+                        try:
+                            from .symbol_priority import mark_refreshed as _mark_fresh
+                            _mark_fresh(sym, "analyst_debate", region or "us")
+                        except Exception:
+                            pass
+                    else:
+                        log.warning("adversarial_debate: %s produced empty bull/bear cases — NOT marking fresh", sym)
                 except Exception as _adv_e:
                     log.warning("adversarial_debate failed for %s, falling back to legacy: %s", sym, _adv_e)
                     _used_adversarial = False

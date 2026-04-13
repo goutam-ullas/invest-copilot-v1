@@ -945,11 +945,11 @@ def job_event_driven_reanalysis():
                 r = run_analyst_latest(symbols_override=batch, region="us", user_id=None)
                 if r.get("ok"):
                     total_ok += r.get("processed", 0)
-                    for sym in batch:
-                        try:
-                            mark_refreshed(sym, "analyst_debate", "us")
-                        except Exception:
-                            pass
+                    # Note: mark_refreshed for analyst_debate is now handled
+                    # inside analyst.py's debate loop, only when bull/bear
+                    # cases are non-empty. No need to double-mark here —
+                    # blind marking was causing symbols with failed debates
+                    # to be skipped for 14 days.
                 else:
                     total_fail += len(batch)
             except Exception as e:
