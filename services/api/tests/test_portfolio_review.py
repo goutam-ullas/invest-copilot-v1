@@ -86,7 +86,7 @@ def _seed_positions(conn, positions: list[dict], user_id: str = "u1") -> None:
             "mv": p.get("mkt_value", 1000),
             "price": p.get("mkt_price", 100),
             "cost": p.get("avg_cost", 80),
-            "acct": p.get("account_id", "MAIN"),
+            "acct": p.get("account_id", "primary"),
             "uid": user_id,
         })
 

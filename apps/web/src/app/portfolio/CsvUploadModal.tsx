@@ -41,12 +41,12 @@ type TransactionParseResult = {
 
 type ImportMode = "merge" | "replace" | "append" | "new_account" | "existing_account";
 
-const IMPORT_MODES: { id: ImportMode; label: string; desc: string; advisorOnly?: boolean }[] = [
+const IMPORT_MODES: { id: ImportMode; label: string; desc: string; advisorOnly?: boolean; proOnly?: boolean }[] = [
   { id: "merge", label: "Merge", desc: "Update existing positions, add new ones" },
   { id: "replace", label: "Replace", desc: "Delete all existing, start fresh" },
   { id: "append", label: "Append", desc: "Only add positions not already in portfolio" },
-  { id: "existing_account", label: "Existing account", desc: "Import into a specific client account", advisorOnly: true },
-  { id: "new_account", label: "New account", desc: "Import as a separate client account", advisorOnly: true },
+  { id: "existing_account", label: "Existing account", desc: "Import into a specific account", proOnly: true },
+  { id: "new_account", label: "New account", desc: "Import as a separate account", proOnly: true },
 ];
 
 // ─── CSV parser ───────────────────────────────────────────────────────────────
@@ -193,9 +193,14 @@ export default function CsvUploadModal({ busy, onUpload, onClose, planTier, acco
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const isAdvisor = planTier === "advisor";
-  const filteredModes = IMPORT_MODES.filter(m => !m.advisorOnly || isAdvisor);
+  const isPro = planTier === "pro" || planTier === "investor" || isAdvisor;
+  const filteredModes = IMPORT_MODES.filter(m => {
+    if (m.advisorOnly) return isAdvisor;
+    if (m.proOnly) return isPro;
+    return true;
+  });
   // Non-MAIN accounts for the existing_account picker
-  const clientAccounts = (accounts ?? []).filter(a => a !== "MAIN");
+  const clientAccounts = (accounts ?? []).filter(a => a !== "primary");
 
   const isTransactions = importTab === "transactions";
 

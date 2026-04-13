@@ -1009,6 +1009,22 @@ export async function portfolioAccounts() {
   return fetchJson<{ ok: boolean; accounts: AccountInfo[] }>("/portfolio/accounts", undefined, { directBackend: true });
 }
 
+export async function createPortfolioAccount(name: string, accountType: AccountType = "taxable") {
+  return fetchJson<{ ok: boolean; account_id: string; name: string; account_type: string }>(
+    "/portfolio/accounts",
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, account_type: accountType }) },
+    { directBackend: true },
+  );
+}
+
+export async function updatePortfolioAccount(accountId: string, updates: { name?: string; account_type?: AccountType }) {
+  return fetchJson<{ ok: boolean; account_id: string }>(
+    `/portfolio/accounts/${encodeURIComponent(accountId)}`,
+    { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(updates) },
+    { directBackend: true },
+  );
+}
+
 export async function portfolioDeleteAccount(accountId: string) {
   return fetchJson<{ ok: boolean; account_id: string; positions_deleted: number; lots_deleted: number }>(
     `/portfolio/accounts/${encodeURIComponent(accountId)}`,

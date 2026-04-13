@@ -14,6 +14,7 @@ import { SectorDonut, AssetClassDonut, GeographyDonut, FactorRadar } from "@/com
 import { Disclaimer } from "@/components/shared/Disclaimer";
 import { LoadingState } from "@/components/shared/LoadingState";
 import CsvUploadModal from "@/app/portfolio/CsvUploadModal";
+import AccountCreateModal from "@/components/portfolio/AccountCreateModal";
 import { useAuth } from "@/providers/AuthProvider";
 
 type Props = {
@@ -56,8 +57,11 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   const [showCsvImport, setShowCsvImport] = useState(false);
   const [accounts, setAccounts] = useState<string[]>([]);
   const [accountTypeMap, setAccountTypeMap] = useState<Record<string, string>>({});
+  const [accountNameMap, setAccountNameMap] = useState<Record<string, string>>({});
   const [selectedAccount, setSelectedAccount] = useState<string | null>(null);
   const [editingAccountType, setEditingAccountType] = useState(false);
+  const [showAccountCreate, setShowAccountCreate] = useState(false);
+  const isPro = planTier === "pro" || planTier === "investor" || planTier === "advisor";
   const [addSymbol, setAddSymbol] = useState("");
   const [addQty, setAddQty] = useState("");
   const [addCost, setAddCost] = useState("");
@@ -151,12 +155,15 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
               if (!cancelled) {
                 setAccounts(raw.map((a: any) => typeof a === "string" ? a : a.account_id).filter(Boolean));
                 const typeMap: Record<string, string> = {};
+                const nameMap: Record<string, string> = {};
                 for (const a of raw) {
                   if (a && typeof a === "object" && a.account_id) {
                     typeMap[a.account_id] = a.account_type || "taxable";
+                    if (a.client_name) nameMap[a.account_id] = a.client_name;
                   }
                 }
                 setAccountTypeMap(typeMap);
+                setAccountNameMap(nameMap);
               }
             }).catch(() => {})
           );
@@ -658,21 +665,28 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
               </button>
             ))}
           </nav>
-          {accounts.length > 1 && (
+          {(accounts.length > 1 || isPro) && (
             <select
               className="accountFilter"
               value={selectedAccount || ""}
-              onChange={e => setSelectedAccount(e.target.value || null)}
+              onChange={e => {
+                if (e.target.value === "__add__") {
+                  setShowAccountCreate(true);
+                } else {
+                  setSelectedAccount(e.target.value || null);
+                }
+              }}
             >
               <option value="">All accounts</option>
               {accounts.map(a => (
-                <option key={a} value={a}>{a === "MAIN" ? "My Holdings" : a}</option>
+                <option key={a} value={a}>{a === "primary" ? "Primary" : (accountNameMap[a] || a)}</option>
               ))}
+              {isPro && <option value="__add__">＋ Add Account</option>}
             </select>
           )}
           {/* Account type badge — clickable to change */}
           {(() => {
-            const acctKey = selectedAccount || accounts[0] || "MAIN";
+            const acctKey = selectedAccount || accounts[0] || "primary";
             const acctType = accountTypeMap[acctKey] || "taxable";
             const LABELS: Record<string, string> = {
               taxable: "Taxable", traditional_ira: "Trad. IRA", roth_ira: "Roth IRA",
@@ -1260,6 +1274,19 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
           onClose={() => setShowCsvImport(false)}
           planTier={planTier || undefined}
           accounts={accounts}
+        />
+      )}
+
+      {/* Account creation modal */}
+      {showAccountCreate && (
+        <AccountCreateModal
+          onCreated={(newId) => {
+            setShowAccountCreate(false);
+            setAccounts(prev => [...prev, newId]);
+            setSelectedAccount(newId);
+            showToast("Account created");
+          }}
+          onClose={() => setShowAccountCreate(false)}
         />
       )}
 

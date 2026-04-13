@@ -35,7 +35,7 @@ def setup_snaptrade_user(db_engine):
     user_id = "test-user-1"
     snap_user_id = "snap-uid-123"
     user_secret = "snap-secret-abc"
-    account_id = "MAIN"
+    account_id = "primary"
     connection_id = "snaptrade_acct-456"
     snap_account_id = "acct-456"
 

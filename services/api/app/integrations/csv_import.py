@@ -280,8 +280,8 @@ def import_positions_csv(
     if fmt == "positions":
         df.columns = [_POSITIONS_COL_ALIASES.get(c, c) for c in df.columns]
 
-    # Always use MAIN — single account per user
-    acct = "MAIN"
+    from ..core.config import settings
+    acct = settings.DEFAULT_ACCOUNT_ID
     uid = user_id or "default"
 
     if fmt == "lots":
@@ -301,7 +301,7 @@ def import_positions_csv(
 
 
 def enrich_mkt_values(
-    account_id: str = "MAIN",
+    account_id: str = "primary",
     user_id: str | None = None,
     region: str = "us",
 ) -> dict:

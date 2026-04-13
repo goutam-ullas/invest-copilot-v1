@@ -32,11 +32,11 @@ router = APIRouter(prefix="/portfolio/brokers", tags=["brokers"])
 # ---------------------------------------------------------------------------
 
 def _resolve_account_id(user_id: str, requested: str | None) -> str:
-    """Return the target account_id, forcing MAIN for non-Advisor users."""
+    """Return the target account_id, forcing primary for Starter users."""
     acct = requested or settings.DEFAULT_ACCOUNT_ID
     if acct != settings.DEFAULT_ACCOUNT_ID:
         from ..engines.billing import is_plan_at_least
-        if not is_plan_at_least(user_id, "advisor"):
+        if not is_plan_at_least(user_id, "pro"):
             acct = settings.DEFAULT_ACCOUNT_ID
     return acct
 
@@ -70,23 +70,21 @@ def _check_broker_limit(user_id: str) -> None:
 
 
 def _check_account_limit(user_id: str, account_id: str) -> None:
-    """Raise 403 if Advisor user exceeds ADVISOR_MAX_CLIENT_PORTFOLIOS."""
+    """Raise 403 if user exceeds account limit for their tier. Pro = unlimited."""
     if account_id == settings.DEFAULT_ACCOUNT_ID:
         return
-    eng = get_engine()
-    with eng.connect() as conn:
-        count = conn.execute(
-            text(
-                "SELECT COUNT(DISTINCT account_id) FROM portfolio_positions "
-                "WHERE user_id = :uid AND account_id != :main AND qty != 0"
-            ),
-            {"uid": user_id, "main": settings.DEFAULT_ACCOUNT_ID},
-        ).scalar() or 0
-    if count >= settings.ADVISOR_MAX_CLIENT_PORTFOLIOS:
-        raise HTTPException(
-            status_code=403,
-            detail=f"Client portfolio limit reached ({settings.ADVISOR_MAX_CLIENT_PORTFOLIOS})",
-        )
+    from ..engines.billing import get_user_plan
+    plan = get_user_plan(user_id)
+    tier = plan.get("tier", "starter") if plan else "starter"
+    # Pro/Advisor: unlimited accounts
+    if tier in ("pro", "investor", "advisor"):
+        return
+    # Starter: only primary account allowed
+    raise HTTPException(
+        status_code=403,
+        detail="upgrade_required",
+        headers={"X-Upgrade-Reason": "multi-account"},
+    )
 
 
 # ---------------------------------------------------------------------------

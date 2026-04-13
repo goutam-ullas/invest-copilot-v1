@@ -700,7 +700,7 @@ def job_refresh_mkt_values():
         for acct, uid in pairs:
             try:
                 result = enrich_mkt_values(
-                    account_id=str(acct or "MAIN"),
+                    account_id=str(acct or settings.DEFAULT_ACCOUNT_ID),
                     user_id=str(uid) if uid else None,
                 )
                 total_enriched += result.get("enriched", 0)

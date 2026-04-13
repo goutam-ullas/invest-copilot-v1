@@ -629,15 +629,36 @@ def _build_full_user_context(user_id: str) -> str:
     # --- 2b. Structured tax context (Pro only — Starter gets account type only) ---
     try:
         from ..engines.tax_context_builder import build_tax_context, format_tax_context_for_llm
-        tax_ctx = build_tax_context(user_id, "MAIN")
-        if tax_ctx.get("enabled"):
-            if has_deep_analysis:
-                # Pro users get full structured tax context
-                tax_block = format_tax_context_for_llm(tax_ctx)
-                if tax_block:
-                    sections.append(tax_block)
-            else:
-                # Starter users: just account type label
+
+        # Fetch all accounts for the user
+        _accounts = []
+        try:
+            eng = get_engine()
+            with eng.connect() as _conn:
+                _acct_rows = _conn.execute(text(
+                    "SELECT DISTINCT account_id FROM client_portfolio_metadata WHERE user_id = :uid"
+                ), {"uid": user_id}).all()
+                _accounts = [r[0] for r in _acct_rows] if _acct_rows else []
+        except Exception:
+            pass
+        if not _accounts:
+            _accounts = [settings.DEFAULT_ACCOUNT_ID]
+
+        if has_deep_analysis:
+            # Pro users: full tax context for each account
+            tax_blocks = []
+            for _acct_id in _accounts:
+                tax_ctx = build_tax_context(user_id, _acct_id)
+                if tax_ctx.get("enabled"):
+                    tax_block = format_tax_context_for_llm(tax_ctx)
+                    if tax_block:
+                        tax_blocks.append(tax_block)
+            if tax_blocks:
+                sections.append("\n\n".join(tax_blocks))
+        else:
+            # Starter users: just account type label for primary
+            tax_ctx = build_tax_context(user_id, settings.DEFAULT_ACCOUNT_ID)
+            if tax_ctx.get("enabled"):
                 acct_label = tax_ctx.get("account_label", "Taxable Brokerage")
                 sections.append(f"## TAX CONTEXT\nAccount Type: {acct_label}")
     except Exception as exc:

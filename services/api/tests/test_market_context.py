@@ -88,7 +88,7 @@ def test_compute_with_positions(db_engine, monkeypatch):
         # Insert a position
         conn.execute(text("""
             INSERT INTO portfolio_positions (user_id, symbol, qty, account_id)
-            VALUES ('user1', 'AAPL', 10, 'MAIN')
+            VALUES ('user1', 'AAPL', 10, 'primary')
         """))
         # Insert screen_results for sector mapping
         try:
@@ -141,7 +141,7 @@ def test_get_user_sectors_with_data(db_engine):
     with db_engine.connect() as conn:
         conn.execute(text("""
             INSERT INTO portfolio_positions (user_id, symbol, qty, account_id)
-            VALUES ('user1', 'AAPL', 10, 'MAIN')
+            VALUES ('user1', 'AAPL', 10, 'primary')
         """))
         try:
             conn.execute(text("""
@@ -162,7 +162,7 @@ def test_get_user_symbols_with_data(db_engine):
     with db_engine.connect() as conn:
         conn.execute(text("""
             INSERT INTO portfolio_positions (user_id, symbol, qty, account_id)
-            VALUES ('user1', 'AAPL', 10, 'MAIN')
+            VALUES ('user1', 'AAPL', 10, 'primary')
         """))
         conn.commit()
 
@@ -178,7 +178,7 @@ def test_unusual_volume_detection(db_engine, monkeypatch):
         # Insert position
         conn.execute(text("""
             INSERT INTO portfolio_positions (user_id, symbol, qty, account_id)
-            VALUES ('user1', 'MSFT', 5, 'MAIN')
+            VALUES ('user1', 'MSFT', 5, 'primary')
         """))
         # Insert 21 days of price data with the latest having 3x avg volume
         for i in range(21):

@@ -99,60 +99,60 @@ class TestValidTypes:
 class TestUpsertGetAccountType:
     def test_upsert_and_get(self, db_engine):
         with db_engine.connect() as conn:
-            upsert_account_type("user1", "MAIN", "401k", conn)
+            upsert_account_type("user1", "primary", "401k", conn)
             conn.commit()
         with db_engine.connect() as conn:
-            assert get_account_type("user1", "MAIN", conn) == "401k"
+            assert get_account_type("user1", "primary", conn) == "401k"
 
     def test_get_missing_returns_taxable(self, db_engine):
         with db_engine.connect() as conn:
-            assert get_account_type("nonexistent", "MAIN", conn) == "taxable"
+            assert get_account_type("nonexistent", "primary", conn) == "taxable"
 
     def test_upsert_updates_existing(self, db_engine):
         with db_engine.connect() as conn:
-            upsert_account_type("user1", "MAIN", "taxable", conn)
+            upsert_account_type("user1", "primary", "taxable", conn)
             conn.commit()
         with db_engine.connect() as conn:
-            upsert_account_type("user1", "MAIN", "roth_ira", conn)
+            upsert_account_type("user1", "primary", "roth_ira", conn)
             conn.commit()
         with db_engine.connect() as conn:
-            assert get_account_type("user1", "MAIN", conn) == "roth_ira"
+            assert get_account_type("user1", "primary", conn) == "roth_ira"
 
     def test_upsert_invalid_type_noop(self, db_engine):
         with db_engine.connect() as conn:
-            upsert_account_type("user1", "MAIN", "invalid_type", conn)
+            upsert_account_type("user1", "primary", "invalid_type", conn)
             conn.commit()
         with db_engine.connect() as conn:
             # Should not have created a row
-            assert get_account_type("user1", "MAIN", conn) == "taxable"
+            assert get_account_type("user1", "primary", conn) == "taxable"
 
     def test_upsert_preserves_other_metadata(self, db_engine):
         """Upserting account_type should not clobber client_name etc."""
         with db_engine.connect() as conn:
             conn.execute(text(
                 "INSERT INTO client_portfolio_metadata (user_id, account_id, client_name, account_type) "
-                "VALUES ('u1', 'MAIN', 'John Doe', 'taxable')"
+                "VALUES ('u1', 'primary', 'John Doe', 'taxable')"
             ))
             conn.commit()
         with db_engine.connect() as conn:
-            upsert_account_type("u1", "MAIN", "401k", conn)
+            upsert_account_type("u1", "primary", "401k", conn)
             conn.commit()
         with db_engine.connect() as conn:
             row = conn.execute(text(
                 "SELECT client_name, account_type FROM client_portfolio_metadata "
-                "WHERE user_id = 'u1' AND account_id = 'MAIN'"
+                "WHERE user_id = 'u1' AND account_id = 'primary'"
             )).fetchone()
             assert row[0] == "John Doe"  # preserved
             assert row[1] == "401k"      # updated
 
     def test_multiple_accounts(self, db_engine):
         with db_engine.connect() as conn:
-            upsert_account_type("user1", "MAIN", "taxable", conn)
+            upsert_account_type("user1", "primary", "taxable", conn)
             upsert_account_type("user1", "IRA_ACCOUNT", "traditional_ira", conn)
             upsert_account_type("user1", "ROTH", "roth_ira", conn)
             conn.commit()
         with db_engine.connect() as conn:
-            assert get_account_type("user1", "MAIN", conn) == "taxable"
+            assert get_account_type("user1", "primary", conn) == "taxable"
             assert get_account_type("user1", "IRA_ACCOUNT", conn) == "traditional_ira"
             assert get_account_type("user1", "ROTH", conn) == "roth_ira"
 

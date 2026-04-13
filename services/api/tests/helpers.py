@@ -90,7 +90,7 @@ def seed_market_prices(
 def seed_portfolio_position(
     conn,
     user_id: str = "test-user",
-    account_id: str = "MAIN",
+    account_id: str = "primary",
     symbol: str = "AAPL",
     qty: float = 100,
     avg_cost: float = 120.0,

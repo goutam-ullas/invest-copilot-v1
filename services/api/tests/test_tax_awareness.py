@@ -378,7 +378,7 @@ class TestTaxEngineAccountAware:
     def test_harvest_empty_for_401k(self, db_engine, monkeypatch):
         monkeypatch.setattr("app.engines.tax_engine.get_engine", lambda: db_engine)
         from app.engines.tax_engine import find_harvest_candidates
-        result = find_harvest_candidates("user1", "MAIN", account_type="401k", tax_residence="US", citizenship="US")
+        result = find_harvest_candidates("user1", "primary", account_type="401k", tax_residence="US", citizenship="US")
         assert result["ok"] is True
         assert result["candidates"] == []
         assert "not applicable" in result.get("tax_note", "").lower()
@@ -386,7 +386,7 @@ class TestTaxEngineAccountAware:
     def test_harvest_empty_for_isa_uk(self, db_engine, monkeypatch):
         monkeypatch.setattr("app.engines.tax_engine.get_engine", lambda: db_engine)
         from app.engines.tax_engine import find_harvest_candidates
-        result = find_harvest_candidates("user1", "MAIN", account_type="isa", tax_residence="GB", citizenship="GB")
+        result = find_harvest_candidates("user1", "primary", account_type="isa", tax_residence="GB", citizenship="GB")
         assert result["ok"] is True
         assert result["candidates"] == []
 
@@ -394,7 +394,7 @@ class TestTaxEngineAccountAware:
         """US citizen with ISA in UK — harvesting IS relevant for US filing."""
         monkeypatch.setattr("app.engines.tax_engine.get_engine", lambda: db_engine)
         from app.engines.tax_engine import find_harvest_candidates
-        result = find_harvest_candidates("user1", "MAIN", account_type="isa", tax_residence="GB", citizenship="US")
+        result = find_harvest_candidates("user1", "primary", account_type="isa", tax_residence="GB", citizenship="US")
         # Should NOT return early with "not applicable" — dual obligations mean harvest is relevant
         assert "not applicable" not in result.get("tax_note", "").lower()
 
