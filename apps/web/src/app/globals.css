@@ -487,7 +487,7 @@ html { scroll-behavior: smooth; }
 .landingPricingGrid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  grid-template-rows: repeat(7, auto);
+  grid-template-rows: repeat(6, auto);
   column-gap: 20px;
   row-gap: 0;
   max-width: 960px;
@@ -1032,7 +1032,7 @@ html { scroll-behavior: smooth; }
   .landingSteps { grid-template-columns: 1fr; }
   .landingScenarioGrid { grid-template-columns: 1fr; }
   .landingPricingGrid { grid-template-columns: 1fr; grid-template-rows: auto; }
-  .pricingCard { grid-row: auto; grid-template-rows: none; display: flex; flex-direction: column; }
+  .pricingCard { grid-row: auto; display: flex; flex-direction: column; }
   .landingSection { padding: 40px 16px; }
   .landingHero { padding-top: 48px; padding-bottom: 40px; }
   .landingSampleCard > div[style*="grid-template-columns: 1fr 1fr"] { grid-template-columns: 1fr !important; }
@@ -1382,9 +1382,9 @@ html { scroll-behavior: smooth; }
   position: relative;
   transition: border-color 0.2s, transform 0.2s;
   display: grid;
+  grid-row: span 6;
   grid-template-rows: subgrid;
-  grid-row: span 7;
-  /* rows: 1=name, 2=desc, 3=price, 4=annual, 5=cta, 6=divider, 7=features */
+  row-gap: 0;
 }
 
 .pricingCardFeatured {
@@ -1421,10 +1421,14 @@ html { scroll-behavior: smooth; }
 
 .pricingPlanNameFeatured { color: var(--text); }
 
+.pricingPriceWrap {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
 .pricingPrice {
   display: flex;
   align-items: flex-end;
-  align-self: start;
   gap: 2px;
   margin-bottom: 4px;
 }
@@ -1495,7 +1499,6 @@ html { scroll-behavior: smooth; }
   border: none;
   font-family: var(--sans);
   align-self: end;
-  justify-self: stretch;
 }
 
 .pricingCtaFeatured { background: var(--accent); color: white; }

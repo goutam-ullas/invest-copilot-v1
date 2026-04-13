@@ -222,13 +222,13 @@ export function PricingSection({ plans }: { plans: PlanData[] }) {
               {plan.badge && <div className="pricingFeaturedBadge">{plan.badge}</div>}
               <div className={`pricingPlanName ${plan.featured ? "pricingPlanNameFeatured" : ""}`}>{plan.name}</div>
               <p className="pricingDesc">{plan.desc}</p>
-              {plan.comingSoon ? (
-                <>
-                  <div className="pricingPrice"><span>&nbsp;</span></div>
-                  <div className="pricingPriceAnnual"><span>&nbsp;</span></div>
-                </>
-              ) : (
-                <>
+              <div className="pricingPriceWrap">
+                {plan.comingSoon ? (
+                  <div className="pricingPrice">
+                    <span className="pricingCurrency">&nbsp;</span>
+                    <span className="pricingAmount">&nbsp;</span>
+                  </div>
+                ) : (
                   <div className="pricingPrice">
                     {plan.monthlyPrice > 0 ? (
                       <>
@@ -249,17 +249,17 @@ export function PricingSection({ plans }: { plans: PlanData[] }) {
                       </>
                     )}
                   </div>
-                  <div className="pricingPriceAnnual">
-                    {plan.monthlyPrice > 0 && annual && plan.annualPrice ? (
-                      <>Billed ${plan.annualPrice}/yr · Save {Math.round((1 - plan.annualPrice / (plan.monthlyPrice * 12)) * 100)}%</>
-                    ) : plan.monthlyPrice > 0 && !annual && plan.annualMonthly ? (
-                      <span style={{ color: "var(--muted)", opacity: 0.7 }}>or ${plan.annualMonthly}/mo billed annually</span>
-                    ) : (
-                      <span>&nbsp;</span>
-                    )}
-                  </div>
-                </>
-              )}
+                )}
+                <div className="pricingPriceAnnual">
+                  {!plan.comingSoon && plan.monthlyPrice > 0 && annual && plan.annualPrice ? (
+                    <>Billed ${plan.annualPrice}/yr · Save {Math.round((1 - plan.annualPrice / (plan.monthlyPrice * 12)) * 100)}%</>
+                  ) : !plan.comingSoon && plan.monthlyPrice > 0 && !annual && plan.annualMonthly ? (
+                    <span style={{ color: "var(--muted)", opacity: 0.7 }}>or ${plan.annualMonthly}/mo billed annually</span>
+                  ) : (
+                    <span>&nbsp;</span>
+                  )}
+                </div>
+              </div>
               <a href={plan.ctaHref} className={`pricingCta ${plan.featured ? "pricingCtaFeatured" : "pricingCtaSecondary"}`} style={plan.comingSoon ? { opacity: 0.7 } : undefined}>
                 {plan.cta}
               </a>
