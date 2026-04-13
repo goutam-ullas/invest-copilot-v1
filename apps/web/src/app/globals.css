@@ -1501,7 +1501,7 @@ html { scroll-behavior: smooth; }
   align-self: end;
 }
 
-.pricingCtaFeatured { background: var(--accent); color: white; }
+.pricingCtaFeatured { background: var(--accent); color: white; border: 1px solid var(--accent); }
 .pricingCtaFeatured:hover { opacity: 0.88; }
 .pricingCtaSecondary { background: rgba(var(--overlay-rgb),0.05); border: 1px solid rgba(var(--overlay-rgb),0.1); color: var(--text); }
 .pricingCtaSecondary:hover { background: rgba(var(--overlay-rgb),0.09); }
