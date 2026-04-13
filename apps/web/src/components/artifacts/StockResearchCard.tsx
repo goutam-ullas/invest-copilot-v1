@@ -54,14 +54,27 @@ function fmtMktCap(v: number | null | undefined, cc?: (n: number) => string): st
 
 function signalLabel(v: any): { text: string; positive: boolean | null } {
   if (v == null) return { text: "\u2014", positive: null };
+  // Object with explicit positive field from API
+  if (typeof v === "object" && "positive" in v) {
+    const text = String(v.value || v.label || v.score || "—");
+    return { text, positive: v.positive };
+  }
+  const POSITIVE = ["strong", "healthy", "growing", "positive", "improving", "stable", "good", "clean", "raised", "bullish", "high", "expanding", "solid", "robust", "favorable"];
+  const NEGATIVE = ["weak", "declining", "negative", "deteriorating", "poor", "flag", "lowered", "bearish", "low", "shrinking", "concern", "risk", "warning", "stressed", "risky"];
   if (typeof v === "string") {
     if (v === "unknown") return { text: "Insufficient data", positive: null };
-    return { text: v, positive: v.includes("strong") || v.includes("improving") ? true : v.includes("deteriorating") || v.includes("risky") ? false : null };
+    const lc = v.toLowerCase();
+    const pos = POSITIVE.some(w => lc.includes(w));
+    const neg = NEGATIVE.some(w => lc.includes(w));
+    return { text: v, positive: pos ? true : neg ? false : null };
   }
   if (typeof v === "object") {
-    const label = String(v.label || "unknown");
+    const label = String(v.label || v.value || "unknown");
     if (label === "unknown") return { text: "Insufficient data", positive: null };
-    return { text: label, positive: label.includes("strong") || label.includes("improving") ? true : label.includes("deteriorating") || label.includes("risky") ? false : null };
+    const lc = label.toLowerCase();
+    const pos = POSITIVE.some(w => lc.includes(w));
+    const neg = NEGATIVE.some(w => lc.includes(w));
+    return { text: label, positive: pos ? true : neg ? false : null };
   }
   return { text: String(v), positive: null };
 }
@@ -94,8 +107,8 @@ function MetricCell({ label, value }: { label: string; value: string }) {
 }
 
 function SignalRow({ label, signal }: { label: string; signal: { text: string; positive: boolean | null } }) {
-  const color = signal.positive === true ? "var(--tone-good)" : signal.positive === false ? "var(--tone-bad)" : "var(--muted)";
-  const dot = signal.positive === true ? "\u25cf" : signal.positive === false ? "\u25cf" : "\u25cb";
+  const color = signal.positive === true ? "var(--tone-good)" : signal.positive === false ? "var(--tone-bad)" : "var(--tone-warn)";
+  const dot = "\u25cf";
   return (
     <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "10px 0", borderBottom: "1px solid var(--border)" }}>
       <div style={{ fontSize: "0.84rem", color: "var(--text)", fontWeight: 500 }}>{label}</div>
@@ -597,18 +610,27 @@ export function StockResearchCard({ symbol }: { symbol: string }) {
                 </div>
               </div>
             </div>
-            <div style={{ padding: "14px 16px", background: "rgba(74,222,128,0.06)", border: "1px solid rgba(74,222,128,0.2)", borderRadius: 10 }}>
-              <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginBottom: 2 }}>Piotroski F-Score<InfoTooltip text="Measures financial strength using 9 binary tests across profitability, leverage, and efficiency. Score 7-9 = Strong, 4-6 = Moderate, 0-3 = Weak. Source: SEC EDGAR." /></div>
-              <div style={{ fontSize: "0.75rem", color: "var(--muted)", marginBottom: 10 }}>Financial strength (0-9)</div>
-              <div style={{ display: "flex", alignItems: "baseline", gap: 10 }}>
-                <div style={{ fontSize: "2rem", fontWeight: 700, color: (forensicData.piotroski_f ?? 0) >= 7 ? "var(--tone-good)" : (forensicData.piotroski_f ?? 0) >= 4 ? "var(--tone-warn)" : "var(--tone-bad)" }}>
-                  {forensicData.piotroski_f ?? "\u2014"}/9
-                </div>
-                <div style={{ fontSize: "0.9rem", fontWeight: 600, color: (forensicData.piotroski_f ?? 0) >= 7 ? "var(--tone-good)" : "var(--tone-warn)" }}>
-                  {(forensicData.piotroski_f ?? 0) >= 7 ? "Strong" : (forensicData.piotroski_f ?? 0) >= 4 ? "Moderate" : "Weak"}
+            {(() => {
+              const pf = forensicData.piotroski_f ?? 0;
+              const pColor = pf >= 7 ? "var(--tone-good)" : pf >= 4 ? "var(--tone-warn)" : "var(--tone-bad)";
+              const pBg = pf >= 7 ? "rgba(74,222,128,0.06)" : pf >= 4 ? "rgba(251,191,36,0.06)" : "rgba(248,113,113,0.06)";
+              const pBorder = pf >= 7 ? "rgba(74,222,128,0.2)" : pf >= 4 ? "rgba(251,191,36,0.2)" : "rgba(248,113,113,0.2)";
+              const pLabel = pf >= 7 ? "Strong" : pf >= 4 ? "Moderate" : "Weak";
+              return (
+              <div style={{ padding: "14px 16px", background: pBg, border: `1px solid ${pBorder}`, borderRadius: 10 }}>
+                <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginBottom: 2 }}>Piotroski F-Score<InfoTooltip text="Measures financial strength using 9 binary tests across profitability, leverage, and efficiency. Score 7-9 = Strong, 4-6 = Moderate, 0-3 = Weak. Source: SEC EDGAR." /></div>
+                <div style={{ fontSize: "0.75rem", color: "var(--muted)", marginBottom: 10 }}>Financial strength (0-9)</div>
+                <div style={{ display: "flex", alignItems: "baseline", gap: 10 }}>
+                  <div style={{ fontSize: "2rem", fontWeight: 700, color: pColor }}>
+                    {forensicData.piotroski_f ?? "\u2014"}/9
+                  </div>
+                  <div style={{ fontSize: "0.9rem", fontWeight: 600, color: pColor }}>
+                    {pLabel}
+                  </div>
                 </div>
               </div>
-            </div>
+              );
+            })()}
           </div>
           <div className="forensicDisclaimer">Forensic signals are automated heuristics based on public filings. They flag areas for further research, not definitive findings.</div>
         </Section>
@@ -621,13 +643,13 @@ export function StockResearchCard({ symbol }: { symbol: string }) {
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
             <div style={{ padding: "14px 16px", background: "rgba(255,255,255,0.03)", border: "1px solid var(--border)", borderRadius: 10 }}>
               <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginBottom: 6 }}>Tone</div>
-              <div style={{ fontSize: "1.1rem", fontWeight: 700, color: sentiment.management_tone === "confident" ? "var(--tone-good)" : sentiment.management_tone === "defensive" ? "var(--tone-bad)" : "var(--text)", textTransform: "capitalize" }}>
+              <div style={{ fontSize: "1.1rem", fontWeight: 700, color: sentiment.management_tone === "confident" ? "var(--tone-good)" : sentiment.management_tone === "defensive" ? "var(--tone-bad)" : "var(--tone-warn)", textTransform: "capitalize" }}>
                 {sentiment.management_tone}
               </div>
             </div>
             <div style={{ padding: "14px 16px", background: "rgba(255,255,255,0.03)", border: "1px solid var(--border)", borderRadius: 10 }}>
               <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginBottom: 6 }}>Guidance</div>
-              <div style={{ fontSize: "1.1rem", fontWeight: 700, color: sentiment.guidance_direction === "raised" ? "var(--tone-good)" : sentiment.guidance_direction === "lowered" ? "var(--tone-bad)" : "var(--text)", textTransform: "capitalize" }}>
+              <div style={{ fontSize: "1.1rem", fontWeight: 700, color: sentiment.guidance_direction === "raised" ? "var(--tone-good)" : sentiment.guidance_direction === "lowered" ? "var(--tone-bad)" : "var(--tone-warn)", textTransform: "capitalize" }}>
                 {sentiment.guidance_direction === "raised" ? "Raised \u2191" : sentiment.guidance_direction === "lowered" ? "Lowered \u2193" : sentiment.guidance_direction === "maintained" ? "Maintained \u2192" : "Not given"}
               </div>
             </div>
@@ -644,9 +666,9 @@ export function StockResearchCard({ symbol }: { symbol: string }) {
           {sentiment.sentiment_score != null && (
             <div style={{ marginTop: 12, display: "flex", alignItems: "center", gap: 12 }}>
               <div style={{ flex: 1, background: "rgba(255,255,255,0.06)", borderRadius: 6, height: 6, overflow: "hidden", position: "relative" }}>
-                <div style={{ position: "absolute", left: `${((sentiment.sentiment_score + 1) / 2) * 100}%`, top: -2, width: 10, height: 10, borderRadius: "50%", background: sentiment.sentiment_score > 0.2 ? "var(--tone-good)" : sentiment.sentiment_score < -0.2 ? "var(--tone-bad)" : "var(--accent)", transform: "translateX(-50%)" }} />
+                <div style={{ position: "absolute", left: `${((sentiment.sentiment_score + 1) / 2) * 100}%`, top: -2, width: 10, height: 10, borderRadius: "50%", background: sentiment.sentiment_score > 0.2 ? "var(--tone-good)" : sentiment.sentiment_score < -0.2 ? "var(--tone-bad)" : "var(--tone-warn)", transform: "translateX(-50%)" }} />
               </div>
-              <span style={{ fontSize: "0.82rem", fontWeight: 600, color: sentiment.sentiment_score > 0.2 ? "var(--tone-good)" : sentiment.sentiment_score < -0.2 ? "var(--tone-bad)" : "var(--text)" }}>
+              <span style={{ fontSize: "0.82rem", fontWeight: 600, color: sentiment.sentiment_score > 0.2 ? "var(--tone-good)" : sentiment.sentiment_score < -0.2 ? "var(--tone-bad)" : "var(--tone-warn)" }}>
                 {sentiment.sentiment_score > 0 ? "+" : ""}{sentiment.sentiment_score.toFixed(2)}
               </span>
             </div>
