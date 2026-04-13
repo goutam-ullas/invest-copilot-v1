@@ -1494,7 +1494,7 @@ html { scroll-behavior: smooth; }
   margin-bottom: 0;
   border: none;
   font-family: var(--sans);
-  align-self: center;
+  align-self: end;
   justify-self: stretch;
 }
 
