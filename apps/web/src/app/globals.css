@@ -5352,6 +5352,8 @@ html { scroll-behavior: smooth; }
 }
 .hdStatLabel { font-size: 0.7rem; color: var(--muted); text-transform: capitalize; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hdStatValue { font-size: 0.82rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hdStatValue.positive { color: var(--tone-good); }
+.hdStatValue.negative { color: var(--tone-bad); }
 
 .hdResearchBtn {
   width: 100%; padding: 10px; border-radius: 7px; font-size: 0.82rem; font-weight: 600;
