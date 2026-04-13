@@ -1487,6 +1487,7 @@ html { scroll-behavior: smooth; }
 .pricingCta {
   display: block;
   width: 100%;
+  box-sizing: border-box;
   padding: 14px 12px;
   border-radius: 10px;
   font-size: 15px;
