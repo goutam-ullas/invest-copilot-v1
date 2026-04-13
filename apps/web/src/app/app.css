@@ -2674,7 +2674,7 @@ select.input,
 }
 
 .portfolioTicker {
-  font-weight: 650;
+  font-weight: 600;
   letter-spacing: 0.01em;
 }
 
@@ -3093,7 +3093,7 @@ select.input,
   font-size: clamp(1.42rem, 1.85vw, 1.85rem);
   line-height: 1.2;
   letter-spacing: -0.01em;
-  font-weight: 620;
+  font-weight: 600;
   color: var(--text);
   text-shadow: 0 0 24px color-mix(in srgb, var(--accent) 24%, transparent);
 }
@@ -3327,7 +3327,7 @@ select.input,
 .opsStageTitle {
   font-size: 1rem;
   line-height: 1.25;
-  font-weight: 610;
+  font-weight: 600;
 }
 
 .opsStageSubtitle {
