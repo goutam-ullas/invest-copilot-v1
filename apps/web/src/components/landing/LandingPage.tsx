@@ -184,7 +184,7 @@ export function LandingPage() {
           <a href="/demo" className="landingCtaSecondary">Try demo</a>
         </div>
         <div className="landingStats">
-          <div className="landingStat">SEC + Wall Street data — no ads, no selling your data</div>
+          <div className="landingStat">Built on SEC filings and institutional data</div>
           <div className="landingStatDot" />
           <a href="/accuracy" className="landingStat" style={{ color: "var(--accent)", textDecoration: "none" }}>67 published benchmarks</a>
           <div className="landingStatDot" />
