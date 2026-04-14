@@ -554,23 +554,38 @@ def _handle_run_custom_dcf(params: dict, **kwargs) -> dict:
                     "method": "Forward P/E",
                 }
 
-                # Growth-adjusted PE for above-average growers.
-                # Sector median PE is too low for companies growing 20%+ —
-                # apply a growth premium so the forward PE doesn't conflict
-                # with sell-side targets and suppress BUY signals.
-                _ltm_rev = historical.get("latest_revenue") if historical else None
-                _ntm_rev_est = consensus_data.get("ntm_rev_est")
-                if _ltm_rev and _ltm_rev > 0 and _ntm_rev_est:
-                    _ntm_rev = float(_ntm_rev_est)
-                    if _ntm_rev > 0:
-                        _rev_growth = (_ntm_rev / _ltm_rev) - 1.0
-                        if _rev_growth > 0.15:
-                            _growth_premium = min(1.5, 1.0 + _rev_growth)
-                            _adj_pe = sector_pe * _growth_premium
-                            _adj_price = eps_fwd * _adj_pe
-                            result["forward_pe_valuation"]["growth_adjusted_pe"] = round(_adj_pe, 1)
-                            result["forward_pe_valuation"]["growth_adjusted_price"] = round(_adj_price, 2)
-                            result["forward_pe_valuation"]["revenue_growth_ntm"] = round(_rev_growth, 3)
+                # ── Forward PEG valuation ─────────────────────────────────
+                # PEG = Forward_PE / EPS_Growth%.  At PEG=1.0 the stock is
+                # fairly valued for its growth.  PEG < 1 → cheap, > 1.5 → rich.
+                # We need trailing EPS to compute forward EPS growth rate.
+                try:
+                    _trail_eps_row = conn.execute(text(
+                        "SELECT value FROM company_facts "
+                        "WHERE symbol = :s "
+                        "  AND concept IN ('EarningsPerShareDiluted', 'EarningsPerShareBasic') "
+                        "  AND fp = 'FY' AND value > 0 "
+                        "ORDER BY period_end DESC LIMIT 1"
+                    ), {"s": symbol}).fetchone()
+                    if _trail_eps_row and float(_trail_eps_row[0]) > 0:
+                        _trail_eps = float(_trail_eps_row[0])
+                        _eps_growth_pct = ((eps_fwd / _trail_eps) - 1.0) * 100  # e.g. 23.9
+                        if _eps_growth_pct > 5:  # meaningful growth
+                            _mkt_price = result.get("current_market_price")
+                            _current_fwd_pe = (_mkt_price / eps_fwd) if _mkt_price and eps_fwd > 0 else None
+                            _peg_ratio = (_current_fwd_pe / _eps_growth_pct) if _current_fwd_pe and _eps_growth_pct > 0 else None
+                            # PEG=1.0 implied price = NTM_EPS × EPS_growth%
+                            _peg_fair_price = eps_fwd * _eps_growth_pct
+                            result["forward_pe_valuation"]["trailing_eps"] = round(_trail_eps, 2)
+                            result["forward_pe_valuation"]["eps_growth_pct"] = round(_eps_growth_pct, 1)
+                            result["forward_pe_valuation"]["peg_ratio"] = round(_peg_ratio, 2) if _peg_ratio else None
+                            result["forward_pe_valuation"]["peg_fair_price"] = round(_peg_fair_price, 2)
+                            result["forward_pe_valuation"]["peg_signal"] = (
+                                "undervalued" if _peg_ratio and _peg_ratio < 1.0
+                                else "fair" if _peg_ratio and _peg_ratio < 1.5
+                                else "expensive"
+                            )
+                except Exception:
+                    pass
 
         # ── Blended multi-method valuation ──────────────────────────────
         # Synthesise all available valuation methods into a single anchor
@@ -588,12 +603,16 @@ def _handle_run_custom_dcf(params: dict, **kwargs) -> dict:
                 "reliable" if _dcf_reliable else "excluded_unreliable",
             ))
 
-        # 2. Forward P/E (prefer growth-adjusted price when available)
+        # 2. Forward P/E (base sector-median method)
         _fwd_pe = result.get("forward_pe_valuation", {})
-        _fwd_pe_price = _fwd_pe.get("growth_adjusted_price") or _fwd_pe.get("implied_price")
+        _fwd_pe_price = _fwd_pe.get("implied_price")
         if _fwd_pe_price and _fwd_pe_price > 0:
-            _fwd_pe_note = "growth_adjusted_pe" if _fwd_pe.get("growth_adjusted_price") else "consensus_eps_x_sector_pe"
-            _val_methods.append(("Forward P/E", _fwd_pe_price, 0.30, _fwd_pe_note))
+            _val_methods.append(("Forward P/E", _fwd_pe_price, 0.25, "consensus_eps_x_sector_pe"))
+
+        # 2b. PEG fair price (separate method when EPS growth > 5%)
+        _peg_fair = _fwd_pe.get("peg_fair_price")
+        if _peg_fair and _peg_fair > 0:
+            _val_methods.append(("PEG fair value", _peg_fair, 0.15, f"peg_ratio={_fwd_pe.get('peg_ratio')}"))
 
         # 3. Sell-side consensus target
         try:
