@@ -214,6 +214,21 @@ def run_lead_analyst(
         verdict.setdefault("primary_risk", "")
         verdict.setdefault("why_now", "")
 
+        # Record prediction for calibration tracking
+        try:
+            from .analyst_calibration import record_prediction
+            record_prediction(
+                symbol=symbol,
+                predicted_target=verdict.get("target_base"),
+                predicted_view=verdict.get("view"),
+                methodology_used=verdict.get("methodology_used"),
+                conviction=verdict.get("conviction_score"),
+                sector=sector,
+                current_price=price,
+            )
+        except Exception as _cal_e:
+            log.warning("run_lead_analyst(%s): calibration record failed: %s", symbol, _cal_e)
+
         return verdict
 
     except LLMError as e:
