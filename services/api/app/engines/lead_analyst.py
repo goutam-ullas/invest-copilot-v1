@@ -359,7 +359,7 @@ def map_verdict_to_debate_format(verdict: dict) -> dict:
 
     return {
         "analyst_view": analyst_view,
-        "conviction": verdict.get("conviction_score", 50),
+        "conviction_score": verdict.get("conviction_score", 50),
         "quality_adjustment": verdict.get("quality_adjustment", 0),
         "thesis": verdict.get("thesis", ""),
         "risks": verdict.get("risks", []),
@@ -420,22 +420,27 @@ def persist_verdict(
     sector: str | None = None,
     price: float | None = None,
     region: str = "us",
-    conn: Any = None,
+    conn: Any = None,  # Deprecated — write_research manages its own connection
 ) -> bool:
     """
     Persist a Lead Analyst verdict to the analyst_research table.
 
     Provides a self-contained persistence path so the batch script
     and other callers don't need to wire through the full analyst.py pipeline.
+    Note: write_research() manages its own DB connection internally.
+    The conn parameter is ignored.
     """
     from .analyst_modules.persistence import write_research
     from datetime import datetime, timezone
+
+    if conn is not None:
+        log.debug("persist_verdict: conn parameter is deprecated and ignored")
 
     mapped = map_verdict_to_debate_format(verdict)
     run_ts = datetime.now(timezone.utc)
 
     view = mapped.get("analyst_view", "NEUTRAL")
-    conviction = int(mapped.get("conviction", 50))
+    conviction = int(mapped.get("conviction_score", 50))
     thesis = mapped.get("thesis", "")
     risks_list = mapped.get("risks", [])
     risks = "\n".join(f"- {r}" for r in risks_list) if isinstance(risks_list, list) else str(risks_list)
@@ -469,14 +474,10 @@ def persist_verdict(
     # Price snapshot
     price_snapshot = {"price": price} if price else None
 
+    # write_research() manages its own connection via get_engine().begin()
+    # (auto-commits on success, auto-rollbacks on error).
+    # No external conn needed — previous code created an unused connection.
     try:
-        own_conn = False
-        if conn is None:
-            from ..db import get_engine
-            eng = get_engine()
-            conn = eng.connect()
-            own_conn = True
-
         write_research(
             run_ts=run_ts,
             screener_run_ts=run_ts,  # No separate screener run for batch
@@ -503,9 +504,18 @@ def persist_verdict(
             safe_float=_safe_float,
         )
 
-        if own_conn:
-            conn.commit()
-            conn.close()
+        # Verify the write landed
+        from ..db import get_engine as _get_engine
+        _eng = _get_engine()
+        with _eng.connect() as _vc:
+            from sqlalchemy import text as _text
+            _row = _vc.execute(_text(
+                "SELECT id FROM analyst_research "
+                "WHERE symbol = :sym AND run_ts = :ts LIMIT 1"
+            ), {"sym": symbol, "ts": run_ts}).fetchone()
+            if _row is None:
+                log.warning("persist_verdict(%s): write_research returned but row not found!", symbol)
+                return False
 
         return True
     except Exception as e:
