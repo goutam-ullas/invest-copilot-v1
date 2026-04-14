@@ -499,3 +499,100 @@ def test_system_prompt_no_framework_when_none():
     )
     assert "Pre-Selected Valuation Framework" not in prompt
     assert "Unknown" in prompt
+
+
+# ---------------------------------------------------------------------------
+# Bug fix: map_verdict_to_debate_format conviction field name
+# ---------------------------------------------------------------------------
+
+def test_map_verdict_conviction_score_key():
+    """map_verdict_to_debate_format must output conviction_score, not conviction."""
+    from app.engines.lead_analyst import map_verdict_to_debate_format
+
+    verdict = {
+        "view": "BUY",
+        "conviction_score": 75,
+        "quality_adjustment": 5,
+        "thesis": "Strong buy thesis",
+        "risks": ["risk1"],
+    }
+    mapped = map_verdict_to_debate_format(verdict)
+
+    # Must use conviction_score (matching debate_agent output format)
+    assert "conviction_score" in mapped, f"Missing conviction_score key: {mapped.keys()}"
+    assert mapped["conviction_score"] == 75
+    # BUY -> POSITIVE
+    assert mapped["analyst_view"] == "POSITIVE"
+
+
+def test_map_verdict_sell_to_negative():
+    """SELL should map to NEGATIVE."""
+    from app.engines.lead_analyst import map_verdict_to_debate_format
+
+    verdict = {"view": "SELL", "conviction_score": 72}
+    mapped = map_verdict_to_debate_format(verdict)
+    assert mapped["analyst_view"] == "NEGATIVE"
+    assert mapped["conviction_score"] == 72
+
+
+# ---------------------------------------------------------------------------
+# Bug fix: blend_analyst_verdict reads correct conviction field
+# ---------------------------------------------------------------------------
+
+def test_blend_verdict_reads_conviction_score():
+    """blend_analyst_verdict must read conviction_score from verdict dict."""
+    from app.engines.analyst_modules.evidence import blend_analyst_verdict
+
+    verdict = {
+        "analyst_view": "POSITIVE",
+        "conviction_score": 80,
+        "quality_adjustment": 5,
+        "thesis": "Strong thesis",
+        "risks": ["r1"],
+        "catalysts": [],
+    }
+    result = blend_analyst_verdict(
+        verdict=verdict,
+        quant_briefing=None,
+        facts_out=None,
+        checklist={},
+        merged_signals={},
+        score_from_signals=lambda sigs: (50.0, "NEUTRAL"),
+        heuristic_fallback=lambda **kw: {},
+        filter_quotes=lambda quotes, **kw: [],
+        json_safe=lambda x: x,
+        symbol="TEST",
+    )
+    # With conviction 80 and POSITIVE, view should be POSITIVE (80 >= 65)
+    assert result["view"] == "POSITIVE"
+    # Blended score should reflect the high LLM conviction, not default 50
+    # (0.5 * 50 + 0.5 * 80 = 65)
+    assert result["score"] > 60, f"Score should be >60, got {result['score']}"
+
+
+def test_blend_verdict_high_conviction_sell():
+    """High-conviction NEGATIVE should produce NEGATIVE view."""
+    from app.engines.analyst_modules.evidence import blend_analyst_verdict
+
+    verdict = {
+        "analyst_view": "NEGATIVE",
+        "conviction_score": 75,
+        "quality_adjustment": -5,
+        "thesis": "Overvalued",
+        "risks": [],
+        "catalysts": [],
+    }
+    result = blend_analyst_verdict(
+        verdict=verdict,
+        quant_briefing=None,
+        facts_out=None,
+        checklist={},
+        merged_signals={},
+        score_from_signals=lambda sigs: (50.0, "NEUTRAL"),
+        heuristic_fallback=lambda **kw: {},
+        filter_quotes=lambda quotes, **kw: [],
+        json_safe=lambda x: x,
+        symbol="TEST",
+    )
+    # 75 >= 65 and NEGATIVE → should be NEGATIVE
+    assert result["view"] == "NEGATIVE", f"Expected NEGATIVE, got {result['view']}"

@@ -463,10 +463,10 @@ def blend_analyst_verdict(
     blended_conviction = (1.0 - w) * quant_score + w * llm_conviction
 
     # ── View: LLM view if conviction aligns, else quant view ───────────
-    # If LLM says POSITIVE with high conviction, trust it even if quant says NEUTRAL
+    # If LLM says POSITIVE/NEGATIVE with high conviction, trust it
     if llm_conviction >= 65 and llm_view == "POSITIVE":
         final_view = "POSITIVE"
-    elif llm_conviction <= 35 and llm_view == "NEGATIVE":
+    elif llm_conviction >= 65 and llm_view == "NEGATIVE":
         final_view = "NEGATIVE"
     elif blended_conviction >= 60:
         final_view = "POSITIVE"

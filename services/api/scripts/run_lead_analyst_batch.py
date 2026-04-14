@@ -291,18 +291,17 @@ def main():
             print(f"  ERROR: {err}")
 
         # Persist verdict to analyst_research table
+        # (write_research manages its own connection + auto-commit)
         if not err:
             try:
-                with eng.connect() as pconn:
-                    ok = persist_verdict(
-                        sym, result,
-                        sector=sector, price=price, conn=pconn,
-                    )
-                    pconn.commit()
-                    if ok:
-                        print(f"  Persisted to analyst_research ✓")
-                    else:
-                        print(f"  Persistence failed (returned False)")
+                ok = persist_verdict(
+                    sym, result,
+                    sector=sector, price=price,
+                )
+                if ok:
+                    print(f"  Persisted to analyst_research ✓")
+                else:
+                    print(f"  Persistence failed (returned False)")
             except Exception as persist_err:
                 print(f"  Persistence error: {persist_err}")
 
