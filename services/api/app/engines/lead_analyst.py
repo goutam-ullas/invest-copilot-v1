@@ -22,7 +22,7 @@ log = logging.getLogger(__name__)
 
 LEAD_ANALYST_ENABLED = os.getenv("LEAD_ANALYST_ENABLED", "0").lower() in ("1", "true", "yes")
 LEAD_ANALYST_MODEL = os.getenv("LEAD_ANALYST_MODEL", "claude-sonnet-4-20250514")
-LEAD_ANALYST_MAX_ITERATIONS = int(os.getenv("LEAD_ANALYST_MAX_ITERATIONS", "7"))
+LEAD_ANALYST_MAX_ITERATIONS = int(os.getenv("LEAD_ANALYST_MAX_ITERATIONS", "12"))
 
 
 # ---------------------------------------------------------------------------
@@ -84,7 +84,15 @@ Market Cap: ${market_cap}
 ## Important
 
 You MUST call `finalize_report` to complete the analysis. The loop will terminate after {max_iterations} iterations
-if you don't finalize, so plan your tool usage efficiently. A typical flow uses 3-5 tool calls."""
+if you don't finalize, so plan your tool usage efficiently. A typical flow is:
+1. select_framework (1 call)
+2. run_custom_dcf + cross_signal_analysis (1-2 calls)
+3. run_scenario_stress OR deep_comps (1 call)
+4. adversarial_challenge (1 call)
+5. finalize_report (1 call — DO NOT skip this)
+
+You can call multiple tools per turn. DO NOT try to use every tool — pick the 3-4 most relevant for this company type.
+If you're on iteration 5+, call finalize_report immediately with your best assessment so far."""
 
 
 def _build_system_prompt(
