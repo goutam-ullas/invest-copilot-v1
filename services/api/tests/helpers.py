@@ -113,6 +113,101 @@ def seed_portfolio_position(
     )
 
 
+# ---------------------------------------------------------------------------
+# Company archetypes for output sanity tests
+# ---------------------------------------------------------------------------
+
+ARCHETYPES = {
+    "megacap_stable": {
+        "revenue_base": 400e9, "oi_margin": 0.20, "da_pct": 0.03,
+        "growth": 0.05, "capex_pct": 0.03, "shares": 15e9,
+        "market_cap": 3e12, "price": 200.0, "beta": 1.1,
+    },
+    "profitability_inflection": {
+        "revenue_base": 15e9, "growth": 0.30,
+        "oi_margins": [-0.20, -0.15, -0.05, 0.10, 0.15],
+        "da_pct": 0.02, "capex_pct": 0.05, "shares": 2e9,
+        "market_cap": 150e9, "price": 75.0, "beta": 1.4,
+    },
+    "mature_value": {
+        "revenue_base": 90e9, "oi_margin": 0.25, "da_pct": 0.04,
+        "growth": 0.02, "capex_pct": 0.03, "shares": 2.4e9,
+        "market_cap": 400e9, "price": 165.0, "beta": 0.7,
+    },
+    "high_growth_saas": {
+        "revenue_base": 3e9, "growth": 0.35,
+        "oi_margins": [-0.05, 0.00, 0.05, 0.10, 0.15],
+        "da_pct": 0.02, "capex_pct": 0.06, "shares": 350e6,
+        "market_cap": 60e9, "price": 170.0, "beta": 1.6,
+    },
+    "declining_cyclical": {
+        "revenue_base": 20e9, "oi_margin": 0.08, "da_pct": 0.05,
+        "growth": -0.03, "capex_pct": 0.04, "shares": 500e6,
+        "market_cap": 8e9, "price": 16.0, "beta": 1.3,
+    },
+}
+
+
+def seed_archetype(conn, archetype: str, symbol: str) -> None:
+    """Seed company_facts + screen_results for a company archetype.
+
+    Supported archetypes: megacap_stable, profitability_inflection,
+    mature_value, high_growth_saas, declining_cyclical.
+    """
+    cfg = ARCHETYPES[archetype]
+    rev_base = cfg["revenue_base"]
+    growth = cfg["growth"]
+    da_pct = cfg["da_pct"]
+    capex_pct = cfg["capex_pct"]
+    shares = cfg["shares"]
+
+    # Per-year OI margins: either constant or a list
+    margins = cfg.get("oi_margins")
+    if margins is None:
+        margins = [cfg["oi_margin"]] * 5
+
+    for i in range(5):
+        yr = 2019 + i
+        pe = f"{yr}-12-31"
+        rev = rev_base * ((1 + growth) ** i)
+        oi = rev * margins[i]
+        facts = [
+            ("Revenues", "USD", rev),
+            ("OperatingIncomeLoss", "USD", oi),
+            ("DepreciationDepletionAndAmortization", "USD", rev * da_pct),
+            ("PaymentsToAcquirePropertyPlantAndEquipment", "USD", rev * capex_pct),
+            ("CommonStockSharesOutstanding", "shares", shares),
+        ]
+        for concept, unit, value in facts:
+            conn.execute(
+                text(
+                    "INSERT INTO company_facts "
+                    "(symbol, concept, unit, value, period_end, fy, fp, form) "
+                    "VALUES (:s, :c, :u, :v, :pe, :fy, 'FY', '10-K')"
+                ),
+                {"s": symbol, "c": concept, "u": unit, "v": value, "pe": pe, "fy": yr},
+            )
+
+    # screen_results
+    conn.execute(
+        text(
+            "INSERT INTO screen_results "
+            "(symbol, region, market_cap, price, beta, run_ts) "
+            "VALUES (:s, 'us', :mc, :p, :b, '2026-04-01')"
+        ),
+        {"s": symbol, "mc": cfg["market_cap"], "p": cfg["price"], "b": cfg.get("beta")},
+    )
+
+    # symbol_enrichment for beta
+    if cfg.get("beta"):
+        conn.execute(
+            text(
+                "INSERT INTO symbol_enrichment (symbol, beta) VALUES (:s, :b)"
+            ),
+            {"s": symbol, "b": cfg["beta"]},
+        )
+
+
 def seed_analysis_packet(
     conn,
     symbol: str = "AAPL",
