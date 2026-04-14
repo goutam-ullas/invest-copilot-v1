@@ -955,9 +955,6 @@ def _handle_adversarial_challenge(params: dict, **kwargs) -> dict:
 Challenge this thesis. Find the weakest assumptions and attack them with specific data."""
 
     try:
-        from .openai_llm import call_openai_json
-        # Use the existing call_openai_json which routes to Claude/OpenAI
-        # The BEAR uses Haiku for speed and cost
         from ..integrations.openai_llm import _call_claude, LLMError
 
         bear_model = os.getenv("DEBATE_BEAR_MODEL", "claude-haiku-4-5")
