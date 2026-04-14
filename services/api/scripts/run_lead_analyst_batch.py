@@ -12,7 +12,7 @@ logging.getLogger("openai_llm.agentic").setLevel(logging.INFO)
 logging.getLogger("app.engines.lead_analyst").setLevel(logging.INFO)
 
 from app.db import get_engine
-from app.engines.lead_analyst import run_lead_analyst
+from app.engines.lead_analyst import run_lead_analyst, persist_verdict
 from sqlalchemy import text
 
 
@@ -257,6 +257,22 @@ def main():
         print(f"  Thesis: {thesis}")
         if err:
             print(f"  ERROR: {err}")
+
+        # Persist verdict to analyst_research table
+        if not err:
+            try:
+                with eng.connect() as pconn:
+                    ok = persist_verdict(
+                        sym, result,
+                        sector=sector, price=price, conn=pconn,
+                    )
+                    pconn.commit()
+                    if ok:
+                        print(f"  Persisted to analyst_research ✓")
+                    else:
+                        print(f"  Persistence failed (returned False)")
+            except Exception as persist_err:
+                print(f"  Persistence error: {persist_err}")
 
         results.append({
             "symbol": sym,

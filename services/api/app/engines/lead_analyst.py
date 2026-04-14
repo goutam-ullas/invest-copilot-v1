@@ -37,9 +37,9 @@ to a comprehensive quant briefing and analytical tools that let you build custom
 1. **Understand the business**: Read the quant briefing carefully. Identify the business model type
    and key value drivers.
 
-2. **Select framework**: Call `select_framework` to get the recommended valuation approach for this
-   company type. Don't use a generic DCF for everything -- a SaaS company needs different methods
-   than a bank or a REIT.
+2. **Review framework**: A recommended valuation framework is pre-selected below based on the
+   company's sector. Proceed directly to building your valuation using those methods. Only call
+   `select_framework` if you believe a different archetype is more appropriate.
 
 3. **Build your valuation**: Use `run_custom_dcf` with assumptions appropriate for this company.
    Override growth rates, margins, and WACC based on what you see in the data. Use `segment_model`
@@ -120,14 +120,15 @@ Do NOT default to HOLD when you have clear directional evidence. If consensus an
 
 You MUST call `finalize_report` to complete the analysis. The loop will terminate after {max_iterations} iterations
 if you don't finalize, so plan your tool usage efficiently. A typical flow is:
-1. select_framework (1 call)
-2. run_custom_dcf + cross_signal_analysis (1-2 calls)
-3. run_scenario_stress OR deep_comps (1 call)
-4. adversarial_challenge (1 call)
-5. finalize_report (1 call — DO NOT skip this)
+1. run_custom_dcf + cross_signal_analysis (1-2 calls — framework is pre-selected)
+2. run_scenario_stress OR deep_comps (1 call)
+3. adversarial_challenge (1 call)
+4. finalize_report (1 call — DO NOT skip this)
 
 You can call multiple tools per turn. DO NOT try to use every tool — pick the 3-4 most relevant for this company type.
-If you're on iteration 5+, call finalize_report immediately with your best assessment so far."""
+If you're on iteration 4+, call finalize_report immediately with your best assessment so far.
+
+{framework_section}"""
 
 
 def _build_system_prompt(
@@ -136,11 +137,34 @@ def _build_system_prompt(
     market_cap: float | None,
     calibration_context: str | None,
     max_iterations: int,
+    framework_hint: dict[str, Any] | None = None,
 ) -> str:
     """Build the Lead Analyst system prompt with company-specific context."""
     cal_section = ""
     if calibration_context:
         cal_section = f"\n## Calibration Data (Historical Accuracy)\n{calibration_context}\n"
+
+    fw_section = ""
+    if framework_hint:
+        primary = ", ".join(framework_hint.get("primary_frameworks", []))
+        secondary = ", ".join(framework_hint.get("secondary_frameworks", []))
+        metrics = ", ".join(framework_hint.get("key_metrics", []))
+        exit_range = framework_hint.get("exit_multiple_range", [])
+        notes = framework_hint.get("notes", "")
+        fw_section = (
+            f"\n## Pre-Selected Valuation Framework (for {sector})\n"
+            f"- Primary methods: {primary}\n"
+            f"- Secondary methods: {secondary}\n"
+            f"- Key metrics: {metrics}\n"
+        )
+        if exit_range:
+            fw_section += f"- Exit multiple range: {exit_range[0]}–{exit_range[1]}x\n"
+        if notes:
+            fw_section += f"- Notes: {notes}\n"
+        fw_section += (
+            "\nProceed directly to valuation using these methods. "
+            "Only call `select_framework` if a different archetype is needed.\n"
+        )
 
     return _SYSTEM_PROMPT_TEMPLATE.format(
         sector=sector or "Unknown",
@@ -148,6 +172,7 @@ def _build_system_prompt(
         market_cap=f"{market_cap / 1e9:,.1f}B" if market_cap else "N/A",
         calibration_section=cal_section,
         max_iterations=max_iterations,
+        framework_section=fw_section,
     )
 
 
@@ -188,10 +213,13 @@ def run_lead_analyst(
     if not LEAD_ANALYST_ENABLED:
         return {"error": "Lead Analyst is disabled", "ok": False}
 
-    from .analyst_tools import get_analyst_tool_definitions, run_analyst_tool
+    from .analyst_tools import get_analyst_tool_definitions, run_analyst_tool, get_framework_for_sector
     from ..integrations.openai_llm import call_claude_agentic, LLMError
 
     log.info("run_lead_analyst(%s): starting agentic loop", symbol)
+
+    # Look up pre-selected framework for this sector
+    framework_hint = get_framework_for_sector(sector) if sector else None
 
     # Build system prompt
     system = _build_system_prompt(
@@ -200,6 +228,7 @@ def run_lead_analyst(
         market_cap=market_cap,
         calibration_context=calibration_context,
         max_iterations=LEAD_ANALYST_MAX_ITERATIONS,
+        framework_hint=framework_hint,
     )
 
     # Build initial message
@@ -348,3 +377,137 @@ def map_verdict_to_debate_format(verdict: dict) -> dict:
             "verdict": verdict,
         },
     }
+
+
+# ---------------------------------------------------------------------------
+# Persistence helper
+# ---------------------------------------------------------------------------
+
+def _sanitize_text(s: str | None) -> str | None:
+    """Remove null bytes from text for PostgreSQL."""
+    if s is None:
+        return None
+    return s.replace("\x00", "")
+
+
+def _json_safe(obj: Any) -> Any:
+    """Make an object JSON-serialisable."""
+    if obj is None:
+        return None
+    if isinstance(obj, (str, int, float, bool)):
+        return obj
+    if isinstance(obj, dict):
+        return {k: _json_safe(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [_json_safe(v) for v in obj]
+    return str(obj)
+
+
+def _safe_float(v: Any) -> float | None:
+    """Convert to float or None."""
+    if v is None:
+        return None
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def persist_verdict(
+    symbol: str,
+    verdict: dict,
+    *,
+    sector: str | None = None,
+    price: float | None = None,
+    region: str = "us",
+    conn: Any = None,
+) -> bool:
+    """
+    Persist a Lead Analyst verdict to the analyst_research table.
+
+    Provides a self-contained persistence path so the batch script
+    and other callers don't need to wire through the full analyst.py pipeline.
+    """
+    from .analyst_modules.persistence import write_research
+    from datetime import datetime, timezone
+
+    mapped = map_verdict_to_debate_format(verdict)
+    run_ts = datetime.now(timezone.utc)
+
+    view = mapped.get("analyst_view", "NEUTRAL")
+    conviction = int(mapped.get("conviction", 50))
+    thesis = mapped.get("thesis", "")
+    risks_list = mapped.get("risks", [])
+    risks = "\n".join(f"- {r}" for r in risks_list) if isinstance(risks_list, list) else str(risks_list)
+
+    # Build checklist from verdict metadata
+    checklist = {
+        "methodology_used": verdict.get("methodology_used", []),
+        "bull_cases": verdict.get("bull_cases", []),
+        "bear_cases": verdict.get("bear_cases", []),
+        "catalysts": verdict.get("catalysts", []),
+        "quality_adjustment": verdict.get("quality_adjustment", 0),
+    }
+
+    # Build target range
+    target_range = None
+    if verdict.get("target_base"):
+        target_range = {
+            "base": verdict.get("target_base"),
+            "low": verdict.get("target_low"),
+            "high": verdict.get("target_high"),
+        }
+
+    # Compute upside
+    upside_pct = None
+    if price and verdict.get("target_base"):
+        try:
+            upside_pct = (float(verdict["target_base"]) / float(price) - 1) * 100
+        except (TypeError, ValueError, ZeroDivisionError):
+            pass
+
+    # Price snapshot
+    price_snapshot = {"price": price} if price else None
+
+    try:
+        own_conn = False
+        if conn is None:
+            from ..db import get_engine
+            eng = get_engine()
+            conn = eng.connect()
+            own_conn = True
+
+        write_research(
+            run_ts=run_ts,
+            screener_run_ts=run_ts,  # No separate screener run for batch
+            symbol=symbol,
+            region=region,
+            user_id=None,
+            view=view,
+            conviction=conviction,
+            score=float(conviction),
+            thesis=thesis,
+            risks=risks,
+            checklist_json=checklist,
+            evidence_ids=[],
+            price_snapshot=price_snapshot,
+            target_range=target_range,
+            upside_pct=upside_pct,
+            why_now=verdict.get("why_now"),
+            sources_used="lead_analyst",
+            model_version="lead_analyst:v1",
+            insight=verdict.get("explanation_short"),
+            sanitize_pg_text=_sanitize_text,
+            sanitize_obj=_json_safe,
+            json_safe=_json_safe,
+            safe_float=_safe_float,
+        )
+
+        if own_conn:
+            conn.commit()
+            conn.close()
+
+        return True
+    except Exception as e:
+        log.warning("persist_verdict(%s) failed: %s", symbol, e)
+        return False
