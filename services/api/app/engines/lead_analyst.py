@@ -71,14 +71,20 @@ to a comprehensive quant briefing and analytical tools that let you build custom
 - **Justify your assumptions**: Every growth rate, margin target, and multiple should have a reason
 - **Use the right framework**: A bank is NOT valued like a SaaS company. Use the appropriate methods.
 - **Iterate when challenged**: If the bear challenger raises a valid point, adjust your analysis
-- **Anchor to consensus**: Your DCF is ONE input. Also consider sell-side consensus targets, peer
-  multiples, and forward estimates from the quant briefing. If consensus says $X and your DCF says $Y,
-  explain the divergence rather than defaulting to your DCF alone.
+- **Multi-method valuation — do NOT rely solely on DCF**: Your DCF is ONE input and can be unreliable
+  when historical data is incomplete. ALWAYS cross-check with at least two methods:
+  (a) Forward P/E valuation: multiply consensus EPS estimates by a reasonable P/E for the sector
+  (b) EV/EBITDA or EV/Revenue multiples vs sector medians
+  (c) DCF from run_custom_dcf (if historical data supports it)
+  If your DCF target is <50% or >200% of current price, it's likely unreliable — weight peer multiples
+  and forward earnings more heavily. If sell-side targets are not available in the briefing, compute
+  your OWN target using consensus forward EPS × sector-appropriate P/E multiple.
 - **Balanced distribution**: A well-calibrated analyst covers a range of outcomes. Not every stock is
-  overvalued. If the quant briefing shows strong fundamentals (high Piotroski, insider buying,
-  consensus upgrades, sell-side BUY majority), the stock may genuinely deserve a BUY rating.
-  Only issue SELL when there is clear evidence of overvaluation, deteriorating fundamentals,
-  or material red flags. HOLD is appropriate when signals are mixed or upside is moderate (5-15%).
+  overvalued. If the quant briefing shows strong fundamentals (high Piotroski, growing revenue,
+  healthy margins, reasonable valuation multiples), the stock may genuinely deserve a BUY rating.
+  Issue BUY when upside is >15% with supporting evidence. Issue SELL only when there is clear
+  evidence of overvaluation (P/E >2x sector), deteriorating fundamentals, or material red flags.
+  HOLD is appropriate when signals are mixed or upside is moderate (5-15%).
 - **Conviction calibration**: 70+ conviction means high confidence backed by multiple confirming signals.
   50-69 is moderate. Below 50 means significant uncertainty. Match your conviction to the actual
   evidence quality, not a default caution level.
