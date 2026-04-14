@@ -182,8 +182,23 @@ def _extract_historical(symbol: str, conn) -> dict | None:
             ebitda = oi + (da or 0.0)
             ebitda_margins.append(ebitda / rev)
 
-    ebitda_margin_avg = sum(ebitda_margins) / len(ebitda_margins) if ebitda_margins else 0.15
+    # Recency-weighted margin: weight recent years 2x to handle profitability
+    # inflections (e.g. UBER went from -20% to +15% margin in 3 years).
+    # Simple average penalises companies that recently turned profitable.
+    if len(ebitda_margins) >= 3:
+        # ebitda_margins is oldest-first (matches rev_series)
+        weights = [1.0] * len(ebitda_margins)
+        weights[-1] = 3.0   # most recent year: 3x weight
+        weights[-2] = 2.0   # second most recent: 2x weight
+        total_w = sum(weights)
+        ebitda_margin_avg = sum(m * w for m, w in zip(ebitda_margins, weights)) / total_w
+    elif ebitda_margins:
+        ebitda_margin_avg = sum(ebitda_margins) / len(ebitda_margins)
+    else:
+        ebitda_margin_avg = 0.15
     ebitda_margin_trend = (ebitda_margins[-1] - ebitda_margins[0]) if len(ebitda_margins) >= 2 else 0.0
+    # Track latest margin separately for scenario starting point
+    ebitda_margin_latest = ebitda_margins[-1] if ebitda_margins else ebitda_margin_avg
 
     # Capex intensity
     capex_series = _fetch_concept(sym, conn, _CONCEPT_MAP["capex"])
@@ -245,6 +260,7 @@ def _extract_historical(symbol: str, conn) -> dict | None:
         "latest_revenue": latest_revenue,
         "rev_cagr_5y": rev_cagr,
         "ebitda_margin_avg": ebitda_margin_avg,
+        "ebitda_margin_latest": ebitda_margin_latest,
         "ebitda_margin_trend": ebitda_margin_trend,
         "capex_pct_rev_avg": capex_pct_rev_avg,
         "nwc_delta_approx": nwc_delta_pct,
@@ -263,13 +279,44 @@ def _extract_historical(symbol: str, conn) -> dict | None:
 # WACC
 # ---------------------------------------------------------------------------
 
-def _beta_from_price_history(symbol: str, conn) -> float | None:
+def _beta_from_db(symbol: str, conn) -> float | None:
     """
-    Estimate beta from screen_universe vol_1y proxy: beta ≈ vol_stock / vol_market.
-    Market vol benchmark: 0.18 (S&P 500 typical annual vol).
-    Falls back to regression-less approximation.
+    Fetch beta from multiple sources in priority order:
+    1. symbol_enrichment (FMP profile beta — regression-based, most accurate)
+    2. screen_results beta column (screener-computed)
+    3. screen_universe vol_1y proxy (vol / market_vol — least accurate)
     """
     sym = symbol.upper()
+
+    # 1. FMP profile beta (regression-based, gold standard)
+    try:
+        row = conn.execute(text("""
+            SELECT beta FROM symbol_enrichment
+            WHERE symbol = :sym AND beta IS NOT NULL
+            LIMIT 1
+        """), {"sym": sym}).fetchone()
+        if row and row[0] is not None:
+            beta = float(row[0])
+            if 0.1 < beta < 5.0:  # sanity check
+                return _clamp(beta, 0.4, 2.0)
+    except Exception:
+        pass
+
+    # 2. Screener beta
+    try:
+        row = conn.execute(text("""
+            SELECT beta FROM screen_results
+            WHERE symbol = :sym AND beta IS NOT NULL
+            ORDER BY run_ts DESC LIMIT 1
+        """), {"sym": sym}).fetchone()
+        if row and row[0] is not None:
+            beta = float(row[0])
+            if 0.1 < beta < 5.0:
+                return _clamp(beta, 0.4, 2.0)
+    except Exception:
+        pass
+
+    # 3. Volatility proxy (least accurate — cap at 1.8 to prevent WACC blow-up)
     try:
         row = conn.execute(text("""
             SELECT vol_1y FROM screen_universe
@@ -279,9 +326,9 @@ def _beta_from_price_history(symbol: str, conn) -> float | None:
         if row and row[0] is not None:
             vol = float(row[0])
             beta = vol / 0.18
-            return _clamp(beta, 0.4, 2.5)
+            return _clamp(beta, 0.4, 1.8)  # tighter cap than regression beta
     except Exception as e:
-        log.debug("_beta_from_price_history(%s) failed: %s", sym, e)
+        log.debug("_beta_from_db(%s) failed: %s", sym, e)
     return None
 
 
@@ -289,7 +336,7 @@ def _compute_wacc(symbol: str, conn, market_cap: float) -> dict:
     risk_free = WACC_RISK_FREE
     erp = WACC_ERP
 
-    beta = _beta_from_price_history(symbol, conn) or 1.0
+    beta = _beta_from_db(symbol, conn) or 1.0
 
     if market_cap < 2e9:
         size_premium = 0.015
@@ -299,7 +346,7 @@ def _compute_wacc(symbol: str, conn, market_cap: float) -> dict:
         size_premium = 0.0
 
     wacc = risk_free + beta * erp + size_premium
-    wacc = _clamp(wacc, 0.07, 0.18)
+    wacc = _clamp(wacc, 0.07, 0.15)  # tightened cap from 0.18 → 0.15
 
     return {
         "wacc": wacc,
@@ -327,6 +374,7 @@ def _project_scenario(
     hist_cagr = historical.get("rev_cagr_5y") or 0.05
     std_dev = historical.get("rev_std_dev") or 0.05
     margin_avg = historical.get("ebitda_margin_avg") or 0.15
+    margin_latest = historical.get("ebitda_margin_latest") or margin_avg
     margin_trend = historical.get("ebitda_margin_trend") or 0.0
     capex_pct = historical.get("capex_pct_rev_avg") or 0.04
     nwc_pct = historical.get("nwc_delta_approx") or 0.02
@@ -335,6 +383,12 @@ def _project_scenario(
     rev0 = historical.get("latest_revenue") or 1.0
     shares = historical.get("shares_outstanding")
     tg = WACC_TERMINAL_GROWTH_BASE
+
+    # Use latest margin as starting point if materially different from average.
+    # This handles companies with profitability inflections (e.g. high-growth
+    # that recently turned profitable) — the average drags in loss years.
+    # For mature companies where latest ≈ avg, this makes no difference.
+    margin_base = max(margin_latest, margin_avg) if margin_trend > 0.02 else margin_avg
 
     # Consensus NTM growth anchor
     ntm_rev_est = (consensus_anchor or {}).get("ntm_rev_est")
@@ -346,20 +400,27 @@ def _project_scenario(
     if scenario == "base":
         rev_cagr = consensus_cagr if consensus_cagr is not None else hist_cagr * 0.9
         margin_delta_per_yr = 0.0
-        margin_start = margin_avg
+        margin_start = margin_base
     elif scenario == "bull":
         rev_cagr = hist_cagr + std_dev
         margin_delta_per_yr = 0.005  # +50bps/yr
-        margin_start = margin_avg
+        margin_start = margin_base
     elif scenario == "bear":
         rev_cagr = max(hist_cagr - std_dev, -0.05)
         margin_delta_per_yr = -0.01  # -100bps/yr
+        # Bear starts at weighted avg (not latest) — more conservative
         margin_start = margin_avg
     else:
         raise ValueError(f"Unknown scenario: {scenario}")
 
     # Cap growth rates to sane ranges
     rev_cagr = _clamp(rev_cagr, -0.10, 0.30)
+
+    # Floor on terminal margin: even in bear case, at-scale businesses maintain
+    # some minimum margin. This prevents nonsensical negative FCF → negative
+    # equity for companies with structurally positive unit economics.
+    # Bear floor: max(3%, capex_pct + nwc_pct + 1%) — must at least cover reinvestment.
+    bear_margin_floor = max(0.03, capex_pct + nwc_pct + 0.01) if scenario == "bear" else 0.01
 
     # 5-year FCF projection
     fcf_list: list[float] = []
@@ -370,7 +431,7 @@ def _project_scenario(
     for t in range(1, 6):
         revenue_t = revenue_t * (1.0 + rev_cagr)
         margin_t = margin_t + margin_delta_per_yr
-        margin_t = _clamp(margin_t, 0.01, 0.60)
+        margin_t = _clamp(margin_t, bear_margin_floor, 0.60)
         ebitda_t = revenue_t * margin_t
         capex_t = revenue_t * capex_pct
         nwc_delta_t = revenue_t * nwc_pct
@@ -404,6 +465,12 @@ def _project_scenario(
     implied_price: float | None = None
     if price_shares and price_shares > 0:
         implied_price = intrinsic_equity / price_shares
+        # Sanity: floor at $0 — negative implied prices are not meaningful.
+        # A negative equity value means the company can't cover its debt in this
+        # scenario, which is a valid bear case finding, but -$X per share is not
+        # a useful price target. Floor at $0.01 (penny stock).
+        if implied_price < 0:
+            implied_price = 0.01
 
     return {
         "revenue_cagr": round(rev_cagr, 4),
@@ -653,6 +720,7 @@ def build_forward_model(
     assumptions_json = {
         "rev_cagr_5y": historical.get("rev_cagr_5y"),
         "ebitda_margin_avg": historical.get("ebitda_margin_avg"),
+        "ebitda_margin_latest": historical.get("ebitda_margin_latest"),
         "ebitda_margin_trend": historical.get("ebitda_margin_trend"),
         "capex_pct_rev_avg": historical.get("capex_pct_rev_avg"),
         "nwc_delta_approx": historical.get("nwc_delta_approx"),
