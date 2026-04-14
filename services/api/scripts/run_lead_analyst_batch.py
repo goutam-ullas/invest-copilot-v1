@@ -19,17 +19,17 @@ from sqlalchemy import text
 def main():
     eng = get_engine()
 
-    # Get all active_coverage symbols
+    # Get all active_coverage symbols (deduplicated)
     with eng.connect() as conn:
         rows = conn.execute(text(
-            "SELECT cu.symbol, sr.sector, sr.price, sr.market_cap "
+            "SELECT DISTINCT ON (cu.symbol) cu.symbol, sr.sector, sr.price, sr.market_cap "
             "FROM coverage_universe cu "
             "LEFT JOIN screen_results sr ON sr.symbol = cu.symbol "
             "WHERE cu.tier = :tier AND cu.removed_at IS NULL "
-            "ORDER BY cu.symbol"
+            "ORDER BY cu.symbol, sr.run_ts DESC NULLS LAST"
         ), {"tier": "active_coverage"}).fetchall()
 
-    print(f"Found {len(rows)} active_coverage symbols")
+    print(f"Found {len(rows)} active_coverage symbols (deduplicated)")
 
     results = []
     for i, r in enumerate(rows):
