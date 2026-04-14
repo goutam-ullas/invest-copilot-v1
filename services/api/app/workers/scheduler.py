@@ -444,6 +444,17 @@ def job_comps_engine():
         log.exception("scheduler: comps_engine failed: %s", e)
 
 
+def job_lead_analyst_calibration():
+    """Lead Analyst: Weekly calibration — fill actual prices, compute methodology accuracy."""
+    log.info("scheduler: starting lead_analyst_calibration")
+    try:
+        from app.engines.analyst_calibration import run_calibration_update
+        result = run_calibration_update(region="us")
+        log.info("scheduler: lead_analyst_calibration done: %s", result)
+    except Exception as e:
+        log.exception("scheduler: lead_analyst_calibration failed: %s", e)
+
+
 def job_insider_refresh():
     """Phase 1C: Refresh SEC Form 4 insider transaction signals weekly."""
     log.info("scheduler: starting insider_refresh")
@@ -1366,6 +1377,16 @@ def start_scheduler():
         job_etf_verdicts,
         CronTrigger(hour=3, minute=30),
         id="etf_verdicts",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+
+    # Lead Analyst calibration: weekly Sunday 09:00 UTC
+    sched.add_job(
+        job_lead_analyst_calibration,
+        CronTrigger(day_of_week="sun", hour=9, minute=0),
+        id="lead_analyst_calibration",
         replace_existing=True,
         max_instances=1,
         coalesce=True,

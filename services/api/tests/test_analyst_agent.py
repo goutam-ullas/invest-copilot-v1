@@ -535,6 +535,93 @@ def test_deep_comps_no_peers(db_engine, monkeypatch):
 
 
 # ===========================================================================
+# Calibration Layer Tests
+# ===========================================================================
+
+def test_record_prediction(db_engine, monkeypatch):
+    """record_prediction should insert a row into analyst_predictions."""
+    monkeypatch.setattr("app.engines.analyst_calibration.get_engine", lambda: db_engine)
+
+    from app.engines.analyst_calibration import record_prediction
+    ok = record_prediction(
+        symbol="AAPL",
+        predicted_target=200.0,
+        predicted_view="BUY",
+        methodology_used=["revenue_dcf", "ev_revenue_regression"],
+        conviction=75,
+        sector="Technology",
+        current_price=180.0,
+    )
+    assert ok is True
+
+    # Verify row exists
+    with db_engine.connect() as conn:
+        row = conn.execute(text(
+            "SELECT symbol, predicted_target, predicted_view, conviction "
+            "FROM analyst_predictions WHERE symbol = 'AAPL'"
+        )).fetchone()
+    assert row is not None
+    assert row[1] == 200.0
+    assert row[2] == "BUY"
+    assert row[3] == 75
+
+
+def test_record_prediction_handles_failure(db_engine, monkeypatch):
+    """record_prediction should return False on error, never raise."""
+    # Point to non-existent engine that will fail
+    monkeypatch.setattr("app.engines.analyst_calibration.get_engine",
+                        lambda: (_ for _ in ()).throw(Exception("no db")))
+
+    from app.engines.analyst_calibration import record_prediction
+    ok = record_prediction(
+        symbol="FAIL", predicted_target=100.0, predicted_view="SELL",
+        methodology_used=[], conviction=50, sector="Tech", current_price=90.0,
+    )
+    assert ok is False
+
+
+def test_fetch_calibration_context_no_data(db_engine, monkeypatch):
+    """fetch_calibration_context should return None when no accuracy data exists."""
+    monkeypatch.setattr("app.engines.analyst_calibration.get_engine", lambda: db_engine)
+
+    from app.engines.analyst_calibration import fetch_calibration_context
+    result = fetch_calibration_context("Technology")
+    assert result is None
+
+
+def test_fetch_calibration_context_with_data(db_engine, monkeypatch):
+    """fetch_calibration_context should return formatted string when data exists."""
+    monkeypatch.setattr("app.engines.analyst_calibration.get_engine", lambda: db_engine)
+
+    # Insert test accuracy data
+    with db_engine.begin() as conn:
+        conn.execute(text("""
+            INSERT INTO methodology_accuracy
+                (methodology, sector, time_horizon_days, hit_rate, mape, sample_size)
+            VALUES
+                ('revenue_dcf', 'Technology', 63, 0.72, 0.12, 34),
+                ('ev_revenue_regression', 'Technology', 63, 0.68, 0.09, 28)
+        """))
+
+    from app.engines.analyst_calibration import fetch_calibration_context
+    result = fetch_calibration_context("Technology")
+    assert result is not None
+    assert "revenue_dcf" in result
+    assert "72%" in result
+    assert "Technology" in result
+
+
+def test_run_calibration_update_disabled(monkeypatch):
+    """Calibration update should skip when disabled."""
+    monkeypatch.setattr("app.engines.analyst_calibration.CALIBRATION_ENABLED", False)
+
+    from app.engines.analyst_calibration import run_calibration_update
+    result = run_calibration_update()
+    assert result["ok"] is True
+    assert result.get("skipped") is True
+
+
+# ===========================================================================
 # Agentic Loop Primitive Tests
 # ===========================================================================
 

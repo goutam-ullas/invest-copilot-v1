@@ -4885,7 +4885,13 @@ def run_analyst_latest(
                     # Lead Analyst Agent path (agentic tool_use loop)
                     from .lead_analyst import LEAD_ANALYST_ENABLED as _LA_ENABLED
                     _used_lead_analyst = False
+                    _la_cal_ctx = None
                     if _LA_ENABLED and _is_debate_eligible_v2(sym, coverage_tier):
+                        try:
+                            from .analyst_calibration import fetch_calibration_context
+                            _la_cal_ctx = fetch_calibration_context(sector)
+                        except Exception:
+                            pass
                         try:
                             from .lead_analyst import run_lead_analyst, map_verdict_to_debate_format
                             _la_verdict = run_lead_analyst(
@@ -4895,7 +4901,7 @@ def run_analyst_latest(
                                 sector=sector,
                                 price=prepared.get("price") if isinstance(prepared, dict) else None,
                                 market_cap=prepared.get("market_cap") if isinstance(prepared, dict) else None,
-                                calibration_context=None,  # Phase 3
+                                calibration_context=_la_cal_ctx,
                                 conn=None,  # tools manage their own connections
                             )
                             if _la_verdict.get("ok") is not False:
