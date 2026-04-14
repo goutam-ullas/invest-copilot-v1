@@ -229,9 +229,35 @@ def _extract_historical(symbol: str, conn) -> dict | None:
             capex_pcts.append(cx / rev)
     capex_pct_rev_avg = sum(capex_pcts) / len(capex_pcts) if capex_pcts else 0.04
 
-    # Shares outstanding (most recent)
+    # Shares outstanding (most recent) — cross-validated against market data
     shares_series = _fetch_concept(sym, conn, _CONCEPT_MAP["shares_outstanding"])
     shares_outstanding = shares_series[0][1] if shares_series else None
+
+    # P0: Cross-validate XBRL shares against implied shares (market_cap / price)
+    # XBRL units can be in raw shares or thousands/millions, and the concept
+    # CommonStockSharesOutstanding sometimes includes preferred shares.
+    if shares_outstanding and conn:
+        try:
+            sr = _safe_execute(conn, """
+                SELECT price, market_cap FROM screen_results
+                WHERE symbol = :sym ORDER BY run_ts DESC LIMIT 1
+            """, {"sym": sym}).fetchone()
+            if sr and sr[0] and sr[1] and float(sr[0]) > 0:
+                implied_shares = float(sr[1]) / float(sr[0])
+                if implied_shares > 0:
+                    ratio = shares_outstanding / implied_shares
+                    if ratio > 3 or ratio < 0.33:
+                        log.warning(
+                            "%s: XBRL shares (%.0f) vs implied (%.0f) ratio=%.1fx — using implied",
+                            sym, shares_outstanding, implied_shares, ratio,
+                        )
+                        shares_outstanding = implied_shares
+        except Exception:
+            pass
+    # Absolute ceiling: >50B shares is almost certainly a unit error
+    if shares_outstanding and shares_outstanding > 50e9:
+        log.warning("%s: shares %.0f > 50B — likely unit error, dividing by 1000", sym, shares_outstanding)
+        shares_outstanding /= 1000
 
     # Net debt: total_debt - cash (for EV → equity bridge)
     debt_series = _fetch_concept(sym, conn, _CONCEPT_MAP["total_debt"])
@@ -437,17 +463,25 @@ def _project_scenario(
         bull_from_consensus = (consensus_cagr + std_dev * 0.5) if consensus_cagr is not None else -1
         rev_cagr = max(bull_from_hist, bull_from_consensus)
         margin_delta_per_yr = 0.005  # +50bps/yr
-        margin_start = margin_base
+        # Bull starts with +100bps margin advantage (better execution/mix)
+        margin_start = margin_base + 0.01
     elif scenario == "bear":
         rev_cagr = max(hist_cagr - std_dev, -0.05)
         margin_delta_per_yr = -0.01  # -100bps/yr
-        # Bear starts at weighted avg (not latest) — more conservative
-        margin_start = margin_avg
+        # Bear starts at weighted avg minus 100bps (competitive pressure/execution risk)
+        margin_start = margin_avg - 0.01
     else:
         raise ValueError(f"Unknown scenario: {scenario}")
 
-    # Cap growth rates to sane ranges
-    rev_cagr = _clamp(rev_cagr, -0.10, 0.30)
+    # Cap growth rates to sane ranges — scenario-dependent caps
+    # Bull can go higher to differentiate from base for high-growth companies
+    _GROWTH_CAPS = {
+        "bull": (-0.05, 0.45),   # Bull: up to 45%
+        "base": (-0.10, 0.30),   # Base: up to 30%
+        "bear": (-0.25, 0.20),   # Bear: up to 20%, deeper downside
+    }
+    _lo, _hi = _GROWTH_CAPS.get(scenario, (-0.10, 0.30))
+    rev_cagr = _clamp(rev_cagr, _lo, _hi)
 
     # --- Tiered terminal growth ---
     # Uses the effective base CAGR (same for all scenarios) because terminal

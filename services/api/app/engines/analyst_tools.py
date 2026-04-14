@@ -82,6 +82,88 @@ def _fetch_market_cap(symbol: str, conn) -> float:
     return 1e10  # default large-cap assumption
 
 
+# ---------------------------------------------------------------------------
+# Sector helpers for DCF bypass + forward P/E
+# ---------------------------------------------------------------------------
+
+# Sectors where traditional EBITDA-based DCF is inappropriate
+_SECTOR_DCF_SKIP = {
+    "Financial Services", "Banks", "Insurance", "Diversified Financials",
+    "Real Estate", "REITs", "Mortgage Finance",
+    # Also match common FMP/screen_results sector values
+    "Financial", "Banking",
+}
+
+
+def _infer_sector(symbol: str, conn) -> str | None:
+    """Infer sector from screen_results or symbol_enrichment."""
+    from sqlalchemy import text
+    try:
+        row = conn.execute(text("""
+            SELECT sector FROM screen_results
+            WHERE symbol = :sym AND sector IS NOT NULL
+            ORDER BY run_ts DESC LIMIT 1
+        """), {"sym": symbol}).fetchone()
+        if row and row[0]:
+            return str(row[0])
+    except Exception:
+        pass
+    try:
+        row = conn.execute(text("""
+            SELECT sector FROM symbol_enrichment
+            WHERE symbol = :sym AND sector IS NOT NULL
+            LIMIT 1
+        """), {"sym": symbol}).fetchone()
+        if row and row[0]:
+            return str(row[0])
+    except Exception:
+        pass
+    return None
+
+
+def _get_sector_methods(sector: str) -> list[str]:
+    """Return recommended valuation methods for sectors where DCF is inappropriate."""
+    s = (sector or "").lower()
+    if any(k in s for k in ("bank", "financial")):
+        return ["P/B vs ROE regression", "Excess return model", "Dividend discount", "Forward P/E"]
+    if any(k in s for k in ("real estate", "reit")):
+        return ["P/FFO yield", "NAV premium/discount", "Dividend discount", "EV/EBITDA"]
+    if "insurance" in s:
+        return ["P/B vs ROE", "Combined ratio analysis", "Dividend discount", "Forward P/E"]
+    return ["Forward P/E", "EV/EBITDA", "Peer multiples"]
+
+
+# Sector median forward P/E multiples (approximate, updated periodically)
+_SECTOR_MEDIAN_PE: dict[str, float] = {
+    "Technology": 28.0,
+    "Communication Services": 22.0,
+    "Healthcare": 22.0,
+    "Consumer Cyclical": 20.0,
+    "Consumer Defensive": 20.0,
+    "Industrials": 19.0,
+    "Basic Materials": 15.0,
+    "Energy": 12.0,
+    "Utilities": 17.0,
+    "Real Estate": 35.0,   # P/FFO, but fallback if used
+    "Financial Services": 12.0,
+    "Financial": 12.0,
+}
+
+
+def _get_sector_median_pe(sector: str | None) -> float:
+    """Return approximate sector median P/E. Falls back to 18x."""
+    if not sector:
+        return 18.0
+    # Try exact match first, then substring match
+    if sector in _SECTOR_MEDIAN_PE:
+        return _SECTOR_MEDIAN_PE[sector]
+    s_lower = sector.lower()
+    for key, val in _SECTOR_MEDIAN_PE.items():
+        if key.lower() in s_lower or s_lower in key.lower():
+            return val
+    return 18.0
+
+
 # ===========================================================================
 # Tool 1: select_framework
 # ===========================================================================
@@ -289,10 +371,63 @@ def _handle_run_custom_dcf(params: dict, **kwargs) -> dict:
         owns_conn = True
 
     try:
+        # P1: Sector-aware DCF bypass — banks, REITs, insurance don't have
+        # meaningful EBITDA, so a traditional DCF is misleading.
+        sector = params.get("sector") or _infer_sector(symbol, conn)
+        if sector and sector in _SECTOR_DCF_SKIP:
+            # Still provide forward P/E valuation if consensus available
+            result = {
+                "status": "sector_bypass",
+                "sector": sector,
+                "symbol": symbol,
+                "message": (
+                    f"Traditional DCF is not appropriate for {sector} companies. "
+                    f"Use sector-specific valuation methods instead."
+                ),
+                "recommended_methods": _get_sector_methods(sector),
+            }
+            # Try to add forward P/E even for bypassed sectors
+            try:
+                from .consensus_engine import fetch_consensus_signals
+                consensus = fetch_consensus_signals(symbol)
+                if consensus and consensus.get("ntm_eps_est") and consensus["ntm_eps_est"] > 0:
+                    eps_fwd = float(consensus["ntm_eps_est"])
+                    sector_pe = _get_sector_median_pe(sector)
+                    fwd_pe_target = eps_fwd * sector_pe
+                    result["forward_pe_valuation"] = {
+                        "eps_ntm": round(eps_fwd, 2),
+                        "sector_median_pe": sector_pe,
+                        "implied_price": round(fwd_pe_target, 2),
+                        "method": "Forward P/E",
+                    }
+            except Exception:
+                pass
+            return result
+
         # Get historical data for the symbol
         historical = _extract_historical(symbol, conn)
         if historical is None:
             return {"error": f"No historical data for {symbol}"}
+
+        # P3: Fetch consensus for anchoring + forward P/E cross-check
+        consensus_data = None
+        try:
+            from .consensus_engine import fetch_consensus_signals
+            consensus_data = fetch_consensus_signals(symbol)
+        except Exception:
+            pass
+
+        # Build consensus anchor for _project_scenario
+        consensus_anchor = None
+        if consensus_data:
+            consensus_anchor = {}
+            if consensus_data.get("ntm_eps_est"):
+                consensus_anchor["eps_ntm"] = consensus_data["ntm_eps_est"]
+            if consensus_data.get("ntm_rev_est"):
+                consensus_anchor["rev_ntm"] = consensus_data["ntm_rev_est"]
+            # Only pass if we have meaningful data
+            if not consensus_anchor:
+                consensus_anchor = None
 
         # Apply overrides
         growth_overrides = params.get("revenue_growth_overrides")
@@ -327,10 +462,12 @@ def _handle_run_custom_dcf(params: dict, **kwargs) -> dict:
         wacc = wacc_override if wacc_override is not None else wacc_info["wacc"]
 
         # Run base scenario with overrides
+        # Pass consensus_anchor when agent hasn't provided explicit growth overrides
+        effective_anchor = None if growth_overrides else consensus_anchor
         result = _project_scenario(
             historical=historical,
             scenario="base",
-            consensus_anchor=None,  # Agent provides its own growth assumptions
+            consensus_anchor=effective_anchor,
             wacc=wacc,
         )
 
@@ -377,6 +514,19 @@ def _handle_run_custom_dcf(params: dict, **kwargs) -> dict:
         except Exception:
             pass
 
+        # P3: Add forward P/E valuation as cross-check alongside DCF
+        if consensus_data and consensus_data.get("ntm_eps_est"):
+            eps_fwd = float(consensus_data["ntm_eps_est"])
+            if eps_fwd > 0:
+                sector_pe = _get_sector_median_pe(sector)
+                fwd_pe_target = eps_fwd * sector_pe
+                result["forward_pe_valuation"] = {
+                    "eps_ntm": round(eps_fwd, 2),
+                    "sector_median_pe": sector_pe,
+                    "implied_price": round(fwd_pe_target, 2),
+                    "method": "Forward P/E",
+                }
+
         return result
 
     finally:
@@ -419,6 +569,10 @@ _register(
             "years": {
                 "type": "integer",
                 "description": "Projection years (default: auto-selected 5 or 10)",
+            },
+            "sector": {
+                "type": "string",
+                "description": "Company sector (e.g., 'Technology', 'Financial Services'). Auto-inferred if not provided.",
             },
         },
         "required": [],

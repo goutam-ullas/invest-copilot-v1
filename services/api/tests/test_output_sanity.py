@@ -328,7 +328,7 @@ def test_historical_extraction_sanity(db_engine, archetype):
 # ===========================================================================
 
 def test_extreme_high_growth_capped():
-    """Very high growth (40%) is capped to 30% in scenario projection."""
+    """Very high growth (40%) is capped per scenario: bull 45%, base 30%, bear 20%."""
     historical = {
         "latest_revenue": 1e9, "rev_cagr_5y": 0.40,
         "ebitda_margin_avg": 0.15, "ebitda_margin_latest": 0.15,
@@ -336,10 +336,12 @@ def test_extreme_high_growth_capped():
         "capex_pct_rev_avg": 0.04, "nwc_delta_approx": 0.02,
         "rev_std_dev": 0.10, "shares_outstanding": 1e7,
     }
-    for sc in ("bull", "base", "bear"):
+    # Scenario-dependent caps: bull ≤ 45%, base ≤ 30%, bear ≤ 20%
+    caps = {"bull": 0.45, "base": 0.30, "bear": 0.20}
+    for sc, cap in caps.items():
         result = _project_scenario(historical, sc, None, wacc=0.10)
-        assert result["revenue_cagr"] <= 0.30, \
-            f"{sc} CAGR {result['revenue_cagr']} exceeds 30% cap"
+        assert result["revenue_cagr"] <= cap, \
+            f"{sc} CAGR {result['revenue_cagr']} exceeds {cap:.0%} cap"
         assert result["implied_price"] is not None
         assert result["implied_price"] > 0
 

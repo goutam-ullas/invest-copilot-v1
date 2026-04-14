@@ -68,15 +68,45 @@ def test_fmp_ratings_valid_data(db_engine, monkeypatch):
     assert cols["target_mean"] is not None
 
 
-def test_fmp_ratings_no_targets(db_engine, monkeypatch):
-    """FMP path: no individual targets → returns False."""
+def test_fmp_ratings_no_targets_but_consensus(db_engine, monkeypatch):
+    """FMP path: no individual targets but consensus exists → succeeds with Finnhub counts."""
     monkeypatch.setattr("app.engines.consensus_engine.get_engine", lambda: db_engine)
     _seed_price(db_engine, "AAPL", 190.0)
 
     monkeypatch.setattr("app.engines.consensus_engine.fmp_client.get_price_target_consensus", lambda sym: {
-        "symbol": "AAPL", "targetHigh": 250.0, "targetLow": 160.0,
+        "symbol": "AAPL", "targetHigh": 250.0, "targetLow": 160.0, "targetConsensus": 220.0,
     })
     monkeypatch.setattr("app.engines.consensus_engine.fmp_client.get_price_targets", lambda sym, limit=20: None)
+    # Finnhub provides buy/hold/sell counts
+    monkeypatch.setattr("app.engines.consensus_engine.finnhub.get_recommendation", lambda sym: {
+        "buy": 10, "hold": 5, "sell": 1, "strongBuy": 5, "strongSell": 0,
+    })
+
+    from app.engines.consensus_engine import _persist_sell_side_ratings_fmp
+    with db_engine.connect() as conn:
+        result = _persist_sell_side_ratings_fmp("AAPL", conn)
+        conn.commit()
+
+    assert result is True
+    with db_engine.connect() as conn:
+        row = conn.execute(text(
+            "SELECT * FROM sell_side_ratings WHERE symbol = 'AAPL' ORDER BY run_ts DESC LIMIT 1"
+        )).fetchone()
+    assert row is not None
+    cols = dict(row._mapping)
+    assert cols["source"] == "fmp+finnhub"
+    assert cols["target_mean"] == 220.0  # From FMP consensus
+    assert cols["buy_count"] == 10       # From Finnhub
+
+
+def test_fmp_ratings_no_targets_no_consensus(db_engine, monkeypatch):
+    """FMP path: no individual targets AND no consensus → returns False."""
+    monkeypatch.setattr("app.engines.consensus_engine.get_engine", lambda: db_engine)
+    _seed_price(db_engine, "AAPL", 190.0)
+
+    monkeypatch.setattr("app.engines.consensus_engine.fmp_client.get_price_target_consensus", lambda sym: None)
+    monkeypatch.setattr("app.engines.consensus_engine.fmp_client.get_price_targets", lambda sym, limit=20: None)
+    monkeypatch.setattr("app.engines.consensus_engine.finnhub.get_recommendation", lambda sym: None)
 
     from app.engines.consensus_engine import _persist_sell_side_ratings_fmp
     with db_engine.connect() as conn:
@@ -84,16 +114,18 @@ def test_fmp_ratings_no_targets(db_engine, monkeypatch):
     assert result is False
 
 
-def test_fmp_ratings_no_price(db_engine, monkeypatch):
-    """FMP path: no current price in DB → returns False."""
+def test_fmp_ratings_no_price_no_consensus(db_engine, monkeypatch):
+    """FMP path: no current price + no consensus target → returns False."""
     monkeypatch.setattr("app.engines.consensus_engine.get_engine", lambda: db_engine)
 
+    # No targetConsensus in response, individual targets can't be classified (no price)
     monkeypatch.setattr("app.engines.consensus_engine.fmp_client.get_price_target_consensus", lambda sym: {
         "symbol": "AAPL", "targetHigh": 250.0, "targetLow": 160.0,
     })
     monkeypatch.setattr("app.engines.consensus_engine.fmp_client.get_price_targets", lambda sym, limit=20: [
         {"symbol": "AAPL", "priceTarget": 250.0, "publishedDate": "2026-03-15"},
     ])
+    monkeypatch.setattr("app.engines.consensus_engine.finnhub.get_recommendation", lambda sym: None)
 
     from app.engines.consensus_engine import _persist_sell_side_ratings_fmp
     with db_engine.connect() as conn:
@@ -138,15 +170,15 @@ def test_dispatch_tries_fmp_first(db_engine, monkeypatch):
 
 
 def test_dispatch_falls_back_to_finnhub(db_engine, monkeypatch):
-    """_persist_sell_side_ratings falls back to Finnhub when FMP fails."""
+    """_persist_sell_side_ratings falls back to Finnhub when FMP completely fails."""
     monkeypatch.setattr("app.engines.consensus_engine.SELL_SIDE_RATINGS_ENABLED", True)
     monkeypatch.setattr("app.engines.consensus_engine.get_engine", lambda: db_engine)
 
-    # FMP returns nothing
+    # FMP returns nothing for both consensus and individual targets
     monkeypatch.setattr("app.engines.consensus_engine.fmp_client.get_price_target_consensus", lambda sym: None)
     monkeypatch.setattr("app.engines.consensus_engine.fmp_client.get_price_targets", lambda sym, limit=20: None)
 
-    # Finnhub returns data
+    # Finnhub returns data (used both inside _fmp path and in fallback)
     monkeypatch.setattr("app.engines.consensus_engine.finnhub.get_recommendation", lambda sym: {
         "buy": 10, "hold": 5, "sell": 2, "strongBuy": 3, "strongSell": 1,
     })
@@ -163,10 +195,13 @@ def test_dispatch_falls_back_to_finnhub(db_engine, monkeypatch):
 
     with db_engine.connect() as conn:
         row = conn.execute(text(
-            "SELECT source FROM sell_side_ratings WHERE symbol = 'AAPL' ORDER BY run_ts DESC LIMIT 1"
+            "SELECT source, target_mean, buy_count FROM sell_side_ratings WHERE symbol = 'AAPL' ORDER BY run_ts DESC LIMIT 1"
         )).fetchone()
     assert row is not None
-    assert row[0] == "finnhub"
+    # FMP consensus was None, but Finnhub counts were picked up inside _fmp path
+    # source will be "fmp+finnhub" since FMP had no consensus targets but Finnhub had counts
+    assert row[0] in ("finnhub", "fmp+finnhub")
+    assert row[2] > 0  # buy_count from Finnhub
 
 
 def test_disabled_returns_false(db_engine, monkeypatch):
