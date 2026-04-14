@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run Lead Analyst for all active_coverage symbols."""
+"""Run Lead Analyst for all active_coverage symbols with full quant briefing."""
 from __future__ import annotations
 
 import json
@@ -14,6 +14,200 @@ logging.getLogger("app.engines.lead_analyst").setLevel(logging.INFO)
 from app.db import get_engine
 from app.engines.lead_analyst import run_lead_analyst
 from sqlalchemy import text
+
+
+def _build_rich_briefing(sym: str, sector: str, price: float, mcap: float, conn) -> str:
+    """Build a rich quant briefing from all available data tables."""
+    lines = [
+        f"## QUANT BRIEFING: {sym}",
+        f"Sector: {sector or 'Unknown'}",
+    ]
+    if price:
+        lines.append(f"Price: ${float(price):,.2f}")
+    if mcap:
+        lines.append(f"Market Cap: ${float(mcap)/1e9:,.1f}B")
+
+    # ── Forward model (DCF targets) ────────────────────────────────
+    try:
+        fm = conn.execute(text(
+            "SELECT scenario_json, intrinsic_value_json, wacc "
+            "FROM forward_models WHERE symbol = :sym "
+            "ORDER BY run_ts DESC LIMIT 1"
+        ), {"sym": sym}).fetchone()
+        if fm:
+            ivs = json.loads(fm[1]) if fm[1] else {}
+            scenarios = json.loads(fm[0]) if fm[0] else {}
+            lines.append("\n### FORWARD MODEL (DCF)")
+            for sc in ("base", "bull", "bear"):
+                iv = ivs.get(sc)
+                if iv:
+                    upside = ((iv / price) - 1) * 100 if price else 0
+                    lines.append(f"  {sc}: ${iv:,.2f} ({upside:+.1f}% vs current)")
+            if fm[2]:
+                lines.append(f"  WACC: {float(fm[2]):.1%}")
+    except Exception:
+        pass
+
+    # ── Consensus estimates ─────────────────────────────────────────
+    try:
+        ce = conn.execute(text(
+            "SELECT eps_est_mean, rev_est_mean, period_end "
+            "FROM consensus_estimates WHERE symbol = :sym "
+            "ORDER BY period_end DESC LIMIT 2"
+        ), {"sym": sym}).fetchall()
+        if ce:
+            lines.append("\n### CONSENSUS ESTIMATES")
+            for row in ce:
+                pe = row[2] or "?"
+                if row[0]:
+                    lines.append(f"  {pe}: EPS est=${float(row[0]):,.2f}, Rev est=${float(row[1] or 0)/1e9:,.2f}B")
+    except Exception:
+        pass
+
+    # ── Sell-side ratings ───────────────────────────────────────────
+    try:
+        sr = conn.execute(text(
+            "SELECT buy_count, hold_count, sell_count, consensus_rating, "
+            "target_mean, target_high, target_low "
+            "FROM sell_side_ratings WHERE symbol = :sym "
+            "ORDER BY run_ts DESC LIMIT 1"
+        ), {"sym": sym}).fetchone()
+        if sr:
+            lines.append("\n### SELL-SIDE RATINGS")
+            lines.append(f"  Buy: {sr[0] or 0} | Hold: {sr[1] or 0} | Sell: {sr[2] or 0}")
+            if sr[3]:
+                lines.append(f"  Consensus: {sr[3]}")
+            if sr[4]:
+                upside = ((float(sr[4]) / price) - 1) * 100 if price else 0
+                lines.append(f"  Target: ${float(sr[4]):,.2f} ({upside:+.1f}%) [${float(sr[6] or 0):,.2f} - ${float(sr[5] or 0):,.2f}]")
+    except Exception:
+        pass
+
+    # ── Forensic signals ────────────────────────────────────────────
+    try:
+        fs = conn.execute(text(
+            "SELECT beneish_m, beneish_flag, piotroski_f, accruals_ratio, "
+            "cash_conversion_ratio "
+            "FROM forensic_signals WHERE symbol = :sym "
+            "ORDER BY run_ts DESC LIMIT 1"
+        ), {"sym": sym}).fetchone()
+        if fs:
+            lines.append("\n### FORENSIC QUALITY")
+            lines.append(f"  Piotroski F-score: {fs[2]}/9")
+            flag = " ⚠ MANIPULATION RISK" if fs[1] else ""
+            lines.append(f"  Beneish M-score: {fs[0]}{flag}")
+            if fs[3] is not None:
+                lines.append(f"  Accruals ratio: {float(fs[3]):.3f}")
+            if fs[4] is not None:
+                lines.append(f"  Cash conversion: {float(fs[4]):.2f}x")
+    except Exception:
+        pass
+
+    # ── Technical signals ───────────────────────────────────────────
+    try:
+        ts = conn.execute(text(
+            "SELECT rsi_14, sma_50, sma_200, momentum_1m, momentum_3m, "
+            "momentum_6m, momentum_12m "
+            "FROM technical_signals WHERE symbol = :sym "
+            "ORDER BY run_ts DESC LIMIT 1"
+        ), {"sym": sym}).fetchone()
+        if ts:
+            lines.append("\n### TECHNICALS")
+            if ts[0] is not None:
+                lines.append(f"  RSI-14: {float(ts[0]):.1f}")
+            if ts[1] and ts[2]:
+                sma50, sma200 = float(ts[1]), float(ts[2])
+                cross = "Golden Cross" if sma50 > sma200 else "Death Cross"
+                lines.append(f"  SMA 50/200: ${sma50:,.2f} / ${sma200:,.2f} ({cross})")
+            moms = []
+            for i, label in enumerate(["1m", "3m", "6m", "12m"]):
+                if ts[3 + i] is not None:
+                    moms.append(f"{label}: {float(ts[3+i])*100:+.1f}%")
+            if moms:
+                lines.append(f"  Momentum: {', '.join(moms)}")
+    except Exception:
+        pass
+
+    # ── Insider signals ─────────────────────────────────────────────
+    try:
+        ins = conn.execute(text(
+            "SELECT net_buy_90d_usd, exec_buy_count, cluster_buy_flag "
+            "FROM insider_signals WHERE symbol = :sym "
+            "ORDER BY run_ts DESC LIMIT 1"
+        ), {"sym": sym}).fetchone()
+        if ins:
+            lines.append("\n### INSIDER ACTIVITY")
+            lines.append(f"  Net buy 90d: ${float(ins[0] or 0):,.0f}")
+            lines.append(f"  Exec buys: {ins[1] or 0}")
+            if ins[2]:
+                lines.append("  ⚡ Cluster buy detected")
+    except Exception:
+        pass
+
+    # ── Filing sentiment ────────────────────────────────────────────
+    try:
+        fl = conn.execute(text(
+            "SELECT management_tone, guidance_direction, sentiment_score "
+            "FROM filing_sentiment WHERE symbol = :sym "
+            "ORDER BY run_ts DESC LIMIT 1"
+        ), {"sym": sym}).fetchone()
+        if fl:
+            lines.append("\n### FILING SENTIMENT")
+            if fl[0]:
+                lines.append(f"  Management tone: {fl[0]}")
+            if fl[1]:
+                lines.append(f"  Guidance direction: {fl[1]}")
+            if fl[2] is not None:
+                lines.append(f"  Sentiment score: {float(fl[2]):.2f}")
+    except Exception:
+        pass
+
+    # ── Comps ───────────────────────────────────────────────────────
+    try:
+        ca = conn.execute(text(
+            "SELECT peer_symbols, relative_value_pct, regression_implied_value, "
+            "valuation_band "
+            "FROM comps_analysis WHERE symbol = :sym "
+            "ORDER BY run_ts DESC LIMIT 1"
+        ), {"sym": sym}).fetchone()
+        if ca:
+            lines.append("\n### PEER COMPS")
+            peers = json.loads(ca[0]) if ca[0] else []
+            lines.append(f"  Peers: {', '.join(peers[:8])}")
+            if ca[1] is not None:
+                lines.append(f"  Premium vs peers: {float(ca[1]):+.1f}%")
+            if ca[2] is not None:
+                reg_up = ((float(ca[2]) / price) - 1) * 100 if price else 0
+                lines.append(f"  Regression implied: ${float(ca[2]):,.2f} ({reg_up:+.1f}%)")
+            if ca[3]:
+                lines.append(f"  Valuation band: {ca[3]}")
+    except Exception:
+        pass
+
+    # ── Screen results (fundamentals) ───────────────────────────────
+    try:
+        scr = conn.execute(text(
+            "SELECT pe_fwd, ps_fwd, ev_ebitda, fcf_yield, roe, "
+            "debt_to_equity, dividend_yield, beta "
+            "FROM screen_results WHERE symbol = :sym "
+            "ORDER BY run_ts DESC LIMIT 1"
+        ), {"sym": sym}).fetchone()
+        if scr:
+            lines.append("\n### FUNDAMENTALS")
+            labels = ["P/E fwd", "P/S fwd", "EV/EBITDA", "FCF yield",
+                       "ROE", "D/E", "Div yield", "Beta"]
+            for i, label in enumerate(labels):
+                v = scr[i]
+                if v is not None:
+                    fv = float(v)
+                    if label in ("FCF yield", "ROE", "Div yield"):
+                        lines.append(f"  {label}: {fv:.1%}")
+                    else:
+                        lines.append(f"  {label}: {fv:.2f}")
+    except Exception:
+        pass
+
+    return "\n".join(lines)
 
 
 def main():
@@ -34,52 +228,13 @@ def main():
     results = []
     for i, r in enumerate(rows):
         sym, sector, price, mcap = r[0], r[1], r[2], r[3]
+        price = float(price) if price else None
+        mcap = float(mcap) if mcap else None
         print(f"\n[{i+1}/{len(rows)}] {sym} (sector={sector})")
 
-        # Build briefing from available data
+        # Build rich briefing from all available data
         with eng.connect() as conn:
-            briefing = f"Symbol: {sym}\nSector: {sector or 'Unknown'}\n"
-            if price:
-                briefing += f"Price: ${float(price):,.2f}\n"
-            if mcap:
-                briefing += f"Market Cap: ${float(mcap)/1e9:,.1f}B\n"
-
-            # Forward model data
-            fm = conn.execute(text(
-                "SELECT scenario_json, intrinsic_value_json "
-                "FROM forward_models WHERE symbol = :sym "
-                "ORDER BY run_ts DESC LIMIT 1"
-            ), {"sym": sym}).fetchone()
-            if fm and fm[1]:
-                try:
-                    ivs = json.loads(fm[1])
-                    briefing += f"\nIntrinsic Values: {json.dumps(ivs)[:300]}\n"
-                except Exception:
-                    pass
-
-            # Forensic signals
-            fs = conn.execute(text(
-                "SELECT beneish_m, piotroski_f, accruals_ratio "
-                "FROM forensic_signals WHERE symbol = :sym "
-                "ORDER BY run_ts DESC LIMIT 1"
-            ), {"sym": sym}).fetchone()
-            if fs:
-                briefing += (
-                    f"\nForensic: Beneish M={fs[0]}, "
-                    f"Piotroski F={fs[1]}, Accruals={fs[2]}\n"
-                )
-
-            # Insider signals
-            ins = conn.execute(text(
-                "SELECT net_buy_90d_usd, exec_buy_count "
-                "FROM insider_signals WHERE symbol = :sym "
-                "ORDER BY run_ts DESC LIMIT 1"
-            ), {"sym": sym}).fetchone()
-            if ins:
-                briefing += (
-                    f"Insider: net_buy_90d=${ins[0] or 0:,.0f}, "
-                    f"exec_buys={ins[1] or 0}\n"
-                )
+            briefing = _build_rich_briefing(sym, sector, price, mcap, conn)
 
         t0 = time.time()
         result = run_lead_analyst(
@@ -87,8 +242,8 @@ def main():
             quant_briefing_text=briefing,
             evidence_context="No filing evidence available.",
             sector=sector,
-            price=float(price) if price else None,
-            market_cap=float(mcap) if mcap else None,
+            price=price,
+            market_cap=mcap,
         )
         elapsed = time.time() - t0
 
@@ -98,7 +253,6 @@ def main():
         thesis = str(result.get("thesis", ""))[:200]
         err = result.get("error")
 
-        status = "OK" if not err else f"ERR: {err}"
         print(f"  {elapsed:.1f}s | {view} | conv={conv} | methods={methods}")
         print(f"  Thesis: {thesis}")
         if err:
@@ -119,7 +273,13 @@ def main():
     print("=" * 70)
     ok = [r for r in results if not r["error"]]
     fail = [r for r in results if r["error"]]
+    buys = [r for r in ok if r["view"] == "BUY"]
+    holds = [r for r in ok if r["view"] == "HOLD"]
+    sells = [r for r in ok if r["view"] == "SELL"]
     print(f"Total: {len(results)} | OK: {len(ok)} | Failed: {len(fail)}")
+    print(f"Views: BUY={len(buys)} HOLD={len(holds)} SELL={len(sells)}")
+    avg_conv = sum(r["conviction"] for r in ok) / len(ok) if ok else 0
+    print(f"Avg conviction: {avg_conv:.0f}")
     for r in results:
         tag = "OK" if not r["error"] else "FAIL"
         print(
