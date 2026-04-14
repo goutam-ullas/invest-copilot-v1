@@ -8,7 +8,6 @@ import { InfoTooltip } from "@/components/shared/InfoTooltip";
 import { LoadingState } from "@/components/shared/LoadingState";
 import { EtfResearchCard } from "./EtfResearchCard";
 import { useFormat } from "@/lib/useFormat";
-import { fmtCurrency, fmtDate } from "@/lib/format";
 import { useAuth } from "@/providers/AuthProvider";
 import UpgradeGate from "@/app/components/UpgradeGate";
 
@@ -828,7 +827,6 @@ function renderForwardModel(data: any): React.ReactNode {
   const model = data?.model || data;
   if (!model || typeof model !== "object") return <div style={{ color: "var(--muted)", fontSize: "0.84rem" }}>No forward model available.</div>;
   const scenarios = model.scenario_json || model.scenarios;
-  const iv = model.intrinsic_value_json || model.intrinsic_value;
   const wacc = model.wacc;
   // Extract base scenario details (revenue, margins, intrinsic value)
   const baseScenario = scenarios?.base || {};
@@ -878,26 +876,7 @@ function renderForwardModel(data: any): React.ReactNode {
           )}
         </div>
       )}
-      {/* Scenario prices */}
-      {scenarios && typeof scenarios === "object" && (
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 10, marginBottom: 12 }}>
-          {["bear", "base", "bull"].map((s) => {
-            const scenData = scenarios[s];
-            const val = typeof scenData === "object" ? (scenData?.implied_price ?? scenData?.price) : scenData;
-            const fallback = iv?.[s];
-            const price = val ?? fallback;
-            if (price == null) return null;
-            const color = s === "bear" ? "var(--tone-bad)" : s === "bull" ? "var(--tone-good)" : "var(--accent)";
-            return (
-              <div key={s} style={{ textAlign: "center", padding: "14px 8px", background: "rgba(255,255,255,0.04)", borderRadius: 8 }}>
-                <div style={{ fontSize: "1.2rem", fontWeight: 700, color }}>{typeof price === "number" ? fmtCurrency(price, "USD", "en-US", { maximumFractionDigits: 0, minimumFractionDigits: 0 }) : price}</div>
-                <div style={{ fontSize: "0.68rem", color: "var(--muted)", marginTop: 4, textTransform: "capitalize" }}>{s}</div>
-              </div>
-            );
-          })}
-        </div>
-      )}
-      {!scenarios && !iv && (
+      {!wacc && !revCagr && !marginY1 && (
         <div style={{ color: "var(--muted)", fontSize: "0.84rem" }}>Forward model data is being generated.</div>
       )}
     </div>
