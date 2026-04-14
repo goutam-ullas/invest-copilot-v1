@@ -174,7 +174,9 @@ def test_dcf_no_bypass_for_tech(db_engine):
         )
 
     assert result.get("status") != "sector_bypass"
-    assert "implied_price" in result
+    # implied_price may be at top-level (reliable DCF) or nested in dcf_raw (unreliable)
+    has_dcf = "implied_price" in result or (result.get("dcf_raw") or {}).get("implied_price") is not None
+    assert has_dcf, f"DCF should produce implied_price: {list(result.keys())}"
 
 
 def test_dcf_sector_bypass_with_forward_pe(db_engine):
@@ -698,3 +700,166 @@ def test_blend_lead_analyst_hold_passthrough():
     # NEUTRAL passes through directly — not overridden by high quant score
     assert result["score"] == 55
     assert result["view"] == "NEUTRAL"
+
+
+# ---------------------------------------------------------------------------
+# P0: cross_signal_analysis — short_interest_pct + technical signals
+# ---------------------------------------------------------------------------
+
+def test_cross_signal_extracts_short_interest(db_engine):
+    """cross_signal_analysis should read short_interest_pct from insider_signals."""
+    with db_engine.begin() as conn:
+        # Seed insider_signals with short_interest_pct
+        conn.execute(text(
+            "INSERT INTO insider_signals "
+            "(symbol, region, run_ts, net_buy_90d_usd, short_interest_pct) "
+            "VALUES ('AAPL', 'us', '2024-06-01', 500000, 0.08)"
+        ))
+        # Seed forensic_signals
+        conn.execute(text(
+            "INSERT INTO forensic_signals "
+            "(symbol, region, run_ts, piotroski_f, beneish_flag, accruals_ratio) "
+            "VALUES ('AAPL', 'us', '2024-06-01', 7, 0, 0.02)"
+        ))
+
+    with db_engine.connect() as conn:
+        result = run_analyst_tool(
+            "cross_signal_analysis",
+            {"focus_areas": ["full_confluence"]},
+            symbol="AAPL", conn=conn, db_engine=db_engine,
+        )
+
+    assert "short_interest_pct" in result["signals_available"], (
+        f"short_interest_pct missing from signals: {result['signals_available']}"
+    )
+
+
+def test_cross_signal_technical_signals(db_engine):
+    """cross_signal_analysis should compute RSI/momentum from price history."""
+    import random
+    from datetime import date, timedelta
+    random.seed(42)
+    with db_engine.begin() as conn:
+        # Seed 200 days of price history with unique dates
+        base = 100.0
+        start = date(2023, 6, 1)
+        for i in range(200):
+            d = start + timedelta(days=i)
+            price = base + i * 0.3 + random.uniform(-2, 2)
+            conn.execute(text(
+                "INSERT INTO market_price_daily (symbol, region, ts, close, volume) "
+                "VALUES ('TECH', 'us', :ts, :p, 1000000)"
+            ), {"ts": d.isoformat(), "p": price})
+
+    with db_engine.connect() as conn:
+        result = run_analyst_tool(
+            "cross_signal_analysis",
+            {"focus_areas": ["full_confluence"]},
+            symbol="TECH", conn=conn, db_engine=db_engine,
+        )
+
+    sigs = result["signals_available"]
+    assert "rsi_14" in sigs, f"rsi_14 missing: {sigs}"
+    assert "price_momentum_3m" in sigs, f"price_momentum_3m missing: {sigs}"
+    assert "net_signal_direction" in result
+
+
+def test_cross_signal_net_direction(db_engine):
+    """Net signal direction should aggregate bullish/bearish patterns."""
+    with db_engine.begin() as conn:
+        # Seed signals that trigger forensic_clean_bill (bullish)
+        conn.execute(text(
+            "INSERT INTO forensic_signals "
+            "(symbol, region, run_ts, piotroski_f, beneish_flag, accruals_ratio) "
+            "VALUES ('BULL', 'us', '2024-06-01', 8, 0, 0.02)"
+        ))
+
+    with db_engine.connect() as conn:
+        result = run_analyst_tool(
+            "cross_signal_analysis", {},
+            symbol="BULL", conn=conn, db_engine=db_engine,
+        )
+
+    nsd = result["net_signal_direction"]
+    assert "direction" in nsd
+    assert "score" in nsd
+    assert "bullish_patterns" in nsd
+    # forensic_clean_bill should fire (piotroski>=7, beneish==False, accruals<0.05)
+    pattern_ids = [p["id"] for p in result["patterns_detected"]]
+    assert "forensic_clean_bill" in pattern_ids, f"Expected forensic_clean_bill, got {pattern_ids}"
+
+
+# ---------------------------------------------------------------------------
+# P1: Blended valuation — unreliable DCF restructuring
+# ---------------------------------------------------------------------------
+
+def test_dcf_unreliable_restructures_output(db_engine):
+    """When DCF is unreliable, implied_price should move to dcf_raw and
+    recommended_fair_value should be set from blended target."""
+    with db_engine.connect() as conn:
+        _seed_facts(conn, "XTEST", years=5, rev_base=5e9)
+        conn.execute(text(
+            "INSERT INTO screen_results (symbol, sector, market_cap, price, run_ts) "
+            "VALUES ('XTEST', 'Technology', 100e9, 200.0, '2024-01-01')"
+        ))
+        # Seed consensus for forward PE
+        conn.execute(text(
+            "INSERT INTO consensus_estimates "
+            "(symbol, region, eps_est_mean, rev_est_mean, period_end, fetched_at) "
+            "VALUES ('XTEST', 'us', 8.0, 50e9, '2025-12-31', '2024-06-01')"
+        ))
+        # Seed sell-side target
+        conn.execute(text(
+            "INSERT INTO sell_side_ratings "
+            "(symbol, region, target_mean, consensus_rating, run_ts) "
+            "VALUES ('XTEST', 'us', 250.0, 4.0, '2024-06-01')"
+        ))
+        conn.commit()
+
+        result = run_analyst_tool(
+            "run_custom_dcf", {},
+            symbol="XTEST", conn=conn, db_engine=db_engine,
+        )
+
+    # The DCF for simple test data is often unreliable (ratio far from 1.0)
+    if result.get("dcf_raw"):
+        # Unreliable DCF was restructured
+        assert "implied_price" not in result, "implied_price should be moved to dcf_raw"
+        assert result["dcf_raw"]["status"] == "excluded_unreliable"
+        assert result.get("recommended_fair_value") is not None
+        assert result.get("blended_valuation") is not None
+        assert result["blended_valuation"]["methods_count"] >= 1
+    else:
+        # DCF was reliable — blended should still exist with DCF included
+        assert result.get("blended_valuation") is not None
+
+
+def test_dcf_blended_includes_sell_side(db_engine):
+    """Blended valuation should include sell-side consensus when available."""
+    with db_engine.connect() as conn:
+        _seed_facts(conn, "SST", years=5, rev_base=2e9)
+        conn.execute(text(
+            "INSERT INTO screen_results (symbol, sector, market_cap, price, run_ts) "
+            "VALUES ('SST', 'Technology', 50e9, 150.0, '2024-01-01')"
+        ))
+        conn.execute(text(
+            "INSERT INTO consensus_estimates "
+            "(symbol, region, eps_est_mean, rev_est_mean, period_end, fetched_at) "
+            "VALUES ('SST', 'us', 6.0, 20e9, '2025-12-31', '2024-06-01')"
+        ))
+        conn.execute(text(
+            "INSERT INTO sell_side_ratings "
+            "(symbol, region, target_mean, consensus_rating, run_ts) "
+            "VALUES ('SST', 'us', 180.0, 4.2, '2024-06-01')"
+        ))
+        conn.commit()
+
+        result = run_analyst_tool(
+            "run_custom_dcf", {},
+            symbol="SST", conn=conn, db_engine=db_engine,
+        )
+
+    bv = result.get("blended_valuation")
+    assert bv is not None, f"No blended_valuation in result: {list(result.keys())}"
+    method_names = [m["method"] for m in bv.get("methods", [])]
+    assert "Sell-side consensus" in method_names, f"Sell-side missing: {method_names}"

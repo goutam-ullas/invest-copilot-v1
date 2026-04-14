@@ -431,7 +431,7 @@ def test_map_verdict_buy():
         "methodology_used": ["revenue_dcf"],
     })
     assert mapped["analyst_view"] == "POSITIVE"
-    assert mapped["conviction"] == 75
+    assert mapped["conviction_score"] == 75
     assert mapped["quality_adjustment"] == 5
 
 

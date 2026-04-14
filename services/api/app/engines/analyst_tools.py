@@ -621,6 +621,28 @@ def _handle_run_custom_dcf(params: dict, **kwargs) -> dict:
                                else "low"),
             }
 
+        # ── When DCF is unreliable, restructure output so agent doesn't anchor
+        # on the misleading implied_price.  Move raw DCF under a nested key and
+        # promote the blended target as the primary valuation reference. ────────
+        if not _dcf_reliable and _dcf_price and result.get("blended_valuation"):
+            result["dcf_raw"] = {
+                "implied_price": result.pop("implied_price", None),
+                "intrinsic_value_per_share": result.pop("intrinsic_value_per_share", None),
+                "dcf_vs_market_ratio": result.get("dcf_vs_market_ratio"),
+                "status": "excluded_unreliable",
+                "reason": result.pop("WARNING", "DCF far from market price"),
+            }
+            # Promote blended target as the primary valuation anchor
+            _bv = result["blended_valuation"]
+            result["recommended_fair_value"] = _bv.get("blended_target")
+            result["recommended_upside_pct"] = _bv.get("upside_pct")
+            result["valuation_note"] = (
+                f"DCF excluded (ratio {result.get('dcf_vs_market_ratio', '?')}). "
+                f"Fair value ${_bv.get('blended_target')} based on "
+                f"{_bv.get('methods_count', 0)} methods "
+                f"({', '.join(m['method'] for m in _bv.get('methods', []))})."
+            )
+
         return result
 
     finally:
@@ -1076,7 +1098,7 @@ def _handle_cross_signal_analysis(params: dict, **kwargs) -> dict:
         except Exception:
             pass
 
-        # Insider signals
+        # Insider signals (includes short_interest_pct)
         try:
             row = conn.execute(
                 text("SELECT * FROM insider_signals WHERE symbol = :s ORDER BY run_ts DESC LIMIT 1"),
@@ -1085,6 +1107,9 @@ def _handle_cross_signal_analysis(params: dict, **kwargs) -> dict:
             if row:
                 m = dict(row._mapping)
                 signals_data["insider_net_buy_90d"] = m.get("net_buy_90d_usd", 0)
+                _si = m.get("short_interest_pct")
+                if _si is not None:
+                    signals_data["short_interest_pct"] = float(_si)
         except Exception:
             pass
 
