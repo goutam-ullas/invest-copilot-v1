@@ -1,7 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { analystResearch, stockForensic, stockCatalysts, stockComps, stockInsider, stockForwardModel, stockThesisHistory, fetchEtfReference, filingSentiment, fetchPriceSnapshot } from "@/lib/client";
+import { useEffect, useState } from "react";
+import { analystResearch, stockForensic, stockCatalysts, stockInsider, stockForwardModel, fetchEtfReference, filingSentiment, fetchPriceSnapshot } from "@/lib/client";
 import type { ForensicSignalsResponse, CatalystItem, FilingSentimentResponse, DebateOutput } from "@/lib/types";
 import type { EtfReference } from "@/lib/client";
 import { InfoTooltip } from "@/components/shared/InfoTooltip";
@@ -174,6 +174,8 @@ export function StockResearchCard({ symbol }: { symbol: string }) {
   const [catalysts, setCatalysts] = useState<CatalystItem[]>([]);
   const [etfRef, setEtfRef] = useState<EtfReference | null>(null);
   const [sentiment, setSentiment] = useState<FilingSentimentResponse | null>(null);
+  const [insider, setInsider] = useState<any>(null);
+  const [forwardModel, setForwardModel] = useState<any>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -184,13 +186,17 @@ export function StockResearchCard({ symbol }: { symbol: string }) {
       stockCatalysts(symbol),
       fetchEtfReference(symbol),
       filingSentiment(symbol),
-    ]).then(([r, f, c, e, s]) => {
+      stockInsider(symbol),
+      stockForwardModel(symbol),
+    ]).then(([r, f, c, e, s, ins, fm]) => {
       const resData = r.status === "fulfilled" ? r.value as any : null;
       setData(resData);
       setForensic(f.status === "fulfilled" ? f.value : null);
       setCatalysts(c.status === "fulfilled" ? (Array.isArray(c.value) ? c.value : []) : []);
       setEtfRef(e.status === "fulfilled" ? e.value : null);
       setSentiment(s.status === "fulfilled" ? s.value : null);
+      setInsider(ins.status === "fulfilled" ? ins.value : null);
+      setForwardModel(fm.status === "fulfilled" ? fm.value : null);
       setLoading(false);
 
       // Fallback: if key metrics (beta, 52w) are missing, fetch standalone price snapshot
@@ -729,11 +735,23 @@ export function StockResearchCard({ symbol }: { symbol: string }) {
         </Section>
       )}
 
-      {/* Deep Research — lazy-loaded expandable sections */}
-      <DeepSection title="Comparable companies" symbol={symbol} loader={stockComps} renderFn={renderComps} />
-      <DeepSection title="Insider activity" symbol={symbol} loader={stockInsider} renderFn={renderInsider} />
-      <DeepSection title="Forward model" symbol={symbol} loader={stockForwardModel} renderFn={renderForwardModel} />
-      <DeepSection title="Thesis history" symbol={symbol} loader={stockThesisHistory} renderFn={renderThesisHistory} />
+      {/* Insider Activity */}
+      {insider && typeof insider === "object" && Object.keys(insider).length > 0 && (
+        <UpgradeGate feature="deep_research" currentTier={planTier ?? "starter"}>
+        <Section title="Insider activity">
+          {renderInsider(insider)}
+        </Section>
+        </UpgradeGate>
+      )}
+
+      {/* Forward Model */}
+      {forwardModel && typeof forwardModel === "object" && Object.keys(forwardModel).length > 0 && (
+        <UpgradeGate feature="deep_research" currentTier={planTier ?? "starter"}>
+        <Section title="Forward model">
+          {renderForwardModel(forwardModel)}
+        </Section>
+        </UpgradeGate>
+      )}
 
       {/* Upgrade CTA for Starter users */}
       {(data as any)?.gated && (
@@ -778,136 +796,7 @@ export function StockResearchCard({ symbol }: { symbol: string }) {
   );
 }
 
-// ── Deep Research Expandable Section ─────────────────────────────────────────
-
-function DeepSection({
-  title,
-  symbol,
-  loader,
-  renderFn,
-}: {
-  title: string;
-  symbol: string;
-  loader: (sym: string) => Promise<any>;
-  renderFn: (data: any) => React.ReactNode;
-}) {
-  const [open, setOpen] = useState(false);
-  const [data, setData] = useState<any>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(false);
-  const [gated, setGated] = useState(false);
-
-  const fetchData = useCallback(async () => {
-    setLoading(true);
-    setError(false);
-    setGated(false);
-    try {
-      const res = await loader(symbol);
-      setData(res);
-    } catch (e: any) {
-      // Detect 403 (Pro-gated) vs real errors
-      const status = e?.status ?? e?.response?.status;
-      if (status === 403) {
-        setGated(true);
-      } else {
-        setError(true);
-      }
-    } finally {
-      setLoading(false);
-    }
-  }, [loader, symbol]);
-
-  const toggle = useCallback(async () => {
-    if (!open && data === null && !gated) {
-      await fetchData();
-    }
-    setOpen((prev) => !prev);
-  }, [open, data, gated, fetchData]);
-
-  const retry = useCallback(async () => {
-    setData(null);
-    await fetchData();
-  }, [fetchData]);
-
-  return (
-    <div style={{ background: "var(--card)", border: "1px solid var(--border)", borderRadius: 14, marginBottom: 14, overflow: "hidden" }}>
-      <button
-        onClick={toggle}
-        style={{
-          width: "100%",
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          padding: "14px 24px",
-          background: "none",
-          border: "none",
-          color: "var(--text)",
-          cursor: "pointer",
-          fontSize: "0.72rem",
-          fontWeight: 600,
-          letterSpacing: "0.12em",
-          textTransform: "uppercase",
-        }}
-      >
-        <span>{title}</span>
-        <span style={{ fontSize: "0.9rem", color: "var(--muted)", transition: "transform 0.2s", transform: open ? "rotate(180deg)" : "none" }}>▾</span>
-      </button>
-      {open && (
-        <div style={{ padding: "0 24px 18px" }}>
-          {loading && <div style={{ color: "var(--muted)", fontSize: "0.84rem" }}>Loading...</div>}
-          {error && (
-            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-              <span style={{ color: "var(--tone-bad)", fontSize: "0.84rem" }}>Data unavailable.</span>
-              <button
-                onClick={(e) => { e.stopPropagation(); retry(); }}
-                style={{ fontSize: "0.78rem", fontWeight: 600, color: "var(--accent, #1A8FD4)", background: "none", border: "none", cursor: "pointer", padding: 0, textDecoration: "underline" }}
-              >
-                Retry
-              </button>
-            </div>
-          )}
-          {gated && (
-            <div style={{ padding: "12px 0", textAlign: "center" }}>
-              <div style={{ fontSize: "0.84rem", color: "var(--muted)", marginBottom: 6 }}>Available on Pro plan</div>
-              <a
-                href="/pricing"
-                style={{ fontSize: "0.8rem", fontWeight: 600, color: "var(--accent, #1A8FD4)", textDecoration: "none" }}
-              >
-                Start 14-day free trial →
-              </a>
-            </div>
-          )}
-          {!loading && !error && !gated && data != null && renderFn(data)}
-          {!loading && !error && !gated && data != null && (typeof data === "object") && Object.keys(data).length === 0 && (
-            <div style={{ color: "var(--muted)", fontSize: "0.84rem" }}>No data available.</div>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
-
 // ── Deep Research Renderers ──────────────────────────────────────────────────
-
-function renderComps(data: any): React.ReactNode {
-  const rawComps = data?.comps || data?.comparables || data;
-  const comps = rawComps?.peers || (Array.isArray(rawComps) ? rawComps : []);
-  if (!comps.length) return <div style={{ color: "var(--muted)", fontSize: "0.84rem" }}>No comparable companies found.</div>;
-  return (
-    <div style={{ display: "grid", gap: 8 }}>
-      {comps.slice(0, 8).map((c: any, i: number) => (
-        <div key={i} style={{ display: "flex", justifyContent: "space-between", padding: "8px 0", borderBottom: "1px solid var(--border)", fontSize: "0.84rem" }}>
-          <span style={{ fontWeight: 600, color: "var(--text)" }}>{c.symbol || c.ticker}</span>
-          <div style={{ display: "flex", gap: 16, color: "var(--muted)" }}>
-            {c.pe_fwd != null && <span>P/E {Number(c.pe_fwd).toFixed(1)}x</span>}
-            {c.ev_ebitda != null && <span>EV/EBITDA {Number(c.ev_ebitda).toFixed(1)}x</span>}
-            {c.market_cap != null && <span>{c.market_cap >= 1e9 ? `$${(c.market_cap / 1e9).toFixed(0)}B` : c.market_cap >= 1e6 ? `$${(c.market_cap / 1e6).toFixed(0)}M` : `$${Math.round(c.market_cap).toLocaleString("en-US")}`}</span>}
-          </div>
-        </div>
-      ))}
-    </div>
-  );
-}
 
 function renderInsider(data: any): React.ReactNode {
   const signals = data?.signals || data;
@@ -1015,31 +904,3 @@ function renderForwardModel(data: any): React.ReactNode {
   );
 }
 
-function renderThesisHistory(data: any): React.ReactNode {
-  const versions = data?.versions || (Array.isArray(data) ? data : []);
-  if (!versions.length) return <div style={{ color: "var(--muted)", fontSize: "0.84rem" }}>No thesis history.</div>;
-  return (
-    <div style={{ display: "grid", gap: 10 }}>
-      {versions.slice(0, 5).map((v: any, i: number) => {
-        const viewColor = (v.view || "").toLowerCase().includes("buy") ? "var(--tone-good)"
-          : (v.view || "").toLowerCase().includes("sell") ? "var(--tone-bad)" : "var(--accent)";
-        return (
-          <div key={i} style={{ padding: "12px 16px", background: "rgba(255,255,255,0.04)", borderRadius: 8, borderLeft: `3px solid ${viewColor}` }}>
-            <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 4 }}>
-              <span style={{ fontSize: "0.82rem", fontWeight: 600, color: viewColor }}>{v.view || "—"}</span>
-              <span style={{ fontSize: "0.72rem", color: "var(--muted)" }}>
-                {v.created_at ? fmtDate(v.created_at) : ""}
-              </span>
-            </div>
-            {v.conviction != null && (
-              <div style={{ fontSize: "0.78rem", color: "var(--muted)" }}>Conviction: {v.conviction}%</div>
-            )}
-            {(v.thesis_json?.thesis_statement || v.thesis_summary) && (
-              <div style={{ fontSize: "0.82rem", color: "var(--text)", marginTop: 4, lineHeight: 1.5 }}>{v.thesis_json?.thesis_statement || v.thesis_summary}</div>
-            )}
-          </div>
-        );
-      })}
-    </div>
-  );
-}
