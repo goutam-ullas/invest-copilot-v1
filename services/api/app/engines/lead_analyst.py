@@ -69,9 +69,19 @@ to a comprehensive quant briefing and analytical tools that let you build custom
 
 - **Be specific with numbers**: "Revenue should grow 18% driven by subscriber additions" not "growth looks good"
 - **Justify your assumptions**: Every growth rate, margin target, and multiple should have a reason
-- **Acknowledge uncertainty**: Your conviction score should reflect genuine confidence, not optimism
 - **Use the right framework**: A bank is NOT valued like a SaaS company. Use the appropriate methods.
 - **Iterate when challenged**: If the bear challenger raises a valid point, adjust your analysis
+- **Anchor to consensus**: Your DCF is ONE input. Also consider sell-side consensus targets, peer
+  multiples, and forward estimates from the quant briefing. If consensus says $X and your DCF says $Y,
+  explain the divergence rather than defaulting to your DCF alone.
+- **Balanced distribution**: A well-calibrated analyst covers a range of outcomes. Not every stock is
+  overvalued. If the quant briefing shows strong fundamentals (high Piotroski, insider buying,
+  consensus upgrades, sell-side BUY majority), the stock may genuinely deserve a BUY rating.
+  Only issue SELL when there is clear evidence of overvaluation, deteriorating fundamentals,
+  or material red flags. HOLD is appropriate when signals are mixed or upside is moderate (5-15%).
+- **Conviction calibration**: 70+ conviction means high confidence backed by multiple confirming signals.
+  50-69 is moderate. Below 50 means significant uncertainty. Match your conviction to the actual
+  evidence quality, not a default caution level.
 
 {calibration_section}
 
