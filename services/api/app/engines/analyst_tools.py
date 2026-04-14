@@ -277,6 +277,7 @@ def _handle_run_custom_dcf(params: dict, **kwargs) -> dict:
 
     from .forward_model import _extract_historical, _compute_wacc, _project_scenario
     from ..db import get_engine
+    from sqlalchemy import text
 
     conn = kwargs.get("conn")
     eng = kwargs.get("db_engine")
@@ -347,6 +348,34 @@ def _handle_run_custom_dcf(params: dict, **kwargs) -> dict:
         implied = result.get("implied_price")
         if implied:
             result["intrinsic_value_per_share"] = implied
+
+        # Get current market price to assess DCF reliability
+        try:
+            market_price = conn.execute(text(
+                "SELECT price FROM screen_results WHERE symbol = :s "
+                "ORDER BY run_ts DESC LIMIT 1"
+            ), {"s": symbol}).fetchone()
+            if market_price and market_price[0] and implied:
+                price = float(market_price[0])
+                ratio = implied / price if price > 0 else 0
+                result["current_market_price"] = price
+                result["dcf_vs_market_ratio"] = round(ratio, 3)
+                if ratio < 0.5:
+                    result["WARNING"] = (
+                        f"DCF intrinsic value (${implied:,.2f}) is {(1-ratio)*100:.0f}% below "
+                        f"market price (${price:,.2f}). This DCF may be unreliable — the model "
+                        f"may have incorrect shares outstanding, missing revenue, or inappropriate "
+                        f"assumptions. Cross-check with forward P/E valuation (consensus EPS × "
+                        f"sector-appropriate P/E) before using this DCF as your primary target."
+                    )
+                elif ratio > 2.0:
+                    result["WARNING"] = (
+                        f"DCF intrinsic value (${implied:,.2f}) is {(ratio-1)*100:.0f}% above "
+                        f"market price (${price:,.2f}). Cross-check with peer multiples before "
+                        f"relying on this DCF."
+                    )
+        except Exception:
+            pass
 
         return result
 
