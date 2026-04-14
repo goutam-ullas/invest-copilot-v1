@@ -438,8 +438,14 @@ def _project_scenario(
     # Floor on terminal margin: even in bear case, at-scale businesses maintain
     # some minimum margin. This prevents nonsensical negative FCF → negative
     # equity for companies with structurally positive unit economics.
-    # Bear floor: max(3%, capex_pct + nwc_pct + 1%) — must at least cover reinvestment.
-    bear_margin_floor = max(0.03, capex_pct + nwc_pct + 0.01) if scenario == "bear" else 0.01
+    # FCF = EBITDA*(1-tax) - capex - NWC.  For FCF ≥ 0:
+    #   margin ≥ (capex + nwc) / (1 - tax)  + small buffer
+    # Bear floor: max(5%, (capex+nwc)/(1-tax) + 2%) — must cover reinvestment after tax.
+    if scenario == "bear":
+        reinvestment_floor = (capex_pct + nwc_pct) / max(1.0 - tax_rate, 0.5) + 0.02
+        bear_margin_floor = max(0.05, reinvestment_floor)
+    else:
+        bear_margin_floor = 0.01
 
     # 5-year FCF projection
     fcf_list: list[float] = []
@@ -461,6 +467,9 @@ def _project_scenario(
     year5_fcf = fcf_list[-1] if fcf_list else 0.0
     year1_revenue = rev0 * (1.0 + rev_cagr)
     year5_revenue = rev0 * ((1.0 + rev_cagr) ** 5)
+    # Track actual (clamped) margin at year 5 and year 1
+    actual_margin_y5 = margin_t  # margin_t is the clamped value from the last loop iteration
+    actual_margin_y1 = _clamp(margin_start + margin_delta_per_yr, bear_margin_floor, 0.60)
 
     # Dilution-adjusted shares at year 5
     diluted_shares_y5 = shares * ((1.0 + share_growth) ** 5) if shares and shares > 0 else shares
@@ -495,8 +504,8 @@ def _project_scenario(
         "revenue_cagr": round(rev_cagr, 4),
         "year1_revenue": round(year1_revenue, 0),
         "year5_revenue": round(year5_revenue, 0),
-        "ebitda_margin_y1": round(margin_start + margin_delta_per_yr, 4),
-        "ebitda_margin_y5": round(margin_start + 5 * margin_delta_per_yr, 4),
+        "ebitda_margin_y1": round(actual_margin_y1, 4),
+        "ebitda_margin_y5": round(actual_margin_y5, 4),
         "capex_pct_revenue": round(capex_pct, 4),
         "nwc_delta_pct_revenue": round(nwc_pct, 4),
         "effective_tax_rate": round(tax_rate, 4),
