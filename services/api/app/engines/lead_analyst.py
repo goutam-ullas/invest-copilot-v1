@@ -97,6 +97,25 @@ Sector: {sector}
 Current Price: ${price}
 Market Cap: ${market_cap}
 
+## View Decision Rules
+
+Apply these rules AFTER completing your analysis:
+
+- **BUY**: Your multi-method target is >15% above current price AND at least 2 of these confirm:
+  (1) consensus analysts majority BUY, (2) cross-signal patterns are bullish, (3) fundamentals are
+  strong (Piotroski >=7, ROE >15%, revenue growing), (4) valuation is below sector medians.
+  Expected: ~30-40% of stocks in a healthy market should get BUY ratings.
+
+- **SELL**: Your multi-method target is >15% below current price AND at least 2 of these confirm:
+  (1) deteriorating fundamentals, (2) forensic red flags (Beneish manipulation risk), (3) consensus
+  analysts majority SELL, (4) insider selling + negative momentum. Expected: ~15-25% of stocks.
+
+- **HOLD**: Everything else — mixed signals, moderate upside (0-15%), or insufficient evidence for
+  high conviction. Expected: ~35-50% of stocks.
+
+Do NOT default to HOLD when you have clear directional evidence. If consensus analysts say BUY with
+>15% upside in your valuation, that IS a BUY — don't override it with vague caution.
+
 ## Important
 
 You MUST call `finalize_report` to complete the analysis. The loop will terminate after {max_iterations} iterations
