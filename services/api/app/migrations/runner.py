@@ -484,6 +484,11 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260413_0094",
         module="app.migrations.versions.v20260413_0095_tax_aware_toggle",
     ),
+    Migration(
+        revision="20260414_0096",
+        down_revision="20260413_0095",
+        module="app.migrations.versions.v20260414_0083_analyst_predictions",
+    ),
 ]
 
 

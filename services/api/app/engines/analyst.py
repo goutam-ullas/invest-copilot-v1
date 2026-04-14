@@ -4882,10 +4882,38 @@ def run_analyst_latest(
                     if _knowledge_context:
                         _evidence_ctx = f"{_knowledge_context}\n\n{_evidence_ctx}"
 
-                    if _is_debate_eligible_v2(sym, coverage_tier):
-                        _verdict = _run_adversarial(sym, _quant_ctx, _evidence_ctx)
-                    else:
-                        _verdict = _run_single_pass(sym, _quant_ctx, _evidence_ctx)
+                    # Lead Analyst Agent path (agentic tool_use loop)
+                    from .lead_analyst import LEAD_ANALYST_ENABLED as _LA_ENABLED
+                    _used_lead_analyst = False
+                    if _LA_ENABLED and _is_debate_eligible_v2(sym, coverage_tier):
+                        try:
+                            from .lead_analyst import run_lead_analyst, map_verdict_to_debate_format
+                            _la_verdict = run_lead_analyst(
+                                symbol=sym,
+                                quant_briefing_text=_quant_ctx,
+                                evidence_context=_evidence_ctx,
+                                sector=sector,
+                                price=prepared.get("price") if isinstance(prepared, dict) else None,
+                                market_cap=prepared.get("market_cap") if isinstance(prepared, dict) else None,
+                                calibration_context=None,  # Phase 3
+                                conn=None,  # tools manage their own connections
+                            )
+                            if _la_verdict.get("ok") is not False:
+                                _verdict = map_verdict_to_debate_format(_la_verdict)
+                                _used_lead_analyst = True
+                                log.info("lead_analyst: completed for %s (view=%s)", sym, _la_verdict.get("view"))
+                            else:
+                                log.warning("lead_analyst failed for %s: %s, falling back to debate",
+                                            sym, _la_verdict.get("error"))
+                        except Exception as _la_e:
+                            log.warning("lead_analyst error for %s, falling back to debate: %s", sym, _la_e)
+
+                    # Fallback: adversarial debate or single-pass
+                    if not _used_lead_analyst:
+                        if _is_debate_eligible_v2(sym, coverage_tier):
+                            _verdict = _run_adversarial(sym, _quant_ctx, _evidence_ctx)
+                        else:
+                            _verdict = _run_single_pass(sym, _quant_ctx, _evidence_ctx)
 
                     # Build merged_signals base from facts (same as legacy path)
                     _facts_sigs = (facts_out.get("signals") or {}) if isinstance(facts_out, dict) else {}
