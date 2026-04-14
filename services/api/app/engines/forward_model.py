@@ -401,7 +401,6 @@ def _project_scenario(
     share_growth = historical.get("share_growth_annual") or 0.0
     rev0 = historical.get("latest_revenue") or 1.0
     shares = historical.get("shares_outstanding")
-    tg = WACC_TERMINAL_GROWTH_BASE
 
     # Use latest margin as starting point if materially different from average.
     # This handles companies with profitability inflections (e.g. high-growth
@@ -418,7 +417,12 @@ def _project_scenario(
     # Scenario-specific overrides
     if scenario == "base":
         rev_cagr = consensus_cagr if consensus_cagr is not None else hist_cagr * 0.9
-        margin_delta_per_yr = 0.0
+        # Allow margin expansion in base case when trend is materially positive.
+        # Captures companies like UBER where margins are expanding rapidly.
+        if margin_trend > 0.03:
+            margin_delta_per_yr = min(margin_trend * 0.3, 0.003)  # ~30bps/yr max
+        else:
+            margin_delta_per_yr = 0.0
         margin_start = margin_base
     elif scenario == "bull":
         rev_cagr = hist_cagr + std_dev
@@ -435,6 +439,27 @@ def _project_scenario(
     # Cap growth rates to sane ranges
     rev_cagr = _clamp(rev_cagr, -0.10, 0.30)
 
+    # --- Tiered terminal growth ---
+    # Instead of flat 2.5% for all, scale by company growth tier.
+    # Higher-growth companies command higher terminal growth because they
+    # operate in expanding markets with structural tailwinds.
+    if rev_cagr > 0.20:
+        tg = 0.04    # High growth → 4% terminal
+    elif rev_cagr > 0.10:
+        tg = 0.035   # Moderate growth → 3.5%
+    elif rev_cagr > 0.0:
+        tg = 0.025   # Stable → 2.5% (GDP-like)
+    else:
+        tg = 0.015   # Declining → 1.5%
+
+    # --- Determine projection horizon ---
+    # High-growth companies need a longer explicit forecast to capture
+    # the high-growth phase before it fades to terminal rate. 5 years is
+    # too short — most of the value is in the terminal, which overly
+    # penalises companies that haven't yet reached steady-state margins.
+    is_high_growth = rev_cagr > 0.15
+    n_years = 10 if is_high_growth else 5
+
     # Floor on terminal margin: even in bear case, at-scale businesses maintain
     # some minimum margin. This prevents nonsensical negative FCF → negative
     # equity for companies with structurally positive unit economics.
@@ -447,14 +472,22 @@ def _project_scenario(
     else:
         bear_margin_floor = 0.01
 
-    # 5-year FCF projection
+    # N-year FCF projection (5yr for mature, 10yr for high-growth)
     fcf_list: list[float] = []
     pv_fcfs = 0.0
     revenue_t = rev0
     margin_t = margin_start
 
-    for t in range(1, 6):
-        revenue_t = revenue_t * (1.0 + rev_cagr)
+    for t in range(1, n_years + 1):
+        # For high-growth companies in years 6-10, fade growth linearly
+        # toward terminal growth rate — models the natural deceleration
+        # as companies scale and markets mature.
+        if is_high_growth and t > 5:
+            fade = (t - 5) / 5  # 0.2, 0.4, 0.6, 0.8, 1.0
+            growth_t = rev_cagr * (1 - fade) + tg * fade
+        else:
+            growth_t = rev_cagr
+        revenue_t = revenue_t * (1.0 + growth_t)
         margin_t = margin_t + margin_delta_per_yr
         margin_t = _clamp(margin_t, bear_margin_floor, 0.60)
         ebitda_t = revenue_t * margin_t
@@ -464,21 +497,41 @@ def _project_scenario(
         fcf_list.append(fcf_t)
         pv_fcfs += fcf_t / ((1.0 + wacc) ** t)
 
-    year5_fcf = fcf_list[-1] if fcf_list else 0.0
+    yearN_fcf = fcf_list[-1] if fcf_list else 0.0
     year1_revenue = rev0 * (1.0 + rev_cagr)
     year5_revenue = rev0 * ((1.0 + rev_cagr) ** 5)
-    # Track actual (clamped) margin at year 5 and year 1
+    yearN_revenue = revenue_t  # final year revenue (year 5 or 10)
+    # Track actual (clamped) margin at final year and year 1
     actual_margin_y5 = margin_t  # margin_t is the clamped value from the last loop iteration
     actual_margin_y1 = _clamp(margin_start + margin_delta_per_yr, bear_margin_floor, 0.60)
 
-    # Dilution-adjusted shares at year 5
-    diluted_shares_y5 = shares * ((1.0 + share_growth) ** 5) if shares and shares > 0 else shares
+    # Dilution-adjusted shares at terminal year
+    diluted_shares = shares * ((1.0 + share_growth) ** n_years) if shares and shares > 0 else shares
 
-    # Terminal value (Gordon growth)
-    if wacc <= tg:
-        tg = wacc - 0.01  # prevent division by zero
-    terminal_value = year5_fcf * (1.0 + tg) / (wacc - tg)
-    pv_terminal = terminal_value / ((1.0 + wacc) ** 5)
+    # --- Terminal value: blend Gordon Growth + Exit Multiple ---
+    # Gordon Growth: perpetuity model
+    tg_eff = tg
+    if wacc <= tg_eff:
+        tg_eff = wacc - 0.01  # prevent division by zero
+    tv_gordon = yearN_fcf * (1.0 + tg_eff) / (wacc - tg_eff)
+
+    # Exit multiple: EV/EBITDA-based terminal value
+    # Mature companies trade ~10-14x EBITDA; high-growth ~14-20x
+    ebitda_yearN = yearN_revenue * margin_t
+    if is_high_growth:
+        exit_multiple = 16.0
+    else:
+        exit_multiple = 12.0
+    tv_exit = ebitda_yearN * exit_multiple
+
+    # Blend: high-growth companies lean on exit multiple (market prices growth
+    # better than Gordon perpetuity); mature companies split evenly.
+    if is_high_growth:
+        terminal_value = tv_gordon * 0.3 + tv_exit * 0.7
+    else:
+        terminal_value = tv_gordon * 0.5 + tv_exit * 0.5
+
+    pv_terminal = terminal_value / ((1.0 + wacc) ** n_years)
 
     intrinsic_ev = pv_fcfs + pv_terminal
 
@@ -489,7 +542,7 @@ def _project_scenario(
     intrinsic_equity = intrinsic_ev - net_debt
 
     # Use diluted shares for implied price (accounts for SBC, options, convertibles)
-    price_shares = diluted_shares_y5 if diluted_shares_y5 and diluted_shares_y5 > 0 else shares
+    price_shares = diluted_shares if diluted_shares and diluted_shares > 0 else shares
     implied_price: float | None = None
     if price_shares and price_shares > 0:
         implied_price = intrinsic_equity / price_shares
@@ -510,8 +563,13 @@ def _project_scenario(
         "nwc_delta_pct_revenue": round(nwc_pct, 4),
         "effective_tax_rate": round(tax_rate, 4),
         "share_dilution_annual": round(share_growth, 4),
-        "year5_fcf": round(year5_fcf, 0),
+        "year5_fcf": round(yearN_fcf, 0),
         "terminal_value": round(terminal_value, 0),
+        "terminal_growth": round(tg, 4),
+        "projection_years": n_years,
+        "tv_gordon": round(tv_gordon, 0),
+        "tv_exit_multiple": round(tv_exit, 0),
+        "exit_multiple_used": exit_multiple,
         "present_value_fcfs": round(pv_fcfs, 0),
         "intrinsic_value": round(intrinsic_equity, 0),
         "implied_price": round(implied_price, 2) if implied_price is not None else None,
@@ -733,7 +791,8 @@ def build_forward_model(
     # Sensitivity table
     sensitivity: list[list] = []
     try:
-        sensitivity = _sensitivity_table(base_sc, wacc, WACC_TERMINAL_GROWTH_BASE, shares)
+        base_tg = base_sc.get("terminal_growth", WACC_TERMINAL_GROWTH_BASE)
+        sensitivity = _sensitivity_table(base_sc, wacc, base_tg, shares)
     except Exception as e:
         log.warning("build_forward_model(%s): sensitivity table failed: %s", sym, e)
 

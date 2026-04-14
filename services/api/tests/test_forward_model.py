@@ -634,3 +634,176 @@ def test_uber_like_company_reasonable_prices(db_engine, monkeypatch):
 
     # WACC should be within bounds
     assert 0.07 <= model["wacc"] <= 0.15
+
+
+# ---------------------------------------------------------------------------
+# Test 26: High-growth companies use 10-year projection
+# ---------------------------------------------------------------------------
+
+def test_high_growth_uses_10_year_projection():
+    """Companies with rev_cagr > 15% should get 10-year projection horizon."""
+    historical = {
+        "latest_revenue": 5e9, "rev_cagr_5y": 0.25,
+        "ebitda_margin_avg": 0.15, "ebitda_margin_latest": 0.18,
+        "ebitda_margin_trend": 0.02,
+        "capex_pct_rev_avg": 0.04, "nwc_delta_approx": 0.02,
+        "rev_std_dev": 0.08, "shares_outstanding": 500e6,
+    }
+    result = _project_scenario(historical, "base", None, wacc=0.10)
+    assert result["projection_years"] == 10, \
+        f"High-growth should get 10yr, got {result['projection_years']}"
+
+    # Mature company should still get 5 years
+    hist_mature = {
+        "latest_revenue": 50e9, "rev_cagr_5y": 0.05,
+        "ebitda_margin_avg": 0.20, "ebitda_margin_latest": 0.20,
+        "ebitda_margin_trend": 0.0,
+        "capex_pct_rev_avg": 0.03, "nwc_delta_approx": 0.01,
+        "rev_std_dev": 0.03, "shares_outstanding": 2e9,
+    }
+    result_m = _project_scenario(hist_mature, "base", None, wacc=0.10)
+    assert result_m["projection_years"] == 5, \
+        f"Mature should get 5yr, got {result_m['projection_years']}"
+
+
+# ---------------------------------------------------------------------------
+# Test 27: Base case margin expansion when trend is positive
+# ---------------------------------------------------------------------------
+
+def test_base_case_margin_expansion_when_trending():
+    """Base case should allow margin expansion when margin_trend > 3%."""
+    # Company with strong upward margin trend (like UBER)
+    historical = {
+        "latest_revenue": 10e9, "rev_cagr_5y": 0.20,
+        "ebitda_margin_avg": 0.10, "ebitda_margin_latest": 0.15,
+        "ebitda_margin_trend": 0.05,  # 5% annual improvement
+        "capex_pct_rev_avg": 0.04, "nwc_delta_approx": 0.02,
+        "rev_std_dev": 0.06, "shares_outstanding": 1e9,
+    }
+    result = _project_scenario(historical, "base", None, wacc=0.10)
+    # With margin_trend=0.05, delta = min(0.05*0.3, 0.003) = 0.003
+    # Over 10 years, margin should expand by ~3% from 15% start
+    assert result["ebitda_margin_y5"] > result["ebitda_margin_y1"], \
+        f"Base margin should expand: y1={result['ebitda_margin_y1']}, y5={result['ebitda_margin_y5']}"
+
+    # Stable company should NOT get margin expansion in base
+    hist_stable = {
+        "latest_revenue": 50e9, "rev_cagr_5y": 0.03,
+        "ebitda_margin_avg": 0.20, "ebitda_margin_latest": 0.20,
+        "ebitda_margin_trend": 0.01,  # below 3% threshold
+        "capex_pct_rev_avg": 0.03, "nwc_delta_approx": 0.01,
+        "rev_std_dev": 0.02, "shares_outstanding": 2e9,
+    }
+    result_s = _project_scenario(hist_stable, "base", None, wacc=0.10)
+    assert result_s["ebitda_margin_y1"] == result_s["ebitda_margin_y5"], \
+        "Stable company base case should have flat margins"
+
+
+# ---------------------------------------------------------------------------
+# Test 28: Exit multiple blended terminal value
+# ---------------------------------------------------------------------------
+
+def test_exit_multiple_blended_terminal_value():
+    """Terminal value should use blended Gordon Growth + exit multiple approach."""
+    historical = {
+        "latest_revenue": 5e9, "rev_cagr_5y": 0.25,
+        "ebitda_margin_avg": 0.15, "ebitda_margin_latest": 0.18,
+        "ebitda_margin_trend": 0.02,
+        "capex_pct_rev_avg": 0.04, "nwc_delta_approx": 0.02,
+        "rev_std_dev": 0.08, "shares_outstanding": 500e6,
+    }
+    result = _project_scenario(historical, "base", None, wacc=0.10)
+    # Should have both TV components
+    assert "tv_gordon" in result
+    assert "tv_exit_multiple" in result
+    assert "exit_multiple_used" in result
+    # High-growth should use 16x exit multiple
+    assert result["exit_multiple_used"] == 16.0
+    # Terminal value should be between the two (it's a blend)
+    tv = result["terminal_value"]
+    assert tv > 0
+    assert min(result["tv_gordon"], result["tv_exit_multiple"]) <= tv <= \
+           max(result["tv_gordon"], result["tv_exit_multiple"]), \
+        f"TV {tv} should be between gordon={result['tv_gordon']} and exit={result['tv_exit_multiple']}"
+
+    # Mature company should use 12x
+    hist_mature = {
+        "latest_revenue": 50e9, "rev_cagr_5y": 0.05,
+        "ebitda_margin_avg": 0.20, "ebitda_margin_latest": 0.20,
+        "ebitda_margin_trend": 0.0,
+        "capex_pct_rev_avg": 0.03, "nwc_delta_approx": 0.01,
+        "rev_std_dev": 0.03, "shares_outstanding": 2e9,
+    }
+    result_m = _project_scenario(hist_mature, "base", None, wacc=0.10)
+    assert result_m["exit_multiple_used"] == 12.0
+
+
+# ---------------------------------------------------------------------------
+# Test 29: Terminal growth tiered by company growth rate
+# ---------------------------------------------------------------------------
+
+def test_terminal_growth_tiered():
+    """Terminal growth should vary by company growth tier."""
+    base_hist = {
+        "latest_revenue": 10e9, "ebitda_margin_avg": 0.15,
+        "ebitda_margin_latest": 0.15, "ebitda_margin_trend": 0.0,
+        "capex_pct_rev_avg": 0.04, "nwc_delta_approx": 0.02,
+        "rev_std_dev": 0.05, "shares_outstanding": 1e9,
+    }
+
+    # High growth (>20% CAGR) → 4%
+    hist_high = {**base_hist, "rev_cagr_5y": 0.25}
+    r = _project_scenario(hist_high, "base", None, wacc=0.10)
+    assert r["terminal_growth"] == 0.04, f"High growth tg: expected 0.04, got {r['terminal_growth']}"
+
+    # Moderate growth (10-20% CAGR) → 3.5%
+    hist_mod = {**base_hist, "rev_cagr_5y": 0.15}
+    r = _project_scenario(hist_mod, "base", None, wacc=0.10)
+    assert r["terminal_growth"] == 0.035, f"Moderate growth tg: expected 0.035, got {r['terminal_growth']}"
+
+    # Stable growth (0-10% CAGR) → 2.5%
+    hist_stable = {**base_hist, "rev_cagr_5y": 0.05}
+    r = _project_scenario(hist_stable, "base", None, wacc=0.10)
+    assert r["terminal_growth"] == 0.025, f"Stable growth tg: expected 0.025, got {r['terminal_growth']}"
+
+    # Declining (negative CAGR) → 1.5%
+    hist_decl = {**base_hist, "rev_cagr_5y": -0.02}
+    r = _project_scenario(hist_decl, "base", None, wacc=0.10)
+    assert r["terminal_growth"] == 0.015, f"Declining tg: expected 0.015, got {r['terminal_growth']}"
+
+
+# ---------------------------------------------------------------------------
+# Test 30: UBER-like company should be closer to market with improvements
+# ---------------------------------------------------------------------------
+
+def test_uber_like_improved_valuation(db_engine, monkeypatch):
+    """With 10yr horizon + margin expansion + exit multiples, UBER-like base should be > $20."""
+    monkeypatch.setattr("app.engines.forward_model.get_engine", lambda: db_engine)
+
+    with db_engine.connect() as conn:
+        _seed_uber_like(conn, "UBR2")
+
+    result = run_forward_model(["UBR2"])
+    assert result["ok"] is True
+
+    model = fetch_forward_model("UBR2")
+    assert model is not None
+
+    iv = model["intrinsic_value_json"]
+    base_iv = iv["base_iv"]
+
+    # With the DCF improvements, base should be significantly higher
+    # than the old $25 — targeting > $30 (still below analyst base of $72
+    # since DCF is inherently conservative for high-growth)
+    assert base_iv > 30, \
+        f"Improved DCF base should be > $30, got ${base_iv:.2f}"
+
+    # Should be within reasonable range of $75 market
+    assert base_iv < 75 * 5, \
+        f"Base IV ${base_iv:.2f} still implausibly high"
+
+    # Check that we got 10yr projection (UBER is high-growth)
+    scenarios = model["scenario_json"]
+    base_sc = scenarios["base"]
+    assert base_sc.get("projection_years") == 10, \
+        f"UBER should get 10yr projection, got {base_sc.get('projection_years')}"
