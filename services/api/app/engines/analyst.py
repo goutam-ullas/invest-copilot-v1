@@ -5181,7 +5181,7 @@ def run_analyst_latest(
                 upside_pct=_safe_pct(upside_pct),
                 why_now=why_now,
                 sources_used=sources_used,
-                model_version="analyst.py:v5",
+                model_version="lead_analyst:v1" if _used_lead_analyst else "analyst.py:v5",
                 insight=explanation_short,
             )
 

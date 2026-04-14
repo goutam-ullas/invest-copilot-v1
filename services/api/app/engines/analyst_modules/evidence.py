@@ -442,10 +442,18 @@ def blend_analyst_verdict(
     Produces the same output shape as analyze_narrative_and_facts() so
     finalize_symbol_decision() works unchanged.
 
-    Blending:
-      conviction = (1-w) * quant_conviction + w * llm_conviction
-      quality_score += clamp(quality_adjustment, -CAP, +CAP)
+    Lead Analyst path: conviction and view pass through directly because
+    the agent already consumed all quant signals through its tools (DCF,
+    cross_signal_analysis, comps, etc.). Blending would double-count.
+
+    Traditional debate path: conviction is blended 50/50 with quant score
+    because the debate agents received a text briefing but couldn't
+    interrogate the raw data.
     """
+    # ── Detect Lead Analyst verdict ─────────────────────────────────────
+    _debate_meta = verdict.get("debate") or {}
+    _is_lead_analyst = _debate_meta.get("type") == "lead_analyst"
+
     # ── Quant conviction from merged_signals (existing deterministic path) ──
     try:
         quant_score, quant_view = score_from_signals(merged_signals)
@@ -458,22 +466,29 @@ def blend_analyst_verdict(
     quality_adj = _clamp(float(verdict.get("quality_adjustment") or 0),
                          -ANALYST_QUALITY_ADJ_CAP, ANALYST_QUALITY_ADJ_CAP)
 
-    # ── Blend conviction ────────────────────────────────────────────────
-    w = _clamp(ANALYST_LLM_BLEND_WEIGHT, 0.0, 1.0)
-    blended_conviction = (1.0 - w) * quant_score + w * llm_conviction
-
-    # ── View: LLM view if conviction aligns, else quant view ───────────
-    # If LLM says POSITIVE/NEGATIVE with high conviction, trust it
-    if llm_conviction >= 65 and llm_view == "POSITIVE":
-        final_view = "POSITIVE"
-    elif llm_conviction >= 65 and llm_view == "NEGATIVE":
-        final_view = "NEGATIVE"
-    elif blended_conviction >= 60:
-        final_view = "POSITIVE"
-    elif blended_conviction <= 35:
-        final_view = "NEGATIVE"
+    if _is_lead_analyst:
+        # ── Lead Analyst: pass through directly ────────────────────────
+        # The agent already consumed quant signals via its tools (DCF,
+        # cross_signal_analysis, comps, stress tests). Its conviction
+        # IS the blended assessment — no further dilution needed.
+        final_conviction = llm_conviction
+        final_view = llm_view
     else:
-        final_view = "NEUTRAL"
+        # ── Traditional debate: blend with quant score ─────────────────
+        w = _clamp(ANALYST_LLM_BLEND_WEIGHT, 0.0, 1.0)
+        final_conviction = (1.0 - w) * quant_score + w * llm_conviction
+
+        # View: LLM view if conviction aligns, else quant view
+        if llm_conviction >= 65 and llm_view == "POSITIVE":
+            final_view = "POSITIVE"
+        elif llm_conviction >= 65 and llm_view == "NEGATIVE":
+            final_view = "NEGATIVE"
+        elif final_conviction >= 60:
+            final_view = "POSITIVE"
+        elif final_conviction <= 35:
+            final_view = "NEGATIVE"
+        else:
+            final_view = "NEUTRAL"
 
     # ── Build result in same shape as analyze_narrative_and_facts ───────
     thesis = verdict.get("thesis", "")
@@ -498,9 +513,9 @@ def blend_analyst_verdict(
         "catalysts": catalysts if isinstance(catalysts, list) else [],
         "thesis": thesis,
         "risks": risks_text.strip(),
-        "sources_used": ["quant_briefing", "adversarial_debate"],
+        "sources_used": ["quant_briefing", "lead_analyst"] if _is_lead_analyst else ["quant_briefing", "adversarial_debate"],
         "explanation_short": explanation_short,
-        "score": blended_conviction,
+        "score": final_conviction,
         "view": final_view,
         "quality_adjustment": quality_adj,
     }
@@ -525,13 +540,19 @@ def blend_analyst_verdict(
     if verdict.get("preferred_valuation_method"):
         result["preferred_valuation_method"] = verdict["preferred_valuation_method"]
 
-    # Store blend metadata in checklist
+    # Store metadata in checklist
     checklist["adversarial_debate_used"] = True
+    checklist["lead_analyst_used"] = _is_lead_analyst
     checklist["llm_conviction"] = llm_conviction
     checklist["quant_conviction"] = quant_score
-    checklist["blended_conviction"] = blended_conviction
+    checklist["final_conviction"] = final_conviction
     checklist["quality_adjustment"] = quality_adj
-    checklist["llm_blend_weight"] = w
+    if _is_lead_analyst:
+        checklist["blend_mode"] = "passthrough"
+    else:
+        checklist["blend_mode"] = "blended"
+        checklist["blended_conviction"] = final_conviction
+        checklist["llm_blend_weight"] = _clamp(ANALYST_LLM_BLEND_WEIGHT, 0.0, 1.0)
     if debate:
         checklist["debate"] = debate
         checklist["debate_probability_bull"] = verdict.get("probability_bull", 0.5)

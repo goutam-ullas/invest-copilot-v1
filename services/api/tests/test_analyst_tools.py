@@ -539,8 +539,8 @@ def test_map_verdict_sell_to_negative():
 # Bug fix: blend_analyst_verdict reads correct conviction field
 # ---------------------------------------------------------------------------
 
-def test_blend_verdict_reads_conviction_score():
-    """blend_analyst_verdict must read conviction_score from verdict dict."""
+def test_blend_verdict_debate_reads_conviction_score():
+    """Traditional debate: blend_analyst_verdict blends conviction with quant score."""
     from app.engines.analyst_modules.evidence import blend_analyst_verdict
 
     verdict = {
@@ -550,12 +550,14 @@ def test_blend_verdict_reads_conviction_score():
         "thesis": "Strong thesis",
         "risks": ["r1"],
         "catalysts": [],
+        # No debate.type = "lead_analyst" → traditional debate path
     }
+    checklist = {}
     result = blend_analyst_verdict(
         verdict=verdict,
         quant_briefing=None,
         facts_out=None,
-        checklist={},
+        checklist=checklist,
         merged_signals={},
         score_from_signals=lambda sigs: (50.0, "NEUTRAL"),
         heuristic_fallback=lambda **kw: {},
@@ -565,13 +567,13 @@ def test_blend_verdict_reads_conviction_score():
     )
     # With conviction 80 and POSITIVE, view should be POSITIVE (80 >= 65)
     assert result["view"] == "POSITIVE"
-    # Blended score should reflect the high LLM conviction, not default 50
-    # (0.5 * 50 + 0.5 * 80 = 65)
+    # Traditional debate: blended score (0.5 * 50 + 0.5 * 80 = 65)
     assert result["score"] > 60, f"Score should be >60, got {result['score']}"
+    assert checklist.get("blend_mode") == "blended"
 
 
-def test_blend_verdict_high_conviction_sell():
-    """High-conviction NEGATIVE should produce NEGATIVE view."""
+def test_blend_verdict_debate_high_conviction_sell():
+    """Traditional debate: high-conviction NEGATIVE should produce NEGATIVE view."""
     from app.engines.analyst_modules.evidence import blend_analyst_verdict
 
     verdict = {
@@ -596,3 +598,103 @@ def test_blend_verdict_high_conviction_sell():
     )
     # 75 >= 65 and NEGATIVE → should be NEGATIVE
     assert result["view"] == "NEGATIVE", f"Expected NEGATIVE, got {result['view']}"
+
+
+# ---------------------------------------------------------------------------
+# Lead Analyst passthrough: no blend, conviction flows directly
+# ---------------------------------------------------------------------------
+
+def test_blend_lead_analyst_passthrough():
+    """Lead Analyst verdict should pass through without blending."""
+    from app.engines.analyst_modules.evidence import blend_analyst_verdict
+
+    verdict = {
+        "analyst_view": "POSITIVE",
+        "conviction_score": 75,
+        "quality_adjustment": 5,
+        "thesis": "Strong buy based on DCF, comps, and cross-signal analysis",
+        "risks": ["execution risk"],
+        "catalysts": ["earnings beat"],
+        "debate": {"type": "lead_analyst", "verdict": {}},
+    }
+    checklist = {}
+    result = blend_analyst_verdict(
+        verdict=verdict,
+        quant_briefing=None,
+        facts_out=None,
+        checklist=checklist,
+        merged_signals={},
+        score_from_signals=lambda sigs: (40.0, "NEUTRAL"),  # Low quant score
+        heuristic_fallback=lambda **kw: {},
+        filter_quotes=lambda quotes, **kw: [],
+        json_safe=lambda x: x,
+        symbol="TEST",
+    )
+    # Lead Analyst: conviction passes through directly (not blended with 40)
+    assert result["score"] == 75, f"Expected 75, got {result['score']}"
+    assert result["view"] == "POSITIVE"
+    assert checklist.get("blend_mode") == "passthrough"
+    assert checklist.get("lead_analyst_used") is True
+    assert "lead_analyst" in result["sources_used"]
+
+
+def test_blend_lead_analyst_sell_passthrough():
+    """Lead Analyst SELL should pass through as NEGATIVE with full conviction."""
+    from app.engines.analyst_modules.evidence import blend_analyst_verdict
+
+    verdict = {
+        "analyst_view": "NEGATIVE",
+        "conviction_score": 72,
+        "quality_adjustment": -5,
+        "thesis": "Overvalued per DCF and comps",
+        "risks": [],
+        "catalysts": [],
+        "debate": {"type": "lead_analyst", "verdict": {}},
+    }
+    checklist = {}
+    result = blend_analyst_verdict(
+        verdict=verdict,
+        quant_briefing=None,
+        facts_out=None,
+        checklist=checklist,
+        merged_signals={},
+        score_from_signals=lambda sigs: (60.0, "POSITIVE"),  # High quant score
+        heuristic_fallback=lambda **kw: {},
+        filter_quotes=lambda quotes, **kw: [],
+        json_safe=lambda x: x,
+        symbol="TEST",
+    )
+    # Lead Analyst SELL with 72 conviction → NEGATIVE, not diluted by quant 60
+    assert result["score"] == 72, f"Expected 72, got {result['score']}"
+    assert result["view"] == "NEGATIVE"
+    assert checklist.get("blend_mode") == "passthrough"
+
+
+def test_blend_lead_analyst_hold_passthrough():
+    """Lead Analyst HOLD should pass through as NEUTRAL."""
+    from app.engines.analyst_modules.evidence import blend_analyst_verdict
+
+    verdict = {
+        "analyst_view": "NEUTRAL",
+        "conviction_score": 55,
+        "quality_adjustment": 0,
+        "thesis": "Fair value",
+        "risks": ["macro"],
+        "catalysts": [],
+        "debate": {"type": "lead_analyst", "verdict": {}},
+    }
+    result = blend_analyst_verdict(
+        verdict=verdict,
+        quant_briefing=None,
+        facts_out=None,
+        checklist={},
+        merged_signals={},
+        score_from_signals=lambda sigs: (70.0, "POSITIVE"),  # High quant
+        heuristic_fallback=lambda **kw: {},
+        filter_quotes=lambda quotes, **kw: [],
+        json_safe=lambda x: x,
+        symbol="TEST",
+    )
+    # NEUTRAL passes through directly — not overridden by high quant score
+    assert result["score"] == 55
+    assert result["view"] == "NEUTRAL"
