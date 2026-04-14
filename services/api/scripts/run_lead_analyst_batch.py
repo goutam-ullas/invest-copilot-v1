@@ -257,6 +257,27 @@ def main():
 
     print(f"Found {len(rows)} symbols (tier={tier}, custom={custom_symbols is not None})")
 
+    # ── Pre-flight: ensure sell-side ratings exist for all batch symbols ──
+    # The daily scheduler may not have fetched sell-side data for every symbol.
+    # Missing sell-side targets weaken the blended valuation (fewer methods).
+    try:
+        with eng.connect() as pfconn:
+            all_syms = [r[0] for r in rows]
+            if all_syms:
+                params = {f"s{i}": s for i, s in enumerate(all_syms)}
+                placeholders = ", ".join(f":s{i}" for i in range(len(all_syms)))
+                existing = {r[0] for r in pfconn.execute(text(
+                    f"SELECT DISTINCT symbol FROM sell_side_ratings WHERE symbol IN ({placeholders})"
+                ), params).fetchall()}
+                missing = [s for s in all_syms if s not in existing]
+                if missing:
+                    print(f"Pre-flight: fetching sell-side ratings for {len(missing)} symbols: {missing}")
+                    from app.engines.consensus_engine import run_consensus_refresh
+                    refresh_result = run_consensus_refresh(missing)
+                    print(f"  Consensus refresh: {refresh_result}")
+    except Exception as pf_err:
+        print(f"Pre-flight sell-side fetch warning: {pf_err}")
+
     results = []
     for i, r in enumerate(rows):
         sym, sector, price, mcap = r[0], r[1], r[2], r[3]

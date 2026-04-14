@@ -554,6 +554,24 @@ def _handle_run_custom_dcf(params: dict, **kwargs) -> dict:
                     "method": "Forward P/E",
                 }
 
+                # Growth-adjusted PE for above-average growers.
+                # Sector median PE is too low for companies growing 20%+ —
+                # apply a growth premium so the forward PE doesn't conflict
+                # with sell-side targets and suppress BUY signals.
+                _ltm_rev = historical.get("latest_revenue") if historical else None
+                _ntm_rev_est = consensus_data.get("ntm_rev_est")
+                if _ltm_rev and _ltm_rev > 0 and _ntm_rev_est:
+                    _ntm_rev = float(_ntm_rev_est)
+                    if _ntm_rev > 0:
+                        _rev_growth = (_ntm_rev / _ltm_rev) - 1.0
+                        if _rev_growth > 0.15:
+                            _growth_premium = min(1.5, 1.0 + _rev_growth)
+                            _adj_pe = sector_pe * _growth_premium
+                            _adj_price = eps_fwd * _adj_pe
+                            result["forward_pe_valuation"]["growth_adjusted_pe"] = round(_adj_pe, 1)
+                            result["forward_pe_valuation"]["growth_adjusted_price"] = round(_adj_price, 2)
+                            result["forward_pe_valuation"]["revenue_growth_ntm"] = round(_rev_growth, 3)
+
         # ── Blended multi-method valuation ──────────────────────────────
         # Synthesise all available valuation methods into a single anchor
         # so the agent doesn't have to manually reconcile conflicting numbers.
@@ -570,11 +588,12 @@ def _handle_run_custom_dcf(params: dict, **kwargs) -> dict:
                 "reliable" if _dcf_reliable else "excluded_unreliable",
             ))
 
-        # 2. Forward P/E (already computed above)
+        # 2. Forward P/E (prefer growth-adjusted price when available)
         _fwd_pe = result.get("forward_pe_valuation", {})
-        if _fwd_pe.get("implied_price") and _fwd_pe["implied_price"] > 0:
-            _val_methods.append(("Forward P/E", _fwd_pe["implied_price"], 0.30,
-                                 "consensus_eps_x_sector_pe"))
+        _fwd_pe_price = _fwd_pe.get("growth_adjusted_price") or _fwd_pe.get("implied_price")
+        if _fwd_pe_price and _fwd_pe_price > 0:
+            _fwd_pe_note = "growth_adjusted_pe" if _fwd_pe.get("growth_adjusted_price") else "consensus_eps_x_sector_pe"
+            _val_methods.append(("Forward P/E", _fwd_pe_price, 0.30, _fwd_pe_note))
 
         # 3. Sell-side consensus target
         try:
@@ -588,7 +607,8 @@ def _handle_run_custom_dcf(params: dict, **kwargs) -> dict:
         except Exception:
             pass
 
-        # 4. Peer regression implied value
+        # 4. Peer regression implied value (with peer-median EV/EBITDA fallback)
+        _peer_found = False
         try:
             _ca_row = conn.execute(text(
                 "SELECT regression_implied_value FROM comps_analysis "
@@ -597,8 +617,33 @@ def _handle_run_custom_dcf(params: dict, **kwargs) -> dict:
             if _ca_row and _ca_row[0] and float(_ca_row[0]) > 0:
                 _val_methods.append(("Peer regression", float(_ca_row[0]), 0.10,
                                      "cross_sectional_regression"))
+                _peer_found = True
         except Exception:
             pass
+
+        # Fallback: peer median EV/EBITDA ratio when regression is unavailable
+        if not _peer_found:
+            try:
+                _ca_full = conn.execute(text(
+                    "SELECT peer_median_multiples, subject_multiples FROM comps_analysis "
+                    "WHERE symbol = :s ORDER BY run_ts DESC LIMIT 1"
+                ), {"s": symbol}).fetchone()
+                if _ca_full and _ca_full[0]:
+                    import json as _json_mod
+                    _pmm = _json_mod.loads(_ca_full[0]) if isinstance(_ca_full[0], str) else _ca_full[0]
+                    _sm = _json_mod.loads(_ca_full[1]) if isinstance(_ca_full[1], str) else (_ca_full[1] or {})
+                    _peer_evebitda = _pmm.get("ev_ebitda") if isinstance(_pmm, dict) else None
+                    _subj_evebitda = _sm.get("ev_ebitda") if isinstance(_sm, dict) else None
+                    _mkt = result.get("current_market_price")
+                    if (_peer_evebitda and _subj_evebitda and _subj_evebitda > 0
+                            and _mkt and _mkt > 0):
+                        _peer_implied = _mkt * (float(_peer_evebitda) / float(_subj_evebitda))
+                        if _peer_implied > 0:
+                            _val_methods.append(("Peer median EV/EBITDA",
+                                                 round(_peer_implied, 2), 0.10,
+                                                 "peer_median_fallback"))
+            except Exception:
+                pass
 
         _active = [(n, p, w, note) for n, p, w, note in _val_methods if w > 0]
         if _active:
