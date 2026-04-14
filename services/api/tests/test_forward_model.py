@@ -807,3 +807,37 @@ def test_uber_like_improved_valuation(db_engine, monkeypatch):
     base_sc = scenarios["base"]
     assert base_sc.get("projection_years") == 10, \
         f"UBER should get 10yr projection, got {base_sc.get('projection_years')}"
+
+
+# ---------------------------------------------------------------------------
+# Test 31: Bull >= base when consensus growth exceeds historical
+# ---------------------------------------------------------------------------
+
+def test_bull_gte_base_with_high_consensus():
+    """When consensus CAGR >> historical CAGR, bull should still exceed base.
+
+    Regression: AAPL had consensus ~12% but hist ~3%, making base (12%) > bull (5%).
+    Fix: bull now uses max(hist+std, consensus+std*0.5).
+    """
+    historical = {
+        "latest_revenue": 400e9, "rev_cagr_5y": 0.03,  # slow historical
+        "ebitda_margin_avg": 0.30, "ebitda_margin_latest": 0.30,
+        "ebitda_margin_trend": 0.0,
+        "capex_pct_rev_avg": 0.03, "nwc_delta_approx": 0.01,
+        "rev_std_dev": 0.02, "shares_outstanding": 15e9,
+    }
+    # Consensus says 12% growth — well above hist 3%
+    consensus = {"ntm_rev_est": 400e9 * 1.12}
+
+    base = _project_scenario(historical, "base", consensus, wacc=0.10)
+    bull = _project_scenario(historical, "bull", consensus, wacc=0.10)
+    bear = _project_scenario(historical, "bear", consensus, wacc=0.10)
+
+    assert bull["revenue_cagr"] >= base["revenue_cagr"], \
+        f"Bull CAGR {bull['revenue_cagr']} < base {base['revenue_cagr']}"
+    assert base["revenue_cagr"] >= bear["revenue_cagr"], \
+        f"Base CAGR {base['revenue_cagr']} < bear {bear['revenue_cagr']}"
+    assert bull["implied_price"] >= base["implied_price"] >= bear["implied_price"], \
+        f"Ordering: bull={bull['implied_price']}, base={base['implied_price']}, bear={bear['implied_price']}"
+    # All should share the same terminal growth (based on effective_base_cagr)
+    assert bull["terminal_growth"] == base["terminal_growth"] == bear["terminal_growth"]
