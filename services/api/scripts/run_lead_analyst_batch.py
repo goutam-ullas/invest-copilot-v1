@@ -213,17 +213,49 @@ def _build_rich_briefing(sym: str, sector: str, price: float, mcap: float, conn)
 def main():
     eng = get_engine()
 
-    # Get all active_coverage symbols (deduplicated)
-    with eng.connect() as conn:
-        rows = conn.execute(text(
-            "SELECT DISTINCT ON (cu.symbol) cu.symbol, sr.sector, sr.price, sr.market_cap "
-            "FROM coverage_universe cu "
-            "LEFT JOIN screen_results sr ON sr.symbol = cu.symbol "
-            "WHERE cu.tier = :tier AND cu.removed_at IS NULL "
-            "ORDER BY cu.symbol, sr.run_ts DESC NULLS LAST"
-        ), {"tier": "active_coverage"}).fetchall()
+    # Parse optional --tier flag (default: active_coverage)
+    tier = "active_coverage"
+    custom_symbols = None
+    for arg in sys.argv[1:]:
+        if arg.startswith("--tier="):
+            tier = arg.split("=", 1)[1]
+        elif arg == "--watching":
+            tier = "watching"
+        elif arg == "--all":
+            tier = "__all__"
+        elif arg.startswith("--symbols="):
+            custom_symbols = arg.split("=", 1)[1].split(",")
 
-    print(f"Found {len(rows)} active_coverage symbols (deduplicated)")
+    with eng.connect() as conn:
+        if custom_symbols:
+            # Run for specific symbols
+            placeholders = ",".join(f"'{s.strip()}'" for s in custom_symbols)
+            rows = conn.execute(text(
+                f"SELECT DISTINCT ON (sr.symbol) sr.symbol, sr.sector, sr.price, sr.market_cap "
+                f"FROM screen_results sr "
+                f"WHERE sr.symbol IN ({placeholders}) "
+                f"ORDER BY sr.symbol, sr.run_ts DESC NULLS LAST"
+            )).fetchall()
+        elif tier == "__all__":
+            # Both active_coverage and watching
+            rows = conn.execute(text(
+                "SELECT DISTINCT ON (cu.symbol) cu.symbol, sr.sector, sr.price, sr.market_cap "
+                "FROM coverage_universe cu "
+                "LEFT JOIN screen_results sr ON sr.symbol = cu.symbol "
+                "WHERE cu.removed_at IS NULL "
+                "AND sr.price IS NOT NULL AND sr.market_cap IS NOT NULL "
+                "ORDER BY cu.symbol, sr.run_ts DESC NULLS LAST"
+            )).fetchall()
+        else:
+            rows = conn.execute(text(
+                "SELECT DISTINCT ON (cu.symbol) cu.symbol, sr.sector, sr.price, sr.market_cap "
+                "FROM coverage_universe cu "
+                "LEFT JOIN screen_results sr ON sr.symbol = cu.symbol "
+                "WHERE cu.tier = :tier AND cu.removed_at IS NULL "
+                "ORDER BY cu.symbol, sr.run_ts DESC NULLS LAST"
+            ), {"tier": tier}).fetchall()
+
+    print(f"Found {len(rows)} symbols (tier={tier}, custom={custom_symbols is not None})")
 
     results = []
     for i, r in enumerate(rows):
