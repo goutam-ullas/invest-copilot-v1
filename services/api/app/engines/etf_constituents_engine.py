@@ -23,17 +23,102 @@ ETF_CONSTITUENTS_REFRESH_ENABLED = os.getenv(
 
 
 def is_etf(symbol: str) -> bool:
-    """Check if a symbol is a known ETF by looking up etf_reference table."""
+    """Check if a symbol is a known ETF.
+
+    Priority: 1) etf_reference table (fast, local)
+              2) FMP profile isEtf field (fallback, auto-registers)
+    """
+    sym = symbol.upper()
     try:
         eng = get_engine()
         with eng.connect() as conn:
             row = conn.execute(
                 text("SELECT 1 FROM etf_reference WHERE UPPER(symbol) = :sym LIMIT 1"),
-                {"sym": symbol.upper()},
+                {"sym": sym},
             ).fetchone()
-        return row is not None
+        if row is not None:
+            return True
     except Exception as e:
-        log.warning("is_etf(%s) check failed: %s", symbol, e)
+        log.warning("is_etf(%s) db check failed: %s", sym, e)
+        return False
+
+    # Fallback: check FMP profile and auto-register if ETF
+    try:
+        result = _check_and_register_etf_from_fmp(sym)
+        return result
+    except Exception as e:
+        log.warning("is_etf(%s) FMP fallback failed: %s", sym, e)
+        return False
+
+
+def _check_and_register_etf_from_fmp(symbol: str) -> bool:
+    """Check FMP profile for isEtf flag and auto-register if true."""
+    try:
+        from ..integrations.fmp import get_company_profile
+        profile = get_company_profile(symbol)
+        if not profile or not profile.get("isEtf"):
+            return False
+
+        # Auto-register in etf_reference
+        eng = get_engine()
+        with eng.connect() as conn:
+            # Infer asset_class from sector/industry
+            industry = str(profile.get("industry") or "").lower()
+            sector = str(profile.get("sector") or "").lower()
+            if any(kw in industry for kw in ("bond", "fixed income", "treasury", "municipal")):
+                asset_class = "fixed_income"
+            elif any(kw in industry for kw in ("money market", "cash", "t-bill")):
+                asset_class = "cash"
+            elif any(kw in industry for kw in ("commodity", "gold", "silver", "bitcoin", "crypto", "real estate")):
+                asset_class = "alternatives"
+            else:
+                asset_class = "equity"
+
+            is_sqlite = conn.engine.dialect.name == "sqlite"
+            if is_sqlite:
+                conn.execute(text("""
+                    INSERT OR IGNORE INTO etf_reference
+                        (symbol, name, asset_class, sector, country, industry,
+                         expense_ratio, dividend_yield, aum, price)
+                    VALUES (:sym, :name, :ac, :sector, :country, :industry,
+                            :er, :dy, :aum, :price)
+                """), {
+                    "sym": symbol.upper(),
+                    "name": profile.get("companyName") or symbol.upper(),
+                    "ac": asset_class,
+                    "sector": profile.get("sector") or "",
+                    "country": profile.get("country") or "United States",
+                    "industry": profile.get("industry") or "",
+                    "er": profile.get("expenseRatio"),
+                    "dy": profile.get("lastDiv"),
+                    "aum": profile.get("mktCap"),
+                    "price": profile.get("price"),
+                })
+            else:
+                conn.execute(text("""
+                    INSERT INTO etf_reference
+                        (symbol, name, asset_class, sector, country, industry,
+                         expense_ratio, dividend_yield, aum, price)
+                    VALUES (:sym, :name, :ac, :sector, :country, :industry,
+                            :er, :dy, :aum, :price)
+                    ON CONFLICT (symbol) DO NOTHING
+                """), {
+                    "sym": symbol.upper(),
+                    "name": profile.get("companyName") or symbol.upper(),
+                    "ac": asset_class,
+                    "sector": profile.get("sector") or "",
+                    "country": profile.get("country") or "United States",
+                    "industry": profile.get("industry") or "",
+                    "er": profile.get("expenseRatio"),
+                    "dy": profile.get("lastDiv"),
+                    "aum": profile.get("mktCap"),
+                    "price": profile.get("price"),
+                })
+            conn.commit()
+        log.info("Auto-registered ETF %s from FMP profile (asset_class=%s)", symbol, asset_class)
+        return True
+    except Exception as e:
+        log.warning("_check_and_register_etf_from_fmp(%s) failed: %s", symbol, e)
         return False
 
 

@@ -6997,12 +6997,34 @@ def get_etf_analysis(
     symbol: str,
     region: str = "us",
 ):
-    """ETF-native analysis: holdings, allocation, expense, performance, quality, score."""
-    from ..engines.etf_analysis_engine import fetch_etf_analysis
-    result = fetch_etf_analysis(symbol.upper(), region)
-    if result is None:
-        raise HTTPException(status_code=404, detail=f"No ETF analysis for {symbol}")
-    return result
+    """ETF-native analysis: holdings, allocation, expense, performance, quality, score.
+
+    If no pre-computed analysis exists, generates on-demand for known ETFs.
+    First request may take 10-20s; subsequent requests are instant.
+    """
+    from ..engines.etf_analysis_engine import fetch_etf_analysis, run_etf_analysis
+    from ..engines.etf_constituents_engine import is_etf
+    sym = symbol.upper()
+    result = fetch_etf_analysis(sym, region)
+    if result is not None:
+        return result
+    # On-demand: generate analysis if symbol is a known ETF
+    if is_etf(sym):
+        try:
+            run_result = run_etf_analysis(sym, region)
+            if run_result.get("ok"):
+                # Also generate verdict
+                try:
+                    from ..engines.etf_verdict_engine import run_etf_verdict
+                    run_etf_verdict(sym, region=region)
+                except Exception:
+                    pass  # verdict is nice-to-have, analysis is required
+                result = fetch_etf_analysis(sym, region)
+                if result is not None:
+                    return result
+        except Exception as e:
+            _logging.getLogger(__name__).warning("on-demand etf analysis failed for %s: %s", sym, e)
+    raise HTTPException(status_code=404, detail=f"No ETF analysis for {sym}")
 
 
 @router.post("/ops/etf-analysis/run", dependencies=[Depends(require_api_key)])
@@ -7078,12 +7100,29 @@ def get_etf_verdict(
     symbol: str,
     region: str = "us",
 ):
-    """Get the latest ETF verdict (analysis + thesis/conviction)."""
-    from ..engines.etf_analysis_engine import fetch_etf_analysis
+    """Get the latest ETF verdict (analysis + thesis/conviction).
 
-    result = fetch_etf_analysis(symbol.upper(), region)
+    Generates on-demand if missing for known ETFs (same as /etf-analysis).
+    """
+    from ..engines.etf_analysis_engine import fetch_etf_analysis, run_etf_analysis
+    from ..engines.etf_constituents_engine import is_etf
+
+    sym = symbol.upper()
+    result = fetch_etf_analysis(sym, region)
+    if result is None and is_etf(sym):
+        try:
+            run_result = run_etf_analysis(sym, region)
+            if run_result.get("ok"):
+                try:
+                    from ..engines.etf_verdict_engine import run_etf_verdict
+                    run_etf_verdict(sym, region=region)
+                except Exception:
+                    pass
+                result = fetch_etf_analysis(sym, region)
+        except Exception as e:
+            _logging.getLogger(__name__).warning("on-demand etf verdict failed for %s: %s", sym, e)
     if result is None:
-        raise HTTPException(status_code=404, detail=f"No ETF analysis for {symbol}")
+        raise HTTPException(status_code=404, detail=f"No ETF analysis for {sym}")
     return {
         "symbol": result.get("symbol"),
         "asset_class": result.get("asset_class"),
