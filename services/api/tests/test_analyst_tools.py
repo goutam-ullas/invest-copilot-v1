@@ -866,11 +866,11 @@ def test_dcf_blended_includes_sell_side(db_engine):
 
 
 # ---------------------------------------------------------------------------
-# Item 1: Growth-adjusted forward PE
+# Item 1: PEG valuation (replaces growth-adjusted forward PE)
 # ---------------------------------------------------------------------------
 
-def test_growth_adjusted_pe_high_growth(db_engine, monkeypatch):
-    """High-growth company should get growth-adjusted PE premium."""
+def test_peg_high_growth(db_engine, monkeypatch):
+    """High-growth company should get PEG valuation with undervalued signal."""
     monkeypatch.setattr("app.engines.consensus_engine.get_engine", lambda: db_engine)
     with db_engine.connect() as conn:
         _seed_facts(conn, "GROW", years=5, rev_base=2e9)
@@ -878,12 +878,20 @@ def test_growth_adjusted_pe_high_growth(db_engine, monkeypatch):
             "INSERT INTO screen_results (symbol, sector, market_cap, price, run_ts) "
             "VALUES ('GROW', 'Technology', 80e9, 200.0, '2024-01-01')"
         ))
-        # LTM revenue ≈ 2e9 * 1.05^4 ≈ 2.43e9. NTM rev 25% above → growth premium
+        # Forward EPS = 10.0, trailing EPS from _seed_facts ≈ base EPS growing 5%/yr
+        # We need trailing EPS in company_facts.  _seed_facts seeds revenue but
+        # we need explicit EPS.  Seed a trailing EPS of 7.0 → growth = (10/7-1)*100 = 42.9%
+        conn.execute(text(
+            "INSERT INTO company_facts "
+            "(symbol, concept, unit, value, period_end, fy, fp, form) "
+            "VALUES ('GROW', 'EarningsPerShareDiluted', 'USD/shares', 7.0, "
+            "'2025-12-31', '2025', 'FY', '10-K')"
+        ))
         conn.execute(text(
             "INSERT INTO consensus_estimates "
             "(symbol, region, eps_est_mean, rev_est_mean, period_end, fetched_at) "
-            "VALUES ('GROW', 'us', 8.0, :rev, '2027-12-31', '2026-04-01')"
-        ), {"rev": 2.43e9 * 1.25})
+            "VALUES ('GROW', 'us', 10.0, 3e9, '2027-12-31', '2026-04-01')"
+        ))
         conn.commit()
 
         result = run_analyst_tool(
@@ -892,14 +900,15 @@ def test_growth_adjusted_pe_high_growth(db_engine, monkeypatch):
         )
 
     fpe = result.get("forward_pe_valuation", {})
-    assert fpe.get("growth_adjusted_pe") is not None, f"No growth_adjusted_pe: {fpe}"
-    assert fpe["growth_adjusted_pe"] > fpe["sector_median_pe"]
-    assert fpe.get("growth_adjusted_price") is not None
-    assert fpe["growth_adjusted_price"] > fpe["implied_price"]
+    assert fpe.get("peg_ratio") is not None, f"No peg_ratio: {fpe}"
+    assert fpe.get("peg_fair_price") is not None
+    assert fpe["eps_growth_pct"] > 5, f"Expected meaningful growth: {fpe['eps_growth_pct']}"
+    # PEG fair price = eps_fwd * eps_growth_pct = 10 * 42.9 = 429
+    assert fpe["peg_fair_price"] > 200, f"PEG fair price should exceed market: {fpe['peg_fair_price']}"
 
 
-def test_growth_adjusted_pe_low_growth(db_engine, monkeypatch):
-    """Low-growth company should NOT get growth premium."""
+def test_peg_low_growth_excluded(db_engine, monkeypatch):
+    """Low-growth company (≤5% EPS growth) should NOT get PEG valuation."""
     monkeypatch.setattr("app.engines.consensus_engine.get_engine", lambda: db_engine)
     with db_engine.connect() as conn:
         _seed_facts(conn, "SLOW", years=5, rev_base=2e9)
@@ -907,11 +916,18 @@ def test_growth_adjusted_pe_low_growth(db_engine, monkeypatch):
             "INSERT INTO screen_results (symbol, sector, market_cap, price, run_ts) "
             "VALUES ('SLOW', 'Technology', 50e9, 100.0, '2024-01-01')"
         ))
+        # Trailing EPS 4.8, forward 5.0 → growth = 4.2% → below 5% threshold
+        conn.execute(text(
+            "INSERT INTO company_facts "
+            "(symbol, concept, unit, value, period_end, fy, fp, form) "
+            "VALUES ('SLOW', 'EarningsPerShareDiluted', 'USD/shares', 4.8, "
+            "'2025-12-31', '2025', 'FY', '10-K')"
+        ))
         conn.execute(text(
             "INSERT INTO consensus_estimates "
             "(symbol, region, eps_est_mean, rev_est_mean, period_end, fetched_at) "
-            "VALUES ('SLOW', 'us', 5.0, :rev, '2027-12-31', '2026-04-01')"
-        ), {"rev": 2.43e9 * 1.05})  # 5% growth → below 15% threshold
+            "VALUES ('SLOW', 'us', 5.0, 2.5e9, '2027-12-31', '2026-04-01')"
+        ))
         conn.commit()
 
         result = run_analyst_tool(
@@ -920,42 +936,48 @@ def test_growth_adjusted_pe_low_growth(db_engine, monkeypatch):
         )
 
     fpe = result.get("forward_pe_valuation", {})
-    assert fpe.get("growth_adjusted_pe") is None, (
-        f"Low-growth should not have growth_adjusted_pe but got {fpe.get('growth_adjusted_pe')}"
+    assert fpe.get("peg_ratio") is None, (
+        f"Low-growth should not have peg_ratio but got {fpe.get('peg_ratio')}"
     )
+    assert fpe.get("peg_fair_price") is None
 
 
-def test_growth_adjusted_pe_capped(db_engine, monkeypatch):
-    """Growth premium should be capped at 1.5x."""
+def test_peg_signal_categories(db_engine, monkeypatch):
+    """PEG signal should be 'undervalued' (<1.0), 'fair' (1.0-1.5), 'expensive' (>1.5)."""
     monkeypatch.setattr("app.engines.consensus_engine.get_engine", lambda: db_engine)
     with db_engine.connect() as conn:
-        _seed_facts(conn, "HYPR", years=5, rev_base=2e9)
+        _seed_facts(conn, "PEGS", years=5, rev_base=2e9)
         conn.execute(text(
             "INSERT INTO screen_results (symbol, sector, market_cap, price, run_ts) "
-            "VALUES ('HYPR', 'Technology', 200e9, 500.0, '2024-01-01')"
+            "VALUES ('PEGS', 'Technology', 80e9, 100.0, '2024-01-01')"
+        ))
+        # trailing EPS = 5.0, forward EPS = 10.0 → growth = 100%
+        # current fwd PE = 100/10 = 10.  PEG = 10/100 = 0.10 → undervalued
+        conn.execute(text(
+            "INSERT INTO company_facts "
+            "(symbol, concept, unit, value, period_end, fy, fp, form) "
+            "VALUES ('PEGS', 'EarningsPerShareDiluted', 'USD/shares', 5.0, "
+            "'2025-12-31', '2025', 'FY', '10-K')"
         ))
         conn.execute(text(
             "INSERT INTO consensus_estimates "
             "(symbol, region, eps_est_mean, rev_est_mean, period_end, fetched_at) "
-            "VALUES ('HYPR', 'us', 10.0, :rev, '2027-12-31', '2026-04-01')"
-        ), {"rev": 2.43e9 * 1.80})  # 80% growth → capped at 1.5x
+            "VALUES ('PEGS', 'us', 10.0, 3e9, '2027-12-31', '2026-04-01')"
+        ))
         conn.commit()
 
         result = run_analyst_tool(
             "run_custom_dcf", {},
-            symbol="HYPR", conn=conn, db_engine=db_engine,
+            symbol="PEGS", conn=conn, db_engine=db_engine,
         )
 
     fpe = result.get("forward_pe_valuation", {})
-    assert fpe.get("growth_adjusted_pe") is not None
-    sector_pe = fpe["sector_median_pe"]
-    assert fpe["growth_adjusted_pe"] <= sector_pe * 1.5 + 0.1, (
-        f"Premium should be capped: {fpe['growth_adjusted_pe']} > {sector_pe * 1.5}"
-    )
+    assert fpe.get("peg_signal") == "undervalued", f"Expected undervalued, got {fpe.get('peg_signal')}"
+    assert fpe["peg_ratio"] < 1.0
 
 
-def test_growth_adjusted_pe_used_in_blend(db_engine, monkeypatch):
-    """Blended valuation should use growth-adjusted price when available."""
+def test_peg_used_in_blend(db_engine, monkeypatch):
+    """Blended valuation should include PEG fair value as separate method."""
     monkeypatch.setattr("app.engines.consensus_engine.get_engine", lambda: db_engine)
     with db_engine.connect() as conn:
         _seed_facts(conn, "BLND", years=5, rev_base=2e9)
@@ -963,11 +985,18 @@ def test_growth_adjusted_pe_used_in_blend(db_engine, monkeypatch):
             "INSERT INTO screen_results (symbol, sector, market_cap, price, run_ts) "
             "VALUES ('BLND', 'Technology', 80e9, 200.0, '2024-01-01')"
         ))
+        # trailing EPS 7.0, forward 10.0 → 42.9% growth → PEG kicks in
+        conn.execute(text(
+            "INSERT INTO company_facts "
+            "(symbol, concept, unit, value, period_end, fy, fp, form) "
+            "VALUES ('BLND', 'EarningsPerShareDiluted', 'USD/shares', 7.0, "
+            "'2025-12-31', '2025', 'FY', '10-K')"
+        ))
         conn.execute(text(
             "INSERT INTO consensus_estimates "
             "(symbol, region, eps_est_mean, rev_est_mean, period_end, fetched_at) "
-            "VALUES ('BLND', 'us', 8.0, :rev, '2027-12-31', '2026-04-01')"
-        ), {"rev": 2.43e9 * 1.25})  # 25% growth
+            "VALUES ('BLND', 'us', 10.0, 3e9, '2027-12-31', '2026-04-01')"
+        ))
         conn.commit()
 
         result = run_analyst_tool(
@@ -976,12 +1005,11 @@ def test_growth_adjusted_pe_used_in_blend(db_engine, monkeypatch):
         )
 
     bv = result.get("blended_valuation")
-    if bv:
-        fwd_method = [m for m in bv.get("methods", []) if m["method"] == "Forward P/E"]
-        if fwd_method:
-            assert fwd_method[0]["note"] == "growth_adjusted_pe", (
-                f"Blend should use growth-adjusted: {fwd_method[0]}"
-            )
+    assert bv is not None, f"No blended_valuation: {list(result.keys())}"
+    method_names = [m["method"] for m in bv.get("methods", [])]
+    assert "PEG fair value" in method_names, (
+        f"Blend should include PEG fair value: {method_names}"
+    )
 
 
 # ---------------------------------------------------------------------------
