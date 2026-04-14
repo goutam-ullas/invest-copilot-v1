@@ -5022,6 +5022,9 @@ def run_analyst_latest(
             thesis = analysis.get("thesis", "")
             risks = analysis.get("risks", "")
             sources_used = analysis.get("sources_used", sources_used_base)
+            # blend_analyst_verdict returns sources_used as a list; persistence expects a string
+            if isinstance(sources_used, list):
+                sources_used = "+".join(str(s) for s in sources_used)
             explanation_short = analysis.get("explanation_short", "")
 
             # Inject competitive growth and earnings quality into merged_signals for scoring
