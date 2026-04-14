@@ -841,3 +841,223 @@ def test_bull_gte_base_with_high_consensus():
         f"Ordering: bull={bull['implied_price']}, base={base['implied_price']}, bear={bear['implied_price']}"
     # All should share the same terminal growth (based on effective_base_cagr)
     assert bull["terminal_growth"] == base["terminal_growth"] == bear["terminal_growth"]
+
+
+# ---------------------------------------------------------------------------
+# P0 Tests: Shares outstanding cross-validation
+# ---------------------------------------------------------------------------
+
+def test_shares_cross_validation_corrects_inflated(db_engine):
+    """XBRL shares 100x too high should be corrected to implied shares."""
+    with db_engine.connect() as conn:
+        # Seed normal company facts but with shares 100x too high
+        for i in range(5):
+            yr = 2019 + i
+            pe = f"{yr}-12-31"
+            rev = 1e9 * (1.05 ** i)
+            conn.execute(text(
+                "INSERT INTO company_facts (symbol, concept, unit, value, period_end, fy, fp, form) "
+                "VALUES ('INFLSH', 'Revenues', 'USD', :v, :pe, :fy, 'FY', '10-K')"
+            ), {"v": rev, "pe": pe, "fy": yr})
+            conn.execute(text(
+                "INSERT INTO company_facts (symbol, concept, unit, value, period_end, fy, fp, form) "
+                "VALUES ('INFLSH', 'OperatingIncomeLoss', 'USD', :v, :pe, :fy, 'FY', '10-K')"
+            ), {"v": rev * 0.2, "pe": pe, "fy": yr})
+            conn.execute(text(
+                "INSERT INTO company_facts (symbol, concept, unit, value, period_end, fy, fp, form) "
+                "VALUES ('INFLSH', 'DepreciationDepletionAndAmortization', 'USD', :v, :pe, :fy, 'FY', '10-K')"
+            ), {"v": rev * 0.03, "pe": pe, "fy": yr})
+            # XBRL shares: 1 billion (should be ~10 million)
+            conn.execute(text(
+                "INSERT INTO company_facts (symbol, concept, unit, value, period_end, fy, fp, form) "
+                "VALUES ('INFLSH', 'CommonStockSharesOutstanding', 'shares', :v, :pe, :fy, 'FY', '10-K')"
+            ), {"v": 1e9, "pe": pe, "fy": yr})
+        # screen_results: market_cap=1B, price=100 → implied shares = 10M
+        conn.execute(text(
+            "INSERT INTO screen_results (symbol, market_cap, price, run_ts) "
+            "VALUES ('INFLSH', 1e9, 100.0, '2024-01-01')"
+        ))
+        conn.commit()
+
+        result = _extract_historical("INFLSH", conn)
+
+    assert result is not None
+    # Shares should be corrected to ~10M (implied), NOT 1B (XBRL)
+    assert result["shares_outstanding"] < 50e6, \
+        f"Shares should be ~10M (implied), got {result['shares_outstanding']:.0f}"
+
+
+def test_shares_cross_validation_no_correction_when_close(db_engine):
+    """XBRL shares within 2x of implied should NOT be corrected."""
+    with db_engine.connect() as conn:
+        for i in range(5):
+            yr = 2019 + i
+            pe = f"{yr}-12-31"
+            rev = 1e9 * (1.05 ** i)
+            conn.execute(text(
+                "INSERT INTO company_facts (symbol, concept, unit, value, period_end, fy, fp, form) "
+                "VALUES ('CLOSESH', 'Revenues', 'USD', :v, :pe, :fy, 'FY', '10-K')"
+            ), {"v": rev, "pe": pe, "fy": yr})
+            conn.execute(text(
+                "INSERT INTO company_facts (symbol, concept, unit, value, period_end, fy, fp, form) "
+                "VALUES ('CLOSESH', 'OperatingIncomeLoss', 'USD', :v, :pe, :fy, 'FY', '10-K')"
+            ), {"v": rev * 0.2, "pe": pe, "fy": yr})
+            conn.execute(text(
+                "INSERT INTO company_facts (symbol, concept, unit, value, period_end, fy, fp, form) "
+                "VALUES ('CLOSESH', 'DepreciationDepletionAndAmortization', 'USD', :v, :pe, :fy, 'FY', '10-K')"
+            ), {"v": rev * 0.03, "pe": pe, "fy": yr})
+            # XBRL shares: 12M (close to implied 10M — within 3x)
+            conn.execute(text(
+                "INSERT INTO company_facts (symbol, concept, unit, value, period_end, fy, fp, form) "
+                "VALUES ('CLOSESH', 'CommonStockSharesOutstanding', 'shares', :v, :pe, :fy, 'FY', '10-K')"
+            ), {"v": 12e6, "pe": pe, "fy": yr})
+        conn.execute(text(
+            "INSERT INTO screen_results (symbol, market_cap, price, run_ts) "
+            "VALUES ('CLOSESH', 1e9, 100.0, '2024-01-01')"
+        ))
+        conn.commit()
+
+        result = _extract_historical("CLOSESH", conn)
+
+    assert result is not None
+    # Should keep the XBRL value (12M), not replace with implied (10M)
+    assert abs(result["shares_outstanding"] - 12e6) < 1e6, \
+        f"Shares should remain ~12M (XBRL), got {result['shares_outstanding']:.0f}"
+
+
+def test_shares_ceiling_50B(db_engine):
+    """Shares > 50B should be divided by 1000 as unit error correction."""
+    with db_engine.connect() as conn:
+        for i in range(5):
+            yr = 2019 + i
+            pe = f"{yr}-12-31"
+            rev = 1e9 * (1.05 ** i)
+            conn.execute(text(
+                "INSERT INTO company_facts (symbol, concept, unit, value, period_end, fy, fp, form) "
+                "VALUES ('BIGSH', 'Revenues', 'USD', :v, :pe, :fy, 'FY', '10-K')"
+            ), {"v": rev, "pe": pe, "fy": yr})
+            conn.execute(text(
+                "INSERT INTO company_facts (symbol, concept, unit, value, period_end, fy, fp, form) "
+                "VALUES ('BIGSH', 'OperatingIncomeLoss', 'USD', :v, :pe, :fy, 'FY', '10-K')"
+            ), {"v": rev * 0.2, "pe": pe, "fy": yr})
+            conn.execute(text(
+                "INSERT INTO company_facts (symbol, concept, unit, value, period_end, fy, fp, form) "
+                "VALUES ('BIGSH', 'DepreciationDepletionAndAmortization', 'USD', :v, :pe, :fy, 'FY', '10-K')"
+            ), {"v": rev * 0.03, "pe": pe, "fy": yr})
+            # 100 billion shares — obvious unit error
+            conn.execute(text(
+                "INSERT INTO company_facts (symbol, concept, unit, value, period_end, fy, fp, form) "
+                "VALUES ('BIGSH', 'CommonStockSharesOutstanding', 'shares', :v, :pe, :fy, 'FY', '10-K')"
+            ), {"v": 100e9, "pe": pe, "fy": yr})
+        # No screen_results → cross-validation skipped, ceiling applies
+        conn.commit()
+
+        result = _extract_historical("BIGSH", conn)
+
+    assert result is not None
+    # 100B / 1000 = 100M — should be corrected
+    assert result["shares_outstanding"] < 1e9, \
+        f"Shares should be corrected from 100B to 100M, got {result['shares_outstanding']:.0f}"
+
+
+# ---------------------------------------------------------------------------
+# P2 Tests: Bull != Base scenario differentiation
+# ---------------------------------------------------------------------------
+
+def test_bull_growth_cap_higher_than_base(db_engine):
+    """For high-growth company, bull case should meaningfully exceed base."""
+    # Company growing at 35% historically
+    historical = {
+        "latest_revenue": 10e9,
+        "rev_cagr_5y": 0.35,
+        "rev_std_dev": 0.08,
+        "ebitda_margin_avg": 0.20,
+        "ebitda_margin_latest": 0.22,
+        "ebitda_margin_trend": 0.02,
+        "capex_pct_rev_avg": 0.05,
+        "nwc_delta_approx": 0.02,
+        "effective_tax_rate": 0.21,
+        "share_growth_annual": 0.01,
+        "shares_outstanding": 500e6,
+        "total_debt": 2e9,
+        "cash_and_equivalents": 5e9,
+        "years_available": 5,
+        "data_quality": "full",
+    }
+
+    bull = _project_scenario(historical, "bull", None, wacc=0.10)
+    base = _project_scenario(historical, "base", None, wacc=0.10)
+
+    # Bull should have higher growth cap (up to 45%) vs base (up to 30%)
+    assert bull["revenue_cagr"] > base["revenue_cagr"], \
+        f"Bull CAGR ({bull['revenue_cagr']}) should > base ({base['revenue_cagr']})"
+    # Bull implied price should be meaningfully higher (>10% difference)
+    price_diff_pct = (bull["implied_price"] - base["implied_price"]) / base["implied_price"]
+    assert price_diff_pct > 0.10, \
+        f"Bull price should be >10% above base, got {price_diff_pct:.1%}"
+
+
+def test_bear_margin_compression(db_engine):
+    """Bear scenario should have lower starting margins than base."""
+    historical = {
+        "latest_revenue": 5e9,
+        "rev_cagr_5y": 0.10,
+        "rev_std_dev": 0.05,
+        "ebitda_margin_avg": 0.20,
+        "ebitda_margin_latest": 0.22,
+        "ebitda_margin_trend": 0.01,
+        "capex_pct_rev_avg": 0.04,
+        "nwc_delta_approx": 0.02,
+        "effective_tax_rate": 0.21,
+        "share_growth_annual": 0.005,
+        "shares_outstanding": 200e6,
+        "total_debt": 1e9,
+        "cash_and_equivalents": 2e9,
+        "years_available": 5,
+        "data_quality": "full",
+    }
+
+    base = _project_scenario(historical, "base", None, wacc=0.10)
+    bear = _project_scenario(historical, "bear", None, wacc=0.10)
+
+    # Bear Y1 margin should be lower than base Y1 margin
+    assert bear["ebitda_margin_y1"] < base["ebitda_margin_y1"], \
+        f"Bear margin Y1 ({bear['ebitda_margin_y1']}) should < base ({base['ebitda_margin_y1']})"
+
+
+def test_scenario_growth_caps(db_engine):
+    """Verify scenario-specific growth caps: bull 45%, base 30%, bear 20%."""
+    # Company with very high historical growth (60%) — tests cap clamping
+    historical = {
+        "latest_revenue": 5e9,
+        "rev_cagr_5y": 0.60,
+        "rev_std_dev": 0.15,
+        "ebitda_margin_avg": 0.15,
+        "ebitda_margin_latest": 0.18,
+        "ebitda_margin_trend": 0.02,
+        "capex_pct_rev_avg": 0.06,
+        "nwc_delta_approx": 0.02,
+        "effective_tax_rate": 0.21,
+        "share_growth_annual": 0.02,
+        "shares_outstanding": 100e6,
+        "total_debt": 0,
+        "cash_and_equivalents": 3e9,
+        "years_available": 5,
+        "data_quality": "full",
+    }
+
+    bull = _project_scenario(historical, "bull", None, wacc=0.10)
+    base = _project_scenario(historical, "base", None, wacc=0.10)
+    bear = _project_scenario(historical, "bear", None, wacc=0.10)
+
+    # Bull capped at 45%
+    assert bull["revenue_cagr"] <= 0.45, \
+        f"Bull CAGR should be ≤45%, got {bull['revenue_cagr']}"
+    assert bull["revenue_cagr"] > 0.30, \
+        f"Bull CAGR should be >30% for high-growth company, got {bull['revenue_cagr']}"
+    # Base capped at 30%
+    assert base["revenue_cagr"] <= 0.30, \
+        f"Base CAGR should be ≤30%, got {base['revenue_cagr']}"
+    # Bear capped at 20%
+    assert bear["revenue_cagr"] <= 0.20, \
+        f"Bear CAGR should be ≤20%, got {bear['revenue_cagr']}"

@@ -585,64 +585,82 @@ def _persist_sell_side_ratings_fmp(symbol: str, conn) -> bool:
             target_median = pt_consensus.get("targetMedian")
 
         # --- Get individual analyst targets (last 20) ---
+        # NOTE: get_price_targets returns 404 on FMP Starter tier, so
+        # individual_targets will be None. That's OK — we still have
+        # consensus targets from above.
         individual_targets = fmp_client.get_price_targets(sym, limit=20)
-        if not individual_targets:
-            return False
 
-        # --- Get current price from market_price_daily ---
-        price_row = conn.execute(text("""
-            SELECT close FROM market_price_daily
-            WHERE symbol = :sym AND close IS NOT NULL
-            ORDER BY ts DESC LIMIT 1
-        """), {"sym": sym}).fetchone()
-        if not price_row or not price_row[0]:
-            return False
-        current_price = float(price_row[0])
-        if current_price <= 0:
-            return False
-
-        # --- Classify each target from the last 90 days ---
-        cutoff = datetime.now(tz=timezone.utc) - timedelta(days=90)
+        # --- Derive buy/hold/sell counts from individual targets if available ---
         strong_buy = 0
         buy = 0
         hold = 0
         sell = 0
         strong_sell = 0
+        derived_counts = False
 
-        for tgt in individual_targets:
-            pub_date_str = tgt.get("publishedDate") or tgt.get("date") or ""
+        if individual_targets:
+            # Get current price for classification
+            price_row = conn.execute(text("""
+                SELECT close FROM market_price_daily
+                WHERE symbol = :sym AND close IS NOT NULL
+                ORDER BY ts DESC LIMIT 1
+            """), {"sym": sym}).fetchone()
+            current_price = float(price_row[0]) if price_row and price_row[0] else 0
+
+            if current_price > 0:
+                cutoff = datetime.now(tz=timezone.utc) - timedelta(days=90)
+                for tgt in individual_targets:
+                    pub_date_str = tgt.get("publishedDate") or tgt.get("date") or ""
+                    try:
+                        pub_date = datetime.strptime(pub_date_str[:10], "%Y-%m-%d").replace(tzinfo=timezone.utc)
+                    except (ValueError, TypeError):
+                        continue
+                    if pub_date < cutoff:
+                        continue
+
+                    analyst_target = tgt.get("priceTarget") or tgt.get("adjPriceTarget")
+                    if analyst_target is None:
+                        continue
+                    analyst_target = float(analyst_target)
+
+                    if analyst_target > current_price * 1.25:
+                        strong_buy += 1
+                    elif analyst_target > current_price * 1.10:
+                        buy += 1
+                    elif analyst_target < current_price * 0.75:
+                        strong_sell += 1
+                    elif analyst_target < current_price * 0.90:
+                        sell += 1
+                    else:
+                        hold += 1
+                derived_counts = (strong_buy + buy + hold + sell + strong_sell) > 0
+
+        # If we couldn't derive counts from individual targets, try Finnhub
+        # for buy/hold/sell counts (free tier has these)
+        if not derived_counts:
             try:
-                pub_date = datetime.strptime(pub_date_str[:10], "%Y-%m-%d").replace(tzinfo=timezone.utc)
-            except (ValueError, TypeError):
-                continue
-            if pub_date < cutoff:
-                continue
-
-            analyst_target = tgt.get("priceTarget") or tgt.get("adjPriceTarget")
-            if analyst_target is None:
-                continue
-            analyst_target = float(analyst_target)
-
-            if analyst_target > current_price * 1.25:
-                strong_buy += 1
-            elif analyst_target > current_price * 1.10:
-                buy += 1
-            elif analyst_target < current_price * 0.75:
-                strong_sell += 1
-            elif analyst_target < current_price * 0.90:
-                sell += 1
-            else:
-                hold += 1
+                rec = finnhub.get_recommendation(sym)
+                if rec and isinstance(rec, dict):
+                    buy = rec.get("buy") or 0
+                    hold = rec.get("hold") or 0
+                    sell = rec.get("sell") or 0
+                    strong_buy = rec.get("strongBuy") or 0
+                    strong_sell = rec.get("strongSell") or 0
+                    derived_counts = (buy + hold + sell + strong_buy + strong_sell) > 0
+            except Exception:
+                pass
 
         total = strong_buy + buy + hold + sell + strong_sell
-        if total < 1:
-            return False
-
         consensus_rating = (
             (strong_buy * 5 + buy * 4 + hold * 3 + sell * 2 + strong_sell * 1) / total
-        )
+        ) if total > 0 else None
+
+        # We need EITHER price targets or counts to be useful
+        if not target_mean and not derived_counts:
+            return False
 
         now_str = datetime.now(tz=timezone.utc).strftime("%Y-%m-%d %H:%M:%S") if is_sqlite else None
+        source = "fmp+finnhub" if not individual_targets and derived_counts else "fmp"
 
         conn.execute(text("""
             INSERT INTO sell_side_ratings
@@ -650,12 +668,13 @@ def _persist_sell_side_ratings_fmp(symbol: str, conn) -> bool:
                strong_buy_count, strong_sell_count, consensus_rating,
                target_mean, target_low, target_high, source, run_ts)
             VALUES (:sym, :reg, :buy, :hold, :sell, :sb, :ss, :cr,
-                    :tm, :tl, :th, 'fmp', :ts)
+                    :tm, :tl, :th, :src, :ts)
         """), {
             "sym": sym, "reg": _region,
             "buy": buy, "hold": hold, "sell": sell,
             "sb": strong_buy, "ss": strong_sell, "cr": consensus_rating,
             "tm": target_mean, "tl": target_low, "th": target_high,
+            "src": source,
             "ts": now_str or datetime.now(tz=timezone.utc),
         })
         return True
