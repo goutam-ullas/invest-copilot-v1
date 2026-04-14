@@ -189,13 +189,13 @@ _DEMO_SCREEN_DATA: dict[str, dict] = {
     "SMCI":  {"sector": "Technology",         "industry": "Computer Hardware",     "country": "United States", "market_cap": 25e9,   "price": 48.0,  "pe_fwd": 12.5, "ps_fwd": 1.5,  "ev_ebitda": 10.2, "roe": 0.25, "ebitda_margin": 0.10, "div_yield": 0.0,    "vol_1y": 0.90, "beta": 2.20, "drawdown_1y": -0.65, "rev_cagr_3y": 0.80, "mom_12m": -0.40, "score_value": 55, "score_growth": 85, "score_quality": 28, "score_momentum": 18, "score_risk": 8},
 
     # ── ETF + Stock Mix ──
-    "VOO":   {"sector": "ETF",    "industry": "Equity ETF",  "country": "United States", "market_cap": None, "price": 490.0, "pe_fwd": 21.5, "ps_fwd": 2.8, "ev_ebitda": None, "roe": None, "ebitda_margin": None, "div_yield": 0.013, "vol_1y": 0.16, "beta": 1.00, "drawdown_1y": -0.10, "rev_cagr_3y": None, "mom_12m": 0.22, "expense_ratio": 0.03, "asset_class": "equity_etf", "score_value": 50, "score_growth": 50, "score_quality": 50, "score_momentum": 55, "score_risk": 65},
-    "QQQ":   {"sector": "ETF",    "industry": "Equity ETF",  "country": "United States", "market_cap": None, "price": 460.0, "pe_fwd": 28.5, "ps_fwd": 5.8, "ev_ebitda": None, "roe": None, "ebitda_margin": None, "div_yield": 0.006, "vol_1y": 0.20, "beta": 1.15, "drawdown_1y": -0.14, "rev_cagr_3y": None, "mom_12m": 0.28, "expense_ratio": 0.20, "asset_class": "equity_etf", "score_value": 35, "score_growth": 72, "score_quality": 60, "score_momentum": 68, "score_risk": 55},
-    "VTI":   {"sector": "ETF",    "industry": "Equity ETF",  "country": "United States", "market_cap": None, "price": 265.0, "pe_fwd": 21.0, "ps_fwd": 2.6, "ev_ebitda": None, "roe": None, "ebitda_margin": None, "div_yield": 0.013, "vol_1y": 0.16, "beta": 1.00, "drawdown_1y": -0.10, "rev_cagr_3y": None, "mom_12m": 0.20, "expense_ratio": 0.03, "asset_class": "equity_etf", "score_value": 50, "score_growth": 50, "score_quality": 50, "score_momentum": 52, "score_risk": 65},
+    "VOO":   {"sector": "Broad Market",  "industry": "Equity ETF",  "country": "United States", "market_cap": None, "price": 490.0, "pe_fwd": 21.5, "ps_fwd": 2.8, "ev_ebitda": None, "roe": None, "ebitda_margin": None, "div_yield": 0.013, "vol_1y": 0.16, "beta": 1.00, "drawdown_1y": -0.10, "rev_cagr_3y": None, "mom_12m": 0.22, "expense_ratio": 0.03, "asset_class": "equity", "score_value": 50, "score_growth": 50, "score_quality": 50, "score_momentum": 55, "score_risk": 65},
+    "QQQ":   {"sector": "Technology",   "industry": "Equity ETF",  "country": "United States", "market_cap": None, "price": 460.0, "pe_fwd": 28.5, "ps_fwd": 5.8, "ev_ebitda": None, "roe": None, "ebitda_margin": None, "div_yield": 0.006, "vol_1y": 0.20, "beta": 1.15, "drawdown_1y": -0.14, "rev_cagr_3y": None, "mom_12m": 0.28, "expense_ratio": 0.20, "asset_class": "equity", "score_value": 35, "score_growth": 72, "score_quality": 60, "score_momentum": 68, "score_risk": 55},
+    "VTI":   {"sector": "Broad Market",  "industry": "Equity ETF",  "country": "United States", "market_cap": None, "price": 265.0, "pe_fwd": 21.0, "ps_fwd": 2.6, "ev_ebitda": None, "roe": None, "ebitda_margin": None, "div_yield": 0.013, "vol_1y": 0.16, "beta": 1.00, "drawdown_1y": -0.10, "rev_cagr_3y": None, "mom_12m": 0.20, "expense_ratio": 0.03, "asset_class": "equity", "score_value": 50, "score_growth": 50, "score_quality": 50, "score_momentum": 52, "score_risk": 65},
     "COST":  {"sector": "Consumer Defensive", "industry": "Discount Stores",      "country": "United States", "market_cap": 370e9,  "price": 760.0, "pe_fwd": 48.5, "ps_fwd": 1.5,  "ev_ebitda": 32.5, "roe": 0.28, "ebitda_margin": 0.04, "div_yield": 0.006,  "vol_1y": 0.18, "beta": 0.78, "drawdown_1y": -0.12, "rev_cagr_3y": 0.10, "mom_12m": 0.15, "score_value": 22, "score_growth": 55, "score_quality": 85, "score_momentum": 55, "score_risk": 75},
     "LLY":   {"sector": "Healthcare",         "industry": "Drug Manufacturers",   "country": "United States", "market_cap": 750e9,  "price": 790.0, "pe_fwd": 55.0, "ps_fwd": 18.5, "ev_ebitda": 42.0, "roe": 0.65, "ebitda_margin": 0.38, "div_yield": 0.007,  "vol_1y": 0.28, "beta": 0.85, "drawdown_1y": -0.18, "rev_cagr_3y": 0.15, "mom_12m": 0.45, "score_value": 15, "score_growth": 85, "score_quality": 78, "score_momentum": 82, "score_risk": 55},
     "BRK-B": {"sector": "Financial Services", "industry": "Insurance - Diversified","country": "United States","market_cap": 880e9, "price": 415.0, "pe_fwd": 22.0, "ps_fwd": 2.5,  "ev_ebitda": 12.0, "roe": 0.15, "ebitda_margin": 0.25, "div_yield": 0.0,    "vol_1y": 0.15, "beta": 0.55, "drawdown_1y": -0.08, "rev_cagr_3y": 0.08, "mom_12m": 0.25, "score_value": 68, "score_growth": 35, "score_quality": 72, "score_momentum": 65, "score_risk": 82},
-    "SCHD":  {"sector": "ETF",    "industry": "Equity ETF",  "country": "United States", "market_cap": None, "price": 80.0,  "pe_fwd": 15.5, "ps_fwd": 1.8, "ev_ebitda": None, "roe": None, "ebitda_margin": None, "div_yield": 0.035, "vol_1y": 0.14, "beta": 0.82, "drawdown_1y": -0.08, "rev_cagr_3y": None, "mom_12m": 0.10, "expense_ratio": 0.06, "asset_class": "equity_etf", "score_value": 72, "score_growth": 30, "score_quality": 68, "score_momentum": 40, "score_risk": 78},
+    "SCHD":  {"sector": "Dividend Value","industry": "Equity ETF",  "country": "United States", "market_cap": None, "price": 80.0,  "pe_fwd": 15.5, "ps_fwd": 1.8, "ev_ebitda": None, "roe": None, "ebitda_margin": None, "div_yield": 0.035, "vol_1y": 0.14, "beta": 0.82, "drawdown_1y": -0.08, "rev_cagr_3y": None, "mom_12m": 0.10, "expense_ratio": 0.06, "asset_class": "equity", "score_value": 72, "score_growth": 30, "score_quality": 68, "score_momentum": 40, "score_risk": 78},
     "GLD":   {"sector": "ETF",    "industry": "Commodity ETF","country": "United States", "market_cap": None, "price": 220.0, "pe_fwd": None, "ps_fwd": None,"ev_ebitda": None, "roe": None, "ebitda_margin": None, "div_yield": 0.0,    "vol_1y": 0.12, "beta": 0.05, "drawdown_1y": -0.05, "rev_cagr_3y": None, "mom_12m": 0.18, "expense_ratio": 0.40, "asset_class": "alternative", "score_value": None, "score_growth": None, "score_quality": None, "score_momentum": 55, "score_risk": 90},
 
     # ── Legacy (kept for backward compat with old demo sessions) ──
@@ -249,6 +249,291 @@ _DEMO_INSIGHTS: list[dict] = [
         "urgency": "normal",
     },
 ]
+
+
+# ---------------------------------------------------------------------------
+# Demo analyst research data — pre-populated so deep research works instantly
+# ---------------------------------------------------------------------------
+_DEMO_RESEARCH: dict[str, dict] = {
+    "AAPL": {
+        "view": "BUY", "conviction": 72, "sector": "Technology",
+        "thesis": "Apple's Services revenue growth and installed base expansion support a quality compounder thesis. iPhone upgrade cycles remain steady while the $100B+ Services segment offers 70%+ margins. Valuation is fair relative to earnings stability and capital return program.",
+        "why_now": "Services revenue inflection with Apple Intelligence driving ecosystem stickiness and potential new revenue streams.",
+        "risks": "Consumer spending slowdown, China regulatory risk, and hardware commoditization could pressure margins.",
+        "probability_bull": 0.62, "primary_risk": "iPhone unit decline in China eroding Services flywheel",
+        "target_range": {"target_low": 175, "target_base": 210, "target_high": 245},
+        "signals": {"balance_sheet": "Strong", "revenue_trend": "Growing", "profitability_fcf": "Healthy", "guidance": "Raised"},
+        "checklist": {
+            "bull_cases": [
+                {"title": "Services margin expansion", "body": "Services mix shift to 30%+ of revenue at 70% gross margin structurally lifts blended profitability."},
+                {"title": "Apple Intelligence monetization", "body": "On-device AI features drive upgrade cycles and potential subscription revenue from premium AI capabilities."},
+                {"title": "Capital return fortress", "body": "$100B+ annual buybacks and dividends provide downside support with 4-5% annual share count reduction."},
+            ],
+            "bear_cases": [
+                {"title": "China market share loss", "body": "Huawei and local competitors gaining share in China could reduce iPhone volumes 15-20% in the region."},
+                {"title": "Regulatory antitrust pressure", "body": "EU DMA and US antitrust actions could force App Store fee reductions, impacting $20B+ in high-margin revenue."},
+            ],
+            "scenarios": {
+                "bear": {"price": 175, "return_pct": -8.5, "weight": 0.20, "trigger": "If China iPhone sales decline >15% YoY for two consecutive quarters"},
+                "base": {"price": 210, "return_pct": 10.0, "weight": 0.55, "trigger": "Current trajectory with Services growing 12-15% and steady iPhone replacement cycles"},
+                "bull": {"price": 245, "return_pct": 28.0, "weight": 0.25, "trigger": "If Apple Intelligence drives accelerated upgrade cycle and new subscription tier"},
+            },
+            "scenario_triggers": {"bear": "China downturn + regulatory fees", "base": "Steady Services growth", "bull": "AI-driven upgrade super cycle"},
+            "adversarial_debate_used": True,
+        },
+    },
+    "MSFT": {
+        "view": "BUY", "conviction": 78, "sector": "Technology",
+        "thesis": "Microsoft's Azure cloud + Copilot AI integration creates the strongest enterprise AI monetization path. Azure is growing 30%+ with AI services as the incremental driver. Office 365 Copilot adds $30/user/month pricing power across 400M+ seats.",
+        "why_now": "Azure AI capacity buildout inflecting to revenue with enterprise Copilot adoption accelerating beyond early adopters.",
+        "risks": "Cloud spending rationalization, Copilot adoption slower than expected, competition from AWS and Google Cloud.",
+        "probability_bull": 0.65, "primary_risk": "Enterprise AI spend rationalizing before Copilot ROI is proven",
+        "target_range": {"target_low": 380, "target_base": 440, "target_high": 510},
+        "signals": {"balance_sheet": "Strong", "revenue_trend": "Growing", "profitability_fcf": "Healthy", "guidance": "Raised"},
+        "checklist": {
+            "bull_cases": [
+                {"title": "Azure AI revenue acceleration", "body": "Azure AI services contributing 8+ pts of growth, with enterprise Copilot deals driving seat expansion and pricing power."},
+                {"title": "Copilot monetization flywheel", "body": "Office 365 Copilot at $30/user/month across 400M seats represents a $144B TAM with <5% penetration today."},
+                {"title": "Margin expansion from AI mix", "body": "Higher-margin AI services and Copilot subscriptions structurally improve operating margins toward 50%+."},
+            ],
+            "bear_cases": [
+                {"title": "Capex overshoot risk", "body": "AI infrastructure spending of $50B+ annually could pressure FCF if Copilot adoption disappoints."},
+                {"title": "Enterprise spending fatigue", "body": "CIOs rationalizing cloud budgets could slow Azure growth to 20% range, compressing multiples."},
+            ],
+            "scenarios": {
+                "bear": {"price": 380, "return_pct": -5.0, "weight": 0.18, "trigger": "If Azure growth decelerates to <25% for two quarters"},
+                "base": {"price": 440, "return_pct": 10.0, "weight": 0.52, "trigger": "Azure maintains 28-32% growth with gradual Copilot penetration"},
+                "bull": {"price": 510, "return_pct": 27.5, "weight": 0.30, "trigger": "If Copilot reaches 20%+ penetration driving 35%+ Azure growth"},
+            },
+            "adversarial_debate_used": True,
+        },
+    },
+    "COST": {
+        "view": "HOLD", "conviction": 55, "sector": "Consumer Defensive",
+        "thesis": "Costco's membership model and operational efficiency are best-in-class, but premium valuation at 48x forward P/E limits upside. Membership fee increases and e-commerce growth provide steady compounding, but the stock prices in near-perfection.",
+        "why_now": "Recent membership fee increase provides earnings tailwind, but stock is near all-time highs.",
+        "risks": "Valuation compression if consumer spending weakens or membership growth plateaus.",
+        "probability_bull": 0.45, "primary_risk": "Multiple compression from 48x to sector-average 25x in a consumer downturn",
+        "target_range": {"target_low": 640, "target_base": 760, "target_high": 870},
+        "signals": {"balance_sheet": "Strong", "revenue_trend": "Stable", "profitability_fcf": "Healthy", "guidance": "Steady"},
+        "checklist": {
+            "bull_cases": [
+                {"title": "Membership pricing power", "body": "95%+ renewal rates support fee increases every 5-6 years, directly flowing to earnings with minimal churn risk."},
+                {"title": "E-commerce growth runway", "body": "Online sales growing 20%+ off a small base provide a long runway for digital expansion and delivery monetization."},
+            ],
+            "bear_cases": [
+                {"title": "Premium valuation risk", "body": "At 48x forward P/E vs sector median 22x, any earnings miss could trigger 30%+ multiple compression."},
+                {"title": "Consumer spending headwinds", "body": "Macro slowdown could reduce same-store sales growth from 5% to 1-2%, insufficient to justify premium multiple."},
+            ],
+            "scenarios": {
+                "bear": {"price": 640, "return_pct": -15.8, "weight": 0.30, "trigger": "If same-store sales growth falls below 2% for two consecutive quarters"},
+                "base": {"price": 760, "return_pct": 0.0, "weight": 0.50, "trigger": "Steady 4-5% same-store sales growth with membership fee tailwind"},
+                "bull": {"price": 870, "return_pct": 14.5, "weight": 0.20, "trigger": "If e-commerce reaches 15% of sales and membership reaches 140M households"},
+            },
+            "adversarial_debate_used": True,
+        },
+    },
+    "LLY": {
+        "view": "BUY", "conviction": 70, "sector": "Healthcare",
+        "thesis": "Eli Lilly's GLP-1 franchise (Mounjaro/Zepbound) is a generational revenue opportunity with a $100B+ TAM in obesity and diabetes. Supply constraints are the main near-term bottleneck, not demand. Pipeline depth in Alzheimer's (donanemab) adds optionality.",
+        "why_now": "GLP-1 supply capacity coming online in 2025-26 unlocking pent-up demand that has been constrained for 18+ months.",
+        "risks": "GLP-1 competition from Novo Nordisk and oral alternatives could commoditize pricing.",
+        "probability_bull": 0.58, "primary_risk": "GLP-1 pricing pressure from competitive entries and PBM negotiations",
+        "target_range": {"target_low": 650, "target_base": 790, "target_high": 950},
+        "signals": {"balance_sheet": "Healthy", "revenue_trend": "Expanding", "profitability_fcf": "Growing", "guidance": "Raised"},
+        "checklist": {
+            "bull_cases": [
+                {"title": "GLP-1 obesity market expansion", "body": "Zepbound addressing the $100B+ obesity TAM with superior weight loss data. Supply expansion unlocks massive pent-up demand."},
+                {"title": "Pipeline optionality", "body": "Donanemab in Alzheimer's and orforglipron (oral GLP-1) provide multi-billion dollar revenue optionality beyond current franchise."},
+            ],
+            "bear_cases": [
+                {"title": "Competition intensifying", "body": "Novo Nordisk's semaglutide and emerging oral GLP-1s could erode Lilly's pricing power and market share."},
+                {"title": "Extreme valuation", "body": "At 55x forward P/E, the stock prices in near-perfect execution with no room for clinical or commercial disappointment."},
+            ],
+            "scenarios": {
+                "bear": {"price": 650, "return_pct": -17.7, "weight": 0.22, "trigger": "If GLP-1 pricing declines >15% due to competitive pressure or PBM rebates"},
+                "base": {"price": 790, "return_pct": 0.0, "weight": 0.48, "trigger": "Mounjaro/Zepbound on track for $25B+ combined revenue by 2027"},
+                "bull": {"price": 950, "return_pct": 20.3, "weight": 0.30, "trigger": "If oral GLP-1 approval adds $10B+ revenue potential and supply fully meets demand"},
+            },
+            "adversarial_debate_used": True,
+        },
+    },
+    "BRK-B": {
+        "view": "BUY", "conviction": 68, "sector": "Financial Services",
+        "thesis": "Berkshire Hathaway's $200B+ cash pile, diversified earnings streams, and operational excellence make it the ultimate defensive compounder. Trading below intrinsic value with significant optionality from capital deployment in a downturn.",
+        "why_now": "Record cash reserves position Berkshire to deploy capital aggressively in any market dislocation.",
+        "risks": "Succession uncertainty post-Buffett and suboptimal capital allocation from massive cash position.",
+        "probability_bull": 0.55, "primary_risk": "Capital deployment challenges — difficulty finding large enough acquisitions at reasonable valuations",
+        "target_range": {"target_low": 365, "target_base": 415, "target_high": 480},
+        "signals": {"balance_sheet": "Strong", "revenue_trend": "Stable", "profitability_fcf": "Healthy", "guidance": "Steady"},
+        "checklist": {
+            "bull_cases": [
+                {"title": "Fortress balance sheet", "body": "Record $200B+ cash pile provides unmatched dry powder for acquisitions during market dislocations."},
+                {"title": "Diversified earnings resilience", "body": "GEICO, BNSF, and energy subsidiaries provide recession-resistant cash flows supporting 8-10% annual book value growth."},
+            ],
+            "bear_cases": [
+                {"title": "Succession overhang", "body": "Post-Buffett transition introduces execution risk as investment philosophy and culture may evolve under new leadership."},
+                {"title": "Cash drag on returns", "body": "Massive T-bill holdings earning 5% when equity returns exceed 10% creates significant opportunity cost."},
+            ],
+            "scenarios": {
+                "bear": {"price": 365, "return_pct": -12.0, "weight": 0.22, "trigger": "If insurance losses spike and investment returns underperform book value growth"},
+                "base": {"price": 415, "return_pct": 0.0, "weight": 0.53, "trigger": "Steady 8-10% book value growth with modest buybacks and selective acquisitions"},
+                "bull": {"price": 480, "return_pct": 15.7, "weight": 0.25, "trigger": "If a major acquisition deploys $50B+ at attractive returns during market stress"},
+            },
+            "adversarial_debate_used": True,
+        },
+    },
+    "NVDA": {
+        "view": "HOLD", "conviction": 58, "sector": "Technology",
+        "thesis": "NVIDIA dominates AI training with 80%+ GPU market share but trades at an extreme premium. Blackwell architecture ramp is strong, but sustainability of hyperscaler capex at current levels is the key debate. Quality is undeniable but priced for perfection.",
+        "why_now": "Blackwell production ramp beginning but customer concentration risk with top 4 cloud providers representing 50%+ of revenue.",
+        "risks": "Customer concentration, custom ASIC competition from Google TPU and Amazon Trainium, and capex cycle normalization.",
+        "probability_bull": 0.50, "primary_risk": "Hyperscaler capex cycle normalizing 30-40% below peak, compressing GPU revenue growth",
+        "target_range": {"target_low": 90, "target_base": 125, "target_high": 165},
+        "signals": {"balance_sheet": "Strong", "revenue_trend": "Expanding", "profitability_fcf": "Healthy", "guidance": "Raised"},
+        "checklist": {
+            "bull_cases": [
+                {"title": "AI infrastructure supercycle", "body": "Enterprise AI adoption still early innings with training + inference demand growing faster than supply for 2+ more years."},
+                {"title": "Software and licensing moat", "body": "CUDA ecosystem lock-in and networking (InfiniBand/NVLink) create switching costs that custom ASICs can't easily replicate."},
+            ],
+            "bear_cases": [
+                {"title": "Customer ASIC competition", "body": "Google TPU, Amazon Trainium, and Microsoft Maia custom chips could capture 20-30% of inference workloads within 3 years."},
+                {"title": "Capex cycle risk", "body": "If hyperscalers slow AI infrastructure spending from 50%+ growth to 15-20%, NVIDIA revenue could decline sequentially."},
+            ],
+            "scenarios": {
+                "bear": {"price": 90, "return_pct": -25.0, "weight": 0.25, "trigger": "If hyperscaler capex growth falls below 20% YoY and custom ASIC share exceeds 20%"},
+                "base": {"price": 125, "return_pct": 4.0, "weight": 0.50, "trigger": "Data center revenue grows 40%+ but decelerating, with gradual custom ASIC share gains"},
+                "bull": {"price": 165, "return_pct": 37.5, "weight": 0.25, "trigger": "If inference demand creates sustained 60%+ data center growth through 2027"},
+            },
+            "adversarial_debate_used": True,
+        },
+    },
+    "GOOGL": {
+        "view": "BUY", "conviction": 70, "sector": "Technology",
+        "thesis": "Google's search dominance with AI integration, YouTube's $40B+ ad revenue, and Cloud at 30%+ growth create a diversified growth engine. Trading at a discount to mega-cap peers despite AI Overviews actually increasing engagement and monetization.",
+        "why_now": "AI Overviews rollout showing increased search engagement, disproving the narrative that AI search disrupts Google's moat.",
+        "risks": "DOJ antitrust ruling could force distribution changes for Chrome and Android, costing billions in traffic acquisition savings.",
+        "probability_bull": 0.60, "primary_risk": "DOJ antitrust remedies forcing unbundling of search defaults from Chrome/Android",
+        "target_range": {"target_low": 145, "target_base": 175, "target_high": 205},
+        "signals": {"balance_sheet": "Strong", "revenue_trend": "Growing", "profitability_fcf": "Healthy", "guidance": "Steady"},
+        "checklist": {
+            "bull_cases": [
+                {"title": "AI search monetization", "body": "AI Overviews increase time on search and ad click-through rates, expanding search revenue by 10-15% incremental growth."},
+                {"title": "Cloud inflection to profitability", "body": "Google Cloud at $40B+ run-rate and reaching operating profitability, with Vertex AI as differentiation."},
+            ],
+            "bear_cases": [
+                {"title": "Antitrust overhang", "body": "DOJ remedies could force Chrome unbundling and default search renegotiation, costing $15-20B in traffic acquisition savings."},
+                {"title": "AI capex escalation", "body": "AI infrastructure spending of $50B+ annually could pressure margins if monetization lags investment."},
+            ],
+            "scenarios": {
+                "bear": {"price": 145, "return_pct": -10.0, "weight": 0.22, "trigger": "If antitrust remedies force Chrome divestiture and search defaults renegotiation"},
+                "base": {"price": 175, "return_pct": 8.6, "weight": 0.53, "trigger": "Search + YouTube revenue grows 10-12% with Cloud reaching sustained profitability"},
+                "bull": {"price": 205, "return_pct": 27.3, "weight": 0.25, "trigger": "If AI Overviews accelerate search growth to 15%+ and Cloud margins expand to 15%+"},
+            },
+            "adversarial_debate_used": True,
+        },
+    },
+    "META": {
+        "view": "BUY", "conviction": 68, "sector": "Technology",
+        "thesis": "Meta's Reels monetization, AI-driven engagement improvements, and WhatsApp business platform create a multi-year growth runway. Cost discipline under the 'Year of Efficiency' framework structurally improved margins. Reality Labs losses are contained relative to core profitability.",
+        "why_now": "Reels monetization reaching parity with Feed, and AI recommendation engine driving 20%+ engagement increases.",
+        "risks": "Reality Labs cash burn and regulatory pressure on data collection practices.",
+        "probability_bull": 0.60, "primary_risk": "EU data regulation forcing opt-in consent model, reducing targeted ad effectiveness 20-30%",
+        "target_range": {"target_low": 450, "target_base": 550, "target_high": 650},
+        "signals": {"balance_sheet": "Strong", "revenue_trend": "Growing", "profitability_fcf": "Healthy", "guidance": "Raised"},
+        "checklist": {
+            "bull_cases": [
+                {"title": "AI-driven engagement gains", "body": "AI recommendation engine driving 20%+ time-on-platform increases, directly translating to ad inventory and pricing power."},
+                {"title": "WhatsApp monetization begins", "body": "WhatsApp Business Platform and Click-to-WhatsApp ads creating a new $5B+ revenue stream from 2B+ users."},
+            ],
+            "bear_cases": [
+                {"title": "Reality Labs cash burn", "body": "$15B+ annual losses in Reality Labs with uncertain payoff timeline could weigh on free cash flow growth."},
+                {"title": "Data privacy regulation", "body": "EU and potential US privacy laws could require opt-in data collection, reducing targeted ad effectiveness and revenue per user."},
+            ],
+            "scenarios": {
+                "bear": {"price": 450, "return_pct": -12.0, "weight": 0.20, "trigger": "If ad revenue growth slows to <8% and Reality Labs losses exceed $18B annually"},
+                "base": {"price": 550, "return_pct": 7.8, "weight": 0.52, "trigger": "Ad revenue grows 12-15% with Reels reaching full monetization parity"},
+                "bull": {"price": 650, "return_pct": 27.5, "weight": 0.28, "trigger": "If WhatsApp Business reaches $10B+ revenue and AI drives 18%+ overall growth"},
+            },
+            "adversarial_debate_used": True,
+        },
+    },
+    "AMZN": {
+        "view": "BUY", "conviction": 72, "sector": "Technology",
+        "thesis": "Amazon's AWS reacceleration and retail margin expansion create a dual-engine growth story. AWS at $100B+ run-rate with AI services as the growth driver. Retail operating margins expanding from 2% to 5%+ as logistics network matures and ad revenue scales.",
+        "why_now": "AWS growth reaccelerating to 17%+ as enterprise cloud migration resumes and AI workload demand surges.",
+        "risks": "FTC antitrust actions and margin pressure from logistics investment cycles.",
+        "probability_bull": 0.62, "primary_risk": "AWS growth slowing to 12-15% if enterprise AI workloads shift to specialized providers",
+        "target_range": {"target_low": 165, "target_base": 200, "target_high": 240},
+        "signals": {"balance_sheet": "Healthy", "revenue_trend": "Growing", "profitability_fcf": "Improving", "guidance": "Steady"},
+        "checklist": {
+            "bull_cases": [
+                {"title": "AWS AI workload growth", "body": "Bedrock and custom Trainium chips position AWS to capture AI inference workloads, adding 5+ pts to cloud growth."},
+                {"title": "Retail margin expansion", "body": "Regional fulfillment optimization and $50B+ ad business drive retail operating margins from 2% toward 5%+."},
+            ],
+            "bear_cases": [
+                {"title": "Cloud competition intensifying", "body": "Azure and GCP gaining share in AI workloads could limit AWS growth to high-teens versus consensus 20%+."},
+                {"title": "Regulatory overhang", "body": "FTC actions on marketplace practices and potential AWS bundling restrictions could add compliance costs."},
+            ],
+            "scenarios": {
+                "bear": {"price": 165, "return_pct": -10.0, "weight": 0.20, "trigger": "If AWS growth falls below 15% and retail margins stagnate at 2-3%"},
+                "base": {"price": 200, "return_pct": 9.3, "weight": 0.52, "trigger": "AWS grows 18-22% with retail margins expanding to 4-5% over 2 years"},
+                "bull": {"price": 240, "return_pct": 31.1, "weight": 0.28, "trigger": "If AWS AI services accelerate growth to 25%+ and retail margins reach 6%"},
+            },
+            "adversarial_debate_used": True,
+        },
+    },
+    "TSM": {
+        "view": "BUY", "conviction": 65, "sector": "Technology",
+        "thesis": "TSMC's monopoly on leading-edge chip fabrication (3nm/2nm) makes it the irreplaceable backbone of the AI revolution. Every major AI chip (NVIDIA, Apple, AMD, Qualcomm) depends on TSMC. Pricing power is increasing as advanced node demand outstrips capacity.",
+        "why_now": "AI chip demand creating multi-year capacity bookings at premium pricing for 3nm and upcoming 2nm nodes.",
+        "risks": "Taiwan geopolitical risk and concentration of advanced fabs in a single geography.",
+        "probability_bull": 0.55, "primary_risk": "Taiwan Strait tensions escalating to trade restrictions or supply disruption",
+        "target_range": {"target_low": 140, "target_base": 175, "target_high": 210},
+        "signals": {"balance_sheet": "Strong", "revenue_trend": "Expanding", "profitability_fcf": "Healthy", "guidance": "Raised"},
+        "checklist": {
+            "bull_cases": [
+                {"title": "AI chip demand supercycle", "body": "Leading-edge node demand from AI accelerators creating multi-year revenue visibility with 20%+ pricing premium."},
+                {"title": "Irreplaceable monopoly position", "body": "No viable alternative for 3nm/2nm fabrication, giving TSMC absolute pricing power for advanced nodes."},
+            ],
+            "bear_cases": [
+                {"title": "Geopolitical risk premium", "body": "Taiwan Strait tensions create existential risk that justifies a structural valuation discount vs Western peers."},
+                {"title": "US/Japan fab dilution", "body": "Arizona and Kumamoto fab investments are capital-intensive with lower margins than Taiwan operations."},
+            ],
+            "scenarios": {
+                "bear": {"price": 140, "return_pct": -15.0, "weight": 0.25, "trigger": "If geopolitical tensions escalate or AI chip demand normalizes below expectations"},
+                "base": {"price": 175, "return_pct": 6.1, "weight": 0.50, "trigger": "Revenue grows 20-25% driven by 3nm ramp and steady AI chip demand"},
+                "bull": {"price": 210, "return_pct": 27.3, "weight": 0.25, "trigger": "If 2nm node pricing exceeds expectations and fab utilization stays above 90%"},
+            },
+            "adversarial_debate_used": True,
+        },
+    },
+    "AVGO": {
+        "view": "BUY", "conviction": 70, "sector": "Technology",
+        "thesis": "Broadcom's custom ASIC business and VMware integration create a unique AI + enterprise software double play. Custom AI chips for hyperscalers (Google TPU, Meta) provide visibility into the AI infrastructure buildout. VMware adds $12B+ of recurring high-margin software revenue.",
+        "why_now": "VMware cost synergies accelerating ahead of plan while custom AI chip revenue doubles year-over-year.",
+        "risks": "Custom ASIC customer concentration (top 3 represent 80%+) and VMware integration execution risk.",
+        "probability_bull": 0.60, "primary_risk": "Key hyperscaler customer insourcing ASIC design, reducing Broadcom's custom chip revenue",
+        "target_range": {"target_low": 160, "target_base": 195, "target_high": 235},
+        "signals": {"balance_sheet": "Healthy", "revenue_trend": "Growing", "profitability_fcf": "Strong", "guidance": "Raised"},
+        "checklist": {
+            "bull_cases": [
+                {"title": "Custom ASIC growth", "body": "AI custom chip revenue doubling annually as Google, Meta, and others deploy custom silicon for inference at scale."},
+                {"title": "VMware margin expansion", "body": "VMware subscription conversion driving 80%+ gross margins with $4B+ in annual cost synergies by 2026."},
+            ],
+            "bear_cases": [
+                {"title": "Customer concentration", "body": "Top 3 AI ASIC customers represent 80%+ of custom chip revenue — loss of any one would materially impact growth."},
+                {"title": "VMware customer churn", "body": "Aggressive VMware pricing migration could push customers to open-source alternatives like Proxmox or Kubernetes."},
+            ],
+            "scenarios": {
+                "bear": {"price": 160, "return_pct": -12.0, "weight": 0.22, "trigger": "If a major ASIC customer insources design or VMware churn exceeds 10%"},
+                "base": {"price": 195, "return_pct": 7.1, "weight": 0.50, "trigger": "AI revenue doubles and VMware synergies deliver on schedule"},
+                "bull": {"price": 235, "return_pct": 29.1, "weight": 0.28, "trigger": "If custom ASIC wins expand to 5+ hyperscalers and VMware margins exceed 75%"},
+            },
+            "adversarial_debate_used": True,
+        },
+    },
+}
 
 
 def seed_demo_portfolio(user_id: str, template: str = "tech_heavy") -> dict:
@@ -373,6 +658,46 @@ def seed_demo_portfolio(user_id: str, template: str = "tech_heavy") -> dict:
             # in compute_portfolio_xray() when is_demo=True, bypassing
             # screen_results entirely.  This avoids schema mismatches
             # (screen_results may lack columns like roe, ebitda_margin, etc.)
+
+            # ── 5. Analyst research for demo stock symbols ──
+            all_symbols = [h["symbol"] for h in holdings]
+            stock_symbols = [s for s in all_symbols if s in _DEMO_RESEARCH]
+            for sym in stock_symbols:
+                rd = _DEMO_RESEARCH[sym]
+                try:
+                    with conn.begin_nested():
+                        conn.execute(
+                            text("""
+                                INSERT INTO analyst_research
+                                    (symbol, user_id, region, run_ts, analyst_view,
+                                     conviction, thesis, summary, why_now, risks,
+                                     probability_bull, primary_risk, sector,
+                                     checklist_json, target_range_json, signals_json)
+                                VALUES
+                                    (:symbol, 'default', 'us', :ts, :view,
+                                     :conviction, :thesis, :summary, :why_now, :risks,
+                                     :probability_bull, :primary_risk, :sector,
+                                     :checklist_json, :target_range_json, :signals_json)
+                            """),
+                            {
+                                "symbol": sym,
+                                "ts": now_iso,
+                                "view": rd["view"],
+                                "conviction": rd["conviction"],
+                                "thesis": rd["thesis"],
+                                "summary": rd["thesis"],
+                                "why_now": rd.get("why_now", ""),
+                                "risks": rd.get("risks", ""),
+                                "probability_bull": rd.get("probability_bull"),
+                                "primary_risk": rd.get("primary_risk", ""),
+                                "sector": rd.get("sector", ""),
+                                "checklist_json": json.dumps(rd.get("checklist", {})),
+                                "target_range_json": json.dumps(rd.get("target_range", {})),
+                                "signals_json": json.dumps(rd.get("signals", {})),
+                            },
+                        )
+                except Exception as e:
+                    log.debug("demo research insert %s: %s", sym, e)
 
             conn.commit()
 

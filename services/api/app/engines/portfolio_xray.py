@@ -272,7 +272,11 @@ def compute_portfolio_xray(
                     pos[field] = enr[field]
             # Map enrichment asset_class to etf_asset_class for downstream ETF detection
             if enr.get("asset_class") and not pos.get("etf_asset_class"):
-                pos["etf_asset_class"] = enr["asset_class"]
+                ac = enr["asset_class"]
+                # Normalize equity_etf → equity so downstream checks work
+                if ac and str(ac).lower().strip() in ("equity_etf", "equity_etfs"):
+                    ac = "equity"
+                pos["etf_asset_class"] = ac
 
         # --- Price fallback for CSV-uploaded positions ---
         # CSV uploads store mkt_value=0 and mkt_price=0; use screen_results.price
@@ -772,6 +776,8 @@ def _compute_asset_class(positions: list[dict]) -> list[dict]:
         "cash": "Cash",
         "alternatives": "Alternatives",
         "equity": "Equities",
+        "equity_etf": "Equities",       # belt-and-suspenders for unnormalized data
+        "equity_etfs": "Equities",
     }
 
     classes: dict[str, float] = {"Equities": 0.0, "Fixed Income": 0.0, "Cash": 0.0, "Alternatives": 0.0}

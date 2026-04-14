@@ -204,6 +204,7 @@ interface Props {
   onClose: () => void;
   planTier?: string;
   accounts?: string[];
+  isDemoSession?: boolean;
 }
 
 type ImportTab = "holdings" | "transactions";
@@ -211,9 +212,9 @@ type ImportTab = "holdings" | "transactions";
 const TEMPLATE_CSV = "symbol,qty,avg_cost\nAAPL,10,180.50\nMSFT,5,340.00\nNVDA,8,780.25\nGOOGL,15,155.00\nHSBA.L,200,6.45\n";
 const TEMPLATE_TXN_CSV = "symbol,action,qty,price,trade_date\nAAPL,buy,10,180.50,2024-01-15\nMSFT,buy,5,340.00,2024-02-10\nAAPL,sell,3,195.00,2024-06-20\n";
 
-export default function CsvUploadModal({ busy, onUpload, onClose, planTier, accounts }: Props) {
+export default function CsvUploadModal({ busy, onUpload, onClose, planTier, accounts, isDemoSession }: Props) {
   const [importTab, setImportTab] = useState<ImportTab>("holdings");
-  const [mode, setMode] = useState<"file" | "paste" | "demo">("file");
+  const [mode, setMode] = useState<"file" | "paste" | "demo">(isDemoSession ? "demo" : "file");
   const [dragging, setDragging] = useState(false);
   const [pasteText, setPasteText] = useState("");
   const [preview, setPreview] = useState<ParseResult | null>(null);

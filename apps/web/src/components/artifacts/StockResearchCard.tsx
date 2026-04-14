@@ -401,8 +401,8 @@ export function StockResearchCard({ symbol }: { symbol: string }) {
         </Section>
       )}
 
-      {/* Bull & Bear Cases — only standalone when no debate (debate section renders them with richer context) */}
-      {(bullCases.length > 0 || bearCases.length > 0) && !debate && (
+      {/* Bull & Bear Cases — always shown when cases exist */}
+      {(bullCases.length > 0 || bearCases.length > 0) && (
         <Section title="Bull & bear cases">
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 20 }}>
             {bullCases.length > 0 && (
@@ -441,9 +441,9 @@ export function StockResearchCard({ symbol }: { symbol: string }) {
         </Section>
       )}
 
-      {/* Debate Analysis — only renders for active_coverage symbols */}
+      {/* Debate Insights — probability gauge, key disagreements, primary risk (debate-specific) */}
       {debate && debate.adjudication && (
-        <Section title="Debate analysis">
+        <Section title="Debate insights">
           {/* Probability gauge */}
           {debate.adjudication.probability_bull != null && (() => {
             const pct = Math.round(debate.adjudication.probability_bull * 100);
@@ -457,48 +457,6 @@ export function StockResearchCard({ symbol }: { symbol: string }) {
                 <div style={{ display: "flex", height: 8, borderRadius: 4, overflow: "hidden", background: "rgba(248,113,113,0.25)" }}>
                   <div style={{ width: `${pct}%`, background: "linear-gradient(90deg, rgba(74,222,128,0.7), rgba(74,222,128,0.3))", borderRadius: "4px 0 0 4px" }} />
                 </div>
-              </div>
-            );
-          })()}
-
-          {/* Bull/bear cases — use pre-normalized bullCases/bearCases (handles strings + objects) */}
-          {(() => {
-            // Use already-normalized bullCases/bearCases from top-level (line 271-282)
-            // which handles both string[] and {title,body}[] formats via normalizeCases()
-            const adj = debate.adjudication;
-            const bullItems = bullCases.length
-              ? bullCases
-              : adj.why_bull_wins
-                ? [{ title: "Bull case", body: adj.why_bull_wins }]
-                : null;
-            const bearItems = bearCases.length
-              ? bearCases
-              : adj.why_bear_wins
-                ? [{ title: "Bear case", body: adj.why_bear_wins }]
-                : null;
-            if (!bullItems && !bearItems) return null;
-            return (
-              <div style={{ display: "grid", gridTemplateColumns: bullItems && bearItems ? "1fr 1fr" : "1fr", gap: 12, marginBottom: 18 }}>
-                {bullItems && (
-                  <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                    {bullItems.map((c, i) => (
-                      <div key={i} style={{ padding: "12px 14px", background: "rgba(74,222,128,0.05)", border: "1px solid rgba(74,222,128,0.15)", borderRadius: 8 }}>
-                        <div style={{ fontSize: "0.72rem", color: "var(--tone-good)", fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase" as const, marginBottom: 8 }}>{c.title || "Bull case"}</div>
-                        {c.body && <div style={{ fontSize: "0.82rem", color: "var(--muted)", lineHeight: 1.55 }}>{c.body}</div>}
-                      </div>
-                    ))}
-                  </div>
-                )}
-                {bearItems && (
-                  <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                    {bearItems.map((c, i) => (
-                      <div key={i} style={{ padding: "12px 14px", background: "rgba(248,113,113,0.05)", border: "1px solid rgba(248,113,113,0.15)", borderRadius: 8 }}>
-                        <div style={{ fontSize: "0.72rem", color: "var(--tone-bad)", fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase" as const, marginBottom: 8 }}>{c.title || "Bear case"}</div>
-                        {c.body && <div style={{ fontSize: "0.82rem", color: "var(--muted)", lineHeight: 1.55 }}>{c.body}</div>}
-                      </div>
-                    ))}
-                  </div>
-                )}
               </div>
             );
           })()}

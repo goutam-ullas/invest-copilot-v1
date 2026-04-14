@@ -5,7 +5,7 @@ import { getTooltipStyle } from "../charts/theme";
 import {
   LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer,
 } from "recharts";
-import { stockPriceHistory, analystResearch, stockForensic, updatePosition, deletePosition, getTaxUnrealized } from "@/lib/client";
+import { stockPriceHistory, analystResearch, stockForensic, updatePosition, deletePosition, getTaxUnrealized, fetchEtfReference } from "@/lib/client";
 import type { UnrealizedGainEntry } from "@/lib/types";
 import { useFormat } from "@/lib/useFormat";
 import { useAuth } from "@/providers/AuthProvider";
@@ -75,6 +75,7 @@ export function HoldingDetail({ symbol, onOpenResearch, holdingData, onClose, on
   const [range, setRange] = useState<string>("3m");
   const [loading, setLoading] = useState(true);
   const [taxLots, setTaxLots] = useState<UnrealizedGainEntry[]>([]);
+  const [etfRef, setEtfRef] = useState<any>(null);
 
   // Edit form state
   const [editing, setEditing] = useState(false);
@@ -117,11 +118,12 @@ export function HoldingDetail({ symbol, onOpenResearch, holdingData, onClose, on
     (async () => {
       setLoading(true);
       try {
-        const [priceResp, researchResp, forensicResp, taxResp] = await Promise.allSettled([
+        const [priceResp, researchResp, forensicResp, taxResp, etfResp] = await Promise.allSettled([
           stockPriceHistory(symbol),
           analystResearch(symbol),
           isPro ? stockForensic(symbol) : Promise.resolve(null),
           isPro ? getTaxUnrealized() : Promise.resolve(null),
+          fetchEtfReference(symbol),
         ]);
         if (cancelled) return;
         if (priceResp.status === "fulfilled" && priceResp.value) {
@@ -140,6 +142,9 @@ export function HoldingDetail({ symbol, onOpenResearch, holdingData, onClose, on
         if (taxResp.status === "fulfilled" && taxResp.value && taxResp.value.positions) {
           const symUpper = symbol.toUpperCase();
           setTaxLots(taxResp.value.positions.filter((p: UnrealizedGainEntry) => p.symbol === symUpper));
+        }
+        if (etfResp.status === "fulfilled" && etfResp.value) {
+          setEtfRef(etfResp.value);
         }
       } finally {
         if (!cancelled) setLoading(false);
@@ -167,6 +172,9 @@ export function HoldingDetail({ symbol, onOpenResearch, holdingData, onClose, on
   const priceChange = lastPrice && firstPrice ? lastPrice - firstPrice : 0;
   const priceChangePct = firstPrice ? (priceChange / firstPrice) * 100 : 0;
 
+  // ETF detection
+  const isEtf = etfRef != null;
+
   // Research data (fall back to holdingData for enriched fields)
   const thesis = research?.thesis || research?.summary || holdingData?.thesis || null;
   const view = research?.analyst_view || research?.view || holdingData?.analyst_view_raw || null;
@@ -190,8 +198,12 @@ export function HoldingDetail({ symbol, onOpenResearch, holdingData, onClose, on
         <div>
           <h2 className="hdSymbol">{symbol}</h2>
           {companyName && <span className="hdCompany">{companyName}</span>}
-          {sector && <span className="hdSectorTag">{sector}</span>}
-          {industry && !sector && <span className="hdSectorTag">{industry}</span>}
+          {isEtf && (
+            <span className="hdSectorTag" style={{ background: "rgba(21,120,181,0.15)", color: "var(--accent)" }}>ETF</span>
+          )}
+          {sector && !isEtf && <span className="hdSectorTag">{sector}</span>}
+          {isEtf && etfRef.asset_class && <span className="hdSectorTag">{etfRef.asset_class}</span>}
+          {industry && !sector && !isEtf && <span className="hdSectorTag">{industry}</span>}
         </div>
         {displayPrice && (
           <div className="hdPriceBlock">
@@ -381,8 +393,59 @@ export function HoldingDetail({ symbol, onOpenResearch, holdingData, onClose, on
         </div>
       </div>
 
-      {/* Analyst snapshot */}
-      {(view || conviction || thesis) && (() => {
+      {/* ETF Overview — only for ETFs */}
+      {isEtf && (
+        <div className="hdStats">
+          <h3 className="hdSectionTitle">ETF Overview</h3>
+          <div className="hdStatsGrid">
+            {etfRef.expense_ratio != null && (
+              <div className="hdStatItem">
+                <span className="hdStatLabel">Expense Ratio</span>
+                <span className="hdStatValue">{(etfRef.expense_ratio * 100).toFixed(2)}%</span>
+              </div>
+            )}
+            {etfRef.dividend_yield != null && (
+              <div className="hdStatItem">
+                <span className="hdStatLabel">Dividend Yield</span>
+                <span className="hdStatValue">{(etfRef.dividend_yield * 100).toFixed(2)}%</span>
+              </div>
+            )}
+            {etfRef.aum != null && (
+              <div className="hdStatItem">
+                <span className="hdStatLabel">AUM</span>
+                <span className="hdStatValue">
+                  {etfRef.aum >= 1e9
+                    ? `$${(etfRef.aum / 1e9).toFixed(1)}B`
+                    : etfRef.aum >= 1e6
+                      ? `$${(etfRef.aum / 1e6).toFixed(0)}M`
+                      : fmtC(etfRef.aum)}
+                </span>
+              </div>
+            )}
+            {etfRef.risk_level && (
+              <div className="hdStatItem">
+                <span className="hdStatLabel">Risk Level</span>
+                <span className="hdStatValue">{etfRef.risk_level}</span>
+              </div>
+            )}
+            {etfRef.asset_class && (
+              <div className="hdStatItem">
+                <span className="hdStatLabel">Asset Class</span>
+                <span className="hdStatValue">{etfRef.asset_class}</span>
+              </div>
+            )}
+            {etfRef.index_tracked && (
+              <div className="hdStatItem">
+                <span className="hdStatLabel">Tracks</span>
+                <span className="hdStatValue">{etfRef.index_tracked}</span>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Analyst snapshot — hide for ETFs (they don't have debate analysis) */}
+      {!isEtf && (view || conviction || thesis) && (() => {
         // Unified bull/bear extraction: narrative first, then debate.adjudication fallback
         const narrative = research?.narrative || {};
         const debateAdj = (research?.debate?.adjudication || {}) as any;
@@ -462,8 +525,8 @@ export function HoldingDetail({ symbol, onOpenResearch, holdingData, onClose, on
         );
       })()}
 
-      {/* Key signals */}
-      {signals && Object.keys(signals).length > 0 && (
+      {/* Key signals — hide for ETFs */}
+      {!isEtf && signals && Object.keys(signals).length > 0 && (
         <div className="hdStats">
           <h3 className="hdSectionTitle">Key signals</h3>
           <div className="hdStatsGrid">
@@ -489,8 +552,8 @@ export function HoldingDetail({ symbol, onOpenResearch, holdingData, onClose, on
         </div>
       )}
 
-      {/* Forensic quality check — Pro only */}
-      {isPro && forensic && (
+      {/* Forensic quality check — Pro only, hide for ETFs */}
+      {!isEtf && isPro && forensic && (
         <div className="hdStats">
           <h3 className="hdSectionTitle">Quality Check</h3>
           <div className="hdStatsGrid">
