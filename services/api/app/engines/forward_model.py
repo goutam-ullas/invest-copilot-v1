@@ -42,6 +42,25 @@ def _clamp(val: float, lo: float, hi: float) -> float:
     return max(lo, min(hi, val))
 
 
+def _safe_execute(conn, sql: str, params: dict | None = None):
+    """Execute a query inside a SAVEPOINT so failures don't poison the transaction.
+
+    PostgreSQL aborts the entire transaction when a query fails (e.g. missing
+    table/column).  Wrapping in begin_nested() (SAVEPOINT) isolates the failure
+    so subsequent queries on the same connection still work.
+    Returns the result proxy, or raises the original exception after rolling
+    back only the savepoint.
+    """
+    nested = conn.begin_nested()
+    try:
+        result = conn.execute(text(sql), params or {})
+        nested.commit()
+        return result
+    except Exception:
+        nested.rollback()
+        raise
+
+
 def _json_loads_safe(val: Any) -> Any:
     if val is None:
         return None
@@ -123,14 +142,14 @@ def _fetch_concept(symbol: str, conn, concepts: list[str], fp: str = "FY", limit
     sym = symbol.upper()
     for concept in concepts:
         try:
-            rows = conn.execute(text("""
+            rows = _safe_execute(conn, """
                 SELECT period_end, value FROM company_facts
                 WHERE symbol = :sym AND concept = :concept AND fp = :fp
                   AND unit IN ('USD', 'shares', 'pure')
                   AND value IS NOT NULL
                 ORDER BY period_end DESC
                 LIMIT :lim
-            """), {"sym": sym, "concept": concept, "fp": fp, "lim": limit}).fetchall()
+            """, {"sym": sym, "concept": concept, "fp": fp, "lim": limit}).fetchall()
             if rows:
                 return [(str(r[0]), float(r[1])) for r in rows]
         except Exception as e:
@@ -290,11 +309,11 @@ def _beta_from_db(symbol: str, conn) -> float | None:
 
     # 1. FMP profile beta (regression-based, gold standard)
     try:
-        row = conn.execute(text("""
+        row = _safe_execute(conn, """
             SELECT beta FROM symbol_enrichment
             WHERE symbol = :sym AND beta IS NOT NULL
             LIMIT 1
-        """), {"sym": sym}).fetchone()
+        """, {"sym": sym}).fetchone()
         if row and row[0] is not None:
             beta = float(row[0])
             if 0.1 < beta < 5.0:  # sanity check
@@ -304,11 +323,11 @@ def _beta_from_db(symbol: str, conn) -> float | None:
 
     # 2. Screener beta
     try:
-        row = conn.execute(text("""
+        row = _safe_execute(conn, """
             SELECT beta FROM screen_results
             WHERE symbol = :sym AND beta IS NOT NULL
             ORDER BY run_ts DESC LIMIT 1
-        """), {"sym": sym}).fetchone()
+        """, {"sym": sym}).fetchone()
         if row and row[0] is not None:
             beta = float(row[0])
             if 0.1 < beta < 5.0:
@@ -318,11 +337,11 @@ def _beta_from_db(symbol: str, conn) -> float | None:
 
     # 3. Volatility proxy (least accurate — cap at 1.8 to prevent WACC blow-up)
     try:
-        row = conn.execute(text("""
+        row = _safe_execute(conn, """
             SELECT vol_1y FROM screen_universe
             WHERE symbol = :sym
             LIMIT 1
-        """), {"sym": sym}).fetchone()
+        """, {"sym": sym}).fetchone()
         if row and row[0] is not None:
             vol = float(row[0])
             beta = vol / 0.18
@@ -638,11 +657,11 @@ def build_forward_model(
     market_cap: float = 1e10  # default large-cap
     price: float | None = None
     try:
-        row = conn.execute(text("""
+        row = _safe_execute(conn, """
             SELECT market_cap, price FROM screen_results
             WHERE symbol = :sym
             ORDER BY run_ts DESC LIMIT 1
-        """), {"sym": sym}).fetchone()
+        """, {"sym": sym}).fetchone()
         if row:
             if row[0] is not None:
                 market_cap = float(row[0])
@@ -781,6 +800,10 @@ def run_forward_model(symbols: list[str], region: str = "us") -> dict:
                     if model is None:
                         log.info("run_forward_model: skipping %s (insufficient data)", sym)
                         continue
+                    # Remove old model before inserting new one
+                    conn.execute(text(
+                        "DELETE FROM forward_models WHERE symbol = :sym"
+                    ), {"sym": sym})
                     is_sqlite = conn.engine.dialect.name == "sqlite"
                     if is_sqlite:
                         conn.execute(text("""

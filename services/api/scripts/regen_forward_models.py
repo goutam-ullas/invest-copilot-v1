@@ -21,7 +21,7 @@ log = logging.getLogger(__name__)
 def main():
     from sqlalchemy import text
     from app.db import get_engine
-    from app.engines.forward_model import build_forward_model
+    from app.engines.forward_model import run_forward_model
 
     eng = get_engine()
 
@@ -34,44 +34,9 @@ def main():
     symbols = [r[0] for r in rows]
     log.info("Found %d symbols in coverage_universe", len(symbols))
 
-    ok = 0
-    fail = 0
-    skip = 0
-
-    for i, sym in enumerate(symbols):
-        try:
-            with eng.connect() as conn:
-                model = build_forward_model(sym, user_id=None, conn=conn)
-                if model is None:
-                    skip += 1
-                    continue
-
-                # Delete existing rows for this symbol first
-                conn.execute(text(
-                    "DELETE FROM forward_models WHERE symbol = :sym"
-                ), {"sym": sym})
-
-                conn.execute(text("""
-                    INSERT INTO forward_models
-                      (symbol, user_id, region, run_ts, wacc, beta, risk_free_rate, erp,
-                       size_premium, scenario_json, assumptions_json, intrinsic_value_json,
-                       sensitivity_json, reverse_dcf_json, model_version, data_quality, data_notes)
-                    VALUES
-                      (:symbol, :user_id, :region, :run_ts, :wacc, :beta, :risk_free_rate,
-                       :erp, :size_premium, CAST(:scenario_json AS JSONB),
-                       CAST(:assumptions_json AS JSONB), CAST(:intrinsic_value_json AS JSONB),
-                       CAST(:sensitivity_json AS JSONB), CAST(:reverse_dcf_json AS JSONB),
-                       :model_version, :data_quality, :data_notes)
-                """), model)
-                conn.commit()
-                ok += 1
-                if (i + 1) % 20 == 0:
-                    log.info("[%d/%d] %d ok, %d skipped, %d failed", i + 1, len(symbols), ok, skip, fail)
-        except Exception as e:
-            fail += 1
-            log.warning("  FAIL %s: %s", sym, str(e)[:150])
-
-    log.info("Done: %d ok, %d skipped (no data), %d failed", ok, skip, fail)
+    # 2. Use the engine's batch function (handles DELETE + INSERT, savepoints, etc.)
+    result = run_forward_model(symbols)
+    log.info("Result: %s", result)
 
 
 if __name__ == "__main__":
