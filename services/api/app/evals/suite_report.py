@@ -154,6 +154,17 @@ CATEGORIES = [
         ],
     },
     {
+        "id": "output_sanity",
+        "title": "Output Sanity",
+        "icon": "\u26a0",
+        "kind": "eval",
+        "description": "Financial reasonableness checks \u2014 5 company archetypes tested through engines to catch garbage numbers (bogus prices, NaN, ordering violations, implausible margins)",
+        "files": [
+            "tests/test_output_sanity.py",
+            "tests/test_cross_engine_consistency.py",
+        ],
+    },
+    {
         "id": "infra",
         "title": "Infrastructure",
         "icon": "\u2692",

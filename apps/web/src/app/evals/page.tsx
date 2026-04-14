@@ -156,7 +156,7 @@ function toneColor(tone: Tone): string {
   return "var(--muted)";
 }
 
-type TabId = "overview" | "benchmarks" | "engines" | "analyst" | "portfolio" | "advisor" | "valuation" | "infra" | "evals" | "llm";
+type TabId = "overview" | "benchmarks" | "engines" | "analyst" | "portfolio" | "advisor" | "valuation" | "infra" | "evals" | "llm" | "output_sanity";
 
 /* ------------------------------------------------------------------ */
 /*  Main page                                                          */
