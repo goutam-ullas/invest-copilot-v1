@@ -1179,11 +1179,15 @@ def _handle_deep_comps(params: dict, **kwargs) -> dict:
             if not peer_mcap or peer_mcap <= 0:
                 continue
 
-            # Get growth and margin for regression
-            su_row = conn.execute(sa_text(
-                "SELECT rev_cagr_3y, ebitda_margin FROM screen_universe "
-                "WHERE symbol = :sym ORDER BY run_ts DESC LIMIT 1"
-            ), {"sym": peer}).fetchone()
+            # Get growth and margin for regression (screen_universe may not exist)
+            su_row = None
+            try:
+                su_row = conn.execute(sa_text(
+                    "SELECT rev_cagr_3y, ebitda_margin FROM screen_universe "
+                    "WHERE symbol = :sym ORDER BY run_ts DESC LIMIT 1"
+                ), {"sym": peer}).fetchone()
+            except Exception:
+                pass
 
             # Build basic multiples from financial data
             hist = _extract_historical(peer, conn)
@@ -1235,10 +1239,14 @@ def _handle_deep_comps(params: dict, **kwargs) -> dict:
             regression_result = cross_sectional_regression(reg_data)
             if regression_result and regression_result.get("coefficients"):
                 # Get subject growth + margin
-                su_subj = conn.execute(sa_text(
-                    "SELECT rev_cagr_3y, ebitda_margin FROM screen_universe "
-                    "WHERE symbol = :sym ORDER BY run_ts DESC LIMIT 1"
-                ), {"sym": symbol}).fetchone()
+                su_subj = None
+                try:
+                    su_subj = conn.execute(sa_text(
+                        "SELECT rev_cagr_3y, ebitda_margin FROM screen_universe "
+                        "WHERE symbol = :sym ORDER BY run_ts DESC LIMIT 1"
+                    ), {"sym": symbol}).fetchone()
+                except Exception:
+                    pass
                 subj_hist = _extract_historical(symbol, conn)
                 if su_subj and subj_hist:
                     subj_growth = float(su_subj[0]) if su_subj[0] else 0.05
