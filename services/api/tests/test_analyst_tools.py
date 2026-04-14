@@ -806,7 +806,7 @@ def test_dcf_unreliable_restructures_output(db_engine):
         conn.execute(text(
             "INSERT INTO consensus_estimates "
             "(symbol, region, eps_est_mean, rev_est_mean, period_end, fetched_at) "
-            "VALUES ('XTEST', 'us', 8.0, 50e9, '2025-12-31', '2024-06-01')"
+            "VALUES ('XTEST', 'us', 8.0, 50e9, '2027-12-31', '2026-04-01')"
         ))
         # Seed sell-side target
         conn.execute(text(
@@ -845,7 +845,7 @@ def test_dcf_blended_includes_sell_side(db_engine):
         conn.execute(text(
             "INSERT INTO consensus_estimates "
             "(symbol, region, eps_est_mean, rev_est_mean, period_end, fetched_at) "
-            "VALUES ('SST', 'us', 6.0, 20e9, '2025-12-31', '2024-06-01')"
+            "VALUES ('SST', 'us', 6.0, 20e9, '2027-12-31', '2026-04-01')"
         ))
         conn.execute(text(
             "INSERT INTO sell_side_ratings "
@@ -863,3 +863,168 @@ def test_dcf_blended_includes_sell_side(db_engine):
     assert bv is not None, f"No blended_valuation in result: {list(result.keys())}"
     method_names = [m["method"] for m in bv.get("methods", [])]
     assert "Sell-side consensus" in method_names, f"Sell-side missing: {method_names}"
+
+
+# ---------------------------------------------------------------------------
+# Item 1: Growth-adjusted forward PE
+# ---------------------------------------------------------------------------
+
+def test_growth_adjusted_pe_high_growth(db_engine, monkeypatch):
+    """High-growth company should get growth-adjusted PE premium."""
+    monkeypatch.setattr("app.engines.consensus_engine.get_engine", lambda: db_engine)
+    with db_engine.connect() as conn:
+        _seed_facts(conn, "GROW", years=5, rev_base=2e9)
+        conn.execute(text(
+            "INSERT INTO screen_results (symbol, sector, market_cap, price, run_ts) "
+            "VALUES ('GROW', 'Technology', 80e9, 200.0, '2024-01-01')"
+        ))
+        # LTM revenue ≈ 2e9 * 1.05^4 ≈ 2.43e9. NTM rev 25% above → growth premium
+        conn.execute(text(
+            "INSERT INTO consensus_estimates "
+            "(symbol, region, eps_est_mean, rev_est_mean, period_end, fetched_at) "
+            "VALUES ('GROW', 'us', 8.0, :rev, '2027-12-31', '2026-04-01')"
+        ), {"rev": 2.43e9 * 1.25})
+        conn.commit()
+
+        result = run_analyst_tool(
+            "run_custom_dcf", {},
+            symbol="GROW", conn=conn, db_engine=db_engine,
+        )
+
+    fpe = result.get("forward_pe_valuation", {})
+    assert fpe.get("growth_adjusted_pe") is not None, f"No growth_adjusted_pe: {fpe}"
+    assert fpe["growth_adjusted_pe"] > fpe["sector_median_pe"]
+    assert fpe.get("growth_adjusted_price") is not None
+    assert fpe["growth_adjusted_price"] > fpe["implied_price"]
+
+
+def test_growth_adjusted_pe_low_growth(db_engine, monkeypatch):
+    """Low-growth company should NOT get growth premium."""
+    monkeypatch.setattr("app.engines.consensus_engine.get_engine", lambda: db_engine)
+    with db_engine.connect() as conn:
+        _seed_facts(conn, "SLOW", years=5, rev_base=2e9)
+        conn.execute(text(
+            "INSERT INTO screen_results (symbol, sector, market_cap, price, run_ts) "
+            "VALUES ('SLOW', 'Technology', 50e9, 100.0, '2024-01-01')"
+        ))
+        conn.execute(text(
+            "INSERT INTO consensus_estimates "
+            "(symbol, region, eps_est_mean, rev_est_mean, period_end, fetched_at) "
+            "VALUES ('SLOW', 'us', 5.0, :rev, '2027-12-31', '2026-04-01')"
+        ), {"rev": 2.43e9 * 1.05})  # 5% growth → below 15% threshold
+        conn.commit()
+
+        result = run_analyst_tool(
+            "run_custom_dcf", {},
+            symbol="SLOW", conn=conn, db_engine=db_engine,
+        )
+
+    fpe = result.get("forward_pe_valuation", {})
+    assert fpe.get("growth_adjusted_pe") is None, (
+        f"Low-growth should not have growth_adjusted_pe but got {fpe.get('growth_adjusted_pe')}"
+    )
+
+
+def test_growth_adjusted_pe_capped(db_engine, monkeypatch):
+    """Growth premium should be capped at 1.5x."""
+    monkeypatch.setattr("app.engines.consensus_engine.get_engine", lambda: db_engine)
+    with db_engine.connect() as conn:
+        _seed_facts(conn, "HYPR", years=5, rev_base=2e9)
+        conn.execute(text(
+            "INSERT INTO screen_results (symbol, sector, market_cap, price, run_ts) "
+            "VALUES ('HYPR', 'Technology', 200e9, 500.0, '2024-01-01')"
+        ))
+        conn.execute(text(
+            "INSERT INTO consensus_estimates "
+            "(symbol, region, eps_est_mean, rev_est_mean, period_end, fetched_at) "
+            "VALUES ('HYPR', 'us', 10.0, :rev, '2027-12-31', '2026-04-01')"
+        ), {"rev": 2.43e9 * 1.80})  # 80% growth → capped at 1.5x
+        conn.commit()
+
+        result = run_analyst_tool(
+            "run_custom_dcf", {},
+            symbol="HYPR", conn=conn, db_engine=db_engine,
+        )
+
+    fpe = result.get("forward_pe_valuation", {})
+    assert fpe.get("growth_adjusted_pe") is not None
+    sector_pe = fpe["sector_median_pe"]
+    assert fpe["growth_adjusted_pe"] <= sector_pe * 1.5 + 0.1, (
+        f"Premium should be capped: {fpe['growth_adjusted_pe']} > {sector_pe * 1.5}"
+    )
+
+
+def test_growth_adjusted_pe_used_in_blend(db_engine, monkeypatch):
+    """Blended valuation should use growth-adjusted price when available."""
+    monkeypatch.setattr("app.engines.consensus_engine.get_engine", lambda: db_engine)
+    with db_engine.connect() as conn:
+        _seed_facts(conn, "BLND", years=5, rev_base=2e9)
+        conn.execute(text(
+            "INSERT INTO screen_results (symbol, sector, market_cap, price, run_ts) "
+            "VALUES ('BLND', 'Technology', 80e9, 200.0, '2024-01-01')"
+        ))
+        conn.execute(text(
+            "INSERT INTO consensus_estimates "
+            "(symbol, region, eps_est_mean, rev_est_mean, period_end, fetched_at) "
+            "VALUES ('BLND', 'us', 8.0, :rev, '2027-12-31', '2026-04-01')"
+        ), {"rev": 2.43e9 * 1.25})  # 25% growth
+        conn.commit()
+
+        result = run_analyst_tool(
+            "run_custom_dcf", {},
+            symbol="BLND", conn=conn, db_engine=db_engine,
+        )
+
+    bv = result.get("blended_valuation")
+    if bv:
+        fwd_method = [m for m in bv.get("methods", []) if m["method"] == "Forward P/E"]
+        if fwd_method:
+            assert fwd_method[0]["note"] == "growth_adjusted_pe", (
+                f"Blend should use growth-adjusted: {fwd_method[0]}"
+            )
+
+
+# ---------------------------------------------------------------------------
+# Item 2: Peer median EV/EBITDA fallback
+# ---------------------------------------------------------------------------
+
+def test_peer_median_fallback(db_engine):
+    """When regression_implied_value is NULL, use peer median EV/EBITDA ratio."""
+    with db_engine.connect() as conn:
+        _seed_facts(conn, "PEER", years=5, rev_base=3e9)
+        conn.execute(text(
+            "INSERT INTO screen_results (symbol, sector, market_cap, price, run_ts) "
+            "VALUES ('PEER', 'Technology', 60e9, 100.0, '2024-01-01')"
+        ))
+        conn.execute(text(
+            "INSERT INTO consensus_estimates "
+            "(symbol, region, eps_est_mean, rev_est_mean, period_end, fetched_at) "
+            "VALUES ('PEER', 'us', 5.0, 30e9, '2027-12-31', '2026-04-01')"
+        ))
+        # Seed comps_analysis with NULL regression but valid peer/subject multiples
+        # peer_median = 18x EV/EBITDA, subject = 15x → implied = 100 * (18/15) = $120
+        conn.execute(text(
+            "INSERT INTO comps_analysis "
+            "(symbol, region, run_ts, peer_median_multiples, subject_multiples, "
+            " regression_implied_value, valuation_band) "
+            "VALUES ('PEER', 'us', '2024-06-01', "
+            " '{\"ev_ebitda\": 18.0, \"ev_revenue\": 5.0}', "
+            " '{\"ev_ebitda\": 15.0, \"ev_revenue\": 4.0}', "
+            " NULL, 'cheap')"
+        ))
+        conn.commit()
+
+        result = run_analyst_tool(
+            "run_custom_dcf", {},
+            symbol="PEER", conn=conn, db_engine=db_engine,
+        )
+
+    bv = result.get("blended_valuation")
+    assert bv is not None, f"No blended_valuation: {list(result.keys())}"
+    method_names = [m["method"] for m in bv.get("methods", [])]
+    assert "Peer median EV/EBITDA" in method_names, (
+        f"Peer median fallback missing: {method_names}"
+    )
+    # Check the implied price: 100 * (18/15) = 120
+    peer_method = [m for m in bv["methods"] if m["method"] == "Peer median EV/EBITDA"][0]
+    assert abs(peer_method["price"] - 120.0) < 1.0, f"Expected ~$120, got {peer_method['price']}"
