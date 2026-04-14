@@ -298,6 +298,22 @@ export function StockResearchCard({ symbol }: { symbol: string }) {
   // Scenarios
   const scenarios = data.scenarios || ck.scenarios;
 
+  // Probability & primary risk — extract from debate, narrative, or checklist
+  const probabilityBull: number | null =
+    debate?.adjudication?.probability_bull
+    ?? (narrative as any).probability_bull
+    ?? (ck as any).probability_bull
+    ?? null;
+  const primaryRisk: string | null =
+    debate?.adjudication?.primary_risk
+    ?? (narrative as any).primary_risk
+    ?? (ck as any).primary_risk
+    ?? null;
+  const keyDisagreements: string[] =
+    debate?.adjudication?.key_disagreements ?? [];
+
+  const hasScenarios = scenarios && (scenarios.bear || scenarios.base || scenarios.bull);
+
   // Monitoring
   const monitoring = data.monitoring || ck.monitoring;
 
@@ -329,22 +345,6 @@ export function StockResearchCard({ symbol }: { symbol: string }) {
           <div style={{ minWidth: 200 }}>
             <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginBottom: 6, letterSpacing: "0.08em", textTransform: "uppercase" as const, fontWeight: 600 }}>Conviction</div>
             {conviction != null ? convictionBar(conviction) : <div style={{ fontSize: "0.84rem", color: "var(--muted)" }}>—</div>}
-            {((scenarios?.bear?.price || scenarios?.base?.price) || (target && (target.target_low || target.target_base))) && (
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8, marginTop: 16 }}>
-                {[
-                  { label: "Bear", val: scenarios?.bear?.price ?? target?.target_low, color: "var(--tone-bad)" },
-                  { label: "Base", val: scenarios?.base?.price ?? target?.target_base, color: "var(--accent)" },
-                  { label: "Bull", val: scenarios?.bull?.price ?? target?.target_high, color: "var(--tone-good)" },
-                ].map((t) => (
-                  <div key={t.label} style={{ textAlign: "center" as const }}>
-                    <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginBottom: 2 }}>{t.label}</div>
-                    <div style={{ fontSize: "0.95rem", fontWeight: 700, color: t.color }}>
-                      {t.val ? fmtC(Number(t.val), undefined, { maximumFractionDigits: 0, minimumFractionDigits: 0 }) : "\u2014"}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
             {upside != null && (
               <div style={{ fontSize: "0.78rem", color: "var(--muted)", textAlign: "center" as const, marginTop: 8 }}>
                 Upside: <span style={{ color: Number(upside) >= 0 ? "var(--tone-good)" : "var(--tone-bad)", fontWeight: 600 }}>
@@ -373,83 +373,15 @@ export function StockResearchCard({ symbol }: { symbol: string }) {
         </Section>
       )}
 
-      {/* Scenarios */}
-      {scenarios && (scenarios.bear || scenarios.base || scenarios.bull) && (
-        <Section title="Scenarios">
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 12 }}>
-            {[
-              { key: "bear", label: "Bear", color: "var(--tone-bad)", scenario: scenarios.bear },
-              { key: "base", label: "Base", color: "var(--accent)", scenario: scenarios.base },
-              { key: "bull", label: "Bull", color: "var(--tone-good)", scenario: scenarios.bull },
-            ].map(({ key, label, color, scenario }) => scenario && (
-              <div key={key} style={{ background: `${color}08`, border: `1px solid ${color}25`, borderRadius: 8, padding: "14px 12px" }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
-                  <div style={{ fontSize: "0.72rem", color, fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase" as const }}>{label}</div>
-                  {scenario.weight != null && (
-                    <div style={{ fontSize: "0.78rem", color, fontWeight: 600 }}>{Math.round(scenario.weight * 100)}%</div>
-                  )}
-                </div>
-                {scenario.price != null && (
-                  <div style={{ fontSize: "1.1rem", fontWeight: 700, color, marginBottom: 6 }}>{fmtC(Number(scenario.price), undefined, { maximumFractionDigits: 0, minimumFractionDigits: 0 })}</div>
-                )}
-                {scenario.trigger && (
-                  <div style={{ fontSize: "0.78rem", color: "var(--muted)", lineHeight: 1.5 }}>{scenario.trigger}</div>
-                )}
-              </div>
-            ))}
-          </div>
-        </Section>
-      )}
-
-      {/* Bull & Bear Cases — always shown when cases exist */}
-      {(bullCases.length > 0 || bearCases.length > 0) && (
-        <Section title="Bull & bear cases">
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 20 }}>
-            {bullCases.length > 0 && (
-              <div>
-                <div style={{ fontSize: "0.72rem", color: "var(--tone-good)", fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase" as const, marginBottom: 12 }}>Bull cases</div>
-                {bullCases.map((c, i) => (
-                  <div key={i} style={{ marginBottom: 14 }}>
-                    <div style={{ display: "flex", gap: 6, alignItems: "flex-start" }}>
-                      <span style={{ color: "var(--tone-good)", fontSize: "0.72rem", marginTop: 3, flexShrink: 0 }}>{"\u25b2"}</span>
-                      <div>
-                        {c.title?.trim() && <div style={{ fontSize: "0.84rem", fontWeight: 600, color: "var(--text)", marginBottom: 3 }}>{c.title}</div>}
-                        <div style={{ fontSize: "0.82rem", color: "var(--muted)", lineHeight: 1.55 }}>{c.body}</div>
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-            {bearCases.length > 0 && (
-              <div>
-                <div style={{ fontSize: "0.72rem", color: "var(--tone-bad)", fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase" as const, marginBottom: 12 }}>Bear cases</div>
-                {bearCases.map((c, i) => (
-                  <div key={i} style={{ marginBottom: 14 }}>
-                    <div style={{ display: "flex", gap: 6, alignItems: "flex-start" }}>
-                      <span style={{ color: "var(--tone-bad)", fontSize: "0.72rem", marginTop: 3, flexShrink: 0 }}>{"\u25bc"}</span>
-                      <div>
-                        {c.title?.trim() && <div style={{ fontSize: "0.84rem", fontWeight: 600, color: "var(--text)", marginBottom: 3 }}>{c.title}</div>}
-                        <div style={{ fontSize: "0.82rem", color: "var(--muted)", lineHeight: 1.55 }}>{c.body}</div>
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </Section>
-      )}
-
-      {/* Debate Insights — probability gauge, key disagreements, primary risk (debate-specific) */}
-      {debate && debate.adjudication && (
-        <Section title="Debate insights">
-          {/* Probability gauge */}
-          {debate.adjudication.probability_bull != null && (() => {
-            const pct = Math.round(debate.adjudication.probability_bull * 100);
+      {/* Analyst Assessment — unified scenarios + bull/bear + debate insights */}
+      {(hasScenarios || bullCases.length > 0 || bearCases.length > 0 || probabilityBull != null || primaryRisk) && (
+        <Section title="Analyst assessment">
+          {/* 1. Probability gauge — sets the tone */}
+          {probabilityBull != null && (() => {
+            const pct = Math.round(probabilityBull * 100);
             const bearPct = 100 - pct;
             return (
-              <div style={{ marginBottom: 18 }}>
+              <div style={{ marginBottom: 20 }}>
                 <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 6 }}>
                   <span style={{ fontSize: "0.72rem", color: "var(--tone-good)", fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase" as const }}>Bull {pct}%</span>
                   <span style={{ fontSize: "0.72rem", color: "var(--tone-bad)", fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase" as const }}>Bear {bearPct}%</span>
@@ -461,11 +393,79 @@ export function StockResearchCard({ symbol }: { symbol: string }) {
             );
           })()}
 
-          {/* Key disagreements */}
-          {debate.adjudication.key_disagreements && debate.adjudication.key_disagreements.length > 0 && (
-            <div style={{ marginBottom: 18 }}>
+          {/* 2. Scenarios — price targets + triggers */}
+          {hasScenarios && (
+            <div style={{ marginBottom: 20 }}>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 12 }}>
+                {[
+                  { key: "bear", label: "Bear", color: "var(--tone-bad)", scenario: scenarios.bear },
+                  { key: "base", label: "Base", color: "var(--accent)", scenario: scenarios.base },
+                  { key: "bull", label: "Bull", color: "var(--tone-good)", scenario: scenarios.bull },
+                ].map(({ key, label, color, scenario }) => scenario && (
+                  <div key={key} style={{ background: `${color}08`, border: `1px solid ${color}25`, borderRadius: 8, padding: "14px 12px" }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+                      <div style={{ fontSize: "0.72rem", color, fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase" as const }}>{label}</div>
+                      {scenario.weight != null && (
+                        <div style={{ fontSize: "0.78rem", color, fontWeight: 600 }}>{Math.round(scenario.weight * 100)}%</div>
+                      )}
+                    </div>
+                    {scenario.price != null && (
+                      <div style={{ fontSize: "1.1rem", fontWeight: 700, color, marginBottom: 6 }}>{fmtC(Number(scenario.price), undefined, { maximumFractionDigits: 0, minimumFractionDigits: 0 })}</div>
+                    )}
+                    {scenario.trigger && (
+                      <div style={{ fontSize: "0.78rem", color: "var(--muted)", lineHeight: 1.5 }}>{scenario.trigger}</div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* 3. Bull vs bear cases — the arguments */}
+          {(bullCases.length > 0 || bearCases.length > 0) && (
+            <div style={{ marginBottom: keyDisagreements.length > 0 || primaryRisk ? 20 : 0 }}>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 20 }}>
+                {bullCases.length > 0 && (
+                  <div>
+                    <div style={{ fontSize: "0.72rem", color: "var(--tone-good)", fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase" as const, marginBottom: 12 }}>Bull cases</div>
+                    {bullCases.map((c, i) => (
+                      <div key={i} style={{ marginBottom: 14 }}>
+                        <div style={{ display: "flex", gap: 6, alignItems: "flex-start" }}>
+                          <span style={{ color: "var(--tone-good)", fontSize: "0.72rem", marginTop: 3, flexShrink: 0 }}>{"\u25b2"}</span>
+                          <div>
+                            {c.title?.trim() && <div style={{ fontSize: "0.84rem", fontWeight: 600, color: "var(--text)", marginBottom: 3 }}>{c.title}</div>}
+                            <div style={{ fontSize: "0.82rem", color: "var(--muted)", lineHeight: 1.55 }}>{c.body}</div>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {bearCases.length > 0 && (
+                  <div>
+                    <div style={{ fontSize: "0.72rem", color: "var(--tone-bad)", fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase" as const, marginBottom: 12 }}>Bear cases</div>
+                    {bearCases.map((c, i) => (
+                      <div key={i} style={{ marginBottom: 14 }}>
+                        <div style={{ display: "flex", gap: 6, alignItems: "flex-start" }}>
+                          <span style={{ color: "var(--tone-bad)", fontSize: "0.72rem", marginTop: 3, flexShrink: 0 }}>{"\u25bc"}</span>
+                          <div>
+                            {c.title?.trim() && <div style={{ fontSize: "0.84rem", fontWeight: 600, color: "var(--text)", marginBottom: 3 }}>{c.title}</div>}
+                            <div style={{ fontSize: "0.82rem", color: "var(--muted)", lineHeight: 1.55 }}>{c.body}</div>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* 4. Key disagreements — where analysts diverged */}
+          {keyDisagreements.length > 0 && (
+            <div style={{ marginBottom: primaryRisk ? 20 : 0 }}>
               <div style={{ fontSize: "0.72rem", color: "var(--accent)", fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase" as const, marginBottom: 10 }}>Key disagreements</div>
-              {debate.adjudication.key_disagreements.map((d, i) => (
+              {keyDisagreements.map((d, i) => (
                 <div key={i} style={{ display: "flex", gap: 8, alignItems: "flex-start", marginBottom: 8 }}>
                   <span style={{ color: "var(--accent)", fontSize: "0.65rem", marginTop: 4, flexShrink: 0 }}>{"\u25c6"}</span>
                   <span style={{ fontSize: "0.82rem", color: "var(--muted)", lineHeight: 1.55 }}>{d}</span>
@@ -474,13 +474,13 @@ export function StockResearchCard({ symbol }: { symbol: string }) {
             </div>
           )}
 
-          {/* Primary risk callout */}
-          {debate.adjudication.primary_risk && (
+          {/* 5. Primary risk — single biggest threat */}
+          {primaryRisk && (
             <div style={{ padding: "10px 14px", background: "rgba(248,113,113,0.06)", border: "1px solid rgba(248,113,113,0.15)", borderRadius: 8, display: "flex", gap: 8, alignItems: "flex-start" }}>
               <span style={{ fontSize: "0.9rem", flexShrink: 0 }}>{"\u26a0\ufe0f"}</span>
               <div>
                 <div style={{ fontSize: "0.72rem", color: "var(--tone-bad)", fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase" as const, marginBottom: 4 }}>Key risk to thesis</div>
-                <div style={{ fontSize: "0.82rem", color: "var(--muted)", lineHeight: 1.55 }}>{debate.adjudication.primary_risk}</div>
+                <div style={{ fontSize: "0.82rem", color: "var(--muted)", lineHeight: 1.55 }}>{primaryRisk}</div>
               </div>
             </div>
           )}
