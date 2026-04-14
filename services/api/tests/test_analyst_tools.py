@@ -301,3 +301,201 @@ def test_get_sector_methods_reit():
     """REIT sector should recommend P/FFO, NAV."""
     methods = _get_sector_methods("Real Estate")
     assert any("FFO" in m or "NAV" in m for m in methods)
+
+
+# ---------------------------------------------------------------------------
+# P0: Cross-signal analysis — technical signals + net direction
+# ---------------------------------------------------------------------------
+
+def _seed_price_history(conn, symbol: str, num_days: int = 300, base_price: float = 100.0):
+    """Seed market_price_daily with synthetic price data for technical signal computation."""
+    from datetime import date, timedelta
+    import math
+    start = date(2025, 1, 1)
+    for i in range(num_days):
+        d = start + timedelta(days=i)
+        # Gentle uptrend with some noise
+        price = base_price * (1 + 0.0003 * i + 0.02 * math.sin(i * 0.1))
+        conn.execute(text(
+            "INSERT INTO market_price_daily (symbol, region, ts, close, volume) "
+            "VALUES (:sym, 'us', :ts, :c, 100000)"
+        ), {"sym": symbol, "ts": str(d), "c": round(price, 2)})
+
+
+def test_cross_signal_includes_technical_signals(db_engine):
+    """cross_signal_analysis should populate RSI, momentum, MA cross from price history."""
+    with db_engine.connect() as conn:
+        _seed_price_history(conn, "TECH", num_days=300)
+        conn.commit()
+
+        result = run_analyst_tool(
+            "cross_signal_analysis", {"focus_areas": ["full_confluence"]},
+            symbol="TECH", conn=conn, db_engine=db_engine,
+        )
+
+    avail = result["signals_available"]
+    assert "rsi_14" in avail, f"rsi_14 missing from signals_available: {avail}"
+    assert "price_momentum_3m" in avail or "price_momentum_6m" in avail, \
+        f"momentum missing from signals_available: {avail}"
+
+
+def test_cross_signal_net_direction_present(db_engine):
+    """cross_signal_analysis should return net_signal_direction."""
+    with db_engine.connect() as conn:
+        # Seed strong quality signals → expect bullish direction
+        conn.execute(text(
+            "INSERT INTO forensic_signals (symbol, piotroski_f, beneish_flag, "
+            "beneish_m, accruals_ratio, run_ts) "
+            "VALUES ('BULL', 8, FALSE, -3.0, 0.02, '2025-01-01')"
+        ))
+        conn.execute(text(
+            "INSERT INTO insider_signals (symbol, net_buy_90d_usd, run_ts) "
+            "VALUES ('BULL', 500000, '2025-01-01')"
+        ))
+        _seed_price_history(conn, "BULL", num_days=300)
+        conn.commit()
+
+        result = run_analyst_tool(
+            "cross_signal_analysis", {},
+            symbol="BULL", conn=conn, db_engine=db_engine,
+        )
+
+    assert "net_signal_direction" in result
+    nsd = result["net_signal_direction"]
+    assert nsd["direction"] in ("bullish", "bearish", "mixed")
+    assert isinstance(nsd["score"], float)
+    assert isinstance(nsd["bullish_patterns"], int)
+    assert isinstance(nsd["bearish_patterns"], int)
+
+
+def test_cross_signal_forensic_clean_bill_triggers(db_engine):
+    """Forensic clean bill pattern should trigger with clean signals."""
+    with db_engine.connect() as conn:
+        conn.execute(text(
+            "INSERT INTO forensic_signals (symbol, piotroski_f, beneish_flag, "
+            "beneish_m, accruals_ratio, run_ts) "
+            "VALUES ('CLN', 8, FALSE, -3.0, 0.03, '2025-01-01')"
+        ))
+        conn.commit()
+
+        result = run_analyst_tool(
+            "cross_signal_analysis", {},
+            symbol="CLN", conn=conn, db_engine=db_engine,
+        )
+
+    pattern_ids = [p["id"] for p in result["patterns_detected"]]
+    assert "forensic_clean_bill" in pattern_ids, \
+        f"forensic_clean_bill not detected. Detected: {pattern_ids}"
+
+
+# ---------------------------------------------------------------------------
+# P1: Blended valuation in run_custom_dcf
+# ---------------------------------------------------------------------------
+
+def test_dcf_blended_valuation_present(db_engine):
+    """run_custom_dcf should include blended_valuation when multiple methods available."""
+    with db_engine.connect() as conn:
+        _seed_facts(conn, "BLV")
+        conn.execute(text(
+            "INSERT INTO screen_results (symbol, sector, market_cap, price, run_ts) "
+            "VALUES ('BLV', 'Technology', 50e9, 100.0, '2024-01-01')"
+        ))
+        # Seed sell-side target
+        conn.execute(text(
+            "INSERT INTO sell_side_ratings (symbol, target_mean, buy_count, hold_count, "
+            "sell_count, run_ts) VALUES ('BLV', 120.0, 10, 5, 1, '2024-01-01')"
+        ))
+        conn.commit()
+
+        with patch("app.engines.consensus_engine.fetch_consensus_signals", return_value={
+            "ntm_eps_est": 5.0, "ntm_rev_est": 10e9,
+        }):
+            from app.engines.analyst_tools import _handle_run_custom_dcf
+            result = _handle_run_custom_dcf(
+                {}, symbol="BLV", conn=conn, db_engine=db_engine,
+            )
+
+    assert "blended_valuation" in result, f"blended_valuation missing: {result.keys()}"
+    bv = result["blended_valuation"]
+    assert bv["blended_target"] is not None
+    assert bv["blended_target"] > 0
+    assert bv["methods_count"] >= 2  # At least DCF + forward P/E or sell-side
+    assert bv["confidence"] in ("high", "moderate", "low")
+
+
+def test_dcf_blended_excludes_unreliable_dcf(db_engine):
+    """Blended valuation should exclude DCF when ratio is far from 1.0."""
+    with db_engine.connect() as conn:
+        _seed_facts(conn, "BAD")
+        conn.execute(text(
+            "INSERT INTO screen_results (symbol, sector, market_cap, price, run_ts) "
+            "VALUES ('BAD', 'Technology', 100e9, 200.0, '2024-01-01')"
+        ))
+        # Seed sell-side target near market price
+        conn.execute(text(
+            "INSERT INTO sell_side_ratings (symbol, target_mean, buy_count, hold_count, "
+            "sell_count, run_ts) VALUES ('BAD', 210.0, 8, 3, 0, '2024-01-01')"
+        ))
+        conn.commit()
+
+        with patch("app.engines.consensus_engine.fetch_consensus_signals", return_value={
+            "ntm_eps_est": 8.0, "ntm_rev_est": 20e9,
+        }):
+            from app.engines.analyst_tools import _handle_run_custom_dcf
+            result = _handle_run_custom_dcf(
+                {}, symbol="BAD", conn=conn, db_engine=db_engine,
+            )
+
+    if "blended_valuation" in result:
+        bv = result["blended_valuation"]
+        # If DCF was wildly off, it should be excluded
+        dcf_ratio = result.get("dcf_vs_market_ratio", 1.0)
+        if dcf_ratio < 0.5 or dcf_ratio > 2.0:
+            assert bv["dcf_included"] is False, \
+                f"Unreliable DCF (ratio={dcf_ratio}) should be excluded from blend"
+
+
+# ---------------------------------------------------------------------------
+# P2: Framework injection
+# ---------------------------------------------------------------------------
+
+def test_get_framework_for_sector():
+    """get_framework_for_sector should return known frameworks for mapped sectors."""
+    from app.engines.analyst_tools import get_framework_for_sector
+    fw = get_framework_for_sector("Technology")
+    assert fw is not None
+    assert "primary_frameworks" in fw
+
+    fw_bank = get_framework_for_sector("Financial Services")
+    assert fw_bank is not None
+    assert any("book" in f or "excess" in f for f in fw_bank["primary_frameworks"])
+
+    assert get_framework_for_sector(None) is None
+
+
+def test_system_prompt_includes_framework():
+    """System prompt should include pre-selected framework when sector provided."""
+    from app.engines.lead_analyst import _build_system_prompt
+    from app.engines.analyst_tools import get_framework_for_sector
+
+    fw = get_framework_for_sector("Technology")
+    prompt = _build_system_prompt(
+        sector="Technology", price=100.0, market_cap=50e9,
+        calibration_context=None, max_iterations=12,
+        framework_hint=fw,
+    )
+    assert "Pre-Selected Valuation Framework" in prompt
+    assert "Technology" in prompt
+
+
+def test_system_prompt_no_framework_when_none():
+    """System prompt should not crash when no framework hint."""
+    from app.engines.lead_analyst import _build_system_prompt
+
+    prompt = _build_system_prompt(
+        sector=None, price=None, market_cap=None,
+        calibration_context=None, max_iterations=12,
+        framework_hint=None,
+    )
+    assert "Pre-Selected Valuation Framework" not in prompt
+    assert "Unknown" in prompt

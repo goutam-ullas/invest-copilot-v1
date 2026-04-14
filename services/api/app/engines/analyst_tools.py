@@ -303,6 +303,33 @@ FRAMEWORK_MAP: dict[str, dict[str, Any]] = {
 }
 
 
+_SECTOR_TO_ARCHETYPE: dict[str, str] = {
+    "technology": "saas", "communication services": "saas",
+    "financial services": "bank", "banks": "bank", "banking": "bank",
+    "insurance": "insurance", "diversified financials": "bank",
+    "real estate": "reit", "reits": "reit", "mortgage finance": "reit",
+    "utilities": "utility",
+    "consumer defensive": "consumer_staple", "consumer staples": "consumer_staple",
+    "consumer cyclical": "consumer_discretionary",
+    "consumer discretionary": "consumer_discretionary",
+    "industrials": "industrial",
+    "healthcare": "healthcare_pharma",
+    "energy": "energy", "basic materials": "mining",
+}
+
+
+def get_framework_for_sector(sector: str | None) -> dict[str, Any] | None:
+    """Map a sector name to its recommended FRAMEWORK_MAP entry.
+
+    Returns the framework dict or None if sector is unknown.
+    Called by lead_analyst.py to inject framework into the system prompt.
+    """
+    if not sector:
+        return None
+    archetype = _SECTOR_TO_ARCHETYPE.get(sector.lower(), "general")
+    return FRAMEWORK_MAP.get(archetype, FRAMEWORK_MAP["general"])
+
+
 def _handle_select_framework(params: dict, **kwargs) -> dict:
     """Select valuation framework based on business model type."""
     biz_type = params.get("business_model_type", "general")
@@ -526,6 +553,73 @@ def _handle_run_custom_dcf(params: dict, **kwargs) -> dict:
                     "implied_price": round(fwd_pe_target, 2),
                     "method": "Forward P/E",
                 }
+
+        # ── Blended multi-method valuation ──────────────────────────────
+        # Synthesise all available valuation methods into a single anchor
+        # so the agent doesn't have to manually reconcile conflicting numbers.
+        _val_methods: list[tuple[str, float, float, str]] = []  # (name, price, weight, note)
+
+        # 1. DCF
+        _dcf_price = result.get("implied_price")
+        _dcf_ratio = result.get("dcf_vs_market_ratio", 1.0)
+        _dcf_reliable = 0.5 <= (_dcf_ratio or 1.0) <= 2.0
+        if _dcf_price and _dcf_price > 0:
+            _val_methods.append((
+                "DCF", _dcf_price,
+                0.35 if _dcf_reliable else 0.0,
+                "reliable" if _dcf_reliable else "excluded_unreliable",
+            ))
+
+        # 2. Forward P/E (already computed above)
+        _fwd_pe = result.get("forward_pe_valuation", {})
+        if _fwd_pe.get("implied_price") and _fwd_pe["implied_price"] > 0:
+            _val_methods.append(("Forward P/E", _fwd_pe["implied_price"], 0.30,
+                                 "consensus_eps_x_sector_pe"))
+
+        # 3. Sell-side consensus target
+        try:
+            _ss_row = conn.execute(text(
+                "SELECT target_mean FROM sell_side_ratings "
+                "WHERE symbol = :s ORDER BY run_ts DESC LIMIT 1"
+            ), {"s": symbol}).fetchone()
+            if _ss_row and _ss_row[0] and float(_ss_row[0]) > 0:
+                _val_methods.append(("Sell-side consensus", float(_ss_row[0]), 0.25,
+                                     "analyst_price_target"))
+        except Exception:
+            pass
+
+        # 4. Peer regression implied value
+        try:
+            _ca_row = conn.execute(text(
+                "SELECT regression_implied_value FROM comps_analysis "
+                "WHERE symbol = :s ORDER BY run_ts DESC LIMIT 1"
+            ), {"s": symbol}).fetchone()
+            if _ca_row and _ca_row[0] and float(_ca_row[0]) > 0:
+                _val_methods.append(("Peer regression", float(_ca_row[0]), 0.10,
+                                     "cross_sectional_regression"))
+        except Exception:
+            pass
+
+        _active = [(n, p, w, note) for n, p, w, note in _val_methods if w > 0]
+        if _active:
+            _total_w = sum(w for _, _, w, _ in _active)
+            _blended = sum(p * w for _, p, w, _ in _active) / _total_w if _total_w > 0 else None
+            _mkt = result.get("current_market_price")
+            result["blended_valuation"] = {
+                "blended_target": round(_blended, 2) if _blended else None,
+                "upside_pct": (round((_blended / _mkt - 1) * 100, 1)
+                               if _blended and _mkt and _mkt > 0 else None),
+                "methods": [
+                    {"method": n, "price": round(p, 2),
+                     "weight": round(w / _total_w, 2), "note": note}
+                    for n, p, w, note in _active
+                ],
+                "methods_count": len(_active),
+                "dcf_included": bool(_dcf_reliable and _dcf_price),
+                "confidence": ("high" if len(_active) >= 3
+                               else "moderate" if len(_active) >= 2
+                               else "low"),
+            }
 
         return result
 
@@ -1007,6 +1101,55 @@ def _handle_cross_signal_analysis(params: dict, **kwargs) -> dict:
         except Exception:
             pass
 
+        # Technical signals — compute from price history
+        # (no technical_signals table exists; RSI/SMA/momentum computed on-the-fly)
+        try:
+            from ..data.market_data import compute_price_signals
+            price_rows = conn.execute(
+                text(
+                    "SELECT close FROM market_price_daily "
+                    "WHERE symbol = :s AND region = 'us' "
+                    "ORDER BY ts DESC LIMIT 300"
+                ),
+                {"s": symbol},
+            ).fetchall()
+            if price_rows and len(price_rows) >= 15:
+                history = [{"close": float(r[0])} for r in reversed(price_rows)]
+                ps = compute_price_signals(history)
+                if ps.get("available") is not False:
+                    if ps.get("rsi_14") is not None:
+                        signals_data["rsi_14"] = ps["rsi_14"]
+                    if ps.get("price_momentum_3m") is not None:
+                        signals_data["price_momentum_3m"] = ps["price_momentum_3m"]
+                    if ps.get("price_momentum_6m") is not None:
+                        signals_data["price_momentum_6m"] = ps["price_momentum_6m"]
+                    ma_cross = ps.get("ma_cross")
+                    if ma_cross:
+                        signals_data["golden_cross"] = (ma_cross == "golden_cross")
+                        signals_data["death_cross"] = (ma_cross == "death_cross")
+                    ma200 = ps.get("ma200")
+                    if ma200 is not None and history:
+                        signals_data["price_above_sma200"] = history[-1]["close"] > ma200
+        except Exception:
+            pass
+
+        # Estimate revision (90d drift from consensus_estimates)
+        try:
+            est_rows = conn.execute(
+                text(
+                    "SELECT eps_est_mean, run_ts FROM consensus_estimates "
+                    "WHERE symbol = :s ORDER BY run_ts DESC LIMIT 2"
+                ),
+                {"s": symbol},
+            ).fetchall()
+            if len(est_rows) >= 2 and est_rows[0][0] and est_rows[1][0]:
+                newer = float(est_rows[0][0])
+                older = float(est_rows[1][0])
+                if abs(older) > 0.01:
+                    signals_data["estimate_revision_90d"] = (newer - older) / abs(older)
+        except Exception:
+            pass
+
         # Check patterns
         detected_patterns = []
         for pattern in _CROSS_SIGNAL_PATTERNS:
@@ -1039,11 +1182,47 @@ def _handle_cross_signal_analysis(params: dict, **kwargs) -> dict:
                     "signals_total": total_checks,
                 })
 
+        # Net signal direction — aggregate bullish/bearish pattern balance
+        _PATTERN_DIRECTION = {
+            "quality_turnaround": "bullish", "forensic_clean_bill": "bullish",
+            "positive_momentum_confluence": "bullish", "insider_divergence": "bullish",
+            "institutional_accumulation": "bullish",
+            "technical_breakout_with_fundamentals": "bullish",
+            "high_short_contrarian": "bullish", "estimate_beat_acceleration": "bullish",
+            "capex_inflection": "bullish", "multi_signal_buy": "bullish",
+            "mean_reversion_candidate": "bullish", "sector_rotation_beneficiary": "bullish",
+            "earnings_quality_deterioration": "bearish", "value_trap_warning": "bearish",
+            "death_cross_with_deterioration": "bearish",
+            "dividend_aristocrat_stress": "bearish",
+            "management_credibility_gap": "bearish",
+            "growth_deceleration_warning": "bearish", "multi_signal_sell": "bearish",
+            "consensus_complacency": "neutral",
+        }
+        bull_patterns = [p for p in detected_patterns
+                         if _PATTERN_DIRECTION.get(p["id"]) == "bullish"]
+        bear_patterns = [p for p in detected_patterns
+                         if _PATTERN_DIRECTION.get(p["id"]) == "bearish"]
+        n_detected = max(len(detected_patterns), 1)
+        net_score = (len(bull_patterns) - len(bear_patterns)) / n_detected
+        if net_score > 0.2:
+            net_direction = "bullish"
+        elif net_score < -0.2:
+            net_direction = "bearish"
+        else:
+            net_direction = "mixed"
+
         return {
             "symbol": symbol,
             "signals_available": list(signals_data.keys()),
             "patterns_detected": detected_patterns,
             "patterns_checked": len(_CROSS_SIGNAL_PATTERNS),
+            "net_signal_direction": {
+                "direction": net_direction,
+                "score": round(net_score, 2),
+                "bullish_patterns": len(bull_patterns),
+                "bearish_patterns": len(bear_patterns),
+                "neutral_patterns": len(detected_patterns) - len(bull_patterns) - len(bear_patterns),
+            },
         }
 
     finally:

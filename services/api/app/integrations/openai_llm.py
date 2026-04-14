@@ -220,7 +220,10 @@ def call_claude_agentic(
                     "agentic loop: terminal tool '%s' called at iteration %d",
                     terminal_tool, iteration + 1,
                 )
-                return dict(block.input)
+                verdict = dict(block.input)
+                # Enrich with metrics derived from accumulated tool results
+                verdict["_tool_derived"] = _summarize_tool_results(all_tool_results)
+                return verdict
 
             # Execute the tool
             try:
@@ -242,6 +245,41 @@ def call_claude_agentic(
     # Max iterations reached — extract best available verdict
     _agentic_log.warning("agentic loop: max iterations (%d) reached", max_iterations)
     return _fallback_verdict_from_tools(all_tool_results)
+
+
+def _summarize_tool_results(tool_results: dict[str, Any]) -> dict[str, Any]:
+    """Extract key metrics from accumulated tool call results for downstream enrichment."""
+    summary: dict[str, Any] = {}
+
+    # From run_custom_dcf
+    dcf = tool_results.get("run_custom_dcf", {})
+    bv = dcf.get("blended_valuation")
+    if bv:
+        summary["blended_target"] = bv.get("blended_target")
+        summary["blended_upside_pct"] = bv.get("upside_pct")
+        summary["blended_confidence"] = bv.get("confidence")
+        summary["blended_methods_count"] = bv.get("methods_count")
+    if dcf.get("dcf_vs_market_ratio"):
+        summary["dcf_vs_market_ratio"] = dcf["dcf_vs_market_ratio"]
+
+    # From cross_signal_analysis
+    signals = tool_results.get("cross_signal_analysis", {})
+    nsd = signals.get("net_signal_direction")
+    if nsd:
+        summary["signal_direction"] = nsd.get("direction")
+        summary["signal_score"] = nsd.get("score")
+        summary["bullish_patterns"] = nsd.get("bullish_patterns", 0)
+        summary["bearish_patterns"] = nsd.get("bearish_patterns", 0)
+    summary["patterns_detected"] = len(signals.get("patterns_detected", []))
+
+    # From deep_comps
+    comps = tool_results.get("deep_comps", {})
+    if comps.get("valuation_band"):
+        summary["valuation_band"] = comps["valuation_band"]
+    if comps.get("premium_pct") is not None:
+        summary["peer_premium_pct"] = comps["premium_pct"]
+
+    return summary
 
 
 def _fallback_verdict_from_tools(tool_results: dict[str, Any]) -> dict[str, Any]:
