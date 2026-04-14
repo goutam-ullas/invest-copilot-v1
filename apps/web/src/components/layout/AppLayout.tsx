@@ -417,6 +417,7 @@ export function AppLayout() {
           onClose={() => setShowCsvModal(false)}
           planTier={planTier || undefined}
           accounts={userAccounts}
+          isDemoSession={isDemoSession}
         />
       )}
 
