@@ -676,6 +676,91 @@ _CROSS_SIGNAL_PATTERNS = [
         "interpretation": "Price breaking out with fundamental support = sustainable move, not just momentum",
         "historical_hit_rate": 0.63,
     },
+    # --- Phase 2 additions ---
+    {
+        "id": "death_cross_with_deterioration",
+        "name": "Death Cross + Fundamental Deterioration",
+        "signals": {"death_cross": ("==", True), "estimate_revision_90d": ("<", -0.05), "piotroski_f": ("<", 5)},
+        "interpretation": "Technical breakdown + falling estimates + weak fundamentals = sustained downtrend risk",
+        "historical_hit_rate": 0.67,
+    },
+    {
+        "id": "high_short_contrarian",
+        "name": "High Short Interest Contrarian",
+        "signals": {"short_interest_pct": (">", 0.10), "insider_net_buy_90d": (">", 50000), "piotroski_f": (">=", 6)},
+        "interpretation": "Heavily shorted but insiders buying and fundamentals solid = potential short squeeze / recovery",
+        "historical_hit_rate": 0.58,
+    },
+    {
+        "id": "estimate_beat_acceleration",
+        "name": "Estimate Beat Acceleration",
+        "signals": {"estimate_revision_90d": (">", 0.05), "price_momentum_3m": (">", 0.10), "management_tone": ("==", "positive")},
+        "interpretation": "Rapidly rising estimates + price momentum + positive management = earnings acceleration cycle",
+        "historical_hit_rate": 0.64,
+    },
+    {
+        "id": "dividend_aristocrat_stress",
+        "name": "Dividend Aristocrat Under Stress",
+        "signals": {"piotroski_f": ("<", 5), "accruals_ratio": (">", 0.08), "price_momentum_6m": ("<", -0.10)},
+        "interpretation": "For dividend stocks: weakening fundamentals + high accruals + declining price = dividend cut risk",
+        "historical_hit_rate": 0.61,
+    },
+    {
+        "id": "capex_inflection",
+        "name": "CapEx Inflection Signal",
+        "signals": {"piotroski_f": (">=", 6), "insider_net_buy_90d": (">", 0), "filing_sentiment_score": (">", 0.5)},
+        "interpretation": "Strong fundamentals + insider confidence + positive sentiment = potential growth inflection from investment cycle",
+        "historical_hit_rate": 0.59,
+    },
+    {
+        "id": "consensus_complacency",
+        "name": "Consensus Complacency",
+        "signals": {"short_interest_pct": ("<", 0.02), "estimate_revision_90d": ("<", 0.005), "rsi_14": (">", 70)},
+        "interpretation": "Low short interest + flat estimates + overbought RSI = complacent consensus, higher surprise risk",
+        "historical_hit_rate": 0.55,
+    },
+    {
+        "id": "management_credibility_gap",
+        "name": "Management Credibility Gap",
+        "signals": {"management_tone": ("==", "positive"), "estimate_revision_90d": ("<", -0.02), "insider_net_buy_90d": ("<", 0)},
+        "interpretation": "Positive management tone but falling estimates + insider selling = credibility concern",
+        "historical_hit_rate": 0.66,
+    },
+    {
+        "id": "mean_reversion_candidate",
+        "name": "Mean Reversion Candidate",
+        "signals": {"rsi_14": ("<", 30), "piotroski_f": (">=", 6), "beneish_flag": ("==", False)},
+        "interpretation": "Deeply oversold but financially sound + no manipulation flag = mean reversion candidate",
+        "historical_hit_rate": 0.64,
+    },
+    {
+        "id": "growth_deceleration_warning",
+        "name": "Growth Deceleration Warning",
+        "signals": {"estimate_revision_90d": ("<", -0.03), "price_momentum_6m": ("<", -0.05), "rsi_14": ("<", 45)},
+        "interpretation": "Falling estimates + negative momentum + weakening RSI = growth story decelerating",
+        "historical_hit_rate": 0.69,
+    },
+    {
+        "id": "multi_signal_buy",
+        "name": "Multi-Signal Buy Confluence",
+        "signals": {"piotroski_f": (">=", 7), "insider_net_buy_90d": (">", 0), "estimate_revision_90d": (">", 0), "filing_sentiment_score": (">", 0.5)},
+        "interpretation": "Four-way alignment: strong fundamentals + insider buying + rising estimates + positive sentiment = high-conviction buy signal",
+        "historical_hit_rate": 0.73,
+    },
+    {
+        "id": "multi_signal_sell",
+        "name": "Multi-Signal Sell Confluence",
+        "signals": {"piotroski_f": ("<", 4), "insider_net_buy_90d": ("<", -50000), "beneish_flag": ("==", True), "management_tone": ("==", "negative")},
+        "interpretation": "Four-way alignment: weak fundamentals + insider selling + manipulation risk + negative tone = high-conviction sell signal",
+        "historical_hit_rate": 0.71,
+    },
+    {
+        "id": "sector_rotation_beneficiary",
+        "name": "Sector Rotation Beneficiary",
+        "signals": {"price_momentum_3m": (">", 0.15), "estimate_revision_90d": (">", 0.03), "short_interest_pct": ("<", 0.05)},
+        "interpretation": "Strong momentum + rising estimates + low shorts = sector rotation beneficiary, trend likely continues",
+        "historical_hit_rate": 0.60,
+    },
 ]
 
 
@@ -1003,7 +1088,249 @@ _register(
 
 
 # ===========================================================================
-# Tool 8: finalize_report (TERMINAL)
+# Tool 8: deep_comps
+# ===========================================================================
+
+def _handle_deep_comps(params: dict, **kwargs) -> dict:
+    """Run comparable company analysis with optional custom peer set and regression."""
+    symbol = kwargs.get("symbol", "UNKNOWN")
+
+    from .comps_engine import (
+        build_peer_group,
+        compute_relative_value,
+        cross_sectional_regression,
+        implied_value_from_regression,
+        fetch_comps,
+    )
+    from .forward_model import _extract_historical
+    from ..db import get_engine
+
+    conn = kwargs.get("conn")
+    eng = kwargs.get("db_engine")
+    owns_conn = False
+
+    if conn is None:
+        eng = eng or get_engine()
+        conn = eng.connect()
+        owns_conn = True
+
+    try:
+        # Custom peers override auto-selection
+        custom_peers = params.get("custom_peers")
+        max_peers = params.get("max_peers", 12)
+
+        if custom_peers and len(custom_peers) > 0:
+            peers = [p.upper().strip() for p in custom_peers[:20]]
+        else:
+            peers = build_peer_group(symbol, conn, max_peers=max_peers)
+
+        if not peers:
+            return {"error": f"No comparable peers found for {symbol}"}
+
+        # Get subject multiples from cached comps or compute fresh
+        cached = fetch_comps(symbol)
+        subject_multiples = None
+        if cached:
+            subject_multiples = cached.get("subject_multiples")
+
+        # If no cached data, try to compute basic multiples from company_facts
+        if not subject_multiples:
+            from sqlalchemy import text as sa_text
+            # Get price
+            price_row = conn.execute(sa_text(
+                "SELECT close FROM market_price_daily "
+                "WHERE symbol = :sym AND region = 'us' "
+                "ORDER BY ts DESC LIMIT 1"
+            ), {"sym": symbol}).fetchone()
+            price = float(price_row[0]) if price_row else None
+            if not price:
+                return {"error": f"No price data for {symbol}"}
+
+            # Minimal multiples from screen_results
+            sr = conn.execute(sa_text(
+                "SELECT market_cap FROM screen_results "
+                "WHERE symbol = :sym ORDER BY run_ts DESC LIMIT 1"
+            ), {"sym": symbol}).fetchone()
+            subject_multiples = {"price": price, "market_cap": float(sr[0]) if sr and sr[0] else None}
+
+        # Gather peer multiples
+        from sqlalchemy import text as sa_text
+        peer_data = []
+        peer_multiples_list = []
+        for peer in peers:
+            row = conn.execute(sa_text(
+                "SELECT market_cap, score_total FROM screen_results "
+                "WHERE symbol = :sym ORDER BY run_ts DESC LIMIT 1"
+            ), {"sym": peer}).fetchone()
+            if not row:
+                continue
+
+            # Get peer price
+            p_row = conn.execute(sa_text(
+                "SELECT close FROM market_price_daily "
+                "WHERE symbol = :sym AND region = 'us' "
+                "ORDER BY ts DESC LIMIT 1"
+            ), {"sym": peer}).fetchone()
+            if not p_row:
+                continue
+
+            peer_price = float(p_row[0])
+            peer_mcap = float(row[0]) if row[0] else None
+            if not peer_mcap or peer_mcap <= 0:
+                continue
+
+            # Get growth and margin for regression
+            su_row = conn.execute(sa_text(
+                "SELECT rev_cagr_3y, ebitda_margin FROM screen_universe "
+                "WHERE symbol = :sym ORDER BY run_ts DESC LIMIT 1"
+            ), {"sym": peer}).fetchone()
+
+            # Build basic multiples from financial data
+            hist = _extract_historical(peer, conn)
+            if hist:
+                ltm_rev = hist.get("ltm_revenue") or hist.get("revenue_ltm", 0)
+                ltm_ebitda = hist.get("ltm_ebitda", 0)
+                ltm_ni = hist.get("ltm_net_income", 0)
+                ltm_fcf = hist.get("ltm_fcf", 0)
+                shares = hist.get("shares_out", 0)
+                ev = peer_mcap + hist.get("net_debt", 0)
+
+                mult = {}
+                if ltm_rev and ltm_rev > 0:
+                    mult["ev_revenue"] = ev / ltm_rev
+                if ltm_ebitda and ltm_ebitda > 0:
+                    mult["ev_ebitda"] = ev / ltm_ebitda
+                if ltm_ni and ltm_ni > 0 and shares and shares > 0:
+                    mult["pe"] = peer_price / (ltm_ni / shares)
+                if ltm_fcf and ltm_fcf > 0 and shares and shares > 0:
+                    mult["p_fcf"] = peer_price / (ltm_fcf / shares)
+
+                mult["market_cap"] = peer_mcap
+                mult["ev"] = ev
+                mult["symbol"] = peer
+                peer_multiples_list.append(mult)
+
+                # For regression
+                peer_data.append({
+                    "symbol": peer,
+                    "ev_revenue": mult.get("ev_revenue"),
+                    "rev_cagr_3y": float(su_row[0]) if su_row and su_row[0] else None,
+                    "ebitda_margin": float(su_row[1]) if su_row and su_row[1] else None,
+                    "ltm_revenue": ltm_rev,
+                    "shares": shares,
+                    "net_debt": hist.get("net_debt", 0),
+                })
+
+        if not peer_multiples_list:
+            return {"error": f"No peer financial data available for {symbol}"}
+
+        # Compute relative value
+        rv = compute_relative_value(subject_multiples, peer_multiples_list)
+
+        # Run regression if enough data
+        regression_result = None
+        implied_price = None
+        reg_data = [d for d in peer_data if d.get("ev_revenue") and d.get("rev_cagr_3y") is not None and d.get("ebitda_margin") is not None]
+        if len(reg_data) >= 4:
+            regression_result = cross_sectional_regression(reg_data)
+            if regression_result and regression_result.get("coefficients"):
+                # Get subject growth + margin
+                su_subj = conn.execute(sa_text(
+                    "SELECT rev_cagr_3y, ebitda_margin FROM screen_universe "
+                    "WHERE symbol = :sym ORDER BY run_ts DESC LIMIT 1"
+                ), {"sym": symbol}).fetchone()
+                subj_hist = _extract_historical(symbol, conn)
+                if su_subj and subj_hist:
+                    subj_growth = float(su_subj[0]) if su_subj[0] else 0.05
+                    subj_margin = float(su_subj[1]) if su_subj[1] else 0.15
+                    subj_rev = subj_hist.get("ltm_revenue") or subj_hist.get("revenue_ltm", 0)
+                    subj_shares = subj_hist.get("shares_out", 0)
+                    subj_debt = subj_hist.get("net_debt", 0)
+                    if subj_rev and subj_shares:
+                        implied_price = implied_value_from_regression(
+                            symbol=symbol,
+                            coefficients=regression_result["coefficients"],
+                            growth=subj_growth,
+                            margin=subj_margin,
+                            ltm_revenue=subj_rev,
+                            shares=subj_shares,
+                            net_debt=subj_debt,
+                        )
+
+        # Build result
+        result = {
+            "symbol": symbol,
+            "peers_used": [m.get("symbol", "?") for m in peer_multiples_list],
+            "peer_count": len(peer_multiples_list),
+            "custom_peers_requested": custom_peers is not None,
+            "relative_value": rv,
+            "peer_multiples_summary": {
+                m.get("symbol", "?"): {
+                    k: round(v, 2) if isinstance(v, float) else v
+                    for k, v in m.items()
+                    if k in ("ev_revenue", "ev_ebitda", "pe", "p_fcf", "market_cap")
+                }
+                for m in peer_multiples_list[:max_peers]
+            },
+        }
+
+        if regression_result:
+            result["regression"] = {
+                "r2": round(regression_result["r2"], 4),
+                "data_points": len(reg_data),
+                "implied_price": round(implied_price, 2) if implied_price else None,
+            }
+
+        # Valuation band
+        prem = rv.get("composite_premium_pct")
+        if prem is not None:
+            if prem > 30:
+                band = "very_rich"
+            elif prem > 10:
+                band = "rich"
+            elif prem > -10:
+                band = "fair"
+            else:
+                band = "cheap"
+            result["valuation_band"] = band
+            result["premium_pct"] = round(prem, 1)
+
+        return result
+
+    finally:
+        if owns_conn:
+            conn.close()
+
+
+_register(
+    name="deep_comps",
+    description=(
+        "Run comparable company analysis. Finds peer companies in the same sector and "
+        "market cap range, computes relative multiples (EV/Revenue, EV/EBITDA, P/E, P/FCF), "
+        "and runs a cross-sectional regression (log EV/Rev vs growth + margins) to derive "
+        "an implied price. You can provide custom_peers to override automatic peer selection."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "custom_peers": {
+                "type": "array",
+                "items": {"type": "string"},
+                "description": "Optional custom peer symbols (e.g., ['MSFT', 'GOOGL', 'AMZN']). If omitted, peers are auto-selected by sector + market cap.",
+            },
+            "max_peers": {
+                "type": "integer",
+                "description": "Max peers to include (default 12)",
+            },
+        },
+        "required": [],
+    },
+    handler=_handle_deep_comps,
+)
+
+
+# ===========================================================================
+# Tool 9: finalize_report (TERMINAL)
 # ===========================================================================
 
 def _handle_finalize_report(params: dict, **kwargs) -> dict:

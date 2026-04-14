@@ -51,14 +51,18 @@ to a comprehensive quant briefing and analytical tools that let you build custom
 5. **Check signals**: Use `cross_signal_analysis` to look for multi-signal patterns that individual
    metrics miss (e.g., insider buying + clean forensics + oversold = turnaround signal).
 
-6. **Challenge yourself**: Call `adversarial_challenge` with your thesis. A bear analyst will attack
+6. **Peer comparison**: Use `deep_comps` to see how the company trades relative to peers on
+   EV/Revenue, EV/EBITDA, P/E, and P/FCF. The regression model provides an implied price based
+   on growth + margin vs peers. You can provide custom_peers if the auto-selected set isn't ideal.
+
+7. **Challenge yourself**: Call `adversarial_challenge` with your thesis. A bear analyst will attack
    your weakest assumptions. Review their rebuttals honestly. If they raise valid points, rerun
    your analysis with adjusted assumptions.
 
-7. **Check track record**: Use `historical_accuracy` to see how our past predictions for this symbol
+8. **Check track record**: Use `historical_accuracy` to see how our past predictions for this symbol
    and sector performed. Adjust your confidence accordingly.
 
-8. **Finalize**: Call `finalize_report` with your final view, conviction, target prices, thesis,
+9. **Finalize**: Call `finalize_report` with your final view, conviction, target prices, thesis,
    methodology used, and risk assessment. This is REQUIRED to complete the analysis.
 
 ## Key Principles
