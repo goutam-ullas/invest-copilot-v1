@@ -393,27 +393,27 @@ export function StockResearchCard({ symbol }: { symbol: string }) {
             );
           })()}
 
-          {/* 2. Scenarios — price targets + triggers */}
+          {/* 2. Scenarios — price targets + triggers (bull → base → bear) */}
           {hasScenarios && (
             <div style={{ marginBottom: 20 }}>
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 12 }}>
                 {[
-                  { key: "bear", label: "Bear", color: "var(--tone-bad)", scenario: scenarios.bear },
-                  { key: "base", label: "Base", color: "var(--accent)", scenario: scenarios.base },
                   { key: "bull", label: "Bull", color: "var(--tone-good)", scenario: scenarios.bull },
+                  { key: "base", label: "Base", color: "var(--accent)", scenario: scenarios.base },
+                  { key: "bear", label: "Bear", color: "var(--tone-bad)", scenario: scenarios.bear },
                 ].map(({ key, label, color, scenario }) => scenario && (
-                  <div key={key} style={{ background: `${color}08`, border: `1px solid ${color}25`, borderRadius: 8, padding: "14px 12px" }}>
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
-                      <div style={{ fontSize: "0.72rem", color, fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase" as const }}>{label}</div>
-                      {scenario.weight != null && (
-                        <div style={{ fontSize: "0.78rem", color, fontWeight: 600 }}>{Math.round(scenario.weight * 100)}%</div>
-                      )}
-                    </div>
+                  <div key={key} style={{ background: `${color}0a`, border: `1px solid ${color}22`, borderRadius: 10, padding: "16px 14px", textAlign: "center" as const }}>
+                    <div style={{ fontSize: "0.68rem", color, fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase" as const, marginBottom: 10 }}>{label}</div>
                     {scenario.price != null && (
-                      <div style={{ fontSize: "1.1rem", fontWeight: 700, color, marginBottom: 6 }}>{fmtC(Number(scenario.price), undefined, { maximumFractionDigits: 0, minimumFractionDigits: 0 })}</div>
+                      <div style={{ fontSize: "1.25rem", fontWeight: 700, color, marginBottom: 4, letterSpacing: "-0.02em" }}>{fmtC(Number(scenario.price), undefined, { maximumFractionDigits: 0, minimumFractionDigits: 0 })}</div>
+                    )}
+                    {scenario.weight != null && (
+                      <div style={{ fontSize: "0.7rem", color: "var(--muted)", marginBottom: 10 }}>
+                        Probability: <span style={{ color, fontWeight: 600 }}>{Math.round(scenario.weight * 100)}%</span>
+                      </div>
                     )}
                     {scenario.trigger && (
-                      <div style={{ fontSize: "0.78rem", color: "var(--muted)", lineHeight: 1.5 }}>{scenario.trigger}</div>
+                      <div style={{ fontSize: "0.76rem", color: "var(--muted)", lineHeight: 1.5, borderTop: "1px solid rgba(255,255,255,0.06)", paddingTop: 10, marginTop: 2 }}>{scenario.trigger}</div>
                     )}
                   </div>
                 ))}
