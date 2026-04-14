@@ -145,57 +145,62 @@ def write_research(
         conn.execute(text(sql), payload)
         # Analysis packet is a precomputed serving row for fast consumer retrieval.
         # Keep this best-effort and non-blocking to preserve core research writes.
+        # IMPORTANT: Use a SAVEPOINT (begin_nested) so that if this INSERT fails,
+        # the PostgreSQL transaction is rolled back to the savepoint — NOT the
+        # entire transaction. Without this, a failed INSERT poisons the whole
+        # transaction and the primary analyst_research write gets rolled back too.
         try:
-            conn.execute(
-                text(
-                    """
-                    INSERT INTO analyst_analysis_packets (
-                      packet_id, run_ts, screener_run_ts, symbol, user_id, region,
-                      view, conviction, score, thesis, risks, why_now,
-                      checklist_json, evidence_ids, price_snapshot, target_range, upside_pct, updated_at
-                    )
-                    VALUES (
-                      :packet_id, :run_ts, :srt, :sym, :user_id, :region,
-                      :view, :conviction, :score, :thesis, :risks, :why_now,
-                      CAST(:checklist AS jsonb), CAST(:eids AS jsonb), CAST(:price_snapshot AS jsonb),
-                      CAST(:target_range AS jsonb), :upside_pct, now()
-                    )
-                    ON CONFLICT (run_ts, symbol, user_id, region) DO UPDATE SET
-                      screener_run_ts = EXCLUDED.screener_run_ts,
-                      view = EXCLUDED.view,
-                      conviction = EXCLUDED.conviction,
-                      score = EXCLUDED.score,
-                      thesis = EXCLUDED.thesis,
-                      risks = EXCLUDED.risks,
-                      why_now = EXCLUDED.why_now,
-                      checklist_json = EXCLUDED.checklist_json,
-                      evidence_ids = EXCLUDED.evidence_ids,
-                      price_snapshot = EXCLUDED.price_snapshot,
-                      target_range = EXCLUDED.target_range,
-                      upside_pct = EXCLUDED.upside_pct,
-                      updated_at = now()
-                    """
-                ),
-                {
-                    "packet_id": uuid.uuid4().hex,
-                    "run_ts": run_ts,
-                    "srt": screener_run_ts,
-                    "sym": symbol,
-                    "user_id": user_id,
-                    "region": region or "us",
-                    "view": view,
-                    "conviction": int(conviction),
-                    "score": safe_float(score),
-                    "thesis": thesis_s,
-                    "risks": risks_s,
-                    "why_now": sanitize_pg_text(why_now) if why_now else None,
-                    "checklist": json.dumps(checklist_obj, ensure_ascii=True),
-                    "eids": json.dumps(eids_obj, ensure_ascii=True),
-                    "price_snapshot": json.dumps(json_safe(price_snapshot), ensure_ascii=True),
-                    "target_range": json.dumps(json_safe(target_range or {}), ensure_ascii=True),
-                    "upside_pct": safe_float(upside_pct),
-                },
-            )
+            with conn.begin_nested():
+                conn.execute(
+                    text(
+                        """
+                        INSERT INTO analyst_analysis_packets (
+                          packet_id, run_ts, screener_run_ts, symbol, user_id, region,
+                          view, conviction, score, thesis, risks, why_now,
+                          checklist_json, evidence_ids, price_snapshot, target_range, upside_pct, updated_at
+                        )
+                        VALUES (
+                          :packet_id, :run_ts, :srt, :sym, :user_id, :region,
+                          :view, :conviction, :score, :thesis, :risks, :why_now,
+                          CAST(:checklist AS jsonb), CAST(:eids AS jsonb), CAST(:price_snapshot AS jsonb),
+                          CAST(:target_range AS jsonb), :upside_pct, now()
+                        )
+                        ON CONFLICT (run_ts, symbol, user_id, region) DO UPDATE SET
+                          screener_run_ts = EXCLUDED.screener_run_ts,
+                          view = EXCLUDED.view,
+                          conviction = EXCLUDED.conviction,
+                          score = EXCLUDED.score,
+                          thesis = EXCLUDED.thesis,
+                          risks = EXCLUDED.risks,
+                          why_now = EXCLUDED.why_now,
+                          checklist_json = EXCLUDED.checklist_json,
+                          evidence_ids = EXCLUDED.evidence_ids,
+                          price_snapshot = EXCLUDED.price_snapshot,
+                          target_range = EXCLUDED.target_range,
+                          upside_pct = EXCLUDED.upside_pct,
+                          updated_at = now()
+                        """
+                    ),
+                    {
+                        "packet_id": uuid.uuid4().hex,
+                        "run_ts": run_ts,
+                        "srt": screener_run_ts,
+                        "sym": symbol,
+                        "user_id": user_id,
+                        "region": region or "us",
+                        "view": view,
+                        "conviction": int(conviction),
+                        "score": safe_float(score),
+                        "thesis": thesis_s,
+                        "risks": risks_s,
+                        "why_now": sanitize_pg_text(why_now) if why_now else None,
+                        "checklist": json.dumps(checklist_obj, ensure_ascii=True),
+                        "eids": json.dumps(eids_obj, ensure_ascii=True),
+                        "price_snapshot": json.dumps(json_safe(price_snapshot), ensure_ascii=True),
+                        "target_range": json.dumps(json_safe(target_range or {}), ensure_ascii=True),
+                        "upside_pct": safe_float(upside_pct),
+                    },
+                )
         except Exception:
             pass
 
