@@ -1182,10 +1182,11 @@ def _handle_deep_comps(params: dict, **kwargs) -> dict:
             # Get growth and margin for regression (screen_universe may not exist)
             su_row = None
             try:
-                su_row = conn.execute(sa_text(
-                    "SELECT rev_cagr_3y, ebitda_margin FROM screen_universe "
-                    "WHERE symbol = :sym ORDER BY run_ts DESC LIMIT 1"
-                ), {"sym": peer}).fetchone()
+                with conn.begin_nested():
+                    su_row = conn.execute(sa_text(
+                        "SELECT rev_cagr_3y, ebitda_margin FROM screen_universe "
+                        "WHERE symbol = :sym ORDER BY run_ts DESC LIMIT 1"
+                    ), {"sym": peer}).fetchone()
             except Exception:
                 pass
 
@@ -1241,10 +1242,11 @@ def _handle_deep_comps(params: dict, **kwargs) -> dict:
                 # Get subject growth + margin
                 su_subj = None
                 try:
-                    su_subj = conn.execute(sa_text(
-                        "SELECT rev_cagr_3y, ebitda_margin FROM screen_universe "
-                        "WHERE symbol = :sym ORDER BY run_ts DESC LIMIT 1"
-                    ), {"sym": symbol}).fetchone()
+                    with conn.begin_nested():
+                        su_subj = conn.execute(sa_text(
+                            "SELECT rev_cagr_3y, ebitda_margin FROM screen_universe "
+                            "WHERE symbol = :sym ORDER BY run_ts DESC LIMIT 1"
+                        ), {"sym": symbol}).fetchone()
                 except Exception:
                     pass
                 subj_hist = _extract_historical(symbol, conn)
