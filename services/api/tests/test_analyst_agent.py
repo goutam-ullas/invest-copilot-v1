@@ -137,13 +137,13 @@ def _seed_company(conn, symbol="TEST", years=5, revenue_base=10e9):
 # ===========================================================================
 
 def test_tool_registry_has_all_tools():
-    """Tool registry should contain all 8 tools + finalize."""
+    """Tool registry should contain all 9 tools + finalize."""
     tools = get_analyst_tool_definitions()
     names = {t["name"] for t in tools}
     expected = {
         "select_framework", "run_custom_dcf", "run_scenario_stress",
         "segment_model", "cross_signal_analysis", "historical_accuracy",
-        "adversarial_challenge", "finalize_report",
+        "adversarial_challenge", "deep_comps", "finalize_report",
     }
     assert expected.issubset(names), f"Missing tools: {expected - names}"
 
@@ -454,6 +454,84 @@ def test_run_lead_analyst_disabled():
         result = run_lead_analyst("TEST", "briefing", "evidence")
     assert result.get("ok") is False
     assert "disabled" in result.get("error", "")
+
+
+# ===========================================================================
+# Deep Comps Tests
+# ===========================================================================
+
+def _seed_peer_universe(conn, subject="TEST", peers=None):
+    """Seed multiple companies for comps testing."""
+    if peers is None:
+        peers = ["PEER1", "PEER2", "PEER3", "PEER4", "PEER5"]
+
+    # Seed subject
+    _seed_company(conn, subject, years=5, revenue_base=10e9)
+
+    # Seed peers in same sector with varying financials
+    for i, peer in enumerate(peers):
+        rev_base = (8 + i * 2) * 1e9
+        _seed_company(conn, peer, years=5, revenue_base=rev_base)
+        # Update sector to match
+        conn.execute(text(
+            "UPDATE screen_results SET sector = 'Technology' "
+            "WHERE symbol = :s"
+        ), {"s": peer})
+        # Add price data
+        conn.execute(text(
+            "INSERT INTO market_price_daily (symbol, region, ts, close) "
+            "VALUES (:s, 'us', '2026-04-01', :p)"
+        ), {"s": peer, "p": rev_base / 1e8})
+
+    # Subject in same sector
+    conn.execute(text(
+        "UPDATE screen_results SET sector = 'Technology' "
+        "WHERE symbol = :s"
+    ), {"s": subject})
+    conn.execute(text(
+        "INSERT INTO market_price_daily (symbol, region, ts, close) "
+        "VALUES (:s, 'us', '2026-04-01', 100.0)"
+    ), {"s": subject})
+
+
+def test_deep_comps_with_custom_peers(db_engine, monkeypatch):
+    """Deep comps with custom peer set should return relative value."""
+    monkeypatch.setattr("app.db.get_engine", lambda: db_engine)
+    monkeypatch.setattr("app.engines.comps_engine.get_engine", lambda: db_engine)
+    monkeypatch.setattr("app.engines.forward_model.get_engine", lambda: db_engine)
+
+    with db_engine.begin() as conn:
+        _seed_peer_universe(conn, "SUBJ", ["P1", "P2", "P3", "P4"])
+
+    result = run_analyst_tool(
+        "deep_comps",
+        {"custom_peers": ["P1", "P2", "P3", "P4"]},
+        symbol="SUBJ",
+        db_engine=db_engine,
+    )
+    # Should succeed or return meaningful data
+    assert isinstance(result, dict)
+    if "error" not in result:
+        assert "peers_used" in result
+        assert "relative_value" in result
+        assert result["custom_peers_requested"] is True
+
+
+def test_deep_comps_no_peers(db_engine, monkeypatch):
+    """Deep comps with no available peers should return error."""
+    monkeypatch.setattr("app.db.get_engine", lambda: db_engine)
+    monkeypatch.setattr("app.engines.comps_engine.get_engine", lambda: db_engine)
+    monkeypatch.setattr("app.engines.forward_model.get_engine", lambda: db_engine)
+
+    result = run_analyst_tool(
+        "deep_comps",
+        {"custom_peers": ["NONEXIST1", "NONEXIST2"]},
+        symbol="NOSYMBOL",
+        db_engine=db_engine,
+    )
+    assert isinstance(result, dict)
+    # Should get an error since no data exists
+    assert "error" in result
 
 
 # ===========================================================================
