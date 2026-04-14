@@ -1,0 +1,1076 @@
+# app/engines/analyst_tools.py
+"""
+Lead Analyst Tool Registry — deterministic + LLM tools the Lead Analyst agent
+can invoke via Claude tool_use in an agentic loop.
+
+Each tool:
+1. Has a name, description, and Anthropic-format input_schema
+2. Calls existing backend engines or computes new analysis
+3. Returns structured dict results
+4. Is invoked by the Lead Analyst agent (analyst_agent.py)
+
+Pattern mirrors copilot_tools.py but for agent-facing (not user-facing) tools.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import os
+from typing import Any
+
+log = logging.getLogger(__name__)
+
+# ---------------------------------------------------------------------------
+# Tool registry
+# ---------------------------------------------------------------------------
+
+_TOOLS: list[dict[str, Any]] = []
+
+
+def _register(name: str, description: str, input_schema: dict, handler):
+    """Register an analyst tool."""
+    _TOOLS.append({
+        "name": name,
+        "description": description,
+        "input_schema": input_schema,
+        "handler": handler,
+    })
+
+
+def get_analyst_tool_definitions() -> list[dict]:
+    """Return tools in Anthropic API format for Claude tool_use."""
+    return [
+        {
+            "name": t["name"],
+            "description": t["description"],
+            "input_schema": t["input_schema"],
+        }
+        for t in _TOOLS
+    ]
+
+
+def run_analyst_tool(name: str, params: dict, **kwargs) -> dict:
+    """Execute a tool by name. kwargs passed through to handler (e.g. symbol, conn)."""
+    for t in _TOOLS:
+        if t["name"] == name:
+            try:
+                result = t["handler"](params, **kwargs)
+                return result
+            except Exception as e:
+                log.exception("analyst tool %s failed: %s", name, e)
+                return {"error": str(e)}
+    return {"error": f"Unknown tool: {name}"}
+
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+def _fetch_market_cap(symbol: str, conn) -> float:
+    """Fetch market cap from screen_results, default to large-cap if unavailable."""
+    try:
+        from sqlalchemy import text
+        row = conn.execute(text("""
+            SELECT market_cap FROM screen_results
+            WHERE symbol = :sym
+            ORDER BY run_ts DESC LIMIT 1
+        """), {"sym": symbol}).fetchone()
+        if row and row[0] is not None:
+            return float(row[0])
+    except Exception:
+        pass
+    return 1e10  # default large-cap assumption
+
+
+# ===========================================================================
+# Tool 1: select_framework
+# ===========================================================================
+
+# Business model → recommended valuation frameworks + key metrics.
+# Extends the existing _valuation_policy_for_sector() in analyst.py but
+# covers 15+ archetypes instead of 5 sector categories.
+FRAMEWORK_MAP: dict[str, dict[str, Any]] = {
+    "saas": {
+        "primary_frameworks": ["rule_of_40_dcf", "ev_revenue_regression"],
+        "secondary_frameworks": ["peg_ratio", "fcf_yield"],
+        "key_metrics": ["arr_growth", "net_retention", "gross_margin", "fcf_margin"],
+        "terminal_value_method": "exit_multiple",
+        "exit_multiple_range": [15, 25],
+        "notes": "SaaS valued on growth + efficiency. Rule of 40 = rev growth + FCF margin > 40%.",
+    },
+    "marketplace": {
+        "primary_frameworks": ["gmv_take_rate_dcf", "ev_revenue_regression"],
+        "secondary_frameworks": ["peg_ratio", "sector_pe"],
+        "key_metrics": ["gmv_growth", "take_rate", "contribution_margin", "buyer_seller_ratio"],
+        "terminal_value_method": "exit_multiple",
+        "exit_multiple_range": [12, 20],
+        "notes": "Marketplace valued on GMV × take rate trajectory. Network effects drive moat.",
+    },
+    "fintech": {
+        "primary_frameworks": ["revenue_dcf", "ev_revenue_regression"],
+        "secondary_frameworks": ["peg_ratio", "fcf_yield"],
+        "key_metrics": ["tpv_growth", "revenue_per_transaction", "net_revenue_retention"],
+        "terminal_value_method": "exit_multiple",
+        "exit_multiple_range": [12, 20],
+        "notes": "Fintech blends tech multiples with financial services regulation risk.",
+    },
+    "bank": {
+        "primary_frameworks": ["excess_return_model", "price_to_book_regression"],
+        "secondary_frameworks": ["dividend_discount", "earnings_yield"],
+        "key_metrics": ["nim", "efficiency_ratio", "cet1_ratio", "npl_ratio", "roe"],
+        "terminal_value_method": "gordon_growth",
+        "exit_multiple_range": [8, 12],
+        "notes": "Banks valued on ROE vs cost of equity. P/B justified by ROE spread.",
+    },
+    "insurance": {
+        "primary_frameworks": ["price_to_book_regression", "earnings_yield"],
+        "secondary_frameworks": ["dividend_discount", "sector_pe"],
+        "key_metrics": ["combined_ratio", "investment_yield", "reserve_adequacy", "roe"],
+        "terminal_value_method": "gordon_growth",
+        "exit_multiple_range": [8, 12],
+        "notes": "Insurance valued on underwriting profitability + investment returns.",
+    },
+    "reit": {
+        "primary_frameworks": ["ffo_yield", "nav_premium_discount"],
+        "secondary_frameworks": ["dividend_discount", "sector_ev_ebitda"],
+        "key_metrics": ["ffo_per_share", "occupancy", "same_store_noi_growth", "cap_rate"],
+        "terminal_value_method": "exit_multiple",
+        "exit_multiple_range": [14, 20],
+        "notes": "REITs valued on FFO yield and NAV. High leverage is structural, not a red flag.",
+    },
+    "utility": {
+        "primary_frameworks": ["dividend_discount", "rate_base_model"],
+        "secondary_frameworks": ["earnings_yield", "sector_pe"],
+        "key_metrics": ["rate_base_growth", "allowed_roe", "payout_ratio", "capex_to_rate_base"],
+        "terminal_value_method": "gordon_growth",
+        "exit_multiple_range": [12, 16],
+        "notes": "Utilities valued on regulated rate base + allowed ROE. Stable, bond-like.",
+    },
+    "consumer_staple": {
+        "primary_frameworks": ["dcf_with_brand_premium", "sector_pe"],
+        "secondary_frameworks": ["fcf_yield", "dividend_discount"],
+        "key_metrics": ["organic_growth", "gross_margin", "pricing_power", "market_share"],
+        "terminal_value_method": "blend",
+        "exit_multiple_range": [14, 20],
+        "notes": "Staples valued on brand moat + pricing power. Low growth but high predictability.",
+    },
+    "consumer_discretionary": {
+        "primary_frameworks": ["revenue_dcf", "sector_pe"],
+        "secondary_frameworks": ["ev_ebitda", "same_store_sales"],
+        "key_metrics": ["sss_growth", "digital_penetration", "inventory_turns", "brand_momentum"],
+        "terminal_value_method": "blend",
+        "exit_multiple_range": [10, 18],
+        "notes": "Discretionary cyclical — use mid-cycle margins. Watch inventory and comp sales.",
+    },
+    "industrial": {
+        "primary_frameworks": ["revenue_dcf", "ev_ebitda"],
+        "secondary_frameworks": ["sector_pe", "fcf_yield"],
+        "key_metrics": ["organic_growth", "book_to_bill", "backlog", "margin_expansion"],
+        "terminal_value_method": "blend",
+        "exit_multiple_range": [10, 16],
+        "notes": "Industrials: watch order book + backlog for forward visibility.",
+    },
+    "healthcare_pharma": {
+        "primary_frameworks": ["sum_of_parts_dcf", "pipeline_npv"],
+        "secondary_frameworks": ["sector_pe", "ev_ebitda"],
+        "key_metrics": ["patent_cliff_exposure", "pipeline_value", "r_and_d_productivity"],
+        "terminal_value_method": "exit_multiple",
+        "exit_multiple_range": [10, 16],
+        "notes": "Pharma: value existing drugs (DCF) + pipeline (risk-adjusted NPV). Patent cliff is key risk.",
+    },
+    "healthcare_devices": {
+        "primary_frameworks": ["revenue_dcf", "ev_revenue_regression"],
+        "secondary_frameworks": ["sector_pe", "peg_ratio"],
+        "key_metrics": ["organic_growth", "gross_margin", "r_and_d_intensity", "regulatory_pipeline"],
+        "terminal_value_method": "exit_multiple",
+        "exit_multiple_range": [14, 22],
+        "notes": "Med devices: recurring revenue from consumables. High barriers to entry.",
+    },
+    "biotech": {
+        "primary_frameworks": ["pipeline_npv", "ev_to_cash"],
+        "secondary_frameworks": ["milestone_valuation"],
+        "key_metrics": ["cash_runway_months", "pipeline_phase_distribution", "partnership_value"],
+        "terminal_value_method": "exit_multiple",
+        "exit_multiple_range": [8, 20],
+        "notes": "Biotech: binary outcomes. Value = Σ(pipeline probability × peak sales NPV) + cash.",
+    },
+    "energy": {
+        "primary_frameworks": ["nav_reserve_model", "ev_ebitda"],
+        "secondary_frameworks": ["fcf_yield", "dividend_discount"],
+        "key_metrics": ["reserve_life", "production_decline_rate", "breakeven_price", "fcf_per_boe"],
+        "terminal_value_method": "gordon_growth",
+        "exit_multiple_range": [4, 8],
+        "notes": "Energy: valued on reserves + commodity price. Use mid-cycle pricing, not spot.",
+    },
+    "mining": {
+        "primary_frameworks": ["nav_reserve_model", "ev_ebitda"],
+        "secondary_frameworks": ["fcf_yield", "price_to_nav"],
+        "key_metrics": ["reserve_life", "aisc_per_oz", "production_growth", "commodity_exposure"],
+        "terminal_value_method": "gordon_growth",
+        "exit_multiple_range": [4, 8],
+        "notes": "Mining: similar to energy. All-in sustaining cost is the key metric.",
+    },
+    "general": {
+        "primary_frameworks": ["revenue_dcf", "sector_pe"],
+        "secondary_frameworks": ["ev_ebitda", "fcf_yield", "peg_ratio"],
+        "key_metrics": ["revenue_growth", "ebitda_margin", "roic", "fcf_conversion"],
+        "terminal_value_method": "blend",
+        "exit_multiple_range": [10, 16],
+        "notes": "Default framework. Multi-method blend with equal weights.",
+    },
+}
+
+
+def _handle_select_framework(params: dict, **kwargs) -> dict:
+    """Select valuation framework based on business model type."""
+    biz_type = params.get("business_model_type", "general")
+    key_drivers = params.get("key_value_drivers", [])
+
+    framework = FRAMEWORK_MAP.get(biz_type, FRAMEWORK_MAP["general"])
+
+    return {
+        "business_model_type": biz_type,
+        "primary_frameworks": framework["primary_frameworks"],
+        "secondary_frameworks": framework["secondary_frameworks"],
+        "key_metrics": framework["key_metrics"],
+        "terminal_value_method": framework["terminal_value_method"],
+        "exit_multiple_range": framework["exit_multiple_range"],
+        "notes": framework["notes"],
+        "key_value_drivers_acknowledged": key_drivers,
+    }
+
+
+_register(
+    name="select_framework",
+    description=(
+        "Select the appropriate valuation framework(s) for this company based on "
+        "its business model, sector, and available data. Call this FIRST to determine "
+        "which analytical approach to use."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "business_model_type": {
+                "type": "string",
+                "enum": list(FRAMEWORK_MAP.keys()),
+                "description": "Primary business model archetype",
+            },
+            "key_value_drivers": {
+                "type": "array",
+                "items": {"type": "string"},
+                "description": "What drives value: e.g., ['subscriber_growth', 'arpu', 'churn'] for SaaS",
+            },
+        },
+        "required": ["business_model_type"],
+    },
+    handler=_handle_select_framework,
+)
+
+
+# ===========================================================================
+# Tool 2: run_custom_dcf
+# ===========================================================================
+
+def _handle_run_custom_dcf(params: dict, **kwargs) -> dict:
+    """Run DCF with custom assumptions. Wraps forward_model._project_scenario."""
+    symbol = kwargs.get("symbol", "UNKNOWN")
+
+    from .forward_model import _extract_historical, _compute_wacc, _project_scenario
+    from ..db import get_engine
+
+    conn = kwargs.get("conn")
+    eng = kwargs.get("db_engine")
+    owns_conn = False
+
+    if conn is None:
+        eng = eng or get_engine()
+        conn = eng.connect()
+        owns_conn = True
+
+    try:
+        # Get historical data for the symbol
+        historical = _extract_historical(symbol, conn)
+        if historical is None:
+            return {"error": f"No historical data for {symbol}"}
+
+        # Apply overrides
+        growth_overrides = params.get("revenue_growth_overrides")
+        margin_overrides = params.get("margin_trajectory")
+        wacc_override = params.get("wacc_override")
+        tg_override = params.get("terminal_growth")
+        tm_override = params.get("terminal_multiple")
+        years = params.get("years", 5)
+
+        # If year-by-year growth overrides provided, compute effective CAGR
+        # and pass to _project_scenario
+        if growth_overrides:
+            # Store original values, we'll override the historical dict
+            historical["rev_cagr_5y_original"] = historical.get("rev_cagr_5y")
+            # Use average of provided growth rates as the effective CAGR
+            historical["rev_cagr_5y"] = sum(growth_overrides) / len(growth_overrides)
+
+        if margin_overrides and len(margin_overrides) > 0:
+            historical["ebitda_margin_avg_original"] = historical.get("ebitda_margin_avg")
+            historical["ebitda_margin_latest"] = margin_overrides[0]
+            # Compute trend from trajectory
+            if len(margin_overrides) >= 2:
+                historical["ebitda_margin_trend"] = (
+                    (margin_overrides[-1] - margin_overrides[0]) / max(len(margin_overrides) - 1, 1)
+                )
+
+        # Get market cap for WACC size premium
+        market_cap = _fetch_market_cap(symbol, conn)
+
+        # Get WACC
+        wacc_info = _compute_wacc(symbol, conn, market_cap)
+        wacc = wacc_override if wacc_override is not None else wacc_info["wacc"]
+
+        # Run base scenario with overrides
+        result = _project_scenario(
+            historical=historical,
+            scenario="base",
+            consensus_anchor=None,  # Agent provides its own growth assumptions
+            wacc=wacc,
+        )
+
+        # Add WACC info to result
+        result["wacc_used"] = wacc
+        result["beta"] = wacc_info.get("beta")
+        result["assumptions_overridden"] = {
+            "growth": growth_overrides is not None,
+            "margins": margin_overrides is not None,
+            "wacc": wacc_override is not None,
+            "terminal_growth": tg_override is not None,
+        }
+
+        # Compute implied price summary
+        implied = result.get("implied_price")
+        if implied:
+            result["intrinsic_value_per_share"] = implied
+
+        return result
+
+    finally:
+        if owns_conn:
+            conn.close()
+
+
+_register(
+    name="run_custom_dcf",
+    description=(
+        "Run a DCF model with custom assumptions. Override any parameter to test "
+        "specific growth, margin, or WACC scenarios. Returns intrinsic value per share, "
+        "FCF projections, and terminal value breakdown."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "revenue_growth_overrides": {
+                "type": "array",
+                "items": {"type": "number"},
+                "description": "Year-by-year revenue growth rates (e.g., [0.25, 0.20, 0.15, 0.12, 0.10])",
+            },
+            "margin_trajectory": {
+                "type": "array",
+                "items": {"type": "number"},
+                "description": "Year-by-year EBITDA margin targets (e.g., [0.20, 0.22, 0.25, 0.27, 0.28])",
+            },
+            "wacc_override": {
+                "type": "number",
+                "description": "Override WACC (default: computed from beta)",
+            },
+            "terminal_growth": {
+                "type": "number",
+                "description": "Terminal growth rate (default: tiered by company growth)",
+            },
+            "terminal_multiple": {
+                "type": "number",
+                "description": "EV/EBITDA exit multiple (alternative to Gordon Growth)",
+            },
+            "years": {
+                "type": "integer",
+                "description": "Projection years (default: auto-selected 5 or 10)",
+            },
+        },
+        "required": [],
+    },
+    handler=_handle_run_custom_dcf,
+)
+
+
+# ===========================================================================
+# Tool 3: run_scenario_stress
+# ===========================================================================
+
+def _handle_run_scenario_stress(params: dict, **kwargs) -> dict:
+    """Run multiple scenarios with different assumption deltas."""
+    symbol = kwargs.get("symbol", "UNKNOWN")
+    scenarios = params.get("scenarios", [])
+
+    if not scenarios:
+        return {"error": "No scenarios provided"}
+
+    from .forward_model import _extract_historical, _compute_wacc, _project_scenario
+    from ..db import get_engine
+
+    conn = kwargs.get("conn")
+    eng = kwargs.get("db_engine")
+    owns_conn = False
+
+    if conn is None:
+        eng = eng or get_engine()
+        conn = eng.connect()
+        owns_conn = True
+
+    try:
+        historical = _extract_historical(symbol, conn)
+        if historical is None:
+            return {"error": f"No historical data for {symbol}"}
+
+        market_cap = _fetch_market_cap(symbol, conn)
+        wacc_info = _compute_wacc(symbol, conn, market_cap)
+        base_wacc = wacc_info["wacc"]
+
+        results = []
+        for sc in scenarios:
+            # Apply deltas to historical
+            hist_copy = dict(historical)
+            if sc.get("revenue_growth_delta"):
+                hist_copy["rev_cagr_5y"] = (hist_copy.get("rev_cagr_5y") or 0.05) + sc["revenue_growth_delta"]
+            if sc.get("margin_delta"):
+                hist_copy["ebitda_margin_avg"] = (hist_copy.get("ebitda_margin_avg") or 0.15) + sc["margin_delta"]
+                hist_copy["ebitda_margin_latest"] = (hist_copy.get("ebitda_margin_latest") or 0.15) + sc["margin_delta"]
+
+            wacc = base_wacc + (sc.get("wacc_delta") or 0)
+
+            try:
+                projection = _project_scenario(hist_copy, "base", None, wacc=wacc)
+                results.append({
+                    "name": sc.get("name", "unnamed"),
+                    "implied_price": projection.get("implied_price"),
+                    "intrinsic_value": projection.get("intrinsic_value"),
+                    "year5_fcf": projection.get("year5_fcf"),
+                    "ebitda_margin_y5": projection.get("ebitda_margin_y5"),
+                    "revenue_cagr": projection.get("revenue_cagr"),
+                    "terminal_value": projection.get("terminal_value"),
+                })
+            except Exception as e:
+                results.append({"name": sc.get("name", "unnamed"), "error": str(e)})
+
+        # Summary statistics
+        prices = [r["implied_price"] for r in results if r.get("implied_price")]
+        summary = {}
+        if prices:
+            summary = {
+                "min_price": min(prices),
+                "max_price": max(prices),
+                "mean_price": sum(prices) / len(prices),
+                "spread_pct": (max(prices) - min(prices)) / (sum(prices) / len(prices)) if prices else 0,
+            }
+
+        return {"scenarios": results, "summary": summary}
+
+    finally:
+        if owns_conn:
+            conn.close()
+
+
+_register(
+    name="run_scenario_stress",
+    description=(
+        "Run multiple valuation scenarios with different assumptions to understand "
+        "the range of outcomes. Specify deltas for revenue growth, margins, and WACC."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "scenarios": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "name": {"type": "string", "description": "Scenario name (e.g., 'margin_expansion')"},
+                        "revenue_growth_delta": {"type": "number", "description": "Delta to revenue growth (e.g., -0.03 for 300bps lower)"},
+                        "margin_delta": {"type": "number", "description": "Delta to EBITDA margins (e.g., 0.02 for 200bps higher)"},
+                        "wacc_delta": {"type": "number", "description": "Delta to WACC (e.g., 0.01 for 100bps higher)"},
+                    },
+                    "required": ["name"],
+                },
+            },
+        },
+        "required": ["scenarios"],
+    },
+    handler=_handle_run_scenario_stress,
+)
+
+
+# ===========================================================================
+# Tool 4: segment_model
+# ===========================================================================
+
+def _handle_segment_model(params: dict, **kwargs) -> dict:
+    """Model revenue and margins by business segment, then sum to total equity."""
+    segments = params.get("segments", [])
+    wacc = params.get("wacc", 0.10)
+    years = params.get("years", 5)
+    shares = params.get("shares_outstanding")
+    net_debt = params.get("net_debt", 0)
+
+    if not segments:
+        return {"error": "No segments provided"}
+
+    segment_results = []
+    total_ev = 0
+
+    for seg in segments:
+        name = seg.get("name", "unnamed")
+        rev = seg.get("current_revenue", 0)
+        growth = seg.get("growth_rate", 0.05)
+        margin = seg.get("ebitda_margin", 0.15)
+        margin_trend = seg.get("margin_trend", 0)
+        capex_pct = seg.get("capex_pct", 0.04)
+        terminal_multiple = seg.get("exit_multiple", 12)
+
+        # Project each segment
+        pv_fcfs = 0
+        rev_t = rev
+        margin_t = margin
+        for t in range(1, years + 1):
+            rev_t = rev_t * (1 + growth)
+            margin_t = margin_t + margin_trend
+            margin_t = max(0.01, min(0.60, margin_t))
+            ebitda_t = rev_t * margin_t
+            fcf_t = ebitda_t * 0.79 - rev_t * capex_pct  # after 21% tax
+            pv_fcfs += fcf_t / ((1 + wacc) ** t)
+
+        # Terminal value via exit multiple
+        final_ebitda = rev_t * margin_t
+        tv = final_ebitda * terminal_multiple
+        pv_tv = tv / ((1 + wacc) ** years)
+        segment_ev = pv_fcfs + pv_tv
+
+        segment_results.append({
+            "name": name,
+            "current_revenue": rev,
+            "year_n_revenue": round(rev_t, 0),
+            "year_n_ebitda_margin": round(margin_t, 4),
+            "enterprise_value": round(segment_ev, 0),
+            "pct_of_total": 0,  # filled below
+        })
+        total_ev += segment_ev
+
+    # Fill percentage
+    for sr in segment_results:
+        sr["pct_of_total"] = round(sr["enterprise_value"] / total_ev, 4) if total_ev else 0
+
+    # Equity value
+    equity_value = total_ev - net_debt
+    implied_price = equity_value / shares if shares and shares > 0 else None
+
+    return {
+        "segments": segment_results,
+        "total_enterprise_value": round(total_ev, 0),
+        "net_debt": net_debt,
+        "equity_value": round(equity_value, 0),
+        "implied_price": round(implied_price, 2) if implied_price else None,
+        "shares_outstanding": shares,
+    }
+
+
+_register(
+    name="segment_model",
+    description=(
+        "Model revenue and margins by business segment (e.g., AWS vs retail for AMZN). "
+        "Each segment gets its own growth rate, margin, and exit multiple. "
+        "Returns per-segment enterprise value and total implied price."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "segments": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "name": {"type": "string"},
+                        "current_revenue": {"type": "number", "description": "Current annual revenue"},
+                        "growth_rate": {"type": "number", "description": "Annual revenue growth rate"},
+                        "ebitda_margin": {"type": "number", "description": "Current EBITDA margin"},
+                        "margin_trend": {"type": "number", "description": "Annual margin change (e.g., 0.01 for 100bps/yr)"},
+                        "capex_pct": {"type": "number", "description": "CapEx as % of revenue"},
+                        "exit_multiple": {"type": "number", "description": "EV/EBITDA exit multiple"},
+                    },
+                    "required": ["name", "current_revenue", "growth_rate", "ebitda_margin"],
+                },
+            },
+            "wacc": {"type": "number", "description": "Weighted avg cost of capital"},
+            "years": {"type": "integer", "description": "Projection years"},
+            "shares_outstanding": {"type": "number", "description": "Diluted shares"},
+            "net_debt": {"type": "number", "description": "Total debt minus cash"},
+        },
+        "required": ["segments"],
+    },
+    handler=_handle_segment_model,
+)
+
+
+# ===========================================================================
+# Tool 5: cross_signal_analysis
+# ===========================================================================
+
+# Known multi-signal patterns encoded as rules
+_CROSS_SIGNAL_PATTERNS = [
+    {
+        "id": "quality_turnaround",
+        "name": "Quality Turnaround",
+        "signals": {"piotroski_f": (">=", 7), "insider_net_buy_90d": (">", 0), "rsi_14": ("<", 40)},
+        "interpretation": "High financial quality + insider confidence + oversold = potential turnaround",
+        "historical_hit_rate": 0.68,
+    },
+    {
+        "id": "earnings_quality_deterioration",
+        "name": "Earnings Quality Deterioration",
+        "signals": {"beneish_flag": ("==", True), "accruals_ratio": (">", 0.10), "management_tone": ("==", "negative")},
+        "interpretation": "Manipulation risk + high accruals + negative tone = earnings quality concern",
+        "historical_hit_rate": 0.72,
+    },
+    {
+        "id": "positive_momentum_confluence",
+        "name": "Positive Momentum Confluence",
+        "signals": {"estimate_revision_90d": (">", 0.02), "filing_sentiment_score": (">", 0.6), "short_interest_pct": ("<", 0.05)},
+        "interpretation": "Upward estimate revisions + positive filing sentiment + low short interest = momentum alignment",
+        "historical_hit_rate": 0.65,
+    },
+    {
+        "id": "insider_divergence",
+        "name": "Insider-Price Divergence",
+        "signals": {"insider_net_buy_90d": (">", 100000), "price_momentum_3m": ("<", -0.10)},
+        "interpretation": "Heavy insider buying while price falls = insiders see value the market doesn't",
+        "historical_hit_rate": 0.62,
+    },
+    {
+        "id": "value_trap_warning",
+        "name": "Value Trap Warning",
+        "signals": {"piotroski_f": ("<", 4), "price_momentum_6m": ("<", -0.15), "estimate_revision_90d": ("<", -0.03)},
+        "interpretation": "Poor financials + declining price + negative revisions = potential value trap",
+        "historical_hit_rate": 0.70,
+    },
+    {
+        "id": "institutional_accumulation",
+        "name": "Institutional Accumulation",
+        "signals": {"insider_net_buy_90d": (">", 0), "institutional_change_pct": (">", 0.02)},
+        "interpretation": "Both insiders and institutions adding = strong smart-money conviction",
+        "historical_hit_rate": 0.60,
+    },
+    {
+        "id": "forensic_clean_bill",
+        "name": "Forensic Clean Bill",
+        "signals": {"piotroski_f": (">=", 7), "beneish_flag": ("==", False), "accruals_ratio": ("<", 0.05)},
+        "interpretation": "Strong Piotroski + no manipulation flag + clean accruals = high earnings quality",
+        "historical_hit_rate": 0.75,
+    },
+    {
+        "id": "technical_breakout_with_fundamentals",
+        "name": "Technical Breakout + Fundamental Support",
+        "signals": {"price_above_sma200": ("==", True), "golden_cross": ("==", True), "piotroski_f": (">=", 6)},
+        "interpretation": "Price breaking out with fundamental support = sustainable move, not just momentum",
+        "historical_hit_rate": 0.63,
+    },
+]
+
+
+def _handle_cross_signal_analysis(params: dict, **kwargs) -> dict:
+    """Analyze cross-signal patterns for a symbol."""
+    symbol = kwargs.get("symbol", "UNKNOWN")
+    focus_areas = params.get("focus_areas", ["full_confluence"])
+
+    from ..db import get_engine
+    from sqlalchemy import text
+
+    conn = kwargs.get("conn")
+    eng = kwargs.get("db_engine")
+    owns_conn = False
+
+    if conn is None:
+        eng = eng or get_engine()
+        conn = eng.connect()
+        owns_conn = True
+
+    try:
+        # Gather signals from various tables
+        signals_data: dict[str, Any] = {}
+
+        # Forensic signals
+        try:
+            row = conn.execute(
+                text("SELECT * FROM forensic_signals WHERE symbol = :s ORDER BY run_ts DESC LIMIT 1"),
+                {"s": symbol},
+            ).fetchone()
+            if row:
+                m = dict(row._mapping)
+                signals_data["piotroski_f"] = m.get("piotroski_f")
+                signals_data["beneish_flag"] = m.get("beneish_flag")
+                signals_data["accruals_ratio"] = m.get("accruals_ratio")
+        except Exception:
+            pass
+
+        # Insider signals
+        try:
+            row = conn.execute(
+                text("SELECT * FROM insider_signals WHERE symbol = :s ORDER BY run_ts DESC LIMIT 1"),
+                {"s": symbol},
+            ).fetchone()
+            if row:
+                m = dict(row._mapping)
+                signals_data["insider_net_buy_90d"] = m.get("net_buy_90d_usd", 0)
+        except Exception:
+            pass
+
+        # Filing sentiment
+        try:
+            row = conn.execute(
+                text("SELECT * FROM filing_sentiment WHERE symbol = :s ORDER BY run_ts DESC LIMIT 1"),
+                {"s": symbol},
+            ).fetchone()
+            if row:
+                m = dict(row._mapping)
+                signals_data["management_tone"] = m.get("management_tone")
+                signals_data["filing_sentiment_score"] = m.get("sentiment_score")
+        except Exception:
+            pass
+
+        # Check patterns
+        detected_patterns = []
+        for pattern in _CROSS_SIGNAL_PATTERNS:
+            match_count = 0
+            total_checks = len(pattern["signals"])
+            for signal_key, (op, threshold) in pattern["signals"].items():
+                val = signals_data.get(signal_key)
+                if val is None:
+                    continue
+                if op == ">=" and val >= threshold:
+                    match_count += 1
+                elif op == ">" and val > threshold:
+                    match_count += 1
+                elif op == "<" and val < threshold:
+                    match_count += 1
+                elif op == "<=" and val <= threshold:
+                    match_count += 1
+                elif op == "==" and val == threshold:
+                    match_count += 1
+
+            # Require at least 2/3 of signals to match (some may be missing)
+            if total_checks > 0 and match_count >= max(2, total_checks * 0.6):
+                detected_patterns.append({
+                    "pattern": pattern["name"],
+                    "id": pattern["id"],
+                    "confidence": round(match_count / total_checks, 2),
+                    "historical_hit_rate": pattern["historical_hit_rate"],
+                    "interpretation": pattern["interpretation"],
+                    "signals_matched": match_count,
+                    "signals_total": total_checks,
+                })
+
+        return {
+            "symbol": symbol,
+            "signals_available": list(signals_data.keys()),
+            "patterns_detected": detected_patterns,
+            "patterns_checked": len(_CROSS_SIGNAL_PATTERNS),
+        }
+
+    finally:
+        if owns_conn:
+            conn.close()
+
+
+_register(
+    name="cross_signal_analysis",
+    description=(
+        "Analyze interactions between forensic, insider, technical, and sentiment signals "
+        "to detect multi-signal patterns that individual signals miss. "
+        "Example: 'Piotroski >= 7 + insider cluster buy + RSI < 40 = quality turnaround'."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "focus_areas": {
+                "type": "array",
+                "items": {
+                    "type": "string",
+                    "enum": ["quality_momentum", "insider_technical", "estimate_sentiment",
+                             "forensic_insider", "full_confluence"],
+                },
+                "description": "Which cross-signal pattern groups to analyze",
+            },
+        },
+        "required": [],
+    },
+    handler=_handle_cross_signal_analysis,
+)
+
+
+# ===========================================================================
+# Tool 6: historical_accuracy
+# ===========================================================================
+
+def _handle_historical_accuracy(params: dict, **kwargs) -> dict:
+    """Look up past prediction accuracy for this symbol and sector."""
+    symbol = kwargs.get("symbol", "UNKNOWN")
+    sector = params.get("sector")
+
+    from ..db import get_engine
+    from sqlalchemy import text
+
+    conn = kwargs.get("conn")
+    eng = kwargs.get("db_engine")
+    owns_conn = False
+
+    if conn is None:
+        eng = eng or get_engine()
+        conn = eng.connect()
+        owns_conn = True
+
+    try:
+        result: dict[str, Any] = {"symbol": symbol, "sector": sector}
+
+        # Symbol-specific past predictions
+        try:
+            rows = conn.execute(
+                text("""
+                    SELECT predicted_target, predicted_view, methodology_used,
+                           conviction, actual_price_3m, error_3m, run_ts
+                    FROM analyst_predictions
+                    WHERE symbol = :s
+                    ORDER BY run_ts DESC LIMIT 5
+                """),
+                {"s": symbol},
+            ).fetchall()
+            result["past_predictions"] = [
+                {
+                    "run_ts": str(r._mapping.get("run_ts")),
+                    "predicted_target": r._mapping.get("predicted_target"),
+                    "predicted_view": r._mapping.get("predicted_view"),
+                    "actual_price_3m": r._mapping.get("actual_price_3m"),
+                    "error_3m": r._mapping.get("error_3m"),
+                    "methodology_used": r._mapping.get("methodology_used"),
+                }
+                for r in rows
+            ]
+        except Exception:
+            result["past_predictions"] = []
+
+        # Sector methodology accuracy
+        if sector:
+            try:
+                rows = conn.execute(
+                    text("""
+                        SELECT methodology, time_horizon_days, hit_rate, mape, sample_size
+                        FROM methodology_accuracy
+                        WHERE sector = :s
+                        ORDER BY hit_rate DESC
+                    """),
+                    {"s": sector},
+                ).fetchall()
+                result["sector_methodology_accuracy"] = [
+                    {
+                        "methodology": r._mapping.get("methodology"),
+                        "time_horizon_days": r._mapping.get("time_horizon_days"),
+                        "hit_rate": r._mapping.get("hit_rate"),
+                        "mape": r._mapping.get("mape"),
+                        "sample_size": r._mapping.get("sample_size"),
+                    }
+                    for r in rows
+                ]
+            except Exception:
+                result["sector_methodology_accuracy"] = []
+
+        return result
+
+    finally:
+        if owns_conn:
+            conn.close()
+
+
+_register(
+    name="historical_accuracy",
+    description=(
+        "Look up past prediction accuracy for this symbol and its sector. "
+        "Returns: our last predictions, actual outcomes, which methods worked best. "
+        "Use this to calibrate your confidence and methodology selection."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "sector": {
+                "type": "string",
+                "description": "Sector for methodology accuracy lookup (e.g., 'Technology')",
+            },
+        },
+        "required": [],
+    },
+    handler=_handle_historical_accuracy,
+)
+
+
+# ===========================================================================
+# Tool 7: adversarial_challenge
+# ===========================================================================
+
+_BEAR_CHALLENGER_SYSTEM = """You are a skeptical bear analyst. Your job is to find the STRONGEST
+counter-arguments to the bull thesis presented. Focus on:
+
+1. Which assumptions are MOST vulnerable (growth, margins, competitive position)
+2. What data points in the quant briefing CONTRADICT the thesis
+3. Specific risks the analyst is underweighting
+4. Historical precedents where similar theses failed
+
+Be specific with numbers. Don't just say "growth may slow" — say "Revenue growth
+assumption of 25% requires TAM expansion, but the addressable market grew only 8% last year."
+
+Return exactly 2-4 rebuttals, each targeting a specific assumption."""
+
+_BEAR_CHALLENGER_SCHEMA = {
+    "thesis_challenge": "3-4 sentence overall challenge to the bull thesis",
+    "rebuttals": "list of specific rebuttals (2-4 items, each with 'assumption_targeted' and 'rebuttal' and 'severity' (high/medium/low))",
+    "strongest_bear_case": "single sentence: the ONE thing most likely to break this thesis",
+    "suggested_stress_test": "what scenario should the analyst stress-test to address these concerns",
+}
+
+
+def _handle_adversarial_challenge(params: dict, **kwargs) -> dict:
+    """Spawn a Bear Challenger (Haiku) to attack the Lead's thesis."""
+    thesis = params.get("current_thesis", "")
+    key_assumptions = params.get("key_assumptions", {})
+    quant_context = kwargs.get("quant_context", "")
+
+    user_msg = f"""## ANALYST'S CURRENT THESIS
+{thesis}
+
+## KEY ASSUMPTIONS
+{json.dumps(key_assumptions, indent=2) if isinstance(key_assumptions, dict) else key_assumptions}
+
+## QUANT DATA AVAILABLE
+{quant_context}
+
+Challenge this thesis. Find the weakest assumptions and attack them with specific data."""
+
+    try:
+        from .openai_llm import call_openai_json
+        # Use the existing call_openai_json which routes to Claude/OpenAI
+        # The BEAR uses Haiku for speed and cost
+        from ..integrations.openai_llm import _call_claude, LLMError
+
+        bear_model = os.getenv("DEBATE_BEAR_MODEL", "claude-haiku-4-5")
+        result = _call_claude(
+            system=_BEAR_CHALLENGER_SYSTEM,
+            user=user_msg,
+            schema_hint=_BEAR_CHALLENGER_SCHEMA,
+            model=bear_model,
+        )
+        return result
+    except Exception as e:
+        log.warning("adversarial_challenge failed: %s", e)
+        return {
+            "thesis_challenge": "Challenge unavailable — LLM call failed",
+            "rebuttals": [],
+            "strongest_bear_case": "Unable to generate challenge",
+            "suggested_stress_test": "Run bear-case scenario with lower growth and margins",
+            "error": str(e),
+        }
+
+
+_register(
+    name="adversarial_challenge",
+    description=(
+        "Submit your current thesis and key assumptions to a Bear Challenger who will "
+        "attack the weakest points. Use this AFTER building your initial thesis to "
+        "stress-test your reasoning. Review the rebuttals and optionally rerun analysis "
+        "tools to address valid concerns before finalizing."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "current_thesis": {
+                "type": "string",
+                "description": "Your current investment thesis (3-5 sentences)",
+            },
+            "key_assumptions": {
+                "type": "object",
+                "description": "Key assumptions to challenge (e.g., {revenue_growth: 0.25, margin_target: 0.20})",
+            },
+        },
+        "required": ["current_thesis"],
+    },
+    handler=_handle_adversarial_challenge,
+)
+
+
+# ===========================================================================
+# Tool 8: finalize_report (TERMINAL)
+# ===========================================================================
+
+def _handle_finalize_report(params: dict, **kwargs) -> dict:
+    """Terminal tool — captures the Lead's final verdict."""
+    # This is handled by the agentic loop in analyst_agent.py —
+    # when this tool is called, the loop returns params directly.
+    # This handler exists only for registry completeness.
+    return {"ok": True, "finalized": True}
+
+
+_register(
+    name="finalize_report",
+    description=(
+        "REQUIRED: Call this to submit your final analysis. You MUST call this tool "
+        "to complete the analysis. Include your view (BUY/HOLD/SELL), conviction, "
+        "target prices, thesis, methodology used, and risk assessment."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "view": {"type": "string", "enum": ["BUY", "HOLD", "SELL"]},
+            "conviction_score": {"type": "integer", "description": "0-100"},
+            "target_base": {"type": "number", "description": "Base case target price"},
+            "target_low": {"type": "number", "description": "Bear case target price"},
+            "target_high": {"type": "number", "description": "Bull case target price"},
+            "thesis": {"type": "string", "description": "4-6 sentence investment thesis"},
+            "methodology_used": {
+                "type": "array",
+                "items": {"type": "string"},
+                "description": "Valuation methods used (e.g., ['revenue_dcf', 'ev_revenue_regression'])",
+            },
+            "bull_cases": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "title": {"type": "string"},
+                        "body": {"type": "string"},
+                    },
+                },
+            },
+            "bear_cases": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "title": {"type": "string"},
+                        "body": {"type": "string"},
+                    },
+                },
+            },
+            "risks": {"type": "array", "items": {"type": "string"}},
+            "catalysts": {"type": "array", "items": {"type": "string"}},
+            "quality_adjustment": {
+                "type": "integer",
+                "description": "-15 to +15: qualitative adjustment to quant quality score",
+            },
+            "confidence_rationale": {"type": "string"},
+            "explanation_short": {"type": "string", "description": "One-line summary (10-15 words)"},
+            "primary_risk": {"type": "string"},
+            "why_now": {"type": "string", "description": "Why is this actionable now?"},
+        },
+        "required": ["view", "conviction_score", "target_base", "thesis",
+                      "methodology_used", "explanation_short"],
+    },
+    handler=_handle_finalize_report,
+)

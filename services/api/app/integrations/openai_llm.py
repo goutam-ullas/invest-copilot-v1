@@ -126,6 +126,155 @@ def _call_openai(system: str, user: str, schema_hint: dict[str, Any], model: str
 
 
 # ---------------------------------------------------------------------------
+# Claude agentic loop — multi-turn tool_use with result feedback
+# ---------------------------------------------------------------------------
+
+import logging as _logging
+
+_agentic_log = _logging.getLogger("openai_llm.agentic")
+
+
+def call_claude_agentic(
+    system: str,
+    initial_message: str,
+    tools: list[dict[str, Any]],
+    tool_executor: Any,  # Callable[[str, dict], dict]
+    max_iterations: int = 7,
+    terminal_tool: str = "finalize_report",
+    model: str | None = None,
+) -> dict[str, Any]:
+    """
+    Multi-turn Claude tool_use loop for agentic workflows.
+
+    The LLM receives tools, calls them, gets results back, and iterates
+    until it calls the terminal tool or hits max_iterations.
+
+    Args:
+        system: System prompt
+        initial_message: First user message (e.g., quant briefing + evidence)
+        tools: Anthropic-format tool definitions
+        tool_executor: callable(tool_name, tool_input) → dict result
+        max_iterations: Safety cap on loop iterations
+        terminal_tool: Name of the tool that ends the loop
+        model: Model override (defaults to settings.ADVISOR_MODEL)
+
+    Returns:
+        The input dict from the terminal tool call, or a fallback verdict
+        if max iterations reached.
+    """
+    if not settings.ANTHROPIC_API_KEY:
+        raise LLMError("ANTHROPIC_API_KEY not set — agentic loop requires Claude")
+
+    import anthropic
+    client = anthropic.Anthropic(api_key=settings.ANTHROPIC_API_KEY)
+    model = model or settings.ADVISOR_MODEL
+
+    messages: list[dict] = [{"role": "user", "content": initial_message}]
+    all_tool_results: dict[str, Any] = {}
+
+    for iteration in range(max_iterations):
+        _agentic_log.info("agentic loop iteration %d/%d", iteration + 1, max_iterations)
+
+        response = client.messages.create(
+            model=model,
+            max_tokens=4096,
+            system=system,
+            tools=tools,
+            messages=messages,
+        )
+
+        # Collect all tool_use blocks from this response
+        tool_uses = [b for b in response.content if b.type == "tool_use"]
+        text_blocks = [b for b in response.content if b.type == "text"]
+
+        if not tool_uses:
+            # Model responded with text only — no tool call.
+            # This shouldn't happen with well-designed tools, but handle gracefully.
+            _agentic_log.warning("agentic loop: model returned text without tool call")
+            break
+
+        # Process each tool call
+        assistant_content = []
+        for block in response.content:
+            if block.type == "tool_use":
+                assistant_content.append({
+                    "type": "tool_use",
+                    "id": block.id,
+                    "name": block.name,
+                    "input": block.input,
+                })
+            elif block.type == "text":
+                assistant_content.append({
+                    "type": "text",
+                    "text": block.text,
+                })
+
+        messages.append({"role": "assistant", "content": assistant_content})
+
+        # Build tool results for each tool_use
+        tool_result_content = []
+        for block in tool_uses:
+            # Check for terminal tool
+            if block.name == terminal_tool:
+                _agentic_log.info(
+                    "agentic loop: terminal tool '%s' called at iteration %d",
+                    terminal_tool, iteration + 1,
+                )
+                return dict(block.input)
+
+            # Execute the tool
+            try:
+                result = tool_executor(block.name, block.input)
+                all_tool_results[block.name] = result
+                result_content = json.dumps(result, default=str)
+            except Exception as exc:
+                _agentic_log.warning("tool %s failed: %s", block.name, exc)
+                result_content = json.dumps({"error": str(exc)})
+
+            tool_result_content.append({
+                "type": "tool_result",
+                "tool_use_id": block.id,
+                "content": result_content,
+            })
+
+        messages.append({"role": "user", "content": tool_result_content})
+
+    # Max iterations reached — extract best available verdict
+    _agentic_log.warning("agentic loop: max iterations (%d) reached", max_iterations)
+    return _fallback_verdict_from_tools(all_tool_results)
+
+
+def _fallback_verdict_from_tools(tool_results: dict[str, Any]) -> dict[str, Any]:
+    """Extract a minimal verdict from accumulated tool results when loop times out."""
+    # Try to build a verdict from whatever tools produced
+    dcf = tool_results.get("run_custom_dcf", {})
+    stress = tool_results.get("run_scenario_stress", {})
+    framework = tool_results.get("select_framework", {})
+
+    target = dcf.get("intrinsic_value_per_share") or dcf.get("implied_price") or 0
+    methodology = framework.get("recommended_frameworks", ["timeout_fallback"])
+
+    return {
+        "view": "HOLD",
+        "conviction_score": 40,
+        "target_base": target,
+        "target_low": target * 0.85 if target else 0,
+        "target_high": target * 1.15 if target else 0,
+        "thesis": "Analysis incomplete — max iterations reached. Defaulting to HOLD.",
+        "methodology_used": methodology,
+        "bull_cases": [],
+        "bear_cases": [],
+        "risks": ["Analysis did not complete within iteration budget"],
+        "catalysts": [],
+        "quality_adjustment": 0,
+        "confidence_rationale": "Low confidence — loop timed out",
+        "explanation_short": "Incomplete analysis, defaulting to HOLD",
+        "primary_risk": "Insufficient analysis depth",
+        "why_now": "",
+    }
+
+
+# ---------------------------------------------------------------------------
 # Public API — routes to Claude or OpenAI based on ADVISOR_MODEL
 # ---------------------------------------------------------------------------
 
