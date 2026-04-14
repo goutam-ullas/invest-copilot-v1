@@ -414,9 +414,15 @@ def _project_scenario(
     if ntm_rev_est and rev0 > 0:
         consensus_cagr = max(-0.10, min(0.30, ntm_rev_est / rev0 - 1.0))
 
+    # Effective base growth rate for this company (scenario-independent).
+    # Used for terminal growth tiering and projection horizon — these reflect
+    # the company's structural growth profile, not the scenario assumption.
+    effective_base_cagr = consensus_cagr if consensus_cagr is not None else hist_cagr * 0.9
+    effective_base_cagr = _clamp(effective_base_cagr, -0.10, 0.30)
+
     # Scenario-specific overrides
     if scenario == "base":
-        rev_cagr = consensus_cagr if consensus_cagr is not None else hist_cagr * 0.9
+        rev_cagr = effective_base_cagr
         # Allow margin expansion in base case when trend is materially positive.
         # Captures companies like UBER where margins are expanding rapidly.
         if margin_trend > 0.03:
@@ -425,7 +431,11 @@ def _project_scenario(
             margin_delta_per_yr = 0.0
         margin_start = margin_base
     elif scenario == "bull":
-        rev_cagr = hist_cagr + std_dev
+        # Bull uses the higher of historical + upside or consensus + upside
+        # to avoid bull < base when consensus is materially above historical.
+        bull_from_hist = hist_cagr + std_dev
+        bull_from_consensus = (consensus_cagr + std_dev * 0.5) if consensus_cagr is not None else -1
+        rev_cagr = max(bull_from_hist, bull_from_consensus)
         margin_delta_per_yr = 0.005  # +50bps/yr
         margin_start = margin_base
     elif scenario == "bear":
@@ -440,14 +450,14 @@ def _project_scenario(
     rev_cagr = _clamp(rev_cagr, -0.10, 0.30)
 
     # --- Tiered terminal growth ---
-    # Instead of flat 2.5% for all, scale by company growth tier.
-    # Higher-growth companies command higher terminal growth because they
-    # operate in expanding markets with structural tailwinds.
-    if rev_cagr > 0.20:
+    # Uses the effective base CAGR (same for all scenarios) because terminal
+    # growth represents the long-term steady state — all scenarios converge
+    # to the same terminal growth regardless of near-term assumptions.
+    if effective_base_cagr > 0.20:
         tg = 0.04    # High growth → 4% terminal
-    elif rev_cagr > 0.10:
+    elif effective_base_cagr > 0.10:
         tg = 0.035   # Moderate growth → 3.5%
-    elif rev_cagr > 0.0:
+    elif effective_base_cagr > 0.0:
         tg = 0.025   # Stable → 2.5% (GDP-like)
     else:
         tg = 0.015   # Declining → 1.5%
@@ -457,7 +467,7 @@ def _project_scenario(
     # the high-growth phase before it fades to terminal rate. 5 years is
     # too short — most of the value is in the terminal, which overly
     # penalises companies that haven't yet reached steady-state margins.
-    is_high_growth = rev_cagr > 0.15
+    is_high_growth = effective_base_cagr > 0.15
     n_years = 10 if is_high_growth else 5
 
     # Floor on terminal margin: even in bear case, at-scale businesses maintain
