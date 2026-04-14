@@ -87,34 +87,85 @@ export function EtfResearchCard({ symbol }: { symbol: string }) {
   const [data, setData] = useState<EtfAnalysisResponse | null>(null);
   const [etfRef, setEtfRef] = useState<EtfReference | null>(null);
   const [loading, setLoading] = useState(true);
+  const [generating, setGenerating] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    setLoading(true);
-    setError(null);
-    Promise.allSettled([
-      etfAnalysis(symbol),
-      fetchEtfReference(symbol),
-    ]).then(([a, e]) => {
-      if (a.status === "fulfilled") {
-        setData(a.value);
-      } else {
-        setError("ETF analysis not available yet. Ask Dawo to analyze this ETF.");
-      }
-      setEtfRef(e.status === "fulfilled" ? e.value : null);
-      setLoading(false);
-    });
+    let cancelled = false;
+    let retryCount = 0;
+    const maxRetries = 2;
+
+    const fetchData = () => {
+      setLoading(true);
+      setError(null);
+      Promise.allSettled([
+        etfAnalysis(symbol),
+        fetchEtfReference(symbol),
+      ]).then(([a, e]) => {
+        if (cancelled) return;
+        setEtfRef(e.status === "fulfilled" ? e.value : null);
+
+        if (a.status === "fulfilled" && a.value) {
+          setData(a.value);
+          setLoading(false);
+          setGenerating(false);
+        } else if (retryCount < maxRetries) {
+          // The backend auto-generates ETF analysis on first request (takes 10-20s).
+          // Show generating state and retry.
+          retryCount++;
+          setGenerating(true);
+          setLoading(false);
+          setTimeout(() => {
+            if (!cancelled) {
+              setLoading(true);
+              Promise.allSettled([etfAnalysis(symbol)]).then(([a2]) => {
+                if (cancelled) return;
+                if (a2.status === "fulfilled" && a2.value) {
+                  setData(a2.value);
+                  setGenerating(false);
+                } else if (retryCount < maxRetries) {
+                  retryCount++;
+                  setTimeout(() => {
+                    if (!cancelled) {
+                      etfAnalysis(symbol).then(d => {
+                        if (!cancelled) {
+                          if (d) { setData(d); setGenerating(false); }
+                          else { setError("Unable to generate ETF analysis. Please try again later."); setGenerating(false); }
+                        }
+                      }).catch(() => {
+                        if (!cancelled) { setError("Unable to generate ETF analysis. Please try again later."); setGenerating(false); }
+                      });
+                    }
+                  }, 5000);
+                } else {
+                  setError("Unable to generate ETF analysis. Please try again later.");
+                  setGenerating(false);
+                }
+                setLoading(false);
+              });
+            }
+          }, 5000);
+        } else {
+          setError("Unable to generate ETF analysis. Please try again later.");
+          setLoading(false);
+          setGenerating(false);
+        }
+      });
+    };
+
+    fetchData();
+    return () => { cancelled = true; };
   }, [symbol]);
 
-  if (loading) {
-    return <LoadingState message={`Analyzing ${symbol}...`} variant="card" showProgress />;
+  if (loading || generating) {
+    return <LoadingState message={generating ? `Generating analysis for ${symbol}...` : `Analyzing ${symbol}...`} variant="card" showProgress />;
   }
 
   if (error || !data) {
     return (
       <div style={{ padding: 40, textAlign: "center", color: "var(--muted)" }}>
         <div style={{ fontSize: "1.1rem", fontWeight: 600, marginBottom: 8 }}>No ETF analysis available</div>
-        <div style={{ fontSize: "0.88rem" }}>{error || `Analysis for ${symbol} hasn't been generated yet.`}</div>
+        <div style={{ fontSize: "0.88rem" }}>{error || `Analysis for ${symbol} couldn't be generated.`}</div>
       </div>
     );
   }
