@@ -5,9 +5,11 @@ import { portfolioEnrichedHoldings, portfolioEnrichedHoldingsSWR, opportunities,
 import type { EnrichedHolding, UnifiedOpportunity } from "@/lib/types";
 import { useAuth } from "@/providers/AuthProvider";
 import { CompareTable } from "@/components/shared/CompareTable";
+import { OpportunityCard, type ResearchContext } from "@/components/opportunities/OpportunityCard";
+import { OpportunityFilters, filterAndSortOpportunities } from "@/components/opportunities/OpportunityFilters";
 
 type Props = {
-  onOpenResearch: (symbol: string) => void;
+  onOpenResearch: (symbol: string, context?: ResearchContext) => void;
 };
 
 type SortMode = "verdict" | "conviction" | "sector" | "recent";
@@ -50,6 +52,15 @@ export function ResearchScreen({ onOpenResearch }: Props) {
   const [searchQuery, setSearchQuery] = useState("");
   const [compareSet, setCompareSet] = useState<Set<string>>(new Set());
   const [showCompare, setShowCompare] = useState(false);
+  // Opportunity filter state
+  const [oppChannel, setOppChannel] = useState<string>("all");
+  const [oppSort, setOppSort] = useState<string>("score");
+  const [oppSector, setOppSector] = useState<string>("all");
+  const [oppDeepOnly, setOppDeepOnly] = useState(false);
+
+  const filteredOpps = useMemo(() => {
+    return filterAndSortOpportunities(opps, oppChannel as any, oppSort as any, oppSector, oppDeepOnly);
+  }, [opps, oppChannel, oppSort, oppSector, oppDeepOnly]);
 
   const toggleCompare = useCallback((symbol: string, e: React.MouseEvent) => {
     e.stopPropagation();
@@ -343,13 +354,13 @@ export function ResearchScreen({ onOpenResearch }: Props) {
         </section>
       )}
 
-      {/* ── Explore Next (unified deep + quant, deep-first) ───────────────── */}
+      {/* ── Explore Next (unified deep + quant, with filters) ───────────────── */}
       {opps.length > 0 && (
         <section className="researchGroup">
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
             <h2 className="researchGroupHeader">
               <span className="researchGroupDot researchDotBlue" />
-              Explore Next <span className="researchGroupCount">({opps.length})</span>
+              Explore Next <span className="researchGroupCount">({filteredOpps.length})</span>
             </h2>
             {compareSet.size >= 2 && (
               <button
@@ -365,8 +376,19 @@ export function ResearchScreen({ onOpenResearch }: Props) {
             )}
           </div>
           <p className="researchPendingDesc">
-            Deep-analyzed and quant-scored stocks worth investigating.{compareSet.size < 2 && opps.length >= 2 ? " Select 2–4 to compare." : ""}
+            Deep-analyzed and quant-scored stocks worth investigating.{compareSet.size < 2 && opps.length >= 2 ? " Select 2-4 to compare." : ""}
           </p>
+          <OpportunityFilters
+            opportunities={opps}
+            activeChannel={oppChannel as any}
+            onChannelChange={(ch) => setOppChannel(ch)}
+            sortField={oppSort as any}
+            onSortChange={(s) => setOppSort(s)}
+            activeSector={oppSector}
+            onSectorChange={(s) => setOppSector(s)}
+            deepOnly={oppDeepOnly}
+            onDeepOnlyChange={setOppDeepOnly}
+          />
           {showCompare && compareSet.size >= 2 && (
             <CompareTable
               symbols={Array.from(compareSet)}
@@ -375,53 +397,15 @@ export function ResearchScreen({ onOpenResearch }: Props) {
             />
           )}
           <div className="researchCardGrid">
-            {[...opps].sort((a, b) => {
-              const depthOrder: Record<string, number> = { deep: 0, enriched: 1, quant: 2 };
-              const da = depthOrder[a.data_depth || "quant"] ?? 2;
-              const db = depthOrder[b.data_depth || "quant"] ?? 2;
-              if (da !== db) return da - db;
-              return (b.opportunity_score || 0) - (a.opportunity_score || 0);
-            }).map((o) => (
-              <div key={o.symbol} className="researchReportCard researchReportCardOpp" onClick={() => onOpenResearch(o.symbol)} style={{ position: "relative" }}>
-                <div className="reportCardTop">
-                  <span className="reportCardSymbol">
-                    {o.symbol}
-                    {(o as any).asset_type?.includes("etf") && (
-                      <span style={{ fontSize: "0.55rem", fontWeight: 700, color: "var(--accent, #1A8FD4)", background: "rgba(51,136,204,0.12)", borderRadius: 3, padding: "1px 4px", marginLeft: 5, verticalAlign: "middle", letterSpacing: "0.04em" }}>ETF</span>
-                    )}
-                  </span>
-                  <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                    <span className={`holdingsVerdict ${o.channel === "high_conviction" ? "verdictPositive" : o.channel === "contrarian" ? "verdictNeutral" : "verdictAlternative"}`}>
-                      {o.channel === "high_conviction" ? "High Conviction" : o.channel === "contrarian" ? "Contrarian" : o.channel === "portfolio_fit" ? "Portfolio Fit" : "Momentum"}
-                    </span>
-                    <button
-                      onClick={(e) => toggleCompare(o.symbol, e)}
-                      title={compareSet.has(o.symbol) ? "Remove from comparison" : "Add to comparison"}
-                      style={{
-                        width: 18, height: 18, borderRadius: 4, border: "1.5px solid",
-                        borderColor: compareSet.has(o.symbol) ? "var(--accent, #1A8FD4)" : "rgba(255,255,255,0.2)",
-                        background: compareSet.has(o.symbol) ? "var(--accent, #1A8FD4)" : "transparent",
-                        color: compareSet.has(o.symbol) ? "#fff" : "transparent",
-                        cursor: "pointer", display: "inline-flex", alignItems: "center", justifyContent: "center",
-                        fontSize: "0.65rem", fontWeight: 700, flexShrink: 0, padding: 0,
-                      }}
-                    >
-                      {compareSet.has(o.symbol) ? "\u2713" : ""}
-                    </button>
-                  </span>
-                </div>
-                <p className="reportCardThesis">
-                  {o.channel_reason || o.summary || o.why_now || ""}
-                </p>
-                <div className="reportCardMeta">
-                  {o.conviction != null && <span className="reportCardMetaItem">Conviction: {o.conviction}%</span>}
-                  {o.upside_pct != null && <span className="reportCardMetaItem" style={{ color: "var(--tone-good)" }}>+{(o.upside_pct * 100).toFixed(0)}% upside</span>}
-                  {o.opportunity_score != null && <span className="reportCardMetaItem">Score: {o.opportunity_score}</span>}
-                  {o.data_depth === "deep" && <span className="reportCardMetaItem" title="Full analyst pipeline">🔬 Deep</span>}
-                  {o.portfolio_tags?.length ? <span className="reportCardMetaItem">{o.portfolio_tags[0]}</span> : null}
-                </div>
-                <span className="reportCardAction">Research →</span>
-              </div>
+            {filteredOpps.map((o) => (
+              <OpportunityCard
+                key={o.symbol}
+                opportunity={o}
+                variant="expanded"
+                onOpenResearch={onOpenResearch}
+                compareSelected={compareSet.has(o.symbol)}
+                onToggleCompare={toggleCompare}
+              />
             ))}
           </div>
         </section>

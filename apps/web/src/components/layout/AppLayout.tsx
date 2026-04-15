@@ -8,9 +8,10 @@ import { PortfolioScreen } from "@/components/screens/PortfolioScreen";
 import { AnalysisTerminal } from "@/components/screens/AnalysisTerminal";
 import { ResearchScreen } from "@/components/screens/ResearchScreen";
 import { SlideOver } from "@/components/shared/SlideOver";
-import { StockResearchCard } from "@/components/artifacts/StockResearchCard";
+import { StockResearchCardV2 } from "@/components/research/StockResearchCardV2";
 import { GoalFormPanel } from "@/components/strategy/GoalFormPanel";
-import { HoldingDetail } from "@/components/portfolio/HoldingDetail";
+import { HoldingDetailV2 } from "@/components/portfolio/HoldingDetailV2";
+import type { ResearchContext } from "@/components/opportunities/OpportunityCard";
 import CsvUploadModal from "@/app/portfolio/CsvUploadModal";
 import { portfolioImportCsv, portfolioReview, portfolioPositions, portfolioXray, portfolioEnrichedHoldings, portfolioAccounts, snaptradeConnectUrl, clearApiCache } from "@/lib/client";
 import { useAuth } from "@/providers/AuthProvider";
@@ -20,8 +21,8 @@ import { FeedbackButton } from "@/components/feedback/FeedbackButton";
 
 export type Screen = "portfolio" | "analysis" | "research";
 export type SlideOverContent =
-  | { type: "research"; symbol: string }
-  | { type: "holding_detail"; symbol: string; holdingData?: any }
+  | { type: "research"; symbol: string; context?: ResearchContext }
+  | { type: "holding_detail"; symbol: string; holdingData?: any; context?: ResearchContext }
   | { type: "csv_import" }
   | { type: "goal_form"; onSave?: () => void }
   | null;
@@ -37,7 +38,7 @@ function screenFromHash(): Screen {
 export function AppLayout() {
   const [screen, setScreen] = useState<Screen>(screenFromHash);
   const [slideOver, setSlideOver] = useState<SlideOverContent>(null);
-  const { chatDrawerOpen, toggleChatDrawer } = useChat();
+  const { chatDrawerOpen, toggleChatDrawer, sendMessage } = useChat();
   const { planTier, isDemoSession, endDemoSession } = useAuth();
   const [userAccounts, setUserAccounts] = useState<string[]>([]);
   const [copilotOpen, setCopilotOpen] = useState(true);
@@ -187,8 +188,8 @@ export function AppLayout() {
     return () => window.removeEventListener("hashchange", onHash);
   }, []);
 
-  const openResearch = useCallback((symbol: string) => {
-    setSlideOver({ type: "research", symbol });
+  const openResearch = useCallback((symbol: string, context?: ResearchContext) => {
+    setSlideOver({ type: "research", symbol, context });
   }, []);
 
   const openHoldingDetail = useCallback((symbol: string, holdingData?: any) => {
@@ -388,13 +389,20 @@ export function AppLayout() {
       {slideOver && (
         <SlideOver onClose={() => setSlideOver(null)}>
           {slideOver.type === "research" && (
-            <StockResearchCard symbol={slideOver.symbol} />
+            <StockResearchCardV2
+              symbol={slideOver.symbol}
+              context={slideOver.context}
+              onAskDawo={(prompt) => { sendMessage(prompt); if (!copilotOpen) setCopilotOpen(true); }}
+            />
           )}
           {slideOver.type === "holding_detail" && (
-            <HoldingDetail
+            <HoldingDetailV2
               symbol={slideOver.symbol}
-              onOpenResearch={openResearch}
               holdingData={slideOver.holdingData}
+              onClose={() => setSlideOver(null)}
+              onRefresh={() => window.dispatchEvent(new Event("portfolio-imported"))}
+              onAskDawo={(prompt) => { sendMessage(prompt); if (!copilotOpen) setCopilotOpen(true); }}
+              opportunityContext={slideOver.context}
             />
           )}
           {/* csv_import and broker_connect now handled directly (no SlideOver) */}
