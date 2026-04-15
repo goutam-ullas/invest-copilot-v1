@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { opsEvalPredictiveAccuracy } from "@/lib/client";
+import { opsEvalPredictiveAccuracy, getPublicTrackRecord } from "@/lib/client";
 
 // ── Benchmark catalog: matches backend BENCHMARK_CATALOG exactly ──────────
 
@@ -535,6 +535,8 @@ export default function BenchmarksPage() {
   const [result, setResult] = useState<BenchmarkResult | null>(null);
   const [extVal, setExtVal] = useState<ExtValResult | null>(null);
   const [predAcc, setPredAcc] = useState<any>(null);
+  const [trackRecord, setTrackRecord] = useState<any>(null);
+  const [trLoading, setTrLoading] = useState(true);
   const [loading, setLoading] = useState(true);
   const [evLoading, setEvLoading] = useState(true);
   const [paLoading, setPaLoading] = useState(true);
@@ -552,6 +554,9 @@ export default function BenchmarksPage() {
     opsEvalPredictiveAccuracy()
       .then((d) => { setPredAcc(d); setPaLoading(false); })
       .catch(() => setPaLoading(false));
+    getPublicTrackRecord()
+      .then((d) => { setTrackRecord(d); setTrLoading(false); })
+      .catch(() => setTrLoading(false));
   }, []);
 
   const totalMetrics = BENCHMARKS.reduce((s, b) => s + b.metrics, 0);
@@ -612,6 +617,130 @@ export default function BenchmarksPage() {
                 <div style={{ fontSize: "0.78rem", color: "var(--muted)" }}>{s.label}</div>
               </div>
             ))}
+          </div>
+        </div>
+
+        {/* ═══════════════════════════════════════════════════════════════════
+            SECTION 0: Track Record — Public conviction accuracy
+           ═══════════════════════════════════════════════════════════════════ */}
+        <div style={{ marginBottom: 56 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 8 }}>
+            <div style={{ width: 3, height: 24, background: "#1A8FD4", borderRadius: 2 }} />
+            <h2 style={{ fontSize: "1.3rem", fontWeight: 600, color: "var(--text)", letterSpacing: "-0.02em" }}>
+              Track Record
+            </h2>
+            <span style={{ fontSize: "0.72rem", padding: "2px 10px", borderRadius: 10, background: "#1A8FD418", color: "#1A8FD4", fontWeight: 600 }}>
+              Live Performance
+            </span>
+          </div>
+          <p style={{ fontSize: "0.9rem", color: "var(--muted)", lineHeight: 1.7, marginBottom: 24, maxWidth: 700 }}>
+            How often do Dawo&apos;s POSITIVE (undervalued) assessments actually outperform the market?
+            We measure every assessment against the S&amp;P 500 over 90-day windows and publish the results here.
+          </p>
+
+          {trLoading ? (
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 14 }}>
+              {[1, 2, 3].map((i) => (
+                <div key={i} style={{ background: "var(--card)", border: "1px solid var(--border)", borderRadius: 8, padding: "20px", height: 100 }}>
+                  <div style={{ width: "50%", height: 12, background: "#1e1e2e", borderRadius: 4, marginBottom: 12 }} />
+                  <div style={{ width: "40%", height: 28, background: "#1e1e2e", borderRadius: 4 }} />
+                </div>
+              ))}
+            </div>
+          ) : trackRecord?.track_record ? (
+            <>
+              {/* Headline metrics */}
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 14, marginBottom: 20 }}>
+                <div style={{ background: "var(--card)", border: "1px solid var(--border)", borderRadius: 8, padding: "20px 22px" }}>
+                  <div style={{ fontSize: "0.78rem", color: "var(--muted)", marginBottom: 6, fontWeight: 600 }}>Hit Rate (90-day)</div>
+                  <div style={{
+                    fontSize: "2.2rem", fontWeight: 800, letterSpacing: "-0.03em",
+                    color: (trackRecord.track_record.hit_rate_90d ?? 0) >= 0.55 ? "#22c55e" : (trackRecord.track_record.hit_rate_90d ?? 0) >= 0.50 ? "#eab308" : "#ef4444",
+                  }}>
+                    {trackRecord.track_record.hit_rate_90d != null
+                      ? `${(trackRecord.track_record.hit_rate_90d * 100).toFixed(1)}%`
+                      : "--"}
+                  </div>
+                  <div style={{ fontSize: "0.75rem", color: "var(--muted)", marginTop: 4 }}>
+                    POSITIVE assessments that outperformed S&amp;P 500
+                  </div>
+                </div>
+                <div style={{ background: "var(--card)", border: "1px solid var(--border)", borderRadius: 8, padding: "20px 22px" }}>
+                  <div style={{ fontSize: "0.78rem", color: "var(--muted)", marginBottom: 6, fontWeight: 600 }}>Average Alpha</div>
+                  <div style={{
+                    fontSize: "2.2rem", fontWeight: 800, letterSpacing: "-0.03em",
+                    color: (trackRecord.track_record.avg_alpha ?? 0) > 0 ? "#22c55e" : "#ef4444",
+                  }}>
+                    {trackRecord.track_record.avg_alpha != null
+                      ? `${trackRecord.track_record.avg_alpha > 0 ? "+" : ""}${(trackRecord.track_record.avg_alpha * 100).toFixed(1)}%`
+                      : "--"}
+                  </div>
+                  <div style={{ fontSize: "0.75rem", color: "var(--muted)", marginTop: 4 }}>
+                    Excess return vs S&amp;P 500 over 90 days
+                  </div>
+                </div>
+                <div style={{ background: "var(--card)", border: "1px solid var(--border)", borderRadius: 8, padding: "20px 22px" }}>
+                  <div style={{ fontSize: "0.78rem", color: "var(--muted)", marginBottom: 6, fontWeight: 600 }}>Evaluated</div>
+                  <div style={{ fontSize: "2.2rem", fontWeight: 800, letterSpacing: "-0.03em", color: "var(--text)" }}>
+                    {trackRecord.track_record.evaluated}
+                  </div>
+                  <div style={{ fontSize: "0.75rem", color: "var(--muted)", marginTop: 4 }}>
+                    Matured predictions assessed
+                  </div>
+                </div>
+              </div>
+
+              {/* Conviction calibration table */}
+              {trackRecord.calibration && Object.keys(trackRecord.calibration).length >= 2 && (
+                <div style={{ background: "var(--card)", border: "1px solid var(--border)", borderRadius: 8, padding: "20px 22px", marginBottom: 20 }}>
+                  <div style={{ fontSize: "0.88rem", fontWeight: 700, color: "var(--text)", marginBottom: 12 }}>
+                    Conviction Calibration
+                  </div>
+                  <p style={{ fontSize: "0.8rem", color: "var(--muted)", marginBottom: 16, lineHeight: 1.5 }}>
+                    When Dawo is more confident, the hit rate should be higher. Each bucket shows the
+                    conviction score range and how often those assessments outperformed.
+                  </p>
+                  <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+                    {Object.entries(trackRecord.calibration)
+                      .sort(([a], [b]) => a.localeCompare(b))
+                      .map(([bucket, data]: [string, any]) => {
+                        const hr = data.hit_rate ?? 0;
+                        const barColor = hr >= 0.60 ? "#22c55e" : hr >= 0.50 ? "#eab308" : "#ef4444";
+                        return (
+                          <div key={bucket} style={{ flex: "1 1 100px", minWidth: 90, textAlign: "center" }}>
+                            <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginBottom: 4 }}>{bucket}</div>
+                            <div style={{ height: 6, borderRadius: 3, background: "#1e1e2e", overflow: "hidden", marginBottom: 4 }}>
+                              <div style={{ width: `${hr * 100}%`, height: "100%", background: barColor, borderRadius: 3 }} />
+                            </div>
+                            <div style={{ fontSize: "0.82rem", fontWeight: 700, color: barColor }}>{(hr * 100).toFixed(0)}%</div>
+                            <div style={{ fontSize: "0.65rem", color: "var(--muted)" }}>{data.calls} calls</div>
+                          </div>
+                        );
+                      })}
+                  </div>
+                </div>
+              )}
+            </>
+          ) : (
+            <div style={{ background: "var(--card)", border: "1px solid var(--border)", borderRadius: 8, padding: "32px 28px", textAlign: "center" }}>
+              <div style={{ fontSize: "2rem", marginBottom: 12 }}>&#9201;</div>
+              <div style={{ fontWeight: 700, color: "var(--text)", fontSize: "1.05rem", marginBottom: 8 }}>
+                Building Track Record
+              </div>
+              <p style={{ fontSize: "0.88rem", color: "var(--muted)", lineHeight: 1.7, maxWidth: 560, margin: "0 auto" }}>
+                Track record statistics will be published once we have sufficient evaluation data
+                (minimum 30 assessed predictions with 90 days of forward returns).
+                Our assessment history begins March 2026.
+              </p>
+            </div>
+          )}
+
+          {/* Limitations disclaimer — always visible */}
+          <div style={{ marginTop: 16, padding: "12px 18px", background: "var(--card)", border: "1px solid var(--border-soft)", borderRadius: 8, fontSize: "0.8rem", color: "var(--muted)", lineHeight: 1.6 }}>
+            <strong style={{ color: "var(--text)" }}>Important: </strong>
+            {trackRecord?.limitations?.disclaimer
+              ?? "Past performance does not predict future results. Statistics reflect a limited operating history."}
+            {" "}Live since {trackRecord?.limitations?.live_since ?? "March 2026"}.
           </div>
         </div>
 

@@ -44,6 +44,9 @@ CATEGORIES = [
             "tests/llm/test_analyst_narrative.py",
             "tests/llm/test_filing_sentiment.py",
             "tests/llm/test_forensic_golden.py",
+            "tests/llm/test_lead_analyst_e2e.py",
+            "tests/llm/test_adversarial_impact.py",
+            "tests/llm/test_calibration_context.py",
         ],
         "requires_api_key": True,
         "extra_args": ["--run-llm"],
@@ -185,6 +188,7 @@ CATEGORIES = [
             "tests/test_distribution_health.py",
             "tests/test_consistency_eval.py",
             "tests/test_bias_monitoring.py",
+            "tests/test_scorecard_antibias.py",
         ],
     },
     {

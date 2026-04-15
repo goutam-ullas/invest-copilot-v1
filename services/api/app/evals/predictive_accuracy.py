@@ -295,6 +295,93 @@ def _persist_snapshot(result: dict) -> None:
         log.warning("predictive_accuracy: failed to persist snapshot: %s", e)
 
 
+def get_publishable_metrics(region: str = "us") -> dict:
+    """Return only metrics with sufficient sample sizes for public display.
+
+    This is the PUBLIC endpoint — no auth required. It filters raw metrics
+    to only include those with statistically meaningful sample sizes.
+    """
+    result: dict = {
+        "ok": True,
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "track_record": None,
+        "calibration": None,
+        "methodology": None,
+        "limitations": {
+            "live_since": "2026-03-01",
+            "disclaimer": (
+                "Past performance does not predict future results. "
+                "Statistics reflect a limited operating history."
+            ),
+        },
+    }
+
+    # ── North Star: conviction accuracy (hit rate vs SPY) ──
+    try:
+        from .conviction_accuracy import compute_conviction_accuracy
+
+        ca = compute_conviction_accuracy(region=region, days=90)
+        if ca.get("evaluated", 0) >= 30:
+            result["track_record"] = {
+                "hit_rate_90d": ca.get("hit_rate"),
+                "evaluated": ca["evaluated"],
+                "avg_alpha": ca.get("avg_alpha"),
+                "period_days": 90,
+            }
+        if ca.get("by_conviction_bucket"):
+            buckets: dict = {}
+            for bucket, data in ca["by_conviction_bucket"].items():
+                if isinstance(data, dict) and data.get("calls", 0) >= 5:
+                    buckets[bucket] = data
+            if len(buckets) >= 2:
+                result["calibration"] = buckets
+    except Exception as e:
+        log.warning("get_publishable_metrics conviction failed: %s", e)
+
+    # ── Methodology accuracy (per-method hit rates) ──
+    try:
+        from ..engines.analyst_calibration import fetch_calibration_context
+
+        # fetch_calibration_context returns a list of dicts with methodology accuracy
+        # Use a broad sector to get aggregate stats
+        for sector in ("Technology", "Healthcare", "Financials", "Consumer Cyclical"):
+            ctx = fetch_calibration_context(sector)
+            if ctx:
+                methods: dict = {}
+                for row in ctx:
+                    method = row.get("methodology", "")
+                    if row.get("sample_size", 0) >= 10 and method:
+                        methods[method] = {
+                            "hit_rate": row.get("hit_rate"),
+                            "sample_size": row.get("sample_size"),
+                            "time_horizon_days": row.get("time_horizon_days"),
+                        }
+                if methods and result["methodology"] is None:
+                    result["methodology"] = {}
+                if methods:
+                    result["methodology"].update(methods)
+    except Exception as e:
+        log.warning("get_publishable_metrics methodology failed: %s", e)
+
+    # ── Cached predictive accuracy snapshot (IC, profit factor, etc.) ──
+    try:
+        snapshot = get_latest_predictive_accuracy(region=region)
+        if snapshot.get("ok") and not snapshot.get("skipped"):
+            metrics = snapshot.get("metrics", {})
+            publishable_summary: dict = {}
+            for key, m in metrics.items():
+                if isinstance(m, dict) and m.get("publishable"):
+                    publishable_summary[key] = {
+                        k: v for k, v in m.items() if k != "publishable"
+                    }
+            if publishable_summary:
+                result["predictive_metrics"] = publishable_summary
+    except Exception as e:
+        log.warning("get_publishable_metrics snapshot failed: %s", e)
+
+    return result
+
+
 def get_latest_predictive_accuracy(region: str = "us") -> dict:
     """Fetch the most recent predictive_accuracy snapshot from evaluation_runs.
 

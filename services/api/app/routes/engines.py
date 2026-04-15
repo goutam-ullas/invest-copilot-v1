@@ -6400,6 +6400,18 @@ def ops_conviction_accuracy(
     return compute_conviction_accuracy(region=region, days=days)
 
 
+@router.get("/accuracy/track-record")
+async def get_public_track_record(region: str = "us"):
+    """Public endpoint for publishable accuracy metrics.
+
+    No auth required. Only returns metrics with sufficient sample sizes
+    (N>=30 for hit rate, N>=20 for calibration). Returns null for metrics
+    that don't meet thresholds.
+    """
+    from ..evals.predictive_accuracy import get_publishable_metrics
+    return get_publishable_metrics(region=region)
+
+
 @router.get("/ops/data-freshness", dependencies=[Depends(require_api_key)])
 def ops_data_freshness():
     """Return freshness status of key data tables.
