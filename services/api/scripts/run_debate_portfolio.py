@@ -26,18 +26,35 @@ from sqlalchemy import text
 def main():
     eng = get_engine()
 
+    # Parse optional --user=<id> flag
+    import sys
+    user_filter = None
+    for arg in sys.argv[1:]:
+        if arg.startswith("--user="):
+            user_filter = arg.split("=", 1)[1]
+
     # Get portfolio symbols with screen data
     with eng.connect() as conn:
-        rows = conn.execute(text(
-            "SELECT DISTINCT pp.symbol "
-            "FROM portfolio_positions pp "
-            "JOIN screen_results sr ON sr.symbol = pp.symbol "
-            "WHERE pp.qty > 0 AND sr.price IS NOT NULL AND sr.sector IS NOT NULL "
-            "ORDER BY pp.symbol"
-        )).fetchall()
+        if user_filter:
+            rows = conn.execute(text(
+                "SELECT DISTINCT pp.symbol "
+                "FROM portfolio_positions pp "
+                "JOIN screen_results sr ON sr.symbol = pp.symbol "
+                "WHERE pp.qty > 0 AND pp.user_id = :uid "
+                "AND sr.price IS NOT NULL AND sr.sector IS NOT NULL "
+                "ORDER BY pp.symbol"
+            ), {"uid": user_filter}).fetchall()
+        else:
+            rows = conn.execute(text(
+                "SELECT DISTINCT pp.symbol "
+                "FROM portfolio_positions pp "
+                "JOIN screen_results sr ON sr.symbol = pp.symbol "
+                "WHERE pp.qty > 0 AND sr.price IS NOT NULL AND sr.sector IS NOT NULL "
+                "ORDER BY pp.symbol"
+            )).fetchall()
     syms = [r[0] for r in rows]
-    print(f"Portfolio symbols with screen data: {len(syms)}")
-    print(f"Symbols: {', '.join(syms[:20])}{'...' if len(syms) > 20 else ''}")
+    print(f"Portfolio symbols with screen data: {len(syms)}{f' (user={user_filter})' if user_filter else ''}")
+    print(f"Symbols: {', '.join(syms)}")
 
     # Run analyst pipeline (debate path, no LA)
     from app.engines.analyst import run_analyst_latest
