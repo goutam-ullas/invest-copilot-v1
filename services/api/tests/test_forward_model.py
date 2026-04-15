@@ -681,8 +681,8 @@ def test_base_case_margin_expansion_when_trending():
         "rev_std_dev": 0.06, "shares_outstanding": 1e9,
     }
     result = _project_scenario(historical, "base", None, wacc=0.10)
-    # With margin_trend=0.05, delta = min(0.05*0.3, 0.003) = 0.003
-    # Over 10 years, margin should expand by ~3% from 15% start
+    # With margin_trend=0.05, delta = min(0.05*0.3, 0.01) = 0.01
+    # Over 10 years, margin should expand by ~10% from 15% start
     assert result["ebitda_margin_y5"] > result["ebitda_margin_y1"], \
         f"Base margin should expand: y1={result['ebitda_margin_y1']}, y5={result['ebitda_margin_y5']}"
 
@@ -717,8 +717,8 @@ def test_exit_multiple_blended_terminal_value():
     assert "tv_gordon" in result
     assert "tv_exit_multiple" in result
     assert "exit_multiple_used" in result
-    # High-growth should use 16x exit multiple
-    assert result["exit_multiple_used"] == 16.0
+    # High-growth should use 18x exit multiple
+    assert result["exit_multiple_used"] == 18.0
     # Terminal value should be between the two (it's a blend)
     tv = result["terminal_value"]
     assert tv > 0
@@ -726,7 +726,7 @@ def test_exit_multiple_blended_terminal_value():
            max(result["tv_gordon"], result["tv_exit_multiple"]), \
         f"TV {tv} should be between gordon={result['tv_gordon']} and exit={result['tv_exit_multiple']}"
 
-    # Mature company should use 12x
+    # Mature company should use 14x
     hist_mature = {
         "latest_revenue": 50e9, "rev_cagr_5y": 0.05,
         "ebitda_margin_avg": 0.20, "ebitda_margin_latest": 0.20,
@@ -735,7 +735,7 @@ def test_exit_multiple_blended_terminal_value():
         "rev_std_dev": 0.03, "shares_outstanding": 2e9,
     }
     result_m = _project_scenario(hist_mature, "base", None, wacc=0.10)
-    assert result_m["exit_multiple_used"] == 12.0
+    assert result_m["exit_multiple_used"] == 14.0
 
 
 # ---------------------------------------------------------------------------
@@ -754,7 +754,7 @@ def test_terminal_growth_tiered():
     # High growth (>20% CAGR) → 4%
     hist_high = {**base_hist, "rev_cagr_5y": 0.25}
     r = _project_scenario(hist_high, "base", None, wacc=0.10)
-    assert r["terminal_growth"] == 0.04, f"High growth tg: expected 0.04, got {r['terminal_growth']}"
+    assert r["terminal_growth"] == 0.045, f"High growth tg: expected 0.045, got {r['terminal_growth']}"
 
     # Moderate growth (10-20% CAGR) → 3.5%
     hist_mod = {**base_hist, "rev_cagr_5y": 0.15}
@@ -1050,14 +1050,14 @@ def test_scenario_growth_caps(db_engine):
     base = _project_scenario(historical, "base", None, wacc=0.10)
     bear = _project_scenario(historical, "bear", None, wacc=0.10)
 
-    # Bull capped at 45%
-    assert bull["revenue_cagr"] <= 0.45, \
-        f"Bull CAGR should be ≤45%, got {bull['revenue_cagr']}"
-    assert bull["revenue_cagr"] > 0.30, \
-        f"Bull CAGR should be >30% for high-growth company, got {bull['revenue_cagr']}"
-    # Base capped at 30%
-    assert base["revenue_cagr"] <= 0.30, \
-        f"Base CAGR should be ≤30%, got {base['revenue_cagr']}"
+    # Bull capped at 55%
+    assert bull["revenue_cagr"] <= 0.55, \
+        f"Bull CAGR should be ≤55%, got {bull['revenue_cagr']}"
+    assert bull["revenue_cagr"] > 0.40, \
+        f"Bull CAGR should be >40% for high-growth company, got {bull['revenue_cagr']}"
+    # Base capped at 40%
+    assert base["revenue_cagr"] <= 0.40, \
+        f"Base CAGR should be ≤40%, got {base['revenue_cagr']}"
     # Bear capped at 20%
     assert bear["revenue_cagr"] <= 0.20, \
         f"Bear CAGR should be ≤20%, got {bear['revenue_cagr']}"

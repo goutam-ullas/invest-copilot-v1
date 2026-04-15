@@ -293,12 +293,12 @@ def _fallback_verdict_from_tools(tool_results: dict[str, Any]) -> dict[str, Any]
     methodology = framework.get("recommended_frameworks", ["timeout_fallback"])
 
     return {
-        "view": "HOLD",
+        "view": "NEUTRAL",
         "conviction_score": 40,
         "target_base": target,
         "target_low": target * 0.85 if target else 0,
         "target_high": target * 1.15 if target else 0,
-        "thesis": "Analysis incomplete — max iterations reached. Defaulting to HOLD.",
+        "thesis": "Analysis incomplete — max iterations reached. Defaulting to NEUTRAL.",
         "methodology_used": methodology,
         "bull_cases": [],
         "bear_cases": [],
@@ -306,9 +306,10 @@ def _fallback_verdict_from_tools(tool_results: dict[str, Any]) -> dict[str, Any]
         "catalysts": [],
         "quality_adjustment": 0,
         "confidence_rationale": "Low confidence — loop timed out",
-        "explanation_short": "Incomplete analysis, defaulting to HOLD",
+        "explanation_short": "Incomplete analysis, defaulting to NEUTRAL",
         "primary_risk": "Insufficient analysis depth",
         "why_now": "",
+        "valuation_rank": 50,
     }
 
 

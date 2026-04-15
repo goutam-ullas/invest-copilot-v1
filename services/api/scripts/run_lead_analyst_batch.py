@@ -308,11 +308,12 @@ def main():
 
         view = result.get("view", "?")
         conv = result.get("conviction_score", 0)
+        rank = result.get("valuation_rank", 0)
         methods = result.get("methodology_used", [])
         thesis = str(result.get("thesis", ""))[:200]
         err = result.get("error")
 
-        print(f"  {elapsed:.1f}s | {view} | conv={conv} | methods={methods}")
+        print(f"  {elapsed:.1f}s | {view} | conv={conv} | rank={rank} | methods={methods}")
         print(f"  Thesis: {thesis}")
         if err:
             print(f"  ERROR: {err}")
@@ -336,6 +337,7 @@ def main():
             "symbol": sym,
             "view": view,
             "conviction": conv,
+            "rank": rank,
             "methods": methods,
             "elapsed": round(elapsed, 1),
             "error": err,
@@ -347,18 +349,23 @@ def main():
     print("=" * 70)
     ok = [r for r in results if not r["error"]]
     fail = [r for r in results if r["error"]]
-    buys = [r for r in ok if r["view"] == "BUY"]
-    holds = [r for r in ok if r["view"] == "HOLD"]
-    sells = [r for r in ok if r["view"] == "SELL"]
+    positives = [r for r in ok if r["view"] in ("POSITIVE", "BUY")]
+    neutrals = [r for r in ok if r["view"] in ("NEUTRAL", "HOLD")]
+    negatives = [r for r in ok if r["view"] in ("NEGATIVE", "SELL")]
     print(f"Total: {len(results)} | OK: {len(ok)} | Failed: {len(fail)}")
-    print(f"Views: BUY={len(buys)} HOLD={len(holds)} SELL={len(sells)}")
+    print(f"Views: POSITIVE={len(positives)} NEUTRAL={len(neutrals)} NEGATIVE={len(negatives)}")
     avg_conv = sum(r["conviction"] for r in ok) / len(ok) if ok else 0
+    ranks = [r["rank"] for r in ok if r["rank"]]
     print(f"Avg conviction: {avg_conv:.0f}")
+    if ranks:
+        import statistics
+        print(f"Rank stats: mean={statistics.mean(ranks):.0f} σ={statistics.stdev(ranks):.1f} "
+              f"range={min(ranks)}-{max(ranks)}")
     for r in results:
         tag = "OK" if not r["error"] else "FAIL"
         print(
-            f"  {tag:4s} {r['symbol']:6s} {r['view']:4s} "
-            f"conv={r['conviction']:3d} {r['elapsed']:5.1f}s {r['methods']}"
+            f"  {tag:4s} {r['symbol']:6s} {r['view']:8s} "
+            f"conv={r['conviction']:3d} rank={r.get('rank', 0):3d} {r['elapsed']:5.1f}s {r['methods']}"
         )
     if fail:
         print("\nFailed symbols:")
