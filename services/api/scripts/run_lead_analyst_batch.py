@@ -278,12 +278,18 @@ def main():
     except Exception as pf_err:
         print(f"Pre-flight sell-side fetch warning: {pf_err}")
 
+    # Filter out test/demo symbols with no real data (no sector or no price)
+    real_rows = [r for r in rows if r[1] and r[2] and float(r[2]) > 0]
+    skipped = len(rows) - len(real_rows)
+    if skipped:
+        print(f"Skipped {skipped} symbols with no sector/price data (test/demo)")
+
     results = []
-    for i, r in enumerate(rows):
+    for i, r in enumerate(real_rows):
         sym, sector, price, mcap = r[0], r[1], r[2], r[3]
         price = float(price) if price else None
         mcap = float(mcap) if mcap else None
-        print(f"\n[{i+1}/{len(rows)}] {sym} (sector={sector})")
+        print(f"\n[{i+1}/{len(real_rows)}] {sym} (sector={sector})")
 
         # Build rich briefing from all available data
         with eng.connect() as conn:
