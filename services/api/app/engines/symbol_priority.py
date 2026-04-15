@@ -160,7 +160,7 @@ def get_cold_symbols(top_n: int = 50, region: str = "us") -> list[str]:
             rows = conn.execute(text("""
                 SELECT symbol FROM user_screener_rankings
                 WHERE region = :region
-                ORDER BY rank ASC
+                ORDER BY user_rank ASC
                 LIMIT :limit
             """), {"region": region, "limit": top_n + len(exclude)}).fetchall()
             cold = [r[0] for r in rows if r[0] not in exclude]
