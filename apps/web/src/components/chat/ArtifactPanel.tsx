@@ -1,7 +1,7 @@
 "use client";
 
 import { useChat } from "@/providers/ChatProvider";
-import { StockResearchCardV2 } from "@/components/research/StockResearchCardV2";
+import { SymbolCard } from "@/components/symbol/SymbolCard";
 import { ErrorBoundary } from "@/components/shared/ErrorBoundary";
 import { PortfolioSummaryCard } from "@/components/artifacts/PortfolioSummaryCard";
 import { DailyBriefCard } from "@/components/artifacts/DailyBriefCard";
@@ -20,8 +20,8 @@ export function ArtifactPanel() {
   return (
     <div className="artifactPanel">
       {artifact.type === "stock_research" && artifact.symbol && (
-        <ErrorBoundary key={artifact.refreshKey} label={`artifact-research-${artifact.symbol}`}>
-          <StockResearchCardV2 symbol={artifact.symbol} onAskDawo={(q) => sendMessage(q)} />
+        <ErrorBoundary key={artifact.refreshKey} label={`artifact-symbol-${artifact.symbol}`}>
+          <SymbolCard symbol={artifact.symbol} onAskDawo={(q) => sendMessage(q)} />
         </ErrorBoundary>
       )}
       {artifact.type === "portfolio_summary" && <PortfolioSummaryCard key={artifact.refreshKey} />}

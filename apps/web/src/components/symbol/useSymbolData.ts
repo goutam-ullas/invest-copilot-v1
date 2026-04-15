@@ -1,0 +1,166 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  analystResearch, stockForensic, stockCatalysts,
+  fetchEtfReference, filingSentiment, stockInsider, stockForwardModel,
+  fetchPriceSnapshot, etfAnalysis, stockPriceHistory, getTaxUnrealized,
+} from "@/lib/client";
+import type {
+  ForensicSignalsResponse, CatalystItem, FilingSentimentResponse,
+  EtfAnalysisResponse, UnrealizedGainEntry,
+} from "@/lib/types";
+
+export type LazySection =
+  | "forensic"
+  | "catalysts"
+  | "sentiment"
+  | "insider"
+  | "forward"
+  | "tax_lots";
+
+export type SymbolData = {
+  /** Primary research payload from analystResearch */
+  data: any | null;
+  /** Detected as ETF via fetchEtfReference */
+  isEtf: boolean;
+  /** ETF analysis (auto-fetched when isEtf) */
+  etfData: EtfAnalysisResponse | null;
+  /** Price history series for the chart (everyone gets it) */
+  priceSeries: Array<{ date: string; close: number }>;
+  /** Lazy-loaded: forensic signals */
+  forensic: ForensicSignalsResponse | null;
+  /** Lazy-loaded: upcoming catalysts */
+  catalysts: CatalystItem[];
+  /** Lazy-loaded: filing sentiment */
+  sentiment: FilingSentimentResponse | null;
+  /** Lazy-loaded: insider activity */
+  insider: any | null;
+  /** Lazy-loaded: forward model */
+  forwardModel: any | null;
+  /** Lazy-loaded (held only): tax lots for this symbol */
+  taxLots: UnrealizedGainEntry[];
+  /** Primary fetch in flight */
+  loading: boolean;
+  /** Trigger a lazy section fetch (idempotent) */
+  lazyLoad: (section: LazySection) => void;
+};
+
+/**
+ * Consolidated data hook for SymbolCard. Replaces the two separate effects
+ * in StockResearchCardV2 and HoldingDetailV2.
+ *
+ * On mount (parallel): analystResearch, fetchEtfReference, stockPriceHistory.
+ * On ETF detected: auto-fetches etfAnalysis.
+ * Lazy sections fire once each via lazyLoad() on IntersectionObserver hits.
+ */
+export function useSymbolData(symbol: string, held: boolean): SymbolData {
+  const [data, setData] = useState<any | null>(null);
+  const [isEtf, setIsEtf] = useState(false);
+  const [etfData, setEtfData] = useState<EtfAnalysisResponse | null>(null);
+  const [priceSeries, setPriceSeries] = useState<Array<{ date: string; close: number }>>([]);
+  const [forensic, setForensic] = useState<ForensicSignalsResponse | null>(null);
+  const [catalysts, setCatalysts] = useState<CatalystItem[]>([]);
+  const [sentiment, setSentiment] = useState<FilingSentimentResponse | null>(null);
+  const [insider, setInsider] = useState<any | null>(null);
+  const [forwardModel, setForwardModel] = useState<any | null>(null);
+  const [taxLots, setTaxLots] = useState<UnrealizedGainEntry[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  // Track which lazy fetches have been triggered (symbol-scoped)
+  const fetched = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    fetched.current.clear();
+    // reset lazy state for new symbol
+    setForensic(null);
+    setCatalysts([]);
+    setSentiment(null);
+    setInsider(null);
+    setForwardModel(null);
+    setTaxLots([]);
+    setEtfData(null);
+    setPriceSeries([]);
+
+    Promise.allSettled([
+      analystResearch(symbol),
+      fetchEtfReference(symbol),
+      stockPriceHistory(symbol),
+    ]).then(([rRes, eRes, pRes]) => {
+      if (cancelled) return;
+
+      const resData = rRes.status === "fulfilled" ? (rRes.value as any) : null;
+      setData(resData);
+
+      const etfDetected = !!(eRes.status === "fulfilled" && eRes.value);
+      setIsEtf(etfDetected);
+
+      if (pRes.status === "fulfilled" && pRes.value) {
+        const resp: any = pRes.value;
+        const dates: string[] = resp.dates || [];
+        const prices: number[] = resp.price_series || [];
+        setPriceSeries(dates.map((d, i) => ({ date: d, close: prices[i] })));
+      }
+
+      setLoading(false);
+
+      // Auto-fetch ETF analysis when this is an ETF
+      if (etfDetected && !fetched.current.has("etf_overview")) {
+        fetched.current.add("etf_overview");
+        etfAnalysis(symbol).then((e) => { if (!cancelled) setEtfData(e); }).catch(() => {});
+      }
+
+      // Fallback price snapshot if primary research is missing beta / 52w fields
+      const ps = resData?.price_snapshot || resData?.research?.price_snapshot || {};
+      if (resData?.research && ps.beta == null && ps["52w_high"] == null) {
+        fetchPriceSnapshot(symbol).then((snap) => {
+          if (cancelled) return;
+          if (snap?.ok && snap.price_snapshot) {
+            setData((prev: any) =>
+              prev ? { ...prev, price_snapshot: { ...ps, ...snap.price_snapshot } } : prev
+            );
+          }
+        }).catch(() => {});
+      }
+    });
+
+    return () => { cancelled = true; };
+  }, [symbol]);
+
+  const lazyLoad = useCallback((section: LazySection) => {
+    if (fetched.current.has(section)) return;
+    fetched.current.add(section);
+    switch (section) {
+      case "forensic":
+        stockForensic(symbol).then(setForensic).catch(() => {});
+        break;
+      case "catalysts":
+        stockCatalysts(symbol).then((c) => setCatalysts(Array.isArray(c) ? c : [])).catch(() => {});
+        break;
+      case "sentiment":
+        filingSentiment(symbol).then(setSentiment).catch(() => {});
+        break;
+      case "insider":
+        stockInsider(symbol).then(setInsider).catch(() => {});
+        break;
+      case "forward":
+        stockForwardModel(symbol).then(setForwardModel).catch(() => {});
+        break;
+      case "tax_lots":
+        if (!held) return;
+        getTaxUnrealized().then((resp) => {
+          const lots = Array.isArray(resp) ? resp : (resp as any)?.lots || [];
+          setTaxLots(lots.filter((l: any) => l.symbol === symbol));
+        }).catch(() => {});
+        break;
+    }
+  }, [symbol, held]);
+
+  return {
+    data, isEtf, etfData, priceSeries,
+    forensic, catalysts, sentiment, insider, forwardModel, taxLots,
+    loading, lazyLoad,
+  };
+}
