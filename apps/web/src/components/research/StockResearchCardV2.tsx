@@ -4,9 +4,9 @@ import { useEffect, useState, useCallback, useRef } from "react";
 import {
   analystResearch, stockForensic, stockCatalysts,
   fetchEtfReference, filingSentiment, stockInsider, stockForwardModel,
-  fetchPriceSnapshot,
+  fetchPriceSnapshot, etfAnalysis,
 } from "@/lib/client";
-import type { ForensicSignalsResponse, CatalystItem, FilingSentimentResponse } from "@/lib/types";
+import type { ForensicSignalsResponse, CatalystItem, FilingSentimentResponse, EtfAnalysisResponse } from "@/lib/types";
 import { InfoTooltip } from "@/components/shared/InfoTooltip";
 import { LoadingState } from "@/components/shared/LoadingState";
 import { useFormat } from "@/lib/useFormat";
@@ -58,6 +58,7 @@ export function StockResearchCardV2({ symbol, context, onAskDawo }: Props) {
   const [insider, setInsider] = useState<any>(null);
   const [forwardModel, setForwardModel] = useState<any>(null);
   const [isEtf, setIsEtf] = useState(false);
+  const [etfData, setEtfData] = useState<EtfAnalysisResponse | null>(null);
 
   // Track which secondary fetches have been triggered
   const fetched = useRef<Set<string>>(new Set());
@@ -72,8 +73,15 @@ export function StockResearchCardV2({ symbol, context, onAskDawo }: Props) {
       fetchEtfReference(symbol),
     ]).then(([r, e]) => {
       setData(r.status === "fulfilled" ? r.value : null);
-      setIsEtf(!!(e.status === "fulfilled" && e.value));
+      const etfDetected = !!(e.status === "fulfilled" && e.value);
+      setIsEtf(etfDetected);
       setLoading(false);
+
+      // Auto-fetch ETF analysis data if this is an ETF
+      if (etfDetected && !fetched.current.has("etf_overview")) {
+        fetched.current.add("etf_overview");
+        etfAnalysis(symbol).then(setEtfData).catch(() => {});
+      }
 
       // Fallback price snapshot
       const resData = r.status === "fulfilled" ? (r.value as any) : null;
@@ -108,6 +116,9 @@ export function StockResearchCardV2({ symbol, context, onAskDawo }: Props) {
         break;
       case "forward":
         stockForwardModel(symbol).then(setForwardModel).catch(() => {});
+        break;
+      case "etf_overview":
+        etfAnalysis(symbol).then(setEtfData).catch(() => {});
         break;
     }
   }, [symbol]);
@@ -166,8 +177,23 @@ export function StockResearchCardV2({ symbol, context, onAskDawo }: Props) {
 
   const hasScenarios = scenarios && (scenarios.bear || scenarios.base || scenarios.bull);
 
+  // Build nav items — swap sections for ETF mode
+  const navItems: NavItem[] = isEtf
+    ? [
+        { id: "verdict", label: "Verdict" },
+        { id: "thesis", label: "Thesis" },
+        { id: "assessment", label: "Assessment" },
+        { id: "etf_overview", label: "ETF Overview" },
+        { id: "etf_holdings", label: "Holdings" },
+        { id: "metrics", label: "Metrics" },
+        { id: "evidence", label: "Evidence" },
+        { id: "catalysts", label: "Catalysts" },
+        { id: "monitoring", label: "Monitor" },
+      ]
+    : NAV_ITEMS;
+
   // Filter nav items based on available data
-  const visibleNav = NAV_ITEMS.filter((item) => {
+  const visibleNav = navItems.filter((item) => {
     if (item.id === "evidence" && quotes.length === 0) return false;
     if (item.id === "consensus" && ck?.sell_side_pt == null) return false;
     if (item.id === "monitoring" && !monitoring) return false;
@@ -321,8 +347,93 @@ export function StockResearchCardV2({ symbol, context, onAskDawo }: Props) {
         </ResearchSection>
       )}
 
-      {/* Section 4: Financial Signals */}
-      {Object.keys(signals).length > 0 && (
+      {/* Section 4: Financial Signals (equity) OR ETF Overview (ETF) */}
+      {isEtf ? (
+        <ResearchSection id="etf_overview" title="ETF Overview" onIntersect={handleIntersect}>
+          {etfData ? (
+            <>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(120px, 1fr))", gap: 10, marginBottom: 16 }}>
+                {[
+                  { label: "Expense Ratio", value: etfData.expense_ratio != null ? `${(etfData.expense_ratio * 100).toFixed(2)}%` : "\u2014", sub: etfData.expense_ratio_category_avg != null ? `Cat avg: ${(etfData.expense_ratio_category_avg * 100).toFixed(2)}%` : undefined },
+                  { label: "AUM", value: etfData.aum != null ? fmtMktCap(etfData.aum) : "\u2014" },
+                  { label: "Holdings", value: String(etfData.holdings_count) },
+                  { label: "Div Yield", value: etfData.dividend_yield != null ? `${(etfData.dividend_yield * 100).toFixed(2)}%` : "\u2014" },
+                  { label: "Top 10 Weight", value: `${etfData.top10_weight.toFixed(1)}%` },
+                  { label: "Sharpe", value: etfData.sharpe_ratio != null ? etfData.sharpe_ratio.toFixed(2) : "\u2014" },
+                ].map(({ label, value, sub }) => (
+                  <div key={label} style={{ background: "rgba(255,255,255,0.04)", borderRadius: 8, padding: "12px 14px", textAlign: "center" }}>
+                    <div style={{ fontSize: "0.68rem", color: "var(--muted)", marginBottom: 4 }}>{label}</div>
+                    <div style={{ fontSize: "0.92rem", fontWeight: 600, color: "var(--text)" }}>{value}</div>
+                    {sub && <div style={{ fontSize: "0.62rem", color: "var(--muted)", marginTop: 2 }}>{sub}</div>}
+                  </div>
+                ))}
+              </div>
+              {/* ETF Score + Rating */}
+              {etfData.etf_score != null && (
+                <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 16px", background: "rgba(255,255,255,0.03)", border: "1px solid var(--border)", borderRadius: 8, marginBottom: 16 }}>
+                  <div style={{ fontSize: "1.8rem", fontWeight: 700, color: scoreColor(etfData.etf_score), letterSpacing: "-0.02em" }}>{Math.round(etfData.etf_score)}</div>
+                  <div>
+                    <div style={{ fontSize: "0.82rem", fontWeight: 600, color: etfData.etf_rating === "Strong" ? "var(--tone-good)" : etfData.etf_rating === "Good" ? "var(--accent)" : etfData.etf_rating === "Weak" ? "var(--tone-bad)" : "var(--tone-warn)" }}>{etfData.etf_rating}</div>
+                    <div style={{ fontSize: "0.68rem", color: "var(--muted)" }}>ETF Score</div>
+                  </div>
+                </div>
+              )}
+              {/* Performance row */}
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(90px, 1fr))", gap: 8 }}>
+                {[
+                  { label: "1M", v: etfData.return_1m },
+                  { label: "3M", v: etfData.return_3m },
+                  { label: "1Y", v: etfData.return_1y },
+                  { label: "Volatility", v: etfData.volatility_1y },
+                  { label: "Max DD", v: etfData.max_drawdown_1y },
+                ].map(({ label, v }) => (
+                  <div key={label} style={{ background: "rgba(255,255,255,0.04)", borderRadius: 8, padding: "10px 8px", textAlign: "center" }}>
+                    <div style={{ fontSize: "0.62rem", color: "var(--muted)", marginBottom: 3 }}>{label}</div>
+                    <div style={{ fontSize: "0.85rem", fontWeight: 600, color: v != null ? (v >= 0 ? "var(--tone-good)" : "var(--tone-bad)") : "var(--muted)" }}>
+                      {v != null ? `${(v * 100).toFixed(1)}%` : "\u2014"}
+                    </div>
+                  </div>
+                ))}
+              </div>
+              {/* Sector weights */}
+              {etfData.sector_weights_json?.length > 0 && (
+                <div style={{ marginTop: 16 }}>
+                  <div style={{ fontSize: "0.72rem", color: "var(--muted)", fontWeight: 600, marginBottom: 8 }}>Sector Allocation</div>
+                  {etfData.sector_weights_json.slice(0, 8).map((s) => {
+                    const maxW = Math.max(...etfData.sector_weights_json.map(x => x.weight_pct));
+                    return (
+                      <div key={s.sector} style={{ display: "flex", alignItems: "center", gap: 10, padding: "4px 0" }}>
+                        <div style={{ width: 100, fontSize: "0.78rem", color: "var(--text)", flexShrink: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{s.sector}</div>
+                        <div style={{ flex: 1, height: 8, background: "rgba(255,255,255,0.06)", borderRadius: 4, overflow: "hidden" }}>
+                          <div style={{ width: `${(s.weight_pct / maxW) * 100}%`, height: "100%", background: "var(--accent)", borderRadius: 4 }} />
+                        </div>
+                        <div style={{ width: 45, fontSize: "0.75rem", color: "var(--muted)", textAlign: "right" }}>{s.weight_pct.toFixed(1)}%</div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+              {/* Flags */}
+              {etfData.flags_json?.length > 0 && (
+                <div style={{ marginTop: 16, display: "flex", flexDirection: "column", gap: 6 }}>
+                  {etfData.flags_json.map((f, i) => {
+                    const c = f.level === "red" ? { bg: "rgba(239,68,68,0.08)", border: "rgba(239,68,68,0.2)", text: "#ef4444" }
+                      : f.level === "yellow" ? { bg: "rgba(234,179,8,0.08)", border: "rgba(234,179,8,0.2)", text: "#eab308" }
+                      : { bg: "rgba(34,197,94,0.08)", border: "rgba(34,197,94,0.2)", text: "#22c55e" };
+                    return (
+                      <div key={i} style={{ padding: "8px 12px", borderRadius: 8, background: c.bg, border: `1px solid ${c.border}`, fontSize: "0.82rem", color: c.text, lineHeight: 1.5 }}>
+                        {f.message}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </>
+          ) : (
+            <div style={{ fontSize: "0.82rem", color: "var(--muted)", padding: "12px 0" }}>Loading ETF data...</div>
+          )}
+        </ResearchSection>
+      ) : Object.keys(signals).length > 0 ? (
         <ResearchSection id="signals" title="Financial Signals" onIntersect={handleIntersect}>
           {Object.entries(signals).slice(0, 6).map(([key, val]) => {
             const s = signalLabel(val);
@@ -338,7 +449,7 @@ export function StockResearchCardV2({ symbol, context, onAskDawo }: Props) {
             );
           })}
         </ResearchSection>
-      )}
+      ) : null}
 
       {/* Section 5: Key Metrics */}
       <ResearchSection id="metrics" title="Key Metrics" onIntersect={handleIntersect}>
@@ -387,44 +498,86 @@ export function StockResearchCardV2({ symbol, context, onAskDawo }: Props) {
         </ResearchSection>
       )}
 
-      {/* Section 7: Forensic Health (Pro, lazy-loaded) */}
-      <ResearchSection id="forensic" title="Forensic Health Check" proOnly defaultCollapsed onVisible={() => lazyLoad("forensic")} onIntersect={handleIntersect}>
-        <UpgradeGate feature="deep_research" currentTier={planTier ?? "starter"}>
-          {forensicData && (forensicData.beneish_m != null || forensicData.piotroski_f != null) ? (
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
-              <div style={{ padding: "14px 16px", background: forensicData.beneish_flag ? "rgba(248,113,113,0.06)" : "rgba(74,222,128,0.06)", border: `1px solid ${forensicData.beneish_flag ? "rgba(248,113,113,0.2)" : "rgba(74,222,128,0.2)"}`, borderRadius: 8 }}>
-                <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginBottom: 2 }}>Beneish M-Score<InfoTooltip text="Detects potential earnings manipulation. Score > -2.22 flags higher risk." /></div>
-                <div style={{ display: "flex", alignItems: "baseline", gap: 10, marginTop: 8 }}>
-                  <div style={{ fontSize: "1.8rem", fontWeight: 700, color: forensicData.beneish_flag ? "var(--tone-bad)" : "var(--tone-good)" }}>
-                    {forensicData.beneish_m?.toFixed(2) ?? "\u2014"}
+      {/* Section 7: Forensic Health (equity, Pro) OR Holdings Composition (ETF) */}
+      {isEtf ? (
+        etfData?.top_holdings_json?.length ? (
+          <ResearchSection id="etf_holdings" title={`Top Holdings (${etfData.holdings_count} total)`} onIntersect={handleIntersect}>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 60px", gap: 0 }}>
+              {etfData.top_holdings_json.slice(0, 10).map((h, i) => (
+                <div key={i} style={{ display: "contents" }}>
+                  <div style={{ padding: "8px 0", borderBottom: "1px solid var(--border)", fontSize: "0.84rem", color: "var(--text)" }}>
+                    <span style={{ fontWeight: 600 }}>{h.symbol || `#${i + 1}`}</span>
+                    {h.name && <span style={{ color: "var(--muted)", marginLeft: 8, fontSize: "0.78rem" }}>{h.name}</span>}
                   </div>
-                  <div style={{ fontSize: "0.88rem", fontWeight: 600, color: forensicData.beneish_flag ? "var(--tone-bad)" : "var(--tone-good)" }}>
-                    {forensicData.beneish_flag ? "Flag" : "Clean"}
+                  <div style={{ padding: "8px 0", borderBottom: "1px solid var(--border)", fontSize: "0.84rem", color: "var(--muted)", textAlign: "right", fontWeight: 500 }}>
+                    {h.weight_pct?.toFixed(1)}%
                   </div>
                 </div>
+              ))}
+            </div>
+            {/* Constituent quality scores */}
+            {(etfData.avg_quality_score != null || etfData.avg_growth_score != null) && (
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(100px, 1fr))", gap: 8, marginTop: 16 }}>
+                {[
+                  { label: "Quality", v: etfData.avg_quality_score },
+                  { label: "Growth", v: etfData.avg_growth_score },
+                  { label: "Value", v: etfData.avg_value_score },
+                  { label: "Momentum", v: etfData.avg_momentum_score },
+                ].filter(d => d.v != null).map(({ label, v }) => (
+                  <div key={label} style={{ background: "rgba(255,255,255,0.04)", borderRadius: 8, padding: "10px 8px", textAlign: "center" }}>
+                    <div style={{ fontSize: "0.62rem", color: "var(--muted)", marginBottom: 3 }}>{label}</div>
+                    <div style={{ fontSize: "0.92rem", fontWeight: 700, color: scoreColor((v! * 100)) }}>{(v! * 100).toFixed(0)}</div>
+                  </div>
+                ))}
+                {etfData.pct_holdings_scored != null && (
+                  <div style={{ background: "rgba(255,255,255,0.04)", borderRadius: 8, padding: "10px 8px", textAlign: "center" }}>
+                    <div style={{ fontSize: "0.62rem", color: "var(--muted)", marginBottom: 3 }}>Coverage</div>
+                    <div style={{ fontSize: "0.92rem", fontWeight: 600, color: "var(--text)" }}>{etfData.pct_holdings_scored.toFixed(0)}%</div>
+                  </div>
+                )}
               </div>
-              {(() => {
-                const pf = forensicData.piotroski_f ?? 0;
-                const pColor = pf >= 7 ? "var(--tone-good)" : pf >= 4 ? "var(--tone-warn)" : "var(--tone-bad)";
-                return (
-                  <div style={{ padding: "14px 16px", background: `${pColor}08`, border: `1px solid ${pColor}25`, borderRadius: 8 }}>
-                    <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginBottom: 2 }}>Piotroski F-Score<InfoTooltip text="Financial strength score (0-9). Score 7+ = Strong." /></div>
-                    <div style={{ display: "flex", alignItems: "baseline", gap: 10, marginTop: 8 }}>
-                      <div style={{ fontSize: "1.8rem", fontWeight: 700, color: pColor }}>{pf}/9</div>
-                      <div style={{ fontSize: "0.88rem", fontWeight: 600, color: pColor }}>{pf >= 7 ? "Strong" : pf >= 4 ? "Moderate" : "Weak"}</div>
+            )}
+          </ResearchSection>
+        ) : null
+      ) : (
+        <ResearchSection id="forensic" title="Forensic Health Check" proOnly defaultCollapsed onVisible={() => lazyLoad("forensic")} onIntersect={handleIntersect}>
+          <UpgradeGate feature="deep_research" currentTier={planTier ?? "starter"}>
+            {forensicData && (forensicData.beneish_m != null || forensicData.piotroski_f != null) ? (
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
+                <div style={{ padding: "14px 16px", background: forensicData.beneish_flag ? "rgba(248,113,113,0.06)" : "rgba(74,222,128,0.06)", border: `1px solid ${forensicData.beneish_flag ? "rgba(248,113,113,0.2)" : "rgba(74,222,128,0.2)"}`, borderRadius: 8 }}>
+                  <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginBottom: 2 }}>Beneish M-Score<InfoTooltip text="Detects potential earnings manipulation. Score > -2.22 flags higher risk." /></div>
+                  <div style={{ display: "flex", alignItems: "baseline", gap: 10, marginTop: 8 }}>
+                    <div style={{ fontSize: "1.8rem", fontWeight: 700, color: forensicData.beneish_flag ? "var(--tone-bad)" : "var(--tone-good)" }}>
+                      {forensicData.beneish_m?.toFixed(2) ?? "\u2014"}
+                    </div>
+                    <div style={{ fontSize: "0.88rem", fontWeight: 600, color: forensicData.beneish_flag ? "var(--tone-bad)" : "var(--tone-good)" }}>
+                      {forensicData.beneish_flag ? "Flag" : "Clean"}
                     </div>
                   </div>
-                );
-              })()}
-            </div>
-          ) : (
-            <div style={{ fontSize: "0.82rem", color: "var(--muted)", padding: "12px 0" }}>Loading forensic data...</div>
-          )}
-        </UpgradeGate>
-      </ResearchSection>
+                </div>
+                {(() => {
+                  const pf = forensicData.piotroski_f ?? 0;
+                  const pColor = pf >= 7 ? "var(--tone-good)" : pf >= 4 ? "var(--tone-warn)" : "var(--tone-bad)";
+                  return (
+                    <div style={{ padding: "14px 16px", background: `${pColor}08`, border: `1px solid ${pColor}25`, borderRadius: 8 }}>
+                      <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginBottom: 2 }}>Piotroski F-Score<InfoTooltip text="Financial strength score (0-9). Score 7+ = Strong." /></div>
+                      <div style={{ display: "flex", alignItems: "baseline", gap: 10, marginTop: 8 }}>
+                        <div style={{ fontSize: "1.8rem", fontWeight: 700, color: pColor }}>{pf}/9</div>
+                        <div style={{ fontSize: "0.88rem", fontWeight: 600, color: pColor }}>{pf >= 7 ? "Strong" : pf >= 4 ? "Moderate" : "Weak"}</div>
+                      </div>
+                    </div>
+                  );
+                })()}
+              </div>
+            ) : (
+              <div style={{ fontSize: "0.82rem", color: "var(--muted)", padding: "12px 0" }}>Loading forensic data...</div>
+            )}
+          </UpgradeGate>
+        </ResearchSection>
+      )}
 
-      {/* Section 8: Sell-Side Consensus (Pro) */}
-      {ck?.sell_side_pt != null && (
+      {/* Section 8: Sell-Side Consensus (Pro, equity only) */}
+      {!isEtf && ck?.sell_side_pt != null && (
         <ResearchSection id="consensus" title="Sell-Side Consensus" proOnly onIntersect={handleIntersect}>
           <UpgradeGate feature="deep_research" currentTier={planTier ?? "starter"}>
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 14 }}>
@@ -448,8 +601,8 @@ export function StockResearchCardV2({ symbol, context, onAskDawo }: Props) {
         </ResearchSection>
       )}
 
-      {/* Section 9: Management Sentiment (Pro, lazy-loaded) */}
-      <ResearchSection id="sentiment" title="Management Sentiment" proOnly defaultCollapsed onVisible={() => lazyLoad("sentiment")} onIntersect={handleIntersect}>
+      {/* Section 9: Management Sentiment (Pro, equity only, lazy-loaded) */}
+      {!isEtf && <ResearchSection id="sentiment" title="Management Sentiment" proOnly defaultCollapsed onVisible={() => lazyLoad("sentiment")} onIntersect={handleIntersect}>
         <UpgradeGate feature="deep_research" currentTier={planTier ?? "starter"}>
           {sentiment && sentiment.management_tone ? (
             <>
@@ -479,7 +632,7 @@ export function StockResearchCardV2({ symbol, context, onAskDawo }: Props) {
             <div style={{ fontSize: "0.82rem", color: "var(--muted)", padding: "12px 0" }}>No filing sentiment data available.</div>
           )}
         </UpgradeGate>
-      </ResearchSection>
+      </ResearchSection>}
 
       {/* Section 10: Catalysts (collapsed, lazy-loaded) */}
       <ResearchSection id="catalysts" title="Upcoming Catalysts" defaultCollapsed onVisible={() => lazyLoad("catalysts")} onIntersect={handleIntersect}>
