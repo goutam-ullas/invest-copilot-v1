@@ -10,6 +10,8 @@ import {
   getAdvisorInsights, dismissAdvisorInsight, ideasToday, opportunities,
 } from "@/lib/client";
 import type { UnifiedOpportunity } from "@/lib/types";
+import { OpportunityCard, type ResearchContext } from "@/components/opportunities/OpportunityCard";
+import { ChannelBadge } from "@/components/opportunities/ChannelBadge";
 import {
   LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, Area, AreaChart,
   BarChart, Bar, CartesianGrid, ReferenceLine, Cell, Legend,
@@ -19,7 +21,7 @@ import { useFormat } from "@/lib/useFormat";
 // Inline chart components moved to CopilotPanel
 
 type Props = {
-  onOpenResearch: (symbol: string) => void;
+  onOpenResearch: (symbol: string, context?: ResearchContext) => void;
   onDataReady?: (data: { positions: any[]; totalValue: number; attentionItems: any[]; missingSectors: string[] }) => void;
 };
 
@@ -1001,12 +1003,6 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
   // (Exposure section merged into Snapshot)
 
   // ── Section: Opportunities ──────────────────────────────────────────
-  const channelLabel = (ch: string) =>
-    ch === "high_conviction" ? "High Conviction" : ch === "contrarian" ? "Contrarian"
-    : ch === "portfolio_fit" ? "Portfolio Fit" : ch === "momentum" ? "Momentum" : ch;
-  const channelColor = (ch: string) =>
-    ch === "high_conviction" ? "var(--tone-good, #4ade80)" : ch === "contrarian" ? "var(--color-yellow, #fbbf24)"
-    : ch === "portfolio_fit" ? "var(--accent, #1A8FD4)" : "var(--muted, #999)";
 
   const renderOpportunities = () => {
     // Opportunities from unified engine — already excludes held symbols
@@ -1036,59 +1032,12 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady }: Props) {
           {Object.entries(byChannel).map(([ch, chIdeas]) => (
             <div key={ch} className="anOppGroup">
               <div className="anOppGroupLabel" style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                <span style={{ width: 8, height: 8, borderRadius: "50%", background: channelColor(ch), display: "inline-block" }} />
-                {channelLabel(ch)}
+                <ChannelBadge channel={ch} showTooltip />
                 <span style={{ fontSize: "0.7rem", opacity: 0.5 }}>({chIdeas.length})</span>
               </div>
               <div className="anOppGrid">
                 {chIdeas.slice(0, 5).map((idea) => (
-                  <div
-                    key={idea.symbol}
-                    className="anOppCard"
-                    onClick={() => onOpenResearch(idea.symbol)}
-                  >
-                    <div className="anOppCardHeader">
-                      <span className="anOppSymbol">
-                        {idea.symbol}
-                        {(idea as any).asset_type?.includes("etf") && (
-                          <span style={{ fontSize: "0.5rem", fontWeight: 700, color: "var(--accent, #1A8FD4)", background: "rgba(51,136,204,0.12)", borderRadius: 3, padding: "1px 3px", marginLeft: 4, verticalAlign: "middle" }}>ETF</span>
-                        )}
-                      </span>
-                      {idea.sector && <span className="anOppSector">{idea.sector}</span>}
-                      <span className="anOppBadge" style={{ background: `${channelColor(idea.channel)}22`, color: channelColor(idea.channel), fontSize: "0.6rem" }}>
-                        {channelLabel(idea.channel)}
-                      </span>
-                    </div>
-                    <p className="anOppSummary">
-                      {(idea.channel_reason || idea.summary || "").slice(0, 120)}{(idea.channel_reason || idea.summary || "").length > 120 ? "…" : ""}
-                    </p>
-                    {idea.primary_risk && (
-                      <p className="anOppRisk" style={{ fontSize: "0.7rem", color: "var(--color-red, #e55)", opacity: 0.8, marginTop: 2, lineHeight: 1.3 }}>
-                        Key risk: {idea.primary_risk.slice(0, 80)}{idea.primary_risk.length > 80 ? "…" : ""}
-                      </p>
-                    )}
-                    {idea.portfolio_tags && idea.portfolio_tags.length > 0 && (
-                      <div className="anOppTags">
-                        {idea.portfolio_tags.map((tag, i) => (
-                          <span key={i} className="anOppTag">{tag}</span>
-                        ))}
-                      </div>
-                    )}
-                    <div className="anOppMeta">
-                      {idea.opportunity_score != null && (
-                        <span style={{ fontSize: "0.65rem", fontWeight: 600 }} title="Opportunity score">Score {idea.opportunity_score}</span>
-                      )}
-                      {idea.data_depth === "deep" && (
-                        <span style={{ fontSize: "0.6rem", opacity: 0.7 }} title="Full analyst pipeline">🔬 Deep</span>
-                      )}
-                      {idea.upside_pct != null && (
-                        <span className="anOppUpside">+{(idea.upside_pct * 100).toFixed(0)}% upside</span>
-                      )}
-                      {idea.probability_bull != null && (
-                        <span className="anOppBull" style={{ fontSize: "0.65rem", opacity: 0.6 }} title="Bull probability">{(idea.probability_bull * 100).toFixed(0)}% bull</span>
-                      )}
-                    </div>
-                  </div>
+                  <OpportunityCard key={idea.symbol} opportunity={idea} variant="standard" onOpenResearch={onOpenResearch} />
                 ))}
               </div>
             </div>

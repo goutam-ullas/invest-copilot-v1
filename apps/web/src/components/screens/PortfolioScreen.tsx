@@ -17,9 +17,11 @@ import CsvUploadModal from "@/app/portfolio/CsvUploadModal";
 import AccountCreateModal from "@/components/portfolio/AccountCreateModal";
 import AccountCards, { type AccountSummary } from "@/components/portfolio/AccountCards";
 import { useAuth } from "@/providers/AuthProvider";
+import { OpportunityCard, type ResearchContext } from "@/components/opportunities/OpportunityCard";
+import { ChannelBadge } from "@/components/opportunities/ChannelBadge";
 
 type Props = {
-  onOpenResearch: (symbol: string) => void;
+  onOpenResearch: (symbol: string, context?: ResearchContext) => void;
   onOpenHoldingDetail?: (symbol: string, holdingData?: any) => void;
   onUploadCSV?: () => void;
 };
@@ -1047,16 +1049,10 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
                 : "Scanning the market for opportunities..."}
             </div>
           );
-          const chColor = (ch: string) =>
-            ch === "high_conviction" ? "var(--tone-good, #4ade80)" : ch === "contrarian" ? "#fbbf24"
-            : ch === "portfolio_fit" ? "var(--accent, #1A8FD4)" : "var(--muted, #999)";
-          const chLabel = (ch: string) =>
-            ch === "high_conviction" ? "High Conviction" : ch === "contrarian" ? "Contrarian"
-            : ch === "portfolio_fit" ? "Portfolio Fit" : "Momentum";
           // Group by channel, show up to 3 per channel
           const channels = ["high_conviction", "portfolio_fit", "contrarian", "momentum"] as const;
           const grouped = channels.map(ch => ({
-            ch, label: chLabel(ch), color: chColor(ch),
+            ch,
             items: opps.filter(o => o.channel === ch).slice(0, 3),
           })).filter(g => g.items.length > 0);
           return (
@@ -1067,30 +1063,12 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
               </h2>
               {grouped.map(g => (
                 <div key={g.ch} style={{ marginBottom: 16 }}>
-                  <div style={{ fontSize: "0.7rem", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.06em", color: g.color, marginBottom: 8 }}>
-                    {g.label}
+                  <div style={{ marginBottom: 8 }}>
+                    <ChannelBadge channel={g.ch} showTooltip />
                   </div>
                   <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))", gap: 8 }}>
                     {g.items.map(idea => (
-                      <div key={idea.symbol} className="oppTeaserCard" onClick={() => onOpenResearch(idea.symbol)} title={idea.channel_reason || idea.primary_risk || undefined}>
-                        <span className="oppTeaserSym">
-                          {idea.symbol}
-                          {(idea as any).asset_type?.includes("etf") && (
-                            <span style={{ fontSize: "0.5rem", fontWeight: 700, color: "var(--accent, #1A8FD4)", background: "rgba(51,136,204,0.12)", borderRadius: 3, padding: "1px 3px", marginLeft: 4, verticalAlign: "middle" }}>ETF</span>
-                          )}
-                        </span>
-                        <span style={{ fontSize: "0.7rem", opacity: 0.7, lineHeight: 1.2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", width: "100%", display: "block" }}>
-                          {idea.channel_reason || idea.sector || ""}
-                        </span>
-                        <span style={{ display: "flex", gap: 4, alignItems: "center" }}>
-                          {idea.opportunity_score != null && <span style={{ fontSize: "0.7rem", fontWeight: 600 }}>{idea.opportunity_score}</span>}
-                          {idea.upside_pct != null && <span className="oppTeaserUpside">+{(idea.upside_pct * 100).toFixed(0)}%</span>}
-                          {idea.data_depth === "deep" && <span style={{ fontSize: "0.6rem" }} title="Full analyst pipeline">🔬</span>}
-                        </span>
-                        {idea.portfolio_tags?.length ? (
-                          <span style={{ fontSize: "0.55rem", opacity: 0.6 }}>{idea.portfolio_tags.slice(0, 2).join(" · ")}</span>
-                        ) : null}
-                      </div>
+                      <OpportunityCard key={idea.symbol} opportunity={idea} variant="compact" onOpenResearch={onOpenResearch} />
                     ))}
                   </div>
                 </div>
