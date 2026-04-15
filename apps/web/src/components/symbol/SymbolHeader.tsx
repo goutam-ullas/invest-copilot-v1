@@ -53,11 +53,18 @@ export function SymbolHeader({
       style={{
         position: "sticky",
         top: 0,
-        zIndex: 10,
-        background: "var(--bg, #0a0a14)",
-        padding: "16px 0 12px",
+        // Must stay BELOW .slideOverClose (z-index: 20) so the X remains clickable.
+        zIndex: 5,
+        // Extend the sticky header edge-to-edge across the slide-over panel;
+        // .slideOverContent has padding: 16px so we negate it here.
+        margin: "-16px -16px 4px",
+        padding: "14px 16px 12px",
+        // Translucent glass bar — reads as "app bar" and keeps the panel
+        // surface visible underneath when scrolling.
+        background: "rgba(10, 10, 20, 0.88)",
+        backdropFilter: "blur(12px)",
+        WebkitBackdropFilter: "blur(12px)",
         borderBottom: "1px solid var(--border)",
-        marginBottom: 4,
       }}
     >
       {/* Row 1: Name + Symbol + ETF badge + sector (left) | Edit/Delete actions (right, held only) */}

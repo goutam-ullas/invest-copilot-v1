@@ -15,8 +15,12 @@ type Props = {
 
 /**
  * Compact top-right actions for held symbols: Edit / Delete, with inline
- * edit form for qty + avg_cost. Replaces the old "Your Position" section
- * (the summary tiles were redundant with SymbolHeader's row 3 snapshot).
+ * edit form for qty + avg_cost.
+ *
+ * Uses the app's shared `.btn` / `.btnPrimary` / `.input` CSS classes so
+ * button chrome and input fields match the rest of the app (border-radius,
+ * focus rings, hover states, light/dark mode) rather than diverging with
+ * raw inline rgba values.
  */
 export function PositionActions({ symbol, holding, onRefresh, onClose }: Props) {
   const [mode, setMode] = useState<"idle" | "editing" | "confirm-delete">("idle");
@@ -65,37 +69,21 @@ export function PositionActions({ symbol, holding, onRefresh, onClose }: Props) 
     }
   };
 
-  const btnBase = {
-    padding: "5px 12px",
-    borderRadius: 6,
-    fontSize: "0.72rem",
-    fontWeight: 500,
-    cursor: "pointer",
-    whiteSpace: "nowrap" as const,
-  };
+  // Compact overrides for the in-header form — shared `.btn` / `.input` default
+  // to 14px padding which is too bulky next to the sticky symbol header.
+  const compactBtn = { padding: "6px 12px", fontSize: "0.75rem" } as const;
+  const compactInput = { width: 90, padding: "6px 10px", fontSize: "0.78rem" } as const;
 
   if (mode === "idle") {
     return (
       <div style={{ display: "flex", gap: 6 }}>
-        <button
-          onClick={handleStartEdit}
-          style={{
-            ...btnBase,
-            background: "rgba(255,255,255,0.06)",
-            border: "1px solid var(--border)",
-            color: "var(--text)",
-          }}
-        >
+        <button className="btn" onClick={handleStartEdit} style={compactBtn}>
           Edit
         </button>
         <button
+          className="btn"
           onClick={() => setMode("confirm-delete")}
-          style={{
-            ...btnBase,
-            background: "rgba(248,113,113,0.06)",
-            border: "1px solid rgba(248,113,113,0.2)",
-            color: "var(--tone-bad)",
-          }}
+          style={{ ...compactBtn, color: "var(--tone-bad)" }}
         >
           Delete
         </button>
@@ -107,26 +95,18 @@ export function PositionActions({ symbol, holding, onRefresh, onClose }: Props) 
     return (
       <div style={{ display: "flex", gap: 6 }}>
         <button
+          className="btnPrimary"
           onClick={handleDelete}
           disabled={saving}
           style={{
-            ...btnBase,
-            background: "rgba(248,113,113,0.15)",
-            border: "1px solid rgba(248,113,113,0.3)",
-            color: "#fff",
+            ...compactBtn,
+            background: "var(--tone-bad)",
+            borderColor: "var(--tone-bad)",
           }}
         >
           {saving ? "Deleting..." : "Confirm delete"}
         </button>
-        <button
-          onClick={() => setMode("idle")}
-          style={{
-            ...btnBase,
-            background: "transparent",
-            border: "1px solid var(--border)",
-            color: "var(--muted)",
-          }}
-        >
+        <button className="btn" onClick={() => setMode("idle")} style={compactBtn}>
           Cancel
         </button>
       </div>
@@ -139,59 +119,28 @@ export function PositionActions({ symbol, holding, onRefresh, onClose }: Props) 
       <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
         <label style={{ fontSize: "0.68rem", color: "var(--muted)" }}>Qty</label>
         <input
+          className="input"
           value={editQty}
           onChange={(e) => setEditQty(e.target.value)}
           type="number"
           step="any"
-          style={{
-            width: 80,
-            padding: "5px 8px",
-            borderRadius: 6,
-            border: "1px solid var(--border)",
-            background: "var(--card)",
-            color: "var(--text)",
-            fontSize: "0.76rem",
-          }}
+          style={compactInput}
         />
         <label style={{ fontSize: "0.68rem", color: "var(--muted)" }}>Cost</label>
         <input
+          className="input"
           value={editCost}
           onChange={(e) => setEditCost(e.target.value)}
           type="number"
           step="any"
-          style={{
-            width: 90,
-            padding: "5px 8px",
-            borderRadius: 6,
-            border: "1px solid var(--border)",
-            background: "var(--card)",
-            color: "var(--text)",
-            fontSize: "0.76rem",
-          }}
+          style={compactInput}
         />
       </div>
       <div style={{ display: "flex", gap: 6 }}>
-        <button
-          onClick={handleSave}
-          disabled={saving}
-          style={{
-            ...btnBase,
-            background: "var(--accent, #1A8FD4)",
-            border: "none",
-            color: "#fff",
-          }}
-        >
+        <button className="btnPrimary" onClick={handleSave} disabled={saving} style={compactBtn}>
           {saving ? "Saving..." : "Save"}
         </button>
-        <button
-          onClick={() => setMode("idle")}
-          style={{
-            ...btnBase,
-            background: "transparent",
-            border: "1px solid var(--border)",
-            color: "var(--muted)",
-          }}
-        >
+        <button className="btn" onClick={() => setMode("idle")} style={compactBtn}>
           Cancel
         </button>
       </div>

@@ -246,4 +246,51 @@ describe('SymbolCard', () => {
     expect(screen.queryByText(/shares/i)).not.toBeInTheDocument()
     expect(screen.queryByText(/of portfolio/i)).not.toBeInTheDocument()
   })
+
+  // ── Price-target cascade regressions ──────────────────────────────────────
+
+  it('REGRESSION: renders Bull/Base/Bear tiles from sell_side_pt* when scenarios + target_range absent', async () => {
+    const data = makeMockResearch({
+      scenarios: null,
+      target_range: null,
+      upside_pct: null,
+    })
+    // ck (checklist_json) carries consensus price targets for many symbols
+    data.research.checklist_json = {
+      sell_side_pt: 215,
+      sell_side_pt_low: 180,
+      sell_side_pt_high: 240,
+    }
+    mockAnalystResearch.mockResolvedValue(data)
+
+    render(<SymbolCard symbol="AAPL" />)
+    await waitFor(() => {
+      // Bull/Base/Bear labels only render in the scenarios grid
+      expect(screen.getByText('Bull')).toBeInTheDocument()
+      expect(screen.getByText('Base')).toBeInTheDocument()
+      expect(screen.getByText('Bear')).toBeInTheDocument()
+    })
+    // The scenario prices appear in the grid — they may ALSO appear in the
+    // Sell-Side Consensus section further down, which reads the same fields.
+    // getAllByText so the test tolerates both surfaces.
+    expect(screen.getAllByText('$240').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('$215').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('$180').length).toBeGreaterThan(0)
+  })
+
+  it('REGRESSION: computes "Upside to target" locally when upside_pct is null but target_base+price exist', async () => {
+    const data = makeMockResearch({
+      upside_pct: null,
+      target_range: { target_base: 210, target_low: 180, target_high: 240 },
+      price_snapshot: { close: 200, price: 200, change_pct_1d: 0.5 },
+    })
+    mockAnalystResearch.mockResolvedValue(data)
+
+    render(<SymbolCard symbol="AAPL" />)
+    await waitFor(() => {
+      expect(screen.getByText('Upside to target')).toBeInTheDocument()
+      // 210 / 200 - 1 = 5.0%; base target displayed as $210
+      expect(screen.getByText(/\+5\.0% \(\$210\)/)).toBeInTheDocument()
+    })
+  })
 })
