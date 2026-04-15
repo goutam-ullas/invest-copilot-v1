@@ -535,6 +535,13 @@ def persist_verdict(
                 log.warning("persist_verdict(%s): write_research returned but row not found!", symbol)
                 return False
 
+        # Mark freshness so batch runner / net-new detector skips this symbol
+        try:
+            from .symbol_priority import mark_refreshed
+            mark_refreshed(symbol, "lead_analyst", region=region)
+        except Exception as _fr_e:
+            log.warning("persist_verdict(%s): mark_refreshed failed: %s", symbol, _fr_e)
+
         return True
     except Exception as e:
         log.warning("persist_verdict(%s) failed: %s", symbol, e)

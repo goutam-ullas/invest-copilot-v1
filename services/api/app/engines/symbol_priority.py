@@ -42,6 +42,7 @@ FRESHNESS_HOURS = {
     "etf_constituents": 168, # 7 days — ETF holdings change slowly
     "etf_analysis": 168,     # 7 days — ETF analysis (expense, performance, quality)
     "analyst_debate": 336,   # 14 days — full adversarial debate (event-driven refresh)
+    "lead_analyst": 336,     # 14 days — Lead Analyst agentic loop (event-driven refresh)
 }
 
 WARM_MAX_AGE_HOURS = 72  # 3 days

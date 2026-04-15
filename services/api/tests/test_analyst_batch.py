@@ -85,33 +85,34 @@ def test_symbols_override_none_unchanged(db_engine, monkeypatch):
 # 3. _build_analyst_universe prioritisation & dedup
 # ---------------------------------------------------------------------------
 def test_build_universe_prioritization(db_engine, monkeypatch):
-    """Holdings first, then coverage, then screener; duplicates removed."""
+    """Universe is Pro holdings + top N screener symbols, sorted & deduped."""
     # Patch at the source module so local import picks it up
     monkeypatch.setattr("app.db.get_engine", lambda: db_engine)
+    monkeypatch.setattr("app.engines.analysis_eligibility.get_engine", lambda: db_engine)
 
     with db_engine.connect() as conn:
-        # Insert holdings
+        # Pro user with holdings (AAPL, MSFT)
+        conn.execute(text(
+            "INSERT INTO user_subscriptions (user_id, plan_tier, status) "
+            "VALUES ('u1', 'pro', 'active')"
+        ))
         conn.execute(text(
             "INSERT INTO portfolio_positions (symbol, user_id, account_id) "
             "VALUES ('AAPL', 'u1', 'a1'), ('MSFT', 'u1', 'a1')"
         ))
-        # Insert coverage
+        # Top screener symbols (AAPL duplicate, TSLA, NVDA new)
         conn.execute(text(
-            "INSERT INTO coverage_universe (user_id, symbol, tier) "
-            "VALUES ('u1', 'MSFT', 'active_coverage'), ('u1', 'GOOGL', 'active_coverage')"
-        ))
-        # Insert screener (AAPL duplicate should be skipped)
-        conn.execute(text(
-            "INSERT INTO user_screener_rankings (symbol, user_id, user_rank, user_score) "
-            "VALUES ('AAPL', 'u1', 1, 90), ('TSLA', 'u1', 2, 85), ('NVDA', 'u1', 3, 80)"
+            "INSERT INTO universe_scores (symbol, region, run_ts, score_composite, view) "
+            "VALUES ('AAPL', 'us', '2026-04-15', 95, 'POSITIVE'), "
+            "       ('TSLA', 'us', '2026-04-15', 90, 'NEUTRAL'), "
+            "       ('NVDA', 'us', '2026-04-15', 85, 'POSITIVE')"
         ))
         conn.commit()
 
     from app.workers.scheduler import _build_analyst_universe
     universe = _build_analyst_universe()
-    # AAPL, MSFT from holdings; GOOGL from coverage; TSLA, NVDA from screener
-    # MSFT deduped (in both holdings and coverage), AAPL deduped (holdings + screener)
-    assert universe == ["AAPL", "MSFT", "GOOGL", "TSLA", "NVDA"]
+    # Union of Pro holdings (AAPL, MSFT) + screener (AAPL, TSLA, NVDA), sorted
+    assert universe == ["AAPL", "MSFT", "NVDA", "TSLA"]
 
 
 # ---------------------------------------------------------------------------

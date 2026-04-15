@@ -213,49 +213,50 @@ def _build_rich_briefing(sym: str, sector: str, price: float, mcap: float, conn)
 def main():
     eng = get_engine()
 
-    # Parse optional --tier flag (default: active_coverage)
-    tier = "active_coverage"
+    # Parse CLI flags
     custom_symbols = None
+    force_all = False  # --force: skip freshness check
     for arg in sys.argv[1:]:
-        if arg.startswith("--tier="):
-            tier = arg.split("=", 1)[1]
-        elif arg == "--watching":
-            tier = "watching"
-        elif arg == "--all":
-            tier = "__all__"
-        elif arg.startswith("--symbols="):
+        if arg.startswith("--symbols="):
             custom_symbols = arg.split("=", 1)[1].split(",")
+        elif arg == "--force":
+            force_all = True
+        elif arg.startswith("--tier=") or arg == "--watching" or arg == "--all":
+            print(f"DEPRECATED: {arg} — batch runner now uses analysis_eligibility. Use --symbols= for overrides.")
 
-    with eng.connect() as conn:
-        if custom_symbols:
-            # Run for specific symbols
-            placeholders = ",".join(f"'{s.strip()}'" for s in custom_symbols)
-            rows = conn.execute(text(
-                f"SELECT DISTINCT ON (sr.symbol) sr.symbol, sr.sector, sr.price, sr.market_cap "
-                f"FROM screen_results sr "
-                f"WHERE sr.symbol IN ({placeholders}) "
-                f"ORDER BY sr.symbol, sr.run_ts DESC NULLS LAST"
-            )).fetchall()
-        elif tier == "__all__":
-            # Both active_coverage and watching
-            rows = conn.execute(text(
-                "SELECT DISTINCT ON (cu.symbol) cu.symbol, sr.sector, sr.price, sr.market_cap "
-                "FROM coverage_universe cu "
-                "LEFT JOIN screen_results sr ON sr.symbol = cu.symbol "
-                "WHERE cu.removed_at IS NULL "
-                "AND sr.price IS NOT NULL AND sr.market_cap IS NOT NULL "
-                "ORDER BY cu.symbol, sr.run_ts DESC NULLS LAST"
-            )).fetchall()
+    if custom_symbols:
+        # Manual override: run specific symbols (skip freshness check)
+        target_symbols = [s.strip().upper() for s in custom_symbols]
+        print(f"Manual override: {len(target_symbols)} symbols")
+    else:
+        # Default: eligible symbols that need analysis (stale or never-analyzed)
+        from app.engines.analysis_eligibility import (
+            get_analysis_eligible_symbols,
+            get_symbols_needing_analysis,
+        )
+        if force_all:
+            target_symbols = sorted(get_analysis_eligible_symbols(region="us"))
+            print(f"Force mode: {len(target_symbols)} eligible symbols (skipping freshness check)")
         else:
-            rows = conn.execute(text(
-                "SELECT DISTINCT ON (cu.symbol) cu.symbol, sr.sector, sr.price, sr.market_cap "
-                "FROM coverage_universe cu "
-                "LEFT JOIN screen_results sr ON sr.symbol = cu.symbol "
-                "WHERE cu.tier = :tier AND cu.removed_at IS NULL "
-                "ORDER BY cu.symbol, sr.run_ts DESC NULLS LAST"
-            ), {"tier": tier}).fetchall()
+            target_symbols = get_symbols_needing_analysis(region="us")
+            print(f"Found {len(target_symbols)} symbols needing analysis (eligible but stale/never-analyzed)")
 
-    print(f"Found {len(rows)} symbols (tier={tier}, custom={custom_symbols is not None})")
+    if not target_symbols:
+        print("No symbols to process. Exiting.")
+        return
+
+    # Fetch screen_results metadata for selected symbols
+    with eng.connect() as conn:
+        params = {f"s{i}": s for i, s in enumerate(target_symbols)}
+        placeholders = ", ".join(f":s{i}" for i in range(len(target_symbols)))
+        rows = conn.execute(text(
+            f"SELECT DISTINCT ON (sr.symbol) sr.symbol, sr.sector, sr.price, sr.market_cap "
+            f"FROM screen_results sr "
+            f"WHERE sr.symbol IN ({placeholders}) "
+            f"ORDER BY sr.symbol, sr.run_ts DESC NULLS LAST"
+        ), params).fetchall()
+
+    print(f"Found metadata for {len(rows)}/{len(target_symbols)} symbols")
 
     # ── Pre-flight: ensure sell-side ratings exist for all batch symbols ──
     # The daily scheduler may not have fetched sell-side data for every symbol.

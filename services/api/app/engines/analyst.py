@@ -4207,6 +4207,10 @@ def run_analyst_latest(
         if symbols_override and _is_pro_user and coverage_tier != "active_coverage":
             coverage_tier = "active_coverage"
 
+        # System-triggered (batch/scheduler with user_id=None): always full depth
+        if symbols_override and not scope_user_id and coverage_tier != "active_coverage":
+            coverage_tier = "active_coverage"
+
         elig = classify_symbol_eligibility(
             row,
             min_market_cap=ANALYST_ELIGIBILITY_MIN_MARKET_CAP,

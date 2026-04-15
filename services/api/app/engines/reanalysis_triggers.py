@@ -106,10 +106,11 @@ def detect_reanalysis_candidates(region: str = "us") -> dict:
 
 
 def _load_debate_freshness(conn, region: str) -> dict[str, datetime]:
-    """Load {symbol: last_analyzed_ts} from data_freshness for analyst_debate."""
+    """Load {symbol: last_analyzed_ts} from data_freshness for analyst_debate OR lead_analyst."""
     rows = conn.execute(text(
-        "SELECT symbol, last_refreshed FROM data_freshness "
-        "WHERE source = 'analyst_debate' AND region = :region"
+        "SELECT symbol, MAX(last_refreshed) FROM data_freshness "
+        "WHERE source IN ('analyst_debate', 'lead_analyst') AND region = :region "
+        "GROUP BY symbol"
     ), {"region": region}).fetchall()
     result = {}
     for r in rows:
@@ -338,28 +339,10 @@ def _check_rating_changes(conn, freshness: dict[str, datetime], region: str) -> 
 
 
 def _get_relevant_symbols(eng, region: str) -> set[str]:
-    """Get symbols we care about: Pro user holdings + universe top 500."""
+    """Get symbols we care about: delegates to analysis_eligibility module."""
     try:
-        with eng.connect() as conn:
-            # Pro holdings
-            pro_rows = conn.execute(text("""
-                SELECT DISTINCT pp.symbol
-                FROM portfolio_positions pp
-                JOIN user_subscriptions us ON us.user_id = pp.user_id
-                WHERE us.plan_tier IN ('pro', 'investor')
-                  AND us.status = 'active'
-                  AND pp.symbol IS NOT NULL
-            """)).fetchall()
-            # Universe top 500
-            univ_rows = conn.execute(text("""
-                SELECT symbol FROM universe_scores
-                WHERE view = 'POSITIVE' AND region = :region
-                  AND run_ts = (SELECT MAX(run_ts) FROM universe_scores WHERE region = :region)
-                ORDER BY score_composite DESC NULLS LAST
-                LIMIT 500
-            """), {"region": region}).fetchall()
-
-            return {r[0] for r in pro_rows} | {r[0] for r in univ_rows}
+        from .analysis_eligibility import get_analysis_eligible_symbols
+        return get_analysis_eligible_symbols(region=region)
     except Exception as e:
         log.warning("_get_relevant_symbols failed: %s — returning empty (no filter)", e)
         return set()
