@@ -24,7 +24,7 @@ Worktrees carry stale file copies. Merging without care has caused **multiple pr
 **Dawo** is an AI-powered portfolio intelligence platform. FastAPI backend (Python 3.12) + Next.js frontend.
 Backend lives in `services/api/`. Frontend lives in `apps/web/`.
 
-**Backend**: 90 engines, 80 migrations, 77 test files. Demand-driven data pipeline with ~95% institutional signal coverage. SEC filings + FMP estimates + Polygon price history → screener → analyst (valuation, forensic, technical, sell-side, sentiment + LLM synthesis + debate agent) → user recommendations.
+**Backend**: 104 engines, 97 migrations, 126 test files. Demand-driven data pipeline with ~95% institutional signal coverage. SEC filings + FMP estimates + Polygon price history → screener → Lead Analyst agent (agentic Sonnet with 10 tools: DCF, signals, stress test, comps, adversarial, scorecard → valuation assessment) → user recommendations.
 
 **Frontend**: Screen-based layout with hash routing (`#`, `#strategy`, `#research`). Three screens: Portfolio, Analysis, Research. Ask Dawo (AI copilot) is a resizable left panel. ActionsPanel (recommendations, simulations) is a collapsible right panel.
 
@@ -76,12 +76,12 @@ Screener (weekly, deterministic, ~2,500 symbols)
   └── Factor scoring: growth, value, quality, momentum, risk → screen_scores
         │
         ▼
-Analyst Pipeline (adversarial debate for ALL symbols)
+Lead Analyst Agent (agentic Sonnet with structured tool loop)
   ├── Quant Briefing (deterministic: valuation, forensic, consensus, technical, insider, sentiment)
-  ├── Bull Analyst (Haiku) → argues investment case
-  ├── Bear Analyst (Haiku) → challenges every assumption
-  ├── Arbitrator (Sonnet) → synthesizes verdict with conviction score
-  └── Event-driven refresh: re-debate when earnings/price move/filing/revision/rating change
+  ├── Tool loop: DCF → cross-signal → stress/comps → adversarial challenge → scorecard → finalize
+  ├── Valuation Scorecard: 5 dimensions (valuation/quality/momentum/consensus/risk) → suggested view
+  ├── Output: POSITIVE/NEUTRAL/NEGATIVE assessment + conviction + targets + thesis
+  └── Event-driven refresh: re-analyze when earnings/price move/filing/revision/rating change
         │
         ▼
 Ideas + Research Cards + Chat (via Research Planner)
@@ -178,8 +178,8 @@ def fetch_my_signal(symbol: str) -> dict | None:
 **Location**: `services/api/app/migrations/versions/`
 **After writing**: append to `MIGRATIONS` list in `services/api/app/migrations/runner.py`
 
-Current migration count: 80 (v20260213_0001 through v20260405_0082).
-Next migration: **v20260405_0083**. Use today's date for the version prefix.
+Current migration count: 97 (v20260213_0001 through v20260415_0097).
+Next migration: **v20260415_0098**. Use today's date for the version prefix.
 
 ```python
 # app/migrations/versions/v20260228_0025_my_table.py
@@ -274,13 +274,17 @@ def test_fetch_my_signal_missing(db_engine, monkeypatch):
 
 ---
 
-## Analysis Policy: Full Debate + Event-Driven Refresh
+## Analysis Policy: Lead Analyst Agent + Event-Driven Refresh
 
-**Every symbol gets the same deep analysis** — full adversarial debate (bull/bear/arbitrator). There is no tiered analysis depth. Analysis quality is uniform across the entire universe.
+**Every symbol gets the same deep analysis** — a single agentic Sonnet loop (Lead Analyst v2) with 10 deterministic + LLM tools. There is no tiered analysis depth. Analysis quality is uniform across the entire universe.
 
-**Initial coverage**: `scripts/trigger_adversarial_top500.py` bootstraps full debate analysis for all portfolio holdings + top 500 screener symbols in a one-time batch run.
+**Two analysis systems** (Lead Analyst is primary, debate agent is legacy):
+- **Lead Analyst** (`lead_analyst.py`): Single Sonnet agent with mandatory 6-step tool sequence (DCF → signals → stress/comps → adversarial → scorecard → finalize). Produces POSITIVE/NEUTRAL/NEGATIVE valuation assessments. Env: `LEAD_ANALYST_ENABLED=1`.
+- **Debate Agent** (`debate_agent.py`): Legacy 3-analyst debate (bull Haiku / bear Haiku / arbitrator Sonnet). Still available but not primary path. Env: `ANALYST_ADVERSARIAL_DEBATE=1`.
 
-**Ongoing refresh**: Event-driven, not scheduled. `job_event_driven_reanalysis` (every 6h) detects material events and re-runs full debate only for affected symbols:
+**Batch runner**: `scripts/run_lead_analyst_batch.py` runs all `active_coverage` symbols through the Lead Analyst. Supports `--symbols=X,Y`, `--tier=watching`, `--all` flags.
+
+**Ongoing refresh**: Event-driven, not scheduled. `job_event_driven_reanalysis` (every 6h) detects material events and re-runs analysis only for affected symbols:
 - Earnings reported
 - Price moved >10%
 - New SEC filing (10-K/10-Q/8-K)
@@ -288,8 +292,10 @@ def test_fetch_my_signal_missing(db_engine, monkeypatch):
 - Analyst rating changed
 
 **Key env vars** (production values):
-- `ANALYST_ADVERSARIAL_DEBATE=1` — enables 3-analyst debate path
-- `DEBATE_ACTIVE_COVERAGE_ONLY=0` — set at runtime by event job; all symbols eligible for debate
+- `LEAD_ANALYST_ENABLED=1` — enables Lead Analyst agentic path
+- `LEAD_ANALYST_MODEL=claude-sonnet-4-20250514` — model for agentic loop
+- `LEAD_ANALYST_MAX_ITERATIONS=12` — max tool-use iterations per symbol
+- `ANALYST_ADVERSARIAL_DEBATE=1` — legacy debate path (still available)
 
 **Freshness tracking** (`data_freshness` table):
 - Each (symbol, source) has a `last_refreshed` timestamp
@@ -368,16 +374,34 @@ are additive and guarded by env vars that default to the safe/disabled state.
 
 ---
 
-## Analyst Pipeline: Adversarial Debate
+## Analyst Pipeline: Lead Analyst Agent (v2)
 
-All symbols get the same analysis path — full adversarial debate via `debate_agent.py`:
+The Lead Analyst (`lead_analyst.py`) is a single agentic Sonnet loop that uses 10 tools to build customized valuations per company. It produces **valuation assessments** (POSITIVE/NEUTRAL/NEGATIVE), not action recommendations — this framing eliminates the LLM's natural caution bias.
 
-1. **Quant Briefing** (`quant_briefing.py`): Assembles deterministic data (valuation targets, forensic scores, consensus, technicals, insider, sentiment) into a structured text context
-2. **Bull Analyst** (Haiku): Argues the investment case citing quant data + SEC filings
-3. **Bear Analyst** (Haiku): Challenges every bull argument with counter-evidence
-4. **Arbitrator** (Sonnet): Synthesizes verdict (BUY/HOLD/SELL), conviction score, quality adjustment, thesis, risks, catalysts, monitoring conditions
+**Mandatory 6-step tool sequence:**
+1. `run_custom_dcf` → Blended valuation (DCF + Forward PE + PEG + sell-side + peer regression)
+2. `cross_signal_analysis` → Multi-signal pattern detection (insider + forensic + momentum + short interest)
+3. `run_scenario_stress` OR `deep_comps` → Bear/bull/base scenarios or peer-relative valuation
+4. `adversarial_challenge` → Bear analyst (Haiku) attacks the thesis
+5. `submit_valuation_scorecard` → Score 5 dimensions (valuation/quality/momentum/consensus/risk), handler counts votes → returns suggested view + rank range + conviction guidance
+6. `finalize_report` → Final assessment must match scorecard unless overridden with stated reasoning
 
-The quant briefing includes sector-aware guidance (utilities/REITs have normal high leverage) and labels `ebitda_margin` as "Operating Margin (EBIT proxy)" to prevent false risk flags.
+**Additional tools available:** `select_framework` (sector-specific valuation archetype), `segment_model` (sum-of-parts), `historical_accuracy` (past prediction accuracy).
+
+**Scorecard gate** (the key anti-bias mechanism): Forces structured evaluation across 5 independent dimensions before the final call. The deterministic handler counts POSITIVE/NEGATIVE votes and tells the LLM what the evidence says. Example: "3 POSITIVE + 1 NEUTRAL + 1 NEGATIVE → suggested POSITIVE, rank 70-90". This prevents hedging to NEUTRAL when evidence is directional.
+
+**Quant briefing** includes sector-aware guidance (utilities/REITs have normal high leverage) and labels `ebitda_margin` as "Operating Margin (EBIT proxy)" to prevent false risk flags.
+
+**Output shape** matches the legacy debate agent for downstream compatibility: `{view, conviction_score, thesis, target_base/low/high, bull_cases, bear_cases, risks, catalysts, valuation_rank, ...}`.
+
+**Key files:**
+| File | Purpose |
+|------|---------|
+| `app/engines/lead_analyst.py` | Agentic loop, system prompt, persistence |
+| `app/engines/analyst_tools.py` | 10 tool definitions + handlers (~1900 LOC) |
+| `app/engines/analyst_calibration.py` | Prediction tracking + accuracy measurement |
+| `app/engines/forward_model.py` | DCF model with configurable assumptions |
+| `scripts/run_lead_analyst_batch.py` | Batch runner for coverage universe |
 
 Coverage tier (`active_coverage` vs `watching`) still exists in the DB but only affects **data refresh priority**, not analysis depth.
 
@@ -506,7 +530,7 @@ Features that only run for `active_coverage` symbols can default to `True`
 | Deep research tools (forensic, valuation, comps, thesis) | "Available on Pro plan" nudge | Yes |
 | Deep coverage (DC) column | Lock icons + upgrade tooltip | Toggle on/off per holding |
 | Copilot deep tools (forensic_check, valuation_deep_dive, peer_comparison) | Upgrade prompt in response | Yes |
-| Analysis depth | Same (full debate for all symbols) | Same (full debate for all symbols) |
+| Analysis depth | Same (Lead Analyst agent for all symbols) | Same (Lead Analyst agent for all symbols) |
 
 **Upgrade UX principle**: Never completely hide Pro-only content. Starter users see blurred/locked previews with upgrade CTAs everywhere — UpgradeGate (blur+modal) for larger sections, inline upgrade boxes for smaller ones. This applies to: VizPanel alerts, VizPanel ideas, ResearchScreen slots, PortfolioSummaryCard DC column, StockResearchCard DeepSections (comps, insider, forward model, thesis), HoldingDetail forensic section.
 
@@ -516,7 +540,7 @@ Features that only run for `active_coverage` symbols can default to `True`
 
 **Multi-account**: Starter and Pro tiers are forced to a single MAIN account. Multi-account support is gated behind Advisor tier (not yet launched).
 
-**Analysis coverage**: All symbols get full adversarial debate analysis (no tiered depth). Coverage tiers (`active_coverage`/`watching`) only affect data refresh priority, not analysis quality.
+**Analysis coverage**: All symbols get full Lead Analyst agent analysis (no tiered depth). Coverage tiers (`active_coverage`/`watching`) only affect data refresh priority, not analysis quality.
 
 Usage tracking: `app/engines/usage_tracker.py` with `check_limit()` / `increment()`.
 Billing state: `app/engines/billing.py` with `is_plan_at_least()`.
@@ -545,6 +569,8 @@ Billing state: `app/engines/billing.py` with `is_plan_at_least()`.
 | File | Size | Rule |
 |---|---|---|
 | `app/engines/analyst.py` | ~5000 LOC | Read all 5000 lines before touching. Additive edits only. |
+| `app/engines/analyst_tools.py` | ~1900 LOC | 10 tool definitions + handlers for Lead Analyst. Read fully before adding tools. |
+| `app/engines/lead_analyst.py` | ~550 LOC | Lead Analyst agent loop + system prompt. Prompt changes affect all analysis. |
 | `app/routes/engines.py` | ~6000 LOC | Append new endpoints only. Never remove existing routes. |
 | `app/migrations/runner.py` | ~290 LOC | Only append to MIGRATIONS list. Never reorder. |
 | `app/workers/scheduler.py` | ~900 LOC | Only add jobs. Never remove existing scheduled jobs. |
