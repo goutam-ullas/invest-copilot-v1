@@ -168,3 +168,55 @@ export const SIGNAL_LABELS: Record<string, string> = {
 export function getSignalDisplayLabel(key: string): string {
   return SIGNAL_LABELS[key] || key.replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase());
 }
+
+// ── Holding snapshot coercion ────────────────────────────────────────────────
+
+/**
+ * Normalized shape for a user-held position, safe to hand to render code.
+ * Every numeric field is either a finite number or null — no strings, no NaN.
+ */
+export type HoldingSnapshot = {
+  qty: number | null;
+  avg_cost: number | null;
+  mkt_price: number | null;
+  price: number | null;
+  mkt_value: number | null;
+  unrealized_pnl: number | null;
+  unrealized_pnl_pct: number | null;
+  weight_pct: number | null;
+  day_change_pct: number | null;
+  company_name: string | null;
+  sector: string | null;
+};
+
+/**
+ * Coerce an arbitrary holding-data payload into a HoldingSnapshot.
+ * Strings that parse as numbers become numbers; NaN/undefined/non-numeric
+ * become null. Returns null for non-objects or falsy input.
+ *
+ * Call this once at the boundary (e.g. SymbolCard entry) so render code
+ * never has to guard against string-valued numeric fields.
+ */
+export function normalizeHolding(raw: any): HoldingSnapshot | null {
+  if (!raw || typeof raw !== "object") return null;
+  const n = (v: any): number | null => {
+    if (v === null || v === undefined || v === "") return null;
+    const x = Number(v);
+    return Number.isFinite(x) ? x : null;
+  };
+  const s = (v: any): string | null => (typeof v === "string" && v.length > 0 ? v : null);
+  const mkt_price = n(raw.mkt_price);
+  return {
+    qty: n(raw.qty),
+    avg_cost: n(raw.avg_cost),
+    mkt_price,
+    price: n(raw.price) ?? mkt_price,
+    mkt_value: n(raw.mkt_value),
+    unrealized_pnl: n(raw.unrealized_pnl),
+    unrealized_pnl_pct: n(raw.unrealized_pnl_pct),
+    weight_pct: n(raw.current_weight) ?? n(raw.weight_pct),
+    day_change_pct: n(raw.day_change_pct),
+    company_name: s(raw.company_name),
+    sector: s(raw.sector),
+  };
+}

@@ -1,0 +1,249 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { render, screen, waitFor } from '@testing-library/react'
+import { SymbolCard } from '@/components/symbol/SymbolCard'
+
+// Mock AuthProvider
+vi.mock('@/providers/AuthProvider', () => ({
+  useAuth: () => ({ planTier: 'pro', isDemoSession: false }),
+}))
+
+// Mock useFormat
+vi.mock('@/lib/useFormat', () => ({
+  useFormat: () => ({
+    fmtC: (v: number, _cc?: any, opts?: any) => {
+      const max = opts?.maximumFractionDigits ?? 2
+      return `$${Number(v).toFixed(max)}`
+    },
+    fmtCC: (v: number) => `$${v.toFixed(0)}`,
+  }),
+}))
+
+// Mock UpgradeGate to pass through children
+vi.mock('@/app/components/UpgradeGate', () => ({
+  default: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+}))
+
+// Mock shared components
+vi.mock('@/components/shared/InfoTooltip', () => ({
+  InfoTooltip: ({ text }: { text: string }) => <span title={text}>i</span>,
+}))
+vi.mock('@/components/shared/LoadingState', () => ({
+  LoadingState: () => <div data-testid="loading">Loading...</div>,
+}))
+
+// Mock Recharts to avoid layout warnings in jsdom
+vi.mock('recharts', () => {
+  const Passthrough = ({ children }: any) => <div>{children}</div>
+  return {
+    LineChart: Passthrough,
+    Line: () => null,
+    XAxis: () => null,
+    YAxis: () => null,
+    Tooltip: () => null,
+    ResponsiveContainer: Passthrough,
+  }
+})
+vi.mock('@/components/charts/theme', () => ({
+  getTooltipStyle: () => ({}),
+}))
+
+// Build a realistic research payload
+function makeMockResearch(overrides: Record<string, any> = {}) {
+  return {
+    research: {
+      symbol: 'AAPL',
+      name: 'Apple Inc',
+      sector: 'Technology',
+      industry: 'Consumer Electronics',
+      view: 'POSITIVE',
+      conviction: 85,
+      thesis: 'Strong ecosystem and services growth.',
+      scorecard: { valuation: 75, quality: 80, momentum: 70, consensus: 85, risk: 60 },
+      checklist_json: {},
+    },
+    narrative: {
+      thesis: 'Strong ecosystem.',
+      bull_cases: [{ title: 'Services', body: 'Expanding.' }],
+      bear_cases: [{ title: 'China', body: 'Risk.' }],
+      quotes: [],
+    },
+    signals: { growth: 'Strong growth' },
+    price_snapshot: { close: 195.5, price: 195.5, change_pct_1d: 0.62 },
+    target_range: { base: 210 },
+    upside_pct: 7.4,
+    scorecard: { valuation: 75, quality: 80, momentum: 70, consensus: 85, risk: 60 },
+    ...overrides,
+  }
+}
+
+// Mock all API calls used by useSymbolData
+const mockAnalystResearch = vi.fn()
+const mockStockForensic = vi.fn()
+const mockStockCatalysts = vi.fn()
+const mockFetchEtfReference = vi.fn()
+const mockFilingSentiment = vi.fn()
+const mockStockInsider = vi.fn()
+const mockStockForwardModel = vi.fn()
+const mockFetchPriceSnapshot = vi.fn()
+const mockEtfAnalysis = vi.fn()
+const mockStockPriceHistory = vi.fn()
+const mockGetTaxUnrealized = vi.fn()
+const mockUpdatePosition = vi.fn()
+const mockDeletePosition = vi.fn()
+
+vi.mock('@/lib/client', () => ({
+  analystResearch: (...args: any[]) => mockAnalystResearch(...args),
+  stockForensic: (...args: any[]) => mockStockForensic(...args),
+  stockCatalysts: (...args: any[]) => mockStockCatalysts(...args),
+  fetchEtfReference: (...args: any[]) => mockFetchEtfReference(...args),
+  filingSentiment: (...args: any[]) => mockFilingSentiment(...args),
+  stockInsider: (...args: any[]) => mockStockInsider(...args),
+  stockForwardModel: (...args: any[]) => mockStockForwardModel(...args),
+  fetchPriceSnapshot: (...args: any[]) => mockFetchPriceSnapshot(...args),
+  etfAnalysis: (...args: any[]) => mockEtfAnalysis(...args),
+  stockPriceHistory: (...args: any[]) => mockStockPriceHistory(...args),
+  getTaxUnrealized: (...args: any[]) => mockGetTaxUnrealized(...args),
+  updatePosition: (...args: any[]) => mockUpdatePosition(...args),
+  deletePosition: (...args: any[]) => mockDeletePosition(...args),
+}))
+
+describe('SymbolCard', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mockAnalystResearch.mockResolvedValue(null)
+    mockStockForensic.mockResolvedValue(null)
+    mockStockCatalysts.mockResolvedValue([])
+    mockFetchEtfReference.mockResolvedValue(null)
+    mockFilingSentiment.mockResolvedValue(null)
+    mockStockInsider.mockResolvedValue(null)
+    mockStockForwardModel.mockResolvedValue(null)
+    mockFetchPriceSnapshot.mockResolvedValue(null)
+    mockEtfAnalysis.mockResolvedValue(null)
+    mockStockPriceHistory.mockResolvedValue({ dates: [], price_series: [] })
+    mockGetTaxUnrealized.mockResolvedValue([])
+  })
+
+  it('shows loading state initially', () => {
+    render(<SymbolCard symbol="AAPL" />)
+    expect(screen.getByTestId('loading')).toBeInTheDocument()
+  })
+
+  it('renders BUY badge for POSITIVE view', async () => {
+    mockAnalystResearch.mockResolvedValue(makeMockResearch())
+    render(<SymbolCard symbol="AAPL" />)
+    await waitFor(() => {
+      expect(screen.getByText('BUY')).toBeInTheDocument()
+    })
+  })
+
+  it('renders SELL badge for NEGATIVE view', async () => {
+    const data = makeMockResearch()
+    data.research.view = 'NEGATIVE'
+    mockAnalystResearch.mockResolvedValue(data)
+    render(<SymbolCard symbol="AAPL" />)
+    await waitFor(() => {
+      expect(screen.getByText('SELL')).toBeInTheDocument()
+    })
+  })
+
+  it('renders conviction percentage', async () => {
+    mockAnalystResearch.mockResolvedValue(makeMockResearch())
+    render(<SymbolCard symbol="AAPL" />)
+    await waitFor(() => {
+      expect(screen.getByText(/85% Very High/i)).toBeInTheDocument()
+    })
+  })
+
+  it('renders friendly empty state when no research is available', async () => {
+    mockAnalystResearch.mockResolvedValue(null)
+    render(<SymbolCard symbol="UNKNOWN" />)
+    await waitFor(() => {
+      expect(screen.getByText(/No research available yet/i)).toBeInTheDocument()
+    })
+  })
+
+  it('calls analystResearch with the given symbol', () => {
+    render(<SymbolCard symbol="MSFT" />)
+    expect(mockAnalystResearch).toHaveBeenCalledWith('MSFT')
+  })
+
+  it('fetches price history for everyone (not just holders)', () => {
+    render(<SymbolCard symbol="AAPL" />)
+    expect(mockStockPriceHistory).toHaveBeenCalledWith('AAPL')
+  })
+
+  // ── Held-mode regressions ────────────────────────────────────────────────────
+
+  it('renders position snapshot when holdingData is a well-formed object', async () => {
+    mockAnalystResearch.mockResolvedValue(makeMockResearch())
+    render(
+      <SymbolCard
+        symbol="AAPL"
+        holdingData={{
+          qty: 150,
+          avg_cost: 185.5,
+          mkt_value: 29325,
+          unrealized_pnl: 500,
+          unrealized_pnl_pct: 1.75,
+          weight_pct: 12.5,
+        }}
+      />
+    )
+    await waitFor(() => {
+      expect(screen.getByText(/150 shares/i)).toBeInTheDocument()
+      expect(screen.getByText(/12\.5% of portfolio/i)).toBeInTheDocument()
+    })
+  })
+
+  it('REGRESSION: renders safely with string-valued holdingData fields (does not crash)', async () => {
+    // This is the exact payload shape that crashed StockResearchCardV2 → VerdictHero
+    // in production. normalizeHolding must coerce everything at the boundary.
+    mockAnalystResearch.mockResolvedValue(makeMockResearch())
+    expect(() => {
+      render(
+        <SymbolCard
+          symbol="AAPL"
+          holdingData={{
+            qty: '150',
+            avg_cost: '185.5',
+            mkt_value: '29300',
+            unrealized_pnl: '500.25',
+            unrealized_pnl_pct: '1.75',
+            weight_pct: '12.5',
+          }}
+        />
+      )
+    }).not.toThrow()
+    await waitFor(() => {
+      expect(screen.getByText(/150 shares/i)).toBeInTheDocument()
+    })
+  })
+
+  it('REGRESSION: renders safely with null holdingData fields', async () => {
+    mockAnalystResearch.mockResolvedValue(makeMockResearch())
+    expect(() => {
+      render(
+        <SymbolCard
+          symbol="AAPL"
+          holdingData={{
+            qty: null,
+            avg_cost: null,
+            mkt_value: null,
+            unrealized_pnl: undefined,
+            weight_pct: NaN,
+          }}
+        />
+      )
+    }).not.toThrow()
+  })
+
+  it('does NOT render position snapshot when no holdingData', async () => {
+    mockAnalystResearch.mockResolvedValue(makeMockResearch())
+    render(<SymbolCard symbol="AAPL" />)
+    await waitFor(() => {
+      expect(screen.getByText('BUY')).toBeInTheDocument()
+    })
+    expect(screen.queryByText(/shares/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/of portfolio/i)).not.toBeInTheDocument()
+  })
+})

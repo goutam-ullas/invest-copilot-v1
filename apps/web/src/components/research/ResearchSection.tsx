@@ -11,8 +11,6 @@ type Props = {
   proOnly?: boolean;
   /** Called when section enters viewport — use for lazy loading */
   onVisible?: () => void;
-  /** IntersectionObserver callback for nav highlighting */
-  onIntersect?: (id: string, isIntersecting: boolean) => void;
   children: ReactNode;
 };
 
@@ -22,7 +20,6 @@ export function ResearchSection({
   defaultCollapsed = false,
   proOnly = false,
   onVisible,
-  onIntersect,
   children,
 }: Props) {
   const [collapsed, setCollapsed] = useState(defaultCollapsed);
@@ -31,23 +28,21 @@ export function ResearchSection({
 
   useEffect(() => {
     const el = ref.current;
-    if (!el) return;
+    if (!el || !onVisible) return;
 
     const observer = new IntersectionObserver(
       ([entry]) => {
-        // Notify nav for active pill tracking
-        onIntersect?.(id, entry.isIntersecting);
         // Lazy-load trigger: fire once when section enters viewport
         if (entry.isIntersecting && !hasTriggeredVisible.current) {
           hasTriggeredVisible.current = true;
-          onVisible?.();
+          onVisible();
         }
       },
       { rootMargin: "0px 0px -40% 0px", threshold: 0.05 }
     );
     observer.observe(el);
     return () => observer.disconnect();
-  }, [id, onVisible, onIntersect]);
+  }, [id, onVisible]);
 
   return (
     <div id={id} ref={ref} style={{ marginBottom: 16 }}>

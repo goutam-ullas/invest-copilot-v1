@@ -8,10 +8,9 @@ import { PortfolioScreen } from "@/components/screens/PortfolioScreen";
 import { AnalysisTerminal } from "@/components/screens/AnalysisTerminal";
 import { ResearchScreen } from "@/components/screens/ResearchScreen";
 import { SlideOver } from "@/components/shared/SlideOver";
-import { StockResearchCardV2 } from "@/components/research/StockResearchCardV2";
+import { SymbolCard } from "@/components/symbol/SymbolCard";
 import { ErrorBoundary } from "@/components/shared/ErrorBoundary";
 import { GoalFormPanel } from "@/components/strategy/GoalFormPanel";
-import { HoldingDetailV2 } from "@/components/portfolio/HoldingDetailV2";
 import type { ResearchContext } from "@/components/opportunities/OpportunityCard";
 import CsvUploadModal from "@/app/portfolio/CsvUploadModal";
 import { portfolioImportCsv, portfolioReview, portfolioPositions, portfolioXray, portfolioEnrichedHoldings, portfolioAccounts, snaptradeConnectUrl, clearApiCache } from "@/lib/client";
@@ -22,8 +21,7 @@ import { FeedbackButton } from "@/components/feedback/FeedbackButton";
 
 export type Screen = "portfolio" | "analysis" | "research";
 export type SlideOverContent =
-  | { type: "research"; symbol: string; context?: ResearchContext }
-  | { type: "holding_detail"; symbol: string; holdingData?: any; context?: ResearchContext }
+  | { type: "symbol"; symbol: string; holdingData?: any; context?: ResearchContext }
   | { type: "csv_import" }
   | { type: "goal_form"; onSave?: () => void }
   | null;
@@ -190,11 +188,11 @@ export function AppLayout() {
   }, []);
 
   const openResearch = useCallback((symbol: string, context?: ResearchContext) => {
-    setSlideOver({ type: "research", symbol, context });
+    setSlideOver({ type: "symbol", symbol, context });
   }, []);
 
   const openHoldingDetail = useCallback((symbol: string, holdingData?: any) => {
-    setSlideOver({ type: "holding_detail", symbol, holdingData });
+    setSlideOver({ type: "symbol", symbol, holdingData });
   }, []);
 
   const navigate = useCallback((s: Screen) => {
@@ -386,27 +384,18 @@ export function AppLayout() {
         )}
       </div>
 
-      {/* Slide-over for Research / HoldingDetail / Broker */}
+      {/* Slide-over for SymbolCard (unified per-symbol view) / Goal form */}
       {slideOver && (
         <SlideOver onClose={() => setSlideOver(null)}>
-          {slideOver.type === "research" && (
-            <ErrorBoundary label={`slideover-research-${slideOver.symbol}`}>
-              <StockResearchCardV2
-                symbol={slideOver.symbol}
-                context={slideOver.context}
-                onAskDawo={(prompt) => { sendMessage(prompt); if (!copilotOpen) setCopilotOpen(true); }}
-              />
-            </ErrorBoundary>
-          )}
-          {slideOver.type === "holding_detail" && (
-            <ErrorBoundary label={`slideover-holding-${slideOver.symbol}`}>
-              <HoldingDetailV2
+          {slideOver.type === "symbol" && (
+            <ErrorBoundary label={`slideover-symbol-${slideOver.symbol}`}>
+              <SymbolCard
                 symbol={slideOver.symbol}
                 holdingData={slideOver.holdingData}
+                context={slideOver.context}
                 onClose={() => setSlideOver(null)}
                 onRefresh={() => window.dispatchEvent(new Event("portfolio-imported"))}
                 onAskDawo={(prompt) => { sendMessage(prompt); if (!copilotOpen) setCopilotOpen(true); }}
-                opportunityContext={slideOver.context}
               />
             </ErrorBoundary>
           )}

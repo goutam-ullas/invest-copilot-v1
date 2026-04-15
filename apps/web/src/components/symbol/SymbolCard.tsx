@@ -1,174 +1,129 @@
 "use client";
 
-import { useEffect, useState, useCallback, useRef } from "react";
+import { useMemo, useState } from "react";
 import {
-  analystResearch, stockForensic, stockCatalysts,
-  fetchEtfReference, filingSentiment, stockInsider, stockForwardModel,
-  fetchPriceSnapshot, etfAnalysis,
-} from "@/lib/client";
-import type { ForensicSignalsResponse, CatalystItem, FilingSentimentResponse, EtfAnalysisResponse } from "@/lib/types";
+  LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer,
+} from "recharts";
 import { InfoTooltip } from "@/components/shared/InfoTooltip";
 import { LoadingState } from "@/components/shared/LoadingState";
 import { useFormat } from "@/lib/useFormat";
 import { useAuth } from "@/providers/AuthProvider";
 import UpgradeGate from "@/app/components/UpgradeGate";
-import { signalLabel, signalColor, scoreColor, getSignalDisplayLabel, fmtMktCap } from "@/lib/signals";
-import { VerdictHero } from "./VerdictHero";
-import { ResearchSection } from "./ResearchSection";
-import { ResearchNav } from "./ResearchNav";
+import {
+  signalLabel, getSignalDisplayLabel, fmtMktCap, scoreColor,
+  normalizeHolding, type HoldingSnapshot,
+} from "@/lib/signals";
+import { ResearchSection } from "@/components/research/ResearchSection";
+import { ScorecardDisplay } from "@/components/research/ScorecardDisplay";
+import { getTooltipStyle } from "@/components/charts/theme";
 import type { ResearchContext } from "@/components/opportunities/OpportunityCard";
-
-// ── Types ────────────────────────────────────────────────────────────────────
+import { SymbolHeader } from "./SymbolHeader";
+import { PositionBlock, TaxLotsList } from "./PositionBlock";
+import { useSymbolData } from "./useSymbolData";
 
 type Props = {
   symbol: string;
+  /** Raw holding data; coerced via normalizeHolding. Present ⇒ user holds it. */
+  holdingData?: any | null;
+  /** Opportunity context (present ⇒ user clicked from an idea list). */
   context?: ResearchContext | null;
+  /** Ask Dawo pass-through — renders the floating button when provided. */
   onAskDawo?: (prompt: string) => void;
+  /** Called after edit/delete so callers can refetch portfolio state. */
+  onRefresh?: () => void;
+  /** Called after delete so the slide-over can dismiss. */
+  onClose?: () => void;
 };
 
-type NavItem = { id: string; label: string; proOnly?: boolean };
+const RANGES = [
+  { key: "1m", label: "1M", days: 30 },
+  { key: "3m", label: "3M", days: 90 },
+  { key: "6m", label: "6M", days: 180 },
+  { key: "1y", label: "1Y", days: 365 },
+] as const;
 
-const NAV_ITEMS: NavItem[] = [
-  { id: "verdict", label: "Verdict" },
-  { id: "thesis", label: "Thesis" },
-  { id: "assessment", label: "Assessment" },
-  { id: "signals", label: "Signals" },
-  { id: "metrics", label: "Metrics" },
-  { id: "evidence", label: "Evidence" },
-  { id: "forensic", label: "Forensic", proOnly: true },
-  { id: "consensus", label: "Consensus", proOnly: true },
-  { id: "sentiment", label: "Sentiment", proOnly: true },
-  { id: "catalysts", label: "Catalysts" },
-  { id: "monitoring", label: "Monitor" },
-];
-
-// ── Component ────────────────────────────────────────────────────────────────
-
-export function StockResearchCardV2({ symbol, context, onAskDawo }: Props) {
+/**
+ * Unified per-symbol view. One continuous scroll, no tabs.
+ * - `holdingData` present → position sections render inline (snapshot row,
+ *   PositionBlock, Tax Lots).
+ * - `context` present → opportunity context bar renders near the top.
+ */
+export function SymbolCard({
+  symbol, holdingData, context, onAskDawo, onRefresh, onClose,
+}: Props) {
   const { fmtC } = useFormat();
   const { planTier } = useAuth();
-  const [data, setData] = useState<any>(null);
-  const [loading, setLoading] = useState(true);
-  const [activeNav, setActiveNav] = useState("verdict");
 
-  // Lazy-loaded secondary data
-  const [forensic, setForensic] = useState<ForensicSignalsResponse | null>(null);
-  const [catalysts, setCatalysts] = useState<CatalystItem[]>([]);
-  const [sentiment, setSentiment] = useState<FilingSentimentResponse | null>(null);
-  const [insider, setInsider] = useState<any>(null);
-  const [forwardModel, setForwardModel] = useState<any>(null);
-  const [isEtf, setIsEtf] = useState(false);
-  const [etfData, setEtfData] = useState<EtfAnalysisResponse | null>(null);
+  // Sanitize holding data once at the boundary — downstream code sees only
+  // `number | null` fields, never strings/NaN/undefined.
+  const holding: HoldingSnapshot | null = useMemo(
+    () => normalizeHolding(holdingData),
+    [holdingData]
+  );
+  const held = holding != null && holding.qty != null;
 
-  // Track which secondary fetches have been triggered
-  const fetched = useRef<Set<string>>(new Set());
+  const {
+    data, isEtf, etfData, priceSeries,
+    forensic, catalysts, sentiment, taxLots,
+    loading, lazyLoad,
+  } = useSymbolData(symbol, held);
 
-  // Phase 2: Primary fetch
-  useEffect(() => {
-    setLoading(true);
-    fetched.current.clear();
+  const [range, setRange] = useState<string>("3m");
+  const [taxLotsLoaded, setTaxLotsLoaded] = useState(false);
 
-    Promise.allSettled([
-      analystResearch(symbol),
-      fetchEtfReference(symbol),
-    ]).then(([r, e]) => {
-      setData(r.status === "fulfilled" ? r.value : null);
-      const etfDetected = !!(e.status === "fulfilled" && e.value);
-      setIsEtf(etfDetected);
-      setLoading(false);
-
-      // Auto-fetch ETF analysis data if this is an ETF
-      if (etfDetected && !fetched.current.has("etf_overview")) {
-        fetched.current.add("etf_overview");
-        etfAnalysis(symbol).then(setEtfData).catch(() => {});
-      }
-
-      // Fallback price snapshot
-      const resData = r.status === "fulfilled" ? (r.value as any) : null;
-      const ps = resData?.price_snapshot || resData?.research?.price_snapshot || {};
-      if (resData?.research && ps.beta == null && ps["52w_high"] == null) {
-        fetchPriceSnapshot(symbol).then((snap) => {
-          if (snap?.ok && snap.price_snapshot) {
-            setData((prev: any) => prev ? { ...prev, price_snapshot: { ...ps, ...snap.price_snapshot } } : prev);
-          }
-        }).catch(() => {});
-      }
-    });
-  }, [symbol]);
-
-  // Phase 3: Lazy loaders
-  const lazyLoad = useCallback((section: string) => {
-    if (fetched.current.has(section)) return;
-    fetched.current.add(section);
-
-    switch (section) {
-      case "forensic":
-        stockForensic(symbol).then(setForensic).catch(() => {});
-        break;
-      case "catalysts":
-        stockCatalysts(symbol).then((c) => setCatalysts(Array.isArray(c) ? c : [])).catch(() => {});
-        break;
-      case "sentiment":
-        filingSentiment(symbol).then(setSentiment).catch(() => {});
-        break;
-      case "insider":
-        stockInsider(symbol).then(setInsider).catch(() => {});
-        break;
-      case "forward":
-        stockForwardModel(symbol).then(setForwardModel).catch(() => {});
-        break;
-      case "etf_overview":
-        etfAnalysis(symbol).then(setEtfData).catch(() => {});
-        break;
-    }
-  }, [symbol]);
-
-  // Intersection observer callback for nav
-  const handleIntersect = useCallback((id: string, isIntersecting: boolean) => {
-    if (isIntersecting) setActiveNav(id);
-  }, []);
-
-  // Loading state
   if (loading) {
     return <LoadingState message={`Analyzing ${symbol}...`} variant="card" showProgress />;
   }
 
-  if (!data?.research) {
-    return (
-      <div style={{ padding: 40, textAlign: "center", color: "var(--muted)" }}>
-        <div style={{ fontSize: "1.1rem", fontWeight: 600, marginBottom: 8 }}>No research available</div>
-        <div style={{ fontSize: "0.88rem" }}>Analysis for {symbol} hasn&apos;t been generated yet. Ask Dawo to analyze it.</div>
-      </div>
-    );
-  }
+  // Even with no research, we render a graceful header + a friendly note so
+  // click-throughs never show the generic ErrorBoundary fallback.
+  const research = data?.research || {};
+  const narrative = data?.narrative || {};
+  const ck = research?.checklist_json || {};
+  const scorecard = data?.scorecard || research?.scorecard || {};
 
-  // Extract data
-  const research = data.research;
-  const narrative = data.narrative || {};
-  const ck = research.checklist_json || {};
-  const price = data.price_snapshot?.price || research.price_snapshot?.price || data.price_snapshot?.close;
-  const dayChange = data.price_snapshot?.change_pct_1d ?? null;
-  const target = data.target_range || research.target_range;
-  const upside = data.upside_pct ?? research.upside_pct;
-  const conviction = research.conviction ?? null;
-  const scorecard = data.scorecard || {};
-  const thesisText = narrative.thesis || research.thesis || "";
-  const whyNow = data.why_now || research.why_now || context?.why_now || "";
-  const debate = data.debate;
-  const scenarios = data.scenarios || ck.scenarios;
+  // Identity + market info — prefer research payload, fall back to the holding snapshot
+  const name = research?.name || holding?.company_name || null;
+  const sector = research?.sector || holding?.sector || null;
+  const industry = research?.industry || null;
+
+  const rawPrice =
+    data?.price_snapshot?.price ??
+    data?.price_snapshot?.close ??
+    research?.price_snapshot?.price ??
+    holding?.price ??
+    holding?.mkt_price;
+  const price = rawPrice != null && Number.isFinite(Number(rawPrice)) ? Number(rawPrice) : null;
+
+  const rawDay = data?.price_snapshot?.change_pct_1d ?? holding?.day_change_pct;
+  const dayChange = rawDay != null && Number.isFinite(Number(rawDay)) ? Number(rawDay) : null;
+
+  const view: string | null = research?.view ?? null;
+  const conviction: number | null =
+    typeof research?.conviction === "number" ? research.conviction : null;
+  const target = data?.target_range || research?.target_range;
+  const upside = data?.upside_pct ?? research?.upside_pct ?? null;
+  const thesisText: string = narrative.thesis || research?.thesis || "";
+  const whyNow: string = data?.why_now || research?.why_now || context?.why_now || "";
+  const debate = data?.debate;
+  const scenarios = data?.scenarios || ck.scenarios;
   const bullCases = narrative.bull_cases || debate?.adjudication?.bull_cases || [];
   const bearCases = narrative.bear_cases || debate?.adjudication?.bear_cases || [];
-  const probabilityBull = debate?.adjudication?.probability_bull ?? null;
+  const probabilityBull: number | null = debate?.adjudication?.probability_bull ?? null;
   const primaryRisk = debate?.adjudication?.primary_risk ?? narrative.risks ?? ck?.primary_risk ?? null;
   const keyDisagreements: string[] = debate?.adjudication?.key_disagreements ?? [];
-  const quotes = narrative.quotes || [];
-  const signals = data.signals || ck.signals_merged || {};
-  const monitoring = data.monitoring || ck.monitoring;
-  const forensicData = data.forensic || (forensic ? { beneish_m: forensic.beneish_m, beneish_flag: forensic.beneish_flag, piotroski_f: forensic.piotroski_f } : null);
+  const quotes: any[] = narrative.quotes || [];
+  const signals = data?.signals || ck?.signals_merged || {};
+  const monitoring = data?.monitoring || ck?.monitoring;
+  const forensicData = data?.forensic || (forensic ? {
+    beneish_m: forensic.beneish_m,
+    beneish_flag: forensic.beneish_flag,
+    piotroski_f: forensic.piotroski_f,
+  } : null);
 
-  // Valuation metrics
+  // Valuation metrics collected from multiple sources
   const vm: Record<string, any> = {};
-  const sources = [data.valuation || {}, data.price_snapshot || {}, ck];
+  const sources = [data?.valuation || {}, data?.price_snapshot || {}, ck];
   for (const src of sources) {
     for (const [k, v] of Object.entries(src)) {
       if (v != null && vm[k] == null) vm[k] = v;
@@ -176,75 +131,205 @@ export function StockResearchCardV2({ symbol, context, onAskDawo }: Props) {
   }
 
   const hasScenarios = scenarios && (scenarios.bear || scenarios.base || scenarios.bull);
+  const hasResearch =
+    !!research?.view ||
+    !!research?.thesis ||
+    !!narrative?.thesis ||
+    (scorecard && Object.keys(scorecard).length > 0);
 
-  // Build nav items — swap sections for ETF mode
-  const navItems: NavItem[] = isEtf
-    ? [
-        { id: "verdict", label: "Verdict" },
-        { id: "thesis", label: "Thesis" },
-        { id: "assessment", label: "Assessment" },
-        { id: "etf_overview", label: "ETF Overview" },
-        { id: "etf_holdings", label: "Holdings" },
-        { id: "metrics", label: "Metrics" },
-        { id: "evidence", label: "Evidence" },
-        { id: "catalysts", label: "Catalysts" },
-        { id: "monitoring", label: "Monitor" },
-      ]
-    : NAV_ITEMS;
+  // Filter price series by range
+  const rangeDays = RANGES.find((r) => r.key === range)?.days || 90;
+  const cutoff = new Date(); cutoff.setDate(cutoff.getDate() - rangeDays);
+  const cutoffStr = cutoff.toISOString().slice(0, 10);
+  let filteredPrices = priceSeries.filter((d) => d.date >= cutoffStr);
+  if (filteredPrices.length < 2 && priceSeries.length > 0) filteredPrices = priceSeries;
 
-  // Filter nav items based on available data
-  const visibleNav = navItems.filter((item) => {
-    if (item.id === "evidence" && quotes.length === 0) return false;
-    if (item.id === "consensus" && ck?.sell_side_pt == null) return false;
-    if (item.id === "monitoring" && !monitoring) return false;
-    return true;
-  });
+  // Format upside (supports fractional and percent forms from the API)
+  const upsideStr = upside != null
+    ? (Math.abs(upside) < 5 ? (upside * 100).toFixed(1) : upside.toFixed(1))
+    : null;
+
+  // Opportunity context bar is rendered once, up top, when applicable
+  const showOppContext = context?.source === "opportunity" && (
+    context.channel || context.opportunity_score != null || (context.portfolio_tags?.length ?? 0) > 0
+  );
 
   return (
     <div>
-      {/* Sticky navigation */}
-      <ResearchNav items={visibleNav} activeId={activeNav} onNavigate={setActiveNav} />
+      {/* Section 1: Sticky header (only sticky element) */}
+      <SymbolHeader
+        symbol={symbol}
+        name={name}
+        sector={sector}
+        industry={industry}
+        price={price}
+        dayChangePct={dayChange}
+        view={view}
+        conviction={conviction}
+        isEtf={isEtf}
+        holding={holding}
+        fmtC={fmtC}
+      />
 
-      {/* Section 1: Verdict Hero */}
-      <div id="verdict">
-        <VerdictHero
-          symbol={symbol}
-          name={research.name}
-          sector={research.sector}
-          industry={research.industry}
-          price={price ? Number(price) : null}
-          dayChangePct={dayChange}
-          view={research.view}
-          conviction={conviction}
-          upsidePct={upside}
-          targetBase={target?.base ?? target?.mid}
-          scorecard={scorecard}
-          isEtf={isEtf}
-          context={context}
-        />
-      </div>
+      {/* Opportunity context bar — only when arrived from an idea */}
+      {showOppContext && (
+        <div style={{
+          marginTop: 12, padding: "8px 12px",
+          background: "rgba(26,143,212,0.05)",
+          border: "1px solid rgba(26,143,212,0.12)",
+          borderRadius: 8,
+          display: "flex", flexWrap: "wrap", alignItems: "center",
+          gap: 8, fontSize: "0.75rem", color: "var(--text)",
+        }}>
+          {context?.channel && (
+            <span style={{
+              fontSize: "0.62rem", fontWeight: 700,
+              color: "var(--accent, #1A8FD4)",
+              background: "rgba(26,143,212,0.12)",
+              borderRadius: 6, padding: "2px 8px",
+              textTransform: "uppercase" as const, letterSpacing: "0.04em",
+            }}>
+              {context.channel.replace(/_/g, " ")}
+            </span>
+          )}
+          {context?.channel_reason && (
+            <span style={{ color: "var(--muted)" }}>{context.channel_reason}</span>
+          )}
+          {context?.opportunity_score != null && (
+            <span>Score: <strong>{context.opportunity_score}</strong></span>
+          )}
+          {context?.portfolio_tags?.map((tag) => (
+            <span key={tag} style={{
+              fontSize: "0.65rem", color: "var(--accent, #1A8FD4)",
+              background: "rgba(26,143,212,0.08)", borderRadius: 4, padding: "1px 6px",
+            }}>
+              {tag}
+            </span>
+          ))}
+        </div>
+      )}
 
-      {/* Section 2: Thesis */}
+      {/* Section 2: Scorecard + upside (VerdictHero body) */}
+      {hasResearch && (
+        <div style={{ padding: "16px 0", borderBottom: "1px solid var(--border)" }}>
+          <ScorecardDisplay scorecard={scorecard} />
+          {upsideStr != null && target?.base != null && (
+            <div style={{ marginTop: 14, display: "flex", justifyContent: "flex-end" }}>
+              <div style={{ textAlign: "right" }}>
+                <div style={{ fontSize: "0.68rem", color: "var(--muted)", marginBottom: 2 }}>
+                  Upside to target
+                </div>
+                <div style={{ fontSize: "0.92rem", fontWeight: 700, color: "var(--tone-good)" }}>
+                  +{upsideStr}% (${Number(target.base).toFixed(0)})
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Section 3: Price chart (always, everyone) */}
+      {filteredPrices.length > 1 && (
+        <div style={{ padding: "16px 0", borderBottom: "1px solid var(--border)" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+            <span style={{
+              fontSize: "0.78rem", fontWeight: 700, letterSpacing: "0.06em",
+              textTransform: "uppercase" as const, color: "var(--muted)",
+            }}>
+              Price history
+            </span>
+            <div style={{ display: "flex", gap: 4 }}>
+              {RANGES.map((r) => (
+                <button
+                  key={r.key}
+                  onClick={() => setRange(r.key)}
+                  style={{
+                    fontSize: "0.68rem",
+                    fontWeight: range === r.key ? 700 : 500,
+                    color: range === r.key ? "var(--accent, #1A8FD4)" : "var(--muted)",
+                    background: range === r.key ? "rgba(26,143,212,0.1)" : "transparent",
+                    border: "none", borderRadius: 6, padding: "3px 8px", cursor: "pointer",
+                  }}
+                >
+                  {r.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div style={{ width: "100%", height: 180 }}>
+            <ResponsiveContainer>
+              <LineChart data={filteredPrices}>
+                <XAxis dataKey="date" hide />
+                <YAxis domain={["auto", "auto"]} hide />
+                <Tooltip
+                  {...getTooltipStyle()}
+                  formatter={(v: any) => [`$${Number(v).toFixed(2)}`, "Price"]}
+                  labelFormatter={(l) => l}
+                />
+                <Line type="monotone" dataKey="close" stroke="var(--accent, #1A8FD4)" strokeWidth={1.5} dot={false} />
+              </LineChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+      )}
+
+      {/* Section 4: PositionBlock — held only */}
+      {held && holding && (
+        <ResearchSection id="position" title="Your Position">
+          <PositionBlock
+            symbol={symbol}
+            holding={holding}
+            taxLots={taxLots}
+            taxLotsLoaded={taxLotsLoaded}
+            onRefresh={onRefresh}
+            onClose={onClose}
+          />
+        </ResearchSection>
+      )}
+
+      {/* Empty-research fallback (friendly, below header) */}
+      {!hasResearch && (
+        <div style={{ padding: "40px 16px", textAlign: "center", color: "var(--muted)" }}>
+          <div style={{ fontSize: "1.05rem", fontWeight: 600, marginBottom: 8, color: "var(--text)" }}>
+            No research available yet
+          </div>
+          <div style={{ fontSize: "0.85rem" }}>
+            Analysis for {symbol} hasn&apos;t been generated.
+            {onAskDawo ? " Ask Dawo to analyze it." : ""}
+          </div>
+        </div>
+      )}
+
+      {/* Section 5: Thesis */}
       {thesisText && (
-        <ResearchSection id="thesis" title="Investment Thesis" onIntersect={handleIntersect}>
+        <ResearchSection id="thesis" title="Investment Thesis">
           {thesisText.split("\n").map((line: string, i: number) => (
             <p key={i} style={{ fontSize: "0.88rem", lineHeight: 1.7, color: "var(--text)", margin: "0 0 10px" }}>
               {line}
             </p>
           ))}
           {whyNow && (
-            <div style={{ padding: "12px 16px", background: "rgba(26,143,212,0.06)", borderRadius: 8, border: "1px solid rgba(26,143,212,0.15)", marginTop: 12 }}>
-              <div style={{ fontSize: "0.68rem", color: "var(--accent, #1A8FD4)", fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase" as const, marginBottom: 5 }}>Why Now</div>
+            <div style={{
+              padding: "12px 16px",
+              background: "rgba(26,143,212,0.06)",
+              borderRadius: 8,
+              border: "1px solid rgba(26,143,212,0.15)",
+              marginTop: 12,
+            }}>
+              <div style={{
+                fontSize: "0.68rem", color: "var(--accent, #1A8FD4)",
+                fontWeight: 700, letterSpacing: "0.08em",
+                textTransform: "uppercase" as const, marginBottom: 5,
+              }}>Why Now</div>
               <div style={{ fontSize: "0.84rem", color: "var(--text)", lineHeight: 1.6 }}>{whyNow}</div>
             </div>
           )}
         </ResearchSection>
       )}
 
-      {/* Section 3: Analyst Assessment */}
+      {/* Section 6: Analyst Assessment */}
       {(hasScenarios || bullCases.length > 0 || bearCases.length > 0 || probabilityBull != null || primaryRisk) && (
-        <ResearchSection id="assessment" title="Analyst Assessment" onIntersect={handleIntersect}>
-          {/* Probability gauge */}
+        <ResearchSection id="assessment" title="Analyst Assessment">
           {probabilityBull != null && (() => {
             const pct = Math.round(probabilityBull * 100);
             return (
@@ -260,7 +345,6 @@ export function StockResearchCardV2({ symbol, context, onAskDawo }: Props) {
             );
           })()}
 
-          {/* Scenarios */}
           {hasScenarios && (
             <div style={{ marginBottom: 20 }}>
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 12 }}>
@@ -290,7 +374,6 @@ export function StockResearchCardV2({ symbol, context, onAskDawo }: Props) {
             </div>
           )}
 
-          {/* Bull vs Bear cases */}
           {(bullCases.length > 0 || bearCases.length > 0) && (
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 20, marginBottom: keyDisagreements.length > 0 || primaryRisk ? 20 : 0 }}>
               {bullCases.length > 0 && (
@@ -324,7 +407,6 @@ export function StockResearchCardV2({ symbol, context, onAskDawo }: Props) {
             </div>
           )}
 
-          {/* Key disagreements */}
           {keyDisagreements.length > 0 && (
             <div style={{ marginBottom: primaryRisk ? 16 : 0 }}>
               <div style={{ fontSize: "0.72rem", color: "var(--muted)", fontWeight: 600, marginBottom: 8 }}>Key disagreements</div>
@@ -337,7 +419,6 @@ export function StockResearchCardV2({ symbol, context, onAskDawo }: Props) {
             </div>
           )}
 
-          {/* Primary risk */}
           {primaryRisk && typeof primaryRisk === "string" && (
             <div style={{ padding: "10px 14px", background: "rgba(248,113,113,0.06)", border: "1px solid rgba(248,113,113,0.15)", borderRadius: 8 }}>
               <span style={{ fontSize: "0.68rem", color: "var(--tone-bad)", fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase" as const }}>Primary Risk </span>
@@ -347,9 +428,9 @@ export function StockResearchCardV2({ symbol, context, onAskDawo }: Props) {
         </ResearchSection>
       )}
 
-      {/* Section 4: Financial Signals (equity) OR ETF Overview (ETF) */}
+      {/* Section 7: Financial Signals (equity) OR ETF Overview (ETF) */}
       {isEtf ? (
-        <ResearchSection id="etf_overview" title="ETF Overview" onIntersect={handleIntersect}>
+        <ResearchSection id="etf_overview" title="ETF Overview">
           {etfData ? (
             <>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(120px, 1fr))", gap: 10, marginBottom: 16 }}>
@@ -368,7 +449,6 @@ export function StockResearchCardV2({ symbol, context, onAskDawo }: Props) {
                   </div>
                 ))}
               </div>
-              {/* ETF Score + Rating */}
               {etfData.etf_score != null && (
                 <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 16px", background: "rgba(255,255,255,0.03)", border: "1px solid var(--border)", borderRadius: 8, marginBottom: 16 }}>
                   <div style={{ fontSize: "1.8rem", fontWeight: 700, color: scoreColor(etfData.etf_score), letterSpacing: "-0.02em" }}>{Math.round(etfData.etf_score)}</div>
@@ -378,7 +458,6 @@ export function StockResearchCardV2({ symbol, context, onAskDawo }: Props) {
                   </div>
                 </div>
               )}
-              {/* Performance row */}
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(90px, 1fr))", gap: 8 }}>
                 {[
                   { label: "1M", v: etfData.return_1m },
@@ -395,10 +474,9 @@ export function StockResearchCardV2({ symbol, context, onAskDawo }: Props) {
                   </div>
                 ))}
               </div>
-              {/* Sector weights */}
               {(etfData.sector_weights_json?.length ?? 0) > 0 && (() => {
                 const weights = etfData.sector_weights_json || [];
-                const maxW = weights.reduce((m, x) => (x.weight_pct > m ? x.weight_pct : m), 0) || 1;
+                const maxW = weights.reduce((m, x) => ((x.weight_pct ?? 0) > m ? (x.weight_pct ?? 0) : m), 0) || 1;
                 return (
                   <div style={{ marginTop: 16 }}>
                     <div style={{ fontSize: "0.72rem", color: "var(--muted)", fontWeight: 600, marginBottom: 8 }}>Sector Allocation</div>
@@ -414,10 +492,9 @@ export function StockResearchCardV2({ symbol, context, onAskDawo }: Props) {
                   </div>
                 );
               })()}
-              {/* Flags */}
               {(etfData.flags_json?.length ?? 0) > 0 && (
                 <div style={{ marginTop: 16, display: "flex", flexDirection: "column", gap: 6 }}>
-                  {etfData.flags_json.map((f, i) => {
+                  {etfData.flags_json!.map((f, i) => {
                     const c = f.level === "red" ? { bg: "rgba(239,68,68,0.08)", border: "rgba(239,68,68,0.2)", text: "#ef4444" }
                       : f.level === "yellow" ? { bg: "rgba(234,179,8,0.08)", border: "rgba(234,179,8,0.2)", text: "#eab308" }
                       : { bg: "rgba(34,197,94,0.08)", border: "rgba(34,197,94,0.2)", text: "#22c55e" };
@@ -435,7 +512,7 @@ export function StockResearchCardV2({ symbol, context, onAskDawo }: Props) {
           )}
         </ResearchSection>
       ) : Object.keys(signals).length > 0 ? (
-        <ResearchSection id="signals" title="Financial Signals" onIntersect={handleIntersect}>
+        <ResearchSection id="signals" title="Financial Signals">
           {Object.entries(signals).slice(0, 6).map(([key, val]) => {
             const s = signalLabel(val);
             const color = s.positive === true ? "var(--tone-good)" : s.positive === false ? "var(--tone-bad)" : "var(--tone-warn)";
@@ -452,39 +529,55 @@ export function StockResearchCardV2({ symbol, context, onAskDawo }: Props) {
         </ResearchSection>
       ) : null}
 
-      {/* Section 5: Key Metrics */}
-      <ResearchSection id="metrics" title="Key Metrics" onIntersect={handleIntersect}>
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr 1fr", gap: 10 }}>
-          {[
-            { label: "Fwd P/E", value: vm.pe_forward ?? vm.pe_fwd ?? vm.pe_ratio },
-            { label: "EV/EBITDA", value: vm.ev_to_ebitda ?? vm.evEbitda },
-            { label: "FCF Yield", value: vm.fcf_yield, pct: true },
-            { label: "Mkt Cap", value: vm.market_cap, fmt: "cap" },
-            { label: "Beta", value: vm.beta },
-            { label: "52w High", value: vm["52w_high"] ?? vm.high_52w, fmt: "price" },
-            { label: "52w Low", value: vm["52w_low"] ?? vm.low_52w, fmt: "price" },
-            { label: "Div Yield", value: vm.dividend_yield ?? vm.div_yield, pct: true },
-          ].map(({ label, value, pct, fmt }) => {
-            let display = "\u2014";
-            if (value != null) {
-              if (fmt === "cap") display = fmtMktCap(value);
-              else if (fmt === "price") display = `$${Number(value).toFixed(0)}`;
-              else if (pct) display = `${(Number(value) * (Number(value) < 1 ? 100 : 1)).toFixed(1)}%`;
-              else display = Number(value).toFixed(1);
-            }
-            return (
-              <div key={label} style={{ background: "rgba(255,255,255,0.04)", borderRadius: 8, padding: "12px 14px", textAlign: "center" }}>
-                <div style={{ fontSize: "0.68rem", color: "var(--muted)", marginBottom: 4 }}>{label}</div>
-                <div style={{ fontSize: "0.92rem", fontWeight: 600, color: "var(--text)" }}>{display}</div>
-              </div>
-            );
-          })}
-        </div>
-      </ResearchSection>
+      {/* Section 8: Key Metrics */}
+      {hasResearch && (
+        <ResearchSection id="metrics" title="Key Metrics">
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr 1fr", gap: 10 }}>
+            {[
+              { label: "Fwd P/E", value: vm.pe_forward ?? vm.pe_fwd ?? vm.pe_ratio },
+              { label: "EV/EBITDA", value: vm.ev_to_ebitda ?? vm.evEbitda },
+              { label: "FCF Yield", value: vm.fcf_yield, pct: true },
+              { label: "Mkt Cap", value: vm.market_cap, fmt: "cap" },
+              { label: "Beta", value: vm.beta },
+              { label: "52w High", value: vm["52w_high"] ?? vm.high_52w, fmt: "price" },
+              { label: "52w Low", value: vm["52w_low"] ?? vm.low_52w, fmt: "price" },
+              { label: "Div Yield", value: vm.dividend_yield ?? vm.div_yield, pct: true },
+            ].map(({ label, value, pct, fmt }) => {
+              let display = "\u2014";
+              const num = value != null && Number.isFinite(Number(value)) ? Number(value) : null;
+              if (num != null) {
+                if (fmt === "cap") display = fmtMktCap(num);
+                else if (fmt === "price") display = `$${num.toFixed(0)}`;
+                else if (pct) display = `${(num * (num < 1 ? 100 : 1)).toFixed(1)}%`;
+                else display = num.toFixed(1);
+              }
+              return (
+                <div key={label} style={{ background: "rgba(255,255,255,0.04)", borderRadius: 8, padding: "12px 14px", textAlign: "center" }}>
+                  <div style={{ fontSize: "0.68rem", color: "var(--muted)", marginBottom: 4 }}>{label}</div>
+                  <div style={{ fontSize: "0.92rem", fontWeight: 600, color: "var(--text)" }}>{display}</div>
+                </div>
+              );
+            })}
+          </div>
+        </ResearchSection>
+      )}
 
-      {/* Section 6: Evidence (collapsed by default) */}
+      {/* Section 9: Tax Lots — held only, Pro, lazy */}
+      {held && (
+        <ResearchSection
+          id="tax_lots"
+          title="Tax Lots"
+          proOnly
+          defaultCollapsed
+          onVisible={() => { lazyLoad("tax_lots"); setTaxLotsLoaded(true); }}
+        >
+          <TaxLotsList taxLots={taxLots} taxLotsLoaded={taxLotsLoaded} />
+        </ResearchSection>
+      )}
+
+      {/* Section 10: Evidence */}
       {quotes.length > 0 && (
-        <ResearchSection id="evidence" title="Supporting Evidence" defaultCollapsed onIntersect={handleIntersect}>
+        <ResearchSection id="evidence" title="Supporting Evidence" defaultCollapsed>
           {quotes.slice(0, 3).map((q: any, i: number) => (
             <div key={i} style={{ marginBottom: 14, padding: "12px 16px", background: "rgba(255,255,255,0.03)", borderLeft: "3px solid var(--accent)", borderRadius: "0 8px 8px 0" }}>
               {q.quote && <blockquote style={{ fontSize: "0.84rem", color: "var(--text)", lineHeight: 1.6, margin: 0, fontStyle: "italic" }}>&ldquo;{q.quote}&rdquo;</blockquote>}
@@ -499,10 +592,10 @@ export function StockResearchCardV2({ symbol, context, onAskDawo }: Props) {
         </ResearchSection>
       )}
 
-      {/* Section 7: Forensic Health (equity, Pro) OR Holdings Composition (ETF) */}
+      {/* Section 11: Forensic Health (equity, Pro) OR ETF Holdings Composition */}
       {isEtf ? (
         etfData?.top_holdings_json?.length ? (
-          <ResearchSection id="etf_holdings" title={`Top Holdings (${etfData.holdings_count} total)`} onIntersect={handleIntersect}>
+          <ResearchSection id="etf_holdings" title={`Top Holdings (${etfData.holdings_count} total)`}>
             <div style={{ display: "grid", gridTemplateColumns: "1fr 60px", gap: 0 }}>
               {etfData.top_holdings_json.slice(0, 10).map((h, i) => (
                 <div key={i} style={{ display: "contents" }}>
@@ -511,12 +604,11 @@ export function StockResearchCardV2({ symbol, context, onAskDawo }: Props) {
                     {h.name && <span style={{ color: "var(--muted)", marginLeft: 8, fontSize: "0.78rem" }}>{h.name}</span>}
                   </div>
                   <div style={{ padding: "8px 0", borderBottom: "1px solid var(--border)", fontSize: "0.84rem", color: "var(--muted)", textAlign: "right", fontWeight: 500 }}>
-                    {h.weight_pct?.toFixed(1)}%
+                    {(h.weight_pct ?? 0).toFixed(1)}%
                   </div>
                 </div>
               ))}
             </div>
-            {/* Constituent quality scores */}
             {(etfData.avg_quality_score != null || etfData.avg_growth_score != null) && (
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(100px, 1fr))", gap: 8, marginTop: 16 }}>
                 {[
@@ -541,12 +633,26 @@ export function StockResearchCardV2({ symbol, context, onAskDawo }: Props) {
           </ResearchSection>
         ) : null
       ) : (
-        <ResearchSection id="forensic" title="Forensic Health Check" proOnly defaultCollapsed onVisible={() => lazyLoad("forensic")} onIntersect={handleIntersect}>
+        <ResearchSection
+          id="forensic"
+          title="Forensic Health Check"
+          proOnly
+          defaultCollapsed
+          onVisible={() => lazyLoad("forensic")}
+        >
           <UpgradeGate feature="deep_research" currentTier={planTier ?? "starter"}>
             {forensicData && (forensicData.beneish_m != null || forensicData.piotroski_f != null) ? (
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
-                <div style={{ padding: "14px 16px", background: forensicData.beneish_flag ? "rgba(248,113,113,0.06)" : "rgba(74,222,128,0.06)", border: `1px solid ${forensicData.beneish_flag ? "rgba(248,113,113,0.2)" : "rgba(74,222,128,0.2)"}`, borderRadius: 8 }}>
-                  <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginBottom: 2 }}>Beneish M-Score<InfoTooltip text="Detects potential earnings manipulation. Score > -2.22 flags higher risk." /></div>
+                <div style={{
+                  padding: "14px 16px",
+                  background: forensicData.beneish_flag ? "rgba(248,113,113,0.06)" : "rgba(74,222,128,0.06)",
+                  border: `1px solid ${forensicData.beneish_flag ? "rgba(248,113,113,0.2)" : "rgba(74,222,128,0.2)"}`,
+                  borderRadius: 8,
+                }}>
+                  <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginBottom: 2 }}>
+                    Beneish M-Score
+                    <InfoTooltip text="Detects potential earnings manipulation. Score > -2.22 flags higher risk." />
+                  </div>
                   <div style={{ display: "flex", alignItems: "baseline", gap: 10, marginTop: 8 }}>
                     <div style={{ fontSize: "1.8rem", fontWeight: 700, color: forensicData.beneish_flag ? "var(--tone-bad)" : "var(--tone-good)" }}>
                       {forensicData.beneish_m?.toFixed(2) ?? "\u2014"}
@@ -561,7 +667,10 @@ export function StockResearchCardV2({ symbol, context, onAskDawo }: Props) {
                   const pColor = pf >= 7 ? "var(--tone-good)" : pf >= 4 ? "var(--tone-warn)" : "var(--tone-bad)";
                   return (
                     <div style={{ padding: "14px 16px", background: `${pColor}08`, border: `1px solid ${pColor}25`, borderRadius: 8 }}>
-                      <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginBottom: 2 }}>Piotroski F-Score<InfoTooltip text="Financial strength score (0-9). Score 7+ = Strong." /></div>
+                      <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginBottom: 2 }}>
+                        Piotroski F-Score
+                        <InfoTooltip text="Financial strength score (0-9). Score 7+ = Strong." />
+                      </div>
                       <div style={{ display: "flex", alignItems: "baseline", gap: 10, marginTop: 8 }}>
                         <div style={{ fontSize: "1.8rem", fontWeight: 700, color: pColor }}>{pf}/9</div>
                         <div style={{ fontSize: "0.88rem", fontWeight: 600, color: pColor }}>{pf >= 7 ? "Strong" : pf >= 4 ? "Moderate" : "Weak"}</div>
@@ -577,9 +686,9 @@ export function StockResearchCardV2({ symbol, context, onAskDawo }: Props) {
         </ResearchSection>
       )}
 
-      {/* Section 8: Sell-Side Consensus (Pro, equity only) */}
+      {/* Section 12: Sell-Side Consensus */}
       {!isEtf && ck?.sell_side_pt != null && (
-        <ResearchSection id="consensus" title="Sell-Side Consensus" proOnly onIntersect={handleIntersect}>
+        <ResearchSection id="consensus" title="Sell-Side Consensus" proOnly>
           <UpgradeGate feature="deep_research" currentTier={planTier ?? "starter"}>
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 14 }}>
               {[
@@ -589,7 +698,9 @@ export function StockResearchCardV2({ symbol, context, onAskDawo }: Props) {
               ].map(({ label, v, color }) => (
                 <div key={label} style={{ padding: "14px 16px", background: "rgba(255,255,255,0.03)", border: "1px solid var(--border)", borderRadius: 8, textAlign: "center" }}>
                   <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginBottom: 6 }}>{label}</div>
-                  <div style={{ fontSize: "1.1rem", fontWeight: 700, color }}>{v != null ? fmtC(Number(v), undefined, { maximumFractionDigits: 0 }) : "\u2014"}</div>
+                  <div style={{ fontSize: "1.1rem", fontWeight: 700, color }}>
+                    {v != null ? fmtC(Number(v), undefined, { maximumFractionDigits: 0 }) : "\u2014"}
+                  </div>
                 </div>
               ))}
             </div>
@@ -602,41 +713,54 @@ export function StockResearchCardV2({ symbol, context, onAskDawo }: Props) {
         </ResearchSection>
       )}
 
-      {/* Section 9: Management Sentiment (Pro, equity only, lazy-loaded) */}
-      {!isEtf && <ResearchSection id="sentiment" title="Management Sentiment" proOnly defaultCollapsed onVisible={() => lazyLoad("sentiment")} onIntersect={handleIntersect}>
-        <UpgradeGate feature="deep_research" currentTier={planTier ?? "starter"}>
-          {sentiment && sentiment.management_tone ? (
-            <>
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
-                <div style={{ padding: "14px 16px", background: "rgba(255,255,255,0.03)", border: "1px solid var(--border)", borderRadius: 8 }}>
-                  <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginBottom: 6 }}>Tone</div>
-                  <div style={{ fontSize: "1.05rem", fontWeight: 700, color: sentiment.management_tone === "confident" ? "var(--tone-good)" : sentiment.management_tone === "defensive" ? "var(--tone-bad)" : "var(--tone-warn)", textTransform: "capitalize" }}>
-                    {sentiment.management_tone}
+      {/* Section 13: Management Sentiment */}
+      {!isEtf && (
+        <ResearchSection
+          id="sentiment"
+          title="Management Sentiment"
+          proOnly
+          defaultCollapsed
+          onVisible={() => lazyLoad("sentiment")}
+        >
+          <UpgradeGate feature="deep_research" currentTier={planTier ?? "starter"}>
+            {sentiment && sentiment.management_tone ? (
+              <>
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
+                  <div style={{ padding: "14px 16px", background: "rgba(255,255,255,0.03)", border: "1px solid var(--border)", borderRadius: 8 }}>
+                    <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginBottom: 6 }}>Tone</div>
+                    <div style={{ fontSize: "1.05rem", fontWeight: 700, color: sentiment.management_tone === "confident" ? "var(--tone-good)" : sentiment.management_tone === "defensive" ? "var(--tone-bad)" : "var(--tone-warn)", textTransform: "capitalize" }}>
+                      {sentiment.management_tone}
+                    </div>
+                  </div>
+                  <div style={{ padding: "14px 16px", background: "rgba(255,255,255,0.03)", border: "1px solid var(--border)", borderRadius: 8 }}>
+                    <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginBottom: 6 }}>Guidance</div>
+                    <div style={{ fontSize: "1.05rem", fontWeight: 700, color: sentiment.guidance_direction === "raised" ? "var(--tone-good)" : sentiment.guidance_direction === "lowered" ? "var(--tone-bad)" : "var(--tone-warn)", textTransform: "capitalize" }}>
+                      {sentiment.guidance_direction === "raised" ? "Raised \u2191" : sentiment.guidance_direction === "lowered" ? "Lowered \u2193" : "Maintained \u2192"}
+                    </div>
                   </div>
                 </div>
-                <div style={{ padding: "14px 16px", background: "rgba(255,255,255,0.03)", border: "1px solid var(--border)", borderRadius: 8 }}>
-                  <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginBottom: 6 }}>Guidance</div>
-                  <div style={{ fontSize: "1.05rem", fontWeight: 700, color: sentiment.guidance_direction === "raised" ? "var(--tone-good)" : sentiment.guidance_direction === "lowered" ? "var(--tone-bad)" : "var(--tone-warn)", textTransform: "capitalize" }}>
-                    {sentiment.guidance_direction === "raised" ? "Raised \u2191" : sentiment.guidance_direction === "lowered" ? "Lowered \u2193" : "Maintained \u2192"}
+                {(sentiment.key_themes?.length ?? 0) > 0 && (
+                  <div style={{ marginTop: 12, display: "flex", gap: 8, flexWrap: "wrap" }}>
+                    {sentiment.key_themes!.map((t: string, i: number) => (
+                      <span key={i} style={{ padding: "4px 12px", borderRadius: 16, background: "rgba(26,143,212,0.1)", border: "1px solid rgba(26,143,212,0.2)", color: "var(--accent, #1A8FD4)", fontSize: "0.75rem" }}>{t}</span>
+                    ))}
                   </div>
-                </div>
-              </div>
-              {(sentiment.key_themes?.length ?? 0) > 0 && (
-                <div style={{ marginTop: 12, display: "flex", gap: 8, flexWrap: "wrap" }}>
-                  {sentiment.key_themes.map((t: string, i: number) => (
-                    <span key={i} style={{ padding: "4px 12px", borderRadius: 16, background: "rgba(26,143,212,0.1)", border: "1px solid rgba(26,143,212,0.2)", color: "var(--accent, #1A8FD4)", fontSize: "0.75rem" }}>{t}</span>
-                  ))}
-                </div>
-              )}
-            </>
-          ) : (
-            <div style={{ fontSize: "0.82rem", color: "var(--muted)", padding: "12px 0" }}>No filing sentiment data available.</div>
-          )}
-        </UpgradeGate>
-      </ResearchSection>}
+                )}
+              </>
+            ) : (
+              <div style={{ fontSize: "0.82rem", color: "var(--muted)", padding: "12px 0" }}>No filing sentiment data available.</div>
+            )}
+          </UpgradeGate>
+        </ResearchSection>
+      )}
 
-      {/* Section 10: Catalysts (collapsed, lazy-loaded) */}
-      <ResearchSection id="catalysts" title="Upcoming Catalysts" defaultCollapsed onVisible={() => lazyLoad("catalysts")} onIntersect={handleIntersect}>
+      {/* Section 14: Upcoming Catalysts (lazy) */}
+      <ResearchSection
+        id="catalysts"
+        title="Upcoming Catalysts"
+        defaultCollapsed
+        onVisible={() => lazyLoad("catalysts")}
+      >
         {catalysts.length > 0 ? (
           catalysts.slice(0, 5).map((c, i) => (
             <div key={i} style={{ display: "flex", gap: 10, padding: "10px 0", borderBottom: "1px solid var(--border)" }}>
@@ -652,9 +776,9 @@ export function StockResearchCardV2({ symbol, context, onAskDawo }: Props) {
         )}
       </ResearchSection>
 
-      {/* Section 11: Thesis Monitoring (collapsed) */}
+      {/* Section 15: Thesis Monitoring */}
       {monitoring && (
-        <ResearchSection id="monitoring" title="Thesis Monitoring" defaultCollapsed onIntersect={handleIntersect}>
+        <ResearchSection id="monitoring" title="Thesis Monitoring" defaultCollapsed>
           {monitoring.falsifier && (
             <div style={{ padding: "10px 14px", background: "rgba(248,113,113,0.06)", border: "1px solid rgba(248,113,113,0.15)", borderRadius: 8, marginBottom: 12 }}>
               <span style={{ fontSize: "0.68rem", color: "var(--tone-bad)", fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase" as const }}>Thesis falsifier </span>
@@ -680,24 +804,18 @@ export function StockResearchCardV2({ symbol, context, onAskDawo }: Props) {
         <div style={{ position: "sticky", bottom: 16, display: "flex", justifyContent: "flex-end", pointerEvents: "none", padding: "0 4px" }}>
           <button
             onClick={() => {
-              const prompt = context?.source === "holding"
+              const prompt = held
                 ? `What should I do with my ${symbol} position?`
                 : `Tell me more about ${symbol}`;
               onAskDawo(prompt);
             }}
             style={{
               pointerEvents: "auto",
-              display: "flex",
-              alignItems: "center",
-              gap: 6,
-              padding: "8px 16px",
-              borderRadius: 20,
+              display: "flex", alignItems: "center", gap: 6,
+              padding: "8px 16px", borderRadius: 20,
               background: "var(--accent, #1A8FD4)",
-              color: "#fff",
-              border: "none",
-              fontSize: "0.78rem",
-              fontWeight: 600,
-              cursor: "pointer",
+              color: "#fff", border: "none",
+              fontSize: "0.78rem", fontWeight: 600, cursor: "pointer",
               boxShadow: "0 4px 16px rgba(0,0,0,0.4)",
             }}
           >
@@ -707,11 +825,22 @@ export function StockResearchCardV2({ symbol, context, onAskDawo }: Props) {
       )}
 
       {/* Starter upgrade CTA */}
-      {planTier === "starter" && (
-        <div style={{ marginTop: 24, padding: "20px 24px", background: "rgba(34,197,94,0.06)", border: "1px solid rgba(34,197,94,0.15)", borderRadius: 12, textAlign: "center" }}>
-          <div style={{ fontSize: "0.88rem", fontWeight: 600, color: "var(--text)", marginBottom: 6 }}>Unlock full research depth</div>
-          <div style={{ fontSize: "0.78rem", color: "var(--muted)", marginBottom: 12 }}>Forensic analysis, management sentiment, insider activity, forward models, and more.</div>
-          <a href="#upgrade" style={{ fontSize: "0.82rem", fontWeight: 600, color: "var(--tone-good)" }}>Start 14-day free trial &rarr;</a>
+      {planTier === "starter" && hasResearch && (
+        <div style={{
+          marginTop: 24, padding: "20px 24px",
+          background: "rgba(34,197,94,0.06)",
+          border: "1px solid rgba(34,197,94,0.15)",
+          borderRadius: 12, textAlign: "center",
+        }}>
+          <div style={{ fontSize: "0.88rem", fontWeight: 600, color: "var(--text)", marginBottom: 6 }}>
+            Unlock full research depth
+          </div>
+          <div style={{ fontSize: "0.78rem", color: "var(--muted)", marginBottom: 12 }}>
+            Forensic analysis, management sentiment, insider activity, forward models, and more.
+          </div>
+          <a href="#upgrade" style={{ fontSize: "0.82rem", fontWeight: 600, color: "var(--tone-good)" }}>
+            Start 14-day free trial &rarr;
+          </a>
         </div>
       )}
     </div>

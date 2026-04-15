@@ -1,0 +1,154 @@
+"use client";
+
+import {
+  viewLabel, viewColor, convictionColor, convictionLabel,
+  type HoldingSnapshot,
+} from "@/lib/signals";
+
+type Props = {
+  symbol: string;
+  name?: string | null;
+  sector?: string | null;
+  industry?: string | null;
+  price?: number | null;
+  dayChangePct?: number | null;
+  view?: string | null;
+  conviction?: number | null;
+  isEtf?: boolean;
+  /** Sanitized position snapshot; when present, shows the held-mode second row. */
+  holding?: HoldingSnapshot | null;
+  /** Currency formatter from useFormat. */
+  fmtC?: (n: number, cc?: any, opts?: any) => string;
+};
+
+/**
+ * The only sticky element in a SymbolCard. Shows identity, price, verdict,
+ * and (when held) a second row with position snapshot.
+ */
+export function SymbolHeader({
+  symbol, name, sector, industry,
+  price, dayChangePct, view, conviction, isEtf, holding,
+  fmtC,
+}: Props) {
+  const vLabel = view ? viewLabel(view) : null;
+  const vColor = view ? viewColor(view) : "var(--muted)";
+  const convLbl = conviction != null ? convictionLabel(conviction) : null;
+  const convColor = conviction != null ? convictionColor(conviction) : "var(--muted)";
+
+  const fmtMoney = (n: number | null, maxFrac = 0) => {
+    if (n == null) return "\u2014";
+    if (fmtC) return fmtC(n, undefined, { maximumFractionDigits: maxFrac });
+    return `$${n.toLocaleString(undefined, { maximumFractionDigits: maxFrac })}`;
+  };
+
+  const held = holding != null && holding.qty != null;
+
+  return (
+    <div
+      style={{
+        position: "sticky",
+        top: 0,
+        zIndex: 10,
+        background: "var(--bg, #0a0a14)",
+        padding: "16px 0 12px",
+        borderBottom: "1px solid var(--border)",
+        marginBottom: 4,
+      }}
+    >
+      {/* Row 1: Name + Symbol + ETF badge + sector */}
+      <div style={{ display: "flex", alignItems: "baseline", gap: 8, flexWrap: "wrap", marginBottom: 6 }}>
+        <span style={{ fontSize: "1.2rem", fontWeight: 800, color: "var(--text)", letterSpacing: "-0.02em" }}>
+          {name || symbol}
+        </span>
+        {name && (
+          <span style={{ fontSize: "0.82rem", fontWeight: 600, color: "var(--muted)" }}>({symbol})</span>
+        )}
+        {isEtf && (
+          <span style={{
+            fontSize: "0.6rem", fontWeight: 700,
+            color: "var(--accent, #1A8FD4)",
+            background: "rgba(26,143,212,0.12)",
+            borderRadius: 4, padding: "2px 6px", letterSpacing: "0.04em",
+          }}>ETF</span>
+        )}
+        <span style={{ fontSize: "0.72rem", color: "var(--muted)" }}>
+          {[sector, industry].filter(Boolean).join(" \u00B7 ")}
+        </span>
+      </div>
+
+      {/* Row 2: Price + day change + verdict badge + conviction */}
+      <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+        {price != null && (
+          <span style={{ fontSize: "1.35rem", fontWeight: 700, color: "var(--text)" }}>
+            ${price.toFixed(2)}
+          </span>
+        )}
+        {dayChangePct != null && (
+          <span style={{
+            fontSize: "0.82rem", fontWeight: 600,
+            color: dayChangePct >= 0 ? "var(--tone-good)" : "var(--tone-bad)",
+          }}>
+            {dayChangePct >= 0 ? "+" : ""}{dayChangePct.toFixed(2)}%
+          </span>
+        )}
+        {vLabel && (
+          <span style={{
+            display: "inline-flex",
+            padding: "4px 14px",
+            borderRadius: 16,
+            background: `${vColor}20`,
+            border: `1px solid ${vColor}50`,
+            color: vColor,
+            fontSize: "0.74rem",
+            fontWeight: 800,
+            letterSpacing: "0.04em",
+            textTransform: "uppercase" as const,
+          }}>
+            {vLabel}
+          </span>
+        )}
+        {conviction != null && (
+          <span style={{ fontSize: "0.78rem", color: convColor, fontWeight: 600 }}>
+            {conviction}% {convLbl}
+          </span>
+        )}
+      </div>
+
+      {/* Row 3: Position snapshot — held only */}
+      {held && holding && (
+        <div
+          style={{
+            display: "flex",
+            gap: 14,
+            fontSize: "0.78rem",
+            color: "var(--muted)",
+            flexWrap: "wrap",
+            marginTop: 10,
+            paddingTop: 10,
+            borderTop: "1px solid var(--border)",
+          }}
+        >
+          <span>
+            <strong style={{ color: "var(--text)" }}>{holding.qty} shares</strong>
+            {holding.avg_cost != null && (
+              <span> @ {fmtMoney(holding.avg_cost, 2)}</span>
+            )}
+          </span>
+          {holding.mkt_value != null && <span>{fmtMoney(holding.mkt_value, 0)} mkt</span>}
+          {holding.unrealized_pnl != null && (
+            <span style={{
+              color: holding.unrealized_pnl >= 0 ? "var(--tone-good)" : "var(--tone-bad)",
+              fontWeight: 600,
+            }}>
+              {holding.unrealized_pnl >= 0 ? "+" : ""}{fmtMoney(holding.unrealized_pnl, 0)}
+              {holding.unrealized_pnl_pct != null && (
+                <> ({holding.unrealized_pnl_pct >= 0 ? "+" : ""}{holding.unrealized_pnl_pct.toFixed(1)}%)</>
+              )}
+            </span>
+          )}
+          {holding.weight_pct != null && <span>{holding.weight_pct.toFixed(1)}% of portfolio</span>}
+        </div>
+      )}
+    </div>
+  );
+}

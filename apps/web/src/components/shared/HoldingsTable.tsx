@@ -22,7 +22,9 @@ type SortDir = "asc" | "desc";
 
 type Props = {
   holdings: Holding[];
-  onOpenResearch: (symbol: string) => void;
+  /** Called with the full holding object so the SymbolCard can render
+   *  in held mode (position row, tax lots, edit/delete inline). */
+  onOpenSymbol: (symbol: string, holding: Holding) => void;
   onAddLot?: (symbol: string) => void;
 };
 
@@ -31,7 +33,7 @@ const fmtDollar = (v: number) =>
 
 const fmtPct = (v: number) => `${(v).toFixed(1)}%`;
 
-export function HoldingsTable({ holdings, onOpenResearch, onAddLot }: Props) {
+export function HoldingsTable({ holdings, onOpenSymbol, onAddLot }: Props) {
   const [sortKey, setSortKey] = useState<SortKey>("weight");
   const [sortDir, setSortDir] = useState<SortDir>("desc");
 
@@ -119,7 +121,7 @@ export function HoldingsTable({ holdings, onOpenResearch, onAddLot }: Props) {
                 <tr
                   key={h.symbol}
                   className="htRow"
-                  onClick={() => onOpenResearch(h.symbol)}
+                  onClick={() => onOpenSymbol(h.symbol, h)}
                 >
                   <td className="htTd htTdSymbol">
                     <span className="htSymbol">{h.symbol}</span>
