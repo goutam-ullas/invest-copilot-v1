@@ -13,12 +13,24 @@ export function fmtCurrency(
   locale = "en-US",
   opts?: { maximumFractionDigits?: number; minimumFractionDigits?: number },
 ): string {
+  // Intl.NumberFormat throws RangeError if minimumFractionDigits > maximumFractionDigits.
+  // Default both to 2, but if the caller passes only `maximumFractionDigits` and it's
+  // less than 2, clamp `minimumFractionDigits` to match so we never violate the invariant.
+  const maxFrac = opts?.maximumFractionDigits ?? 2;
+  const minFracRaw = opts?.minimumFractionDigits ?? 2;
+  const minFrac = Math.min(minFracRaw, maxFrac);
+  // Also clamp both into the Intl-spec-allowed [0, 20] range.
+  const maxClamped = Math.max(0, Math.min(20, maxFrac));
+  const minClamped = Math.max(0, Math.min(maxClamped, minFrac));
+  // Guard against non-finite `value` — Intl.NumberFormat returns "NaN" text but
+  // `undefined`/non-numbers coerce unpredictably across engines.
+  const n = Number.isFinite(value) ? value : 0;
   return new Intl.NumberFormat(locale, {
     style: "currency",
     currency,
-    minimumFractionDigits: opts?.minimumFractionDigits ?? 2,
-    maximumFractionDigits: opts?.maximumFractionDigits ?? 2,
-  }).format(value);
+    minimumFractionDigits: minClamped,
+    maximumFractionDigits: maxClamped,
+  }).format(n);
 }
 
 /** Compact currency for large values.
