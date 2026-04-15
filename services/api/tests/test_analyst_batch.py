@@ -214,3 +214,75 @@ def test_batch_timeout_resolution():
     # Also matches analyst.batch prefix
     timeout2 = DurableJobQueue._timeout_minutes_for("analyst.batch.sub")
     assert timeout2 == 120
+
+
+# ---------------------------------------------------------------------------
+# 8. job_lead_analyst_new_eligible
+# ---------------------------------------------------------------------------
+
+def test_job_lead_analyst_new_eligible_calls_needing(monkeypatch):
+    """job_lead_analyst_new_eligible should call get_symbols_needing_analysis and pass to run_analyst_latest."""
+    calls = []
+
+    monkeypatch.setattr(
+        "app.engines.analysis_eligibility.get_symbols_needing_analysis",
+        lambda region="us": ["AAPL", "MSFT"],
+    )
+
+    def fake_run(symbols_override=None, region=None, user_id=None):
+        calls.append({"symbols": symbols_override, "user_id": user_id})
+        return {"ok": True}
+
+    monkeypatch.setattr("app.engines.analyst.run_analyst_latest", fake_run)
+
+    from app.workers.scheduler import job_lead_analyst_new_eligible
+    job_lead_analyst_new_eligible()
+
+    assert len(calls) == 1
+    assert calls[0]["symbols"] == ["AAPL", "MSFT"]
+    assert calls[0]["user_id"] is None
+
+
+def test_job_lead_analyst_new_eligible_respects_cap(monkeypatch):
+    """Should cap symbols at NEW_ELIGIBLE_MAX_PER_RUN."""
+    calls = []
+    symbols_30 = [f"SYM{i:03d}" for i in range(30)]
+
+    monkeypatch.setattr(
+        "app.engines.analysis_eligibility.get_symbols_needing_analysis",
+        lambda region="us": symbols_30,
+    )
+    monkeypatch.setenv("NEW_ELIGIBLE_MAX_PER_RUN", "5")
+
+    def fake_run(symbols_override=None, region=None, user_id=None):
+        calls.append({"symbols": symbols_override})
+        return {"ok": True}
+
+    monkeypatch.setattr("app.engines.analyst.run_analyst_latest", fake_run)
+
+    from app.workers.scheduler import job_lead_analyst_new_eligible
+    job_lead_analyst_new_eligible()
+
+    assert len(calls) == 1
+    assert len(calls[0]["symbols"]) == 5
+
+
+def test_job_lead_analyst_new_eligible_no_symbols(monkeypatch):
+    """When no symbols need analysis, run_analyst_latest should NOT be called."""
+    calls = []
+
+    monkeypatch.setattr(
+        "app.engines.analysis_eligibility.get_symbols_needing_analysis",
+        lambda region="us": [],
+    )
+
+    def fake_run(symbols_override=None, region=None, user_id=None):
+        calls.append(True)
+        return {"ok": True}
+
+    monkeypatch.setattr("app.engines.analyst.run_analyst_latest", fake_run)
+
+    from app.workers.scheduler import job_lead_analyst_new_eligible
+    job_lead_analyst_new_eligible()
+
+    assert len(calls) == 0
