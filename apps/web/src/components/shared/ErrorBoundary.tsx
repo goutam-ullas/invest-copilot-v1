@@ -13,6 +13,7 @@ type Props = {
 
 type State = {
   error: Error | null;
+  showDetails: boolean;
 };
 
 /**
@@ -21,10 +22,10 @@ type State = {
  * whole route (the Next.js /error.tsx page).
  */
 export class ErrorBoundary extends Component<Props, State> {
-  state: State = { error: null };
+  state: State = { error: null, showDetails: false };
 
   static getDerivedStateFromError(error: Error): State {
-    return { error };
+    return { error, showDetails: false };
   }
 
   componentDidCatch(error: Error, info: React.ErrorInfo) {
@@ -42,11 +43,15 @@ export class ErrorBoundary extends Component<Props, State> {
   }
 
   reset = () => {
-    this.setState({ error: null });
+    this.setState({ error: null, showDetails: false });
+  };
+
+  toggleDetails = () => {
+    this.setState((s) => ({ ...s, showDetails: !s.showDetails }));
   };
 
   render() {
-    const { error } = this.state;
+    const { error, showDetails } = this.state;
     if (error) {
       if (this.props.fallback) return this.props.fallback(error, this.reset);
       return (
@@ -67,21 +72,60 @@ export class ErrorBoundary extends Component<Props, State> {
           <div style={{ fontSize: "0.8rem", marginBottom: 12, maxWidth: 360, marginLeft: "auto", marginRight: "auto", lineHeight: 1.5 }}>
             Something went wrong rendering the research data. The error has been reported.
           </div>
-          <button
-            onClick={this.reset}
-            style={{
-              padding: "6px 16px",
-              background: "var(--accent, #1A8FD4)",
-              color: "#fff",
-              border: "none",
-              borderRadius: 6,
-              cursor: "pointer",
-              fontSize: "0.8rem",
-              fontWeight: 500,
-            }}
-          >
-            Try again
-          </button>
+          <div style={{ display: "flex", gap: 8, justifyContent: "center" }}>
+            <button
+              onClick={this.reset}
+              style={{
+                padding: "6px 16px",
+                background: "var(--accent, #1A8FD4)",
+                color: "#fff",
+                border: "none",
+                borderRadius: 6,
+                cursor: "pointer",
+                fontSize: "0.8rem",
+                fontWeight: 500,
+              }}
+            >
+              Try again
+            </button>
+            <button
+              onClick={this.toggleDetails}
+              style={{
+                padding: "6px 16px",
+                background: "transparent",
+                color: "var(--muted, #8899a6)",
+                border: "1px solid var(--border, rgba(255,255,255,0.15))",
+                borderRadius: 6,
+                cursor: "pointer",
+                fontSize: "0.8rem",
+                fontWeight: 500,
+              }}
+            >
+              {showDetails ? "Hide details" : "Show details"}
+            </button>
+          </div>
+          {showDetails && (
+            <pre
+              style={{
+                marginTop: 14,
+                padding: "10px 12px",
+                fontSize: "0.72rem",
+                textAlign: "left",
+                color: "var(--tone-bad, #f87171)",
+                background: "rgba(0,0,0,0.25)",
+                border: "1px solid var(--border, rgba(255,255,255,0.08))",
+                borderRadius: 8,
+                maxHeight: 200,
+                overflow: "auto",
+                whiteSpace: "pre-wrap",
+                wordBreak: "break-word",
+                fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
+              }}
+            >
+              {error.name}: {error.message}
+              {error.stack ? `\n\n${error.stack.split("\n").slice(0, 8).join("\n")}` : ""}
+            </pre>
+          )}
         </div>
       );
     }
