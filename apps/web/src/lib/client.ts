@@ -2221,6 +2221,11 @@ export async function opsEvalPredictiveAccuracy(region = "us") {
   return fetchJsonOps<any>(`/engines/ops/eval/predictive-accuracy?region=${region}`, undefined, { timeoutMs: 120_000 });
 }
 
+/** Public track record — no auth required. */
+export async function getPublicTrackRecord(region = "us") {
+  return fetchJsonNoAuth<any>(`/engines/accuracy/track-record?region=${region}`, undefined, { timeoutMs: 60_000 });
+}
+
 export async function opsEvalDataReadiness(region = "us") {
   return fetchJsonOps<any>(`/engines/ops/eval/data-readiness?region=${region}`, undefined, { timeoutMs: 60_000 });
 }
