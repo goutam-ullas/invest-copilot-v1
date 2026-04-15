@@ -190,3 +190,37 @@ def test_lead_analyst_freshness_source_registered():
     from app.engines.symbol_priority import FRESHNESS_HOURS
     assert "lead_analyst" in FRESHNESS_HOURS
     assert FRESHNESS_HOURS["lead_analyst"] == 336  # 14 days
+
+
+# ---------------------------------------------------------------------------
+# Plan tier edge cases
+# ---------------------------------------------------------------------------
+
+def test_investor_tier_treated_as_pro(db_engine, monkeypatch):
+    """Legacy 'investor' tier should be treated same as 'pro' for eligibility."""
+    monkeypatch.setattr("app.engines.analysis_eligibility.get_engine", lambda: db_engine)
+    with db_engine.begin() as conn:
+        conn.execute(text(
+            "INSERT INTO user_subscriptions (user_id, plan_tier, status) "
+            "VALUES ('inv1', 'investor', 'active')"
+        ))
+        _seed_holdings(conn, "inv1", ["RARE_INV"])
+
+    from app.engines.analysis_eligibility import get_analysis_eligible_symbols
+    eligible = get_analysis_eligible_symbols(region="us")
+    assert "RARE_INV" in eligible
+
+
+def test_inactive_pro_not_eligible(db_engine, monkeypatch):
+    """Pro user with cancelled subscription should NOT have holdings eligible."""
+    monkeypatch.setattr("app.engines.analysis_eligibility.get_engine", lambda: db_engine)
+    with db_engine.begin() as conn:
+        conn.execute(text(
+            "INSERT INTO user_subscriptions (user_id, plan_tier, status) "
+            "VALUES ('cancelled1', 'pro', 'cancelled')"
+        ))
+        _seed_holdings(conn, "cancelled1", ["CANCEL_SYM"])
+
+    from app.engines.analysis_eligibility import get_analysis_eligible_symbols
+    eligible = get_analysis_eligible_symbols(region="us")
+    assert "CANCEL_SYM" not in eligible

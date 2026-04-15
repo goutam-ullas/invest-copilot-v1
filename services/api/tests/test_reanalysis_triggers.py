@@ -93,3 +93,62 @@ def test_max_candidates_cap(db_engine, monkeypatch):
     result = detect_reanalysis_candidates(region="us")
     assert result["ok"] is True
     assert len(result["candidates"]) <= 2
+
+
+# ---------------------------------------------------------------------------
+# _load_debate_freshness: lead_analyst source support
+# ---------------------------------------------------------------------------
+
+def test_load_debate_freshness_includes_lead_analyst(db_engine, monkeypatch):
+    """lead_analyst entries in data_freshness should be loaded (not just analyst_debate)."""
+    monkeypatch.setattr("app.engines.reanalysis_triggers.get_engine", lambda: db_engine)
+    with db_engine.connect() as conn:
+        conn.execute(text(
+            "INSERT INTO data_freshness (symbol, source, region, last_refreshed) "
+            "VALUES ('NVDA', 'lead_analyst', 'us', '2026-04-10T00:00:00+00:00')"
+        ))
+        conn.commit()
+
+    from app.engines.reanalysis_triggers import _load_debate_freshness
+    with db_engine.connect() as conn:
+        freshness = _load_debate_freshness(conn, "us")
+    assert "NVDA" in freshness
+
+
+def test_load_debate_freshness_takes_max_of_both_sources(db_engine, monkeypatch):
+    """When both analyst_debate and lead_analyst exist, MAX timestamp wins."""
+    monkeypatch.setattr("app.engines.reanalysis_triggers.get_engine", lambda: db_engine)
+    with db_engine.connect() as conn:
+        # Old analyst_debate entry
+        conn.execute(text(
+            "INSERT INTO data_freshness (symbol, source, region, last_refreshed) "
+            "VALUES ('AAPL', 'analyst_debate', 'us', '2026-03-01T00:00:00+00:00')"
+        ))
+        # Newer lead_analyst entry
+        conn.execute(text(
+            "INSERT INTO data_freshness (symbol, source, region, last_refreshed) "
+            "VALUES ('AAPL', 'lead_analyst', 'us', '2026-04-10T00:00:00+00:00')"
+        ))
+        conn.commit()
+
+    from app.engines.reanalysis_triggers import _load_debate_freshness
+    with db_engine.connect() as conn:
+        freshness = _load_debate_freshness(conn, "us")
+    assert "AAPL" in freshness
+    # The newer lead_analyst timestamp (April) should win over debate (March)
+    from datetime import datetime, timezone
+    expected_min = datetime(2026, 4, 1, tzinfo=timezone.utc)
+    assert freshness["AAPL"] > expected_min
+
+
+def test_get_relevant_symbols_delegates_to_eligibility(db_engine, monkeypatch):
+    """_get_relevant_symbols should delegate to analysis_eligibility module."""
+    monkeypatch.setattr("app.engines.reanalysis_triggers.get_engine", lambda: db_engine)
+    expected = {"AAPL", "MSFT", "GOOG"}
+    monkeypatch.setattr(
+        "app.engines.analysis_eligibility.get_analysis_eligible_symbols",
+        lambda region="us": expected,
+    )
+    from app.engines.reanalysis_triggers import _get_relevant_symbols
+    result = _get_relevant_symbols(db_engine, "us")
+    assert result == expected
