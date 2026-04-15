@@ -18,7 +18,7 @@ import { ScorecardDisplay } from "@/components/research/ScorecardDisplay";
 import { getTooltipStyle } from "@/components/charts/theme";
 import type { ResearchContext } from "@/components/opportunities/OpportunityCard";
 import { SymbolHeader } from "./SymbolHeader";
-import { PositionBlock, TaxLotsList } from "./PositionBlock";
+import { TaxLotsList } from "./PositionBlock";
 import { useSymbolData } from "./useSymbolData";
 
 type Props = {
@@ -122,7 +122,24 @@ export function SymbolCard({
   const whyNow: string =
     asStr(data?.why_now) || asStr(research?.why_now) || asStr(context?.why_now) || "";
   const debate = data?.debate;
-  const scenarios = data?.scenarios || ck.scenarios;
+  const scenariosRaw = data?.scenarios || ck.scenarios;
+  // Fallback: if the backend didn't emit structured `scenarios`, derive
+  // bull/base/bear price tiles from `target_range` so users always see the
+  // Analyst Assessment scenario block when we have at least a target range.
+  const trFallback: any = data?.target_range || research?.target_range;
+  const scenarios = scenariosRaw || (
+    trFallback && (
+      trFallback.target_low != null ||
+      trFallback.target_base != null ||
+      trFallback.target_high != null
+    )
+      ? {
+          bear: trFallback.target_low != null ? { price: trFallback.target_low } : null,
+          base: trFallback.target_base != null ? { price: trFallback.target_base } : null,
+          bull: trFallback.target_high != null ? { price: trFallback.target_high } : null,
+        }
+      : null
+  );
   const bullCases: any[] = Array.isArray(narrative.bull_cases)
     ? narrative.bull_cases
     : Array.isArray(debate?.adjudication?.bull_cases)
@@ -187,7 +204,9 @@ export function SymbolCard({
 
   return (
     <div>
-      {/* Section 1: Sticky header (only sticky element) */}
+      {/* Section 1: Sticky header (only sticky element). Edit/Delete actions
+          live top-right of this header when held — removes the need for a
+          separate "Your Position" section whose tiles duplicate this row. */}
       <SymbolHeader
         symbol={symbol}
         name={name}
@@ -200,6 +219,8 @@ export function SymbolCard({
         isEtf={isEtf}
         holding={holding}
         fmtC={fmtC}
+        onRefresh={onRefresh}
+        onClose={onClose}
       />
 
       {/* Opportunity context bar — only when arrived from an idea */}
@@ -244,18 +265,23 @@ export function SymbolCard({
       {hasResearch && (
         <div style={{ padding: "16px 0", borderBottom: "1px solid var(--border)" }}>
           <ScorecardDisplay scorecard={scorecard} />
-          {upsideStr != null && target?.base != null && (
-            <div style={{ marginTop: 14, display: "flex", justifyContent: "flex-end" }}>
-              <div style={{ textAlign: "right" }}>
-                <div style={{ fontSize: "0.68rem", color: "var(--muted)", marginBottom: 2 }}>
-                  Upside to target
-                </div>
-                <div style={{ fontSize: "0.92rem", fontWeight: 700, color: "var(--tone-good)" }}>
-                  +{upsideStr}% (${Number(target.base).toFixed(0)})
+          {(() => {
+            // target_range uses target_base in the API; older payloads may use base.
+            const baseTarget = target?.target_base ?? target?.base ?? null;
+            if (upsideStr == null || baseTarget == null) return null;
+            return (
+              <div style={{ marginTop: 14, display: "flex", justifyContent: "flex-end" }}>
+                <div style={{ textAlign: "right" }}>
+                  <div style={{ fontSize: "0.68rem", color: "var(--muted)", marginBottom: 2 }}>
+                    Upside to target
+                  </div>
+                  <div style={{ fontSize: "0.92rem", fontWeight: 700, color: "var(--tone-good)" }}>
+                    +{upsideStr}% (${Number(baseTarget).toFixed(0)})
+                  </div>
                 </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
         </div>
       )}
 
@@ -304,19 +330,9 @@ export function SymbolCard({
         </div>
       )}
 
-      {/* Section 4: PositionBlock — held only */}
-      {held && holding && (
-        <ResearchSection id="position" title="Your Position">
-          <PositionBlock
-            symbol={symbol}
-            holding={holding}
-            taxLots={taxLots}
-            taxLotsLoaded={taxLotsLoaded}
-            onRefresh={onRefresh}
-            onClose={onClose}
-          />
-        </ResearchSection>
-      )}
+      {/* Section 4 (PositionBlock) removed: qty/cost/mkt_value/P&L/weight are
+          already shown in SymbolHeader row 3, and Edit/Delete moved to the
+          header's top-right. Tax Lots remain below (still their own section). */}
 
       {/* Empty-research fallback (friendly, below header) */}
       {!hasResearch && (
