@@ -4962,15 +4962,20 @@ def analyst_research(
     row = get_analyst_research(symbol=symbol, run_ts=run_ts, region=region, user_id=user_id)
     deep = get_latest_deep_insight(symbol=symbol, user_id=user_id, region=region)
     if not row:
-        # On-demand: trigger analyst run if user has quota, then re-fetch
+        # On-demand: trigger analyst run for Pro users, block Starter
         _triggered = False
+        _upgrade_required = False
         try:
-            _can_trigger = True
+            _can_trigger = False
             if settings.PLAN_GATING_ENABLED:
                 from app.engines.billing import is_plan_at_least
-                if not is_plan_at_least(user_id, "pro"):
-                    from app.engines.usage_tracker import check_limit
-                    _can_trigger = check_limit(user_id, "research").get("allowed", False)
+                if is_plan_at_least(user_id, "pro"):
+                    _can_trigger = True  # Pro: trigger on ANY symbol
+                else:
+                    _upgrade_required = True  # Starter: blocked entirely
+            else:
+                _can_trigger = True  # No gating: allow all
+
             if _can_trigger:
                 from app.engines.analyst import run_analyst_latest
                 run_analyst_latest(symbols_override=[symbol.upper()], region=region or "us", user_id=user_id)
@@ -4989,6 +4994,7 @@ def analyst_research(
                 "deep_dive": serialize_row(deep) if deep else None,
                 "disclosure": DISCLOSURE_TEXT,
                 "on_demand_triggered": _triggered,
+                "upgrade_required": _upgrade_required,
             }
 
     shaped = _shape_research_dual_channel(serialize_row(row))

@@ -39,49 +39,26 @@ def job_doc_loader():
 
 
 def _build_analyst_universe() -> list[str]:
-    """Build prioritised, deduplicated symbol list: holdings → active_coverage → screener."""
-    from ..db import get_engine as _get_engine
-    from sqlalchemy import text as _text
-
-    seen: set[str] = set()
-    ordered: list[str] = []
-
-    def _add(syms):
-        for s in syms:
-            s = (s or "").strip().upper()
-            if s and s not in seen:
-                seen.add(s)
-                ordered.append(s)
-
-    eng = _get_engine()
-    with eng.connect() as conn:
-        # 1) Holdings (highest priority)
-        rows = conn.execute(_text(
-            "SELECT DISTINCT symbol FROM portfolio_positions WHERE symbol IS NOT NULL"
-        )).fetchall()
-        _add(r[0] for r in rows)
-
-        # 2) Active coverage
-        try:
+    """Build analyst universe from analysis eligibility (Pro holdings + top N screener)."""
+    try:
+        from ..engines.analysis_eligibility import get_analysis_eligible_symbols
+        eligible = get_analysis_eligible_symbols(region="us")
+        ordered = sorted(eligible)
+        log.info("analyst universe: %d symbols (pro_holdings + top_N_screener)", len(ordered))
+        return ordered
+    except Exception as e:
+        log.warning("_build_analyst_universe via eligibility failed: %s — falling back", e)
+        # Fallback to basic holdings query
+        from ..db import get_engine as _get_engine
+        from sqlalchemy import text as _text
+        eng = _get_engine()
+        with eng.connect() as conn:
             rows = conn.execute(_text(
-                "SELECT DISTINCT symbol FROM coverage_universe "
-                "WHERE tier = 'active_coverage' AND removed_at IS NULL"
+                "SELECT DISTINCT symbol FROM portfolio_positions WHERE symbol IS NOT NULL"
             )).fetchall()
-            _add(r[0] for r in rows)
-        except Exception:
-            pass
-
-        # 3) Top screener results
-        try:
-            rows = conn.execute(_text(
-                "SELECT symbol FROM user_screener_rankings ORDER BY user_rank ASC LIMIT 500"
-            )).fetchall()
-            _add(r[0] for r in rows)
-        except Exception:
-            pass
-
-    log.info("analyst universe: %d symbols (holdings+coverage+screener)", len(ordered))
-    return ordered
+        ordered = sorted(r[0] for r in rows if r[0])
+        log.info("analyst universe (fallback): %d symbols (holdings only)", len(ordered))
+        return ordered
 
 
 def _run_all_batches() -> dict:
@@ -972,6 +949,28 @@ def job_event_driven_reanalysis():
         log.exception("scheduler: event_driven_reanalysis failed: %s", e)
 
 
+def job_lead_analyst_new_eligible():
+    """Detect net-new eligible symbols and trigger Lead Analyst analysis."""
+    log.info("scheduler: lead_analyst_new_eligible starting")
+    try:
+        from app.engines.analysis_eligibility import get_symbols_needing_analysis
+        new_symbols = get_symbols_needing_analysis(region="us")
+        if not new_symbols:
+            log.info("scheduler: no net-new eligible symbols")
+            return
+
+        MAX_PER_RUN = int(os.getenv("NEW_ELIGIBLE_MAX_PER_RUN", "20"))
+        batch = new_symbols[:MAX_PER_RUN]
+        log.info("scheduler: %d net-new eligible symbols, processing %d (cap=%d)",
+                 len(new_symbols), len(batch), MAX_PER_RUN)
+
+        from app.engines.analyst import run_analyst_latest
+        r = run_analyst_latest(symbols_override=batch, region="us", user_id=None)
+        log.info("scheduler: lead_analyst_new_eligible done: %s", r)
+    except Exception as e:
+        log.exception("scheduler: lead_analyst_new_eligible failed: %s", e)
+
+
 def start_scheduler():
     global _scheduler
     if _scheduler is not None:
@@ -1367,6 +1366,18 @@ def start_scheduler():
         job_event_driven_reanalysis,
         CronTrigger(hour="4,10,16,22", minute=45),
         id="event_driven_reanalysis",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+
+    # Net-new eligible symbols: every 6 hours (offset from event-driven)
+    # Detects symbols that became eligible (new Pro holding, entered top 500)
+    # but have never been analyzed. Capped at 20 per run.
+    sched.add_job(
+        job_lead_analyst_new_eligible,
+        CronTrigger(hour="5,11,17,23", minute=15),
+        id="lead_analyst_new_eligible",
         replace_existing=True,
         max_instances=1,
         coalesce=True,
