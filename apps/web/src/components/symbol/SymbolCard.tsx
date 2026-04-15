@@ -98,21 +98,52 @@ export function SymbolCard({
   const rawDay = data?.price_snapshot?.change_pct_1d ?? holding?.day_change_pct;
   const dayChange = rawDay != null && Number.isFinite(Number(rawDay)) ? Number(rawDay) : null;
 
-  const view: string | null = research?.view ?? null;
+  // Defensive: coerce any value that will be rendered as a React child.
+  // Backend sometimes returns objects where the UI expects strings; rendering
+  // an object as {value} throws "Objects are not valid as a React child".
+  const asStr = (v: any): string => {
+    if (v == null) return "";
+    if (typeof v === "string") return v;
+    if (typeof v === "number" || typeof v === "boolean") return String(v);
+    // Object/array — don't try to stringify; UI will skip falsy strings
+    return "";
+  };
+  const asStrArr = (v: any): string[] => {
+    if (!Array.isArray(v)) return [];
+    return v.map((x) => asStr(x)).filter(Boolean);
+  };
+
+  const view: string | null = typeof research?.view === "string" ? research.view : null;
   const conviction: number | null =
     typeof research?.conviction === "number" ? research.conviction : null;
   const target = data?.target_range || research?.target_range;
   const upside = data?.upside_pct ?? research?.upside_pct ?? null;
-  const thesisText: string = narrative.thesis || research?.thesis || "";
-  const whyNow: string = data?.why_now || research?.why_now || context?.why_now || "";
+  const thesisText: string = asStr(narrative.thesis) || asStr(research?.thesis) || "";
+  const whyNow: string =
+    asStr(data?.why_now) || asStr(research?.why_now) || asStr(context?.why_now) || "";
   const debate = data?.debate;
   const scenarios = data?.scenarios || ck.scenarios;
-  const bullCases = narrative.bull_cases || debate?.adjudication?.bull_cases || [];
-  const bearCases = narrative.bear_cases || debate?.adjudication?.bear_cases || [];
-  const probabilityBull: number | null = debate?.adjudication?.probability_bull ?? null;
-  const primaryRisk = debate?.adjudication?.primary_risk ?? narrative.risks ?? ck?.primary_risk ?? null;
-  const keyDisagreements: string[] = debate?.adjudication?.key_disagreements ?? [];
-  const quotes: any[] = narrative.quotes || [];
+  const bullCases: any[] = Array.isArray(narrative.bull_cases)
+    ? narrative.bull_cases
+    : Array.isArray(debate?.adjudication?.bull_cases)
+      ? debate.adjudication.bull_cases
+      : [];
+  const bearCases: any[] = Array.isArray(narrative.bear_cases)
+    ? narrative.bear_cases
+    : Array.isArray(debate?.adjudication?.bear_cases)
+      ? debate.adjudication.bear_cases
+      : [];
+  const probabilityBull: number | null =
+    typeof debate?.adjudication?.probability_bull === "number"
+      ? debate.adjudication.probability_bull
+      : null;
+  const primaryRisk: string =
+    asStr(debate?.adjudication?.primary_risk) ||
+    asStr(narrative.risks) ||
+    asStr(ck?.primary_risk) ||
+    "";
+  const keyDisagreements: string[] = asStrArr(debate?.adjudication?.key_disagreements);
+  const quotes: any[] = Array.isArray(narrative.quotes) ? narrative.quotes : [];
   const signals = data?.signals || ck?.signals_merged || {};
   const monitoring = data?.monitoring || ck?.monitoring;
   const forensicData = data?.forensic || (forensic ? {
@@ -181,7 +212,7 @@ export function SymbolCard({
           display: "flex", flexWrap: "wrap", alignItems: "center",
           gap: 8, fontSize: "0.75rem", color: "var(--text)",
         }}>
-          {context?.channel && (
+          {asStr(context?.channel) && (
             <span style={{
               fontSize: "0.62rem", fontWeight: 700,
               color: "var(--accent, #1A8FD4)",
@@ -189,16 +220,16 @@ export function SymbolCard({
               borderRadius: 6, padding: "2px 8px",
               textTransform: "uppercase" as const, letterSpacing: "0.04em",
             }}>
-              {context.channel.replace(/_/g, " ")}
+              {asStr(context?.channel).replace(/_/g, " ")}
             </span>
           )}
-          {context?.channel_reason && (
-            <span style={{ color: "var(--muted)" }}>{context.channel_reason}</span>
+          {asStr(context?.channel_reason) && (
+            <span style={{ color: "var(--muted)" }}>{asStr(context?.channel_reason)}</span>
           )}
-          {context?.opportunity_score != null && (
+          {typeof context?.opportunity_score === "number" && (
             <span>Score: <strong>{context.opportunity_score}</strong></span>
           )}
-          {context?.portfolio_tags?.map((tag) => (
+          {asStrArr(context?.portfolio_tags).map((tag) => (
             <span key={tag} style={{
               fontSize: "0.65rem", color: "var(--accent, #1A8FD4)",
               background: "rgba(26,143,212,0.08)", borderRadius: 4, padding: "1px 6px",
@@ -365,8 +396,8 @@ export function SymbolCard({
                         Prob: <span style={{ color, fontWeight: 600 }}>{Math.round(scenario.weight * 100)}%</span>
                       </div>
                     )}
-                    {scenario.trigger && (
-                      <div style={{ fontSize: "0.74rem", color: "var(--muted)", lineHeight: 1.5, borderTop: "1px solid rgba(255,255,255,0.06)", paddingTop: 8 }}>{scenario.trigger}</div>
+                    {asStr(scenario.trigger) && (
+                      <div style={{ fontSize: "0.74rem", color: "var(--muted)", lineHeight: 1.5, borderTop: "1px solid rgba(255,255,255,0.06)", paddingTop: 8 }}>{asStr(scenario.trigger)}</div>
                     )}
                   </div>
                 ))}
@@ -379,29 +410,39 @@ export function SymbolCard({
               {bullCases.length > 0 && (
                 <div>
                   <div style={{ fontSize: "0.72rem", color: "var(--tone-good)", fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase" as const, marginBottom: 12 }}>Bull cases</div>
-                  {bullCases.map((c: any, i: number) => (
-                    <div key={i} style={{ marginBottom: 14, display: "flex", gap: 6, alignItems: "flex-start" }}>
-                      <span style={{ color: "var(--tone-good)", fontSize: "0.72rem", marginTop: 3, flexShrink: 0 }}>{"\u25B2"}</span>
-                      <div>
-                        {c.title && <div style={{ fontSize: "0.84rem", fontWeight: 600, color: "var(--text)", marginBottom: 3 }}>{c.title}</div>}
-                        {c.body && <div style={{ fontSize: "0.82rem", color: "var(--muted)", lineHeight: 1.55 }}>{c.body}</div>}
+                  {bullCases.map((c: any, i: number) => {
+                    const title = typeof c === "string" ? "" : asStr(c?.title);
+                    const body = typeof c === "string" ? c : asStr(c?.body);
+                    if (!title && !body) return null;
+                    return (
+                      <div key={i} style={{ marginBottom: 14, display: "flex", gap: 6, alignItems: "flex-start" }}>
+                        <span style={{ color: "var(--tone-good)", fontSize: "0.72rem", marginTop: 3, flexShrink: 0 }}>{"\u25B2"}</span>
+                        <div>
+                          {title && <div style={{ fontSize: "0.84rem", fontWeight: 600, color: "var(--text)", marginBottom: 3 }}>{title}</div>}
+                          {body && <div style={{ fontSize: "0.82rem", color: "var(--muted)", lineHeight: 1.55 }}>{body}</div>}
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
               {bearCases.length > 0 && (
                 <div>
                   <div style={{ fontSize: "0.72rem", color: "var(--tone-bad)", fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase" as const, marginBottom: 12 }}>Bear cases</div>
-                  {bearCases.map((c: any, i: number) => (
-                    <div key={i} style={{ marginBottom: 14, display: "flex", gap: 6, alignItems: "flex-start" }}>
-                      <span style={{ color: "var(--tone-bad)", fontSize: "0.72rem", marginTop: 3, flexShrink: 0 }}>{"\u25BC"}</span>
-                      <div>
-                        {c.title && <div style={{ fontSize: "0.84rem", fontWeight: 600, color: "var(--text)", marginBottom: 3 }}>{c.title}</div>}
-                        {c.body && <div style={{ fontSize: "0.82rem", color: "var(--muted)", lineHeight: 1.55 }}>{c.body}</div>}
+                  {bearCases.map((c: any, i: number) => {
+                    const title = typeof c === "string" ? "" : asStr(c?.title);
+                    const body = typeof c === "string" ? c : asStr(c?.body);
+                    if (!title && !body) return null;
+                    return (
+                      <div key={i} style={{ marginBottom: 14, display: "flex", gap: 6, alignItems: "flex-start" }}>
+                        <span style={{ color: "var(--tone-bad)", fontSize: "0.72rem", marginTop: 3, flexShrink: 0 }}>{"\u25BC"}</span>
+                        <div>
+                          {title && <div style={{ fontSize: "0.84rem", fontWeight: 600, color: "var(--text)", marginBottom: 3 }}>{title}</div>}
+                          {body && <div style={{ fontSize: "0.82rem", color: "var(--muted)", lineHeight: 1.55 }}>{body}</div>}
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -419,7 +460,7 @@ export function SymbolCard({
             </div>
           )}
 
-          {primaryRisk && typeof primaryRisk === "string" && (
+          {primaryRisk && (
             <div style={{ padding: "10px 14px", background: "rgba(248,113,113,0.06)", border: "1px solid rgba(248,113,113,0.15)", borderRadius: 8 }}>
               <span style={{ fontSize: "0.68rem", color: "var(--tone-bad)", fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase" as const }}>Primary Risk </span>
               <span style={{ fontSize: "0.82rem", color: "rgba(248,113,113,0.85)", lineHeight: 1.5 }}>{primaryRisk}</span>
@@ -578,17 +619,22 @@ export function SymbolCard({
       {/* Section 10: Evidence */}
       {quotes.length > 0 && (
         <ResearchSection id="evidence" title="Supporting Evidence" defaultCollapsed>
-          {quotes.slice(0, 3).map((q: any, i: number) => (
-            <div key={i} style={{ marginBottom: 14, padding: "12px 16px", background: "rgba(255,255,255,0.03)", borderLeft: "3px solid var(--accent)", borderRadius: "0 8px 8px 0" }}>
-              {q.quote && <blockquote style={{ fontSize: "0.84rem", color: "var(--text)", lineHeight: 1.6, margin: 0, fontStyle: "italic" }}>&ldquo;{q.quote}&rdquo;</blockquote>}
-              {q.why_it_matters && (
-                <div style={{ display: "flex", gap: 8, alignItems: "flex-start", marginTop: 8 }}>
-                  <span style={{ color: "var(--accent)", fontSize: "0.68rem", fontWeight: 700 }}>INSIGHT</span>
-                  <span style={{ fontSize: "0.78rem", color: "var(--muted)", lineHeight: 1.5 }}>{q.why_it_matters}</span>
-                </div>
-              )}
-            </div>
-          ))}
+          {quotes.slice(0, 3).map((q: any, i: number) => {
+            const quoteText = typeof q === "string" ? q : asStr(q?.quote);
+            const whyItMatters = typeof q === "string" ? "" : asStr(q?.why_it_matters);
+            if (!quoteText && !whyItMatters) return null;
+            return (
+              <div key={i} style={{ marginBottom: 14, padding: "12px 16px", background: "rgba(255,255,255,0.03)", borderLeft: "3px solid var(--accent)", borderRadius: "0 8px 8px 0" }}>
+                {quoteText && <blockquote style={{ fontSize: "0.84rem", color: "var(--text)", lineHeight: 1.6, margin: 0, fontStyle: "italic" }}>&ldquo;{quoteText}&rdquo;</blockquote>}
+                {whyItMatters && (
+                  <div style={{ display: "flex", gap: 8, alignItems: "flex-start", marginTop: 8 }}>
+                    <span style={{ color: "var(--accent)", fontSize: "0.68rem", fontWeight: 700 }}>INSIGHT</span>
+                    <span style={{ fontSize: "0.78rem", color: "var(--muted)", lineHeight: 1.5 }}>{whyItMatters}</span>
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </ResearchSection>
       )}
 
@@ -762,42 +808,51 @@ export function SymbolCard({
         onVisible={() => lazyLoad("catalysts")}
       >
         {catalysts.length > 0 ? (
-          catalysts.slice(0, 5).map((c, i) => (
-            <div key={i} style={{ display: "flex", gap: 10, padding: "10px 0", borderBottom: "1px solid var(--border)" }}>
-              <div style={{ width: 6, height: 6, borderRadius: "50%", background: "var(--accent, #1A8FD4)", marginTop: 6, flexShrink: 0 }} />
-              <div>
-                <div style={{ fontSize: "0.84rem", color: "var(--text)", fontWeight: 500 }}>{c.description || c.event_type || "Upcoming event"}</div>
-                {c.expected_date && <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginTop: 2 }}>{c.expected_date}</div>}
+          catalysts.slice(0, 5).map((c: any, i: number) => {
+            const label = asStr(c?.description) || asStr(c?.event_type) || "Upcoming event";
+            const when = asStr(c?.expected_date);
+            return (
+              <div key={i} style={{ display: "flex", gap: 10, padding: "10px 0", borderBottom: "1px solid var(--border)" }}>
+                <div style={{ width: 6, height: 6, borderRadius: "50%", background: "var(--accent, #1A8FD4)", marginTop: 6, flexShrink: 0 }} />
+                <div>
+                  <div style={{ fontSize: "0.84rem", color: "var(--text)", fontWeight: 500 }}>{label}</div>
+                  {when && <div style={{ fontSize: "0.72rem", color: "var(--muted)", marginTop: 2 }}>{when}</div>}
+                </div>
               </div>
-            </div>
-          ))
+            );
+          })
         ) : (
           <div style={{ fontSize: "0.82rem", color: "var(--muted)", padding: "12px 0" }}>Loading catalysts...</div>
         )}
       </ResearchSection>
 
       {/* Section 15: Thesis Monitoring */}
-      {monitoring && (
-        <ResearchSection id="monitoring" title="Thesis Monitoring" defaultCollapsed>
-          {monitoring.falsifier && (
-            <div style={{ padding: "10px 14px", background: "rgba(248,113,113,0.06)", border: "1px solid rgba(248,113,113,0.15)", borderRadius: 8, marginBottom: 12 }}>
-              <span style={{ fontSize: "0.68rem", color: "var(--tone-bad)", fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase" as const }}>Thesis falsifier </span>
-              <span style={{ fontSize: "0.82rem", color: "rgba(248,113,113,0.85)", lineHeight: 1.5 }}>{monitoring.falsifier}</span>
-            </div>
-          )}
-          {(monitoring.watch_triggers?.length ?? 0) > 0 && (
-            <div>
-              <div style={{ fontSize: "0.72rem", color: "var(--muted)", fontWeight: 600, marginBottom: 8 }}>Watch triggers</div>
-              {monitoring.watch_triggers.map((t: string, i: number) => (
-                <div key={i} style={{ display: "flex", gap: 6, marginBottom: 5 }}>
-                  <span style={{ color: "var(--tone-warn)", fontSize: "0.72rem" }}>{"\u2299"}</span>
-                  <span style={{ fontSize: "0.82rem", color: "var(--muted)", lineHeight: 1.5 }}>{t}</span>
-                </div>
-              ))}
-            </div>
-          )}
-        </ResearchSection>
-      )}
+      {monitoring && (() => {
+        const falsifier = asStr(monitoring.falsifier);
+        const triggers = asStrArr(monitoring.watch_triggers);
+        if (!falsifier && triggers.length === 0) return null;
+        return (
+          <ResearchSection id="monitoring" title="Thesis Monitoring" defaultCollapsed>
+            {falsifier && (
+              <div style={{ padding: "10px 14px", background: "rgba(248,113,113,0.06)", border: "1px solid rgba(248,113,113,0.15)", borderRadius: 8, marginBottom: 12 }}>
+                <span style={{ fontSize: "0.68rem", color: "var(--tone-bad)", fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase" as const }}>Thesis falsifier </span>
+                <span style={{ fontSize: "0.82rem", color: "rgba(248,113,113,0.85)", lineHeight: 1.5 }}>{falsifier}</span>
+              </div>
+            )}
+            {triggers.length > 0 && (
+              <div>
+                <div style={{ fontSize: "0.72rem", color: "var(--muted)", fontWeight: 600, marginBottom: 8 }}>Watch triggers</div>
+                {triggers.map((t, i) => (
+                  <div key={i} style={{ display: "flex", gap: 6, marginBottom: 5 }}>
+                    <span style={{ color: "var(--tone-warn)", fontSize: "0.72rem" }}>{"\u2299"}</span>
+                    <span style={{ fontSize: "0.82rem", color: "var(--muted)", lineHeight: 1.5 }}>{t}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </ResearchSection>
+        );
+      })()}
 
       {/* Ask Dawo floating button */}
       {onAskDawo && (
