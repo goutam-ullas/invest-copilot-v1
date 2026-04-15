@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, waitFor } from '@testing-library/react'
-import { StockResearchCard } from '@/components/artifacts/StockResearchCard'
+import { StockResearchCardV2 } from '@/components/research/StockResearchCardV2'
 
 // Mock AuthProvider
 vi.mock('@/providers/AuthProvider', () => ({
@@ -27,15 +27,15 @@ vi.mock('@/components/shared/InfoTooltip', () => ({
 vi.mock('@/components/shared/LoadingState', () => ({
   LoadingState: () => <div data-testid="loading">Loading...</div>,
 }))
-vi.mock('./EtfResearchCard', () => ({
-  EtfResearchCard: () => <div>ETF Card</div>,
-}))
 
 // Build a realistic mock research response
 function makeMockResearch(overrides: Record<string, any> = {}) {
   return {
     research: {
       symbol: 'AAPL',
+      name: 'Apple Inc',
+      sector: 'Technology',
+      industry: 'Consumer Electronics',
       view: 'POSITIVE',
       conviction: 85,
       thesis: 'Strong ecosystem and services growth.',
@@ -66,7 +66,7 @@ function makeMockResearch(overrides: Record<string, any> = {}) {
     },
     signals: { growth: 'Strong growth', margins: 'Declining margins' },
     facts: { pe_ratio: 28.5, market_cap: 3e12, sector: 'Technology' },
-    price_snapshot: { close: 195.5, change_1d: 1.2, change_pct_1d: 0.62, high_52w: 210, low_52w: 150 },
+    price_snapshot: { close: 195.5, price: 195.5, change_1d: 1.2, change_pct_1d: 0.62, high_52w: 210, low_52w: 150 },
     target_range: { low: 180, base: 210, high: 240 },
     upside_pct: 7.4,
     why_now: 'Ahead of iPhone launch.',
@@ -89,6 +89,7 @@ const mockFilingSentiment = vi.fn()
 const mockStockInsider = vi.fn()
 const mockStockForwardModel = vi.fn()
 const mockFetchPriceSnapshot = vi.fn()
+const mockEtfAnalysis = vi.fn()
 
 vi.mock('@/lib/client', () => ({
   analystResearch: (...args: any[]) => mockAnalystResearch(...args),
@@ -99,9 +100,10 @@ vi.mock('@/lib/client', () => ({
   stockInsider: (...args: any[]) => mockStockInsider(...args),
   stockForwardModel: (...args: any[]) => mockStockForwardModel(...args),
   fetchPriceSnapshot: (...args: any[]) => mockFetchPriceSnapshot(...args),
+  etfAnalysis: (...args: any[]) => mockEtfAnalysis(...args),
 }))
 
-describe('StockResearchCard', () => {
+describe('StockResearchCardV2', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     // Default: all API calls return null/empty
@@ -113,16 +115,17 @@ describe('StockResearchCard', () => {
     mockStockInsider.mockResolvedValue(null)
     mockStockForwardModel.mockResolvedValue(null)
     mockFetchPriceSnapshot.mockResolvedValue(null)
+    mockEtfAnalysis.mockResolvedValue(null)
   })
 
   it('shows loading state initially', () => {
-    render(<StockResearchCard symbol="AAPL" />)
+    render(<StockResearchCardV2 symbol="AAPL" />)
     expect(screen.getByTestId('loading')).toBeInTheDocument()
   })
 
   it('renders BUY badge for POSITIVE view', async () => {
     mockAnalystResearch.mockResolvedValue(makeMockResearch())
-    render(<StockResearchCard symbol="AAPL" />)
+    render(<StockResearchCardV2 symbol="AAPL" />)
     await waitFor(() => {
       expect(screen.getByText('BUY')).toBeInTheDocument()
     })
@@ -132,7 +135,7 @@ describe('StockResearchCard', () => {
     const data = makeMockResearch()
     data.research.view = 'NEGATIVE'
     mockAnalystResearch.mockResolvedValue(data)
-    render(<StockResearchCard symbol="AAPL" />)
+    render(<StockResearchCardV2 symbol="AAPL" />)
     await waitFor(() => {
       expect(screen.getByText('SELL')).toBeInTheDocument()
     })
@@ -142,7 +145,7 @@ describe('StockResearchCard', () => {
     const data = makeMockResearch()
     data.research.view = 'NEUTRAL'
     mockAnalystResearch.mockResolvedValue(data)
-    render(<StockResearchCard symbol="AAPL" />)
+    render(<StockResearchCardV2 symbol="AAPL" />)
     await waitFor(() => {
       expect(screen.getByText('NEUTRAL')).toBeInTheDocument()
     })
@@ -150,7 +153,7 @@ describe('StockResearchCard', () => {
 
   it('shows conviction percentage and Very High label for score 85', async () => {
     mockAnalystResearch.mockResolvedValue(makeMockResearch())
-    render(<StockResearchCard symbol="AAPL" />)
+    render(<StockResearchCardV2 symbol="AAPL" />)
     await waitFor(() => {
       expect(screen.getByText('85%')).toBeInTheDocument()
       expect(screen.getByText('Very High')).toBeInTheDocument()
@@ -161,7 +164,7 @@ describe('StockResearchCard', () => {
     const data = makeMockResearch()
     data.research.conviction = 30
     mockAnalystResearch.mockResolvedValue(data)
-    render(<StockResearchCard symbol="AAPL" />)
+    render(<StockResearchCardV2 symbol="AAPL" />)
     await waitFor(() => {
       expect(screen.getByText('30%')).toBeInTheDocument()
       expect(screen.getByText('Low')).toBeInTheDocument()
@@ -170,14 +173,14 @@ describe('StockResearchCard', () => {
 
   it('renders symbol somewhere in the card', async () => {
     mockAnalystResearch.mockResolvedValue(makeMockResearch())
-    const { container } = render(<StockResearchCard symbol="AAPL" />)
+    const { container } = render(<StockResearchCardV2 symbol="AAPL" />)
     await waitFor(() => {
       expect(container.textContent).toContain('AAPL')
     })
   })
 
   it('calls analystResearch with the given symbol', () => {
-    render(<StockResearchCard symbol="MSFT" />)
+    render(<StockResearchCardV2 symbol="MSFT" />)
     expect(mockAnalystResearch).toHaveBeenCalledWith('MSFT')
   })
 })
