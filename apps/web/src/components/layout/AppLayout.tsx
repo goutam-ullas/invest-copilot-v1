@@ -9,6 +9,7 @@ import { AnalysisTerminal } from "@/components/screens/AnalysisTerminal";
 import { ResearchScreen } from "@/components/screens/ResearchScreen";
 import { SlideOver } from "@/components/shared/SlideOver";
 import { StockResearchCardV2 } from "@/components/research/StockResearchCardV2";
+import { ErrorBoundary } from "@/components/shared/ErrorBoundary";
 import { GoalFormPanel } from "@/components/strategy/GoalFormPanel";
 import { HoldingDetailV2 } from "@/components/portfolio/HoldingDetailV2";
 import type { ResearchContext } from "@/components/opportunities/OpportunityCard";
@@ -389,21 +390,25 @@ export function AppLayout() {
       {slideOver && (
         <SlideOver onClose={() => setSlideOver(null)}>
           {slideOver.type === "research" && (
-            <StockResearchCardV2
-              symbol={slideOver.symbol}
-              context={slideOver.context}
-              onAskDawo={(prompt) => { sendMessage(prompt); if (!copilotOpen) setCopilotOpen(true); }}
-            />
+            <ErrorBoundary label={`slideover-research-${slideOver.symbol}`}>
+              <StockResearchCardV2
+                symbol={slideOver.symbol}
+                context={slideOver.context}
+                onAskDawo={(prompt) => { sendMessage(prompt); if (!copilotOpen) setCopilotOpen(true); }}
+              />
+            </ErrorBoundary>
           )}
           {slideOver.type === "holding_detail" && (
-            <HoldingDetailV2
-              symbol={slideOver.symbol}
-              holdingData={slideOver.holdingData}
-              onClose={() => setSlideOver(null)}
-              onRefresh={() => window.dispatchEvent(new Event("portfolio-imported"))}
-              onAskDawo={(prompt) => { sendMessage(prompt); if (!copilotOpen) setCopilotOpen(true); }}
-              opportunityContext={slideOver.context}
-            />
+            <ErrorBoundary label={`slideover-holding-${slideOver.symbol}`}>
+              <HoldingDetailV2
+                symbol={slideOver.symbol}
+                holdingData={slideOver.holdingData}
+                onClose={() => setSlideOver(null)}
+                onRefresh={() => window.dispatchEvent(new Event("portfolio-imported"))}
+                onAskDawo={(prompt) => { sendMessage(prompt); if (!copilotOpen) setCopilotOpen(true); }}
+                opportunityContext={slideOver.context}
+              />
+            </ErrorBoundary>
           )}
           {/* csv_import and broker_connect now handled directly (no SlideOver) */}
           {slideOver.type === "goal_form" && (
