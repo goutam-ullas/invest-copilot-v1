@@ -17,6 +17,7 @@ import { ScorecardDisplay } from "@/components/research/ScorecardDisplay";
 import { StockResearchCardV2 } from "@/components/research/StockResearchCardV2";
 import type { ResearchContext } from "@/components/opportunities/OpportunityCard";
 import { getTooltipStyle } from "../charts/theme";
+import { ErrorBoundary } from "@/components/shared/ErrorBoundary";
 
 type Props = {
   symbol: string;
@@ -446,11 +447,13 @@ export function HoldingDetailV2({ symbol, holdingData, onClose, onRefresh, onAsk
 
         {/* ── Research Tab ── */}
         {tab === "research" && (
-          <StockResearchCardV2
-            symbol={symbol}
-            context={holdingContext}
-            onAskDawo={onAskDawo}
-          />
+          <ErrorBoundary label={`holding-research-${symbol}`}>
+            <StockResearchCardV2
+              symbol={symbol}
+              context={holdingContext}
+              onAskDawo={onAskDawo}
+            />
+          </ErrorBoundary>
         )}
       </div>
     </div>

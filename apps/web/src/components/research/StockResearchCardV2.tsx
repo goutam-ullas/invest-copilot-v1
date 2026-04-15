@@ -356,9 +356,9 @@ export function StockResearchCardV2({ symbol, context, onAskDawo }: Props) {
                 {[
                   { label: "Expense Ratio", value: etfData.expense_ratio != null ? `${(etfData.expense_ratio * 100).toFixed(2)}%` : "\u2014", sub: etfData.expense_ratio_category_avg != null ? `Cat avg: ${(etfData.expense_ratio_category_avg * 100).toFixed(2)}%` : undefined },
                   { label: "AUM", value: etfData.aum != null ? fmtMktCap(etfData.aum) : "\u2014" },
-                  { label: "Holdings", value: String(etfData.holdings_count) },
+                  { label: "Holdings", value: etfData.holdings_count != null ? String(etfData.holdings_count) : "\u2014" },
                   { label: "Div Yield", value: etfData.dividend_yield != null ? `${(etfData.dividend_yield * 100).toFixed(2)}%` : "\u2014" },
-                  { label: "Top 10 Weight", value: `${etfData.top10_weight.toFixed(1)}%` },
+                  { label: "Top 10 Weight", value: etfData.top10_weight != null ? `${etfData.top10_weight.toFixed(1)}%` : "\u2014" },
                   { label: "Sharpe", value: etfData.sharpe_ratio != null ? etfData.sharpe_ratio.toFixed(2) : "\u2014" },
                 ].map(({ label, value, sub }) => (
                   <div key={label} style={{ background: "rgba(255,255,255,0.04)", borderRadius: 8, padding: "12px 14px", textAlign: "center" }}>
@@ -396,25 +396,26 @@ export function StockResearchCardV2({ symbol, context, onAskDawo }: Props) {
                 ))}
               </div>
               {/* Sector weights */}
-              {etfData.sector_weights_json?.length > 0 && (
-                <div style={{ marginTop: 16 }}>
-                  <div style={{ fontSize: "0.72rem", color: "var(--muted)", fontWeight: 600, marginBottom: 8 }}>Sector Allocation</div>
-                  {etfData.sector_weights_json.slice(0, 8).map((s) => {
-                    const maxW = Math.max(...etfData.sector_weights_json.map(x => x.weight_pct));
-                    return (
+              {(etfData.sector_weights_json?.length ?? 0) > 0 && (() => {
+                const weights = etfData.sector_weights_json || [];
+                const maxW = weights.reduce((m, x) => (x.weight_pct > m ? x.weight_pct : m), 0) || 1;
+                return (
+                  <div style={{ marginTop: 16 }}>
+                    <div style={{ fontSize: "0.72rem", color: "var(--muted)", fontWeight: 600, marginBottom: 8 }}>Sector Allocation</div>
+                    {weights.slice(0, 8).map((s) => (
                       <div key={s.sector} style={{ display: "flex", alignItems: "center", gap: 10, padding: "4px 0" }}>
                         <div style={{ width: 100, fontSize: "0.78rem", color: "var(--text)", flexShrink: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{s.sector}</div>
                         <div style={{ flex: 1, height: 8, background: "rgba(255,255,255,0.06)", borderRadius: 4, overflow: "hidden" }}>
-                          <div style={{ width: `${(s.weight_pct / maxW) * 100}%`, height: "100%", background: "var(--accent)", borderRadius: 4 }} />
+                          <div style={{ width: `${((s.weight_pct ?? 0) / maxW) * 100}%`, height: "100%", background: "var(--accent)", borderRadius: 4 }} />
                         </div>
-                        <div style={{ width: 45, fontSize: "0.75rem", color: "var(--muted)", textAlign: "right" }}>{s.weight_pct.toFixed(1)}%</div>
+                        <div style={{ width: 45, fontSize: "0.75rem", color: "var(--muted)", textAlign: "right" }}>{(s.weight_pct ?? 0).toFixed(1)}%</div>
                       </div>
-                    );
-                  })}
-                </div>
-              )}
+                    ))}
+                  </div>
+                );
+              })()}
               {/* Flags */}
-              {etfData.flags_json?.length > 0 && (
+              {(etfData.flags_json?.length ?? 0) > 0 && (
                 <div style={{ marginTop: 16, display: "flex", flexDirection: "column", gap: 6 }}>
                   {etfData.flags_json.map((f, i) => {
                     const c = f.level === "red" ? { bg: "rgba(239,68,68,0.08)", border: "rgba(239,68,68,0.2)", text: "#ef4444" }
@@ -620,7 +621,7 @@ export function StockResearchCardV2({ symbol, context, onAskDawo }: Props) {
                   </div>
                 </div>
               </div>
-              {sentiment.key_themes?.length > 0 && (
+              {(sentiment.key_themes?.length ?? 0) > 0 && (
                 <div style={{ marginTop: 12, display: "flex", gap: 8, flexWrap: "wrap" }}>
                   {sentiment.key_themes.map((t: string, i: number) => (
                     <span key={i} style={{ padding: "4px 12px", borderRadius: 16, background: "rgba(26,143,212,0.1)", border: "1px solid rgba(26,143,212,0.2)", color: "var(--accent, #1A8FD4)", fontSize: "0.75rem" }}>{t}</span>
@@ -660,7 +661,7 @@ export function StockResearchCardV2({ symbol, context, onAskDawo }: Props) {
               <span style={{ fontSize: "0.82rem", color: "rgba(248,113,113,0.85)", lineHeight: 1.5 }}>{monitoring.falsifier}</span>
             </div>
           )}
-          {monitoring.watch_triggers?.length > 0 && (
+          {(monitoring.watch_triggers?.length ?? 0) > 0 && (
             <div>
               <div style={{ fontSize: "0.72rem", color: "var(--muted)", fontWeight: 600, marginBottom: 8 }}>Watch triggers</div>
               {monitoring.watch_triggers.map((t: string, i: number) => (
