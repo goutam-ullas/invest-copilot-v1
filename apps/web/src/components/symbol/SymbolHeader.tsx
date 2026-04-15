@@ -4,6 +4,7 @@ import {
   viewLabel, viewColor, convictionColor, convictionLabel,
   type HoldingSnapshot,
 } from "@/lib/signals";
+import { PositionActions } from "./PositionActions";
 
 type Props = {
   symbol: string;
@@ -19,6 +20,10 @@ type Props = {
   holding?: HoldingSnapshot | null;
   /** Currency formatter from useFormat. */
   fmtC?: (n: number, cc?: any, opts?: any) => string;
+  /** Called after a successful position edit/delete. */
+  onRefresh?: () => void;
+  /** Called after a successful delete (to dismiss the slide-over). */
+  onClose?: () => void;
 };
 
 /**
@@ -28,7 +33,7 @@ type Props = {
 export function SymbolHeader({
   symbol, name, sector, industry,
   price, dayChangePct, view, conviction, isEtf, holding,
-  fmtC,
+  fmtC, onRefresh, onClose,
 }: Props) {
   const vLabel = view ? viewLabel(view) : null;
   const vColor = view ? viewColor(view) : "var(--muted)";
@@ -55,25 +60,43 @@ export function SymbolHeader({
         marginBottom: 4,
       }}
     >
-      {/* Row 1: Name + Symbol + ETF badge + sector */}
-      <div style={{ display: "flex", alignItems: "baseline", gap: 8, flexWrap: "wrap", marginBottom: 6 }}>
-        <span style={{ fontSize: "1.2rem", fontWeight: 800, color: "var(--text)", letterSpacing: "-0.02em" }}>
-          {name || symbol}
-        </span>
-        {name && (
-          <span style={{ fontSize: "0.82rem", fontWeight: 600, color: "var(--muted)" }}>({symbol})</span>
+      {/* Row 1: Name + Symbol + ETF badge + sector (left) | Edit/Delete actions (right, held only) */}
+      <div style={{
+        display: "flex",
+        alignItems: "flex-start",
+        justifyContent: "space-between",
+        gap: 12,
+        marginBottom: 6,
+      }}>
+        <div style={{ display: "flex", alignItems: "baseline", gap: 8, flexWrap: "wrap", minWidth: 0 }}>
+          <span style={{ fontSize: "1.2rem", fontWeight: 800, color: "var(--text)", letterSpacing: "-0.02em" }}>
+            {name || symbol}
+          </span>
+          {name && (
+            <span style={{ fontSize: "0.82rem", fontWeight: 600, color: "var(--muted)" }}>({symbol})</span>
+          )}
+          {isEtf && (
+            <span style={{
+              fontSize: "0.6rem", fontWeight: 700,
+              color: "var(--accent, #1A8FD4)",
+              background: "rgba(26,143,212,0.12)",
+              borderRadius: 4, padding: "2px 6px", letterSpacing: "0.04em",
+            }}>ETF</span>
+          )}
+          <span style={{ fontSize: "0.72rem", color: "var(--muted)" }}>
+            {[sector, industry].filter(Boolean).join(" \u00B7 ")}
+          </span>
+        </div>
+        {held && holding && (
+          <div style={{ flexShrink: 0 }}>
+            <PositionActions
+              symbol={symbol}
+              holding={holding}
+              onRefresh={onRefresh}
+              onClose={onClose}
+            />
+          </div>
         )}
-        {isEtf && (
-          <span style={{
-            fontSize: "0.6rem", fontWeight: 700,
-            color: "var(--accent, #1A8FD4)",
-            background: "rgba(26,143,212,0.12)",
-            borderRadius: 4, padding: "2px 6px", letterSpacing: "0.04em",
-          }}>ETF</span>
-        )}
-        <span style={{ fontSize: "0.72rem", color: "var(--muted)" }}>
-          {[sector, industry].filter(Boolean).join(" \u00B7 ")}
-        </span>
       </div>
 
       {/* Row 2: Price + day change + verdict badge + conviction */}
