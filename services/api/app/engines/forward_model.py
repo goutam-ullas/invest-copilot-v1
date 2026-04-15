@@ -438,13 +438,13 @@ def _project_scenario(
     ntm_rev_est = (consensus_anchor or {}).get("ntm_rev_est")
     consensus_cagr: float | None = None
     if ntm_rev_est and rev0 > 0:
-        consensus_cagr = max(-0.10, min(0.30, ntm_rev_est / rev0 - 1.0))
+        consensus_cagr = max(-0.10, min(0.40, ntm_rev_est / rev0 - 1.0))
 
     # Effective base growth rate for this company (scenario-independent).
     # Used for terminal growth tiering and projection horizon — these reflect
     # the company's structural growth profile, not the scenario assumption.
     effective_base_cagr = consensus_cagr if consensus_cagr is not None else hist_cagr * 0.9
-    effective_base_cagr = _clamp(effective_base_cagr, -0.10, 0.30)
+    effective_base_cagr = _clamp(effective_base_cagr, -0.10, 0.40)
 
     # Scenario-specific overrides
     if scenario == "base":
@@ -452,7 +452,7 @@ def _project_scenario(
         # Allow margin expansion in base case when trend is materially positive.
         # Captures companies like UBER where margins are expanding rapidly.
         if margin_trend > 0.03:
-            margin_delta_per_yr = min(margin_trend * 0.3, 0.003)  # ~30bps/yr max
+            margin_delta_per_yr = min(margin_trend * 0.3, 0.01)  # ~100bps/yr max
         else:
             margin_delta_per_yr = 0.0
         margin_start = margin_base
@@ -462,7 +462,7 @@ def _project_scenario(
         bull_from_hist = hist_cagr + std_dev
         bull_from_consensus = (consensus_cagr + std_dev * 0.5) if consensus_cagr is not None else -1
         rev_cagr = max(bull_from_hist, bull_from_consensus)
-        margin_delta_per_yr = 0.005  # +50bps/yr
+        margin_delta_per_yr = 0.01  # +100bps/yr
         # Bull starts with +100bps margin advantage (better execution/mix)
         margin_start = margin_base + 0.01
     elif scenario == "bear":
@@ -476,11 +476,11 @@ def _project_scenario(
     # Cap growth rates to sane ranges — scenario-dependent caps
     # Bull can go higher to differentiate from base for high-growth companies
     _GROWTH_CAPS = {
-        "bull": (-0.05, 0.45),   # Bull: up to 45%
-        "base": (-0.10, 0.30),   # Base: up to 30%
+        "bull": (-0.05, 0.55),   # Bull: up to 55% (NVDA grew 126%)
+        "base": (-0.10, 0.40),   # Base: up to 40% (AMD grew 43%)
         "bear": (-0.25, 0.20),   # Bear: up to 20%, deeper downside
     }
-    _lo, _hi = _GROWTH_CAPS.get(scenario, (-0.10, 0.30))
+    _lo, _hi = _GROWTH_CAPS.get(scenario, (-0.10, 0.40))
     rev_cagr = _clamp(rev_cagr, _lo, _hi)
 
     # --- Tiered terminal growth ---
@@ -488,7 +488,7 @@ def _project_scenario(
     # growth represents the long-term steady state — all scenarios converge
     # to the same terminal growth regardless of near-term assumptions.
     if effective_base_cagr > 0.20:
-        tg = 0.04    # High growth → 4% terminal
+        tg = 0.045   # High growth → 4.5% terminal (below nominal GDP ~5%)
     elif effective_base_cagr > 0.10:
         tg = 0.035   # Moderate growth → 3.5%
     elif effective_base_cagr > 0.0:
@@ -563,9 +563,9 @@ def _project_scenario(
     # Mature companies trade ~10-14x EBITDA; high-growth ~14-20x
     ebitda_yearN = yearN_revenue * margin_t
     if is_high_growth:
-        exit_multiple = 16.0
+        exit_multiple = 18.0  # Growth trades 18-25x; was 16x
     else:
-        exit_multiple = 12.0
+        exit_multiple = 14.0  # S&P median ~14x; was 12x
     tv_exit = ebitda_yearN * exit_multiple
 
     # Blend: high-growth companies lean on exit multiple (market prices growth

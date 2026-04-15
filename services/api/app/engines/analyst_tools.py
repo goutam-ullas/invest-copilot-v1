@@ -595,7 +595,7 @@ def _handle_run_custom_dcf(params: dict, **kwargs) -> dict:
         # 1. DCF
         _dcf_price = result.get("implied_price")
         _dcf_ratio = result.get("dcf_vs_market_ratio", 1.0)
-        _dcf_reliable = 0.5 <= (_dcf_ratio or 1.0) <= 2.0
+        _dcf_reliable = 0.4 <= (_dcf_ratio or 1.0) <= 2.5
         if _dcf_price and _dcf_price > 0:
             _val_methods.append((
                 "DCF", _dcf_price,
@@ -1791,7 +1791,135 @@ _register(
 
 
 # ===========================================================================
-# Tool 9: finalize_report (TERMINAL)
+# ===========================================================================
+# Tool 9: submit_valuation_scorecard (PRE-FINALIZE GATE)
+# ===========================================================================
+
+def _handle_submit_valuation_scorecard(params: dict, **kwargs) -> dict:
+    """
+    Score 5 valuation dimensions, count votes, return suggested view + rank range.
+    The LLM's finalize_report should match unless explicitly overridden with reasoning.
+    """
+    dimensions = ["valuation", "quality", "momentum", "consensus", "risk"]
+    scores = {}
+    for dim in dimensions:
+        val = params.get(dim, "NEUTRAL")
+        if val not in ("POSITIVE", "NEUTRAL", "NEGATIVE"):
+            val = "NEUTRAL"
+        scores[dim] = val
+
+    positive_count = sum(1 for v in scores.values() if v == "POSITIVE")
+    negative_count = sum(1 for v in scores.values() if v == "NEGATIVE")
+    neutral_count = sum(1 for v in scores.values() if v == "NEUTRAL")
+
+    # Determine suggested view from vote counts
+    if positive_count >= 3:
+        suggested_view = "POSITIVE"
+        rank_low, rank_high = 70, 90
+    elif positive_count >= 2 and negative_count == 0:
+        suggested_view = "POSITIVE"
+        rank_low, rank_high = 60, 80
+    elif negative_count >= 3:
+        suggested_view = "NEGATIVE"
+        rank_low, rank_high = 10, 30
+    elif negative_count >= 2 and positive_count == 0:
+        suggested_view = "NEGATIVE"
+        rank_low, rank_high = 20, 40
+    else:
+        suggested_view = "NEUTRAL"
+        rank_low, rank_high = 35, 65
+
+    # Build conviction guidance
+    if positive_count >= 4 or negative_count >= 4:
+        conviction_guidance = "High conviction (70-85) — strong agreement across dimensions"
+    elif positive_count >= 3 or negative_count >= 3:
+        conviction_guidance = "Moderate-high conviction (60-75) — majority agreement"
+    elif positive_count == negative_count and positive_count >= 2:
+        conviction_guidance = "Low conviction (35-50) — conflicting signals"
+    else:
+        conviction_guidance = "Moderate conviction (50-65) — mixed signals"
+
+    evidence = params.get("evidence", {})
+
+    return {
+        "scorecard": scores,
+        "vote_summary": f"{positive_count} POSITIVE, {neutral_count} NEUTRAL, {negative_count} NEGATIVE",
+        "suggested_view": suggested_view,
+        "suggested_rank_range": f"{rank_low}-{rank_high}",
+        "conviction_guidance": conviction_guidance,
+        "instruction": (
+            f"Your finalize_report view SHOULD be {suggested_view} (rank {rank_low}-{rank_high}). "
+            f"If you disagree, you MUST state why in your thesis. "
+            f"Do NOT default to NEUTRAL when the scorecard says {suggested_view}."
+        ),
+        "evidence_summary": evidence,
+    }
+
+
+_register(
+    name="submit_valuation_scorecard",
+    description=(
+        "REQUIRED before finalize_report. Score 5 dimensions of the investment case. "
+        "The handler tallies votes and returns a suggested view + rank range. "
+        "Your finalize_report view should match unless you have a specific reason to override."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "valuation": {
+                "type": "string",
+                "enum": ["POSITIVE", "NEUTRAL", "NEGATIVE"],
+                "description": (
+                    "Is the stock attractively valued? POSITIVE = blended target >10% above price, "
+                    "NEGATIVE = target >10% below price, NEUTRAL = within ±10%"
+                ),
+            },
+            "quality": {
+                "type": "string",
+                "enum": ["POSITIVE", "NEUTRAL", "NEGATIVE"],
+                "description": (
+                    "Business quality signals. POSITIVE = Piotroski >=6 AND no Beneish flag AND ROE >12%, "
+                    "NEGATIVE = Piotroski <=3 OR Beneish manipulation risk, NEUTRAL = mixed"
+                ),
+            },
+            "momentum": {
+                "type": "string",
+                "enum": ["POSITIVE", "NEUTRAL", "NEGATIVE"],
+                "description": (
+                    "Price and earnings momentum. POSITIVE = positive momentum on 2+ timeframes OR "
+                    "golden cross, NEGATIVE = death cross OR negative on 2+ timeframes, NEUTRAL = mixed"
+                ),
+            },
+            "consensus": {
+                "type": "string",
+                "enum": ["POSITIVE", "NEUTRAL", "NEGATIVE"],
+                "description": (
+                    "Sell-side and insider consensus. POSITIVE = majority Buy + insider buying, "
+                    "NEGATIVE = majority Sell + insider selling, NEUTRAL = mixed or Hold"
+                ),
+            },
+            "risk": {
+                "type": "string",
+                "enum": ["POSITIVE", "NEUTRAL", "NEGATIVE"],
+                "description": (
+                    "Risk assessment. POSITIVE = low leverage, stable cash flows, low beta, "
+                    "NEGATIVE = high leverage, negative FCF, high beta, "
+                    "NEUTRAL = normal risk profile for sector"
+                ),
+            },
+            "evidence": {
+                "type": "object",
+                "description": "Key evidence supporting each dimension score (1-2 sentences per dimension)",
+            },
+        },
+        "required": ["valuation", "quality", "momentum", "consensus", "risk"],
+    },
+    handler=_handle_submit_valuation_scorecard,
+)
+
+
+# ===========================================================================
+# Tool 10: finalize_report (TERMINAL)
 # ===========================================================================
 
 def _handle_finalize_report(params: dict, **kwargs) -> dict:
@@ -1805,14 +1933,14 @@ def _handle_finalize_report(params: dict, **kwargs) -> dict:
 _register(
     name="finalize_report",
     description=(
-        "REQUIRED: Call this to submit your final analysis. You MUST call this tool "
-        "to complete the analysis. Include your view (BUY/HOLD/SELL), conviction, "
+        "REQUIRED: Call this to submit your final valuation assessment. You MUST call this tool "
+        "to complete the analysis. Include your assessment (POSITIVE/NEUTRAL/NEGATIVE), conviction, "
         "target prices, thesis, methodology used, and risk assessment."
     ),
     input_schema={
         "type": "object",
         "properties": {
-            "view": {"type": "string", "enum": ["BUY", "HOLD", "SELL"]},
+            "view": {"type": "string", "enum": ["POSITIVE", "NEUTRAL", "NEGATIVE"]},
             "conviction_score": {"type": "integer", "description": "0-100"},
             "target_base": {"type": "number", "description": "Base case target price"},
             "target_low": {"type": "number", "description": "Bear case target price"},
@@ -1853,6 +1981,14 @@ _register(
             "explanation_short": {"type": "string", "description": "One-line summary (10-15 words)"},
             "primary_risk": {"type": "string"},
             "why_now": {"type": "string", "description": "Why is this actionable now?"},
+            "valuation_rank": {
+                "type": "integer",
+                "description": (
+                    "1-100: Where this stock falls on the benchmark scale. "
+                    "A rank of 80 means more attractively valued than ~80% of the universe. "
+                    "Must be consistent with your view: POSITIVE → rank >70, NEUTRAL → 30-70, NEGATIVE → <30."
+                ),
+            },
         },
         "required": ["view", "conviction_score", "target_base", "thesis",
                       "methodology_used", "explanation_short"],

@@ -537,6 +537,36 @@ def test_map_verdict_sell_to_negative():
     assert mapped["conviction_score"] == 72
 
 
+def test_map_verdict_native_positive():
+    """Native POSITIVE view should pass through without legacy mapping."""
+    from app.engines.lead_analyst import map_verdict_to_debate_format
+
+    verdict = {"view": "POSITIVE", "conviction_score": 80}
+    mapped = map_verdict_to_debate_format(verdict)
+    assert mapped["analyst_view"] == "POSITIVE"
+    assert mapped["conviction_score"] == 80
+
+
+def test_map_verdict_native_negative():
+    """Native NEGATIVE view should pass through without legacy mapping."""
+    from app.engines.lead_analyst import map_verdict_to_debate_format
+
+    verdict = {"view": "NEGATIVE", "conviction_score": 65}
+    mapped = map_verdict_to_debate_format(verdict)
+    assert mapped["analyst_view"] == "NEGATIVE"
+    assert mapped["conviction_score"] == 65
+
+
+def test_map_verdict_native_neutral():
+    """Native NEUTRAL view should pass through without legacy mapping."""
+    from app.engines.lead_analyst import map_verdict_to_debate_format
+
+    verdict = {"view": "NEUTRAL", "conviction_score": 50}
+    mapped = map_verdict_to_debate_format(verdict)
+    assert mapped["analyst_view"] == "NEUTRAL"
+    assert mapped["conviction_score"] == 50
+
+
 # ---------------------------------------------------------------------------
 # Bug fix: blend_analyst_verdict reads correct conviction field
 # ---------------------------------------------------------------------------
@@ -1056,3 +1086,112 @@ def test_peer_median_fallback(db_engine):
     # Check the implied price: 100 * (18/15) = 120
     peer_method = [m for m in bv["methods"] if m["method"] == "Peer median EV/EBITDA"][0]
     assert abs(peer_method["price"] - 120.0) < 1.0, f"Expected ~$120, got {peer_method['price']}"
+
+
+# ---------------------------------------------------------------------------
+# Phase 3: submit_valuation_scorecard
+# ---------------------------------------------------------------------------
+
+def test_scorecard_majority_positive():
+    """3+ POSITIVE dimensions should suggest POSITIVE view."""
+    result = run_analyst_tool(
+        "submit_valuation_scorecard",
+        {
+            "valuation": "POSITIVE",
+            "quality": "POSITIVE",
+            "momentum": "POSITIVE",
+            "consensus": "NEUTRAL",
+            "risk": "NEUTRAL",
+        },
+    )
+    assert result["suggested_view"] == "POSITIVE"
+    assert "POSITIVE" in result["vote_summary"]
+    assert "3 POSITIVE" in result["vote_summary"]
+    assert int(result["suggested_rank_range"].split("-")[0]) >= 70
+
+
+def test_scorecard_majority_negative():
+    """3+ NEGATIVE dimensions should suggest NEGATIVE view."""
+    result = run_analyst_tool(
+        "submit_valuation_scorecard",
+        {
+            "valuation": "NEGATIVE",
+            "quality": "NEGATIVE",
+            "momentum": "NEGATIVE",
+            "consensus": "NEUTRAL",
+            "risk": "POSITIVE",
+        },
+    )
+    assert result["suggested_view"] == "NEGATIVE"
+    assert "3 NEGATIVE" in result["vote_summary"]
+    assert int(result["suggested_rank_range"].split("-")[1]) <= 30
+
+
+def test_scorecard_mixed_neutral():
+    """Mixed signals should suggest NEUTRAL."""
+    result = run_analyst_tool(
+        "submit_valuation_scorecard",
+        {
+            "valuation": "POSITIVE",
+            "quality": "NEUTRAL",
+            "momentum": "NEGATIVE",
+            "consensus": "NEUTRAL",
+            "risk": "NEUTRAL",
+        },
+    )
+    assert result["suggested_view"] == "NEUTRAL"
+    assert "instruction" in result
+
+
+def test_scorecard_2_positive_0_negative():
+    """2 POSITIVE + 0 NEGATIVE should suggest POSITIVE (lean positive)."""
+    result = run_analyst_tool(
+        "submit_valuation_scorecard",
+        {
+            "valuation": "POSITIVE",
+            "quality": "POSITIVE",
+            "momentum": "NEUTRAL",
+            "consensus": "NEUTRAL",
+            "risk": "NEUTRAL",
+        },
+    )
+    assert result["suggested_view"] == "POSITIVE"
+
+
+def test_scorecard_2_negative_0_positive():
+    """2 NEGATIVE + 0 POSITIVE should suggest NEGATIVE (lean negative)."""
+    result = run_analyst_tool(
+        "submit_valuation_scorecard",
+        {
+            "valuation": "NEGATIVE",
+            "quality": "NEGATIVE",
+            "momentum": "NEUTRAL",
+            "consensus": "NEUTRAL",
+            "risk": "NEUTRAL",
+        },
+    )
+    assert result["suggested_view"] == "NEGATIVE"
+
+
+def test_scorecard_tool_registered():
+    """submit_valuation_scorecard should be in the tool registry."""
+    tools = get_analyst_tool_definitions()
+    names = [t["name"] for t in tools]
+    assert "submit_valuation_scorecard" in names
+
+
+def test_scorecard_instruction_matches_view():
+    """Instruction text should reference the suggested view."""
+    result = run_analyst_tool(
+        "submit_valuation_scorecard",
+        {
+            "valuation": "POSITIVE",
+            "quality": "POSITIVE",
+            "momentum": "POSITIVE",
+            "consensus": "POSITIVE",
+            "risk": "NEUTRAL",
+        },
+    )
+    assert result["suggested_view"] == "POSITIVE"
+    assert "POSITIVE" in result["instruction"]
+    assert "High conviction" in result["conviction_guidance"] or "high" in result["conviction_guidance"].lower()

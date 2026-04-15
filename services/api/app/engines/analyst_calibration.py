@@ -40,7 +40,10 @@ _MIN_SAMPLE_SIZE = int(os.getenv("CALIBRATION_MIN_SAMPLE", "5"))
 
 # Hit rate definition: predicted direction matches actual direction
 # (e.g., BUY → price went up, SELL → price went down)
-_DIRECTION_MAP = {"BUY": 1, "HOLD": 0, "SELL": -1}
+_DIRECTION_MAP = {
+    "BUY": 1, "HOLD": 0, "SELL": -1,           # Legacy
+    "POSITIVE": 1, "NEUTRAL": 0, "NEGATIVE": -1,  # v2 assessment
+}
 
 
 # ---------------------------------------------------------------------------
@@ -372,3 +375,114 @@ def fetch_calibration_context(sector: str | None, region: str = "us") -> str | N
     except Exception as e:
         log.warning("fetch_calibration_context(%s) failed: %s", sector, e)
         return None
+
+
+# ---------------------------------------------------------------------------
+# Benchmark reference set (for relative ranking)
+# ---------------------------------------------------------------------------
+
+_benchmark_cache: dict[str, tuple[str, float]] = {}  # key -> (table_str, timestamp)
+_BENCHMARK_CACHE_TTL = 86400  # 24 hours
+
+import time as _time
+
+
+def build_benchmark_reference(conn=None) -> str:
+    """
+    Build a benchmark reference table from universe_scores for prompt injection.
+
+    Selects ~9 symbols spanning the full composite_score distribution
+    at percentiles P5, P15, P25, P35, P50, P65, P75, P85, P95.
+
+    Returns a formatted table string suitable for the Lead Analyst prompt.
+    Cached for 24h. Returns empty string if no data available.
+    """
+    global _benchmark_cache
+    now = _time.time()
+
+    cache_entry = _benchmark_cache.get("latest")
+    if cache_entry and (now - cache_entry[1]) < _BENCHMARK_CACHE_TTL:
+        return cache_entry[0]
+
+    try:
+        owns_conn = False
+        if conn is None:
+            eng = get_engine()
+            conn = eng.connect()
+            owns_conn = True
+
+        try:
+            # Get the latest run_ts from universe_scores
+            latest_ts = conn.execute(text(
+                "SELECT MAX(run_ts) FROM universe_scores"
+            )).scalar()
+
+            if not latest_ts:
+                return ""
+
+            # Get all scored symbols from latest run
+            rows = conn.execute(text("""
+                SELECT symbol, sector, upside_pct, score_quality, score_composite, view
+                FROM universe_scores
+                WHERE run_ts = :ts AND score_composite IS NOT NULL
+                ORDER BY score_composite ASC
+            """), {"ts": latest_ts}).fetchall()
+
+            if len(rows) < 9:
+                return ""
+
+            # Pick symbols at percentiles
+            n = len(rows)
+            percentiles = [5, 15, 25, 35, 50, 65, 75, 85, 95]
+            selected = []
+            for p in percentiles:
+                idx = min(int(n * p / 100), n - 1)
+                r = rows[idx]
+                selected.append({
+                    "rank": p,
+                    "symbol": r[0],
+                    "sector": (r[1] or "Unknown")[:18],
+                    "upside": f"{float(r[2] or 0)*100:+.0f}%" if r[2] is not None else "N/A",
+                    "quality": f"{float(r[3] or 0):.0f}" if r[3] is not None else "N/A",
+                    "composite": f"{float(r[4] or 0):.0f}" if r[4] is not None else "N/A",
+                    "view": r[5] or "N/A",
+                })
+
+            # Format as table
+            lines = [
+                "## BENCHMARK SCALE",
+                "",
+                "Below are reference symbols from the universe, spanning the full valuation",
+                "spectrum (scored by the same quant engines you have access to). After your",
+                "analysis, you MUST place the current symbol on this scale by assigning a",
+                "valuation_rank (1-100).",
+                "",
+                f"{'Rank':>4}  {'Symbol':<8} {'Sector':<18} {'Upside':>8} {'Quality':>7} {'Composite':>9} {'View':<10}",
+                "-" * 75,
+            ]
+            for s in reversed(selected):  # Show highest rank first
+                lines.append(
+                    f"{s['rank']:>4}  {s['symbol']:<8} {s['sector']:<18} "
+                    f"{s['upside']:>8} {s['quality']:>7} {s['composite']:>9} {s['view']:<10}"
+                )
+            lines.extend([
+                "",
+                "Your valuation_rank indicates where the stock falls on this scale.",
+                "A rank of 80 means 'more attractively valued than ~80% of the universe.'",
+                "Your rank MUST be consistent with your POSITIVE/NEUTRAL/NEGATIVE assessment:",
+                "  rank > 70 → should be POSITIVE in most cases",
+                "  rank 30-70 → typically NEUTRAL",
+                "  rank < 30 → should be NEGATIVE in most cases",
+            ])
+
+            result = "\n".join(lines)
+            _benchmark_cache["latest"] = (result, now)
+            return result
+
+        finally:
+            if owns_conn:
+                conn.close()
+
+    except Exception as e:
+        log.warning("build_benchmark_reference failed: %s", e)
+        return ""

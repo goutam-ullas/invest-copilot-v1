@@ -631,7 +631,7 @@ def test_agentic_loop_calls_terminal_tool():
 
     # Test the fallback when no tools have been called
     result = _fallback_verdict_from_tools({})
-    assert result["view"] == "HOLD"
+    assert result["view"] == "NEUTRAL"
     assert result["conviction_score"] == 40
 
     # Test with some tool results

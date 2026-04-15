@@ -35,6 +35,7 @@ def write_research(
     sanitize_obj: Callable[[Any], Any],
     json_safe: Callable[[Any], Any],
     safe_float: Callable[[Any], float | None],
+    valuation_rank: int | None = None,
 ) -> None:
     thesis_s = sanitize_pg_text(thesis) or ""
     risks_s = sanitize_pg_text(risks) or ""
@@ -67,6 +68,7 @@ def write_research(
         "target_range": json.dumps(json_safe(target_range or {}), ensure_ascii=True),
         "upside_pct": safe_float(upside_pct),
         "why_now": sanitize_pg_text(why_now) if why_now else None,
+        "valuation_rank": int(valuation_rank) if valuation_rank is not None else None,
     }
 
     sql = """
@@ -92,7 +94,8 @@ def write_research(
         price_snapshot,
         target_range,
         upside_pct,
-        why_now
+        why_now,
+        valuation_rank
       )
       VALUES (
         :run_ts,
@@ -116,7 +119,8 @@ def write_research(
         CAST(:price_snapshot AS jsonb),
         CAST(:target_range AS jsonb),
         :upside_pct,
-        :why_now
+        :why_now,
+        :valuation_rank
       )
       ON CONFLICT (run_ts, symbol) DO UPDATE SET
         screener_run_ts = EXCLUDED.screener_run_ts,
@@ -138,7 +142,8 @@ def write_research(
         price_snapshot = EXCLUDED.price_snapshot,
         target_range = EXCLUDED.target_range,
         upside_pct = EXCLUDED.upside_pct,
-        why_now = EXCLUDED.why_now
+        why_now = EXCLUDED.why_now,
+        valuation_rank = EXCLUDED.valuation_rank
     """
 
     with get_engine().begin() as conn:
