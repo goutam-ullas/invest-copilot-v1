@@ -123,23 +123,32 @@ export function SymbolCard({
     asStr(data?.why_now) || asStr(research?.why_now) || asStr(context?.why_now) || "";
   const debate = data?.debate;
   const scenariosRaw = data?.scenarios || ck.scenarios;
-  // Fallback: if the backend didn't emit structured `scenarios`, derive
-  // bull/base/bear price tiles from `target_range` so users always see the
-  // Analyst Assessment scenario block when we have at least a target range.
-  const trFallback: any = data?.target_range || research?.target_range;
-  const scenarios = scenariosRaw || (
-    trFallback && (
-      trFallback.target_low != null ||
-      trFallback.target_base != null ||
-      trFallback.target_high != null
-    )
-      ? {
-          bear: trFallback.target_low != null ? { price: trFallback.target_low } : null,
-          base: trFallback.target_base != null ? { price: trFallback.target_base } : null,
-          bull: trFallback.target_high != null ? { price: trFallback.target_high } : null,
-        }
-      : null
+  // Unified price-target cascade. `scenarios` is the richest source (structured
+  // bear/base/bull with weights + triggers). When it's absent we fall through to
+  // `target_range` (analyst engine target), then `sell_side_pt*` (consensus).
+  // Ensures the Bull/Base/Bear tiles render whenever we have ANY price target.
+  const tr: any = data?.target_range || research?.target_range;
+  const priceTargets = {
+    low:  scenariosRaw?.bear?.price ?? tr?.target_low  ?? ck?.sell_side_pt_low  ?? null,
+    base: scenariosRaw?.base?.price ?? tr?.target_base ?? ck?.sell_side_pt      ?? null,
+    high: scenariosRaw?.bull?.price ?? tr?.target_high ?? ck?.sell_side_pt_high ?? null,
+  };
+  const hasAnyTarget =
+    priceTargets.low != null || priceTargets.base != null || priceTargets.high != null;
+  // Prefer the raw scenarios only when it actually carries prices — a truthy-
+  // but-empty `{}` would otherwise short-circuit the fallback below.
+  const rawHasPrices = !!(
+    scenariosRaw && (scenariosRaw.bear?.price != null || scenariosRaw.base?.price != null || scenariosRaw.bull?.price != null)
   );
+  const scenarios = rawHasPrices
+    ? scenariosRaw
+    : hasAnyTarget
+      ? {
+          bear: priceTargets.low  != null ? { price: priceTargets.low  } : null,
+          base: priceTargets.base != null ? { price: priceTargets.base } : null,
+          bull: priceTargets.high != null ? { price: priceTargets.high } : null,
+        }
+      : null;
   const bullCases: any[] = Array.isArray(narrative.bull_cases)
     ? narrative.bull_cases
     : Array.isArray(debate?.adjudication?.bull_cases)
@@ -192,9 +201,18 @@ export function SymbolCard({
   let filteredPrices = priceSeries.filter((d) => d.date >= cutoffStr);
   if (filteredPrices.length < 2 && priceSeries.length > 0) filteredPrices = priceSeries;
 
+  // Compute upside locally when the payload doesn't provide it — if we have a
+  // base price target and a current price, the user should always see % upside.
+  const derivedUpside: number | null =
+    upside != null
+      ? upside
+      : priceTargets.base != null && price != null && price > 0
+        ? priceTargets.base / price - 1
+        : null;
+
   // Format upside (supports fractional and percent forms from the API)
-  const upsideStr = upside != null
-    ? (Math.abs(upside) < 5 ? (upside * 100).toFixed(1) : upside.toFixed(1))
+  const upsideStr = derivedUpside != null
+    ? (Math.abs(derivedUpside) < 5 ? (derivedUpside * 100).toFixed(1) : derivedUpside.toFixed(1))
     : null;
 
   // Opportunity context bar is rendered once, up top, when applicable
@@ -265,23 +283,22 @@ export function SymbolCard({
       {hasResearch && (
         <div style={{ padding: "16px 0", borderBottom: "1px solid var(--border)" }}>
           <ScorecardDisplay scorecard={scorecard} />
-          {(() => {
-            // target_range uses target_base in the API; older payloads may use base.
-            const baseTarget = target?.target_base ?? target?.base ?? null;
-            if (upsideStr == null || baseTarget == null) return null;
-            return (
-              <div style={{ marginTop: 14, display: "flex", justifyContent: "flex-end" }}>
-                <div style={{ textAlign: "right" }}>
-                  <div style={{ fontSize: "0.68rem", color: "var(--muted)", marginBottom: 2 }}>
-                    Upside to target
-                  </div>
-                  <div style={{ fontSize: "0.92rem", fontWeight: 700, color: "var(--tone-good)" }}>
-                    +{upsideStr}% (${Number(baseTarget).toFixed(0)})
-                  </div>
+          {upsideStr != null && priceTargets.base != null && (
+            <div style={{ marginTop: 14, display: "flex", justifyContent: "flex-end" }}>
+              <div style={{ textAlign: "right" }}>
+                <div style={{ fontSize: "0.68rem", color: "var(--muted)", marginBottom: 2 }}>
+                  Upside to target
+                </div>
+                <div style={{
+                  fontSize: "0.92rem",
+                  fontWeight: 700,
+                  color: Number(upsideStr) >= 0 ? "var(--tone-good)" : "var(--tone-bad)",
+                }}>
+                  {Number(upsideStr) >= 0 ? "+" : ""}{upsideStr}% (${Number(priceTargets.base).toFixed(0)})
                 </div>
               </div>
-            );
-          })()}
+            </div>
+          )}
         </div>
       )}
 

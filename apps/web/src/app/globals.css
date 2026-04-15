@@ -4002,7 +4002,10 @@ html { scroll-behavior: smooth; }
   padding: 8px;
   color: var(--text);
   cursor: pointer;
-  z-index: 10;
+  /* Must sit above any sticky header rendered inside .slideOverContent
+     (SymbolHeader uses z-index 5). Previously 10 — same as the header —
+     which caused the header to paint over the close button. */
+  z-index: 20;
 }
 .slideOverContent { padding: 16px; }
 
