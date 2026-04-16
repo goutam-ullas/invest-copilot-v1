@@ -362,17 +362,18 @@ export function FactorRadar({ tilts, loading }: { tilts: FactorTilts; loading?: 
       <h3 className="allocationChartTitle">Factor profile</h3>
       <div className="radarWithLegend">
         <div className="radarChartWrap">
-          {/* Container height stays at 140 (preserves tile size), but the
-              radar shape itself is blown up within it: outerRadius 72% →
-              90% fills the container edge-to-edge. The 10% margin still
-              leaves room for the angle-axis tick labels ("Value", "Growth",
-              etc.) which render just outside the outline. */}
+          {/* Container height stays at 140 (preserves tile size). Radar
+              shape blown up from 72% → 78% outerRadius — bigger than
+              before, but with enough margin for the angle-axis tick
+              labels ("Value", "Growth", "Momentum", etc.) to render
+              fully outside the outline without getting clipped by the
+              chart viewbox. */}
           <ResponsiveContainer width="100%" height={140}>
-            <RadarChart data={data} cx="50%" cy="50%" outerRadius="90%">
+            <RadarChart data={data} cx="50%" cy="50%" outerRadius="78%">
               <PolarGrid stroke="rgba(255,255,255,0.1)" />
               <PolarAngleAxis
                 dataKey="factor"
-                tick={{ fontSize: 11, fill: "#9ca3af" }}
+                tick={{ fontSize: 10, fill: "#9ca3af" }}
               />
               <PolarRadiusAxis domain={[0, 100]} tick={false} axisLine={false} />
               <Radar
