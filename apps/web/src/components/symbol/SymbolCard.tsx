@@ -285,8 +285,17 @@ export function SymbolCard({
           "Upside to target" previously rendered as a standalone right-
           aligned block below the scorecard, but that wasted vertical
           space. It now lives inline in SymbolHeader Row 2 next to the
-          View badge and Confidence — same information, no extra row. */}
-      {hasResearch && (
+          View badge and Confidence — same information, no extra row.
+
+          Gate on scorecard dimensions actually having values (not just
+          `hasResearch`): hasResearch is broader — it's true when view,
+          thesis, targets, debate, or scorecard exist. If the scorecard
+          object is empty or has only null dimensions, ScorecardDisplay
+          returns null, and we'd otherwise render an empty strip of
+          padding + divider with nothing inside. */}
+      {hasResearch && ["valuation", "quality", "momentum", "consensus", "risk"].some(
+        (k) => typeof scorecard?.[k] === "number"
+      ) && (
         <div style={{ padding: "16px 0", borderBottom: "1px solid var(--border)" }}>
           <ScorecardDisplay scorecard={scorecard} />
         </div>
