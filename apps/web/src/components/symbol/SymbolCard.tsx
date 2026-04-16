@@ -332,10 +332,16 @@ export function SymbolCard({
           <div style={{ width: "100%", height: 200 }}>
             <ResponsiveContainer>
               <LineChart data={filteredPrices} margin={{ top: 8, right: 8, bottom: 0, left: 8 }}>
-                {/* Dashed grid matches the Portfolio → Performance chart
-                    (strokeDasharray "3 3" + rgba white 0.04) so the two
-                    line charts read as the same visual language. */}
-                <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.04)" />
+                {/* Dashed grid — portfolio chart uses rgba white 0.04 which
+                    is all but invisible on the darker symbol-card surface.
+                    Bumped to 0.12 so the grid is actually readable here,
+                    and added both horizontal and vertical strokes. */}
+                <CartesianGrid
+                  strokeDasharray="3 3"
+                  stroke="rgba(255,255,255,0.12)"
+                  horizontal={true}
+                  vertical={true}
+                />
                 {/* X axis: ISO date strings → compact "MMM 'YY" (or "MMM D" for
                     the 1M range). minTickGap prevents label collisions; Recharts
                     picks evenly-spaced ticks on its own. axisLine/tickLine off
@@ -343,9 +349,9 @@ export function SymbolCard({
                     portfolio chart. */}
                 <XAxis
                   dataKey="date"
-                  tick={{ fontSize: 11, fill: "#6b7280" }}
-                  tickLine={false}
-                  axisLine={false}
+                  tick={{ fontSize: 11, fill: "#9ca3af" }}
+                  tickLine={{ stroke: "rgba(255,255,255,0.2)" }}
+                  axisLine={{ stroke: "rgba(255,255,255,0.2)" }}
                   minTickGap={30}
                   tickFormatter={(d: string) => {
                     // d is "YYYY-MM-DD"
@@ -364,9 +370,9 @@ export function SymbolCard({
                     chart's Y-axis reservation. */}
                 <YAxis
                   domain={["auto", "auto"]}
-                  tick={{ fontSize: 11, fill: "#6b7280" }}
-                  tickLine={false}
-                  axisLine={false}
+                  tick={{ fontSize: 11, fill: "#9ca3af" }}
+                  tickLine={{ stroke: "rgba(255,255,255,0.2)" }}
+                  axisLine={{ stroke: "rgba(255,255,255,0.2)" }}
                   width={55}
                   tickFormatter={(v: number) => `$${Math.round(v)}`}
                 />
