@@ -234,6 +234,8 @@ export function SymbolCard({
         dayChangePct={dayChange}
         view={view}
         conviction={conviction}
+        upsidePct={upsideStr != null ? Number(upsideStr) : null}
+        targetPrice={priceTargets.base ?? null}
         isEtf={isEtf}
         holding={holding}
         fmtC={fmtC}
@@ -279,26 +281,14 @@ export function SymbolCard({
         </div>
       )}
 
-      {/* Section 2: Scorecard + upside (VerdictHero body) */}
+      {/* Section 2: Scorecard (VerdictHero body).
+          "Upside to target" previously rendered as a standalone right-
+          aligned block below the scorecard, but that wasted vertical
+          space. It now lives inline in SymbolHeader Row 2 next to the
+          View badge and Confidence — same information, no extra row. */}
       {hasResearch && (
         <div style={{ padding: "16px 0", borderBottom: "1px solid var(--border)" }}>
           <ScorecardDisplay scorecard={scorecard} />
-          {upsideStr != null && priceTargets.base != null && (
-            <div style={{ marginTop: 14, display: "flex", justifyContent: "flex-end" }}>
-              <div style={{ textAlign: "right" }}>
-                <div style={{ fontSize: "0.68rem", color: "var(--muted)", marginBottom: 2 }}>
-                  Upside to target
-                </div>
-                <div style={{
-                  fontSize: "0.92rem",
-                  fontWeight: 700,
-                  color: Number(upsideStr) >= 0 ? "var(--tone-good)" : "var(--tone-bad)",
-                }}>
-                  {Number(upsideStr) >= 0 ? "+" : ""}{upsideStr}% (${Number(priceTargets.base).toFixed(0)})
-                </div>
-              </div>
-            </div>
-          )}
         </div>
       )}
 
@@ -330,11 +320,41 @@ export function SymbolCard({
               ))}
             </div>
           </div>
-          <div style={{ width: "100%", height: 180 }}>
+          <div style={{ width: "100%", height: 200 }}>
             <ResponsiveContainer>
-              <LineChart data={filteredPrices}>
-                <XAxis dataKey="date" hide />
-                <YAxis domain={["auto", "auto"]} hide />
+              <LineChart data={filteredPrices} margin={{ top: 4, right: 8, bottom: 4, left: 4 }}>
+                {/* X axis: ISO date strings → compact "MMM 'YY" (or "MMM D" for
+                    the 1M range). minTickGap prevents label collisions; Recharts
+                    picks evenly-spaced ticks on its own. */}
+                <XAxis
+                  dataKey="date"
+                  tick={{ fontSize: 10, fill: "var(--muted)" }}
+                  tickLine={false}
+                  axisLine={{ stroke: "var(--border)" }}
+                  minTickGap={30}
+                  tickFormatter={(d: string) => {
+                    // d is "YYYY-MM-DD"
+                    const parts = d.split("-");
+                    if (parts.length !== 3) return d;
+                    const [y, m, day] = parts;
+                    const months = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+                    const monthIdx = Number(m) - 1;
+                    const mShort = months[monthIdx] || m;
+                    // Short range (1M) → "MMM D"; longer → "MMM 'YY"
+                    return range === "1m" ? `${mShort} ${Number(day)}` : `${mShort} '${y.slice(2)}`;
+                  }}
+                />
+                {/* Y axis: price in dollars. Auto-scaled domain keeps the line
+                    filling the panel vertically; width: 44 reserves space for
+                    tick labels like "$150". */}
+                <YAxis
+                  domain={["auto", "auto"]}
+                  tick={{ fontSize: 10, fill: "var(--muted)" }}
+                  tickLine={false}
+                  axisLine={{ stroke: "var(--border)" }}
+                  width={44}
+                  tickFormatter={(v: number) => `$${Math.round(v)}`}
+                />
                 <Tooltip
                   {...getTooltipStyle()}
                   formatter={(v: any) => [`$${Number(v).toFixed(2)}`, "Price"]}

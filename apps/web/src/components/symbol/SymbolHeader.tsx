@@ -15,6 +15,10 @@ type Props = {
   dayChangePct?: number | null;
   view?: string | null;
   conviction?: number | null;
+  /** Upside percent to the analyst base price target (e.g. 12.3 for +12.3%). */
+  upsidePct?: number | null;
+  /** Analyst base price target (dollars), shown alongside upsidePct. */
+  targetPrice?: number | null;
   isEtf?: boolean;
   /** Sanitized position snapshot; when present, shows the held-mode second row. */
   holding?: HoldingSnapshot | null;
@@ -32,7 +36,9 @@ type Props = {
  */
 export function SymbolHeader({
   symbol, name, sector, industry,
-  price, dayChangePct, view, conviction, isEtf, holding,
+  price, dayChangePct, view, conviction,
+  upsidePct, targetPrice,
+  isEtf, holding,
   fmtC, onRefresh, onClose,
 }: Props) {
   const vLabel = view ? viewLabel(view) : null;
@@ -108,7 +114,13 @@ export function SymbolHeader({
         )}
       </div>
 
-      {/* Row 2: Price + day change + verdict badge + conviction */}
+      {/* Row 2: Price + day change + verdict badge + upside + conviction.
+          Labels ("VIEW", "UPSIDE", "CONFIDENCE") render as small muted
+          uppercase tags in front of each value so users can tell at a
+          glance what "Neutral" or "85% Very High" actually means — the
+          values on their own were ambiguous. Upside to target moved
+          inline here to reclaim the standalone right-aligned block that
+          was wasting vertical space in the scorecard section. */}
       <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
         {price != null && (
           <span style={{ fontSize: "1.35rem", fontWeight: 700, color: "var(--text)" }}>
@@ -124,24 +136,75 @@ export function SymbolHeader({
           </span>
         )}
         {vLabel && (
-          <span style={{
-            display: "inline-flex",
-            padding: "4px 14px",
-            borderRadius: 16,
-            background: `${vColor}20`,
-            border: `1px solid ${vColor}50`,
-            color: vColor,
-            fontSize: "0.74rem",
-            fontWeight: 800,
-            letterSpacing: "0.04em",
-            textTransform: "uppercase" as const,
-          }}>
-            {vLabel}
+          <span
+            title="Analyst valuation view for this symbol"
+            style={{ display: "inline-flex", alignItems: "center", gap: 6 }}
+          >
+            <span style={{
+              fontSize: "0.62rem", fontWeight: 700, color: "var(--muted)",
+              textTransform: "uppercase" as const, letterSpacing: "0.06em",
+            }}>
+              View
+            </span>
+            <span style={{
+              display: "inline-flex",
+              padding: "4px 14px",
+              borderRadius: 16,
+              background: `${vColor}20`,
+              border: `1px solid ${vColor}50`,
+              color: vColor,
+              fontSize: "0.74rem",
+              fontWeight: 800,
+              letterSpacing: "0.04em",
+              textTransform: "uppercase" as const,
+            }}>
+              {vLabel}
+            </span>
+          </span>
+        )}
+        {upsidePct != null && (
+          <span
+            title="Percent move from current price to the analyst base-case price target"
+            style={{ display: "inline-flex", alignItems: "center", gap: 6 }}
+          >
+            <span style={{
+              fontSize: "0.62rem", fontWeight: 700, color: "var(--muted)",
+              textTransform: "uppercase" as const, letterSpacing: "0.06em",
+            }}>
+              Upside
+            </span>
+            <span style={{
+              fontSize: "0.88rem", fontWeight: 700,
+              color: upsidePct >= 0 ? "var(--tone-good)" : "var(--tone-bad)",
+            }}>
+              {upsidePct >= 0 ? "+" : ""}{upsidePct.toFixed(1)}%
+              {targetPrice != null && (
+                <span style={{ fontWeight: 500, color: "var(--muted)", marginLeft: 4 }}>
+                  (${targetPrice.toFixed(0)})
+                </span>
+              )}
+            </span>
           </span>
         )}
         {conviction != null && (
-          <span style={{ fontSize: "0.78rem", color: convColor, fontWeight: 600 }}>
-            {conviction}% {convLbl}
+          <span
+            title="Analyst confidence in the view above"
+            style={{ display: "inline-flex", alignItems: "center", gap: 6 }}
+          >
+            <span style={{
+              fontSize: "0.62rem", fontWeight: 700, color: "var(--muted)",
+              textTransform: "uppercase" as const, letterSpacing: "0.06em",
+            }}>
+              Confidence
+            </span>
+            <span style={{ fontSize: "0.82rem", color: convColor, fontWeight: 700 }}>
+              {conviction}%
+              {convLbl && (
+                <span style={{ fontWeight: 500, color: "var(--muted)", marginLeft: 4 }}>
+                  ({convLbl})
+                </span>
+              )}
+            </span>
           </span>
         )}
       </div>
