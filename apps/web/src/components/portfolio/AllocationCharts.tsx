@@ -75,7 +75,7 @@ export function SectorDonut({ data, missingSectors }: { data: SectorEntry[]; mis
       <h3 className="allocationChartTitle">Sector allocation</h3>
       <div className="donutWithLegend">
         <div className="donutChartWrap">
-          <ResponsiveContainer width="100%" height={140}>
+          <ResponsiveContainer width="100%" height={120}>
             <PieChart>
               <Pie
                 data={chartData}
@@ -167,7 +167,7 @@ export function AssetClassDonut({ data }: { data: AssetClassEntry[] }) {
       <h3 className="allocationChartTitle">Asset class breakdown</h3>
       <div className="donutWithLegend">
         <div className="donutChartWrap">
-          <ResponsiveContainer width="100%" height={140}>
+          <ResponsiveContainer width="100%" height={120}>
             <PieChart>
               <Pie
                 data={chartData}
@@ -263,7 +263,7 @@ export function GeographyDonut({ data }: { data: GeoEntry[] }) {
       <h3 className="allocationChartTitle">Geography</h3>
       <div className="donutWithLegend">
         <div className="donutChartWrap">
-          <ResponsiveContainer width="100%" height={140}>
+          <ResponsiveContainer width="100%" height={120}>
             <PieChart>
               <Pie
                 data={chartData}
@@ -362,7 +362,7 @@ export function FactorRadar({ tilts, loading }: { tilts: FactorTilts; loading?: 
       <h3 className="allocationChartTitle">Factor profile</h3>
       <div className="radarWithLegend">
         <div className="radarChartWrap">
-          <ResponsiveContainer width="100%" height={170}>
+          <ResponsiveContainer width="100%" height={140}>
             <RadarChart data={data} cx="50%" cy="50%" outerRadius="72%">
               <PolarGrid stroke="rgba(255,255,255,0.1)" />
               <PolarAngleAxis
