@@ -3498,6 +3498,10 @@ html { scroll-behavior: smooth; }
   padding: 24px 32px;
   min-width: 0;
 }
+/* Symbol mode: drop the top padding so the sticky back bar sits flush
+   against the container top. Otherwise there's a 24px strip above the
+   back bar showing scrolling content through. */
+.contentZoneSymbol { padding-top: 0; }
 
 /* ── Symbol detail (middle-panel screen) ────────────────────────── */
 /* Rendered directly inside .contentZone as a full screen replacement
@@ -3516,18 +3520,32 @@ html { scroll-behavior: smooth; }
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 8px 0;
-  margin: -24px -32px 0;
-  padding-left: 32px;
-  padding-right: 32px;
+  /* Bleed edge-to-edge horizontally into contentZone's 32px side padding,
+     then re-apply 32px inline so inner content aligns with the screen
+     below. No vertical bleed — .contentZoneSymbol zeros the top padding. */
+  margin: 0 -32px;
+  padding: 10px 32px;
   background: var(--bg);
   border-bottom: 1px solid var(--border);
 }
+/* Back button — matches .topNavActionBtn so the chrome visual language is
+   consistent with other "chrome" affordances (TopNav actions, etc.). */
 .symbolDetailBackBtn {
-  padding: 6px 12px;
-  font-size: 0.78rem;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 6px;
+  font-size: 0.75rem;
   font-weight: 600;
+  background: none;
+  border: 1px solid var(--border);
+  color: var(--muted);
+  cursor: pointer;
+  transition: all 0.15s;
+  white-space: nowrap;
 }
+.symbolDetailBackBtn:hover { border-color: var(--accent); color: var(--accent); }
 .symbolDetailBackTicker {
   font-size: 0.75rem;
   font-weight: 700;
@@ -4654,7 +4672,8 @@ html { scroll-behavior: smooth; }
   .topNavCopilotBtn { display: none; }
   .topNavActionBtn { display: none; } /* Fix 3: hide action buttons on mobile — available via chat/onboarding */
   .contentZone { padding: 16px; padding-bottom: 80px; max-width: 100vw; overflow-x: hidden; }
-  .symbolDetailBackBar { margin: -16px -16px 0; padding-left: 16px; padding-right: 16px; }
+  .contentZoneSymbol { padding-top: 0; }
+  .symbolDetailBackBar { margin: 0 -16px; padding: 10px 16px; }
   .actionsCollapsed { display: none; }
   .mobileChatFab { display: flex; width: 56px; height: 56px; font-size: 1.4rem; }
   .mobileChatOverlay { display: block; } /* Fix 1: show chat drawer overlay on mobile */
@@ -4714,7 +4733,8 @@ html { scroll-behavior: smooth; }
 /* ── Fix 4: Intermediate breakpoint at 640px ─────────────────── */
 @media (max-width: 640px) {
   .contentZone { padding: 12px; padding-bottom: 80px; }
-  .symbolDetailBackBar { margin: -12px -12px 0; padding-left: 12px; padding-right: 12px; }
+  .contentZoneSymbol { padding-top: 0; }
+  .symbolDetailBackBar { margin: 0 -12px; padding: 10px 12px; }
   .anJumpBar { padding: 0 8px; }
   .portfolioStickyHeader { padding: 0; }
   /* Fix 5: CSV modal table scrollable */
@@ -4726,7 +4746,8 @@ html { scroll-behavior: smooth; }
 @media (max-width: 480px) {
   .quickActions { padding: 0 12px; }
   .contentZone { padding: 8px; padding-bottom: 80px; }
-  .symbolDetailBackBar { margin: -8px -8px 0; padding-left: 8px; padding-right: 8px; }
+  .contentZoneSymbol { padding-top: 0; }
+  .symbolDetailBackBar { margin: 0 -8px; padding: 10px 8px; }
   /* Fix 5: CSV modal reduced padding */
   .modalCard { padding: 16px; }
   .csvDropZone { padding: 20px 16px; }
@@ -4936,7 +4957,8 @@ html { scroll-behavior: smooth; }
 /* ── 375px breakpoint (small phones) ───────────────────────────── */
 @media (max-width: 375px) {
   .contentZone { padding: 4px; padding-bottom: 80px; }
-  .symbolDetailBackBar { margin: -4px -4px 0; padding-left: 4px; padding-right: 4px; }
+  .contentZoneSymbol { padding-top: 0; }
+  .symbolDetailBackBar { margin: 0 -4px; padding: 10px 4px; }
   .quickActions { padding: 0 8px; }
   .quickActions button,
   .quickActionBtn { font-size: 0.68rem; padding: 6px 8px; }

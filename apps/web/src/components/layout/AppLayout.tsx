@@ -385,7 +385,7 @@ export function AppLayout() {
 
         {/* Content Zone */}
         <main
-          className="contentZone"
+          className={`contentZone${selectedSymbol ? " contentZoneSymbol" : ""}`}
           ref={contentZoneRef}
           style={copilotExpanded ? { display: "none" } : undefined}
         >
