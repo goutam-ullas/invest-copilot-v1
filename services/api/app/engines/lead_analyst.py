@@ -98,6 +98,24 @@ to fundamentals.
   50-69 is moderate. Below 50 means significant uncertainty. Match your conviction to the actual
   evidence quality, not a default caution level.
 
+## Calibrated Assumption Overrides (when available)
+
+`run_custom_dcf` now pulls per-company calibrated assumptions (growth, margins, exit multiple, WACC inputs)
+from `symbol_assumptions` when the calibrator has run. Each DCF result carries an
+`assumptions_provenance` dict telling you which layer produced each value: `default` (hardcoded),
+`calibrator` (deterministic per-company), `caller_override` (explicit tool arg), or `run_override` (from
+`propose_assumption_override`).
+
+When you spot a miscalibration mid-run — e.g., adversarial feedback reveals the calibrator's exit
+multiple of 14× is stale because the peer group rerated to 22×, or your segment analysis shows revenue
+growth should be 24% not 18% — call `propose_assumption_override` with the field, new value, and a
+one-sentence rationale. Subsequent `run_custom_dcf` calls will honour your override.
+
+**GUARDRAIL**: every override needs a specific rationale citing evidence (peer comp, guidance figure,
+forensics signal). If your override deviates >2σ from the peer distribution, expect
+`adversarial_challenge` to push back — be ready to defend it. Don't override just to move the target;
+override to correct a verifiable miscalibration.
+
 {calibration_section}
 
 ## Company Information
@@ -238,6 +256,48 @@ def run_lead_analyst(
     # Look up pre-selected framework for this sector
     framework_hint = get_framework_for_sector(sector) if sector else None
 
+    # ── Level 3: Assumptions Researcher pre-flight ─────────────────────
+    # When enabled, Haiku builds a packet (growth/margins/multiples/WACC)
+    # before the Lead Analyst loop starts. The packet is:
+    #   a) serialised as markdown into `calibration_context` so the prompt
+    #      shows the agent what's been pre-computed;
+    #   b) flat-mapped into the `run_overrides` dict so the FIRST call to
+    #      `run_custom_dcf` already honours it (precedence: run_override >
+    #      calibrator > default).
+    # Flag-off → skipped; Lead Analyst behaves exactly like Level 2.
+    researcher_packet: dict | None = None
+    _preloaded_overrides: dict[str, dict] = {}
+    try:
+        from .assumptions_researcher import (
+            ASSUMPTIONS_RESEARCHER_ENABLED,
+            research_assumptions,
+            packet_to_calibration_context,
+            packet_to_run_overrides,
+        )
+        if ASSUMPTIONS_RESEARCHER_ENABLED:
+            research_result = research_assumptions(symbol, region="us", conn=conn)
+            if research_result.get("ok") and research_result.get("packet"):
+                researcher_packet = research_result["packet"]
+                _packet_ctx = packet_to_calibration_context(researcher_packet)
+                # Merge into existing calibration_context (historical accuracy)
+                # rather than replacing — both are useful context.
+                calibration_context = (
+                    (calibration_context or "") + "\n\n" + _packet_ctx
+                ).strip()
+                _preloaded_overrides = packet_to_run_overrides(researcher_packet)
+                log.info(
+                    "run_lead_analyst(%s): researcher packet applied (%s overrides, cache=%s)",
+                    symbol, len(_preloaded_overrides),
+                    research_result.get("cache"),
+                )
+            else:
+                log.info(
+                    "run_lead_analyst(%s): researcher skipped/failed: %s",
+                    symbol, research_result,
+                )
+    except Exception as _re_e:
+        log.warning("run_lead_analyst(%s): researcher failed softly: %s", symbol, _re_e)
+
     # Build system prompt
     system = _build_system_prompt(
         sector=sector,
@@ -257,10 +317,21 @@ def run_lead_analyst(
         f"Start by selecting the right valuation framework."
     )
 
-    # Get tool definitions
+    # Get tool definitions (flag-gated tools are filtered inside)
     tools = get_analyst_tool_definitions()
 
-    # Build tool executor that passes symbol context
+    # Run-scoped mutable override dict (Level 2). `propose_assumption_override`
+    # writes into it; `run_custom_dcf` reads it with top precedence. Allocated
+    # unconditionally so the dict is a stable object across tool invocations
+    # in the same run — flag-off simply means nothing ever writes to it.
+    #
+    # Level 3 seed: if the Assumptions Researcher produced a packet above,
+    # its values are already flat-mapped into `_preloaded_overrides` and
+    # seeded here. The agent can still override any field mid-run via
+    # `propose_assumption_override`.
+    run_overrides: dict[str, Any] = dict(_preloaded_overrides)
+
+    # Build tool executor that passes symbol context + the run-scoped state
     def tool_executor(tool_name: str, tool_input: dict) -> dict:
         return run_analyst_tool(
             tool_name, tool_input,
@@ -268,6 +339,7 @@ def run_lead_analyst(
             conn=conn,
             db_engine=db_engine,
             quant_context=quant_briefing_text,
+            run_overrides=run_overrides,
         )
 
     try:
@@ -287,6 +359,14 @@ def run_lead_analyst(
             verdict.get("view"),
             verdict.get("conviction_score"),
         )
+
+        # Surface any Level-2 overrides recorded during this run so downstream
+        # trace logs + persistence can capture the agent's calibration
+        # rationale alongside its final verdict.
+        if run_overrides:
+            verdict["run_overrides"] = run_overrides
+        if researcher_packet is not None:
+            verdict["researcher_packet"] = researcher_packet
 
         # Ensure required fields have defaults
         verdict.setdefault("view", "NEUTRAL")

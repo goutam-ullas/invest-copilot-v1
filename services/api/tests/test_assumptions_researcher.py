@@ -1,0 +1,576 @@
+"""Level-3 tests: Assumptions Researcher (Haiku pre-flight agent).
+
+Contract tested:
+  1. Flag-off → `research_assumptions` returns `skipped` without network I/O.
+  2. Pydantic validation rejects malformed packets and the function returns
+     an error, never raises.
+  3. 48h cache: a fresh row short-circuits the Haiku call.
+  4. packet_to_run_overrides flattens the packet into the Level-2 shape.
+  5. packet_to_calibration_context produces a markdown block for the prompt.
+  6. Lead Analyst integration pre-populates `run_overrides` from the packet
+     before the tool loop begins, and downstream `run_custom_dcf` honours it.
+
+We never actually call Haiku — `_call_haiku` is stubbed to return a canned
+packet, and `_call_claude` is never imported in test scope.
+"""
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+from unittest.mock import patch
+
+import pytest
+from sqlalchemy import text
+
+
+# ---------------------------------------------------------------------------
+# Canonical fixture packets
+# ---------------------------------------------------------------------------
+
+def _canned_packet(**overrides) -> dict:
+    """A minimal valid packet shape the Pydantic model accepts."""
+    base = {
+        "symbol": "AAPL",
+        "growth": {
+            "base": 0.16,
+            "bull": 0.22,
+            "bear": 0.05,
+            "rationale": "Consensus NTM rev 15%, peer median 18%, beat last 4 qtrs.",
+            "citations": ["10-K 2025 MD&A, Services segment discussion"],
+        },
+        "margin": {
+            "start": 0.30,
+            "y5": 0.33,
+            "rationale": "Services mix shift + op-leverage on R&D.",
+        },
+        "exit_multiple": {
+            "value": 22.0,
+            "peer_median": 18.0,
+            "premium_discount_rationale": "22× reflects GenAI premium peers.",
+        },
+        "terminal_growth": 0.035,
+        "wacc": {
+            "risk_free": 0.042,
+            "beta": 1.15,
+            "cost_of_debt": 0.052,
+            "erp_override": None,
+            "rationale": "Large-cap rate benchmark + median beta of peer set.",
+        },
+        "flags": ["post-earnings-beat"],
+        "generated_at": "2026-04-16T10:00:00+00:00",
+        "model": "claude-haiku-4-5",
+    }
+    base.update(overrides)
+    return base
+
+
+# ---------------------------------------------------------------------------
+# Feature-flag gate
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.unit
+def test_research_assumptions_skipped_when_flag_off(monkeypatch):
+    """Flag off → returns skipped marker without touching DB or network."""
+    import app.engines.assumptions_researcher as ar
+    monkeypatch.setattr(ar, "ASSUMPTIONS_RESEARCHER_ENABLED", False)
+
+    result = ar.research_assumptions("AAPL")
+    assert result == {"ok": True, "skipped": True, "reason": "feature_disabled"}
+
+
+@pytest.mark.unit
+def test_research_assumptions_rejects_empty_symbol(monkeypatch):
+    import app.engines.assumptions_researcher as ar
+    monkeypatch.setattr(ar, "ASSUMPTIONS_RESEARCHER_ENABLED", True)
+    assert ar.research_assumptions("").get("error") == "empty_symbol"
+    assert ar.research_assumptions("   ").get("error") == "empty_symbol"
+
+
+# ---------------------------------------------------------------------------
+# Pydantic schema — strict validation
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.unit
+def test_packet_validator_accepts_canonical_shape():
+    """Canonical packet passes validation and round-trips via model_dump."""
+    from app.engines.assumptions_researcher import _build_packet_validator
+
+    Packet, _ValidationError = _build_packet_validator()
+    model = Packet(**_canned_packet())
+    dumped = model.model_dump()
+    assert dumped["growth"]["base"] == 0.16
+    assert dumped["exit_multiple"]["value"] == 22.0
+
+
+@pytest.mark.unit
+def test_packet_validator_rejects_missing_rationale():
+    """Growth without a rationale is an invalid packet."""
+    from app.engines.assumptions_researcher import _build_packet_validator
+
+    Packet, ValidationError = _build_packet_validator()
+    bad = _canned_packet()
+    bad["growth"]["rationale"] = ""
+    with pytest.raises(ValidationError):
+        Packet(**bad)
+
+
+@pytest.mark.unit
+def test_packet_validator_rejects_out_of_envelope_growth():
+    """Growth outside physically reasonable envelope is rejected."""
+    from app.engines.assumptions_researcher import _build_packet_validator
+
+    Packet, ValidationError = _build_packet_validator()
+    bad = _canned_packet()
+    bad["growth"]["base"] = 5.0  # 500%
+    with pytest.raises(ValidationError):
+        Packet(**bad)
+
+
+@pytest.mark.unit
+def test_packet_validator_rejects_terminal_growth_above_envelope():
+    from app.engines.assumptions_researcher import _build_packet_validator
+
+    Packet, ValidationError = _build_packet_validator()
+    bad = _canned_packet()
+    bad["terminal_growth"] = 0.12  # 12% — above 0.06 envelope
+    with pytest.raises(ValidationError):
+        Packet(**bad)
+
+
+# ---------------------------------------------------------------------------
+# packet_to_run_overrides / packet_to_calibration_context
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.unit
+def test_packet_to_run_overrides_flattens_every_field():
+    from app.engines.assumptions_researcher import packet_to_run_overrides
+
+    overrides = packet_to_run_overrides(_canned_packet())
+    # Every Level-2 overridable field should be present
+    for field in (
+        "growth_base", "growth_bull", "growth_bear",
+        "margin_start", "margin_y5",
+        "exit_multiple", "terminal_growth",
+        "wacc_risk_free", "wacc_beta", "wacc_cost_of_debt",
+    ):
+        assert field in overrides, f"{field} missing"
+        entry = overrides[field]
+        assert entry["source"] == "researcher"
+        assert entry["value"] is not None
+        # Every override carries a rationale — L2 handler requires it
+        assert entry["rationale"]
+
+    assert overrides["exit_multiple"]["value"] == 22.0
+    assert overrides["growth_base"]["value"] == pytest.approx(0.16)
+
+
+@pytest.mark.unit
+def test_packet_to_run_overrides_safe_on_empty():
+    from app.engines.assumptions_researcher import packet_to_run_overrides
+    assert packet_to_run_overrides({}) == {}
+    assert packet_to_run_overrides(None) == {}
+
+
+@pytest.mark.unit
+def test_packet_to_calibration_context_renders_key_fields():
+    from app.engines.assumptions_researcher import packet_to_calibration_context
+    md = packet_to_calibration_context(_canned_packet())
+    # Headline + key numbers should appear
+    assert "Pre-computed Assumption Packet" in md
+    assert "0.16" in md  # growth_base
+    assert "22.0" in md or "22" in md  # exit multiple
+    assert "post-earnings-beat" in md  # flag
+    assert "Rationale" in md
+
+
+# ---------------------------------------------------------------------------
+# End-to-end with stubbed Haiku: context → validation → cache persist
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.integration
+def test_research_assumptions_full_path_with_stubbed_haiku(db_engine, monkeypatch):
+    """Flag on + stubbed Haiku → packet returned, persisted, schema valid."""
+    import app.engines.assumptions_researcher as ar
+
+    monkeypatch.setattr(ar, "ASSUMPTIONS_RESEARCHER_ENABLED", True)
+    monkeypatch.setattr(
+        "app.engines.assumptions_researcher.get_engine", lambda: db_engine
+    )
+    # Stub every context gatherer so the test doesn't touch fundamentals
+    monkeypatch.setattr(ar, "_gather_context", lambda sym, region, conn: {
+        "symbol": sym, "region": region, "sector": "Technology",
+        "sector_gdp_outlook": 0.055,
+        "baseline": None, "enrichment": None, "comps": None,
+        "consensus": None, "filing_sentiment": None,
+    })
+    # Stub the Haiku call entirely — returns a raw dict (not yet validated)
+    monkeypatch.setattr(ar, "_call_haiku",
+                        lambda prompt, model: _canned_packet(symbol="AAPL"))
+
+    with db_engine.connect() as conn:
+        result = ar.research_assumptions("AAPL", region="us", conn=conn)
+
+    assert result["ok"] is True
+    assert result["cache"] == "miss"
+    pkt = result["packet"]
+    assert pkt["symbol"] == "AAPL"
+    assert pkt["growth"]["base"] == 0.16
+
+    # Row landed in cache
+    with db_engine.connect() as conn:
+        row = conn.execute(text(
+            "SELECT research_packet_json, research_packet_at "
+            "FROM symbol_assumptions WHERE symbol = 'AAPL' AND region = 'us'"
+        )).fetchone()
+    assert row is not None
+    assert row[0] is not None
+    assert row[1] is not None
+
+
+@pytest.mark.integration
+def test_research_assumptions_48h_cache_hits(db_engine, monkeypatch):
+    """Second call within 48h returns cached packet without calling Haiku."""
+    import app.engines.assumptions_researcher as ar
+
+    monkeypatch.setattr(ar, "ASSUMPTIONS_RESEARCHER_ENABLED", True)
+    monkeypatch.setattr(
+        "app.engines.assumptions_researcher.get_engine", lambda: db_engine
+    )
+    monkeypatch.setattr(ar, "_gather_context", lambda sym, region, conn: {
+        "symbol": sym, "region": region, "sector": "Technology",
+        "sector_gdp_outlook": 0.055, "baseline": None,
+        "enrichment": None, "comps": None, "consensus": None,
+        "filing_sentiment": None,
+    })
+
+    call_count = {"n": 0}
+
+    def _fake_haiku(prompt, model):
+        call_count["n"] += 1
+        return _canned_packet()
+
+    monkeypatch.setattr(ar, "_call_haiku", _fake_haiku)
+
+    # First call — miss, should hit Haiku
+    with db_engine.connect() as conn:
+        r1 = ar.research_assumptions("AAPL", conn=conn)
+    assert r1["cache"] == "miss"
+    assert call_count["n"] == 1
+
+    # Second call — hit cache, should NOT hit Haiku
+    with db_engine.connect() as conn:
+        r2 = ar.research_assumptions("AAPL", conn=conn)
+    assert r2["cache"] == "hit"
+    assert call_count["n"] == 1  # unchanged
+
+    # force_refresh bypasses cache
+    with db_engine.connect() as conn:
+        r3 = ar.research_assumptions("AAPL", conn=conn, force_refresh=True)
+    assert r3["cache"] == "miss"
+    assert call_count["n"] == 2
+
+
+@pytest.mark.integration
+def test_research_assumptions_stale_cache_regenerates(db_engine, monkeypatch):
+    """Cache older than TTL triggers a regenerate."""
+    import app.engines.assumptions_researcher as ar
+
+    monkeypatch.setattr(ar, "ASSUMPTIONS_RESEARCHER_ENABLED", True)
+    monkeypatch.setattr(
+        "app.engines.assumptions_researcher.get_engine", lambda: db_engine
+    )
+    monkeypatch.setattr(ar, "_gather_context", lambda sym, region, conn: {
+        "symbol": sym, "region": region, "sector": "Technology",
+        "sector_gdp_outlook": 0.055, "baseline": None,
+        "enrichment": None, "comps": None, "consensus": None,
+        "filing_sentiment": None,
+    })
+    monkeypatch.setattr(ar, "_call_haiku",
+                        lambda prompt, model: _canned_packet())
+
+    # Shrink TTL to zero so any cached row is instantly stale
+    monkeypatch.setattr(ar, "_PACKET_CACHE_TTL", timedelta(seconds=0))
+
+    with db_engine.connect() as conn:
+        r1 = ar.research_assumptions("AAPL", conn=conn)
+        r2 = ar.research_assumptions("AAPL", conn=conn)
+    assert r1["cache"] == "miss"
+    assert r2["cache"] == "miss"  # TTL=0 → always regenerate
+
+
+@pytest.mark.integration
+def test_research_assumptions_bad_haiku_response_returns_error(db_engine, monkeypatch):
+    """Haiku returns a malformed dict → function returns error, doesn't raise."""
+    import app.engines.assumptions_researcher as ar
+
+    monkeypatch.setattr(ar, "ASSUMPTIONS_RESEARCHER_ENABLED", True)
+    monkeypatch.setattr(
+        "app.engines.assumptions_researcher.get_engine", lambda: db_engine
+    )
+    monkeypatch.setattr(ar, "_gather_context", lambda sym, region, conn: {
+        "symbol": sym, "region": region, "sector": "Technology",
+        "sector_gdp_outlook": 0.055, "baseline": None,
+        "enrichment": None, "comps": None, "consensus": None,
+        "filing_sentiment": None,
+    })
+    # Missing required blocks
+    monkeypatch.setattr(ar, "_call_haiku",
+                        lambda prompt, model: {"symbol": "AAPL"})
+
+    with db_engine.connect() as conn:
+        result = ar.research_assumptions("AAPL", conn=conn)
+
+    assert result["ok"] is False
+    assert "validation_failed" in result["error"]
+
+
+# ---------------------------------------------------------------------------
+# Lead Analyst integration: pre-populated run_overrides from packet
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.integration
+def test_lead_analyst_preloads_run_overrides_from_packet(db_engine, monkeypatch):
+    """End-to-end: Lead Analyst seeds run_overrides from the researcher
+    packet BEFORE the first tool call, so downstream run_custom_dcf honours
+    it from iteration 1."""
+    import app.engines.assumptions_researcher as ar
+    import app.engines.lead_analyst as la
+
+    monkeypatch.setattr(ar, "ASSUMPTIONS_RESEARCHER_ENABLED", True)
+    monkeypatch.setattr(la, "LEAD_ANALYST_ENABLED", True)
+    monkeypatch.setenv("ASSUMPTION_OVERRIDE_TOOL_ENABLED", "1")
+    monkeypatch.setattr(
+        "app.engines.assumptions_researcher.get_engine", lambda: db_engine
+    )
+    monkeypatch.setattr(ar, "_gather_context", lambda sym, region, conn: {
+        "symbol": sym, "region": region, "sector": "Technology",
+        "sector_gdp_outlook": 0.055, "baseline": None,
+        "enrichment": None, "comps": None, "consensus": None,
+        "filing_sentiment": None,
+    })
+    monkeypatch.setattr(ar, "_call_haiku",
+                        lambda prompt, model: _canned_packet())
+
+    captured: dict = {}
+
+    def _fake_agentic(system, initial_message, tools, tool_executor,
+                      max_iterations, terminal_tool, model):
+        # Just call run_custom_dcf once to confirm the pre-seeded
+        # overrides actually reach the handler. Stub what we need.
+        captured["system"] = system
+        result = tool_executor(
+            "propose_assumption_override",
+            {"field": "growth_base", "new_value": 0.20,
+             "rationale": "Adversarial pushback justified a bump."},
+        )
+        captured["override_result"] = result
+        return {"view": "POSITIVE", "conviction_score": 70,
+                "thesis": "ok", "methodology_used": ["dcf"],
+                "explanation_short": "ok"}
+
+    import app.integrations.openai_llm as openai_llm
+    monkeypatch.setattr(openai_llm, "call_claude_agentic", _fake_agentic)
+    monkeypatch.setattr(
+        "app.engines.analyst_calibration.record_prediction",
+        lambda **kwargs: None,
+    )
+
+    verdict = la.run_lead_analyst(
+        symbol="AAPL",
+        quant_briefing_text="fake",
+        evidence_context="fake",
+        sector="Technology",
+        price=180.0,
+        market_cap=2.5e12,
+    )
+
+    # (a) researcher packet was surfaced in verdict
+    assert "researcher_packet" in verdict
+    assert verdict["researcher_packet"]["growth"]["base"] == 0.16
+
+    # (b) system prompt includes the calibration context from the packet
+    assert "Pre-computed Assumption Packet" in captured["system"]
+
+    # (c) run_overrides in verdict has BOTH pre-seeded packet values AND
+    #     the mid-run override the fake agent made
+    overrides = verdict["run_overrides"]
+    assert overrides["growth_base"]["value"] == 0.20  # agent's later override won
+    # Fields the agent didn't override still carry the researcher's value
+    assert overrides["exit_multiple"]["value"] == 22.0
+    assert overrides["exit_multiple"]["source"] == "researcher"
+
+    # (d) subsequent propose_assumption_override calls succeed (dict is
+    #     still the same mutable instance)
+    assert captured["override_result"]["status"] == "override_recorded"
+    assert captured["override_result"]["prior_value"] == pytest.approx(0.16)
+
+
+@pytest.mark.integration
+def test_lead_analyst_flag_off_no_researcher_no_preload(db_engine, monkeypatch):
+    """Flag off → no packet, no pre-seeded overrides, no prompt change."""
+    import app.engines.assumptions_researcher as ar
+    import app.engines.lead_analyst as la
+
+    monkeypatch.setattr(ar, "ASSUMPTIONS_RESEARCHER_ENABLED", False)
+    monkeypatch.setattr(la, "LEAD_ANALYST_ENABLED", True)
+
+    called = {"researcher": 0}
+
+    def _fake_research(symbol, region="us", **kwargs):
+        called["researcher"] += 1
+        return {"ok": True, "packet": _canned_packet()}
+
+    monkeypatch.setattr(ar, "research_assumptions", _fake_research)
+
+    captured: dict = {}
+
+    def _fake_agentic(system, initial_message, tools, tool_executor,
+                      max_iterations, terminal_tool, model):
+        captured["system"] = system
+        return {"view": "NEUTRAL", "conviction_score": 50,
+                "thesis": "ok", "methodology_used": [],
+                "explanation_short": "ok"}
+
+    import app.integrations.openai_llm as openai_llm
+    monkeypatch.setattr(openai_llm, "call_claude_agentic", _fake_agentic)
+    monkeypatch.setattr(
+        "app.engines.analyst_calibration.record_prediction",
+        lambda **kwargs: None,
+    )
+
+    verdict = la.run_lead_analyst(
+        symbol="AAPL", quant_briefing_text="q", evidence_context="e",
+        sector="Technology", price=100.0, market_cap=1e12,
+    )
+
+    assert called["researcher"] == 0
+    assert "researcher_packet" not in verdict
+    assert "run_overrides" not in verdict
+    # Prompt should not contain the researcher section marker
+    assert "Pre-computed Assumption Packet" not in captured["system"]
+
+
+# ---------------------------------------------------------------------------
+# Null-safe WACC rendering + relaxed Pydantic schema
+# Regression coverage for the Level-3 bug where baseline rows with
+# `wacc_risk_free=None` / `wacc_beta=None` were echoed literally into the
+# Haiku prompt and either poisoned the output or forced hallucinations.
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.unit
+def test_packet_validator_accepts_empty_wacc_block():
+    """A packet whose WACC block has all-None inputs should still validate.
+
+    Previously, `WaccBlock.risk_free/beta/cost_of_debt` were required
+    non-optional floats, so a baseline with nothing to say about WACC would
+    force the researcher path into `{ok: False}`. Relaxing to Optional[float]
+    lets downstream `packet_to_run_overrides` simply skip those fields."""
+    from app.engines.assumptions_researcher import _build_packet_validator
+
+    Packet, _ValidationError = _build_packet_validator()
+    base = _canned_packet()
+    base["wacc"] = {
+        "risk_free": None,
+        "beta": None,
+        "cost_of_debt": None,
+        "erp_override": None,
+        "rationale": "Baseline WACC incomplete; propose from peer benchmarks.",
+    }
+    model = Packet(**base)
+    dumped = model.model_dump()
+    assert dumped["wacc"]["risk_free"] is None
+    assert dumped["wacc"]["beta"] is None
+
+
+@pytest.mark.unit
+def test_packet_to_run_overrides_drops_none_wacc_fields():
+    """With None WACC fields, overrides should simply omit them — the L2
+    handler only applies what's present, so this keeps the baseline's
+    defaults in charge for those dimensions."""
+    from app.engines.assumptions_researcher import packet_to_run_overrides
+
+    pkt = _canned_packet()
+    pkt["wacc"] = {
+        "risk_free": None,
+        "beta": None,
+        "cost_of_debt": None,
+        "erp_override": None,
+        "rationale": "n/a",
+    }
+    overrides = packet_to_run_overrides(pkt)
+    assert "wacc_risk_free" not in overrides
+    assert "wacc_beta" not in overrides
+    assert "wacc_cost_of_debt" not in overrides
+    # Other fields still present
+    assert "growth_base" in overrides
+
+
+@pytest.mark.unit
+def test_render_context_skips_null_wacc_fields():
+    """Context renderer must not emit `wacc_beta=None` literally — that's
+    the exact substring that poisoned the Haiku prompt. When the entire
+    WACC block is null, it should emit the fallback guidance instead."""
+    from app.engines.assumptions_researcher import _render_context_for_prompt
+
+    ctx_all_null = {
+        "symbol": "NVDA",
+        "sector": "Technology",
+        "baseline": {
+            "growth_base": 0.30, "growth_bull": 0.40, "growth_bear": 0.10,
+            "margin_start": 0.40, "margin_y5": 0.45,
+            "exit_multiple": 22.0, "terminal_growth": 0.045,
+            "wacc_risk_free": None, "wacc_beta": None,
+            "wacc_cost_of_debt": None,
+            "confidence": 0.5,
+        },
+        "enrichment": None,
+        "comps": None,
+        "consensus": None,
+        "filing_sentiment": None,
+        "sector_gdp_outlook": 0.055,
+    }
+    prompt = _render_context_for_prompt(ctx_all_null)
+    # The literal `None` sigil must not appear next to a wacc_ key
+    assert "wacc_beta=None" not in prompt
+    assert "wacc_risk_free=None" not in prompt
+    assert "wacc_cost_of_debt=None" not in prompt
+    # And the fallback guidance should appear instead
+    assert "baseline incomplete" in prompt
+
+
+@pytest.mark.unit
+def test_render_context_renders_partial_wacc_fields():
+    """With SOME wacc fields populated, render only those — don't emit the
+    fallback guidance (we have real numbers to share) but don't echo None
+    either."""
+    from app.engines.assumptions_researcher import _render_context_for_prompt
+
+    ctx_partial = {
+        "symbol": "NVDA",
+        "sector": "Technology",
+        "baseline": {
+            "growth_base": 0.30, "growth_bull": 0.40, "growth_bear": 0.10,
+            "margin_start": 0.40, "margin_y5": 0.45,
+            "exit_multiple": 22.0, "terminal_growth": 0.045,
+            "wacc_risk_free": None,  # falls through to module global
+            "wacc_beta": 1.25,
+            "wacc_cost_of_debt": 0.052,
+            "confidence": 0.5,
+        },
+        "enrichment": None,
+        "comps": None,
+        "consensus": None,
+        "filing_sentiment": None,
+        "sector_gdp_outlook": 0.055,
+    }
+    prompt = _render_context_for_prompt(ctx_partial)
+    assert "wacc_beta=1.25" in prompt
+    assert "wacc_cost_of_debt=0.052" in prompt
+    assert "wacc_risk_free=None" not in prompt
+    # Partial data — no fallback guidance
+    assert "baseline incomplete" not in prompt

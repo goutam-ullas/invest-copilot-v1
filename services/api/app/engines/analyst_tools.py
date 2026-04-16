@@ -21,6 +21,37 @@ from typing import Any
 log = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
+# Feature flags (re-read at call-time so tests can monkeypatch env vars)
+# ---------------------------------------------------------------------------
+
+
+def _flag(name: str, default: str = "0") -> bool:
+    return os.getenv(name, default).lower() in ("1", "true", "yes")
+
+
+def _assumption_override_enabled() -> bool:
+    """Level 2 gate: propose_assumption_override tool + run_overrides precedence."""
+    return _flag("ASSUMPTION_OVERRIDE_TOOL_ENABLED")
+
+
+# Fields the Lead Analyst is allowed to override mid-run via the Level-2 tool.
+# Keep this tight — the goal is to let the agent calibrate the handful of
+# assumptions that drive DCF output, not to rewrite the whole model.
+_OVERRIDABLE_FIELDS: tuple[str, ...] = (
+    "growth_base",
+    "growth_bull",
+    "growth_bear",
+    "margin_start",
+    "margin_y5",
+    "exit_multiple",
+    "terminal_growth",
+    "wacc_risk_free",
+    "wacc_beta",
+    "wacc_cost_of_debt",
+)
+
+
+# ---------------------------------------------------------------------------
 # Tool registry
 # ---------------------------------------------------------------------------
 
@@ -37,16 +68,30 @@ def _register(name: str, description: str, input_schema: dict, handler):
     })
 
 
+# Tool names that are only surfaced to the agent when their feature flag is on.
+_FLAG_GATED_TOOLS: dict[str, Any] = {
+    "propose_assumption_override": _assumption_override_enabled,
+}
+
+
 def get_analyst_tool_definitions() -> list[dict]:
-    """Return tools in Anthropic API format for Claude tool_use."""
-    return [
-        {
+    """Return tools in Anthropic API format for Claude tool_use.
+
+    Flag-gated tools are filtered out when their flag is off so the agent
+    never sees them — keeps the tool surface clean and avoids accidental
+    invocations of disabled capabilities.
+    """
+    out = []
+    for t in _TOOLS:
+        gate = _FLAG_GATED_TOOLS.get(t["name"])
+        if gate is not None and not gate():
+            continue
+        out.append({
             "name": t["name"],
             "description": t["description"],
             "input_schema": t["input_schema"],
-        }
-        for t in _TOOLS
-    ]
+        })
+    return out
 
 
 def run_analyst_tool(name: str, params: dict, **kwargs) -> dict:
@@ -381,10 +426,26 @@ _register(
 # ===========================================================================
 
 def _handle_run_custom_dcf(params: dict, **kwargs) -> dict:
-    """Run DCF with custom assumptions. Wraps forward_model._project_scenario."""
+    """Run DCF with custom assumptions. Wraps forward_model._project_scenario.
+
+    Precedence for every assumption (highest wins):
+      1. `run_overrides` dict in kwargs (Level-2 propose_assumption_override tool)
+      2. caller-passed `params["*_override"]` (explicit tool arg from the agent)
+      3. calibrated row in `symbol_assumptions` (deterministic calibrator — L1)
+      4. forward_model module defaults (hardcoded globals)
+
+    A tick-by-tick `assumptions_provenance` dict is included in the result so
+    downstream consumers (the agent reading its own tool output, the Lead
+    Analyst trace log) can see which layer won for each field.
+    """
     symbol = kwargs.get("symbol", "UNKNOWN")
 
-    from .forward_model import _extract_historical, _compute_wacc, _project_scenario
+    from .forward_model import (
+        _extract_historical,
+        _compute_wacc,
+        _project_scenario,
+        _load_symbol_assumptions,
+    )
     from ..db import get_engine
     from sqlalchemy import text
 
@@ -484,9 +545,111 @@ def _handle_run_custom_dcf(params: dict, **kwargs) -> dict:
         # Get market cap for WACC size premium
         market_cap = _fetch_market_cap(symbol, conn)
 
-        # Get WACC
-        wacc_info = _compute_wacc(symbol, conn, market_cap)
+        # ── Load calibrated assumptions (Level 1) ───────────────────────
+        # Returns None when the calibrator hasn't been run for this symbol
+        # or when ASSUMPTION_CALIBRATOR_ENABLED is off — in that case every
+        # field falls through to module defaults (pre-calibration behaviour).
+        region = params.get("region") or "us"
+        calibrated = _load_symbol_assumptions(symbol, region=region, conn=conn) or {}
+
+        # ── Pick up run-scoped overrides (Level 2) ──────────────────────
+        # The Lead Analyst can call `propose_assumption_override` mid-run
+        # to record a calibrated override; those land in this dict, which
+        # is threaded from `run_lead_analyst` via tool_executor kwargs.
+        # Flag-off → the dict is empty (or absent) and this layer no-ops.
+        _run_overrides: dict = kwargs.get("run_overrides") or {}
+
+        # Build the assumptions dict passed down to forward_model.
+        # Precedence: run_override > caller params (*_override) > calibrated > module default.
+        # The fall-through order is implicit: _project_scenario treats a
+        # missing key as "use module default", so we only populate keys
+        # where at least one layer has a value.
+        dcf_assumptions: dict = {}
+        provenance: dict[str, str] = {}
+
+        def _run_override_value(field: str):
+            """Extract the override value for `field` from run_overrides.
+
+            Entries are stored as dicts `{value, rationale, recorded_at}` by
+            the L2 handler, but we also tolerate a bare scalar for test
+            ergonomics."""
+            if field not in _run_overrides:
+                return None
+            entry = _run_overrides[field]
+            if isinstance(entry, dict):
+                return entry.get("value")
+            return entry
+
+        def _resolve(field: str, caller_val, calibrated_key: str | None = None):
+            """Populate dcf_assumptions[field] from run_override > caller >
+            calibrated > (leave unset). Provenance records the winning layer."""
+            ck = calibrated_key or field
+            run_val = _run_override_value(field)
+            if run_val is not None:
+                dcf_assumptions[field] = run_val
+                provenance[field] = "run_override"
+            elif caller_val is not None:
+                dcf_assumptions[field] = caller_val
+                provenance[field] = "caller_override"
+            elif calibrated.get(ck) is not None:
+                dcf_assumptions[field] = calibrated[ck]
+                provenance[field] = "calibrator"
+            else:
+                provenance[field] = "default"
+
+        # Terminal growth and exit multiple — straightforward overrides.
+        _resolve("terminal_growth", tg_override)
+        _resolve("exit_multiple", tm_override)
+
+        # Margins — for base scenario, let calibrator anchor the y5 target
+        # unless caller supplied an explicit margin_trajectory (year-by-year).
+        if margin_overrides:
+            provenance["margin_start"] = "caller_override"
+            provenance["margin_y5"] = "caller_override"
+        else:
+            _resolve("margin_start", None)
+            _resolve("margin_y5", None)
+
+        # Growth — caller-supplied year-by-year growth_overrides already
+        # bypass the base-case growth path in _project_scenario (it computes
+        # the effective CAGR from the overrides dict above). When caller
+        # didn't override, surface the calibrated scenario growth rates.
+        # A L2 run_override on growth_base still wins — even if the caller
+        # passed a year-by-year trajectory — because we want explicit agent
+        # corrections to take precedence over upstream tool args.
+        if not growth_overrides:
+            _resolve("growth_base", None)
+            _resolve("growth_bull", None)
+            _resolve("growth_bear", None)
+        else:
+            if _run_override_value("growth_base") is not None:
+                _resolve("growth_base", None)
+            else:
+                provenance["growth_base"] = "caller_override"
+            _resolve("growth_bull", None)
+            _resolve("growth_bear", None)
+
+        # WACC inputs
+        _resolve("wacc_risk_free", None)
+        _resolve("wacc_beta", None)
+        _resolve("wacc_cost_of_debt", None)
+
+        # Get WACC — pass calibrated risk_free/beta through
+        wacc_info = _compute_wacc(symbol, conn, market_cap, assumptions=dcf_assumptions)
         wacc = wacc_override if wacc_override is not None else wacc_info["wacc"]
+        _wacc_input_provs = {
+            provenance.get("wacc_risk_free"),
+            provenance.get("wacc_beta"),
+            provenance.get("wacc_cost_of_debt"),
+        }
+        if wacc_override is not None:
+            provenance["wacc"] = "caller_override"
+        elif "run_override" in _wacc_input_provs:
+            provenance["wacc"] = "run_override"
+        elif "calibrator" in _wacc_input_provs:
+            provenance["wacc"] = "calibrator"
+        else:
+            provenance["wacc"] = "default"
 
         # Run base scenario with overrides
         # Pass consensus_anchor when agent hasn't provided explicit growth overrides
@@ -496,6 +659,7 @@ def _handle_run_custom_dcf(params: dict, **kwargs) -> dict:
             scenario="base",
             consensus_anchor=effective_anchor,
             wacc=wacc,
+            assumptions=dcf_assumptions if dcf_assumptions else None,
         )
 
         # Add WACC info to result
@@ -507,6 +671,22 @@ def _handle_run_custom_dcf(params: dict, **kwargs) -> dict:
             "wacc": wacc_override is not None,
             "terminal_growth": tg_override is not None,
         }
+        # New: full per-field provenance so the agent (and trace logs) can
+        # see which layer won. Also surface the calibrator's confidence so
+        # the agent can weigh the DCF output appropriately.
+        result["assumptions_provenance"] = provenance
+        if calibrated:
+            result["calibration_confidence"] = calibrated.get("confidence")
+
+        # Surface any Level-2 run-scoped overrides used in this DCF so the
+        # agent's own trace includes the rationales it recorded earlier.
+        _applied_run_overrides = {
+            f: _run_overrides[f]
+            for f, layer in provenance.items()
+            if layer == "run_override" and f in _run_overrides
+        }
+        if _applied_run_overrides:
+            result["run_overrides_applied"] = _applied_run_overrides
 
         # Compute implied price summary
         implied = result.get("implied_price")
@@ -1535,6 +1715,155 @@ _register(
         "required": ["current_thesis"],
     },
     handler=_handle_adversarial_challenge,
+)
+
+
+# ===========================================================================
+# Tool 11: propose_assumption_override  (Level 2, gated by
+#          ASSUMPTION_OVERRIDE_TOOL_ENABLED — hidden from the agent when off)
+# ===========================================================================
+
+
+def _handle_propose_assumption_override(params: dict, **kwargs) -> dict:
+    """Record a run-scoped override for a single DCF assumption.
+
+    The override lives in the `run_overrides` dict allocated by
+    `run_lead_analyst` and threaded through `tool_executor` kwargs.
+    Subsequent calls to `run_custom_dcf` read this dict with the highest
+    precedence, so the agent can calibrate mid-run after reviewing
+    adversarial feedback or fresh signal analysis.
+
+    Flag-off (ASSUMPTION_OVERRIDE_TOOL_ENABLED=0) → tool is not advertised,
+    but if called anyway the handler returns a disabled marker rather than
+    silently no-op'ing (the agent can see why its override didn't land).
+    """
+    if not _assumption_override_enabled():
+        return {
+            "status": "disabled",
+            "reason": "feature_disabled",
+            "message": (
+                "ASSUMPTION_OVERRIDE_TOOL_ENABLED is off; override not recorded."
+            ),
+        }
+
+    run_overrides = kwargs.get("run_overrides")
+    if run_overrides is None or not isinstance(run_overrides, dict):
+        # The caller (Lead Analyst) is responsible for allocating this dict.
+        # If it's missing we return an error rather than silently losing the
+        # override — that would be invisible corruption.
+        return {
+            "error": (
+                "run_overrides dict not available in tool context — "
+                "the Lead Analyst must allocate it before invoking tools."
+            ),
+        }
+
+    field = params.get("field")
+    if field not in _OVERRIDABLE_FIELDS:
+        return {
+            "error": (
+                f"field '{field}' is not overridable. Allowed: "
+                f"{', '.join(_OVERRIDABLE_FIELDS)}"
+            ),
+        }
+
+    raw_value = params.get("new_value")
+    try:
+        new_value = float(raw_value)
+    except (TypeError, ValueError):
+        return {"error": f"new_value must be a number, got {raw_value!r}"}
+
+    rationale = (params.get("rationale") or "").strip()
+    if not rationale:
+        return {
+            "error": (
+                "rationale is required — every override must state why. "
+                "Even a one-sentence justification is fine."
+            ),
+        }
+
+    # Capture the prior value (from a previous override in the same run, if
+    # any) so the agent can see what it's replacing.
+    prior_entry = run_overrides.get(field)
+    prior_value = (
+        prior_entry.get("value")
+        if isinstance(prior_entry, dict)
+        else prior_entry
+    )
+
+    from datetime import datetime, timezone
+    run_overrides[field] = {
+        "value": new_value,
+        "rationale": rationale,
+        "recorded_at": datetime.now(timezone.utc).isoformat(),
+    }
+
+    log.info(
+        "propose_assumption_override(%s): %s = %s (prev=%s) — %s",
+        kwargs.get("symbol", "UNKNOWN"),
+        field,
+        new_value,
+        prior_value,
+        rationale[:80],
+    )
+
+    return {
+        "status": "override_recorded",
+        "field": field,
+        "new_value": new_value,
+        "prior_value": prior_value,
+        "rationale": rationale,
+        "next_step": (
+            "Re-run `run_custom_dcf` to see the override applied. "
+            "The DCF result will include this override under `run_overrides_applied`."
+        ),
+    }
+
+
+_register(
+    name="propose_assumption_override",
+    description=(
+        "Record a run-scoped override for a single DCF assumption with a required "
+        "rationale. Use this when adversarial feedback, peer comps, or fresh signal "
+        "analysis reveals that the calibrator's default assumption is wrong for this "
+        "company. The override applies to all subsequent `run_custom_dcf` calls in "
+        "this run (highest precedence: run_override > caller_override > calibrator > "
+        "default). GUARDRAIL: if your override deviates >2σ from peer distribution, "
+        "expect `adversarial_challenge` to push back — be ready to justify."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "field": {
+                "type": "string",
+                "enum": list(_OVERRIDABLE_FIELDS),
+                "description": (
+                    "The assumption field to override. growth_* are annualised "
+                    "5y revenue CAGRs by scenario; margin_* are EBITDA margins "
+                    "(0.0-1.0); exit_multiple is EV/EBITDA at year 5; "
+                    "terminal_growth is the perpetuity growth rate; wacc_* are "
+                    "the three WACC inputs."
+                ),
+            },
+            "new_value": {
+                "type": "number",
+                "description": (
+                    "The overriding value (decimal for rates, multiple for "
+                    "exit_multiple). Example: 0.18 = 18%, not 18."
+                ),
+            },
+            "rationale": {
+                "type": "string",
+                "description": (
+                    "One-to-three sentence justification. Cite the specific "
+                    "evidence (peer comp, guidance, historical trajectory) "
+                    "that motivates the override."
+                ),
+            },
+        },
+        "required": ["field", "new_value", "rationale"],
+    },
+    handler=_handle_propose_assumption_override,
 )
 
 

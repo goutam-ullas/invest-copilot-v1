@@ -494,6 +494,21 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260414_0096",
         module="app.migrations.versions.v20260415_0083_valuation_rank",
     ),
+    Migration(
+        revision="20260416_0098",
+        down_revision="20260415_0097",
+        module="app.migrations.versions.v20260416_0098_symbol_assumptions",
+    ),
+    Migration(
+        revision="20260416_0099",
+        down_revision="20260416_0098",
+        module="app.migrations.versions.v20260416_0099_assumption_research_cache",
+    ),
+    Migration(
+        revision="20260416_0100",
+        down_revision="20260416_0099",
+        module="app.migrations.versions.v20260416_0100_assumption_bias_corrections",
+    ),
 ]
 
 

@@ -350,6 +350,53 @@ def job_strategy_eval_snapshot():
         log.exception("scheduler: strategy_eval_snapshot failed: %s", e)
 
 
+def job_assumption_refresh():
+    """Level 1 — weekly refresh of per-symbol DCF assumptions.
+
+    Deterministic. Pulls the same hot-symbol set as consensus/comps, runs
+    the calibrator, and writes one row per symbol to symbol_assumptions
+    plus an append-only entry to symbol_assumptions_history. Gated by
+    ASSUMPTION_CALIBRATOR_ENABLED at the engine level so this no-ops
+    safely when the flag is off.
+    """
+    log.info("scheduler: starting assumption_refresh")
+    try:
+        from ..engines.assumption_calibrator import run_assumption_calibration
+        from ..engines.symbol_priority import get_hot_symbols, get_warm_symbols
+        symbols = get_hot_symbols(region="us")
+        warm = get_warm_symbols(region="us")
+        # Dedupe, cap at 500 — matches the consensus_refresh budget so we
+        # don't blow through more compute than any other weekly job.
+        symbols = list(dict.fromkeys(symbols + warm))[:500]
+        if not symbols:
+            log.info("scheduler: assumption_refresh no symbols, skipping")
+            return
+        log.info("scheduler: assumption_refresh for %d symbols", len(symbols))
+        result = run_assumption_calibration(symbols=symbols, region="us")
+        log.info("scheduler: assumption_refresh done: %s", result)
+    except Exception as e:
+        log.exception("scheduler: assumption_refresh failed: %s", e)
+
+
+def job_calibration_feedback():
+    """Level 4 — quarterly feedback loop.
+
+    Regresses ~1-year-old calibrator predictions against realized growth
+    and upserts per-sector bias corrections into
+    `assumption_bias_corrections`. The calibrator picks those up on its
+    next run and subtracts the sector bias from its raw growth_base
+    before clipping. Gated by CALIBRATION_FEEDBACK_ENABLED at the engine
+    level — safe to run unconditionally from here.
+    """
+    log.info("scheduler: starting calibration_feedback")
+    try:
+        from ..engines.assumption_calibration_feedback import run_calibration_feedback
+        result = run_calibration_feedback(lookback_quarters=4)
+        log.info("scheduler: calibration_feedback done: %s", result)
+    except Exception as e:
+        log.exception("scheduler: calibration_feedback failed: %s", e)
+
+
 def job_consensus_refresh():
     """Phase 1A: Refresh sell-side consensus estimates daily.
 
@@ -1140,6 +1187,30 @@ def start_scheduler():
         job_consensus_refresh,
         CronTrigger(hour=6, minute=0),
         id="consensus_refresh",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+
+    # Level 1: per-symbol DCF assumption calibration — weekly Sunday 04:00 UTC.
+    # Must run before comps_engine (05:00) and forward_model (06:00) so the
+    # calibrated row is visible to the weekly DCF refresh.
+    sched.add_job(
+        job_assumption_refresh,
+        CronTrigger(day_of_week="sun", hour=4, minute=0),
+        id="assumption_refresh",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+
+    # Level 4: calibration feedback loop — first day of each quarter at
+    # 05:00 UTC, right before the first weekly assumption_refresh of the
+    # quarter so the new bias table is visible when the calibrator runs.
+    sched.add_job(
+        job_calibration_feedback,
+        CronTrigger(month="1,4,7,10", day=1, hour=5, minute=0),
+        id="calibration_feedback",
         replace_existing=True,
         max_instances=1,
         coalesce=True,

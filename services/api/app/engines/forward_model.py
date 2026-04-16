@@ -32,6 +32,24 @@ def _now_utc() -> str:
     return datetime.now(tz=timezone.utc).isoformat()
 
 
+def _load_symbol_assumptions(
+    symbol: str, region: str = "us", conn=None
+) -> dict | None:
+    """Load per-symbol calibrated assumptions, or None if absent.
+
+    Thin re-export of `assumption_calibrator.load_symbol_assumptions`.
+    Kept here so consumers (analyst_tools._handle_run_custom_dcf,
+    build_forward_model below) can source the row without needing to import
+    the calibrator module directly. Circular-import safe — delegates lazily.
+    """
+    try:
+        from .assumption_calibrator import load_symbol_assumptions
+        return load_symbol_assumptions(symbol, region=region, conn=conn)
+    except Exception as e:
+        log.debug("_load_symbol_assumptions(%s) failed: %s", symbol, e)
+        return None
+
+
 def _safe_div(num: float | None, denom: float | None) -> float | None:
     if num is None or denom is None or denom == 0:
         return None
@@ -377,11 +395,31 @@ def _beta_from_db(symbol: str, conn) -> float | None:
     return None
 
 
-def _compute_wacc(symbol: str, conn, market_cap: float) -> dict:
-    risk_free = WACC_RISK_FREE
-    erp = WACC_ERP
+def _compute_wacc(
+    symbol: str,
+    conn,
+    market_cap: float,
+    assumptions: dict | None = None,
+) -> dict:
+    """Compute WACC for `symbol`.
 
-    beta = _beta_from_db(symbol, conn) or 1.0
+    `assumptions` is an optional per-symbol calibrated row (see
+    `assumption_calibrator.load_symbol_assumptions`). When present, any of
+    `wacc_risk_free`, `wacc_beta`, or `wacc_cost_of_debt` can override the
+    corresponding default. Unknown/missing keys fall back to module globals
+    / DB-derived beta so the existing behaviour is bit-identical when
+    `assumptions` is None.
+    """
+    a = assumptions or {}
+
+    risk_free = a.get("wacc_risk_free") if a.get("wacc_risk_free") is not None else WACC_RISK_FREE
+    erp = WACC_ERP  # ERP isn't per-symbol — stays a module global for now
+
+    # Prefer the calibrated beta when present; otherwise fall back to the
+    # DB-derived beta (volatility-based), then to 1.0.
+    beta = a.get("wacc_beta")
+    if beta is None:
+        beta = _beta_from_db(symbol, conn) or 1.0
 
     if market_cap < 2e9:
         size_premium = 0.015
@@ -399,6 +437,7 @@ def _compute_wacc(symbol: str, conn, market_cap: float) -> dict:
         "risk_free": risk_free,
         "erp": erp,
         "size_premium": size_premium,
+        "cost_of_debt": a.get("wacc_cost_of_debt"),  # None when uncalibrated
     }
 
 
@@ -411,11 +450,25 @@ def _project_scenario(
     scenario: str,
     consensus_anchor: dict | None,
     wacc: float,
+    assumptions: dict | None = None,
 ) -> dict:
     """
     Pure function. Projects 5-year DCF for one scenario.
     Returns full scenario dict matching the schema or raises ValueError.
+
+    `assumptions` is an optional per-symbol calibrated row (see
+    `assumption_calibrator`). When present, recognised keys override the
+    scenario's defaults:
+      - `growth_base` / `growth_bull` / `growth_bear` → sets `rev_cagr`
+        directly for the matching scenario, bypassing the hist-vs-consensus
+        blend
+      - `margin_y5`    → anchors terminal margin (linear interp from start)
+      - `exit_multiple` → replaces the 18×/14× high-growth-vs-mature default
+      - `terminal_growth` → replaces the tiered Gordon-growth default
+    Unrecognised keys are ignored. When `assumptions` is None the function
+    is bit-identical to its pre-calibration behaviour.
     """
+    a = assumptions or {}
     hist_cagr = historical.get("rev_cagr_5y") or 0.05
     std_dev = historical.get("rev_std_dev") or 0.05
     margin_avg = historical.get("ebitda_margin_avg") or 0.15
@@ -449,9 +502,22 @@ def _project_scenario(
     # Scenario-specific overrides
     if scenario == "base":
         rev_cagr = effective_base_cagr
-        # Allow margin expansion in base case when trend is materially positive.
-        # Captures companies like UBER where margins are expanding rapidly.
-        if margin_trend > 0.03:
+        # Calibrated margin anchor — when the calibrator has written both
+        # `margin_start` and `margin_y5`, solve for the implied per-year
+        # delta. Applies only to the base scenario; bull/bear keep their
+        # archetype deltas (+/-100 bps/yr) because those encode the scenario's
+        # operating assumption, not a calibrated projection.
+        _cal_margin_start = a.get("margin_start")
+        _cal_margin_y5 = a.get("margin_y5")
+        if _cal_margin_start is not None and _cal_margin_y5 is not None:
+            margin_base = float(_cal_margin_start)
+            # Linear interp to the calibrated y5 target; clamped in the
+            # projection loop by the bear_margin_floor / 0.60 ceiling.
+            margin_delta_per_yr = (float(_cal_margin_y5) - float(_cal_margin_start)) / 5.0
+            margin_delta_per_yr = _clamp(margin_delta_per_yr, -0.02, 0.02)
+        elif margin_trend > 0.03:
+            # Allow margin expansion when trend is materially positive.
+            # Captures companies like UBER where margins are expanding rapidly.
             margin_delta_per_yr = min(margin_trend * 0.3, 0.01)  # ~100bps/yr max
         else:
             margin_delta_per_yr = 0.0
@@ -473,6 +539,21 @@ def _project_scenario(
     else:
         raise ValueError(f"Unknown scenario: {scenario}")
 
+    # Calibrated growth override — when the assumption_calibrator has written
+    # a per-symbol row, use it verbatim for the matching scenario. Still
+    # clamped by _GROWTH_CAPS below to keep out of physically impossible
+    # territory (the calibrator already clamps tighter than these caps, so
+    # this is belt-and-braces only).
+    _calibrated_g = None
+    if scenario == "base":
+        _calibrated_g = a.get("growth_base")
+    elif scenario == "bull":
+        _calibrated_g = a.get("growth_bull")
+    elif scenario == "bear":
+        _calibrated_g = a.get("growth_bear")
+    if _calibrated_g is not None:
+        rev_cagr = float(_calibrated_g)
+
     # Cap growth rates to sane ranges — scenario-dependent caps
     # Bull can go higher to differentiate from base for high-growth companies
     _GROWTH_CAPS = {
@@ -487,7 +568,11 @@ def _project_scenario(
     # Uses the effective base CAGR (same for all scenarios) because terminal
     # growth represents the long-term steady state — all scenarios converge
     # to the same terminal growth regardless of near-term assumptions.
-    if effective_base_cagr > 0.20:
+    if a.get("terminal_growth") is not None:
+        # Calibrated override — clamped to [0, 0.05] to keep Gordon Growth
+        # from exploding under optimistic inputs.
+        tg = _clamp(float(a["terminal_growth"]), 0.0, 0.05)
+    elif effective_base_cagr > 0.20:
         tg = 0.045   # High growth → 4.5% terminal (below nominal GDP ~5%)
     elif effective_base_cagr > 0.10:
         tg = 0.035   # Moderate growth → 3.5%
@@ -562,7 +647,11 @@ def _project_scenario(
     # Exit multiple: EV/EBITDA-based terminal value
     # Mature companies trade ~10-14x EBITDA; high-growth ~14-20x
     ebitda_yearN = yearN_revenue * margin_t
-    if is_high_growth:
+    if a.get("exit_multiple") is not None:
+        # Calibrated peer-median multiple (clamped to a sane envelope so a
+        # single bad peer doesn't blow up TV).
+        exit_multiple = _clamp(float(a["exit_multiple"]), 5.0, 30.0)
+    elif is_high_growth:
         exit_multiple = 18.0  # Growth trades 18-25x; was 16x
     else:
         exit_multiple = 14.0  # S&P median ~14x; was 12x
@@ -781,7 +870,12 @@ def build_forward_model(
     except Exception as e:
         log.debug("build_forward_model(%s): screen_results fetch failed: %s", sym, e)
 
-    wacc_info = _compute_wacc(sym, conn, market_cap)
+    # Load per-symbol calibrated assumptions (Level 1). Returns None when
+    # the calibrator hasn't been run or the flag is off — the DCF then
+    # uses module defaults exactly as before.
+    calibrated = _load_symbol_assumptions(sym, region="us", conn=conn)
+
+    wacc_info = _compute_wacc(sym, conn, market_cap, assumptions=calibrated)
     wacc = wacc_info["wacc"]
 
     # Consensus anchor (optional)
@@ -798,7 +892,9 @@ def build_forward_model(
     scenarios: dict[str, dict] = {}
     for sc in ("bull", "base", "bear"):
         try:
-            scenarios[sc] = _project_scenario(historical, sc, consensus_anchor, wacc)
+            scenarios[sc] = _project_scenario(
+                historical, sc, consensus_anchor, wacc, assumptions=calibrated,
+            )
         except Exception as e:
             log.warning("build_forward_model(%s): scenario %s failed: %s", sym, sc, e)
             scenarios[sc] = {}

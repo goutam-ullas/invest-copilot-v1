@@ -100,6 +100,27 @@ def get_analyst_estimates_quarterly(symbol: str, limit: int = 8) -> list[dict[st
     return get_analyst_estimates(symbol, period="quarter", limit=limit)
 
 
+def get_earnings_history(symbol: str, limit: int = 32) -> list[dict[str, Any]] | None:
+    """Fetch historical earnings actuals + estimates via FMP /stable/earnings.
+
+    Unlike `finnhub.get_earnings_surprises` (free-tier capped at 4 quarters),
+    this endpoint returns up to ~32 quarters of history. The Level-4
+    assumption-calibration feedback loop needs ≥8 quarters per symbol, which
+    means FMP is the authoritative source on the free tier.
+
+    Returns list of dicts with keys:
+        symbol, date, epsActual, epsEstimated, revenueActual,
+        revenueEstimated, lastUpdated
+
+    Rows where `epsActual is None` are future announcements — callers should
+    filter those out before writing to earnings_actuals.
+    """
+    data = _get("earnings", {"symbol": symbol, "limit": limit})
+    if not data or not isinstance(data, list):
+        return None
+    return data
+
+
 # ── Price Targets ────────────────────────────────────────────────────────────
 
 
