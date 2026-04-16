@@ -389,6 +389,18 @@ export function AppLayout() {
           ref={contentZoneRef}
           style={copilotExpanded ? { display: "none" } : undefined}
         >
+          {selectedSymbol ? (
+            <SymbolDetailScreen
+              selection={selectedSymbol}
+              onBack={handleSymbolBack}
+              onRefresh={() => window.dispatchEvent(new Event("portfolio-imported"))}
+              onAskDawo={(prompt) => {
+                sendMessage(prompt);
+                if (!copilotOpen) setCopilotOpen(true);
+              }}
+            />
+          ) : (
+            <>
           {/* Persistent header metrics — inside content zone only */}
           {(() => {
             const tv = analysisData.totalValue || enrichedHoldings.reduce((s: number, h: any) => s + (h.mkt_value || 0), 0);
@@ -461,22 +473,7 @@ export function AppLayout() {
           {screen === "research" && (
             <ResearchScreen key={refreshKey} onOpenResearch={openResearch} />
           )}
-
-          {/* Symbol detail overlay — absolute-positioned inside contentZone so
-              chat (left) + actions (right) stay visible, and the underlying
-              screen behind stays mounted to preserve state/scroll on back. */}
-          {selectedSymbol && (
-            <div className="symbolDetailOverlay">
-              <SymbolDetailScreen
-                selection={selectedSymbol}
-                onBack={handleSymbolBack}
-                onRefresh={() => window.dispatchEvent(new Event("portfolio-imported"))}
-                onAskDawo={(prompt) => {
-                  sendMessage(prompt);
-                  if (!copilotOpen) setCopilotOpen(true);
-                }}
-              />
-            </div>
+            </>
           )}
         </main>
 
