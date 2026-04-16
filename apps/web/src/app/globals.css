@@ -5207,7 +5207,11 @@ html { scroll-behavior: smooth; }
 
 .htRow {
   display: grid;
-  grid-template-columns: minmax(80px, 1.8fr) minmax(55px, 1fr) minmax(40px, 0.6fr) minmax(55px, 1fr) minmax(55px, 1fr) minmax(40px, 0.7fr) minmax(50px, 0.8fr) minmax(45px, 0.7fr) 60px;
+  /* 8 tracks, matching the 8 cells rendered per row: Symbol, Price, Qty,
+     Value, P&L, Weight, Verdict, Actions. Verdict is widened to fit full
+     labels like "Undervalued"/"Underweight"; Actions is fixed-width at the
+     right edge so the trailing empty-column strip is gone. */
+  grid-template-columns: minmax(80px, 1.8fr) minmax(55px, 1fr) minmax(40px, 0.6fr) minmax(55px, 1fr) minmax(55px, 1fr) minmax(40px, 0.7fr) minmax(100px, 1.2fr) 72px;
   gap: 6px; padding: 10px 12px;
   background: var(--card); border: 1px solid var(--border); border-radius: 8px;
   cursor: pointer; transition: border-color 0.15s; align-items: center;
@@ -5666,24 +5670,28 @@ html { scroll-behavior: smooth; }
   display: grid;
   grid-template-columns: repeat(2, 1fr);
   gap: 16px;
+  /* Let each tile size to its own content; prevents Sector's 11-item legend
+     from dictating the row height and leaving empty space in Asset Class /
+     Geography tiles. */
+  align-items: start;
 }
 .allocationChart {
   background: var(--card);
   border: 1px solid var(--border);
   border-radius: 10px;
   display: flex; flex-direction: column;
-  padding: 16px;
+  padding: 14px 14px 12px;
 }
 .allocationChartTitle {
   font-size: 0.82rem; font-weight: 700; color: var(--muted);
-  text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 6px;
+  text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 2px;
 }
 
 /* Side-by-side donut + legend layout */
 .donutWithLegend { display: flex; align-items: center; gap: 8px; flex: 1; min-height: 0; }
 .donutChartWrap { flex: 1; min-width: 100px; }
 .donutLegendSide {
-  display: flex; flex-direction: column; gap: 3px;
+  display: flex; flex-direction: column; gap: 2px;
   flex-shrink: 0; max-width: 55%;
 }
 .donutLegendItem { display: flex; align-items: center; gap: 5px; font-size: 0.72rem; }
@@ -5700,8 +5708,8 @@ html { scroll-behavior: smooth; }
 
 /* Explanation line below chart */
 .allocationExplanation {
-  font-size: 0.72rem; color: var(--muted); margin-top: 8px;
-  line-height: 1.4; padding-top: 6px;
+  font-size: 0.72rem; color: var(--muted); margin-top: 6px;
+  line-height: 1.4; padding-top: 4px;
   border-top: 1px solid rgba(var(--overlay-rgb),0.04);
 }
 
@@ -5711,7 +5719,7 @@ html { scroll-behavior: smooth; }
 .radarContainer { display: flex; justify-content: center; }
 .factorSummary { font-size: 0.82rem; color: var(--muted); margin-bottom: 8px; }
 .factorLegendSide {
-  display: flex; flex-direction: column; gap: 4px;
+  display: flex; flex-direction: column; gap: 2px;
   flex-shrink: 0;
 }
 .factorLegendItemRow { display: flex; align-items: center; gap: 5px; font-size: 0.72rem; }
