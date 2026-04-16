@@ -98,8 +98,12 @@ def _build_packet_validator():
         rationale: str = Field(..., min_length=1, max_length=1200)
 
     class ExitMultipleBlock(BaseModel):
-        value: float = Field(..., ge=1.0, le=80.0, description="EV/EBITDA at year 5")
-        peer_median: float | None = Field(default=None, ge=1.0, le=80.0)
+        # Optional: Haiku returns null when peer comps are unavailable —
+        # downstream `packet_to_run_overrides._emit` already skips None.
+        value: float | None = Field(default=None, ge=1.0, le=80.0, description="EV/EBITDA at year 5")
+        # peer_median can legitimately exceed 80× for high-growth sectors
+        # (AMZN peers trade at 190× EV/EBITDA). Upper bound is generous.
+        peer_median: float | None = Field(default=None, ge=1.0, le=500.0)
         premium_discount_rationale: str = Field(..., min_length=1, max_length=600)
 
     class WaccBlock(BaseModel):
@@ -119,8 +123,13 @@ def _build_packet_validator():
         symbol: str
         growth: GrowthBlock
         margin: MarginBlock
-        exit_multiple: ExitMultipleBlock
-        terminal_growth: float = Field(..., ge=0.0, le=0.06)
+        # Optional: Haiku sometimes returns null for the entire block
+        # (e.g. BAC where EV/EBITDA is not meaningful for banks).
+        exit_multiple: ExitMultipleBlock | None = None
+        # Optional: Haiku may return null for terminal-growth when the
+        # symbol is early-stage / high-growth and a perpetuity assumption
+        # doesn't apply. `_emit` in packet_to_run_overrides skips None.
+        terminal_growth: float | None = Field(default=None, ge=0.0, le=0.06)
         wacc: WaccBlock
         flags: list[str] = Field(default_factory=list, description="e.g. post-earnings-beat")
         generated_at: str
@@ -406,6 +415,96 @@ def _persist_packet(symbol: str, region: str, packet: dict, conn) -> None:
 
 
 # ---------------------------------------------------------------------------
+# Pre-processing — coerce Haiku output quirks before validation
+# ---------------------------------------------------------------------------
+
+def _try_json_parse(v: str) -> Any:
+    """Attempt to parse a string as JSON.  Returns the parsed value on
+    success, or the original string on failure."""
+    try:
+        return json.loads(v)
+    except (json.JSONDecodeError, TypeError):
+        return v
+
+
+def _try_float(v: Any) -> Any:
+    """Best-effort coerce to float.  Returns the original value if coercion
+    fails so Pydantic can emit a clear error instead of a silent swallow."""
+    if v is None or isinstance(v, (int, float)):
+        return v
+    if isinstance(v, str):
+        s = v.strip()
+        if s.lower() == "null":
+            return None
+        # Try plain float parse first
+        try:
+            return float(s)
+        except (ValueError, TypeError):
+            pass
+        # Haiku sometimes returns a JSON string like '{"value": 0.035}'
+        parsed = _try_json_parse(s)
+        if parsed is not s:
+            return _try_float(parsed)  # recurse on the parsed result
+    # Haiku sometimes wraps scalars in {"value": 0.035} — unwrap
+    if isinstance(v, dict) and "value" in v:
+        inner = v["value"]
+        if inner is None:
+            return None
+        if isinstance(inner, (int, float)):
+            return inner
+        if isinstance(inner, str):
+            try:
+                return float(inner.strip())
+            except (ValueError, TypeError):
+                pass
+    return v
+
+
+def _coerce_numeric_fields(raw: dict) -> None:
+    """In-place coercion of string-typed numeric values in the raw Haiku
+    output.  Haiku occasionally returns ``"0.035"`` (str) instead of
+    ``0.035`` (float), or wraps scalars in ``{"value": 0.035}``, or
+    emits the string ``"null"`` instead of JSON null, or returns a JSON
+    string containing a dict instead of an actual dict.  Without this
+    pass, Pydantic strict validation rejects the packet.
+
+    Also coerces nested blocks: growth, margin, exit_multiple, wacc.
+    Also handles string ``"null"`` → Python None for sub-blocks that
+    should be dicts (e.g. ``exit_multiple: "null"``).
+    """
+    _FLOAT_FIELDS = ("terminal_growth",)
+    for field in _FLOAT_FIELDS:
+        raw[field] = _try_float(raw.get(field))
+
+    # Handle string-valued sub-blocks: "null" → None, JSON string → dict
+    _BLOCK_FIELDS = ("growth", "margin", "exit_multiple", "wacc")
+    for block_name in _BLOCK_FIELDS:
+        v = raw.get(block_name)
+        if isinstance(v, str):
+            s = v.strip()
+            if s.lower() == "null":
+                raw[block_name] = None
+            else:
+                # Try to parse JSON string into a dict
+                parsed = _try_json_parse(s)
+                if isinstance(parsed, dict):
+                    raw[block_name] = parsed
+
+    _NESTED_FLOAT_FIELDS = {
+        "growth": ("base", "bull", "bear"),
+        "margin": ("start", "y5"),
+        "exit_multiple": ("value", "peer_median"),
+        "wacc": ("risk_free", "beta", "cost_of_debt", "erp_override"),
+    }
+    for block_name, fields in _NESTED_FLOAT_FIELDS.items():
+        block = raw.get(block_name)
+        if not isinstance(block, dict):
+            continue
+        for f in fields:
+            block[f] = _try_float(block.get(f))
+
+
+# ---------------------------------------------------------------------------
 # Public API
 # ---------------------------------------------------------------------------
 
@@ -474,6 +573,11 @@ def research_assumptions(
         raw.setdefault("symbol", sym)
         raw.setdefault("generated_at", datetime.now(timezone.utc).isoformat())
         raw.setdefault("model", ASSUMPTIONS_RESEARCHER_MODEL)
+
+        # Pre-process: Haiku occasionally returns string-typed numbers (e.g.
+        # "0.035" instead of 0.035) for top-level float fields. Coerce them
+        # before Pydantic strict validation rejects them.
+        _coerce_numeric_fields(raw)
 
         # Validate
         PacketModel, ValidationError = _build_packet_validator()

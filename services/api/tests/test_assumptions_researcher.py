@@ -138,6 +138,145 @@ def test_packet_validator_rejects_terminal_growth_above_envelope():
         Packet(**bad)
 
 
+@pytest.mark.unit
+def test_packet_validator_accepts_null_exit_multiple_value():
+    """Haiku returns value=null when peer comps are unavailable."""
+    from app.engines.assumptions_researcher import _build_packet_validator
+
+    Packet, _ValidationError = _build_packet_validator()
+    pkt = _canned_packet()
+    pkt["exit_multiple"]["value"] = None
+    pkt["exit_multiple"]["peer_median"] = None
+    model = Packet(**pkt)
+    dumped = model.model_dump()
+    assert dumped["exit_multiple"]["value"] is None
+    assert dumped["exit_multiple"]["peer_median"] is None
+    assert dumped["exit_multiple"]["premium_discount_rationale"]
+
+
+@pytest.mark.unit
+def test_packet_validator_accepts_null_terminal_growth():
+    """Haiku returns terminal_growth=null for early-stage/high-growth symbols."""
+    from app.engines.assumptions_researcher import _build_packet_validator
+
+    Packet, _ValidationError = _build_packet_validator()
+    pkt = _canned_packet()
+    pkt["terminal_growth"] = None
+    model = Packet(**pkt)
+    assert model.model_dump()["terminal_growth"] is None
+
+
+@pytest.mark.unit
+def test_coerce_numeric_fields_string_to_float():
+    """_coerce_numeric_fields converts string-typed numerics before validation."""
+    from app.engines.assumptions_researcher import _coerce_numeric_fields
+
+    raw = _canned_packet()
+    raw["terminal_growth"] = "0.035"
+    raw["exit_multiple"]["value"] = "22.0"
+    raw["wacc"]["beta"] = "1.15"
+    _coerce_numeric_fields(raw)
+
+    assert raw["terminal_growth"] == 0.035
+    assert isinstance(raw["terminal_growth"], float)
+    assert raw["exit_multiple"]["value"] == 22.0
+    assert isinstance(raw["exit_multiple"]["value"], float)
+    assert raw["wacc"]["beta"] == 1.15
+    assert isinstance(raw["wacc"]["beta"], float)
+
+
+@pytest.mark.unit
+def test_coerce_numeric_fields_unwraps_dict_value():
+    """Haiku sometimes wraps terminal_growth in {\"value\": 0.035}."""
+    from app.engines.assumptions_researcher import _coerce_numeric_fields
+
+    raw = _canned_packet()
+    raw["terminal_growth"] = {"value": 0.035}
+    _coerce_numeric_fields(raw)
+    assert raw["terminal_growth"] == 0.035
+    assert isinstance(raw["terminal_growth"], float)
+
+
+@pytest.mark.unit
+def test_coerce_numeric_fields_string_null_to_none():
+    """Haiku emits string 'null' instead of JSON null — coerce to None."""
+    from app.engines.assumptions_researcher import _coerce_numeric_fields
+
+    raw = _canned_packet()
+    raw["terminal_growth"] = "null"
+    raw["exit_multiple"] = "null"
+    _coerce_numeric_fields(raw)
+    assert raw["terminal_growth"] is None
+    assert raw["exit_multiple"] is None
+
+
+@pytest.mark.unit
+def test_packet_validator_accepts_null_exit_multiple_block():
+    """Entire exit_multiple block = None passes validation."""
+    from app.engines.assumptions_researcher import _build_packet_validator
+
+    Packet, _ValidationError = _build_packet_validator()
+    pkt = _canned_packet()
+    pkt["exit_multiple"] = None
+    model = Packet(**pkt)
+    assert model.model_dump()["exit_multiple"] is None
+
+
+@pytest.mark.unit
+def test_coerce_numeric_fields_json_string_block():
+    """Haiku returns sub-blocks as JSON strings instead of dicts."""
+    from app.engines.assumptions_researcher import _coerce_numeric_fields
+
+    raw = _canned_packet()
+    # wacc block as a JSON string (observed on UNH)
+    raw["wacc"] = '{"risk_free": 0.042, "beta": 1.15, "cost_of_debt": 0.052, "erp_override": null, "rationale": "test"}'
+    _coerce_numeric_fields(raw)
+    assert isinstance(raw["wacc"], dict)
+    assert raw["wacc"]["risk_free"] == 0.042
+    assert raw["wacc"]["beta"] == 1.15
+
+
+@pytest.mark.unit
+def test_coerce_terminal_growth_json_string_object():
+    """Haiku wraps terminal_growth in a JSON string like '{\"value\": 0.015}'."""
+    from app.engines.assumptions_researcher import _coerce_numeric_fields
+
+    raw = _canned_packet()
+    raw["terminal_growth"] = '{"value": 0.015}'
+    _coerce_numeric_fields(raw)
+    assert raw["terminal_growth"] == 0.015
+    assert isinstance(raw["terminal_growth"], float)
+
+
+@pytest.mark.unit
+def test_coerce_numeric_fields_leaves_none_untouched():
+    """Null values should pass through without error."""
+    from app.engines.assumptions_researcher import _coerce_numeric_fields
+
+    raw = _canned_packet()
+    raw["terminal_growth"] = None
+    raw["exit_multiple"]["value"] = None
+    _coerce_numeric_fields(raw)
+    assert raw["terminal_growth"] is None
+    assert raw["exit_multiple"]["value"] is None
+
+
+@pytest.mark.unit
+def test_packet_to_run_overrides_skips_null_exit_multiple():
+    """When exit_multiple.value is None, it should be omitted from overrides."""
+    from app.engines.assumptions_researcher import packet_to_run_overrides
+
+    pkt = _canned_packet()
+    pkt["exit_multiple"]["value"] = None
+    pkt["terminal_growth"] = None
+    overrides = packet_to_run_overrides(pkt)
+    assert "exit_multiple" not in overrides
+    assert "terminal_growth" not in overrides
+    # Other fields still present
+    assert "growth_base" in overrides
+    assert "margin_start" in overrides
+
+
 # ---------------------------------------------------------------------------
 # packet_to_run_overrides / packet_to_calibration_context
 # ---------------------------------------------------------------------------
