@@ -622,19 +622,47 @@ export function SymbolCard({
         </ResearchSection>
       ) : Object.keys(signals).length > 0 ? (
         <ResearchSection id="signals" title="Financial Signals">
-          {Object.entries(signals).slice(0, 6).map(([key, val]) => {
-            const s = signalLabel(val);
-            const color = s.positive === true ? "var(--tone-good)" : s.positive === false ? "var(--tone-bad)" : "var(--tone-warn)";
-            return (
-              <div key={key} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "10px 0", borderBottom: "1px solid var(--border)" }}>
-                <div style={{ fontSize: "0.84rem", color: "var(--text)", fontWeight: 500 }}>{getSignalDisplayLabel(key)}</div>
-                <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
-                  <span style={{ fontSize: "0.85rem", fontWeight: 600, color }}>{s.text}</span>
-                  <span style={{ fontSize: "0.65rem", color }}>{"\u25CF"}</span>
+          {/* Compact 2-column (or 3-column on wide panels) grid of signal
+              chips. Previously each signal occupied a full-width row with
+              a stretched label-to-value layout and thin bottom border —
+              up to 6 signals = ~240px of mostly-empty middle. The grid
+              packs the same 6 signals into ~96–100px by wrapping two per
+              row on typical panel widths while keeping each chip legible
+              (label on the left, colored dot + value on the right). */}
+          <div style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fill, minmax(240px, 1fr))",
+            gap: 6,
+          }}>
+            {Object.entries(signals).slice(0, 6).map(([key, val]) => {
+              const s = signalLabel(val);
+              const color = s.positive === true ? "var(--tone-good)" : s.positive === false ? "var(--tone-bad)" : "var(--tone-warn)";
+              return (
+                <div
+                  key={key}
+                  style={{
+                    display: "flex", alignItems: "center", justifyContent: "space-between",
+                    padding: "8px 12px",
+                    background: "rgba(255,255,255,0.04)",
+                    border: "1px solid var(--border)",
+                    borderRadius: 8,
+                    gap: 10,
+                  }}
+                >
+                  <div style={{
+                    fontSize: "0.78rem", color: "var(--text)", fontWeight: 500,
+                    overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
+                  }}>
+                    {getSignalDisplayLabel(key)}
+                  </div>
+                  <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
+                    <span style={{ fontSize: "0.6rem", color }}>{"\u25CF"}</span>
+                    <span style={{ fontSize: "0.78rem", fontWeight: 600, color }}>{s.text}</span>
+                  </div>
                 </div>
-              </div>
-            );
-          })}
+              );
+            })}
+          </div>
         </ResearchSection>
       ) : null}
 
