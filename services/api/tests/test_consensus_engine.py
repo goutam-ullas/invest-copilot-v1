@@ -7,6 +7,7 @@ from sqlalchemy import create_engine, text
 from app.migrations.runner import run_migrations
 from app.engines.consensus_engine import (
     run_consensus_refresh,
+    run_earnings_backfill,
     fetch_consensus_signals,
     compute_beat_streak,
     compute_revision_momentum,
@@ -179,3 +180,87 @@ def test_compute_revision_momentum_single_revision_returns_none(db_engine, monke
         result = compute_revision_momentum("AMD", conn, lookback_days=90)
 
     assert result is None
+
+
+# ---------------------------------------------------------------------------
+# Earnings backfill — lookback_quarters plumbing + batch helper
+# ---------------------------------------------------------------------------
+
+
+def test_fetch_and_store_threads_lookback_into_finnhub(db_engine, monkeypatch):
+    """`_fetch_and_store(sym, conn, lookback_quarters=N)` must pass `limit=N`
+    to `finnhub.get_earnings_surprises`. Without this plumbing, the Level-4
+    feedback loop is starved — it needs 8 rows per symbol, which was the
+    hardcoded prior default."""
+    from app.engines import consensus_engine as ce
+
+    captured: dict[str, int] = {}
+
+    def fake_surprises(sym, limit=8, **kw):
+        captured["limit"] = limit
+        return []
+
+    # Route FMP through Finnhub for simplicity (FMP path shares the same
+    # underlying surprise fetcher).
+    monkeypatch.setattr(ce, "CONSENSUS_SOURCE", "finnhub")
+    monkeypatch.setattr(ce.finnhub, "get_eps_estimates", lambda *a, **kw: [])
+    monkeypatch.setattr(ce.finnhub, "get_earnings_surprises", fake_surprises)
+
+    with db_engine.connect() as conn:
+        ok = ce._fetch_and_store("AAPL", conn, lookback_quarters=16)
+        conn.commit()
+
+    assert ok is True
+    assert captured["limit"] == 16
+
+
+def test_fetch_and_store_defaults_lookback_to_eight(db_engine, monkeypatch):
+    """Regression guard: nightly scheduler callers don't pass the kwarg, so
+    the default must stay at 8."""
+    from app.engines import consensus_engine as ce
+
+    captured: dict[str, int] = {}
+
+    def fake_surprises(sym, limit=8, **kw):
+        captured["limit"] = limit
+        return []
+
+    monkeypatch.setattr(ce, "CONSENSUS_SOURCE", "finnhub")
+    monkeypatch.setattr(ce.finnhub, "get_eps_estimates", lambda *a, **kw: [])
+    monkeypatch.setattr(ce.finnhub, "get_earnings_surprises", fake_surprises)
+
+    with db_engine.connect() as conn:
+        ce._fetch_and_store("AAPL", conn)
+        conn.commit()
+
+    assert captured["limit"] == 8
+
+
+def test_run_earnings_backfill_happy_path(db_engine, monkeypatch):
+    """Backfill helper commits and returns count/errors — no raising on
+    mixed success/failure per symbol."""
+    from app.engines import consensus_engine as ce
+
+    calls: list[tuple[str, int]] = []
+
+    def fake_surprises(sym, limit=8, **kw):
+        calls.append((sym, limit))
+        return []
+
+    monkeypatch.setattr(ce, "get_engine", lambda: db_engine)
+    monkeypatch.setattr(ce, "CONSENSUS_SOURCE", "finnhub")
+    monkeypatch.setattr(ce.finnhub, "get_eps_estimates", lambda *a, **kw: [])
+    monkeypatch.setattr(ce.finnhub, "get_earnings_surprises", fake_surprises)
+
+    result = run_earnings_backfill(["NVDA", "AAPL", "MSFT"], lookback_quarters=16)
+    assert result["ok"] is True
+    assert result["count"] == 3
+    assert result["errors"] == 0
+    assert calls == [("NVDA", 16), ("AAPL", 16), ("MSFT", 16)]
+
+
+def test_run_earnings_backfill_empty_list(db_engine, monkeypatch):
+    """Empty input → zero work, still ok."""
+    monkeypatch.setattr("app.engines.consensus_engine.get_engine", lambda: db_engine)
+    result = run_earnings_backfill([])
+    assert result == {"ok": True, "count": 0, "errors": 0}

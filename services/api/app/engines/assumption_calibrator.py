@@ -1,0 +1,807 @@
+"""Per-company DCF assumption calibrator.
+
+Level 1 of the assumption-calibration plan. Deterministic (no LLM) engine
+that converts each symbol's revealed fundamentals + peer comps into a row
+of `symbol_assumptions`, replacing the module-level globals that
+`forward_model.py` has historically used for every company.
+
+The values this engine produces are *starting points*. Levels 2–4 layer on
+top:
+  • L2: run-time overrides (Lead Analyst agent can bump a value mid-run)
+  • L3: Haiku pre-flight agent pre-populates overrides from transcripts
+  • L4: quarterly bias corrections derived from realised vs. predicted
+
+Contract: never raises. Per-symbol failures are counted, not escalated.
+Gated by ASSUMPTION_CALIBRATOR_ENABLED so rollout is reversible.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import math
+import os
+from datetime import datetime, timezone
+from typing import Any
+
+from sqlalchemy import text
+
+from ..db import get_engine
+
+log = logging.getLogger(__name__)
+
+# ---------------------------------------------------------------------------
+# Feature flag
+# ---------------------------------------------------------------------------
+ASSUMPTION_CALIBRATOR_ENABLED = os.getenv(
+    "ASSUMPTION_CALIBRATOR_ENABLED", "0"
+).lower() in ("1", "true", "yes")
+
+# Level-4 feedback loop — when on, apply (sector, dimension) bias corrections
+# before writing the row. Safe to leave off for Level 1; only read the table
+# if it exists.
+CALIBRATION_FEEDBACK_ENABLED = os.getenv(
+    "CALIBRATION_FEEDBACK_ENABLED", "0"
+).lower() in ("1", "true", "yes")
+
+# ---------------------------------------------------------------------------
+# Sector cost-of-debt spreads (above the risk-free rate)
+# Rough calibration from aggregate corporate-bond indexes. Keeps this engine
+# deterministic and self-contained. Can swap to a live FMP bond-yield feed
+# in a future PR without changing the engine's public contract.
+# ---------------------------------------------------------------------------
+_SECTOR_COD_SPREAD = {
+    "Technology": 0.010,
+    "Information Technology": 0.010,
+    "Communication Services": 0.012,
+    "Consumer Discretionary": 0.015,
+    "Consumer Staples": 0.012,
+    "Health Care": 0.012,
+    "Healthcare": 0.012,
+    "Industrials": 0.015,
+    "Materials": 0.018,
+    "Energy": 0.022,
+    "Utilities": 0.015,
+    "Real Estate": 0.020,
+    "Financials": 0.015,
+    "Financial Services": 0.015,
+}
+_SECTOR_COD_DEFAULT = 0.018  # ~180 bps over risk-free for unmapped sectors
+
+# ---------------------------------------------------------------------------
+# Sector-default equity betas
+# Rough broad-market calibration — used only when `symbol_enrichment.beta` is
+# missing for a symbol. Without this fallback, `wacc_beta` is written NULL,
+# which in turn poisons the Level-3 researcher prompt (`beta=None` echoed
+# verbatim) and forces the Haiku packet to either emit nulls or hallucinate.
+# We pick sector-typical market betas; they are intentionally conservative
+# (1.0-centered, narrow spread) so the fallback does not move valuations a
+# lot — its purpose is to replace an absent signal, not to dominate one that
+# exists.
+# ---------------------------------------------------------------------------
+_SECTOR_BETA_DEFAULT = {
+    "Technology": 1.25,
+    "Information Technology": 1.25,
+    "Communication Services": 1.10,
+    "Consumer Discretionary": 1.15,
+    "Consumer Staples": 0.70,
+    "Health Care": 0.95,
+    "Healthcare": 0.95,
+    "Industrials": 1.05,
+    "Materials": 1.15,
+    "Energy": 1.30,
+    "Utilities": 0.55,
+    "Real Estate": 0.95,
+    "Financials": 1.20,
+    "Financial Services": 1.20,
+}
+_SECTOR_BETA_FALLBACK = 1.0  # market-neutral for unmapped sectors
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+
+def _now_iso() -> str:
+    return datetime.now(tz=timezone.utc).isoformat()
+
+
+def _clamp(val: float, lo: float, hi: float) -> float:
+    return max(lo, min(hi, val))
+
+
+def _safe_float(val: Any) -> float | None:
+    try:
+        if val is None:
+            return None
+        f = float(val)
+        if math.isnan(f) or math.isinf(f):
+            return None
+        return f
+    except (TypeError, ValueError):
+        return None
+
+
+def _sector_cost_of_debt(sector: str | None) -> float:
+    """Sector-level spread over risk-free that we'll add to the risk-free
+    rate to estimate pre-tax cost of debt."""
+    if not sector:
+        return _SECTOR_COD_DEFAULT
+    return _SECTOR_COD_SPREAD.get(sector.strip(), _SECTOR_COD_DEFAULT)
+
+
+def _sector_beta_default(sector: str | None) -> float:
+    """Sector-typical equity beta for when per-symbol enrichment has none.
+    Values are hand-set from broad-market observation; the point isn't
+    precision, it's to keep `wacc_beta` populated so downstream WACC + the
+    Level-3 researcher prompt don't have to reason about nulls."""
+    if not sector:
+        return _SECTOR_BETA_FALLBACK
+    return _SECTOR_BETA_DEFAULT.get(sector.strip(), _SECTOR_BETA_FALLBACK)
+
+
+def _sector_mean_reversion(sector: str | None, rev_cagr_3y: float | None) -> float:
+    """Blend the company's 3y revenue CAGR toward a sector-typical long-run
+    rate. Light-touch: we want the calibrator to nudge outliers, not flatten
+    them. Returns a growth rate (decimal) suitable as one input to the
+    weighted `growth_base` formula.
+
+    Sector medians are hand-set from rough long-run nominal revenue growth
+    benchmarks; they do NOT drive the base case on their own — they're one
+    of three weighted inputs (historical, consensus, sector reversion).
+    """
+    sector_medians = {
+        "Technology": 0.12,
+        "Information Technology": 0.12,
+        "Communication Services": 0.06,
+        "Consumer Discretionary": 0.06,
+        "Consumer Staples": 0.04,
+        "Health Care": 0.07,
+        "Healthcare": 0.07,
+        "Industrials": 0.05,
+        "Materials": 0.04,
+        "Energy": 0.03,
+        "Utilities": 0.03,
+        "Real Estate": 0.04,
+        "Financials": 0.05,
+        "Financial Services": 0.05,
+    }
+    median = sector_medians.get((sector or "").strip(), 0.05)
+    # Pull toward median only 30% of the way — keep the company's idiosyncrasy.
+    if rev_cagr_3y is None:
+        return median
+    return 0.7 * rev_cagr_3y + 0.3 * median
+
+
+# ---------------------------------------------------------------------------
+# Input gathering (no new API calls — all from local DB / engines)
+# ---------------------------------------------------------------------------
+
+
+def _gather_inputs(symbol: str, region: str, conn) -> dict:
+    """Pull everything the calibrator needs for one symbol. Never raises:
+    missing sources leave fields as None and lower the final `confidence`."""
+    out: dict[str, Any] = {
+        "sector": None,
+        "beta_enrich": None,
+        "ebitda_margin": None,
+        "rev_cagr_3y": None,
+        "roe": None,
+        "peer_ev_ebitda": None,
+        "peer_pe": None,
+        "peer_ev_revenue": None,
+        "consensus_rev_growth": None,
+        "latest_revenue": None,
+        "margin_trend": None,
+    }
+
+    # 1. Symbol enrichment — canonical per-symbol metadata
+    try:
+        from .symbol_enrichment import get_enriched_symbols
+        enr = (get_enriched_symbols([symbol], region=region) or {}).get(symbol.upper(), {})
+        out["sector"] = enr.get("sector")
+        out["beta_enrich"] = _safe_float(enr.get("beta"))
+        out["ebitda_margin"] = _safe_float(enr.get("ebitda_margin"))
+        out["rev_cagr_3y"] = _safe_float(enr.get("rev_cagr_3y"))
+        out["roe"] = _safe_float(enr.get("roe"))
+    except Exception as e:
+        log.debug("assumption_calibrator: enrichment failed for %s: %s", symbol, e)
+
+    # 2. Peer comps — median multiples for exit-multiple calibration
+    try:
+        from .comps_engine import fetch_comps
+        comps = fetch_comps(symbol) or {}
+        pmm = comps.get("peer_median_multiples") or {}
+        if isinstance(pmm, dict):
+            out["peer_ev_ebitda"] = _safe_float(pmm.get("ev_ebitda"))
+            out["peer_pe"] = _safe_float(pmm.get("pe") or pmm.get("pe_fwd"))
+            out["peer_ev_revenue"] = _safe_float(pmm.get("ev_revenue"))
+    except Exception as e:
+        log.debug("assumption_calibrator: comps failed for %s: %s", symbol, e)
+
+    # 3. Consensus — derive near-term revenue growth from ntm_rev vs. latest_rev
+    try:
+        from .consensus_engine import fetch_consensus_signals
+        cons = fetch_consensus_signals(symbol) or {}
+        ntm_rev = _safe_float(cons.get("ntm_rev_est"))
+        # We'll finish the growth calc once we have latest_revenue from historical.
+        out["_ntm_rev_est"] = ntm_rev
+    except Exception as e:
+        log.debug("assumption_calibrator: consensus failed for %s: %s", symbol, e)
+
+    # 4. Historical from forward_model's extractor — gives latest_revenue +
+    #    ebitda margin trend. Reuse rather than replicate the concept parsing.
+    try:
+        from .forward_model import _extract_historical
+        hist = _extract_historical(symbol.upper(), conn) or {}
+        out["latest_revenue"] = _safe_float(hist.get("latest_revenue"))
+        out["margin_trend"] = _safe_float(hist.get("ebitda_margin_trend"))
+        # Prefer historical's EBITDA margin if enrichment didn't have one.
+        if out["ebitda_margin"] is None:
+            out["ebitda_margin"] = _safe_float(
+                hist.get("ebitda_margin_latest") or hist.get("ebitda_margin_avg")
+            )
+        # Prefer historical rev CAGR if enrichment didn't have one.
+        if out["rev_cagr_3y"] is None:
+            out["rev_cagr_3y"] = _safe_float(hist.get("rev_cagr_5y"))
+    except Exception as e:
+        log.debug("assumption_calibrator: historical failed for %s: %s", symbol, e)
+
+    # Finish consensus growth calc (now that latest_revenue is known)
+    ntm_rev = out.pop("_ntm_rev_est", None)
+    rev0 = out.get("latest_revenue")
+    if ntm_rev and rev0 and rev0 > 0:
+        g = ntm_rev / rev0 - 1.0
+        out["consensus_rev_growth"] = _clamp(g, -0.20, 0.60)
+
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Deterministic scoring
+# ---------------------------------------------------------------------------
+
+
+def _compute_assumptions(
+    inputs: dict,
+    bias_corrections: dict[tuple[str, str], float] | None = None,
+) -> tuple[dict, dict, float]:
+    """Turn raw inputs into a full assumption row + provenance. Returns
+    (values, provenance, confidence). Every field falls back to a sane
+    default (or None) when the input is missing — the caller is responsible
+    for merging with module-level globals at consume time.
+
+    `bias_corrections` is the Level-4 hook: when CALIBRATION_FEEDBACK_ENABLED
+    and the caller supplies corrections, we subtract the sector/dimension
+    bias from the raw calibrator output before clipping + rounding. Caller
+    is expected to no-op if the flag is off — this function trusts what it's
+    given and only records "bias_adjusted" in provenance when a correction
+    actually fires.
+    """
+
+    prov: dict[str, str] = {}
+    values: dict[str, Any] = {}
+    availability: list[float] = []  # per-input availability (0 or 1), averaged into `confidence`
+
+    sector = inputs.get("sector")
+    rev_cagr_3y = inputs.get("rev_cagr_3y")
+    consensus_g = inputs.get("consensus_rev_growth")
+
+    # ── Growth: blended base case from 3 inputs ──────────────────────────
+    # 0.5·historical + 0.3·consensus + 0.2·sector reversion
+    # Fallback when any component is missing: re-weight remaining inputs.
+    hist_w = 0.5 if rev_cagr_3y is not None else 0.0
+    cons_w = 0.3 if consensus_g is not None else 0.0
+    sect_g = _sector_mean_reversion(sector, rev_cagr_3y)
+    sect_w = 0.2  # always available (sector default exists)
+    total_w = hist_w + cons_w + sect_w
+
+    if total_w > 0 and (hist_w > 0 or cons_w > 0):
+        g_raw = (
+            hist_w * (rev_cagr_3y or 0.0)
+            + cons_w * (consensus_g or 0.0)
+            + sect_w * sect_g
+        ) / total_w
+
+        # Level 4: subtract sector bias if available. Positive bias means
+        # the calibrator has been overestimating — so growth_base_final =
+        # raw - bias. The _aggregate_bias helper already clamps bias to
+        # ±10pp, so this won't swing wildly.
+        bias_applied = False
+        if bias_corrections and sector:
+            bias = bias_corrections.get((sector, "growth_base"))
+            if bias is not None:
+                g_raw = g_raw - bias
+                bias_applied = True
+
+        growth_base = _clamp(g_raw, 0.02, 0.45)  # Floor at 2% (can't go negative base case in calibrator)
+        prov["growth_base"] = "bias_adjusted" if bias_applied else "calibrator"
+        availability.append(1.0 if (hist_w + cons_w) >= 0.5 else 0.6)
+    else:
+        growth_base = None
+        prov["growth_base"] = "default"
+        availability.append(0.0)
+
+    if growth_base is not None:
+        growth_bull = _clamp(growth_base * 1.4, 0.05, 0.60)
+        growth_bear = _clamp(growth_base * 0.3, 0.0, 0.40)
+        prov["growth_bull"] = "calibrator"
+        prov["growth_bear"] = "calibrator"
+    else:
+        growth_bull = None
+        growth_bear = None
+        prov["growth_bull"] = "default"
+        prov["growth_bear"] = "default"
+
+    values["growth_base"] = round(growth_base, 4) if growth_base is not None else None
+    values["growth_bull"] = round(growth_bull, 4) if growth_bull is not None else None
+    values["growth_bear"] = round(growth_bear, 4) if growth_bear is not None else None
+
+    # ── Margin trajectory ───────────────────────────────────────────────
+    margin_latest = inputs.get("ebitda_margin")
+    margin_trend = inputs.get("margin_trend") or 0.0
+    if margin_latest is not None:
+        # Cap margin trend application — abnormal recent years shouldn't
+        # extrapolate forever. +/- 100bps/yr is the envelope already used by
+        # _project_scenario, so mirror it here.
+        trend_per_yr = _clamp(margin_trend * 0.3, -0.01, 0.01)
+        # Sector-level margin ceiling (latest + 300 bps). This is intentionally
+        # simple — a real ceiling would peer-benchmark; good enough for Level 1.
+        margin_ceiling = margin_latest + 0.03
+        margin_y5_raw = margin_latest + trend_per_yr * 5
+        margin_y5 = _clamp(margin_y5_raw, -0.10, margin_ceiling)
+        values["margin_start"] = round(margin_latest, 4)
+        values["margin_y5"] = round(margin_y5, 4)
+        prov["margin_start"] = "calibrator"
+        prov["margin_y5"] = "calibrator"
+        availability.append(1.0)
+    else:
+        values["margin_start"] = None
+        values["margin_y5"] = None
+        prov["margin_start"] = "default"
+        prov["margin_y5"] = "default"
+        availability.append(0.0)
+
+    # ── Exit multiple from peer median EV/EBITDA ────────────────────────
+    peer_ev_ebitda = inputs.get("peer_ev_ebitda")
+    if peer_ev_ebitda is not None and 3.0 <= peer_ev_ebitda <= 50.0:
+        # Clamp to a sane envelope: sub-3× or 50×+ signals data quality issues.
+        values["exit_multiple"] = round(peer_ev_ebitda, 2)
+        prov["exit_multiple"] = "calibrator"
+        availability.append(1.0)
+    else:
+        values["exit_multiple"] = None
+        prov["exit_multiple"] = "default"
+        availability.append(0.0)
+
+    # ── Terminal growth: tier by the company's structural growth profile ─
+    # Matches the existing forward_model tiers so on/off is a clean swap.
+    if growth_base is not None:
+        if growth_base > 0.20:
+            tg = 0.045
+        elif growth_base > 0.10:
+            tg = 0.035
+        elif growth_base > 0.03:
+            tg = 0.025
+        else:
+            tg = 0.015
+        values["terminal_growth"] = round(tg, 4)
+        prov["terminal_growth"] = "calibrator"
+    else:
+        values["terminal_growth"] = None
+        prov["terminal_growth"] = "default"
+
+    # ── WACC inputs ─────────────────────────────────────────────────────
+    # Risk-free: still the module default — a Level-1 calibrator shouldn't
+    # invent a macro rate per symbol. We ALLOW per-symbol override here so
+    # Level 3's researcher can push a different rate if it chooses.
+    values["wacc_risk_free"] = None  # forward_model reads its module global
+    prov["wacc_risk_free"] = "default"
+
+    beta = inputs.get("beta_enrich")
+    if beta is not None:
+        values["wacc_beta"] = round(_clamp(beta, 0.3, 2.5), 3)
+        prov["wacc_beta"] = "calibrator"
+        availability.append(1.0)
+    else:
+        # Fall through to a sector-typical beta rather than leaving wacc_beta
+        # NULL. Null propagates into the Level-3 researcher prompt (echoed as
+        # `beta=None`) and makes the Haiku packet either reject or hallucinate.
+        sector_beta = _sector_beta_default(sector)
+        values["wacc_beta"] = round(_clamp(sector_beta, 0.3, 2.5), 3)
+        prov["wacc_beta"] = "sector_default"
+        # Lower availability weight — a sector default is weaker evidence than
+        # a real per-symbol beta, so `confidence` should reflect the gap.
+        availability.append(0.3)
+
+    # Cost of debt: sector spread + risk-free default. Flows into a weighted-
+    # average cost of capital calc downstream — not used by today's WACC
+    # formula, but available once we fold debt weighting in.
+    cod = _sector_cost_of_debt(sector) + 0.042  # risk_free default
+    values["wacc_cost_of_debt"] = round(cod, 4)
+    prov["wacc_cost_of_debt"] = "calibrator"
+
+    # ── Confidence ──────────────────────────────────────────────────────
+    confidence = (sum(availability) / len(availability)) if availability else 0.0
+    # Level-4 bias correction (if any) was already applied inline above
+    # on growth_base. Other dimensions will hook in the same way as new
+    # signals come online.
+
+    return values, prov, round(confidence, 3)
+
+
+# ---------------------------------------------------------------------------
+# Persistence
+# ---------------------------------------------------------------------------
+
+
+def _upsert_row(
+    conn,
+    symbol: str,
+    region: str,
+    values: dict,
+    prov: dict,
+    confidence: float,
+    is_sqlite: bool,
+) -> None:
+    """Upsert into symbol_assumptions AND append to symbol_assumptions_history."""
+    prov_json = json.dumps(prov)
+
+    params = {
+        "sym": symbol.upper(),
+        "reg": region,
+        "gb": values.get("growth_base"),
+        "gbull": values.get("growth_bull"),
+        "gbear": values.get("growth_bear"),
+        "ms": values.get("margin_start"),
+        "my5": values.get("margin_y5"),
+        "em": values.get("exit_multiple"),
+        "tg": values.get("terminal_growth"),
+        "wrf": values.get("wacc_risk_free"),
+        "wb": values.get("wacc_beta"),
+        "wcod": values.get("wacc_cost_of_debt"),
+        "conf": confidence,
+        "prov": prov_json,
+    }
+
+    if is_sqlite:
+        # SQLite 3.24+ supports ON CONFLICT DO UPDATE. updated_at uses
+        # CURRENT_TIMESTAMP in both branches.
+        conn.execute(text("""
+            INSERT INTO symbol_assumptions
+              (symbol, region, growth_base, growth_bull, growth_bear,
+               margin_start, margin_y5, exit_multiple, terminal_growth,
+               wacc_risk_free, wacc_beta, wacc_cost_of_debt,
+               confidence, source_provenance, updated_at)
+            VALUES
+              (:sym, :reg, :gb, :gbull, :gbear,
+               :ms, :my5, :em, :tg,
+               :wrf, :wb, :wcod,
+               :conf, :prov, CURRENT_TIMESTAMP)
+            ON CONFLICT (symbol, region) DO UPDATE SET
+              growth_base = excluded.growth_base,
+              growth_bull = excluded.growth_bull,
+              growth_bear = excluded.growth_bear,
+              margin_start = excluded.margin_start,
+              margin_y5 = excluded.margin_y5,
+              exit_multiple = excluded.exit_multiple,
+              terminal_growth = excluded.terminal_growth,
+              wacc_risk_free = excluded.wacc_risk_free,
+              wacc_beta = excluded.wacc_beta,
+              wacc_cost_of_debt = excluded.wacc_cost_of_debt,
+              confidence = excluded.confidence,
+              source_provenance = excluded.source_provenance,
+              updated_at = CURRENT_TIMESTAMP
+        """), params)
+    else:
+        conn.execute(text("""
+            INSERT INTO symbol_assumptions
+              (symbol, region, growth_base, growth_bull, growth_bear,
+               margin_start, margin_y5, exit_multiple, terminal_growth,
+               wacc_risk_free, wacc_beta, wacc_cost_of_debt,
+               confidence, source_provenance, updated_at)
+            VALUES
+              (:sym, :reg, :gb, :gbull, :gbear,
+               :ms, :my5, :em, :tg,
+               :wrf, :wb, :wcod,
+               :conf, CAST(:prov AS JSONB), now())
+            ON CONFLICT (symbol, region) DO UPDATE SET
+              growth_base = EXCLUDED.growth_base,
+              growth_bull = EXCLUDED.growth_bull,
+              growth_bear = EXCLUDED.growth_bear,
+              margin_start = EXCLUDED.margin_start,
+              margin_y5 = EXCLUDED.margin_y5,
+              exit_multiple = EXCLUDED.exit_multiple,
+              terminal_growth = EXCLUDED.terminal_growth,
+              wacc_risk_free = EXCLUDED.wacc_risk_free,
+              wacc_beta = EXCLUDED.wacc_beta,
+              wacc_cost_of_debt = EXCLUDED.wacc_cost_of_debt,
+              confidence = EXCLUDED.confidence,
+              source_provenance = EXCLUDED.source_provenance,
+              updated_at = now()
+        """), params)
+
+    # Append to history. One row per calibration run is cheap; feedback-loop
+    # regressions (Level 4) need the time series.
+    if is_sqlite:
+        conn.execute(text("""
+            INSERT INTO symbol_assumptions_history
+              (symbol, region, snapshot_ts, growth_base, growth_bull, growth_bear,
+               margin_start, margin_y5, exit_multiple, terminal_growth,
+               wacc_risk_free, wacc_beta, wacc_cost_of_debt,
+               confidence, source_provenance)
+            VALUES
+              (:sym, :reg, CURRENT_TIMESTAMP, :gb, :gbull, :gbear,
+               :ms, :my5, :em, :tg,
+               :wrf, :wb, :wcod,
+               :conf, :prov)
+        """), params)
+    else:
+        conn.execute(text("""
+            INSERT INTO symbol_assumptions_history
+              (symbol, region, snapshot_ts, growth_base, growth_bull, growth_bear,
+               margin_start, margin_y5, exit_multiple, terminal_growth,
+               wacc_risk_free, wacc_beta, wacc_cost_of_debt,
+               confidence, source_provenance)
+            VALUES
+              (:sym, :reg, now(), :gb, :gbull, :gbear,
+               :ms, :my5, :em, :tg,
+               :wrf, :wb, :wcod,
+               :conf, CAST(:prov AS JSONB))
+        """), params)
+
+
+# ---------------------------------------------------------------------------
+# Public single-symbol API — used by tests and ad-hoc callers
+# ---------------------------------------------------------------------------
+
+
+def _maybe_load_bias_corrections(conn) -> dict[tuple[str, str], float]:
+    """Thin wrapper around the Level-4 bias table. Returns an empty map
+    when the flag is off or the table isn't there — the caller-agnostic
+    way to keep the Level-1 hot path unchanged when Level 4 hasn't been
+    enabled yet."""
+    if not CALIBRATION_FEEDBACK_ENABLED:
+        return {}
+    try:
+        from .assumption_calibration_feedback import load_bias_corrections
+        return load_bias_corrections(conn=conn) or {}
+    except Exception as e:
+        log.debug("_maybe_load_bias_corrections failed: %s", e)
+        return {}
+
+
+def calibrate_symbol(symbol: str, region: str = "us", conn=None) -> dict | None:
+    """Calibrate one symbol. Returns the row dict (with provenance +
+    confidence) or None if no inputs were available. Does NOT persist —
+    call from `run_assumption_calibration` for batch persistence, or use
+    `calibrate_and_persist` for one-off writes."""
+    sym = (symbol or "").strip().upper()
+    if not sym:
+        return None
+
+    owns_conn = False
+    if conn is None:
+        eng = get_engine()
+        conn = eng.connect()
+        owns_conn = True
+
+    try:
+        inputs = _gather_inputs(sym, region, conn)
+        bias = _maybe_load_bias_corrections(conn)
+        values, prov, conf = _compute_assumptions(inputs, bias_corrections=bias)
+    finally:
+        if owns_conn:
+            conn.close()
+
+    # If literally every "real" signal fell back to default, skip. Note:
+    # `wacc_beta` is intentionally omitted from this guard — it now always
+    # carries a sector-default value, so including it would defeat the
+    # purpose (no row would ever be skipped even when all primary signals
+    # are missing). We gate on growth/margin/exit-multiple, the three
+    # dimensions that actually require real-world inputs.
+    if all(v is None for v in (
+        values.get("growth_base"), values.get("margin_start"),
+        values.get("exit_multiple"),
+    )):
+        return None
+
+    return {
+        **values,
+        "symbol": sym,
+        "region": region,
+        "confidence": conf,
+        "source_provenance": prov,
+    }
+
+
+def calibrate_and_persist(symbol: str, region: str = "us") -> dict | None:
+    """Calibrate + write in a single short-lived connection. For one-offs."""
+    eng = get_engine()
+    with eng.connect() as conn:
+        inputs = _gather_inputs(symbol.strip().upper(), region, conn)
+        bias = _maybe_load_bias_corrections(conn)
+        values, prov, conf = _compute_assumptions(inputs, bias_corrections=bias)
+
+        if all(v is None for v in (
+            values.get("growth_base"), values.get("margin_start"),
+            values.get("exit_multiple"),
+        )):
+            return None
+
+        is_sqlite = conn.engine.dialect.name == "sqlite"
+        _upsert_row(conn, symbol, region, values, prov, conf, is_sqlite)
+        conn.commit()
+
+        return {
+            **values,
+            "symbol": symbol.strip().upper(),
+            "region": region,
+            "confidence": conf,
+            "source_provenance": prov,
+        }
+
+
+# ---------------------------------------------------------------------------
+# Public batch entry point
+# ---------------------------------------------------------------------------
+
+
+def run_assumption_calibration(symbols: list[str], region: str = "us") -> dict:
+    """
+    Batch calibrate a list of symbols. Follows the forensic_signals/
+    consensus_engine template: returns {"ok": bool, "count": int, "errors": int}.
+    Never raises.
+
+    Gated by ASSUMPTION_CALIBRATOR_ENABLED. When the flag is off, returns
+    {ok: true, skipped: true} without touching the DB so scheduler runs
+    during rollout are a no-op.
+    """
+    if not ASSUMPTION_CALIBRATOR_ENABLED:
+        return {"ok": True, "skipped": True, "reason": "feature_disabled"}
+
+    if not symbols:
+        return {"ok": True, "count": 0, "errors": 0}
+
+    count = 0
+    errors = 0
+
+    try:
+        eng = get_engine()
+        is_sqlite = eng.dialect.name == "sqlite"
+
+        # Load bias corrections ONCE for the batch — they're a small
+        # sector→float map, no reason to re-read per symbol.
+        bias_corrections: dict[tuple[str, str], float] = {}
+        if CALIBRATION_FEEDBACK_ENABLED:
+            try:
+                from .assumption_calibration_feedback import load_bias_corrections
+                bias_corrections = load_bias_corrections() or {}
+            except Exception as e:
+                log.debug("run_assumption_calibration: bias load failed: %s", e)
+
+        for symbol in symbols:
+            sym = (symbol or "").strip().upper()
+            if not sym:
+                continue
+            try:
+                with eng.connect() as conn:
+                    inputs = _gather_inputs(sym, region, conn)
+                    values, prov, conf = _compute_assumptions(
+                        inputs, bias_corrections=bias_corrections
+                    )
+
+                    # Skip symbols with zero usable inputs — writing a row of
+                    # all nulls would pollute the table. `wacc_beta` is
+                    # excluded from this guard because it now always falls
+                    # through to a sector default (see _sector_beta_default).
+                    if all(v is None for v in (
+                        values.get("growth_base"), values.get("margin_start"),
+                        values.get("exit_multiple"),
+                    )):
+                        continue
+
+                    _upsert_row(conn, sym, region, values, prov, conf, is_sqlite)
+                    conn.commit()
+
+                count += 1
+
+                # Freshness tracking — same pattern as forensic_signals.
+                try:
+                    from .symbol_priority import mark_refreshed
+                    mark_refreshed(sym, "assumptions", region)
+                except Exception:
+                    pass
+
+            except Exception as e:
+                log.warning(
+                    "assumption_calibrator: error processing %s: %s", sym, e
+                )
+                errors += 1
+
+        return {"ok": True, "count": count, "errors": errors}
+
+    except Exception as e:
+        log.exception("run_assumption_calibration failed: %s", e)
+        return {"ok": False, "error": str(e)}
+
+
+# ---------------------------------------------------------------------------
+# Lookup helper — used by forward_model + analyst_tools
+# ---------------------------------------------------------------------------
+
+
+def load_symbol_assumptions(
+    symbol: str, region: str = "us", conn=None
+) -> dict | None:
+    """Return the latest `symbol_assumptions` row for (symbol, region), or
+    None if the calibrator hasn't run yet for this symbol. Never raises.
+
+    This is the read-side counterpart used by `forward_model._load_symbol_assumptions`
+    and `analyst_tools._handle_run_custom_dcf`. Putting it here keeps the
+    read/write shape symmetric in one place.
+    """
+    sym = (symbol or "").strip().upper()
+    if not sym:
+        return None
+
+    owns_conn = False
+    if conn is None:
+        try:
+            eng = get_engine()
+            conn = eng.connect()
+            owns_conn = True
+        except Exception:
+            return None
+
+    try:
+        row = conn.execute(text("""
+            SELECT growth_base, growth_bull, growth_bear,
+                   margin_start, margin_y5,
+                   exit_multiple, terminal_growth,
+                   wacc_risk_free, wacc_beta, wacc_cost_of_debt,
+                   confidence, source_provenance
+            FROM symbol_assumptions
+            WHERE symbol = :sym AND region = :reg
+        """), {"sym": sym, "reg": region}).fetchone()
+    except Exception as e:
+        log.debug("load_symbol_assumptions(%s) failed: %s", sym, e)
+        if owns_conn:
+            try:
+                conn.close()
+            except Exception:
+                pass
+        return None
+
+    if owns_conn:
+        try:
+            conn.close()
+        except Exception:
+            pass
+
+    if row is None:
+        return None
+
+    # Parse provenance JSON if stored as string (sqlite TEXT path)
+    prov_raw = row[11]
+    if isinstance(prov_raw, str):
+        try:
+            prov = json.loads(prov_raw)
+        except Exception:
+            prov = {}
+    else:
+        prov = prov_raw or {}
+
+    return {
+        "growth_base": row[0],
+        "growth_bull": row[1],
+        "growth_bear": row[2],
+        "margin_start": row[3],
+        "margin_y5": row[4],
+        "exit_multiple": row[5],
+        "terminal_growth": row[6],
+        "wacc_risk_free": row[7],
+        "wacc_beta": row[8],
+        "wacc_cost_of_debt": row[9],
+        "confidence": row[10],
+        "source_provenance": prov,
+    }

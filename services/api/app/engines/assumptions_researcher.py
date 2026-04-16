@@ -1,0 +1,604 @@
+"""Assumptions Researcher — Haiku pre-flight agent (Level 3).
+
+Runs before the Lead Analyst tool loop. Gathers the company's structured
+signals (last earnings sentiment, peer comps, consensus estimates,
+current Level-1 baseline, sector-level macro) and asks Haiku for a
+calibrated packet: growth / margin trajectory / exit multiple / WACC
+inputs, each with a short rationale and citation.
+
+The packet is:
+  1. Pydantic-validated (strict schema — invalid JSON → fall back to
+     Level-1 baseline, never blow up the run).
+  2. Cached on `symbol_assumptions.research_packet_json` for 48h so we
+     don't pay Haiku cost on every Lead Analyst invocation.
+  3. Flat-mapped into the `run_overrides` dict shape used by the Level-2
+     handler, so the Lead Analyst sees the packet's values with
+     run-override precedence from the first `run_custom_dcf` call.
+
+Feature-gated by ASSUMPTIONS_RESEARCHER_ENABLED (default off). When off,
+`research_assumptions()` returns `{"ok": True, "skipped": True, ...}`.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import os
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+from sqlalchemy import text
+
+from ..db import get_engine
+
+log = logging.getLogger(__name__)
+
+
+# ---------------------------------------------------------------------------
+# Feature gate + model selection
+# ---------------------------------------------------------------------------
+
+ASSUMPTIONS_RESEARCHER_ENABLED = os.getenv(
+    "ASSUMPTIONS_RESEARCHER_ENABLED", "0"
+).lower() in ("1", "true", "yes")
+
+# Haiku by default — cheap + fast. The researcher is pure structured output
+# (single JSON call, no tool loop), so a small model is fine.
+ASSUMPTIONS_RESEARCHER_MODEL = os.getenv(
+    "ASSUMPTIONS_RESEARCHER_MODEL", "claude-haiku-4-5"
+)
+
+# Regenerate the packet if it's older than this. 48h balances recency vs cost.
+_PACKET_CACHE_TTL = timedelta(hours=int(os.getenv("ASSUMPTIONS_RESEARCHER_TTL_HOURS", "48")))
+
+
+# ---------------------------------------------------------------------------
+# Sector-level long-run GDP outlook (small constant map)
+# ---------------------------------------------------------------------------
+# These anchor bear-case / terminal-growth reasoning when the company's own
+# history is ambiguous. Values are approximate long-run nominal growth for
+# the sector's primary end-market, in decimal (0.04 = 4%).
+#
+# NB: these are *anchors*, not forecasts — Haiku reads them alongside
+# company-specific signals and picks a reasonable terminal growth.
+_SECTOR_GDP_OUTLOOK: dict[str, float] = {
+    "Technology":             0.055,  # cloud + AI software > nominal GDP
+    "Communication Services": 0.040,
+    "Consumer Discretionary": 0.035,
+    "Consumer Staples":       0.030,
+    "Health Care":            0.045,
+    "Financials":             0.035,
+    "Industrials":            0.035,
+    "Energy":                 0.025,
+    "Materials":              0.030,
+    "Real Estate":            0.035,
+    "Utilities":              0.025,
+}
+_DEFAULT_GDP_OUTLOOK = 0.035  # nominal US GDP long-run consensus
+
+
+# ---------------------------------------------------------------------------
+# Packet schema (Pydantic-validated — strict)
+# ---------------------------------------------------------------------------
+
+def _build_packet_validator():
+    """Build a Pydantic model for the expected Haiku output. Lazy import so
+    we only pay the cost when the researcher actually runs."""
+    from pydantic import BaseModel, Field, ValidationError
+
+    class GrowthBlock(BaseModel):
+        base: float = Field(..., ge=-0.30, le=0.80, description="5y revenue CAGR base case")
+        bull: float = Field(..., ge=-0.20, le=1.00)
+        bear: float = Field(..., ge=-0.50, le=0.50)
+        rationale: str = Field(..., min_length=1, max_length=1200)
+        citations: list[str] = Field(default_factory=list)
+
+    class MarginBlock(BaseModel):
+        start: float = Field(..., ge=-0.20, le=0.90, description="Year-0 EBITDA margin")
+        y5: float = Field(..., ge=-0.20, le=0.90, description="Year-5 EBITDA margin")
+        rationale: str = Field(..., min_length=1, max_length=1200)
+
+    class ExitMultipleBlock(BaseModel):
+        value: float = Field(..., ge=1.0, le=80.0, description="EV/EBITDA at year 5")
+        peer_median: float | None = Field(default=None, ge=1.0, le=80.0)
+        premium_discount_rationale: str = Field(..., min_length=1, max_length=600)
+
+    class WaccBlock(BaseModel):
+        # These are Optional because the Level-1 baseline can legitimately
+        # pass `wacc.risk_free=None` (forward_model reads its own module
+        # global) and we want the researcher packet to validate in that case
+        # rather than fall back to {"ok": False, "error": "validation_failed"}.
+        # Downstream consumers (`packet_to_run_overrides`) already skip None
+        # values, so the override layer is unaffected.
+        risk_free: float | None = Field(default=None, ge=0.0, le=0.12)
+        beta: float | None = Field(default=None, ge=0.0, le=3.5)
+        cost_of_debt: float | None = Field(default=None, ge=0.0, le=0.25)
+        erp_override: float | None = Field(default=None, ge=0.02, le=0.15)
+        rationale: str = Field(..., min_length=1, max_length=600)
+
+    class AssumptionsPacket(BaseModel):
+        symbol: str
+        growth: GrowthBlock
+        margin: MarginBlock
+        exit_multiple: ExitMultipleBlock
+        terminal_growth: float = Field(..., ge=0.0, le=0.06)
+        wacc: WaccBlock
+        flags: list[str] = Field(default_factory=list, description="e.g. post-earnings-beat")
+        generated_at: str
+        model: str
+
+    return AssumptionsPacket, ValidationError
+
+
+# ---------------------------------------------------------------------------
+# Context gathering — read-only, no new API calls
+# ---------------------------------------------------------------------------
+
+def _gather_context(symbol: str, region: str, conn) -> dict[str, Any]:
+    """Pull whatever structured signals we have on the symbol. Returns a dict
+    shaped for a compact markdown render in the Haiku prompt.
+
+    Each sub-fetch is best-effort — a missing signal doesn't break the packet,
+    but it does reduce the packet's eventual confidence."""
+    ctx: dict[str, Any] = {"symbol": symbol, "region": region}
+
+    # 1. Current Level-1 baseline (or None)
+    try:
+        from .assumption_calibrator import load_symbol_assumptions
+        ctx["baseline"] = load_symbol_assumptions(symbol, region=region, conn=conn)
+    except Exception as e:
+        log.debug("researcher gather baseline(%s): %s", symbol, e)
+        ctx["baseline"] = None
+
+    # 2. Enrichment — beta, margin, ROE, sector
+    try:
+        from .symbol_enrichment import get_enriched_symbols
+        enriched = get_enriched_symbols([symbol]) or []
+        ctx["enrichment"] = enriched[0] if enriched else None
+    except Exception as e:
+        log.debug("researcher gather enrichment(%s): %s", symbol, e)
+        ctx["enrichment"] = None
+
+    # 3. Peer comps
+    try:
+        from .comps_engine import fetch_comps
+        ctx["comps"] = fetch_comps(symbol)
+    except Exception as e:
+        log.debug("researcher gather comps(%s): %s", symbol, e)
+        ctx["comps"] = None
+
+    # 4. Consensus estimates
+    try:
+        from .consensus_engine import fetch_consensus_signals
+        ctx["consensus"] = fetch_consensus_signals(symbol)
+    except Exception as e:
+        log.debug("researcher gather consensus(%s): %s", symbol, e)
+        ctx["consensus"] = None
+
+    # 5. Filing sentiment (management tone + guidance + key themes)
+    try:
+        from .filing_sentiment import fetch_filing_sentiment
+        ctx["filing_sentiment"] = fetch_filing_sentiment(symbol)
+    except Exception as e:
+        log.debug("researcher gather filing_sentiment(%s): %s", symbol, e)
+        ctx["filing_sentiment"] = None
+
+    # 6. Sector GDP anchor
+    sector = None
+    if ctx.get("enrichment"):
+        sector = ctx["enrichment"].get("sector")
+    if not sector and ctx.get("baseline"):
+        # baseline doesn't carry sector directly; fall back to None
+        pass
+    ctx["sector"] = sector
+    ctx["sector_gdp_outlook"] = _SECTOR_GDP_OUTLOOK.get(sector, _DEFAULT_GDP_OUTLOOK)
+
+    return ctx
+
+
+def _render_context_for_prompt(ctx: dict[str, Any]) -> str:
+    """Format the gathered context as a compact markdown block for Haiku."""
+    parts = [f"# Context for {ctx['symbol']} ({ctx.get('sector') or 'Unknown sector'})"]
+
+    b = ctx.get("baseline")
+    if b:
+        # Render WACC inputs conditionally — any field can legitimately be
+        # None (e.g. wacc_risk_free falls through to forward_model's module
+        # global). Emitting `beta=None` literally in the prompt either makes
+        # Haiku echo `None` back (Pydantic-invalid) or forces a hallucination.
+        rf = b.get("wacc_risk_free")
+        bt = b.get("wacc_beta")
+        cod = b.get("wacc_cost_of_debt")
+        wacc_bits: list[str] = []
+        if rf is not None:
+            wacc_bits.append(f"wacc_risk_free={rf}")
+        if bt is not None:
+            wacc_bits.append(f"wacc_beta={bt}")
+        if cod is not None:
+            wacc_bits.append(f"wacc_cost_of_debt={cod}")
+        if wacc_bits:
+            wacc_line = "- " + ", ".join(wacc_bits)
+        else:
+            wacc_line = (
+                "- wacc: baseline incomplete — propose values from peer/sector "
+                "benchmarks, staying within the documented bounds."
+            )
+        parts.append(
+            "## Level-1 deterministic baseline (start here, iterate)\n"
+            f"- growth_base={b.get('growth_base')}, growth_bull={b.get('growth_bull')}, "
+            f"growth_bear={b.get('growth_bear')}\n"
+            f"- margin_start={b.get('margin_start')}, margin_y5={b.get('margin_y5')}\n"
+            f"- exit_multiple={b.get('exit_multiple')}, "
+            f"terminal_growth={b.get('terminal_growth')}\n"
+            f"{wacc_line}\n"
+            f"- confidence={b.get('confidence')}"
+        )
+    else:
+        parts.append("## Level-1 baseline: not yet calibrated — propose from first principles")
+
+    e = ctx.get("enrichment") or {}
+    if e:
+        parts.append(
+            "## Enrichment\n"
+            f"- beta={e.get('beta')}, ebitda_margin={e.get('ebitda_margin')}\n"
+            f"- rev_cagr_3y={e.get('rev_cagr_3y')}, roe={e.get('roe')}"
+        )
+
+    c = ctx.get("comps") or {}
+    if c:
+        pm = c.get("peer_median_multiples") or {}
+        if pm:
+            parts.append(
+                "## Peer median multiples\n"
+                f"- EV/EBITDA={pm.get('ev_ebitda')}, P/E={pm.get('pe')}, "
+                f"EV/Revenue={pm.get('ev_revenue')}"
+            )
+
+    k = ctx.get("consensus") or {}
+    if k:
+        parts.append(
+            "## Consensus (sell-side)\n"
+            f"- ntm_rev_est={k.get('ntm_rev_est')}, ntm_eps_est={k.get('ntm_eps_est')}\n"
+            f"- long_term_growth={k.get('long_term_growth')}"
+        )
+
+    fs = ctx.get("filing_sentiment") or {}
+    if fs:
+        themes = fs.get("key_themes") or []
+        theme_str = ", ".join(themes[:5]) if themes else "—"
+        parts.append(
+            "## Last filing sentiment\n"
+            f"- management_tone={fs.get('management_tone')}, "
+            f"guidance_direction={fs.get('guidance_direction')}\n"
+            f"- key_themes={theme_str}\n"
+            f"- guidance_metric={fs.get('guidance_metric')}, "
+            f"range=({fs.get('guidance_range_low')}, {fs.get('guidance_range_high')})"
+        )
+
+    parts.append(
+        f"## Sector long-run GDP anchor\n- {ctx.get('sector_gdp_outlook')} "
+        "(use as floor for terminal_growth and bear-case growth)"
+    )
+    return "\n\n".join(parts)
+
+
+# ---------------------------------------------------------------------------
+# Haiku call — structured JSON output via tool_use
+# ---------------------------------------------------------------------------
+
+_SYSTEM_PROMPT = """You are a senior buy-side analyst calibrating DCF assumptions for a single stock.
+
+Produce a structured packet with growth, margin, exit multiple, WACC, and terminal
+growth. Every numeric assumption must be anchored in the CONTEXT provided — cite
+specific peer comps, consensus figures, or filing-sentiment signals. Do not
+invent data.
+
+Rules:
+- Decimal rates only (0.18 not 18).
+- If the Level-1 baseline already looks reasonable, you can ratify it — but a
+  one-sentence rationale is still required.
+- If the filing sentiment shows negative guidance direction, lean the bear case
+  more aggressive and knock 50-100 bps off base growth.
+- If peer_median_multiples.ev_ebitda is materially above the Level-1 baseline,
+  that signals a peer rerating — surface it as exit_multiple with an explicit
+  premium/discount rationale.
+- terminal_growth must sit at or below the sector GDP anchor unless you have
+  strong secular-growth evidence (and then state it).
+- bear case ≤ base case ≤ bull case, always.
+"""
+
+
+def _call_haiku(prompt: str, model: str) -> dict[str, Any]:
+    """Single structured-output call. Returns the raw dict from Haiku.
+
+    We use the existing `_call_claude` helper (which does tool_use to force
+    valid JSON). The schema_hint for that helper is loose — we validate
+    strictly with Pydantic after."""
+    from ..integrations.openai_llm import _call_claude
+
+    schema_hint = {
+        "symbol": "str",
+        "growth": "object with base (float), bull (float), bear (float), rationale (str), citations (list of str)",
+        "margin": "object with start (float), y5 (float), rationale (str)",
+        "exit_multiple": "object with value (float), peer_median (float or null), premium_discount_rationale (str)",
+        "terminal_growth": "float",
+        "wacc": "object with risk_free (float), beta (float), cost_of_debt (float), erp_override (float or null), rationale (str)",
+        "flags": "list of str",
+        "generated_at": "str (ISO timestamp)",
+        "model": "str",
+    }
+    return _call_claude(
+        system=_SYSTEM_PROMPT,
+        user=prompt,
+        schema_hint=schema_hint,
+        model=model,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Cache read/write on symbol_assumptions.{research_packet_json, _at}
+# ---------------------------------------------------------------------------
+
+def _load_cached_packet(symbol: str, region: str, conn) -> tuple[dict | None, datetime | None]:
+    """Return (packet, packet_at) from cache, or (None, None) if absent."""
+    sym = symbol.strip().upper()
+    try:
+        row = conn.execute(text(
+            "SELECT research_packet_json, research_packet_at "
+            "FROM symbol_assumptions WHERE symbol = :sym AND region = :reg"
+        ), {"sym": sym, "reg": region}).fetchone()
+    except Exception as e:
+        # Column may not exist yet (migration not applied) — treat as no-cache
+        log.debug("_load_cached_packet(%s): %s", sym, e)
+        return None, None
+    if not row or row[0] is None:
+        return None, None
+    raw, ts = row[0], row[1]
+    packet = json.loads(raw) if isinstance(raw, str) else raw
+    # Parse timestamp — sqlite stores as str, postgres as datetime
+    if isinstance(ts, str):
+        try:
+            # Handle common sqlite formats: 'YYYY-MM-DD HH:MM:SS[.ffffff]' or ISO
+            ts_norm = ts.replace("T", " ")
+            # strip optional fractional seconds to keep strptime stable
+            if "." in ts_norm:
+                ts_norm = ts_norm.split(".")[0]
+            ts = datetime.strptime(ts_norm, "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
+        except Exception:
+            ts = None
+    return packet, ts
+
+
+def _persist_packet(symbol: str, region: str, packet: dict, conn) -> None:
+    """Upsert the packet + timestamp onto the existing symbol_assumptions row.
+
+    If there isn't a calibrated row yet (Level-1 hasn't run), insert a
+    minimal stub so the cache still lands."""
+    sym = symbol.strip().upper()
+    is_sqlite = conn.engine.dialect.name == "sqlite"
+    now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+    packet_json = json.dumps(packet)
+
+    # Does the row exist?
+    exists = conn.execute(text(
+        "SELECT 1 FROM symbol_assumptions WHERE symbol = :sym AND region = :reg"
+    ), {"sym": sym, "reg": region}).fetchone() is not None
+
+    if exists:
+        conn.execute(text(
+            "UPDATE symbol_assumptions "
+            "SET research_packet_json = :p, research_packet_at = :ts "
+            "WHERE symbol = :sym AND region = :reg"
+        ), {"p": packet_json, "ts": now_iso, "sym": sym, "reg": region})
+    else:
+        # Minimal stub row — Level-1 calibrator can fill in the numerics later
+        if is_sqlite:
+            conn.execute(text(
+                "INSERT INTO symbol_assumptions "
+                "(symbol, region, research_packet_json, research_packet_at) "
+                "VALUES (:sym, :reg, :p, :ts)"
+            ), {"sym": sym, "reg": region, "p": packet_json, "ts": now_iso})
+        else:
+            conn.execute(text(
+                "INSERT INTO symbol_assumptions "
+                "(symbol, region, research_packet_json, research_packet_at) "
+                "VALUES (:sym, :reg, CAST(:p AS JSONB), :ts)"
+            ), {"sym": sym, "reg": region, "p": packet_json, "ts": now_iso})
+
+
+# ---------------------------------------------------------------------------
+# Public API
+# ---------------------------------------------------------------------------
+
+def research_assumptions(
+    symbol: str,
+    region: str = "us",
+    *,
+    force_refresh: bool = False,
+    conn=None,
+) -> dict[str, Any]:
+    """Return a validated research packet for `symbol`.
+
+    Flag-off: returns {"ok": True, "skipped": True, "reason": "feature_disabled"}.
+    48h cache hit: returns the stored packet.
+    Cache miss / stale / force_refresh: calls Haiku, validates, persists, returns.
+
+    On any error below the Haiku call (invalid JSON, schema mismatch, network
+    failure) the function returns `{"ok": False, "error": "..."}` rather
+    than raising — the Lead Analyst must be able to continue without the
+    packet."""
+    if not ASSUMPTIONS_RESEARCHER_ENABLED:
+        return {"ok": True, "skipped": True, "reason": "feature_disabled"}
+
+    sym = (symbol or "").strip().upper()
+    if not sym:
+        return {"ok": False, "error": "empty_symbol"}
+
+    owns_conn = False
+    if conn is None:
+        try:
+            eng = get_engine()
+            conn = eng.connect()
+            owns_conn = True
+        except Exception as e:
+            return {"ok": False, "error": f"db_unavailable: {e}"}
+
+    try:
+        # Cache read (only honoured when not forcing refresh)
+        if not force_refresh:
+            cached_packet, cached_at = _load_cached_packet(sym, region, conn)
+            if cached_packet and cached_at:
+                age = datetime.now(timezone.utc) - cached_at
+                if age < _PACKET_CACHE_TTL:
+                    log.info(
+                        "research_assumptions(%s): cache hit (age=%s)",
+                        sym, age,
+                    )
+                    return {
+                        "ok": True,
+                        "cache": "hit",
+                        "packet": cached_packet,
+                        "cached_at": cached_at.isoformat(),
+                    }
+
+        # Gather context + call Haiku
+        ctx = _gather_context(sym, region, conn)
+        prompt = _render_context_for_prompt(ctx)
+
+        try:
+            raw = _call_haiku(prompt, model=ASSUMPTIONS_RESEARCHER_MODEL)
+        except Exception as e:
+            log.warning("research_assumptions(%s): Haiku call failed: %s", sym, e)
+            return {"ok": False, "error": f"haiku_failed: {e}"}
+
+        # Stamp fields the model may have left blank
+        raw.setdefault("symbol", sym)
+        raw.setdefault("generated_at", datetime.now(timezone.utc).isoformat())
+        raw.setdefault("model", ASSUMPTIONS_RESEARCHER_MODEL)
+
+        # Validate
+        PacketModel, ValidationError = _build_packet_validator()
+        try:
+            validated = PacketModel(**raw)
+        except ValidationError as e:
+            log.warning(
+                "research_assumptions(%s): validation failed: %s",
+                sym, e,
+            )
+            return {"ok": False, "error": f"validation_failed: {e}"}
+
+        packet = validated.model_dump() if hasattr(validated, "model_dump") else validated.dict()
+
+        # Persist to cache (best effort — don't fail the call if the write fails).
+        # SQLAlchemy 2.0 autobegins a transaction on the first execute; we just
+        # need to commit so the row is visible across connections. Pattern
+        # matches `assumption_calibrator.calibrate_and_persist` (Level 1).
+        try:
+            _persist_packet(sym, region, packet, conn)
+            conn.commit()
+        except Exception as e:
+            log.warning("research_assumptions(%s): persist failed: %s", sym, e)
+            try:
+                conn.rollback()
+            except Exception:
+                pass
+
+        return {
+            "ok": True,
+            "cache": "miss",
+            "packet": packet,
+        }
+    finally:
+        if owns_conn:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+
+# ---------------------------------------------------------------------------
+# Shape helpers — make the packet consumable by Lead Analyst
+# ---------------------------------------------------------------------------
+
+def packet_to_run_overrides(packet: dict) -> dict[str, dict]:
+    """Flatten a validated packet into the shape expected by the Level-2
+    `run_overrides` dict: `{field: {value, rationale, recorded_at}}`.
+
+    Only fields that are actually overridable at the DCF layer are emitted;
+    flags / citations / the overall `generated_at` stay on the packet itself
+    and are surfaced via the system prompt instead.
+    """
+    if not packet or not isinstance(packet, dict):
+        return {}
+
+    now_iso = datetime.now(timezone.utc).isoformat()
+    overrides: dict[str, dict] = {}
+
+    def _emit(field: str, value: Any, rationale: str) -> None:
+        if value is None:
+            return
+        overrides[field] = {
+            "value": float(value),
+            "rationale": (rationale or "researcher packet")[:500],
+            "recorded_at": now_iso,
+            "source": "researcher",
+        }
+
+    g = packet.get("growth") or {}
+    _emit("growth_base", g.get("base"), f"Researcher: {g.get('rationale', '')}")
+    _emit("growth_bull", g.get("bull"), f"Researcher: {g.get('rationale', '')}")
+    _emit("growth_bear", g.get("bear"), f"Researcher: {g.get('rationale', '')}")
+
+    m = packet.get("margin") or {}
+    _emit("margin_start", m.get("start"), f"Researcher: {m.get('rationale', '')}")
+    _emit("margin_y5",    m.get("y5"),    f"Researcher: {m.get('rationale', '')}")
+
+    em = packet.get("exit_multiple") or {}
+    _emit(
+        "exit_multiple", em.get("value"),
+        f"Researcher: {em.get('premium_discount_rationale', '')}",
+    )
+
+    _emit("terminal_growth", packet.get("terminal_growth"), "Researcher terminal growth")
+
+    w = packet.get("wacc") or {}
+    _emit("wacc_risk_free",   w.get("risk_free"),    f"Researcher WACC: {w.get('rationale', '')}")
+    _emit("wacc_beta",        w.get("beta"),         f"Researcher WACC: {w.get('rationale', '')}")
+    _emit("wacc_cost_of_debt", w.get("cost_of_debt"), f"Researcher WACC: {w.get('rationale', '')}")
+
+    return overrides
+
+
+def packet_to_calibration_context(packet: dict) -> str:
+    """Render the packet as a markdown block for the Lead Analyst system
+    prompt. Lives at the `{calibration_section}` placeholder."""
+    if not packet:
+        return ""
+    g = packet.get("growth") or {}
+    m = packet.get("margin") or {}
+    em = packet.get("exit_multiple") or {}
+    w = packet.get("wacc") or {}
+    flags = packet.get("flags") or []
+
+    out = [
+        "## Pre-computed Assumption Packet (Level-3 researcher)",
+        "The Haiku researcher has pre-populated DCF overrides with the following "
+        "assumptions. They apply to your `run_custom_dcf` calls automatically "
+        "(precedence: run_override > calibrator > default). You may further "
+        "override any field via `propose_assumption_override` with a cited reason.",
+        "",
+        "- **Growth (base/bull/bear)**: "
+        f"{g.get('base')}/{g.get('bull')}/{g.get('bear')}",
+        f"  - Rationale: {g.get('rationale', '—')}",
+        f"- **Margin (start → y5)**: {m.get('start')} → {m.get('y5')}",
+        f"  - Rationale: {m.get('rationale', '—')}",
+        f"- **Exit multiple (EV/EBITDA)**: {em.get('value')} "
+        f"(peer median {em.get('peer_median')})",
+        f"  - Rationale: {em.get('premium_discount_rationale', '—')}",
+        f"- **Terminal growth**: {packet.get('terminal_growth')}",
+        f"- **WACC inputs**: risk_free={w.get('risk_free')}, beta={w.get('beta')}, "
+        f"cost_of_debt={w.get('cost_of_debt')}",
+        f"  - Rationale: {w.get('rationale', '—')}",
+    ]
+    if flags:
+        out.append(f"- **Flags**: {', '.join(flags)}")
+    return "\n".join(out)

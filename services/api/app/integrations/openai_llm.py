@@ -29,7 +29,15 @@ def _schema_hint_to_tool(schema_hint: dict[str, Any]) -> dict:
     properties: dict[str, Any] = {}
     for key, hint in schema_hint.items():
         s = str(hint).lower()
-        if "float" in s or "0-1" in s or "0..1" in s or (
+        # IMPORTANT: check object/list/dict BEFORE the number/int/bool substring
+        # matches, because object descriptions typically mention "float" inside
+        # (e.g. "object with base (float), bull (float)") and would otherwise
+        # be mis-classified as a scalar number.
+        if isinstance(hint, dict) or s.startswith("object") or " object " in f" {s} ":
+            prop = {"type": "object", "description": str(hint)}
+        elif isinstance(hint, list) or s.startswith("[") or "list" in s or "array" in s:
+            prop = {"type": "array", "items": {"type": "string"}, "description": str(hint)}
+        elif "float" in s or "0-1" in s or "0..1" in s or (
             ".." in s and any(c.isdigit() for c in s)
         ):
             prop = {"type": "number", "description": str(hint)}
@@ -37,10 +45,6 @@ def _schema_hint_to_tool(schema_hint: dict[str, Any]) -> dict:
             prop = {"type": "integer", "description": str(hint)}
         elif "bool" in s:
             prop = {"type": "boolean", "description": str(hint)}
-        elif isinstance(hint, list) or s.startswith("[") or "list" in s or "array" in s:
-            prop = {"type": "array", "items": {"type": "string"}, "description": str(hint)}
-        elif isinstance(hint, dict):
-            prop = {"type": "object", "description": str(hint)}
         else:
             prop = {"type": "string", "description": str(hint)}
         properties[key] = prop

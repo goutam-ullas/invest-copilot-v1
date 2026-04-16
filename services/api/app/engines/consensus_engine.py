@@ -67,8 +67,14 @@ def _now_str() -> str:
 # Fetch + persist (internal)
 # ---------------------------------------------------------------------------
 
-def _fetch_and_store_fmp(symbol: str, conn) -> bool:
-    """Fetch FMP analyst estimates + price targets and upsert into DB tables."""
+def _fetch_and_store_fmp(symbol: str, conn, lookback_quarters: int = 8) -> bool:
+    """Fetch FMP analyst estimates + price targets and upsert into DB tables.
+
+    `lookback_quarters` controls how many quarters of earnings surprises we
+    pull from Finnhub. Default of 8 matches the nightly scheduler path. The
+    Level-4 feedback loop needs ≥8 rows per symbol, so one-off backfills
+    should pass 16+ via `run_earnings_backfill`.
+    """
     sym = (symbol or "").strip().upper()
     if not sym:
         return False
@@ -137,14 +143,41 @@ def _fetch_and_store_fmp(symbol: str, conn) -> bool:
                         except Exception as e:
                             log.debug("estimate_revisions insert skip %s %s: %s", sym, period_end, e)
 
-        # --- Earnings surprises from Finnhub (FMP doesn't have surprise endpoint on free) ---
-        surprise_rows = finnhub.get_earnings_surprises(sym, limit=8)
-        for row in (surprise_rows or []):
-            period_end = str(row.get("period") or "").strip()
+        # --- Earnings surprises ---
+        # Prefer FMP's /stable/earnings (up to ~32 quarters of history) over
+        # Finnhub (free tier caps at 4 quarters). Finnhub remains the fallback
+        # when FMP returns nothing or is unkeyed.
+        surprise_rows: list[dict[str, Any]] = []
+        fmp_hist = fmp_client.get_earnings_history(sym, limit=lookback_quarters)
+        if fmp_hist:
+            for row in fmp_hist:
+                actual = row.get("epsActual")
+                if actual is None:
+                    # Future announcement — skip (no actual yet).
+                    continue
+                surprise_rows.append({
+                    "period": str(row.get("date") or "").strip(),
+                    "actual": actual,
+                    "estimate": row.get("epsEstimated"),
+                })
+            _source_tag = "fmp"
+        else:
+            # Fall back to Finnhub surprise endpoint
+            finnhub_rows = finnhub.get_earnings_surprises(sym, limit=lookback_quarters)
+            for row in (finnhub_rows or []):
+                surprise_rows.append({
+                    "period": str(row.get("period") or "").strip(),
+                    "actual": row.get("actual"),
+                    "estimate": row.get("estimate"),
+                })
+            _source_tag = "finnhub"
+
+        for row in surprise_rows:
+            period_end = row["period"]
             if not period_end:
                 continue
-            actual = row.get("actual")
-            estimate = row.get("estimate")
+            actual = row["actual"]
+            estimate = row["estimate"]
             surprise_pct_val = None
             if actual is not None and estimate is not None:
                 denom = abs(estimate) if estimate != 0 else 1.0
@@ -155,12 +188,12 @@ def _fetch_and_store_fmp(symbol: str, conn) -> bool:
                     INSERT OR IGNORE INTO earnings_actuals
                       (symbol, period_end, actual_eps, estimated_eps,
                        surprise_pct, surprise_dir, reported_at, source)
-                    VALUES (:sym, :pe, :ae, :ee, :sp, :sd, NULL, 'fmp+finnhub')
+                    VALUES (:sym, :pe, :ae, :ee, :sp, :sd, NULL, :src)
                 """ if is_sqlite else """
                     INSERT INTO earnings_actuals
                       (symbol, period_end, actual_eps, estimated_eps,
                        surprise_pct, surprise_dir, reported_at, source)
-                    VALUES (:sym, :pe, :ae, :ee, :sp, :sd, NULL, 'fmp+finnhub')
+                    VALUES (:sym, :pe, :ae, :ee, :sp, :sd, NULL, :src)
                     ON CONFLICT (symbol, period_end) DO UPDATE SET
                       actual_eps = EXCLUDED.actual_eps,
                       estimated_eps = EXCLUDED.estimated_eps,
@@ -170,6 +203,7 @@ def _fetch_and_store_fmp(symbol: str, conn) -> bool:
                     "sym": sym, "pe": period_end,
                     "ae": actual, "ee": estimate,
                     "sp": surprise_pct_val, "sd": s_dir,
+                    "src": _source_tag,
                 })
             except Exception as e:
                 log.debug("earnings_actuals insert skip %s %s: %s", sym, period_end, e)
@@ -180,15 +214,20 @@ def _fetch_and_store_fmp(symbol: str, conn) -> bool:
         return False
 
 
-def _fetch_and_store(symbol: str, conn) -> bool:
-    """Fetch consensus data for symbol. Uses FMP by default, Finnhub as fallback."""
+def _fetch_and_store(symbol: str, conn, lookback_quarters: int = 8) -> bool:
+    """Fetch consensus data for symbol. Uses FMP by default, Finnhub as fallback.
+
+    `lookback_quarters` controls the depth of the earnings-surprise pull.
+    Default 8 keeps the nightly scheduler behaviour unchanged; use 16+ for
+    one-off backfills (see `run_earnings_backfill`).
+    """
     sym = (symbol or "").strip().upper()
     if not sym:
         return False
 
     # Try FMP first (free tier, richer data with revenue estimates)
     if CONSENSUS_SOURCE != "finnhub":
-        ok = _fetch_and_store_fmp(sym, conn)
+        ok = _fetch_and_store_fmp(sym, conn, lookback_quarters=lookback_quarters)
         if ok:
             return True
         log.info("FMP fetch failed for %s, falling back to Finnhub", sym)
@@ -273,7 +312,7 @@ def _fetch_and_store(symbol: str, conn) -> bool:
                         log.debug("estimate_revisions insert skip %s %s: %s", sym, period_end, e)
 
         # --- Earnings surprises → earnings_actuals ---
-        surprise_rows = finnhub.get_earnings_surprises(sym, limit=8)
+        surprise_rows = finnhub.get_earnings_surprises(sym, limit=lookback_quarters)
         for row in (surprise_rows or []):
             period_end = str(row.get("period") or "").strip()
             if not period_end:
@@ -806,6 +845,50 @@ def run_consensus_refresh(symbols: list[str], region: str = "us") -> dict[str, A
         return {"ok": True, "count": count, "errors": errors}
     except Exception as e:
         log.exception("run_consensus_refresh failed: %s", e)
+        return {"ok": False, "error": str(e)}
+
+
+def run_earnings_backfill(
+    symbols: list[str], lookback_quarters: int = 16
+) -> dict[str, Any]:
+    """One-shot catch-up backfill of `earnings_actuals`.
+
+    The nightly scheduler path (`run_consensus_refresh`) keeps the Finnhub
+    limit at 8, which is insufficient for the Level-4 calibration feedback
+    loop (it needs 8 rows per symbol minimum, i.e. the prior ~2 years). Use
+    this helper for targeted backfills — e.g. to prepare the Level-4 smoke
+    test on a handful of tickers without changing the per-cycle cost of the
+    nightly job.
+
+    Contract mirrors the other batch engines: never raises, returns
+    `{ok, count, errors}`. Commits once at the end.
+    """
+    if not symbols:
+        return {"ok": True, "count": 0, "errors": 0}
+
+    count = 0
+    errors = 0
+    try:
+        eng = get_engine()
+        with eng.connect() as conn:
+            for sym in symbols:
+                try:
+                    ok = _fetch_and_store(
+                        sym, conn, lookback_quarters=lookback_quarters
+                    )
+                    if ok:
+                        count += 1
+                    else:
+                        errors += 1
+                except Exception as e:
+                    log.warning(
+                        "run_earnings_backfill: %s failed: %s", sym, e
+                    )
+                    errors += 1
+            conn.commit()
+        return {"ok": True, "count": count, "errors": errors}
+    except Exception as e:
+        log.exception("run_earnings_backfill failed: %s", e)
         return {"ok": False, "error": str(e)}
 
 
