@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
 import { useChat } from "@/providers/ChatProvider";
 import { useAuth } from "@/providers/AuthProvider";
 import { useFormat } from "@/lib/useFormat";
@@ -16,18 +16,38 @@ type Props = {
   collapsed: boolean;
   onToggle: () => void;
   dataLoaded?: boolean;
+  /** Symbol currently open in the middle-panel detail view. When present,
+   *  Simulate + Plan tabs pre-scope to this ticker. Null/undefined means the
+   *  user is on a list view; tabs stay portfolio-wide. */
+  focusedSymbol?: string | null;
 };
 
-export function ActionsPanel({ positions, totalValue, attentionItems, missingSectors, collapsed, onToggle, dataLoaded }: Props) {
+export function ActionsPanel({ positions, totalValue, attentionItems, missingSectors, collapsed, onToggle, dataLoaded, focusedSymbol }: Props) {
   const { streaming, sendMessage } = useChat();
   const { planTier } = useAuth();
   const { fmtD } = useFormat();
   const [executionPlan, setExecutionPlan] = useState<Trade[]>([]);
   const [activeSection, setActiveSection] = useState<"recommend" | "simulate" | "screen" | "plan">("recommend");
+  // Scroll the focused symbol's Simulate row / Plan rows into view when the
+  // focused symbol changes (user navigates between symbols without leaving
+  // the Actions panel).
+  const focusedSimRowRef = useRef<HTMLDivElement | null>(null);
+  const focusedPlanRowRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!focusedSymbol || collapsed) return;
+    const ref = activeSection === "plan" ? focusedPlanRowRef.current : focusedSimRowRef.current;
+    if (ref) ref.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [focusedSymbol, activeSection, collapsed]);
 
-  const topHoldings = [...positions]
-    .sort((a, b) => (b.mkt_value || 0) - (a.mkt_value || 0))
-    .slice(0, 5);
+  // When a symbol is focused, float it to the top of the Simulate list so the
+  // user doesn't have to hunt for it. Falls back to top-5-by-value otherwise.
+  const topHoldings = useMemo(() => {
+    const sorted = [...positions].sort((a, b) => (b.mkt_value || 0) - (a.mkt_value || 0));
+    if (!focusedSymbol) return sorted.slice(0, 5);
+    const focused = sorted.find((p) => p.symbol === focusedSymbol);
+    const rest = sorted.filter((p) => p.symbol !== focusedSymbol).slice(0, 4);
+    return focused ? [focused, ...rest] : sorted.slice(0, 5);
+  }, [positions, focusedSymbol]);
 
   // Derive attention items client-side when backend returns none
   const effectiveItems = useMemo(() => {
@@ -133,11 +153,21 @@ export function ActionsPanel({ positions, totalValue, attentionItems, missingSec
         {activeSection === "simulate" && (
           <UpgradeGate feature="portfolio_review" currentTier={planTier ?? "starter"}>
           <div className="actionsSection">
+            {focusedSymbol && (
+              <div className="actionsFocusChip" aria-label={`Focused on ${focusedSymbol}`}>
+                <span className="actionsFocusChipDot" /> Focused on <strong>{focusedSymbol}</strong>
+              </div>
+            )}
             <p className="actionsSectionDesc">Test hypothetical trades. Results appear in the copilot.</p>
             {topHoldings.map((p) => {
               const weight = totalValue ? ((p.mkt_value || 0) / totalValue * 100).toFixed(0) : "0";
+              const isFocused = focusedSymbol === p.symbol;
               return (
-                <div key={p.symbol} className="actionsTradeCard">
+                <div
+                  key={p.symbol}
+                  ref={isFocused ? focusedSimRowRef : undefined}
+                  className={`actionsTradeCard${isFocused ? " actionsTradeCardFocused" : ""}`}
+                >
                   <div className="actionsTradeInfo">
                     <span className="actionsTradeSymbol">{p.symbol}</span>
                     <span className="actionsTradeWeight">{weight}%</span>
@@ -181,21 +211,37 @@ export function ActionsPanel({ positions, totalValue, attentionItems, missingSec
         {/* Execution Plan */}
         {activeSection === "plan" && (
           <div className="actionsSection">
+            {focusedSymbol && (
+              <div className="actionsFocusChip" aria-label={`Focused on ${focusedSymbol}`}>
+                <span className="actionsFocusChipDot" /> Focused on <strong>{focusedSymbol}</strong>
+              </div>
+            )}
             {executionPlan.length === 0 ? (
               <p className="actionsSectionDesc">No trades in your plan yet. Add trades from the Simulate tab.</p>
             ) : (
               <>
                 <p className="actionsSectionDesc">Your pending trade plan:</p>
-                {executionPlan.map((t, i) => (
-                  <div key={i} className="actionsPlanItem">
-                    <span className={`actionsPlanAction actionsPlanAction--${t.action.toLowerCase()}`}>{t.action}</span>
-                    <span className="actionsPlanSymbol">{t.symbol}</span>
-                    <span className="actionsPlanAmount">{t.amount}</span>
-                    <button className="actionsPlanRemove" onClick={() => removeTrade(i)}>
-                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
-                    </button>
-                  </div>
-                ))}
+                {executionPlan.map((t, i) => {
+                  const isFocused = focusedSymbol === t.symbol;
+                  // Attach the ref to the first matching row only so
+                  // scrollIntoView lands on one position, not the last one.
+                  const isFirstFocused =
+                    isFocused && executionPlan.findIndex((x) => x.symbol === focusedSymbol) === i;
+                  return (
+                    <div
+                      key={i}
+                      ref={isFirstFocused ? focusedPlanRowRef : undefined}
+                      className={`actionsPlanItem${isFocused ? " actionsPlanItemFocused" : ""}`}
+                    >
+                      <span className={`actionsPlanAction actionsPlanAction--${t.action.toLowerCase()}`}>{t.action}</span>
+                      <span className="actionsPlanSymbol">{t.symbol}</span>
+                      <span className="actionsPlanAmount">{t.amount}</span>
+                      <button className="actionsPlanRemove" onClick={() => removeTrade(i)}>
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+                      </button>
+                    </div>
+                  );
+                })}
                 <button className="actionsExportBtn" onClick={exportPlan}>Copy trade plan to clipboard</button>
               </>
             )}
