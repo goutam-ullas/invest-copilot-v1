@@ -100,7 +100,8 @@ def _build_packet_validator():
     class ExitMultipleBlock(BaseModel):
         # Optional: Haiku returns null when peer comps are unavailable —
         # downstream `packet_to_run_overrides._emit` already skips None.
-        value: float | None = Field(default=None, ge=1.0, le=80.0, description="EV/EBITDA at year 5")
+        # ge=0.5: financials can have sub-1× EV/EBITDA multiples
+        value: float | None = Field(default=None, ge=0.5, le=80.0, description="EV/EBITDA at year 5")
         # peer_median can legitimately exceed 80× for high-growth sectors
         # (AMZN peers trade at 190× EV/EBITDA). Upper bound is generous.
         peer_median: float | None = Field(default=None, ge=1.0, le=500.0)
@@ -445,9 +446,16 @@ def _try_float(v: Any) -> Any:
         parsed = _try_json_parse(s)
         if parsed is not s:
             return _try_float(parsed)  # recurse on the parsed result
-    # Haiku sometimes wraps scalars in {"value": 0.035} — unwrap
-    if isinstance(v, dict) and "value" in v:
-        inner = v["value"]
+    # Haiku sometimes wraps scalars in {"value": 0.035} or
+    # {"terminal_growth": 0.035} — unwrap any single-key dict whose value
+    # is numeric
+    if isinstance(v, dict):
+        if "value" in v:
+            inner = v["value"]
+        elif len(v) == 1:
+            inner = next(iter(v.values()))
+        else:
+            return v
         if inner is None:
             return None
         if isinstance(inner, (int, float)):
@@ -489,6 +497,15 @@ def _coerce_numeric_fields(raw: dict) -> None:
                 parsed = _try_json_parse(s)
                 if isinstance(parsed, dict):
                     raw[block_name] = parsed
+
+    # Handle string-valued list fields (flags)
+    _LIST_FIELDS = ("flags",)
+    for field in _LIST_FIELDS:
+        v = raw.get(field)
+        if isinstance(v, str):
+            parsed = _try_json_parse(v)
+            if isinstance(parsed, list):
+                raw[field] = parsed
 
     _NESTED_FLOAT_FIELDS = {
         "growth": ("base", "bull", "bear"),

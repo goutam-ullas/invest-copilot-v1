@@ -249,6 +249,40 @@ def test_coerce_terminal_growth_json_string_object():
 
 
 @pytest.mark.unit
+def test_coerce_terminal_growth_self_referencing_dict():
+    """Haiku wraps terminal_growth in {\"terminal_growth\": 0.035} (single-key dict)."""
+    from app.engines.assumptions_researcher import _coerce_numeric_fields
+
+    raw = _canned_packet()
+    raw["terminal_growth"] = {"terminal_growth": 0.035}
+    _coerce_numeric_fields(raw)
+    assert raw["terminal_growth"] == 0.035
+
+
+@pytest.mark.unit
+def test_coerce_flags_json_string():
+    """Haiku returns flags as a JSON string instead of a list."""
+    from app.engines.assumptions_researcher import _coerce_numeric_fields
+
+    raw = _canned_packet()
+    raw["flags"] = '["post-earnings-beat", "strong-guidance"]'
+    _coerce_numeric_fields(raw)
+    assert raw["flags"] == ["post-earnings-beat", "strong-guidance"]
+
+
+@pytest.mark.unit
+def test_packet_validator_accepts_low_exit_multiple():
+    """Financial stocks can have sub-1× EV/EBITDA (lower bound is 0.5)."""
+    from app.engines.assumptions_researcher import _build_packet_validator
+
+    Packet, _ValidationError = _build_packet_validator()
+    pkt = _canned_packet()
+    pkt["exit_multiple"]["value"] = 0.72
+    model = Packet(**pkt)
+    assert model.model_dump()["exit_multiple"]["value"] == 0.72
+
+
+@pytest.mark.unit
 def test_coerce_numeric_fields_leaves_none_untouched():
     """Null values should pass through without error."""
     from app.engines.assumptions_researcher import _coerce_numeric_fields
