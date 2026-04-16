@@ -4574,8 +4574,8 @@ html { scroll-behavior: smooth; }
 .holdingsPnl.negative { color: var(--tone-bad); }
 .holdingsRowRight { display: flex; align-items: center; gap: 12px; }
 .holdingsVerdict {
-  font-size: 0.72rem; font-weight: 700; text-transform: uppercase;
-  padding: 4px 12px; border-radius: 16px; letter-spacing: 0.04em;
+  font-size: 0.64rem; font-weight: 700; text-transform: uppercase;
+  padding: 3px 10px; border-radius: 14px; letter-spacing: 0.03em;
 }
 .verdictBuy, .verdictPositive { background: rgba(74, 222, 128, 0.15); color: var(--tone-good); font-weight: 600; }
 .verdictTrim, .verdictNegative { background: rgba(248, 113, 113, 0.15); color: var(--tone-bad); font-weight: 600; }
@@ -5193,7 +5193,10 @@ html { scroll-behavior: smooth; }
 .htGrid { display: flex; flex-direction: column; gap: 2px; }
 .htHeaderRow {
   display: grid;
-  grid-template-columns: minmax(80px, 1.8fr) minmax(55px, 1fr) minmax(40px, 0.6fr) minmax(55px, 1fr) minmax(55px, 1fr) minmax(40px, 0.7fr) minmax(50px, 0.8fr) minmax(45px, 0.7fr) 60px;
+  /* Must match .htRow's 8-column template exactly so header labels align
+     horizontally with their data cells. Previously this was stale 9-track
+     which pushed headers out of alignment with the widened Verdict cell. */
+  grid-template-columns: minmax(80px, 1.8fr) minmax(55px, 1fr) minmax(40px, 0.6fr) minmax(55px, 1fr) minmax(55px, 1fr) minmax(40px, 0.7fr) minmax(100px, 1.2fr) 72px;
   gap: 6px; padding: 8px 12px;
   font-size: 0.72rem; font-weight: 600; text-transform: uppercase;
   letter-spacing: 0.04em; color: var(--muted);
@@ -5705,11 +5708,16 @@ html { scroll-behavior: smooth; }
   margin-top: 8px; justify-content: center;
 }
 
-/* Explanation line below chart */
+/* Explanation line below chart.
+   min-height reserves 2 lines of text + padding-top so the divider line
+   (border-top) sits at a consistent Y across all allocation tiles, even
+   when the explanation string is short enough to fit on one line
+   (e.g. Factor profile's "Tilts toward growth."). */
 .allocationExplanation {
   font-size: 0.72rem; color: var(--muted); margin-top: 6px;
   line-height: 1.4; padding-top: 4px;
   border-top: 1px solid rgba(var(--overlay-rgb),0.04);
+  min-height: calc(2 * 1.4 * 0.72rem + 4px);
 }
 
 /* ── Factor Radar ────────────────────────────────────────── */
