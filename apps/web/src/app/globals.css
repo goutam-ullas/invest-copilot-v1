@@ -5198,6 +5198,12 @@ html { scroll-behavior: smooth; }
      which pushed headers out of alignment with the widened Verdict cell. */
   grid-template-columns: minmax(80px, 1.8fr) minmax(55px, 1fr) minmax(40px, 0.6fr) minmax(55px, 1fr) minmax(55px, 1fr) minmax(40px, 0.7fr) minmax(100px, 1.2fr) 72px;
   gap: 6px; padding: 8px 12px;
+  /* Each header cell reuses its data-row partner class (.htCellSymbol,
+     .htCellQty, etc.) which ship with different flex alignments — some
+     top-anchored, some vertically centered. Forcing align-items: center
+     on the grid itself makes every cell hug the row's horizontal midline,
+     so the labels land on a single shared baseline. */
+  align-items: center;
   font-size: 0.72rem; font-weight: 600; text-transform: uppercase;
   letter-spacing: 0.04em; color: var(--muted);
 }
