@@ -31,6 +31,26 @@ type Props = {
 };
 
 /**
+ * Thin vertical separator rendered between logical field groups in Row 2
+ * (price/day · view · upside · confidence). Kept as a local helper — it's
+ * only used inside this header and has no reusable styling.
+ */
+function HeaderDivider() {
+  return (
+    <span
+      aria-hidden="true"
+      style={{
+        display: "inline-block",
+        width: 1,
+        height: 24,
+        background: "var(--border)",
+        flexShrink: 0,
+      }}
+    />
+  );
+}
+
+/**
  * The only sticky element in a SymbolCard. Shows identity, price, verdict,
  * and (when held) a second row with position snapshot.
  */
@@ -114,27 +134,34 @@ export function SymbolHeader({
         )}
       </div>
 
-      {/* Row 2: Price + day change + verdict badge + upside + conviction.
+      {/* Row 2: Price + day change │ View │ Upside │ Confidence.
+          Each logical group is separated by a thin vertical divider
+          (`headerDivider` span) so the demarcation between fields is
+          obvious — previously they were just 12px apart which made
+          "UPSIDE +12% ($170) CONFIDENCE 85%" read as one run-on phrase.
           Labels ("VIEW", "UPSIDE", "CONFIDENCE") render as small muted
-          uppercase tags in front of each value so users can tell at a
-          glance what "Neutral" or "85% Very High" actually means — the
-          values on their own were ambiguous. Upside to target moved
-          inline here to reclaim the standalone right-aligned block that
-          was wasting vertical space in the scorecard section. */}
+          uppercase tags so users can tell what "Neutral" / "85%"
+          actually represent. */}
       <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-        {price != null && (
-          <span style={{ fontSize: "1.35rem", fontWeight: 700, color: "var(--text)" }}>
-            ${price.toFixed(2)}
+        {/* Market data group: price + day change */}
+        {(price != null || dayChangePct != null) && (
+          <span style={{ display: "inline-flex", alignItems: "baseline", gap: 8 }}>
+            {price != null && (
+              <span style={{ fontSize: "1.35rem", fontWeight: 700, color: "var(--text)" }}>
+                ${price.toFixed(2)}
+              </span>
+            )}
+            {dayChangePct != null && (
+              <span style={{
+                fontSize: "0.82rem", fontWeight: 600,
+                color: dayChangePct >= 0 ? "var(--tone-good)" : "var(--tone-bad)",
+              }}>
+                {dayChangePct >= 0 ? "+" : ""}{dayChangePct.toFixed(2)}%
+              </span>
+            )}
           </span>
         )}
-        {dayChangePct != null && (
-          <span style={{
-            fontSize: "0.82rem", fontWeight: 600,
-            color: dayChangePct >= 0 ? "var(--tone-good)" : "var(--tone-bad)",
-          }}>
-            {dayChangePct >= 0 ? "+" : ""}{dayChangePct.toFixed(2)}%
-          </span>
-        )}
+        {vLabel && (price != null || dayChangePct != null) && <HeaderDivider />}
         {vLabel && (
           <span
             title="Analyst valuation view for this symbol"
@@ -162,6 +189,7 @@ export function SymbolHeader({
             </span>
           </span>
         )}
+        {upsidePct != null && vLabel && <HeaderDivider />}
         {upsidePct != null && (
           <span
             title="Percent move from current price to the analyst base-case price target"
@@ -186,6 +214,7 @@ export function SymbolHeader({
             </span>
           </span>
         )}
+        {conviction != null && (upsidePct != null || vLabel) && <HeaderDivider />}
         {conviction != null && (
           <span
             title="Analyst confidence in the view above"
