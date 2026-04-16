@@ -58,20 +58,19 @@ export function SymbolDetailScreen({ selection, onBack, onRefresh, onAskDawo }: 
     <div className="symbolDetailScreen">
       <div className="symbolDetailBackBar">
         <button
-          className="btn symbolDetailBackBtn"
+          className="symbolDetailBackBtn"
           onClick={onBack}
           aria-label={`Back to ${backLabel}`}
         >
           <svg
-            width="14"
-            height="14"
+            width="12"
+            height="12"
             viewBox="0 0 24 24"
             fill="none"
             stroke="currentColor"
             strokeWidth="2"
             strokeLinecap="round"
             strokeLinejoin="round"
-            style={{ marginRight: 6, verticalAlign: "-2px" }}
           >
             <line x1="19" y1="12" x2="5" y2="12" />
             <polyline points="12 19 5 12 12 5" />
