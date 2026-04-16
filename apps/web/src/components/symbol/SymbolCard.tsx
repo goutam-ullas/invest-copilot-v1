@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import {
-  LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer,
+  LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid,
 } from "recharts";
 import { InfoTooltip } from "@/components/shared/InfoTooltip";
 import { LoadingState } from "@/components/shared/LoadingState";
@@ -322,15 +322,21 @@ export function SymbolCard({
           </div>
           <div style={{ width: "100%", height: 200 }}>
             <ResponsiveContainer>
-              <LineChart data={filteredPrices} margin={{ top: 4, right: 8, bottom: 4, left: 4 }}>
+              <LineChart data={filteredPrices} margin={{ top: 8, right: 8, bottom: 0, left: 8 }}>
+                {/* Dashed grid matches the Portfolio → Performance chart
+                    (strokeDasharray "3 3" + rgba white 0.04) so the two
+                    line charts read as the same visual language. */}
+                <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.04)" />
                 {/* X axis: ISO date strings → compact "MMM 'YY" (or "MMM D" for
                     the 1M range). minTickGap prevents label collisions; Recharts
-                    picks evenly-spaced ticks on its own. */}
+                    picks evenly-spaced ticks on its own. axisLine/tickLine off
+                    so the grid is the only visible scaffolding, matching the
+                    portfolio chart. */}
                 <XAxis
                   dataKey="date"
-                  tick={{ fontSize: 10, fill: "var(--muted)" }}
+                  tick={{ fontSize: 11, fill: "#6b7280" }}
                   tickLine={false}
-                  axisLine={{ stroke: "var(--border)" }}
+                  axisLine={false}
                   minTickGap={30}
                   tickFormatter={(d: string) => {
                     // d is "YYYY-MM-DD"
@@ -345,14 +351,14 @@ export function SymbolCard({
                   }}
                 />
                 {/* Y axis: price in dollars. Auto-scaled domain keeps the line
-                    filling the panel vertically; width: 44 reserves space for
-                    tick labels like "$150". */}
+                    filling the panel vertically; width 55 matches the portfolio
+                    chart's Y-axis reservation. */}
                 <YAxis
                   domain={["auto", "auto"]}
-                  tick={{ fontSize: 10, fill: "var(--muted)" }}
+                  tick={{ fontSize: 11, fill: "#6b7280" }}
                   tickLine={false}
-                  axisLine={{ stroke: "var(--border)" }}
-                  width={44}
+                  axisLine={false}
+                  width={55}
                   tickFormatter={(v: number) => `$${Math.round(v)}`}
                 />
                 <Tooltip
