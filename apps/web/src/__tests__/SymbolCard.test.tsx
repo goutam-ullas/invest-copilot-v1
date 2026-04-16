@@ -149,8 +149,13 @@ describe('SymbolCard', () => {
   it('renders conviction percentage', async () => {
     mockAnalystResearch.mockResolvedValue(makeMockResearch())
     render(<SymbolCard symbol="AAPL" />)
+    // Conviction now renders as "Confidence" label + "85%" + muted
+    // "(Very High)" parenthetical split across sibling spans, so match
+    // the distinctive pieces individually rather than the combined string.
     await waitFor(() => {
-      expect(screen.getByText(/85% Very High/i)).toBeInTheDocument()
+      expect(screen.getByText(/Confidence/i)).toBeInTheDocument()
+      expect(screen.getByText(/85%/)).toBeInTheDocument()
+      expect(screen.getByText(/\(Very High\)/i)).toBeInTheDocument()
     })
   })
 
@@ -278,7 +283,7 @@ describe('SymbolCard', () => {
     expect(screen.getAllByText('$180').length).toBeGreaterThan(0)
   })
 
-  it('REGRESSION: computes "Upside to target" locally when upside_pct is null but target_base+price exist', async () => {
+  it('REGRESSION: computes upside locally when upside_pct is null but target_base+price exist', async () => {
     const data = makeMockResearch({
       upside_pct: null,
       target_range: { target_base: 210, target_low: 180, target_high: 240 },
@@ -287,10 +292,14 @@ describe('SymbolCard', () => {
     mockAnalystResearch.mockResolvedValue(data)
 
     render(<SymbolCard symbol="AAPL" />)
+    // Upside moved inline into SymbolHeader Row 2 — labeled "Upside"
+    // (uppercase muted) followed by "+5.0%" and a muted "($210)"
+    // parenthetical. Match each piece separately since they render as
+    // sibling spans rather than one text node.
     await waitFor(() => {
-      expect(screen.getByText('Upside to target')).toBeInTheDocument()
-      // 210 / 200 - 1 = 5.0%; base target displayed as $210
-      expect(screen.getByText(/\+5\.0% \(\$210\)/)).toBeInTheDocument()
+      expect(screen.getByText(/^Upside$/i)).toBeInTheDocument()
+      expect(screen.getByText(/\+5\.0%/)).toBeInTheDocument()
+      expect(screen.getByText(/\(\$210\)/)).toBeInTheDocument()
     })
   })
 })
