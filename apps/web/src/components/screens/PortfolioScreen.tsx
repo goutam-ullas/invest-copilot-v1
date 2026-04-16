@@ -838,7 +838,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
                   )}
                   {h.conviction != null && h.conviction > 0 && (
                     <span className="htConviction" title="Analyst confidence in this verdict">
-                      {h.conviction}% conf
+                      {h.conviction}% confidence
                     </span>
                   )}
                 </div>

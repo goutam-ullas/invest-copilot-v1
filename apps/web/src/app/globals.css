@@ -5670,10 +5670,9 @@ html { scroll-behavior: smooth; }
   display: grid;
   grid-template-columns: repeat(2, 1fr);
   gap: 16px;
-  /* Let each tile size to its own content; prevents Sector's 11-item legend
-     from dictating the row height and leaving empty space in Asset Class /
-     Geography tiles. */
-  align-items: start;
+  /* Tiles stretch to equal height for a uniform 2x2 grid. Internal spacing
+     (padding, chart height, legend gap, explanation margins) is tightened
+     elsewhere to minimize the emptiness inside shorter-content tiles. */
 }
 .allocationChart {
   background: var(--card);
