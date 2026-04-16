@@ -669,7 +669,17 @@ export function SymbolCard({
       {/* Section 8: Key Metrics */}
       {hasResearch && (
         <ResearchSection id="metrics" title="Key Metrics">
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr 1fr", gap: 10 }}>
+          {/* Compact responsive grid: minmax(110px, 1fr) lets the 8
+              metrics pack 4–6 per row depending on panel width, and
+              each tile is slimmed down (padding 6×10, label 0.58rem,
+              value 0.8rem) so the whole block fits tightly without
+              wasting vertical height. Matches the chip density we
+              just adopted for Financial Signals above. */}
+          <div style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fill, minmax(110px, 1fr))",
+            gap: 6,
+          }}>
             {[
               { label: "Fwd P/E", value: vm.pe_forward ?? vm.pe_fwd ?? vm.pe_ratio },
               { label: "EV/EBITDA", value: vm.ev_to_ebitda ?? vm.evEbitda },
@@ -689,9 +699,22 @@ export function SymbolCard({
                 else display = num.toFixed(1);
               }
               return (
-                <div key={label} style={{ background: "rgba(255,255,255,0.04)", borderRadius: 8, padding: "12px 14px", textAlign: "center" }}>
-                  <div style={{ fontSize: "0.68rem", color: "var(--muted)", marginBottom: 4 }}>{label}</div>
-                  <div style={{ fontSize: "0.92rem", fontWeight: 600, color: "var(--text)" }}>{display}</div>
+                <div key={label} style={{
+                  background: "rgba(255,255,255,0.04)",
+                  border: "1px solid var(--border)",
+                  borderRadius: 8,
+                  padding: "6px 10px",
+                  textAlign: "center",
+                }}>
+                  <div style={{
+                    fontSize: "0.58rem",
+                    color: "var(--muted)",
+                    fontWeight: 600,
+                    letterSpacing: "0.04em",
+                    textTransform: "uppercase" as const,
+                    marginBottom: 1,
+                  }}>{label}</div>
+                  <div style={{ fontSize: "0.8rem", fontWeight: 600, color: "var(--text)" }}>{display}</div>
                 </div>
               );
             })}
