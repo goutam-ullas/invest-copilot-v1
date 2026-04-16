@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useCallback, useEffect } from "react";
+import { useState, useCallback, useEffect, useRef } from "react";
 import { useChat } from "@/providers/ChatProvider";
 import { TopNav } from "./TopNav";
 import { CopilotPanel } from "@/components/chat/CopilotPanel";
@@ -8,8 +8,7 @@ import { PortfolioScreen } from "@/components/screens/PortfolioScreen";
 import { AnalysisTerminal } from "@/components/screens/AnalysisTerminal";
 import { ResearchScreen } from "@/components/screens/ResearchScreen";
 import { SlideOver } from "@/components/shared/SlideOver";
-import { SymbolCard } from "@/components/symbol/SymbolCard";
-import { ErrorBoundary } from "@/components/shared/ErrorBoundary";
+import { SymbolDetailScreen, type SymbolSelection } from "@/components/symbol/SymbolDetailScreen";
 import { GoalFormPanel } from "@/components/strategy/GoalFormPanel";
 import type { ResearchContext } from "@/components/opportunities/OpportunityCard";
 import CsvUploadModal from "@/app/portfolio/CsvUploadModal";
@@ -17,26 +16,45 @@ import { portfolioImportCsv, portfolioReview, portfolioPositions, portfolioXray,
 import { useAuth } from "@/providers/AuthProvider";
 import { ActionsPanel } from "@/components/actions/ActionsPanel";
 import { FeedbackButton } from "@/components/feedback/FeedbackButton";
+import {
+  parseHash,
+  screenFromHash,
+  symbolFromHash,
+  buildSymbolHash,
+  type Screen as HashScreen,
+} from "@/lib/hashRoute";
 // BetaWelcomeModal retired — Pro trial now auto-activated during onboarding
 
-export type Screen = "portfolio" | "analysis" | "research";
+export type Screen = HashScreen;
+// SlideOver no longer hosts symbol detail — that migrated to the middle-panel
+// overlay (see `selectedSymbol` state). SlideOver remains for Goal form only.
 export type SlideOverContent =
-  | { type: "symbol"; symbol: string; holdingData?: any; context?: ResearchContext }
   | { type: "csv_import" }
   | { type: "goal_form"; onSave?: () => void }
   | null;
 
-function screenFromHash(): Screen {
-  if (typeof window === "undefined") return "portfolio";
-  const h = window.location.hash.replace("#", "");
-  if (h === "analysis" || h === "research") return h as Screen;
-  if (h === "strategy") return "analysis"; // backward compat
-  return "portfolio";
-}
-
 export function AppLayout() {
   const [screen, setScreen] = useState<Screen>(screenFromHash);
   const [slideOver, setSlideOver] = useState<SlideOverContent>(null);
+  // Symbol detail — rendered as an overlay inside contentZone so chat (left)
+  // and actions (right) panels stay visible. The underlying screen stays
+  // mounted behind the overlay so state/scroll are preserved on back.
+  const [selectedSymbol, setSelectedSymbol] = useState<SymbolSelection | null>(() => {
+    if (typeof window === "undefined") return null;
+    const sym = symbolFromHash();
+    if (!sym) return null;
+    return {
+      symbol: sym,
+      holdingData: null,
+      context: null,
+      returnTo: { screen: "portfolio", scrollY: 0 },
+    };
+  });
+  const contentZoneRef = useRef<HTMLElement | null>(null);
+  // Guard: hash updates from in-app actions also fire hashchange. Without this,
+  // the listener would clobber `selectedSymbol` with a fresh stub (losing
+  // holdingData + context) every time we open a symbol.
+  const suppressHashSyncRef = useRef<boolean>(false);
   const { chatDrawerOpen, toggleChatDrawer, sendMessage } = useChat();
   const { planTier, isDemoSession, endDemoSession } = useAuth();
   const [userAccounts, setUserAccounts] = useState<string[]>([]);
@@ -180,27 +198,103 @@ export function AppLayout() {
     refetchAppData();
   }, [refetchAppData]);
 
-  // Sync hash → state on popstate (browser back/forward)
+  // Sync hash → state on popstate (browser back/forward) + on in-app hash pushes.
+  // Symbol hashes (#symbol/AAPL) drive selectedSymbol; screen hashes drive screen.
   useEffect(() => {
-    const onHash = () => setScreen(screenFromHash());
+    const onHash = () => {
+      if (suppressHashSyncRef.current) {
+        suppressHashSyncRef.current = false;
+        return;
+      }
+      const { screen: s, symbol: sym } = parseHash();
+      if (sym) {
+        // Deep-link or browser-forward into a symbol — no holdingData/context
+        // available (those live in memory only); the detail screen will still
+        // render the analyst research, just without a held-position chrome
+        // until portfolio data loads and the user re-opens from a list.
+        setSelectedSymbol((prev) =>
+          prev && prev.symbol === sym
+            ? prev
+            : {
+                symbol: sym,
+                holdingData: null,
+                context: null,
+                returnTo: { screen, scrollY: 0 },
+              }
+        );
+      } else {
+        setSelectedSymbol(null);
+        if (s) setScreen(s);
+      }
+    };
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
+    // `screen` read in the effect is intentionally live via closure; we don't
+    // want hash-listener reinstallation on every screen flip.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const pushSymbolHash = useCallback((symbol: string) => {
+    // Push so browser Back pops us out of the detail view. Suppress the
+    // hashchange listener for this single event (we've already updated state).
+    const target = `#${buildSymbolHash(symbol)}`;
+    if (window.location.hash === target) return;
+    suppressHashSyncRef.current = true;
+    window.location.hash = target;
   }, []);
 
   const openResearch = useCallback((symbol: string, context?: ResearchContext) => {
-    setSlideOver({ type: "symbol", symbol, context });
-  }, []);
+    const scrollY = contentZoneRef.current?.scrollTop ?? 0;
+    setSelectedSymbol({
+      symbol,
+      holdingData: null,
+      context: context ?? null,
+      returnTo: { screen, scrollY },
+    });
+    pushSymbolHash(symbol);
+  }, [screen, pushSymbolHash]);
 
   const openHoldingDetail = useCallback((symbol: string, holdingData?: any) => {
-    setSlideOver({ type: "symbol", symbol, holdingData });
-  }, []);
+    const scrollY = contentZoneRef.current?.scrollTop ?? 0;
+    setSelectedSymbol({
+      symbol,
+      holdingData: holdingData ?? null,
+      context: null,
+      returnTo: { screen, scrollY },
+    });
+    pushSymbolHash(symbol);
+  }, [screen, pushSymbolHash]);
+
+  const handleSymbolBack = useCallback(() => {
+    const sel = selectedSymbol;
+    const returnScreen = sel?.returnTo.screen ?? "portfolio";
+    const scrollY = sel?.returnTo.scrollY ?? 0;
+    setSelectedSymbol(null);
+    if (returnScreen === "portfolio") {
+      history.replaceState(null, "", window.location.pathname);
+      setScreen("portfolio");
+    } else {
+      suppressHashSyncRef.current = true;
+      window.location.hash = returnScreen;
+      setScreen(returnScreen);
+    }
+    // Restore scroll after the screen re-renders. Two rAFs gives the underlying
+    // screen one paint to populate layout before we seek.
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        if (contentZoneRef.current) contentZoneRef.current.scrollTop = scrollY;
+      });
+    });
+  }, [selectedSymbol]);
 
   const navigate = useCallback((s: Screen) => {
     setScreen(s);
     setSlideOver(null);
+    setSelectedSymbol(null);
     if (s === "portfolio") {
       history.replaceState(null, "", window.location.pathname);
     } else {
+      suppressHashSyncRef.current = true;
       window.location.hash = s;
     }
   }, []);
@@ -290,7 +384,11 @@ export function AppLayout() {
         )}
 
         {/* Content Zone */}
-        <main className="contentZone" style={copilotExpanded ? { display: "none" } : undefined}>
+        <main
+          className="contentZone"
+          ref={contentZoneRef}
+          style={copilotExpanded ? { display: "none" } : undefined}
+        >
           {/* Persistent header metrics — inside content zone only */}
           {(() => {
             const tv = analysisData.totalValue || enrichedHoldings.reduce((s: number, h: any) => s + (h.mkt_value || 0), 0);
@@ -363,6 +461,23 @@ export function AppLayout() {
           {screen === "research" && (
             <ResearchScreen key={refreshKey} onOpenResearch={openResearch} />
           )}
+
+          {/* Symbol detail overlay — absolute-positioned inside contentZone so
+              chat (left) + actions (right) stay visible, and the underlying
+              screen behind stays mounted to preserve state/scroll on back. */}
+          {selectedSymbol && (
+            <div className="symbolDetailOverlay">
+              <SymbolDetailScreen
+                selection={selectedSymbol}
+                onBack={handleSymbolBack}
+                onRefresh={() => window.dispatchEvent(new Event("portfolio-imported"))}
+                onAskDawo={(prompt) => {
+                  sendMessage(prompt);
+                  if (!copilotOpen) setCopilotOpen(true);
+                }}
+              />
+            </div>
+          )}
         </main>
 
         {/* Actions Panel — RIGHT side, all tabs (collapsed by default) */}
@@ -378,28 +493,17 @@ export function AppLayout() {
                 collapsed={!actionsOpen}
                 onToggle={() => setActionsOpen((p) => !p)}
                 dataLoaded={actionsDataLoaded}
+                focusedSymbol={selectedSymbol?.symbol ?? null}
               />
             </div>
           </>
         )}
       </div>
 
-      {/* Slide-over for SymbolCard (unified per-symbol view) / Goal form */}
+      {/* Slide-over for Goal form only — symbol detail migrated to the
+          middle-panel overlay (see `selectedSymbol` in contentZone). */}
       {slideOver && (
         <SlideOver onClose={() => setSlideOver(null)}>
-          {slideOver.type === "symbol" && (
-            <ErrorBoundary label={`slideover-symbol-${slideOver.symbol}`}>
-              <SymbolCard
-                symbol={slideOver.symbol}
-                holdingData={slideOver.holdingData}
-                context={slideOver.context}
-                onClose={() => setSlideOver(null)}
-                onRefresh={() => window.dispatchEvent(new Event("portfolio-imported"))}
-                onAskDawo={(prompt) => { sendMessage(prompt); if (!copilotOpen) setCopilotOpen(true); }}
-              />
-            </ErrorBoundary>
-          )}
-          {/* csv_import and broker_connect now handled directly (no SlideOver) */}
           {slideOver.type === "goal_form" && (
             <GoalFormPanel onClose={() => { setSlideOver(null); slideOver.onSave?.(); }} />
           )}
@@ -471,6 +575,7 @@ export function AppLayout() {
               collapsed={false}
               onToggle={() => setMobileActionsOpen(false)}
               dataLoaded={actionsDataLoaded}
+              focusedSymbol={selectedSymbol?.symbol ?? null}
             />
           </div>
         </div>

@@ -1,0 +1,82 @@
+import { describe, it, expect } from 'vitest'
+import {
+  parseHash,
+  screenFromHash,
+  symbolFromHash,
+  buildSymbolHash,
+  SYMBOL_HASH_PREFIX,
+} from '@/lib/hashRoute'
+
+describe('parseHash', () => {
+  it('defaults unknown / empty hashes to portfolio screen', () => {
+    expect(parseHash('')).toEqual({ screen: 'portfolio', symbol: null })
+    expect(parseHash('#')).toEqual({ screen: 'portfolio', symbol: null })
+    expect(parseHash('portfolio')).toEqual({ screen: 'portfolio', symbol: null })
+    expect(parseHash('#garbage')).toEqual({ screen: 'portfolio', symbol: null })
+  })
+
+  it('recognises analysis and research screens (with or without leading #)', () => {
+    expect(parseHash('analysis')).toEqual({ screen: 'analysis', symbol: null })
+    expect(parseHash('#analysis')).toEqual({ screen: 'analysis', symbol: null })
+    expect(parseHash('research')).toEqual({ screen: 'research', symbol: null })
+    expect(parseHash('#research')).toEqual({ screen: 'research', symbol: null })
+  })
+
+  it('maps legacy strategy hash to analysis', () => {
+    expect(parseHash('strategy')).toEqual({ screen: 'analysis', symbol: null })
+    expect(parseHash('#strategy')).toEqual({ screen: 'analysis', symbol: null })
+  })
+
+  it('extracts a ticker from #symbol/AAPL and uppercases it', () => {
+    expect(parseHash('symbol/AAPL')).toEqual({ screen: null, symbol: 'AAPL' })
+    expect(parseHash('#symbol/aapl')).toEqual({ screen: null, symbol: 'AAPL' })
+    expect(parseHash('symbol/msft')).toEqual({ screen: null, symbol: 'MSFT' })
+  })
+
+  it('returns null symbol for a blank ticker path', () => {
+    expect(parseHash('symbol/')).toEqual({ screen: null, symbol: null })
+    expect(parseHash('symbol/  ')).toEqual({ screen: null, symbol: null })
+  })
+
+  it('symbol hashes never carry a screen (so screen state is preserved)', () => {
+    // This is the invariant that lets AppLayout remember the prior screen —
+    // when the user opens a symbol, we don't clobber `screen`; we only set
+    // `selectedSymbol`. The back button then consults the prior screen state.
+    const { screen, symbol } = parseHash('symbol/TSLA')
+    expect(screen).toBeNull()
+    expect(symbol).toBe('TSLA')
+  })
+})
+
+describe('screenFromHash', () => {
+  it('returns portfolio for symbol hashes (so the underlying screen has a default)', () => {
+    expect(screenFromHash('symbol/AAPL')).toBe('portfolio')
+  })
+
+  it('passes through known screen hashes', () => {
+    expect(screenFromHash('analysis')).toBe('analysis')
+    expect(screenFromHash('research')).toBe('research')
+    expect(screenFromHash('portfolio')).toBe('portfolio')
+  })
+})
+
+describe('symbolFromHash', () => {
+  it('returns the ticker for symbol hashes, else null', () => {
+    expect(symbolFromHash('symbol/NVDA')).toBe('NVDA')
+    expect(symbolFromHash('analysis')).toBeNull()
+    expect(symbolFromHash('')).toBeNull()
+  })
+})
+
+describe('buildSymbolHash', () => {
+  it('builds the canonical symbol hash (uppercased, prefixed, no #)', () => {
+    expect(buildSymbolHash('aapl')).toBe(`${SYMBOL_HASH_PREFIX}AAPL`)
+    expect(buildSymbolHash('MSFT')).toBe(`${SYMBOL_HASH_PREFIX}MSFT`)
+    expect(buildSymbolHash(' tsla ')).toBe(`${SYMBOL_HASH_PREFIX}TSLA`)
+  })
+
+  it('round-trips through parseHash', () => {
+    const hash = buildSymbolHash('googl')
+    expect(parseHash(hash)).toEqual({ screen: null, symbol: 'GOOGL' })
+  })
+})

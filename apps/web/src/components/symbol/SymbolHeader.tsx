@@ -52,14 +52,16 @@ export function SymbolHeader({
     <div
       style={{
         position: "sticky",
-        top: 0,
-        // Must stay BELOW .slideOverClose (z-index: 20) so the X remains clickable.
+        // Sits below the SymbolDetailScreen back-bar (top: 0, z 6). The back
+        // bar owns the top strip; this header follows it when scrolled.
+        top: 44,
         zIndex: 5,
-        // Extend the sticky header edge-to-edge across the slide-over panel;
-        // .slideOverContent has padding: 16px so we negate it here.
-        margin: "-16px -16px 4px",
-        padding: "14px 16px 12px",
-        // Translucent glass bar — reads as "app bar" and keeps the panel
+        // Rendered inside .symbolDetailOverlay (24px horizontal padding on
+        // desktop, 16px on mobile). No negative horizontal margin — the back
+        // bar provides the visual full-width strip above us.
+        margin: "4px 0 4px",
+        padding: "14px 0 12px",
+        // Translucent glass bar — reads as an "app bar" and keeps the panel
         // surface visible underneath when scrolling.
         background: "rgba(10, 10, 20, 0.88)",
         backdropFilter: "blur(12px)",

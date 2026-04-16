@@ -3497,6 +3497,53 @@ html { scroll-behavior: smooth; }
   overflow-y: auto;
   padding: 24px 32px;
   min-width: 0;
+  /* Anchor for .symbolDetailOverlay which absolute-positions on top of the
+     underlying screen while keeping Chat + Actions panels visible. */
+  position: relative;
+}
+
+/* ── Symbol detail (middle-panel overlay) ────────────────────────── */
+/* Absolute inside .contentZone so the underlying screen stays mounted
+   (preserving scroll + fetched data) while a symbol is open. */
+.symbolDetailOverlay {
+  position: absolute;
+  inset: 0;
+  background: var(--bg);
+  overflow-y: auto;
+  padding: 24px 32px;
+  z-index: 2;
+}
+.symbolDetailScreen {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+.symbolDetailBackBar {
+  position: sticky;
+  top: 0;
+  z-index: 6; /* above SymbolHeader's z-index: 5 */
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0;
+  margin: -24px -32px 0;
+  padding-left: 32px;
+  padding-right: 32px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
+}
+.symbolDetailBackBtn {
+  padding: 6px 12px;
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+.symbolDetailBackTicker {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--muted);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
 }
 .copilotZone {
   width: 400px; /* default, overridden by inline style */
@@ -3552,6 +3599,34 @@ html { scroll-behavior: smooth; }
 .actionsPanelBody { flex: 1; overflow-y: auto; padding: 12px; }
 .actionsSection { }
 .actionsSectionDesc { font-size: 0.78rem; color: var(--muted); margin: 0 0 12px; line-height: 1.4; }
+
+/* Focus chip — shown when ActionsPanel receives `focusedSymbol` from the
+   currently-open symbol detail screen, so Simulate/Plan tabs visibly scope
+   to that ticker. */
+.actionsFocusChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  margin-bottom: 10px;
+  border-radius: 999px;
+  background: rgba(26,143,212,0.10);
+  color: var(--accent, #1A8FD4);
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+.actionsFocusChipDot {
+  width: 6px; height: 6px; border-radius: 50%;
+  background: var(--accent, #1A8FD4);
+}
+.actionsTradeCardFocused {
+  border-color: var(--accent, #1A8FD4);
+  box-shadow: 0 0 0 1px rgba(26,143,212,0.25);
+}
+.actionsPlanItemFocused {
+  border-color: var(--accent, #1A8FD4);
+  box-shadow: 0 0 0 1px rgba(26,143,212,0.25);
+}
 
 .actionsCard {
   background: var(--card); border: 1px solid var(--border); border-radius: 8px;
@@ -4589,6 +4664,8 @@ html { scroll-behavior: smooth; }
   .topNavCopilotBtn { display: none; }
   .topNavActionBtn { display: none; } /* Fix 3: hide action buttons on mobile — available via chat/onboarding */
   .contentZone { padding: 16px; padding-bottom: 80px; max-width: 100vw; overflow-x: hidden; }
+  .symbolDetailOverlay { padding: 16px; padding-bottom: 80px; }
+  .symbolDetailBackBar { margin: -16px -16px 0; padding-left: 16px; padding-right: 16px; }
   .actionsCollapsed { display: none; }
   .mobileChatFab { display: flex; width: 56px; height: 56px; font-size: 1.4rem; }
   .mobileChatOverlay { display: block; } /* Fix 1: show chat drawer overlay on mobile */
@@ -4648,6 +4725,8 @@ html { scroll-behavior: smooth; }
 /* ── Fix 4: Intermediate breakpoint at 640px ─────────────────── */
 @media (max-width: 640px) {
   .contentZone { padding: 12px; padding-bottom: 80px; }
+  .symbolDetailOverlay { padding: 12px; padding-bottom: 80px; }
+  .symbolDetailBackBar { margin: -12px -12px 0; padding-left: 12px; padding-right: 12px; }
   .anJumpBar { padding: 0 8px; }
   .portfolioStickyHeader { padding: 0; }
   /* Fix 5: CSV modal table scrollable */
@@ -4659,6 +4738,8 @@ html { scroll-behavior: smooth; }
 @media (max-width: 480px) {
   .quickActions { padding: 0 12px; }
   .contentZone { padding: 8px; padding-bottom: 80px; }
+  .symbolDetailOverlay { padding: 8px; padding-bottom: 80px; }
+  .symbolDetailBackBar { margin: -8px -8px 0; padding-left: 8px; padding-right: 8px; }
   /* Fix 5: CSV modal reduced padding */
   .modalCard { padding: 16px; }
   .csvDropZone { padding: 20px 16px; }
@@ -4868,6 +4949,8 @@ html { scroll-behavior: smooth; }
 /* ── 375px breakpoint (small phones) ───────────────────────────── */
 @media (max-width: 375px) {
   .contentZone { padding: 4px; padding-bottom: 80px; }
+  .symbolDetailOverlay { padding: 4px; padding-bottom: 80px; }
+  .symbolDetailBackBar { margin: -4px -4px 0; padding-left: 4px; padding-right: 4px; }
   .quickActions { padding: 0 8px; }
   .quickActions button,
   .quickActionBtn { font-size: 0.68rem; padding: 6px 8px; }
