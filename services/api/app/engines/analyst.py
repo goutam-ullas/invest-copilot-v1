@@ -4680,34 +4680,20 @@ def run_analyst_latest(
                 if len(skipped_not_ready) < 200:
                     skipped_not_ready.append({"symbol": sym, "reasons": reasons})
 
+                # Pre-launch policy: data-readiness gate failures NO LONGER
+                # persist a "Data-readiness gate failed" placeholder row.
+                # Persisting those rows had two harmful side effects:
+                #   1. They surfaced in the Opportunities widget as
+                #      "portfolio_fit" because the channel logic only saw the
+                #      legacy POSITIVE/NEUTRAL field, not the gate-failed
+                #      thesis ("APO/COF" case 2026-04-17).
+                #   2. They masked a missing-data bug as "low conviction
+                #      analysis" rather than surfacing the underlying gap.
+                # Skip the symbol; the next scheduler pass will retry once
+                # upstream data lands.
                 reasons_txt = ", ".join(reasons) if reasons else "unknown_gap"
-                _write_research(
-                    run_ts=run_ts,
-                    screener_run_ts=screener_run_ts,
-                    symbol=sym,
-                    name=name,
-                    sector=sector,
-                    region=region,
-                    user_id=scope_user_id,
-                    view="NEUTRAL",
-                    conviction=15,
-                    score=_safe_float(screener_score),
-                    thesis=(
-                        "- Data-readiness gate failed for decision-grade analysis.\n"
-                        f"- Missing prerequisites: {reasons_txt}.\n"
-                        "- Symbol is kept as watchlist-only until gaps are resolved."
-                    ),
-                    risks="- Decision confidence is constrained by insufficient evidence/fundamentals coverage.",
-                    checklist_json=checklist,
-                    evidence_ids=evidence_ids,
-                    price_snapshot=price_snapshot,
-                    target_range=target_range,
-                    upside_pct=_safe_pct(upside_pct),
-                    why_now=None,
-                    sources_used=sources_used_base,
-                    model_version="analyst.py:v5",
-                    insight=f"Readiness gate blocked ranking ({reasons_txt}).",
-                )
+                log.info("analyst: skipping %s — data-readiness gate failed (%s)",
+                         sym, reasons_txt)
                 continue
 
             # LLM analysis (narrative) with facts_context (numbers preview)
@@ -4863,7 +4849,10 @@ def run_analyst_latest(
                         _evidence_ctx = f"{_knowledge_context}\n\n{_evidence_ctx}"
 
                     # Lead Analyst Agent path (agentic tool_use loop)
-                    from .lead_analyst import LEAD_ANALYST_ENABLED as _LA_ENABLED
+                    from .lead_analyst import (
+                        LEAD_ANALYST_ENABLED as _LA_ENABLED,
+                        LEAD_ANALYST_MODEL_VERSION as _LA_MODEL_VERSION,
+                    )
                     _used_lead_analyst = False
                     _la_cal_ctx = None
                     if _LA_ENABLED and _is_debate_eligible_v2(sym, coverage_tier):
@@ -4942,57 +4931,21 @@ def run_analyst_latest(
                     log.warning("adversarial_debate failed for %s, falling back to legacy: %s", sym, _adv_e)
                     _used_adversarial = False
 
-            # ── Legacy LLM path (single-pass narrative + optional old debate) ──
-            # Initialise scenario trigger vars (may be overwritten below)
+            # Pre-launch policy: when adversarial/Lead-Analyst path didn't
+            # run (LA disabled, eligibility failed, agent crashed), skip
+            # the symbol rather than persist a legacy single-pass narrative
+            # row. The legacy `_llm_analyze_symbol` + `analyze_narrative_and_facts`
+            # path used to write `model_version='analyst.py:v5'` rows that
+            # then leaked into the Opportunities widget. Removed 2026-04-17.
             llm_bear_trigger = None
             llm_bull_trigger = None
             llm_base_trigger = None
 
             if not _used_adversarial:
-                llm_out = _llm_analyze_symbol(
-                    symbol=sym,
-                    name=name,
-                    sector=sector,
-                    screener_score=screener_score,
-                    risk_band=risk_band,
-                    evidence=evidence,
-                    facts_context=facts_context,
-                    price_context=price_snapshot,
-                    knowledge_context=_knowledge_context,
-                )
-                pp_flags: list[str] = []
-                if isinstance(llm_out, dict) and not llm_out.get("_disabled"):
-                    _validate_quotes_against_evidence(llm_out, evidence)
-                    pp_flags = _validate_llm_triggers(llm_out)
-                if pp_flags:
-                    checklist["post_processing_flags"] = pp_flags
-                # Extract scenario triggers — support both new and legacy formats
-                _llm_scenario_triggers = llm_out.get("scenario_triggers") if isinstance(llm_out, dict) else None
-                if isinstance(_llm_scenario_triggers, dict):
-                    llm_bear_trigger = _llm_scenario_triggers.get("bear")
-                    llm_bull_trigger = _llm_scenario_triggers.get("bull")
-                    llm_base_trigger = _llm_scenario_triggers.get("base")
-                else:
-                    llm_bear_trigger = llm_out.get("bear_case_trigger") if isinstance(llm_out, dict) else None
-                    llm_bull_trigger = llm_out.get("bull_case_trigger") if isinstance(llm_out, dict) else None
-                    llm_base_trigger = None
-
-                analysis = analyze_narrative_and_facts(
-                    llm_out=llm_out,
-                    screener_score=screener_score,
-                    evidence=evidence,
-                    facts_out=facts_out,
-                    sources_used_base=sources_used_base,
-                    valuation_gap_label=valuation_gap_label,
-                    checklist=checklist,
-                    heuristic_fallback=_heuristic_fallback,
-                    merge_signals=_merge_signals,
-                    score_from_signals=_score_from_signals,
-                    build_rank_reason=_build_rank_reason,
-                    filter_quotes=_filter_quotes,
-                    json_safe=_json_safe,
-                    symbol=sym,
-                )
+                log.warning("analyst: skipping %s — Lead Analyst unavailable "
+                            "and legacy fallback paths are retired", sym)
+                failures.append({"symbol": sym, "error": "lead_analyst_unavailable"})
+                continue
 
             # Phase 7A: log debate metadata if debate ran
             if analysis.get("debate"):
@@ -5183,7 +5136,10 @@ def run_analyst_latest(
                 upside_pct=_safe_pct(upside_pct),
                 why_now=why_now,
                 sources_used=sources_used,
-                model_version="lead_analyst:v1" if _used_lead_analyst else "analyst.py:v5",
+                # Canonical Lead Analyst version stamp. Legacy fallback paths
+                # (debate-only, single-pass narrative) no longer write rows;
+                # they're skipped above and counted as failures instead.
+                model_version=_LA_MODEL_VERSION,
                 insight=explanation_short,
             )
 

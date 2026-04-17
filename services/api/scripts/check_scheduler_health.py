@@ -324,6 +324,28 @@ def check_analyst_research_retention(conn) -> Check:
                  f"oldest {age_days}d, total {total:,} rows")
 
 
+def check_legacy_analyst_rows(conn) -> Check:
+    """Warn if any new non-`lead_analyst:v1` rows appear in analyst_research
+    in the last 24h. Old legacy rows from before the 2026-04-17 retire-legacy
+    cutover are tolerated (will age out via 30-day cleanup); fresh non-LA
+    writes indicate a write site we missed."""
+    try:
+        row = conn.execute(text(
+            "SELECT COUNT(*), STRING_AGG(DISTINCT model_version, ', ') "
+            "FROM analyst_research "
+            "WHERE (model_version IS NULL OR model_version != 'lead_analyst:v1') "
+            "  AND run_ts >= now() - interval '24 hours'"
+        )).fetchone()
+        new_count = int(row[0]) if row and row[0] is not None else 0
+        versions = row[1] if row and row[1] is not None else None
+    except Exception as e:
+        return Check("legacy_analyst_rows", WARN, f"query failed: {e}")
+    if new_count > 0:
+        return Check("legacy_analyst_rows", WARN,
+                     f"{new_count} non-LA rows in last 24h (versions: {versions})")
+    return Check("legacy_analyst_rows", OK, "no new non-LA writes in last 24h")
+
+
 def check_eligible_set(conn) -> Check:
     """get_analysis_eligible_symbols returns a sensible count."""
     try:
@@ -355,6 +377,7 @@ CHECKS: list[Callable[[Any], Check]] = [
     check_l4_calibration,
     check_consensus_estimates,
     check_analyst_research_retention,
+    check_legacy_analyst_rows,
     check_eligible_set,
 ]
 
