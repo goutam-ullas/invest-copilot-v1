@@ -107,3 +107,38 @@ def test_adversarial_not_rubber_stamp(adversarial_result):
     found = [w for w in disagreement_words if w in all_text]
     assert len(found) >= 2, \
         f"Bear challenger should use disagreement language. Found only: {found}"
+
+
+@pytest.mark.llm
+def test_adversarial_enumerates_secular_shifts(adversarial_result):
+    """Bear challenger must enumerate forward-looking secular shifts,
+    not just critique present assumptions. Expect ~3 structured shifts
+    with dcf_input_hit identifying which DCF input they affect."""
+    import json as _json
+
+    result = adversarial_result
+
+    shifts = result.get("secular_shifts")
+    # LLM schema_hint may return list-typed fields as a JSON string.
+    # Accept either shape.
+    if isinstance(shifts, str):
+        try:
+            shifts = _json.loads(shifts)
+        except _json.JSONDecodeError:
+            pytest.fail(f"secular_shifts was unparseable string: {shifts[:200]}")
+
+    assert isinstance(shifts, list), \
+        f"Expected secular_shifts to be a list, got {type(shifts).__name__}"
+    assert len(shifts) >= 2, \
+        f"Expected 2-3 secular shifts, got {len(shifts)}"
+
+    # Each shift should identify which DCF input it hits.
+    valid_inputs = {
+        "growth", "margin", "terminal_growth", "exit_multiple", "wacc",
+    }
+    for i, shift in enumerate(shifts):
+        assert isinstance(shift, dict), f"shift {i} is not a dict: {shift}"
+        dcf_hit = (shift.get("dcf_input_hit") or "").lower()
+        # Accept any substring match — LLM may emit "revenue_growth" etc.
+        assert any(v in dcf_hit for v in valid_inputs), \
+            f"shift {i} dcf_input_hit={dcf_hit!r} not in {valid_inputs}"

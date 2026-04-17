@@ -93,8 +93,13 @@ def _build_packet_validator():
         citations: list[str] = Field(default_factory=list)
 
     class MarginBlock(BaseModel):
-        start: float = Field(..., ge=-0.20, le=0.90, description="Year-0 EBITDA margin")
-        y5: float = Field(..., ge=-0.20, le=0.90, description="Year-5 EBITDA margin")
+        # Floor aligned with GrowthBlock.bear (ge=-0.50). −50% accommodates
+        # legitimate deeply-negative-margin growth names (RBLX ops margin
+        # ≈ −25%, LCID ≈ −120% but clamped; early-stage SaaS). The prior
+        # −0.20 floor blocked the Haiku researcher on validate-reject for
+        # these symbols even though the DCF downstream handled them fine.
+        start: float = Field(..., ge=-0.50, le=0.90, description="Year-0 EBITDA margin")
+        y5: float = Field(..., ge=-0.50, le=0.90, description="Year-5 EBITDA margin")
         rationale: str = Field(..., min_length=1, max_length=1200)
 
     class ExitMultipleBlock(BaseModel):

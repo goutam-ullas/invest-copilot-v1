@@ -139,6 +139,35 @@ def test_packet_validator_rejects_terminal_growth_above_envelope():
 
 
 @pytest.mark.unit
+def test_packet_validator_accepts_deeply_negative_margin_start():
+    """Growth names like RBLX can run ops margin ≈ −25%. Floor is −50%
+    (aligned with GrowthBlock.bear) — deeply-negative but plausible
+    margins must validate so the Haiku researcher can produce a packet
+    for early-stage / high-growth symbols."""
+    from app.engines.assumptions_researcher import _build_packet_validator
+
+    Packet, _ = _build_packet_validator()
+    ok = _canned_packet()
+    ok["margin"]["start"] = -0.30
+    ok["margin"]["y5"] = -0.10
+    model = Packet(**ok)
+    assert model.margin.start == -0.30
+    assert model.margin.y5 == -0.10
+
+
+@pytest.mark.unit
+def test_packet_validator_rejects_margin_below_envelope():
+    """Margins below −50% are outside the validation envelope."""
+    from app.engines.assumptions_researcher import _build_packet_validator
+
+    Packet, ValidationError = _build_packet_validator()
+    bad = _canned_packet()
+    bad["margin"]["start"] = -0.60  # −60%, below the −0.50 floor
+    with pytest.raises(ValidationError):
+        Packet(**bad)
+
+
+@pytest.mark.unit
 def test_packet_validator_accepts_null_exit_multiple_value():
     """Haiku returns value=null when peer comps are unavailable."""
     from app.engines.assumptions_researcher import _build_packet_validator
