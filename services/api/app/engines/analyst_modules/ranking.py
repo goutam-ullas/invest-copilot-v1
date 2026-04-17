@@ -283,7 +283,28 @@ def finalize_symbol_decision(
     safe_float: Callable[[Any], float | None],
     safe_pct: Callable[[Any], float | None],
     json_safe: Callable[[Any], Any],
+    authoritative_view: str | None = None,
+    authoritative_conviction: float | None = None,
 ) -> dict[str, Any]:
+    """Final view + composite score + conviction for a single symbol.
+
+    When `authoritative_view` is provided (POSITIVE/NEUTRAL/NEGATIVE), it is
+    used verbatim and the deterministic view-derivation block is skipped.
+    This is how the Lead Analyst verdict passes through: the agent already
+    reasoned across DCF, scorecard, adversarial challenge, and sector-peer
+    comps via its tools, so re-deriving view from a subset of quant signals
+    here would double-count and flip ~60% of verdicts.
+
+    `authoritative_conviction` (0-100), when provided alongside an
+    authoritative view, replaces the deterministic conviction derivation.
+    The forensic / consensus-disagreement / sector-momentum conviction caps
+    are still applied on top — they're legitimate guardrails that trim
+    outliers in either direction.
+
+    The deterministic composite `score` (used for ranking) is always
+    computed from quality / valuation / risk components; it is unrelated to
+    the agent's conviction and is preserved for sort order in rankings UI.
+    """
     penalties = compute_penalties(
         merged_signals=merged_signals,
         evidence_count=evidence_count,
@@ -370,6 +391,18 @@ def finalize_symbol_decision(
                        -8 if neg_count >= 7 else -4 if neg_count >= 5 else 0)
     conviction = int(clamp(conviction + diversity_bonus, 0, 100))
 
+    # When the caller supplied an authoritative conviction (Lead Analyst
+    # scorecard), replace the deterministic conviction with it before any
+    # caps are applied. The downstream caps (margin-of-safety, forensic,
+    # sector momentum, consensus disagreement, uncertainty gate) then trim
+    # the agent's value just as they would trim the deterministic value —
+    # they act as guardrails, not as the primary signal.
+    if authoritative_conviction is not None:
+        try:
+            conviction = int(clamp(float(authoritative_conviction), 0, 100))
+        except (TypeError, ValueError):
+            pass
+
     # Compute data sufficiency score from all available source categories
     data_sufficiency, data_sources = _compute_data_sufficiency(
         checklist=checklist,
@@ -451,14 +484,24 @@ def finalize_symbol_decision(
             conviction = int(clamp(conviction + 8, 0, 100))
             conviction_caps.append("sector_tailwind_bonus")
 
-    view, action_gate_reason = final_action_from_components(
-        composite_score=score,
-        upside_pct=safe_pct(upside_pct),
-        target_available=bool((target_range or {}).get("available")),
-        data_quality_grade=str(data_quality.get("grade") or "low"),
-        target_reason=(target_range or {}).get("reason"),
-    )
-    view, valuation_view_reason = apply_valuation_view_guard(view, safe_pct(upside_pct))
+    if authoritative_view in ("POSITIVE", "NEUTRAL", "NEGATIVE"):
+        # Lead Analyst / agentic path: the upstream verdict already
+        # reflects DCF, scorecard, adversarial challenge, and peer comps.
+        # Re-deriving view from a narrower set of deterministic signals
+        # here was flipping ~60% of verdicts (POSITIVE↔NEGATIVE complete
+        # reversals on HCA/LMT/GNRC/etc. — bug fixed 2026-04-17).
+        view = authoritative_view
+        action_gate_reason = "lead_analyst"
+        valuation_view_reason = None
+    else:
+        view, action_gate_reason = final_action_from_components(
+            composite_score=score,
+            upside_pct=safe_pct(upside_pct),
+            target_available=bool((target_range or {}).get("available")),
+            data_quality_grade=str(data_quality.get("grade") or "low"),
+            target_reason=(target_range or {}).get("reason"),
+        )
+        view, valuation_view_reason = apply_valuation_view_guard(view, safe_pct(upside_pct))
 
     # B10: Consensus disagreement penalty — model diverges from street consensus
     if _CONSENSUS_DISAGREEMENT_ENABLED:
@@ -487,9 +530,14 @@ def finalize_symbol_decision(
         uncertainty_flags.append("signal_conflicts")
 
     # Fail-closed uncertainty gate for decision-grade outputs.
+    # For authoritative (agentic) views, cap conviction but preserve the
+    # agent's reasoned view — the agent already saw the same uncertainty
+    # and made its call. For deterministic-only views, fall back to NEUTRAL
+    # when inputs are too thin to trust.
     if len(uncertainty_flags) >= 3:
-        view = "NEUTRAL"
         conviction = min(conviction, 35)
+        if authoritative_view is None:
+            view = "NEUTRAL"
         action_gate_reason = action_gate_reason or "uncertainty_gate"
 
     why_now = build_why_now(

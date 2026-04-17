@@ -5052,6 +5052,26 @@ def run_analyst_latest(
                     return _clamp(base + _q_adj, 0.0, 100.0)
                 _quality_fn = _quality_fn_with_adj
 
+            # Lead Analyst's view + conviction are authoritative when it ran.
+            # Thread them through so finalize_symbol_decision preserves the
+            # agent's verdict instead of re-deriving view from a subset of
+            # deterministic signals (the bug fixed 2026-04-17 that flipped
+            # ~60% of verdicts).
+            _auth_view = None
+            _auth_conv = None
+            if _used_adversarial:
+                _sources = analysis.get("sources_used") or []
+                if isinstance(_sources, list) and "lead_analyst" in _sources:
+                    _la_view_raw = analysis.get("view")
+                    if _la_view_raw in ("POSITIVE", "NEUTRAL", "NEGATIVE"):
+                        _auth_view = _la_view_raw
+                    _la_conv_raw = analysis.get("score")
+                    if _la_conv_raw is not None:
+                        try:
+                            _auth_conv = float(_la_conv_raw)
+                        except (TypeError, ValueError):
+                            _auth_conv = None
+
             decision = finalize_symbol_decision(
                 row=row,
                 merged_signals=merged_signals,
@@ -5091,6 +5111,8 @@ def run_analyst_latest(
                 safe_float=_safe_float,
                 safe_pct=_safe_pct,
                 json_safe=_json_safe,
+                authoritative_view=_auth_view,
+                authoritative_conviction=_auth_conv,
             )
             score = float(decision["score"])
             conviction = int(decision["conviction"])
