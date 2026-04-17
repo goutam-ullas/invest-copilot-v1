@@ -197,7 +197,21 @@ def _gather_context(symbol: str, region: str, conn) -> dict[str, Any]:
         log.debug("researcher gather filing_sentiment(%s): %s", symbol, e)
         ctx["filing_sentiment"] = None
 
-    # 6. Sector GDP anchor
+    # 6. Item 1A forward risks (structured, Haiku-extracted)
+    # Gated behind RISK_FACTORS_ENABLED — if disabled or no row exists,
+    # quietly omits the risk section from the Haiku context. Legacy
+    # calibration behavior is preserved.
+    try:
+        from .risk_factors_engine import get_latest_risks, RISK_FACTORS_ENABLED
+        if RISK_FACTORS_ENABLED:
+            ctx["forward_risks"] = get_latest_risks(symbol)
+        else:
+            ctx["forward_risks"] = None
+    except Exception as e:
+        log.debug("researcher gather forward_risks(%s): %s", symbol, e)
+        ctx["forward_risks"] = None
+
+    # 7. Sector GDP anchor
     sector = None
     if ctx.get("enrichment"):
         sector = ctx["enrichment"].get("sector")
@@ -289,6 +303,35 @@ def _render_context_for_prompt(ctx: dict[str, Any]) -> str:
             f"range=({fs.get('guidance_range_low')}, {fs.get('guidance_range_high')})"
         )
 
+    fr = ctx.get("forward_risks") or {}
+    if fr:
+        # Only surface HIGH-severity risks to keep the prompt compact and
+        # assumption-relevant. The summary is a 2-3 sentence synthesis
+        # pre-written by the risk extractor.
+        high_risk_lines: list[str] = []
+        for cat in (
+            "technology_risk", "regulatory_risk", "competitive_risk",
+            "supply_chain_risk", "macro_risk", "operational_risk",
+        ):
+            items = fr.get(cat) or []
+            for item in items:
+                if (item.get("severity") or "").upper() == "HIGH":
+                    high_risk_lines.append(
+                        f"- [{cat.replace('_risk','').upper()}] "
+                        f"{item.get('title')}: {item.get('description')}"
+                    )
+        if high_risk_lines or fr.get("summary"):
+            parts.append(
+                "## Forward risks (from 10-K Item 1A, structured)\n"
+                + (f"Summary: {fr.get('summary')}\n\n" if fr.get("summary") else "")
+                + ("\n".join(high_risk_lines[:10]) if high_risk_lines else "_No HIGH-severity disclosed risks._")
+                + (
+                    "\n\n**Disruption flag:** filing discloses material "
+                    "technology-displacement risk to the core business model."
+                    if fr.get("disruption_flag") else ""
+                )
+            )
+
     parts.append(
         f"## Sector long-run GDP anchor\n- {ctx.get('sector_gdp_outlook')} "
         "(use as floor for terminal_growth and bear-case growth)"
@@ -319,6 +362,20 @@ Rules:
 - terminal_growth must sit at or below the sector GDP anchor unless you have
   strong secular-growth evidence (and then state it).
 - bear case ≤ base case ≤ bull case, always.
+- **Forward risks (Item 1A):** when the context includes a "Forward risks"
+  section with HIGH-severity disclosed risks, you MUST reflect them in the
+  assumptions. Mechanical defaults:
+    • HIGH technology_risk → reduce bull growth by 200 bps AND margin.y5 by
+      100 bps. Cite the risk in growth.rationale.
+    • HIGH regulatory_risk with quantifiable exposure → reduce base margin by
+      100-200 bps. Cite the risk in margin.rationale.
+    • HIGH competitive_risk → reduce exit_multiple by 10-15% from peer median
+      and state the discount rationale.
+    • disruption_flag=true → terminal_growth must cap at the sector GDP
+      anchor (no secular-growth premium).
+  These are floors, not caps — larger adjustments are allowed if the risk
+  description justifies them. Silence is not an option; either reflect the
+  risk numerically or explain in the rationale why you chose not to.
 """
 
 

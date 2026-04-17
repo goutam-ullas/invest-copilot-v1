@@ -373,6 +373,32 @@ def job_assumption_refresh():
         log.exception("scheduler: assumption_refresh failed: %s", e)
 
 
+def job_risk_factors_refresh():
+    """Item 1A Risk Factors extraction — Haiku-backed structured risk
+    categorization for symbols with a new 10-K ingested. Produces rows
+    in `filing_risk_factors` that the assumptions researcher and the
+    adversarial_challenge tool read to surface forward-looking risks
+    (technology, regulatory, competitive, etc.).
+
+    No-op when RISK_FACTORS_ENABLED is unset. The engine also
+    self-selects only symbols that have a fresh Item 1A row without a
+    matching risk extraction, so re-running this job is idempotent.
+    """
+    log.info("scheduler: starting risk_factors_refresh")
+    try:
+        from ..engines.risk_factors_engine import (
+            run_risk_factors_refresh,
+            RISK_FACTORS_ENABLED,
+        )
+        if not RISK_FACTORS_ENABLED:
+            log.info("scheduler: risk_factors_refresh flag off, skipping")
+            return
+        result = run_risk_factors_refresh(limit=120, region="us")
+        log.info("scheduler: risk_factors_refresh done: %s", result)
+    except Exception as e:
+        log.exception("scheduler: risk_factors_refresh failed: %s", e)
+
+
 def job_calibration_feedback():
     """Level 4 — quarterly feedback loop.
 
@@ -1363,6 +1389,19 @@ def start_scheduler():
         job_calibration_feedback,
         CronTrigger(month="1,4,7,10", day=1, hour=5, minute=0),
         id="calibration_feedback",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+
+    # Item 1A risk factors — weekly Sunday 03:30 UTC. Scheduled before
+    # assumption_refresh (04:00) so freshly-extracted risks are visible
+    # to the calibrator on the same weekly sweep. No-op when the flag
+    # is off.
+    sched.add_job(
+        job_risk_factors_refresh,
+        CronTrigger(day_of_week="sun", hour=3, minute=30),
+        id="risk_factors_refresh",
         replace_existing=True,
         max_instances=1,
         coalesce=True,
