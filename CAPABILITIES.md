@@ -2,7 +2,7 @@
 
 > Internal reference document. Structured inventory of all Dawo capabilities, organized as a 3-layer hierarchy mapped to pricing tiers.
 
-**Last updated**: 2026-04-10
+**Last updated**: 2026-04-17
 
 ---
 
@@ -81,7 +81,8 @@ Dawo's features are organized into **5 capability areas** that answer "what can 
 
 | Feature | Description | Starter | Pro |
 |---|---|---|---|
-| **Stock Verdict** | AI valuation verdict (Undervalued / Fair Value / Overvalued) + conviction score | 1/day | Unlimited |
+| **Stock Verdict** | Lead Analyst valuation verdict (POSITIVE / NEUTRAL / NEGATIVE) + conviction score (0–100) | 1/day | Unlimited |
+| **Adversarial Stress** | Every Lead Analyst run executes an adversarial-challenge tool + stress scenarios + scorecard gate before finalizing the verdict | Yes | Yes |
 | **Key Signals** | PE, momentum, RSI, basic technicals (3 signals per lookup) | 1/day | Unlimited, all signals |
 | **Forensic Check** | Beneish M-score, Piotroski F-score, accruals, earnings quality | No | Yes |
 | **Valuation Deep Dive** | DCF, reverse DCF, FCF yield, sector comparables, forward model | No | Yes |
@@ -98,7 +99,7 @@ Dawo's features are organized into **5 capability areas** that answer "what can 
 
 **Valuation Deep Dive**: Sector PE/PS/EV-EBITDA medians, reverse DCF (implied growth), FCF yield, forward model with bull/base/bear scenarios, intrinsic value range.
 
-**Living Thesis**: Auto-generated and evolving investment thesis per stock. Updates when new data arrives (earnings, filings, price moves). Tracks bull case, bear case, key catalysts, and conviction changes over time.
+**Living Thesis**: Auto-generated and evolving investment thesis per stock. Lead Analyst continuously refreshes the thesis on material events (earnings, filings, ≥10% price moves, estimate revisions, rating changes). Tracks bull case, bear case, key catalysts, and conviction changes over time.
 
 ---
 
@@ -171,7 +172,7 @@ Dawo's features are organized into **5 capability areas** that answer "what can 
 
 ## Analysis Coverage
 
-**All symbols get the same deep analysis** — full adversarial debate (bull/bear/arbitrator via `debate_agent.py`). There is no tiered analysis depth. Every stock in the universe (~500 holdings + top screener symbols) receives the same quality of research.
+**All symbols get the same deep analysis** — Lead Analyst (agentic Sonnet 4 loop via `lead_analyst.py`) with 10 tools and a mandatory 6-step scorecard sequence. There is no tiered analysis depth. Every stock in the eligible universe (~100 holdings + top screener symbols) receives the same quality of research.
 
 **Refresh model**: Event-driven. Symbols are re-analyzed when material events occur:
 - Earnings reported
@@ -260,14 +261,15 @@ Frontend detects 403 and shows upgrade CTA instead of error messages.
 
 ## Data Pipeline (Reference)
 
-95 backend engines power the features above. Data flows:
+104 backend engines power the features above. Data flows:
 
 ```
 External Sources (FMP, Polygon, SEC EDGAR, Finnhub)
-    → Symbol Lifecycle + Pipeline Orchestrator (every 15 min)
-    → Data Tables (consensus, price, technical, ratings, sentiment)
-    → Analyst Pipeline (LLM synthesis: valuation, forensic, technical, sell-side, sentiment, capital allocation, insider, institutional)
+    → Symbol Lifecycle + Pipeline Orchestrator (daily + event-driven)
+    → Data Tables (consensus, price, technical, ratings, sentiment, intraday price)
+    → Lead Analyst Pipeline (agentic Sonnet loop: DCF → cross-signal → stress/comps → adversarial → scorecard → finalize)
+    → analyst_research (model_version='lead_analyst:v1', 7-day freshness)
     → Ideas + Research Cards + Chat
 ```
 
-Key sources: FMP (estimates, ratings), Polygon (2.3M+ daily OHLCV rows), SEC EDGAR (10-K/10-Q/8-K, Form 4, XBRL), Finnhub (fallback), Claude claude-opus-4-6 (primary LLM), GPT-5.2 (fallback LLM).
+Key sources: FMP (estimates, ratings, fundamentals), Polygon (2.3M+ daily OHLCV rows + 15-min intraday polls during market hours), SEC EDGAR (10-K/10-Q/8-K, Form 4, XBRL companyfacts), Finnhub (fallback fundamentals + analyst data), Claude Sonnet 4 (primary LLM), OpenAI (fallback LLM).

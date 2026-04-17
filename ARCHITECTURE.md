@@ -6,13 +6,13 @@
 Browser ──► Next.js (Vercel) ──► FastAPI (Fly.io) ──► Neon PostgreSQL
                 │                      │
                 │ SSE streaming        ├── Scheduler (APScheduler, 40+ jobs)
-                │                      ├── 88+ engines (7 phases)
-                │                      └── LLM (Claude / GPT-5.2)
+                │                      ├── 104 engines
+                │                      └── LLM (Claude Sonnet 4 primary, OpenAI fallback)
                 │
                 └── Supabase Auth
 ```
 
-Data flows asynchronously: shared engines run on a schedule (Fly scheduler process), persist to Neon Postgres, and are consumed at query time. LLM calls happen inside analyst and debate runs.
+Data flows asynchronously: shared engines run on a schedule (Fly scheduler process), persist to Neon Postgres, and are consumed at query time. LLM calls happen inside the Lead Analyst agentic loop and ETF verdict generation.
 
 ---
 
@@ -92,9 +92,10 @@ Chat message
 | Agent | Role | Code |
 |---|---|---|
 | **Dawo** (Consumer Advisor) | Answers user questions via chat, portfolio-aware | `advisor.py`, SSE streaming |
-| **Analyst Agent** | Deep equity research (15 signals, LLM synthesis) | `analyst.py` (5,000 LOC) |
-| **Debate Agent** | Adversarial bull/bear/arbitrator debate for ALL symbols | `debate_agent.py` |
+| **Lead Analyst** | Agentic Sonnet loop with 10 tools (DCF, cross-signals, stress/comps, adversarial challenge, scorecard) — produces POSITIVE / NEUTRAL / NEGATIVE verdict with conviction | `lead_analyst.py` |
 | **Data Agent** | SEC EDGAR ingestion, market data sync | `docloader.py`, `backfill.py` |
+
+Legacy `analyst.py` (15-signal batch builder) and `debate_agent.py` (3-agent bull/bear/arbitrator) remain in the tree. `analyst.py` orchestrates data readiness and delegates to Lead Analyst; `debate_agent.py` is retained behind `ANALYST_ADVERSARIAL_DEBATE=1` as a cold fallback and is scheduled for removal 2026-05-13.
 
 ---
 
@@ -143,11 +144,11 @@ All engines follow the same pattern: batch entry point returns `{"ok": bool, ...
 ### Phase 7 — Agent Evolution
 | Engine | File | DB Table | Schedule |
 |---|---|---|---|
-| Debate Agent (bull/bear/arbitrator, ALL symbols) | `debate_agent.py` | (in `analyst_research`) | Event-driven + analyst runs |
-| Reanalysis Triggers (event detection) | `reanalysis_triggers.py` | `data_freshness` | Every 6h |
-| Quant Briefing (deterministic context) | `quant_briefing.py` | (in-memory) | During debate runs |
+| Lead Analyst (agentic Sonnet, 10 tools, 6-step scorecard) | `lead_analyst.py` | `analyst_research` (model_version `lead_analyst:v1`) | Nightly batch + event-driven + click-to-trigger |
+| Reanalysis Triggers (event detection) | `reanalysis_triggers.py` | `data_freshness` | Hourly market-hours, 6h off-hours |
+| Quant Briefing (deterministic context) | `quant_briefing.py` | (in-memory) | Consumed by Lead Analyst loop |
 | Knowledge Base (per-company memory) | `knowledge_base.py` | `company_knowledge` | During analyst + earnings |
-| Short Book (inverted screener signals) | `short_book.py` | `user_recommendations` | Sunday 07:00 UTC |
+| Short Book (inverted screener signals, retention candidate) | `short_book.py` | `user_recommendations` | Sunday 07:00 UTC |
 
 ### User-Scoped Engines (Core Product)
 | Engine | File | Purpose |
@@ -206,7 +207,15 @@ Cards follow a consistent structure to minimize cognitive load:
 Scoring: `composite = 0.50 * quality + 0.30 * valuation + 0.20 * risk`
 Conviction: `0.6 * quality_score + 0.4 * data_quality_score` + diversity bonus.
 
-All symbols get full adversarial debate: Bull Analyst (Haiku) → Bear Analyst (Haiku) → Arbitrator (Sonnet). Debate produces verdict, conviction, thesis, risks, catalysts. Event-driven refresh re-debates when material events occur (earnings, price moves, filings, estimate revisions, rating changes).
+All symbols are analyzed by the **Lead Analyst**: an agentic Sonnet 4 loop with 10 tools. Mandatory 6-step sequence per symbol: `run_custom_dcf` → `compute_cross_signal` → `stress_test` + `comp_multiples` → `adversarial_challenge` → `submit_valuation_scorecard` → `finalize_symbol_decision`. The scorecard gate scores five dimensions (valuation, growth durability, moat, risk, catalysts), counts votes, and returns an authoritative POSITIVE / NEUTRAL / NEGATIVE verdict with conviction (0–100). Event-driven refresh re-runs Lead Analyst when material events occur (earnings, price moves ≥10%, new filings, estimate revisions, rating changes). Validated distribution: **25% POSITIVE / 40% NEUTRAL / 35% NEGATIVE**.
+
+### Model versions in `analyst_research`
+
+All symbol-research reads filter on two gates:
+- `model_version = 'lead_analyst:v1'` — the single canonical row type. Legacy `analyst.py:v5` and deprecated `lead_analyst:v2` writes have been retired; historical rows were backfilled to `v1`.
+- `run_ts >= now() - interval '7 days'` — freshness cutoff. Stale rows are treated as missing and trigger an on-click reanalysis via `ensure_analysis_for_click`.
+
+These gates are applied consistently in `get_research`, `get_ideas_today`, `enrich_holdings` (portfolio fallback), and the Opportunities pipeline.
 
 ---
 
@@ -216,8 +225,9 @@ All symbols get full adversarial debate: Bull Analyst (Haiku) → Bear Analyst (
 Daily (scheduler):
   SEC EDGAR → company_facts, company_docs
   Market Data → market_price_daily
+  Market Price (intraday) → market_price_intraday (15-min Polygon polls, market hours)
   Screener → screen_results, screen_scores (2,000+ stocks)
-  Analyst → analyst_rankings (all holdings + top 500 screener, full debate)
+  Lead Analyst → analyst_research + analyst_rankings (all eligible symbols, model_version='lead_analyst:v1')
   Consensus → consensus_estimates, earnings_actuals
   Forensic → forensic_signals
   Insider → insider_signals
@@ -227,13 +237,14 @@ Weekly (Sunday):
   Forward Model → forward_models (active_coverage symbols)
   Factor Exposure → portfolio_factor_exposure
   Attribution → performance_attribution
+  ETF Verdicts → etf_analysis + analyst_research (weekly)
   Short Book → user_recommendations (SELL)
 
 Per-user (on demand):
   User rankings → user_screener_rankings
   Portfolio sync → portfolio_holdings
   Advisor chat → streaming SSE response
-  Event-driven reanalysis → full debate when material events detected (every 6h)
+  Event-driven reanalysis → Lead Analyst re-run (hourly during market hours, 6h off-hours)
 ```
 
 ---

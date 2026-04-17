@@ -74,7 +74,7 @@ Your daily portfolio check-in — designed to reduce anxiety, not increase it. T
 3. **Market Context That Matters** (filtered): Sector or macro moves that intersect with your actual exposure — "Semiconductor sector down 8% this week, you have 22% exposure via NVDA + SMH." Only surfaces when a market event could change a decision about your portfolio. Not a market recap, not top movers, not news headlines.
 
 ### Stock Research
-When you research a stock, the card shows verdict (BUY/HOLD/SELL), conviction score, thesis, scenarios (bear/base/bull), bull & bear cases, 15 quantitative signals, SEC evidence, forensic health, and monitoring triggers. This supports portfolio decisions — understanding what you hold and whether attention is needed.
+When you research a stock, the card shows a verdict (POSITIVE / NEUTRAL / NEGATIVE), conviction score (0–100), thesis, DCF + comps + stress scenarios, 15 quantitative signals, SEC evidence, forensic health, and monitoring triggers. This supports portfolio decisions — understanding what you hold and whether attention is needed.
 
 ---
 
@@ -87,7 +87,7 @@ Dawo has two plans:
 - 1 stock research per day (verdict + 3 signals)
 - 3 AI chat messages per day
 - Top 3 daily stock ideas
-- Your top holding gets deep coverage automatically (thesis, forward model, debate)
+- Your top holding gets deep coverage automatically (thesis, forward model, scorecard)
 - Pro-only features are visible but locked — you'll see blurred previews and upgrade prompts showing what's available
 
 ### Pro ($19/mo, 14-day free trial)
@@ -96,7 +96,7 @@ Dawo has two plans:
 - All daily ideas with conviction scores
 - Full portfolio review, new-money allocator, action queue
 - Risk analytics (VaR, correlation, factor exposure)
-- Deep coverage on all major holdings (thesis updates, forward models, catalysts, debate)
+- Deep coverage on all major holdings (thesis updates, forward models, catalysts, scorecard)
 - Management sentiment, sell-side consensus, forensic checks
 
 ---

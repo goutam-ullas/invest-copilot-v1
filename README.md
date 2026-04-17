@@ -75,12 +75,12 @@ Long-term: a two-sided platform where individual investors and boutique fund man
 |---|---|
 | Backend API | Python 3.12, FastAPI, SQLAlchemy, APScheduler |
 | Database | Neon PostgreSQL (prod), SQLite (tests) |
-| LLM | Claude claude-opus-4-6 (Anthropic, primary) + GPT-5.2 (OpenAI, fallback) |
-| Data Sources | SEC EDGAR (filings), FMP (estimates, ratings), Polygon (price history), Finnhub (fallback) |
+| LLM | Claude Sonnet 4 (Anthropic, primary — Lead Analyst agentic loop) + OpenAI (fallback) |
+| Data Sources | SEC EDGAR (filings, XBRL), FMP (estimates, ratings, fundamentals), Polygon (daily + 15-min intraday price), Finnhub (fallback) |
 | Frontend | Next.js 15, TypeScript, React |
 | Auth | Supabase |
 | Hosting | Fly.io (API + scheduler + workers), Vercel (web) |
-| CI | GitHub Actions (76 test files, auto-deploy) |
+| CI | GitHub Actions (126 test files, auto-deploy) |
 
 ## Quick Start
 
@@ -89,7 +89,7 @@ Long-term: a two-sided platform where individual investors and boutique fund man
 source .venv/bin/activate
 PYTHONPATH=. uvicorn app.main:app --host 0.0.0.0 --port 8080 --reload
 
-# Tests (76 test files)
+# Tests (126 test files)
 ./scripts/test_local.sh                         # full suite
 ./scripts/test_local.sh tests/test_X.py -v      # single file
 
