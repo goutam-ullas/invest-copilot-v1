@@ -36,6 +36,9 @@ def upgrade(conn) -> None:
     now_expr = "CURRENT_TIMESTAMP" if is_sqlite else "now()"
     json_type = "TEXT" if is_sqlite else "JSONB"
     bool_type = "INTEGER" if is_sqlite else "BOOLEAN"
+    # Postgres BOOLEAN doesn't accept integer literal 0 as a default —
+    # it wants `false`. SQLite INTEGER is numeric.
+    bool_default = "0" if is_sqlite else "false"
 
     _safe(conn, f"""
         CREATE TABLE IF NOT EXISTS filing_risk_factors (
@@ -48,7 +51,7 @@ def upgrade(conn) -> None:
           supply_chain_risk {json_type},
           macro_risk        {json_type},
           operational_risk  {json_type},
-          disruption_flag   {bool_type} DEFAULT 0,
+          disruption_flag   {bool_type} DEFAULT {bool_default},
           summary           TEXT,
           model_version     TEXT DEFAULT 'risk_v1',
           created_at        {ts_type} DEFAULT {now_expr}
