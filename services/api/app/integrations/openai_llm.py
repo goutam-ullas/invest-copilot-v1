@@ -25,7 +25,20 @@ def _is_claude(model: str) -> bool:
 # ---------------------------------------------------------------------------
 
 def _schema_hint_to_tool(schema_hint: dict[str, Any]) -> dict:
-    """Convert a schema_hint dict → Anthropic tool definition for structured output."""
+    """Convert a schema_hint dict → Anthropic tool definition for structured output.
+
+    All top-level fields are marked `required` — Anthropic tool_use treats
+    omitted fields as valid when no `required` list is set, which causes
+    models (especially Haiku) to skip complex fields under token pressure.
+    If a caller wants optional fields, use a sentinel like `null` in the
+    hint description and handle it in the caller's normalizer.
+
+    Array hints may describe item shape in the hint string. If the hint
+    text contains `{...}` (e.g. "list of {title, description, severity}"),
+    the array is typed as `array-of-object` with `additionalProperties:
+    true` so the model can return rich objects. Plain lists ("list of
+    str") stay as `array-of-string`.
+    """
     properties: dict[str, Any] = {}
     for key, hint in schema_hint.items():
         s = str(hint).lower()
@@ -36,7 +49,19 @@ def _schema_hint_to_tool(schema_hint: dict[str, Any]) -> dict:
         if isinstance(hint, dict) or s.startswith("object") or " object " in f" {s} ":
             prop = {"type": "object", "description": str(hint)}
         elif isinstance(hint, list) or s.startswith("[") or "list" in s or "array" in s:
-            prop = {"type": "array", "items": {"type": "string"}, "description": str(hint)}
+            # Array hints with a `{...}` sub-structure indicate
+            # array-of-object (e.g. "list of {topic, concern, response}").
+            # Without object typing Anthropic's tool_use defaults to
+            # array-of-string and the model silently drops the field
+            # rather than fit complex content into strings.
+            if "{" in s and "}" in s:
+                prop = {
+                    "type": "array",
+                    "items": {"type": "object", "additionalProperties": True},
+                    "description": str(hint),
+                }
+            else:
+                prop = {"type": "array", "items": {"type": "string"}, "description": str(hint)}
         elif "float" in s or "0-1" in s or "0..1" in s or (
             ".." in s and any(c.isdigit() for c in s)
         ):
@@ -51,7 +76,11 @@ def _schema_hint_to_tool(schema_hint: dict[str, Any]) -> dict:
     return {
         "name": "json_result",
         "description": "Return the structured JSON result",
-        "input_schema": {"type": "object", "properties": properties},
+        "input_schema": {
+            "type": "object",
+            "properties": properties,
+            "required": list(properties.keys()),
+        },
     }
 
 
@@ -74,9 +103,13 @@ def _call_claude(system: str, user: str, schema_hint: dict[str, Any], model: str
             "input_schema": {"type": "object", "properties": {}},
         }
     )
+    # Bumped to 8192 because multi-field structured extractions (e.g.
+    # transcript_extraction with 5 object/list fields, risk_factors_engine
+    # with 6 array-of-object categories) can exceed 4096 tokens and get
+    # truncated mid-JSON by the tool_use serializer.
     response = client.messages.create(
         model=model,
-        max_tokens=4096,
+        max_tokens=8192,
         system=system,
         tools=[tool],
         tool_choice={"type": "tool", "name": "json_result"},
