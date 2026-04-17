@@ -377,3 +377,157 @@ def test_second_calibration_upserts_and_appends_history(db_engine, monkeypatch):
             "SELECT COUNT(*) FROM symbol_assumptions_history WHERE symbol = 'AAPL'"
         )).fetchone()[0]
         assert n_hist == 2
+
+
+# ---------------------------------------------------------------------------
+# Fallback growth/margin sources — Finnhub + L3 researcher
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.unit
+def test_compute_assumptions_finnhub_fallback_provenance():
+    """When rev_cagr_3y comes from Finnhub fallback, provenance tracks it
+    and confidence is lower than primary-source calibration."""
+    from app.engines.assumption_calibrator import _compute_assumptions
+
+    inputs = {
+        "sector": "Technology",
+        "rev_cagr_3y": 0.14,        # Finnhub supplied this
+        "_rev_cagr_source": "finnhub_fallback",
+        "ebitda_margin": 0.21,
+        "_margin_source": "finnhub_fallback",
+    }
+    values, prov, conf = _compute_assumptions(inputs)
+
+    assert values["growth_base"] is not None
+    assert 0.02 <= values["growth_base"] <= 0.45
+    assert prov["growth_base"] == "finnhub_fallback"
+    assert prov["margin_start"] == "finnhub_fallback"
+    # Confidence should be discounted vs primary sources
+    assert conf < 0.7
+
+
+@pytest.mark.unit
+def test_compute_assumptions_researcher_fallback_provenance():
+    """When rev_cagr_3y comes from L3 researcher packet, provenance is
+    'researcher_fallback' with even lower confidence."""
+    from app.engines.assumption_calibrator import _compute_assumptions
+
+    inputs = {
+        "sector": "Technology",
+        "rev_cagr_3y": 0.20,
+        "_rev_cagr_source": "researcher_fallback",
+        "ebitda_margin": 0.30,
+    }
+    values, prov, conf = _compute_assumptions(inputs)
+
+    assert values["growth_base"] is not None
+    assert prov["growth_base"] == "researcher_fallback"
+    assert conf < 0.6
+
+
+@pytest.mark.unit
+def test_compute_assumptions_primary_source_not_overridden():
+    """When rev_cagr_3y comes from primary enrichment (no _rev_cagr_source),
+    provenance remains 'calibrator' as before."""
+    from app.engines.assumption_calibrator import _compute_assumptions
+
+    inputs = {
+        "sector": "Technology",
+        "rev_cagr_3y": 0.25,
+        # No _rev_cagr_source → primary source
+        "ebitda_margin": 0.30,
+        "consensus_rev_growth": 0.20,
+    }
+    values, prov, conf = _compute_assumptions(inputs)
+
+    assert prov["growth_base"] == "calibrator"
+    assert prov["margin_start"] == "calibrator"
+    assert conf >= 0.5  # margin gets full credit, growth gets 0.6 (both inputs present)
+
+
+@pytest.mark.integration
+def test_gather_inputs_finnhub_fallback(db_engine, monkeypatch):
+    """When enrichment and historical have no rev_cagr, _gather_inputs
+    falls through to Finnhub basic-financials."""
+    from app.engines import assumption_calibrator as ac
+
+    monkeypatch.setattr("app.engines.assumption_calibrator.get_engine", lambda: db_engine)
+
+    # Stub enrichment to return empty
+    monkeypatch.setattr(
+        "app.engines.symbol_enrichment.get_enriched_symbols",
+        lambda syms, region="us": {},
+    )
+    # Stub comps to return empty
+    monkeypatch.setattr(
+        "app.engines.comps_engine.fetch_comps",
+        lambda sym: None,
+    )
+    # Stub consensus to return empty
+    monkeypatch.setattr(
+        "app.engines.consensus_engine.fetch_consensus_signals",
+        lambda sym: None,
+    )
+    # Stub historical to return empty
+    monkeypatch.setattr(
+        "app.engines.forward_model._extract_historical",
+        lambda sym, conn: None,
+    )
+    # Stub Finnhub to return metrics with revenue growth
+    monkeypatch.setattr(
+        "app.integrations.finnhub.get_basic_financials",
+        lambda sym: {"revenueGrowth3Y": 14.02, "operatingMarginTTM": 20.78},
+    )
+
+    with db_engine.connect() as conn:
+        out = ac._gather_inputs("ABNB", "us", conn)
+
+    assert out["rev_cagr_3y"] == pytest.approx(0.1402)
+    assert out["_rev_cagr_source"] == "finnhub_fallback"
+    assert out["ebitda_margin"] == pytest.approx(0.2078)
+    assert out["_margin_source"] == "finnhub_fallback"
+
+
+@pytest.mark.integration
+def test_gather_inputs_researcher_fallback(db_engine, monkeypatch):
+    """When enrichment, historical, AND Finnhub all miss, _gather_inputs
+    falls through to the L3 researcher packet as tertiary source."""
+    import json
+    from app.engines import assumption_calibrator as ac
+
+    monkeypatch.setattr("app.engines.assumption_calibrator.get_engine", lambda: db_engine)
+
+    # Stub all primary sources to return empty
+    monkeypatch.setattr(
+        "app.engines.symbol_enrichment.get_enriched_symbols",
+        lambda syms, region="us": {},
+    )
+    monkeypatch.setattr(
+        "app.engines.comps_engine.fetch_comps", lambda sym: None,
+    )
+    monkeypatch.setattr(
+        "app.engines.consensus_engine.fetch_consensus_signals", lambda sym: None,
+    )
+    monkeypatch.setattr(
+        "app.engines.forward_model._extract_historical", lambda sym, conn: None,
+    )
+    # Stub Finnhub to return nothing
+    monkeypatch.setattr(
+        "app.integrations.finnhub.get_basic_financials", lambda sym: None,
+    )
+
+    # Seed an L3 research packet in the DB (SQLite stores JSON as text)
+    with db_engine.connect() as conn:
+        pkt = json.dumps({"growth": {"base": 0.18, "bull": 0.25, "bear": 0.08}})
+        conn.execute(text(
+            "INSERT INTO symbol_assumptions (symbol, region, research_packet_json) "
+            "VALUES ('XTEST', 'us', :pkt)"
+        ), {"pkt": pkt})
+        conn.commit()
+
+    with db_engine.connect() as conn:
+        out = ac._gather_inputs("XTEST", "us", conn)
+
+    assert out["rev_cagr_3y"] == pytest.approx(0.18)
+    assert out["_rev_cagr_source"] == "researcher_fallback"
