@@ -150,6 +150,9 @@ def _write_risk_row(
     def _dumps(v: Any) -> str:
         return json.dumps(v or [], default=str)
 
+    # SQLite stores BOOLEAN columns as INTEGER (1/0); Postgres needs
+    # actual boolean literals. Use a native Python bool so SQLAlchemy
+    # adapts it per-dialect.
     payload = {
         "symbol": symbol.strip().upper(),
         "as_of": as_of,
@@ -160,7 +163,7 @@ def _write_risk_row(
         "supply_chain_risk": _dumps(risks.get("supply_chain_risk")),
         "macro_risk": _dumps(risks.get("macro_risk")),
         "operational_risk": _dumps(risks.get("operational_risk")),
-        "disruption_flag": 1 if risks.get("disruption_flag") else 0,
+        "disruption_flag": bool(risks.get("disruption_flag")),
         "summary": (risks.get("summary") or "")[:2000],
         "model_version": RISK_MODEL_VERSION,
     }
