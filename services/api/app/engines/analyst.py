@@ -3931,9 +3931,13 @@ def run_analyst_latest(
     _ensure_analyst_region_columns()
     _ensure_analyst_output_columns()
 
+    # screener_run_ts is used for enrichment (pe_fwd, sector, industry, score).
+    # It's nice-to-have but not required when the caller already knows which
+    # symbols to analyze — click-to-trigger and ad-hoc runs should work even
+    # before the screener has produced any results.
     screener_run_ts = _latest_screener_run_ts(region=region, user_id=scope_user_id)
-    if not screener_run_ts:
-        return {"ok": False, "error": "No screen_results found. Run screener first."}
+    if not screener_run_ts and not symbols_override:
+        return {"ok": False, "error": "No screen_results found and no symbols_override provided."}
 
     run_ts = _now_utc()
     requested_top_n = int(top_n or DEFAULT_TOP_N)
@@ -3946,91 +3950,62 @@ def run_analyst_latest(
     )
 
     # ── Universe selection ───────────────────────────────────────────────
+    # Single source of truth: if the caller passed symbols_override, use it;
+    # otherwise delegate to analysis_eligibility.get_analysis_eligible_symbols
+    # which returns Pro holdings ∪ top-N screener opportunities.
     held_symbols: set[str] = set()
+    _region = region or "us"
 
-    if symbols_override:
-        # Batched scheduler provides explicit symbol list — skip coverage/screener
-        _region = region or "us"
-        universe = [{"symbol": s, "region": _region} for s in symbols_override]
+    if not symbols_override:
         try:
-            eng = get_engine()
-            with eng.connect() as conn:
-                _held_rows = conn.execute(text(
-                    "SELECT DISTINCT symbol FROM portfolio_positions WHERE symbol IS NOT NULL"
-                )).fetchall()
-                held_symbols = {r[0] for r in _held_rows} & set(symbols_override)
-        except Exception:
-            held_symbols = set()
-        log.info("analyst: symbols_override %d symbols (%d holdings)", len(universe), len(held_symbols))
+            from .analysis_eligibility import get_analysis_eligible_symbols
+            symbols_override = get_analysis_eligible_symbols(region=_region)
+        except Exception as e:
+            log.warning("analyst: eligibility lookup failed, aborting: %s", e)
+            symbols_override = []
 
-    else:
-        # ── Coverage-based or screener universe selection ──────────────────
-        _use_coverage = COVERAGE_UNIVERSE_ENABLED
-        if _use_coverage:
-            try:
-                from .coverage_slots import get_coverage_symbols_for_batch, get_user_holdings_by_weight
-                batch = get_coverage_symbols_for_batch(
-                    scope_user_id, batch_size=process_limit, region=region or "us",
-                )
-                if batch:
-                    held_symbols = {s["symbol"] for s in batch if s.get("slot_type") == "holding"}
-                    # Enrich batch with screener data (price, sector, industry, score)
-                    _batch_symbols = [s["symbol"] for s in batch]
-                    _enriched = _fetch_screen_universe(screener_run_ts, limit=len(_batch_symbols) + 50, region=region, user_id=scope_user_id)
-                    _enrich_map = {r.get("symbol"): r for r in _enriched}
-                    universe = []
-                    for s in batch:
-                        sym = s["symbol"]
-                        base = _enrich_map.get(sym, {"symbol": sym, "region": region or "us"})
-                        base["slot_type"] = s.get("slot_type", "holding")
-                        base["gap_reason"] = s.get("gap_reason")
-                        universe.append(base)
-                    log.info(
-                        "analyst: coverage universe %d symbols (%d holdings, %d opportunities)",
-                        len(universe), len(held_symbols), len(universe) - len(held_symbols),
-                    )
-                else:
-                    _use_coverage = False  # no coverage data -> fall back to screener
-            except Exception as e:
-                log.warning("analyst: coverage universe failed, falling back to screener: %s", e)
-                _use_coverage = False
+        if not symbols_override:
+            return {"ok": False, "error": "No eligible symbols (Pro holdings ∪ screener top-N returned empty)."}
 
-        if not _use_coverage:
-            universe = _fetch_screen_universe(
+    # Enrich with screener fields (price, sector, industry, score, pe_fwd, ...)
+    # when available. Downstream pre-screen logic reads pe_fwd / industry, so
+    # we best-effort fetch from the latest screener run. Missing enrichment
+    # just means a minimal {symbol, region} row — safe default.
+    _enrich_map: dict[str, dict] = {}
+    if screener_run_ts:
+        try:
+            _enriched = _fetch_screen_universe(
                 screener_run_ts,
-                limit=process_limit,
-                region=region,
-                user_id=scope_user_id,
+                limit=max(len(symbols_override) + 50, 500),
+                region=region, user_id=scope_user_id,
             )
-            if not universe:
-                return {"ok": False, "error": "No symbols found in latest screener run."}
-            # Legacy: merge holdings into screener universe
-            try:
-                eng = get_engine()
-                with eng.connect() as conn:
-                    if scope_user_id and scope_user_id != "default":
-                        held = conn.execute(text(
-                            "SELECT DISTINCT symbol FROM portfolio_positions "
-                            "WHERE (user_id = :uid OR user_id IS NULL) AND symbol IS NOT NULL"
-                        ), {"uid": scope_user_id}).fetchall()
-                    else:
-                        held = conn.execute(text(
-                            "SELECT DISTINCT symbol FROM portfolio_positions "
-                            "WHERE user_id IS NULL AND symbol IS NOT NULL"
-                        )).fetchall()
-                    held_symbols = {r[0] for r in held}
-                    universe_symbols = {r.get("symbol") for r in universe}
-                    missing = held_symbols - universe_symbols
-                    if missing:
-                        for sym in missing:
-                            universe.append({"symbol": sym, "rank": len(universe) + 1, "region": region or "us"})
-            except Exception:
-                pass
-            # Prioritize holdings
-            if held_symbols:
-                held_rows = [r for r in universe if r.get("symbol") in held_symbols]
-                non_held = [r for r in universe if r.get("symbol") not in held_symbols]
-                universe = held_rows + non_held
+            _enrich_map = {r.get("symbol"): r for r in _enriched if r.get("symbol")}
+        except Exception as e:
+            log.debug("analyst: screener enrichment unavailable: %s", e)
+
+    universe = []
+    for sym in symbols_override:
+        base = dict(_enrich_map.get(sym, {}))
+        base["symbol"] = sym
+        base["region"] = base.get("region") or _region
+        universe.append(base)
+
+    # Tag which of these symbols are holdings (for downstream prioritization +
+    # skip-overvalued logic that always keeps holdings in the batch).
+    try:
+        eng = get_engine()
+        with eng.connect() as conn:
+            _held_rows = conn.execute(text(
+                "SELECT DISTINCT symbol FROM portfolio_positions WHERE symbol IS NOT NULL"
+            )).fetchall()
+            held_symbols = {r[0] for r in _held_rows} & set(symbols_override)
+    except Exception:
+        held_symbols = set()
+
+    log.info(
+        "analyst: universe %d symbols (%d holdings)",
+        len(universe), len(held_symbols),
+    )
 
     # Enrich universe with FMP consensus (pe_fwd from DB, no API calls).
     _enrich_universe_multiples(universe)
@@ -4647,8 +4622,9 @@ def run_analyst_latest(
                 except Exception as e:
                     log.debug("factor_scores fetch failed for %s: %s", sym, e)
 
-            # Forward model (Phase 3A): 3-scenario DCF for active_coverage stocks
-            if ANALYST_USE_FORWARD_MODEL and coverage_tier == "active_coverage":
+            # Forward model: 3-scenario DCF. Always runs for Lead Analyst —
+            # depth is uniform now (coverage_tier gate retired 2026-04-17).
+            if ANALYST_USE_FORWARD_MODEL:
                 try:
                     from .forward_model import fetch_forward_model
                     forward_model_result = fetch_forward_model(sym)

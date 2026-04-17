@@ -4952,79 +4952,75 @@ def analyst_research(
     region: str | None = None,
     user_id: str = Depends(get_authenticated_user_id),
 ):
-    # Demand-driven: ensure this symbol has fresh data before returning research
+    """Lead Analyst output for a single symbol.
+
+    Policy (2026-04-17):
+      - Cache hit: return immediately. Starter gets shaped (limited) view;
+        Pro gets full view. Viewing cached data never counts against quota.
+      - Cache miss: ensure_analysis_for_click() decides whether to enqueue.
+        - Pro: enqueue unconditionally, return 202 pending.
+        - Starter: if daily quota remains, increment + enqueue + 202.
+          If quota exhausted, 429 upgrade_required.
+    """
+    # Demand-driven raw-data refresh (non-blocking).
     try:
         from app.engines.pipeline_orchestrator import ensure_fresh
         ensure_fresh(symbol.upper(), sources=["consensus", "price"], region=region or "us")
     except Exception:
-        pass  # non-blocking — return stale data if refresh fails
+        pass
 
     row = get_analyst_research(symbol=symbol, run_ts=run_ts, region=region, user_id=user_id)
     deep = get_latest_deep_insight(symbol=symbol, user_id=user_id, region=region)
+
+    # ── Cache miss: delegate to analysis_eligibility for trigger policy ──
     if not row:
-        # On-demand: trigger analyst run for Pro users, block Starter
-        _triggered = False
-        _upgrade_required = False
         try:
-            _can_trigger = False
-            if settings.PLAN_GATING_ENABLED:
-                from app.engines.billing import is_plan_at_least
-                if is_plan_at_least(user_id, "pro"):
-                    _can_trigger = True  # Pro: trigger on ANY symbol
-                else:
-                    _upgrade_required = True  # Starter: blocked entirely
-            else:
-                _can_trigger = True  # No gating: allow all
-
-            if _can_trigger:
-                from app.engines.analyst import run_analyst_latest
-                run_analyst_latest(symbols_override=[symbol.upper()], region=region or "us", user_id=user_id)
-                row = get_analyst_research(symbol=symbol, run_ts=None, region=region, user_id=user_id)
-                deep = get_latest_deep_insight(symbol=symbol, user_id=user_id, region=region)
-                _triggered = True
+            from app.engines.analysis_eligibility import ensure_analysis_for_click
+            trigger = ensure_analysis_for_click(user_id, symbol, region or "us")
         except Exception:
-            pass  # non-blocking
+            trigger = {"status": "blocked", "reason": "trigger_failed"}
 
-        if not row:
-            return {
-                "research": None,
-                "facts": None,
-                "narrative": None,
-                "signals": None,
-                "deep_dive": serialize_row(deep) if deep else None,
-                "disclosure": DISCLOSURE_TEXT,
-                "on_demand_triggered": _triggered,
-                "upgrade_required": _upgrade_required,
-            }
+        if trigger.get("status") == "blocked" and trigger.get("reason") == "starter_quota":
+            raise HTTPException(
+                status_code=429,
+                detail={
+                    "detail": "upgrade_required",
+                    "feature": "research_limit",
+                    "used": trigger.get("used"),
+                    "limit": trigger.get("limit"),
+                    "upgrade_url": "/pricing",
+                },
+            )
 
+        # Pending (enqueued) or any other soft-blocked reason — return a
+        # placeholder payload the UI can render as a loading state.
+        return {
+            "research": None,
+            "facts": None,
+            "narrative": None,
+            "signals": None,
+            "deep_dive": serialize_row(deep) if deep else None,
+            "disclosure": DISCLOSURE_TEXT,
+            "status": "pending" if trigger.get("status") == "pending" else "unavailable",
+            "message": (
+                "Deep analysis running — typically ~2 minutes. "
+                "Refresh this page shortly."
+                if trigger.get("status") == "pending"
+                else "Analysis is not available for this symbol right now."
+            ),
+        }
+
+    # ── Cache hit: shape per tier, never consumes quota ──
     shaped = _shape_research_dual_channel(serialize_row(row))
     shaped["deep_dive"] = serialize_row(deep) if deep else None
     shaped["disclosure"] = DISCLOSURE_TEXT
 
-    # --- Starter users: track research usage + return basic card only ---
     if settings.PLAN_GATING_ENABLED:
         try:
             from app.engines.billing import is_plan_at_least
             if not is_plan_at_least(user_id, "pro"):
-                # Track research usage
-                from app.engines.usage_tracker import check_limit, increment
-                limit_check = check_limit(user_id, "research")
-                if not limit_check["allowed"]:
-                    from fastapi import HTTPException
-                    raise HTTPException(
-                        status_code=429,
-                        detail={
-                            "detail": "upgrade_required",
-                            "feature": "research_limit",
-                            "used": limit_check["used"],
-                            "limit": limit_check["limit"],
-                            "upgrade_url": "/pricing",
-                        },
-                    )
-                if limit_check["limit"] != -1:
-                    increment(user_id, "research")
-
-                # Return basic card: verdict + thesis + 3 signals + price snapshot
+                # Starter sees a limited view of cached analysis — no quota
+                # consumption. Fresh-run gating already happened at trigger.
                 signals_all = shaped.get("signals") or {}
                 top_3_signals = dict(list(signals_all.items())[:3]) if signals_all else {}
                 research = shaped.get("research") or {}

@@ -98,52 +98,67 @@ def test_analyst_research_no_data_returns_null(client, monkeypatch):
 
 
 def test_analyst_research_starter_gets_upgrade_required(client, monkeypatch):
-    """Starter user should get upgrade_required=True, on_demand_triggered=False."""
+    """Starter user over daily quota should get HTTP 429 with upgrade detail.
+
+    New behaviour (2026-04-17): quota enforcement moved to
+    ensure_analysis_for_click; returns structured blocked response that the
+    route translates to 429.
+    """
     _stub_research_deps(monkeypatch)
     _patch_settings(monkeypatch, PLAN_GATING_ENABLED=True)
-    monkeypatch.setattr("app.engines.billing.is_plan_at_least", lambda uid, tier: False)
-    monkeypatch.setattr("app.engines.analyst.run_analyst_latest",
-                        lambda **kw: {"ok": True})
+    monkeypatch.setattr(
+        "app.engines.analysis_eligibility.ensure_analysis_for_click",
+        lambda uid, sym, region="us": {
+            "status": "blocked", "reason": "starter_quota",
+            "used": 1, "limit": 1,
+        },
+    )
     resp = client.get("/engines/analyst/research?symbol=ZZZZ")
-    assert resp.status_code == 200
+    assert resp.status_code == 429
     data = resp.json()
-    assert data["research"] is None
-    assert data["upgrade_required"] is True
-    assert data["on_demand_triggered"] is False
+    assert data["detail"]["detail"] == "upgrade_required"
+    assert data["detail"]["feature"] == "research_limit"
 
 
 def test_analyst_research_pro_triggers_on_demand(client, monkeypatch):
-    """Pro user should trigger on-demand analysis (run_analyst_latest called)."""
+    """Pro user + cache miss → route returns 200 with status='pending' after
+    ensure_analysis_for_click enqueues a background run."""
     _stub_research_deps(monkeypatch)
-    calls = []
     _patch_settings(monkeypatch, PLAN_GATING_ENABLED=True)
-    monkeypatch.setattr("app.engines.billing.is_plan_at_least", lambda uid, tier: True)
 
-    def fake_run(**kw):
-        calls.append(kw)
-        return {"ok": True}
+    calls = []
+    def fake_ensure(uid, sym, region="us"):
+        calls.append({"user_id": uid, "symbol": sym})
+        return {"status": "pending", "enqueued": True, "run_id": "r1"}
+    monkeypatch.setattr(
+        "app.engines.analysis_eligibility.ensure_analysis_for_click",
+        fake_ensure,
+    )
 
-    monkeypatch.setattr("app.engines.analyst.run_analyst_latest", fake_run)
     resp = client.get("/engines/analyst/research?symbol=ZZZZ")
     assert resp.status_code == 200
     data = resp.json()
-    # run_analyst_latest should have been called
+    assert data["status"] == "pending"
     assert len(calls) == 1
-    assert "ZZZZ" in calls[0].get("symbols_override", [])
+    assert calls[0]["symbol"] == "ZZZZ"
 
 
 def test_analyst_research_gating_disabled_allows_all(client, monkeypatch):
-    """When PLAN_GATING_ENABLED=False, anyone can trigger on-demand."""
+    """When PLAN_GATING_ENABLED=False, ensure_analysis_for_click still runs
+    (it treats non-Pro as Starter but only increments quota when configured).
+    Here we just verify the trigger fires and returns pending."""
     _stub_research_deps(monkeypatch)
-    calls = []
     _patch_settings(monkeypatch, PLAN_GATING_ENABLED=False)
 
-    def fake_run(**kw):
-        calls.append(kw)
-        return {"ok": True}
+    calls = []
+    def fake_ensure(uid, sym, region="us"):
+        calls.append({"user_id": uid, "symbol": sym})
+        return {"status": "pending", "enqueued": True, "run_id": "r1"}
+    monkeypatch.setattr(
+        "app.engines.analysis_eligibility.ensure_analysis_for_click",
+        fake_ensure,
+    )
 
-    monkeypatch.setattr("app.engines.analyst.run_analyst_latest", fake_run)
     resp = client.get("/engines/analyst/research?symbol=ZZZZ")
     assert resp.status_code == 200
-    # Should have attempted trigger without plan check
     assert len(calls) == 1

@@ -75,6 +75,15 @@ export function SymbolCard({
     return <LoadingState message={`Analyzing ${symbol}...`} variant="card" showProgress />;
   }
 
+  // Cache miss — backend enqueued a fresh Lead Analyst run and returned
+  // {status: "pending", research: null}. Show the same loading surface as
+  // the in-flight case so the UI doesn't briefly flash an empty card.
+  if ((data as any)?.status === "pending") {
+    const msg = (data as any)?.message
+      || `Running deep analysis for ${symbol} — typically ~2 minutes. Refresh shortly.`;
+    return <LoadingState message={msg} variant="card" showProgress />;
+  }
+
   // Even with no research, we render a graceful header + a friendly note so
   // click-throughs never show the generic ErrorBoundary fallback.
   const research = data?.research || {};

@@ -177,6 +177,15 @@ function userFacingHttpError(status: number, statusText: string, bodyText: strin
     }
     return "You do not have access to this feature.";
   }
+  if (status === 429) {
+    // Daily-quota 429 from analyst/research for Starter users carries the
+    // same upgrade_required detail — route it through the same sentinel so
+    // UpgradeGate renders the upsell rather than a raw error toast.
+    if (low.includes("upgrade_required") || low.includes("research_limit")) {
+      return "__PLAN_LIMIT__";
+    }
+    return "Too many requests. Please wait a moment and try again.";
+  }
   if (status === 404) {
     return "Requested resource not found.";
   }

@@ -91,6 +91,13 @@ def test_build_universe_prioritization(db_engine, monkeypatch):
     monkeypatch.setattr("app.engines.analysis_eligibility.get_engine", lambda: db_engine)
 
     with db_engine.connect() as conn:
+        # screen_results isn't created by migrations — it's built by the
+        # screener at runtime. Seed the minimal schema we need.
+        conn.execute(text("""
+            CREATE TABLE IF NOT EXISTS screen_results (
+                symbol TEXT, run_ts TEXT, score_total REAL
+            )
+        """))
         # Pro user with holdings (AAPL, MSFT)
         conn.execute(text(
             "INSERT INTO user_subscriptions (user_id, plan_tier, status) "
@@ -100,18 +107,18 @@ def test_build_universe_prioritization(db_engine, monkeypatch):
             "INSERT INTO portfolio_positions (symbol, user_id, account_id) "
             "VALUES ('AAPL', 'u1', 'a1'), ('MSFT', 'u1', 'a1')"
         ))
-        # Top screener symbols (AAPL duplicate, TSLA, NVDA new)
+        # Top screener symbols (AAPL duplicate of holding, TSLA + NVDA new)
         conn.execute(text(
-            "INSERT INTO universe_scores (symbol, region, run_ts, score_composite, view) "
-            "VALUES ('AAPL', 'us', '2026-04-15', 95, 'POSITIVE'), "
-            "       ('TSLA', 'us', '2026-04-15', 90, 'NEUTRAL'), "
-            "       ('NVDA', 'us', '2026-04-15', 85, 'POSITIVE')"
+            "INSERT INTO screen_results (symbol, run_ts, score_total) "
+            "VALUES ('AAPL', '2026-04-15', 95), "
+            "       ('TSLA', '2026-04-15', 90), "
+            "       ('NVDA', '2026-04-15', 85)"
         ))
         conn.commit()
 
     from app.workers.scheduler import _build_analyst_universe
     universe = _build_analyst_universe()
-    # Union of Pro holdings (AAPL, MSFT) + screener (AAPL, TSLA, NVDA), sorted
+    # Union of Pro holdings (AAPL, MSFT) + screener top-N (AAPL, TSLA, NVDA), sorted
     assert universe == ["AAPL", "MSFT", "NVDA", "TSLA"]
 
 

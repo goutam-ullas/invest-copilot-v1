@@ -1,6 +1,22 @@
-"""Symbol Priority Manager — demand-driven refresh scheduling.
+"""Symbol Priority Manager — demand-driven DATA REFRESH scheduling.
 
-Maintains a priority queue by scanning user data:
+This module governs how often raw financial data (fundamentals, filings,
+prices, consensus) is re-pulled, NOT which symbols get Lead Analyst
+analysis. Callers:
+
+  - `pipeline_orchestrator.py` — batches refresh work across hot/warm/cold
+  - `routes/health.py` — surfaces stale-source reports
+  - ~10 engines that call `mark_refreshed(sym, source)` after fetching data
+  - `workers/scheduler.py` — two non-analyst jobs for data refresh
+
+**NOT used by the analysis pipeline anymore.** The single source of truth
+for "which symbols get Lead Analyst" is
+`analysis_eligibility.get_analysis_eligible_symbols()` — Pro holdings ∪
+top-N screener opportunities. Do not call `get_hot_symbols` /
+`get_warm_symbols` / `get_cold_symbols` for analysis selection; they're
+data-refresh tiers with different semantics (e.g. global, not per-user).
+
+Tiers (data-refresh cadence, not analysis depth):
   Hot  (daily)   — user holdings + active coverage + near-earnings
   Warm (3 days)  — watchlist + recently researched
   Cold (weekly)  — top screened for ideas discovery
