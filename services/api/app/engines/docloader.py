@@ -178,6 +178,17 @@ DOCLOADER_OBJECT_STORE_STORE_HTML = os.getenv("DOCLOADER_OBJECT_STORE_STORE_HTML
 DOCLOADER_OBJECT_STORE_STORE_TEXT = os.getenv("DOCLOADER_OBJECT_STORE_STORE_TEXT", "1").lower() in ("1", "true", "yes")
 DOCLOADER_DB_CONTENT_MAX_CHARS = int(os.getenv("DOCLOADER_DB_CONTENT_MAX_CHARS", str(MAX_CONTENT_CHARS)))
 
+# Item 1A Risk Factors extraction. When enabled, 10-K ingestion also
+# writes a second company_docs row with section='ITEM_1A_RISK_FACTORS'
+# containing the isolated Risk Factors section. Larger char budget than
+# the main filing row because Item 1A alone can run 30-60k chars.
+ITEM_1A_EXTRACTION_ENABLED = os.getenv(
+    "DOCLOADER_ITEM_1A_EXTRACTION_ENABLED", "1"
+).lower() in ("1", "true", "yes")
+ITEM_1A_DB_CONTENT_MAX_CHARS = int(
+    os.getenv("DOCLOADER_ITEM_1A_DB_CONTENT_MAX_CHARS", "60000")
+)
+
 # Facts ingestion
 FACTS_ENABLED = os.getenv("DOCLOADER_FACTS_ENABLED", "1").lower() in ("1", "true", "yes")
 FACTS_YEARS_BACK = int(os.getenv("DOCLOADER_FACTS_YEARS_BACK", "6"))
@@ -4564,6 +4575,28 @@ def run_doc_loader_latest(
                                     e,
                                 )
 
+                    # Extract Item 1A Risk Factors BEFORE releasing html.
+                    # Only 10-K filings contain Item 1A; 10-Q and others skip.
+                    # Failure here does NOT block the main filing insert.
+                    item_1a_text: str | None = None
+                    if (
+                        ITEM_1A_EXTRACTION_ENABLED
+                        and f.form == "10-K"
+                        and html
+                    ):
+                        try:
+                            from app.engines.sec_section_parser import extract_item_1a
+                            item_1a_text = extract_item_1a(html)
+                            if item_1a_text:
+                                stage_counts["item_1a_extracted"] = (
+                                    stage_counts.get("item_1a_extracted", 0) + 1
+                                )
+                        except Exception as e:
+                            log.warning(
+                                "Item 1A extraction failed symbol=%s accession=%s err=%s",
+                                sym, f.accession_no, e,
+                            )
+
                     html = None  # release asap
 
                     stage = "insert"
@@ -4590,6 +4623,46 @@ def run_doc_loader_latest(
                         content_hash_text=content,
                     )
                     content = None  # release asap
+
+                    # Second row: Item 1A Risk Factors (10-K only).
+                    # Uses a larger char budget so the section isn't
+                    # truncated mid-paragraph — Item 1A on large-cap
+                    # filings commonly runs 30-60k chars.
+                    if item_1a_text:
+                        try:
+                            item_1a_md = {
+                                "accession_no": f.accession_no,
+                                "primary_document": f.primary_document,
+                                "used_url": used_url,
+                                "ingest_version": DOCLOADER_INGEST_VERSION,
+                                "item_1a_source_chars": len(item_1a_text),
+                            }
+                            # Honor the per-section char budget.
+                            item_1a_persist = item_1a_text[:ITEM_1A_DB_CONTENT_MAX_CHARS]
+                            if len(item_1a_text) > ITEM_1A_DB_CONTENT_MAX_CHARS:
+                                item_1a_md["db_content_trimmed"] = True
+                            insert_company_doc_zero_embedding(
+                                symbol=sym,
+                                doc_type=f.form,
+                                title=f"{sym} {f.form} {f.accession_no} Item 1A",
+                                source_url=used_url,
+                                published_at=f.filed_at,
+                                content=item_1a_persist,
+                                target_run_ts=target,
+                                section="ITEM_1A_RISK_FACTORS",
+                                source="SEC",
+                                metadata_json=item_1a_md,
+                                content_hash_text=item_1a_persist,
+                            )
+                            stage_counts["item_1a_inserted"] = (
+                                stage_counts.get("item_1a_inserted", 0) + 1
+                            )
+                        except Exception as e:
+                            log.warning(
+                                "Item 1A insert failed symbol=%s accession=%s err=%s",
+                                sym, f.accession_no, e,
+                            )
+                        item_1a_text = None  # release
 
                     if status == "inserted":
                         inserted_docs_total += 1

@@ -1686,6 +1686,44 @@ def _handle_adversarial_challenge(params: dict, **kwargs) -> dict:
     thesis = params.get("current_thesis", "")
     key_assumptions = params.get("key_assumptions", {})
     quant_context = kwargs.get("quant_context", "")
+    symbol = kwargs.get("symbol") or params.get("symbol") or ""
+
+    # If we have structured Item 1A risks for this symbol, surface the
+    # HIGH-severity items to the Bear Challenger so its secular-shift
+    # enumeration is grounded in what management itself disclosed — not
+    # just the LLM's world knowledge. Silent no-op when flag is off or
+    # no row exists.
+    forward_risks_block = ""
+    if symbol:
+        try:
+            from .risk_factors_engine import get_latest_risks, RISK_FACTORS_ENABLED
+            if RISK_FACTORS_ENABLED:
+                risks = get_latest_risks(symbol)
+                if risks:
+                    high_lines: list[str] = []
+                    for cat in (
+                        "technology_risk", "regulatory_risk", "competitive_risk",
+                        "supply_chain_risk", "macro_risk", "operational_risk",
+                    ):
+                        for item in (risks.get(cat) or []):
+                            if (item.get("severity") or "").upper() == "HIGH":
+                                high_lines.append(
+                                    f"- [{cat.replace('_risk','').upper()}] "
+                                    f"{item.get('title')}: {item.get('description')}"
+                                )
+                    if high_lines or risks.get("summary"):
+                        forward_risks_block = (
+                            "\n\n## DISCLOSED FORWARD RISKS (from 10-K Item 1A)\n"
+                            + (f"Summary: {risks.get('summary')}\n\n" if risks.get("summary") else "")
+                            + "\n".join(high_lines[:10])
+                        )
+                        if risks.get("disruption_flag"):
+                            forward_risks_block += (
+                                "\n\n**DISRUPTION FLAG:** management explicitly "
+                                "discloses material technology-displacement risk."
+                            )
+        except Exception as e:
+            log.debug("adversarial_challenge: forward_risks lookup failed for %s: %s", symbol, e)
 
     user_msg = f"""## ANALYST'S CURRENT THESIS
 {thesis}
@@ -1694,9 +1732,11 @@ def _handle_adversarial_challenge(params: dict, **kwargs) -> dict:
 {json.dumps(key_assumptions, indent=2) if isinstance(key_assumptions, dict) else key_assumptions}
 
 ## QUANT DATA AVAILABLE
-{quant_context}
+{quant_context}{forward_risks_block}
 
-Challenge this thesis. Find the weakest assumptions and attack them with specific data."""
+Challenge this thesis. Find the weakest assumptions and attack them with specific data.
+For the secular-shift enumeration, prefer the disclosed forward risks when present;
+supplement with your own world knowledge only if the disclosed set is thin."""
 
     try:
         from ..integrations.openai_llm import _call_claude, LLMError

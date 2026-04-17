@@ -514,6 +514,11 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260416_0100",
         module="app.migrations.versions.v20260417_0101_market_price_intraday",
     ),
+    Migration(
+        revision="20260417_0102",
+        down_revision="20260417_0101",
+        module="app.migrations.versions.v20260417_0102_filing_risk_factors",
+    ),
 ]
 
 
