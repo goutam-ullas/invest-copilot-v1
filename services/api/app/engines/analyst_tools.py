@@ -1643,11 +1643,39 @@ counter-arguments to the bull thesis presented. Focus on:
 Be specific with numbers. Don't just say "growth may slow" — say "Revenue growth
 assumption of 25% requires TAM expansion, but the addressable market grew only 8% last year."
 
-Return exactly 2-4 rebuttals, each targeting a specific assumption."""
+Return exactly 2-4 rebuttals, each targeting a specific assumption.
+
+SECULAR-SHIFT ENUMERATION (REQUIRED — SEPARATE FROM REBUTTALS):
+Pure historical extrapolation misses forward-looking shifts. Regardless of
+what the current thesis says, you MUST enumerate exactly 3 secular shifts
+that could change the DCF inputs for this company over the next 3-5 years.
+Draw from: technology transitions (AI, automation, platform shifts),
+regulatory change (classification, antitrust, data privacy, drug pricing),
+competitive displacement (new entrants, substitute products, vertical
+integration), demand-side shifts (consumer preferences, demographic change,
+energy transition), and supply-side shifts (input costs, labor, geopolitics).
+
+For each shift: (a) state the shift in one line, (b) state which DCF input
+it hits (growth / margin / terminal-growth / exit-multiple / WACC), (c)
+state the directional impact (higher / lower) and rough magnitude.
+
+Good examples of the kind of shift to enumerate (DO NOT copy these; they
+are illustrative — generate ones relevant to THIS company):
+- "Autonomous ride-hail could compress Uber driver-cost savings into
+  platform-fee pressure → lower steady-state take rate by ~300 bps."
+- "Generative AI tooling (Canva, Figma, MCP-native) raises substitution
+  risk for Adobe Creative Cloud → compresses bull-case growth by ~500 bps
+  and terminal margin by ~200 bps."
+- "GLP-1 adoption compresses snack/beverage category volumes → reduces
+  bull-case volume growth by 200-400 bps."
+
+Even if none of the shifts materialize, naming them makes the thesis
+testable."""
 
 _BEAR_CHALLENGER_SCHEMA = {
     "thesis_challenge": "3-4 sentence overall challenge to the bull thesis",
     "rebuttals": "list of specific rebuttals (2-4 items, each with 'assumption_targeted' and 'rebuttal' and 'severity' (high/medium/low))",
+    "secular_shifts": "list of EXACTLY 3 forward-looking shifts (each with 'shift' (one line), 'dcf_input_hit' (growth/margin/terminal_growth/exit_multiple/wacc), 'direction' (higher/lower), 'magnitude_bps' (int estimate))",
     "strongest_bear_case": "single sentence: the ONE thing most likely to break this thesis",
     "suggested_stress_test": "what scenario should the analyst stress-test to address these concerns",
 }
@@ -1686,6 +1714,7 @@ Challenge this thesis. Find the weakest assumptions and attack them with specifi
         return {
             "thesis_challenge": "Challenge unavailable — LLM call failed",
             "rebuttals": [],
+            "secular_shifts": [],
             "strongest_bear_case": "Unable to generate challenge",
             "suggested_stress_test": "Run bear-case scenario with lower growth and margins",
             "error": str(e),
@@ -1696,9 +1725,12 @@ _register(
     name="adversarial_challenge",
     description=(
         "Submit your current thesis and key assumptions to a Bear Challenger who will "
-        "attack the weakest points. Use this AFTER building your initial thesis to "
-        "stress-test your reasoning. Review the rebuttals and optionally rerun analysis "
-        "tools to address valid concerns before finalizing."
+        "attack the weakest points AND enumerate 3 forward-looking secular shifts "
+        "(technology, regulatory, competitive, demand-side) that could change DCF "
+        "inputs over 3-5 years regardless of what the current thesis says. "
+        "Use this AFTER building your initial thesis to stress-test your reasoning. "
+        "Review both rebuttals and secular_shifts; if any secular shift has high "
+        "conviction, use propose_assumption_override to reflect it before finalizing."
     ),
     input_schema={
         "type": "object",
