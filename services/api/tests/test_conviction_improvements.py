@@ -215,17 +215,28 @@ def _make_call(
     checklist=None,
     evidence_count=6,
     score_override=None,
+    authoritative_view=None,
+    authoritative_conviction=None,
+    # Per-call overrides for edge cases (uncertainty gate etc.)
+    price_sanity="ok",
+    target_range=None,
+    upside_pct=0.15,
+    data_quality_override=None,
 ):
     ms = merged_signals or {}
     ck = checklist or {}
+    _dq_fn = _data_quality_fn
+    if data_quality_override is not None:
+        _dq_fn = lambda **_kw: dict(data_quality_override)
+    _tr = target_range if target_range is not None else {"available": True, "target_base": 150.0}
     return finalize_symbol_decision(
         row={},
         merged_signals=ms,
         facts_out=None,
         evidence_count=evidence_count,
-        price_sanity="ok",
-        target_range={"available": True, "target_base": 150.0},
-        upside_pct=0.15,
+        price_sanity=price_sanity,
+        target_range=_tr,
+        upside_pct=upside_pct,
         risk_band="low",
         price_signals={},
         price_fetch_errors=[],
@@ -246,7 +257,7 @@ def _make_call(
         score_quality_component=_quality_score_fn,
         score_valuation_component=_valuation_score_fn,
         score_risk_component=_risk_score_fn,
-        score_data_quality=_data_quality_fn,
+        score_data_quality=_dq_fn,
         compute_composite_score=_composite_fn,
         clamp=_clamp,
         final_action_from_components=_final_action_fn,
@@ -257,6 +268,8 @@ def _make_call(
         safe_float=_safe_float,
         safe_pct=_safe_pct,
         json_safe=_json_safe,
+        authoritative_view=authoritative_view,
+        authoritative_conviction=authoritative_conviction,
     )
 
 
@@ -425,3 +438,134 @@ def test_consensus_disagreement_disabled_no_penalty(monkeypatch):
         evidence_count=6,
     )
     assert "consensus_disagreement_bearish" not in result["checklist"]["conviction_caps_applied"]
+
+
+# ---------------------------------------------------------------------------
+# Lead Analyst view pass-through (regression fix 2026-04-17)
+# The finalizer was re-deriving view from deterministic components, which
+# flipped ~60% of Lead Analyst verdicts (HCA POSITIVE → DB NEGATIVE, etc.).
+# Fix: when authoritative_view is provided, preserve it unchanged.
+# ---------------------------------------------------------------------------
+
+
+def test_authoritative_view_preserves_positive_over_deterministic_negative():
+    """Deterministic logic would vote NEUTRAL/POSITIVE based on composite —
+    Lead Analyst's POSITIVE must pass through unchanged when supplied as
+    authoritative. Conviction tracks the LA value, though downstream caps
+    (MoS, forensic, sector, consensus) may still trim it."""
+    # Compare: with authoritative_conviction=85 the caps trim the LA value;
+    # without it, the deterministic formula runs. The VIEW must be identical
+    # in both cases (POSITIVE preserved), and the authoritative conviction
+    # must land closer to LA's 85 than to the deterministic baseline.
+    result_auth = _make_call(
+        merged_signals={},
+        evidence_count=6,
+        authoritative_view="POSITIVE",
+        authoritative_conviction=85.0,
+    )
+    result_det = _make_call(
+        merged_signals={},
+        evidence_count=6,
+    )
+    assert result_auth["view"] == "POSITIVE"
+    assert result_auth["checklist"].get("action_gate") == "lead_analyst"
+    # Conviction path should begin with LA's 85 not the deterministic ~68.
+    # After identical caps on both, the auth path should be ≥ det path.
+    assert result_auth["conviction"] >= result_det["conviction"]
+
+
+def test_authoritative_view_preserves_negative_when_composite_high():
+    """Deterministic would lean POSITIVE (composite high, upside 15%) but
+    Lead Analyst NEGATIVE must persist — this is the HCA/LMT case."""
+    result = _make_call(
+        merged_signals={
+            "revenue_trend": {"label": "improving"},
+            "profitability_fcf": {"label": "improving"},
+        },
+        evidence_count=8,
+        authoritative_view="NEGATIVE",
+        authoritative_conviction=60.0,
+    )
+    assert result["view"] == "NEGATIVE"
+    assert result["checklist"].get("action_gate") == "lead_analyst"
+
+
+def test_authoritative_view_ignored_when_none():
+    """Legacy path (no authoritative_view) falls back to deterministic
+    re-derivation as before."""
+    result = _make_call(
+        merged_signals={},
+        evidence_count=6,
+    )
+    # The stub _final_action_fn returns POSITIVE when composite >= 55.
+    # quality=65*0.5 + dq=80*0.3 + val=60*0.2 = 32.5 + 24 + 12 = 68.5 → POSITIVE
+    assert result["view"] == "POSITIVE"
+    assert result["checklist"].get("action_gate") != "lead_analyst"
+
+
+def test_authoritative_view_rejects_invalid_labels():
+    """Unknown authoritative_view values fall through to deterministic logic."""
+    result = _make_call(
+        merged_signals={},
+        evidence_count=6,
+        authoritative_view="HOLD",  # legacy label not recognized here
+        authoritative_conviction=50.0,
+    )
+    # Should fall through to deterministic branch
+    assert result["view"] in ("POSITIVE", "NEUTRAL", "NEGATIVE")
+    assert result["checklist"].get("action_gate") != "lead_analyst"
+
+
+def test_authoritative_view_survives_uncertainty_gate_but_conviction_capped():
+    """When 3+ uncertainty flags fire, conviction is capped at 35 but the
+    authoritative view is preserved — the agent already saw the same
+    uncertainty and made its call."""
+    result = _make_call(
+        merged_signals={},
+        evidence_count=6,
+        authoritative_view="POSITIVE",
+        authoritative_conviction=90.0,
+        # Force uncertainty_flags >= 3:
+        price_sanity="missing",                     # flag 1: price_context_not_fresh
+        target_range={"available": False},          # flag 2: valuation_not_actionable
+        data_quality_override={"score_0_100": 15.0, "grade": "low"},  # flags 3 + 4
+    )
+    assert result["view"] == "POSITIVE", "LA view must not be flipped to NEUTRAL"
+    assert result["conviction"] <= 35, "Conviction should still be capped"
+
+
+def test_deterministic_view_still_forced_neutral_on_high_uncertainty():
+    """The uncertainty gate's NEUTRAL-flip behaviour is preserved for the
+    legacy path (no authoritative_view)."""
+    result = _make_call(
+        merged_signals={},
+        evidence_count=6,
+        price_sanity="missing",
+        target_range={"available": False},
+        data_quality_override={"score_0_100": 15.0, "grade": "low"},
+    )
+    assert result["view"] == "NEUTRAL"
+    assert result["conviction"] <= 35
+
+
+def test_authoritative_conviction_replaces_deterministic_before_caps():
+    """LA conviction replaces the deterministic value BEFORE forensic /
+    sector / consensus caps run, so caps trim LA's value (not the
+    deterministic one)."""
+    import app.engines.analyst_modules.ranking as ranking_mod
+    # Enable forensic cap to prove LA's 80 gets trimmed to 55 (bad Piotroski)
+    # rather than the deterministic value staying uncapped.
+    orig = ranking_mod._FORENSIC_CAP_ENABLED
+    ranking_mod._FORENSIC_CAP_ENABLED = True
+    try:
+        result = _make_call(
+            merged_signals={},
+            checklist={"piotroski_f": 3},  # weak — triggers cap at 55
+            evidence_count=8,
+            authoritative_view="POSITIVE",
+            authoritative_conviction=80.0,
+        )
+    finally:
+        ranking_mod._FORENSIC_CAP_ENABLED = orig
+    assert result["view"] == "POSITIVE"
+    assert result["conviction"] <= 55, "Piotroski cap should trim LA conviction"
