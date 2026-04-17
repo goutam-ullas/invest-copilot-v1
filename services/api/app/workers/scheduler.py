@@ -373,6 +373,32 @@ def job_assumption_refresh():
         log.exception("scheduler: assumption_refresh failed: %s", e)
 
 
+def job_transcripts_refresh():
+    """Earnings-call transcript extraction — Haiku-backed structured
+    forward signals (guidance direction, Q&A concerns, secular
+    narrative, confidence signals, raised topics) from API Ninjas
+    transcripts.
+
+    Runs daily. The engine internally skips symbols that already have
+    a row for the latest fetched quarter, so a daily cadence mostly
+    no-ops except right after earnings releases. No-op when
+    TRANSCRIPTS_ENABLED is unset or API_NINJAS_API_KEY is missing.
+    """
+    log.info("scheduler: starting transcripts_refresh")
+    try:
+        from ..engines.transcript_extraction import (
+            run_transcript_refresh,
+            TRANSCRIPTS_ENABLED,
+        )
+        if not TRANSCRIPTS_ENABLED:
+            log.info("scheduler: transcripts_refresh flag off, skipping")
+            return
+        result = run_transcript_refresh(limit=120, region="us", n_quarters=1)
+        log.info("scheduler: transcripts_refresh done: %s", result)
+    except Exception as e:
+        log.exception("scheduler: transcripts_refresh failed: %s", e)
+
+
 def job_risk_factors_refresh():
     """Item 1A Risk Factors extraction — Haiku-backed structured risk
     categorization for symbols with a new 10-K ingested. Produces rows
@@ -1402,6 +1428,21 @@ def start_scheduler():
         job_risk_factors_refresh,
         CronTrigger(day_of_week="sun", hour=3, minute=30),
         id="risk_factors_refresh",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+
+    # Earnings-call transcripts — daily 14:45 UTC (post most US market
+    # open, ~1h after API Ninjas typically indexes prior-day calls).
+    # Engine internally skips symbols with an already-extracted latest
+    # quarter, so a daily cadence mostly no-ops except right after
+    # each symbol's earnings release. No-op when TRANSCRIPTS_ENABLED
+    # is unset or API_NINJAS_API_KEY is missing.
+    sched.add_job(
+        job_transcripts_refresh,
+        CronTrigger(hour=14, minute=45),
+        id="transcripts_refresh",
         replace_existing=True,
         max_instances=1,
         coalesce=True,

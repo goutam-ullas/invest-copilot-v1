@@ -1725,6 +1725,49 @@ def _handle_adversarial_challenge(params: dict, **kwargs) -> dict:
         except Exception as e:
             log.debug("adversarial_challenge: forward_risks lookup failed for %s: %s", symbol, e)
 
+    # Transcript-driven context — what analysts are actually pressing
+    # management on, plus newly raised topics. Valuable signal for
+    # "what is the market worried about right now."
+    transcript_block = ""
+    if symbol:
+        try:
+            from .transcript_extraction import (
+                get_latest_transcript_signals,
+                TRANSCRIPTS_ENABLED,
+            )
+            if TRANSCRIPTS_ENABLED:
+                ts = get_latest_transcript_signals(symbol)
+                if ts:
+                    lines: list[str] = []
+                    raised = ts.get("raised_topics") or []
+                    if raised:
+                        lines.append(
+                            "Newly raised topics this quarter: "
+                            + ", ".join(str(t) for t in raised[:6])
+                        )
+                    concerns = ts.get("qna_concerns") or []
+                    if concerns:
+                        lines.append("Analyst concerns in Q&A:")
+                        for c in concerns[:4]:
+                            lines.append(
+                                f"- {c.get('topic')}: analysts asked \"{c.get('analyst_concern')}\"; "
+                                f"management response quality={c.get('response_quality') or 'unknown'}"
+                            )
+                    conf = ts.get("confidence_signals") or {}
+                    if conf:
+                        lines.append(
+                            f"Management confidence: tone={conf.get('tone')}, "
+                            f"dont_know_count={conf.get('dont_know_count')}, "
+                            f"deflections={conf.get('deflection_count')}"
+                        )
+                    if lines:
+                        transcript_block = (
+                            f"\n\n## TRANSCRIPT SIGNALS ({ts.get('quarter_label') or 'latest'})\n"
+                            + "\n".join(lines)
+                        )
+        except Exception as e:
+            log.debug("adversarial_challenge: transcript lookup failed for %s: %s", symbol, e)
+
     user_msg = f"""## ANALYST'S CURRENT THESIS
 {thesis}
 
@@ -1732,7 +1775,7 @@ def _handle_adversarial_challenge(params: dict, **kwargs) -> dict:
 {json.dumps(key_assumptions, indent=2) if isinstance(key_assumptions, dict) else key_assumptions}
 
 ## QUANT DATA AVAILABLE
-{quant_context}{forward_risks_block}
+{quant_context}{forward_risks_block}{transcript_block}
 
 Challenge this thesis. Find the weakest assumptions and attack them with specific data.
 For the secular-shift enumeration, prefer the disclosed forward risks when present;

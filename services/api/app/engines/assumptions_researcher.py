@@ -211,7 +211,23 @@ def _gather_context(symbol: str, region: str, conn) -> dict[str, Any]:
         log.debug("researcher gather forward_risks(%s): %s", symbol, e)
         ctx["forward_risks"] = None
 
-    # 7. Sector GDP anchor
+    # 7. Latest earnings-call transcript signals (Haiku-extracted)
+    # Gated behind TRANSCRIPTS_ENABLED; also silently skips when
+    # no transcript is ingested yet (new symbol, provider miss).
+    try:
+        from .transcript_extraction import (
+            get_latest_transcript_signals,
+            TRANSCRIPTS_ENABLED,
+        )
+        if TRANSCRIPTS_ENABLED:
+            ctx["transcript_signals"] = get_latest_transcript_signals(symbol)
+        else:
+            ctx["transcript_signals"] = None
+    except Exception as e:
+        log.debug("researcher gather transcript_signals(%s): %s", symbol, e)
+        ctx["transcript_signals"] = None
+
+    # 8. Sector GDP anchor
     sector = None
     if ctx.get("enrichment"):
         sector = ctx["enrichment"].get("sector")
@@ -303,6 +319,45 @@ def _render_context_for_prompt(ctx: dict[str, Any]) -> str:
             f"range=({fs.get('guidance_range_low')}, {fs.get('guidance_range_high')})"
         )
 
+    ts = ctx.get("transcript_signals") or {}
+    if ts:
+        fg = ts.get("forward_guidance") or {}
+        secular = ts.get("secular_narrative") or []
+        conf = ts.get("confidence_signals") or {}
+        raised = ts.get("raised_topics") or []
+        block_lines: list[str] = [
+            f"## Latest earnings-call signals ({ts.get('quarter_label') or 'latest'})",
+        ]
+        if ts.get("summary"):
+            block_lines.append(f"Summary: {ts.get('summary')}")
+        if fg:
+            block_lines.append(
+                "- Forward guidance: "
+                f"revenue={fg.get('revenue_direction')}, "
+                f"margin={fg.get('margin_direction')}, "
+                f"capex={fg.get('capex_direction')}, "
+                f"horizon={fg.get('guidance_horizon')}"
+            )
+            if fg.get("key_guidance_quote"):
+                block_lines.append(f'  > "{fg.get("key_guidance_quote")}"')
+        if secular:
+            block_lines.append("- Secular narrative (management-pushed themes):")
+            for s in secular[:4]:
+                block_lines.append(
+                    f"  • {s.get('theme')} ({s.get('time_horizon') or 'n/a'}): "
+                    f"{s.get('thesis')}"
+                )
+        if conf:
+            block_lines.append(
+                f"- Confidence: tone={conf.get('tone')}, "
+                f"hedging={conf.get('hedging_count')}, "
+                f"dont_know={conf.get('dont_know_count')}, "
+                f"deflections={conf.get('deflection_count')}"
+            )
+        if raised:
+            block_lines.append(f"- Newly raised topics: {', '.join(str(t) for t in raised[:6])}")
+        parts.append("\n".join(block_lines))
+
     fr = ctx.get("forward_risks") or {}
     if fr:
         # Only surface HIGH-severity risks to keep the prompt compact and
@@ -362,6 +417,18 @@ Rules:
 - terminal_growth must sit at or below the sector GDP anchor unless you have
   strong secular-growth evidence (and then state it).
 - bear case ≤ base case ≤ bull case, always.
+- **Earnings-call signals:** when the context includes a "Latest earnings-call
+  signals" block, use them as the most current forward data point. Mechanical
+  rules:
+    • forward_guidance.revenue_direction=lowered → knock 100 bps off base growth
+      (on top of any sentiment-based adjustment; don't double-count).
+    • forward_guidance.margin_direction=lowered → knock 50-100 bps off base
+      margin.y5; cite in margin.rationale.
+    • confidence_signals.tone=defensive OR dont_know_count >= 3 → treat the
+      bear case more aggressively (additional 100 bps off bear growth).
+    • secular_narrative items tagged long_term with specific TAM claims → you
+      MAY lift bull growth by up to 200 bps if the narrative is concrete and
+      has a supporting quote. Not required; judgment call.
 - **Forward risks (Item 1A):** when the context includes a "Forward risks"
   section with HIGH-severity disclosed risks, you MUST reflect them in the
   assumptions. Mechanical defaults:
