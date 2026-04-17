@@ -1,4 +1,7 @@
-"""Tests for analysis_eligibility.py — symbol eligibility for Lead Analyst analysis."""
+"""Tests for analysis_eligibility.py — single source of truth for which
+symbols get Lead Analyst analysis (nightly scheduler) + click-to-trigger
+policy (Pro/Starter quota)."""
+
 from __future__ import annotations
 
 import pytest
@@ -11,216 +14,286 @@ def db_engine(tmp_path):
     db_path = tmp_path / "test.db"
     eng = create_engine(f"sqlite:///{db_path}")
     run_migrations(engine=eng)
+    # screen_results is created by the screener at runtime, not by migrations.
+    # Tests that seed it need the minimum viable schema.
+    with eng.begin() as conn:
+        conn.execute(text("""
+            CREATE TABLE IF NOT EXISTS screen_results (
+                symbol TEXT,
+                run_ts TEXT,
+                score_total REAL,
+                region TEXT,
+                user_id TEXT,
+                name TEXT,
+                sector TEXT
+            )
+        """))
     return eng
 
 
-def _seed_pro_user(conn, user_id="user1"):
-    """Seed a Pro user with subscription."""
+def _seed_user(conn, user_id: str, plan_tier: str, status: str = "active"):
     conn.execute(text(
         "INSERT OR IGNORE INTO user_subscriptions (user_id, plan_tier, status) "
-        "VALUES (:uid, 'pro', 'active')"
-    ), {"uid": user_id})
+        "VALUES (:uid, :tier, :status)"
+    ), {"uid": user_id, "tier": plan_tier, "status": status})
 
 
-def _seed_holdings(conn, user_id, symbols):
-    """Seed portfolio positions."""
+def _seed_holdings(conn, user_id: str, symbols: list[str]):
     for sym in symbols:
         conn.execute(text(
             "INSERT INTO portfolio_positions "
-            "(user_id, account_id, symbol, qty, mkt_value, region) "
-            "VALUES (:uid, 'acct1', :sym, 10, 1000, 'us')"
+            "(user_id, account_id, symbol, qty, mkt_value) "
+            "VALUES (:uid, 'acct1', :sym, 10, 1000)"
         ), {"uid": user_id, "sym": sym})
 
 
-def _seed_universe_scores(conn, symbols_scores, region="us"):
-    """Seed universe_scores with (symbol, composite_score) pairs."""
+def _seed_screen_results(conn, symbols_scores: list[tuple[str, float]],
+                          run_ts: str = "2026-04-17 00:00:00"):
+    """Seed screen_results with (symbol, score_total) pairs."""
     for sym, score in symbols_scores:
         conn.execute(text(
-            "INSERT INTO universe_scores "
-            "(symbol, region, run_ts, score_composite, view) "
-            "VALUES (:sym, :region, '2026-04-15', :score, 'NEUTRAL')"
-        ), {"sym": sym, "region": region, "score": score})
+            "INSERT INTO screen_results "
+            "(symbol, run_ts, score_total) "
+            "VALUES (:sym, :rt, :score)"
+        ), {"sym": sym, "rt": run_ts, "score": score})
 
 
 # ---------------------------------------------------------------------------
-# get_analysis_eligible_symbols
+# get_analysis_eligible_symbols — the scheduler's source of truth
 # ---------------------------------------------------------------------------
 
-def test_pro_holdings_eligible(db_engine, monkeypatch):
-    """Pro user holdings should be in the eligible set."""
+
+def test_pro_holdings_included(db_engine, monkeypatch):
+    """Pro user holdings should appear in the eligible list."""
     monkeypatch.setattr("app.engines.analysis_eligibility.get_engine", lambda: db_engine)
     with db_engine.begin() as conn:
-        _seed_pro_user(conn, "pro1")
+        _seed_user(conn, "pro1", "pro")
         _seed_holdings(conn, "pro1", ["AAPL", "MSFT", "GOOG"])
 
     from app.engines.analysis_eligibility import get_analysis_eligible_symbols
-    eligible = get_analysis_eligible_symbols(region="us")
+    eligible = set(get_analysis_eligible_symbols(region="us"))
     assert {"AAPL", "MSFT", "GOOG"} <= eligible
 
 
-def test_starter_holdings_not_eligible(db_engine, monkeypatch):
-    """Starter user holdings should NOT be in the eligible set."""
+def test_starter_holdings_excluded(db_engine, monkeypatch):
+    """Starter user holdings should NOT appear — Pro-only coverage."""
     monkeypatch.setattr("app.engines.analysis_eligibility.get_engine", lambda: db_engine)
     with db_engine.begin() as conn:
-        conn.execute(text(
-            "INSERT INTO user_subscriptions (user_id, plan_tier, status) "
-            "VALUES ('starter1', 'starter', 'active')"
-        ))
+        _seed_user(conn, "starter1", "starter")
         _seed_holdings(conn, "starter1", ["TSLA"])
 
     from app.engines.analysis_eligibility import get_analysis_eligible_symbols
-    eligible = get_analysis_eligible_symbols(region="us")
+    eligible = set(get_analysis_eligible_symbols(region="us"))
     assert "TSLA" not in eligible
 
 
-def test_top_n_screener_eligible(db_engine, monkeypatch):
-    """Top N symbols by composite score should be eligible."""
+def test_top_n_from_screen_results(db_engine, monkeypatch):
+    """Top N opportunities come from screen_results ordered by score_total DESC."""
     monkeypatch.setattr("app.engines.analysis_eligibility.get_engine", lambda: db_engine)
-    symbols = [(f"SYM{i}", 100 - i) for i in range(10)]
+    monkeypatch.setattr("app.engines.analysis_eligibility.ANALYSIS_OPPORTUNITIES_TOP_N", 5)
     with db_engine.begin() as conn:
-        _seed_universe_scores(conn, symbols)
+        _seed_screen_results(conn, [(f"SYM{i}", 100 - i) for i in range(10)])
 
     from app.engines.analysis_eligibility import get_analysis_eligible_symbols
-    eligible = get_analysis_eligible_symbols(region="us", top_n=5)
-    # Top 5 by score: SYM0(100), SYM1(99), SYM2(98), SYM3(97), SYM4(96)
+    eligible = set(get_analysis_eligible_symbols(region="us"))
+    # Top 5 by score
     assert {"SYM0", "SYM1", "SYM2", "SYM3", "SYM4"} <= eligible
-    # SYM9 (score 91) should NOT be in top 5
+    # Bottom ones excluded
     assert "SYM9" not in eligible
 
 
-def test_union_of_pro_and_screener(db_engine, monkeypatch):
-    """Eligible set is union of Pro holdings + top N screener."""
+def test_union_of_holdings_and_opportunities(db_engine, monkeypatch):
+    """Eligible set is the union — holdings AND screener top-N together."""
     monkeypatch.setattr("app.engines.analysis_eligibility.get_engine", lambda: db_engine)
     with db_engine.begin() as conn:
-        _seed_pro_user(conn, "pro1")
+        _seed_user(conn, "pro1", "pro")
         _seed_holdings(conn, "pro1", ["RARE"])  # Not in screener
-        _seed_universe_scores(conn, [("POPULAR", 99)])
+        _seed_screen_results(conn, [("POPULAR", 99)])
 
     from app.engines.analysis_eligibility import get_analysis_eligible_symbols
-    eligible = get_analysis_eligible_symbols(region="us")
-    assert "RARE" in eligible  # From Pro holdings
-    assert "POPULAR" in eligible  # From screener
+    eligible = set(get_analysis_eligible_symbols(region="us"))
+    assert "RARE" in eligible
+    assert "POPULAR" in eligible
 
 
-def test_empty_returns_empty_set(db_engine, monkeypatch):
-    """Empty DB should return empty set."""
+def test_deduplicates_overlap(db_engine, monkeypatch):
+    """A symbol held by a Pro user AND in screener appears once, not twice."""
     monkeypatch.setattr("app.engines.analysis_eligibility.get_engine", lambda: db_engine)
-    from app.engines.analysis_eligibility import get_analysis_eligible_symbols
-    eligible = get_analysis_eligible_symbols(region="us")
-    assert eligible == set()
-
-
-# ---------------------------------------------------------------------------
-# get_symbols_needing_analysis
-# ---------------------------------------------------------------------------
-
-def test_all_eligible_need_analysis_when_no_freshness(db_engine, monkeypatch):
-    """When no freshness records exist, all eligible symbols need analysis."""
-    monkeypatch.setattr("app.engines.analysis_eligibility.get_engine", lambda: db_engine)
-    monkeypatch.setattr("app.engines.symbol_priority.get_engine", lambda: db_engine)
     with db_engine.begin() as conn:
-        _seed_pro_user(conn, "pro1")
-        _seed_holdings(conn, "pro1", ["AAPL", "MSFT"])
-
-    from app.engines.analysis_eligibility import get_symbols_needing_analysis
-    needing = get_symbols_needing_analysis(region="us")
-    assert set(needing) == {"AAPL", "MSFT"}
-
-
-def test_fresh_symbols_skipped(db_engine, monkeypatch):
-    """Symbols with recent lead_analyst freshness should be skipped."""
-    monkeypatch.setattr("app.engines.analysis_eligibility.get_engine", lambda: db_engine)
-    monkeypatch.setattr("app.engines.symbol_priority.get_engine", lambda: db_engine)
-    from datetime import datetime, timezone
-    now_iso = datetime.now(timezone.utc).isoformat()
-    with db_engine.begin() as conn:
-        _seed_pro_user(conn, "pro1")
-        _seed_holdings(conn, "pro1", ["AAPL", "MSFT"])
-        # Mark AAPL as freshly analyzed (with timezone-aware ISO timestamp)
-        conn.execute(text(
-            "INSERT INTO data_freshness (symbol, source, region, last_refreshed) "
-            "VALUES ('AAPL', 'lead_analyst', 'us', :ts)"
-        ), {"ts": now_iso})
-
-    from app.engines.analysis_eligibility import get_symbols_needing_analysis
-    needing = get_symbols_needing_analysis(region="us")
-    assert "MSFT" in needing
-    assert "AAPL" not in needing
-
-
-def test_stale_symbols_included(db_engine, monkeypatch):
-    """Symbols with old freshness (>14 days) should be included."""
-    monkeypatch.setattr("app.engines.analysis_eligibility.get_engine", lambda: db_engine)
-    monkeypatch.setattr("app.engines.symbol_priority.get_engine", lambda: db_engine)
-    from datetime import datetime, timezone, timedelta
-    stale_ts = (datetime.now(timezone.utc) - timedelta(days=30)).isoformat()
-    with db_engine.begin() as conn:
-        _seed_pro_user(conn, "pro1")
+        _seed_user(conn, "pro1", "pro")
         _seed_holdings(conn, "pro1", ["AAPL"])
-        # Mark AAPL as analyzed 30 days ago (stale)
-        conn.execute(text(
-            "INSERT INTO data_freshness (symbol, source, region, last_refreshed) "
-            "VALUES ('AAPL', 'lead_analyst', 'us', :ts)"
-        ), {"ts": stale_ts})
-
-    from app.engines.analysis_eligibility import get_symbols_needing_analysis
-    needing = get_symbols_needing_analysis(region="us")
-    assert "AAPL" in needing
-
-
-def test_needing_analysis_returns_sorted(db_engine, monkeypatch):
-    """Results should be sorted for deterministic ordering."""
-    monkeypatch.setattr("app.engines.analysis_eligibility.get_engine", lambda: db_engine)
-    monkeypatch.setattr("app.engines.symbol_priority.get_engine", lambda: db_engine)
-    with db_engine.begin() as conn:
-        _seed_pro_user(conn, "pro1")
-        _seed_holdings(conn, "pro1", ["ZZZY", "AAAA", "MMMM"])
-
-    from app.engines.analysis_eligibility import get_symbols_needing_analysis
-    needing = get_symbols_needing_analysis(region="us")
-    assert needing == sorted(needing)
-
-
-# ---------------------------------------------------------------------------
-# Freshness source registration
-# ---------------------------------------------------------------------------
-
-def test_lead_analyst_freshness_source_registered():
-    """lead_analyst should be in FRESHNESS_HOURS."""
-    from app.engines.symbol_priority import FRESHNESS_HOURS
-    assert "lead_analyst" in FRESHNESS_HOURS
-    assert FRESHNESS_HOURS["lead_analyst"] == 336  # 14 days
-
-
-# ---------------------------------------------------------------------------
-# Plan tier edge cases
-# ---------------------------------------------------------------------------
-
-def test_investor_tier_treated_as_pro(db_engine, monkeypatch):
-    """Legacy 'investor' tier should be treated same as 'pro' for eligibility."""
-    monkeypatch.setattr("app.engines.analysis_eligibility.get_engine", lambda: db_engine)
-    with db_engine.begin() as conn:
-        conn.execute(text(
-            "INSERT INTO user_subscriptions (user_id, plan_tier, status) "
-            "VALUES ('inv1', 'investor', 'active')"
-        ))
-        _seed_holdings(conn, "inv1", ["RARE_INV"])
+        _seed_screen_results(conn, [("AAPL", 95)])
 
     from app.engines.analysis_eligibility import get_analysis_eligible_symbols
     eligible = get_analysis_eligible_symbols(region="us")
-    assert "RARE_INV" in eligible
+    assert eligible.count("AAPL") == 1
 
 
-def test_inactive_pro_not_eligible(db_engine, monkeypatch):
-    """Pro user with cancelled subscription should NOT have holdings eligible."""
+def test_empty_db_returns_empty_list(db_engine, monkeypatch):
+    """Empty DB returns empty list, not None or error."""
+    monkeypatch.setattr("app.engines.analysis_eligibility.get_engine", lambda: db_engine)
+    from app.engines.analysis_eligibility import get_analysis_eligible_symbols
+    assert get_analysis_eligible_symbols(region="us") == []
+
+
+def test_trialing_pro_eligible(db_engine, monkeypatch):
+    """A Pro user in 'trialing' status should still have holdings eligible."""
     monkeypatch.setattr("app.engines.analysis_eligibility.get_engine", lambda: db_engine)
     with db_engine.begin() as conn:
-        conn.execute(text(
-            "INSERT INTO user_subscriptions (user_id, plan_tier, status) "
-            "VALUES ('cancelled1', 'pro', 'cancelled')"
-        ))
+        _seed_user(conn, "trial1", "pro", status="trialing")
+        _seed_holdings(conn, "trial1", ["TRIAL_SYM"])
+
+    from app.engines.analysis_eligibility import get_analysis_eligible_symbols
+    assert "TRIAL_SYM" in get_analysis_eligible_symbols(region="us")
+
+
+def test_cancelled_pro_not_eligible(db_engine, monkeypatch):
+    """Cancelled Pro subscription → holdings no longer eligible."""
+    monkeypatch.setattr("app.engines.analysis_eligibility.get_engine", lambda: db_engine)
+    with db_engine.begin() as conn:
+        _seed_user(conn, "cancelled1", "pro", status="cancelled")
         _seed_holdings(conn, "cancelled1", ["CANCEL_SYM"])
 
     from app.engines.analysis_eligibility import get_analysis_eligible_symbols
+    assert "CANCEL_SYM" not in get_analysis_eligible_symbols(region="us")
+
+
+def test_result_is_sorted_list(db_engine, monkeypatch):
+    """Returns a sorted list (deterministic ordering for batch chunking)."""
+    monkeypatch.setattr("app.engines.analysis_eligibility.get_engine", lambda: db_engine)
+    with db_engine.begin() as conn:
+        _seed_user(conn, "pro1", "pro")
+        _seed_holdings(conn, "pro1", ["ZZZZ", "AAAA", "MMMM"])
+
+    from app.engines.analysis_eligibility import get_analysis_eligible_symbols
     eligible = get_analysis_eligible_symbols(region="us")
-    assert "CANCEL_SYM" not in eligible
+    assert eligible == sorted(eligible)
+
+
+# ---------------------------------------------------------------------------
+# ensure_analysis_for_click — Pro/Starter policy on click
+# ---------------------------------------------------------------------------
+
+
+def test_click_returns_ready_on_cache_hit(db_engine, monkeypatch):
+    """When cached analysis exists, return 'ready' without enqueueing."""
+    monkeypatch.setattr("app.engines.analyst.get_research",
+                        lambda symbol, region, user_id: {"symbol": symbol, "thesis": "stub"})
+    # Should never need these because cache hit short-circuits
+    monkeypatch.setattr("app.engines.billing.is_plan_at_least",
+                        lambda u, t: (_ for _ in ()).throw(AssertionError("tier check not needed")))
+
+    from app.engines.analysis_eligibility import ensure_analysis_for_click
+    result = ensure_analysis_for_click("user1", "AAPL")
+    assert result == {"status": "ready", "cached": True}
+
+
+def test_click_pro_enqueues_on_miss(db_engine, monkeypatch):
+    """Pro user + no cached data → enqueue and return 'pending'."""
+    monkeypatch.setattr("app.engines.analyst.get_research",
+                        lambda symbol, region, user_id: None)
+    monkeypatch.setattr("app.engines.billing.is_plan_at_least",
+                        lambda u, t: True)
+
+    submitted = {}
+    class _FakeState:
+        run_id = "run-123"
+    def _submit(job_name, fn, max_attempts=2):
+        submitted["job_name"] = job_name
+        submitted["fn_ref"] = fn
+        return _FakeState()
+    monkeypatch.setattr("app.workers.durable_jobs.queue.submit", _submit)
+
+    from app.engines.analysis_eligibility import ensure_analysis_for_click
+    result = ensure_analysis_for_click("pro1", "MSFT")
+    assert result["status"] == "pending"
+    assert result["enqueued"] is True
+    assert result["run_id"] == "run-123"
+    assert "MSFT" in submitted["job_name"]
+
+
+def test_click_starter_blocked_when_quota_exhausted(db_engine, monkeypatch):
+    """Starter over quota + no cache → 'blocked' with starter_quota reason,
+    no enqueue, no counter increment."""
+    monkeypatch.setattr("app.engines.analyst.get_research",
+                        lambda symbol, region, user_id: None)
+    monkeypatch.setattr("app.engines.billing.is_plan_at_least",
+                        lambda u, t: False)
+    monkeypatch.setattr("app.engines.usage_tracker.check_limit",
+                        lambda u, f: {"allowed": False, "used": 1, "limit": 1})
+
+    incremented = {"count": 0}
+    monkeypatch.setattr("app.engines.usage_tracker.increment",
+                        lambda u, f: incremented.__setitem__("count", incremented["count"] + 1))
+    submit_called = {"count": 0}
+    monkeypatch.setattr("app.workers.durable_jobs.queue.submit",
+                        lambda **kwargs: submit_called.__setitem__("count", submit_called["count"] + 1))
+
+    from app.engines.analysis_eligibility import ensure_analysis_for_click
+    result = ensure_analysis_for_click("starter1", "TSLA")
+    assert result["status"] == "blocked"
+    assert result["reason"] == "starter_quota"
+    assert result.get("used") == 1
+    assert result.get("limit") == 1
+    # Critical: no counter bump, no enqueue
+    assert incremented["count"] == 0
+    assert submit_called["count"] == 0
+
+
+def test_click_starter_allowed_increments_and_enqueues(db_engine, monkeypatch):
+    """Starter with quota available + cache miss → counter bumps, job enqueues."""
+    monkeypatch.setattr("app.engines.analyst.get_research",
+                        lambda symbol, region, user_id: None)
+    monkeypatch.setattr("app.engines.billing.is_plan_at_least",
+                        lambda u, t: False)
+    monkeypatch.setattr("app.engines.usage_tracker.check_limit",
+                        lambda u, f: {"allowed": True, "used": 0, "limit": 1})
+
+    incremented = []
+    monkeypatch.setattr("app.engines.usage_tracker.increment",
+                        lambda u, f: incremented.append((u, f)))
+
+    class _FakeState:
+        run_id = "run-456"
+    submitted = []
+    monkeypatch.setattr("app.workers.durable_jobs.queue.submit",
+                        lambda job_name, fn, max_attempts=2: (submitted.append(job_name), _FakeState())[1])
+
+    from app.engines.analysis_eligibility import ensure_analysis_for_click
+    result = ensure_analysis_for_click("starter1", "NVDA")
+    assert result["status"] == "pending"
+    assert result["enqueued"] is True
+    assert incremented == [("starter1", "research")]
+    assert len(submitted) == 1
+    assert "NVDA" in submitted[0]
+
+
+def test_click_starter_cached_view_is_free(db_engine, monkeypatch):
+    """Starter over quota BUT data is cached → returns ready, counter untouched.
+    Critical: viewing previously-analyzed symbols never costs the Starter their
+    daily quota."""
+    monkeypatch.setattr("app.engines.analyst.get_research",
+                        lambda symbol, region, user_id: {"symbol": symbol})
+    monkeypatch.setattr("app.engines.billing.is_plan_at_least",
+                        lambda u, t: False)
+
+    # Pretend quota is exhausted — must NOT matter because cache hit short-circuits
+    check_called = {"count": 0}
+    def _check(u, f):
+        check_called["count"] += 1
+        return {"allowed": False, "used": 1, "limit": 1}
+    monkeypatch.setattr("app.engines.usage_tracker.check_limit", _check)
+
+    from app.engines.analysis_eligibility import ensure_analysis_for_click
+    result = ensure_analysis_for_click("starter1", "AAPL")
+    assert result == {"status": "ready", "cached": True}
+    assert check_called["count"] == 0  # quota check never happened
+
+
+def test_click_rejects_invalid_symbol(monkeypatch):
+    """Empty / whitespace symbol returns blocked without hitting any DB."""
+    from app.engines.analysis_eligibility import ensure_analysis_for_click
+    for bad in ("", "   ", None):
+        result = ensure_analysis_for_click("user1", bad or "")
+        assert result["status"] == "blocked"
+        assert result["reason"] == "invalid_symbol"
