@@ -14,18 +14,16 @@ def db_engine(tmp_path):
     db_path = tmp_path / "test.db"
     eng = create_engine(f"sqlite:///{db_path}")
     run_migrations(engine=eng)
-    # screen_results is created by the screener at runtime, not by migrations.
-    # Tests that seed it need the minimum viable schema.
+    # universe_scores may not be in the migration set on all paths — ensure
+    # the minimum viable schema exists so seed helpers below work.
     with eng.begin() as conn:
         conn.execute(text("""
-            CREATE TABLE IF NOT EXISTS screen_results (
+            CREATE TABLE IF NOT EXISTS universe_scores (
                 symbol TEXT,
-                run_ts TEXT,
-                score_total REAL,
                 region TEXT,
-                user_id TEXT,
-                name TEXT,
-                sector TEXT
+                run_ts TEXT,
+                score_composite REAL,
+                view TEXT
             )
         """))
     return eng
@@ -47,15 +45,16 @@ def _seed_holdings(conn, user_id: str, symbols: list[str]):
         ), {"uid": user_id, "sym": sym})
 
 
-def _seed_screen_results(conn, symbols_scores: list[tuple[str, float]],
-                          run_ts: str = "2026-04-17 00:00:00"):
-    """Seed screen_results with (symbol, score_total) pairs."""
+def _seed_universe_scores(conn, symbols_scores: list[tuple[str, float]],
+                           region: str = "us",
+                           run_ts: str = "2026-04-17 00:00:00"):
+    """Seed universe_scores with (symbol, score_composite) pairs."""
     for sym, score in symbols_scores:
         conn.execute(text(
-            "INSERT INTO screen_results "
-            "(symbol, run_ts, score_total) "
-            "VALUES (:sym, :rt, :score)"
-        ), {"sym": sym, "rt": run_ts, "score": score})
+            "INSERT INTO universe_scores "
+            "(symbol, region, run_ts, score_composite) "
+            "VALUES (:sym, :region, :rt, :score)"
+        ), {"sym": sym, "region": region, "rt": run_ts, "score": score})
 
 
 # ---------------------------------------------------------------------------
@@ -87,12 +86,12 @@ def test_starter_holdings_excluded(db_engine, monkeypatch):
     assert "TSLA" not in eligible
 
 
-def test_top_n_from_screen_results(db_engine, monkeypatch):
-    """Top N opportunities come from screen_results ordered by score_total DESC."""
+def test_top_n_from_universe_scores(db_engine, monkeypatch):
+    """Top N opportunities come from universe_scores ordered by score_composite DESC."""
     monkeypatch.setattr("app.engines.analysis_eligibility.get_engine", lambda: db_engine)
     monkeypatch.setattr("app.engines.analysis_eligibility.ANALYSIS_OPPORTUNITIES_TOP_N", 5)
     with db_engine.begin() as conn:
-        _seed_screen_results(conn, [(f"SYM{i}", 100 - i) for i in range(10)])
+        _seed_universe_scores(conn, [(f"SYM{i}", 100 - i) for i in range(10)])
 
     from app.engines.analysis_eligibility import get_analysis_eligible_symbols
     eligible = set(get_analysis_eligible_symbols(region="us"))
@@ -108,7 +107,7 @@ def test_union_of_holdings_and_opportunities(db_engine, monkeypatch):
     with db_engine.begin() as conn:
         _seed_user(conn, "pro1", "pro")
         _seed_holdings(conn, "pro1", ["RARE"])  # Not in screener
-        _seed_screen_results(conn, [("POPULAR", 99)])
+        _seed_universe_scores(conn, [("POPULAR", 99)])
 
     from app.engines.analysis_eligibility import get_analysis_eligible_symbols
     eligible = set(get_analysis_eligible_symbols(region="us"))
@@ -122,7 +121,7 @@ def test_deduplicates_overlap(db_engine, monkeypatch):
     with db_engine.begin() as conn:
         _seed_user(conn, "pro1", "pro")
         _seed_holdings(conn, "pro1", ["AAPL"])
-        _seed_screen_results(conn, [("AAPL", 95)])
+        _seed_universe_scores(conn, [("AAPL", 95)])
 
     from app.engines.analysis_eligibility import get_analysis_eligible_symbols
     eligible = get_analysis_eligible_symbols(region="us")

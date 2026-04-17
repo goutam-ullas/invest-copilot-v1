@@ -35,8 +35,14 @@ def get_analysis_eligible_symbols(region: str = "us") -> list[str]:
     Union of:
       1. Pro-user holdings — distinct symbols from `portfolio_positions`
          joined on users with active Pro subscription.
-      2. Opportunity surface — top N symbols from the latest `screen_results`
-         run ordered by `score_total` DESC.
+      2. Opportunity surface — top N symbols from the latest `universe_scores`
+         run ordered by `score_composite` DESC.
+
+    Note on source choice: `universe_scores` is the production composite-score
+    pipeline (populated daily by `job_universe_scoring` → `universe_scorer.py`,
+    ~500 fully-scored symbols). The legacy `screen_results` table from the
+    hybrid screener is not on a scheduler and has stale/null scores, so it is
+    not used here.
 
     Returns a sorted list (dedup via set). Empty list on error rather than
     raising — the scheduler should keep running.
@@ -57,21 +63,25 @@ def get_analysis_eligible_symbols(region: str = "us") -> list[str]:
             """)).fetchall()
             holdings = {r[0] for r in pro_rows}
 
-            # ── Set 2: Top N from latest screener run ────────────────────
-            # Gracefully handle cases where screen_results has no region column
-            # (dev SQLite) or the table is empty.
+            # ── Set 2: Top N from latest universe_scores run ─────────────
+            # Tolerate schemas that don't have `region` (dev SQLite) by
+            # catching and logging — the holdings set alone is still useful.
             opp_rows = []
             try:
                 opp_rows = conn.execute(text("""
-                    SELECT symbol FROM screen_results
-                    WHERE run_ts = (SELECT MAX(run_ts) FROM screen_results)
+                    SELECT symbol FROM universe_scores
+                    WHERE region = :region
+                      AND run_ts = (
+                          SELECT MAX(run_ts) FROM universe_scores
+                          WHERE region = :region
+                      )
                       AND symbol IS NOT NULL
                       AND symbol <> ''
-                    ORDER BY score_total DESC NULLS LAST
+                    ORDER BY score_composite DESC NULLS LAST
                     LIMIT :n
-                """), {"n": top_n}).fetchall()
+                """), {"region": region, "n": top_n}).fetchall()
             except Exception as e:
-                log.debug("screen_results query failed: %s", e)
+                log.debug("universe_scores query failed: %s", e)
             opportunities = {r[0] for r in opp_rows}
 
             result = sorted(holdings | opportunities)
