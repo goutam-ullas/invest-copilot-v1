@@ -24,6 +24,12 @@ LEAD_ANALYST_ENABLED = os.getenv("LEAD_ANALYST_ENABLED", "0").lower() in ("1", "
 LEAD_ANALYST_MODEL = os.getenv("LEAD_ANALYST_MODEL", "claude-sonnet-4-20250514")
 LEAD_ANALYST_MAX_ITERATIONS = int(os.getenv("LEAD_ANALYST_MAX_ITERATIONS", "12"))
 
+# Canonical model_version stamp for all analyst_research rows produced by
+# this engine. Both write paths (persist_verdict here, run_analyst_latest in
+# analyst.py) MUST use this constant so opportunities.py's strict equality
+# filter catches all rows.
+LEAD_ANALYST_MODEL_VERSION = "lead_analyst:v1"
+
 
 # ---------------------------------------------------------------------------
 # System prompt
@@ -593,7 +599,7 @@ def persist_verdict(
             upside_pct=upside_pct,
             why_now=verdict.get("why_now"),
             sources_used="lead_analyst",
-            model_version="lead_analyst:v2",
+            model_version=LEAD_ANALYST_MODEL_VERSION,
             insight=verdict.get("explanation_short"),
             sanitize_pg_text=_sanitize_text,
             sanitize_obj=_json_safe,

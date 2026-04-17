@@ -1,21 +1,22 @@
-"""Unified Opportunities Engine — merges deep-analyzed + quant-scored pools.
+"""Unified Opportunities Engine — Lead Analyst is the only source.
 
-Replaces three disconnected pipelines:
-  - Pipeline A (get_ideas_today): Rich but narrow (~150 symbols with LLM)
-  - Pipeline B (portfolioStrategy → coverage_slots): Wide but shallow (2,500 quant)
-  - Pipeline C (generate_portfolio_ideas): Unused
+Surfaces symbols whose latest fresh Lead Analyst verdict is POSITIVE.
+Quant `universe_scores` is no longer a candidate source (pre-launch
+simplification 2026-04-17 — was surfacing symbols whose LA verdict
+contradicted the quant view, leading to mislabeled buckets like BMY
+NEUTRAL → "high_conviction").
 
-Single entry point: get_unified_opportunities() returns scored, categorized
-opportunities with portfolio-fit as bonus (never filter).
-
-Zero new LLM calls. Zero new tables. All deterministic scoring.
+Strict policy:
+  - candidate must have analyst_research row with view='POSITIVE'
+  - row's model_version must equal 'lead_analyst:v1'
+  - row's run_ts must be within LEAD_ANALYST_OPPORTUNITY_LOOKBACK_DAYS
 """
 from __future__ import annotations
 
 import json as _json
 import logging
 import os
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any
 
@@ -29,8 +30,10 @@ log = logging.getLogger(__name__)
 # ── Tunables ─────────────────────────────────────────────────────────────────
 
 OPPORTUNITIES_ENABLED = os.getenv("OPPORTUNITIES_ENABLED", "1").lower() in ("1", "true", "yes")
-IDEAS_LOOKBACK_DAYS = int(os.getenv("IDEAS_LOOKBACK_DAYS", "14"))
-WIDE_POOL_LIMIT = int(os.getenv("OPPORTUNITIES_WIDE_LIMIT", "500"))
+# Tighter than the global IDEAS_LOOKBACK_DAYS (14) — opportunities should
+# reflect today's verdicts, not last week's.
+LEAD_ANALYST_OPPORTUNITY_LOOKBACK_DAYS = int(os.getenv(
+    "LEAD_ANALYST_OPPORTUNITY_LOOKBACK_DAYS", "7"))
 
 # Scoring weights (must sum to 1.0)
 W_CONVICTION = 0.35
@@ -253,7 +256,7 @@ def _load_deep_pool(user_id: str, region: str) -> list[dict[str, Any]]:
     Uses _build_idea_payload() to transform rows into rich idea format.
     """
     try:
-        from .analyst import _build_idea_payload, _json_safe as analyst_json_safe, IDEAS_LOOKBACK_DAYS as _LOOKBACK
+        from .analyst import _build_idea_payload, _json_safe as analyst_json_safe
 
         eng = get_engine()
         with eng.connect() as conn:
@@ -277,23 +280,47 @@ def _load_deep_pool(user_id: str, region: str) -> list[dict[str, Any]]:
                 else:
                     return []
 
-            from datetime import timedelta
-            cutoff = latest[0] - timedelta(days=_LOOKBACK)
+            cutoff = datetime.now(timezone.utc) - timedelta(
+                days=LEAD_ANALYST_OPPORTUNITY_LOOKBACK_DAYS)
 
-            # Query analyst_research directly — DISTINCT ON latest per symbol,
-            # filtered to POSITIVE view only
-            rows = conn.execute(text("""
-                SELECT * FROM (
-                    SELECT DISTINCT ON (symbol) *
-                    FROM analyst_research
-                    WHERE run_ts >= :cutoff
-                      AND user_id = :uid AND region = :region
-                      AND view = 'POSITIVE'
-                    ORDER BY symbol, run_ts DESC
-                ) sub
-                ORDER BY conviction DESC NULLS LAST
-                LIMIT 200
-            """), {"cutoff": cutoff, "uid": user_id, "region": region}).mappings().all()
+            # Strict: only fresh Lead Analyst POSITIVE verdicts surface as
+            # opportunities. model_version is the canonical 'lead_analyst:v1'
+            # (legacy 'analyst.py:v5' and older 'lead_analyst:v2' rows are
+            # excluded). DISTINCT ON is PG-specific; use ROW_NUMBER() for
+            # SQLite compatibility (test fixtures use SQLite).
+            is_sqlite = conn.engine.dialect.name == "sqlite"
+            if is_sqlite:
+                sql = """
+                    SELECT * FROM (
+                        SELECT *,
+                               ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY run_ts DESC) AS _rn
+                        FROM analyst_research
+                        WHERE run_ts >= :cutoff
+                          AND user_id = :uid AND region = :region
+                          AND view = 'POSITIVE'
+                          AND model_version = 'lead_analyst:v1'
+                    ) sub
+                    WHERE _rn = 1
+                    ORDER BY conviction DESC
+                    LIMIT 200
+                """
+            else:
+                sql = """
+                    SELECT * FROM (
+                        SELECT DISTINCT ON (symbol) *
+                        FROM analyst_research
+                        WHERE run_ts >= :cutoff
+                          AND user_id = :uid AND region = :region
+                          AND view = 'POSITIVE'
+                          AND model_version = 'lead_analyst:v1'
+                        ORDER BY symbol, run_ts DESC
+                    ) sub
+                    ORDER BY conviction DESC NULLS LAST
+                    LIMIT 200
+                """
+            rows = conn.execute(text(sql), {
+                "cutoff": cutoff, "uid": user_id, "region": region,
+            }).mappings().all()
 
         # Enrich with sector/industry from universe_scores or user_screener_rankings
         deep_syms = [dict(r)["symbol"] for r in rows]
@@ -548,11 +575,15 @@ def _score_opportunity(
 # ── Channel assignment ───────────────────────────────────────────────────────
 
 def _assign_channel(c: dict[str, Any], portfolio: dict[str, Any]) -> tuple[str, str]:
-    """Assign opportunity to a channel. Returns (channel, reason)."""
+    """Assign a Lead-Analyst-blessed POSITIVE candidate to a channel.
+
+    Every candidate reaching this function has view='POSITIVE' and a fresh
+    lead_analyst:v1 row, so the depth/source check from the old impl is
+    unnecessary. Order matters: we test in priority of bucket appeal.
+    """
     conviction = float(c.get("conviction") or 0)
     prob_bull = c.get("probability_bull")
     debate_used = c.get("debate_used", False)
-    depth = c.get("data_depth", "quant")
     fit_score = c.get("portfolio_fit_score", 0)
     short_int = float(c.get("_short_interest_pct") or 0)
 
@@ -566,38 +597,34 @@ def _assign_channel(c: dict[str, Any], portfolio: dict[str, Any]) -> tuple[str, 
         elif isinstance(mom, str):
             momentum_label = mom
 
-    # 1. HIGH CONVICTION: deep-analyzed + strong conviction
-    if depth == "deep" and conviction >= 65:
+    # 1. HIGH CONVICTION — Lead Analyst conviction >= 65
+    if conviction >= 65:
         if debate_used and prob_bull and float(prob_bull) >= 0.60:
             return ("high_conviction",
-                    f"Strong debate verdict ({float(prob_bull):.0%} bull), conviction {conviction:.0f}")
-        return ("high_conviction", f"Deep analysis with {conviction:.0f} conviction")
+                    f"Strong scorecard ({float(prob_bull):.0%} bull), conviction {conviction:.0f}")
+        return ("high_conviction", f"Lead Analyst conviction {conviction:.0f}")
 
-    # 2. CONTRARIAN: POSITIVE but market is bearish
+    # 2. CONTRARIAN — POSITIVE despite bearish market signals
     if conviction >= 55 and (short_int > 8.0 or momentum_label in ("weak", "negative", "deteriorating")):
         parts = []
         if short_int > 8.0:
             parts.append(f"{short_int:.0f}% short interest")
         if momentum_label in ("weak", "negative", "deteriorating"):
             parts.append("negative momentum")
-        return ("contrarian", f"Analyst POSITIVE despite {', '.join(parts)}")
+        return ("contrarian", f"POSITIVE despite {', '.join(parts)}")
 
-    # 3. PORTFOLIO FIT: fills gap AND analytically sound
-    if fit_score >= 40 and conviction >= 50:
+    # 3. PORTFOLIO FIT — fills allocation gap
+    if fit_score >= 40:
         tags = c.get("portfolio_tags", [])
         return ("portfolio_fit", tags[0] if tags else "Improves diversification")
 
-    # 4. MOMENTUM: strong technical signals
-    if momentum_label in ("strong", "positive", "improving") and conviction >= 55:
-        return ("momentum", f"Strong momentum with {conviction:.0f} conviction")
+    # 4. MOMENTUM — strong technical signals
+    if momentum_label in ("strong", "positive", "improving"):
+        return ("momentum", f"Strong momentum, conviction {conviction:.0f}")
 
-    # Fallback
-    if conviction >= 60:
-        return ("high_conviction", f"Conviction {conviction:.0f}")
-    if fit_score >= 30:
-        tags = c.get("portfolio_tags", [])
-        return ("portfolio_fit", tags[0] if tags else "Diversification benefit")
-    return ("momentum", f"Composite score {conviction:.0f}")
+    # 5. Default: low-conviction LA POSITIVE that doesn't fit a sharper bucket
+    tags = c.get("portfolio_tags", [])
+    return ("portfolio_fit", tags[0] if tags else "Diversification benefit")
 
 
 # ── Portfolio tags ───────────────────────────────────────────────────────────
@@ -634,30 +661,24 @@ def get_unified_opportunities(
 
     uid = normalize_user_id(user_id)
 
-    # 1. Load pools in sequence (fast — all indexed queries)
+    # 1. Single source: fresh Lead Analyst POSITIVE verdicts.
+    #    Pre-2026-04-17 also merged a quant `wide_pool` from universe_scores
+    #    which surfaced symbols whose LA verdict contradicted the quant view
+    #    (BMY NEUTRAL → "high_conviction" via fallback rule). Removed.
     deep_ideas = _load_deep_pool(uid, region)
-    wide_candidates = _load_wide_pool(region)
 
-    # 2. Merge: deep pool wins when both have same symbol
     candidates: dict[str, dict[str, Any]] = {}
     for idea in deep_ideas:
         sym = idea.get("symbol")
         if sym:
             idea["data_depth"] = "deep"
-            idea["source"] = "analyst_pipeline"
+            idea["source"] = "lead_analyst"
             candidates[sym] = idea
 
-    deep_symbols = set(candidates.keys())
-
-    for wc in wide_candidates:
-        sym = wc.get("symbol")
-        if sym and sym not in candidates:
-            wc["data_depth"] = wc.pop("_data_depth", "quant")
-            wc["source"] = wc.pop("_source", "universe_scorer")
-            candidates[sym] = wc
-
     if not candidates:
-        return {"ok": True, "opportunities": [], "meta": {"deep_analyzed_count": 0, "universe_count": 0}}
+        return {"ok": True, "opportunities": [],
+                "meta": {"deep_analyzed_count": 0,
+                         "reason": "no_lead_analyst_positive"}}
 
     # 2b. Tag ETFs with asset_type so frontend can distinguish
     try:
@@ -679,13 +700,9 @@ def get_unified_opportunities(
     # 3. Load portfolio context
     portfolio = _load_portfolio_context(uid)
 
-    # 4. Enrich quant-only candidates with sell-side, forensic, insider
-    try:
-        _enrich_quant_candidates(candidates, get_engine())
-    except Exception as e:
-        log.warning("opportunities: enrichment step failed: %s", e)
-
-    # 5. Load methodology alignment
+    # 4. Load methodology alignment (Lead Analyst candidates already have
+    #    sell-side/forensic/insider data baked in by run_analyst_latest's
+    #    enrichment pipeline — no extra enrichment step needed).
     all_syms = list(candidates.keys())
     methodology, alignment = _load_methodology_context(uid, all_syms, region)
 
@@ -727,8 +744,7 @@ def get_unified_opportunities(
         "opportunities": ranked,
         "channels": channels,
         "meta": {
-            "deep_analyzed_count": len(deep_symbols),
-            "universe_count": len(wide_candidates),
+            "deep_analyzed_count": len(candidates),
             "user_methodology": methodology,
             "has_portfolio": portfolio.get("has_portfolio", False),
         },
