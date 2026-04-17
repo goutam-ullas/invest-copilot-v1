@@ -942,6 +942,123 @@ def job_trial_expiry_emails():
         log.exception("scheduler: trial_expiry_emails failed: %s", e)
 
 
+def job_intraday_price_poll():
+    """Poll Polygon for last-trade prices on the eligible universe (Pro
+    holdings + top-50 opportunities) every 15 min during US market hours.
+    Writes to market_price_intraday — feeds event_monitor's ≥5% move
+    detection so big intraday moves surface within ~15 min instead of
+    ~9 hours (EOD batch).
+
+    Market-hours guard: 13:30–21:00 UTC (09:30–17:00 ET), Mon–Fri.
+    Cron triggers within this window; job self-skips if somehow fired
+    outside. ~97 symbols × 0.25s Polygon throttle ≈ 24s per cycle.
+    """
+    from datetime import datetime, timezone
+    from ..engines.analysis_eligibility import get_analysis_eligible_symbols
+    from ..integrations import polygon
+    from ..db import get_engine
+    from sqlalchemy import text as _text
+
+    now = datetime.now(timezone.utc)
+    hour_utc = now.hour + now.minute / 60.0
+    if now.weekday() >= 5 or not (13.5 <= hour_utc <= 21.0):
+        log.debug("intraday_price_poll: outside market hours, skipping")
+        return {"ok": True, "skipped": True, "reason": "off_hours"}
+
+    try:
+        symbols = get_analysis_eligible_symbols(region="us")
+    except Exception as e:
+        log.warning("intraday_price_poll: eligible-symbols lookup failed: %s", e)
+        return {"ok": False, "error": f"eligibility_failed: {e}"}
+
+    if not symbols:
+        return {"ok": True, "polled": 0, "reason": "no_symbols"}
+
+    eng = get_engine()
+    is_sqlite = eng.dialect.name == "sqlite"
+    if is_sqlite:
+        stmt = (
+            "INSERT OR IGNORE INTO market_price_intraday "
+            "(symbol, region, ts, price, volume, source) "
+            "VALUES (:sym, 'us', :ts, :p, :v, 'polygon')"
+        )
+    else:
+        stmt = (
+            "INSERT INTO market_price_intraday "
+            "(symbol, region, ts, price, volume, source) "
+            "VALUES (:sym, 'us', :ts, :p, :v, 'polygon') "
+            "ON CONFLICT (symbol, region, ts) DO NOTHING"
+        )
+
+    written = 0
+    errors = 0
+    for sym in symbols:
+        try:
+            trade = polygon.get_last_trade(sym)
+            if not trade:
+                continue
+            # Polygon last-trade returns raw result dict: p=price, s=size,
+            # t=SIP timestamp in nanoseconds.
+            price_raw = trade.get("p")
+            if price_raw is None:
+                continue
+            price = float(price_raw)
+            volume_raw = trade.get("s")
+            volume = float(volume_raw) if volume_raw is not None else None
+            ts_ns = trade.get("t")
+            if ts_ns:
+                try:
+                    ts = datetime.fromtimestamp(int(ts_ns) / 1_000_000_000, tz=timezone.utc)
+                except (TypeError, ValueError, OSError):
+                    ts = now
+            else:
+                ts = now
+            with eng.begin() as conn:
+                conn.execute(_text(stmt), {"sym": sym, "ts": ts, "p": price, "v": volume})
+            written += 1
+        except Exception as e:
+            errors += 1
+            log.debug("intraday_price_poll(%s) failed: %s", sym, e)
+
+    log.info(
+        "intraday_price_poll: %d/%d symbols written, %d errors",
+        written, len(symbols), errors,
+    )
+    return {"ok": True, "polled": len(symbols), "written": written, "errors": errors}
+
+
+def job_market_price_intraday_cleanup():
+    """Retain 7 days of intraday polls — enough for post-hoc event replay,
+    not so much that the table becomes a storage burden. Env-override
+    INTRADAY_PRICE_RETENTION_DAYS; set to 0 to disable."""
+    from datetime import datetime, timedelta, timezone
+    from ..db import get_engine
+    from sqlalchemy import text as _text
+
+    retention_days = int(os.getenv("INTRADAY_PRICE_RETENTION_DAYS", "7"))
+    if retention_days <= 0:
+        log.info("intraday_price_cleanup: disabled (retention_days=%d)", retention_days)
+        return {"ok": True, "skipped": True, "retention_days": retention_days}
+
+    cutoff = datetime.now(timezone.utc) - timedelta(days=retention_days)
+    try:
+        eng = get_engine()
+        with eng.begin() as conn:
+            result = conn.execute(
+                _text("DELETE FROM market_price_intraday WHERE ts < :cutoff"),
+                {"cutoff": cutoff},
+            )
+            deleted = int(result.rowcount or 0)
+        log.info(
+            "intraday_price_cleanup: deleted %d rows older than %s (retention=%dd)",
+            deleted, cutoff.isoformat(), retention_days,
+        )
+        return {"ok": True, "deleted": deleted, "retention_days": retention_days}
+    except Exception as e:
+        log.exception("intraday_price_cleanup failed: %s", e)
+        return {"ok": False, "error": str(e)}
+
+
 def job_analyst_research_cleanup():
     """Delete analyst_research rows older than ANALYST_RESEARCH_RETENTION_DAYS.
 
@@ -1467,13 +1584,27 @@ def start_scheduler():
         coalesce=True,
     )
 
-    # Event-driven re-analysis: every 6 hours, detect material events and re-run
-    # full adversarial debate on triggered symbols (earnings, price moves, filings,
-    # estimate revisions, rating changes). Capped at 50 symbols per run (~$3.50 max).
+    # Event-driven re-analysis — runs Lead Analyst on symbols with material
+    # events queued by event_monitor / reanalysis_triggers (earnings, price
+    # moves, filings, estimate revisions, rating changes). Capped at 50
+    # symbols per run (~$3.50 max).
+    #
+    # Cadence split 2026-04-17: hourly during US market hours (~1h reaction
+    # time for intraday events) + every 6h off-hours (overnight/weekend).
+    # Combined fires per day ≈ 12 (up from 4 before intraday polling).
     sched.add_job(
         job_event_driven_reanalysis,
-        CronTrigger(hour="4,10,16,22", minute=45),
-        id="event_driven_reanalysis",
+        CronTrigger(hour="13-21", minute=45, day_of_week="mon-fri"),
+        id="event_driven_reanalysis_mh",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+        misfire_grace_time=3600,
+    )
+    sched.add_job(
+        job_event_driven_reanalysis,
+        CronTrigger(hour="4,10,22", minute=45),
+        id="event_driven_reanalysis_oh",
         replace_existing=True,
         max_instances=1,
         coalesce=True,
@@ -1526,6 +1657,33 @@ def start_scheduler():
         job_analyst_research_cleanup,
         CronTrigger(hour=23, minute=30),
         id="analyst_research_cleanup",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+        misfire_grace_time=3600,
+    )
+
+    # Intraday price polling: every 15 min during US market hours (Mon–Fri,
+    # 13:30–21:00 UTC). Job self-guards for off-hours so a misfire is a
+    # no-op. Writes market_price_intraday → event_monitor compares to
+    # yesterday's EOD close → events land within ~15 min of a big move.
+    sched.add_job(
+        job_intraday_price_poll,
+        CronTrigger(hour="13-21", minute="*/15", day_of_week="mon-fri"),
+        id="intraday_price_poll",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+        misfire_grace_time=300,
+    )
+
+    # market_price_intraday retention: 7 days. Daily 23:35 UTC, 5 min after
+    # analyst_research cleanup. Polling writes ~2500 rows/day; retention
+    # keeps the table at ~17k rows steady-state.
+    sched.add_job(
+        job_market_price_intraday_cleanup,
+        CronTrigger(hour=23, minute=35),
+        id="market_price_intraday_cleanup",
         replace_existing=True,
         max_instances=1,
         coalesce=True,

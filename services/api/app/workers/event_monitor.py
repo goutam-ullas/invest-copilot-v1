@@ -278,35 +278,78 @@ def check_price_moves(
     threshold_pct: float = PRICE_MOVE_THRESHOLD_PCT,
     conn=None,
 ) -> list[dict]:
-    """
-    Detect intraday price moves > threshold_pct for covered symbols.
-    Compares most recent two price rows in market_price_daily.
-    Inserts market_events rows for triggered symbols.
+    """Detect ≥ threshold_pct price moves by comparing the latest intraday
+    quote against yesterday's EOD close.
+
+    Sources:
+      - Current price: most recent row in `market_price_intraday`
+        (populated every 15 min by `job_intraday_price_poll` during
+        US market hours).
+      - Reference price: most recent row in `market_price_daily`
+        (yesterday's close, populated by `job_price_history_refresh`
+        at 22:00 UTC daily).
+
+    Inserts a `market_events` row for each triggered symbol, with a
+    dedup guard preventing duplicate events for the same symbol
+    within the last 4 hours (a 10% drop still showing at 14:00
+    shouldn't spam the queue with the same event at 14:15, 14:30, ...).
+
     Returns list of triggered symbol dicts.
+
+    Pre-2026-04-17: compared two rows in market_price_daily (both EOD)
+    which meant intraday moves weren't detected until ~9 hours after
+    market open. Now: detected within ~15 min of a big move.
     """
     triggered: list[dict] = []
     if not covered_symbols or conn is None:
         return triggered
 
-    now_iso = datetime.now(timezone.utc).isoformat()
+    now = datetime.now(timezone.utc)
+    now_iso = now.isoformat()
+    dedup_cutoff = (now - timedelta(hours=4)).isoformat()
 
     for sym in covered_symbols:
         try:
-            rows = conn.execute(text(
+            intraday_row = conn.execute(text(
+                "SELECT price FROM market_price_intraday "
+                "WHERE symbol = :s AND region = 'us' "
+                "ORDER BY ts DESC LIMIT 1"
+            ), {"s": sym}).fetchone()
+            eod_row = conn.execute(text(
                 "SELECT close FROM market_price_daily "
-                "WHERE symbol = :s ORDER BY ts DESC LIMIT 2"
-            ), {"s": sym}).fetchall()
-            if len(rows) < 2:
+                "WHERE symbol = :s AND region = 'us' "
+                "ORDER BY ts DESC LIMIT 1"
+            ), {"s": sym}).fetchone()
+
+            if not intraday_row or not eod_row:
+                # Pre-market hours (no intraday poll yet today) or no
+                # historical close — can't compute a move.
                 continue
-            today_close = float(rows[0][0] or 0)
-            prev_close = float(rows[1][0] or 0)
-            if prev_close == 0:
+
+            current = float(intraday_row[0] or 0)
+            reference = float(eod_row[0] or 0)
+            if reference <= 0:
                 continue
-            pct_change = (today_close - prev_close) / prev_close
+            pct_change = (current - reference) / reference
             if abs(pct_change) < threshold_pct:
                 continue
 
-            event_data_json = json.dumps({"price_change_pct": round(pct_change, 4)}, ensure_ascii=True)
+            # Dedup: don't re-queue the same ongoing move every 15 min.
+            recent = conn.execute(text(
+                "SELECT 1 FROM market_events "
+                "WHERE symbol = :s AND event_type LIKE 'price_move%' "
+                "  AND event_date > :cutoff LIMIT 1"
+            ), {"s": sym, "cutoff": dedup_cutoff}).fetchone()
+            if recent:
+                log.debug("check_price_moves(%s): dedup hit, skipping", sym)
+                continue
+
+            event_data_json = json.dumps(
+                {"price_change_pct": round(pct_change, 4),
+                 "current": round(current, 4),
+                 "reference_close": round(reference, 4)},
+                ensure_ascii=True,
+            )
             conn.execute(text(
                 "INSERT INTO market_events"
                 "(symbol, region, event_type, event_date, event_data, processing_status, created_at, updated_at) "
