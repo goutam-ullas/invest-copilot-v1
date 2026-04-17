@@ -182,18 +182,26 @@ def _write_signals_row(
 ) -> None:
     is_sqlite = conn.engine.dialect.name == "sqlite"
 
-    def _dumps(v: Any) -> str:
-        return json.dumps(v or {}, default=str)
+    def _dumps_obj(v: Any) -> str:
+        """Serialize an object-typed field — default to {} when absent."""
+        return json.dumps(v if isinstance(v, dict) else {}, default=str)
+
+    def _dumps_list(v: Any) -> str:
+        """Serialize a list-typed field — default to [] when absent.
+        Note: `v or []` collapses empty lists to dicts when combined
+        with json.dumps (since `{} or []` returns `{}`), so we must
+        check type explicitly."""
+        return json.dumps(v if isinstance(v, list) else [], default=str)
 
     payload = {
         "symbol": symbol.strip().upper(),
         "quarter_label": quarter_label,
         "call_date": call_date,
-        "forward_guidance": _dumps(signals.get("forward_guidance")),
-        "qna_concerns": _dumps(signals.get("qna_concerns") or []),
-        "secular_narrative": _dumps(signals.get("secular_narrative") or []),
-        "confidence_signals": _dumps(signals.get("confidence_signals")),
-        "raised_topics": _dumps(signals.get("raised_topics") or []),
+        "forward_guidance": _dumps_obj(signals.get("forward_guidance")),
+        "qna_concerns": _dumps_list(signals.get("qna_concerns")),
+        "secular_narrative": _dumps_list(signals.get("secular_narrative")),
+        "confidence_signals": _dumps_obj(signals.get("confidence_signals")),
+        "raised_topics": _dumps_list(signals.get("raised_topics")),
         "summary": (signals.get("summary") or "")[:2000],
         "raw_transcript_hash": raw_hash,
         "model_version": TRANSCRIPT_MODEL_VERSION,
