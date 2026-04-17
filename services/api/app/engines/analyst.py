@@ -5482,6 +5482,16 @@ def get_research(
                 sql += " AND user_id = :user_id"
                 params["user_id"] = scope_user_id
 
+            # Strict gating (added 2026-04-17): only fresh `lead_analyst:v1`
+            # packet rows surface. Skipped when caller asked for an explicit
+            # historical run_ts.
+            if not run_ts and _table_has_column("analyst_analysis_packets", "model_version"):
+                from datetime import datetime, timedelta, timezone
+                _lookback = int(os.getenv("LEAD_ANALYST_OPPORTUNITY_LOOKBACK_DAYS", "7"))
+                sql += " AND model_version = 'lead_analyst:v1'"
+                sql += " AND run_ts >= :_la_cutoff"
+                params["_la_cutoff"] = datetime.now(timezone.utc) - timedelta(days=_lookback)
+
             if not run_ts:
                 sql += " ORDER BY run_ts DESC LIMIT 1"
             else:
@@ -5529,16 +5539,38 @@ def get_research(
         )
 
     scope_user_id = normalize_user_id(user_id)
-    try:
-        packet_row = _load_packet_row(scope_user_id)
-        if packet_row:
-            return packet_row
-    except Exception:
-        # Packet read should never break the existing research path.
-        pass
+    # Fast-path packet read disabled 2026-04-17: the
+    # `analyst_analysis_packets` table has no `model_version` column, so
+    # the strict LA-only gate cannot apply there — packets from legacy
+    # write paths (data-readiness-failed rows, analyst.py:v5 era) leak
+    # through. Routing through the analyst_research fallback (which IS
+    # filtered below) trades a JSON re-parse per request for correctness.
+    # Re-enable after adding model_version to the packets schema +
+    # backfilling from joined analyst_research rows.
+    if False:
+        try:
+            packet_row = _load_packet_row(scope_user_id)
+            if packet_row:
+                return packet_row
+        except Exception:
+            # Packet read should never break the existing research path.
+            pass
+
+    # Strict gating (added 2026-04-17): only fresh `lead_analyst:v1` rows
+    # surface to the symbol detail page. Stale rows + legacy `analyst.py:v5`
+    # rows are treated as "missing" so the route handler's
+    # ensure_analysis_for_click can enqueue a fresh Lead Analyst run.
+    # When the caller passes an explicit run_ts (historical lookup), the
+    # gate is bypassed — caller knows what they want.
+    _LA_LOOKBACK_DAYS = int(os.getenv("LEAD_ANALYST_OPPORTUNITY_LOOKBACK_DAYS", "7"))
 
     with get_engine().connect() as conn:
         has_user = _table_has_column("analyst_research", "user_id")
+        has_model_version = _table_has_column("analyst_research", "model_version")
+        is_sqlite = conn.engine.dialect.name == "sqlite"
+        from datetime import datetime, timedelta, timezone
+        cutoff = datetime.now(timezone.utc) - timedelta(days=_LA_LOOKBACK_DAYS)
+
         if run_ts:
             has_region = _table_has_column("analyst_research", "region")
             sql = """
@@ -5570,6 +5602,12 @@ def get_research(
             if has_user:
                 sql += " AND user_id = :user_id"
                 params["user_id"] = scope_user_id
+            # LA-only + recency gate (only when model_version column exists,
+            # which it does in prod; defensive check for legacy migrations).
+            if has_model_version:
+                sql += " AND model_version = 'lead_analyst:v1'"
+                sql += " AND run_ts >= :cutoff"
+                params["cutoff"] = cutoff
             sql += " ORDER BY run_ts DESC LIMIT 1"
             row = conn.execute(text(sql), params).mappings().first()
 
@@ -5912,6 +5950,12 @@ def get_ideas_today(
         # SELL/HOLD recommendations belong on the portfolio holdings card, not ideas.
         # Users can't act on SELL for stocks they don't own.
         inner_sql += " AND a.analyst_view = 'POSITIVE'"
+        # Strict gating (added 2026-04-17): research row must be a fresh
+        # `lead_analyst:v1` entry. Excludes legacy `analyst.py:v5` POSITIVE
+        # rows that were leaking into the ideas widget.
+        if _table_has_column("analyst_research", "model_version"):
+            inner_sql += " AND r.model_version = 'lead_analyst:v1'"
+            inner_sql += " AND r.view = 'POSITIVE'"
         inner_sql += " ORDER BY r.symbol, r.run_ts DESC"
         sql = f"SELECT * FROM ({inner_sql}) sub ORDER BY a_conv DESC LIMIT :lim"
         params["lim"] = int(limit)
