@@ -168,11 +168,6 @@ def job_etf_verdicts():
         return {"ok": False, "error": str(e)}
 
 
-def job_reallocator():
-    log.info("Reallocator scheduled job is currently disabled.")
-    return {"ok": False, "skipped": True, "reason": "reallocator_not_configured"}
-
-
 def job_phase1_sources():
     state = queue.submit(
         job_name="phase1.sources.refresh",
@@ -947,6 +942,46 @@ def job_trial_expiry_emails():
         log.exception("scheduler: trial_expiry_emails failed: %s", e)
 
 
+def job_analyst_research_cleanup():
+    """Delete analyst_research rows older than ANALYST_RESEARCH_RETENTION_DAYS.
+
+    Default retention 30 days. Latest-per-symbol queries are unaffected —
+    rows within 30 days cover the full eligible-universe refresh cycle
+    several times over. Env var set to 0 disables deletion (safety valve).
+
+    Four jobs append to analyst_research (daily analyst, 6h event-driven, 6h
+    new-eligible, weekly ETF verdicts); without this, the table grows linearly
+    without bound. Cleanup runs at 23:30 UTC, after all end-of-day writes.
+    """
+    from datetime import datetime, timedelta, timezone
+    from ..db import get_engine
+    from sqlalchemy import text as _text
+
+    retention_days = int(os.getenv("ANALYST_RESEARCH_RETENTION_DAYS", "30"))
+    if retention_days <= 0:
+        log.info("analyst_research_cleanup: disabled (retention_days=%d)", retention_days)
+        return {"ok": True, "skipped": True, "retention_days": retention_days}
+
+    cutoff = datetime.now(timezone.utc) - timedelta(days=retention_days)
+    try:
+        eng = get_engine()
+        with eng.begin() as conn:
+            result = conn.execute(
+                _text("DELETE FROM analyst_research WHERE run_ts < :cutoff"),
+                {"cutoff": cutoff},
+            )
+            deleted = int(result.rowcount or 0)
+        log.info(
+            "analyst_research_cleanup: deleted %d rows older than %s (retention=%dd)",
+            deleted, cutoff.isoformat(), retention_days,
+        )
+        return {"ok": True, "deleted": deleted, "cutoff": cutoff.isoformat(),
+                "retention_days": retention_days}
+    except Exception as e:
+        log.exception("analyst_research_cleanup failed: %s", e)
+        return {"ok": False, "error": str(e)}
+
+
 def job_event_driven_reanalysis():
     """Check for material events and re-analyze triggered symbols via full debate."""
     log.info("scheduler: event_driven_reanalysis starting")
@@ -1025,15 +1060,20 @@ def start_scheduler():
 
     sched = BackgroundScheduler(timezone=settings.SCHEDULE_TZ)
 
-    # Run once per week (Sunday early morning)
-    # Change day_of_week if you want: mon, tue, wed, thu, fri, sat, sun
+    # Screener: DAILY 02:00 UTC. Upstream of universe_scorer (02:30),
+    # analyst (03:00), forensic_signals (Sat 04:00), price_history_refresh,
+    # and comps_engine. Previously weekly Sat 02:00, but the analyst
+    # eligibility pipeline is daily and was reading stale screen_results
+    # Mon–Fri. Keep misfire_grace_time generous so a briefly-slow machine
+    # doesn't skip a run.
     sched.add_job(
         job_screener,
-        CronTrigger(day_of_week="sat", hour=2, minute=0),
+        CronTrigger(hour=2, minute=0),
         id="screener",
         replace_existing=True,
         max_instances=1,
         coalesce=True,
+        misfire_grace_time=3600,
     )
 
     sched.add_job(
@@ -1072,16 +1112,11 @@ def start_scheduler():
         replace_existing=True,
         max_instances=1,
         coalesce=True,
+        misfire_grace_time=3600,
     )
 
-    sched.add_job(
-        job_reallocator,
-        CronTrigger(day_of_week="sun", hour=4, minute=0),
-        id="reallocator",
-        replace_existing=True,
-        max_instances=1,
-        coalesce=True,
-    )
+    # job_reallocator was a no-op stub (always returned skipped=True);
+    # registration removed 2026-04-17. Function deleted below.
 
     # Keep external Phase-1 source caches warm for recommendation gating.
     sched.add_job(
@@ -1371,7 +1406,8 @@ def start_scheduler():
         coalesce=True,
     )
 
-    # --- Universe scoring: daily at 02:30 UTC (after consensus, before analyst) ---
+    # --- Universe scoring: daily at 02:30 UTC (30 min after screener 02:00,
+    # 30 min before analyst 03:00). Reads screen_results, writes universe_scores.
     sched.add_job(
         job_universe_scoring,
         CronTrigger(hour=2, minute=30),
@@ -1379,6 +1415,7 @@ def start_scheduler():
         replace_existing=True,
         max_instances=1,
         coalesce=True,
+        misfire_grace_time=3600,
     )
 
     # Phase 6A: factor exposure — weekly Sunday 06:00 UTC (after comps, before attribution)
@@ -1440,28 +1477,36 @@ def start_scheduler():
         replace_existing=True,
         max_instances=1,
         coalesce=True,
+        misfire_grace_time=3600,
     )
 
-    # Net-new eligible symbols: every 6 hours (offset from event-driven)
-    # Detects symbols that became eligible (new Pro holding, entered top 500)
-    # but have never been analyzed. Capped at 20 per run.
+    # Net-new eligible symbols: every 6 hours. Offset +4h from event_driven so
+    # the two never contend for analyst_research writes (was 30-min offset, which
+    # caused 04:45–05:15 peak-hour contention). Detects symbols that became
+    # eligible (new Pro holding, entered top 50) but have never been analyzed.
+    # Capped at 20 per run.
     sched.add_job(
         job_lead_analyst_new_eligible,
-        CronTrigger(hour="5,11,17,23", minute=15),
+        CronTrigger(hour="2,8,14,20", minute=15),
         id="lead_analyst_new_eligible",
         replace_existing=True,
         max_instances=1,
         coalesce=True,
+        misfire_grace_time=3600,
     )
 
-    # ETF verdicts for opportunities — daily at 3:30 AM UTC
+    # ETF verdicts: weekly Saturday 09:00 UTC. ETF characteristics (holdings,
+    # AUM, expense ratios) don't move day-to-day; daily was wasting ~180
+    # Lead Analyst calls/week. Saturday 09:00 lands after the daily screener
+    # (02:00) and universe_scorer (02:30) have settled.
     sched.add_job(
         job_etf_verdicts,
-        CronTrigger(hour=3, minute=30),
+        CronTrigger(day_of_week="sat", hour=9, minute=0),
         id="etf_verdicts",
         replace_existing=True,
         max_instances=1,
         coalesce=True,
+        misfire_grace_time=3600,
     )
 
     # Lead Analyst calibration: weekly Sunday 09:00 UTC
@@ -1472,6 +1517,19 @@ def start_scheduler():
         replace_existing=True,
         max_instances=1,
         coalesce=True,
+    )
+
+    # analyst_research retention: daily 23:30 UTC, after all end-of-day writes.
+    # Keeps last 30 days (ANALYST_RESEARCH_RETENTION_DAYS override). Four jobs
+    # append to this table; without cleanup it grows unbounded.
+    sched.add_job(
+        job_analyst_research_cleanup,
+        CronTrigger(hour=23, minute=30),
+        id="analyst_research_cleanup",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+        misfire_grace_time=3600,
     )
 
     # Auto-provision eval cohort (idempotent)
