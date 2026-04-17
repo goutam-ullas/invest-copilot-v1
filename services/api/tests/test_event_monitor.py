@@ -35,6 +35,18 @@ def db_engine(tmp_path):
                 volume REAL
             )
         """))
+        # market_price_intraday created by migration 0101 but include defensively
+        # in case this test fixture runs before migrations in some orderings.
+        conn.execute(text("""
+            CREATE TABLE IF NOT EXISTS market_price_intraday (
+                symbol TEXT NOT NULL,
+                region TEXT NOT NULL DEFAULT 'us',
+                ts TEXT NOT NULL,
+                price REAL NOT NULL,
+                volume REAL,
+                source TEXT
+            )
+        """))
         # coverage_universe is created by migration 0028
     return eng
 
@@ -179,28 +191,96 @@ def test_check_price_moves_no_data(db_engine, monkeypatch):
     assert result == []
 
 
-def test_check_price_moves_triggers(db_engine, monkeypatch):
+def test_check_price_moves_uses_intraday_vs_eod(db_engine, monkeypatch):
+    """Intraday ≥5% move relative to yesterday's EOD close triggers an event.
+
+    Post-2026-04-17 schema: current price from market_price_intraday,
+    reference from market_price_daily. Simulates the NFLX -10% open case.
+    """
     monkeypatch.setattr("app.workers.event_monitor.get_engine", lambda: db_engine)
 
     with db_engine.begin() as conn:
-        # Yesterday close
+        # Yesterday's EOD close (reference)
         conn.execute(text(
             "INSERT INTO market_price_daily(symbol, region, ts, close) VALUES "
-            "('NVDA', 'us', '2026-02-27T21:00:00', 100.0)"
+            "('NFLX', 'us', '2026-02-27T21:00:00', 500.0)"
         ))
-        # Today close — 10% move
+        # Today's intraday price — -10% gap at open
         conn.execute(text(
-            "INSERT INTO market_price_daily(symbol, region, ts, close) VALUES "
-            "('NVDA', 'us', '2026-02-28T21:00:00', 110.0)"
+            "INSERT INTO market_price_intraday(symbol, region, ts, price) VALUES "
+            "('NFLX', 'us', '2026-02-28T13:45:00', 450.0)"
         ))
 
     with db_engine.connect() as conn:
-        result = check_price_moves(["NVDA"], threshold_pct=0.05, conn=conn)
+        result = check_price_moves(["NFLX"], threshold_pct=0.05, conn=conn)
         conn.commit()
 
     assert len(result) == 1
-    assert result[0]["symbol"] == "NVDA"
-    assert abs(result[0]["price_change_pct"] - 0.10) < 0.001
+    assert result[0]["symbol"] == "NFLX"
+    assert abs(result[0]["price_change_pct"] - (-0.10)) < 0.001
+
+
+def test_check_price_moves_skips_when_no_intraday_row(db_engine, monkeypatch):
+    """Pre-market / before day's first intraday poll: no false-positives from
+    EOD-only data. Previously the two-EOD-rows compare would fire today-vs-
+    yesterday even without an intraday quote."""
+    monkeypatch.setattr("app.workers.event_monitor.get_engine", lambda: db_engine)
+
+    with db_engine.begin() as conn:
+        conn.execute(text(
+            "INSERT INTO market_price_daily(symbol, region, ts, close) VALUES "
+            "('AAPL', 'us', '2026-02-26T21:00:00', 180.0)"
+        ))
+        conn.execute(text(
+            "INSERT INTO market_price_daily(symbol, region, ts, close) VALUES "
+            "('AAPL', 'us', '2026-02-27T21:00:00', 200.0)"
+        ))
+        # NOTE: no market_price_intraday row
+
+    with db_engine.connect() as conn:
+        result = check_price_moves(["AAPL"], threshold_pct=0.05, conn=conn)
+        conn.commit()
+
+    assert result == [], "No intraday price → no event, even with ≥5% EOD delta"
+
+
+def test_check_price_moves_dedup_within_4h(db_engine, monkeypatch):
+    """Ongoing price move shouldn't spawn a fresh event on every 15-min poll.
+    Existing market_events row within the last 4 hours suppresses duplicates."""
+    from datetime import datetime, timedelta, timezone
+    monkeypatch.setattr("app.workers.event_monitor.get_engine", lambda: db_engine)
+
+    now = datetime.now(timezone.utc)
+    two_hours_ago = (now - timedelta(hours=2)).isoformat()
+
+    with db_engine.begin() as conn:
+        conn.execute(text(
+            "INSERT INTO market_price_daily(symbol, region, ts, close) VALUES "
+            "('TSLA', 'us', :ts, 250.0)"
+        ), {"ts": (now - timedelta(days=1)).isoformat()})
+        conn.execute(text(
+            "INSERT INTO market_price_intraday(symbol, region, ts, price) VALUES "
+            "('TSLA', 'us', :ts, 220.0)"
+        ), {"ts": now.isoformat()})
+        # Pre-existing event 2h ago for the same symbol
+        conn.execute(text(
+            "INSERT INTO market_events"
+            "(symbol, region, event_type, event_date, event_data, processing_status, created_at, updated_at) "
+            "VALUES ('TSLA', 'us', 'price_move_5pct', :ed, '{}', 'pending', :ed, :ed)"
+        ), {"ed": two_hours_ago})
+
+    with db_engine.connect() as conn:
+        result = check_price_moves(["TSLA"], threshold_pct=0.05, conn=conn)
+        conn.commit()
+
+    assert result == [], "Dedup should suppress redundant event within 4h window"
+
+    # Sanity: confirm still only 1 event row exists for TSLA
+    with db_engine.connect() as conn:
+        count = conn.execute(text(
+            "SELECT COUNT(*) FROM market_events WHERE symbol='TSLA'"
+        )).scalar()
+    assert count == 1
 
 
 # ---------------------------------------------------------------------------
