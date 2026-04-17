@@ -34,8 +34,16 @@ log = logging.getLogger(__name__)
 # Match "Item 1A." with common separators and optional "Risk Factors"
 # trailing text. Case-insensitive. Matches both "Item 1A." and "ITEM 1A."
 # and the nbsp variants.
+#
+# The "RIS\s?K" allowance handles a real HTML-to-text artifact seen on
+# some large-cap filings (MSFT's 10-K, GOOGL, etc.) where the rendered
+# text flows through page boundaries and the extractor inserts a stray
+# space inside the word: "ITEM 1A. RIS K FACTORS" instead of "RISK".
+# Similarly the factors side tolerates one optional space between
+# letters in case of the same artifact.
 _ITEM_1A_HEADER = re.compile(
-    r"(?im)^\s*ITEM\s*[\s\u00a0]*1A\.?\s*(?:[\-\u2013\u2014:\s\u00a0]+)?\s*RISK\s+FACTORS\b",
+    r"(?im)^\s*ITEM\s*[\s\u00a0]*1A\.?\s*(?:[\-\u2013\u2014:\s\u00a0]+)?\s*"
+    r"R\s?I\s?S\s?K\s+F\s?A\s?C\s?T\s?O\s?R\s?S\b",
 )
 
 # Next-section markers to stop at. Item 1B is optional (Unresolved Staff
