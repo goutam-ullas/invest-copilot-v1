@@ -253,6 +253,53 @@ def _gather_inputs(symbol: str, region: str, conn) -> dict:
         g = ntm_rev / rev0 - 1.0
         out["consensus_rev_growth"] = _clamp(g, -0.20, 0.60)
 
+    # 5. Finnhub basic-financials fallback — fills rev_cagr and margin when
+    #    the primary sources (enrichment, SEC XBRL) have nothing. Audited
+    #    backward-looking data, more trustworthy than LLM estimates.
+    if out["rev_cagr_3y"] is None or out["ebitda_margin"] is None:
+        try:
+            from ..integrations import finnhub as fh_client
+            fb = fh_client.get_basic_financials(symbol) or {}
+            if out["rev_cagr_3y"] is None:
+                # Finnhub returns percentages (e.g. 13.38 for 13.38%)
+                rg = _safe_float(fb.get("revenueGrowth3Y"))
+                if rg is None:
+                    rg = _safe_float(fb.get("revenueGrowth5Y"))
+                if rg is not None:
+                    out["rev_cagr_3y"] = rg / 100.0  # Convert from pct to decimal
+                    out["_rev_cagr_source"] = "finnhub_fallback"
+            if out["ebitda_margin"] is None:
+                # operatingMarginTTM is EBIT-based; close enough for calibrator
+                om = _safe_float(fb.get("operatingMarginTTM"))
+                if om is None:
+                    om = _safe_float(fb.get("operatingMarginAnnual"))
+                if om is not None:
+                    out["ebitda_margin"] = om / 100.0  # Convert from pct to decimal
+                    out["_margin_source"] = "finnhub_fallback"
+        except Exception as e:
+            log.debug("assumption_calibrator: finnhub fallback for %s: %s", symbol, e)
+
+    # 6. L3 researcher packet as tertiary fallback — only used when both
+    #    primary sources and Finnhub have nothing. Lower confidence since
+    #    this is an LLM-derived estimate, not audited data.
+    if out["rev_cagr_3y"] is None:
+        try:
+            from .assumptions_researcher import _build_packet_validator
+            row = conn.execute(text(
+                "SELECT research_packet_json FROM symbol_assumptions "
+                "WHERE symbol = :sym AND region = :reg "
+                "  AND research_packet_json IS NOT NULL"
+            ), {"sym": symbol.upper(), "reg": region}).fetchone()
+            if row and row[0]:
+                import json as _json
+                pkt = _json.loads(row[0]) if isinstance(row[0], str) else row[0]
+                g_base = (pkt.get("growth") or {}).get("base")
+                if g_base is not None and isinstance(g_base, (int, float)):
+                    out["rev_cagr_3y"] = float(g_base)
+                    out["_rev_cagr_source"] = "researcher_fallback"
+        except Exception as e:
+            log.debug("assumption_calibrator: researcher fallback for %s: %s", symbol, e)
+
     return out
 
 
@@ -285,6 +332,8 @@ def _compute_assumptions(
     sector = inputs.get("sector")
     rev_cagr_3y = inputs.get("rev_cagr_3y")
     consensus_g = inputs.get("consensus_rev_growth")
+    rev_cagr_source = inputs.get("_rev_cagr_source")  # "finnhub_fallback" or "researcher_fallback"
+    margin_source = inputs.get("_margin_source")       # "finnhub_fallback" if from Finnhub
 
     # ── Growth: blended base case from 3 inputs ──────────────────────────
     # 0.5·historical + 0.3·consensus + 0.2·sector reversion
@@ -314,8 +363,19 @@ def _compute_assumptions(
                 bias_applied = True
 
         growth_base = _clamp(g_raw, 0.02, 0.45)  # Floor at 2% (can't go negative base case in calibrator)
-        prov["growth_base"] = "bias_adjusted" if bias_applied else "calibrator"
-        availability.append(1.0 if (hist_w + cons_w) >= 0.5 else 0.6)
+        if bias_applied:
+            prov["growth_base"] = "bias_adjusted"
+        elif rev_cagr_source:
+            prov["growth_base"] = rev_cagr_source  # "finnhub_fallback" or "researcher_fallback"
+        else:
+            prov["growth_base"] = "calibrator"
+        # Lower confidence for fallback sources (0.4 for researcher, 0.5 for finnhub)
+        if rev_cagr_source == "researcher_fallback":
+            availability.append(0.4)
+        elif rev_cagr_source == "finnhub_fallback":
+            availability.append(0.5 if cons_w > 0 else 0.5)
+        else:
+            availability.append(1.0 if (hist_w + cons_w) >= 0.5 else 0.6)
     else:
         growth_base = None
         prov["growth_base"] = "default"
@@ -351,9 +411,9 @@ def _compute_assumptions(
         margin_y5 = _clamp(margin_y5_raw, -0.10, margin_ceiling)
         values["margin_start"] = round(margin_latest, 4)
         values["margin_y5"] = round(margin_y5, 4)
-        prov["margin_start"] = "calibrator"
-        prov["margin_y5"] = "calibrator"
-        availability.append(1.0)
+        prov["margin_start"] = margin_source or "calibrator"
+        prov["margin_y5"] = margin_source or "calibrator"
+        availability.append(0.5 if margin_source else 1.0)
     else:
         values["margin_start"] = None
         values["margin_y5"] = None
