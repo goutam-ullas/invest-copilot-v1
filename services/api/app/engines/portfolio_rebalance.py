@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import time
 from typing import Any
 
@@ -262,21 +263,32 @@ def enrich_holdings(
                     ar_map2 = {r[0]: {"analyst_view": r[1], "conviction": r[2], "upside_pct": r[3]} for r in ar_rows}
 
                     # Fallback: check analyst_research for symbols not in analyst_rankings
-                    # (ETFs, below-top-n stocks, data-readiness-gated symbols)
+                    # (ETFs, below-top-n stocks, data-readiness-gated symbols).
+                    # Strict gating (added 2026-04-17): only fresh `lead_analyst:v1`
+                    # rows surface — legacy `analyst.py:v5` rows are excluded.
                     missing_syms = [s for s in syms_all if s not in ar_map2]
                     if missing_syms:
+                        from datetime import datetime, timedelta, timezone
+                        _lookback = int(os.getenv("LEAD_ANALYST_OPPORTUNITY_LOOKBACK_DAYS", "7"))
+                        _cutoff = datetime.now(timezone.utc) - timedelta(days=_lookback)
                         if is_pg:
                             ar_fb = conn2.execute(text(
                                 "SELECT DISTINCT ON (symbol) symbol, view, conviction, upside_pct "
                                 "FROM analyst_research WHERE symbol = ANY(:syms) "
+                                "  AND model_version = 'lead_analyst:v1' "
+                                "  AND run_ts >= :cutoff "
                                 "ORDER BY symbol, run_ts DESC"
-                            ), {"syms": missing_syms}).fetchall()
+                            ), {"syms": missing_syms, "cutoff": _cutoff}).fetchall()
                         else:
                             ph_fb = ", ".join(f":fb{i}" for i in range(len(missing_syms)))
                             rp_fb = {f"fb{i}": s for i, s in enumerate(missing_syms)}
+                            rp_fb["cutoff"] = _cutoff
                             ar_fb = conn2.execute(text(
                                 f"SELECT symbol, view, conviction, upside_pct FROM analyst_research "
-                                f"WHERE symbol IN ({ph_fb}) GROUP BY symbol HAVING run_ts = MAX(run_ts)"
+                                f"WHERE symbol IN ({ph_fb}) "
+                                f"  AND model_version = 'lead_analyst:v1' "
+                                f"  AND run_ts >= :cutoff "
+                                f"GROUP BY symbol HAVING run_ts = MAX(run_ts)"
                             ), rp_fb).fetchall()
                         for r in ar_fb:
                             ar_map2[r[0]] = {"analyst_view": r[1], "conviction": r[2], "upside_pct": r[3]}

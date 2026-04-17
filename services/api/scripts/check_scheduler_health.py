@@ -324,6 +324,42 @@ def check_analyst_research_retention(conn) -> Check:
                  f"oldest {age_days}d, total {total:,} rows")
 
 
+def check_la_coverage(conn) -> Check:
+    """Fresh `lead_analyst:v1` verdict count vs eligible-symbol count.
+
+    Healthy production keeps coverage >= 80%; below that means the
+    nightly scheduler is falling behind on the 97-symbol eligible set
+    or an upstream pipeline (screener, universe_scorer) is degraded.
+    """
+    try:
+        from app.engines.analysis_eligibility import get_analysis_eligible_symbols
+        eligible = list(set(get_analysis_eligible_symbols(region="us")))
+    except Exception as e:
+        return Check("la_coverage", WARN, f"eligibility lookup failed: {e}")
+    if not eligible:
+        return Check("la_coverage", WARN, "no eligible symbols")
+
+    try:
+        row = conn.execute(text(
+            "SELECT COUNT(DISTINCT symbol) FROM analyst_research "
+            "WHERE model_version = 'lead_analyst:v1' "
+            "  AND run_ts >= now() - interval '7 days' "
+            "  AND symbol = ANY(:syms)"
+        ), {"syms": eligible}).fetchone()
+        fresh = int(row[0]) if row and row[0] is not None else 0
+    except Exception as e:
+        return Check("la_coverage", WARN, f"query failed: {e}")
+
+    pct = (fresh / len(eligible) * 100) if eligible else 0
+    if pct < 50:
+        return Check("la_coverage", CRIT,
+                     f"only {fresh}/{len(eligible)} eligible symbols have fresh LA ({pct:.0f}%)")
+    if pct < 80:
+        return Check("la_coverage", WARN,
+                     f"{fresh}/{len(eligible)} eligible covered ({pct:.0f}%) — scheduler may be behind")
+    return Check("la_coverage", OK, f"{fresh}/{len(eligible)} eligible covered ({pct:.0f}%)")
+
+
 def check_legacy_analyst_rows(conn) -> Check:
     """Warn if any new non-`lead_analyst:v1` rows appear in analyst_research
     in the last 24h. Old legacy rows from before the 2026-04-17 retire-legacy
@@ -378,6 +414,7 @@ CHECKS: list[Callable[[Any], Check]] = [
     check_consensus_estimates,
     check_analyst_research_retention,
     check_legacy_analyst_rows,
+    check_la_coverage,
     check_eligible_set,
 ]
 
