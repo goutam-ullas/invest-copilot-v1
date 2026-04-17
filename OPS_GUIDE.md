@@ -38,15 +38,19 @@ REQUIRE_USER_LOGIN=true
 SUPABASE_URL
 SUPABASE_JWT_SECRET
 SUPABASE_JWT_AUD=authenticated
-OPENAI_API_KEY          # LLM paths (analyst, debate, thesis, advisor)
-ANTHROPIC_API_KEY       # Optional: switch to Claude models via ANALYST_MODEL
+ANTHROPIC_API_KEY       # Primary LLM (Lead Analyst, advisor, thesis)
+OPENAI_API_KEY          # Fallback LLM only
 FINNHUB_API_KEY
 POLYGON_API_KEY
 SEC_USER_AGENT          # Required for SEC EDGAR (your name/email)
 SLACK_WEBHOOK_URL       # Alerts
-ANALYST_MODEL           # Default: gpt-5-mini (or claude-opus-4-6 if Anthropic credits available)
-ADVISOR_MODEL           # Default: gpt-5.1
-EVAL_SKIP_CONSENSUS=true  # Set true when Finnhub premium not available
+LEAD_ANALYST_ENABLED=1             # Enable Lead Analyst agentic pipeline (primary path)
+LEAD_ANALYST_MODEL                 # Default: claude-sonnet-4-20250514
+ANALYST_ADVERSARIAL_DEBATE=1       # Legacy debate kept behind flag as cold fallback (retirement target 2026-05-13)
+ANALYST_MODEL                      # Default: claude-sonnet-4-20250514
+ADVISOR_MODEL                      # Default: claude-sonnet-4-20250514
+EVENT_MONITOR_ENABLED=1            # 15-min intraday price polling + EDGAR watch
+EVAL_SKIP_CONSENSUS=true           # Set true when Finnhub premium not available
 ```
 
 ### Vercel (`apps/web`)
@@ -77,7 +81,7 @@ pip install -r requirements.txt
 PYTHONPATH=. python scripts/migrate.py
 PYTHONPATH=. uvicorn app.main:app --host 0.0.0.0 --port 8080 --reload
 
-# Tests (76 test files)
+# Tests (126 test files)
 ./scripts/test_local.sh                          # full suite
 ./scripts/test_local.sh tests/test_X.py -v       # single file
 
@@ -126,10 +130,14 @@ Key jobs in `app/workers/scheduler.py`:
 | `shared_data.refresh` | Daily | Screener + docloader + market data sync |
 | `insider.refresh` | Daily 07:00 UTC | SEC Form 4 for coverage symbols |
 | `consensus.refresh` | Daily 06:00 UTC | Finnhub EPS estimates (premium tier) |
-| `analyst.run` | Daily | `run_analyst_latest(top_n=50, process_limit=50)` |
+| `analyst.run` | Daily | `run_analyst_latest(top_n=50, process_limit=50)` → Lead Analyst agentic loop for all eligible symbols |
 | `earnings.calendar` | Daily 07:00 UTC | Upcoming earnings dates |
 | `earnings.preview` | Daily 08:00 UTC | Pre-earnings previews |
-| `event.monitor` | Every 15 min | SEC EDGAR EFTS poll + price moves |
+| `event.monitor` | Every 15 min | SEC EDGAR EFTS poll + price moves (reads `market_price_intraday`) |
+| `market_price.intraday` | Every 15 min (market hours) | Polygon intraday snapshots → `market_price_intraday` |
+| `event_driven_reanalysis` | Hourly (market hours) / 6h off-hours | Re-run Lead Analyst on symbols with material events, with 4-hour dedup guard |
+| `etf_verdict.refresh` | Weekly | Haiku LLM verdicts for equity ETFs, rule-based for bond/cash/alt |
+| `retention.cleanup` | Daily | Prune stale intraday prices and orphaned rows |
 | `comps.refresh` | Sunday 05:00 UTC | Peer comps for coverage symbols |
 | `forward_model.refresh` | Sunday 06:00 UTC | Forward model for deep_covered symbols |
 | `short_book.refresh` | Sunday 07:00 UTC | Short ideas generation |
@@ -225,13 +233,35 @@ curl -X POST "$API/engines/ops/shared-data/refresh" -H "X-API-Key: $KEY"
 - Orphaned running jobs are auto-reconciled on API startup.
 
 ### LLM calls failing
-- If `ANALYST_MODEL=claude-opus-4-6`: check Anthropic API credits.
-- If `ANALYST_MODEL=gpt-5-mini`: check OpenAI API key and quota.
-- Debate agent timeouts (argue_bear_case 30s) are expected and logged at WARNING level; they do not block the main analyst run.
+- Primary path uses `ANTHROPIC_API_KEY` + `claude-sonnet-4-20250514`. If Lead Analyst refuses to fire with "ANTHROPIC_API_KEY not set — agentic loop requires Claude", confirm the Fly secret is set and credits are available.
+- OpenAI fallback requires `OPENAI_API_KEY` with quota.
+- Legacy debate agent (under `ANALYST_ADVERSARIAL_DEBATE=1`) timeouts are expected and logged at WARNING level; they do not block the primary Lead Analyst run.
 
 ---
 
-## 11. Alerting
+## 11. Health Checks
+
+`services/api/scripts/check_scheduler_health.py` runs 12 DB-level checks and prints a summary. Run it after any scheduler-related deploy or when investigating pipeline freshness issues:
+
+```bash
+PYTHONPATH=. python -m scripts.check_scheduler_health
+```
+
+Key checks:
+
+| Check | OK threshold | Warns when |
+|---|---|---|
+| `la_coverage` | ≥80% of eligible symbols have fresh (<7d) `lead_analyst:v1` rows | coverage falls below 80% |
+| `legacy_analyst_rows` | 0 non-LA writes in last 24h | any non-`lead_analyst:v1` row appears |
+| `intraday_price_age` | newest `market_price_intraday` row < 30 min during market hours | poller has stalled |
+| `event_driven_reanalysis_lag` | symbols with material events re-analyzed within 4h | lag grows |
+| `screener_freshness` | `screen_results` updated < 36h | daily job missed |
+
+All 12 checks exit non-zero on WARN/FAIL so the script can be wired to an external monitor if desired.
+
+---
+
+## 12. Alerting
 
 - Production validation alerts: `SLACK_WEBHOOK_URL`.
 - Eval alerts: `EVAL_ALERTS_SLACK_WEBHOOK_URL` (fallback: `SLACK_WEBHOOK_URL`).

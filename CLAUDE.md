@@ -49,7 +49,7 @@ Backend lives in `services/api/`. Frontend lives in `apps/web/`.
 ## Design Principles
 
 1. **Demand-driven data**: Only fetch/analyze symbols users actually hold or research. Never waste API calls on random screener symbols.
-2. **Freshness-aware**: Check data age before API calls. If fresh enough → skip. Pipeline orchestrator runs every 15 min with priority tiers (Hot → Warm → Cold). Event-driven reanalysis triggers full debate when material events occur.
+2. **Freshness-aware**: Check data age before API calls. If fresh enough → skip. Pipeline orchestrator runs every 15 min with priority tiers (Hot → Warm → Cold). Event-driven reanalysis triggers a fresh Lead Analyst run when material events occur.
 3. **Additive only**: Never remove existing logic. All new code paths guarded by env vars defaulting to safe/disabled state.
 4. **Fail gracefully**: All engines return `{"ok": bool, ...}`, never raise. All per-symbol fetches return `dict | None`, never raise.
 5. **Two-tier pricing**: Starter (free) gets real value to convert. Pro ($19/mo) is truly differentiated with unlimited research, risk analytics, and portfolio intelligence.
@@ -278,28 +278,31 @@ def test_fetch_my_signal_missing(db_engine, monkeypatch):
 
 **Every symbol gets the same deep analysis** — a single agentic Sonnet loop (Lead Analyst v2) with 10 deterministic + LLM tools. There is no tiered analysis depth. Analysis quality is uniform across the entire universe.
 
-**Two analysis systems** (Lead Analyst is primary, debate agent is legacy):
-- **Lead Analyst** (`lead_analyst.py`): Single Sonnet agent with mandatory 6-step tool sequence (DCF → signals → stress/comps → adversarial → scorecard → finalize). Produces POSITIVE/NEUTRAL/NEGATIVE valuation assessments. Env: `LEAD_ANALYST_ENABLED=1`.
-- **Debate Agent** (`debate_agent.py`): Legacy 3-analyst debate (bull Haiku / bear Haiku / arbitrator Sonnet). Still available but not primary path. Env: `ANALYST_ADVERSARIAL_DEBATE=1`.
+**Primary analysis path** — Lead Analyst (`lead_analyst.py`): single Sonnet 4 agent with mandatory 6-step tool sequence (DCF → cross-signal → stress/comps → adversarial → scorecard → finalize). Produces POSITIVE / NEUTRAL / NEGATIVE valuation assessments with conviction (0–100) and persists rows with `model_version='lead_analyst:v1'`. Env: `LEAD_ANALYST_ENABLED=1`, `LEAD_ANALYST_MODEL=claude-sonnet-4-20250514`.
+
+**Cold fallback** — `debate_agent.py` remains behind `ANALYST_ADVERSARIAL_DEBATE=1` only as a cold fallback when Lead Analyst fails to finalize. Removal target **2026-05-13**.
 
 **Batch runner**: `scripts/run_lead_analyst_batch.py` runs all `active_coverage` symbols through the Lead Analyst. Supports `--symbols=X,Y`, `--tier=watching`, `--all` flags.
 
-**Ongoing refresh**: Event-driven, not scheduled. `job_event_driven_reanalysis` (every 6h) detects material events and re-runs analysis only for affected symbols:
+**Ongoing refresh**: Event-driven, not scheduled. `job_event_driven_reanalysis` runs hourly during market hours and every 6h off-hours, detects material events, and re-runs Lead Analyst only for affected symbols (with a 4-hour dedup guard so ongoing moves don't redundantly re-analyze):
 - Earnings reported
-- Price moved >10%
+- Price moved ≥10% (reads `market_price_intraday` vs `market_price_daily`)
 - New SEC filing (10-K/10-Q/8-K)
 - Estimate revised >5%
 - Analyst rating changed
+
+**Read-path gating**: All symbol-research reads (`get_research`, `get_ideas_today`, `enrich_holdings` fallback, Opportunities) filter on `model_version='lead_analyst:v1'` AND `run_ts >= now() - interval '7 days'`. Stale rows trigger `ensure_analysis_for_click`.
 
 **Key env vars** (production values):
 - `LEAD_ANALYST_ENABLED=1` — enables Lead Analyst agentic path
 - `LEAD_ANALYST_MODEL=claude-sonnet-4-20250514` — model for agentic loop
 - `LEAD_ANALYST_MAX_ITERATIONS=12` — max tool-use iterations per symbol
-- `ANALYST_ADVERSARIAL_DEBATE=1` — legacy debate path (still available)
+- `LEAD_ANALYST_OPPORTUNITY_LOOKBACK_DAYS=7` — freshness cutoff for read paths
+- `ANALYST_ADVERSARIAL_DEBATE=1` — legacy debate kept as cold fallback (removal 2026-05-13)
+- `EVENT_MONITOR_ENABLED=1` — 15-min intraday price polling + EDGAR watch
 
 **Freshness tracking** (`data_freshness` table):
 - Each (symbol, source) has a `last_refreshed` timestamp
-- `analyst_debate` source tracks when each symbol was last fully analyzed (14-day staleness threshold)
 - `is_fresh()` checks age, `mark_refreshed()` updates timestamp
 
 **On-demand refresh** (`ensure_fresh()`):
@@ -321,7 +324,7 @@ The pipeline orchestrator (`app/engines/pipeline_orchestrator.py`) refreshes **d
 
 ## Symbol Lifecycle (Legacy — Not Active in Production)
 
-The `symbol_lifecycle` table exists but is empty in production. The system falls back to the legacy `coverage_universe` table with tiers `active_coverage` (~20 symbols) and `watching` (~456 symbols). These tiers manage **data refresh priority** only — they no longer gate analysis depth since all symbols get full debate.
+The `symbol_lifecycle` table exists but is empty in production. The system falls back to the legacy `coverage_universe` table with tiers `active_coverage` (~20 symbols) and `watching` (~456 symbols). These tiers manage **data refresh priority** only — they no longer gate analysis depth since all symbols get the same Lead Analyst run.
 
 **Key functions** (still used for data priority):
 - `coverage_manager.get_coverage_tier(user_id, symbol)` → tier string
@@ -392,7 +395,7 @@ The Lead Analyst (`lead_analyst.py`) is a single agentic Sonnet loop that uses 1
 
 **Quant briefing** includes sector-aware guidance (utilities/REITs have normal high leverage) and labels `ebitda_margin` as "Operating Margin (EBIT proxy)" to prevent false risk flags.
 
-**Output shape** matches the legacy debate agent for downstream compatibility: `{view, conviction_score, thesis, target_base/low/high, bull_cases, bear_cases, risks, catalysts, valuation_rank, ...}`.
+**Output shape**: `{view, conviction_score, thesis, target_base/low/high, bull_cases, bear_cases, risks, catalysts, valuation_rank, ...}` — stable downstream contract; all readers filter to `model_version='lead_analyst:v1'`.
 
 **Key files:**
 | File | Purpose |
@@ -504,8 +507,8 @@ Features that only run for `active_coverage` symbols can default to `True`
 | Polygon | Daily OHLCV, options flow | Massive (paid) | **Active** — 2.3M rows |
 | Finnhub | Basic financials (fallback), quotes | Free | **Active** |
 | SEC EDGAR | 10-K/10-Q/8-K filings, Form 4, XBRL | Free (gov) | **Active** |
-| Anthropic Claude | LLM synthesis, debate agent, filing NLP (claude-opus-4-6) | Usage-based | **Active** (primary) |
-| OpenAI | LLM fallback (gpt-5.2) | Usage-based | **Active** (fallback) |
+| Anthropic Claude | Lead Analyst (Sonnet 4), advisor, thesis, filing NLP | Usage-based | **Active** (primary) |
+| OpenAI | LLM fallback only | Usage-based | **Active** (fallback) |
 | Supabase | Auth/JWT | Free tier | **Active** |
 | Neon | PostgreSQL database | Free tier | **Active** |
 | Stripe | Billing/subscriptions | Per-transaction | **Active** |
@@ -651,9 +654,10 @@ npx vercel env add KEY production
 - Insider: Form 4 net buys, exec vs director activity
 - Institutional: 13F flow, top holders (via SEC EDGAR)
 - Portfolio: Risk analytics (VaR, CVaR, diversification, correlation matrix)
-- Pipeline: Demand-driven data refresh (Hot/Warm/Cold tiers) + event-driven analyst reanalysis
-- Adversarial debate: Full 3-analyst debate (bull/bear/arbitrator) for ALL symbols, not tiered
-- Event-driven refresh: Reanalysis triggers on earnings, >10% price move, new filing, estimate revision, rating change
+- Pipeline: Demand-driven data refresh (Hot/Warm/Cold tiers) + event-driven Lead Analyst reanalysis + 15-min intraday price polling during market hours
+- Lead Analyst v2: Agentic Sonnet 4 loop with 10 tools + 6-step mandatory sequence (DCF → cross-signal → stress/comps → adversarial → scorecard → finalize) for ALL eligible symbols
+- Model-version gating: All read paths filter `model_version='lead_analyst:v1'` AND 7-day freshness; legacy `analyst.py:v5` writes retired
+- Event-driven refresh: Hourly market-hours (6h off-hours) reanalysis on earnings, ≥10% price move, new filing, estimate revision, rating change — with 4-hour dedup guard
 - Quant briefing: Deterministic context assembly with sector-aware guidance (EBIT proxy labeling, utility-normal leverage)
 - Symbol enrichment: Centralized per-symbol metadata layer (profile, sector, market cap, asset class)
 - Pricing: 2-tier (Starter/Pro) with usage tracking, rate limiting, and upgrade nudges everywhere
