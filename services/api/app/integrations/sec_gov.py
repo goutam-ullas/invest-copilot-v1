@@ -16,6 +16,20 @@ SEC_HEADERS = {
 TICKER_CIK_URL = "https://www.sec.gov/files/company_tickers.json"
 SUBMISSIONS_URL = "https://data.sec.gov/submissions/CIK{cik}.json"
 ARCHIVES_BASE = "https://www.sec.gov/Archives/edgar/data"
+COMPANYFACTS_URL = "https://data.sec.gov/api/xbrl/companyfacts/CIK{cik}.json"
+
+# XBRL us-gaap concept aliases — try in order, first with data wins.
+_REVENUE_CONCEPTS = [
+    "Revenues",
+    "RevenueFromContractWithCustomerExcludingAssessedTax",
+    "SalesRevenueNet",
+]
+_OPERATING_INCOME_CONCEPTS = ["OperatingIncomeLoss"]
+_DA_CONCEPTS = [
+    "DepreciationDepletionAndAmortization",
+    "DepreciationAndAmortization",
+    "Depreciation",
+]
 
 # cache ticker → cik mapping in memory
 _TICKER_CIK_CACHE: dict[str, str] | None = None
@@ -103,3 +117,183 @@ def download_filing_html(url: str) -> str:
     r = requests.get(url, headers=SEC_HEADERS, timeout=30)
     r.raise_for_status()
     return r.text
+
+
+# ---------------------------------------------------------------------------
+# XBRL fundamentals (mid-tier fallback for assumption_calibrator)
+# ---------------------------------------------------------------------------
+
+
+def _fetch_xbrl_companyfacts(cik10: str) -> dict | None:
+    """GET companyfacts JSON for a 10-digit zero-padded CIK. Returns None
+    on any HTTP non-200 or network error — caller treats that as "no data"."""
+    try:
+        url = COMPANYFACTS_URL.format(cik=cik10)
+        r = requests.get(url, headers=SEC_HEADERS, timeout=30)
+        if r.status_code != 200:
+            return None
+        return r.json()
+    except Exception as e:
+        log.debug("sec_gov: companyfacts fetch failed for CIK %s: %s", cik10, e)
+        return None
+
+
+def _xbrl_annual_series(facts: dict, concepts: list[str]) -> list[tuple[str, float]]:
+    """Try each us-gaap concept in order. For the first one with data,
+    return a list of (end_date, value) tuples for full-year (FY) filings,
+    sorted by end date ascending. Unit preference: USD. Empty list on miss.
+
+    CRITICAL: filters by period length (350-380 days) because some filers
+    (AMT, for example) tag quarterly values with `fp: FY`, which would
+    otherwise poison the CAGR calculation with quarterly-over-quarterly
+    growth rates."""
+    from datetime import date as _date
+
+    try:
+        all_facts = facts["facts"]["us-gaap"]
+    except (KeyError, TypeError):
+        return []
+
+    for key in concepts:
+        entry = all_facts.get(key)
+        if not entry:
+            continue
+        units = entry.get("units") or {}
+        if not units:
+            continue
+        unit = "USD" if "USD" in units else next(iter(units.keys()))
+        arr = units.get(unit) or []
+        annual: list[tuple[str, float]] = []
+        for x in arr:
+            if str(x.get("fp", "")).upper() != "FY":
+                continue
+            if x.get("val") is None or not x.get("end"):
+                continue
+            # Period-length filter: only keep entries whose reporting period
+            # spans approximately one fiscal year.
+            start = x.get("start")
+            end = x.get("end")
+            if start and end:
+                try:
+                    d1 = _date.fromisoformat(start)
+                    d2 = _date.fromisoformat(end)
+                    days = (d2 - d1).days
+                except (ValueError, TypeError):
+                    continue
+                if not (350 <= days <= 380):
+                    continue
+            annual.append((end, x.get("val")))
+        if not annual:
+            continue
+        # Deduplicate by end-date — XBRL frequently includes the same
+        # fiscal-year value under multiple forms (10-K, 10-K/A). Last write wins.
+        dedup: dict[str, float] = {}
+        for end, val in annual:
+            try:
+                dedup[end] = float(val)
+            except (TypeError, ValueError):
+                continue
+        if not dedup:
+            continue
+        return sorted(dedup.items(), key=lambda t: t[0])
+    return []
+
+
+def _compute_rev_cagr_3y(series: list[tuple[str, float]]) -> float | None:
+    """Compound annual growth rate across 3 years (most-recent FY vs FY-3).
+    Requires ≥4 points. Clamps to [-0.5, 1.0] to reject bad data."""
+    if len(series) < 4:
+        return None
+    v_latest = series[-1][1]
+    v_3y_ago = series[-4][1]
+    if v_latest is None or v_3y_ago is None or v_3y_ago <= 0:
+        return None
+    try:
+        cagr = (v_latest / v_3y_ago) ** (1.0 / 3.0) - 1.0
+    except (ValueError, ZeroDivisionError):
+        return None
+    # Sanity clip — CAGR outside this band usually indicates a data error
+    # (restatement, merger, concept drift, mis-tagged period) rather than
+    # real growth. Real 3Y revenue CAGR >50% is rare even for hypergrowth;
+    # the primary enrichment path handles those cases directly, so we can
+    # afford a conservative ceiling here.
+    if cagr < -0.3 or cagr > 0.5:
+        return None
+    return float(cagr)
+
+
+def _latest_fy_value(series: list[tuple[str, float]]) -> float | None:
+    """Most-recent FY value, or None if series is empty."""
+    if not series:
+        return None
+    return series[-1][1]
+
+
+def _compute_ebitda_margin(facts: dict) -> float | None:
+    """EBITDA margin = (Operating Income + D&A) / Revenue, most-recent FY.
+    Returns None if any of the three concepts is missing for that year."""
+    rev_series = _xbrl_annual_series(facts, _REVENUE_CONCEPTS)
+    if not rev_series:
+        return None
+
+    latest_end = rev_series[-1][0]
+    rev = rev_series[-1][1]
+    if rev is None or rev <= 0:
+        return None
+
+    opinc_series = _xbrl_annual_series(facts, _OPERATING_INCOME_CONCEPTS)
+    da_series = _xbrl_annual_series(facts, _DA_CONCEPTS)
+
+    # Align on the same fiscal-year end date — helps when an XBRL concept
+    # last reports one year before another.
+    opinc_by_end = dict(opinc_series)
+    da_by_end = dict(da_series)
+    opinc = opinc_by_end.get(latest_end)
+    da = da_by_end.get(latest_end)
+
+    if opinc is None or da is None:
+        return None
+
+    margin = (opinc + da) / rev
+    # Reject implausible margins (data error or negative operating income
+    # with small D&A would give nonsense). The calibrator's own clamp will
+    # handle more nuanced cases downstream.
+    if margin < -1.0 or margin > 0.9:
+        return None
+    return float(margin)
+
+
+def get_xbrl_fundamentals(symbol: str) -> dict | None:
+    """Pull 3Y revenue CAGR and EBITDA margin from SEC XBRL companyfacts.
+
+    Returns None for non-US filers (tickers not in SEC's ticker→CIK map —
+    this is how ADRs and foreign issuers are detected; BABA, ASML, TSM, etc.
+    do not appear in company_tickers.json).
+
+    Otherwise returns {"rev_cagr_3y": float | None, "ebitda_margin": float | None};
+    either field may be None independently if its us-gaap concept lacks
+    sufficient annual history.
+
+    EBITDA margin = (OperatingIncomeLoss + DepreciationDepletionAndAmortization)
+                    / Revenue, most-recent fiscal year only. The 3Y CAGR uses
+    FY-3 and latest FY as endpoints. Clamps reject obvious data errors.
+    """
+    cik = ticker_to_cik(symbol)
+    if not cik:
+        return None
+
+    facts = _fetch_xbrl_companyfacts(cik)
+    if not facts:
+        return None
+
+    rev_series = _xbrl_annual_series(facts, _REVENUE_CONCEPTS)
+    rev_cagr_3y = _compute_rev_cagr_3y(rev_series)
+    ebitda_margin = _compute_ebitda_margin(facts)
+
+    if rev_cagr_3y is None and ebitda_margin is None:
+        return None  # nothing usable — signal fall-through to Finnhub
+
+    return {
+        "rev_cagr_3y": rev_cagr_3y,
+        "ebitda_margin": ebitda_margin,
+    }

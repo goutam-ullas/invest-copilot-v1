@@ -253,6 +253,24 @@ def _gather_inputs(symbol: str, region: str, conn) -> dict:
         g = ntm_rev / rev0 - 1.0
         out["consensus_rev_growth"] = _clamp(g, -0.20, 0.60)
 
+    # 4.5. SEC EDGAR XBRL fallback — US filers only. Runs before Finnhub
+    #     because SEC is the authoritative source for US-listed companies
+    #     (tagged line items direct from 10-K filings). ADRs/foreign issuers
+    #     are not in SEC's ticker→CIK map, so get_xbrl_fundamentals returns
+    #     None and we fall through to Finnhub unchanged.
+    if out["rev_cagr_3y"] is None or out["ebitda_margin"] is None:
+        try:
+            from ..integrations import sec_gov
+            sec_data = sec_gov.get_xbrl_fundamentals(symbol) or {}
+            if out["rev_cagr_3y"] is None and sec_data.get("rev_cagr_3y") is not None:
+                out["rev_cagr_3y"] = float(sec_data["rev_cagr_3y"])
+                out["_rev_cagr_source"] = "sec_xbrl"
+            if out["ebitda_margin"] is None and sec_data.get("ebitda_margin") is not None:
+                out["ebitda_margin"] = float(sec_data["ebitda_margin"])
+                out["_margin_source"] = "sec_xbrl"
+        except Exception as e:
+            log.debug("assumption_calibrator: SEC XBRL fallback for %s: %s", symbol, e)
+
     # 5. Finnhub basic-financials fallback — fills rev_cagr and margin when
     #    the primary sources (enrichment, SEC XBRL) have nothing. Audited
     #    backward-looking data, more trustworthy than LLM estimates.
@@ -332,8 +350,8 @@ def _compute_assumptions(
     sector = inputs.get("sector")
     rev_cagr_3y = inputs.get("rev_cagr_3y")
     consensus_g = inputs.get("consensus_rev_growth")
-    rev_cagr_source = inputs.get("_rev_cagr_source")  # "finnhub_fallback" or "researcher_fallback"
-    margin_source = inputs.get("_margin_source")       # "finnhub_fallback" if from Finnhub
+    rev_cagr_source = inputs.get("_rev_cagr_source")  # "sec_xbrl" | "finnhub_fallback" | "researcher_fallback"
+    margin_source = inputs.get("_margin_source")       # "sec_xbrl" | "finnhub_fallback"
 
     # ── Growth: blended base case from 3 inputs ──────────────────────────
     # 0.5·historical + 0.3·consensus + 0.2·sector reversion
@@ -366,14 +384,20 @@ def _compute_assumptions(
         if bias_applied:
             prov["growth_base"] = "bias_adjusted"
         elif rev_cagr_source:
-            prov["growth_base"] = rev_cagr_source  # "finnhub_fallback" or "researcher_fallback"
+            prov["growth_base"] = rev_cagr_source  # "sec_xbrl" | "finnhub_fallback" | "researcher_fallback"
         else:
             prov["growth_base"] = "calibrator"
-        # Lower confidence for fallback sources (0.4 for researcher, 0.5 for finnhub)
+        # Confidence tiered by source fidelity:
+        # - researcher_fallback (LLM estimate): 0.4
+        # - finnhub_fallback (pre-computed, unaudited): 0.5
+        # - sec_xbrl (tagged from 10-K filings, FY endpoints only): 0.85
+        # - primary (enrichment + historical): 1.0 or 0.6 per existing logic
         if rev_cagr_source == "researcher_fallback":
             availability.append(0.4)
         elif rev_cagr_source == "finnhub_fallback":
-            availability.append(0.5 if cons_w > 0 else 0.5)
+            availability.append(0.5)
+        elif rev_cagr_source == "sec_xbrl":
+            availability.append(0.85)
         else:
             availability.append(1.0 if (hist_w + cons_w) >= 0.5 else 0.6)
     else:
@@ -413,7 +437,14 @@ def _compute_assumptions(
         values["margin_y5"] = round(margin_y5, 4)
         prov["margin_start"] = margin_source or "calibrator"
         prov["margin_y5"] = margin_source or "calibrator"
-        availability.append(0.5 if margin_source else 1.0)
+        # Same confidence tiering as growth: SEC XBRL (audited filings) >>
+        # Finnhub (pre-computed, EBIT-not-EBITDA). Primary stays at 1.0.
+        if margin_source == "finnhub_fallback":
+            availability.append(0.5)
+        elif margin_source == "sec_xbrl":
+            availability.append(0.85)
+        else:
+            availability.append(1.0)
     else:
         values["margin_start"] = None
         values["margin_y5"] = None

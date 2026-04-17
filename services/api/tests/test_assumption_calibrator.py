@@ -474,6 +474,11 @@ def test_gather_inputs_finnhub_fallback(db_engine, monkeypatch):
         "app.engines.forward_model._extract_historical",
         lambda sym, conn: None,
     )
+    # Stub SEC XBRL to return None (ensures Finnhub is the fill tier in this test)
+    monkeypatch.setattr(
+        "app.integrations.sec_gov.get_xbrl_fundamentals",
+        lambda sym: None,
+    )
     # Stub Finnhub to return metrics with revenue growth
     monkeypatch.setattr(
         "app.integrations.finnhub.get_basic_financials",
@@ -512,6 +517,10 @@ def test_gather_inputs_researcher_fallback(db_engine, monkeypatch):
     monkeypatch.setattr(
         "app.engines.forward_model._extract_historical", lambda sym, conn: None,
     )
+    # Stub SEC XBRL to return None (ensures researcher is the fill tier in this test)
+    monkeypatch.setattr(
+        "app.integrations.sec_gov.get_xbrl_fundamentals", lambda sym: None,
+    )
     # Stub Finnhub to return nothing
     monkeypatch.setattr(
         "app.integrations.finnhub.get_basic_financials", lambda sym: None,
@@ -531,3 +540,122 @@ def test_gather_inputs_researcher_fallback(db_engine, monkeypatch):
 
     assert out["rev_cagr_3y"] == pytest.approx(0.18)
     assert out["_rev_cagr_source"] == "researcher_fallback"
+
+
+# ---------------------------------------------------------------------------
+# SEC XBRL fallback (mid-tier, between primary and Finnhub)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.unit
+def test_compute_assumptions_sec_xbrl_provenance():
+    """When rev_cagr_3y and margin come from SEC XBRL, provenance is
+    'sec_xbrl' with high confidence (audited source, but fewer data points
+    than the primary historical series)."""
+    from app.engines.assumption_calibrator import _compute_assumptions
+
+    inputs = {
+        "sector": "Industrials",
+        "rev_cagr_3y": 0.12,
+        "_rev_cagr_source": "sec_xbrl",
+        "ebitda_margin": 0.28,
+        "_margin_source": "sec_xbrl",
+    }
+    values, prov, conf = _compute_assumptions(inputs)
+
+    assert values["growth_base"] is not None
+    assert prov["growth_base"] == "sec_xbrl"
+    assert prov["margin_start"] == "sec_xbrl"
+    assert prov["margin_y5"] == "sec_xbrl"
+
+    # Confidence ordering: SEC XBRL > Finnhub > Researcher
+    finnhub_inputs = {**inputs, "_rev_cagr_source": "finnhub_fallback", "_margin_source": "finnhub_fallback"}
+    _, _, conf_finnhub = _compute_assumptions(finnhub_inputs)
+    assert conf > conf_finnhub, "SEC XBRL should yield higher confidence than Finnhub"
+
+    # SEC XBRL confidence should be < primary
+    primary_inputs = {**inputs, "_rev_cagr_source": None, "_margin_source": None}
+    _, _, conf_primary = _compute_assumptions(primary_inputs)
+    assert conf < conf_primary, "SEC XBRL should yield lower confidence than primary"
+
+
+@pytest.mark.integration
+def test_gather_inputs_sec_xbrl_fallback(db_engine, monkeypatch):
+    """When enrichment and historical have no rev_cagr/margin, _gather_inputs
+    falls through to SEC XBRL before trying Finnhub."""
+    from app.engines import assumption_calibrator as ac
+
+    monkeypatch.setattr("app.engines.assumption_calibrator.get_engine", lambda: db_engine)
+
+    monkeypatch.setattr(
+        "app.engines.symbol_enrichment.get_enriched_symbols",
+        lambda syms, region="us": {},
+    )
+    monkeypatch.setattr("app.engines.comps_engine.fetch_comps", lambda sym: None)
+    monkeypatch.setattr(
+        "app.engines.consensus_engine.fetch_consensus_signals", lambda sym: None,
+    )
+    monkeypatch.setattr(
+        "app.engines.forward_model._extract_historical", lambda sym, conn: None,
+    )
+    # SEC XBRL returns both metrics — Finnhub should never be reached for rev_cagr
+    monkeypatch.setattr(
+        "app.integrations.sec_gov.get_xbrl_fundamentals",
+        lambda sym: {"rev_cagr_3y": 0.142, "ebitda_margin": 0.31},
+    )
+    # Guard: if Finnhub were called, raise — verifies SEC short-circuits it
+    called = {"finnhub": False}
+    def _fail_if_called(sym):
+        called["finnhub"] = True
+        return None
+    monkeypatch.setattr(
+        "app.integrations.finnhub.get_basic_financials", _fail_if_called,
+    )
+
+    with db_engine.connect() as conn:
+        out = ac._gather_inputs("ADBE", "us", conn)
+
+    assert out["rev_cagr_3y"] == pytest.approx(0.142)
+    assert out["_rev_cagr_source"] == "sec_xbrl"
+    assert out["ebitda_margin"] == pytest.approx(0.31)
+    assert out["_margin_source"] == "sec_xbrl"
+    assert called["finnhub"] is False, "Finnhub should not be called when SEC XBRL fills both"
+
+
+@pytest.mark.integration
+def test_gather_inputs_sec_xbrl_skips_adrs(db_engine, monkeypatch):
+    """When SEC XBRL returns None (simulating an ADR with no CIK),
+    _gather_inputs falls through to Finnhub — the chain stays intact."""
+    from app.engines import assumption_calibrator as ac
+
+    monkeypatch.setattr("app.engines.assumption_calibrator.get_engine", lambda: db_engine)
+
+    monkeypatch.setattr(
+        "app.engines.symbol_enrichment.get_enriched_symbols",
+        lambda syms, region="us": {},
+    )
+    monkeypatch.setattr("app.engines.comps_engine.fetch_comps", lambda sym: None)
+    monkeypatch.setattr(
+        "app.engines.consensus_engine.fetch_consensus_signals", lambda sym: None,
+    )
+    monkeypatch.setattr(
+        "app.engines.forward_model._extract_historical", lambda sym, conn: None,
+    )
+    # SEC XBRL returns None (ADR case)
+    monkeypatch.setattr(
+        "app.integrations.sec_gov.get_xbrl_fundamentals", lambda sym: None,
+    )
+    # Finnhub fills instead
+    monkeypatch.setattr(
+        "app.integrations.finnhub.get_basic_financials",
+        lambda sym: {"revenueGrowth3Y": 11.0, "operatingMarginTTM": 18.5},
+    )
+
+    with db_engine.connect() as conn:
+        out = ac._gather_inputs("BABA", "us", conn)
+
+    assert out["rev_cagr_3y"] == pytest.approx(0.11)
+    assert out["_rev_cagr_source"] == "finnhub_fallback", \
+        "ADR (no CIK) should fall through SEC to Finnhub"
+    assert out["ebitda_margin"] == pytest.approx(0.185)
+    assert out["_margin_source"] == "finnhub_fallback"
