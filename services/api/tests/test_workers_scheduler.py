@@ -334,11 +334,89 @@ def test_job_lead_analyst_calibration_calls_update(monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# job_reallocator (disabled)
+# job_analyst_research_cleanup (retention-based deletion, added 2026-04-17)
 # ---------------------------------------------------------------------------
 
-def test_job_reallocator_disabled():
-    """Reallocator should be disabled."""
-    from app.workers.scheduler import job_reallocator
-    result = job_reallocator()
+
+def _ensure_analyst_research_table(conn):
+    """analyst_research is created by the analyst engine at runtime, not by
+    migrations. Seed the minimal schema the cleanup job needs."""
+    conn.execute(text("""
+        CREATE TABLE IF NOT EXISTS analyst_research (
+            symbol TEXT,
+            region TEXT,
+            run_ts TEXT,
+            view TEXT
+        )
+    """))
+
+
+def _seed_analyst_research(conn, symbol, days_ago):
+    """Insert a minimal analyst_research row with run_ts offset by -days_ago days."""
+    from datetime import datetime, timedelta, timezone
+    _ensure_analyst_research_table(conn)
+    run_ts = datetime.now(timezone.utc) - timedelta(days=days_ago)
+    conn.execute(
+        text(
+            "INSERT INTO analyst_research (symbol, region, run_ts, view) "
+            "VALUES (:sym, 'us', :rts, 'NEUTRAL')"
+        ),
+        {"sym": symbol, "rts": run_ts.isoformat()},
+    )
+
+
+def test_analyst_research_cleanup_deletes_old_rows(db_engine, monkeypatch):
+    """Rows older than retention are deleted; fresh rows survive."""
+    monkeypatch.setattr("app.db.get_engine", lambda: db_engine)
+    monkeypatch.setenv("ANALYST_RESEARCH_RETENTION_DAYS", "30")
+    with db_engine.begin() as conn:
+        _seed_analyst_research(conn, "OLD", days_ago=35)
+        _seed_analyst_research(conn, "FRESH", days_ago=10)
+
+    from app.workers.scheduler import job_analyst_research_cleanup
+    result = job_analyst_research_cleanup()
+
+    assert result["ok"] is True
+    assert result["deleted"] == 1
+
+    with db_engine.connect() as conn:
+        rows = conn.execute(text("SELECT symbol FROM analyst_research")).fetchall()
+    surviving = {r[0] for r in rows}
+    assert surviving == {"FRESH"}
+
+
+def test_analyst_research_cleanup_respects_retention_env(db_engine, monkeypatch):
+    """Bumping retention to 90 days preserves rows the 30-day policy would delete."""
+    monkeypatch.setattr("app.db.get_engine", lambda: db_engine)
+    monkeypatch.setenv("ANALYST_RESEARCH_RETENTION_DAYS", "90")
+    with db_engine.begin() as conn:
+        _seed_analyst_research(conn, "DAY_35", days_ago=35)
+        _seed_analyst_research(conn, "DAY_100", days_ago=100)
+
+    from app.workers.scheduler import job_analyst_research_cleanup
+    result = job_analyst_research_cleanup()
+
+    assert result["ok"] is True
+    assert result["deleted"] == 1  # Only DAY_100 deleted
+
+    with db_engine.connect() as conn:
+        rows = conn.execute(text("SELECT symbol FROM analyst_research")).fetchall()
+    assert {r[0] for r in rows} == {"DAY_35"}
+
+
+def test_analyst_research_cleanup_noop_when_retention_zero(db_engine, monkeypatch):
+    """Retention=0 is the safety valve — nothing deleted regardless of age."""
+    monkeypatch.setattr("app.db.get_engine", lambda: db_engine)
+    monkeypatch.setenv("ANALYST_RESEARCH_RETENTION_DAYS", "0")
+    with db_engine.begin() as conn:
+        _seed_analyst_research(conn, "ANCIENT", days_ago=365)
+
+    from app.workers.scheduler import job_analyst_research_cleanup
+    result = job_analyst_research_cleanup()
+
     assert result.get("skipped") is True
+    assert result["retention_days"] == 0
+
+    with db_engine.connect() as conn:
+        count = conn.execute(text("SELECT COUNT(*) FROM analyst_research")).scalar()
+    assert count == 1, "No rows should be deleted when retention is disabled"
