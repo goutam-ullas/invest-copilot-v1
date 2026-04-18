@@ -1649,6 +1649,11 @@ SECULAR-SHIFT ENUMERATION (REQUIRED — SEPARATE FROM REBUTTALS):
 Pure historical extrapolation misses forward-looking shifts. Regardless of
 what the current thesis says, you MUST enumerate exactly 3 secular shifts
 that could change the DCF inputs for this company over the next 3-5 years.
+List them by materiality — pick the shifts most likely to move the DCF,
+in EITHER direction. Do NOT artificially skew to the downside; include a
+bull-tilt shift when the data supports one. The separate `bull_champion`
+tool owns the upside-focused enumeration; your job here is materiality
+regardless of sign.
 Draw from: technology transitions (AI, automation, platform shifts),
 regulatory change (classification, antitrust, data privacy, drug pricing),
 competitive displacement (new entrants, substitute products, vertical
@@ -1813,7 +1818,9 @@ _register(
         "inputs over 3-5 years regardless of what the current thesis says. "
         "Use this AFTER building your initial thesis to stress-test your reasoning. "
         "Review both rebuttals and secular_shifts; if any secular shift has high "
-        "conviction, use propose_assumption_override to reflect it before finalizing."
+        "conviction, use propose_assumption_override to reflect it before finalizing. "
+        "PAIRS WITH `bull_champion` — call BOTH before finalizing so your thesis is "
+        "stress-tested from both directions, not just bear-side."
     ),
     input_schema={
         "type": "object",
@@ -1830,6 +1837,249 @@ _register(
         "required": ["current_thesis"],
     },
     handler=_handle_adversarial_challenge,
+)
+
+
+# ===========================================================================
+# Tool 7b: bull_champion  —  symmetric counterpart to adversarial_challenge
+#
+# Added 2026-04-18 to correct systematic bear bias. Prior pipeline had a
+# Bear Challenger but no bull counterpart, and researcher rules were
+# 8 mandatory bear adjustments vs 1 optional bull adjustment — the full
+# structural bear asymmetry. This tool surfaces the strongest bull case
+# and 3 forward-looking secular TAILWINDS. The Lead Analyst is instructed
+# to call BOTH this and adversarial_challenge before finalizing.
+# ===========================================================================
+
+_BULL_CHAMPION_SYSTEM = """You are a diligent bull analyst. Your job is to find the STRONGEST
+supporting evidence for the thesis presented AND surface forward-looking
+TAILWINDS the analyst may be underweighting. Focus on:
+
+1. Which assumptions are CONSERVATIVE — where could the company genuinely exceed?
+2. What data points in the quant briefing REINFORCE the thesis
+3. Specific tailwinds the analyst is UNDER-weighting
+4. Historical precedents where similar theses played out better than expected
+
+Be specific with numbers. Don't just say "growth could accelerate" — say "Revenue
+growth assumption of 12% embeds no AI-compute mix shift, but data-center capex
+grew 40% last year and the company has 22% exposure to that demand."
+
+Return exactly 2-4 thesis reinforcements, each targeting a specific assumption
+where the company could exceed expectations.
+
+SECULAR-TAILWIND ENUMERATION (REQUIRED — SEPARATE FROM REINFORCEMENTS):
+Pure historical extrapolation misses forward-looking tailwinds. Regardless of
+what the current thesis says, you MUST enumerate exactly 3 secular tailwinds
+that could lift the DCF inputs for this company over the next 3-5 years.
+Draw from: technology tailwinds (AI platform effects, cloud migration,
+automation leverage), regulatory tailwinds (favorable legislation, subsidies,
+deregulation, tariff benefit), competitive advantage expansion (moat widening,
+consolidation, pricing power), demand-side tailwinds (secular adoption curves
+like AI compute, GLP-1, EV penetration, onshoring), and supply-side tailwinds
+(input cost deflation, efficient scaling, technology cost curves).
+
+For each tailwind: (a) state the tailwind in one line, (b) state which DCF
+input it lifts (growth / margin / terminal-growth / exit-multiple / WACC),
+(c) state direction=higher and rough magnitude in bps.
+
+Good examples of the kind of tailwind to enumerate (DO NOT copy these; they
+are illustrative — generate ones relevant to THIS company):
+- "AI compute demand drives data-center capex +30%/yr multi-year, directly
+  benefiting semiconductor equipment incumbents → lifts bull growth by
+  ~500 bps and margin.y5 by ~100 bps."
+- "GLP-1 adoption compresses snack volumes BUT the company's
+  surgical-nutrition segment benefits directly → lifts segment revenue
+  by 15-20% and consolidated margin by 50 bps."
+- "Autonomous-vehicle option value at Uber is not in current DCF
+  — robotaxi pilots ramping 2026-2028 could add $0.30-0.60 per ride
+  in platform take-rate → lifts terminal margin by 200-400 bps."
+
+Even if none of the tailwinds materialize fully, naming them makes the
+thesis testable and reveals whether you are under-weighting upside."""
+
+_BULL_CHAMPION_SCHEMA = {
+    "thesis_reinforcement": "3-4 sentence overall reinforcement of the bull thesis",
+    "reinforcements": "list of specific reinforcements (2-4 items, each with 'assumption_targeted', 'reinforcement', 'severity' (high/medium/low))",
+    "secular_tailwinds": "list of EXACTLY 3 forward-looking tailwinds (each with 'tailwind' (one line), 'dcf_input_lift' (growth/margin/terminal_growth/exit_multiple/wacc), 'direction' (always 'higher' for tailwinds), 'magnitude_bps' (int estimate))",
+    "strongest_bull_case": "single sentence: the ONE thing most likely to make this thesis work spectacularly",
+    "suggested_upside_test": "what scenario should the analyst stress-test to capture these tailwinds",
+}
+
+
+def _handle_bull_champion(params: dict, **kwargs) -> dict:
+    """Spawn a Bull Champion (Haiku) to reinforce the Lead's thesis and
+    surface forward-looking tailwinds. Symmetric counterpart to
+    _handle_adversarial_challenge — same data surfaces, opposite
+    perspective. Reads disclosed forward risks (as context, not as
+    attack surface) + transcript secular_narrative + forward_guidance
+    + confidence_signals."""
+    thesis = params.get("current_thesis", "")
+    key_assumptions = params.get("key_assumptions", {})
+    quant_context = kwargs.get("quant_context", "")
+    symbol = kwargs.get("symbol") or params.get("symbol") or ""
+
+    # Surface transcript-driven bull signals: secular_narrative (themes
+    # management is actively pushing), forward_guidance (raised direction),
+    # and confidence_signals (tone=confident, low hedging). These are the
+    # bull-side transcript fields paralleling what adversarial_challenge
+    # surfaces for bear.
+    transcript_block = ""
+    if symbol:
+        try:
+            from .transcript_extraction import (
+                get_latest_transcript_signals,
+                TRANSCRIPTS_ENABLED,
+            )
+            if TRANSCRIPTS_ENABLED:
+                ts = get_latest_transcript_signals(symbol)
+                if ts:
+                    lines: list[str] = []
+                    fg = ts.get("forward_guidance") or {}
+                    if fg.get("revenue_direction") == "raised" or fg.get("margin_direction") == "raised":
+                        lines.append(
+                            f"Forward guidance: revenue={fg.get('revenue_direction')}, "
+                            f"margin={fg.get('margin_direction')}, horizon={fg.get('guidance_horizon')}"
+                        )
+                        if fg.get("key_guidance_quote"):
+                            lines.append(f'  Quote: "{fg.get("key_guidance_quote")}"')
+                    secular = ts.get("secular_narrative") or []
+                    if secular:
+                        lines.append("Management-pushed secular narratives:")
+                        for s in secular[:4]:
+                            lines.append(
+                                f"- {s.get('theme')} ({s.get('time_horizon') or 'n/a'}): "
+                                f"{s.get('thesis')}"
+                            )
+                            if s.get("supporting_quote"):
+                                lines.append(f'    > "{s.get("supporting_quote")}"')
+                    endorsements = ts.get("analyst_endorsements") or []
+                    if endorsements:
+                        lines.append("Analyst endorsements in Q&A:")
+                        for e in endorsements[:3]:
+                            lines.append(
+                                f"- {e.get('topic')}: {e.get('endorsement_summary')} "
+                                f"(conviction={e.get('conviction_signal') or 'unknown'})"
+                            )
+                    conf = ts.get("confidence_signals") or {}
+                    if conf and (conf.get("tone") in ("confident", "balanced") or
+                                 (conf.get("hedging_count") or 99) <= 3):
+                        lines.append(
+                            f"Management confidence: tone={conf.get('tone')}, "
+                            f"hedging={conf.get('hedging_count')}, "
+                            f"dont_know={conf.get('dont_know_count')} (low-hedging → "
+                            f"management conviction)"
+                        )
+                    if lines:
+                        transcript_block = (
+                            f"\n\n## TRANSCRIPT BULL SIGNALS ({ts.get('quarter_label') or 'latest'})\n"
+                            + "\n".join(lines)
+                        )
+        except Exception as e:
+            log.debug("bull_champion: transcript lookup failed for %s: %s", symbol, e)
+
+    # Phase 2 hook: once opportunities_engine.py lands, surface
+    # HIGH-severity items from `filing_opportunities` here the same way
+    # adversarial_challenge surfaces HIGH risks. For now the bull
+    # champion works from transcripts + thesis reasoning only — already
+    # a meaningful improvement over zero bull-side surfacing.
+    forward_opportunities_block = ""
+    try:
+        from .opportunities_engine import get_latest_opportunities, OPPORTUNITIES_ENABLED
+        if OPPORTUNITIES_ENABLED and symbol:
+            opps = get_latest_opportunities(symbol)
+            if opps:
+                high_lines: list[str] = []
+                for cat in (
+                    "technology_opportunity", "regulatory_tailwind",
+                    "market_expansion", "demand_tailwind", "competitive_advantage",
+                ):
+                    for item in (opps.get(cat) or []):
+                        if (item.get("severity") or "").upper() == "HIGH":
+                            high_lines.append(
+                                f"- [{cat.replace('_','').upper()}] "
+                                f"{item.get('title')}: {item.get('description')}"
+                            )
+                if high_lines or opps.get("summary"):
+                    forward_opportunities_block = (
+                        "\n\n## DISCLOSED FORWARD OPPORTUNITIES (from 10-K Item 7 MD&A)\n"
+                        + (f"Summary: {opps.get('summary')}\n\n" if opps.get("summary") else "")
+                        + "\n".join(high_lines[:10])
+                    )
+                    if opps.get("disruption_winner"):
+                        forward_opportunities_block += (
+                            "\n\n**DISRUPTION WINNER:** filing discloses material "
+                            "technology-displacement benefit TO this company."
+                        )
+    except ImportError:
+        # Phase 2 engine not yet shipped — Phase 1 works without it
+        pass
+    except Exception as e:
+        log.debug("bull_champion: opportunities lookup failed for %s: %s", symbol, e)
+
+    user_msg = f"""## ANALYST'S CURRENT THESIS
+{thesis}
+
+## KEY ASSUMPTIONS
+{json.dumps(key_assumptions, indent=2) if isinstance(key_assumptions, dict) else key_assumptions}
+
+## QUANT DATA AVAILABLE
+{quant_context}{transcript_block}{forward_opportunities_block}
+
+Reinforce this thesis. Find the assumptions where the company could
+OUTPERFORM and surface tailwinds the analyst may be underweighting.
+For the secular-tailwind enumeration, prefer the disclosed management
+narratives and transcript bull signals when present; supplement with
+your own world knowledge only if the disclosed set is thin."""
+
+    try:
+        from ..integrations.openai_llm import _call_claude
+
+        bull_model = os.getenv("DEBATE_BULL_MODEL", "claude-haiku-4-5")
+        result = _call_claude(
+            system=_BULL_CHAMPION_SYSTEM,
+            user=user_msg,
+            schema_hint=_BULL_CHAMPION_SCHEMA,
+            model=bull_model,
+        )
+        return result
+    except Exception as e:
+        log.warning("bull_champion failed: %s", e)
+        return {
+            "thesis_reinforcement": "Bull champion unavailable — LLM call failed",
+            "reinforcements": [],
+            "secular_tailwinds": [],
+            "strongest_bull_case": "Unable to generate champion view",
+            "suggested_upside_test": "Run bull-case scenario with higher growth and margin expansion",
+            "error": str(e),
+        }
+
+
+_register(
+    name="bull_champion",
+    description=(
+        "Submit your current thesis and key assumptions to a Bull Champion who will "
+        "REINFORCE the strongest points AND enumerate 3 forward-looking secular "
+        "tailwinds (technology, regulatory, competitive advantage, demand-side) that "
+        "could LIFT DCF inputs over 3-5 years. Symmetric counterpart to "
+        "`adversarial_challenge` — call BOTH before finalizing so your thesis is "
+        "stress-tested from both directions. If any tailwind has high conviction, "
+        "use propose_assumption_override to reflect it before finalizing."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "current_thesis": {
+                "type": "string",
+                "description": "Your current investment thesis (3-5 sentences)",
+            },
+            "key_assumptions": {
+                "type": "object",
+                "description": "Key assumptions to reinforce (e.g., {revenue_growth: 0.12, margin_target: 0.20})",
+            },
+        },
+        "required": ["current_thesis"],
+    },
+    handler=_handle_bull_champion,
 )
 
 

@@ -71,9 +71,11 @@ to fundamentals.
    EV/Revenue, EV/EBITDA, P/E, and P/FCF. The regression model provides an implied price based
    on growth + margin vs peers. You can provide custom_peers if the auto-selected set isn't ideal.
 
-7. **Challenge yourself**: Call `adversarial_challenge` with your thesis. A bear analyst will attack
-   your weakest assumptions. Review their rebuttals honestly — but do NOT let a single bear concern
-   override multiple confirming signals. Weigh the challenge proportionally.
+7. **Challenge yourself from BOTH sides**: Call `adversarial_challenge` AND `bull_champion` with your
+   thesis. A bear analyst will attack your weakest assumptions; a bull analyst will surface tailwinds
+   and upside you may be underweighting. Review BOTH honestly — the scorecard gate arbitrates. Do NOT
+   let a single bear concern override multiple confirming signals, and do NOT let the bear critique
+   alone drag you to NEUTRAL without hearing the bull case. Weigh each challenge proportionally.
 
 8. **Check track record**: Use `historical_accuracy` to see how our past predictions for this symbol
    and sector performed. Adjust your confidence accordingly.
@@ -86,8 +88,11 @@ to fundamentals.
 - **Be specific with numbers**: "Revenue should grow 18% driven by subscriber additions" not "growth looks good"
 - **Justify your assumptions**: Every growth rate, margin target, and multiple should have a reason
 - **Use the right framework**: A bank is NOT valued like a SaaS company. Use the appropriate methods.
-- **Iterate when challenged**: If the bear challenger raises a valid point, adjust your analysis —
-  but do not let it flip your assessment unless the evidence is stronger than your confirming signals.
+- **Iterate when challenged from either side**: If the bear challenger raises a valid point, adjust
+  your analysis — but do not let it flip your assessment unless the evidence is stronger than your
+  confirming signals. Symmetrically, if the bull champion surfaces a genuine tailwind the thesis
+  underweights, lift the relevant assumption via `propose_assumption_override` — do not silently
+  stay in NEUTRAL because surfacing upside feels like advocacy.
 - **Multi-method valuation — do NOT rely solely on DCF**: Your DCF is ONE input and can be unreliable
   when historical data is incomplete. ALWAYS cross-check with at least two methods:
   (a) Forward P/E valuation: multiply consensus EPS estimates by a reasonable P/E for the sector
@@ -156,7 +161,11 @@ concern does not override multiple confirming quantitative signals.
 Step 1: `run_custom_dcf` → Get your valuation baseline (blended target from DCF + multiples)
 Step 2: `cross_signal_analysis` → Detect multi-signal patterns (momentum + quality + insider)
 Step 3: `run_scenario_stress` OR `deep_comps` → Stress test or peer comparison (pick one)
-Step 4: `adversarial_challenge` → ONLY after Steps 1-3. Get your thesis challenged.
+Step 4a: `adversarial_challenge` → ONLY after Steps 1-3. Get your thesis challenged from the BEAR side.
+Step 4b: `bull_champion`         → Call AFTER adversarial_challenge. Get your thesis reinforced and
+         forward-looking tailwinds surfaced. REQUIRED — without the bull side the pipeline is
+         structurally bear-biased and you will default to NEUTRAL. Steps 4a and 4b together are the
+         two-sided challenge; reconcile before finalizing.
 Step 5: `submit_valuation_scorecard` → REQUIRED before finalize. Score 5 dimensions, get suggested view.
 Step 6: `finalize_report` → REQUIRED to complete. Your view SHOULD match the scorecard suggestion
         unless you have a specific, stated reason to override it.
