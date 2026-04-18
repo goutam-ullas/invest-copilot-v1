@@ -399,6 +399,29 @@ def job_transcripts_refresh():
         log.exception("scheduler: transcripts_refresh failed: %s", e)
 
 
+def job_segments_refresh():
+    """Phase 6.1a — pull product + geographic segment revenue from FMP
+    for the analysis-eligible universe; upsert into `company_segments`.
+    Idempotent. No-op when SEGMENTS_ENGINE_ENABLED is unset.
+
+    Drives the auto_seed path of `segment_model` and the segment-aware
+    stress testing in 6.1d. ~$0 cost (FMP segment endpoints are free).
+    """
+    log.info("scheduler: starting segments_refresh")
+    try:
+        from ..engines.segment_engine import (
+            run_segments_refresh,
+            SEGMENTS_ENGINE_ENABLED,
+        )
+        if not SEGMENTS_ENGINE_ENABLED:
+            log.info("scheduler: segments_refresh flag off, skipping")
+            return
+        result = run_segments_refresh(limit=150, region="us")
+        log.info("scheduler: segments_refresh done: %s", result)
+    except Exception as e:
+        log.exception("scheduler: segments_refresh failed: %s", e)
+
+
 def job_opportunities_refresh():
     """Item 7 MD&A + Item 1 Business opportunities extraction —
     Haiku-backed structured bull-side categorization. Counterpart to
@@ -1469,6 +1492,21 @@ def start_scheduler():
         job_opportunities_refresh,
         CronTrigger(day_of_week="sun", hour=3, minute=40),
         id="opportunities_refresh",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+
+    # Phase 6.1a — segment data refresh: pull product + geographic
+    # segmentation from FMP for the universe; populate company_segments.
+    # Sunday 03:50 UTC, slotted between opportunities_refresh (03:40)
+    # and assumption_refresh (04:00) so the new segment historicals
+    # are visible to the assumption_calibrator on the same nightly run.
+    # No-op when SEGMENTS_ENGINE_ENABLED is unset.
+    sched.add_job(
+        job_segments_refresh,
+        CronTrigger(day_of_week="sun", hour=3, minute=50),
+        id="segments_refresh",
         replace_existing=True,
         max_instances=1,
         coalesce=True,
