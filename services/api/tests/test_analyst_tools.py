@@ -2027,3 +2027,181 @@ def test_segment_engine_disabled_short_circuits(monkeypatch):
     assert out.get("skipped") is True
     assert se.get_segment_historicals("UBER") == []
     assert se.get_segment_history_multi_period("UBER") == {}
+
+
+# ---------------------------------------------------------------------------
+# Phase 6.1d — Segment-aware scenario stress testing
+# ---------------------------------------------------------------------------
+
+def test_run_scenario_stress_schema_includes_segment_field():
+    """6.1d: each scenario can carry a `segment` field for per-segment stress."""
+    defs = get_analyst_tool_definitions()
+    rs = next((d for d in defs if d["name"] == "run_scenario_stress"), None)
+    assert rs is not None
+    item_schema = rs["input_schema"]["properties"]["scenarios"]["items"]
+    assert "segment" in item_schema["properties"]
+    assert item_schema["properties"]["segment"]["type"] == "string"
+    # `segment` is optional (not in required list)
+    assert "segment" not in item_schema.get("required", [])
+
+
+def test_segment_aware_stress_attributes_delta_to_segment_fraction(monkeypatch):
+    """6.1d: when a scenario names a segment, the delta is multiplied by
+    that segment's fraction_of_revenue before applying to the aggregate
+    DCF — a 5% growth cut to a 30%-of-revenue segment shows up as a
+    1.5% aggregate cut."""
+    from app.engines import segment_engine as se
+    monkeypatch.setattr(se, "SEGMENTS_ENGINE_ENABLED", True)
+
+    # Stub get_segment_historicals to return a known split without a DB.
+    monkeypatch.setattr(
+        se, "get_segment_historicals",
+        lambda sym, conn=None, **kw: [
+            {"name": "Mobility", "current_revenue": 30e9,
+             "fraction_of_revenue": 0.5, "fy": 2025, "fp": "FY"},
+            {"name": "Delivery", "current_revenue": 18e9,
+             "fraction_of_revenue": 0.3, "fy": 2025, "fp": "FY"},
+            {"name": "Freight", "current_revenue": 12e9,
+             "fraction_of_revenue": 0.2, "fy": 2025, "fp": "FY"},
+        ],
+    )
+
+    # Stub _extract_historical / _compute_wacc / _fetch_market_cap to avoid DB.
+    from app.engines import analyst_tools as at
+    from app.engines import forward_model as fm
+
+    monkeypatch.setattr(fm, "_extract_historical", lambda sym, conn: {
+        "rev_cagr_5y": 0.10, "rev_std_dev": 0.05, "ebitda_margin_avg": 0.20,
+        "ebitda_margin_latest": 0.20, "ebitda_margin_trend": 0.0,
+        "capex_pct_rev_avg": 0.05, "nwc_delta_approx": 0.02,
+        "effective_tax_rate": 0.21, "share_growth_annual": 0.0,
+        "latest_revenue": 60e9, "shares_outstanding": 2e9,
+        "total_debt": 0, "cash_and_equivalents": 0,
+    })
+    monkeypatch.setattr(fm, "_compute_wacc", lambda sym, conn, mc: {"wacc": 0.10, "beta": 1.0})
+    monkeypatch.setattr(at, "_fetch_market_cap", lambda sym, conn: 100e9)
+
+    # Use a stub conn — handler uses kwargs.get("conn"), and we already
+    # stubbed all the functions that touch it. Pass a sentinel object.
+    from app.engines.analyst_tools import _handle_run_scenario_stress
+
+    class _StubConn:
+        def execute(self, *a, **kw):
+            class _R:
+                def fetchone(_self): return None
+            return _R()
+        def close(self): pass
+
+    # Compare: 5% growth cut to "Mobility" (50% of rev) should equal a
+    # 2.5% aggregate cut applied directly.
+    result_segment = _handle_run_scenario_stress(
+        {"scenarios": [{
+            "name": "mobility_competition",
+            "segment": "Mobility",
+            "revenue_growth_delta": -0.05,
+        }]},
+        symbol="UBER", conn=_StubConn(),
+    )
+    result_aggregate = _handle_run_scenario_stress(
+        {"scenarios": [{
+            "name": "agg_cut",
+            "revenue_growth_delta": -0.025,  # 5% × 0.5 = 2.5%
+        }]},
+        symbol="UBER", conn=_StubConn(),
+    )
+
+    seg_price = result_segment["scenarios"][0].get("implied_price")
+    agg_price = result_aggregate["scenarios"][0].get("implied_price")
+    assert seg_price is not None and agg_price is not None
+    # Should be very close (within $0.10 — pure attribution math is identical)
+    assert abs(seg_price - agg_price) < 0.10
+
+    # Attribution metadata is present
+    attrib = result_segment["scenarios"][0].get("segment_attribution")
+    assert attrib is not None
+    assert attrib["matched"] is True
+    assert attrib["fraction_of_revenue"] == 0.5
+    assert abs(attrib["scaled_growth_delta"] - (-0.025)) < 1e-9
+
+
+def test_segment_aware_stress_falls_back_when_segment_not_found(monkeypatch):
+    """6.1d: unknown segment name → fallback to aggregate stress with
+    matched=False in attribution metadata."""
+    from app.engines import segment_engine as se
+    monkeypatch.setattr(se, "SEGMENTS_ENGINE_ENABLED", True)
+    monkeypatch.setattr(
+        se, "get_segment_historicals",
+        lambda sym, conn=None, **kw: [
+            {"name": "Mobility", "current_revenue": 30e9,
+             "fraction_of_revenue": 0.5, "fy": 2025, "fp": "FY"},
+        ],
+    )
+
+    from app.engines import analyst_tools as at
+    from app.engines import forward_model as fm
+    monkeypatch.setattr(fm, "_extract_historical", lambda sym, conn: {
+        "rev_cagr_5y": 0.10, "rev_std_dev": 0.05, "ebitda_margin_avg": 0.20,
+        "ebitda_margin_latest": 0.20, "ebitda_margin_trend": 0.0,
+        "capex_pct_rev_avg": 0.05, "nwc_delta_approx": 0.02,
+        "effective_tax_rate": 0.21, "share_growth_annual": 0.0,
+        "latest_revenue": 60e9, "shares_outstanding": 2e9,
+        "total_debt": 0, "cash_and_equivalents": 0,
+    })
+    monkeypatch.setattr(fm, "_compute_wacc", lambda sym, conn, mc: {"wacc": 0.10, "beta": 1.0})
+    monkeypatch.setattr(at, "_fetch_market_cap", lambda sym, conn: 100e9)
+
+    from app.engines.analyst_tools import _handle_run_scenario_stress
+
+    class _StubConn:
+        def execute(self, *a, **kw):
+            class _R:
+                def fetchone(_self): return None
+            return _R()
+        def close(self): pass
+
+    result = _handle_run_scenario_stress(
+        {"scenarios": [{
+            "name": "unknown_segment_test",
+            "segment": "AWS",  # not in stubbed list
+            "revenue_growth_delta": -0.05,
+        }]},
+        symbol="UBER", conn=_StubConn(),
+    )
+    attrib = result["scenarios"][0].get("segment_attribution")
+    assert attrib is not None
+    assert attrib["matched"] is False
+    assert attrib["fallback"] == "aggregate"
+    assert "Mobility" in [s.lower() for s in attrib["available_segments"]] or \
+           "mobility" in attrib["available_segments"]
+
+
+def test_segment_aware_stress_no_segment_unchanged(monkeypatch):
+    """6.1d: scenarios without a `segment` field behave exactly as today."""
+    from app.engines import analyst_tools as at
+    from app.engines import forward_model as fm
+    monkeypatch.setattr(fm, "_extract_historical", lambda sym, conn: {
+        "rev_cagr_5y": 0.10, "rev_std_dev": 0.05, "ebitda_margin_avg": 0.20,
+        "ebitda_margin_latest": 0.20, "ebitda_margin_trend": 0.0,
+        "capex_pct_rev_avg": 0.05, "nwc_delta_approx": 0.02,
+        "effective_tax_rate": 0.21, "share_growth_annual": 0.0,
+        "latest_revenue": 60e9, "shares_outstanding": 2e9,
+        "total_debt": 0, "cash_and_equivalents": 0,
+    })
+    monkeypatch.setattr(fm, "_compute_wacc", lambda sym, conn, mc: {"wacc": 0.10, "beta": 1.0})
+    monkeypatch.setattr(at, "_fetch_market_cap", lambda sym, conn: 100e9)
+
+    from app.engines.analyst_tools import _handle_run_scenario_stress
+
+    class _StubConn:
+        def execute(self, *a, **kw):
+            class _R:
+                def fetchone(_self): return None
+            return _R()
+        def close(self): pass
+
+    result = _handle_run_scenario_stress(
+        {"scenarios": [{"name": "x", "revenue_growth_delta": -0.05}]},
+        symbol="UBER", conn=_StubConn(),
+    )
+    # No segment_attribution emitted when no segment field present
+    assert "segment_attribution" not in result["scenarios"][0]

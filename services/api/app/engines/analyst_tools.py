@@ -1050,21 +1050,71 @@ def _handle_run_scenario_stress(params: dict, **kwargs) -> dict:
         wacc_info = _compute_wacc(symbol, conn, market_cap)
         base_wacc = wacc_info["wacc"]
 
+        # Phase 6.1d — fetch segment historicals once for the symbol so
+        # per-scenario `segment` lookups can attribute deltas correctly.
+        # Empty when SEGMENTS_ENGINE_ENABLED is off or no segment data.
+        try:
+            from .segment_engine import get_segment_historicals
+            _segs = get_segment_historicals(symbol, conn, axis="product")
+            # Build case-insensitive name lookup → fraction_of_revenue
+            _seg_fraction: dict[str, float] = {
+                str(s["name"]).strip().lower(): float(s.get("fraction_of_revenue") or 0)
+                for s in (_segs or [])
+                if s.get("fraction_of_revenue") is not None
+            }
+        except Exception as e:
+            log.debug("run_scenario_stress segment lookup(%s): %s", symbol, e)
+            _seg_fraction = {}
+
         results = []
         for sc in scenarios:
-            # Apply deltas to historical
+            # Phase 6.1d — segment-aware attribution. When `segment` is
+            # named, delta applies to ONLY that segment's contribution
+            # to the aggregate; other segments are unchanged. Result:
+            # the aggregate delta is `delta × fraction_of_revenue`.
+            seg_name = (sc.get("segment") or "").strip().lower()
+            seg_attribution: dict[str, Any] = {}
+            growth_delta = sc.get("revenue_growth_delta") or 0.0
+            margin_delta = sc.get("margin_delta") or 0.0
+            if seg_name:
+                frac = _seg_fraction.get(seg_name)
+                if frac and frac > 0:
+                    growth_delta = growth_delta * frac
+                    margin_delta = margin_delta * frac
+                    seg_attribution = {
+                        "segment": sc.get("segment"),
+                        "fraction_of_revenue": round(frac, 4),
+                        "matched": True,
+                        "scaled_growth_delta": round(growth_delta, 6),
+                        "scaled_margin_delta": round(margin_delta, 6),
+                    }
+                else:
+                    # Segment named but no match — log + fall back to aggregate.
+                    seg_attribution = {
+                        "segment": sc.get("segment"),
+                        "matched": False,
+                        "fallback": "aggregate",
+                        "available_segments": list(_seg_fraction.keys()),
+                    }
+                    log.info(
+                        "run_scenario_stress(%s): segment %r not found in "
+                        "company_segments; falling back to aggregate stress",
+                        symbol, sc.get("segment"),
+                    )
+
+            # Apply (possibly scaled) deltas to historical
             hist_copy = dict(historical)
-            if sc.get("revenue_growth_delta"):
-                hist_copy["rev_cagr_5y"] = (hist_copy.get("rev_cagr_5y") or 0.05) + sc["revenue_growth_delta"]
-            if sc.get("margin_delta"):
-                hist_copy["ebitda_margin_avg"] = (hist_copy.get("ebitda_margin_avg") or 0.15) + sc["margin_delta"]
-                hist_copy["ebitda_margin_latest"] = (hist_copy.get("ebitda_margin_latest") or 0.15) + sc["margin_delta"]
+            if growth_delta:
+                hist_copy["rev_cagr_5y"] = (hist_copy.get("rev_cagr_5y") or 0.05) + growth_delta
+            if margin_delta:
+                hist_copy["ebitda_margin_avg"] = (hist_copy.get("ebitda_margin_avg") or 0.15) + margin_delta
+                hist_copy["ebitda_margin_latest"] = (hist_copy.get("ebitda_margin_latest") or 0.15) + margin_delta
 
             wacc = base_wacc + (sc.get("wacc_delta") or 0)
 
             try:
                 projection = _project_scenario(hist_copy, "base", None, wacc=wacc)
-                results.append({
+                row = {
                     "name": sc.get("name", "unnamed"),
                     "implied_price": projection.get("implied_price"),
                     "intrinsic_value": projection.get("intrinsic_value"),
@@ -1072,7 +1122,10 @@ def _handle_run_scenario_stress(params: dict, **kwargs) -> dict:
                     "ebitda_margin_y5": projection.get("ebitda_margin_y5"),
                     "revenue_cagr": projection.get("revenue_cagr"),
                     "terminal_value": projection.get("terminal_value"),
-                })
+                }
+                if seg_attribution:
+                    row["segment_attribution"] = seg_attribution
+                results.append(row)
             except Exception as e:
                 results.append({"name": sc.get("name", "unnamed"), "error": str(e)})
 
@@ -1296,7 +1349,13 @@ _register(
     name="run_scenario_stress",
     description=(
         "Run multiple valuation scenarios with different assumptions to understand "
-        "the range of outcomes. Specify deltas for revenue growth, margins, and WACC."
+        "the range of outcomes. Specify deltas for revenue growth, margins, and WACC. "
+        "Phase 6.1d — when a HIGH-severity risk or opportunity has segment_affected "
+        "naming a specific segment (e.g. 'AWS', 'Mobility'), pass that name in the "
+        "`segment` field on the scenario; the delta will be attributed to ONLY that "
+        "segment's contribution to aggregate revenue (segment fraction × delta) "
+        "rather than spread uniformly. The response includes `segment_attribution` "
+        "showing the matched segment and scaled delta."
     ),
     input_schema={
         "type": "object",
@@ -1310,6 +1369,16 @@ _register(
                         "revenue_growth_delta": {"type": "number", "description": "Delta to revenue growth (e.g., -0.03 for 300bps lower)"},
                         "margin_delta": {"type": "number", "description": "Delta to EBITDA margins (e.g., 0.02 for 200bps higher)"},
                         "wacc_delta": {"type": "number", "description": "Delta to WACC (e.g., 0.01 for 100bps higher)"},
+                        "segment": {
+                            "type": "string",
+                            "description": (
+                                "Phase 6.1d — when set, attribute the deltas to only "
+                                "this segment's revenue fraction (case-insensitive name match "
+                                "against company_segments). Falls back to aggregate stress if "
+                                "the segment isn't found. Use the segment_affected value from "
+                                "the originating risk/opportunity (e.g. 'AWS', 'Mobility')."
+                            ),
+                        },
                     },
                     "required": ["name"],
                 },
