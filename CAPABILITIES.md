@@ -172,7 +172,19 @@ Dawo's features are organized into **5 capability areas** that answer "what can 
 
 ## Analysis Coverage
 
-**All symbols get the same deep analysis** — Lead Analyst (agentic Sonnet 4 loop via `lead_analyst.py`) with 10 tools and a mandatory 6-step scorecard sequence. There is no tiered analysis depth. Every stock in the eligible universe (~100 holdings + top screener symbols) receives the same quality of research.
+**All symbols get the same deep analysis** — Lead Analyst (agentic Sonnet 4 loop via `lead_analyst.py`) with **13 tools** and a mandatory 6-step scorecard sequence. There is no tiered analysis depth. Every stock in the eligible universe (~100 holdings + top screener symbols) receives the same quality of research.
+
+**What the analysis produces** (post-Phase 1–6.1 forward-looking pipeline, shipped 2026-04-18):
+- **View** (POSITIVE / NEUTRAL / NEGATIVE) + **conviction** (0–100), gated by a 6-dimension scorecard vote
+- **Variant perception** — what consensus misses, with peer-analog citations and reverse-DCF gap calls
+- **Risk/reward ratio** — bull upside ÷ bear downside vs. current price
+- **Time to catalyst** — days to next material event (earnings, regulatory decision, product launch)
+- **Aggregate DCF + segment-level DCF** (sum-of-parts via `segment_model`, auto-seeded from FMP segment revenues for ~94% of the universe)
+- **Reverse DCF** — market-implied 5y growth rate with consensus comparison
+- **Tornado sensitivity** — ranks which assumption moves fair value most
+- **Probability-weighted scenarios** — bull/base/bear weights from the assumptions researcher; produces an `expected_price`
+- **Symmetric bull/bear evidence** — `bull_champion` and `adversarial_challenge` tools surface the strongest case from each side from disclosed Item 1A risks (`filing_risk_factors`) and Item 7 MD&A opportunities (`filing_opportunities`)
+- **Multi-quarter guidance trajectory** — `durable_raise` / `durable_cut` patterns from 4 quarters of transcript signals layer on top of per-quarter rules
 
 **Refresh model**: Event-driven. Symbols are re-analyzed when material events occur:
 - Earnings reported
@@ -261,15 +273,21 @@ Frontend detects 403 and shows upgrade CTA instead of error messages.
 
 ## Data Pipeline (Reference)
 
-104 backend engines power the features above. Data flows:
+113 backend engines power the features above. Data flows:
 
 ```
-External Sources (FMP, Polygon, SEC EDGAR, Finnhub)
+External Sources (FMP, Polygon, SEC EDGAR, Finnhub, API Ninjas)
     → Symbol Lifecycle + Pipeline Orchestrator (daily + event-driven)
-    → Data Tables (consensus, price, technical, ratings, sentiment, intraday price)
-    → Lead Analyst Pipeline (agentic Sonnet loop: DCF → cross-signal → stress/comps → adversarial → scorecard → finalize)
+    → Data Tables: consensus, price, technical, ratings, sentiment, intraday
+                   + filing_risk_factors (Item 1A, Haiku-extracted)
+                   + filing_opportunities (Item 7 MD&A + Item 1, Haiku-extracted)
+                   + earnings_transcript_signals (forward_guidance + analyst_endorsements,
+                     4-quarter trajectory backfilled)
+                   + company_segments (FMP product + geographic segmentation, ~94% coverage)
+    → Assumptions Researcher (Haiku — calibrated DCF inputs + scenario_probabilities)
+    → Lead Analyst Pipeline (agentic Sonnet loop, 13 tools, 6-step scorecard)
     → analyst_research (model_version='lead_analyst:v1', 7-day freshness)
     → Ideas + Research Cards + Chat
 ```
 
-Key sources: FMP (estimates, ratings, fundamentals), Polygon (2.3M+ daily OHLCV rows + 15-min intraday polls during market hours), SEC EDGAR (10-K/10-Q/8-K, Form 4, XBRL companyfacts), Finnhub (fallback fundamentals + analyst data), Claude Sonnet 4 (primary LLM), OpenAI (fallback LLM).
+Key sources: FMP (estimates, ratings, fundamentals, **revenue segmentation** by product + geography), Polygon (2.3M+ daily OHLCV rows + 15-min intraday polls during market hours), SEC EDGAR (10-K Item 1A risk factors / Item 7 MD&A / Item 1 Business, 10-Q/8-K, Form 4, XBRL companyfacts), Finnhub (fallback fundamentals + earnings calendar with 90-day date range), API Ninjas (earnings transcripts, Developer tier), Claude Sonnet 4 (primary LLM — Lead Analyst), Claude Haiku (research + extraction engines), OpenAI (fallback LLM).

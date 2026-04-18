@@ -75,12 +75,12 @@ Long-term: a two-sided platform where individual investors and boutique fund man
 |---|---|
 | Backend API | Python 3.12, FastAPI, SQLAlchemy, APScheduler |
 | Database | Neon PostgreSQL (prod), SQLite (tests) |
-| LLM | Claude Sonnet 4 (Anthropic, primary — Lead Analyst agentic loop) + OpenAI (fallback) |
-| Data Sources | SEC EDGAR (filings, XBRL), FMP (estimates, ratings, fundamentals), Polygon (daily + 15-min intraday price), Finnhub (fallback) |
+| LLM | Claude Sonnet 4 (primary — Lead Analyst, 13 tools) + Claude Haiku (extraction engines) + OpenAI (fallback) |
+| Data Sources | SEC EDGAR (filings, XBRL — Item 1A, Item 7 MD&A, Item 1 Business), FMP (estimates, ratings, fundamentals, **revenue segmentation**), Polygon (daily + 15-min intraday price), Finnhub (fallback + earnings calendar), API Ninjas (earnings transcripts, Developer tier) |
 | Frontend | Next.js 15, TypeScript, React |
 | Auth | Supabase |
 | Hosting | Fly.io (API + scheduler + workers), Vercel (web) |
-| CI | GitHub Actions (126 test files, auto-deploy) |
+| CI | GitHub Actions (148 test files, ~1,950 tests, auto-deploy) |
 
 ## Quick Start
 
@@ -89,7 +89,7 @@ Long-term: a two-sided platform where individual investors and boutique fund man
 source .venv/bin/activate
 PYTHONPATH=. uvicorn app.main:app --host 0.0.0.0 --port 8080 --reload
 
-# Tests (126 test files)
+# Tests (148 test files, ~1,950 tests)
 ./scripts/test_local.sh                         # full suite
 ./scripts/test_local.sh tests/test_X.py -v      # single file
 

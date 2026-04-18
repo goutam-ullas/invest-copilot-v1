@@ -63,11 +63,11 @@ Defined in `services/api/app/scheduler.py`:
 
 ### 2.1 Engines vs. Tools — the distinction
 
-"Engines" and "tools" are often used interchangeably but they're different things in this codebase. The difference matters because the counts look mismatched at first glance (~110 engines vs. 11 tools the Lead Analyst can call).
+"Engines" and "tools" are often used interchangeably but they're different things in this codebase. The difference matters because the counts look mismatched at first glance (113 engines vs. 13 tools the Lead Analyst can call).
 
 **Engine = a Python module that does computation.**
 
-- Lives in `services/api/app/engines/` (~110 `.py` files)
+- Lives in `services/api/app/engines/` (113 `.py` files)
 - Plain Python. No LLM required to invoke it.
 - Called by: scheduler jobs, FastAPI routes, other engines, **and** tools
 - Runs whether or not anyone is doing LLM analysis. Examples:
@@ -103,7 +103,7 @@ One tool call → the LLM sees one coherent result → several engine functions 
 - Are **used by tools internally** but not themselves exposed — `forward_model`, `consensus_engine`, `comps_engine`
 - Are **infrastructure** — `email_sender`, `demo_seeder`, `eval_*`
 
-Exposing all ~110 as tools would overwhelm the LLM's context, let it call things it has no business calling (e.g. `billing.py`), and turn every analyst run into a navigation puzzle. The curated 10 are the **analyst decision funnel**.
+Exposing all 113 as tools would overwhelm the LLM's context, let it call things it has no business calling (e.g. `billing.py`), and turn every analyst run into a navigation puzzle. The curated 13 are the **analyst decision funnel**.
 
 **Mental model:**
 
@@ -113,14 +113,14 @@ Exposing all ~110 as tools would overwhelm the LLM's context, let it call things
                            └──────────────┬───────────────┘
                                           │ can only call these
                           ┌───────────────▼────────────────┐
-                          │   11 Tools (analyst_tools.py)  │  ← LLM-shaped API
+                          │   13 Tools (analyst_tools.py)  │  ← LLM-shaped API
                           │   thin wrappers, JSON schemas  │
                           └───────────────┬────────────────┘
                                           │ each wraps 1..N engines
            ┌──────────────────────────────┼────────────────────────────────┐
            │                              │                                │
      ┌─────▼────────┐            ┌────────▼────────┐             ┌─────────▼────┐
-     │forward_model │            │ consensus_engine│             │ comps_engine │
+     │forward_model │            │ consensus_engine│             │segment_engine│
      └──────────────┘            └─────────────────┘             └──────────────┘
            ▲                              ▲                                ▲
            │         ┌────────────────────┴────────────────────────────────┘
@@ -142,18 +142,25 @@ Exposing all ~110 as tools would overwhelm the LLM's context, let it call things
 
 **Mandatory 6-step tool sequence** — enforced by the scorecard gate:
 
-1. `run_custom_dcf` — forward model, scenario analysis (wraps `forward_model`)
+1. `run_custom_dcf` — forward model, scenario analysis (wraps `forward_model`). Supports both scalar `wacc_risk_premium_bps` and per-year `wacc_risk_premium_curve` (Phase 6.1e).
+   - **Step 1b (REQUIRED when segment_affected signals present):** `segment_model` — sum-of-parts DCF; auto-seeds from FMP-fed `company_segments` (Phase 6.1a)
 2. `cross_signal_analysis` — reconcile DCF vs comps vs consensus
-3. `run_scenario_stress` / `deep_comps` — downside scenarios, peer multiples
-4. `adversarial_challenge` — bear case pressure test
-5. `submit_valuation_scorecard` — score 5 dimensions, count votes → suggested view
-6. `finalize_report` — persist view + conviction + thesis
+3. `run_scenario_stress` (accepts optional `segment` field for per-segment attribution; bull/base/bear scenarios produce risk_reward_ratio + expected_price) OR `deep_comps`
+   - **Step 3b (optional):** `run_tornado_analysis` — per-assumption sensitivity ranking
+   - **Step 3c (optional):** `run_reverse_dcf` — back-solve market-implied growth, compare to consensus
+4. `adversarial_challenge` (bear) AND `bull_champion` (bull) — symmetric pressure tests; both REQUIRED before finalize
+5. `submit_valuation_scorecard` — score 6 dimensions (valuation, quality, momentum, consensus, risk, optionality), count votes → suggested view
+6. `finalize_report` — persist view + conviction + thesis + REQUIRED `variant_perception` + `risk_reward_ratio` + `time_to_catalyst_days`
 
-**11 tools total** (all registered in `services/api/app/engines/analyst_tools.py` via `_register(...)`):
+**13 tools total** (all registered in `services/api/app/engines/analyst_tools.py` via `_register(...)`):
 
-`select_framework`, `run_custom_dcf`, `run_scenario_stress`, `segment_model`, `cross_signal_analysis`, `historical_accuracy`, `adversarial_challenge`, `deep_comps`, `submit_valuation_scorecard`, `finalize_report`, `propose_assumption_override`.
+`select_framework`, `run_custom_dcf`, `run_reverse_dcf`, `run_scenario_stress`, `run_tornado_analysis`, `segment_model`, `cross_signal_analysis`, `historical_accuracy`, `adversarial_challenge`, `bull_champion`, `deep_comps`, `submit_valuation_scorecard`, `finalize_report`.
 
-`propose_assumption_override` (Level 2 of the assumption-calibration plan) is gated by `ASSUMPTION_OVERRIDE_TOOL_ENABLED` — the tool-filter in `get_analyst_tool_definitions()` hides it from the LLM when the flag is off. When on, the agent can push per-run values for `growth_base`, `growth_bull`, `exit_multiple`, `wacc_risk_free`, `terminal_growth`, or `margin_y5` into a run-scoped `run_overrides` dict that `run_custom_dcf` reads at the top of its precedence ladder (see §3.2).
+(`propose_assumption_override` is also defined but gated by `ASSUMPTION_OVERRIDE_TOOL_ENABLED` — the tool-filter in `get_analyst_tool_definitions()` hides it from the LLM when the flag is off. When on, the agent can push per-run values for `growth_base`, `growth_bull`, `exit_multiple`, `wacc_risk_free`, `terminal_growth`, or `margin_y5` into a run-scoped `run_overrides` dict that `run_custom_dcf` reads at the top of its precedence ladder — see §3.2.)
+
+**Pre-LA context** is assembled by the **Assumptions Researcher** (Haiku, `assumptions_researcher.py`) which reads filing risks/opportunities, transcript signals (single-quarter + 4-quarter `guidance_trajectory`), consensus revision momentum, and segment historicals; emits a calibrated `AssumptionsPacket` with per-input rationales + `scenario_probabilities`. Items with `consensus_priced_in=True` AND aligned revision momentum are deterministically marked `_skipped_due_to_consensus` upstream so the LLM doesn't double-count them.
+
+**Tool diagnostics persist** through `_summarize_tool_results` in `app/integrations/openai_llm.py` → `verdict["_tool_derived"]` → `analyst_modules/evidence.py:blend_analyst_verdict` → `analyst_research.thesis_json.checklist["sensitivity_analysis"|"stress_summary"|"reverse_dcf"]`. Frontend can render these without re-running the LLM.
 
 ### 2.3 Scorecard gate
 
@@ -173,7 +180,7 @@ Validated distribution: **25% POSITIVE / 40% NEUTRAL / 35% NEGATIVE** (was 0% / 
 
 ### 2.4 Engine families
 
-~110 `.py` files under `services/api/app/engines/`, grouped by role:
+113 `.py` files under `services/api/app/engines/`, grouped by role:
 
 | Family | Examples | Purpose |
 |---|---|---|
