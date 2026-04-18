@@ -181,7 +181,12 @@ Step 1b: `segment_model` → REQUIRED when ANY extracted HIGH-severity risk or o
         Sum of segment EVs gives a secondary target to blend with run_custom_dcf in finalize_report.
         If the two materially disagree (>20% spread), state which you weight more heavily and why.
 Step 2: `cross_signal_analysis` → Detect multi-signal patterns (momentum + quality + insider)
-Step 3: `run_scenario_stress` OR `deep_comps` → Stress test or peer comparison (pick one)
+Step 3: `run_scenario_stress` OR `deep_comps` → Stress test or peer comparison (pick one).
+        Phase 6.1d — when stressing a HIGH-severity risk/opportunity that has segment_affected
+        naming a known segment (e.g. "AWS", "Mobility"), include the `segment` field on the
+        scenario so the delta attributes to that segment's revenue fraction only, not the
+        aggregate. Inspect `segment_attribution` in the response — if `matched: false`, the
+        scenario fell back to aggregate stress (segment not found in company_segments).
 Step 3b: `run_tornado_analysis` → OPTIONAL but recommended when your bull-bear price spread
         is >40% of current price. Ranks which assumption moves fair value most; feeds
         conviction calibration.
