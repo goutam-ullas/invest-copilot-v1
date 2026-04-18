@@ -555,6 +555,10 @@ def map_verdict_to_debate_format(verdict: dict) -> dict:
         "why_now": verdict.get("why_now", ""),
         "explanation_short": verdict.get("explanation_short", ""),
         "primary_risk": verdict.get("primary_risk", ""),
+        # Phase 5.5: surface professional-parity fields to downstream consumers.
+        "variant_perception": verdict.get("variant_perception"),
+        "risk_reward_ratio": verdict.get("risk_reward_ratio"),
+        "time_to_catalyst_days": verdict.get("time_to_catalyst_days"),
         "bull_cases": verdict.get("bull_cases", []),
         "bear_cases": verdict.get("bear_cases", []),
         "target_upside_pct": None,  # Computed downstream from target_base vs price
@@ -633,13 +637,19 @@ def persist_verdict(
     risks_list = mapped.get("risks", [])
     risks = "\n".join(f"- {r}" for r in risks_list) if isinstance(risks_list, list) else str(risks_list)
 
-    # Build checklist from verdict metadata
+    # Build checklist from verdict metadata.
+    # Phase 5.5 fields (variant_perception / risk_reward_ratio /
+    # time_to_catalyst_days) are surfaced here so downstream UIs and the
+    # post-deploy quality eval can read them without re-running the LA.
     checklist = {
         "methodology_used": verdict.get("methodology_used", []),
         "bull_cases": verdict.get("bull_cases", []),
         "bear_cases": verdict.get("bear_cases", []),
         "catalysts": verdict.get("catalysts", []),
         "quality_adjustment": verdict.get("quality_adjustment", 0),
+        "variant_perception": verdict.get("variant_perception"),
+        "risk_reward_ratio": verdict.get("risk_reward_ratio"),
+        "time_to_catalyst_days": verdict.get("time_to_catalyst_days"),
     }
 
     # Build target range
