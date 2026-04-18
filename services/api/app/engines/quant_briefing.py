@@ -436,3 +436,200 @@ def build_quant_briefing(
         comps=comps,
         quant_baseline=quant_baseline,
     )
+
+
+# ---------------------------------------------------------------------------
+# Phase 5.5c — Upcoming catalysts helper
+# ---------------------------------------------------------------------------
+
+def get_upcoming_catalysts(
+    symbol: str,
+    conn: Any,
+    *,
+    limit: int = 4,
+) -> list[dict[str, Any]]:
+    """Return up to `limit` upcoming earnings dates for `symbol`, sorted asc.
+
+    Reads from the `earnings_calendar` table populated by the daily
+    earnings_engine refresh. Each row is shaped:
+        {date: "2026-04-22", type: "earnings", description: "Q1 2026 report",
+         days_out: 5}
+
+    Returns an empty list on any DB error so the LA prompt can degrade
+    gracefully (the catalysts section simply isn't rendered).
+    """
+    from datetime import date as _date
+    from sqlalchemy import text
+
+    try:
+        rows = conn.execute(text(
+            "SELECT report_date, period_type, period_end "
+            "FROM earnings_calendar "
+            "WHERE symbol = :s AND report_date >= :today "
+            "ORDER BY report_date ASC "
+            "LIMIT :lim"
+        ), {"s": symbol, "today": _date.today().isoformat(), "lim": int(limit)}).fetchall()
+    except Exception as e:
+        log.debug("get_upcoming_catalysts(%s) failed: %s", symbol, e)
+        return []
+
+    out: list[dict[str, Any]] = []
+    today = _date.today()
+    for r in rows:
+        rd = r[0]
+        pt = r[1] or "Q?"
+        pe = r[2]
+        try:
+            days_out = (_date.fromisoformat(str(rd)) - today).days
+        except Exception:
+            days_out = None
+        desc = f"{pt} earnings"
+        if pe:
+            desc += f" (period ending {pe})"
+        out.append({
+            "date": rd,
+            "type": "earnings",
+            "description": desc,
+            "days_out": days_out,
+        })
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Phase 5.5e — Management guidance delivery track record
+# ---------------------------------------------------------------------------
+
+def get_guidance_track_record(
+    symbol: str,
+    conn: Any,
+    *,
+    lookback_quarters: int = 8,
+) -> dict[str, Any]:
+    """Score management's history of meeting / missing / beating guidance.
+
+    Reads `earnings_events` rows where actual_json is populated, looking
+    for the optional `beat_consensus` / `vs_guidance` flags written by
+    the earnings engine review step. When present, classifies each
+    quarter as beat / met / miss; when absent, records as 'unscored'.
+
+    Output:
+        {
+          "quarters_evaluated": <int>,        # quarters with usable data
+          "n_met": <int>, "n_miss": <int>, "n_beat": <int>,
+          "reliability_score": <float|None>,  # (beat+met)/total, [0,1]
+          "recent_streak": "<str|None>",
+          "guidance_credibility_band": "HIGH"|"MEDIUM"|"LOW"|"INSUFFICIENT",
+        }
+    """
+    import json as _json
+    from sqlalchemy import text
+
+    try:
+        rows = conn.execute(text(
+            "SELECT report_date, actual_json, review_json, thesis_impact "
+            "FROM earnings_events "
+            "WHERE symbol = :s AND actual_json IS NOT NULL "
+            "ORDER BY report_date DESC "
+            "LIMIT :lim"
+        ), {"s": symbol, "lim": int(lookback_quarters)}).fetchall()
+    except Exception as e:
+        log.debug("get_guidance_track_record(%s) failed: %s", symbol, e)
+        return {
+            "quarters_evaluated": 0,
+            "n_met": 0, "n_miss": 0, "n_beat": 0,
+            "reliability_score": None,
+            "recent_streak": None,
+            "guidance_credibility_band": "INSUFFICIENT",
+        }
+
+    n_beat = n_met = n_miss = 0
+    classified_recent: list[str] = []  # most recent first
+
+    def _coerce(j: Any) -> dict | None:
+        if j is None:
+            return None
+        if isinstance(j, dict):
+            return j
+        if isinstance(j, str):
+            try:
+                return _json.loads(j)
+            except Exception:
+                return None
+        return None
+
+    for r in rows:
+        actual = _coerce(r[1]) or {}
+        review = _coerce(r[2]) or {}
+        thesis_impact = (r[3] or "").lower()
+
+        # Prefer explicit beat_consensus boolean; fall back to vs_guidance
+        # string; ultimately fall back to thesis_impact column.
+        verdict: str | None = None
+        if "beat_consensus" in actual:
+            verdict = "beat" if bool(actual["beat_consensus"]) else "miss"
+        elif "vs_guidance" in actual and isinstance(actual["vs_guidance"], str):
+            v = actual["vs_guidance"].lower()
+            if v in ("beat", "above", "exceeded"):
+                verdict = "beat"
+            elif v in ("met", "in_line", "inline"):
+                verdict = "met"
+            elif v in ("miss", "below", "missed"):
+                verdict = "miss"
+        elif review.get("beat_consensus") is not None:
+            verdict = "beat" if bool(review["beat_consensus"]) else "miss"
+        elif thesis_impact in ("strengthened", "validated", "beat"):
+            verdict = "beat"
+        elif thesis_impact in ("maintained", "neutral", "met"):
+            verdict = "met"
+        elif thesis_impact in ("weakened", "missed", "miss"):
+            verdict = "miss"
+
+        if verdict == "beat":
+            n_beat += 1; classified_recent.append("beat")
+        elif verdict == "met":
+            n_met += 1; classified_recent.append("met")
+        elif verdict == "miss":
+            n_miss += 1; classified_recent.append("miss")
+
+    n_eval = n_beat + n_met + n_miss
+    if n_eval == 0:
+        return {
+            "quarters_evaluated": 0,
+            "n_met": 0, "n_miss": 0, "n_beat": 0,
+            "reliability_score": None,
+            "recent_streak": None,
+            "guidance_credibility_band": "INSUFFICIENT",
+        }
+
+    reliability = (n_beat + n_met) / n_eval
+    # Bands: ≥0.80 HIGH, 0.50-0.79 MEDIUM, <0.50 LOW.
+    if reliability >= 0.80:
+        band = "HIGH"
+    elif reliability >= 0.50:
+        band = "MEDIUM"
+    else:
+        band = "LOW"
+
+    # Streak: longest run of identical recent verdicts at the head of
+    # classified_recent (most recent first).
+    streak: str | None = None
+    if classified_recent:
+        head = classified_recent[0]
+        run = 1
+        for v in classified_recent[1:]:
+            if v == head:
+                run += 1
+            else:
+                break
+        if run >= 2:
+            streak = f"{run} consecutive {head}{'s' if run > 1 else ''}"
+
+    return {
+        "quarters_evaluated": n_eval,
+        "n_met": n_met,
+        "n_miss": n_miss,
+        "n_beat": n_beat,
+        "reliability_score": round(reliability, 3),
+        "recent_streak": streak,
+        "guidance_credibility_band": band,
+    }

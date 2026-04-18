@@ -1240,3 +1240,136 @@ def test_scorecard_instruction_matches_view():
     assert result["suggested_view"] == "POSITIVE"
     assert "POSITIVE" in result["instruction"]
     assert "High conviction" in result["conviction_guidance"] or "high" in result["conviction_guidance"].lower()
+
+
+# ---------------------------------------------------------------------------
+# Phase 5.5 — five professional-parity quick wins
+# ---------------------------------------------------------------------------
+
+def test_finalize_report_requires_variant_perception():
+    """5.5a: variant_perception is a required field on finalize_report."""
+    defs = get_analyst_tool_definitions()
+    fr = next((d for d in defs if d["name"] == "finalize_report"), None)
+    assert fr is not None
+    props = fr["input_schema"].get("properties", {})
+    req = fr["input_schema"].get("required", [])
+    for fld in ("variant_perception", "risk_reward_ratio", "time_to_catalyst_days"):
+        assert fld in props, f"{fld} missing from finalize_report properties"
+    assert "variant_perception" in req, (
+        "variant_perception must be in finalize_report.required"
+    )
+
+
+def test_run_reverse_dcf_registered():
+    """5.5d: run_reverse_dcf must be in the tool catalog."""
+    defs = get_analyst_tool_definitions()
+    names = {d["name"] for d in defs}
+    assert "run_reverse_dcf" in names
+    rd = next(d for d in defs if d["name"] == "run_reverse_dcf")
+    # Schema accepts optional current_price + wacc
+    props = rd["input_schema"].get("properties", {})
+    assert "current_price" in props
+    assert "wacc" in props
+    assert rd["input_schema"].get("required", []) == []  # all optional
+
+
+def test_lead_analyst_signature_accepts_phase_5_5_context():
+    """5.5c + 5.5e: run_lead_analyst signature must accept upcoming_catalysts
+    + guidance_track_record (the LA call site in analyst.py passes them)."""
+    import inspect
+    from app.engines.lead_analyst import run_lead_analyst
+    sig = inspect.signature(run_lead_analyst)
+    assert "upcoming_catalysts" in sig.parameters
+    assert "guidance_track_record" in sig.parameters
+    # Both must default to None for backward compatibility
+    assert sig.parameters["upcoming_catalysts"].default is None
+    assert sig.parameters["guidance_track_record"].default is None
+
+
+def test_get_upcoming_catalysts_returns_empty_on_missing_table():
+    """5.5c: helper degrades gracefully when DB has no earnings_calendar row."""
+    from sqlalchemy import create_engine, text as _t
+    from app.engines.quant_briefing import get_upcoming_catalysts
+    eng = create_engine("sqlite:///:memory:")
+    with eng.begin() as c:
+        c.execute(_t(
+            "CREATE TABLE earnings_calendar (symbol TEXT, report_date TEXT, "
+            "period_type TEXT, period_end TEXT)"
+        ))
+    with eng.connect() as c:
+        out = get_upcoming_catalysts("AAPL", c, limit=4)
+    assert out == []
+
+
+def test_get_upcoming_catalysts_returns_future_dates():
+    """5.5c: helper returns rows shaped for the LA prompt with days_out."""
+    from datetime import date, timedelta
+    from sqlalchemy import create_engine, text as _t
+    from app.engines.quant_briefing import get_upcoming_catalysts
+    eng = create_engine("sqlite:///:memory:")
+    with eng.begin() as c:
+        c.execute(_t(
+            "CREATE TABLE earnings_calendar (symbol TEXT, report_date TEXT, "
+            "period_type TEXT, period_end TEXT)"
+        ))
+        future = (date.today() + timedelta(days=14)).isoformat()
+        c.execute(_t(
+            "INSERT INTO earnings_calendar VALUES ('AAPL', :d, 'Q2', '2026-03-31')"
+        ), {"d": future})
+    with eng.connect() as c:
+        out = get_upcoming_catalysts("AAPL", c, limit=4)
+    assert len(out) == 1
+    assert out[0]["date"] == future
+    assert out[0]["type"] == "earnings"
+    assert out[0]["days_out"] == 14
+
+
+def test_get_guidance_track_record_classifies_quarters():
+    """5.5e: helper aggregates beat/met/miss into reliability_score + band."""
+    from sqlalchemy import create_engine, text as _t
+    from app.engines.quant_briefing import get_guidance_track_record
+    eng = create_engine("sqlite:///:memory:")
+    with eng.begin() as c:
+        c.execute(_t(
+            "CREATE TABLE earnings_events (symbol TEXT, report_date TEXT, "
+            "actual_json TEXT, review_json TEXT, thesis_impact TEXT)"
+        ))
+        # 4 quarters: 3 beats + 1 miss → reliability 0.75 → MEDIUM band
+        rows = [
+            {"s": "AAPL", "d": "2026-01-31", "a": '{"beat_consensus": true}'},
+            {"s": "AAPL", "d": "2025-10-31", "a": '{"beat_consensus": true}'},
+            {"s": "AAPL", "d": "2025-07-31", "a": '{"beat_consensus": true}'},
+            {"s": "AAPL", "d": "2025-04-30", "a": '{"beat_consensus": false}'},
+        ]
+        for r in rows:
+            c.execute(_t(
+                "INSERT INTO earnings_events (symbol, report_date, actual_json) "
+                "VALUES (:s, :d, :a)"
+            ), r)
+    with eng.connect() as c:
+        tr = get_guidance_track_record("AAPL", c, lookback_quarters=8)
+    assert tr["quarters_evaluated"] == 4
+    assert tr["n_beat"] == 3
+    assert tr["n_miss"] == 1
+    assert tr["reliability_score"] == 0.75
+    assert tr["guidance_credibility_band"] == "MEDIUM"
+    # 3 most recent are beats → streak = "3 consecutive beats"
+    assert tr["recent_streak"] is not None
+    assert "beat" in tr["recent_streak"]
+
+
+def test_get_guidance_track_record_empty_returns_insufficient():
+    """5.5e: zero-quarter case returns INSUFFICIENT band, not a crash."""
+    from sqlalchemy import create_engine, text as _t
+    from app.engines.quant_briefing import get_guidance_track_record
+    eng = create_engine("sqlite:///:memory:")
+    with eng.begin() as c:
+        c.execute(_t(
+            "CREATE TABLE earnings_events (symbol TEXT, report_date TEXT, "
+            "actual_json TEXT, review_json TEXT, thesis_impact TEXT)"
+        ))
+    with eng.connect() as c:
+        tr = get_guidance_track_record("AAPL", c)
+    assert tr["quarters_evaluated"] == 0
+    assert tr["guidance_credibility_band"] == "INSUFFICIENT"
+    assert tr["reliability_score"] is None

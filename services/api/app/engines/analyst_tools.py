@@ -1101,11 +1101,155 @@ def _handle_run_scenario_stress(params: dict, **kwargs) -> dict:
                 else "default_prior_25_50_25"
             )
 
+            # Phase 5.5b: risk/reward ratio against current market price.
+            # upside_pct   = (bull − current) / current
+            # downside_pct = (current − bear) / current
+            # risk_reward  = upside_pct / downside_pct   (None if downside ≤ 0)
+            try:
+                row = conn.execute(text(
+                    "SELECT price FROM screen_results WHERE symbol = :s "
+                    "ORDER BY run_ts DESC LIMIT 1"
+                ), {"s": symbol}).fetchone()
+                current_price = float(row[0]) if row and row[0] else None
+            except Exception:
+                current_price = None
+            if current_price and current_price > 0:
+                bull_p = name_to_price["bull"]
+                bear_p = name_to_price["bear"]
+                upside_pct = (bull_p - current_price) / current_price
+                downside_pct = (current_price - bear_p) / current_price
+                summary["current_price"] = round(current_price, 2)
+                summary["upside_pct"] = round(upside_pct, 4)
+                summary["downside_pct"] = round(downside_pct, 4)
+                if downside_pct > 0:
+                    summary["risk_reward_ratio"] = round(
+                        upside_pct / downside_pct, 2
+                    )
+                else:
+                    # Either no downside (bear above current — rare) or
+                    # asymmetric upside-only setup. Encode as None to flag.
+                    summary["risk_reward_ratio"] = None
+
         return {"scenarios": results, "summary": summary}
 
     finally:
         if owns_conn:
             conn.close()
+
+
+# ---------------------------------------------------------------------------
+# Phase 5.5d — Reverse DCF tool: solve for the growth rate the market is pricing in
+# ---------------------------------------------------------------------------
+
+def _handle_run_reverse_dcf(params: dict, **kwargs) -> dict:
+    """Back-solve the constant 5y revenue-growth rate implied by today's price.
+
+    Wraps `forward_model._reverse_dcf` (a 50-iter bisection over g in
+    [-20%, +50%]) and adds a consensus-comparison block: gap vs.
+    consensus NTM growth, sign of the gap, and a one-line interpretation.
+    """
+    symbol = kwargs.get("symbol", "UNKNOWN")
+    from .forward_model import _extract_historical, _compute_wacc, _reverse_dcf
+    from ..db import get_engine
+
+    conn = kwargs.get("conn")
+    eng = kwargs.get("db_engine")
+    owns_conn = False
+    if conn is None:
+        eng = eng or get_engine()
+        conn = eng.connect()
+        owns_conn = True
+
+    try:
+        historical = _extract_historical(symbol, conn)
+        if historical is None:
+            return {"error": f"No historical data for {symbol}"}
+
+        # Current price: from params if explicitly passed, else screen_results.
+        current_price = params.get("current_price")
+        if current_price is None:
+            try:
+                row = conn.execute(text(
+                    "SELECT price FROM screen_results WHERE symbol = :s "
+                    "ORDER BY run_ts DESC LIMIT 1"
+                ), {"s": symbol}).fetchone()
+                if row and row[0]:
+                    current_price = float(row[0])
+            except Exception:
+                current_price = None
+        if not current_price or current_price <= 0:
+            return {"error": "current_price unavailable"}
+
+        market_cap = _fetch_market_cap(symbol, conn)
+        wacc_info = _compute_wacc(symbol, conn, market_cap)
+        wacc = float(params.get("wacc") or wacc_info["wacc"])
+
+        rdcf = _reverse_dcf(historical, wacc, float(current_price))
+        if rdcf is None:
+            return {"error": "reverse DCF could not be computed (insufficient inputs)"}
+
+        # Consensus comparison
+        consensus_g: float | None = None
+        try:
+            row = conn.execute(text(
+                "SELECT ntm_rev_est FROM consensus_estimates "
+                "WHERE symbol = :s ORDER BY as_of DESC LIMIT 1"
+            ), {"s": symbol}).fetchone()
+            rev0 = historical.get("latest_revenue") or 0
+            if row and row[0] and rev0 > 0:
+                consensus_g = max(-0.10, min(0.40, float(row[0]) / rev0 - 1.0))
+        except Exception:
+            pass
+
+        out: dict[str, Any] = {
+            "implied_growth_5y": rdcf["implied_revenue_cagr"],
+            "current_price": rdcf["current_price"],
+            "implied_price_check": rdcf["implied_price_check"],
+            "wacc_used": round(wacc, 4),
+            "interpretation": rdcf.get("interpretation"),
+        }
+        if consensus_g is not None:
+            out["consensus_growth_ntm"] = round(consensus_g, 4)
+            out["implied_minus_consensus_bps"] = int(
+                round((rdcf["implied_revenue_cagr"] - consensus_g) * 10000)
+            )
+        return out
+
+    finally:
+        if owns_conn:
+            conn.close()
+
+
+_register(
+    name="run_reverse_dcf",
+    description=(
+        "Back-solve the constant 5y revenue growth rate implied by the "
+        "current market price (bisection over [-20%, +50%]). Compare to "
+        "consensus NTM growth — a meaningful gap is itself a catalyst. "
+        "Inputs default to the symbol's historical fundamentals + computed WACC."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "current_price": {
+                "type": "number",
+                "description": (
+                    "Optional override of the current market price. Defaults to "
+                    "the latest price from screen_results."
+                ),
+            },
+            "wacc": {
+                "type": "number",
+                "description": (
+                    "Optional override of the discount rate (decimal, e.g. 0.09). "
+                    "Defaults to the symbol's computed WACC."
+                ),
+            },
+        },
+        "required": [],
+    },
+    handler=_handle_run_reverse_dcf,
+)
 
 
 _register(
@@ -2956,9 +3100,40 @@ _register(
                     "Must be consistent with your view: POSITIVE → rank >70, NEUTRAL → 30-70, NEGATIVE → <30."
                 ),
             },
+            "variant_perception": {
+                "type": "string",
+                "description": (
+                    "REQUIRED: What does CONSENSUS miss here? Articulate specifically "
+                    "where your thesis differs from the street — e.g. 'Street models "
+                    "15% revenue growth extrapolated from history; we model 12% "
+                    "because they haven't priced in driver reclassification impact "
+                    "(CA Prop 22 analog: +3.5% cost base)'. If you agree with consensus, "
+                    "say so explicitly — do not invent disagreement. 2-3 sentences."
+                ),
+            },
+            "risk_reward_ratio": {
+                "type": "number",
+                "description": (
+                    "Upside to bull target / downside to bear target at current price. "
+                    "Computed as (target_high − price) / (price − target_low). "
+                    "Values > 2.0 are attractive; < 1.0 suggests skewed-downside asymmetry. "
+                    "Use together with probability_weights to assess whether the "
+                    "probability-weighted expected return justifies position sizing."
+                ),
+            },
+            "time_to_catalyst_days": {
+                "type": "integer",
+                "description": (
+                    "Days until the next material catalyst (earnings, regulatory "
+                    "decision, product launch, trial readout). Null if no dated "
+                    "catalyst on the horizon. Surface the catalyst itself in the "
+                    "`catalysts` array."
+                ),
+            },
         },
         "required": ["view", "conviction_score", "target_base", "thesis",
-                      "methodology_used", "explanation_short"],
+                      "methodology_used", "explanation_short",
+                      "variant_perception"],
     },
     handler=_handle_finalize_report,
 )
