@@ -268,7 +268,53 @@ def _gather_context(symbol: str, region: str, conn) -> dict[str, Any]:
     ctx["sector"] = sector
     ctx["sector_gdp_outlook"] = _SECTOR_GDP_OUTLOOK.get(sector, _DEFAULT_GDP_OUTLOOK)
 
+    # 9. Phase 6.1c — deterministic consensus-delta suppression.
+    # Mark each risk/opportunity item with `_skipped_due_to_consensus=true`
+    # when both:
+    #   (a) item.consensus_priced_in is true, AND
+    #   (b) consensus.revision_momentum_90d aligns with the item's direction
+    #       (bear/risks: revision < -3%, bull/opportunities: revision > +3%)
+    # This is plumbing only — the LLM no longer decides whether to suppress;
+    # it just respects the flag. Removes one calibration variable.
+    _annotate_consensus_suppression(ctx)
+
     return ctx
+
+
+def _annotate_consensus_suppression(ctx: dict[str, Any]) -> None:
+    """Phase 6.1c: tag risk/opportunity items as suppressed when consensus
+    has already absorbed them. Mutates `ctx` in place. Safe no-op when
+    consensus or item structures are missing.
+    """
+    consensus = ctx.get("consensus") or {}
+    rev_mom = consensus.get("revision_momentum_90d")
+    try:
+        rev_mom = float(rev_mom) if rev_mom is not None else None
+    except (TypeError, ValueError):
+        rev_mom = None
+    # Without revision momentum we can't decide alignment; leave items alone.
+    if rev_mom is None:
+        return
+
+    # Risks (bear): suppress when revision_momentum_90d < -3 AND priced_in.
+    if rev_mom < -3.0:
+        risks = ctx.get("forward_risks") or {}
+        for cat, items in risks.items():
+            if not isinstance(items, list):
+                continue
+            for it in items:
+                if isinstance(it, dict) and it.get("consensus_priced_in") is True:
+                    it["_skipped_due_to_consensus"] = True
+
+    # Opportunities (bull): suppress when revision_momentum_90d > +3 AND priced_in.
+    if rev_mom > 3.0:
+        opps = ctx.get("forward_opportunities") or {}
+        for cat, items in opps.items():
+            if not isinstance(items, list):
+                continue
+            for it in items:
+                if isinstance(it, dict) and it.get("consensus_priced_in") is True:
+                    it["_skipped_due_to_consensus"] = True
 
 
 def _render_context_for_prompt(ctx: dict[str, Any]) -> str:
@@ -523,12 +569,14 @@ time_horizon). Use them as follows:
    growth. If it says `segment_affected: "consolidated WACC via risk
    premium"`, use wacc.risk_premium, not growth.
 
-3. **Consensus-delta suppression**: If `consensus_priced_in = true`
-   AND `revision_momentum_90d` already reflects the direction
-   (< −3% for bear items, > +3% for bull items), SKIP the adjustment.
-   Street has already absorbed it and reflecting it again
-   double-counts. State in the rationale: "Suppressed: consensus
-   already priced in per revision_momentum of X%".
+3. **Consensus-delta suppression (deterministic, Phase 6.1c)**: items
+   that arrive with `_skipped_due_to_consensus = true` have ALREADY
+   been suppressed upstream — consensus revision momentum aligns with
+   the item's direction, so reflecting it again would double-count.
+   Do NOT apply any DCF-input adjustment to these items. Acknowledge
+   them in the rationale ("Suppressed: consensus revision aligned")
+   but emit zero bps. The pre-LLM annotator handles the (consensus_priced_in
+   AND revision_momentum_90d aligned) check; you no longer evaluate it.
 
 4. **Peer-analog sizing**: when `peer_analog` is provided (e.g.,
    "CA Prop 22 → UBER +3.5% cost base over 18 months"), size the

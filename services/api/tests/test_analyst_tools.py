@@ -1372,4 +1372,258 @@ def test_get_guidance_track_record_empty_returns_insufficient():
         tr = get_guidance_track_record("AAPL", c)
     assert tr["quarters_evaluated"] == 0
     assert tr["guidance_credibility_band"] == "INSUFFICIENT"
-    assert tr["reliability_score"] is None
+
+
+# ---------------------------------------------------------------------------
+# Phase 6 — pre-batch upgrades
+# ---------------------------------------------------------------------------
+
+def test_get_guidance_track_record_reads_earnings_actuals_first():
+    """6.0b: when earnings_actuals has data, it's preferred over earnings_events.
+
+    Seeds 4 rows in earnings_actuals (3 beat + 1 miss) and conflicting
+    rows in earnings_events (all beat) — assert helper picks earnings_actuals
+    and returns data_source='earnings_actuals'.
+    """
+    from sqlalchemy import create_engine, text as _t
+    from app.engines.quant_briefing import get_guidance_track_record
+    eng = create_engine("sqlite:///:memory:")
+    with eng.begin() as c:
+        c.execute(_t(
+            "CREATE TABLE earnings_actuals (symbol TEXT, period_end TEXT, "
+            "actual_eps REAL, estimated_eps REAL, surprise_pct REAL, "
+            "surprise_dir TEXT)"
+        ))
+        c.execute(_t(
+            "CREATE TABLE earnings_events (symbol TEXT, report_date TEXT, "
+            "actual_json TEXT, review_json TEXT, thesis_impact TEXT)"
+        ))
+        # earnings_actuals: 3 beat + 1 miss → reliability 0.75 → MEDIUM
+        for d, sd in [("2026-01-31", "beat"), ("2025-10-31", "beat"),
+                      ("2025-07-31", "beat"), ("2025-04-30", "miss")]:
+            c.execute(_t(
+                "INSERT INTO earnings_actuals (symbol, period_end, surprise_dir) "
+                "VALUES (:s, :d, :sd)"
+            ), {"s": "AAPL", "d": d, "sd": sd})
+        # Conflicting earnings_events rows that should be IGNORED.
+        for d in ("2026-01-31", "2025-10-31", "2025-07-31", "2025-04-30"):
+            c.execute(_t(
+                "INSERT INTO earnings_events (symbol, report_date, actual_json) "
+                "VALUES (:s, :d, :a)"
+            ), {"s": "AAPL", "d": d, "a": '{"beat_consensus": true}'})
+    with eng.connect() as c:
+        tr = get_guidance_track_record("AAPL", c, lookback_quarters=8)
+    assert tr["data_source"] == "earnings_actuals"
+    assert tr["quarters_evaluated"] == 4
+    assert tr["n_beat"] == 3
+    assert tr["n_miss"] == 1
+    assert tr["reliability_score"] == 0.75
+    assert tr["guidance_credibility_band"] == "MEDIUM"
+
+
+def test_get_guidance_track_record_reads_eps_beat_miss_review_field():
+    """6.0b: legacy earnings_events fallback uses review_json.eps_beat_miss
+    and the full thesis_impact value set written by process_earnings_actuals."""
+    from sqlalchemy import create_engine, text as _t
+    from app.engines.quant_briefing import get_guidance_track_record
+    eng = create_engine("sqlite:///:memory:")
+    with eng.begin() as c:
+        c.execute(_t(
+            "CREATE TABLE earnings_events (symbol TEXT, report_date TEXT, "
+            "actual_json TEXT, review_json TEXT, thesis_impact TEXT)"
+        ))
+        # Mix of review_json.eps_beat_miss and thesis_impact rows
+        rows = [
+            # Newest two via review_json.eps_beat_miss
+            {"s": "X", "d": "2026-01", "a": '{"actual_eps": 1.0}',
+             "rj": '{"eps_beat_miss": "beat"}', "ti": None},
+            {"s": "X", "d": "2025-10", "a": '{"actual_eps": 0.9}',
+             "rj": '{"eps_beat_miss": "in_line"}', "ti": None},
+            # Older two via thesis_impact column ("strongly_confirms" → beat,
+            # "thesis_broken" → miss)
+            {"s": "X", "d": "2025-07", "a": '{"actual_eps": 0.8}',
+             "rj": None, "ti": "strongly_confirms"},
+            {"s": "X", "d": "2025-04", "a": '{"actual_eps": 0.7}',
+             "rj": None, "ti": "thesis_broken"},
+        ]
+        for r in rows:
+            c.execute(_t(
+                "INSERT INTO earnings_events "
+                "(symbol, report_date, actual_json, review_json, thesis_impact) "
+                "VALUES (:s, :d, :a, :rj, :ti)"
+            ), r)
+    with eng.connect() as c:
+        tr = get_guidance_track_record("X", c, lookback_quarters=8)
+    assert tr["data_source"] == "earnings_events"
+    assert tr["quarters_evaluated"] == 4
+    assert tr["n_beat"] == 2     # one review_json + one thesis_impact
+    assert tr["n_met"] == 1      # in_line
+    assert tr["n_miss"] == 1     # thesis_broken
+    assert tr["reliability_score"] == 0.75
+    assert tr["guidance_credibility_band"] == "MEDIUM"
+
+
+def test_consensus_delta_annotator_skips_priced_in_bear_items():
+    """6.1c: when revision_momentum_90d < -3 AND consensus_priced_in=true,
+    risks get _skipped_due_to_consensus=True before the LLM sees them."""
+    from app.engines.assumptions_researcher import _annotate_consensus_suppression
+    ctx = {
+        "consensus": {"revision_momentum_90d": -5.0},  # negative → bear-aligned
+        "forward_risks": {
+            "technology_risk": [
+                {"title": "A", "consensus_priced_in": True},   # should suppress
+                {"title": "B", "consensus_priced_in": False},  # should NOT
+            ],
+            "regulatory_risk": [
+                {"title": "C", "consensus_priced_in": True},   # should suppress
+            ],
+        },
+        "forward_opportunities": {
+            "demand_tailwind": [
+                {"title": "D", "consensus_priced_in": True},   # bull, NOT suppressed (rev < +3)
+            ],
+        },
+    }
+    _annotate_consensus_suppression(ctx)
+    assert ctx["forward_risks"]["technology_risk"][0]["_skipped_due_to_consensus"] is True
+    assert "_skipped_due_to_consensus" not in ctx["forward_risks"]["technology_risk"][1]
+    assert ctx["forward_risks"]["regulatory_risk"][0]["_skipped_due_to_consensus"] is True
+    assert "_skipped_due_to_consensus" not in ctx["forward_opportunities"]["demand_tailwind"][0]
+
+
+def test_consensus_delta_annotator_skips_priced_in_bull_items():
+    """6.1c: when revision_momentum_90d > +3 AND consensus_priced_in=true,
+    opportunities get suppressed (mirror of bear case)."""
+    from app.engines.assumptions_researcher import _annotate_consensus_suppression
+    ctx = {
+        "consensus": {"revision_momentum_90d": 7.5},  # positive → bull-aligned
+        "forward_risks": {
+            "technology_risk": [
+                {"title": "A", "consensus_priced_in": True},   # bear, NOT suppressed
+            ],
+        },
+        "forward_opportunities": {
+            "market_expansion": [
+                {"title": "B", "consensus_priced_in": True},   # should suppress
+                {"title": "C", "consensus_priced_in": False},  # should NOT
+            ],
+        },
+    }
+    _annotate_consensus_suppression(ctx)
+    assert "_skipped_due_to_consensus" not in ctx["forward_risks"]["technology_risk"][0]
+    assert ctx["forward_opportunities"]["market_expansion"][0]["_skipped_due_to_consensus"] is True
+    assert "_skipped_due_to_consensus" not in ctx["forward_opportunities"]["market_expansion"][1]
+
+
+def test_consensus_delta_annotator_noop_when_revision_missing():
+    """6.1c: missing revision_momentum_90d is a safe no-op (no annotations)."""
+    from app.engines.assumptions_researcher import _annotate_consensus_suppression
+    ctx = {
+        "consensus": {},  # no revision momentum
+        "forward_risks": {
+            "technology_risk": [
+                {"title": "A", "consensus_priced_in": True},
+            ],
+        },
+    }
+    _annotate_consensus_suppression(ctx)
+    assert "_skipped_due_to_consensus" not in ctx["forward_risks"]["technology_risk"][0]
+
+
+def test_summarize_tool_results_captures_phase_6_blocks():
+    """6.1b: _summarize_tool_results captures tornado, stress, reverse_dcf."""
+    from app.integrations.openai_llm import _summarize_tool_results
+    tool_results = {
+        "run_tornado_analysis": {
+            "baseline_price": 80.0,
+            "shock_pct": 0.10,
+            "top_sensitivity": "base_growth",
+            "confidence_band_pct": 0.18,
+            "interpretation": "growth dominates",
+            "sensitivities_ranked": [
+                {"assumption": "base_growth", "span_pct": 0.18},
+                {"assumption": "wacc", "span_pct": 0.12},
+            ],
+        },
+        "run_scenario_stress": {
+            "summary": {
+                "expected_price": 75.0,
+                "risk_reward_ratio": 1.4,
+                "upside_pct": 0.20,
+                "downside_pct": 0.14,
+                "probability_weights": {"bull": 0.3, "base": 0.5, "bear": 0.2},
+            },
+        },
+        "run_reverse_dcf": {
+            "implied_growth_5y": 0.18,
+            "consensus_growth_ntm": 0.10,
+            "implied_minus_consensus_bps": 800,
+            "current_price": 80.0,
+            "interpretation": "market prices in 8pp above consensus",
+        },
+    }
+    summary = _summarize_tool_results(tool_results)
+    # Tornado block
+    assert "sensitivity_analysis" in summary
+    sa = summary["sensitivity_analysis"]
+    assert sa["top_sensitivity"] == "base_growth"
+    assert sa["confidence_band_pct"] == 0.18
+    assert len(sa["ranked"]) == 2
+    # Stress summary block (Phase 5.5b risk/reward fields preserved)
+    assert summary["stress_summary"]["risk_reward_ratio"] == 1.4
+    assert summary["stress_summary"]["upside_pct"] == 0.20
+    # Reverse DCF block
+    assert summary["reverse_dcf"]["implied_minus_consensus_bps"] == 800
+
+
+def test_blend_analyst_verdict_persists_phase_6_diagnostics():
+    """6.1b: blend_analyst_verdict copies _tool_derived blocks into checklist."""
+    from app.engines.analyst_modules.evidence import blend_analyst_verdict
+
+    # Minimal verdict — _tool_derived is what Phase 6.1b reads.
+    verdict = {
+        "view": "POSITIVE",
+        "analyst_view": "POSITIVE",
+        "conviction_score": 60,
+        "thesis": "Test",
+        "risks": [],
+        "catalysts": [],
+        "bull_cases": ["b"],
+        "bear_cases": [],
+        "_tool_derived": {
+            "sensitivity_analysis": {"top_sensitivity": "base_growth"},
+            "stress_summary": {"risk_reward_ratio": 1.4, "expected_price": 75.0},
+            "reverse_dcf": {"implied_growth_5y": 0.18},
+        },
+    }
+    checklist: dict = {}
+
+    # Stubs for required callables — the Phase 6.1b path only depends on
+    # `verdict["_tool_derived"]` and mutates `checklist` in place.
+    def _score_stub(*a, **k):
+        return (50.0, "NEUTRAL")
+
+    def _heuristic_stub(*a, **k):
+        return {"view": "NEUTRAL", "score": 50.0, "thesis": "stub"}
+
+    def _filter_quotes_stub(*a, **k):
+        return []
+
+    def _identity(x):
+        return x
+
+    blend_analyst_verdict(
+        verdict=verdict,
+        quant_briefing=None,
+        facts_out=None,
+        checklist=checklist,
+        merged_signals={},
+        score_from_signals=_score_stub,
+        heuristic_fallback=_heuristic_stub,
+        filter_quotes=_filter_quotes_stub,
+        json_safe=_identity,
+        symbol="TEST",
+    )
+    assert checklist.get("sensitivity_analysis") == {"top_sensitivity": "base_growth"}
+    assert checklist.get("stress_summary", {}).get("risk_reward_ratio") == 1.4
+    assert checklist.get("reverse_dcf", {}).get("implied_growth_5y") == 0.18

@@ -244,7 +244,16 @@ def get_insider_sentiment(symbol: str) -> list[dict[str, Any]]:
 
 
 def get_earnings_calendar(symbol: str) -> list[dict[str, Any]]:
-    """GET /calendar/earnings — upcoming earnings dates for a symbol."""
+    """GET /calendar/earnings — upcoming earnings dates for a symbol.
+
+    Phase 6.0a fix: Finnhub's `/calendar/earnings?symbol=X` returns an
+    empty list when no date range is supplied. Pass `from=today` and
+    `to=today+90d` to get the actual upcoming-earnings rows. Without
+    these params, the entire `refresh_earnings_calendar` job silently
+    produced 0 future rows across the universe.
+    """
+    from datetime import date as _date, timedelta as _td
+
     sym = (symbol or "").strip().upper()
     if not sym:
         return []
@@ -252,7 +261,13 @@ def get_earnings_calendar(symbol: str) -> list[dict[str, Any]]:
     cached = _get_cached(key)
     if isinstance(cached, list):
         return cached
-    data = _fetch_json("/calendar/earnings", {"symbol": sym})
+    today = _date.today()
+    end = today + _td(days=90)
+    data = _fetch_json("/calendar/earnings", {
+        "symbol": sym,
+        "from": today.isoformat(),
+        "to": end.isoformat(),
+    })
     if not isinstance(data, dict):
         return []
     rows = data.get("earningsCalendar") or []

@@ -507,10 +507,11 @@ def get_guidance_track_record(
 ) -> dict[str, Any]:
     """Score management's history of meeting / missing / beating guidance.
 
-    Reads `earnings_events` rows where actual_json is populated, looking
-    for the optional `beat_consensus` / `vs_guidance` flags written by
-    the earnings engine review step. When present, classifies each
-    quarter as beat / met / miss; when absent, records as 'unscored'.
+    Phase 6.0b: reads from the **`earnings_actuals`** table (populated
+    by consensus_engine on every refresh) — `surprise_dir` carries the
+    beat / miss / in_line classification and `surprise_pct` the magnitude.
+    Falls back to legacy `earnings_events.actual_json` / `thesis_impact`
+    parsing for symbols not yet covered by earnings_actuals.
 
     Output:
         {
@@ -519,77 +520,109 @@ def get_guidance_track_record(
           "reliability_score": <float|None>,  # (beat+met)/total, [0,1]
           "recent_streak": "<str|None>",
           "guidance_credibility_band": "HIGH"|"MEDIUM"|"LOW"|"INSUFFICIENT",
+          "data_source": "earnings_actuals" | "earnings_events" | "none",
         }
     """
     import json as _json
     from sqlalchemy import text
 
+    n_beat = n_met = n_miss = 0
+    classified_recent: list[str] = []  # most recent first
+    data_source = "none"
+
+    # ---- Primary: earnings_actuals (richer, already populated by
+    # consensus_engine on every refresh; ~1440 rows / 182 symbols in prod) ----
     try:
         rows = conn.execute(text(
-            "SELECT report_date, actual_json, review_json, thesis_impact "
-            "FROM earnings_events "
-            "WHERE symbol = :s AND actual_json IS NOT NULL "
-            "ORDER BY report_date DESC "
+            "SELECT period_end, surprise_dir, surprise_pct "
+            "FROM earnings_actuals "
+            "WHERE symbol = :s AND surprise_dir IS NOT NULL "
+            "  AND surprise_dir <> 'unknown' "
+            "ORDER BY period_end DESC "
             "LIMIT :lim"
         ), {"s": symbol, "lim": int(lookback_quarters)}).fetchall()
     except Exception as e:
-        log.debug("get_guidance_track_record(%s) failed: %s", symbol, e)
-        return {
-            "quarters_evaluated": 0,
-            "n_met": 0, "n_miss": 0, "n_beat": 0,
-            "reliability_score": None,
-            "recent_streak": None,
-            "guidance_credibility_band": "INSUFFICIENT",
-        }
+        log.debug("get_guidance_track_record earnings_actuals(%s): %s", symbol, e)
+        rows = []
 
-    n_beat = n_met = n_miss = 0
-    classified_recent: list[str] = []  # most recent first
+    if rows:
+        data_source = "earnings_actuals"
+        for r in rows:
+            sd = (r[1] or "").lower()
+            if sd in ("beat", "above", "exceeded"):
+                n_beat += 1; classified_recent.append("beat")
+            elif sd in ("met", "in_line", "inline"):
+                n_met += 1; classified_recent.append("met")
+            elif sd in ("miss", "below", "missed"):
+                n_miss += 1; classified_recent.append("miss")
 
-    def _coerce(j: Any) -> dict | None:
-        if j is None:
-            return None
-        if isinstance(j, dict):
-            return j
-        if isinstance(j, str):
-            try:
-                return _json.loads(j)
-            except Exception:
+    # ---- Fallback: legacy earnings_events.actual_json + thesis_impact ----
+    if not classified_recent:
+        def _coerce(j: Any) -> dict | None:
+            if j is None:
                 return None
-        return None
+            if isinstance(j, dict):
+                return j
+            if isinstance(j, str):
+                try:
+                    return _json.loads(j)
+                except Exception:
+                    return None
+            return None
 
-    for r in rows:
-        actual = _coerce(r[1]) or {}
-        review = _coerce(r[2]) or {}
-        thesis_impact = (r[3] or "").lower()
+        try:
+            rows = conn.execute(text(
+                "SELECT report_date, actual_json, review_json, thesis_impact "
+                "FROM earnings_events "
+                "WHERE symbol = :s AND actual_json IS NOT NULL "
+                "ORDER BY report_date DESC "
+                "LIMIT :lim"
+            ), {"s": symbol, "lim": int(lookback_quarters)}).fetchall()
+        except Exception as e:
+            log.debug("get_guidance_track_record earnings_events(%s): %s", symbol, e)
+            rows = []
 
-        # Prefer explicit beat_consensus boolean; fall back to vs_guidance
-        # string; ultimately fall back to thesis_impact column.
-        verdict: str | None = None
-        if "beat_consensus" in actual:
-            verdict = "beat" if bool(actual["beat_consensus"]) else "miss"
-        elif "vs_guidance" in actual and isinstance(actual["vs_guidance"], str):
-            v = actual["vs_guidance"].lower()
-            if v in ("beat", "above", "exceeded"):
+        if rows:
+            data_source = "earnings_events"
+        for r in rows:
+            actual = _coerce(r[1]) or {}
+            review = _coerce(r[2]) or {}
+            thesis_impact = (r[3] or "").lower()
+
+            # Phase 6.0b: review_json.eps_beat_miss is the actual schema
+            # written by process_earnings_actuals (earnings_engine.py:571).
+            # Read it first; fall back to thesis_impact column with the
+            # full set of values that function emits.
+            verdict: str | None = None
+            if review.get("eps_beat_miss"):
+                v = str(review["eps_beat_miss"]).lower()
+                if v in ("beat", "above", "exceeded"):
+                    verdict = "beat"
+                elif v in ("met", "in_line", "inline"):
+                    verdict = "met"
+                elif v in ("miss", "below", "missed"):
+                    verdict = "miss"
+            elif "beat_consensus" in actual:
+                verdict = "beat" if bool(actual["beat_consensus"]) else "miss"
+            elif review.get("beat_consensus") is not None:
+                verdict = "beat" if bool(review["beat_consensus"]) else "miss"
+            elif thesis_impact in (
+                "strongly_confirms", "confirms", "strengthened", "validated", "beat",
+            ):
                 verdict = "beat"
-            elif v in ("met", "in_line", "inline"):
+            elif thesis_impact in ("neutral", "maintained", "met"):
                 verdict = "met"
-            elif v in ("miss", "below", "missed"):
+            elif thesis_impact in (
+                "thesis_broken", "challenges", "weakened", "missed", "miss",
+            ):
                 verdict = "miss"
-        elif review.get("beat_consensus") is not None:
-            verdict = "beat" if bool(review["beat_consensus"]) else "miss"
-        elif thesis_impact in ("strengthened", "validated", "beat"):
-            verdict = "beat"
-        elif thesis_impact in ("maintained", "neutral", "met"):
-            verdict = "met"
-        elif thesis_impact in ("weakened", "missed", "miss"):
-            verdict = "miss"
 
-        if verdict == "beat":
-            n_beat += 1; classified_recent.append("beat")
-        elif verdict == "met":
-            n_met += 1; classified_recent.append("met")
-        elif verdict == "miss":
-            n_miss += 1; classified_recent.append("miss")
+            if verdict == "beat":
+                n_beat += 1; classified_recent.append("beat")
+            elif verdict == "met":
+                n_met += 1; classified_recent.append("met")
+            elif verdict == "miss":
+                n_miss += 1; classified_recent.append("miss")
 
     n_eval = n_beat + n_met + n_miss
     if n_eval == 0:
@@ -599,6 +632,7 @@ def get_guidance_track_record(
             "reliability_score": None,
             "recent_streak": None,
             "guidance_credibility_band": "INSUFFICIENT",
+            "data_source": data_source,
         }
 
     reliability = (n_beat + n_met) / n_eval
@@ -632,4 +666,5 @@ def get_guidance_track_record(
         "reliability_score": round(reliability, 3),
         "recent_streak": streak,
         "guidance_credibility_band": band,
+        "data_source": data_source,
     }
