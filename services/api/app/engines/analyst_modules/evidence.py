@@ -562,4 +562,13 @@ def blend_analyst_verdict(
     if verdict.get("bear_cases") is not None:
         checklist["bear_cases"] = json_safe(verdict["bear_cases"])
 
+    # Phase 5.5: surface professional-parity fields in checklist so the
+    # frontend Research card and post-deploy quality eval can read them.
+    # Set unconditionally (None is fine) so the keys are stable across rows.
+    checklist["variant_perception"] = verdict.get("variant_perception")
+    checklist["risk_reward_ratio"] = verdict.get("risk_reward_ratio")
+    checklist["time_to_catalyst_days"] = verdict.get("time_to_catalyst_days")
+    if verdict.get("catalysts") is not None:
+        checklist["catalysts"] = json_safe(verdict["catalysts"])
+
     return result
