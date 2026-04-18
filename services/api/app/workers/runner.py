@@ -70,6 +70,19 @@ def _payload_handlers() -> dict[str, Callable[[dict[str, Any]], Any]]:
             target_run_ts=payload.get("target_run_ts"),
         )
 
+    def _analyst_batched(payload: dict[str, Any]) -> Any:
+        """Run the full analyst universe in sequential chunks.
+
+        Registered under the `analyst.batched` job_name that
+        scheduler._job_analyst_batched enqueues. This handler was
+        missing for ~17 days — every nightly enqueue silently sat in
+        the queue because claim_next filters on job_names in the
+        registry. `_run_all_batches` takes no arguments; the payload
+        dict is accepted for registry-signature compatibility.
+        """
+        from .scheduler import _run_all_batches
+        return _run_all_batches()
+
     def _analyst_pipeline(payload: dict[str, Any]) -> Any:
         def _pick_step(agent_out: dict[str, Any], tool_name: str) -> dict[str, Any] | None:
             steps = agent_out.get("steps") if isinstance(agent_out, dict) else None
@@ -470,6 +483,7 @@ def _payload_handlers() -> dict[str, Callable[[dict[str, Any]], Any]]:
         "docloader.bulk_facts_baseline": _docloader_bulk_facts,
         "docloader.scheduled": _docloader,
         "docloader.object_store_backfill": _doc_object_store_backfill,
+        "analyst.batched": _analyst_batched,
         "analyst.pipeline": _analyst_pipeline,
         "analyst.run_with_ideas": _analyst_pipeline,
         "analyst.scheduled": _analyst_pipeline,
