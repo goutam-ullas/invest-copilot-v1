@@ -24,7 +24,9 @@ Worktrees carry stale file copies. Merging without care has caused **multiple pr
 **Dawo** is an AI-powered portfolio intelligence platform. FastAPI backend (Python 3.12) + Next.js frontend.
 Backend lives in `services/api/`. Frontend lives in `apps/web/`.
 
-**Backend**: 104 engines, 97 migrations, 126 test files. Demand-driven data pipeline with ~95% institutional signal coverage. SEC filings + FMP estimates + Polygon price history → screener → Lead Analyst agent (agentic Sonnet with 10 tools: DCF, signals, stress test, comps, adversarial, scorecard → valuation assessment) → user recommendations.
+**Backend**: 113 engines, 104 migrations, 148 test files (~1,950 tests passing). Demand-driven data pipeline with ~95% institutional signal coverage. SEC filings + FMP estimates + FMP segmentation + Polygon price history + API Ninjas transcripts → Haiku-extracted forward signals (`risk_factors_engine`, `opportunities_engine`, `transcript_extraction`, `segment_engine`) → Assumptions Researcher (Haiku, calibrated DCF inputs) → Lead Analyst agent (agentic Sonnet with **13 tools**: framework selection, DCF + reverse DCF, scenario stress + tornado, sum-of-parts segment model, cross-signals, historical accuracy, bull/bear challengers, deep comps, scorecard, finalize) → POSITIVE/NEUTRAL/NEGATIVE verdict with `variant_perception` + `risk_reward_ratio` + `time_to_catalyst_days` → user recommendations.
+
+**Forward-looking pipeline (Phases 1–6.1, shipped 2026-04-18 in commits `d76b1ed3` → `333f8b5a`)**: structurally fixes the original bear bias (11/43/46 → 25/40/35-ish target) and brings the LA up to professional-parity sell-side framing. See `ROADMAP.md` Sprint 8 for the full per-phase breakdown.
 
 **Frontend**: Screen-based layout with hash routing (`#`, `#strategy`, `#research`). Three screens: Portfolio, Analysis, Research. Ask Dawo (AI copilot) is a resizable left panel. ActionsPanel (recommendations, simulations) is a collapsible right panel.
 
@@ -377,34 +379,48 @@ are additive and guarded by env vars that default to the safe/disabled state.
 
 ---
 
-## Analyst Pipeline: Lead Analyst Agent (v2)
+## Analyst Pipeline: Lead Analyst Agent (v2 + Phases 1–6.1)
 
-The Lead Analyst (`lead_analyst.py`) is a single agentic Sonnet loop that uses 10 tools to build customized valuations per company. It produces **valuation assessments** (POSITIVE/NEUTRAL/NEGATIVE), not action recommendations — this framing eliminates the LLM's natural caution bias.
+The Lead Analyst (`lead_analyst.py`) is a single agentic Sonnet loop that uses **13 tools** to build customized valuations per company. It produces **valuation assessments** (POSITIVE/NEUTRAL/NEGATIVE), not action recommendations — this framing eliminates the LLM's natural caution bias.
 
 **Mandatory 6-step tool sequence:**
-1. `run_custom_dcf` → Blended valuation (DCF + Forward PE + PEG + sell-side + peer regression)
+1. `run_custom_dcf` → Blended valuation (DCF + Forward PE + PEG + sell-side + peer regression). Supports `wacc_risk_premium_bps` scalar OR `wacc_risk_premium_curve` per-year array (Phase 6.1e — decaying/intensifying risk profiles).
+   - **Step 1b (REQUIRED when segment_affected signals present):** `segment_model` — sum-of-parts DCF; auto-seeds from `company_segments` (FMP-fed, Phase 6.1a) so the LA gets segment historicals + per-segment CAGR for free.
 2. `cross_signal_analysis` → Multi-signal pattern detection (insider + forensic + momentum + short interest)
-3. `run_scenario_stress` OR `deep_comps` → Bear/bull/base scenarios or peer-relative valuation
-4. `adversarial_challenge` → Bear analyst (Haiku) attacks the thesis
-5. `submit_valuation_scorecard` → Score 5 dimensions (valuation/quality/momentum/consensus/risk), handler counts votes → returns suggested view + rank range + conviction guidance
-6. `finalize_report` → Final assessment must match scorecard unless overridden with stated reasoning
+3. `run_scenario_stress` OR `deep_comps` → Bear/bull/base scenarios or peer-relative valuation. Stress accepts optional `segment` field (Phase 6.1d) for per-segment delta attribution; bull/base/bear scenarios produce `expected_price`, `risk_reward_ratio`, `upside_pct`, `downside_pct` in the summary.
+   - **Step 3b (optional):** `run_tornado_analysis` — per-assumption sensitivity ranking
+   - **Step 3c (optional):** `run_reverse_dcf` — back-solve market-implied 5y growth, compare to consensus
+4. `adversarial_challenge` (bear) AND `bull_champion` (bull) — symmetric pressure tests; both REQUIRED before finalize (Phase 1)
+5. `submit_valuation_scorecard` → Score 6 dimensions (valuation/quality/momentum/consensus/risk/optionality, Phase 3 added optionality), handler counts votes → returns suggested view + rank range + conviction guidance
+6. `finalize_report` → Final assessment must match scorecard unless overridden with stated reasoning. REQUIRED `variant_perception` (what consensus misses), `risk_reward_ratio`, `time_to_catalyst_days` (Phase 5.5).
 
-**Additional tools available:** `select_framework` (sector-specific valuation archetype), `segment_model` (sum-of-parts), `historical_accuracy` (past prediction accuracy).
+**Additional tool:** `select_framework` (sector-specific valuation archetype, called optionally as a Step 0).
 
-**Scorecard gate** (the key anti-bias mechanism): Forces structured evaluation across 5 independent dimensions before the final call. The deterministic handler counts POSITIVE/NEGATIVE votes and tells the LLM what the evidence says. Example: "3 POSITIVE + 1 NEUTRAL + 1 NEGATIVE → suggested POSITIVE, rank 70-90". This prevents hedging to NEUTRAL when evidence is directional.
+**Pre-LA: Assumptions Researcher** (`assumptions_researcher.py`, Haiku) reads risks/opportunities/transcripts/segments/multi-quarter `guidance_trajectory`/consensus revision momentum and emits a calibrated `AssumptionsPacket` with per-input rationales + `scenario_probabilities`. Items where `consensus_priced_in=True` AND `revision_momentum_90d` aligns are deterministically marked `_skipped_due_to_consensus` upstream so the LLM doesn't double-count them (Phase 6.1c). Durable `raised`/`lowered` patterns across 4 quarters add ±50 bps additive on top of the per-quarter rule (Phase 6.1f).
 
-**Quant briefing** includes sector-aware guidance (utilities/REITs have normal high leverage) and labels `ebitda_margin` as "Operating Margin (EBIT proxy)" to prevent false risk flags.
+**Tool diagnostics persist** through `_summarize_tool_results` (in `app/integrations/openai_llm.py`) → `verdict["_tool_derived"]` → `analyst_modules/evidence.py:blend_analyst_verdict` → `analyst_research.thesis_json.checklist["sensitivity_analysis"|"stress_summary"|"reverse_dcf"]`. Frontend can render these without re-running the LLM.
 
-**Output shape**: `{view, conviction_score, thesis, target_base/low/high, bull_cases, bear_cases, risks, catalysts, valuation_rank, ...}` — stable downstream contract; all readers filter to `model_version='lead_analyst:v1'`.
+**Scorecard gate** (the key anti-bias mechanism): Forces structured evaluation across 6 independent dimensions before the final call. The deterministic handler counts POSITIVE/NEGATIVE votes and tells the LLM what the evidence says. Example: "4 POSITIVE + 1 NEUTRAL + 1 NEGATIVE → suggested POSITIVE, rank 70-90". This prevents hedging to NEUTRAL when evidence is directional.
+
+**Quant briefing** includes sector-aware guidance (utilities/REITs have normal high leverage) and labels `ebitda_margin` as "Operating Margin (EBIT proxy)" to prevent false risk flags. Phase 5.5 added `get_upcoming_catalysts` (`earnings_calendar`) and `get_guidance_track_record` (reads `earnings_actuals` for beat/met/miss credibility band) as additional context blocks.
+
+**Output shape**: `{view, conviction_score, thesis, target_base/low/high, bull_cases, bear_cases, risks, catalysts, valuation_rank, variant_perception, risk_reward_ratio, time_to_catalyst_days, ...}` — stable downstream contract; all readers filter to `model_version='lead_analyst:v1'`.
 
 **Key files:**
 | File | Purpose |
 |------|---------|
 | `app/engines/lead_analyst.py` | Agentic loop, system prompt, persistence |
-| `app/engines/analyst_tools.py` | 10 tool definitions + handlers (~1900 LOC) |
+| `app/engines/analyst_tools.py` | 13 tool definitions + handlers (~2,400 LOC) |
 | `app/engines/analyst_calibration.py` | Prediction tracking + accuracy measurement |
-| `app/engines/forward_model.py` | DCF model with configurable assumptions |
+| `app/engines/forward_model.py` | DCF model with `wacc_curve_bps` per-year premium |
+| `app/engines/segment_engine.py` | FMP-fed `company_segments` + `get_segment_historicals` helper (Phase 6.1a) |
+| `app/engines/risk_factors_engine.py` / `opportunities_engine.py` | Item 1A / Item 7 MD&A Haiku extraction |
+| `app/engines/transcript_extraction.py` | API Ninjas transcripts + `get_guidance_trajectory` |
+| `app/engines/assumptions_researcher.py` | Haiku DCF-input calibration; consumes all the above |
+| `app/engines/quant_briefing.py` | Deterministic context + `get_upcoming_catalysts` + `get_guidance_track_record` |
 | `scripts/run_lead_analyst_batch.py` | Batch runner for coverage universe |
+| `scripts/backfill_transcripts.py` | 4-quarter transcript backfill (Phase 6.1f) |
+| `scripts/backfill_item_7.py` | Item 7 MD&A + Item 1 Business backfill (Phase 2) |
 
 Coverage tier (`active_coverage` vs `watching`) still exists in the DB but only affects **data refresh priority**, not analysis depth.
 
@@ -655,7 +671,8 @@ npx vercel env add KEY production
 - Institutional: 13F flow, top holders (via SEC EDGAR)
 - Portfolio: Risk analytics (VaR, CVaR, diversification, correlation matrix)
 - Pipeline: Demand-driven data refresh (Hot/Warm/Cold tiers) + event-driven Lead Analyst reanalysis + 15-min intraday price polling during market hours
-- Lead Analyst v2: Agentic Sonnet 4 loop with 10 tools + 6-step mandatory sequence (DCF → cross-signal → stress/comps → adversarial → scorecard → finalize) for ALL eligible symbols
+- Lead Analyst v2: Agentic Sonnet 4 loop with 13 tools + 6-step mandatory sequence (DCF/segment → cross-signal → stress/comps/tornado/reverse-DCF → adversarial+bull → 6-dim scorecard → finalize with variant_perception/risk_reward/time_to_catalyst) for ALL eligible symbols
+- Forward-looking pipeline (Phase 1–6.1, shipped 2026-04-18): symmetric bull/bear data extraction (`risk_factors_engine` + `opportunities_engine` + 4-quarter `transcript_extraction`), expected-value framework (probability×magnitude+peer_analog), base-rate-anchored priors, probability-weighted scenarios, WACC term-structure curve, segment-level DCF (FMP-fed), segment-aware stress, deterministic consensus-delta suppression, multi-quarter durable-raise/cut detection
 - Model-version gating: All read paths filter `model_version='lead_analyst:v1'` AND 7-day freshness; legacy `analyst.py:v5` writes retired
 - Event-driven refresh: Hourly market-hours (6h off-hours) reanalysis on earnings, ≥10% price move, new filing, estimate revision, rating change — with 4-hour dedup guard
 - Quant briefing: Deterministic context assembly with sector-aware guidance (EBIT proxy labeling, utility-normal leverage)

@@ -129,10 +129,15 @@ Key jobs in `app/workers/scheduler.py`:
 |---|---|---|
 | `shared_data.refresh` | Daily | Screener + docloader + market data sync |
 | `insider.refresh` | Daily 07:00 UTC | SEC Form 4 for coverage symbols |
-| `consensus.refresh` | Daily 06:00 UTC | Finnhub EPS estimates (premium tier) |
-| `analyst.run` | Daily | `run_analyst_latest(top_n=50, process_limit=50)` → Lead Analyst agentic loop for all eligible symbols |
-| `earnings.calendar` | Daily 07:00 UTC | Upcoming earnings dates |
+| `consensus.refresh` | Daily 06:00 UTC | Finnhub EPS estimates (premium tier); also writes to `earnings_actuals` (1,440+ rows / 182 symbols of beat/miss history) |
+| `analyst.run` | Daily | `run_analyst_latest(top_n=50, process_limit=50)` → Lead Analyst agentic loop (13 tools, 6-step scorecard, 6-dim including optionality) for all eligible symbols. Pre-LA: assumptions_researcher reads risks/opportunities/transcripts/segments/4-quarter `guidance_trajectory`/consensus revision momentum. Tool diagnostics (`sensitivity_analysis`, `stress_summary`, `reverse_dcf`) persist into `analyst_research.thesis_json.checklist`. |
+| `earnings.calendar` | Daily 07:00 UTC | Upcoming earnings dates. Phase 6.0a fix (commit `5c7225bc`): Finnhub `/calendar/earnings` now passes `from=today, to=today+90d` — without these params the endpoint returns empty (root cause of the 2026-04-18 stale-calendar incident). |
 | `earnings.preview` | Daily 08:00 UTC | Pre-earnings previews |
+| `transcripts.refresh` | Daily 14:45 UTC | API Ninjas (Developer tier) → Haiku extraction → `earnings_transcript_signals`. Idempotent on `(symbol, quarter_label)`. Phase 6.1f added 4-quarter backfill via `scripts/backfill_transcripts.py`. |
+| `risk_factors.refresh` | Sunday 03:30 UTC | Item 1A → Haiku → `filing_risk_factors` (6 categories + EV-framework metadata) |
+| `opportunities.refresh` | Sunday 03:40 UTC | Item 7 MD&A + Item 1 Business → Haiku → `filing_opportunities` (5 categories + `disruption_winner`) |
+| `segments.refresh` | Sunday 03:50 UTC | **Phase 6.1a** — FMP `/stable/revenue-product-segmentation` + `-geographic-segmentation` → `company_segments`. Free tier; covers ~94% of universe. Drives `segment_model` auto_seed and 6.1d segment-aware stress. |
+| `assumption.refresh` | Sunday 04:00 UTC | Pre-warm `assumption_research_cache` (Haiku-calibrated DCF inputs) for next nightly LA run |
 | `event.monitor` | Every 15 min | SEC EDGAR EFTS poll + price moves (reads `market_price_intraday`) |
 | `market_price.intraday` | Every 15 min (market hours) | Polygon intraday snapshots → `market_price_intraday` |
 | `event_driven_reanalysis` | Hourly (market hours) / 6h off-hours | Re-run Lead Analyst on symbols with material events, with 4-hour dedup guard |
@@ -144,6 +149,12 @@ Key jobs in `app/workers/scheduler.py`:
 | `attribution.run` | Sunday 08:00 UTC | Portfolio attribution |
 | `eval.recommendation.backtest` | Daily | Shadow recommendation eval |
 | `eval.calibration.run` | Daily | Shadow calibration eval |
+
+**Manual backfill scripts** (idempotent, used after deploys or to seed a new feature):
+- `scripts/backfill_item_1a.py` — Item 1A risk factors (Phase 2)
+- `scripts/backfill_item_7.py` — Item 7 MD&A + Item 1 Business (Phase 2)
+- `scripts/backfill_transcripts.py` — 4 historical quarters per symbol (Phase 6.1f, ~$0.59 one-time)
+- One-off: `python -c "from app.engines.segment_engine import run_segments_refresh; print(run_segments_refresh(limit=150))"` to backfill segments outside the Sunday cron (Phase 6.1a)
 
 ---
 

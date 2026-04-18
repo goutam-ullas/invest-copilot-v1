@@ -6,7 +6,7 @@
 Browser ──► Next.js (Vercel) ──► FastAPI (Fly.io) ──► Neon PostgreSQL
                 │                      │
                 │ SSE streaming        ├── Scheduler (APScheduler, 40+ jobs)
-                │                      ├── 104 engines
+                │                      ├── 113 engines
                 │                      └── LLM (Claude Sonnet 4 primary, OpenAI fallback)
                 │
                 └── Supabase Auth
@@ -92,7 +92,7 @@ Chat message
 | Agent | Role | Code |
 |---|---|---|
 | **Dawo** (Consumer Advisor) | Answers user questions via chat, portfolio-aware | `advisor.py`, SSE streaming |
-| **Lead Analyst** | Agentic Sonnet loop with 10 tools (DCF, cross-signals, stress/comps, adversarial challenge, scorecard) — produces POSITIVE / NEUTRAL / NEGATIVE verdict with conviction | `lead_analyst.py` |
+| **Lead Analyst** | Agentic Sonnet loop with **13 tools** (framework selection, DCF + reverse DCF, scenario stress + tornado, sum-of-parts segment model, cross-signals, historical accuracy, bull/bear challengers, deep comps, scorecard, finalize) — produces POSITIVE / NEUTRAL / NEGATIVE verdict with conviction, variant_perception, risk_reward_ratio, time_to_catalyst_days | `lead_analyst.py` |
 | **Data Agent** | SEC EDGAR ingestion, market data sync | `docloader.py`, `backfill.py` |
 
 Legacy `analyst.py` (15-signal batch builder) and `debate_agent.py` (3-agent bull/bear/arbitrator) remain in the tree. `analyst.py` orchestrates data readiness and delegates to Lead Analyst; `debate_agent.py` is retained behind `ANALYST_ADVERSARIAL_DEBATE=1` as a cold fallback and is scheduled for removal 2026-05-13.
@@ -144,9 +144,18 @@ All engines follow the same pattern: batch entry point returns `{"ok": bool, ...
 ### Phase 7 — Agent Evolution
 | Engine | File | DB Table | Schedule |
 |---|---|---|---|
-| Lead Analyst (agentic Sonnet, 10 tools, 6-step scorecard) | `lead_analyst.py` | `analyst_research` (model_version `lead_analyst:v1`) | Nightly batch + event-driven + click-to-trigger |
+| Lead Analyst (agentic Sonnet, 13 tools, 6-step scorecard) | `lead_analyst.py` | `analyst_research` (model_version `lead_analyst:v1`) | Nightly batch + event-driven + click-to-trigger |
 | Reanalysis Triggers (event detection) | `reanalysis_triggers.py` | `data_freshness` | Hourly market-hours, 6h off-hours |
-| Quant Briefing (deterministic context) | `quant_briefing.py` | (in-memory) | Consumed by Lead Analyst loop |
+| Quant Briefing (deterministic context) + helpers (`get_upcoming_catalysts`, `get_guidance_track_record`) | `quant_briefing.py` | reads `earnings_calendar`, `earnings_actuals` | Consumed by Lead Analyst loop |
+
+### Phase 8 — Forward-Looking Pipeline (Phases 1–6.1, shipped 2026-04-18)
+| Engine | File | DB Table | Schedule |
+|---|---|---|---|
+| Risk Factors (Item 1A → 6 categories, EV-framework metadata) | `risk_factors_engine.py` | `filing_risk_factors` | Sunday 03:30 UTC |
+| Opportunities (Item 7 MD&A + Item 1 Business → 5 categories + disruption_winner) | `opportunities_engine.py` | `filing_opportunities` | Sunday 03:40 UTC |
+| Segment Engine (FMP product + geographic segmentation) | `segment_engine.py` | `company_segments` | Sunday 03:50 UTC |
+| Transcript Extraction (forward_guidance, qna_concerns, secular_narrative, analyst_endorsements + multi-quarter trajectory) | `transcript_extraction.py` | `earnings_transcript_signals` | Daily 14:45 UTC |
+| Assumptions Researcher (Haiku DCF-input calibration; reads risks/opportunities/transcripts/segments/trajectory) | `assumptions_researcher.py` | `assumption_research_cache` | Pre-LA, Sunday 04:00 UTC |
 | Knowledge Base (per-company memory) | `knowledge_base.py` | `company_knowledge` | During analyst + earnings |
 | Short Book (inverted screener signals, retention candidate) | `short_book.py` | `user_recommendations` | Sunday 07:00 UTC |
 
@@ -207,7 +216,23 @@ Cards follow a consistent structure to minimize cognitive load:
 Scoring: `composite = 0.50 * quality + 0.30 * valuation + 0.20 * risk`
 Conviction: `0.6 * quality_score + 0.4 * data_quality_score` + diversity bonus.
 
-All symbols are analyzed by the **Lead Analyst**: an agentic Sonnet 4 loop with 10 tools. Mandatory 6-step sequence per symbol: `run_custom_dcf` → `compute_cross_signal` → `stress_test` + `comp_multiples` → `adversarial_challenge` → `submit_valuation_scorecard` → `finalize_symbol_decision`. The scorecard gate scores five dimensions (valuation, growth durability, moat, risk, catalysts), counts votes, and returns an authoritative POSITIVE / NEUTRAL / NEGATIVE verdict with conviction (0–100). Event-driven refresh re-runs Lead Analyst when material events occur (earnings, price moves ≥10%, new filings, estimate revisions, rating changes). Validated distribution: **25% POSITIVE / 40% NEUTRAL / 35% NEGATIVE**.
+All symbols are analyzed by the **Lead Analyst**: an agentic Sonnet 4 loop with **13 tools** registered via `analyst_tools.py`. Mandatory 6-step sequence per symbol:
+
+1. `run_custom_dcf` (DCF baseline; supports `wacc_risk_premium_bps` scalar OR `wacc_risk_premium_curve` per-year array, `growth_overrides`, `margin_overrides`)
+   - Step 1b: `segment_model` REQUIRED when any HIGH-severity risk/opportunity has `segment_affected` naming a specific segment. Auto-seeds from `company_segments` (FMP-fed) when called without an explicit `segments` array.
+2. `cross_signal_analysis` (multi-signal pattern detection)
+3. `run_scenario_stress` OR `deep_comps` (scenario stress accepts optional `segment` field for per-segment attribution; bull/base/bear scenarios produce `expected_price`, `risk_reward_ratio`, `upside_pct`, `downside_pct`)
+   - Step 3b: `run_tornado_analysis` (optional sensitivity ranking)
+   - Step 3c: `run_reverse_dcf` (optional — back-solves market-implied growth, compares to consensus)
+4. `adversarial_challenge` (bear) AND `bull_champion` (bull) — symmetric counterparts that surface the strongest case from each side
+5. `submit_valuation_scorecard` (6 dimensions: valuation, quality, momentum, consensus, risk, optionality; vote-counting → suggested view)
+6. `finalize_report` (REQUIRED `variant_perception`, `risk_reward_ratio`, `time_to_catalyst_days`, plus the usual view/conviction/targets/thesis)
+
+Pre-LA, the **Assumptions Researcher** (Haiku) reads symbol-level signals — risks, opportunities, transcripts, segments, multi-quarter `guidance_trajectory`, consensus revision momentum, deterministic `_skipped_due_to_consensus` annotations — and emits a calibrated `AssumptionsPacket` with per-input rationales + `scenario_probabilities`. The LA receives both the Quant Briefing (deterministic facts) and the Researcher Packet (calibrated assumptions) as context.
+
+Tool diagnostics (`run_tornado_analysis`, `run_scenario_stress`, `run_reverse_dcf`) flow through `_summarize_tool_results` → `verdict["_tool_derived"]` → `analyst_research.thesis_json.checklist["sensitivity_analysis"|"stress_summary"|"reverse_dcf"]` so the frontend can render without re-running the LLM.
+
+Event-driven refresh re-runs Lead Analyst when material events occur (earnings, price moves ≥10%, new filings, estimate revisions, rating changes). Validated distribution: **25% POSITIVE / 40% NEUTRAL / 35% NEGATIVE**.
 
 ### Model versions in `analyst_research`
 
