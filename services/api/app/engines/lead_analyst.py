@@ -171,6 +171,12 @@ Step 3: `run_scenario_stress` OR `deep_comps` → Stress test or peer comparison
 Step 3b: `run_tornado_analysis` → OPTIONAL but recommended when your bull-bear price spread
         is >40% of current price. Ranks which assumption moves fair value most; feeds
         conviction calibration.
+Step 3c: `run_reverse_dcf` → OPTIONAL but recommended. Back-solves the constant 5y
+        revenue growth rate the market is currently pricing in, and compares it to
+        consensus NTM growth. Use it to calibrate your `base_growth` and to surface
+        a variant-perception gap (e.g. "market prices in 18%; consensus is 14%; we
+        model 12% — implied 600 bps overvaluation on growth alone"). Cheap (deterministic
+        bisection, no LLM) and feeds directly into `variant_perception` in finalize_report.
 Step 4a: `adversarial_challenge` → ONLY after Steps 1-3. Get your thesis challenged from the BEAR side.
 Step 4b: `bull_champion`         → Call AFTER adversarial_challenge. Get your thesis reinforced and
          forward-looking tailwinds surfaced. REQUIRED — without the bull side the pipeline is
@@ -184,6 +190,15 @@ Step 6: `finalize_report` → REQUIRED to complete. Your view SHOULD match the s
         unless you have a specific, stated reason to override it. If segment_model was called,
         blend aggregate DCF and segment DCF target prices in your final target; weight the segment
         model higher when segment_affected signals dominate the thesis.
+        REQUIRED fields that distinguish professional analysis from generic commentary:
+          • `variant_perception`: articulate what CONSENSUS misses. Cite the specific
+            disagreement. "Street models X; we model Y because Z." Do not invent
+            disagreement — if you agree with consensus, say so.
+          • `risk_reward_ratio`: compute (target_high − price) / (price − target_low).
+            Values > 2.0 are attractive; < 1.0 suggests skewed downside.
+          • `time_to_catalyst_days`: days until next material catalyst (earnings,
+            regulatory decision, product launch). Surface the actual catalyst in
+            the `catalysts` array.
 
 ## Important
 
@@ -253,6 +268,8 @@ def run_lead_analyst(
     price: float | None = None,
     market_cap: float | None = None,
     calibration_context: str | None = None,
+    upcoming_catalysts: list[dict[str, Any]] | None = None,
+    guidance_track_record: dict[str, Any] | None = None,
     conn: Any = None,
     db_engine: Any = None,
 ) -> dict[str, Any]:
@@ -338,11 +355,55 @@ def run_lead_analyst(
         framework_hint=framework_hint,
     )
 
+    # Phase 5.5c: render upcoming catalysts when provided.
+    catalysts_section = ""
+    if upcoming_catalysts:
+        lines = []
+        for c in upcoming_catalysts[:8]:
+            date = c.get("date") or c.get("event_date") or "?"
+            kind = c.get("type") or c.get("kind") or "event"
+            desc = c.get("description") or ""
+            days_out = c.get("days_out")
+            days_str = f" ({days_out}d)" if days_out is not None else ""
+            lines.append(f"- {date}{days_str} — {kind}: {desc}".rstrip(": "))
+        catalysts_section = (
+            "\n## UPCOMING CATALYSTS\n"
+            + "\n".join(lines)
+            + "\n\nWhen finalizing, populate `time_to_catalyst_days` from the "
+            "soonest item above and add the catalyst to the `catalysts` array.\n"
+        )
+
+    # Phase 5.5e: render management guidance track record when provided.
+    track_section = ""
+    if guidance_track_record:
+        n = guidance_track_record.get("quarters_evaluated") or 0
+        rs = guidance_track_record.get("reliability_score")
+        band = guidance_track_record.get("guidance_credibility_band") or "UNKNOWN"
+        streak = guidance_track_record.get("recent_streak") or ""
+        n_met = guidance_track_record.get("n_met") or 0
+        n_miss = guidance_track_record.get("n_miss") or 0
+        n_beat = guidance_track_record.get("n_beat") or 0
+        rs_str = f"{rs:.2f}" if isinstance(rs, (int, float)) else "n/a"
+        track_section = (
+            "\n## MANAGEMENT GUIDANCE TRACK RECORD\n"
+            f"- Quarters evaluated: {n}\n"
+            f"- Beats / Met / Miss: {n_beat} / {n_met} / {n_miss}\n"
+            f"- Reliability score: {rs_str} (band: {band})\n"
+            + (f"- Recent streak: {streak}\n" if streak else "")
+            + (
+                "\nWeight any guidance-based DCF adjustment by this band — "
+                "credible guiders deserve a wider response; LOW-credibility "
+                "guidance should be discounted (~50%).\n"
+            )
+        )
+
     # Build initial message
     initial_message = (
         f"## QUANT BRIEFING\n{quant_briefing_text}\n\n"
         f"## EVIDENCE (SEC Filings & Other Sources)\n"
-        f"{evidence_context or 'No filing evidence available.'}\n\n"
+        f"{evidence_context or 'No filing evidence available.'}\n"
+        f"{catalysts_section}"
+        f"{track_section}\n"
         f"Analyze {symbol} and produce your investment assessment. "
         f"Start by selecting the right valuation framework."
     )

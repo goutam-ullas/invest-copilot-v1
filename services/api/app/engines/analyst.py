@@ -4861,6 +4861,24 @@ def run_analyst_latest(
                             _la_cal_ctx = fetch_calibration_context(sector)
                         except Exception:
                             pass
+                        # Phase 5.5c + 5.5e: assemble upcoming catalysts +
+                        # management guidance track record. Both degrade
+                        # gracefully to None on any DB error.
+                        _upcoming = None
+                        _track_rec = None
+                        try:
+                            from .quant_briefing import (
+                                get_upcoming_catalysts as _get_up_cat,
+                                get_guidance_track_record as _get_track,
+                            )
+                            from ..db import get_engine as _ge
+                            _eng = _ge()
+                            with _eng.connect() as _c:
+                                _upcoming = _get_up_cat(sym, _c, limit=4)
+                                _track_rec = _get_track(sym, _c, lookback_quarters=8)
+                        except Exception as _ctx_e:
+                            log.debug("LA context (catalysts/guidance) for %s: %s", sym, _ctx_e)
+
                         try:
                             from .lead_analyst import run_lead_analyst, map_verdict_to_debate_format
                             _la_verdict = run_lead_analyst(
@@ -4871,6 +4889,8 @@ def run_analyst_latest(
                                 price=prepared.get("price") if isinstance(prepared, dict) else None,
                                 market_cap=prepared.get("market_cap") if isinstance(prepared, dict) else None,
                                 calibration_context=_la_cal_ctx,
+                                upcoming_catalysts=_upcoming,
+                                guidance_track_record=_track_rec,
                                 conn=None,  # tools manage their own connections
                             )
                             if _la_verdict.get("ok") is not False:
