@@ -319,7 +319,10 @@ def _render_context_for_prompt(ctx: dict[str, Any]) -> str:
         parts.append(
             "## Consensus (sell-side)\n"
             f"- ntm_rev_est={k.get('ntm_rev_est')}, ntm_eps_est={k.get('ntm_eps_est')}\n"
-            f"- long_term_growth={k.get('long_term_growth')}"
+            f"- long_term_growth={k.get('long_term_growth')}\n"
+            f"- revision_momentum_90d={k.get('revision_momentum_90d')}%, "
+            f"revision_breadth_90d={k.get('revision_breadth_90d')}, "
+            f"rating_momentum_30d={k.get('rating_momentum_30d')}"
         )
 
     fs = ctx.get("filing_sentiment") or {}
@@ -491,6 +494,14 @@ neither, not one and not the other.
   • forward_guidance.margin_direction=raised   → lift margin.y5 by 50-100 bps
   (Don't double-count with filing sentiment — take the larger of the two
    adjustments, not their sum.)
+
+**Consensus revision momentum (symmetric, mandatory):**
+  • revision_momentum_90d > +5% → lift base growth by 100 bps (street is
+    raising estimates — well-documented forward bull signal)
+  • revision_momentum_90d < -5% → knock 100 bps off base growth (street
+    is cutting estimates — well-documented bear signal)
+  • rating_momentum_30d > 0 → treat consensus dimension as bullish-tilt
+    (net upgrades); combine with revision_momentum for conviction
 
 **Earnings-call confidence signals (symmetric):**
   • confidence_signals.tone=defensive OR dont_know_count >= 3

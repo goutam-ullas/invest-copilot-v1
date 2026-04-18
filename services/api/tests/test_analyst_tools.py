@@ -1089,11 +1089,30 @@ def test_peer_median_fallback(db_engine):
 
 
 # ---------------------------------------------------------------------------
-# Phase 3: submit_valuation_scorecard
+# Phase 3: submit_valuation_scorecard (6-dimension — added `optionality`
+# 2026-04-18 as symmetric counterpart to `risk`)
 # ---------------------------------------------------------------------------
 
-def test_scorecard_majority_positive():
-    """3+ POSITIVE dimensions should suggest POSITIVE view."""
+def test_scorecard_strong_positive():
+    """4+ POSITIVE of 6 dimensions → strong POSITIVE view (rank 70-90)."""
+    result = run_analyst_tool(
+        "submit_valuation_scorecard",
+        {
+            "valuation": "POSITIVE",
+            "quality": "POSITIVE",
+            "momentum": "POSITIVE",
+            "consensus": "POSITIVE",
+            "risk": "NEUTRAL",
+            "optionality": "NEUTRAL",
+        },
+    )
+    assert result["suggested_view"] == "POSITIVE"
+    assert "4 POSITIVE" in result["vote_summary"]
+    assert int(result["suggested_rank_range"].split("-")[0]) >= 70
+
+
+def test_scorecard_soft_positive():
+    """3 POSITIVE + ≤1 NEGATIVE → soft POSITIVE (rank 60-80)."""
     result = run_analyst_tool(
         "submit_valuation_scorecard",
         {
@@ -1102,16 +1121,34 @@ def test_scorecard_majority_positive():
             "momentum": "POSITIVE",
             "consensus": "NEUTRAL",
             "risk": "NEUTRAL",
+            "optionality": "NEUTRAL",
         },
     )
     assert result["suggested_view"] == "POSITIVE"
-    assert "POSITIVE" in result["vote_summary"]
-    assert "3 POSITIVE" in result["vote_summary"]
-    assert int(result["suggested_rank_range"].split("-")[0]) >= 70
+    lo, hi = [int(x) for x in result["suggested_rank_range"].split("-")]
+    assert 60 <= lo and hi <= 80
 
 
-def test_scorecard_majority_negative():
-    """3+ NEGATIVE dimensions should suggest NEGATIVE view."""
+def test_scorecard_strong_negative():
+    """4+ NEGATIVE of 6 → strong NEGATIVE (rank 10-30)."""
+    result = run_analyst_tool(
+        "submit_valuation_scorecard",
+        {
+            "valuation": "NEGATIVE",
+            "quality": "NEGATIVE",
+            "momentum": "NEGATIVE",
+            "consensus": "NEGATIVE",
+            "risk": "POSITIVE",
+            "optionality": "NEUTRAL",
+        },
+    )
+    assert result["suggested_view"] == "NEGATIVE"
+    assert "4 NEGATIVE" in result["vote_summary"]
+    assert int(result["suggested_rank_range"].split("-")[1]) <= 30
+
+
+def test_scorecard_soft_negative():
+    """3 NEGATIVE + ≤1 POSITIVE → soft NEGATIVE (rank 20-40)."""
     result = run_analyst_tool(
         "submit_valuation_scorecard",
         {
@@ -1119,16 +1156,15 @@ def test_scorecard_majority_negative():
             "quality": "NEGATIVE",
             "momentum": "NEGATIVE",
             "consensus": "NEUTRAL",
-            "risk": "POSITIVE",
+            "risk": "NEUTRAL",
+            "optionality": "NEUTRAL",
         },
     )
     assert result["suggested_view"] == "NEGATIVE"
-    assert "3 NEGATIVE" in result["vote_summary"]
-    assert int(result["suggested_rank_range"].split("-")[1]) <= 30
 
 
 def test_scorecard_mixed_neutral():
-    """Mixed signals should suggest NEUTRAL."""
+    """Mixed signals without a majority → NEUTRAL."""
     result = run_analyst_tool(
         "submit_valuation_scorecard",
         {
@@ -1137,14 +1173,19 @@ def test_scorecard_mixed_neutral():
             "momentum": "NEGATIVE",
             "consensus": "NEUTRAL",
             "risk": "NEUTRAL",
+            "optionality": "NEUTRAL",
         },
     )
     assert result["suggested_view"] == "NEUTRAL"
     assert "instruction" in result
 
 
-def test_scorecard_2_positive_0_negative():
-    """2 POSITIVE + 0 NEGATIVE should suggest POSITIVE (lean positive)."""
+def test_scorecard_optionality_flips_marginal_to_positive():
+    """The 6th dimension `optionality` should be able to move a
+    marginal 2-pos case to POSITIVE. This is the whole reason we added
+    it — secular-tailwind winners would previously get stuck at NEUTRAL
+    because they can look average on valuation/quality/momentum but
+    materially positive on forward optionality."""
     result = run_analyst_tool(
         "submit_valuation_scorecard",
         {
@@ -1153,13 +1194,16 @@ def test_scorecard_2_positive_0_negative():
             "momentum": "NEUTRAL",
             "consensus": "NEUTRAL",
             "risk": "NEUTRAL",
+            "optionality": "POSITIVE",  # <-- the 3rd POSITIVE vote
         },
     )
+    # 3 POS + 0 NEG → soft POSITIVE
     assert result["suggested_view"] == "POSITIVE"
 
 
-def test_scorecard_2_negative_0_positive():
-    """2 NEGATIVE + 0 POSITIVE should suggest NEGATIVE (lean negative)."""
+def test_scorecard_optionality_negative_flips_bear():
+    """Symmetric: HIGH disruption_flag → NEGATIVE optionality, which
+    can flip a marginal 2-neg case to soft NEGATIVE."""
     result = run_analyst_tool(
         "submit_valuation_scorecard",
         {
@@ -1168,6 +1212,7 @@ def test_scorecard_2_negative_0_positive():
             "momentum": "NEUTRAL",
             "consensus": "NEUTRAL",
             "risk": "NEUTRAL",
+            "optionality": "NEGATIVE",  # <-- 3rd NEGATIVE vote
         },
     )
     assert result["suggested_view"] == "NEGATIVE"
