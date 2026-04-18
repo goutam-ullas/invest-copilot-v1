@@ -2491,10 +2491,17 @@ _register(
 
 def _handle_submit_valuation_scorecard(params: dict, **kwargs) -> dict:
     """
-    Score 5 valuation dimensions, count votes, return suggested view + rank range.
+    Score 6 valuation dimensions, count votes, return suggested view + rank range.
     The LLM's finalize_report should match unless explicitly overridden with reasoning.
+
+    **Optionality** (6th dimension, added 2026-04-18) captures forward-looking
+    upside the other five dimensions miss. It's the symmetric counterpart to
+    the `risk` dimension — risk measures downside tail; optionality measures
+    upside tail. Without it, secular-tailwind names (AI compute, GLP-1 winners,
+    platform-economy consolidators) get stuck at NEUTRAL because valuation +
+    quality + momentum + consensus reflect today and risk is bear-framed.
     """
-    dimensions = ["valuation", "quality", "momentum", "consensus", "risk"]
+    dimensions = ["valuation", "quality", "momentum", "consensus", "risk", "optionality"]
     scores = {}
     for dim in dimensions:
         val = params.get(dim, "NEUTRAL")
@@ -2506,28 +2513,30 @@ def _handle_submit_valuation_scorecard(params: dict, **kwargs) -> dict:
     negative_count = sum(1 for v in scores.values() if v == "NEGATIVE")
     neutral_count = sum(1 for v in scores.values() if v == "NEUTRAL")
 
-    # Determine suggested view from vote counts
-    if positive_count >= 3:
+    # 6-dimension vote thresholds. Proportionally scaled from the old
+    # 5-dim logic (3/5=60% majority → 4/6=67%; 2/5+0NEG soft-positive
+    # → 3/6+≤1NEG soft-positive).
+    if positive_count >= 4:
         suggested_view = "POSITIVE"
         rank_low, rank_high = 70, 90
-    elif positive_count >= 2 and negative_count == 0:
+    elif positive_count >= 3 and negative_count <= 1:
         suggested_view = "POSITIVE"
         rank_low, rank_high = 60, 80
-    elif negative_count >= 3:
+    elif negative_count >= 4:
         suggested_view = "NEGATIVE"
         rank_low, rank_high = 10, 30
-    elif negative_count >= 2 and positive_count == 0:
+    elif negative_count >= 3 and positive_count <= 1:
         suggested_view = "NEGATIVE"
         rank_low, rank_high = 20, 40
     else:
         suggested_view = "NEUTRAL"
         rank_low, rank_high = 35, 65
 
-    # Build conviction guidance
-    if positive_count >= 4 or negative_count >= 4:
-        conviction_guidance = "High conviction (70-85) — strong agreement across dimensions"
-    elif positive_count >= 3 or negative_count >= 3:
-        conviction_guidance = "Moderate-high conviction (60-75) — majority agreement"
+    # Conviction guidance (scaled for 6 dimensions).
+    if positive_count >= 5 or negative_count >= 5:
+        conviction_guidance = "High conviction (75-90) — near-unanimous across dimensions"
+    elif positive_count >= 4 or negative_count >= 4:
+        conviction_guidance = "Moderate-high conviction (60-75) — strong majority"
     elif positive_count == negative_count and positive_count >= 2:
         conviction_guidance = "Low conviction (35-50) — conflicting signals"
     else:
@@ -2553,8 +2562,10 @@ def _handle_submit_valuation_scorecard(params: dict, **kwargs) -> dict:
 _register(
     name="submit_valuation_scorecard",
     description=(
-        "REQUIRED before finalize_report. Score 5 dimensions of the investment case. "
-        "The handler tallies votes and returns a suggested view + rank range. "
+        "REQUIRED before finalize_report. Score 6 dimensions of the investment case "
+        "(valuation, quality, momentum, consensus, risk, optionality). The handler "
+        "tallies votes and returns a suggested view + rank range. Optionality captures "
+        "forward-looking upside the other 5 miss; risk captures downside. "
         "Your finalize_report view should match unless you have a specific reason to override."
     ),
     input_schema={
@@ -2596,9 +2607,25 @@ _register(
                 "type": "string",
                 "enum": ["POSITIVE", "NEUTRAL", "NEGATIVE"],
                 "description": (
-                    "Risk assessment. POSITIVE = low leverage, stable cash flows, low beta, "
+                    "Risk assessment (downside tail). POSITIVE = low leverage, stable cash flows, low beta, "
                     "NEGATIVE = high leverage, negative FCF, high beta, "
                     "NEUTRAL = normal risk profile for sector"
+                ),
+            },
+            "optionality": {
+                "type": "string",
+                "enum": ["POSITIVE", "NEUTRAL", "NEGATIVE"],
+                "description": (
+                    "Forward-looking upside tail. POSITIVE if ANY of: "
+                    "(a) filing_opportunities.disruption_winner=true AND >=1 HIGH-severity opportunity, "
+                    "(b) >=2 HIGH-severity items across technology_opportunity / market_expansion / "
+                    "demand_tailwind / competitive_advantage, "
+                    "(c) transcript secular_narrative includes long_term TAM claim with supporting quote, "
+                    "(d) forward_guidance revenue_direction=raised AND margin_direction in (raised, maintained). "
+                    "NEGATIVE if filing_risk_factors.disruption_flag=true OR >=2 HIGH-severity "
+                    "technology_risk items. NEUTRAL when absent. "
+                    "Symmetric counterpart to `risk` — without this, secular-tailwind winners get "
+                    "stuck at NEUTRAL."
                 ),
             },
             "evidence": {
@@ -2606,7 +2633,7 @@ _register(
                 "description": "Key evidence supporting each dimension score (1-2 sentences per dimension)",
             },
         },
-        "required": ["valuation", "quality", "momentum", "consensus", "risk"],
+        "required": ["valuation", "quality", "momentum", "consensus", "risk", "optionality"],
     },
     handler=_handle_submit_valuation_scorecard,
 )

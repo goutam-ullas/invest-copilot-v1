@@ -166,7 +166,10 @@ Step 4b: `bull_champion`         → Call AFTER adversarial_challenge. Get your 
          forward-looking tailwinds surfaced. REQUIRED — without the bull side the pipeline is
          structurally bear-biased and you will default to NEUTRAL. Steps 4a and 4b together are the
          two-sided challenge; reconcile before finalizing.
-Step 5: `submit_valuation_scorecard` → REQUIRED before finalize. Score 5 dimensions, get suggested view.
+Step 5: `submit_valuation_scorecard` → REQUIRED before finalize. Score 6 dimensions
+        (valuation, quality, momentum, consensus, risk, optionality), get suggested view.
+        Optionality captures forward-looking upside from opportunities_engine + transcript
+        secular_narrative + raised guidance; it is the symmetric counterpart to `risk`.
 Step 6: `finalize_report` → REQUIRED to complete. Your view SHOULD match the scorecard suggestion
         unless you have a specific, stated reason to override it.
 

@@ -18,7 +18,7 @@ pytestmark = pytest.mark.eval
 # ---------------------------------------------------------------------------
 
 def test_scorecard_all_positive_suggests_positive():
-    """5/5 POSITIVE dimensions should suggest POSITIVE with rank >= 70."""
+    """6/6 POSITIVE dimensions should suggest POSITIVE with rank >= 70."""
     from app.engines.analyst_tools import _handle_submit_valuation_scorecard
 
     result = _handle_submit_valuation_scorecard({
@@ -27,6 +27,7 @@ def test_scorecard_all_positive_suggests_positive():
         "momentum": "POSITIVE",
         "consensus": "POSITIVE",
         "risk": "POSITIVE",
+        "optionality": "POSITIVE",
     })
     assert result["suggested_view"] == "POSITIVE"
     rank_low = int(result["suggested_rank_range"].split("-")[0])
@@ -35,7 +36,7 @@ def test_scorecard_all_positive_suggests_positive():
 
 
 def test_scorecard_all_negative_suggests_negative():
-    """5/5 NEGATIVE dimensions should suggest NEGATIVE with rank <= 30."""
+    """6/6 NEGATIVE dimensions should suggest NEGATIVE with rank <= 30."""
     from app.engines.analyst_tools import _handle_submit_valuation_scorecard
 
     result = _handle_submit_valuation_scorecard({
@@ -44,6 +45,7 @@ def test_scorecard_all_negative_suggests_negative():
         "momentum": "NEGATIVE",
         "consensus": "NEGATIVE",
         "risk": "NEGATIVE",
+        "optionality": "NEGATIVE",
     })
     assert result["suggested_view"] == "NEGATIVE"
     rank_high = int(result["suggested_rank_range"].split("-")[1])
@@ -52,7 +54,7 @@ def test_scorecard_all_negative_suggests_negative():
 
 
 def test_scorecard_mixed_suggests_neutral():
-    """2 POSITIVE, 2 NEGATIVE, 1 NEUTRAL should suggest NEUTRAL."""
+    """2 POSITIVE, 2 NEGATIVE, 2 NEUTRAL (6-dim) → NEUTRAL."""
     from app.engines.analyst_tools import _handle_submit_valuation_scorecard
 
     result = _handle_submit_valuation_scorecard({
@@ -61,13 +63,14 @@ def test_scorecard_mixed_suggests_neutral():
         "momentum": "NEGATIVE",
         "consensus": "NEGATIVE",
         "risk": "NEUTRAL",
+        "optionality": "NEUTRAL",
     })
     assert result["suggested_view"] == "NEUTRAL", \
-        f"Expected NEUTRAL for 2P/2N/1U, got {result['suggested_view']}"
+        f"Expected NEUTRAL for 2P/2N/2U, got {result['suggested_view']}"
 
 
 def test_scorecard_3_positive_overrides_neutral():
-    """3 POSITIVE + 2 NEUTRAL should still suggest POSITIVE, not NEUTRAL."""
+    """3 POSITIVE + 3 NEUTRAL should suggest POSITIVE (soft, rank 60-80)."""
     from app.engines.analyst_tools import _handle_submit_valuation_scorecard
 
     result = _handle_submit_valuation_scorecard({
@@ -76,13 +79,14 @@ def test_scorecard_3_positive_overrides_neutral():
         "momentum": "POSITIVE",
         "consensus": "NEUTRAL",
         "risk": "NEUTRAL",
+        "optionality": "NEUTRAL",
     })
     assert result["suggested_view"] == "POSITIVE", \
-        f"3 POSITIVE + 2 NEUTRAL should suggest POSITIVE, got {result['suggested_view']}"
+        f"3 POSITIVE + 3 NEUTRAL should suggest POSITIVE, got {result['suggested_view']}"
 
 
 def test_scorecard_3_negative_overrides_neutral():
-    """3 NEGATIVE + 2 NEUTRAL should suggest NEGATIVE."""
+    """3 NEGATIVE + 3 NEUTRAL should suggest NEGATIVE (soft, rank 20-40)."""
     from app.engines.analyst_tools import _handle_submit_valuation_scorecard
 
     result = _handle_submit_valuation_scorecard({
@@ -91,13 +95,18 @@ def test_scorecard_3_negative_overrides_neutral():
         "momentum": "NEGATIVE",
         "consensus": "NEUTRAL",
         "risk": "NEUTRAL",
+        "optionality": "NEUTRAL",
     })
     assert result["suggested_view"] == "NEGATIVE", \
-        f"3 NEGATIVE + 2 NEUTRAL should suggest NEGATIVE, got {result['suggested_view']}"
+        f"3 NEGATIVE + 3 NEUTRAL should suggest NEGATIVE, got {result['suggested_view']}"
 
 
-def test_scorecard_2_positive_0_negative_suggests_positive():
-    """2 POSITIVE + 0 NEGATIVE + 3 NEUTRAL should suggest POSITIVE."""
+def test_scorecard_2_positive_0_negative_stays_neutral_6dim():
+    """Under 6-dim logic, 2 POSITIVE + 4 NEUTRAL does NOT trigger
+    POSITIVE (threshold is 3+). The 6th dimension `optionality` is
+    exactly where the 3rd POS vote should come from for secular-tailwind
+    winners — see test_scorecard_optionality_flips_marginal_to_positive
+    in test_analyst_tools.py for the complementary case."""
     from app.engines.analyst_tools import _handle_submit_valuation_scorecard
 
     result = _handle_submit_valuation_scorecard({
@@ -106,13 +115,14 @@ def test_scorecard_2_positive_0_negative_suggests_positive():
         "momentum": "NEUTRAL",
         "consensus": "NEUTRAL",
         "risk": "NEUTRAL",
+        "optionality": "NEUTRAL",
     })
-    assert result["suggested_view"] == "POSITIVE", \
-        f"2P/0N/3U should suggest POSITIVE, got {result['suggested_view']}"
+    assert result["suggested_view"] == "NEUTRAL"
 
 
 def test_scorecard_invalid_values_default_neutral():
-    """Invalid dimension values should default to NEUTRAL."""
+    """Invalid dimension values default to NEUTRAL. With 2 POSITIVE
+    and all others invalid (→ NEUTRAL), 6-dim logic returns NEUTRAL."""
     from app.engines.analyst_tools import _handle_submit_valuation_scorecard
 
     result = _handle_submit_valuation_scorecard({
@@ -121,13 +131,14 @@ def test_scorecard_invalid_values_default_neutral():
         "momentum": "BEARISH",  # invalid
         "consensus": "POSITIVE",
         "risk": "",             # invalid
+        "optionality": "POSITIVE",
     })
-    # 2 POSITIVE + 3 NEUTRAL (defaulted), 0 NEGATIVE → POSITIVE
+    # 3 POSITIVE + 3 NEUTRAL (defaulted), 0 NEGATIVE → soft POSITIVE
     assert result["suggested_view"] == "POSITIVE"
 
 
 def test_scorecard_vote_summary_format():
-    """vote_summary should contain counts in expected format."""
+    """vote_summary should contain counts in expected format (6-dim)."""
     from app.engines.analyst_tools import _handle_submit_valuation_scorecard
 
     result = _handle_submit_valuation_scorecard({
@@ -136,8 +147,9 @@ def test_scorecard_vote_summary_format():
         "momentum": "NEGATIVE",
         "consensus": "POSITIVE",
         "risk": "NEUTRAL",
+        "optionality": "NEUTRAL",
     })
     summary = result["vote_summary"]
     assert "2 POSITIVE" in summary
-    assert "2 NEUTRAL" in summary
+    assert "3 NEUTRAL" in summary
     assert "1 NEGATIVE" in summary
