@@ -262,6 +262,63 @@ def test_run_custom_dcf_missing_symbol(db_engine):
     assert "error" in result
 
 
+def test_run_custom_dcf_wacc_risk_premium_lowers_value(db_engine):
+    """Phase 4: wacc_risk_premium_bps adds to computed WACC. Higher
+    discount rate → lower DCF value. This is the 'WACC premium path'
+    for long-horizon structural risks — preferred over growth cuts
+    per the new expected-value framework."""
+    with db_engine.connect() as conn:
+        _seed_company(conn, "DCFWACC")
+        conn.commit()
+
+    with db_engine.connect() as conn:
+        baseline = run_analyst_tool(
+            "run_custom_dcf", {}, symbol="DCFWACC", conn=conn, db_engine=db_engine,
+        )
+        with_premium = run_analyst_tool(
+            "run_custom_dcf",
+            {"wacc_risk_premium_bps": 75},  # +75 bps structural risk premium
+            symbol="DCFWACC",
+            conn=conn,
+            db_engine=db_engine,
+        )
+
+    assert baseline.get("implied_price") is not None
+    assert with_premium.get("implied_price") is not None
+    # Higher WACC should reduce the present-valued price
+    assert with_premium["implied_price"] < baseline["implied_price"], (
+        f"WACC premium (+75 bps) should lower DCF value. "
+        f"baseline={baseline['implied_price']:.2f} "
+        f"with_premium={with_premium['implied_price']:.2f}"
+    )
+    # WACC itself should be higher by ~75 bps
+    assert with_premium["wacc_used"] > baseline["wacc_used"]
+    assert abs((with_premium["wacc_used"] - baseline["wacc_used"]) - 0.0075) < 0.0005
+
+
+def test_run_custom_dcf_wacc_risk_premium_clamped(db_engine):
+    """A 5000 bps premium is clearly a model error — sanity clamp at
+    ±200 bps should leave WACC unchanged (outside clamp range it's
+    silently ignored)."""
+    with db_engine.connect() as conn:
+        _seed_company(conn, "DCFWACC2")
+        conn.commit()
+
+    with db_engine.connect() as conn:
+        baseline = run_analyst_tool(
+            "run_custom_dcf", {}, symbol="DCFWACC2", conn=conn, db_engine=db_engine,
+        )
+        insane = run_analyst_tool(
+            "run_custom_dcf",
+            {"wacc_risk_premium_bps": 5000},  # way outside clamp
+            symbol="DCFWACC2",
+            conn=conn,
+            db_engine=db_engine,
+        )
+    # Clamped — WACC should be identical
+    assert abs(insane["wacc_used"] - baseline["wacc_used"]) < 0.0001
+
+
 # ===========================================================================
 # Scenario Stress Tests
 # ===========================================================================

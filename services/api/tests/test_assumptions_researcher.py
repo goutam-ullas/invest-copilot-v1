@@ -776,3 +776,64 @@ def test_render_context_renders_partial_wacc_fields():
     assert "wacc_risk_free=None" not in prompt
     # Partial data — no fallback guidance
     assert "baseline incomplete" not in prompt
+
+
+# ---------------------------------------------------------------------------
+# Phase 4: expected-value framework replaces mechanical bps rules
+# ---------------------------------------------------------------------------
+
+@pytest.mark.unit
+def test_researcher_prompt_has_expected_value_framework():
+    """The Phase 4 rewrite replaces mechanical per-severity bps rules
+    with an explicit probability × magnitude bucketed table. This
+    regression guard asserts the EV framework appears and the old
+    mechanical rules are gone. If this fails, either the rewrite
+    didn't land or someone reverted the prompt to per-severity
+    hardcoded bps."""
+    from app.engines import assumptions_researcher as ar
+
+    prompt = ar._SYSTEM_PROMPT
+    # New framework markers
+    assert "EXPECTED-VALUE" in prompt
+    assert "probability_band" in prompt
+    assert "magnitude_band" in prompt
+    assert "segment_affected" in prompt
+    assert "peer_analog" in prompt
+    assert "consensus_priced_in" in prompt
+    # Bucket table present (check two anchor cells)
+    assert "LARGE" in prompt and "SMALL" in prompt
+    # WACC premium path for long-horizon tails
+    assert "wacc.risk_premium" in prompt or "risk_premium" in prompt
+    # Hard cap: terminal_growth ≤ GDP unless disruption_winner
+    assert "terminal_growth" in prompt.lower() or "sector GDP" in prompt
+
+
+@pytest.mark.unit
+def test_researcher_prompt_no_mechanical_severity_bps_rules():
+    """The old format `HIGH technology_risk → reduce bull growth by 200 bps`
+    is a calibration error we explicitly replaced in Phase 4. The new
+    prompt describes the bucketed table and peer-analog sizing instead.
+    If this fails, someone may have re-added the old mechanical rules."""
+    from app.engines import assumptions_researcher as ar
+
+    prompt = ar._SYSTEM_PROMPT
+    # Specific old mechanical strings that shouldn't be present anymore
+    # (the previous per-severity bps rules).
+    assert "reduce bull growth by 200 bps" not in prompt
+    assert "reduce base margin by 100-200 bps" not in prompt
+    assert "reduce exit_multiple by 10-15% from peer" not in prompt
+    assert "lift bull growth by 200 bps" not in prompt
+    assert "lift exit_multiple by 10-15% above" not in prompt
+
+
+@pytest.mark.unit
+def test_researcher_prompt_includes_consensus_delta_suppression():
+    """Consensus-delta check (skip adjustment when street already
+    priced in the risk/opportunity) must appear in the prompt."""
+    from app.engines import assumptions_researcher as ar
+
+    prompt = ar._SYSTEM_PROMPT.lower()
+    # Phrase patterns that indicate the consensus-priced-in suppression rule
+    assert "consensus_priced_in" in prompt or "consensus-delta" in prompt
+    assert ("double-count" in prompt or "suppressed" in prompt
+            or "already absorbed" in prompt)

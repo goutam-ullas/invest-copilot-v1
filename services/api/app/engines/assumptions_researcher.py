@@ -476,79 +476,91 @@ Rules:
   strong secular-growth evidence (and then state it).
 - bear case ≤ base case ≤ bull case, always.
 
-## SYMMETRIC forward-signal rules (bull and bear must be reflected equally)
+## EXPECTED-VALUE framework for forward signals (professional practice)
 
-These rules are intentionally paired. The pipeline was previously bear-biased:
-mandatory cuts for disclosed risks, only optional lifts for disclosed tailwinds.
-Each numeric rule now has a matching counterpart — reflect BOTH sides or
-neither, not one and not the other.
+Replace mechanical "cut N bps for every HIGH-severity risk" rules with
+explicit probability × magnitude reasoning. Each HIGH or MEDIUM risk /
+opportunity surfaced in the "Forward risks" / "Forward opportunities"
+context blocks carries per-item metadata (severity, probability_band,
+magnitude_band, segment_affected, peer_analog, consensus_priced_in,
+time_horizon). Use them as follows:
 
-**Filing sentiment (symmetric):**
-  • guidance_direction=lowered → knock 50-100 bps off base growth
-  • guidance_direction=raised  → lift base growth by 50-100 bps
+**For each extracted forward signal (bear or bull):**
 
-**Earnings-call forward guidance (symmetric):**
-  • forward_guidance.revenue_direction=lowered → knock 100 bps off base growth
-  • forward_guidance.revenue_direction=raised  → lift base growth by 100 bps
-  • forward_guidance.margin_direction=lowered  → knock 50-100 bps off margin.y5
-  • forward_guidance.margin_direction=raised   → lift margin.y5 by 50-100 bps
-  (Don't double-count with filing sentiment — take the larger of the two
-   adjustments, not their sum.)
+1. Compute **expected impact = probability_band × magnitude_band** using
+   the bucketed table below as starting points. Bear items apply as
+   negative bps; bull items apply as positive bps. Adjust the magnitude
+   from peer_analog sizing when one is provided (cite the analog in
+   your rationale).
 
-**Consensus revision momentum (symmetric, mandatory):**
-  • revision_momentum_90d > +5% → lift base growth by 100 bps (street is
-    raising estimates — well-documented forward bull signal)
-  • revision_momentum_90d < -5% → knock 100 bps off base growth (street
-    is cutting estimates — well-documented bear signal)
-  • rating_momentum_30d > 0 → treat consensus dimension as bullish-tilt
-    (net upgrades); combine with revision_momentum for conviction
+   | probability \\ magnitude | SMALL | MEDIUM | LARGE |
+   |-------------------------|-------|--------|-------|
+   | LOW                     |   25  |    50  |  100  |
+   | MEDIUM                  |   50  |   100  |  200  |
+   | HIGH                    |  100  |   200  |  400  |
 
-**Earnings-call confidence signals (symmetric):**
-  • confidence_signals.tone=defensive OR dont_know_count >= 3
-    → treat bear case more aggressively (additional 100 bps off bear growth)
-  • confidence_signals.tone=confident AND hedging_count <= 3 AND
-    dont_know_count <= 1
-    → treat bull case more aggressively (additional 50 bps on base growth)
+   Skip LOW-severity items entirely. MEDIUM and HIGH items enter the
+   framework.
 
-**Secular narrative from transcripts (mandatory both sides):**
-  • secular_narrative items with long_term time_horizon AND a concrete
-    supporting_quote referencing a specific TAM / adoption curve /
-    platform effect → MUST lift bull growth by 100-200 bps (was "may"
-    — now mandatory if the narrative is concrete)
+2. **Apply the impact to the specific segment_affected** / DCF input,
+   not aggregate growth. If a risk says `segment_affected: "Mobility
+   gross margin"`, hit margin.y5 — don't spread the impact across
+   growth. If it says `segment_affected: "consolidated WACC via risk
+   premium"`, use wacc.risk_premium, not growth.
 
-**Forward risks (Item 1A) — mandatory bear adjustments:**
-  • HIGH technology_risk → reduce bull growth by 200 bps AND margin.y5
-    by 100 bps. Cite the risk in growth.rationale.
-  • HIGH regulatory_risk with quantifiable exposure → reduce base margin
-    by 100-200 bps. Cite the risk in margin.rationale.
-  • HIGH competitive_risk → reduce exit_multiple by 10-15% from peer
-    median and state the discount rationale.
-  • disruption_flag=true → terminal_growth must cap at the sector GDP
-    anchor (no secular-growth premium).
+3. **Consensus-delta suppression**: If `consensus_priced_in = true`
+   AND `revision_momentum_90d` already reflects the direction
+   (< −3% for bear items, > +3% for bull items), SKIP the adjustment.
+   Street has already absorbed it and reflecting it again
+   double-counts. State in the rationale: "Suppressed: consensus
+   already priced in per revision_momentum of X%".
 
-**Forward opportunities (Item 7 MD&A) — mandatory bull adjustments:**
-  (Gated on Phase 2 opportunities_engine. When a "Forward opportunities"
-   block is present in context:)
-  • HIGH technology_opportunity → lift bull growth by 200 bps AND
-    margin.y5 by 50 bps. Cite the tailwind in growth.rationale.
-  • HIGH regulatory_tailwind with quantifiable benefit → lift base
-    margin by 50-150 bps. Cite in margin.rationale.
-  • HIGH market_expansion (TAM growth) → lift bull growth by 150-300 bps
-    and extend the relevant segment revenue trajectory.
-  • HIGH demand_tailwind → lift base growth by 100-200 bps if the
-    company is a primary beneficiary.
-  • HIGH competitive_advantage → lift exit_multiple by 10-15% above
-    peer median.
-  • disruption_winner=true → allow terminal_growth +50 bps ABOVE the
-    sector GDP anchor (this is the ONLY case where secular premium
-    above GDP is justified).
+4. **Peer-analog sizing**: when `peer_analog` is provided (e.g.,
+   "CA Prop 22 → UBER +3.5% cost base over 18 months"), size the
+   magnitude from that analog rather than the bucketed table — the
+   analog is empirically grounded. Cite the analog specifically in
+   your rationale.
 
-These are floors, not caps. Larger adjustments are allowed in either
-direction when the evidence justifies. Silence is not an option — reflect
-every HIGH-severity bear AND bull signal numerically, or explicitly explain
-in the rationale why a specific signal was discounted. Asymmetric reflection
-(e.g., reflecting all HIGH risks but ignoring HIGH opportunities) is a
-calibration error, not a style choice.
+5. **Long-horizon tail risks → WACC premium, not growth cuts**: for
+   items where `time_horizon = long` AND severity = HIGH AND the risk
+   is structural/tail (regulatory overhang, governance, disruption
+   threat), prefer lifting wacc.risk_premium_bps by 25-75 bps over
+   cutting growth. Long-horizon opportunities with disruption_winner
+   may analogously reduce wacc.risk_premium_bps or lift terminal_growth
+   above sector GDP.
+
+**Filing sentiment & earnings-call guidance (point-in-time signals, keep simple):**
+  • forward_guidance.revenue_direction=lowered → compute expected-value
+    adjustment as a MEDIUM-probability / MEDIUM-magnitude bear item
+    (−100 bps base growth starting point; adjust for consensus delta)
+  • forward_guidance.revenue_direction=raised  → same as MEDIUM/MEDIUM
+    bull item (+100 bps base growth)
+  • forward_guidance.margin_direction=(lowered|raised) → ±50-100 bps
+    on margin.y5 (MEDIUM/SMALL band)
+  • confidence_signals.tone=defensive OR dont_know_count≥3 → MEDIUM
+    bear item affecting bear-case growth (−100 bps additional bear cut)
+  • confidence_signals.tone=confident AND hedging≤3 AND dont_know≤1
+    → MEDIUM bull item on base growth (+50 bps)
+
+**Consensus revision momentum (pure bull/bear market signal, apply directly):**
+  • revision_momentum_90d > +5% → +100 bps base growth (street raising)
+  • revision_momentum_90d < −5% → −100 bps base growth (street cutting)
+  Note: the consensus-delta suppression rule above may cancel this for
+  specific items; this rule applies to the aggregate street signal.
+
+**Hard caps (always):**
+  • bear case ≤ base case ≤ bull case
+  • terminal_growth ≤ sector GDP anchor UNLESS disruption_winner=true
+    AND you cite a concrete peer_analog for the premium
+  • No individual HIGH-severity signal moves a DCF input by more than
+    400 bps on its own (the HIGH/LARGE ceiling). If multiple signals
+    compound, sum the expected values but cite each source.
+
+**Asymmetric reflection is a calibration error**: apply this framework
+identically to bear and bull signals. If you skip a bull item because
+"the peer analog is speculative", you must apply the same skepticism
+to the bear item with a speculative analog — not one standard for
+bears and a higher standard for bulls.
 """
 
 

@@ -163,3 +163,55 @@ def test_run_opportunities_refresh_noop_when_flag_off(monkeypatch):
     monkeypatch.setattr(oe, "OPPORTUNITIES_ENABLED", False)
     result = oe.run_opportunities_refresh()
     assert result == {"ok": True, "skipped": True, "reason": "flag_off"}
+
+
+# ---------------------------------------------------------------------------
+# Phase 4: enriched schema fields (mirror of risk_factors_engine tests)
+# ---------------------------------------------------------------------------
+
+def test_normalize_response_phase4_enriched_round_trip():
+    """Opportunities carry the same Phase 4 enrichment as risks."""
+    from app.engines.opportunities_engine import _normalize_response
+
+    raw = {
+        "technology_opportunity": [
+            {
+                "title": "AI compute mix shift",
+                "description": "Data-center capex cycle benefits semi equipment.",
+                "severity": "HIGH",
+                "probability_band": "HIGH",
+                "magnitude_band": "LARGE",
+                "segment_affected": "Foundry segment revenue",
+                "peer_analog": "NVIDIA 2022-2024: data-center revenue +500% in 2yr",
+                "consensus_priced_in": True,  # street already revising for this
+                "time_horizon": "medium",
+            },
+        ],
+        "disruption_winner": True,
+        "summary": "AI compute is the dominant forward tailwind.",
+    }
+    out = _normalize_response(raw)
+    item = out["technology_opportunity"][0]
+    assert item["probability_band"] == "HIGH"
+    assert item["magnitude_band"] == "LARGE"
+    assert item["segment_affected"] == "Foundry segment revenue"
+    assert item["peer_analog"].startswith("NVIDIA")
+    assert item["consensus_priced_in"] is True
+    assert item["time_horizon"] == "medium"
+
+
+def test_normalize_response_phase4_defaults_when_missing():
+    """Legacy pre-Phase-4 rows get sensible defaults."""
+    from app.engines.opportunities_engine import _normalize_response
+
+    raw = {
+        "market_expansion": [
+            {"title": "TAM growth", "description": "Expansion into EU.", "severity": "MEDIUM"},
+        ],
+    }
+    out = _normalize_response(raw)
+    item = out["market_expansion"][0]
+    assert item["probability_band"] == "MEDIUM"
+    assert item["segment_affected"] == "aggregate growth"
+    assert item["peer_analog"] == "none"
+    assert item["consensus_priced_in"] is False
