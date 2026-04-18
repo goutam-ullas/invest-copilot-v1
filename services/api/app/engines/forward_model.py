@@ -451,6 +451,7 @@ def _project_scenario(
     consensus_anchor: dict | None,
     wacc: float,
     assumptions: dict | None = None,
+    wacc_curve_bps: list[int] | None = None,
 ) -> dict:
     """
     Pure function. Projects 5-year DCF for one scenario.
@@ -467,6 +468,14 @@ def _project_scenario(
       - `terminal_growth` → replaces the tiered Gordon-growth default
     Unrecognised keys are ignored. When `assumptions` is None the function
     is bit-identical to its pre-calibration behaviour.
+
+    Phase 6.1e — WACC term structure: `wacc_curve_bps` is an optional per-year
+    risk premium in basis points applied on top of the base `wacc` parameter
+    (which may itself already include a flat scalar premium). Length must be
+    >= n_years; shorter curves are padded with the final value, longer curves
+    are truncated. Each entry is clamped to [-300, +300] bps. The terminal
+    discount uses the curve's final year value. When None, behavior is
+    bit-identical to the pre-Phase-6.1e implementation.
     """
     a = assumptions or {}
     hist_cagr = historical.get("rev_cagr_5y") or 0.05
@@ -601,6 +610,21 @@ def _project_scenario(
     else:
         bear_margin_floor = 0.01
 
+    # Phase 6.1e — normalise the WACC curve to [n_years] entries, clamped
+    # to [-300, +300] bps. None → no per-year adjustment (premium=0 for all
+    # years), which is bit-identical to the pre-curve behaviour.
+    def _wacc_at(t: int) -> float:
+        """Return the discount rate to apply at year t (1-indexed)."""
+        if not wacc_curve_bps:
+            return wacc
+        idx = min(t - 1, len(wacc_curve_bps) - 1)
+        try:
+            bps = float(wacc_curve_bps[idx])
+        except (TypeError, ValueError):
+            bps = 0.0
+        bps = max(-300.0, min(300.0, bps))
+        return wacc + bps / 10000.0
+
     # N-year FCF projection (5yr for mature, 10yr for high-growth)
     fcf_list: list[float] = []
     pv_fcfs = 0.0
@@ -624,7 +648,7 @@ def _project_scenario(
         nwc_delta_t = revenue_t * nwc_pct
         fcf_t = ebitda_t * (1.0 - tax_rate) - capex_t - nwc_delta_t
         fcf_list.append(fcf_t)
-        pv_fcfs += fcf_t / ((1.0 + wacc) ** t)
+        pv_fcfs += fcf_t / ((1.0 + _wacc_at(t)) ** t)
 
     yearN_fcf = fcf_list[-1] if fcf_list else 0.0
     year1_revenue = rev0 * (1.0 + rev_cagr)
@@ -639,10 +663,14 @@ def _project_scenario(
 
     # --- Terminal value: blend Gordon Growth + Exit Multiple ---
     # Gordon Growth: perpetuity model
+    # Phase 6.1e — terminal Gordon math uses the year-N premium-adjusted WACC
+    # (premiums for tail-year risks affect both the discount AND the
+    # capitalisation rate). Falls back to base wacc when no curve provided.
+    wacc_terminal = _wacc_at(n_years)
     tg_eff = tg
-    if wacc <= tg_eff:
-        tg_eff = wacc - 0.01  # prevent division by zero
-    tv_gordon = yearN_fcf * (1.0 + tg_eff) / (wacc - tg_eff)
+    if wacc_terminal <= tg_eff:
+        tg_eff = wacc_terminal - 0.01  # prevent division by zero
+    tv_gordon = yearN_fcf * (1.0 + tg_eff) / (wacc_terminal - tg_eff)
 
     # Exit multiple: EV/EBITDA-based terminal value
     # Mature companies trade ~10-14x EBITDA; high-growth ~14-20x
@@ -664,7 +692,9 @@ def _project_scenario(
     else:
         terminal_value = tv_gordon * 0.5 + tv_exit * 0.5
 
-    pv_terminal = terminal_value / ((1.0 + wacc) ** n_years)
+    # Phase 6.1e — discount the terminal value at the year-N premium-adjusted
+    # WACC (consistent with the Gordon-rate adjustment above).
+    pv_terminal = terminal_value / ((1.0 + wacc_terminal) ** n_years)
 
     intrinsic_ev = pv_fcfs + pv_terminal
 

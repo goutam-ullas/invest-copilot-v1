@@ -675,6 +675,27 @@ def _handle_run_custom_dcf(params: dict, **kwargs) -> dict:
             except (TypeError, ValueError):
                 log.debug("run_custom_dcf: invalid wacc_risk_premium_bps=%r", risk_premium_bps)
 
+        # Phase 6.1e — per-year WACC premium curve. Lets the LA model
+        # decaying risks (e.g. year-1 regulatory overhang resolves) or
+        # intensifying risks (e.g. year-5 disruption) more faithfully than
+        # a single scalar. Each entry is in bps; clamped to [-300, +300]
+        # inside `_project_scenario`. When None or empty, behaviour is
+        # identical to the pre-curve scalar path.
+        wacc_curve_bps_param = params.get("wacc_risk_premium_curve")
+        wacc_curve_bps: list[int] | None = None
+        if wacc_curve_bps_param:
+            try:
+                wacc_curve_bps = [int(round(float(x))) for x in wacc_curve_bps_param]
+                if any(abs(b) > 0 for b in wacc_curve_bps):
+                    provenance["wacc_risk_premium_curve"] = wacc_curve_bps
+                    provenance["wacc"] = "risk_premium_curve_adjusted"
+            except (TypeError, ValueError):
+                log.debug(
+                    "run_custom_dcf: invalid wacc_risk_premium_curve=%r",
+                    wacc_curve_bps_param,
+                )
+                wacc_curve_bps = None
+
         # Run base scenario with overrides
         # Pass consensus_anchor when agent hasn't provided explicit growth overrides
         effective_anchor = None if growth_overrides else consensus_anchor
@@ -684,6 +705,7 @@ def _handle_run_custom_dcf(params: dict, **kwargs) -> dict:
             consensus_anchor=effective_anchor,
             wacc=wacc,
             assumptions=dcf_assumptions if dcf_assumptions else None,
+            wacc_curve_bps=wacc_curve_bps,
         )
 
         # Add WACC info to result
@@ -945,13 +967,31 @@ _register(
             "wacc_risk_premium_bps": {
                 "type": "number",
                 "description": (
-                    "Add a risk premium (in basis points) on top of the "
-                    "computed WACC. Preferred over growth cuts for "
-                    "long-horizon structural / tail risks: regulatory "
-                    "overhang, governance concerns, disruption_flag + "
-                    "time_horizon=long. Typical values: +25 to +75 bps. "
-                    "Can be negative (rarely used) for structurally "
-                    "advantaged winners. Sanity-clamped to ±200 bps."
+                    "Add a flat risk premium (in basis points) on top of the "
+                    "computed WACC, applied uniformly across all years. "
+                    "Preferred over growth cuts for long-horizon structural / "
+                    "tail risks: regulatory overhang, governance concerns, "
+                    "disruption_flag + time_horizon=long. Typical values: "
+                    "+25 to +75 bps. Can be negative (rarely used) for "
+                    "structurally advantaged winners. Sanity-clamped to ±200 bps. "
+                    "If you need a TIME-VARYING premium (decaying or "
+                    "intensifying), use `wacc_risk_premium_curve` instead."
+                ),
+            },
+            "wacc_risk_premium_curve": {
+                "type": "array",
+                "items": {"type": "number"},
+                "description": (
+                    "Phase 6.1e — per-year WACC risk premium in bps "
+                    "(e.g. `[75, 50, 25, 0, 0]` for a regulatory overhang "
+                    "that resolves by year 4, or `[0, 0, 25, 50, 75]` for a "
+                    "year-5-disruption that intensifies). Length should be 5 "
+                    "(years 1-5); shorter lists are padded with the final "
+                    "value, longer lists are truncated. Each entry clamped "
+                    "to [-300, +300] bps. Use this INSTEAD of the scalar "
+                    "`wacc_risk_premium_bps` when the risk has a clear time "
+                    "profile. Both are additive to the base WACC, so use "
+                    "one OR the other, not both."
                 ),
             },
             "terminal_growth": {
