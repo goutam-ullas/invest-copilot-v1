@@ -1047,6 +1047,60 @@ def _handle_run_scenario_stress(params: dict, **kwargs) -> dict:
                 "spread_pct": (max(prices) - min(prices)) / (sum(prices) / len(prices)) if prices else 0,
             }
 
+        # Phase 5c: probability-weighted expected price.
+        # Prefer explicit `scenario_probabilities` in params; fall back to
+        # `run_overrides["scenario_probabilities"]` (injected by the
+        # assumptions researcher); ultimately fall back to 25/50/25 prior.
+        scen_probs = params.get("scenario_probabilities")
+        if not scen_probs:
+            run_ovr = kwargs.get("run_overrides") or {}
+            _override_entry = run_ovr.get("scenario_probabilities")
+            # The researcher flattens into {value, rationale, ...}; direct
+            # callers may pass the raw dict. Support both.
+            if isinstance(_override_entry, dict):
+                if "value" in _override_entry and isinstance(_override_entry["value"], dict):
+                    scen_probs = _override_entry["value"]
+                else:
+                    scen_probs = _override_entry
+
+        name_to_price: dict[str, float] = {}
+        for r in results:
+            nm = (r.get("name") or "").strip().lower()
+            pr = r.get("implied_price")
+            if pr is not None and nm in ("bull", "base", "bear"):
+                name_to_price[nm] = float(pr)
+
+        expected_price = None
+        prob_weights = None
+        if set(name_to_price.keys()) >= {"bull", "base", "bear"}:
+            default_prior = {"bull": 0.25, "base": 0.50, "bear": 0.25}
+            prob_weights = default_prior
+            if isinstance(scen_probs, dict):
+                try:
+                    p_bull = float(scen_probs.get("bull", default_prior["bull"]))
+                    p_base = float(scen_probs.get("base", default_prior["base"]))
+                    p_bear = float(scen_probs.get("bear", default_prior["bear"]))
+                    total = p_bull + p_base + p_bear
+                    if total > 0:
+                        prob_weights = {
+                            "bull": p_bull / total,
+                            "base": p_base / total,
+                            "bear": p_bear / total,
+                        }
+                except (TypeError, ValueError):
+                    pass
+            expected_price = (
+                prob_weights["bull"] * name_to_price["bull"]
+                + prob_weights["base"] * name_to_price["base"]
+                + prob_weights["bear"] * name_to_price["bear"]
+            )
+            summary["expected_price"] = round(expected_price, 2)
+            summary["probability_weights"] = prob_weights
+            summary["probability_source"] = (
+                "researcher_packet" if isinstance(scen_probs, dict)
+                else "default_prior_25_50_25"
+            )
+
         return {"scenarios": results, "summary": summary}
 
     finally:
@@ -1080,6 +1134,157 @@ _register(
         "required": ["scenarios"],
     },
     handler=_handle_run_scenario_stress,
+)
+
+
+# ===========================================================================
+# Tool 3b: run_tornado_analysis (Phase 5d)
+# ===========================================================================
+
+def _handle_run_tornado_analysis(params: dict, **kwargs) -> dict:
+    """Per-assumption sensitivity analysis. For each of {base_growth,
+    margin_y5, terminal_growth, exit_multiple, wacc}, shock ±10% and
+    report %Δ in implied price. Ranks assumptions by sensitivity so the
+    Lead Analyst knows which inputs matter most for conviction.
+
+    Professional analysts use tornado charts to scope which assumptions
+    deserve the tightest calibration — high-sensitivity inputs need
+    most careful sourcing, low-sensitivity inputs can be left at
+    conservative defaults.
+    """
+    from .forward_model import _extract_historical, _compute_wacc, _project_scenario
+    from ..db import get_engine
+
+    symbol = kwargs.get("symbol", "UNKNOWN")
+    shock_pct = float(params.get("shock_pct") or 0.10)  # ±10% default
+    conn = kwargs.get("conn")
+    eng = kwargs.get("db_engine")
+    owns_conn = False
+    if conn is None:
+        eng = eng or get_engine()
+        conn = eng.connect()
+        owns_conn = True
+
+    try:
+        historical = _extract_historical(symbol, conn)
+        if historical is None:
+            return {"error": f"No historical data for {symbol}"}
+
+        market_cap = _fetch_market_cap(symbol, conn)
+        wacc_info = _compute_wacc(symbol, conn, market_cap)
+        base_wacc = wacc_info["wacc"]
+
+        # Baseline DCF
+        baseline = _project_scenario(historical, "base", None, wacc=base_wacc)
+        base_price = baseline.get("implied_price")
+        if not base_price:
+            return {"error": "Could not compute baseline DCF"}
+
+        def _shocked(assumption: str, direction: str) -> float | None:
+            """Run a shocked DCF and return the resulting implied price,
+            or None on failure."""
+            hist = dict(historical)
+            wacc = base_wacc
+            sign = 1.0 if direction == "up" else -1.0
+
+            if assumption == "base_growth":
+                cur = hist.get("rev_cagr_5y") or 0.05
+                hist["rev_cagr_5y"] = cur * (1 + sign * shock_pct)
+            elif assumption == "margin_y5":
+                cur = hist.get("ebitda_margin_latest") or 0.15
+                hist["ebitda_margin_latest"] = cur * (1 + sign * shock_pct)
+                hist["ebitda_margin_avg"] = (hist.get("ebitda_margin_avg") or 0.15) * (1 + sign * shock_pct)
+            elif assumption == "terminal_growth":
+                cur = hist.get("terminal_growth") or 0.03
+                hist["terminal_growth"] = max(0.0, cur * (1 + sign * shock_pct))
+            elif assumption == "exit_multiple":
+                # Exit-multiple sensitivity: approximate by shocking terminal
+                # growth in the same direction (higher TG → higher exit mult
+                # via Gordon growth). Fuller implementation would plumb
+                # exit_multiple through to _project_scenario; this is the
+                # first-order approximation.
+                cur = hist.get("terminal_growth") or 0.03
+                hist["terminal_growth"] = max(0.0, cur * (1 + sign * shock_pct * 0.5))
+            elif assumption == "wacc":
+                wacc = base_wacc * (1 + sign * shock_pct)
+            else:
+                return None
+
+            try:
+                return _project_scenario(hist, "base", None, wacc=wacc).get("implied_price")
+            except Exception:
+                return None
+
+        assumptions = ("base_growth", "margin_y5", "terminal_growth", "exit_multiple", "wacc")
+        sensitivities: list[dict] = []
+        for a in assumptions:
+            p_up = _shocked(a, "up")
+            p_dn = _shocked(a, "down")
+            if p_up is None or p_dn is None:
+                continue
+            delta_up_pct = (p_up - base_price) / base_price
+            delta_dn_pct = (p_dn - base_price) / base_price
+            span_pct = abs(delta_up_pct) + abs(delta_dn_pct)
+            sensitivities.append({
+                "assumption": a,
+                "shock_pct": shock_pct,
+                "price_up": round(p_up, 2),
+                "price_down": round(p_dn, 2),
+                "delta_up_pct": round(delta_up_pct * 100, 2),
+                "delta_down_pct": round(delta_dn_pct * 100, 2),
+                "span_pct": round(span_pct * 100, 2),
+            })
+
+        # Rank by total sensitivity (span)
+        sensitivities.sort(key=lambda x: x["span_pct"], reverse=True)
+
+        # Compound confidence band: RSS of sensitivities gives a rough
+        # ±σ around baseline assuming independence
+        import math
+        rss = math.sqrt(sum((s["span_pct"] / 200.0) ** 2 for s in sensitivities))
+        confidence_band_pct = round(rss * 100, 2)
+
+        return {
+            "baseline_price": round(base_price, 2),
+            "shock_pct": shock_pct,
+            "sensitivities_ranked": sensitivities,
+            "top_sensitivity": sensitivities[0]["assumption"] if sensitivities else None,
+            "confidence_band_pct": confidence_band_pct,
+            "interpretation": (
+                f"±{shock_pct*100:.0f}% shocks produce a compound confidence "
+                f"band of ±{confidence_band_pct:.1f}% around baseline. Top-3 "
+                f"sensitivities: "
+                + ", ".join(s["assumption"] for s in sensitivities[:3])
+                if sensitivities else "No sensitivities computed"
+            ),
+        }
+    finally:
+        if owns_conn:
+            conn.close()
+
+
+_register(
+    name="run_tornado_analysis",
+    description=(
+        "Per-assumption sensitivity analysis. Shocks each of {base_growth, "
+        "margin_y5, terminal_growth, exit_multiple, wacc} by ±10% (default) "
+        "and ranks which moves fair value most. Call after run_custom_dcf "
+        "when the bull-bear price spread is wide or when you need to justify "
+        "conviction calibration. Output informs the scorecard — assumptions "
+        "with high sensitivity deserve the tightest sourcing; low-sensitivity "
+        "inputs can stay at conservative defaults."
+    ),
+    input_schema={
+        "type": "object",
+        "properties": {
+            "shock_pct": {
+                "type": "number",
+                "description": "Magnitude of shock to each assumption (default 0.10 = ±10%)",
+            },
+        },
+        "required": [],
+    },
+    handler=_handle_run_tornado_analysis,
 )
 
 
@@ -1159,9 +1364,14 @@ def _handle_segment_model(params: dict, **kwargs) -> dict:
 _register(
     name="segment_model",
     description=(
-        "Model revenue and margins by business segment (e.g., AWS vs retail for AMZN). "
-        "Each segment gets its own growth rate, margin, and exit multiple. "
-        "Returns per-segment enterprise value and total implied price."
+        "Model revenue and margins by business segment (sum-of-parts DCF). "
+        "REQUIRED when any HIGH-severity risk or opportunity has "
+        "segment_affected naming a specific segment (e.g. 'Mobility take-rate', "
+        "'AWS segment revenue') — aggregate DCF cannot faithfully reflect "
+        "segment-specific signals. Read Item 7 MD&A from your context to "
+        "estimate each segment's current_revenue, growth_rate, ebitda_margin. "
+        "Returns per-segment enterprise value and a total implied price to "
+        "blend with run_custom_dcf in finalize_report."
     ),
     input_schema={
         "type": "object",

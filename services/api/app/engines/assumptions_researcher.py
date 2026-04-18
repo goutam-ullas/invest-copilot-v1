@@ -125,6 +125,17 @@ def _build_packet_validator():
         erp_override: float | None = Field(default=None, ge=0.02, le=0.15)
         rationale: str = Field(..., min_length=1, max_length=600)
 
+    class ScenarioProbabilities(BaseModel):
+        """Phase 5c: explicit probability weights for bull/base/bear
+        scenarios. Downstream DCF blend uses these instead of the
+        default equal-weight 1/3-1/3-1/3. Researcher emits these when
+        it has evidence; otherwise the researcher can omit and the
+        downstream layer applies the 25/50/25 prior."""
+        bull: float = Field(default=0.25, ge=0.0, le=1.0)
+        base: float = Field(default=0.50, ge=0.0, le=1.0)
+        bear: float = Field(default=0.25, ge=0.0, le=1.0)
+        rationale: str = Field(default="default prior (no strong signal)", min_length=1, max_length=600)
+
     class AssumptionsPacket(BaseModel):
         symbol: str
         growth: GrowthBlock
@@ -137,6 +148,10 @@ def _build_packet_validator():
         # doesn't apply. `_emit` in packet_to_run_overrides skips None.
         terminal_growth: float | None = Field(default=None, ge=0.0, le=0.06)
         wacc: WaccBlock
+        # Phase 5c: optional scenario probability weights. When present,
+        # the DCF blend layer uses them; when absent (legacy packets),
+        # the 25/50/25 prior applies.
+        scenario_probabilities: ScenarioProbabilities | None = None
         flags: list[str] = Field(default_factory=list, description="e.g. post-earnings-beat")
         generated_at: str
         model: str
@@ -548,6 +563,39 @@ time_horizon). Use them as follows:
   Note: the consensus-delta suppression rule above may cancel this for
   specific items; this rule applies to the aggregate street signal.
 
+**Scenario probability weights (Phase 5c, mandatory):**
+Emit `scenario_probabilities: {bull, base, bear, rationale}` with
+weights summing to ~1.0. Default prior: `{0.25, 0.50, 0.25}`. Deviate
+from the prior ONLY when:
+  • disclosed risks + lowered guidance + consensus cuts all align
+    bearward → shift toward {0.15, 0.50, 0.35}
+  • disclosed opportunities + raised guidance + consensus raises all
+    align bullward → shift toward {0.35, 0.50, 0.15}
+  • material binary event (regulatory decision, clinical trial, key
+    court case) dominates the outlook → reflect as fatter tails e.g.
+    {0.40, 0.20, 0.40}
+Cap deviations at ±10pp from the 25/50/25 prior in normal cases.
+Larger shifts require an explicit catalyst cited in rationale.
+LLMs calibrate probabilities poorly; stay disciplined.
+
+**Base-rate anchoring (Phase 5b, mandatory):**
+Research-informed priors bound how aggressive a probability_band call
+can be. For each category, the historical fraction of disclosed items
+that actually materialize into >10% DCF-relevant impact over 5 years:
+
+  Risk side (fraction materializing):
+    tech 20%, regulatory 30%, competitive 25%,
+    supply 25%, macro 15%, operational 10%
+  Opportunity side:
+    tech 15%, regulatory 30%, market_expansion 15%,
+    demand 25%, competitive_advantage 20%
+
+Rule: do NOT set probability_band=HIGH for a category if your sizing
+implies >2x the category base rate unless you cite a quantified
+peer_analog. Management tends to overstate both risks and opportunities;
+the base rates discipline speculation. When base-rate-capping an item
+note "Base-rate capped: category rate X%" in the rationale.
+
 **Hard caps (always):**
   • bear case ≤ base case ≤ bull case
   • terminal_growth ≤ sector GDP anchor UNLESS disruption_winner=true
@@ -579,6 +627,7 @@ def _call_haiku(prompt: str, model: str) -> dict[str, Any]:
         "exit_multiple": "object with value (float), peer_median (float or null), premium_discount_rationale (str)",
         "terminal_growth": "float",
         "wacc": "object with risk_free (float), beta (float), cost_of_debt (float), erp_override (float or null), rationale (str)",
+        "scenario_probabilities": "object with bull (float 0-1), base (float 0-1), bear (float 0-1), rationale (str). Should sum to ~1.0. Default prior is 0.25/0.50/0.25 — only deviate when disclosed signals, guidance, and consensus revision all align in one direction.",
         "flags": "list of str",
         "generated_at": "str (ISO timestamp)",
         "model": "str",
@@ -932,6 +981,31 @@ def packet_to_run_overrides(packet: dict) -> dict[str, dict]:
     _emit("wacc_risk_free",   w.get("risk_free"),    f"Researcher WACC: {w.get('rationale', '')}")
     _emit("wacc_beta",        w.get("beta"),         f"Researcher WACC: {w.get('rationale', '')}")
     _emit("wacc_cost_of_debt", w.get("cost_of_debt"), f"Researcher WACC: {w.get('rationale', '')}")
+
+    # Phase 5c: scenario_probabilities don't flatten into individual DCF
+    # fields — they are consumed as a dict by run_scenario_stress for the
+    # probability-weighted expected-price calculation. Store the raw dict
+    # under the key run_scenario_stress reads.
+    sp = packet.get("scenario_probabilities")
+    if isinstance(sp, dict):
+        try:
+            bull = float(sp.get("bull", 0.25))
+            base_p = float(sp.get("base", 0.50))
+            bear = float(sp.get("bear", 0.25))
+            total = bull + base_p + bear
+            if total > 0:
+                overrides["scenario_probabilities"] = {
+                    "value": {
+                        "bull": bull / total,
+                        "base": base_p / total,
+                        "bear": bear / total,
+                    },
+                    "rationale": (sp.get("rationale") or "researcher packet")[:500],
+                    "recorded_at": now_iso,
+                    "source": "researcher",
+                }
+        except (TypeError, ValueError):
+            pass
 
     return overrides
 

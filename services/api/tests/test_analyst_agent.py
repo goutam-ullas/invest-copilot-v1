@@ -148,6 +148,7 @@ def test_tool_registry_has_all_tools():
     names = {t["name"] for t in tools}
     expected = {
         "select_framework", "run_custom_dcf", "run_scenario_stress",
+        "run_tornado_analysis",  # Phase 5d — sensitivity analysis
         "segment_model", "cross_signal_analysis", "historical_accuracy",
         "adversarial_challenge", "bull_champion",
         "deep_comps", "finalize_report",
@@ -294,6 +295,38 @@ def test_run_custom_dcf_wacc_risk_premium_lowers_value(db_engine):
     # WACC itself should be higher by ~75 bps
     assert with_premium["wacc_used"] > baseline["wacc_used"]
     assert abs((with_premium["wacc_used"] - baseline["wacc_used"]) - 0.0075) < 0.0005
+
+
+def test_run_tornado_analysis_ranks_sensitivities(db_engine):
+    """Phase 5d: tornado analysis returns ranked per-assumption
+    sensitivity. WACC and margin typically dominate growth in sensitivity."""
+    with db_engine.connect() as conn:
+        _seed_company(conn, "DCFTORN")
+        conn.commit()
+
+    with db_engine.connect() as conn:
+        r = run_analyst_tool(
+            "run_tornado_analysis", {}, symbol="DCFTORN",
+            conn=conn, db_engine=db_engine,
+        )
+
+    assert "error" not in r or r.get("error") is None
+    assert r.get("baseline_price") is not None
+    assert r.get("sensitivities_ranked")
+    # At least 3 assumptions should have computable sensitivity
+    assert len(r["sensitivities_ranked"]) >= 3
+    # Ranking invariant: first item has largest span_pct
+    spans = [s["span_pct"] for s in r["sensitivities_ranked"]]
+    assert spans == sorted(spans, reverse=True)
+    # Confidence band should be a positive number
+    assert r["confidence_band_pct"] > 0
+    # Every sensitivity should have the required fields
+    for s in r["sensitivities_ranked"]:
+        assert s["assumption"] in {
+            "base_growth", "margin_y5", "terminal_growth", "exit_multiple", "wacc",
+        }
+        assert "price_up" in s and "price_down" in s
+        assert "delta_up_pct" in s and "delta_down_pct" in s
 
 
 def test_run_custom_dcf_wacc_risk_premium_clamped(db_engine):

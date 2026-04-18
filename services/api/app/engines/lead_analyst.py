@@ -158,9 +158,19 @@ concern does not override multiple confirming quantitative signals.
 
 ## MANDATORY Tool Sequence (follow this order)
 
-Step 1: `run_custom_dcf` → Get your valuation baseline (blended target from DCF + multiples)
+Step 1: `run_custom_dcf` → Get your aggregate valuation baseline (blended target from DCF + multiples)
+Step 1b: `segment_model` → REQUIRED when ANY extracted HIGH-severity risk or opportunity has
+        `segment_affected` naming a specific segment (e.g. "Mobility take-rate", "AWS segment
+        revenue"). Aggregate DCF cannot faithfully reflect segment-specific signals — you must
+        build a sum-of-parts model. Read Item 7 MD&A from your context to estimate each segment's
+        current_revenue, growth_rate, ebitda_margin. Sum of segment EVs gives a secondary target
+        to blend with run_custom_dcf in finalize_report. If the two materially disagree (>20%
+        spread), state which you weight more heavily and why.
 Step 2: `cross_signal_analysis` → Detect multi-signal patterns (momentum + quality + insider)
 Step 3: `run_scenario_stress` OR `deep_comps` → Stress test or peer comparison (pick one)
+Step 3b: `run_tornado_analysis` → OPTIONAL but recommended when your bull-bear price spread
+        is >40% of current price. Ranks which assumption moves fair value most; feeds
+        conviction calibration.
 Step 4a: `adversarial_challenge` → ONLY after Steps 1-3. Get your thesis challenged from the BEAR side.
 Step 4b: `bull_champion`         → Call AFTER adversarial_challenge. Get your thesis reinforced and
          forward-looking tailwinds surfaced. REQUIRED — without the bull side the pipeline is
@@ -171,7 +181,9 @@ Step 5: `submit_valuation_scorecard` → REQUIRED before finalize. Score 6 dimen
         Optionality captures forward-looking upside from opportunities_engine + transcript
         secular_narrative + raised guidance; it is the symmetric counterpart to `risk`.
 Step 6: `finalize_report` → REQUIRED to complete. Your view SHOULD match the scorecard suggestion
-        unless you have a specific, stated reason to override it.
+        unless you have a specific, stated reason to override it. If segment_model was called,
+        blend aggregate DCF and segment DCF target prices in your final target; weight the segment
+        model higher when segment_affected signals dominate the thesis.
 
 ## Important
 
