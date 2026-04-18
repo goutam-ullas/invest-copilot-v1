@@ -216,8 +216,12 @@ Step 6: `finalize_report` → REQUIRED to complete. Your view SHOULD match the s
           • `risk_reward_ratio`: compute (target_high − price) / (price − target_low).
             Values > 2.0 are attractive; < 1.0 suggests skewed downside.
           • `time_to_catalyst_days`: days until next material catalyst (earnings,
-            regulatory decision, product launch). Surface the actual catalyst in
-            the `catalysts` array.
+            regulatory decision, product launch). MUST be derived from the
+            `## UPCOMING CATALYSTS` block in your context. If no such block is
+            present (or it's empty), set this field to `null` — DO NOT guess
+            a number. A null here is informative ("no scheduled catalyst");
+            a guessed number is misleading. Surface the actual catalyst, when
+            present, in the `catalysts` array.
 
 ## Important
 
