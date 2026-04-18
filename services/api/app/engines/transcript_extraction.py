@@ -421,6 +421,122 @@ def get_latest_transcript_signals(symbol: str) -> Optional[dict[str, Any]]:
     }
 
 
+# ---------------------------------------------------------------------------
+# Phase 6.1f — Multi-quarter guidance trajectory
+# ---------------------------------------------------------------------------
+
+def get_guidance_trajectory(
+    symbol: str,
+    n_quarters: int = 4,
+) -> dict[str, Any]:
+    """Read up to `n_quarters` of historical forward_guidance.revenue_direction
+    from earnings_transcript_signals (newest first) and summarize the
+    trajectory pattern.
+
+    Output:
+        {
+          "directions": ["raised", "raised", "maintained", "lowered"],
+          "n_quarters": <int>,        # how many had a usable direction
+          "pattern": "durable_raise"  # | "durable_cut" | "mixed" | "insufficient",
+          "consecutive_raises": <int>,
+          "consecutive_cuts": <int>,
+        }
+
+    The `pattern` field drives the assumption_researcher rule:
+      - durable_raise:  ≥3 of last 4 are raised, OR all 4 are raised/maintained
+                        with zero cuts. → +50 bps base growth additive bonus.
+      - durable_cut:    mirror — ≥3 of last 4 are lowered, OR all 4
+                        lowered/maintained with zero raises. → -50 bps.
+      - mixed:          neither pattern triggers; per-quarter rule still applies.
+      - insufficient:   <2 quarters with usable direction → no trajectory rule.
+
+    Safe no-op shape returned on any DB error.
+    """
+    from ..db import get_engine
+
+    sym = symbol.strip().upper()
+    eng = get_engine()
+    empty = {
+        "directions": [],
+        "n_quarters": 0,
+        "pattern": "insufficient",
+        "consecutive_raises": 0,
+        "consecutive_cuts": 0,
+    }
+
+    try:
+        with eng.connect() as conn:
+            rows = conn.execute(text("""
+                SELECT forward_guidance, quarter_label, call_date
+                FROM earnings_transcript_signals
+                WHERE symbol = :sym
+                ORDER BY call_date DESC NULLS LAST, quarter_label DESC
+                LIMIT :lim
+            """), {"sym": sym, "lim": int(n_quarters)}).fetchall()
+    except Exception as e:
+        log.debug("get_guidance_trajectory(%s) read failed: %s", sym, e)
+        return empty
+
+    if not rows:
+        return empty
+
+    directions: list[str] = []
+    for r in rows:
+        fg = r[0]
+        if isinstance(fg, str):
+            try:
+                fg = json.loads(fg)
+            except json.JSONDecodeError:
+                fg = None
+        if not isinstance(fg, dict):
+            continue
+        d = fg.get("revenue_direction")
+        if d in ("raised", "maintained", "lowered"):
+            directions.append(d)
+
+    if len(directions) < 2:
+        return {
+            "directions": directions,
+            "n_quarters": len(directions),
+            "pattern": "insufficient",
+            "consecutive_raises": 0,
+            "consecutive_cuts": 0,
+        }
+
+    # Consecutive runs at the head (most recent first)
+    consec_raises = 0
+    consec_cuts = 0
+    for d in directions:
+        if d == "raised":
+            consec_raises += 1
+        else:
+            break
+    for d in directions:
+        if d == "lowered":
+            consec_cuts += 1
+        else:
+            break
+
+    n_raised = sum(1 for d in directions if d == "raised")
+    n_lowered = sum(1 for d in directions if d == "lowered")
+
+    pattern: str
+    if n_raised >= 3 or (n_raised >= 1 and n_lowered == 0 and len(directions) >= 4):
+        pattern = "durable_raise"
+    elif n_lowered >= 3 or (n_lowered >= 1 and n_raised == 0 and len(directions) >= 4):
+        pattern = "durable_cut"
+    else:
+        pattern = "mixed"
+
+    return {
+        "directions": directions,
+        "n_quarters": len(directions),
+        "pattern": pattern,
+        "consecutive_raises": consec_raises,
+        "consecutive_cuts": consec_cuts,
+    }
+
+
 def run_transcript_refresh(
     symbols: list[str] | None = None,
     limit: int = 120,

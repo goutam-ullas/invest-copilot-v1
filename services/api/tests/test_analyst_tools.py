@@ -1725,3 +1725,135 @@ def test_run_custom_dcf_schema_includes_wacc_curve():
     curve_schema = props["wacc_risk_premium_curve"]
     assert curve_schema["type"] == "array"
     assert curve_schema["items"]["type"] == "number"
+
+
+# ---------------------------------------------------------------------------
+# Phase 6.1f — Multi-quarter guidance trajectory
+# ---------------------------------------------------------------------------
+
+def _seed_transcript_signals(eng, rows: list[dict]):
+    """Seed earnings_transcript_signals rows for trajectory tests.
+
+    Each row dict: {symbol, quarter_label, call_date, revenue_direction}.
+    """
+    import json as _json
+    from sqlalchemy import text as _t
+    with eng.begin() as c:
+        c.execute(_t(
+            "CREATE TABLE earnings_transcript_signals ("
+            " symbol TEXT, quarter_label TEXT, call_date TEXT, "
+            " forward_guidance TEXT, qna_concerns TEXT, "
+            " secular_narrative TEXT, confidence_signals TEXT, "
+            " raised_topics TEXT, summary TEXT, raw_transcript_hash TEXT, "
+            " model_version TEXT, extracted_at TEXT, created_at TEXT, "
+            " analyst_endorsements TEXT)"
+        ))
+        for r in rows:
+            c.execute(_t(
+                "INSERT INTO earnings_transcript_signals "
+                "(symbol, quarter_label, call_date, forward_guidance) "
+                "VALUES (:s, :q, :cd, :fg)"
+            ), {
+                "s": r["symbol"], "q": r["quarter_label"],
+                "cd": r["call_date"],
+                "fg": _json.dumps({"revenue_direction": r["revenue_direction"]}),
+            })
+
+
+def test_get_guidance_trajectory_durable_raise(monkeypatch):
+    """6.1f: 4 raises in a row → pattern='durable_raise'."""
+    from sqlalchemy import create_engine
+    from app.engines import transcript_extraction as te
+    eng = create_engine("sqlite:///:memory:")
+    from app import db as _db
+    monkeypatch.setattr(_db, "get_engine", lambda: eng)
+    _seed_transcript_signals(eng, [
+        {"symbol": "AAPL", "quarter_label": "2026Q1", "call_date": "2026-02-01",
+         "revenue_direction": "raised"},
+        {"symbol": "AAPL", "quarter_label": "2025Q4", "call_date": "2025-11-01",
+         "revenue_direction": "raised"},
+        {"symbol": "AAPL", "quarter_label": "2025Q3", "call_date": "2025-08-01",
+         "revenue_direction": "raised"},
+        {"symbol": "AAPL", "quarter_label": "2025Q2", "call_date": "2025-05-01",
+         "revenue_direction": "raised"},
+    ])
+    gt = te.get_guidance_trajectory("AAPL", n_quarters=4)
+    assert gt["n_quarters"] == 4
+    assert gt["pattern"] == "durable_raise"
+    assert gt["consecutive_raises"] == 4
+    assert gt["consecutive_cuts"] == 0
+    assert gt["directions"] == ["raised", "raised", "raised", "raised"]
+
+
+def test_get_guidance_trajectory_durable_cut(monkeypatch):
+    """6.1f: 3 cuts + 1 maintained (no raises) → durable_cut."""
+    from sqlalchemy import create_engine
+    from app.engines import transcript_extraction as te
+    eng = create_engine("sqlite:///:memory:")
+    from app import db as _db
+    monkeypatch.setattr(_db, "get_engine", lambda: eng)
+    _seed_transcript_signals(eng, [
+        {"symbol": "X", "quarter_label": "2026Q1", "call_date": "2026-02-01",
+         "revenue_direction": "lowered"},
+        {"symbol": "X", "quarter_label": "2025Q4", "call_date": "2025-11-01",
+         "revenue_direction": "lowered"},
+        {"symbol": "X", "quarter_label": "2025Q3", "call_date": "2025-08-01",
+         "revenue_direction": "lowered"},
+        {"symbol": "X", "quarter_label": "2025Q2", "call_date": "2025-05-01",
+         "revenue_direction": "maintained"},
+    ])
+    gt = te.get_guidance_trajectory("X", n_quarters=4)
+    assert gt["pattern"] == "durable_cut"
+    assert gt["consecutive_cuts"] == 3
+
+
+def test_get_guidance_trajectory_mixed(monkeypatch):
+    """6.1f: 2 raises + 2 cuts → pattern='mixed' (no trajectory rule fires)."""
+    from sqlalchemy import create_engine
+    from app.engines import transcript_extraction as te
+    eng = create_engine("sqlite:///:memory:")
+    from app import db as _db
+    monkeypatch.setattr(_db, "get_engine", lambda: eng)
+    _seed_transcript_signals(eng, [
+        {"symbol": "X", "quarter_label": "2026Q1", "call_date": "2026-02-01",
+         "revenue_direction": "raised"},
+        {"symbol": "X", "quarter_label": "2025Q4", "call_date": "2025-11-01",
+         "revenue_direction": "lowered"},
+        {"symbol": "X", "quarter_label": "2025Q3", "call_date": "2025-08-01",
+         "revenue_direction": "raised"},
+        {"symbol": "X", "quarter_label": "2025Q2", "call_date": "2025-05-01",
+         "revenue_direction": "lowered"},
+    ])
+    gt = te.get_guidance_trajectory("X", n_quarters=4)
+    assert gt["pattern"] == "mixed"
+
+
+def test_get_guidance_trajectory_insufficient(monkeypatch):
+    """6.1f: only 1 quarter → 'insufficient' (per-quarter rule still fires
+    elsewhere; trajectory rule no-ops)."""
+    from sqlalchemy import create_engine
+    from app.engines import transcript_extraction as te
+    eng = create_engine("sqlite:///:memory:")
+    from app import db as _db
+    monkeypatch.setattr(_db, "get_engine", lambda: eng)
+    _seed_transcript_signals(eng, [
+        {"symbol": "Z", "quarter_label": "2026Q1", "call_date": "2026-02-01",
+         "revenue_direction": "raised"},
+    ])
+    gt = te.get_guidance_trajectory("Z", n_quarters=4)
+    assert gt["pattern"] == "insufficient"
+    assert gt["n_quarters"] == 1
+
+
+def test_get_guidance_trajectory_handles_empty_db(monkeypatch):
+    """6.1f: no rows for symbol → empty insufficient result, no crash."""
+    from sqlalchemy import create_engine
+    from app.engines import transcript_extraction as te
+    eng = create_engine("sqlite:///:memory:")
+    from app import db as _db
+    monkeypatch.setattr(_db, "get_engine", lambda: eng)
+    _seed_transcript_signals(eng, [])  # creates the table, no rows
+    gt = te.get_guidance_trajectory("UNKNOWN", n_quarters=4)
+    assert gt["pattern"] == "insufficient"
+    assert gt["n_quarters"] == 0
+    assert gt["directions"] == []
