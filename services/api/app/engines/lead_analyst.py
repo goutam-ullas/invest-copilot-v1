@@ -158,7 +158,12 @@ concern does not override multiple confirming quantitative signals.
 
 ## MANDATORY Tool Sequence (follow this order)
 
-Step 1: `run_custom_dcf` → Get your aggregate valuation baseline (blended target from DCF + multiples)
+Step 1: `run_custom_dcf` → Get your aggregate valuation baseline (blended target from DCF + multiples).
+        For long-horizon structural risks, prefer `wacc_risk_premium_bps` (flat scalar) or
+        `wacc_risk_premium_curve` (per-year array) over growth cuts. Use the curve when the risk
+        has a clear time profile: decaying (e.g. regulatory overhang resolves by Y3 → `[75, 50, 25, 0, 0]`),
+        intensifying (e.g. disruption hits in Y4-5 → `[0, 0, 25, 50, 75]`), or front-loaded
+        (e.g. one-time integration cost → `[100, 50, 0, 0, 0]`). Use scalar for flat structural risks.
 Step 1b: `segment_model` → REQUIRED when ANY extracted HIGH-severity risk or opportunity has
         `segment_affected` naming a specific segment (e.g. "Mobility take-rate", "AWS segment
         revenue"). Aggregate DCF cannot faithfully reflect segment-specific signals — you must

@@ -1627,3 +1627,101 @@ def test_blend_analyst_verdict_persists_phase_6_diagnostics():
     assert checklist.get("sensitivity_analysis") == {"top_sensitivity": "base_growth"}
     assert checklist.get("stress_summary", {}).get("risk_reward_ratio") == 1.4
     assert checklist.get("reverse_dcf", {}).get("implied_growth_5y") == 0.18
+
+
+# ---------------------------------------------------------------------------
+# Phase 6.1e — WACC term structure (per-year premium curve)
+# ---------------------------------------------------------------------------
+
+def _wacc_curve_test_historical():
+    """Synthetic historical row for _project_scenario unit tests."""
+    return {
+        "rev_cagr_5y": 0.10, "rev_std_dev": 0.05, "ebitda_margin_avg": 0.20,
+        "ebitda_margin_latest": 0.20, "ebitda_margin_trend": 0.0,
+        "capex_pct_rev_avg": 0.05, "nwc_delta_approx": 0.02,
+        "effective_tax_rate": 0.21, "share_growth_annual": 0.0,
+        "latest_revenue": 1e9, "shares_outstanding": 1e8,
+        "total_debt": 0, "cash_and_equivalents": 0,
+    }
+
+
+def test_wacc_curve_none_is_bit_identical_to_scalar_path():
+    """6.1e: passing wacc_curve_bps=None must produce the exact same price
+    as the pre-curve code path (backward-compat invariant)."""
+    from app.engines.forward_model import _project_scenario
+    h = _wacc_curve_test_historical()
+    r0 = _project_scenario(h, "base", None, wacc=0.09)
+    r1 = _project_scenario(h, "base", None, wacc=0.09, wacc_curve_bps=None)
+    r2 = _project_scenario(h, "base", None, wacc=0.09, wacc_curve_bps=[])
+    assert r0["implied_price"] == r1["implied_price"]
+    assert r0["implied_price"] == r2["implied_price"]
+
+
+def test_wacc_curve_flat_matches_scalar_premium():
+    """6.1e: a flat curve [25,25,25,25,25] must equal scalar wacc + 25 bps."""
+    from app.engines.forward_model import _project_scenario
+    h = _wacc_curve_test_historical()
+    flat_scalar = _project_scenario(h, "base", None, wacc=0.0925)
+    flat_curve = _project_scenario(h, "base", None, wacc=0.09,
+                                   wacc_curve_bps=[25, 25, 25, 25, 25])
+    # Should match within float noise.
+    assert abs(flat_scalar["implied_price"] - flat_curve["implied_price"]) < 0.01
+
+
+def test_wacc_curve_tapered_outperforms_flat_mean():
+    """6.1e: a front-loaded premium [75,50,25,0,0] (mean=30bps) prices HIGHER
+    than the equivalent-mean flat scalar — terminal years (highest cashflows)
+    get a lower discount in the tapered case. This is the modelling reason
+    decaying-risk curves are useful."""
+    from app.engines.forward_model import _project_scenario
+    h = _wacc_curve_test_historical()
+    tapered = _project_scenario(h, "base", None, wacc=0.09,
+                                wacc_curve_bps=[75, 50, 25, 0, 0])
+    flat_mean = _project_scenario(h, "base", None, wacc=0.093)  # 30 bps
+    assert tapered["implied_price"] > flat_mean["implied_price"]
+
+
+def test_wacc_curve_intensifying_underperforms_flat_mean():
+    """6.1e: a back-loaded premium [0,0,25,50,75] (mean=30bps) prices LOWER
+    than the equivalent-mean flat scalar — terminal years get a higher
+    discount. Symmetric counterpart to the tapered test."""
+    from app.engines.forward_model import _project_scenario
+    h = _wacc_curve_test_historical()
+    intensifying = _project_scenario(h, "base", None, wacc=0.09,
+                                     wacc_curve_bps=[0, 0, 25, 50, 75])
+    flat_mean = _project_scenario(h, "base", None, wacc=0.093)
+    assert intensifying["implied_price"] < flat_mean["implied_price"]
+
+
+def test_wacc_curve_clamped_to_300_bps():
+    """6.1e: extreme curve values are clamped to ±300 bps; a curve of [9999]
+    should price the same as a curve of [300]."""
+    from app.engines.forward_model import _project_scenario
+    h = _wacc_curve_test_historical()
+    extreme = _project_scenario(h, "base", None, wacc=0.09,
+                                wacc_curve_bps=[9999, 9999, 9999, 9999, 9999])
+    clamped = _project_scenario(h, "base", None, wacc=0.09,
+                                wacc_curve_bps=[300, 300, 300, 300, 300])
+    assert abs(extreme["implied_price"] - clamped["implied_price"]) < 0.01
+
+
+def test_wacc_curve_short_list_pads_with_final_value():
+    """6.1e: a curve shorter than n_years pads with its final value."""
+    from app.engines.forward_model import _project_scenario
+    h = _wacc_curve_test_historical()
+    short = _project_scenario(h, "base", None, wacc=0.09, wacc_curve_bps=[25])
+    flat = _project_scenario(h, "base", None, wacc=0.09,
+                             wacc_curve_bps=[25, 25, 25, 25, 25])
+    assert abs(short["implied_price"] - flat["implied_price"]) < 0.01
+
+
+def test_run_custom_dcf_schema_includes_wacc_curve():
+    """6.1e: run_custom_dcf input schema exposes wacc_risk_premium_curve."""
+    defs = get_analyst_tool_definitions()
+    rd = next((d for d in defs if d["name"] == "run_custom_dcf"), None)
+    assert rd is not None
+    props = rd["input_schema"].get("properties", {})
+    assert "wacc_risk_premium_curve" in props
+    curve_schema = props["wacc_risk_premium_curve"]
+    assert curve_schema["type"] == "array"
+    assert curve_schema["items"]["type"] == "number"
