@@ -45,11 +45,12 @@ TRANSCRIPT_MODEL_VERSION = "transcript_v1"
 
 _SYSTEM_PROMPT = """You extract structured forward-looking signals from a public-company
 earnings call transcript. Your output feeds a DCF-calibration pipeline
-and a skeptical bear-case challenger, so concreteness matters — every
-signal must be traceable to something management or an analyst
-actually said on this call.
+that is challenged from BOTH sides (a bear critic AND a bull champion),
+so your extraction must be symmetric — surface concerns AND endorsements,
+headwinds AND tailwinds. Every signal must be traceable to something
+management or an analyst actually said on this call.
 
-Produce five structured fields:
+Produce six structured fields:
 
 1. forward_guidance (object) — quantified forward guidance issued on
    the call. Keys:
@@ -65,21 +66,34 @@ Produce five structured fields:
    in Q&A. Each: {topic, analyst_concern, management_response,
    response_quality: "direct" | "deflected" | "partial" | "defensive"}
 
-3. secular_narrative (list) — 2-4 forward-looking themes management
+3. analyst_endorsements (list) — 2-3 strongest supportive commentary
+   or validating pushback FROM analysts (e.g., "several analysts
+   endorsed the AI platform thesis", "Morgan Stanley called the
+   margin trajectory conservative", "multiple analysts probed UPSIDE
+   scenarios rather than downside"). Each: {topic, endorsement_summary,
+   conviction_signal: "strong" | "moderate" | "tentative"}. Symmetric
+   counterpart to qna_concerns. If Q&A is adversarial on every topic,
+   return an empty list rather than invent endorsements.
+
+4. secular_narrative (list) — 2-4 forward-looking themes management
    actively pushed. Each: {theme, thesis (1-2 sentences), supporting_quote
    (<=200 chars), time_horizon: "1-2yr" | "3-5yr" | "long_term"}.
    Examples: AI platform investment, vertical integration, new
    geography expansion, product-mix shift.
 
-4. confidence_signals (object):
+5. confidence_signals (object):
    - hedging_count: int (count of "we think", "we believe", "likely", "should")
    - dont_know_count: int (count of "I don't know", "not yet clear",
      "we'll see", "too early to tell")
    - deflection_count: int (count of questions punted to next call /
      IR / no answer given)
+   - conviction_count: int (count of unhedged, specific commitments
+     e.g. "we WILL deliver", "we've already signed", "capacity is locked").
+     Symmetric to hedging_count — measures management's willingness to
+     stake claims rather than hedge.
    - tone: "confident" | "cautious" | "defensive" | "balanced"
 
-5. raised_topics (list) — 3-6 topic strings first raised on THIS
+6. raised_topics (list) — 3-6 topic strings first raised on THIS
    call (not present in prior calls). Concrete phrases only, not
    categories. E.g., "Project Stargate", "GLP-1 headwinds",
    "FCC Order 2077". Pulled from prepared remarks AND Q&A.
@@ -101,8 +115,9 @@ Rules:
 _SCHEMA_HINT = {
     "forward_guidance": "object with revenue_direction, margin_direction, capex_direction, revenue_range, margin_range, guidance_horizon, key_guidance_quote",
     "qna_concerns": "list of {topic, analyst_concern, management_response, response_quality}",
+    "analyst_endorsements": "list of {topic, endorsement_summary, conviction_signal}",
     "secular_narrative": "list of {theme, thesis, supporting_quote, time_horizon}",
-    "confidence_signals": "object with hedging_count, dont_know_count, deflection_count, tone",
+    "confidence_signals": "object with hedging_count, dont_know_count, deflection_count, conviction_count, tone",
     "raised_topics": "list of strings",
     "summary": "2-3 sentence synthesis for DCF calibration",
 }
@@ -142,6 +157,11 @@ def _normalize_response(raw: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(qna_concerns, list):
         qna_concerns = []
 
+    # Symmetric counterpart to qna_concerns — supportive analyst commentary.
+    endorsements = _parse_json(raw.get("analyst_endorsements"), [])
+    if not isinstance(endorsements, list):
+        endorsements = []
+
     secular = _parse_json(raw.get("secular_narrative"), [])
     if not isinstance(secular, list):
         secular = []
@@ -161,6 +181,7 @@ def _normalize_response(raw: dict[str, Any]) -> dict[str, Any]:
     return {
         "forward_guidance": forward_guidance,
         "qna_concerns": qna_concerns[:5],
+        "analyst_endorsements": endorsements[:3],
         "secular_narrative": secular[:4],
         "confidence_signals": conf,
         "raised_topics": raised,
@@ -199,6 +220,7 @@ def _write_signals_row(
         "call_date": call_date,
         "forward_guidance": _dumps_obj(signals.get("forward_guidance")),
         "qna_concerns": _dumps_list(signals.get("qna_concerns")),
+        "analyst_endorsements": _dumps_list(signals.get("analyst_endorsements")),
         "secular_narrative": _dumps_list(signals.get("secular_narrative")),
         "confidence_signals": _dumps_obj(signals.get("confidence_signals")),
         "raised_topics": _dumps_list(signals.get("raised_topics")),
@@ -211,26 +233,27 @@ def _write_signals_row(
         conn.execute(text("""
             INSERT OR REPLACE INTO earnings_transcript_signals
               (symbol, quarter_label, call_date,
-               forward_guidance, qna_concerns, secular_narrative,
-               confidence_signals, raised_topics, summary,
-               raw_transcript_hash, model_version)
+               forward_guidance, qna_concerns, analyst_endorsements,
+               secular_narrative, confidence_signals, raised_topics,
+               summary, raw_transcript_hash, model_version)
             VALUES
               (:symbol, :quarter_label, :call_date,
-               :forward_guidance, :qna_concerns, :secular_narrative,
-               :confidence_signals, :raised_topics, :summary,
-               :raw_transcript_hash, :model_version)
+               :forward_guidance, :qna_concerns, :analyst_endorsements,
+               :secular_narrative, :confidence_signals, :raised_topics,
+               :summary, :raw_transcript_hash, :model_version)
         """), payload)
     else:
         conn.execute(text("""
             INSERT INTO earnings_transcript_signals
               (symbol, quarter_label, call_date,
-               forward_guidance, qna_concerns, secular_narrative,
-               confidence_signals, raised_topics, summary,
-               raw_transcript_hash, model_version)
+               forward_guidance, qna_concerns, analyst_endorsements,
+               secular_narrative, confidence_signals, raised_topics,
+               summary, raw_transcript_hash, model_version)
             VALUES
               (:symbol, :quarter_label, :call_date,
                CAST(:forward_guidance AS jsonb),
                CAST(:qna_concerns AS jsonb),
+               CAST(:analyst_endorsements AS jsonb),
                CAST(:secular_narrative AS jsonb),
                CAST(:confidence_signals AS jsonb),
                CAST(:raised_topics AS jsonb),
@@ -239,6 +262,7 @@ def _write_signals_row(
                call_date = EXCLUDED.call_date,
                forward_guidance = EXCLUDED.forward_guidance,
                qna_concerns = EXCLUDED.qna_concerns,
+               analyst_endorsements = EXCLUDED.analyst_endorsements,
                secular_narrative = EXCLUDED.secular_narrative,
                confidence_signals = EXCLUDED.confidence_signals,
                raised_topics = EXCLUDED.raised_topics,
@@ -361,7 +385,7 @@ def get_latest_transcript_signals(symbol: str) -> Optional[dict[str, Any]]:
             row = conn.execute(text("""
                 SELECT forward_guidance, qna_concerns, secular_narrative,
                        confidence_signals, raised_topics, summary,
-                       quarter_label, call_date
+                       quarter_label, call_date, analyst_endorsements
                 FROM earnings_transcript_signals
                 WHERE symbol = :sym
                 ORDER BY call_date DESC NULLS LAST, quarter_label DESC
@@ -393,6 +417,7 @@ def get_latest_transcript_signals(symbol: str) -> Optional[dict[str, Any]]:
         "summary": str(row[5] or ""),
         "quarter_label": str(row[6] or ""),
         "call_date": row[7].isoformat() if hasattr(row[7], "isoformat") else (str(row[7]) if row[7] else None),
+        "analyst_endorsements": _parse(row[8], []),
     }
 
 

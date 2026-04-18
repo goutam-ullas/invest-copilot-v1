@@ -227,6 +227,22 @@ def _gather_context(symbol: str, region: str, conn) -> dict[str, Any]:
         log.debug("researcher gather transcript_signals(%s): %s", symbol, e)
         ctx["transcript_signals"] = None
 
+    # 7b. Item 7 MD&A structured opportunities (Phase 2 engine; safe
+    # no-op if the engine module hasn't shipped yet — the import will
+    # fail and we fall through. This lets Phase 1 ship before Phase 2
+    # exists, and Phase 2 lights up automatically on deploy.)
+    try:
+        from .opportunities_engine import get_latest_opportunities, OPPORTUNITIES_ENABLED
+        if OPPORTUNITIES_ENABLED:
+            ctx["forward_opportunities"] = get_latest_opportunities(symbol)
+        else:
+            ctx["forward_opportunities"] = None
+    except ImportError:
+        ctx["forward_opportunities"] = None
+    except Exception as e:
+        log.debug("researcher gather forward_opportunities(%s): %s", symbol, e)
+        ctx["forward_opportunities"] = None
+
     # 8. Sector GDP anchor
     sector = None
     if ctx.get("enrichment"):
@@ -347,12 +363,21 @@ def _render_context_for_prompt(ctx: dict[str, Any]) -> str:
                     f"  • {s.get('theme')} ({s.get('time_horizon') or 'n/a'}): "
                     f"{s.get('thesis')}"
                 )
+        endorsements = ts.get("analyst_endorsements") or []
+        if endorsements:
+            block_lines.append("- Analyst endorsements in Q&A (bull-side signal):")
+            for e in endorsements[:3]:
+                block_lines.append(
+                    f"  • {e.get('topic')}: {e.get('endorsement_summary')} "
+                    f"(conviction={e.get('conviction_signal') or 'n/a'})"
+                )
         if conf:
             block_lines.append(
                 f"- Confidence: tone={conf.get('tone')}, "
                 f"hedging={conf.get('hedging_count')}, "
                 f"dont_know={conf.get('dont_know_count')}, "
-                f"deflections={conf.get('deflection_count')}"
+                f"deflections={conf.get('deflection_count')}, "
+                f"conviction={conf.get('conviction_count')}"
             )
         if raised:
             block_lines.append(f"- Newly raised topics: {', '.join(str(t) for t in raised[:6])}")
@@ -387,9 +412,41 @@ def _render_context_for_prompt(ctx: dict[str, Any]) -> str:
                 )
             )
 
+    # Symmetric bull-side block: opportunities extracted from Item 7 MD&A +
+    # Item 1 Business. Pairs with the Forward risks block above. Both must
+    # land in the Haiku context to maintain bull/bear symmetry — otherwise
+    # the researcher sees only risks and the DCF assumptions drift bearward.
+    fo = ctx.get("forward_opportunities") or {}
+    if fo:
+        high_opp_lines: list[str] = []
+        for cat in (
+            "technology_opportunity", "regulatory_tailwind", "market_expansion",
+            "demand_tailwind", "competitive_advantage",
+        ):
+            items = fo.get(cat) or []
+            for item in items:
+                if (item.get("severity") or "").upper() == "HIGH":
+                    high_opp_lines.append(
+                        f"- [{cat.replace('_','').upper()}] "
+                        f"{item.get('title')}: {item.get('description')}"
+                    )
+        if high_opp_lines or fo.get("summary"):
+            parts.append(
+                "## Forward opportunities (from 10-K Item 7 MD&A, structured)\n"
+                + (f"Summary: {fo.get('summary')}\n\n" if fo.get("summary") else "")
+                + ("\n".join(high_opp_lines[:10]) if high_opp_lines else "_No HIGH-severity disclosed opportunities._")
+                + (
+                    "\n\n**Disruption winner flag:** filing discloses material "
+                    "technology-displacement BENEFIT to this company — allow "
+                    "terminal_growth +50 bps above sector GDP anchor."
+                    if fo.get("disruption_winner") else ""
+                )
+            )
+
     parts.append(
         f"## Sector long-run GDP anchor\n- {ctx.get('sector_gdp_outlook')} "
-        "(use as floor for terminal_growth and bear-case growth)"
+        "(floor for bear-case growth; cap for terminal_growth unless "
+        "disruption_winner=true)"
     )
     return "\n\n".join(parts)
 
@@ -409,40 +466,78 @@ Rules:
 - Decimal rates only (0.18 not 18).
 - If the Level-1 baseline already looks reasonable, you can ratify it — but a
   one-sentence rationale is still required.
-- If the filing sentiment shows negative guidance direction, lean the bear case
-  more aggressive and knock 50-100 bps off base growth.
 - If peer_median_multiples.ev_ebitda is materially above the Level-1 baseline,
   that signals a peer rerating — surface it as exit_multiple with an explicit
   premium/discount rationale.
 - terminal_growth must sit at or below the sector GDP anchor unless you have
   strong secular-growth evidence (and then state it).
 - bear case ≤ base case ≤ bull case, always.
-- **Earnings-call signals:** when the context includes a "Latest earnings-call
-  signals" block, use them as the most current forward data point. Mechanical
-  rules:
-    • forward_guidance.revenue_direction=lowered → knock 100 bps off base growth
-      (on top of any sentiment-based adjustment; don't double-count).
-    • forward_guidance.margin_direction=lowered → knock 50-100 bps off base
-      margin.y5; cite in margin.rationale.
-    • confidence_signals.tone=defensive OR dont_know_count >= 3 → treat the
-      bear case more aggressively (additional 100 bps off bear growth).
-    • secular_narrative items tagged long_term with specific TAM claims → you
-      MAY lift bull growth by up to 200 bps if the narrative is concrete and
-      has a supporting quote. Not required; judgment call.
-- **Forward risks (Item 1A):** when the context includes a "Forward risks"
-  section with HIGH-severity disclosed risks, you MUST reflect them in the
-  assumptions. Mechanical defaults:
-    • HIGH technology_risk → reduce bull growth by 200 bps AND margin.y5 by
-      100 bps. Cite the risk in growth.rationale.
-    • HIGH regulatory_risk with quantifiable exposure → reduce base margin by
-      100-200 bps. Cite the risk in margin.rationale.
-    • HIGH competitive_risk → reduce exit_multiple by 10-15% from peer median
-      and state the discount rationale.
-    • disruption_flag=true → terminal_growth must cap at the sector GDP
-      anchor (no secular-growth premium).
-  These are floors, not caps — larger adjustments are allowed if the risk
-  description justifies them. Silence is not an option; either reflect the
-  risk numerically or explain in the rationale why you chose not to.
+
+## SYMMETRIC forward-signal rules (bull and bear must be reflected equally)
+
+These rules are intentionally paired. The pipeline was previously bear-biased:
+mandatory cuts for disclosed risks, only optional lifts for disclosed tailwinds.
+Each numeric rule now has a matching counterpart — reflect BOTH sides or
+neither, not one and not the other.
+
+**Filing sentiment (symmetric):**
+  • guidance_direction=lowered → knock 50-100 bps off base growth
+  • guidance_direction=raised  → lift base growth by 50-100 bps
+
+**Earnings-call forward guidance (symmetric):**
+  • forward_guidance.revenue_direction=lowered → knock 100 bps off base growth
+  • forward_guidance.revenue_direction=raised  → lift base growth by 100 bps
+  • forward_guidance.margin_direction=lowered  → knock 50-100 bps off margin.y5
+  • forward_guidance.margin_direction=raised   → lift margin.y5 by 50-100 bps
+  (Don't double-count with filing sentiment — take the larger of the two
+   adjustments, not their sum.)
+
+**Earnings-call confidence signals (symmetric):**
+  • confidence_signals.tone=defensive OR dont_know_count >= 3
+    → treat bear case more aggressively (additional 100 bps off bear growth)
+  • confidence_signals.tone=confident AND hedging_count <= 3 AND
+    dont_know_count <= 1
+    → treat bull case more aggressively (additional 50 bps on base growth)
+
+**Secular narrative from transcripts (mandatory both sides):**
+  • secular_narrative items with long_term time_horizon AND a concrete
+    supporting_quote referencing a specific TAM / adoption curve /
+    platform effect → MUST lift bull growth by 100-200 bps (was "may"
+    — now mandatory if the narrative is concrete)
+
+**Forward risks (Item 1A) — mandatory bear adjustments:**
+  • HIGH technology_risk → reduce bull growth by 200 bps AND margin.y5
+    by 100 bps. Cite the risk in growth.rationale.
+  • HIGH regulatory_risk with quantifiable exposure → reduce base margin
+    by 100-200 bps. Cite the risk in margin.rationale.
+  • HIGH competitive_risk → reduce exit_multiple by 10-15% from peer
+    median and state the discount rationale.
+  • disruption_flag=true → terminal_growth must cap at the sector GDP
+    anchor (no secular-growth premium).
+
+**Forward opportunities (Item 7 MD&A) — mandatory bull adjustments:**
+  (Gated on Phase 2 opportunities_engine. When a "Forward opportunities"
+   block is present in context:)
+  • HIGH technology_opportunity → lift bull growth by 200 bps AND
+    margin.y5 by 50 bps. Cite the tailwind in growth.rationale.
+  • HIGH regulatory_tailwind with quantifiable benefit → lift base
+    margin by 50-150 bps. Cite in margin.rationale.
+  • HIGH market_expansion (TAM growth) → lift bull growth by 150-300 bps
+    and extend the relevant segment revenue trajectory.
+  • HIGH demand_tailwind → lift base growth by 100-200 bps if the
+    company is a primary beneficiary.
+  • HIGH competitive_advantage → lift exit_multiple by 10-15% above
+    peer median.
+  • disruption_winner=true → allow terminal_growth +50 bps ABOVE the
+    sector GDP anchor (this is the ONLY case where secular premium
+    above GDP is justified).
+
+These are floors, not caps. Larger adjustments are allowed in either
+direction when the evidence justifies. Silence is not an option — reflect
+every HIGH-severity bear AND bull signal numerically, or explicitly explain
+in the rationale why a specific signal was discounted. Asymmetric reflection
+(e.g., reflecting all HIGH risks but ignoring HIGH opportunities) is a
+calibration error, not a style choice.
 """
 
 

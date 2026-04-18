@@ -137,15 +137,46 @@ def _seed_company(conn, symbol="TEST", years=5, revenue_base=10e9):
 # ===========================================================================
 
 def test_tool_registry_has_all_tools():
-    """Tool registry should contain all 9 tools + finalize."""
+    """Tool registry should contain all 10 tools + finalize.
+
+    `bull_champion` was added 2026-04-18 alongside `adversarial_challenge`
+    to fix the structural bear bias in the forward-looking pipeline. The
+    two challengers are symmetric and must BOTH be exposed to the Lead
+    Analyst — if either is missing the pipeline becomes asymmetric again.
+    """
     tools = get_analyst_tool_definitions()
     names = {t["name"] for t in tools}
     expected = {
         "select_framework", "run_custom_dcf", "run_scenario_stress",
         "segment_model", "cross_signal_analysis", "historical_accuracy",
-        "adversarial_challenge", "deep_comps", "finalize_report",
+        "adversarial_challenge", "bull_champion",
+        "deep_comps", "finalize_report",
     }
     assert expected.issubset(names), f"Missing tools: {expected - names}"
+
+
+def test_bull_champion_and_adversarial_challenge_both_registered():
+    """Regression guard: both challengers must be exposed. If bull_champion
+    ever disappears from the registry, the pipeline becomes bear-asymmetric
+    again and the scorecard distribution drifts bearward. See commits on
+    2026-04-18 for the audit that prompted this parity requirement."""
+    tools = get_analyst_tool_definitions()
+    names = {t["name"] for t in tools}
+    assert "adversarial_challenge" in names, "Bear challenger missing"
+    assert "bull_champion" in names, "Bull champion missing — pipeline is bear-asymmetric"
+
+
+def test_bull_champion_schema_symmetric_to_adversarial():
+    """The bull_champion and adversarial_challenge tools must have
+    structurally equivalent input schemas so the agent can invoke them
+    interchangeably."""
+    tools = {t["name"]: t for t in get_analyst_tool_definitions()}
+    bear = tools["adversarial_challenge"]
+    bull = tools["bull_champion"]
+    assert bear["input_schema"]["required"] == bull["input_schema"]["required"], \
+        "bull/bear challenger input schemas diverged"
+    assert set(bear["input_schema"]["properties"].keys()) == set(bull["input_schema"]["properties"].keys()), \
+        "bull/bear challenger property keys diverged"
 
 
 def test_tool_definitions_are_valid_anthropic_format():

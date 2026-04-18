@@ -20,6 +20,58 @@ def db_engine(tmp_path):
 # left 17 days of nightly runs queued with no worker pickup.
 # ---------------------------------------------------------------------------
 
+def test_researcher_rules_bull_bear_parity():
+    """Regression guard: the researcher's _SYSTEM_PROMPT must have roughly
+    symmetric bull and bear adjustment rules. The prior audit
+    (2026-04-18) found 8 mandatory bear rules vs 1 optional bull rule —
+    a structural bear bias that produced 11/43/46 distribution.
+
+    Heuristic: count mentions of 'lift bull growth' / 'lift base growth'
+    / 'lift margin' / 'lift exit_multiple' vs 'reduce bull growth' /
+    'reduce base' / 'reduce margin' / 'reduce exit_multiple' / 'knock'.
+    They should be within ±2 of each other.
+
+    If this fails: either new bear rules have been added without
+    matching bull rules, or vice versa. Rebalance before shipping."""
+    from pathlib import Path
+    src = Path(__file__).parent.parent.joinpath(
+        "app/engines/assumptions_researcher.py"
+    ).read_text()
+
+    # Count in lowercase for case-insensitive matching
+    s = src.lower()
+    bear_markers = (
+        s.count("knock")
+        + s.count("reduce bull growth")
+        + s.count("reduce base margin")
+        + s.count("reduce base growth")
+        + s.count("reduce margin")
+        + s.count("reduce exit_multiple")
+        + s.count("additional 100 bps off bear")
+        + s.count("more aggressive")
+    )
+    bull_markers = (
+        s.count("lift bull growth")
+        + s.count("lift base margin")
+        + s.count("lift base growth")
+        + s.count("lift margin")
+        + s.count("lift exit_multiple")
+        + s.count("additional 50 bps on base")
+        + s.count("more aggressive")  # symmetric — bull side also has this phrase
+    )
+    # Subtract shared phrase double-count
+    bull_markers -= s.count("more aggressive")
+
+    gap = abs(bear_markers - bull_markers)
+    assert gap <= 2, (
+        f"Researcher rules asymmetric: {bear_markers} bear markers vs "
+        f"{bull_markers} bull markers (gap={gap}). "
+        f"The pipeline was explicitly rebalanced on 2026-04-18 to be "
+        f"symmetric; a gap >2 means new bear or bull rules were added "
+        f"without a matching counterpart."
+    )
+
+
 def test_every_scheduler_queue_submit_has_registered_handler():
     """Regression guard: every job_name the scheduler enqueues via
     queue.submit must have a matching handler in
