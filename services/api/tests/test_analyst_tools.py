@@ -1857,3 +1857,173 @@ def test_get_guidance_trajectory_handles_empty_db(monkeypatch):
     assert gt["pattern"] == "insufficient"
     assert gt["n_quarters"] == 0
     assert gt["directions"] == []
+
+
+# ---------------------------------------------------------------------------
+# Phase 6.1a — Segment data engine (FMP-primary, company_segments table)
+# ---------------------------------------------------------------------------
+
+def _seed_company_segments(eng, rows: list[dict]):
+    """Helper: seed the company_segments table with rows shaped like the
+    Phase 6.1a migration."""
+    from sqlalchemy import text as _t
+    with eng.begin() as c:
+        c.execute(_t(
+            "CREATE TABLE company_segments ("
+            " symbol TEXT, period_end TEXT, segment_name TEXT, "
+            " revenue REAL, operating_income REAL, ebitda REAL, "
+            " capex REAL, assets REAL, source TEXT, "
+            " accession_no TEXT, fy INTEGER, fp TEXT, updated_at TEXT, "
+            " PRIMARY KEY (symbol, period_end, segment_name))"
+        ))
+        for r in rows:
+            c.execute(_t(
+                "INSERT INTO company_segments "
+                "(symbol, period_end, segment_name, revenue, source, fy, fp) "
+                "VALUES (:s, :pe, :n, :rev, :src, :fy, :fp)"
+            ), r)
+
+
+def test_get_segment_historicals_returns_latest_period():
+    """6.1a: helper returns the most-recent period's segments sorted by revenue."""
+    from sqlalchemy import create_engine
+    from app.engines.segment_engine import get_segment_historicals
+    eng = create_engine("sqlite:///:memory:")
+    _seed_company_segments(eng, [
+        # FY2024 (older)
+        {"s": "UBER", "pe": "2024-12-31", "n": "Mobility",
+         "rev": 25.0e9, "src": "fmp", "fy": 2024, "fp": "FY"},
+        {"s": "UBER", "pe": "2024-12-31", "n": "Delivery",
+         "rev": 13.7e9, "src": "fmp", "fy": 2024, "fp": "FY"},
+        {"s": "UBER", "pe": "2024-12-31", "n": "Freight",
+         "rev": 5.1e9, "src": "fmp", "fy": 2024, "fp": "FY"},
+        # FY2025 (newest — should be returned)
+        {"s": "UBER", "pe": "2025-12-31", "n": "Mobility",
+         "rev": 29.7e9, "src": "fmp", "fy": 2025, "fp": "FY"},
+        {"s": "UBER", "pe": "2025-12-31", "n": "Delivery",
+         "rev": 17.2e9, "src": "fmp", "fy": 2025, "fp": "FY"},
+        {"s": "UBER", "pe": "2025-12-31", "n": "Freight",
+         "rev": 5.1e9, "src": "fmp", "fy": 2025, "fp": "FY"},
+    ])
+    with eng.connect() as c:
+        segs = get_segment_historicals("UBER", c, axis="product")
+    # 3 segments, newest period
+    assert len(segs) == 3
+    names = [s["name"] for s in segs]
+    assert "Mobility" in names
+    # Sorted by revenue desc — Mobility (29.7) is largest
+    assert segs[0]["name"] == "Mobility"
+    assert segs[0]["fy"] == 2025
+    # Fractions sum to ~1.0
+    total_frac = sum(s["fraction_of_revenue"] for s in segs)
+    assert abs(total_frac - 1.0) < 0.001
+
+
+def test_get_segment_historicals_excludes_geo_when_axis_product():
+    """6.1a: axis='product' filters out geo:* rows; axis='geo' includes only those."""
+    from sqlalchemy import create_engine
+    from app.engines.segment_engine import get_segment_historicals
+    eng = create_engine("sqlite:///:memory:")
+    _seed_company_segments(eng, [
+        {"s": "UBER", "pe": "2025-12-31", "n": "Mobility",
+         "rev": 29.7e9, "src": "fmp", "fy": 2025, "fp": "FY"},
+        {"s": "UBER", "pe": "2025-12-31", "n": "Delivery",
+         "rev": 17.2e9, "src": "fmp", "fy": 2025, "fp": "FY"},
+        {"s": "UBER", "pe": "2025-12-31", "n": "geo:United States And Canada",
+         "rev": 50.2e9, "src": "fmp_geo", "fy": 2025, "fp": "FY"},
+        {"s": "UBER", "pe": "2025-12-31", "n": "geo:EMEA",
+         "rev": 27.0e9, "src": "fmp_geo", "fy": 2025, "fp": "FY"},
+    ])
+    with eng.connect() as c:
+        product_segs = get_segment_historicals("UBER", c, axis="product")
+        geo_segs = get_segment_historicals("UBER", c, axis="geo")
+
+    assert len(product_segs) == 2
+    assert all(not s["name"].startswith("geo:") for s in product_segs)
+    assert len(geo_segs) == 2
+    assert all(s["name"].startswith("geo:") for s in geo_segs)
+
+
+def test_get_segment_historicals_returns_empty_for_single_segment():
+    """6.1a: single-segment companies don't benefit from sum-of-parts; empty list."""
+    from sqlalchemy import create_engine
+    from app.engines.segment_engine import get_segment_historicals
+    eng = create_engine("sqlite:///:memory:")
+    _seed_company_segments(eng, [
+        {"s": "MONO", "pe": "2025-12-31", "n": "All",
+         "rev": 1.0e9, "src": "fmp", "fy": 2025, "fp": "FY"},
+    ])
+    with eng.connect() as c:
+        segs = get_segment_historicals("MONO", c, axis="product")
+    assert segs == []
+
+
+def test_get_segment_history_multi_period_returns_top_n():
+    """6.1a: multi-period helper returns up to N periods, newest first."""
+    from sqlalchemy import create_engine
+    from app.engines.segment_engine import get_segment_history_multi_period
+    eng = create_engine("sqlite:///:memory:")
+    rows = []
+    for fy in (2021, 2022, 2023, 2024, 2025):
+        rows.append({"s": "X", "pe": f"{fy}-12-31", "n": "A",
+                     "rev": 100.0 * (fy - 2020), "src": "fmp",
+                     "fy": fy, "fp": "FY"})
+        rows.append({"s": "X", "pe": f"{fy}-12-31", "n": "B",
+                     "rev": 50.0 * (fy - 2020), "src": "fmp",
+                     "fy": fy, "fp": "FY"})
+    _seed_company_segments(eng, rows)
+    with eng.connect() as c:
+        history = get_segment_history_multi_period("X", c, n_periods=3, axis="product")
+    assert len(history) == 3
+    assert sorted(history.keys(), reverse=True) == list(history.keys())
+    for pe, segs in history.items():
+        assert len(segs) == 2  # A + B
+
+
+def test_segment_model_required_field_dropped_for_auto_seed():
+    """6.1a: schema no longer requires `segments` so the agent can call with
+    nothing and rely on auto_seed."""
+    defs = get_analyst_tool_definitions()
+    sm = next((d for d in defs if d["name"] == "segment_model"), None)
+    assert sm is not None
+    assert "segments" not in sm["input_schema"].get("required", [])
+    assert "auto_seed" in sm["input_schema"]["properties"]
+
+
+def test_segment_model_explicit_segments_path_unchanged():
+    """6.1a: when LA passes explicit segments, behavior is the legacy
+    sum-of-parts (auto_seed_meta reports auto_seeded=False)."""
+    from app.engines.analyst_tools import _handle_segment_model
+    result = _handle_segment_model({
+        "segments": [
+            {"name": "A", "current_revenue": 1000, "growth_rate": 0.10,
+             "ebitda_margin": 0.20},
+            {"name": "B", "current_revenue": 500, "growth_rate": 0.05,
+             "ebitda_margin": 0.30},
+        ],
+        "wacc": 0.10,
+        "shares_outstanding": 100,
+        "net_debt": 0,
+    })
+    assert "error" not in result
+    assert result["auto_seed_meta"]["auto_seeded"] is False
+    assert len(result["segments"]) == 2
+
+
+def test_segment_engine_no_segments_returns_empty():
+    """6.1a: refresh_segments handles empty universe cleanly."""
+    from app.engines.segment_engine import refresh_segments
+    out = refresh_segments(symbols=[])
+    assert out["ok"] is True
+    assert out["count"] == 0
+
+
+def test_segment_engine_disabled_short_circuits(monkeypatch):
+    """6.1a: SEGMENTS_ENGINE_ENABLED=False short-circuits everything."""
+    from app.engines import segment_engine as se
+    monkeypatch.setattr(se, "SEGMENTS_ENGINE_ENABLED", False)
+    out = se.refresh_segments(symbols=["UBER"])
+    assert out["ok"] is True
+    assert out.get("skipped") is True
+    assert se.get_segment_historicals("UBER") == []
+    assert se.get_segment_history_multi_period("UBER") == {}

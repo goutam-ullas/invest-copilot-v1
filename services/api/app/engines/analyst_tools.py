@@ -1477,15 +1477,123 @@ _register(
 # ===========================================================================
 
 def _handle_segment_model(params: dict, **kwargs) -> dict:
-    """Model revenue and margins by business segment, then sum to total equity."""
+    """Model revenue and margins by business segment, then sum to total equity.
+
+    Phase 6.1a: when `segments` is empty AND `auto_seed=True` (default),
+    automatically pull segment historicals from `company_segments` (FMP-fed)
+    and synthesize a baseline projection. The LA can still override any
+    field per segment via the explicit `segments` array, or pass
+    `auto_seed=False` to require manual specification.
+
+    Auto-seeding strategy:
+      - `current_revenue`: from FMP segment data (most recent FY)
+      - `growth_rate`: per-segment historical CAGR over available periods,
+                       or symbol-level default if too few periods
+      - `ebitda_margin`: consolidated company margin (from historical row)
+                         applied uniformly — LA can refine per-segment
+      - `margin_trend`, `capex_pct`, `exit_multiple`: defaults apply
+    """
+    symbol = kwargs.get("symbol")
+    auto_seed = bool(params.get("auto_seed", True))
     segments = params.get("segments", [])
     wacc = params.get("wacc", 0.10)
     years = params.get("years", 5)
     shares = params.get("shares_outstanding")
     net_debt = params.get("net_debt", 0)
 
+    seed_meta: dict[str, Any] = {"auto_seeded": False}
+
+    if not segments and auto_seed and symbol:
+        # Phase 6.1a auto-seed path
+        try:
+            from .segment_engine import (
+                get_segment_historicals,
+                get_segment_history_multi_period,
+            )
+            from .forward_model import _extract_historical, _compute_wacc as _compute_wacc_fn
+            from ..db import get_engine
+
+            eng = get_engine()
+            with eng.connect() as conn:
+                latest_segments = get_segment_historicals(symbol, conn, axis="product")
+                multi_period = get_segment_history_multi_period(
+                    symbol, conn, n_periods=5, axis="product",
+                )
+                hist = _extract_historical(symbol, conn)
+
+            if latest_segments:
+                # Per-segment growth from historical CAGR (when ≥2 periods available)
+                cagr_by_seg: dict[str, float] = {}
+                periods_sorted = sorted(multi_period.keys(), reverse=True)
+                if len(periods_sorted) >= 2:
+                    newest = multi_period[periods_sorted[0]]
+                    oldest = multi_period[periods_sorted[-1]]
+                    n_years_span = max(1, len(periods_sorted) - 1)
+                    newest_by_name = {s["name"]: s["revenue"] for s in newest}
+                    oldest_by_name = {s["name"]: s["revenue"] for s in oldest}
+                    for name, new_rev in newest_by_name.items():
+                        old_rev = oldest_by_name.get(name)
+                        if old_rev and old_rev > 0 and new_rev > 0:
+                            cagr = (new_rev / old_rev) ** (1.0 / n_years_span) - 1.0
+                            cagr_by_seg[name] = max(-0.20, min(0.50, cagr))
+
+                # Default growth: symbol-level historical (fallback)
+                default_growth = 0.05
+                if hist and hist.get("rev_cagr_5y"):
+                    default_growth = max(-0.10, min(0.40, float(hist["rev_cagr_5y"])))
+
+                # Default margin: consolidated company margin
+                default_margin = 0.15
+                if hist:
+                    m = hist.get("ebitda_margin_latest") or hist.get("ebitda_margin_avg")
+                    if m and 0.0 < m < 0.65:
+                        default_margin = float(m)
+
+                # Build the segments list
+                segments = [
+                    {
+                        "name": s["name"],
+                        "current_revenue": s["current_revenue"],
+                        "growth_rate": cagr_by_seg.get(s["name"], default_growth),
+                        "ebitda_margin": s.get("ebitda_margin", default_margin),
+                        "margin_trend": 0.0,
+                        "capex_pct": 0.04,
+                        "exit_multiple": 12.0,
+                    }
+                    for s in latest_segments
+                ]
+                seed_meta = {
+                    "auto_seeded": True,
+                    "source": "company_segments_fmp",
+                    "n_segments": len(segments),
+                    "default_growth": default_growth,
+                    "default_margin": default_margin,
+                    "n_periods_for_cagr": len(periods_sorted),
+                    "n_segments_with_cagr": len(cagr_by_seg),
+                }
+                # Pull missing scalars from historical when not provided
+                if shares is None and hist and hist.get("shares_outstanding"):
+                    shares = float(hist["shares_outstanding"])
+                if not net_debt and hist:
+                    total_debt = hist.get("total_debt") or 0
+                    cash = hist.get("cash_and_equivalents") or hist.get("cash") or 0
+                    net_debt = float(total_debt) - float(cash)
+                if not params.get("wacc") and hist:
+                    try:
+                        market_cap = _fetch_market_cap(symbol, conn)
+                        wacc_info = _compute_wacc_fn(symbol, conn, market_cap)
+                        wacc = float(wacc_info.get("wacc", wacc))
+                    except Exception:
+                        pass
+        except Exception as e:
+            seed_meta = {"auto_seeded": False, "auto_seed_error": str(e)}
+            log.debug("segment_model auto-seed failed for %s: %s", symbol, e)
+
     if not segments:
-        return {"error": "No segments provided"}
+        return {
+            "error": "No segments provided and auto-seed unavailable",
+            "auto_seed_meta": seed_meta,
+        }
 
     segment_results = []
     total_ev = 0
@@ -1542,6 +1650,7 @@ def _handle_segment_model(params: dict, **kwargs) -> dict:
         "equity_value": round(equity_value, 0),
         "implied_price": round(implied_price, 2) if implied_price else None,
         "shares_outstanding": shares,
+        "auto_seed_meta": seed_meta,
     }
 
 
@@ -1552,10 +1661,16 @@ _register(
         "REQUIRED when any HIGH-severity risk or opportunity has "
         "segment_affected naming a specific segment (e.g. 'Mobility take-rate', "
         "'AWS segment revenue') — aggregate DCF cannot faithfully reflect "
-        "segment-specific signals. Read Item 7 MD&A from your context to "
-        "estimate each segment's current_revenue, growth_rate, ebitda_margin. "
+        "segment-specific signals. "
+        "Phase 6.1a: when called WITHOUT a `segments` array (and `auto_seed=True`, "
+        "the default), the tool auto-populates segment historicals from FMP "
+        "data — per-segment revenues, historical CAGR per segment, consolidated "
+        "company margin as a baseline. You can still pass `segments` explicitly "
+        "to override per-segment growth or margin from your Item 7 MD&A reading. "
         "Returns per-segment enterprise value and a total implied price to "
-        "blend with run_custom_dcf in finalize_report."
+        "blend with run_custom_dcf in finalize_report. The `auto_seed_meta` "
+        "field in the response shows whether seeding fired and which "
+        "defaults were applied."
     ),
     input_schema={
         "type": "object",
@@ -1576,12 +1691,23 @@ _register(
                     "required": ["name", "current_revenue", "growth_rate", "ebitda_margin"],
                 },
             },
-            "wacc": {"type": "number", "description": "Weighted avg cost of capital"},
+            "wacc": {"type": "number", "description": "Weighted avg cost of capital (auto-pulled when omitted + auto_seed=True)"},
             "years": {"type": "integer", "description": "Projection years"},
-            "shares_outstanding": {"type": "number", "description": "Diluted shares"},
-            "net_debt": {"type": "number", "description": "Total debt minus cash"},
+            "shares_outstanding": {"type": "number", "description": "Diluted shares (auto-pulled when omitted + auto_seed=True)"},
+            "net_debt": {"type": "number", "description": "Total debt minus cash (auto-pulled when omitted + auto_seed=True)"},
+            "auto_seed": {
+                "type": "boolean",
+                "description": (
+                    "Phase 6.1a — when true (default) and `segments` is omitted, "
+                    "auto-populate segments from FMP segment data + per-segment "
+                    "historical CAGR + consolidated company margin. Set to false "
+                    "to require manual specification of every segment field."
+                ),
+            },
         },
-        "required": ["segments"],
+        # `segments` no longer strictly required — auto_seed picks up the slack
+        # when caller omits it AND the symbol has FMP segment data.
+        "required": [],
     },
     handler=_handle_segment_model,
 )

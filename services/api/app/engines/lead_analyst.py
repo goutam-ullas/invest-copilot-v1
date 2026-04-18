@@ -167,10 +167,19 @@ Step 1: `run_custom_dcf` → Get your aggregate valuation baseline (blended targ
 Step 1b: `segment_model` → REQUIRED when ANY extracted HIGH-severity risk or opportunity has
         `segment_affected` naming a specific segment (e.g. "Mobility take-rate", "AWS segment
         revenue"). Aggregate DCF cannot faithfully reflect segment-specific signals — you must
-        build a sum-of-parts model. Read Item 7 MD&A from your context to estimate each segment's
-        current_revenue, growth_rate, ebitda_margin. Sum of segment EVs gives a secondary target
-        to blend with run_custom_dcf in finalize_report. If the two materially disagree (>20%
-        spread), state which you weight more heavily and why.
+        build a sum-of-parts model.
+        **Phase 6.1a — auto-seed**: call `segment_model` with NO `segments` argument first
+        (auto_seed=True is the default). The tool pulls per-segment revenues + per-segment
+        historical CAGR from FMP-fed `company_segments` and uses consolidated company margin
+        as the per-segment baseline. Inspect `auto_seed_meta.auto_seeded` in the response — when
+        true, you have a credible sum-of-parts model in one call. Override per-segment growth or
+        margin via an explicit `segments` array ONLY when Item 7 MD&A discloses segment-specific
+        margin or growth that contradicts the consolidated baseline (e.g. "Mobility margin 30%
+        vs Delivery margin 8%"). When auto_seeded=false (no FMP segment data — common for small
+        caps and foreign filers), fall back to the legacy path: read Item 7 MD&A and provide a
+        full `segments` array inline.
+        Sum of segment EVs gives a secondary target to blend with run_custom_dcf in finalize_report.
+        If the two materially disagree (>20% spread), state which you weight more heavily and why.
 Step 2: `cross_signal_analysis` → Detect multi-signal patterns (momentum + quality + insider)
 Step 3: `run_scenario_stress` OR `deep_comps` → Stress test or peer comparison (pick one)
 Step 3b: `run_tornado_analysis` → OPTIONAL but recommended when your bull-bear price spread

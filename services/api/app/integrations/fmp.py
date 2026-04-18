@@ -100,6 +100,65 @@ def get_analyst_estimates_quarterly(symbol: str, limit: int = 8) -> list[dict[st
     return get_analyst_estimates(symbol, period="quarter", limit=limit)
 
 
+def get_revenue_segmentation(
+    symbol: str,
+    *,
+    structure: str = "flat",
+    period: str = "annual",
+) -> list[dict[str, Any]] | None:
+    """Fetch revenue-by-product-segment history via FMP `/stable/revenue-product-segmentation`.
+
+    Phase 6.1a primary source for `company_segments`. UBER smoke test
+    confirmed structured data exists for major filers (Delivery / Freight /
+    Mobility broken out per FY).
+
+    Returns list of dicts shaped like:
+        [{"symbol": "UBER", "fiscalYear": 2025, "period": "FY",
+          "reportedCurrency": "USD", "date": "2025-12-31",
+          "data": {"Delivery": 17248000000, "Freight": 5099000000, ...}}, ...]
+
+    Use `period="annual"` (default) for FY rows or `period="quarterly"` for
+    quarterly granularity. None on any failure (no segment data is a
+    legitimate provider miss for small/non-US filers).
+    """
+    sym = (symbol or "").strip().upper()
+    if not sym:
+        return None
+    data = _get(
+        "revenue-product-segmentation",
+        {"symbol": sym, "structure": structure, "period": period},
+    )
+    if not data or not isinstance(data, list):
+        return None
+    return data
+
+
+def get_geographic_segmentation(
+    symbol: str,
+    *,
+    structure: str = "flat",
+    period: str = "annual",
+) -> list[dict[str, Any]] | None:
+    """Counterpart to `get_revenue_segmentation` — geographic breakdown.
+
+    Same shape as product segmentation. Useful for symbols where the
+    geo cut tells the story better than the product cut (e.g. APPL,
+    most banks, oil & gas). Phase 6.1a writes both to `company_segments`
+    when available; downstream code can pick either based on the
+    risk/opportunity `segment_affected` field's natural axis.
+    """
+    sym = (symbol or "").strip().upper()
+    if not sym:
+        return None
+    data = _get(
+        "revenue-geographic-segmentation",
+        {"symbol": sym, "structure": structure, "period": period},
+    )
+    if not data or not isinstance(data, list):
+        return None
+    return data
+
+
 def get_earnings_history(symbol: str, limit: int = 32) -> list[dict[str, Any]] | None:
     """Fetch historical earnings actuals + estimates via FMP /stable/earnings.
 
