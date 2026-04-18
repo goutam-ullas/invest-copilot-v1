@@ -563,6 +563,11 @@ def map_verdict_to_debate_format(verdict: dict) -> dict:
         "bear_cases": verdict.get("bear_cases", []),
         "target_upside_pct": None,  # Computed downstream from target_base vs price
         "methodology_used": verdict.get("methodology_used", []),
+        # Phase 6.1b: pass through the agent-loop tool-derived diagnostics
+        # (sensitivity_analysis from run_tornado_analysis, stress_summary,
+        # reverse_dcf). blend_analyst_verdict unpacks these into the
+        # checklist on the persistence side.
+        "_tool_derived": verdict.get("_tool_derived"),
         "debate": {
             "type": "lead_analyst",
             "iterations": None,  # Could be tracked if needed
