@@ -651,6 +651,30 @@ def _handle_run_custom_dcf(params: dict, **kwargs) -> dict:
         else:
             provenance["wacc"] = "default"
 
+        # Phase 4: WACC risk premium. Long-horizon structural / tail
+        # risks are more faithfully reflected as a higher discount rate
+        # than as growth cuts (the Phase 1-3 approach). The agent can
+        # pass a positive premium (25-75 bps typical) for regulatory
+        # overhang, governance concerns, or disruption_flag-with-long-
+        # time-horizon. Opportunities can pass a small negative premium
+        # for structurally advantaged winners, but this is optional and
+        # rarely used — preferred path for bulls is terminal_growth.
+        risk_premium_bps = params.get("wacc_risk_premium_bps")
+        if risk_premium_bps is not None:
+            try:
+                rpb = float(risk_premium_bps)
+                # Sanity clamp: ±200 bps. Anything larger is a model
+                # error, not a real risk premium.
+                if -200.0 <= rpb <= 200.0:
+                    wacc = wacc + (rpb / 10000.0)
+                    provenance["wacc_risk_premium_bps"] = rpb
+                    if abs(rpb) >= 1.0:
+                        # Flag in provenance when the premium actually
+                        # moved WACC by >=1 bp (vs the noise floor).
+                        provenance["wacc"] = "risk_premium_adjusted"
+            except (TypeError, ValueError):
+                log.debug("run_custom_dcf: invalid wacc_risk_premium_bps=%r", risk_premium_bps)
+
         # Run base scenario with overrides
         # Pass consensus_anchor when agent hasn't provided explicit growth overrides
         effective_anchor = None if growth_overrides else consensus_anchor
@@ -916,7 +940,19 @@ _register(
             },
             "wacc_override": {
                 "type": "number",
-                "description": "Override WACC (default: computed from beta)",
+                "description": "Override WACC entirely (default: computed from beta)",
+            },
+            "wacc_risk_premium_bps": {
+                "type": "number",
+                "description": (
+                    "Add a risk premium (in basis points) on top of the "
+                    "computed WACC. Preferred over growth cuts for "
+                    "long-horizon structural / tail risks: regulatory "
+                    "overhang, governance concerns, disruption_flag + "
+                    "time_horizon=long. Typical values: +25 to +75 bps. "
+                    "Can be negative (rarely used) for structurally "
+                    "advantaged winners. Sanity-clamped to ±200 bps."
+                ),
             },
             "terminal_growth": {
                 "type": "number",

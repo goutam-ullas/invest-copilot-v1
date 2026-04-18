@@ -139,3 +139,102 @@ def test_run_risk_factors_refresh_noop_when_flag_off(monkeypatch):
     monkeypatch.setattr(rfe, "RISK_FACTORS_ENABLED", False)
     result = rfe.run_risk_factors_refresh()
     assert result == {"ok": True, "skipped": True, "reason": "flag_off"}
+
+
+# ---------------------------------------------------------------------------
+# Phase 4: enriched schema fields
+# ---------------------------------------------------------------------------
+
+def test_normalize_response_phase4_enriched_fields_round_trip():
+    """Phase 4 adds probability_band, magnitude_band, segment_affected,
+    peer_analog, consensus_priced_in, time_horizon to each item. Verify
+    the normalizer round-trips them cleanly when Haiku supplies them."""
+    from app.engines.risk_factors_engine import _normalize_response
+
+    raw = {
+        "technology_risk": [
+            {
+                "title": "AV displacement",
+                "description": "Autonomous could eliminate driver-cost savings.",
+                "severity": "HIGH",
+                "probability_band": "MEDIUM",
+                "magnitude_band": "LARGE",
+                "segment_affected": "Mobility take-rate",
+                "peer_analog": "Taxi medallion value collapse 2013-2018 → −75%",
+                "consensus_priced_in": False,
+                "time_horizon": "long",
+            },
+        ],
+        "disruption_flag": True,
+        "summary": "AV is the dominant structural risk.",
+    }
+    out = _normalize_response(raw)
+    item = out["technology_risk"][0]
+    assert item["severity"] == "HIGH"
+    assert item["probability_band"] == "MEDIUM"
+    assert item["magnitude_band"] == "LARGE"
+    assert item["segment_affected"] == "Mobility take-rate"
+    assert item["peer_analog"].startswith("Taxi medallion")
+    assert item["consensus_priced_in"] is False
+    assert item["time_horizon"] == "long"
+
+
+def test_normalize_response_phase4_fields_default_when_missing():
+    """Legacy rows (Phase 1-3) don't carry the Phase 4 fields. The
+    normalizer must fill sensible defaults so downstream consumers
+    can treat every item uniformly without checking hasattr()."""
+    from app.engines.risk_factors_engine import _normalize_response
+
+    raw = {
+        "technology_risk": [
+            {"title": "Old-schema risk", "description": "Pre-Phase-4 item.",
+             "severity": "HIGH"},
+        ],
+    }
+    out = _normalize_response(raw)
+    item = out["technology_risk"][0]
+    # Missing probability_band defaults to severity (sensible — severity
+    # collapses prob×mag, so defaulting prob=severity preserves EV math).
+    assert item["probability_band"] == "HIGH"
+    assert item["magnitude_band"] == "MEDIUM"  # conservative default
+    assert item["segment_affected"] == "aggregate growth"
+    assert item["peer_analog"] == "none"
+    assert item["consensus_priced_in"] is False
+    assert item["time_horizon"] == "medium"
+
+
+def test_normalize_response_phase4_rejects_invalid_bands():
+    """Invalid band values (typos, junk) default rather than propagate."""
+    from app.engines.risk_factors_engine import _normalize_response
+
+    raw = {
+        "technology_risk": [
+            {
+                "title": "x", "description": "y", "severity": "HIGH",
+                "probability_band": "VERY_HIGH",  # invalid
+                "magnitude_band": "extreme",       # invalid
+                "time_horizon": "5-10yr",          # non-standard
+            },
+        ],
+    }
+    out = _normalize_response(raw)
+    item = out["technology_risk"][0]
+    assert item["probability_band"] == "HIGH"  # default from severity
+    assert item["magnitude_band"] == "MEDIUM"  # default
+    assert item["time_horizon"] == "medium"  # default
+
+
+def test_norm_time_horizon_variants():
+    """The time_horizon normalizer accepts LLM variants."""
+    from app.engines.risk_factors_engine import _norm_time_horizon
+
+    assert _norm_time_horizon("near") == "near"
+    assert _norm_time_horizon("near-term") == "near"
+    assert _norm_time_horizon("<1yr") == "near"
+    assert _norm_time_horizon("medium") == "medium"
+    assert _norm_time_horizon("1-3yr") == "medium"
+    assert _norm_time_horizon("long") == "long"
+    assert _norm_time_horizon("3-5yr") == "long"
+    assert _norm_time_horizon("5+yr") == "long"
+    assert _norm_time_horizon(None) == "medium"
+    assert _norm_time_horizon("") == "medium"

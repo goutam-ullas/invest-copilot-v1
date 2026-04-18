@@ -56,8 +56,11 @@ _CATEGORIES = [
 ]
 
 _SYSTEM_PROMPT = """You extract structured forward-looking risks from SEC 10-K Item 1A
-Risk Factors sections. Your output calibrates DCF assumptions and
-prompts a Bear Challenger, so precision matters.
+Risk Factors sections. Your output feeds a DCF-calibration pipeline
+that uses an EXPECTED-VALUE framework (probability × magnitude), not
+mechanical "cut N bps for every HIGH-severity risk" rules. Precision
+on probability, magnitude, and segment-affected matters because
+downstream sizing depends on them.
 
 For each risk you identify, classify it into exactly one of six
 categories:
@@ -73,11 +76,50 @@ categories:
 - operational_risk: execution, cybersecurity, key personnel,
   litigation tied to operations
 
-For each risk, assess severity:
-- HIGH: named as a principal risk, or the risk could materially alter
-  revenue / margins / growth over 3-5 years
-- MEDIUM: plausible but indirect impact
-- LOW: boilerplate or remote
+For each risk, produce SEVEN structured fields — do NOT collapse
+probability and magnitude into severity:
+
+1. `severity` (HIGH|MEDIUM|LOW): overall materiality — the rough
+   expected impact on the DCF (probability × magnitude in one number).
+   HIGH = principal forward risk that could materially alter revenue /
+   margins / growth over 3-5 years. Keeps backward-compat with the
+   Phase 1-3 pipeline.
+
+2. `probability_band` (LOW|MEDIUM|HIGH): PURE LIKELIHOOD of
+   materializing over the 3-5 year forecast horizon. Separate from
+   magnitude. A tail risk (earthquake, fraud scandal) can be HIGH
+   severity but LOW probability — that combination should NOT be
+   sized the same as a HIGH/HIGH risk.
+
+3. `magnitude_band` (SMALL|MEDIUM|LARGE): CONDITIONAL IMPACT
+   if the risk materializes. SMALL = <5% impact on the relevant
+   DCF input. MEDIUM = 5-15%. LARGE = >15%.
+
+4. `segment_affected`: which specific P&L driver or segment this
+   hits. Examples: "Mobility gross margin", "Delivery take-rate",
+   "Services segment revenue", "consolidated WACC via risk
+   premium". Do NOT say "aggregate growth" — always be specific.
+   Use "aggregate growth" only as a genuinely unavoidable last
+   resort.
+
+5. `peer_analog`: a specific company + event + measured magnitude
+   that informs sizing of THIS risk. Examples:
+   "CA Prop 22 → UBER cost base +3.5% over 18 months"
+   "EU GDPR → META EU ad revenue growth −300 bps for 2018-2019"
+   "Pfizer Lipitor generic transition → revenue -$10B over 2 years"
+   If no peer analog is available or reliable, say "none".
+
+6. `consensus_priced_in` (boolean): is the sell-side / street
+   forecast already reflecting this risk? Default false. Set true
+   only when you can cite evidence that consensus has already
+   revised to account for it — e.g., "Piper Sandler cut UBER
+   estimates specifically for driver classification in January 2026".
+   Getting this right avoids double-counting.
+
+7. `time_horizon` ("near"|"medium"|"long"):
+   near = <1 year, medium = 1-3 years, long = 3-5+ years.
+   Long-horizon structural / tail risks should typically be
+   reflected via WACC risk premium rather than growth cuts.
 
 Also set `disruption_flag` to true if the filing explicitly describes
 a material technology-displacement risk to the core business model
@@ -93,12 +135,12 @@ Limit: at most 5 items per category. Prioritize the most material."""
 
 
 _SCHEMA_HINT = {
-    "technology_risk": "list of {title, description, severity (HIGH|MEDIUM|LOW)}",
-    "regulatory_risk": "list of {title, description, severity}",
-    "competitive_risk": "list of {title, description, severity}",
-    "supply_chain_risk": "list of {title, description, severity}",
-    "macro_risk": "list of {title, description, severity}",
-    "operational_risk": "list of {title, description, severity}",
+    "technology_risk": "list of {title, description, severity (HIGH|MEDIUM|LOW), probability_band (LOW|MEDIUM|HIGH), magnitude_band (SMALL|MEDIUM|LARGE), segment_affected, peer_analog, consensus_priced_in (boolean), time_horizon (near|medium|long)}",
+    "regulatory_risk": "list of {title, description, severity, probability_band, magnitude_band, segment_affected, peer_analog, consensus_priced_in, time_horizon}",
+    "competitive_risk": "list of {title, description, severity, probability_band, magnitude_band, segment_affected, peer_analog, consensus_priced_in, time_horizon}",
+    "supply_chain_risk": "list of {title, description, severity, probability_band, magnitude_band, segment_affected, peer_analog, consensus_priced_in, time_horizon}",
+    "macro_risk": "list of {title, description, severity, probability_band, magnitude_band, segment_affected, peer_analog, consensus_priced_in, time_horizon}",
+    "operational_risk": "list of {title, description, severity, probability_band, magnitude_band, segment_affected, peer_analog, consensus_priced_in, time_horizon}",
     "disruption_flag": "boolean",
     "summary": "2-3 sentence synthesis of the most material forward risks for DCF calibration",
 }
@@ -209,10 +251,41 @@ def _write_risk_row(
         """), payload)
 
 
+def _norm_band(v: Any, allowed: set[str], default: str) -> str:
+    """Coerce a band value to uppercase allowed set, fall back to default."""
+    s = str(v or "").strip().upper()
+    return s if s in allowed else default
+
+
+def _norm_time_horizon(v: Any) -> str:
+    """Coerce time_horizon to {near, medium, long}. Accepts variants
+    like '1-2yr', '<1yr', 'near-term', etc."""
+    s = str(v or "").strip().lower()
+    if not s:
+        return "medium"
+    if "near" in s or "1yr" in s or "<1" in s or s in ("near", "short"):
+        return "near"
+    if "long" in s or "5+" in s or "3-5" in s or "secular":
+        # Note: the `or "secular"` is a bare truthy check; if s contains
+        # the word long OR 5+ OR 3-5, we already returned; left for
+        # readability. Default below handles everything else.
+        if "long" in s or "5+" in s or "3-5" in s:
+            return "long"
+    if "1-3" in s or "medium" in s or "mid" in s or s == "med":
+        return "medium"
+    return "medium"
+
+
 def _normalize_response(raw: dict[str, Any]) -> dict[str, Any]:
     """Coerce Haiku output into a dict with all 6 categories + flags.
     Tolerates (a) string-encoded JSON lists, (b) missing categories,
-    (c) severity casing variants."""
+    (c) severity / probability / magnitude casing variants,
+    (d) items missing the Phase 4 enrichment fields (degrades gracefully
+    to severity-only reasoning downstream)."""
+    allowed_sev = {"HIGH", "MEDIUM", "LOW"}
+    allowed_prob = {"LOW", "MEDIUM", "HIGH"}
+    allowed_mag = {"SMALL", "MEDIUM", "LARGE"}
+
     out: dict[str, Any] = {}
     for cat in _CATEGORIES:
         val = raw.get(cat)
@@ -223,18 +296,34 @@ def _normalize_response(raw: dict[str, Any]) -> dict[str, Any]:
                 val = []
         if not isinstance(val, list):
             val = []
-        # Normalize each item: require title + description + severity.
         clean: list[dict[str, Any]] = []
         for item in val[:5]:
             if not isinstance(item, dict):
                 continue
             title = str(item.get("title") or "").strip()
             desc = str(item.get("description") or "").strip()
-            sev = str(item.get("severity") or "MEDIUM").strip().upper()
-            if sev not in {"HIGH", "MEDIUM", "LOW"}:
-                sev = "MEDIUM"
-            if title and desc:
-                clean.append({"title": title[:200], "description": desc[:800], "severity": sev})
+            if not (title and desc):
+                continue
+            sev = _norm_band(item.get("severity"), allowed_sev, "MEDIUM")
+            # Phase 4 enrichment — default to severity-derived values
+            # when Haiku didn't supply them (older rows, small filings).
+            prob = _norm_band(item.get("probability_band"), allowed_prob, sev)
+            mag = _norm_band(item.get("magnitude_band"), allowed_mag, "MEDIUM")
+            segment = str(item.get("segment_affected") or "aggregate growth").strip()[:200]
+            peer = str(item.get("peer_analog") or "none").strip()[:300]
+            priced_in = bool(item.get("consensus_priced_in"))
+            horizon = _norm_time_horizon(item.get("time_horizon"))
+            clean.append({
+                "title": title[:200],
+                "description": desc[:800],
+                "severity": sev,
+                "probability_band": prob,
+                "magnitude_band": mag,
+                "segment_affected": segment,
+                "peer_analog": peer,
+                "consensus_priced_in": priced_in,
+                "time_horizon": horizon,
+            })
         out[cat] = clean
 
     out["disruption_flag"] = bool(raw.get("disruption_flag"))

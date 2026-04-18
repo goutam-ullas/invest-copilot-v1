@@ -90,24 +90,56 @@ five categories:
   consolidation benefits, switching-cost improvements, scale
   economics becoming structurally harder to replicate
 
-For each opportunity, assess severity:
+For each opportunity, produce SEVEN structured fields — the downstream
+pipeline uses an EXPECTED-VALUE framework (probability × magnitude),
+not mechanical "add N bps for every HIGH-severity opportunity" rules.
+Your precision on each field directly sizes the DCF adjustment:
 
-- HIGH: a principal, specific, quantified or near-quantified tailwind
-  that could materially lift revenue / margins / terminal growth over
-  3-5 years. The disclosure must include concrete numbers, named
-  customers/markets, or specific dates/milestones.
-- MEDIUM: plausible, concrete, but indirect impact (e.g., "we expect
-  benefits" with some supporting data but not quantified).
-- LOW: boilerplate, aspirational, or remote ("we may expand into
-  adjacent markets", "we are exploring").
+1. `severity` (HIGH|MEDIUM|LOW): overall materiality — the rough
+   expected impact (probability × magnitude collapsed into one).
+   HIGH = principal forward tailwind with concrete numbers / named
+   markets / specific dates.
+   MEDIUM = plausible, concrete, indirect impact ("we expect benefits"
+   with some data but not quantified).
+   LOW = boilerplate, aspirational, remote. Reject LOW items — do NOT
+   include them in the output.
+
+2. `probability_band` (LOW|MEDIUM|HIGH): PURE LIKELIHOOD of the
+   tailwind materializing over 3-5 years. Separate from magnitude —
+   a tail opportunity (regulatory change, blockbuster drug approval)
+   may be LOW probability but LARGE magnitude, which is NOT the same
+   as a HIGH/HIGH opportunity.
+
+3. `magnitude_band` (SMALL|MEDIUM|LARGE): CONDITIONAL IMPACT if the
+   tailwind materializes. SMALL = <5% lift on the relevant DCF input.
+   MEDIUM = 5-15%. LARGE = >15%.
+
+4. `segment_affected`: the specific P&L driver this lifts. Examples:
+   "Mobility take-rate", "AWS segment growth", "consolidated gross
+   margin via cost leverage", "terminal growth premium above GDP".
+   Avoid "aggregate growth" — always be specific.
+
+5. `peer_analog`: a specific company + event + measured magnitude
+   that informs sizing. Examples:
+   "Amazon AWS 2017-2020: 45% CAGR as cloud migration matured"
+   "Eli Lilly Mounjaro launch: $1B -> $4B revenue in 24 months"
+   "Apple Services transition: 15% → 25% of revenue over 5 years"
+   Say "none" if no defensible analog.
+
+6. `consensus_priced_in` (boolean): is sell-side already modeling
+   this tailwind? Default false. Set true only with evidence
+   (e.g., "Raymond James consensus embeds 12% AI cloud growth").
+   Avoids double-counting.
+
+7. `time_horizon` ("near"|"medium"|"long"):
+   near = <1 year, medium = 1-3 years, long = 3-5+ years.
+   Long-horizon tailwinds with supporting evidence MAY justify
+   terminal_growth above the sector GDP anchor (when combined
+   with disruption_winner=true).
 
 Also set `disruption_winner` to true if the filing explicitly
 describes a material technology-displacement benefit accruing TO
-this company (e.g., a semiconductor equipment vendor explicitly
-positioned as a primary beneficiary of the AI-compute demand cycle,
-a cloud infrastructure provider benefiting from generative-AI
-workload migration). This is a narrow, high-bar signal — default
-to false.
+this company (narrow, high-bar signal; default false).
 
 CRITICAL: Reject boilerplate marketing language. "We see significant
 opportunities in..." with no data is NOT an opportunity in this
@@ -122,11 +154,11 @@ filing doesn't support many."""
 
 
 _SCHEMA_HINT = {
-    "technology_opportunity": "list of {title, description, severity (HIGH|MEDIUM|LOW)}",
-    "regulatory_tailwind": "list of {title, description, severity}",
-    "market_expansion": "list of {title, description, severity}",
-    "demand_tailwind": "list of {title, description, severity}",
-    "competitive_advantage": "list of {title, description, severity}",
+    "technology_opportunity": "list of {title, description, severity (HIGH|MEDIUM|LOW), probability_band (LOW|MEDIUM|HIGH), magnitude_band (SMALL|MEDIUM|LARGE), segment_affected, peer_analog, consensus_priced_in (boolean), time_horizon (near|medium|long)}",
+    "regulatory_tailwind": "list of {title, description, severity, probability_band, magnitude_band, segment_affected, peer_analog, consensus_priced_in, time_horizon}",
+    "market_expansion": "list of {title, description, severity, probability_band, magnitude_band, segment_affected, peer_analog, consensus_priced_in, time_horizon}",
+    "demand_tailwind": "list of {title, description, severity, probability_band, magnitude_band, segment_affected, peer_analog, consensus_priced_in, time_horizon}",
+    "competitive_advantage": "list of {title, description, severity, probability_band, magnitude_band, segment_affected, peer_analog, consensus_priced_in, time_horizon}",
     "disruption_winner": "boolean",
     "summary": "2-3 sentence synthesis of the most material forward opportunities for DCF calibration",
 }
@@ -273,7 +305,20 @@ def _write_opp_row(
 
 def _normalize_response(raw: dict[str, Any]) -> dict[str, Any]:
     """Coerce Haiku output into a dict with all 5 categories + flags.
-    Same tolerance pattern as risk_factors_engine._normalize_response."""
+
+    Shares the Phase 4 enrichment logic with risk_factors_engine —
+    probability_band, magnitude_band, segment_affected, peer_analog,
+    consensus_priced_in, time_horizon are all extracted per-item.
+    Missing fields degrade gracefully (severity-only reasoning)."""
+    # Import shared band normalizers from risk_factors_engine — keeps
+    # the probability / magnitude / time_horizon parsing identical
+    # across both engines.
+    from .risk_factors_engine import _norm_band, _norm_time_horizon
+
+    allowed_sev = {"HIGH", "MEDIUM", "LOW"}
+    allowed_prob = {"LOW", "MEDIUM", "HIGH"}
+    allowed_mag = {"SMALL", "MEDIUM", "LARGE"}
+
     out: dict[str, Any] = {}
     for cat in _CATEGORIES:
         val = raw.get(cat)
@@ -290,11 +335,26 @@ def _normalize_response(raw: dict[str, Any]) -> dict[str, Any]:
                 continue
             title = str(item.get("title") or "").strip()
             desc = str(item.get("description") or "").strip()
-            sev = str(item.get("severity") or "MEDIUM").strip().upper()
-            if sev not in {"HIGH", "MEDIUM", "LOW"}:
-                sev = "MEDIUM"
-            if title and desc:
-                clean.append({"title": title[:200], "description": desc[:800], "severity": sev})
+            if not (title and desc):
+                continue
+            sev = _norm_band(item.get("severity"), allowed_sev, "MEDIUM")
+            prob = _norm_band(item.get("probability_band"), allowed_prob, sev)
+            mag = _norm_band(item.get("magnitude_band"), allowed_mag, "MEDIUM")
+            segment = str(item.get("segment_affected") or "aggregate growth").strip()[:200]
+            peer = str(item.get("peer_analog") or "none").strip()[:300]
+            priced_in = bool(item.get("consensus_priced_in"))
+            horizon = _norm_time_horizon(item.get("time_horizon"))
+            clean.append({
+                "title": title[:200],
+                "description": desc[:800],
+                "severity": sev,
+                "probability_band": prob,
+                "magnitude_band": mag,
+                "segment_affected": segment,
+                "peer_analog": peer,
+                "consensus_priced_in": priced_in,
+                "time_horizon": horizon,
+            })
         out[cat] = clean
 
     out["disruption_winner"] = bool(raw.get("disruption_winner"))
