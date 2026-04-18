@@ -316,6 +316,43 @@ def _summarize_tool_results(tool_results: dict[str, Any]) -> dict[str, Any]:
     if comps.get("premium_pct") is not None:
         summary["peer_premium_pct"] = comps["premium_pct"]
 
+    # Phase 6.1b — From run_tornado_analysis (sensitivity persistence).
+    # Persist top_sensitivity + confidence_band so the frontend can render
+    # without re-running the LLM, and so historical comparison ("the
+    # assumption driving my DCF just flipped") becomes possible.
+    tornado = tool_results.get("run_tornado_analysis", {})
+    if tornado and not tornado.get("error"):
+        summary["sensitivity_analysis"] = {
+            "top_sensitivity": tornado.get("top_sensitivity"),
+            "confidence_band_pct": tornado.get("confidence_band_pct"),
+            "ranked": tornado.get("sensitivities_ranked"),
+            "interpretation": tornado.get("interpretation"),
+            "shock_pct": tornado.get("shock_pct"),
+            "baseline_price": tornado.get("baseline_price"),
+        }
+
+    # Phase 6.1b — From run_scenario_stress (already-computed risk/reward
+    # block from Phase 5.5b). Surface the summary block so persistence
+    # captures upside_pct, downside_pct, risk_reward_ratio, expected_price
+    # without re-running.
+    stress = tool_results.get("run_scenario_stress", {})
+    stress_summary = (stress or {}).get("summary")
+    if isinstance(stress_summary, dict) and stress_summary:
+        summary["stress_summary"] = stress_summary
+
+    # Phase 6.1b — From run_reverse_dcf (Phase 5.5d). Surface the
+    # implied_growth_5y + consensus comparison so the frontend can
+    # show the gap.
+    rdcf = tool_results.get("run_reverse_dcf", {})
+    if rdcf and not rdcf.get("error"):
+        summary["reverse_dcf"] = {
+            "implied_growth_5y": rdcf.get("implied_growth_5y"),
+            "consensus_growth_ntm": rdcf.get("consensus_growth_ntm"),
+            "implied_minus_consensus_bps": rdcf.get("implied_minus_consensus_bps"),
+            "current_price": rdcf.get("current_price"),
+            "interpretation": rdcf.get("interpretation"),
+        }
+
     return summary
 
 

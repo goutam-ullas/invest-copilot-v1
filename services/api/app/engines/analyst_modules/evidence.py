@@ -571,4 +571,17 @@ def blend_analyst_verdict(
     if verdict.get("catalysts") is not None:
         checklist["catalysts"] = json_safe(verdict["catalysts"])
 
+    # Phase 6.1b: persist tool-derived diagnostics. The agent's tool loop
+    # records these in verdict["_tool_derived"] (see openai_llm.py:262 +
+    # _summarize_tool_results). Copy them into checklist so the frontend
+    # can render and historical comparison works without re-running.
+    td = verdict.get("_tool_derived") or {}
+    if isinstance(td, dict):
+        if td.get("sensitivity_analysis") is not None:
+            checklist["sensitivity_analysis"] = json_safe(td["sensitivity_analysis"])
+        if td.get("stress_summary") is not None:
+            checklist["stress_summary"] = json_safe(td["stress_summary"])
+        if td.get("reverse_dcf") is not None:
+            checklist["reverse_dcf"] = json_safe(td["reverse_dcf"])
+
     return result
