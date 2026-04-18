@@ -16,6 +16,57 @@ def db_engine(tmp_path):
 
 
 # ---------------------------------------------------------------------------
+# handler-registry parity — catch the analyst.batched bug that silently
+# left 17 days of nightly runs queued with no worker pickup.
+# ---------------------------------------------------------------------------
+
+def test_every_scheduler_queue_submit_has_registered_handler():
+    """Regression guard: every job_name the scheduler enqueues via
+    queue.submit must have a matching handler in
+    runner._payload_handlers.
+
+    A mismatch causes the worker's claim_next to skip the queued row
+    indefinitely. Caught in production on 2026-04-18 after
+    'analyst.batched' sat unrun for 17 days — the handler registry
+    had 'analyst.scheduled' and 'analyst.pipeline' but not
+    'analyst.batched'.
+
+    Fix when this fails: either add the handler in
+    app/workers/runner.py::_payload_handlers, or rename the scheduler
+    call in app/workers/scheduler.py to reuse an existing handler."""
+    import re
+    from pathlib import Path
+
+    scheduler_src = Path(__file__).parent.parent.joinpath(
+        "app/workers/scheduler.py"
+    ).read_text()
+    submitted_names: set[str] = set()
+    for m in re.finditer(
+        r"queue\.submit\s*\([^)]*?job_name\s*=\s*[\"']([^\"']+)[\"']",
+        scheduler_src,
+        flags=re.S,
+    ):
+        submitted_names.add(m.group(1))
+
+    assert submitted_names, (
+        "Couldn't extract any job_name from scheduler.py — regex is "
+        "stale or scheduler no longer uses queue.submit."
+    )
+
+    from app.workers.runner import _payload_handlers
+    registered = set(_payload_handlers().keys())
+
+    missing = submitted_names - registered
+    assert not missing, (
+        f"Scheduler enqueues {sorted(missing)} but no handler is "
+        f"registered in runner._payload_handlers. Workers will claim "
+        f"nothing for these job_names; the queue will silently fill "
+        f"up and nothing will run.\n"
+        f"Known handlers sample: {sorted(registered)[:10]}"
+    )
+
+
+# ---------------------------------------------------------------------------
 # job_screener
 # ---------------------------------------------------------------------------
 
