@@ -534,6 +534,11 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260418_0104",
         module="app.migrations.versions.v20260418_0105_filing_opportunities",
     ),
+    Migration(
+        revision="20260418_0107",
+        down_revision="20260418_0105",
+        module="app.migrations.versions.v20260418_0107_company_segments",
+    ),
 ]
 
 
