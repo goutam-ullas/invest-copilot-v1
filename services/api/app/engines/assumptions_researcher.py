@@ -242,6 +242,18 @@ def _gather_context(symbol: str, region: str, conn) -> dict[str, Any]:
         log.debug("researcher gather transcript_signals(%s): %s", symbol, e)
         ctx["transcript_signals"] = None
 
+    # 7c. Phase 6.1f — multi-quarter guidance trajectory.
+    # Reads up to 4 quarters of forward_guidance.revenue_direction from
+    # earnings_transcript_signals to detect durable patterns ("3 of last 4
+    # raises" → bull bias even when the most recent quarter is mixed).
+    # Empty/insufficient when transcript backfill hasn't run yet — no-op.
+    try:
+        from .transcript_extraction import get_guidance_trajectory
+        ctx["guidance_trajectory"] = get_guidance_trajectory(symbol, n_quarters=4)
+    except Exception as e:
+        log.debug("researcher gather guidance_trajectory(%s): %s", symbol, e)
+        ctx["guidance_trajectory"] = None
+
     # 7b. Item 7 MD&A structured opportunities (Phase 2 engine; safe
     # no-op if the engine module hasn't shipped yet — the import will
     # fail and we fall through. This lets Phase 1 ship before Phase 2
@@ -447,6 +459,20 @@ def _render_context_for_prompt(ctx: dict[str, Any]) -> str:
             block_lines.append(f"- Newly raised topics: {', '.join(str(t) for t in raised[:6])}")
         parts.append("\n".join(block_lines))
 
+    # Phase 6.1f — multi-quarter guidance trajectory
+    gt = ctx.get("guidance_trajectory") or {}
+    if gt and gt.get("n_quarters", 0) >= 2:
+        # Render newest-first list with the pattern label
+        directions_str = " → ".join(gt.get("directions") or [])
+        parts.append(
+            "## Guidance trajectory (last "
+            f"{gt['n_quarters']} quarters, newest first)\n"
+            f"- Directions: {directions_str}\n"
+            f"- Pattern: **{gt['pattern']}** "
+            f"(consec_raises={gt['consecutive_raises']}, "
+            f"consec_cuts={gt['consecutive_cuts']})"
+        )
+
     fr = ctx.get("forward_risks") or {}
     if fr:
         # Only surface HIGH-severity risks to keep the prompt compact and
@@ -610,6 +636,20 @@ time_horizon). Use them as follows:
   • revision_momentum_90d < −5% → −100 bps base growth (street cutting)
   Note: the consensus-delta suppression rule above may cancel this for
   specific items; this rule applies to the aggregate street signal.
+
+**Guidance trajectory (Phase 6.1f — multi-quarter durability signal):**
+  Use ONLY when `## Guidance trajectory` block is present in the context.
+  • pattern=durable_raise (≥3 of last 4 raised, OR all raised/maintained
+    with zero cuts) → +50 bps base growth ADDITIVE on top of the per-quarter
+    forward_guidance rule. The signal: management has reliably raised, so
+    the most recent raise carries more conviction than a one-off.
+  • pattern=durable_cut (mirror) → −50 bps base growth ADDITIVE.
+  • pattern=mixed → no trajectory adjustment; per-quarter rule alone applies.
+  • pattern=insufficient → no adjustment (transcript backfill missing).
+  Rationale: a single quarter's raise from a CEO who routinely walks back
+  guidance is much weaker evidence than the same raise from a CEO who
+  consistently delivers. Conversely, repeated cuts compound — they signal
+  structural weakness, not noise.
 
 **Scenario probability weights (Phase 5c, mandatory):**
 Emit `scenario_probabilities: {bull, base, bear, rationale}` with
