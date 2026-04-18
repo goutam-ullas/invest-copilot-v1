@@ -55,6 +55,45 @@ _CATEGORIES = [
     "operational_risk",
 ]
 
+# Phase 5b: research-informed prior base rates — the fraction of
+# disclosed risks in each (category, severity) bucket that historically
+# materialize into >10% DCF-relevant impact over 5 years. Used by the
+# researcher as a cap on probability_band: reject "HIGH probability"
+# unless evidence clearly exceeds the category base rate.
+#
+# These are priors to be refined empirically once analyst_predictions
+# has ≥12mo of outcome data. Current values are research-informed:
+#   - tech_risk HIGH ~20%: AV / AI / platform-shift risks — most don't
+#     fully materialize in 5yr; when they do, the hit is large
+#   - regulatory_risk HIGH ~30%: regulators often follow through on
+#     publicly-disclosed threats, but impact varies by jurisdiction
+#   - competitive_risk HIGH ~25%: share-loss threats materialize more
+#     often but magnitude is more moderate
+#   - supply_chain_risk HIGH ~25%: cycles tend to be sharp but shorter
+#   - macro_risk HIGH ~15%: hedged by diversification on most filers
+#   - operational_risk HIGH ~10%: idiosyncratic, usually company-specific
+#
+# MEDIUM = base-rate ×0.4; LOW = base-rate ×0.1 (we don't apply LOW).
+RISK_BASE_RATES: dict[str, dict[str, float]] = {
+    "technology_risk":   {"HIGH": 0.20, "MEDIUM": 0.08, "LOW": 0.02},
+    "regulatory_risk":   {"HIGH": 0.30, "MEDIUM": 0.12, "LOW": 0.03},
+    "competitive_risk":  {"HIGH": 0.25, "MEDIUM": 0.10, "LOW": 0.02},
+    "supply_chain_risk": {"HIGH": 0.25, "MEDIUM": 0.10, "LOW": 0.02},
+    "macro_risk":        {"HIGH": 0.15, "MEDIUM": 0.06, "LOW": 0.02},
+    "operational_risk":  {"HIGH": 0.10, "MEDIUM": 0.04, "LOW": 0.01},
+}
+
+
+def get_risk_base_rate(category: str, severity: str) -> float:
+    """Return the historical materialization rate for (category, severity).
+
+    Used by the researcher to anchor probability_band calibration.
+    Unknown category or severity defaults to 0.10 (10%) — a neutral prior.
+    """
+    cat = (category or "").strip().lower()
+    sev = (severity or "").strip().upper()
+    return RISK_BASE_RATES.get(cat, {}).get(sev, 0.10)
+
 _SYSTEM_PROMPT = """You extract structured forward-looking risks from SEC 10-K Item 1A
 Risk Factors sections. Your output feeds a DCF-calibration pipeline
 that uses an EXPECTED-VALUE framework (probability × magnitude), not

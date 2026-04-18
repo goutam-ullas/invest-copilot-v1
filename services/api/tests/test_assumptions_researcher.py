@@ -827,6 +827,52 @@ def test_researcher_prompt_no_mechanical_severity_bps_rules():
 
 
 @pytest.mark.unit
+def test_packet_to_run_overrides_emits_scenario_probabilities():
+    """Phase 5c: when the packet carries scenario_probabilities, the
+    flattener must propagate them into run_overrides (where the
+    run_scenario_stress handler reads them to compute an expected price)."""
+    from app.engines.assumptions_researcher import packet_to_run_overrides
+
+    packet = {
+        "growth": {"base": 0.10, "bull": 0.20, "bear": 0.02, "rationale": "x"},
+        "margin": {"start": 0.15, "y5": 0.20, "rationale": "x"},
+        "wacc": {"risk_free": 0.04, "beta": 1.0, "cost_of_debt": 0.05, "rationale": "x"},
+        "scenario_probabilities": {
+            "bull": 0.35, "base": 0.50, "bear": 0.15,
+            "rationale": "transcripts + consensus revisions lean bull",
+        },
+    }
+    overrides = packet_to_run_overrides(packet)
+    assert "scenario_probabilities" in overrides
+    entry = overrides["scenario_probabilities"]
+    assert entry["value"]["bull"] == pytest.approx(0.35)
+    assert entry["value"]["base"] == pytest.approx(0.50)
+    assert entry["value"]["bear"] == pytest.approx(0.15)
+    # Sums to 1 after normalization
+    assert sum(entry["value"].values()) == pytest.approx(1.0, abs=0.01)
+
+
+@pytest.mark.unit
+def test_packet_to_run_overrides_normalizes_scenario_probabilities():
+    """Probabilities that don't sum to 1 get normalized (defensive)."""
+    from app.engines.assumptions_researcher import packet_to_run_overrides
+
+    packet = {
+        "growth": {"base": 0.10, "bull": 0.20, "bear": 0.02, "rationale": "x"},
+        "margin": {"start": 0.15, "y5": 0.20, "rationale": "x"},
+        "wacc": {"rationale": "x"},
+        "scenario_probabilities": {"bull": 0.2, "base": 0.4, "bear": 0.2},  # sums to 0.8
+    }
+    overrides = packet_to_run_overrides(packet)
+    v = overrides["scenario_probabilities"]["value"]
+    assert sum(v.values()) == pytest.approx(1.0, abs=0.01)
+    # Relative weights preserved
+    assert v["bull"] == pytest.approx(0.25)
+    assert v["base"] == pytest.approx(0.50)
+    assert v["bear"] == pytest.approx(0.25)
+
+
+@pytest.mark.unit
 def test_researcher_prompt_includes_consensus_delta_suppression():
     """Consensus-delta check (skip adjustment when street already
     priced in the risk/opportunity) must appear in the prompt."""

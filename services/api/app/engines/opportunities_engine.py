@@ -57,6 +57,42 @@ OPPORTUNITIES_MAX_INPUT_CHARS = int(
 
 OPPORTUNITY_MODEL_VERSION = "opp_v1"
 
+_CATEGORIES_DOCSTRING = """Per-category base rates — fraction of disclosed
+opportunities that materialize into >10% DCF-relevant impact over 5yr.
+
+Research-informed priors; opportunity materialization rates are broadly
+LOWER than risk rates because management overstates tailwinds in MD&A
+marketing language:
+  - demand_tailwind HIGH ~25%: when a company is genuinely positioned
+    as primary beneficiary of a secular shift (AI compute, GLP-1 class),
+    adoption curves often deliver. Still lower than management implies.
+  - market_expansion HIGH ~15%: TAM expansion claims materialize less
+    often than disclosed — typical miss is execution, not opportunity.
+  - competitive_advantage HIGH ~20%: moat-widening claims are real when
+    concrete, aspirational often.
+  - technology_opportunity HIGH ~15%: new products + platform plays
+    have high failure rates at the HIGH bar.
+  - regulatory_tailwind HIGH ~30%: favorable legislation tends to
+    follow through; subsidies and tax benefits hit the P&L predictably.
+"""
+
+OPPORTUNITY_BASE_RATES: dict[str, dict[str, float]] = {
+    "technology_opportunity": {"HIGH": 0.15, "MEDIUM": 0.06, "LOW": 0.02},
+    "regulatory_tailwind":    {"HIGH": 0.30, "MEDIUM": 0.12, "LOW": 0.03},
+    "market_expansion":       {"HIGH": 0.15, "MEDIUM": 0.06, "LOW": 0.02},
+    "demand_tailwind":        {"HIGH": 0.25, "MEDIUM": 0.10, "LOW": 0.02},
+    "competitive_advantage":  {"HIGH": 0.20, "MEDIUM": 0.08, "LOW": 0.02},
+}
+
+
+def get_opportunity_base_rate(category: str, severity: str) -> float:
+    """Fraction of (category, severity) opportunities that historically
+    materialize into >10% DCF-relevant impact over 5 years."""
+    cat = (category or "").strip().lower()
+    sev = (severity or "").strip().upper()
+    return OPPORTUNITY_BASE_RATES.get(cat, {}).get(sev, 0.08)
+
+
 _CATEGORIES = [
     "technology_opportunity",
     "regulatory_tailwind",

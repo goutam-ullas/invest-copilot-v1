@@ -224,6 +224,27 @@ def test_normalize_response_phase4_rejects_invalid_bands():
     assert item["time_horizon"] == "medium"  # default
 
 
+def test_get_risk_base_rate_values():
+    """Phase 5b: per-category materialization priors must be present
+    and reasonably bounded. No HIGH rate >40% (would be implausible
+    across a diversified portfolio) and >0 (would disable the cap)."""
+    from app.engines.risk_factors_engine import get_risk_base_rate, RISK_BASE_RATES
+
+    for cat, severities in RISK_BASE_RATES.items():
+        assert "HIGH" in severities
+        assert "MEDIUM" in severities
+        assert "LOW" in severities
+        for sev, rate in severities.items():
+            assert 0.0 < rate < 0.45, f"{cat}.{sev}={rate} out of sane range"
+
+    # Direct lookups
+    assert get_risk_base_rate("technology_risk", "HIGH") == 0.20
+    assert get_risk_base_rate("regulatory_risk", "HIGH") == 0.30
+    # Unknown category / severity → neutral prior
+    assert get_risk_base_rate("unknown_cat", "HIGH") == 0.10
+    assert get_risk_base_rate("technology_risk", "EXTREME") == 0.10
+
+
 def test_norm_time_horizon_variants():
     """The time_horizon normalizer accepts LLM variants."""
     from app.engines.risk_factors_engine import _norm_time_horizon

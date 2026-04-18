@@ -200,6 +200,22 @@ def test_normalize_response_phase4_enriched_round_trip():
     assert item["time_horizon"] == "medium"
 
 
+def test_get_opportunity_base_rate_values():
+    """Phase 5b: opportunity priors bounded and well-formed."""
+    from app.engines.opportunities_engine import (
+        get_opportunity_base_rate, OPPORTUNITY_BASE_RATES,
+    )
+    for cat, severities in OPPORTUNITY_BASE_RATES.items():
+        for sev, rate in severities.items():
+            assert 0.0 < rate < 0.45, f"{cat}.{sev}={rate} out of range"
+
+    assert get_opportunity_base_rate("demand_tailwind", "HIGH") == 0.25
+    assert get_opportunity_base_rate("regulatory_tailwind", "HIGH") == 0.30
+    # Unknown → neutral prior (slightly below risks' 0.10 because
+    # management overstates opportunities more than risks)
+    assert get_opportunity_base_rate("unknown", "HIGH") == 0.08
+
+
 def test_normalize_response_phase4_defaults_when_missing():
     """Legacy pre-Phase-4 rows get sensible defaults."""
     from app.engines.opportunities_engine import _normalize_response
