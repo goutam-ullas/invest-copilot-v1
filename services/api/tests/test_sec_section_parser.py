@@ -154,3 +154,161 @@ def test_extract_sections_returns_dict():
     sections = extract_sections(html)
     assert "item_1a" in sections
     assert len(sections["item_1a"]) > 2000
+
+
+# ---------------------------------------------------------------------------
+# Item 7 MD&A extraction
+# ---------------------------------------------------------------------------
+
+def _mda_body(n_chars: int = 8000) -> str:
+    """Generate a realistic MD&A paragraph of approx n chars."""
+    para = (
+        "During the year we continued to invest in our AI platform and "
+        "expand into adjacent enterprise verticals. Revenue growth was "
+        "driven by strong uptake in our data-center segment, which grew "
+        "42% year-over-year. We expect the addressable market to expand "
+        "meaningfully over the next three to five years as enterprises "
+        "migrate workloads to hybrid-cloud architectures. "
+    )
+    out, total = [], 0
+    while total < n_chars:
+        out.append(para)
+        total += len(para)
+    return "\n".join(out)
+
+
+def test_extract_item_7_from_modern_html():
+    """Item 7 should extract and stop at Item 7A or Item 8."""
+    from app.engines.sec_section_parser import extract_item_7
+
+    html = f"""
+    <html><body>
+      <p><b>Item 1A. Risk Factors</b></p>
+      <p>We face many risks.</p>
+      <p><b>Item 7. Management's Discussion and Analysis of Financial Condition and Results of Operations</b></p>
+      <p>{_mda_body(6000)}</p>
+      <p><b>Item 7A. Quantitative and Qualitative Disclosures About Market Risk</b></p>
+      <p>Our market risk is primarily interest-rate risk.</p>
+      <p><b>Item 8. Financial Statements</b></p>
+      <p>Consolidated balance sheet...</p>
+    </body></html>
+    """
+    result = extract_item_7(html)
+    assert result is not None
+    assert "AI platform" in result
+    # Should stop at Item 7A — not include market-risk disclosures
+    assert "interest-rate risk" not in result
+    assert "Consolidated balance sheet" not in result
+    assert 3000 < len(result) < 120_000
+
+
+def test_extract_item_7_stops_at_item_8_when_7a_absent():
+    """Not every filing has Item 7A — parser must still terminate at Item 8."""
+    from app.engines.sec_section_parser import extract_item_7
+
+    html = f"""
+    <html><body>
+      <p><b>Item 7. Management's Discussion and Analysis</b></p>
+      <p>{_mda_body(5000)}</p>
+      <p><b>Item 8. Financial Statements</b></p>
+      <p>We present consolidated statements of operations.</p>
+    </body></html>
+    """
+    result = extract_item_7(html)
+    assert result is not None
+    assert "consolidated statements" not in result
+
+
+def test_extract_item_7_skips_table_of_contents_match():
+    """TOC entry for Item 7 is short — body match should be selected."""
+    from app.engines.sec_section_parser import extract_item_7
+
+    html = f"""
+    <html><body>
+      <p><b>TABLE OF CONTENTS</b></p>
+      <p>Item 7. Management's Discussion and Analysis .......... 35</p>
+      <p>Item 8. Financial Statements .......................... 82</p>
+      <p><b>Item 7. Management's Discussion and Analysis</b></p>
+      <p>{_mda_body(5000)}</p>
+      <p><b>Item 8. Financial Statements</b></p>
+      <p>...</p>
+    </body></html>
+    """
+    result = extract_item_7(html)
+    assert result is not None
+    assert len(result) > 3000
+
+
+def test_extract_item_7_missing_returns_none():
+    """10-Q filings and smaller-reporter 10-Ks don't have Item 7."""
+    from app.engines.sec_section_parser import extract_item_7
+
+    html = """
+    <html><body>
+      <p><b>Item 1. Financial Statements</b></p>
+      <p>Our condensed balance sheet...</p>
+      <p><b>Item 2. Management's Discussion</b></p>
+      <p>Results of operations...</p>
+    </body></html>
+    """
+    assert extract_item_7(html) is None
+
+
+# ---------------------------------------------------------------------------
+# Item 1 Business extraction
+# ---------------------------------------------------------------------------
+
+def test_extract_item_1_stops_at_item_1a():
+    """Item 1 Business body is bounded by Item 1A Risk Factors."""
+    from app.engines.sec_section_parser import extract_item_1
+
+    html = f"""
+    <html><body>
+      <p><b>Item 1. Business</b></p>
+      <p>{_mda_body(5000)}</p>
+      <p><b>Item 1A. Risk Factors</b></p>
+      <p>We face material risks.</p>
+    </body></html>
+    """
+    result = extract_item_1(html)
+    assert result is not None
+    assert "AI platform" in result
+    assert "material risks" not in result
+
+
+def test_extract_item_1_missing_returns_none():
+    """Filings that use a non-standard Item 1 heading return None."""
+    from app.engines.sec_section_parser import extract_item_1
+
+    html = """
+    <html><body>
+      <p>Annual Report on Form 10-K</p>
+      <p>We make widgets.</p>
+    </body></html>
+    """
+    assert extract_item_1(html) is None
+
+
+def test_extract_sections_returns_all_three():
+    """Top-level helper returns every section it finds."""
+    from app.engines.sec_section_parser import extract_sections
+
+    html = f"""
+    <html><body>
+      <p><b>Item 1. Business</b></p>
+      <p>{_body(3000)}</p>
+      <p><b>Item 1A. Risk Factors</b></p>
+      <p>{_body(5000)}</p>
+      <p><b>Item 2. Properties</b></p>
+      <p>We lease offices.</p>
+      <p><b>Item 7. Management's Discussion and Analysis</b></p>
+      <p>{_mda_body(5000)}</p>
+      <p><b>Item 7A. Market Risk</b></p>
+      <p>Interest-rate risk.</p>
+    </body></html>
+    """
+    sections = extract_sections(html)
+    assert set(sections.keys()) == {"item_1", "item_1a", "item_7"}
+    assert len(sections["item_1"]) > 2000
+    assert len(sections["item_1a"]) > 2000
+    assert len(sections["item_7"]) > 3000

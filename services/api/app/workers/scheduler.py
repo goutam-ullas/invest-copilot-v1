@@ -399,6 +399,33 @@ def job_transcripts_refresh():
         log.exception("scheduler: transcripts_refresh failed: %s", e)
 
 
+def job_opportunities_refresh():
+    """Item 7 MD&A + Item 1 Business opportunities extraction —
+    Haiku-backed structured bull-side categorization. Counterpart to
+    job_risk_factors_refresh. Produces rows in `filing_opportunities`
+    that the assumptions researcher and the `bull_champion` tool read
+    to surface forward-looking tailwinds (technology, regulatory,
+    market expansion, demand, competitive advantage).
+
+    No-op when OPPORTUNITIES_ENABLED is unset. The engine self-selects
+    only symbols that have a fresh Item 7 row without a matching
+    opportunities extraction, so re-running this job is idempotent.
+    """
+    log.info("scheduler: starting opportunities_refresh")
+    try:
+        from ..engines.opportunities_engine import (
+            run_opportunities_refresh,
+            OPPORTUNITIES_ENABLED,
+        )
+        if not OPPORTUNITIES_ENABLED:
+            log.info("scheduler: opportunities_refresh flag off, skipping")
+            return
+        result = run_opportunities_refresh(limit=120, region="us")
+        log.info("scheduler: opportunities_refresh done: %s", result)
+    except Exception as e:
+        log.exception("scheduler: opportunities_refresh failed: %s", e)
+
+
 def job_risk_factors_refresh():
     """Item 1A Risk Factors extraction — Haiku-backed structured risk
     categorization for symbols with a new 10-K ingested. Produces rows
@@ -1428,6 +1455,20 @@ def start_scheduler():
         job_risk_factors_refresh,
         CronTrigger(day_of_week="sun", hour=3, minute=30),
         id="risk_factors_refresh",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+
+    # Item 7 MD&A + Item 1 Business opportunities — weekly Sunday
+    # 03:40 UTC, between risk_factors_refresh (03:30) and
+    # assumption_refresh (04:00). Symmetric counterpart that closes
+    # the data asymmetry identified in the 2026-04-18 bull/bear
+    # audit. No-op when OPPORTUNITIES_ENABLED is unset.
+    sched.add_job(
+        job_opportunities_refresh,
+        CronTrigger(day_of_week="sun", hour=3, minute=40),
+        id="opportunities_refresh",
         replace_existing=True,
         max_instances=1,
         coalesce=True,

@@ -189,6 +189,23 @@ ITEM_1A_DB_CONTENT_MAX_CHARS = int(
     os.getenv("DOCLOADER_ITEM_1A_DB_CONTENT_MAX_CHARS", "60000")
 )
 
+# Item 7 MD&A + Item 1 Business extraction (Phase 2 bull-side pipeline).
+# MD&A is the primary forward-looking management narrative — feeds the
+# opportunities_engine exactly the way Item 1A feeds risk_factors_engine.
+# Item 1 Business is secondary TAM + strategy context.
+ITEM_7_EXTRACTION_ENABLED = os.getenv(
+    "DOCLOADER_ITEM_7_EXTRACTION_ENABLED", "1"
+).lower() in ("1", "true", "yes")
+ITEM_7_DB_CONTENT_MAX_CHARS = int(
+    os.getenv("DOCLOADER_ITEM_7_DB_CONTENT_MAX_CHARS", "80000")
+)
+ITEM_1_EXTRACTION_ENABLED = os.getenv(
+    "DOCLOADER_ITEM_1_EXTRACTION_ENABLED", "1"
+).lower() in ("1", "true", "yes")
+ITEM_1_DB_CONTENT_MAX_CHARS = int(
+    os.getenv("DOCLOADER_ITEM_1_DB_CONTENT_MAX_CHARS", "40000")
+)
+
 # Facts ingestion
 FACTS_ENABLED = os.getenv("DOCLOADER_FACTS_ENABLED", "1").lower() in ("1", "true", "yes")
 FACTS_YEARS_BACK = int(os.getenv("DOCLOADER_FACTS_YEARS_BACK", "6"))
@@ -4575,27 +4592,57 @@ def run_doc_loader_latest(
                                     e,
                                 )
 
-                    # Extract Item 1A Risk Factors BEFORE releasing html.
-                    # Only 10-K filings contain Item 1A; 10-Q and others skip.
-                    # Failure here does NOT block the main filing insert.
+                    # Extract Item 1A Risk Factors + Item 7 MD&A + Item 1
+                    # Business BEFORE releasing html. Only 10-K filings
+                    # contain these sections; 10-Q and others skip.
+                    # Failure in ANY of the three does NOT block the main
+                    # filing insert or the other section extractions.
                     item_1a_text: str | None = None
-                    if (
-                        ITEM_1A_EXTRACTION_ENABLED
-                        and f.form == "10-K"
-                        and html
-                    ):
+                    item_7_text: str | None = None
+                    item_1_text: str | None = None
+                    if f.form == "10-K" and html:
                         try:
-                            from app.engines.sec_section_parser import extract_item_1a
-                            item_1a_text = extract_item_1a(html)
-                            if item_1a_text:
-                                stage_counts["item_1a_extracted"] = (
-                                    stage_counts.get("item_1a_extracted", 0) + 1
-                                )
-                        except Exception as e:
-                            log.warning(
-                                "Item 1A extraction failed symbol=%s accession=%s err=%s",
-                                sym, f.accession_no, e,
+                            from app.engines.sec_section_parser import (
+                                extract_item_1a, extract_item_7, extract_item_1,
                             )
+                            if ITEM_1A_EXTRACTION_ENABLED:
+                                try:
+                                    item_1a_text = extract_item_1a(html)
+                                    if item_1a_text:
+                                        stage_counts["item_1a_extracted"] = (
+                                            stage_counts.get("item_1a_extracted", 0) + 1
+                                        )
+                                except Exception as e:
+                                    log.warning(
+                                        "Item 1A extraction failed symbol=%s accession=%s err=%s",
+                                        sym, f.accession_no, e,
+                                    )
+                            if ITEM_7_EXTRACTION_ENABLED:
+                                try:
+                                    item_7_text = extract_item_7(html)
+                                    if item_7_text:
+                                        stage_counts["item_7_extracted"] = (
+                                            stage_counts.get("item_7_extracted", 0) + 1
+                                        )
+                                except Exception as e:
+                                    log.warning(
+                                        "Item 7 extraction failed symbol=%s accession=%s err=%s",
+                                        sym, f.accession_no, e,
+                                    )
+                            if ITEM_1_EXTRACTION_ENABLED:
+                                try:
+                                    item_1_text = extract_item_1(html)
+                                    if item_1_text:
+                                        stage_counts["item_1_extracted"] = (
+                                            stage_counts.get("item_1_extracted", 0) + 1
+                                        )
+                                except Exception as e:
+                                    log.warning(
+                                        "Item 1 extraction failed symbol=%s accession=%s err=%s",
+                                        sym, f.accession_no, e,
+                                    )
+                        except ImportError as e:
+                            log.warning("sec_section_parser import failed: %s", e)
 
                     html = None  # release asap
 
@@ -4663,6 +4710,85 @@ def run_doc_loader_latest(
                                 sym, f.accession_no, e,
                             )
                         item_1a_text = None  # release
+
+                    # Third row: Item 7 MD&A (10-K only). The primary
+                    # forward-looking management narrative — consumed
+                    # by opportunities_engine to produce structured
+                    # bull-side signals. Larger char budget (80k) because
+                    # MD&A on mature filers can exceed Item 1A in length.
+                    if item_7_text:
+                        try:
+                            item_7_md = {
+                                "accession_no": f.accession_no,
+                                "primary_document": f.primary_document,
+                                "used_url": used_url,
+                                "ingest_version": DOCLOADER_INGEST_VERSION,
+                                "item_7_source_chars": len(item_7_text),
+                            }
+                            item_7_persist = item_7_text[:ITEM_7_DB_CONTENT_MAX_CHARS]
+                            if len(item_7_text) > ITEM_7_DB_CONTENT_MAX_CHARS:
+                                item_7_md["db_content_trimmed"] = True
+                            insert_company_doc_zero_embedding(
+                                symbol=sym,
+                                doc_type=f.form,
+                                title=f"{sym} {f.form} {f.accession_no} Item 7 MD&A",
+                                source_url=used_url,
+                                published_at=f.filed_at,
+                                content=item_7_persist,
+                                target_run_ts=target,
+                                section="ITEM_7_MDA",
+                                source="SEC",
+                                metadata_json=item_7_md,
+                                content_hash_text=item_7_persist,
+                            )
+                            stage_counts["item_7_inserted"] = (
+                                stage_counts.get("item_7_inserted", 0) + 1
+                            )
+                        except Exception as e:
+                            log.warning(
+                                "Item 7 insert failed symbol=%s accession=%s err=%s",
+                                sym, f.accession_no, e,
+                            )
+                        item_7_text = None  # release
+
+                    # Fourth row: Item 1 Business (10-K only). Secondary
+                    # forward-looking content — TAM + growth strategy.
+                    # Smaller char budget since Item 1 is typically more
+                    # concise than MD&A.
+                    if item_1_text:
+                        try:
+                            item_1_md = {
+                                "accession_no": f.accession_no,
+                                "primary_document": f.primary_document,
+                                "used_url": used_url,
+                                "ingest_version": DOCLOADER_INGEST_VERSION,
+                                "item_1_source_chars": len(item_1_text),
+                            }
+                            item_1_persist = item_1_text[:ITEM_1_DB_CONTENT_MAX_CHARS]
+                            if len(item_1_text) > ITEM_1_DB_CONTENT_MAX_CHARS:
+                                item_1_md["db_content_trimmed"] = True
+                            insert_company_doc_zero_embedding(
+                                symbol=sym,
+                                doc_type=f.form,
+                                title=f"{sym} {f.form} {f.accession_no} Item 1 Business",
+                                source_url=used_url,
+                                published_at=f.filed_at,
+                                content=item_1_persist,
+                                target_run_ts=target,
+                                section="ITEM_1_BUSINESS",
+                                source="SEC",
+                                metadata_json=item_1_md,
+                                content_hash_text=item_1_persist,
+                            )
+                            stage_counts["item_1_inserted"] = (
+                                stage_counts.get("item_1_inserted", 0) + 1
+                            )
+                        except Exception as e:
+                            log.warning(
+                                "Item 1 insert failed symbol=%s accession=%s err=%s",
+                                sym, f.accession_no, e,
+                            )
+                        item_1_text = None  # release
 
                     if status == "inserted":
                         inserted_docs_total += 1

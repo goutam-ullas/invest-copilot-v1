@@ -529,6 +529,11 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260417_0103",
         module="app.migrations.versions.v20260418_0104_transcript_signals_symmetric",
     ),
+    Migration(
+        revision="20260418_0105",
+        down_revision="20260418_0104",
+        module="app.migrations.versions.v20260418_0105_filing_opportunities",
+    ),
 ]
 
 

@@ -53,14 +53,44 @@ _NEXT_SECTION = re.compile(
     r"(?im)^\s*(?:ITEM\s*[\s\u00a0]*(?:1B|2|3|7|7A)\b|PART\s+II\b)",
 )
 
-# Hard safety cap — Item 1A on the largest filings runs ~60-80k chars.
-# Cap at 120k to protect against headerless scans that run away.
-_MAX_ITEM_1A_CHARS = 120_000
+# Item 7 — Management's Discussion and Analysis of Financial Condition
+# and Results of Operations. This is THE forward-looking management
+# narrative — opportunity discussion, TAM signals, strategic priorities.
+# Same whitespace-tolerance for HTML-to-text extraction artifacts as 1A.
+_ITEM_7_HEADER = re.compile(
+    r"(?im)^\s*ITEM\s*[\s\u00a0]*7\.?\s*(?:[\-\u2013\u2014:\s\u00a0]+)?\s*"
+    r"M\s?A\s?N\s?A\s?G\s?E\s?M\s?E\s?N\s?T",
+)
 
-# Minimum size for a "successful" extraction — an Item 1A section shorter
-# than 2000 chars is almost certainly a false positive (probably matched
-# the table of contents entry instead of the body).
+# Item 1 — Business. Describes business overview, products, markets,
+# competition, strategy. Forward-looking TAM + strategy content.
+_ITEM_1_HEADER = re.compile(
+    r"(?im)^\s*ITEM\s*[\s\u00a0]*1\.?\s*(?:[\-\u2013\u2014:\s\u00a0]+)?\s*"
+    r"B\s?U\s?S\s?I\s?N\s?E\s?S\s?S\b",
+)
+
+# Next-section markers for Item 7 (MD&A) — bounded by Item 7A (Market Risk)
+# or Item 8 (Financial Statements) or Part III boundary.
+_NEXT_SECTION_AFTER_7 = re.compile(
+    r"(?im)^\s*(?:ITEM\s*[\s\u00a0]*(?:7A|8|9|9A|9B)\b|PART\s+III\b)",
+)
+
+# Next-section markers for Item 1 (Business) — bounded by Item 1A.
+_NEXT_SECTION_AFTER_1 = re.compile(
+    r"(?im)^\s*ITEM\s*[\s\u00a0]*(?:1A|1B|2)\b",
+)
+
+# Hard safety cap — Item 1A on the largest filings runs ~60-80k chars.
+# Item 7 MD&A commonly runs 40-120k on mature filers. Cap at 120k.
+_MAX_ITEM_1A_CHARS = 120_000
+_MAX_ITEM_7_CHARS = 120_000
+_MAX_ITEM_1_CHARS = 80_000
+
+# Minimum size for a "successful" extraction — sections shorter than
+# the minimum are almost certainly TOC-match false positives.
 _MIN_ITEM_1A_CHARS = 2_000
+_MIN_ITEM_7_CHARS = 3_000  # MD&A is always substantial on real filings
+_MIN_ITEM_1_CHARS = 2_000
 
 
 def _normalize_text(html_or_text: str) -> str:
@@ -96,6 +126,55 @@ def _normalize_text(html_or_text: str) -> str:
     return text
 
 
+def _extract_section(
+    html_or_text: str,
+    header_re: "re.Pattern[str]",
+    next_section_re: "re.Pattern[str]",
+    min_chars: int,
+    max_chars: int,
+) -> Optional[str]:
+    """Generic "header → next-section-header" slicer.
+
+    Used by extract_item_1a / extract_item_7 / extract_item_1. Finds
+    every candidate header, slices to the next section boundary, and
+    returns the LONGEST slice above the minimum (TOC entries are
+    filtered by the minimum because they hit the next header within
+    a few hundred chars)."""
+    if not html_or_text or len(html_or_text) < min_chars:
+        return None
+
+    try:
+        text = _normalize_text(html_or_text)
+    except Exception as e:
+        log.warning("sec_section_parser: normalization failed: %s", e)
+        return None
+
+    matches = list(header_re.finditer(text))
+    if not matches:
+        return None
+
+    best: tuple[int, str] | None = None  # (length, extracted_text)
+    for m in matches:
+        start = m.end()
+        next_match = next_section_re.search(text, pos=start)
+        end = next_match.start() if next_match else start + max_chars
+        section_text = text[start:end].strip()
+
+        if len(section_text) > max_chars:
+            section_text = section_text[:max_chars]
+
+        if len(section_text) < min_chars:
+            continue  # TOC match or absent body
+
+        if best is None or len(section_text) > best[0]:
+            best = (len(section_text), section_text)
+
+    if best is None:
+        return None
+
+    return best[1]
+
+
 def extract_item_1a(html_or_text: str) -> Optional[str]:
     """Extract Item 1A Risk Factors from a 10-K filing.
 
@@ -108,58 +187,75 @@ def extract_item_1a(html_or_text: str) -> Optional[str]:
         caller should fall back to storing the whole filing as usual
         when None is returned.
     """
-    # Sanity gate: an input smaller than the Item 1A minimum is always
-    # too small to contain a valid section. A real 10-K is ~100k+ chars.
-    if not html_or_text or len(html_or_text) < _MIN_ITEM_1A_CHARS:
-        return None
+    return _extract_section(
+        html_or_text,
+        header_re=_ITEM_1A_HEADER,
+        next_section_re=_NEXT_SECTION,
+        min_chars=_MIN_ITEM_1A_CHARS,
+        max_chars=_MAX_ITEM_1A_CHARS,
+    )
 
-    try:
-        text = _normalize_text(html_or_text)
-    except Exception as e:
-        log.warning("sec_section_parser: normalization failed: %s", e)
-        return None
 
-    # Find all candidate Item 1A headers. 10-Ks typically contain at
-    # least two: one in the table of contents and one at the actual
-    # section. We want the LAST match before the next section header,
-    # which heuristically skips the TOC match.
-    matches = list(_ITEM_1A_HEADER.finditer(text))
-    if not matches:
-        return None
+def extract_item_7(html_or_text: str) -> Optional[str]:
+    """Extract Item 7 MD&A — Management's Discussion and Analysis of
+    Financial Condition and Results of Operations.
 
-    # For each candidate, compute section length; pick the longest.
-    # TOC matches are short (hit the Item 1B/Item 2 header within a few
-    # hundred chars). Body matches span many pages.
-    best: tuple[int, str] | None = None  # (length, extracted_text)
-    for m in matches:
-        start = m.end()
-        # Find next section header after this match.
-        next_match = _NEXT_SECTION.search(text, pos=start)
-        end = next_match.start() if next_match else start + _MAX_ITEM_1A_CHARS
-        section_text = text[start:end].strip()
+    This is the primary forward-looking management narrative in a 10-K:
+    strategic priorities, market/TAM commentary, segment trajectory,
+    capital allocation plans. The opportunities_engine consumes this
+    to produce structured bull-side signals the same way
+    risk_factors_engine consumes Item 1A.
 
-        # Cap to safety budget.
-        if len(section_text) > _MAX_ITEM_1A_CHARS:
-            section_text = section_text[:_MAX_ITEM_1A_CHARS]
+    Args:
+        html_or_text: Raw filing HTML or pre-extracted plain text.
 
-        if len(section_text) < _MIN_ITEM_1A_CHARS:
-            continue  # too short — likely TOC match
+    Returns:
+        The Item 7 MD&A text (3k-120k chars), or None when extraction
+        could not be performed with confidence.
+    """
+    return _extract_section(
+        html_or_text,
+        header_re=_ITEM_7_HEADER,
+        next_section_re=_NEXT_SECTION_AFTER_7,
+        min_chars=_MIN_ITEM_7_CHARS,
+        max_chars=_MAX_ITEM_7_CHARS,
+    )
 
-        if best is None or len(section_text) > best[0]:
-            best = (len(section_text), section_text)
 
-    if best is None:
-        return None
+def extract_item_1(html_or_text: str) -> Optional[str]:
+    """Extract Item 1 Business — the business overview section.
 
-    return best[1]
+    Contains forward-looking TAM, growth strategy, competitive
+    positioning, product roadmap. Secondary bull-side source to
+    MD&A; the opportunities engine uses both.
+
+    Args:
+        html_or_text: Raw filing HTML or pre-extracted plain text.
+
+    Returns:
+        The Item 1 Business text (2k-80k chars), or None when
+        extraction could not be performed with confidence.
+    """
+    return _extract_section(
+        html_or_text,
+        header_re=_ITEM_1_HEADER,
+        next_section_re=_NEXT_SECTION_AFTER_1,
+        min_chars=_MIN_ITEM_1_CHARS,
+        max_chars=_MAX_ITEM_1_CHARS,
+    )
 
 
 def extract_sections(html_or_text: str) -> dict[str, str]:
-    """Extract multiple named sections. Currently supports Item 1A only;
-    extend with Item 7 (MD&A) when needed. Missing sections are omitted
+    """Extract multiple named sections. Missing sections are omitted
     from the returned dict — absent key means "could not extract"."""
     out: dict[str, str] = {}
     item_1a = extract_item_1a(html_or_text)
     if item_1a:
         out["item_1a"] = item_1a
+    item_7 = extract_item_7(html_or_text)
+    if item_7:
+        out["item_7"] = item_7
+    item_1 = extract_item_1(html_or_text)
+    if item_1:
+        out["item_1"] = item_1
     return out
