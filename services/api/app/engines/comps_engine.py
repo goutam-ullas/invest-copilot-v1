@@ -219,9 +219,62 @@ def _compute_multiples(symbol: str, ltm: dict, price: float, conn) -> dict:
 # Peer Group Selection
 # ---------------------------------------------------------------------------
 
+def _query_sector_candidates(
+    conn,
+    sector: str,
+    symbol: str,
+    subject_mktcap: float | None,
+    cap_low_mult: float,
+    cap_high_mult: float,
+    limit: int,
+) -> list[str]:
+    """One pass of the sector/cap-band candidate query."""
+    if subject_mktcap and subject_mktcap > 0 and cap_low_mult > 0:
+        rows = conn.execute(text("""
+            SELECT symbol, MAX(score_total) AS max_score
+            FROM screen_results
+            WHERE sector = :sector
+              AND symbol != :sym
+              AND market_cap BETWEEN :low AND :high
+            GROUP BY symbol
+            ORDER BY max_score DESC NULLS LAST
+            LIMIT :limit
+        """), {
+            "sector": sector, "sym": symbol,
+            "low": subject_mktcap * cap_low_mult,
+            "high": subject_mktcap * cap_high_mult,
+            "limit": limit,
+        }).fetchall()
+    else:
+        # No market cap band — just sector match
+        rows = conn.execute(text("""
+            SELECT symbol, MAX(score_total) AS max_score
+            FROM screen_results
+            WHERE sector = :sector
+              AND symbol != :sym
+            GROUP BY symbol
+            ORDER BY max_score DESC NULLS LAST
+            LIMIT :limit
+        """), {"sector": sector, "sym": symbol, "limit": limit}).fetchall()
+    return [str(r._mapping["symbol"]) for r in rows if r._mapping.get("symbol")]
+
+
 def build_peer_group(symbol: str, conn, max_peers: int = COMPS_MAX_PEERS) -> list[str]:
-    """
-    Build a peer group: same sector, similar market cap, prefer symbols with company_facts revenue data.
+    """Build a peer group: same sector, similar market cap, prefer symbols
+    with company_facts revenue data.
+
+    Phase 7.6 \u2014 retry ladder when the initial 0.4\u00d7\u20132.5\u00d7 cap band
+    returns too few peers (common for bulge-bracket banks like JPM, where
+    the cap band is structurally sparse). Widen progressively:
+
+      Attempt 1: 0.4\u00d7\u20132.5\u00d7 cap band (original default)
+      Attempt 2: 0.2\u00d7\u20135.0\u00d7 cap band (wider, catches adjacent tiers)
+      Attempt 3: no cap band, sector-only (last resort)
+
+    Returns the peer list. Callers can infer that the cap band was
+    widened by comparing the returned count to the strict-band count \u2014
+    we don't surface the attempt level from this helper to keep the
+    signature stable.
     """
     row = conn.execute(text("""
         SELECT sector, market_cap FROM screen_results
@@ -238,31 +291,33 @@ def build_peer_group(symbol: str, conn, max_peers: int = COMPS_MAX_PEERS) -> lis
     if not sector:
         return []
 
-    if subject_mktcap and subject_mktcap > 0:
-        low = subject_mktcap * 0.4
-        high = subject_mktcap * 2.5
-        rows = conn.execute(text("""
-            SELECT symbol, MAX(score_total) AS max_score
-            FROM screen_results
-            WHERE sector = :sector
-              AND symbol != :sym
-              AND market_cap BETWEEN :low AND :high
-            GROUP BY symbol
-            ORDER BY max_score DESC NULLS LAST
-            LIMIT :limit
-        """), {"sector": sector, "sym": symbol, "low": low, "high": high, "limit": max_peers * 3}).fetchall()
-    else:
-        rows = conn.execute(text("""
-            SELECT symbol, MAX(score_total) AS max_score
-            FROM screen_results
-            WHERE sector = :sector
-              AND symbol != :sym
-            GROUP BY symbol
-            ORDER BY max_score DESC NULLS LAST
-            LIMIT :limit
-        """), {"sector": sector, "sym": symbol, "limit": max_peers * 3}).fetchall()
+    # Attempt 1: strict cap band
+    candidates = _query_sector_candidates(
+        conn, sector, symbol, subject_mktcap, 0.4, 2.5, max_peers * 3
+    )
 
-    candidates = [str(r._mapping["symbol"]) for r in rows if r._mapping.get("symbol")]
+    # Attempt 2: widen to 0.2\u00d7\u20135.0\u00d7 if under min_peers
+    if len(candidates) < COMPS_MIN_PEERS:
+        widened = _query_sector_candidates(
+            conn, sector, symbol, subject_mktcap, 0.2, 5.0, max_peers * 3
+        )
+        # Merge uniquely, preserving order (strict band first)
+        seen = set(candidates)
+        for cand in widened:
+            if cand not in seen:
+                candidates.append(cand)
+                seen.add(cand)
+
+    # Attempt 3: drop cap band, sector-only, if still under min_peers
+    if len(candidates) < COMPS_MIN_PEERS:
+        sector_only = _query_sector_candidates(
+            conn, sector, symbol, subject_mktcap, 0.0, 0.0, max_peers * 3
+        )
+        seen = set(candidates)
+        for cand in sector_only:
+            if cand not in seen:
+                candidates.append(cand)
+                seen.add(cand)
 
     if not candidates:
         return []
