@@ -21,8 +21,20 @@ from typing import Any
 log = logging.getLogger(__name__)
 
 LEAD_ANALYST_ENABLED = os.getenv("LEAD_ANALYST_ENABLED", "0").lower() in ("1", "true", "yes")
-LEAD_ANALYST_MODEL = os.getenv("LEAD_ANALYST_MODEL", "claude-sonnet-4-20250514")
-LEAD_ANALYST_MAX_ITERATIONS = int(os.getenv("LEAD_ANALYST_MAX_ITERATIONS", "12"))
+# Phase 7.5 — Opus 4.7 is the new default. The 5-symbol A/B (UBER, JNJ, XOM,
+# TSLA, JPM) showed Opus produces materially better caveats (TSLA:
+# "optionality_model_gap — DCF and peer multiples cannot capture Robotaxi
+# optionality worth $300/share"), richer probability rationales when they
+# fire, and already demonstrates scenario-authoring via mid-run
+# propose_assumption_override. Cost: ~5× Sonnet output-token price but
+# quality delta justifies it for the reasoning layer. Haiku stays as
+# data-ingestion layer (filings/transcripts/opportunities).
+LEAD_ANALYST_MODEL = os.getenv("LEAD_ANALYST_MODEL", "claude-opus-4-7")
+# Phase 7.5 — raised from 12 to 18 to accommodate the seven-stage pipeline
+# (understand_symbol + propose_scenarios + 3× run_scenario_valuation +
+# reconcile_scenario_methods + scorecard + challenges + finalize = 10+
+# tool calls on the happy path).
+LEAD_ANALYST_MAX_ITERATIONS = int(os.getenv("LEAD_ANALYST_MAX_ITERATIONS", "18"))
 
 # Canonical model_version stamp for all analyst_research rows produced by
 # this engine. Both write paths (persist_verdict here, run_analyst_latest in
