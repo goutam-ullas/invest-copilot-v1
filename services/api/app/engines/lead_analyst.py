@@ -747,15 +747,18 @@ def persist_verdict(
             "probabilities": verdict.get("scenario_probabilities"),  # for traceability
         }
 
-    # Compute upside. When expected_price is present, it IS the headline
-    # target — compute upside against it, not the DCF base case (the DCF
-    # base is systematically upward-biased by construction). Fall back to
-    # target_base for legacy/flag-off verdicts.
+    # Compute upside as a FRACTION (0.25 = +25%), matching the legacy
+    # research.upside_pct contract. The frontend multiplies by 100 when
+    # rendering — emitting percent here double-counts (observed: $87.50
+    # vs $69.99 rendered as +2501.8% instead of +25%).
+    # When expected_price is present, it IS the headline target — compute
+    # upside against it, not the DCF base case (the DCF base is
+    # systematically upward-biased). Fall back to target_base otherwise.
     upside_pct = None
     headline_target = verdict.get("expected_price") or verdict.get("target_base")
     if price and headline_target is not None:
         try:
-            upside_pct = (float(headline_target) / float(price) - 1) * 100
+            upside_pct = float(headline_target) / float(price) - 1
         except (TypeError, ValueError, ZeroDivisionError):
             pass
 
