@@ -82,8 +82,10 @@ export function SymbolPage({
         symbol={symbol}
         data={data}
         priceSeries={priceSeries}
+        holding={holding}
         onCatalystClick={() => setTab("catalysts")}
-        onVariantPerceptionClick={() => setTab("thesis")}
+        onRefresh={onRefresh}
+        onClose={onClose}
       />
 
       {/* ───────────────── Tab bar (sticky) ───────────────── */}
