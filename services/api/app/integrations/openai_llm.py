@@ -323,7 +323,16 @@ def call_claude_agentic(
             # Execute the tool (non-terminal)
             try:
                 result = tool_executor(block.name, block.input)
-                all_tool_results[block.name] = result
+                # Phase 7.5 — when the LA calls run_scenario_valuation 3× (once
+                # per scenario), `all_tool_results[block.name]` would
+                # overwrite. Stage the three calls under distinct keys so
+                # downstream consumers (_summarize_tool_results, persist,
+                # audit) can inspect each scenario's method prices.
+                if block.name == "run_scenario_valuation":
+                    scen = (block.input or {}).get("scenario") or "unknown"
+                    all_tool_results[f"run_scenario_valuation__{scen}"] = result
+                else:
+                    all_tool_results[block.name] = result
                 result_content = json.dumps(result, default=str)
             except Exception as exc:
                 _agentic_log.warning("tool %s failed: %s", block.name, exc)

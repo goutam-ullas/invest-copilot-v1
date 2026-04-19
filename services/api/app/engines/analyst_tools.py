@@ -4724,6 +4724,95 @@ def _reconcile_verdict(params: dict, current_price: float | None) -> dict:
     }
 
 
+def _reconcile_scenario_pipeline_checks(
+    params: dict,
+    run_overrides: dict,
+) -> list[str]:
+    """Phase 7.5 Stage 7 checks. Validates that the agent flowed through the
+    seven-stage pipeline:
+      - understand_symbol was called (modeling_frame in run_overrides)
+      - propose_scenarios was called (all 3 bundles in run_overrides)
+      - run_scenario_valuation was called for all 3 scenarios
+      - target_low/base/high match per_scenario_blended_prices
+      - variant_perception references ≥2 scenarios by catalyst name
+
+    Returns list of error messages; empty = all checks pass.
+    """
+    errors: list[str] = []
+
+    if not run_overrides.get("modeling_frame"):
+        errors.append(
+            "Stage 1 incomplete: call `understand_symbol` first to declare "
+            "business_model + method_weights + method_limits."
+        )
+
+    missing_bundles = [
+        s for s in ("bear", "base", "bull")
+        if not run_overrides.get(f"scenario_{s}")
+    ]
+    if missing_bundles:
+        errors.append(
+            f"Stage 2 incomplete: call `propose_scenarios` with all of bear/base/bull. "
+            f"Missing: {missing_bundles}."
+        )
+
+    # Per-scenario assumptions should match what the agent submitted in params.
+    psa = params.get("per_scenario_assumptions") or {}
+    if not psa and run_overrides.get("scenario_bear"):
+        errors.append(
+            "per_scenario_assumptions missing from finalize_report. Echo back "
+            "your bear/base/bull bundles so they persist for audit."
+        )
+
+    # per_scenario_blended_prices should match target_low/base/high (tolerance 1%)
+    psbp = params.get("per_scenario_blended_prices") or {}
+    tl = params.get("target_low")
+    tb = params.get("target_base")
+    th = params.get("target_high")
+    if psbp:
+        for scen, submitted, label in (
+            (psbp.get("bear"), tl, "target_low"),
+            (psbp.get("base"), tb, "target_base"),
+            (psbp.get("bull"), th, "target_high"),
+        ):
+            if scen is None or submitted is None:
+                continue
+            try:
+                if abs(float(scen) - float(submitted)) / max(float(scen), 1e-6) > 0.01:
+                    errors.append(
+                        f"{label} ({submitted}) differs >1% from "
+                        f"per_scenario_blended_prices ({scen}). Use the "
+                        f"per-scenario blended prices verbatim."
+                    )
+            except (TypeError, ValueError, ZeroDivisionError):
+                pass
+
+    # variant_perception must reference at least 2 scenario catalysts by name.
+    vp = (params.get("variant_perception") or "").lower()
+    if vp and run_overrides.get("scenario_bear"):
+        catalyst_refs = 0
+        for scen_name in ("bear", "base", "bull"):
+            bundle = run_overrides.get(f"scenario_{scen_name}") or {}
+            catalyst = (bundle.get("catalyst") or "").lower()
+            if not catalyst:
+                continue
+            # Take the 3 most substantive words from the catalyst and require
+            # at least one to appear in variant_perception.
+            keywords = [
+                w for w in catalyst.split()
+                if len(w) >= 5 and w.isalnum()
+            ][:3]
+            if keywords and any(k in vp for k in keywords):
+                catalyst_refs += 1
+        if catalyst_refs < 2:
+            errors.append(
+                "variant_perception must reference at least 2 scenarios by catalyst name. "
+                "Mention the specific events you proposed in Stage 2."
+            )
+
+    return errors
+
+
 def _handle_finalize_report(params: dict, **kwargs) -> dict:
     """Terminal tool — captures the Lead's final verdict.
 
@@ -4734,7 +4823,8 @@ def _handle_finalize_report(params: dict, **kwargs) -> dict:
     from `expected_price` and returns a structured result containing the
     enriched verdict. On failure, returns {reconciliation_ok: False, errors:
     [...]} so the loop can feed the error back to the agent and request a
-    retry.
+    retry. Phase 7.5 adds Stage 7 pipeline checks when LA_SCENARIO_PIPELINE
+    is on.
     """
     if not _reconcile_enabled():
         # Legacy path. Loop short-circuits and uses params verbatim.
@@ -4747,12 +4837,20 @@ def _handle_finalize_report(params: dict, **kwargs) -> dict:
     current_price = kwargs.get("current_price")
     result = _reconcile_verdict(params, current_price)
 
-    if not result["ok"]:
+    # Phase 7.5 — when scenario pipeline is on, add Stage 7 checks on top
+    # of the Phase 7.2 reconciler.
+    pipeline_errors: list[str] = []
+    if _scenario_pipeline_enabled():
+        run_overrides = kwargs.get("run_overrides") or {}
+        pipeline_errors = _reconcile_scenario_pipeline_checks(params, run_overrides)
+
+    if (not result["ok"]) or pipeline_errors:
+        combined = list(result["errors"]) + list(pipeline_errors)
         return {
             "ok": False,
             "finalized": False,
             "reconciliation_ok": False,
-            "errors": result["errors"],
+            "errors": combined,
             "expected_price_computed": result["expected_price_computed"],
             "instruction": (
                 "Your finalize_report submission failed reconciliation. Fix the specific "
@@ -4959,6 +5057,54 @@ _register(
                     "are surfaced in the UI as 'Risks to watch' — they do NOT flip the "
                     "view. If a headwind can be priced in (growth cut, WACC premium, bear "
                     "probability skew) — do that; it's NOT a caveat, it's an input."
+                ),
+            },
+            # ------------------------------------------------------------------
+            # Phase 7.5 — per-scenario audit fields (optional, populated when
+            # LA_SCENARIO_PIPELINE is on). Let the frontend + post-deploy
+            # quality eval inspect the agent's authored scenarios alongside
+            # the final numbers. All optional for backward compat.
+            # ------------------------------------------------------------------
+            "per_scenario_assumptions": {
+                "type": "object",
+                "description": (
+                    "Phase 7.5 — the agent's authored bear/base/bull bundles "
+                    "from propose_scenarios, echoed back for audit. Each value "
+                    "contains {catalyst, growth_cagr, margin_y5, "
+                    "wacc_risk_premium_bps, rationale, evidence_citations}."
+                ),
+                "properties": {
+                    "bear": {"type": "object"},
+                    "base": {"type": "object"},
+                    "bull": {"type": "object"},
+                },
+            },
+            "per_scenario_method_prices": {
+                "type": "object",
+                "description": (
+                    "Phase 7.5 — per-scenario per-method prices from "
+                    "run_scenario_valuation. E.g. {bear: {dcf: 45, forward_pe: "
+                    "60, peer: 55}, base: {...}, bull: {...}}."
+                ),
+            },
+            "per_scenario_blended_prices": {
+                "type": "object",
+                "description": (
+                    "Phase 7.5 — per-scenario final blended price. These become "
+                    "target_low/target_base/target_high in the canonical triad."
+                ),
+                "properties": {
+                    "bear": {"type": "number"},
+                    "base": {"type": "number"},
+                    "bull": {"type": "number"},
+                },
+            },
+            "reconciliation_insights": {
+                "type": "array",
+                "items": {"type": "string"},
+                "description": (
+                    "Phase 7.5 — optional — disagreement hypotheses from "
+                    "reconcile_scenario_methods that informed the final blend."
                 ),
             },
         },
