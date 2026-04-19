@@ -178,13 +178,32 @@ the reconciler flagged.
 
 ## MANDATORY Tool Sequence (follow this order)
 
-Step 1: `run_custom_dcf` with **`return_triad=true`** → Get your aggregate valuation baseline
-        AND canonical bull/base/bear scenario prices in a single call. The response includes
-        `canonical_targets.{{target_low, target_base, target_high}}` computed deterministically
-        from calibrated DCF inputs. **Use these three prices VERBATIM as target_low/target_base/
-        target_high in finalize_report.** Do not synthesize bull/bear targets creatively from
-        run_scenario_stress output — that path introduced 10-15% run-to-run variance and has
-        been replaced by this deterministic triad.
+Step 1: `run_custom_dcf` with **`return_triad=true`** → Get canonical bull/base/bear scenario
+        prices in a single call. The response includes
+        `canonical_targets.{{target_low, target_base, target_high}}` computed deterministically.
+        **Use these three prices VERBATIM as target_low/target_base/target_high in
+        finalize_report.** Do not synthesize bull/bear targets creatively — that path
+        introduced 10-15% run-to-run variance.
+
+        The `canonical_targets.source` tells you which method produced the target:
+          - `"blended_multi_method"` (PREFERRED): base anchored to the probability-weighted
+            blend of DCF + Forward P/E + consensus + peer regression; bull/bear scaled from
+            the DCF scenarios' dispersion ratio. Fixes DCF-only systemic bearishness on
+            premium-multiple mature names (JNJ, XOM, MSFT) where DCF alone misses the quality
+            moat the market is paying for.
+          - `"segment_weighted"` (fallback): per-segment sum-of-parts DCF when the blended
+            target isn't available (older rows, symbols without consensus estimates).
+          - `"aggregate_dcf"` (final fallback): consolidated-company DCF. Used when neither
+            blended nor segment data is present.
+          - `"forward_pe_only"`: sector_bypass names (banks, REITs, insurance) where
+            traditional DCF doesn't apply. Base = consensus NTM EPS × sector median P/E;
+            ±20% / +15% dispersion bands.
+
+        Inspect `canonical_targets.blended_methods` to see which methods contributed to the
+        blend. A substantial disagreement between the blended anchor and any single method
+        (>20% gap) is a variant-perception signal worth documenting in your thesis — it
+        tells you where the methods disagree and why.
+
         The ONLY acceptable way to deviate from `canonical_targets` is to call
         `propose_assumption_override` first (Level-2 audited, evidence-backed path) and then
         re-run run_custom_dcf — the triad will re-compute with your override applied.

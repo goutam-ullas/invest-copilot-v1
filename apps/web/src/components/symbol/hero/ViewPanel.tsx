@@ -69,24 +69,34 @@ export function ViewPanel(props: ViewPanelProps) {
     onCatalystClick,
   } = props;
 
-  // Label derivation. Prefer the specific triad source when present (7.2c);
+  // Label derivation. Prefer the specific triad source when present (7.2c/7.4);
   // fall back to generic prob-weighted vs DCF-base for legacy rows (pre-7.2c).
   const targetLabelSuffix = targetIsProbWeighted
-    ? triadSource === "segment_weighted"
+    ? triadSource === "blended_multi_method"
+      ? "blended multi-method"
+      : triadSource === "segment_weighted"
       ? "segment SOTP"
       : triadSource === "aggregate_dcf"
       ? "aggregate DCF"
+      : triadSource === "forward_pe_only"
+      ? "forward P/E"
       : "prob-weighted"
     : "DCF base";
   const targetLabelTooltip = (() => {
     if (!targetIsProbWeighted) {
       return "DCF base-case target. Post-Phase 7.2 runs will show a probability-weighted expected price instead.";
     }
+    if (triadSource === "blended_multi_method") {
+      return "Blended multi-method (Phase 7.4): base anchored to the probability-weighted blend of DCF + Forward P/E + consensus + peer regression. Bull/bear scaled from the DCF scenarios' dispersion ratio. Corrects for DCF-only systemic bearishness on premium-multiple names.";
+    }
     if (triadSource === "segment_weighted") {
-      return "Segment-weighted sum-of-parts: bull/base/bear projected per business segment with per-segment revenue + margin, then probability-weighted. Deterministic across runs.";
+      return "Segment-weighted sum-of-parts: bull/base/bear projected per business segment with per-segment revenue + margin, then probability-weighted. Used when blended target unavailable.";
     }
     if (triadSource === "aggregate_dcf") {
-      return "Aggregate single-company DCF (bull/base/bear), then probability-weighted. Used when the symbol has <2 segments in company_segments. Deterministic across runs.";
+      return "Aggregate single-company DCF (bull/base/bear), then probability-weighted. Final fallback when neither the blended target nor segment data are available.";
+    }
+    if (triadSource === "forward_pe_only") {
+      return "Forward P/E anchor (banks / REITs / insurance — traditional DCF doesn't apply). Base = consensus NTM EPS × sector median P/E. Bear = base × 0.80 derating; bull = base × 1.15 rerating.";
     }
     return "Probability-weighted expected price: bull × p_bull + base × p_base + bear × p_bear. The view is derived from this.";
   })();
