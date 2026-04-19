@@ -1,0 +1,539 @@
+"use client";
+
+/**
+ * ScenarioAnalysisPanel — Phase 7.7c.
+ *
+ * Surfaces the Phase 7.5 + 7.6 per-scenario reasoning that the Lead
+ * Analyst produces but no UI surface previously rendered:
+ *
+ *   - modeling_frame: business_model classification, primary value
+ *     drivers, per-method weights, method_limits + reasons, modeling
+ *     rationale.
+ *   - per_scenario_assumptions: bear/base/bull bundles with named
+ *     catalyst, growth, margin, WACC premium, forward_pe + peer_multiples
+ *     mode declarations (auto_approved vs custom + evidence), optionality.
+ *   - per_scenario_method_prices: DCF / Forward P/E / peer / consensus_pt
+ *     prices per scenario.
+ *   - per_scenario_blended_prices: weighted final per scenario.
+ *   - reconciliation_insights: free-form bullets explaining method
+ *     disagreements + how they were handled.
+ *
+ * Renders as a single section in ValuationTab (above sensitivity / segments
+ * / comps). Graceful: when `scenarioDetail` is null/empty, renders nothing
+ * (pre-Phase-7.5 rows + ETFs).
+ */
+
+import React from "react";
+import type {
+  ScenarioDetail,
+  ScenarioAssumptions,
+  PerScenarioMethodPriceMap,
+  ModelingFrame,
+} from "@/lib/symbolTypes";
+import { SectionHeader } from "./ScenarioBars";
+
+export type ScenarioAnalysisPanelProps = {
+  scenarioDetail?: ScenarioDetail | null;
+};
+
+const SCEN_KEYS: Array<"bear" | "base" | "bull"> = ["bear", "base", "bull"];
+
+const SCEN_TONE: Record<string, string> = {
+  bear: "var(--tone-bad, #f87171)",
+  base: "var(--tone-warn, #fbbf24)",
+  bull: "var(--tone-good, #4ade80)",
+};
+
+export function ScenarioAnalysisPanel({ scenarioDetail }: ScenarioAnalysisPanelProps) {
+  // Graceful: when no data, render nothing. Pre-Phase-7.5 rows and ETFs
+  // never had this payload; we don't show an empty placeholder.
+  if (!scenarioDetail) return null;
+  const {
+    modeling_frame,
+    per_scenario_assumptions,
+    per_scenario_method_prices,
+    per_scenario_blended_prices,
+    reconciliation_insights,
+  } = scenarioDetail;
+
+  const hasAny =
+    modeling_frame || per_scenario_assumptions || per_scenario_method_prices ||
+    per_scenario_blended_prices || (reconciliation_insights && reconciliation_insights.length);
+  if (!hasAny) return null;
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+      <SectionHeader
+        title="Scenario analysis"
+        hint="How the Lead Analyst built bear/base/bull for this symbol"
+      />
+
+      {modeling_frame && <FrameHeader frame={modeling_frame} />}
+
+      {(per_scenario_assumptions || per_scenario_method_prices || per_scenario_blended_prices) && (
+        <div className="scen-grid"
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+            gap: 12,
+          }}
+        >
+          {SCEN_KEYS.map((scen) => {
+            const bundle = per_scenario_assumptions?.[scen];
+            const methods = per_scenario_method_prices?.[scen];
+            const blended = per_scenario_blended_prices?.[scen];
+            return (
+              <ScenarioCard
+                key={scen}
+                scen={scen}
+                bundle={bundle}
+                methods={methods}
+                blendedPrice={blended ?? null}
+                methodWeights={modeling_frame?.valuation_method_weights}
+              />
+            );
+          })}
+        </div>
+      )}
+
+      {reconciliation_insights && reconciliation_insights.length > 0 && (
+        <div
+          style={{
+            padding: "12px 14px",
+            background: "var(--card, #15171a)",
+            border: "1px solid var(--border, rgba(255,255,255,0.08))",
+            borderRadius: 10,
+            display: "flex",
+            flexDirection: "column",
+            gap: 6,
+          }}
+        >
+          <div
+            style={{
+              fontSize: "0.62rem",
+              fontWeight: 700,
+              color: "var(--muted)",
+              textTransform: "uppercase",
+              letterSpacing: "0.08em",
+            }}
+          >
+            Reconciliation insights
+          </div>
+          <ul
+            style={{
+              margin: 0,
+              padding: 0,
+              listStyle: "none",
+              display: "flex",
+              flexDirection: "column",
+              gap: 6,
+            }}
+          >
+            {reconciliation_insights.map((ins, i) => (
+              <li
+                key={i}
+                style={{
+                  display: "flex",
+                  gap: 8,
+                  fontSize: "0.78rem",
+                  color: "var(--text)",
+                  lineHeight: 1.45,
+                }}
+              >
+                <span style={{ color: "var(--muted)", flex: "0 0 auto" }}>•</span>
+                <span>{typeof ins === "string" ? ins : JSON.stringify(ins)}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {/* Responsive: collapse to single column on narrow viewports */}
+      <style>{`
+        @media (max-width: 720px) {
+          .scen-grid {
+            grid-template-columns: 1fr !important;
+          }
+        }
+      `}</style>
+    </div>
+  );
+}
+
+// --------------------------------------------------------------------------
+// Frame header — modeling_frame summary
+// --------------------------------------------------------------------------
+
+function FrameHeader({ frame }: { frame: ModelingFrame }) {
+  const weights = frame.valuation_method_weights || {};
+  const weightEntries = Object.entries(weights).filter(([, v]) => typeof v === "number");
+  const limits = frame.method_limits || [];
+  const drivers = frame.primary_value_drivers || [];
+
+  return (
+    <div
+      style={{
+        padding: "12px 14px",
+        background: "var(--card, #15171a)",
+        border: "1px solid var(--border, rgba(255,255,255,0.08))",
+        borderRadius: 10,
+        display: "flex",
+        flexDirection: "column",
+        gap: 8,
+      }}
+    >
+      {frame.business_model && (
+        <div style={{ display: "flex", alignItems: "baseline", gap: 8, flexWrap: "wrap" }}>
+          <span
+            style={{
+              fontSize: "0.62rem",
+              fontWeight: 700,
+              color: "var(--muted)",
+              textTransform: "uppercase",
+              letterSpacing: "0.08em",
+            }}
+          >
+            Modeling frame
+          </span>
+          <span style={{ fontSize: "0.85rem", fontWeight: 700, color: "var(--text)" }}>
+            {frame.business_model}
+          </span>
+        </div>
+      )}
+
+      {drivers.length > 0 && (
+        <div style={{ fontSize: "0.78rem", color: "var(--text)", lineHeight: 1.45 }}>
+          <span style={{ color: "var(--muted)" }}>Primary drivers: </span>
+          {drivers.join(", ")}
+        </div>
+      )}
+
+      {weightEntries.length > 0 && (
+        <div style={{ fontSize: "0.78rem", color: "var(--text)", lineHeight: 1.45 }}>
+          <span style={{ color: "var(--muted)" }}>Method weights: </span>
+          {weightEntries.map(([k, v], i) => {
+            const isFlagged = limits.some((l) => (l.method || "").toLowerCase() === k.toLowerCase());
+            return (
+              <span key={k} style={{ marginRight: 10 }}>
+                <span style={{ color: isFlagged ? "var(--muted)" : "var(--text)", textDecoration: isFlagged ? "line-through" : "none" }}>
+                  {prettyMethod(k)}
+                </span>{" "}
+                <span style={{ fontVariantNumeric: "tabular-nums", color: isFlagged ? "var(--muted)" : "var(--text)" }}>
+                  {Math.round((v as number) * 100)}%
+                </span>
+                {isFlagged && (
+                  <span style={{ color: "var(--tone-bad, #f87171)", fontSize: "0.66rem", marginLeft: 4 }}>
+                    flagged
+                  </span>
+                )}
+                {i < weightEntries.length - 1 && (
+                  <span style={{ color: "var(--muted)" }}> · </span>
+                )}
+              </span>
+            );
+          })}
+        </div>
+      )}
+
+      {limits.length > 0 && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+          {limits.map((l, i) => (
+            <div
+              key={i}
+              style={{
+                fontSize: "0.74rem",
+                color: "var(--muted)",
+                lineHeight: 1.4,
+                paddingLeft: 8,
+                borderLeft: "2px solid var(--border, rgba(255,255,255,0.12))",
+              }}
+            >
+              <span style={{ color: "var(--tone-bad, #f87171)", fontWeight: 600 }}>
+                {prettyMethod(l.method || "")}
+              </span>
+              {l.why && <span> — {l.why}</span>}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {frame.modeling_rationale && (
+        <details style={{ fontSize: "0.74rem", color: "var(--muted)", lineHeight: 1.5 }}>
+          <summary style={{ cursor: "pointer", fontWeight: 600, color: "var(--text)" }}>
+            Why this frame
+          </summary>
+          <div style={{ marginTop: 6 }}>{frame.modeling_rationale}</div>
+        </details>
+      )}
+    </div>
+  );
+}
+
+// --------------------------------------------------------------------------
+// Per-scenario card
+// --------------------------------------------------------------------------
+
+function ScenarioCard({
+  scen,
+  bundle,
+  methods,
+  blendedPrice,
+  methodWeights,
+}: {
+  scen: "bear" | "base" | "bull";
+  bundle?: ScenarioAssumptions;
+  methods?: PerScenarioMethodPriceMap;
+  blendedPrice?: number | null;
+  methodWeights?: ModelingFrame["valuation_method_weights"];
+}) {
+  const tone = SCEN_TONE[scen];
+  const headPrice = blendedPrice ?? null;
+  const opt = bundle?.optionality;
+  const optAdded = typeof opt?.value_per_share === "number" ? opt.value_per_share : 0;
+
+  return (
+    <div
+      style={{
+        padding: "12px 14px",
+        background: "var(--card, #15171a)",
+        border: `1px solid ${tone}40`,
+        borderTop: `3px solid ${tone}`,
+        borderRadius: 10,
+        display: "flex",
+        flexDirection: "column",
+        gap: 10,
+        minWidth: 0,
+      }}
+    >
+      <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 6 }}>
+        <span
+          style={{
+            fontSize: "0.7rem",
+            fontWeight: 700,
+            color: tone,
+            textTransform: "uppercase",
+            letterSpacing: "0.08em",
+          }}
+        >
+          {scen}
+        </span>
+        <span
+          style={{
+            fontSize: "1.05rem",
+            fontWeight: 700,
+            color: "var(--text)",
+            fontVariantNumeric: "tabular-nums",
+          }}
+        >
+          {formatPrice(headPrice)}
+        </span>
+      </div>
+
+      {bundle?.catalyst && (
+        <div style={{ fontSize: "0.78rem", color: "var(--text)", lineHeight: 1.4 }}>
+          {bundle.catalyst}
+        </div>
+      )}
+
+      {methods && Object.keys(methods).length > 0 && (
+        <Section title="Per method">
+          <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+            {Object.entries(methods)
+              .filter(([, p]) => typeof p === "number")
+              .map(([m, p]) => {
+                const w = methodWeights?.[m as keyof typeof methodWeights];
+                const isZero = typeof w === "number" && w === 0;
+                return (
+                  <div
+                    key={m}
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: "1fr auto auto",
+                      gap: 6,
+                      fontSize: "0.74rem",
+                      color: isZero ? "var(--muted)" : "var(--text)",
+                      textDecoration: isZero ? "line-through" : "none",
+                      fontVariantNumeric: "tabular-nums",
+                    }}
+                  >
+                    <span>{prettyMethod(m)}</span>
+                    <span>{formatPrice(p as number)}</span>
+                    <span style={{ color: "var(--muted)", minWidth: 30, textAlign: "right" }}>
+                      {typeof w === "number" ? `${Math.round(w * 100)}%` : ""}
+                    </span>
+                  </div>
+                );
+              })}
+          </div>
+        </Section>
+      )}
+
+      {bundle && (
+        <Section title="Assumptions">
+          <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+            <AssumptionRow
+              label="Growth"
+              value={typeof bundle.growth_cagr === "number" ? `${(bundle.growth_cagr * 100).toFixed(0)}%` : "—"}
+            />
+            <AssumptionRow
+              label="Margin y5"
+              value={typeof bundle.margin_y5 === "number" ? `${(bundle.margin_y5 * 100).toFixed(0)}%` : "—"}
+            />
+            <AssumptionRow
+              label="WACC prem"
+              value={
+                typeof bundle.wacc_risk_premium_bps === "number"
+                  ? `${bundle.wacc_risk_premium_bps >= 0 ? "+" : ""}${bundle.wacc_risk_premium_bps}bps`
+                  : "—"
+              }
+            />
+            {bundle.forward_pe?.multiple !== undefined && (
+              <AssumptionRow
+                label="Fwd P/E"
+                value={`${bundle.forward_pe.multiple}x`}
+                modeTag={bundle.forward_pe.mode === "custom" ? "c" : "a"}
+                tooltip={bundle.forward_pe.rationale}
+              />
+            )}
+            {bundle.forward_pe?.mode === "auto_approved" && bundle.forward_pe.multiple === undefined && (
+              <AssumptionRow
+                label="Fwd P/E"
+                value="sector default"
+                modeTag="a"
+                tooltip={bundle.forward_pe.rationale}
+              />
+            )}
+            {bundle.peer_multiples?.ev_ebitda_multiple !== undefined && (
+              <AssumptionRow
+                label="Peer EBITDA"
+                value={`${bundle.peer_multiples.ev_ebitda_multiple}x`}
+                modeTag={bundle.peer_multiples.mode === "custom" ? "c" : "a"}
+                tooltip={bundle.peer_multiples.rationale}
+              />
+            )}
+            {bundle.peer_multiples?.mode === "auto_approved" && bundle.peer_multiples.ev_ebitda_multiple === undefined && (
+              <AssumptionRow
+                label="Peer EBITDA"
+                value="peer default"
+                modeTag="a"
+                tooltip={bundle.peer_multiples.rationale}
+              />
+            )}
+          </div>
+        </Section>
+      )}
+
+      {optAdded > 0 && opt?.evidence && opt.evidence.length > 0 && (
+        <Section title={`Optionality +$${optAdded.toFixed(0)}`}>
+          <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+            {opt.evidence.map((ev, i) => (
+              <div
+                key={i}
+                style={{
+                  fontSize: "0.7rem",
+                  color: "var(--muted)",
+                  lineHeight: 1.35,
+                  paddingLeft: 8,
+                  borderLeft: "2px solid var(--border, rgba(255,255,255,0.12))",
+                }}
+                title={ev.conditional_on || undefined}
+              >
+                {ev.mechanism ? truncate(ev.mechanism, 50) : "—"}
+                {typeof ev.value_per_share === "number" && (
+                  <span style={{ color: "var(--text)", marginLeft: 6, fontVariantNumeric: "tabular-nums" }}>
+                    ${ev.value_per_share.toFixed(0)}
+                  </span>
+                )}
+              </div>
+            ))}
+          </div>
+        </Section>
+      )}
+    </div>
+  );
+}
+
+// --------------------------------------------------------------------------
+// Small helpers
+// --------------------------------------------------------------------------
+
+function Section({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+      <div
+        style={{
+          fontSize: "0.58rem",
+          fontWeight: 700,
+          color: "var(--muted)",
+          textTransform: "uppercase",
+          letterSpacing: "0.08em",
+        }}
+      >
+        {title}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+function AssumptionRow({
+  label,
+  value,
+  modeTag,
+  tooltip,
+}: {
+  label: string;
+  value: string;
+  modeTag?: "a" | "c";
+  tooltip?: string;
+}) {
+  return (
+    <div
+      style={{
+        display: "grid",
+        gridTemplateColumns: "1fr auto auto",
+        gap: 6,
+        fontSize: "0.74rem",
+        color: "var(--text)",
+        fontVariantNumeric: "tabular-nums",
+      }}
+      title={tooltip}
+    >
+      <span style={{ color: "var(--muted)" }}>{label}</span>
+      <span>{value}</span>
+      <span
+        style={{
+          color: modeTag === "c" ? "var(--accent-text, #1A8FD4)" : "var(--muted)",
+          minWidth: 14,
+          textAlign: "right",
+          fontWeight: 600,
+        }}
+      >
+        {modeTag ? `[${modeTag}]` : ""}
+      </span>
+    </div>
+  );
+}
+
+function prettyMethod(m: string): string {
+  const k = String(m || "").toLowerCase();
+  if (k === "dcf") return "DCF";
+  if (k === "forward_pe") return "Fwd P/E";
+  if (k === "peer") return "Peer";
+  if (k === "consensus") return "Cons EPS";
+  if (k === "consensus_pt") return "Cons PT";
+  if (k === "peg") return "PEG";
+  return m;
+}
+
+function formatPrice(p: number | null | undefined): string {
+  if (typeof p !== "number" || !Number.isFinite(p)) return "—";
+  if (p >= 1000) return `$${Math.round(p).toLocaleString("en-US")}`;
+  if (p >= 100) return `$${Math.round(p)}`;
+  return `$${p.toFixed(2)}`;
+}
+
+function truncate(s: string, n: number): string {
+  if (s.length <= n) return s;
+  return s.slice(0, n - 1) + "…";
+}

@@ -14,6 +14,7 @@ import { TornadoChart } from "../valuation/TornadoChart";
 import { SotpWaterfall } from "../valuation/SotpWaterfall";
 import { FootballFieldChart, type FootballFieldMethod } from "../valuation/FootballFieldChart";
 import { KeyMetricsGrid } from "../valuation/KeyMetricsGrid";
+import { ScenarioAnalysisPanel } from "../valuation/ScenarioAnalysisPanel";
 
 export type ValuationTabProps = {
   data: any;
@@ -76,8 +77,15 @@ export function ValuationTab({ data }: ValuationTabProps) {
   const valuation = ck?.valuation || {};
   const valMetrics = ck?.valuation_metrics || {};
 
+  // Phase 7.7c — surfaces modeling_frame + per_scenario_assumptions/method
+  // prices/blended prices + reconciliation_insights from the Phase 7.5+7.6
+  // pipeline. Renders nothing for pre-7.5 rows + ETFs (graceful absence).
+  const scenarioDetail = data?.scenario_detail || null;
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 22, padding: "16px 0 32px" }}>
+      <ScenarioAnalysisPanel scenarioDetail={scenarioDetail} />
+
       <ScenarioBars
         bullPrice={bullPrice}
         basePrice={basePrice}
