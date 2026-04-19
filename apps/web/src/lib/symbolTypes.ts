@@ -403,3 +403,122 @@ export type PhaseSixChecklist = {
     suggested_view?: string | null;
   } | null;
 };
+
+// ===========================================================================
+// Phase 7.7c — types for the per-scenario data surfaced under
+// `data.scenario_detail` from `_shape_research_dual_channel()`. All fields
+// are optional because pre-Phase-7.5 rows + ETFs lack the payload entirely;
+// the frontend renders nothing for absent data.
+// ===========================================================================
+
+/** Stage 1 — modeling frame the LA declared via `understand_symbol`. */
+export type ModelingFrame = {
+  business_model?: string;
+  primary_value_drivers?: string[];
+  valuation_method_weights?: {
+    dcf?: number;
+    forward_pe?: number;
+    peer?: number;
+    consensus?: number;
+    consensus_pt?: number;
+    peg?: number;
+    [k: string]: number | undefined;
+  };
+  key_risks_to_model?: Array<{
+    name?: string;
+    mechanism?: string;
+    magnitude_hint?: string;
+    [k: string]: unknown;
+  }>;
+  key_opportunities_to_model?: Array<{
+    name?: string;
+    mechanism?: string;
+    magnitude_hint?: string;
+    [k: string]: unknown;
+  }>;
+  method_limits?: Array<{ method?: string; why?: string }>;
+  modeling_rationale?: string;
+};
+
+/** Phase 7.6b — mandatory per-scenario forward_pe declaration. */
+export type ForwardPeBlock = {
+  mode?: "auto_approved" | "custom" | string;
+  rationale?: string;
+  multiple?: number;
+  evidence_citations?: string[];
+};
+
+/** Phase 7.6b — mandatory per-scenario peer_multiples declaration. */
+export type PeerMultiplesBlock = {
+  mode?: "auto_approved" | "custom" | string;
+  rationale?: string;
+  ev_ebitda_multiple?: number;
+  peer_set_override?: string[];
+  evidence_citations?: string[];
+};
+
+/** Phase 7.6c — optional per-scenario optionality add-on. */
+export type OptionalityEvidence = {
+  mechanism?: string;
+  magnitude_source?:
+    | "tam_study"
+    | "analog_deal"
+    | "option_pricing"
+    | "consensus_cite"
+    | string;
+  value_per_share?: number;
+  conditional_on?: string;
+  probability_caveat?: string;
+};
+
+export type OptionalityBlock = {
+  value_per_share?: number;
+  evidence?: OptionalityEvidence[];
+};
+
+/** Stage 2 — per-scenario assumption bundle. */
+export type ScenarioAssumptions = {
+  catalyst?: string;
+  growth_cagr?: number;
+  margin_y5?: number;
+  wacc_risk_premium_bps?: number;
+  terminal_growth?: number;
+  exit_multiple?: number;
+  rationale?: string;
+  evidence_citations?: string[];
+  forward_pe?: ForwardPeBlock;
+  peer_multiples?: PeerMultiplesBlock;
+  optionality?: OptionalityBlock;
+};
+
+/** Stage 3 — per-method prices for one scenario. */
+export type PerScenarioMethodPriceMap = {
+  dcf?: number | null;
+  forward_pe?: number | null;
+  peer?: number | null;
+  consensus_pt?: number | null;
+  consensus?: number | null;
+  [k: string]: number | null | undefined;
+};
+
+/** Umbrella block surfaced under `data.scenario_detail`. */
+export type ScenarioDetail = {
+  modeling_frame?: ModelingFrame | null;
+  per_scenario_assumptions?: {
+    bear?: ScenarioAssumptions;
+    base?: ScenarioAssumptions;
+    bull?: ScenarioAssumptions;
+  } | null;
+  per_scenario_method_prices?: {
+    bear?: PerScenarioMethodPriceMap;
+    base?: PerScenarioMethodPriceMap;
+    bull?: PerScenarioMethodPriceMap;
+  } | null;
+  per_scenario_blended_prices?: {
+    bear?: number | null;
+    base?: number | null;
+    bull?: number | null;
+  } | null;
+  /** Free-form strings from `reconcile_scenario_methods`. */
+  reconciliation_insights?: string[] | null;
+};

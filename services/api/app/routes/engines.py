@@ -1544,6 +1544,26 @@ def _shape_research_dual_channel(row: dict[str, Any]) -> dict[str, Any]:
                     "note": "Management lowered or gave cautious forward guidance",
                 }
 
+    # Phase 7.7c \u2014 surface the Phase 7.5+7.6 per-scenario payload to the
+    # frontend. The Lead Analyst persists modeling_frame +
+    # per_scenario_assumptions + per_scenario_method_prices +
+    # per_scenario_blended_prices + reconciliation_insights to
+    # checklist_json, but the previous response omitted them entirely \u2014
+    # all the scenario-pipeline reasoning was invisible to the UI.
+    # Surface as a single `scenario_detail` block when ANY of the keys are
+    # present (graceful absence for pre-Phase-7.5 rows + ETF rows).
+    scenario_detail: dict[str, Any] = {}
+    for _key in (
+        "modeling_frame",
+        "per_scenario_assumptions",
+        "per_scenario_method_prices",
+        "per_scenario_blended_prices",
+        "reconciliation_insights",
+    ):
+        _v = checklist.get(_key)
+        if _v:
+            scenario_detail[_key] = _v
+
     # Return the same dual channel blocks, plus preserve raw checklist_json
     return {
         "research": out,  # keep your existing shape expectation compatible
@@ -1569,6 +1589,7 @@ def _shape_research_dual_channel(row: dict[str, Any]) -> dict[str, Any]:
         "upside_pct": out.get("upside_pct"),
         "why_now": out.get("why_now"),
         "scenarios": scenarios,
+        "scenario_detail": scenario_detail or None,
         "monitoring": monitoring,
         "scorecard": scorecard,
         "forensic": forensic,
