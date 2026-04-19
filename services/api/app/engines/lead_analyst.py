@@ -765,13 +765,17 @@ def persist_verdict(
     # write_research() manages its own connection via get_engine().begin()
     # (auto-commits on success, auto-rollbacks on error).
     # No external conn needed — previous code created an unused connection.
+    # user_id='default' matches the batch path (analyst.py:_write_research
+    # uses scope_user_id='default' for universe runs) so the reader filter
+    # `WHERE user_id = 'default'` catches these rows. Passing None wrote
+    # user_id=NULL which the reader's equality filter silently skipped.
     try:
         write_research(
             run_ts=run_ts,
             screener_run_ts=run_ts,  # No separate screener run for batch
             symbol=symbol,
             region=region,
-            user_id=None,
+            user_id="default",
             view=view,
             conviction=conviction,
             score=float(conviction),
