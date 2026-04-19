@@ -933,6 +933,79 @@ def _handle_run_custom_dcf(params: dict, **kwargs) -> dict:
                 f"({', '.join(m['method'] for m in _bv.get('methods', []))})."
             )
 
+        # ── Phase 7.2b — Deterministic scenario triad ──────────────────────
+        # Variance audit (UBER, 2026-04-19): two runs 10 minutes apart with
+        # identical inputs produced target_high of $125 and $105. Root cause:
+        # the agent synthesized bull/bear scenarios with different assumptions
+        # each run. Fix: when `return_triad=True`, run bull/base/bear each
+        # through `_project_scenario` using the SAME calibrated inputs
+        # (`dcf_assumptions` + `wacc`), and return all three prices. The
+        # agent is instructed to use these directly as target_low/base/high
+        # in finalize_report. Calibrator is deterministic → triad is
+        # deterministic across runs (modulo the agent's propose_assumption_override
+        # which is an explicit, audited, evidence-backed path).
+        if params.get("return_triad"):
+            triad: dict[str, dict] = {}
+            for scen in ("bear", "base", "bull"):
+                try:
+                    # For bear/bull, use a fresh copy of historical since the
+                    # base path mutated it with growth_overrides / margin_overrides;
+                    # for the scenarios we want clean calibrated inputs.
+                    _hist_for_scen = dict(historical)
+                    if scen != "base" and growth_overrides:
+                        # Bull/bear don't use the year-by-year caller overrides —
+                        # those are base-case tactical adjustments. Restore
+                        # original hist CAGR if we modified it above.
+                        if "rev_cagr_5y_original" in _hist_for_scen:
+                            _hist_for_scen["rev_cagr_5y"] = _hist_for_scen["rev_cagr_5y_original"]
+                    _scen_effective_anchor = None if (scen != "base" or growth_overrides) else consensus_anchor
+                    _scen_result = _project_scenario(
+                        historical=_hist_for_scen,
+                        scenario=scen,
+                        consensus_anchor=_scen_effective_anchor,
+                        wacc=wacc,
+                        assumptions=dcf_assumptions if dcf_assumptions else None,
+                        wacc_curve_bps=wacc_curve_bps,
+                    )
+                    triad[scen] = {
+                        "implied_price": _scen_result.get("implied_price"),
+                        "rev_cagr": _scen_result.get("rev_cagr"),
+                        "margin_y5": _scen_result.get("margin_y5"),
+                        "ev": _scen_result.get("ev"),
+                    }
+                except Exception as exc:
+                    log.warning("triad scenario %s failed: %s", scen, exc)
+                    triad[scen] = {"error": str(exc)}
+            # Canonical targets the LA should pass verbatim to finalize_report.
+            # Convention: target_low = bear, target_base = base, target_high = bull.
+            result["scenario_triad"] = triad
+            if (
+                isinstance(triad.get("bear"), dict)
+                and isinstance(triad.get("base"), dict)
+                and isinstance(triad.get("bull"), dict)
+            ):
+                bear_p = triad["bear"].get("implied_price")
+                base_p = triad["base"].get("implied_price")
+                bull_p = triad["bull"].get("implied_price")
+                if all(isinstance(p, (int, float)) and p > 0 for p in (bear_p, base_p, bull_p)):
+                    # Ensure low <= base <= high. If bull < base somehow, swap;
+                    # bear > base should never happen given growth caps but
+                    # guard anyway.
+                    vals = sorted([float(bear_p), float(base_p), float(bull_p)])
+                    result["canonical_targets"] = {
+                        "target_low": round(vals[0], 2),
+                        "target_base": round(vals[1], 2),
+                        "target_high": round(vals[2], 2),
+                        "source": "deterministic_triad",
+                        "note": (
+                            "Use these three prices verbatim as target_low/target_base/"
+                            "target_high in finalize_report. They come from bull/base/bear "
+                            "scenarios run through the same calibrated DCF inputs — "
+                            "deterministic across runs. Override only via "
+                            "propose_assumption_override with evidence."
+                        ),
+                    }
+
         return result
 
     finally:
@@ -1009,6 +1082,18 @@ _register(
             "sector": {
                 "type": "string",
                 "description": "Company sector (e.g., 'Technology', 'Financial Services'). Auto-inferred if not provided.",
+            },
+            "return_triad": {
+                "type": "boolean",
+                "description": (
+                    "Phase 7.2b — run bull/base/bear scenarios through the same "
+                    "calibrated inputs and return `scenario_triad` + `canonical_targets` "
+                    "{target_low, target_base, target_high} for direct use in "
+                    "finalize_report. Deterministic across runs (inputs are pinned to "
+                    "the calibrator). STRONGLY RECOMMENDED for the first run_custom_dcf "
+                    "call so your final targets don't drift run-to-run from agent "
+                    "creativity in synthesizing scenario prices."
+                ),
             },
         },
         "required": [],

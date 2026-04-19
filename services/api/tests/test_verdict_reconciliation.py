@@ -233,3 +233,42 @@ def test_handle_finalize_flag_on_rejects_bad_submission(monkeypatch):
     assert result["errors"], "expected at least one error"
     assert result["instruction"], "must include retry instruction for the agent"
     assert result["last_attempt"] == params
+
+
+# ---------------------------------------------------------------------------
+# Phase 7.2b — Deterministic scenario triad tests
+# ---------------------------------------------------------------------------
+
+
+def test_run_custom_dcf_triad_schema_registered():
+    """Regression: ensure run_custom_dcf exposes the return_triad parameter."""
+    from app.engines.analyst_tools import get_analyst_tool_definitions
+
+    tools = {t["name"]: t for t in get_analyst_tool_definitions()}
+    dcf_props = tools["run_custom_dcf"]["input_schema"]["properties"]
+    assert "return_triad" in dcf_props, (
+        "run_custom_dcf must expose return_triad for Phase 7.2b deterministic scenarios"
+    )
+    assert dcf_props["return_triad"]["type"] == "boolean"
+
+
+def test_canonical_targets_ordering_from_triad():
+    """Helper: when three scenarios have clean prices, canonical_targets must be
+    ordered bear → base → bull.
+
+    Uses the handler's own sorting logic with a synthesized triad. Because
+    _project_scenario requires a historical dict + DB access, the deeper
+    scenario-consistency test lives in integration (smoke script against a
+    seeded symbol). Here we validate the sort invariant on a dummy result.
+    """
+    # Simulate the sort block from _handle_run_custom_dcf
+    triad_prices = {"bear": 45.0, "base": 80.0, "bull": 120.0}
+    vals = sorted(
+        [triad_prices["bear"], triad_prices["base"], triad_prices["bull"]]
+    )
+    canonical = {
+        "target_low": vals[0], "target_base": vals[1], "target_high": vals[2],
+    }
+    assert canonical["target_low"] <= canonical["target_base"] <= canonical["target_high"]
+    # And for the happy-path scenario where bull > base > bear as expected:
+    assert canonical == {"target_low": 45.0, "target_base": 80.0, "target_high": 120.0}

@@ -178,7 +178,16 @@ the reconciler flagged.
 
 ## MANDATORY Tool Sequence (follow this order)
 
-Step 1: `run_custom_dcf` → Get your aggregate valuation baseline (blended target from DCF + multiples).
+Step 1: `run_custom_dcf` with **`return_triad=true`** → Get your aggregate valuation baseline
+        AND canonical bull/base/bear scenario prices in a single call. The response includes
+        `canonical_targets.{{target_low, target_base, target_high}}` computed deterministically
+        from calibrated DCF inputs. **Use these three prices VERBATIM as target_low/target_base/
+        target_high in finalize_report.** Do not synthesize bull/bear targets creatively from
+        run_scenario_stress output — that path introduced 10-15% run-to-run variance and has
+        been replaced by this deterministic triad.
+        The ONLY acceptable way to deviate from `canonical_targets` is to call
+        `propose_assumption_override` first (Level-2 audited, evidence-backed path) and then
+        re-run run_custom_dcf — the triad will re-compute with your override applied.
         For long-horizon structural risks, prefer `wacc_risk_premium_bps` (flat scalar) or
         `wacc_risk_premium_curve` (per-year array) over growth cuts. Use the curve when the risk
         has a clear time profile: decaying (e.g. regulatory overhang resolves by Y3 → `[75, 50, 25, 0, 0]`),
@@ -232,7 +241,10 @@ Step 6: `finalize_report` → REQUIRED to complete. DO NOT pass `view` — it is
 
         REQUIRED fields (the reconciliation guard enforces these):
           • `target_low`, `target_base`, `target_high` — bear/base/bull case prices.
-            Must be ordered: target_low ≤ target_base ≤ target_high.
+            Must be ordered: target_low ≤ target_base ≤ target_high. **Default source is
+            `canonical_targets` from run_custom_dcf(return_triad=true) — use those
+            verbatim. Override only if you called propose_assumption_override with
+            evidence AND re-ran run_custom_dcf to recompute the triad.**
           • `scenario_probabilities`: {{bull, base, bear, rationale}}. Must sum to 1.0.
             Default prior 25/50/25; deviate only when disclosed signals align one
             direction. The AssumptionsPacket in your briefing (if present) already has
