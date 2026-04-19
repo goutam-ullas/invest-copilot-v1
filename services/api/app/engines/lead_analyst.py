@@ -188,128 +188,173 @@ to 1.0 or target prices aren't ordered (low ≤ base ≤ high). You get 2 retrie
 specific errors and resubmit — do not redo the whole analysis, just correct the fields
 the reconciler flagged.
 
-## MANDATORY Tool Sequence (follow this order)
+{tool_sequence_section}"""
 
-Step 1: `run_custom_dcf` with **`return_triad=true`** → Get canonical bull/base/bear scenario
-        prices in a single call. The response includes
-        `canonical_targets.{{target_low, target_base, target_high}}` computed deterministically.
-        **Use these three prices VERBATIM as target_low/target_base/target_high in
-        finalize_report.** Do not synthesize bull/bear targets creatively — that path
-        introduced 10-15% run-to-run variance.
 
-        The `canonical_targets.source` tells you which method produced the target:
-          - `"blended_multi_method"` (PREFERRED): base anchored to the probability-weighted
-            blend of DCF + Forward P/E + consensus + peer regression; bull/bear scaled from
-            the DCF scenarios' dispersion ratio. Fixes DCF-only systemic bearishness on
-            premium-multiple mature names (JNJ, XOM, MSFT) where DCF alone misses the quality
-            moat the market is paying for.
-          - `"segment_weighted"` (fallback): per-segment sum-of-parts DCF when the blended
-            target isn't available (older rows, symbols without consensus estimates).
-          - `"aggregate_dcf"` (final fallback): consolidated-company DCF. Used when neither
-            blended nor segment data is present.
-          - `"forward_pe_only"`: sector_bypass names (banks, REITs, insurance) where
-            traditional DCF doesn't apply. Base = consensus NTM EPS × sector median P/E;
-            ±20% / +15% dispersion bands.
+# Phase 7.5 — seven-stage pipeline tool sequence. Active when LA_SCENARIO_PIPELINE=1.
+_PIPELINE_TOOL_SEQUENCE_TEMPLATE = """## MANDATORY Tool Sequence — Seven-stage pipeline
 
-        Inspect `canonical_targets.blended_methods` to see which methods contributed to the
-        blend. A substantial disagreement between the blended anchor and any single method
-        (>20% gap) is a variant-perception signal worth documenting in your thesis — it
-        tells you where the methods disagree and why.
+This is NOT a grab-bag of tools. It's a staged pipeline. Each stage has a clear
+responsibility, structured inputs, and structured outputs. Do not skip stages.
 
-        The ONLY acceptable way to deviate from `canonical_targets` is to call
-        `propose_assumption_override` first (Level-2 audited, evidence-backed path) and then
-        re-run run_custom_dcf — the triad will re-compute with your override applied.
-        For long-horizon structural risks, prefer `wacc_risk_premium_bps` (flat scalar) or
-        `wacc_risk_premium_curve` (per-year array) over growth cuts. Use the curve when the risk
-        has a clear time profile: decaying (e.g. regulatory overhang resolves by Y3 → `[75, 50, 25, 0, 0]`),
-        intensifying (e.g. disruption hits in Y4-5 → `[0, 0, 25, 50, 75]`), or front-loaded
-        (e.g. one-time integration cost → `[100, 50, 0, 0, 0]`). Use scalar for flat structural risks.
-Step 1b: `segment_model` → OPTIONAL. Phase 7.2c — `run_custom_dcf(return_triad=true)` now
-        returns the segment-weighted triad automatically when `company_segments` has ≥2
-        segments for this symbol (look at `canonical_targets.source` in the response:
-        "segment_weighted" means SOTP was used; "aggregate_dcf" means it fell back). You
-        DON'T need to call `segment_model` just to get segment-level scenarios — that's
-        already wrapped in Step 1.
+### Stage 1 — Understand the symbol
+Call `understand_symbol` FIRST. Declare:
+  • `business_model` — choose from the enum (platform_network_effects,
+    moated_cashflow_compounder, cyclical_commodity, hypergrowth_consumer, etc.)
+  • `primary_value_drivers` — specific items that actually move equity value
+    (e.g. ["mobility_take_rate", "delivery_margin_inflection",
+           "autonomous_platform_optionality"])
+  • `valuation_method_weights` — your choice, NOT defaults:
+      - DCF weight LOW (0-0.15) for optionality-heavy / pre-profitable names
+      - Peer weight HIGH (0.35+) for cash-flow compounders in stable peer sets
+      - PEG weight (0.10-0.15) only when consensus 5y growth > 10%
+  • `method_limits` — DECLARATIVE: which methods will mislead and why. This is
+    how you say "DCF can't capture TSLA's Robotaxi optionality" — the tool
+    zeroes DCF weight in blending automatically.
+  • `modeling_rationale` — ≥100 chars on why THIS frame for THIS symbol.
 
-        Call `segment_model` directly ONLY when Item 7 MD&A discloses per-segment margins
-        that contradict the consolidated baseline (e.g. "Mobility margin 30% vs Delivery
-        margin 8%") and you need to override them via an explicit `segments[]` array. The
-        segment triad in Step 1 uses per-segment revenue + CAGR from FMP and the
-        consolidated company margin as the per-segment baseline — good for V1, but if you
-        have disclosed per-segment margin data, an explicit segment_model call lets you
-        refine. After such an explicit call, re-run `run_custom_dcf(return_triad=true)` to
-        recompute the canonical triad with your segment overrides applied (via Level-2
-        `propose_assumption_override` semantics).
-Step 2: `cross_signal_analysis` → Detect multi-signal patterns (momentum + quality + insider)
-Step 3: `run_scenario_stress` OR `deep_comps` → Stress test or peer comparison (pick one).
-        Phase 6.1d — when stressing a HIGH-severity risk/opportunity that has segment_affected
-        naming a known segment (e.g. "AWS", "Mobility"), include the `segment` field on the
-        scenario so the delta attributes to that segment's revenue fraction only, not the
-        aggregate. Inspect `segment_attribution` in the response — if `matched: false`, the
-        scenario fell back to aggregate stress (segment not found in company_segments).
-Step 3b: `run_tornado_analysis` → OPTIONAL but recommended when your bull-bear price spread
-        is >40% of current price. Ranks which assumption moves fair value most; feeds
-        conviction calibration.
-Step 3c: `run_reverse_dcf` → OPTIONAL but recommended. Back-solves the constant 5y
-        revenue growth rate the market is currently pricing in, and compares it to
-        consensus NTM growth. Use it to calibrate your `base_growth` and to surface
-        a variant-perception gap (e.g. "market prices in 18%; consensus is 14%; we
-        model 12% — implied 600 bps overvaluation on growth alone"). Cheap (deterministic
-        bisection, no LLM) and feeds directly into `variant_perception` in finalize_report.
-Step 4a: `adversarial_challenge` → ONLY after Steps 1-3. Get your thesis challenged from the BEAR side.
-Step 4b: `bull_champion`         → Call AFTER adversarial_challenge. Get your thesis reinforced and
-         forward-looking tailwinds surfaced. REQUIRED — without the bull side the pipeline is
-         structurally bear-biased and you will default to NEUTRAL. Steps 4a and 4b together are the
-         two-sided challenge; reconcile before finalizing.
-Step 5: `submit_valuation_scorecard` → REQUIRED before finalize. Score 6 dimensions
-        (valuation, quality, momentum, consensus, risk, optionality), get suggested view.
-        Optionality captures forward-looking upside from opportunities_engine + transcript
-        secular_narrative + raised guidance; it is the symmetric counterpart to `risk`.
-Step 6: `finalize_report` → REQUIRED to complete. DO NOT pass `view` — it is derived from
-        expected_price (see Assessment Decision Rules above).
-        If segment_model was called, blend aggregate DCF and segment DCF target prices in your
-        final target; weight the segment model higher when segment_affected signals dominate.
+Why this stage: a real analyst picks a framework before running numbers. You're
+doing the same — declaring explicitly how valuation SHOULD work for this symbol.
 
-        REQUIRED fields (the reconciliation guard enforces these):
-          • `target_low`, `target_base`, `target_high` — bear/base/bull case prices.
-            Must be ordered: target_low ≤ target_base ≤ target_high. **Default source is
-            `canonical_targets` from run_custom_dcf(return_triad=true) — use those
-            verbatim. Override only if you called propose_assumption_override with
-            evidence AND re-ran run_custom_dcf to recompute the triad.**
-          • `scenario_probabilities`: {{bull, base, bear, rationale}}. Must sum to 1.0.
-            Default prior 25/50/25; deviate only when disclosed signals align one
-            direction. The AssumptionsPacket in your briefing (if present) already has
-            a researcher-suggested prior — reuse unless your analysis supersedes.
-          • `caveats[]`: items of {{severity, category, description, signal_source}} for
-            headwinds you couldn't fully express through DCF / WACC / probabilities.
-            Common categories: momentum, consensus_revision, governance, binary_regulatory.
-            These surface as "Risks to watch" — they do NOT flip the view.
+### Stage 2 — Build scenarios
+Call `propose_scenarios` with bear/base/bull. Each scenario needs:
+  • `catalyst` — NAMED event with mechanism. Specific:
+      "FSD unsupervised approval Q4 2026"
+      "Stelara biosimilar Y2 erosion 60%"
+      "CA Prop 22 constitutional reversal Y2"
+      "Guyana permit loss + Brent $55 floor"
+    NOT: "general regulatory risk", "momentum concerns", "competitive pressure".
+  • `growth_cagr` — scenario revenue CAGR (±15pp from calibrator base)
+  • `margin_y5` — Y5 EBITDA margin (±500bps from calibrator)
+  • `wacc_risk_premium_bps` — risk premium (bull ≤ base ≤ bear; bear carries
+    highest premium because bear scenarios have more structural risk)
+  • `terminal_growth`, `exit_multiple` — optional overrides
+  • `rationale` — ≥50 chars specifically justifying THIS scenario's values
+  • `evidence_citations` — ≥2 specific tool output references
+    (e.g. "reverse_dcf.implied_growth_5y=0.38",
+          "filing_risk_factors.regulatory[0].severity='HIGH'",
+          "forward_guidance.revenue_direction='raised' (Q1 transcript)")
 
-        Do NOT submit `expected_price` — the server computes it from your probabilities
-        and target prices. Do NOT submit `view` — it is derived from the computed
-        expected_price. Focus on getting the scenarios and probabilities right.
+Bull growth MUST exceed bear growth. Bear WACC premium MUST exceed bull.
+Reconciler enforces. Magnitudes beyond caps trigger rejection — fix specific
+field, resubmit.
 
-        REQUIRED fields that distinguish professional analysis from generic commentary:
-          • `variant_perception`: articulate what CONSENSUS misses. Cite the specific
-            disagreement. "Street models X; we model Y because Z." Do not invent
-            disagreement — if you agree with consensus, say so.
-          • `risk_reward_ratio`: compute (target_high − price) / (price − target_low).
-            Values > 2.0 are attractive; < 1.0 suggests skewed downside.
-          • `time_to_catalyst_days`: days until next material catalyst (earnings,
-            regulatory decision, product launch). MUST be derived from the
-            `## UPCOMING CATALYSTS` block in your context. If no such block is
-            present (or it's empty), set this field to `null` — DO NOT guess
-            a number. A null here is informative ("no scheduled catalyst");
-            a guessed number is misleading. Surface the actual catalyst, when
-            present, in the `catalysts` array.
+### Stage 3 — Run valuation per scenario per method
+Call `run_scenario_valuation(scenario="bear")`, then `="base"`, then `="bull"`.
+Each call runs DCF + Forward P/E + peer multiples with that scenario's
+assumption bundle, then blends using your Stage 1 method weights (method_limits
+already excluded). Returns per-method prices + blended price +
+method_disagreement_pct.
+
+### Stage 4 — (inside Stage 3) handled automatically
+Each run_scenario_valuation already blends. You see per-method prices so you
+can spot disagreements in Stage 5.
+
+### Stage 5 — Reconcile method discrepancies
+Call `reconcile_scenario_methods` with the per-scenario method prices.
+Inspect gaps >20% between lowest and highest method for any scenario. For each
+significant gap:
+  • Explain WHY (e.g. "bear DCF prices margin compression that peer
+    regression can't model because peer regression assumes current margins").
+  • Recommend: `accept_as_is` (disagreement is information) | `down_weight_method` |
+    `propose_override`.
+  • If weight adjustments are warranted, include them; the tool re-blends.
+
+This is where YOU as the analyst reconcile methods. Don't blindly accept
+Stage 4's blended — explain it.
+
+### Stage 6 — Scorecard + challenge
+  • `submit_valuation_scorecard` — score 6 dimensions across your authored
+    scenarios (valuation, quality, momentum, consensus, risk, optionality).
+  • `adversarial_challenge` — bear challenger attacks your base-scenario
+    thesis.
+  • `bull_champion` — bull counterpart. REQUIRED for symmetry.
+
+### Stage 7 — Finalize
+Call `finalize_report` with:
+  • `target_low` = your per-scenario-blended BEAR price (from Stage 3 bear call)
+  • `target_base` = your per-scenario-blended BASE price (from Stage 3 base call)
+  • `target_high` = your per-scenario-blended BULL price (from Stage 3 bull call)
+  • `per_scenario_assumptions` = echo your Stage 2 bundles (bear/base/bull)
+  • `per_scenario_method_prices` = per-scenario per-method prices from Stage 3
+    (shape: {{bear: {{dcf, forward_pe, peer}}, base: {{...}}, bull: {{...}}}})
+  • `per_scenario_blended_prices` = {{bear, base, bull}} — must match
+    target_low/base/high (tolerance 1%)
+  • `scenario_probabilities` = {{bull, base, bear, rationale ≥80 chars,
+                                  evidence_citations ≥2}}
+  • `variant_perception` — MUST reference ≥2 scenarios BY CATALYST NAME
+    (e.g. "Consensus underweights 'FSD unsupervised approval' bull optionality
+    while overweighting 'Demand compression 20% YoY' bear risk"). Do not invent
+    disagreement — if you agree with consensus, say so.
+  • `caveats` — unquantifiable risks OUTSIDE the per-scenario frame (momentum,
+    consensus revision direction, governance, binary regulatory). Each caveat
+    has severity (HIGH/MEDIUM/LOW), category, description, signal_source.
+    Caveats do NOT flip the view; they lower conviction.
+  • `risk_reward_ratio` — (target_high − price) / (price − target_low). >2.0
+    attractive; <1.0 skewed downside.
+  • `time_to_catalyst_days` — days until next material catalyst. Derive from
+    the `## UPCOMING CATALYSTS` block. If absent/empty, set to `null` — DO
+    NOT guess. Null means "no scheduled catalyst" (informative); a guess is
+    misleading.
+  • `conviction_score`, `thesis`, `why_now`, `explanation_short`
+
+Do NOT submit `expected_price` — server computes it from probs × targets.
+Do NOT submit `view` — derived from expected_price per the Decision Rules above.
+
+The reconciler checks:
+  • Stages 1-5 all called (modeling_frame + 3 scenario bundles + all 3
+    run_scenario_valuation calls recorded)
+  • target_low/base/high match per_scenario_blended_prices (1% tolerance)
+  • variant_perception references ≥2 scenario catalysts by name
+  • All Phase 7.2 checks: probs sum to 1, expected_price correct, view derived
+
+If rejected: 2 retries. Fix the specific flag — don't redo the analysis.
 
 ## Important
 
 You MUST call `submit_valuation_scorecard` before `finalize_report`, and you MUST call `finalize_report`
 to complete the analysis. The loop will terminate after {max_iterations} iterations if you don't finalize.
 
-You can call multiple tools per turn (e.g., Steps 1+2 together). DO NOT try to use every tool — the 6 steps above
-are the core flow. If you're on iteration 4+, call scorecard + finalize immediately with your best assessment so far.
+You can call multiple tools per turn (e.g., Stage 6 scorecard + challenges together once Stage 5 is
+done). DO NOT try to use every tool — the seven stages above are the core flow. If you're on
+iteration 10+, jump to Stage 6 + Stage 7 immediately with your best assessment so far.
+
+{framework_section}"""
+
+
+# Phase 7.5 — legacy fallback prompt when LA_SCENARIO_PIPELINE=0.
+# The seven-stage pipeline tools (understand_symbol, propose_scenarios,
+# run_scenario_valuation, reconcile_scenario_methods) are flag-gated off,
+# so the prompt must fall back to the Phase 7.4 canonical-triad flow.
+_LEGACY_TOOL_SEQUENCE_TEMPLATE = """## MANDATORY Tool Sequence (follow this order)
+
+Step 1: `run_custom_dcf` with **`return_triad=true`** → Get canonical bull/base/bear scenario
+        prices in a single call. The response includes
+        `canonical_targets.{{target_low, target_base, target_high}}` computed deterministically.
+        **Use these three prices VERBATIM as target_low/target_base/target_high in
+        finalize_report.**
+
+        The `canonical_targets.source` tells you which method produced the target:
+          - `"blended_multi_method"` (PREFERRED): DCF + Forward P/E + consensus + peer.
+          - `"segment_weighted"` (fallback): per-segment sum-of-parts DCF.
+          - `"aggregate_dcf"` (final fallback): consolidated-company DCF.
+          - `"forward_pe_only"`: sector_bypass (banks, REITs, insurance).
+
+Step 2: `cross_signal_analysis` → Multi-signal patterns (momentum + quality + insider)
+Step 3: `run_scenario_stress` OR `deep_comps` → Stress test or peer comparison.
+Step 3b: `run_tornado_analysis` → OPTIONAL, when bull-bear spread >40% of price.
+Step 3c: `run_reverse_dcf` → OPTIONAL, back-solves market-implied growth.
+Step 4a: `adversarial_challenge` → BEAR-side challenge.
+Step 4b: `bull_champion` → BULL-side challenge (REQUIRED for symmetry).
+Step 5: `submit_valuation_scorecard` → Score 6 dimensions, get suggested view.
+Step 6: `finalize_report` → DO NOT pass `view`. Include target_low/base/high from
+        canonical_targets, scenario_probabilities (sum to 1.0), caveats,
+        variant_perception, risk_reward_ratio, time_to_catalyst_days.
+
+## Important
+
+You MUST call `submit_valuation_scorecard` before `finalize_report`, and you MUST call
+`finalize_report` to complete. The loop terminates after {max_iterations} iterations.
 
 {framework_section}"""
 
@@ -349,13 +394,32 @@ def _build_system_prompt(
             "Only call `select_framework` if a different archetype is needed.\n"
         )
 
+    # Phase 7.5 — pick tool-sequence section based on LA_SCENARIO_PIPELINE.
+    # When on, the LA gets the 7-stage Stage 1-7 flow; when off, the legacy
+    # canonical-triad Step 1-6 flow. Format the tool-sequence template first
+    # (resolves its own {max_iterations}/{framework_section} placeholders),
+    # then splice the result into the main template via {tool_sequence_section}.
+    try:
+        from .analyst_tools import _scenario_pipeline_enabled
+        pipeline_on = _scenario_pipeline_enabled()
+    except Exception:
+        pipeline_on = False
+
+    tool_seq_template = (
+        _PIPELINE_TOOL_SEQUENCE_TEMPLATE if pipeline_on
+        else _LEGACY_TOOL_SEQUENCE_TEMPLATE
+    )
+    tool_sequence_section = tool_seq_template.format(
+        max_iterations=max_iterations,
+        framework_section=fw_section,
+    )
+
     return _SYSTEM_PROMPT_TEMPLATE.format(
         sector=sector or "Unknown",
         price=f"{price:,.2f}" if price else "N/A",
         market_cap=f"{market_cap / 1e9:,.1f}B" if market_cap else "N/A",
         calibration_section=cal_section,
-        max_iterations=max_iterations,
-        framework_section=fw_section,
+        tool_sequence_section=tool_sequence_section,
     )
 
 
@@ -764,6 +828,18 @@ def persist_verdict(
     _canonical_targets = _td.get("canonical_targets") if isinstance(_td, dict) else None
     _triad_source = _td.get("triad_source") if isinstance(_td, dict) else None
 
+    # Phase 7.5 — pipeline artifacts. The run_overrides dict is surfaced
+    # as verdict["run_overrides"] per run_lead_analyst line 481. Extract
+    # modeling_frame + reconciliation_insights for the checklist. The
+    # per_scenario_assumptions + per_scenario_method_prices +
+    # per_scenario_blended_prices travel on the verdict itself (agent
+    # echoes them in finalize_report).
+    _ro = verdict.get("run_overrides") or {}
+    _modeling_frame = _ro.get("modeling_frame") if isinstance(_ro, dict) else None
+    _reconciliation_insights = (
+        _ro.get("reconciliation_insights") if isinstance(_ro, dict) else None
+    )
+
     checklist = {
         "methodology_used": verdict.get("methodology_used", []),
         "bull_cases": verdict.get("bull_cases", []),
@@ -783,6 +859,14 @@ def persist_verdict(
         # Phase 7.2b / 7.2c — deterministic triad + source label
         "canonical_targets": _canonical_targets,
         "triad_source": _triad_source,
+        # Phase 7.5 — scenario pipeline audit fields
+        "modeling_frame": _modeling_frame,
+        "per_scenario_assumptions": verdict.get("per_scenario_assumptions"),
+        "per_scenario_method_prices": verdict.get("per_scenario_method_prices"),
+        "per_scenario_blended_prices": verdict.get("per_scenario_blended_prices"),
+        "reconciliation_insights": (
+            verdict.get("reconciliation_insights") or _reconciliation_insights
+        ),
     }
 
     # Build target range. Canonical keys `target_base / target_low / target_high`
