@@ -1,54 +1,45 @@
 "use client";
 
 /**
- * ConvictionCompass — Phase 7 signature visual for the per-symbol hero.
+ * ConvictionCompass (v2) — Phase 7 signature visual for the per-symbol hero.
  *
- * Answers "is this lopsided enough to act on?" at a glance by combining
- * four orthogonal signals on one 240×240 px SVG:
+ * V1 tried to pack 6 signals onto one shape (ring color, ring thickness,
+ * arrow length, arrow angle, 3 dot styles, divergence arc). The eye
+ * couldn't parse them all — dots collided with arrowheads, arrow-angle
+ * encoding required a reading guide, and the target positions were
+ * more legible on a horizontal strip than as dots around a ring.
  *
- *  1. Outer ring color       = view (POSITIVE/NEUTRAL/NEGATIVE)
- *  2. Outer ring thickness   = scorecard vote margin (thin = ambivalent,
- *                              thick = unanimous)
- *  3. Inner arrow length     = |upside_pct|, clamped + mapped [20,120]px
- *     Inner arrow angle      = atan(upside/downside) from 12 o'clock
- *                              (straight up = symmetric R/R, right = upside-heavy,
- *                               left-down = downside-heavy)
- *  4. Three dots on the ring = Dawo / Consensus / Street positions
- *                              (spread = variant perception magnitude)
+ * V2 keeps the two signals the ring does well and moves the target-
+ * position comparison to an explicit horizontal strip below:
  *
- * Reads every Phase 5.5/6.1 field the frontend cares about. Degrades
- * gracefully: missing Dawo target → arrow is hidden, only Consensus +
- * Street dots render; missing all three → ring renders alone with a
- * muted "insufficient data" label.
+ *   1. Outer ring color     = view (POSITIVE green / NEUTRAL amber /
+ *                             NEGATIVE red)
+ *   2. Outer ring thickness = scorecard vote margin (thin = ambivalent,
+ *                             thick = unanimous)
+ *   3. Center text          = big upside% to base target + variant
+ *                             perception teaser (optional, click to
+ *                             expand)
  *
- * Pure SVG, no chart library. ~150 LOC including types + geometry.
+ *   + Target Strip below:
+ *       Bear — Current — Base (Dawo) — Consensus — Street high
+ *       on a single horizontal rail with a red→green gradient. Each
+ *       value gets a labeled marker; current price is emphasized.
+ *
+ * Graceful degradation: any missing price point hides its marker but
+ * keeps the rest. When Dawo target is null (safety-gated DCF), the
+ * base marker drops and the center text says "— to base target".
+ *
+ * Pure SVG, no chart library.
  */
 
 import React from "react";
-import { viewColor } from "@/lib/signals";
-
-// ---------------------------------------------------------------------------
-// Geometry constants (tunable)
-// ---------------------------------------------------------------------------
-
-const SIZE = 240; // Total SVG width/height
-const CENTER = SIZE / 2;
-const OUTER_R = 100; // Outer ring radius
-const RING_STROKE_MIN = 4; // Thinnest ring (ambivalent scorecard)
-const RING_STROKE_MAX = 14; // Thickest ring (unanimous scorecard)
-const ARROW_MIN = 20; // Shortest arrow (low upside)
-const ARROW_MAX = 120; // Longest arrow (high upside)
-const DOT_RADIUS = 8; // Dawo / Consensus / Street markers
 
 // ---------------------------------------------------------------------------
 // Props
 // ---------------------------------------------------------------------------
 
 export type ConvictionCompassProps = {
-  /** Lead Analyst view — drives ring color. */
   view?: "POSITIVE" | "NEUTRAL" | "NEGATIVE" | string | null;
-
-  /** Scorecard (0-100 per dim) — vote margin drives ring thickness. */
   scorecard?: {
     valuation?: number | null;
     quality?: number | null;
@@ -58,52 +49,54 @@ export type ConvictionCompassProps = {
     optionality?: number | null;
   } | null;
 
-  /** Upside-to-base-target, as a percent (e.g., 15 for +15%). */
+  /** Upside % to base target, e.g. 14 for +14%. */
   upsidePct?: number | null;
-  /** Downside-to-bear, as a positive percent (e.g., 12 for -12% downside). */
-  downsidePct?: number | null;
 
-  /** Phase 5.5a — 1–3 sentence variant perception. First ~80 chars teased in center. */
+  /** Optional variant perception teaser (first ~90 chars shown). */
   variantPerception?: string | null;
 
-  /** Implied upsides (%) for each position — drives dot angles. */
-  consensusUpsidePct?: number | null;
-  streetUpsidePct?: number | null;
-
-  /** Click handler for the "Read full" link in center. */
+  /** Click handler for the "Read full" link on the variant teaser. */
   onReadFull?: () => void;
+
+  /** Raw prices for the target strip. All optional; missing = no marker. */
+  currentPrice?: number | null;
+  bearPrice?: number | null;
+  basePrice?: number | null; // Dawo target_base
+  consensusPrice?: number | null; // sell_side_pt
+  streetHighPrice?: number | null; // sell_side_pt_high
 };
+
+// ---------------------------------------------------------------------------
+// Geometry
+// ---------------------------------------------------------------------------
+
+const RING_SIZE = 220;
+const RING_CENTER = RING_SIZE / 2;
+const RING_OUTER_R = 92;
+const RING_STROKE_MIN = 6;
+const RING_STROKE_MAX = 14;
+
+const STRIP_W = 300;
+const STRIP_H = 68;
+const STRIP_RAIL_Y = 46; // vertical center of the horizontal rail within STRIP_H
+const STRIP_RAIL_H = 5;
+const STRIP_SIDE_PAD = 14;
 
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
 
-/** Map an upside % (−100..+200) to an angle around the ring (degrees from 12 o'clock).
- *  Position at the ring based on directional upside:
- *    +100% → 90° (3 o'clock)
- *    0%    → 0°  (12 o'clock)
- *    −50%  → −90° (9 o'clock)
- *  Clamped so extreme values don't alias.
- */
-function upsideToAngleDeg(upsidePct: number): number {
-  const clamped = Math.max(-60, Math.min(100, upsidePct));
-  // Linear map: −60 → −90°, 100 → 90°
-  return ((clamped + 60) / 160) * 180 - 90;
+/** Map view → ring color. Fixes the v1 bug where NEUTRAL fell through to --accent (blue). */
+function ringColor(view?: string | null): string {
+  const v = String(view || "").toUpperCase();
+  if (v === "POSITIVE" || v === "BUY") return "var(--tone-good, #4ade80)";
+  if (v === "NEGATIVE" || v === "SELL") return "var(--tone-bad, #f87171)";
+  return "var(--tone-warn, #fbbf24)"; // NEUTRAL / HOLD / unknown → amber
 }
 
-/** Convert polar (angle from 12 o'clock, radius) to {x, y} SVG coords (origin at top-left). */
-function polarToXY(angleDeg: number, radius: number): { x: number; y: number } {
-  const rad = ((angleDeg - 90) * Math.PI) / 180;
-  return {
-    x: CENTER + radius * Math.cos(rad),
-    y: CENTER + radius * Math.sin(rad),
-  };
-}
-
-/** Compute scorecard vote margin: count dims ≥55 (bull votes) vs ≤45 (bear).
- *  Returns a 0..1 "agreement" score that maps to ring thickness. */
-function computeVoteMargin(scorecard: ConvictionCompassProps["scorecard"]): number {
-  if (!scorecard) return 0.2;
+/** Agreement score ∈ [0, 1] — fraction of scorecard dims pointing one direction. */
+function voteMargin(scorecard: ConvictionCompassProps["scorecard"]): number {
+  if (!scorecard) return 0.15;
   const dims = [
     scorecard.valuation,
     scorecard.quality,
@@ -112,17 +105,21 @@ function computeVoteMargin(scorecard: ConvictionCompassProps["scorecard"]): numb
     scorecard.risk,
     scorecard.optionality,
   ].filter((v): v is number => typeof v === "number");
-  if (dims.length === 0) return 0.2;
+  if (dims.length === 0) return 0.15;
   const bull = dims.filter((v) => v >= 55).length;
   const bear = dims.filter((v) => v <= 45).length;
-  // Agreement = |bull − bear| / total. Unanimous = 1.0, ambivalent = 0.
   return Math.abs(bull - bear) / dims.length;
 }
 
-/** Derive the Dawo-dot angle from its upside. */
-function dotAngle(upsidePct: number | null | undefined): number | null {
-  if (typeof upsidePct !== "number" || !Number.isFinite(upsidePct)) return null;
-  return upsideToAngleDeg(upsidePct);
+/** Compute the X position of a price on the target-strip rail. */
+function priceToX(
+  price: number,
+  minPrice: number,
+  maxPrice: number,
+): number {
+  const span = maxPrice - minPrice || 1;
+  const frac = Math.max(0, Math.min(1, (price - minPrice) / span));
+  return STRIP_SIDE_PAD + frac * (STRIP_W - 2 * STRIP_SIDE_PAD);
 }
 
 // ---------------------------------------------------------------------------
@@ -134,295 +131,384 @@ export function ConvictionCompass(props: ConvictionCompassProps) {
     view,
     scorecard,
     upsidePct,
-    downsidePct,
     variantPerception,
-    consensusUpsidePct,
-    streetUpsidePct,
     onReadFull,
+    currentPrice,
+    bearPrice,
+    basePrice,
+    consensusPrice,
+    streetHighPrice,
   } = props;
 
-  const ringColor = viewColor(String(view || "NEUTRAL"));
-  const voteMargin = computeVoteMargin(scorecard);
-  const ringStroke = RING_STROKE_MIN + voteMargin * (RING_STROKE_MAX - RING_STROKE_MIN);
+  const color = ringColor(view);
+  const margin = voteMargin(scorecard);
+  const stroke = RING_STROKE_MIN + margin * (RING_STROKE_MAX - RING_STROKE_MIN);
 
-  // Dots — up to 3 with varying styles.
-  const dawoDeg = dotAngle(upsidePct);
-  const consensusDeg = dotAngle(consensusUpsidePct);
-  const streetDeg = dotAngle(streetUpsidePct);
+  // Center upside label
+  const upsideLabel =
+    typeof upsidePct === "number" && Number.isFinite(upsidePct)
+      ? `${upsidePct >= 0 ? "+" : ""}${Math.round(upsidePct)}%`
+      : "—";
 
-  // Inner arrow geometry (only when we have both upside + downside).
-  let arrow: { angle: number; length: number } | null = null;
-  if (
-    typeof upsidePct === "number" && Number.isFinite(upsidePct) &&
-    typeof downsidePct === "number" && Number.isFinite(downsidePct) && downsidePct > 0
-  ) {
-    // Angle: atan(upside/downside) from 12 o'clock. Symmetric R/R → 45° NE.
-    // upside = 0 → straight down, downside = 0 → straight up.
-    const absUp = Math.abs(upsidePct);
-    const angleFromVertical = (Math.atan2(absUp, downsidePct) * 180) / Math.PI;
-    // If upside is negative (Dawo bearish), flip the arrow to the left half.
-    const angle = upsidePct >= 0 ? angleFromVertical : -angleFromVertical;
-    // Length: clamp |upside| to [0..100] → arrow [MIN..MAX].
-    const normalized = Math.min(100, absUp) / 100;
-    const length = ARROW_MIN + normalized * (ARROW_MAX - ARROW_MIN);
-    arrow = { angle, length };
-  }
-
-  const hasAnyDot = dawoDeg !== null || consensusDeg !== null || streetDeg !== null;
-
-  // Center-text teaser (first ~80 chars of variant_perception).
+  // Variant-perception teaser (one line, <=90 chars, fits under the big number)
   const vp = (variantPerception || "").trim();
-  const teaser = vp.length > 100 ? vp.slice(0, 97).trimEnd() + "…" : vp;
+  const teaser = vp.length > 90 ? vp.slice(0, 87).trimEnd() + "…" : vp;
 
-  // Highlighted arc between most-divergent pair of dots (variant perception magnitude).
-  // Rendered as a secondary faint arc on the outer ring between the two dots whose
-  // upsides differ most by >15 pp.
-  let divergenceArc: { from: number; to: number } | null = null;
-  const candidates: Array<{ label: string; deg: number; value: number }> = [];
-  if (dawoDeg !== null && typeof upsidePct === "number") candidates.push({ label: "dawo", deg: dawoDeg, value: upsidePct });
-  if (consensusDeg !== null && typeof consensusUpsidePct === "number") candidates.push({ label: "consensus", deg: consensusDeg, value: consensusUpsidePct });
-  if (streetDeg !== null && typeof streetUpsidePct === "number") candidates.push({ label: "street", deg: streetDeg, value: streetUpsidePct });
-  if (candidates.length >= 2) {
-    let maxDelta = 0;
-    for (let i = 0; i < candidates.length; i++) {
-      for (let j = i + 1; j < candidates.length; j++) {
-        const d = Math.abs(candidates[i].value - candidates[j].value);
-        if (d > maxDelta) {
-          maxDelta = d;
-          if (d >= 15) {
-            divergenceArc = { from: Math.min(candidates[i].deg, candidates[j].deg), to: Math.max(candidates[i].deg, candidates[j].deg) };
-          }
-        }
-      }
-    }
-  }
-
-  // Upside number for center (prefer Dawo, fall back to consensus).
-  const centerUpside = typeof upsidePct === "number" ? upsidePct : consensusUpsidePct;
-  const centerUpsideLabel = typeof centerUpside === "number"
-    ? `${centerUpside >= 0 ? "+" : ""}${Math.round(centerUpside)}%`
-    : "—";
+  // Compute target-strip domain. Pad ±5% so markers don't sit on the edges.
+  const pricePoints = [bearPrice, currentPrice, basePrice, consensusPrice, streetHighPrice]
+    .filter((p): p is number => typeof p === "number" && Number.isFinite(p));
+  const hasStrip = pricePoints.length >= 2;
+  const minP = hasStrip ? Math.min(...pricePoints) * 0.98 : 0;
+  const maxP = hasStrip ? Math.max(...pricePoints) * 1.02 : 1;
 
   return (
     <div
       style={{
-        position: "relative",
-        width: SIZE,
-        height: SIZE,
         display: "flex",
+        flexDirection: "column",
         alignItems: "center",
-        justifyContent: "center",
+        gap: 10,
       }}
     >
-      <svg
-        width={SIZE}
-        height={SIZE}
-        viewBox={`0 0 ${SIZE} ${SIZE}`}
-        style={{ overflow: "visible" }}
-      >
-        {/* Backdrop halo (subtle, so the ring has depth). */}
-        <circle
-          cx={CENTER}
-          cy={CENTER}
-          r={OUTER_R + ringStroke / 2 + 6}
-          fill={ringColor}
-          opacity={0.06}
-        />
-
-        {/* Outer ring — colored by view, thickness from scorecard margin. */}
-        <circle
-          cx={CENTER}
-          cy={CENTER}
-          r={OUTER_R}
-          fill="none"
-          stroke={ringColor}
-          strokeWidth={ringStroke}
-          strokeLinecap="round"
-          opacity={0.85}
-        />
-
-        {/* Divergence arc (variant perception magnitude), only when dots spread >15pp. */}
-        {divergenceArc && (
-          <DivergenceArc
-            fromDeg={divergenceArc.from}
-            toDeg={divergenceArc.to}
-            color={ringColor}
+      {/* ------- Compass ring ------- */}
+      <div style={{ position: "relative", width: RING_SIZE, height: RING_SIZE }}>
+        <svg
+          width={RING_SIZE}
+          height={RING_SIZE}
+          viewBox={`0 0 ${RING_SIZE} ${RING_SIZE}`}
+        >
+          {/* Subtle halo so the ring has depth */}
+          <circle
+            cx={RING_CENTER}
+            cy={RING_CENTER}
+            r={RING_OUTER_R + stroke / 2 + 4}
+            fill={color}
+            opacity={0.06}
           />
-        )}
+          {/* Outer ring */}
+          <circle
+            cx={RING_CENTER}
+            cy={RING_CENTER}
+            r={RING_OUTER_R}
+            fill="none"
+            stroke={color}
+            strokeWidth={stroke}
+            strokeLinecap="round"
+            opacity={0.9}
+          />
+        </svg>
 
-        {/* Inner arrow (R/R + upside magnitude), hidden when Dawo has no target. */}
-        {arrow && (
-          <g>
-            <line
-              x1={CENTER}
-              y1={CENTER}
-              x2={polarToXY(arrow.angle, arrow.length).x}
-              y2={polarToXY(arrow.angle, arrow.length).y}
-              stroke={ringColor}
-              strokeWidth={3}
-              strokeLinecap="round"
-            />
-            {/* Arrowhead */}
-            <circle
-              cx={polarToXY(arrow.angle, arrow.length).x}
-              cy={polarToXY(arrow.angle, arrow.length).y}
-              r={5}
-              fill={ringColor}
-            />
-          </g>
-        )}
-
-        {/* Dots on the ring: Dawo (solid), Consensus (outlined), Street (dotted-outline). */}
-        {dawoDeg !== null && (
-          <CompassDot deg={dawoDeg} color={ringColor} style="solid" />
-        )}
-        {consensusDeg !== null && (
-          <CompassDot deg={consensusDeg} color="var(--muted)" style="outlined" />
-        )}
-        {streetDeg !== null && (
-          <CompassDot deg={streetDeg} color="var(--muted)" style="dotted" />
-        )}
-      </svg>
-
-      {/* Center text — absolute positioned inside the SVG parent. */}
-      <div
-        style={{
-          position: "absolute",
-          top: 0,
-          left: 0,
-          right: 0,
-          bottom: 0,
-          display: "flex",
-          flexDirection: "column",
-          alignItems: "center",
-          justifyContent: "center",
-          pointerEvents: "none",
-          padding: 24,
-        }}
-      >
+        {/* Center text */}
         <div
           style={{
-            fontSize: "2.1rem",
-            fontWeight: 700,
-            letterSpacing: "-0.02em",
-            color: ringColor,
-            lineHeight: 1,
+            position: "absolute",
+            inset: 0,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: 24,
+            textAlign: "center",
+            pointerEvents: "none",
           }}
         >
-          {centerUpsideLabel}
-        </div>
-        <div
-          style={{
-            fontSize: "0.64rem",
-            textTransform: "uppercase",
-            letterSpacing: "0.06em",
-            color: "var(--muted)",
-            marginTop: 4,
-          }}
-        >
-          to base target
-        </div>
-
-        {teaser && (
           <div
             style={{
-              marginTop: 10,
-              fontSize: "0.7rem",
-              color: "var(--text)",
-              opacity: 0.85,
-              textAlign: "center",
-              lineHeight: 1.25,
-              maxWidth: 160,
-              pointerEvents: "auto",
-              cursor: onReadFull ? "pointer" : "default",
+              fontSize: "2.25rem",
+              fontWeight: 700,
+              letterSpacing: "-0.02em",
+              color,
+              lineHeight: 1,
             }}
-            onClick={onReadFull}
-            title={onReadFull ? "Read full variant perception" : undefined}
           >
-            “{teaser}”
-            {onReadFull && vp.length > teaser.length && (
-              <span style={{ display: "block", marginTop: 3, fontSize: "0.6rem", color: "var(--accent-text)" }}>
-                Read full →
-              </span>
-            )}
+            {upsideLabel}
           </div>
-        )}
-
-        {!hasAnyDot && !arrow && (
           <div
             style={{
-              marginTop: 10,
-              fontSize: "0.62rem",
+              fontSize: "0.6rem",
+              textTransform: "uppercase",
+              letterSpacing: "0.08em",
               color: "var(--muted)",
-              fontStyle: "italic",
+              marginTop: 4,
             }}
           >
-            insufficient data
+            to base target
           </div>
-        )}
+          {teaser && (
+            <div
+              style={{
+                marginTop: 10,
+                fontSize: "0.68rem",
+                color: "var(--text)",
+                opacity: 0.82,
+                lineHeight: 1.3,
+                maxWidth: 160,
+                pointerEvents: onReadFull ? "auto" : "none",
+                cursor: onReadFull ? "pointer" : "default",
+              }}
+              onClick={onReadFull}
+              title={onReadFull ? "Read full variant perception" : undefined}
+            >
+              “{teaser}”
+            </div>
+          )}
+        </div>
       </div>
+
+      {/* ------- Target Strip ------- */}
+      {hasStrip ? (
+        <TargetStrip
+          currentPrice={currentPrice}
+          bearPrice={bearPrice}
+          basePrice={basePrice}
+          consensusPrice={consensusPrice}
+          streetHighPrice={streetHighPrice}
+          minP={minP}
+          maxP={maxP}
+          viewColor={color}
+        />
+      ) : null}
     </div>
   );
 }
 
 // ---------------------------------------------------------------------------
-// Helpers (SVG sub-components)
+// Target Strip — horizontal rail with labeled markers
 // ---------------------------------------------------------------------------
 
-function CompassDot({
-  deg,
-  color,
-  style,
-}: {
-  deg: number;
-  color: string;
-  style: "solid" | "outlined" | "dotted";
-}) {
-  const { x, y } = polarToXY(deg, OUTER_R);
-  if (style === "solid") {
-    return <circle cx={x} cy={y} r={DOT_RADIUS} fill={color} stroke="var(--bg)" strokeWidth={2} />;
+type TargetStripProps = {
+  currentPrice?: number | null;
+  bearPrice?: number | null;
+  basePrice?: number | null;
+  consensusPrice?: number | null;
+  streetHighPrice?: number | null;
+  minP: number;
+  maxP: number;
+  viewColor: string;
+};
+
+function TargetStrip(props: TargetStripProps) {
+  const {
+    currentPrice,
+    bearPrice,
+    basePrice,
+    consensusPrice,
+    streetHighPrice,
+    minP,
+    maxP,
+    viewColor,
+  } = props;
+
+  // Anchor markers: each has a price, a short label, and a render style.
+  // Order matters for overlap resolution (later markers draw on top).
+  type Marker = {
+    key: string;
+    price: number;
+    label: string;
+    color: string;
+    style: "tick" | "target" | "current";
+    above?: boolean; // label position
+  };
+  const markers: Marker[] = [];
+
+  if (typeof bearPrice === "number") {
+    markers.push({
+      key: "bear",
+      price: bearPrice,
+      label: "Bear",
+      color: "var(--tone-bad, #f87171)",
+      style: "tick",
+      above: false,
+    });
   }
-  if (style === "outlined") {
-    return <circle cx={x} cy={y} r={DOT_RADIUS - 1} fill="var(--bg)" stroke={color} strokeWidth={2.5} />;
+  if (typeof consensusPrice === "number") {
+    markers.push({
+      key: "consensus",
+      price: consensusPrice,
+      label: "Consensus",
+      color: "var(--muted, #9ca3af)",
+      style: "target",
+      above: true,
+    });
   }
-  // dotted
+  if (typeof streetHighPrice === "number") {
+    markers.push({
+      key: "street",
+      price: streetHighPrice,
+      label: "Street hi",
+      color: "var(--muted, #9ca3af)",
+      style: "tick",
+      above: false,
+    });
+  }
+  if (typeof basePrice === "number") {
+    markers.push({
+      key: "base",
+      price: basePrice,
+      label: "Base",
+      color: viewColor,
+      style: "target",
+      above: true,
+    });
+  }
+  if (typeof currentPrice === "number") {
+    markers.push({
+      key: "current",
+      price: currentPrice,
+      label: "Now",
+      color: "var(--text, #e8eaed)",
+      style: "current",
+      above: true,
+    });
+  }
+
+  // For label collision: if any two markers within 28px and both above/both below,
+  // flip the later-added one to the opposite side. Simple pass — adequate at this scale.
+  const positions = markers.map((m) => priceToX(m.price, minP, maxP));
+  for (let i = 1; i < markers.length; i++) {
+    const myAbove = markers[i].above ?? true;
+    for (let j = 0; j < i; j++) {
+      const theirAbove = markers[j].above ?? true;
+      if (myAbove === theirAbove && Math.abs(positions[i] - positions[j]) < 34) {
+        markers[i].above = !theirAbove;
+        break;
+      }
+    }
+  }
+
   return (
-    <circle
-      cx={x}
-      cy={y}
-      r={DOT_RADIUS - 1}
-      fill="var(--bg)"
-      stroke={color}
-      strokeWidth={2}
-      strokeDasharray="2 2"
-    />
+    <svg
+      width={STRIP_W}
+      height={STRIP_H}
+      viewBox={`0 0 ${STRIP_W} ${STRIP_H}`}
+      style={{ overflow: "visible" }}
+    >
+      <defs>
+        <linearGradient id="target-strip-gradient" x1="0" x2="1" y1="0" y2="0">
+          <stop offset="0%" stopColor="var(--tone-bad, #f87171)" stopOpacity="0.5" />
+          <stop offset="35%" stopColor="var(--tone-warn, #fbbf24)" stopOpacity="0.4" />
+          <stop offset="65%" stopColor="var(--tone-warn, #fbbf24)" stopOpacity="0.4" />
+          <stop offset="100%" stopColor="var(--tone-good, #4ade80)" stopOpacity="0.5" />
+        </linearGradient>
+      </defs>
+
+      {/* Rail */}
+      <rect
+        x={STRIP_SIDE_PAD}
+        y={STRIP_RAIL_Y}
+        width={STRIP_W - 2 * STRIP_SIDE_PAD}
+        height={STRIP_RAIL_H}
+        fill="url(#target-strip-gradient)"
+        rx={STRIP_RAIL_H / 2}
+      />
+
+      {/* Markers */}
+      {markers.map((m, i) => (
+        <TargetMarker
+          key={m.key}
+          x={positions[i]}
+          price={m.price}
+          label={m.label}
+          color={m.color}
+          style={m.style}
+          above={m.above ?? true}
+        />
+      ))}
+    </svg>
   );
 }
 
-/** Render a faint highlighted arc on the outer ring between two angles to convey
- *  "these positions diverge meaningfully". Degrees are in the same 12-o'clock
- *  coordinate system as the rest of the compass. */
-function DivergenceArc({
-  fromDeg,
-  toDeg,
+function TargetMarker({
+  x,
+  price,
+  label,
   color,
+  style,
+  above,
 }: {
-  fromDeg: number;
-  toDeg: number;
+  x: number;
+  price: number;
+  label: string;
   color: string;
+  style: "tick" | "target" | "current";
+  above: boolean;
 }) {
-  // Path along the outer ring from fromDeg → toDeg.
-  const start = polarToXY(fromDeg, OUTER_R);
-  const end = polarToXY(toDeg, OUTER_R);
-  const large = Math.abs(toDeg - fromDeg) > 180 ? 1 : 0;
+  const railMid = STRIP_RAIL_Y + STRIP_RAIL_H / 2;
+  // Tick sizes / shapes
+  const tickLen = style === "current" ? 14 : style === "target" ? 12 : 8;
+  const markerY1 = railMid - tickLen;
+  const markerY2 = railMid + tickLen;
+
+  // Label placement: above=above the rail, otherwise below
+  const labelYText = above ? markerY1 - 16 : markerY2 + 10;
+  const labelYPrice = above ? markerY1 - 4 : markerY2 + 22;
+
   return (
-    <path
-      d={`M ${start.x} ${start.y} A ${OUTER_R} ${OUTER_R} 0 ${large} 1 ${end.x} ${end.y}`}
-      fill="none"
-      stroke={color}
-      strokeWidth={2}
-      strokeDasharray="4 4"
-      opacity={0.5}
-    />
+    <g>
+      {/* Tick line */}
+      {style === "current" ? (
+        // Bold current marker: tall centered line + dot at the rail
+        <>
+          <line
+            x1={x}
+            y1={markerY1}
+            x2={x}
+            y2={markerY2}
+            stroke={color}
+            strokeWidth={2}
+          />
+          <circle cx={x} cy={railMid} r={4} fill={color} />
+        </>
+      ) : style === "target" ? (
+        // Filled triangle/diamond
+        <>
+          <polygon
+            points={`${x},${markerY1 - 1} ${x - 5},${railMid - 1} ${x + 5},${railMid - 1}`}
+            fill={color}
+          />
+          <line
+            x1={x}
+            y1={railMid - 1}
+            x2={x}
+            y2={markerY2 - 4}
+            stroke={color}
+            strokeWidth={1.5}
+          />
+        </>
+      ) : (
+        // Simple tick
+        <line
+          x1={x}
+          y1={railMid - 4}
+          x2={x}
+          y2={railMid + 4}
+          stroke={color}
+          strokeWidth={2}
+        />
+      )}
+
+      {/* Label */}
+      <text
+        x={x}
+        y={labelYText}
+        fill="var(--muted, #9ca3af)"
+        fontSize={9}
+        textAnchor="middle"
+        style={{ textTransform: "uppercase", letterSpacing: "0.05em" }}
+      >
+        {label}
+      </text>
+      <text
+        x={x}
+        y={labelYPrice}
+        fill={style === "current" || style === "target" ? color : "var(--text, #e8eaed)"}
+        fontSize={11}
+        fontWeight={style === "current" || style === "target" ? 600 : 500}
+        textAnchor="middle"
+        style={{ fontVariantNumeric: "tabular-nums" }}
+      >
+        ${price >= 100 ? price.toFixed(0) : price.toFixed(2)}
+      </text>
+    </g>
   );
 }
