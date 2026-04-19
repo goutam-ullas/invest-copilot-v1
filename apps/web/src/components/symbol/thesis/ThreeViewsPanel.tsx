@@ -19,10 +19,25 @@ export type ThreeViewsPanelProps = {
   dawoUpsidePct?: number | null;
   consensusUpsidePct?: number | null;
   streetUpsidePct?: number | null;
+  // Phase 7.7b — price targets rendered as secondary labels below each
+  // ring. Users complained the three circles showed "+53%" / "+36%" /
+  // "+57%" but never the dollar targets ($496 / $444 / $510) anchoring
+  // them. The prices are already in the response; just thread them here.
+  dawoTargetPrice?: number | null;
+  consensusTargetPrice?: number | null;
+  streetTargetPrice?: number | null;
 };
 
 export function ThreeViewsPanel(props: ThreeViewsPanelProps) {
-  const { view, dawoUpsidePct, consensusUpsidePct, streetUpsidePct } = props;
+  const {
+    view,
+    dawoUpsidePct,
+    consensusUpsidePct,
+    streetUpsidePct,
+    dawoTargetPrice,
+    consensusTargetPrice,
+    streetTargetPrice,
+  } = props;
 
   const viewColor =
     String(view || "").toUpperCase() === "POSITIVE"
@@ -97,9 +112,9 @@ export function ThreeViewsPanel(props: ThreeViewsPanelProps) {
         )}
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 12 }}>
-        <Gauge label="Dawo" value={dawoUpsidePct} color={viewColor} primary />
-        <Gauge label="Consensus" value={consensusUpsidePct} color="var(--muted)" />
-        <Gauge label="Wall St hi" value={streetUpsidePct} color="var(--muted)" dashed />
+        <Gauge label="Dawo" value={dawoUpsidePct} priceTarget={dawoTargetPrice} color={viewColor} primary />
+        <Gauge label="Consensus" value={consensusUpsidePct} priceTarget={consensusTargetPrice} color="var(--muted)" />
+        <Gauge label="Wall St hi" value={streetUpsidePct} priceTarget={streetTargetPrice} color="var(--muted)" dashed />
       </div>
     </div>
   );
@@ -108,12 +123,15 @@ export function ThreeViewsPanel(props: ThreeViewsPanelProps) {
 function Gauge({
   label,
   value,
+  priceTarget,
   color,
   primary,
   dashed,
 }: {
   label: string;
   value: number | null | undefined;
+  /** Phase 7.7b — $ target shown beneath the ring. */
+  priceTarget?: number | null;
   color: string;
   primary?: boolean;
   dashed?: boolean;
@@ -181,6 +199,21 @@ function Gauge({
           </div>
         </div>
       </div>
+      {/* Phase 7.7b \u2014 $ target below the ring, above the label. Formatted
+          compactly with no decimals for values \u2265$100, 2 decimals below.
+          Falls back to em-dash when price is null (graceful fallback for
+          symbols missing sell_side_pt / sell_side_pt_high). */}
+      <div
+        style={{
+          fontSize: "0.8rem",
+          fontWeight: 700,
+          color: "var(--text)",
+          fontVariantNumeric: "tabular-nums",
+          lineHeight: 1,
+        }}
+      >
+        {formatPrice(priceTarget)}
+      </div>
       <div
         style={{
           fontSize: "0.62rem",
@@ -194,4 +227,10 @@ function Gauge({
       </div>
     </div>
   );
+}
+
+function formatPrice(p: number | null | undefined): string {
+  if (typeof p !== "number" || !Number.isFinite(p)) return "—";
+  if (p >= 100) return `$${Math.round(p).toLocaleString("en-US")}`;
+  return `$${p.toFixed(2)}`;
 }

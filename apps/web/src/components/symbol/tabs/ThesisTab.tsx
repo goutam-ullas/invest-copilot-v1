@@ -82,11 +82,18 @@ export function ThesisTab({ data, held }: ThesisTabProps) {
         timeToCatalystDays={ck?.time_to_catalyst_days}
       />
 
+      {/* Phase 7.7b \u2014 also thread the dollar targets alongside the
+          upside %. The prices are already in the response (target_base +
+          sell_side_pt + sell_side_pt_high); the old panel rendered only
+          the percentages, leaving users to guess the $ anchors. */}
       <ThreeViewsPanel
         view={view}
         dawoUpsidePct={dawoUpsidePct}
         consensusUpsidePct={consensusUpsidePct}
         streetUpsidePct={streetUpsidePct}
+        dawoTargetPrice={targetBase}
+        consensusTargetPrice={typeof ck?.sell_side_pt === "number" ? ck.sell_side_pt : null}
+        streetTargetPrice={typeof ck?.sell_side_pt_high === "number" ? ck.sell_side_pt_high : null}
       />
 
       <BullBearEvidence
