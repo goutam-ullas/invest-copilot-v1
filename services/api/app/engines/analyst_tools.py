@@ -3502,6 +3502,12 @@ def _run_forward_pe_for_scenario(symbol: str, bundle: dict, **kwargs) -> float |
     """Scenario-adjusted Forward P/E. Uses consensus NTM EPS × (1 + growth_delta)
     where growth_delta = bundle.growth_cagr − calibrator.growth_base.
 
+    Phase 7.6 — if the bundle declares `forward_pe.mode="custom"` with a
+    `multiple` value, that multiple is applied instead of the sector median.
+    The multiple is clamped to [0.2×, 4.0×] of sector median to prevent
+    fabrications; the validator at `_validate_scenario_bundle` also
+    requires evidence citations in custom mode.
+
     When consensus or calibrator data is missing, returns None (blending
     will proceed without this method)."""
     from .consensus_engine import fetch_consensus_signals
@@ -3521,6 +3527,23 @@ def _run_forward_pe_for_scenario(symbol: str, bundle: dict, **kwargs) -> float |
             sector = _infer_sector(symbol, conn)
     sector_pe = _get_sector_median_pe(sector) if sector else 18.0
 
+    # Phase 7.6 — honor bundle.forward_pe.multiple when custom mode
+    fpe_block = bundle.get("forward_pe")
+    applied_pe = sector_pe
+    if isinstance(fpe_block, dict) and fpe_block.get("mode") == "custom":
+        custom_mult = fpe_block.get("multiple")
+        if custom_mult is not None:
+            try:
+                custom_mult = float(custom_mult)
+                # Clamp to [0.2x, 4.0x] of sector median so fabrications
+                # like "TSLA = 200x EPS" get rejected, but legitimate
+                # premiums (TSLA ~70x vs Tech ~28x = 2.5x) pass.
+                lo = sector_pe * _SCENARIO_PE_MULTIPLE_MIN_MULT
+                hi = sector_pe * _SCENARIO_PE_MULTIPLE_MAX_MULT
+                applied_pe = max(lo, min(hi, custom_mult))
+            except (TypeError, ValueError):
+                pass
+
     # Scenario EPS adjustment: assume EPS scales with the scenario's growth
     # delta vs the calibrator base case. Modest approximation — real per-
     # scenario EPS would require projecting each scenario's P&L.
@@ -3539,7 +3562,7 @@ def _run_forward_pe_for_scenario(symbol: str, bundle: dict, **kwargs) -> float |
         scale = (1.0 + float(scenario_growth)) / (1.0 + float(cal_growth))
         scenario_eps = float(eps_ntm) * scale
 
-    return round(scenario_eps * sector_pe, 2)
+    return round(scenario_eps * applied_pe, 2)
 
 
 def _run_peer_multiples_for_scenario(symbol: str, bundle: dict, **kwargs) -> float | None:
@@ -3548,6 +3571,14 @@ def _run_peer_multiples_for_scenario(symbol: str, bundle: dict, **kwargs) -> flo
     Wraps `deep_comps` — reads the subject's peer group + median EV/EBITDA,
     then applies the bundle's margin_y5 to estimate scenario EBITDA, then
     multiplies by peer median to get scenario EV → equity → per-share.
+
+    Phase 7.6 — if the bundle declares `peer_multiples.mode="custom"` with
+    `ev_ebitda_multiple`, that multiple is applied instead of the peer
+    regression median (clamped to [0.2×, 4.0×] of peer median). This lets
+    the LA say "TSLA deserves 20x EV/EBITDA vs legacy-auto peer median 6x"
+    with evidence. `peer_set_override` is accepted on the bundle but in V1
+    we don't re-run regression with the override; the multiple is the
+    primary lever.
     """
     conn = kwargs.get("conn")
     if conn is None:
@@ -3561,6 +3592,20 @@ def _run_peer_multiples_for_scenario(symbol: str, bundle: dict, **kwargs) -> flo
     peer_ev_ebitda = pmm.get("ev_ebitda")
     if not peer_ev_ebitda or float(peer_ev_ebitda) <= 0:
         return None
+
+    # Phase 7.6 — honor bundle.peer_multiples.ev_ebitda_multiple in custom mode
+    pm_block = bundle.get("peer_multiples")
+    applied_ev_ebitda = float(peer_ev_ebitda)
+    if isinstance(pm_block, dict) and pm_block.get("mode") == "custom":
+        custom_ev = pm_block.get("ev_ebitda_multiple")
+        if custom_ev is not None:
+            try:
+                custom_ev = float(custom_ev)
+                lo = float(peer_ev_ebitda) * _SCENARIO_EV_EBITDA_MIN_MULT
+                hi = float(peer_ev_ebitda) * _SCENARIO_EV_EBITDA_MAX_MULT
+                applied_ev_ebitda = max(lo, min(hi, custom_ev))
+            except (TypeError, ValueError):
+                pass
 
     # Scenario EBITDA estimate: revenue_now × (1 + growth_cagr)^5 × margin_y5
     try:
@@ -3577,7 +3622,7 @@ def _run_peer_multiples_for_scenario(symbol: str, bundle: dict, **kwargs) -> flo
     # 5-year forward EBITDA in the scenario
     rev_y5 = float(rev0) * ((1.0 + float(growth)) ** 5)
     ebitda_y5 = rev_y5 * float(margin)
-    scenario_ev = ebitda_y5 * float(peer_ev_ebitda)
+    scenario_ev = ebitda_y5 * applied_ev_ebitda
 
     # Scenario equity = EV − net_debt
     total_debt = hist.get("total_debt") or 0
@@ -3643,15 +3688,22 @@ def _run_consensus_pt_for_scenario(symbol: str, bundle: dict, **kwargs) -> float
 def _blend_scenario_valuations(
     methods: dict,
     weights: dict | None = None,
+    optionality_value_per_share: float = 0.0,
 ) -> dict:
     """Blend per-scenario method prices using agent-declared weights.
 
     Args:
       methods: {method_name: price_or_None, ...}
       weights: {method_name: weight, ...}  # if None, uses _DEFAULT_METHOD_WEIGHTS
+      optionality_value_per_share: Phase 7.6 \u2014 $/share added to the
+        blended price AFTER weighting, not inside the weighted sum. This
+        represents value no method captures (regulatory catalyst \u00d7
+        probability, TAM \u00d7 adoption, analog deal value). Validated
+        upstream in `_validate_scenario_bundle` \u2014 must be sum of
+        structured evidence and \u226450% of current price.
 
     Returns:
-      {blended_price, methods: [{method, price, weight, contribution}], active_count}
+      {blended_price, pre_optionality_price, optionality_added, methods, active_count}
     """
     active_weights = _normalize_method_weights(weights)
     active_methods = []
@@ -3677,9 +3729,19 @@ def _blend_scenario_valuations(
             "weight": round(w, 4),
             "contribution": round(p * w, 2),
         })
-    blended = (weighted_sum / total_w) if total_w > 0 else None
+    pre_opt = (weighted_sum / total_w) if total_w > 0 else None
+    # Phase 7.6 \u2014 optionality value is added ON TOP of the weighted blend.
+    # It represents value no method captures; pooling it with weighted
+    # methods would double-count.
+    try:
+        opt = float(optionality_value_per_share or 0.0)
+    except (TypeError, ValueError):
+        opt = 0.0
+    blended = (pre_opt + opt) if pre_opt is not None else (opt if opt > 0 else None)
     return {
         "blended_price": round(blended, 2) if blended else None,
+        "pre_optionality_price": round(pre_opt, 2) if pre_opt else None,
+        "optionality_added": round(opt, 2) if opt else 0.0,
         "methods": active_methods,
         "active_count": len(active_methods),
         "total_weight_used": round(total_w, 4),
@@ -3861,18 +3923,36 @@ _register(
 
 # Magnitude caps for per-scenario overrides vs calibrator baseline.
 # Violations are rejected with a specific error for the agent to correct.
-_SCENARIO_GROWTH_DEVIATION_CAP = 0.15   # \u00b115pp
-_SCENARIO_MARGIN_DEVIATION_CAP = 0.05   # \u00b1500bps
-_SCENARIO_WACC_PREMIUM_CAP_BPS = 300    # \u00b1300bps
+_SCENARIO_GROWTH_DEVIATION_CAP = 0.15   # \u00b115pp (2\u00d7 when \u22652 method_limits flagged)
+_SCENARIO_MARGIN_DEVIATION_CAP = 0.05   # \u00b1500bps (2\u00d7 when \u22652 method_limits flagged)
+_SCENARIO_WACC_PREMIUM_CAP_BPS = 300    # \u00b1300bps (2\u00d7 when \u22652 method_limits flagged)
 _SCENARIO_TERMINAL_DEVIATION_CAP = 0.02 # \u00b1200bps
+
+# Phase 7.6 — per-scenario multiple override bounds (vs sector/peer median)
+_SCENARIO_PE_MULTIPLE_MIN_MULT = 0.2    # 0.2\u00d7 sector median P/E (eg 5.6x for Tech)
+_SCENARIO_PE_MULTIPLE_MAX_MULT = 4.0    # 4\u00d7 sector median P/E (eg 112x for Tech \u2014 captures TSLA's 70x)
+_SCENARIO_EV_EBITDA_MIN_MULT = 0.2
+_SCENARIO_EV_EBITDA_MAX_MULT = 4.0
+_SCENARIO_OPTIONALITY_MAX_PCT_OF_PRICE = 0.50  # optionality \u226450% of current price
 
 
 def _validate_scenario_bundle(
     name: str,
     bundle: dict,
     calibrated: dict,
+    modeling_frame: dict | None = None,
+    current_price: float | None = None,
 ) -> list[str]:
-    """Returns list of error strings. Empty list = valid."""
+    """Returns list of error strings. Empty list = valid.
+
+    Phase 7.6 additions:
+    - `modeling_frame` passed so we can read `method_limits` \u2014 when \u22652
+      methods are flagged the agent is modeling an optionality-heavy /
+      pre-profitability name and magnitude caps are doubled (growth
+      \u00b130pp, margin \u00b11000bps, WACC \u00b1600bps).
+    - MANDATORY `forward_pe` + `peer_multiples` blocks validated here.
+    - `optionality` block (optional) validated for evidence integrity.
+    """
     errors: list[str] = []
     if not isinstance(bundle, dict):
         return [f"{name}: bundle must be an object"]
@@ -3898,28 +3978,170 @@ def _validate_scenario_bundle(
             f"tool-output references (e.g. 'reverse_dcf.implied_growth_5y=0.38')."
         )
 
+    # Phase 7.6 \u2014 determine cap multiplier. When the agent's modeling_frame
+    # declares \u22652 methods as unreliable (method_limits), this signals an
+    # optionality-heavy name where wider scenario bands are legitimate.
+    cap_mult = 1.0
+    if isinstance(modeling_frame, dict):
+        method_limits = modeling_frame.get("method_limits") or []
+        if isinstance(method_limits, list) and len(method_limits) >= 2:
+            cap_mult = 2.0
+
     # Magnitude caps vs calibrator
     cal_base = calibrated.get("growth_base")
     g = bundle.get("growth_cagr")
     if g is not None and cal_base is not None:
-        if abs(float(g) - float(cal_base)) > _SCENARIO_GROWTH_DEVIATION_CAP:
+        cap = _SCENARIO_GROWTH_DEVIATION_CAP * cap_mult
+        if abs(float(g) - float(cal_base)) > cap:
             errors.append(
-                f"{name}.growth_cagr={g:.3f} deviates >{int(_SCENARIO_GROWTH_DEVIATION_CAP*100)}pp "
+                f"{name}.growth_cagr={g:.3f} deviates >{int(cap*100)}pp "
                 f"from calibrator base {cal_base:.3f}."
             )
     cal_my5 = calibrated.get("margin_y5")
     m = bundle.get("margin_y5")
     if m is not None and cal_my5 is not None:
-        if abs(float(m) - float(cal_my5)) > _SCENARIO_MARGIN_DEVIATION_CAP:
+        cap = _SCENARIO_MARGIN_DEVIATION_CAP * cap_mult
+        if abs(float(m) - float(cal_my5)) > cap:
             errors.append(
-                f"{name}.margin_y5={m:.3f} deviates >{int(_SCENARIO_MARGIN_DEVIATION_CAP*10000)}bps "
+                f"{name}.margin_y5={m:.3f} deviates >{int(cap*10000)}bps "
                 f"from calibrator {cal_my5:.3f}."
             )
     rpb = bundle.get("wacc_risk_premium_bps")
-    if rpb is not None and abs(int(rpb)) > _SCENARIO_WACC_PREMIUM_CAP_BPS:
+    if rpb is not None and abs(int(rpb)) > _SCENARIO_WACC_PREMIUM_CAP_BPS * cap_mult:
         errors.append(
-            f"{name}.wacc_risk_premium_bps={rpb} exceeds \u00b1{_SCENARIO_WACC_PREMIUM_CAP_BPS} cap."
+            f"{name}.wacc_risk_premium_bps={rpb} exceeds \u00b1"
+            f"{int(_SCENARIO_WACC_PREMIUM_CAP_BPS * cap_mult)} cap."
         )
+
+    # Phase 7.6 \u2014 MANDATORY forward_pe block
+    fpe = bundle.get("forward_pe")
+    if not isinstance(fpe, dict):
+        errors.append(
+            f"{name}.forward_pe: REQUIRED. Declare mode ('auto_approved' or "
+            f"'custom') + rationale (\u226530 chars). In custom mode add "
+            f"`multiple` and \u22651 evidence_citations."
+        )
+    else:
+        mode = fpe.get("mode")
+        frat = fpe.get("rationale") or ""
+        if mode not in ("auto_approved", "custom"):
+            errors.append(
+                f"{name}.forward_pe.mode: must be 'auto_approved' or 'custom', got {mode!r}."
+            )
+        if len(frat) < 30:
+            errors.append(
+                f"{name}.forward_pe.rationale: must be \u226530 chars, got "
+                f"{len(frat)}. Explain why THIS P/E choice fits THIS symbol."
+            )
+        if mode == "custom":
+            mult = fpe.get("multiple")
+            if mult is None:
+                errors.append(
+                    f"{name}.forward_pe.multiple: REQUIRED when mode='custom'."
+                )
+            fpe_cites = fpe.get("evidence_citations") or []
+            if not isinstance(fpe_cites, list) or len(fpe_cites) < 1:
+                errors.append(
+                    f"{name}.forward_pe.evidence_citations: \u22651 required "
+                    f"when mode='custom'."
+                )
+
+    # Phase 7.6 \u2014 MANDATORY peer_multiples block
+    pm = bundle.get("peer_multiples")
+    if not isinstance(pm, dict):
+        errors.append(
+            f"{name}.peer_multiples: REQUIRED. Declare mode ('auto_approved' "
+            f"or 'custom') + rationale (\u226530 chars). In custom mode add "
+            f"`ev_ebitda_multiple` and \u22651 evidence_citations; optionally "
+            f"peer_set_override (\u22654 symbols)."
+        )
+    else:
+        mode = pm.get("mode")
+        prat = pm.get("rationale") or ""
+        if mode not in ("auto_approved", "custom"):
+            errors.append(
+                f"{name}.peer_multiples.mode: must be 'auto_approved' or 'custom', got {mode!r}."
+            )
+        if len(prat) < 30:
+            errors.append(
+                f"{name}.peer_multiples.rationale: must be \u226530 chars, got "
+                f"{len(prat)}. Explain why THIS peer set/multiple fits THIS symbol."
+            )
+        if mode == "custom":
+            ev = pm.get("ev_ebitda_multiple")
+            if ev is None:
+                errors.append(
+                    f"{name}.peer_multiples.ev_ebitda_multiple: REQUIRED when mode='custom'."
+                )
+            pm_cites = pm.get("evidence_citations") or []
+            if not isinstance(pm_cites, list) or len(pm_cites) < 1:
+                errors.append(
+                    f"{name}.peer_multiples.evidence_citations: \u22651 required "
+                    f"when mode='custom'."
+                )
+            override = pm.get("peer_set_override")
+            if override is not None:
+                if not isinstance(override, list) or len(override) < 4:
+                    errors.append(
+                        f"{name}.peer_multiples.peer_set_override: when "
+                        f"specified, must include \u22654 symbols."
+                    )
+
+    # Phase 7.6 \u2014 optional `optionality` block. When present, enforce
+    # evidence integrity (sum of evidence matches declared value, cap
+    # vs current price).
+    opt = bundle.get("optionality")
+    if isinstance(opt, dict):
+        declared = opt.get("value_per_share") or 0.0
+        try:
+            declared = float(declared)
+        except (TypeError, ValueError):
+            declared = 0.0
+        if declared > 0:
+            evidence = opt.get("evidence") or []
+            if not isinstance(evidence, list) or len(evidence) < 1:
+                errors.append(
+                    f"{name}.optionality.value_per_share={declared:.2f} but "
+                    f"evidence[] is empty. Structured evidence required."
+                )
+            else:
+                total_ev = 0.0
+                for i, ev in enumerate(evidence):
+                    if not isinstance(ev, dict):
+                        continue
+                    mech = (ev.get("mechanism") or "")
+                    ms = ev.get("magnitude_source")
+                    vps = ev.get("value_per_share")
+                    if len(mech) < 20:
+                        errors.append(
+                            f"{name}.optionality.evidence[{i}].mechanism: must "
+                            f"be \u226520 chars describing the value mechanism."
+                        )
+                    if ms not in ("tam_study", "analog_deal", "option_pricing", "consensus_cite"):
+                        errors.append(
+                            f"{name}.optionality.evidence[{i}].magnitude_source: "
+                            f"must be one of tam_study|analog_deal|option_pricing|consensus_cite, got {ms!r}."
+                        )
+                    try:
+                        total_ev += float(vps)
+                    except (TypeError, ValueError):
+                        pass
+                # Sum of evidence must match declared (within $0.50)
+                if abs(total_ev - declared) > 0.5:
+                    errors.append(
+                        f"{name}.optionality.value_per_share={declared:.2f} \u2260 "
+                        f"sum(evidence.value_per_share)={total_ev:.2f}. Every "
+                        f"dollar of optionality must be attributed."
+                    )
+            # Cap vs current price
+            if current_price and current_price > 0:
+                if declared / current_price > _SCENARIO_OPTIONALITY_MAX_PCT_OF_PRICE:
+                    errors.append(
+                        f"{name}.optionality.value_per_share={declared:.2f} "
+                        f"exceeds {int(_SCENARIO_OPTIONALITY_MAX_PCT_OF_PRICE*100)}% "
+                        f"of current price ({current_price:.2f})."
+                    )
+
     return errors
 
 
@@ -3941,11 +4163,22 @@ def _handle_propose_scenarios(params: dict, **kwargs) -> dict:
     except Exception:
         calibrated = {}
 
+    # Phase 7.6 \u2014 read the modeling_frame (for relaxed caps on optionality
+    # names) and current_price (for optionality cap) from run_overrides /
+    # kwargs. Both are optional; validation falls back to default caps
+    # when absent.
+    modeling_frame = run_overrides.get("modeling_frame") if isinstance(run_overrides, dict) else None
+    current_price = kwargs.get("current_price")
+
     all_errors: list[str] = []
     stored_bundles: dict = {}
     for name in ("bear", "base", "bull"):
         bundle = params.get(name) or {}
-        errors = _validate_scenario_bundle(name, bundle, calibrated)
+        errors = _validate_scenario_bundle(
+            name, bundle, calibrated,
+            modeling_frame=modeling_frame,
+            current_price=current_price,
+        )
         all_errors.extend(errors)
         stored_bundles[name] = bundle
 
@@ -4020,8 +4253,103 @@ _register(
                         "minItems": 2,
                         "items": {"type": "string"},
                     },
+                    # Phase 7.6 — MANDATORY per-scenario valuation-input
+                    # declarations. No scenario can be submitted without both
+                    # blocks. This forces the agent to consciously pick
+                    # multiples for every symbol, preventing silent
+                    # inheritance of sector/peer-group defaults.
+                    "forward_pe": {
+                        "type": "object",
+                        "description": (
+                            "MANDATORY. Declare how the scenario's Forward "
+                            "P/E multiple is chosen. mode='auto_approved' "
+                            "uses sector median; mode='custom' uses your "
+                            "multiple × NTM EPS. Rationale required in both."
+                        ),
+                        "properties": {
+                            "mode": {"type": "string", "enum": ["auto_approved", "custom"]},
+                            "rationale": {"type": "string", "minLength": 30},
+                            "multiple": {"type": "number"},
+                            "evidence_citations": {
+                                "type": "array",
+                                "items": {"type": "string"},
+                            },
+                        },
+                        "required": ["mode", "rationale"],
+                    },
+                    "peer_multiples": {
+                        "type": "object",
+                        "description": (
+                            "MANDATORY. Declare how the scenario's peer "
+                            "EV/EBITDA multiple is chosen. mode='auto_approved' "
+                            "uses peer regression centroid; mode='custom' "
+                            "uses your ev_ebitda_multiple + optional "
+                            "peer_set_override. Rationale required in both."
+                        ),
+                        "properties": {
+                            "mode": {"type": "string", "enum": ["auto_approved", "custom"]},
+                            "rationale": {"type": "string", "minLength": 30},
+                            "ev_ebitda_multiple": {"type": "number"},
+                            "peer_set_override": {
+                                "type": "array",
+                                "items": {"type": "string"},
+                            },
+                            "evidence_citations": {
+                                "type": "array",
+                                "items": {"type": "string"},
+                            },
+                        },
+                        "required": ["mode", "rationale"],
+                    },
+                    "optionality": {
+                        "type": "object",
+                        "description": (
+                            "OPTIONAL. Direct $/share optionality add-on for "
+                            "value NO valuation method captures (regulatory "
+                            "catalyst × probability, TAM × adoption, analog "
+                            "deal value). Requires structured evidence: the "
+                            "sum of evidence[*].value_per_share must equal "
+                            "value_per_share. Cap: \u226450% of current price."
+                        ),
+                        "properties": {
+                            "value_per_share": {"type": "number"},
+                            "evidence": {
+                                "type": "array",
+                                "items": {
+                                    "type": "object",
+                                    "required": [
+                                        "mechanism",
+                                        "magnitude_source",
+                                        "value_per_share",
+                                    ],
+                                    "properties": {
+                                        "mechanism": {"type": "string", "minLength": 20},
+                                        "magnitude_source": {
+                                            "type": "string",
+                                            "enum": [
+                                                "tam_study",
+                                                "analog_deal",
+                                                "option_pricing",
+                                                "consensus_cite",
+                                            ],
+                                        },
+                                        "value_per_share": {"type": "number"},
+                                        "conditional_on": {"type": "string"},
+                                        "probability_caveat": {"type": "string"},
+                                    },
+                                },
+                            },
+                        },
+                    },
                 },
-                "required": ["catalyst", "growth_cagr", "rationale", "evidence_citations"],
+                "required": [
+                    "catalyst",
+                    "growth_cagr",
+                    "rationale",
+                    "evidence_citations",
+                    "forward_pe",
+                    "peer_multiples",
+                ],
             }
             for name in ("bear", "base", "bull")
         },
@@ -4081,14 +4409,27 @@ def _handle_run_scenario_valuation(params: dict, **kwargs) -> dict:
         symbol, _bundle_with_scen, **_helper_kwargs
     )
 
-    # 5) Blend using frame weights
+    # 5) Blend using frame weights + per-scenario optionality add-on
     methods = {
         "dcf": dcf_price,
         "forward_pe": fwd_pe_price,
         "peer": peer_price,
         "consensus_pt": consensus_pt_price,
     }
-    blend = _blend_scenario_valuations(methods, weights=weights)
+    # Phase 7.6 \u2014 optionality value from the bundle (validator enforces
+    # evidence integrity + cap vs current price upstream)
+    opt_block = bundle.get("optionality") or {}
+    optionality_vps = 0.0
+    if isinstance(opt_block, dict):
+        try:
+            optionality_vps = float(opt_block.get("value_per_share") or 0.0)
+        except (TypeError, ValueError):
+            optionality_vps = 0.0
+    blend = _blend_scenario_valuations(
+        methods,
+        weights=weights,
+        optionality_value_per_share=optionality_vps,
+    )
 
     # Method disagreement: ratio of max to min among active method prices
     active_prices = [
@@ -4107,6 +4448,8 @@ def _handle_run_scenario_valuation(params: dict, **kwargs) -> dict:
         "peer_price": peer_price,
         "consensus_pt_price": consensus_pt_price,
         "blended_price": blend.get("blended_price"),
+        "pre_optionality_price": blend.get("pre_optionality_price"),
+        "optionality_added": blend.get("optionality_added"),
         "methods": blend.get("methods"),
         "method_disagreement_pct": disagreement_pct,
         "bundle_echo": bundle,
