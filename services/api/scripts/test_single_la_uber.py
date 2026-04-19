@@ -51,7 +51,9 @@ def main(symbol: str = "UBER") -> int:
         print(f"ERROR: no screen_results row for {symbol}", file=sys.stderr)
         return 2
 
-    price, market_cap, sector, industry = row[0], row[1], row[2], row[3]
+    price = float(row[0]) if row[0] is not None else None
+    market_cap = float(row[1]) if row[1] is not None else None
+    sector, industry = row[2], row[3]
     print(f"Baseline: price=${price:.2f}, sector={sector}, mkt_cap=${(market_cap or 0) / 1e9:.1f}B")
 
     # Minimal text briefing — the LA's tools (run_custom_dcf, cross_signal_analysis,
