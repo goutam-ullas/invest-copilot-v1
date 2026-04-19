@@ -248,7 +248,11 @@ def _compute_segment_triad(
     consol_tax = consolidated_hist.get("effective_tax_rate")
     consol_std = consolidated_hist.get("rev_std_dev") or 0.05
     consol_base_cagr = consolidated_hist.get("rev_cagr_5y") or 0.05
-    net_debt = consolidated_hist.get("net_debt") or 0.0
+    # net_debt = total_debt - cash (mirrors _project_scenario's own derivation).
+    # Subtracted ONCE after summing segment EVs.
+    _total_debt = consolidated_hist.get("total_debt") or 0.0
+    _cash = consolidated_hist.get("cash_and_equivalents") or consolidated_hist.get("cash") or 0.0
+    net_debt = float(_total_debt) - float(_cash)
 
     triad: dict[str, dict] = {}
     for scen in ("bear", "base", "bull"):
@@ -274,6 +278,15 @@ def _compute_segment_triad(
                 "effective_tax_rate":   consol_tax,
                 "share_growth_annual":  0.0,
                 "shares_outstanding":   float(shares),
+                # Pass zero debt per-segment so _project_scenario's
+                # internal EV→equity adjustment is a no-op. We subtract
+                # the consolidated net_debt ONCE after summing segments
+                # (otherwise each of N segment calls subtracts the full
+                # net_debt → N× over-subtraction and bear prices that
+                # are artificially low).
+                "total_debt":           0.0,
+                "cash_and_equivalents": 0.0,
+                "cash":                 0.0,
             }
             try:
                 seg_result = _project_scenario(
