@@ -855,6 +855,9 @@ def _handle_run_custom_dcf(params: dict, **kwargs) -> dict:
         else:
             _resolve("margin_start", None)
             _resolve("margin_y5", None)
+        # Phase 7.3 — bear-case 5-year margin anchor (always resolved; the
+        # bear branch in _project_scenario reads this independently of base).
+        _resolve("margin_y5_bear", None)
 
         # Growth — caller-supplied year-by-year growth_overrides already
         # bypass the base-case growth path in _project_scenario (it computes
