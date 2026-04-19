@@ -397,6 +397,106 @@ def test_compute_segment_triad_builds_ordered_triad_with_two_segments(monkeypatc
     assert triad["bear"]["implied_price"] <= triad["base"]["implied_price"] <= triad["bull"]["implied_price"]
 
 
+# ---------------------------------------------------------------------------
+# Phase 7.4 — Blended multi-method triad tests
+# ---------------------------------------------------------------------------
+
+
+def _dcf_triad_fixture(bear: float, base: float, bull: float) -> dict:
+    """Shape that `_compute_aggregate_triad` or `_compute_segment_triad` would
+    return — what the new blended-triad helper consumes."""
+    return {
+        "bear": {"implied_price": bear, "rev_cagr": -0.02, "margin_y5": 0.10, "ev": 1e9},
+        "base": {"implied_price": base, "rev_cagr": 0.05,  "margin_y5": 0.12, "ev": 1.2e9},
+        "bull": {"implied_price": bull, "rev_cagr": 0.15,  "margin_y5": 0.15, "ev": 1.5e9},
+    }
+
+
+def test_blended_triad_anchors_base_to_blended_target():
+    """Happy path: DCF triad (bear=60/base=80/bull=120) + blended target $100
+    → canonical triad anchors base to 100, scales bull/bear proportionally.
+    Bear = 100 * (60/80) = 75; Bull = 100 * (120/80) = 150."""
+    from app.engines.analyst_tools import _compute_blended_scenario_triad
+    dcf = _dcf_triad_fixture(60.0, 80.0, 120.0)
+    out = _compute_blended_scenario_triad(dcf_triad=dcf, blended_target=100.0)
+    assert out is not None
+    assert out["base"]["implied_price"] == pytest.approx(100.0, abs=0.01)
+    assert out["bear"]["implied_price"] == pytest.approx(75.0, abs=0.01)
+    assert out["bull"]["implied_price"] == pytest.approx(150.0, abs=0.01)
+    # Preserves dispersion ratio signal
+    assert "scale_ratio" in out["bear"]
+    assert "scale_ratio" in out["bull"]
+
+
+def test_blended_triad_uses_dispersion_band_when_dcf_broken():
+    """DCF collapsed (base=0.01, TSLA-style) + blended=$50 → fallback to
+    sector-typical ±25% bands. Bear=37.50, base=50, bull=62.50."""
+    from app.engines.analyst_tools import _compute_blended_scenario_triad
+    dcf_broken = _dcf_triad_fixture(0.001, 0.01, 20.0)
+    out = _compute_blended_scenario_triad(dcf_triad=dcf_broken, blended_target=50.0)
+    assert out is not None
+    assert out["base"]["implied_price"] == pytest.approx(50.0, abs=0.01)
+    assert out["bear"]["implied_price"] == pytest.approx(37.50, abs=0.01)
+    assert out["bull"]["implied_price"] == pytest.approx(62.50, abs=0.01)
+    # Fallback-source labelling so downstream can tell the DCF was excluded
+    assert out["bear"]["source"] == "blended_minus_25pct_dispersion"
+    assert out["bull"]["source"] == "blended_plus_25pct_dispersion"
+
+
+def test_blended_triad_uses_dispersion_band_when_blended_way_above_dcf():
+    """Also fallback when blended is >3× the DCF base (severe disagreement)."""
+    from app.engines.analyst_tools import _compute_blended_scenario_triad
+    dcf = _dcf_triad_fixture(20.0, 30.0, 40.0)
+    # blended $100 is 3.3× dcf_base — trips the reliability gate
+    out = _compute_blended_scenario_triad(dcf_triad=dcf, blended_target=100.0)
+    assert out is not None
+    assert out["base"]["implied_price"] == pytest.approx(100.0, abs=0.01)
+    # Dispersion fallback rather than scaled DCF
+    assert out["bear"]["source"] == "blended_minus_25pct_dispersion"
+    assert out["bull"]["source"] == "blended_plus_25pct_dispersion"
+
+
+def test_blended_triad_returns_none_when_blended_target_missing():
+    """No blended target → helper returns None; caller falls back to
+    segment_weighted / aggregate_dcf."""
+    from app.engines.analyst_tools import _compute_blended_scenario_triad
+    dcf = _dcf_triad_fixture(60.0, 80.0, 120.0)
+    assert _compute_blended_scenario_triad(dcf_triad=dcf, blended_target=None) is None
+    assert _compute_blended_scenario_triad(dcf_triad=dcf, blended_target=0) is None
+
+
+def test_blended_triad_returns_none_when_dcf_triad_malformed():
+    from app.engines.analyst_tools import _compute_blended_scenario_triad
+    # Missing a scenario
+    bad = {"bear": {"implied_price": 50}, "base": {"implied_price": 80}}
+    assert _compute_blended_scenario_triad(dcf_triad=bad, blended_target=100.0) is None
+    # Zero price
+    zero = _dcf_triad_fixture(50.0, 0.0, 120.0)
+    assert _compute_blended_scenario_triad(dcf_triad=zero, blended_target=100.0) is None
+
+
+def test_forward_pe_triad_builds_20pct_derating_15pct_rerating_band():
+    """Sector_bypass path: Forward P/E-only triad uses typical bank re-/derating
+    bands of -20% bear, +15% bull."""
+    from app.engines.analyst_tools import _compute_forward_pe_triad
+    out = _compute_forward_pe_triad({"implied_price": 100.0})
+    assert out is not None
+    assert out["base"]["implied_price"] == pytest.approx(100.0, abs=0.01)
+    assert out["bear"]["implied_price"] == pytest.approx(80.0, abs=0.01)
+    assert out["bull"]["implied_price"] == pytest.approx(115.0, abs=0.01)
+    assert out["bear"]["source"] == "forward_pe_minus_20pct_derating"
+    assert out["base"]["source"] == "forward_pe"
+    assert out["bull"]["source"] == "forward_pe_plus_15pct_rerating"
+
+
+def test_forward_pe_triad_returns_none_on_missing_input():
+    from app.engines.analyst_tools import _compute_forward_pe_triad
+    assert _compute_forward_pe_triad(None) is None
+    assert _compute_forward_pe_triad({}) is None
+    assert _compute_forward_pe_triad({"implied_price": 0}) is None
+    assert _compute_forward_pe_triad({"implied_price": None}) is None
+
+
 def test_compute_segment_triad_uses_per_segment_margin_when_available(monkeypatch):
     """Phase 7.2c design goal: when get_segment_historicals emits
     per-segment ebitda_margin, the triad should use those — not the

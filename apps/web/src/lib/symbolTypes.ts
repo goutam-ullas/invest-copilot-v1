@@ -355,18 +355,35 @@ export type PhaseSixChecklist = {
   reconciliation_errors?: string[];
   finalize_retries?: number;
 
-  // Phase 7.2b / 7.2c — canonical scenario triad + the source label
-  // ("segment_weighted" = sum-of-parts across ≥2 segments, "aggregate_dcf" =
-  // single-company DCF fallback). Drives the ViewPanel's headline label.
+  // Phase 7.2b / 7.2c / 7.4 — canonical scenario triad + the source label.
+  //   "blended_multi_method" — base = DCF + Forward P/E + consensus + peer blend
+  //                            (Phase 7.4, preferred for premium-multiple names)
+  //   "segment_weighted"     — per-segment SOTP (Phase 7.2c, multi-segment)
+  //   "aggregate_dcf"        — consolidated DCF fallback (Phase 7.2b)
+  //   "forward_pe_only"      — sector_bypass (banks/REITs/insurance, Phase 7.4)
   canonical_targets?: {
     target_low: number;
     target_base: number;
     target_high: number;
-    source: "segment_weighted" | "aggregate_dcf" | string;
+    source:
+      | "blended_multi_method"
+      | "segment_weighted"
+      | "aggregate_dcf"
+      | "forward_pe_only"
+      | string;
     n_segments?: number;
+    blended_target?: number;
+    blended_methods?: Array<{ method: string; price?: number; weight?: number; note?: string }>;
+    dcf_fallback_base?: number;
     note?: string;
   } | null;
-  triad_source?: "segment_weighted" | "aggregate_dcf" | string | null;
+  triad_source?:
+    | "blended_multi_method"
+    | "segment_weighted"
+    | "aggregate_dcf"
+    | "forward_pe_only"
+    | string
+    | null;
 
   // Sell-side consensus (pre-existing, read by Conviction Compass)
   sell_side_pt?: number | null;

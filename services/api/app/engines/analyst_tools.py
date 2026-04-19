@@ -353,6 +353,118 @@ def _compute_segment_triad(
     return triad
 
 
+def _compute_blended_scenario_triad(
+    dcf_triad: dict | None,
+    blended_target: float | None,
+) -> dict | None:
+    """Phase 7.4 — Anchor the canonical triad to the multi-method blended
+    target instead of the raw DCF base. Bull/bear are scaled from the DCF
+    triad's dispersion ratio so the scenario width signal is preserved
+    even though the anchor is multi-method.
+
+    Why: aggregate / segment DCF systematically reads below market on
+    premium-multiple mature names (JNJ DCF $127 vs blended $194 vs
+    market $243). The `blended_valuation` already weights DCF + Forward
+    P/E + consensus + peer regression — we just need the canonical
+    triad to reuse it.
+
+    Returns a dict shaped {bear, base, bull} with implied_price + the
+    DCF-derived dispersion ratio per scenario for traceability. Returns
+    None when inputs are insufficient (no blended_target, broken DCF
+    triad, etc.) — caller falls back to segment_weighted / aggregate_dcf.
+    """
+    if not (
+        isinstance(dcf_triad, dict)
+        and isinstance(dcf_triad.get("base"), dict)
+        and isinstance(dcf_triad.get("bear"), dict)
+        and isinstance(dcf_triad.get("bull"), dict)
+        and isinstance(blended_target, (int, float))
+        and blended_target > 0
+    ):
+        return None
+
+    dcf_base = dcf_triad["base"].get("implied_price")
+    dcf_bear = dcf_triad["bear"].get("implied_price")
+    dcf_bull = dcf_triad["bull"].get("implied_price")
+    if not all(isinstance(p, (int, float)) and p > 0 for p in (dcf_base, dcf_bear, dcf_bull)):
+        return None
+
+    base = float(blended_target)
+    dcf_base_f = float(dcf_base)
+
+    # DCF reliability gate: when the DCF is more than 3× off the blended
+    # target either way, the DCF scenarios are too unstable to use as the
+    # dispersion source. Fall back to a sector-typical ±25% band on the
+    # blended anchor (covers TSLA-style DCF=$0.01 collapses).
+    dcf_reliable = (
+        dcf_base_f >= 0.10
+        and 0.33 < (base / dcf_base_f) < 3.0
+    )
+    if not dcf_reliable:
+        return {
+            "bear": {
+                "implied_price": round(base * 0.75, 2),
+                "source": "blended_minus_25pct_dispersion",
+            },
+            "base": {
+                "implied_price": round(base, 2),
+                "source": "blended",
+            },
+            "bull": {
+                "implied_price": round(base * 1.25, 2),
+                "source": "blended_plus_25pct_dispersion",
+            },
+        }
+
+    # Reliable DCF — scale bull/bear from the DCF dispersion ratios.
+    bear = base * (float(dcf_bear) / dcf_base_f)
+    bull = base * (float(dcf_bull) / dcf_base_f)
+    return {
+        "bear": {
+            "implied_price": round(bear, 2),
+            "source_dcf_price": round(float(dcf_bear), 2),
+            "scale_ratio": round(float(dcf_bear) / dcf_base_f, 4),
+        },
+        "base": {
+            "implied_price": round(base, 2),
+            "source": "blended",
+        },
+        "bull": {
+            "implied_price": round(bull, 2),
+            "source_dcf_price": round(float(dcf_bull), 2),
+            "scale_ratio": round(float(dcf_bull) / dcf_base_f, 4),
+        },
+    }
+
+
+def _compute_forward_pe_triad(forward_pe_valuation: dict | None) -> dict | None:
+    """Phase 7.4 — fallback triad for sector_bypass symbols (banks, REITs,
+    insurance) where DCF doesn't apply. Uses the Forward P/E target as
+    the base; ±20% bear / +15% bull to reflect typical sector re-/derating
+    bands. Returns None when no Forward P/E available.
+    """
+    if not isinstance(forward_pe_valuation, dict):
+        return None
+    fpe_price = forward_pe_valuation.get("implied_price")
+    if not (isinstance(fpe_price, (int, float)) and fpe_price > 0):
+        return None
+    base = float(fpe_price)
+    return {
+        "bear": {
+            "implied_price": round(base * 0.80, 2),
+            "source": "forward_pe_minus_20pct_derating",
+        },
+        "base": {
+            "implied_price": round(base, 2),
+            "source": "forward_pe",
+        },
+        "bull": {
+            "implied_price": round(base * 1.15, 2),
+            "source": "forward_pe_plus_15pct_rerating",
+        },
+    }
+
+
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
@@ -736,6 +848,29 @@ def _handle_run_custom_dcf(params: dict, **kwargs) -> dict:
                     }
             except Exception:
                 pass
+            # Phase 7.4 — emit canonical_targets from Forward P/E when the
+            # agent asked for the triad. Banks / REITs / insurance would
+            # otherwise get a `None` triad and force the LA to synthesize
+            # targets on its own, which reintroduces Phase 7.2b variance.
+            if params.get("return_triad"):
+                fpe_triad = _compute_forward_pe_triad(result.get("forward_pe_valuation"))
+                if fpe_triad:
+                    result["forward_pe_scenario_triad"] = fpe_triad
+                    fpe_base = fpe_triad["base"].get("implied_price")
+                    fpe_bear = fpe_triad["bear"].get("implied_price")
+                    fpe_bull = fpe_triad["bull"].get("implied_price")
+                    result["canonical_targets"] = {
+                        "target_low": round(float(fpe_bear), 2),
+                        "target_base": round(float(fpe_base), 2),
+                        "target_high": round(float(fpe_bull), 2),
+                        "source": "forward_pe_only",
+                        "note": (
+                            "Forward P/E anchor (DCF not applicable for this sector — "
+                            f"{sector}). Base = consensus NTM EPS × sector median P/E. "
+                            "Bear = base × 0.80 (typical derating); bull = base × 1.15 "
+                            "(typical rerating). Deterministic across runs."
+                        ),
+                    }
             return result
 
         # Get historical data for the symbol
@@ -1241,25 +1376,80 @@ def _handle_run_custom_dcf(params: dict, **kwargs) -> dict:
                     "source": source_label,
                 }
 
+            # ── 3. Blended multi-method triad (Phase 7.2d / 7.4) ──────────────
+            # Anchor: the `blended_valuation.blended_target` that was already
+            # computed below — combines DCF + Forward P/E + consensus + peer.
+            # Phase 7.2c's pure-DCF triad systematically reads below market
+            # on premium-multiple names (JNJ $106 vs blended $194). This
+            # step corrects that while keeping the DCF scenario dispersion
+            # ratio as the bull/bear spread signal.
+            preferred_dcf_triad = seg_triad if seg_triad else agg_triad
+            _blended_target = (result.get("blended_valuation") or {}).get("blended_target")
+            blended_triad = _compute_blended_scenario_triad(
+                dcf_triad=preferred_dcf_triad,
+                blended_target=_blended_target,
+            )
+            if blended_triad:
+                result["blended_scenario_triad"] = blended_triad
+
+            # ── 4. Resolve canonical_targets from the preferred source ────────
+            def _pick_canonical(source_label: str, triad_dict: dict) -> dict | None:
+                if not (
+                    isinstance(triad_dict.get("bear"), dict)
+                    and isinstance(triad_dict.get("base"), dict)
+                    and isinstance(triad_dict.get("bull"), dict)
+                ):
+                    return None
+                b = triad_dict["bear"].get("implied_price")
+                m = triad_dict["base"].get("implied_price")
+                u = triad_dict["bull"].get("implied_price")
+                if not all(isinstance(p, (int, float)) and p > 0 for p in (b, m, u)):
+                    return None
+                vals = sorted([float(b), float(m), float(u)])
+                return {
+                    "target_low": round(vals[0], 2),
+                    "target_base": round(vals[1], 2),
+                    "target_high": round(vals[2], 2),
+                    "source": source_label,
+                }
+
+            # Precedence: blended_multi_method > segment_weighted > aggregate_dcf.
             canon = None
-            if seg_triad:
+            if blended_triad:
+                canon = _pick_canonical("blended_multi_method", blended_triad)
+                if canon:
+                    canon["blended_target"] = _blended_target
+                    canon["blended_methods"] = (
+                        (result.get("blended_valuation") or {}).get("methods") or []
+                    )
+                    canon["dcf_fallback_base"] = (
+                        preferred_dcf_triad["base"].get("implied_price")
+                        if isinstance(preferred_dcf_triad, dict)
+                        and isinstance(preferred_dcf_triad.get("base"), dict)
+                        else None
+                    )
+                    canon["note"] = (
+                        "Blended multi-method: target_base anchored to the probability-"
+                        "weighted blend of DCF + Forward P/E + consensus + peer regression. "
+                        "Bull/bear scaled from the DCF scenarios' dispersion ratio. "
+                        "Preserves scenario width while correcting DCF-only systemic "
+                        "bearishness on premium-multiple names. Deterministic."
+                    )
+            if canon is None and seg_triad:
                 canon = _pick_canonical("segment_weighted", seg_triad)
                 if canon:
                     canon["n_segments"] = len(seg_triad["base"].get("segments", []))
                     canon["note"] = (
-                        "Segment-weighted sum-of-parts: bull/base/bear per segment via "
-                        "_project_scenario with per-segment revenue + margin (consolidated "
-                        "capex/NWC/tax). Deterministic across runs. Preferred over "
-                        "aggregate DCF for multi-segment businesses."
+                        "Segment-weighted sum-of-parts (blended fallback unavailable). "
+                        "Per-segment bull/base/bear via _project_scenario. Deterministic."
                     )
             if canon is None:
                 canon = _pick_canonical("aggregate_dcf", agg_triad)
                 if canon:
                     canon["note"] = (
-                        "Aggregate DCF (segment data unavailable or <2 segments for this "
-                        "symbol). Deterministic across runs. Use these three prices verbatim "
-                        "as target_low/target_base/target_high in finalize_report. Override "
-                        "only via propose_assumption_override with evidence."
+                        "Aggregate DCF (no blended target or segment data available). "
+                        "Deterministic across runs. Override only via "
+                        "propose_assumption_override with evidence."
                     )
 
             # Legacy-compat: the Phase 7.2b output had `scenario_triad` with the
