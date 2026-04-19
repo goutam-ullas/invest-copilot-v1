@@ -1,0 +1,335 @@
+/**
+ * Phase 7 — TypeScript types for the per-symbol research payload.
+ *
+ * The backend (Phase 1–6.1) persists the Lead Analyst verdict and all
+ * forward-looking signals into `analyst_research.thesis_json.checklist`
+ * and a handful of dedicated tables. `AnalystChecklist` in `types.ts` is
+ * deliberately loose (`[k: string]: any`); this file narrows the new
+ * Phase 5.5 / 6 / 6.1 keys the redesigned per-symbol frontend reads so
+ * callers get IntelliSense + compile-time nulls.
+ *
+ * All types are optional by design — any given row can have null fields
+ * when the LA bypassed a tool or the symbol lacks historical data.
+ * Frontend components MUST degrade gracefully to an "insufficient data"
+ * empty state per field, never assume presence.
+ */
+
+// ---------------------------------------------------------------------------
+// Phase 5.5 — Professional-parity fields on the finalize_report payload
+// ---------------------------------------------------------------------------
+
+/** Phase 5.5a — what consensus misses; 1-3 sentences. */
+export type VariantPerception = string | null;
+
+/**
+ * Phase 5.5b — asymmetry summary. Values >2.0 are attractive,
+ * <1.0 suggests skewed downside.
+ * `upside_pct` and `downside_pct` are relative to current price.
+ */
+export type RiskRewardSnapshot = {
+  risk_reward_ratio?: number | null;
+  upside_pct?: number | null;
+  downside_pct?: number | null;
+};
+
+/**
+ * Phase 5.5c — days until the next material catalyst.
+ * Null when no catalyst data is in context (the LA must NOT guess).
+ */
+export type TimeToCatalyst = {
+  time_to_catalyst_days?: number | null;
+  catalysts?: CatalystItem[];
+};
+
+export type CatalystItem = {
+  date?: string | null; // ISO date
+  title?: string | null;
+  type?: string | null; // e.g. "earnings", "regulatory", "product_launch"
+  thesis_relevance?: "high" | "medium" | "low" | string | null;
+  days_out?: number | null;
+};
+
+// ---------------------------------------------------------------------------
+// Phase 5.5d — Reverse DCF (market-implied growth rate)
+// ---------------------------------------------------------------------------
+
+export type ReverseDcf = {
+  current_price?: number | null;
+  implied_growth_5y?: number | null;
+  /** Consensus NTM growth from `consensus_estimates`, if available. */
+  consensus_growth_ntm?: number | null;
+  /** Δ in basis points between implied and consensus. Negative = market priced below consensus. */
+  implied_minus_consensus_bps?: number | null;
+  interpretation?: string | null;
+  wacc_used?: number | null;
+  implied_price_check?: number | null;
+};
+
+// ---------------------------------------------------------------------------
+// Phase 6.1b — Probability-weighted scenario + tornado sensitivity
+// ---------------------------------------------------------------------------
+
+/**
+ * Stress test summary. When bull/base/bear scenarios are named in
+ * `run_scenario_stress`, this includes the probability-weighted
+ * `expected_price` + `risk_reward_ratio` block.
+ */
+export type StressSummary = {
+  // Aggregate stats (always present when there were any scenarios)
+  max_price?: number | null;
+  min_price?: number | null;
+  mean_price?: number | null;
+  spread_pct?: number | null;
+
+  // Present when scenarios included names "bull" / "base" / "bear":
+  expected_price?: number | null;
+  probability_weights?: { bull: number; base: number; bear: number } | null;
+  probability_source?: "researcher_packet" | "default_prior_25_50_25" | string | null;
+
+  // Phase 5.5b additions (current price reconciliation):
+  current_price?: number | null;
+  upside_pct?: number | null;
+  downside_pct?: number | null;
+  risk_reward_ratio?: number | null;
+};
+
+/** One row in the tornado chart — per-assumption sensitivity. */
+export type SensitivityVariable = {
+  assumption: string; // e.g. "base_growth", "wacc", "margin_y5"
+  shock_pct: number; // typically 0.10
+  price_up: number;
+  price_down: number;
+  delta_up_pct: number;
+  delta_down_pct: number;
+  span_pct: number; // |delta_up_pct - delta_down_pct|
+};
+
+/**
+ * Phase 6.1b tornado output. Either from `run_tornado_analysis`
+ * (Step 3b optional) or from the deterministic fallback in
+ * `blend_analyst_verdict` (Phase 7 pre-req, commit 0a063a13).
+ */
+export type SensitivityAnalysis = {
+  top_sensitivity?: string | null;
+  confidence_band_pct?: number | null;
+  ranked?: SensitivityVariable[] | null;
+  interpretation?: string | null;
+  shock_pct?: number | null;
+  baseline_price?: number | null;
+  /** Non-null when computed by the deterministic fallback path. */
+  source?: "deterministic_fallback" | "lead_analyst" | string | null;
+};
+
+// ---------------------------------------------------------------------------
+// Phase 6.1a — Segment model (sum-of-parts DCF)
+// ---------------------------------------------------------------------------
+
+export type SegmentDcfRow = {
+  name: string;
+  current_revenue?: number | null;
+  fraction_of_revenue?: number | null;
+  operating_margin?: number | null;
+  ebitda_margin?: number | null;
+  dcf_value?: number | null;
+  fy?: number | null;
+  fp?: string | null;
+};
+
+export type SegmentModelOutput = {
+  segments?: SegmentDcfRow[];
+  total_enterprise_value?: number | null;
+  net_debt?: number | null;
+  equity_value?: number | null;
+  implied_price?: number | null;
+  shares_outstanding?: number | null;
+  auto_seed_meta?: {
+    auto_seeded?: boolean;
+    source?: string | null;
+    n_segments?: number | null;
+    default_growth?: number | null;
+    default_margin?: number | null;
+    n_periods_for_cagr?: number | null;
+    n_segments_with_cagr?: number | null;
+  } | null;
+};
+
+// ---------------------------------------------------------------------------
+// Phase 1–6.1 — Bull / Bear filing-evidence (from bull_champion + adversarial_challenge)
+// ---------------------------------------------------------------------------
+
+export type FilingEvidenceItem = {
+  title?: string | null;
+  body?: string | null;
+  /** Peer analog citation (e.g. "CA Prop 22 → UBER +3.5% cost base over 18mo"). */
+  peer_analog?: string | null;
+  /** Filing source line (shown in EvidenceDrawer on click). */
+  source_line?: string | null;
+  /** Category (for future grouping). */
+  category?: string | null;
+};
+
+// ---------------------------------------------------------------------------
+// Phase 2 — Filing risks / opportunities tables (new endpoints in PR 3)
+// ---------------------------------------------------------------------------
+
+export type FilingRiskItem = {
+  title: string;
+  description: string;
+  severity: "HIGH" | "MEDIUM" | "LOW" | string;
+  /** Phase 4a enriched metadata. */
+  probability_band?: "HIGH" | "MEDIUM" | "LOW" | null;
+  magnitude_band?: "SMALL" | "MEDIUM" | "LARGE" | null;
+  segment_affected?: string | null;
+  peer_analog?: string | null;
+  consensus_priced_in?: boolean | null;
+  time_horizon?: "near" | "medium" | "long" | string | null;
+  source_line?: string | null;
+  category?: string; // injected by the server when flattening categories
+};
+
+export type FilingOpportunityItem = FilingRiskItem & {
+  /** Phase 2 flag — only on opportunities. */
+  disruption_winner_context?: boolean | null;
+};
+
+export type FilingRisksResponse = {
+  as_of?: string | null;
+  accession_no?: string | null;
+  disruption_flag?: boolean | null;
+  summary?: string | null;
+  items: FilingRiskItem[];
+};
+
+export type FilingOpportunitiesResponse = {
+  as_of?: string | null;
+  accession_no?: string | null;
+  disruption_winner?: boolean | null;
+  summary?: string | null;
+  items: FilingOpportunityItem[];
+};
+
+// ---------------------------------------------------------------------------
+// Phase 6.1f — Multi-quarter guidance trajectory + track record
+// ---------------------------------------------------------------------------
+
+export type GuidanceDirection = "raised" | "maintained" | "lowered" | string;
+
+export type GuidanceTrajectory = {
+  /** Newest first, up to n quarters of `forward_guidance.revenue_direction`. */
+  directions: GuidanceDirection[];
+  n_quarters: number;
+  pattern: "durable_raise" | "durable_cut" | "mixed" | "insufficient";
+  consecutive_raises: number;
+  consecutive_cuts: number;
+};
+
+export type GuidanceTrackRecord = {
+  quarters_evaluated: number;
+  n_met: number;
+  n_miss: number;
+  n_beat: number;
+  reliability_score?: number | null;
+  recent_streak?: string | null;
+  guidance_credibility_band: "HIGH" | "MEDIUM" | "LOW" | "INSUFFICIENT";
+  data_source?: "earnings_actuals" | "earnings_events" | "none";
+};
+
+// ---------------------------------------------------------------------------
+// Phase 1 — Earnings transcript signals (Pro gated)
+// ---------------------------------------------------------------------------
+
+export type TranscriptSignals = {
+  quarter_label?: string | null;
+  call_date?: string | null;
+  summary?: string | null;
+  forward_guidance?: {
+    revenue_direction?: GuidanceDirection | null;
+    margin_direction?: GuidanceDirection | null;
+    capex_direction?: GuidanceDirection | null;
+    guidance_horizon?: string | null;
+    key_guidance_quote?: string | null;
+  } | null;
+  qna_concerns?: string[];
+  secular_narrative?: { theme?: string; time_horizon?: string; thesis?: string }[];
+  analyst_endorsements?: {
+    topic?: string;
+    endorsement_summary?: string;
+    conviction_signal?: string | null;
+  }[];
+  confidence_signals?: {
+    tone?: string | null;
+    hedging_count?: number | null;
+    dont_know_count?: number | null;
+    deflection_count?: number | null;
+    conviction_count?: number | null;
+  } | null;
+  raised_topics?: string[];
+};
+
+// ---------------------------------------------------------------------------
+// Phase 6.1a — Company segments (FMP-fed)
+// ---------------------------------------------------------------------------
+
+export type CompanySegmentRow = {
+  name: string;
+  current_revenue: number;
+  fraction_of_revenue: number;
+  fy?: number | null;
+  fp?: string | null;
+  operating_income?: number | null;
+  ebitda?: number | null;
+};
+
+/** Multi-period response shape: { period_end: segments[] }. */
+export type SegmentHistory = Record<string, Array<{ name: string; revenue: number }>>;
+
+// ---------------------------------------------------------------------------
+// Phase 7 — Aggregated checklist type for the redesigned per-symbol page
+// ---------------------------------------------------------------------------
+
+/**
+ * All Phase 5.5–6.1 keys the frontend reads from `thesis_json.checklist`.
+ * Extends the loose `AnalystChecklist` with strongly-typed additions for
+ * the new visuals.
+ */
+export type PhaseSixChecklist = {
+  // Phase 5.5a
+  variant_perception?: VariantPerception;
+
+  // Phase 5.5b
+  risk_reward_ratio?: number | null;
+
+  // Phase 5.5c
+  time_to_catalyst_days?: number | null;
+  catalysts?: CatalystItem[];
+
+  // Phase 5.5d + Phase 6.1b diagnostics
+  reverse_dcf?: ReverseDcf | null;
+  stress_summary?: StressSummary | null;
+  sensitivity_analysis?: SensitivityAnalysis | null;
+
+  // Phase 6.1a
+  segment_model?: SegmentModelOutput | null;
+
+  // Phase 1 filing evidence (structured from bull_champion + adversarial_challenge)
+  bull_champion?: { items?: FilingEvidenceItem[] } | null;
+  adversarial_challenge?: { items?: FilingEvidenceItem[] } | null;
+
+  // Sell-side consensus (pre-existing, read by Conviction Compass)
+  sell_side_pt?: number | null;
+  sell_side_pt_high?: number | null;
+  sell_side_pt_low?: number | null;
+  sell_side_dispersion?: number | null;
+
+  // Scorecard (pre-existing, read by Conviction Compass vote-margin)
+  scorecard?: {
+    valuation?: number | null;
+    quality?: number | null;
+    momentum?: number | null;
+    consensus?: number | null;
+    risk?: number | null;
+    optionality?: number | null;
+    view?: string | null;
+    suggested_view?: string | null;
+  } | null;
+};
