@@ -542,9 +542,21 @@ def _project_scenario(
         margin_start = margin_base + 0.01
     elif scenario == "bear":
         rev_cagr = max(hist_cagr - std_dev, -0.05)
-        margin_delta_per_yr = -0.01  # -100bps/yr
+        margin_delta_per_yr = -0.01  # -100bps/yr archetype
         # Bear starts at weighted avg minus 100bps (competitive pressure/execution risk)
         margin_start = margin_avg - 0.01
+        # Phase 7.3: calibrated margin_y5_bear overrides the archetype's
+        # blanket -100 bps/yr with a sector-calibrated 5-year compression.
+        # When the calibrator has written this value, interpolate linearly
+        # from margin_start to margin_y5_bear. Bear must still compress
+        # (never expand) — clamped accordingly.
+        _cal_margin_y5_bear = a.get("margin_y5_bear")
+        if _cal_margin_y5_bear is not None and margin_start > 0:
+            try:
+                _tgt = float(_cal_margin_y5_bear)
+                margin_delta_per_yr = _clamp((_tgt - margin_start) / 5.0, -0.03, 0.0)
+            except (TypeError, ValueError):
+                pass
     else:
         raise ValueError(f"Unknown scenario: {scenario}")
 
@@ -568,7 +580,12 @@ def _project_scenario(
     _GROWTH_CAPS = {
         "bull": (-0.05, 0.55),   # Bull: up to 55% (NVDA grew 126%)
         "base": (-0.10, 0.40),   # Base: up to 40% (AMD grew 43%)
-        "bear": (-0.25, 0.20),   # Bear: up to 20%, deeper downside
+        # Phase 7.3: floor tightened from -0.25 to -0.12. The old -25% floor
+        # modeled a near-bankruptcy scenario (5-year revenue collapse of
+        # ~76%), which is structurally wrong for most coverage. The
+        # calibrator's evidence-based `growth_bear` now floors at -0.10;
+        # we leave 2pp headroom here for explicit agent overrides.
+        "bear": (-0.12, 0.20),
     }
     _lo, _hi = _GROWTH_CAPS.get(scenario, (-0.10, 0.40))
     rev_cagr = _clamp(rev_cagr, _lo, _hi)
