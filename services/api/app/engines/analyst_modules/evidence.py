@@ -571,6 +571,26 @@ def blend_analyst_verdict(
     if verdict.get("catalysts") is not None:
         checklist["catalysts"] = json_safe(verdict["catalysts"])
 
+    # Phase 7.2: verdict reconciliation artifacts. `expected_price` is the
+    # probability-weighted headline target (preferred over `target_base` in
+    # the frontend), `scenario_probabilities` gives the weights, and `caveats`
+    # is the list of headwinds that couldn't be priced into the DCF — rendered
+    # as "Risks to watch" in the Thesis tab. `reconciliation_forced` +
+    # `finalize_retries` are observability signals so we can audit how often
+    # the agent fought the reconciler.
+    if verdict.get("expected_price") is not None:
+        checklist["expected_price"] = verdict["expected_price"]
+    if verdict.get("scenario_probabilities") is not None:
+        checklist["scenario_probabilities"] = json_safe(verdict["scenario_probabilities"])
+    if verdict.get("caveats") is not None:
+        checklist["caveats"] = json_safe(verdict["caveats"])
+    if verdict.get("_reconciliation_forced"):
+        checklist["reconciliation_forced"] = True
+    if verdict.get("_reconciliation_errors"):
+        checklist["reconciliation_errors"] = list(verdict["_reconciliation_errors"])
+    if verdict.get("_finalize_retries"):
+        checklist["finalize_retries"] = int(verdict["_finalize_retries"])
+
     # Phase 6.1b: persist tool-derived diagnostics. The agent's tool loop
     # records these in verdict["_tool_derived"] (see openai_llm.py:262 +
     # _summarize_tool_results). Copy them into checklist so the frontend

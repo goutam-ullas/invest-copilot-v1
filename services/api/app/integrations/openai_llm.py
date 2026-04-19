@@ -208,6 +208,14 @@ def call_claude_agentic(
 
     messages: list[dict] = [{"role": "user", "content": initial_message}]
     all_tool_results: dict[str, Any] = {}
+    # Phase 7.2 — Terminal-tool reconciliation retry counter.
+    # When the terminal tool (finalize_report) returns reconciliation_ok=False,
+    # the loop feeds the errors back to the agent and lets it retry. Capped so
+    # a stuck agent doesn't burn the full max_iterations budget; beyond the cap
+    # we accept the last attempt and log `reconciliation_forced`.
+    _FINALIZE_RECONCILE_RETRY_CAP = 2
+    finalize_retries = 0
+    last_finalize_attempt: dict[str, Any] | None = None
 
     for iteration in range(max_iterations):
         _agentic_log.info("agentic loop iteration %d/%d", iteration + 1, max_iterations)
@@ -251,18 +259,68 @@ def call_claude_agentic(
         # Build tool results for each tool_use
         tool_result_content = []
         for block in tool_uses:
-            # Check for terminal tool
+            # Terminal-tool path: under Phase 7.2 reconciliation, execute the
+            # handler. It returns {reconciliation_ok: True, verdict: {...}} on
+            # success, or {reconciliation_ok: False, errors: [...], instruction:
+            # ..., last_attempt: {...}} on failure. The latter re-enters the
+            # loop with the errors surfaced to the agent as a tool_result.
             if block.name == terminal_tool:
                 _agentic_log.info(
                     "agentic loop: terminal tool '%s' called at iteration %d",
                     terminal_tool, iteration + 1,
                 )
-                verdict = dict(block.input)
-                # Enrich with metrics derived from accumulated tool results
-                verdict["_tool_derived"] = _summarize_tool_results(all_tool_results)
-                return verdict
+                try:
+                    term_result = tool_executor(block.name, dict(block.input))
+                except Exception as exc:
+                    _agentic_log.warning(
+                        "terminal tool %s raised; falling back to raw input: %s",
+                        block.name, exc,
+                    )
+                    term_result = {
+                        "ok": True, "reconciliation_ok": True,
+                        "verdict": dict(block.input),
+                    }
 
-            # Execute the tool
+                if term_result.get("reconciliation_ok", True):
+                    # Accepted — build final verdict and return.
+                    verdict = dict(term_result.get("verdict") or block.input)
+                    verdict["_tool_derived"] = _summarize_tool_results(all_tool_results)
+                    if finalize_retries > 0:
+                        verdict["_finalize_retries"] = finalize_retries
+                    return verdict
+
+                # Reconciliation failure — retry if we have budget.
+                last_finalize_attempt = term_result.get("last_attempt") or dict(block.input)
+                finalize_retries += 1
+                errors = term_result.get("errors") or []
+                _agentic_log.warning(
+                    "agentic loop: finalize_report reconciliation failed "
+                    "(attempt %d/%d). Errors: %s",
+                    finalize_retries, _FINALIZE_RECONCILE_RETRY_CAP + 1,
+                    "; ".join(errors),
+                )
+                if finalize_retries > _FINALIZE_RECONCILE_RETRY_CAP:
+                    _agentic_log.warning(
+                        "agentic loop: reconciliation retry cap exceeded; "
+                        "force-accepting last attempt"
+                    )
+                    verdict = dict(last_finalize_attempt)
+                    verdict["_tool_derived"] = _summarize_tool_results(all_tool_results)
+                    verdict["_reconciliation_forced"] = True
+                    verdict["_reconciliation_errors"] = errors
+                    verdict["_finalize_retries"] = finalize_retries
+                    return verdict
+
+                # Feed the error back as a tool_result so the agent can fix it.
+                tool_result_content.append({
+                    "type": "tool_result",
+                    "tool_use_id": block.id,
+                    "content": json.dumps(term_result, default=str),
+                    "is_error": True,
+                })
+                continue
+
+            # Execute the tool (non-terminal)
             try:
                 result = tool_executor(block.name, block.input)
                 all_tool_results[block.name] = result
