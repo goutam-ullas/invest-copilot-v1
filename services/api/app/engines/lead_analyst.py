@@ -732,14 +732,17 @@ def persist_verdict(
         "finalize_retries": verdict.get("_finalize_retries", 0),
     }
 
-    # Build target range. `expected` is the probability-weighted headline;
-    # `base` remains the DCF base-case scenario price (forensic traceability).
+    # Build target range. Canonical keys `target_base / target_low / target_high`
+    # match the rest of the pipeline (demo_seeder, shared_valuation_analyst,
+    # analyst_modules/pipeline.py) and the frontend's `tr.target_base` reader.
+    # Phase 7.2 adds `expected` (probability-weighted headline) and
+    # `probabilities` (weights for traceability).
     target_range = None
     if verdict.get("target_base") is not None:
         target_range = {
-            "base": verdict.get("target_base"),
-            "low": verdict.get("target_low"),
-            "high": verdict.get("target_high"),
+            "target_base": verdict.get("target_base"),
+            "target_low": verdict.get("target_low"),
+            "target_high": verdict.get("target_high"),
             "expected": verdict.get("expected_price"),          # Phase 7.2 headline
             "probabilities": verdict.get("scenario_probabilities"),  # for traceability
         }
