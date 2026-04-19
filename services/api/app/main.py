@@ -24,6 +24,7 @@ if settings.SENTRY_DSN:
         pass  # Sentry init failure should never block startup
 from .routes.health import router as health_router
 from .routes.engines import router as engines_router, public_router
+from .routes.symbol_extras import router as symbol_extras_router
 from .routes.advisor import router as advisor_router
 from .routes.portfolio import router as portfolio_router
 from .routes.auth import router as auth_router
@@ -69,6 +70,7 @@ setup_logging()
 app.include_router(health_router)
 app.include_router(public_router)   # public (no auth) — must come before engines_router
 app.include_router(engines_router)
+app.include_router(symbol_extras_router)
 app.include_router(advisor_router)
 app.include_router(portfolio_router)
 app.include_router(auth_router)
