@@ -28,7 +28,7 @@ os.environ.setdefault("LA_CALIBRATOR_BEAR_V2", "1")
 from sqlalchemy import text
 
 from app.db import get_engine
-from app.engines.assumption_calibrator import calibrate_symbol
+from app.engines.assumption_calibrator import calibrate_and_persist
 
 
 def main(limit: int | None = None, region: str = "us") -> int:
@@ -59,9 +59,8 @@ def main(limit: int | None = None, region: str = "us") -> int:
     t0 = time.time()
     for i, sym in enumerate(symbols, start=1):
         try:
-            with eng.connect() as conn:
-                with conn.begin():
-                    result = calibrate_symbol(sym, region=region, conn=conn)
+            # `calibrate_and_persist` manages its own connection + commit.
+            result = calibrate_and_persist(sym, region=region)
             if result is None:
                 skipped += 1
             else:
