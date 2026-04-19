@@ -86,25 +86,39 @@ export function SymbolHero({
   const view: string = research?.analyst_view || research?.view || "NEUTRAL";
   const conviction: number | null = research?.conviction ?? null;
 
-  // Targets
-  const targetLow: number | null = research?.target_range?.target_low ?? null;
-  const targetBase: number | null = research?.target_range?.target_base ?? null;
-  const targetHigh: number | null = research?.target_range?.target_high ?? null;
+  // Targets — cascade matches legacy SymbolCard: scenarios.base → target_range.target_base → sell_side_pt.
+  // UBER (and many symbols) carry the live base target inside `data.scenarios.base.price`
+  // while `research.target_range` is null; without the cascade the hero renders "—".
+  const scenariosRaw = data?.scenarios || ck?.scenarios || {};
+  const tr: any = data?.target_range || research?.target_range || null;
+  const targetLow: number | null =
+    scenariosRaw?.bear?.price ?? tr?.target_low ?? ck?.sell_side_pt_low ?? null;
+  const targetBase: number | null =
+    scenariosRaw?.base?.price ?? tr?.target_base ?? ck?.sell_side_pt ?? null;
+  const targetHigh: number | null =
+    scenariosRaw?.bull?.price ?? tr?.target_high ?? ck?.sell_side_pt_high ?? null;
 
-  // Upside to base target
+  // Upside to base target (prefer server-provided, fall back to local compute).
+  // Server `upside_pct` is a fraction (0.14 = +14%); the local path already returns percent.
+  const serverUpside =
+    typeof data?.upside_pct === "number"
+      ? data.upside_pct
+      : typeof research?.upside_pct === "number"
+      ? research.upside_pct
+      : null;
   const upsidePct: number | null =
-    typeof research?.upside_pct === "number" && research.upside_pct !== null
-      ? research.upside_pct * 100
+    serverUpside != null
+      ? serverUpside * 100
       : typeof price === "number" && price > 0 && typeof targetBase === "number"
       ? ((targetBase - price) / price) * 100
       : null;
 
-  // Scenarios / bear price for target strip
-  const scenarios = data?.scenarios || {};
+  // Bear price for target strip (distinct from targetLow — prefer scenarios over stress summary).
   const bearPrice: number | null =
-    scenarios?.bear?.price ?? ck?.stress_summary?.min_price ?? null;
+    scenariosRaw?.bear?.price ?? ck?.stress_summary?.min_price ?? targetLow ?? null;
 
-  // Consensus
+  // Consensus — read ONLY ck fields, not the scenario fallback, so the Consensus
+  // marker on the strip is distinct from the Base (Dawo) marker.
   const sellSidePt: number | null = ck?.sell_side_pt ?? null;
   const sellSidePtHigh: number | null = ck?.sell_side_pt_high ?? null;
 
