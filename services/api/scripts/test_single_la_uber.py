@@ -28,9 +28,7 @@ os.environ.setdefault("TRANSCRIPTS_ENABLED", "1")
 
 
 def main(symbol: str = "UBER") -> int:
-    from app.engines.analyst import run_analyst_latest
     from app.engines.lead_analyst import run_lead_analyst, persist_verdict
-    from app.engines.quant_briefing import render_quant_briefing
     from app.db import get_engine
     from sqlalchemy import text
 
@@ -56,9 +54,19 @@ def main(symbol: str = "UBER") -> int:
     price, market_cap, sector, industry = row[0], row[1], row[2], row[3]
     print(f"Baseline: price=${price:.2f}, sector={sector}, mkt_cap=${(market_cap or 0) / 1e9:.1f}B")
 
-    # Build the quant briefing the LA consumes.
-    briefing_result = render_quant_briefing(symbol)
-    briefing_text = briefing_result.get("briefing_text", "") if isinstance(briefing_result, dict) else str(briefing_result)
+    # Minimal text briefing — the LA's tools (run_custom_dcf, cross_signal_analysis,
+    # segment_model, etc.) pull their own data. The briefing text is mostly for
+    # context framing; skipping the full `build_quant_briefing` pipeline is fine
+    # for a smoke test.
+    briefing_text = (
+        f"Symbol: {symbol}\n"
+        f"Sector: {sector}\n"
+        f"Current Price: ${price:.2f}\n"
+        f"Market Cap: ${(market_cap or 0) / 1e9:.1f}B\n\n"
+        "Build the valuation using your available tools (DCF, segment model, comps, "
+        "stress scenarios). Report with probability-weighted expected_price and "
+        "a scenario_probabilities distribution consistent with your view."
+    )
 
     # No evidence context for this smoke — the LA can still run without filings.
     evidence_ctx = ""
