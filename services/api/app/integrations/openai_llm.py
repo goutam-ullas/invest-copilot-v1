@@ -357,6 +357,14 @@ def _summarize_tool_results(tool_results: dict[str, Any]) -> dict[str, Any]:
     if dcf.get("dcf_vs_market_ratio"):
         summary["dcf_vs_market_ratio"] = dcf["dcf_vs_market_ratio"]
 
+    # Phase 7.2b / 7.2c — canonical_targets + triad_source from the deterministic
+    # bull/base/bear scenario triad. The frontend ViewPanel labels the headline
+    # target based on `triad_source` ("segment_weighted" vs "aggregate_dcf").
+    canonical = dcf.get("canonical_targets") or {}
+    if canonical:
+        summary["canonical_targets"] = canonical
+        summary["triad_source"] = canonical.get("source")
+
     # From cross_signal_analysis
     signals = tool_results.get("cross_signal_analysis", {})
     nsd = signals.get("net_signal_direction")

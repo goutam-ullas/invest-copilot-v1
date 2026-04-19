@@ -603,6 +603,13 @@ def blend_analyst_verdict(
             checklist["stress_summary"] = json_safe(td["stress_summary"])
         if td.get("reverse_dcf") is not None:
             checklist["reverse_dcf"] = json_safe(td["reverse_dcf"])
+        # Phase 7.2b/7.2c — canonical targets + triad source label. Frontend
+        # reads `triad_source` to label the headline ViewPanel target as
+        # "segment SOTP" vs "aggregate DCF".
+        if td.get("canonical_targets") is not None:
+            checklist["canonical_targets"] = json_safe(td["canonical_targets"])
+        if td.get("triad_source") is not None:
+            checklist["triad_source"] = td["triad_source"]
 
     # Phase 7 prereq — deterministic tornado fallback.
     # `run_tornado_analysis` is Step 3b in the LA prompt and marked optional;

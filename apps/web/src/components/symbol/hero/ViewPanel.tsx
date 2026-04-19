@@ -32,6 +32,16 @@ export type ViewPanelProps = {
    * ("prob-weighted" vs "DCF base").
    */
   targetIsProbWeighted?: boolean;
+  /**
+   * Phase 7.2c — which scenario triad produced the headline target.
+   *  - "segment_weighted" → sum-of-parts across ≥2 business segments
+   *  - "aggregate_dcf"    → single-company DCF (fallback for symbols
+   *                         without FMP segment data)
+   * Label reads "(segment SOTP)" / "(aggregate DCF)" respectively. When
+   * null (legacy row), falls through to the older
+   * prob-weighted / DCF-base labelling.
+   */
+  triadSource?: string | null;
   timeToCatalystDays?: number | null;
   nextCatalystTitle?: string | null;
   onCatalystClick?: () => void;
@@ -53,10 +63,33 @@ export function ViewPanel(props: ViewPanelProps) {
     baseTargetPrice,
     upsidePct,
     targetIsProbWeighted,
+    triadSource,
     timeToCatalystDays,
     nextCatalystTitle,
     onCatalystClick,
   } = props;
+
+  // Label derivation. Prefer the specific triad source when present (7.2c);
+  // fall back to generic prob-weighted vs DCF-base for legacy rows (pre-7.2c).
+  const targetLabelSuffix = targetIsProbWeighted
+    ? triadSource === "segment_weighted"
+      ? "segment SOTP"
+      : triadSource === "aggregate_dcf"
+      ? "aggregate DCF"
+      : "prob-weighted"
+    : "DCF base";
+  const targetLabelTooltip = (() => {
+    if (!targetIsProbWeighted) {
+      return "DCF base-case target. Post-Phase 7.2 runs will show a probability-weighted expected price instead.";
+    }
+    if (triadSource === "segment_weighted") {
+      return "Segment-weighted sum-of-parts: bull/base/bear projected per business segment with per-segment revenue + margin, then probability-weighted. Deterministic across runs.";
+    }
+    if (triadSource === "aggregate_dcf") {
+      return "Aggregate single-company DCF (bull/base/bear), then probability-weighted. Used when the symbol has <2 segments in company_segments. Deterministic across runs.";
+    }
+    return "Probability-weighted expected price: bull × p_bull + base × p_base + bear × p_bear. The view is derived from this.";
+  })();
 
   const tone = viewTone(view);
 
@@ -123,15 +156,11 @@ export function ViewPanel(props: ViewPanelProps) {
             textTransform: "uppercase",
             letterSpacing: "0.08em",
           }}
-          title={
-            targetIsProbWeighted
-              ? "Probability-weighted expected price: bull × p_bull + base × p_base + bear × p_bear. The view is derived from this."
-              : "DCF base-case target. Post-Phase 7.2 runs will show a probability-weighted expected price instead."
-          }
+          title={targetLabelTooltip}
         >
           Dawo target {typeof baseTargetPrice === "number" && (
             <span style={{ fontWeight: 500, textTransform: "none", letterSpacing: 0, color: "var(--muted)" }}>
-              ({targetIsProbWeighted ? "prob-weighted" : "DCF base"})
+              ({targetLabelSuffix})
             </span>
           )}
         </div>
