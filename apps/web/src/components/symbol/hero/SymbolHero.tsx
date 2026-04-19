@@ -86,17 +86,18 @@ export function SymbolHero({
   const view: string = research?.analyst_view || research?.view || "NEUTRAL";
   const conviction: number | null = research?.conviction ?? null;
 
-  // Targets — cascade matches legacy SymbolCard: scenarios.base → target_range.target_base → sell_side_pt.
-  // UBER (and many symbols) carry the live base target inside `data.scenarios.base.price`
-  // while `research.target_range` is null; without the cascade the hero renders "—".
+  // Targets — Dawo-first cascade. ONLY fall back to `target_range.target_base` from
+  // the same engine. Do NOT fall through to `ck.sell_side_pt` — that's consensus,
+  // and masquerading it as Dawo's base produces contradictions like UBER
+  // "NEGATIVE + $105 BASE + +50% upside" (both BASE and CONSENSUS pinned at $105).
   const scenariosRaw = data?.scenarios || ck?.scenarios || {};
   const tr: any = data?.target_range || research?.target_range || null;
   const targetLow: number | null =
-    scenariosRaw?.bear?.price ?? tr?.target_low ?? ck?.sell_side_pt_low ?? null;
+    scenariosRaw?.bear?.price ?? tr?.target_low ?? null;
   const targetBase: number | null =
-    scenariosRaw?.base?.price ?? tr?.target_base ?? ck?.sell_side_pt ?? null;
+    scenariosRaw?.base?.price ?? tr?.target_base ?? null;
   const targetHigh: number | null =
-    scenariosRaw?.bull?.price ?? tr?.target_high ?? ck?.sell_side_pt_high ?? null;
+    scenariosRaw?.bull?.price ?? tr?.target_high ?? null;
 
   // Upside to base target (prefer server-provided, fall back to local compute).
   // Server `upside_pct` is a fraction (0.14 = +14%); the local path already returns percent.
@@ -106,27 +107,52 @@ export function SymbolHero({
       : typeof research?.upside_pct === "number"
       ? research.upside_pct
       : null;
-  const upsidePct: number | null =
+  let upsidePct: number | null =
     serverUpside != null
       ? serverUpside * 100
       : typeof price === "number" && price > 0 && typeof targetBase === "number"
       ? ((targetBase - price) / price) * 100
       : null;
 
-  // Bear price for target strip (distinct from targetLow — prefer scenarios over stress summary).
-  const bearPrice: number | null =
+  // Reconciliation guard: if view says NEGATIVE but we're showing a positive
+  // upside (or vice versa), the target and the view disagree. Hide the upside
+  // number — ViewPanel will render a "target–view mismatch" hint instead.
+  const viewUpper = String(view || "").toUpperCase();
+  const viewIsPositive = viewUpper === "POSITIVE" || viewUpper === "BUY";
+  const viewIsNegative = viewUpper === "NEGATIVE" || viewUpper === "SELL";
+  const viewUpsideMismatch =
+    upsidePct != null &&
+    ((viewIsNegative && upsidePct > 1) || (viewIsPositive && upsidePct < -1));
+  if (viewUpsideMismatch) {
+    upsidePct = null;
+  }
+
+  // Bear price for the target strip.
+  // Floor: discard any value less than 10% of current price — stress_summary.min_price
+  // can degrade to ~$0.01 (seen on TSLA) and compresses the strip scale.
+  const rawBear: number | null =
     scenariosRaw?.bear?.price ?? ck?.stress_summary?.min_price ?? targetLow ?? null;
+  const bearPrice: number | null =
+    rawBear != null && typeof price === "number" && price > 0 && rawBear < price * 0.1
+      ? null
+      : rawBear;
 
   // Consensus — read ONLY ck fields, not the scenario fallback, so the Consensus
   // marker on the strip is distinct from the Base (Dawo) marker.
   const sellSidePt: number | null = ck?.sell_side_pt ?? null;
   const sellSidePtHigh: number | null = ck?.sell_side_pt_high ?? null;
 
-  // Next catalyst
+  // Next catalyst — treat placeholder strings ("Upcoming", "TBD", empty) as null
+  // so the ViewPanel falls through to its date-only label.
   const timeToCatalystDays: number | null = ck?.time_to_catalyst_days ?? null;
-  const nextCatalystTitle: string | null =
+  const PLACEHOLDER_TITLES = new Set(["upcoming", "tbd", "pending", "n/a", "—", ""]);
+  const rawCatalystTitle: string | null =
     Array.isArray(ck?.catalysts) && ck.catalysts.length > 0
       ? ck.catalysts[0]?.title ?? ck.catalysts[0]?.description ?? null
+      : null;
+  const nextCatalystTitle: string | null =
+    rawCatalystTitle && !PLACEHOLDER_TITLES.has(rawCatalystTitle.trim().toLowerCase())
+      ? rawCatalystTitle
       : null;
 
   const viewColor = toneForView(view);
@@ -188,6 +214,7 @@ export function SymbolHero({
           conviction={conviction}
           baseTargetPrice={targetBase}
           upsidePct={upsidePct}
+          viewUpsideMismatch={viewUpsideMismatch}
           timeToCatalystDays={timeToCatalystDays}
           nextCatalystTitle={nextCatalystTitle}
           onCatalystClick={onCatalystClick}
