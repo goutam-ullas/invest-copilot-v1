@@ -140,21 +140,21 @@ Market Cap: ${market_cap}
 
 ## Assessment Decision Rules — view is derived, not chosen
 
-The view is NOT an agent parameter. `finalize_report` derives it deterministically
-from your submitted `expected_price`:
+The view is NOT an agent parameter. finalize_report derives it server-side from
+the probability-weighted expected price:
 
+    expected_price = p_bull × target_high + p_base × target_base + p_bear × target_low
     if expected_price > current * 1.10 → POSITIVE
     if expected_price < current * 0.90 → NEGATIVE
     else                                → NEUTRAL
 
-Your job is to build the best scenario tree. The view falls out of the math.
+You DO NOT compute expected_price — the server does. Your job is to build the
+best scenario tree: three prices, three probabilities. The view falls out.
 
-`expected_price` = p_bull × target_high  +  p_base × target_base  +  p_bear × target_low
-
-You have THREE levers to express a bearish call (and symmetrically for bullish):
+Three levers to express a bearish call (and symmetrically for bullish):
   1. Lower growth / margin in run_custom_dcf → moves target_base down
-  2. Raise WACC via wacc_risk_premium_bps or wacc_risk_premium_curve → also moves target down
-  3. Skew scenario_probabilities toward bear → raises bear weight, lowers expected_price
+  2. Raise WACC via wacc_risk_premium_bps or wacc_risk_premium_curve → also moves targets down
+  3. Skew scenario_probabilities toward bear → raises bear weight, server-computed ep drops
 
 Signals that CANNOT be quantified into the DCF — price momentum, consensus estimate revision
 direction, governance qualms, pending regulatory decisions whose outcome is binary — belong in
@@ -172,8 +172,9 @@ disclosed signals + guidance + consensus revisions align one direction. The Assu
 may have already set a prior — reuse it unless your analysis supersedes.
 
 Reconciliation guard: finalize_report rejects submissions where probabilities don't sum
-to 1.0, prices aren't ordered (low ≤ base ≤ high), or expected_price doesn't match the
-computed weighted average. You get 2 retries; fix the specific errors and resubmit.
+to 1.0 or target prices aren't ordered (low ≤ base ≤ high). You get 2 retries; fix the
+specific errors and resubmit — do not redo the whole analysis, just correct the fields
+the reconciler flagged.
 
 ## MANDATORY Tool Sequence (follow this order)
 
@@ -236,12 +237,14 @@ Step 6: `finalize_report` → REQUIRED to complete. DO NOT pass `view` — it is
             Default prior 25/50/25; deviate only when disclosed signals align one
             direction. The AssumptionsPacket in your briefing (if present) already has
             a researcher-suggested prior — reuse unless your analysis supersedes.
-          • `expected_price`: p_bull*target_high + p_base*target_base + p_bear*target_low.
-            MUST equal the computed value within 1%. This drives the derived view.
           • `caveats[]`: items of {{severity, category, description, signal_source}} for
             headwinds you couldn't fully express through DCF / WACC / probabilities.
             Common categories: momentum, consensus_revision, governance, binary_regulatory.
             These surface as "Risks to watch" — they do NOT flip the view.
+
+        Do NOT submit `expected_price` — the server computes it from your probabilities
+        and target prices. Do NOT submit `view` — it is derived from the computed
+        expected_price. Focus on getting the scenarios and probabilities right.
 
         REQUIRED fields that distinguish professional analysis from generic commentary:
           • `variant_perception`: articulate what CONSENSUS misses. Cite the specific
