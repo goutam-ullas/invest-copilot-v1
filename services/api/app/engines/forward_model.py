@@ -546,15 +546,22 @@ def _project_scenario(
         # Bear starts at weighted avg minus 100bps (competitive pressure/execution risk)
         margin_start = margin_avg - 0.01
         # Phase 7.3: calibrated margin_y5_bear overrides the archetype's
-        # blanket -100 bps/yr with a sector-calibrated 5-year compression.
-        # When the calibrator has written this value, interpolate linearly
-        # from margin_start to margin_y5_bear. Bear must still compress
-        # (never expand) — clamped accordingly.
+        # blanket -100 bps/yr with a sector-calibrated 5-year end margin.
+        # When present, start from margin_latest (not the 5y average) so
+        # companies with recently-expanded margins don't get penalised by
+        # reverting to older, lower numbers. Interpolate to margin_y5_bear.
         _cal_margin_y5_bear = a.get("margin_y5_bear")
-        if _cal_margin_y5_bear is not None and margin_start > 0:
+        if _cal_margin_y5_bear is not None:
             try:
                 _tgt = float(_cal_margin_y5_bear)
-                margin_delta_per_yr = _clamp((_tgt - margin_start) / 5.0, -0.03, 0.0)
+                # Bear's starting margin = latest margin minus a 100 bps
+                # "first-year compression" that reflects the immediate hit
+                # from the bear scenario playing out. Floor at _tgt so we
+                # don't START below the calibrated 5-year bear end margin.
+                margin_start = max(margin_latest - 0.01, _tgt)
+                margin_delta_per_yr = (_tgt - margin_start) / 5.0
+                # Bear must compress (never expand) — clamp to [-0.03, 0].
+                margin_delta_per_yr = _clamp(margin_delta_per_yr, -0.03, 0.0)
             except (TypeError, ValueError):
                 pass
     else:
