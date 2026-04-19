@@ -108,6 +108,239 @@ def run_analyst_tool(name: str, params: dict, **kwargs) -> dict:
 
 
 # ---------------------------------------------------------------------------
+# Phase 7.2b / 7.2c — Deterministic scenario triad helpers
+# ---------------------------------------------------------------------------
+# The triad is the canonical source for target_low / target_base / target_high
+# in the finalize_report verdict. Two sources, in cascade order:
+#   1. segment-weighted sum-of-parts (preferred when company_segments has ≥2
+#      segments for the symbol — multi-segment businesses like UBER have
+#      radically different unit economics per segment, and aggregate DCF
+#      averages these to the symbol's detriment);
+#   2. aggregate single-company DCF (fallback — the historical behaviour;
+#      fires for pure-plays and symbols without FMP segment data).
+
+
+def _compute_aggregate_triad(
+    historical: dict,
+    consensus_anchor: dict | None,
+    wacc: float,
+    dcf_assumptions: dict,
+    wacc_curve_bps: list[int] | None,
+    growth_overrides: list[float] | None,
+) -> dict:
+    """Run bear/base/bull scenarios on the consolidated company financials.
+
+    Each scenario goes through _project_scenario with identical calibrated
+    inputs (dcf_assumptions + wacc). Deterministic across runs. Returns a
+    dict shaped {bear, base, bull} with per-scenario implied_price + ev.
+    """
+    from .forward_model import _project_scenario
+
+    triad: dict[str, dict] = {}
+    for scen in ("bear", "base", "bull"):
+        try:
+            # For bear/bull, restore the unmutated hist CAGR — caller-supplied
+            # year-by-year growth_overrides are base-case tactical adjustments
+            # and shouldn't leak into bull/bear scenarios.
+            _hist_for_scen = dict(historical)
+            if scen != "base" and growth_overrides:
+                if "rev_cagr_5y_original" in _hist_for_scen:
+                    _hist_for_scen["rev_cagr_5y"] = _hist_for_scen["rev_cagr_5y_original"]
+            _scen_effective_anchor = (
+                None if (scen != "base" or growth_overrides) else consensus_anchor
+            )
+            _scen_result = _project_scenario(
+                historical=_hist_for_scen,
+                scenario=scen,
+                consensus_anchor=_scen_effective_anchor,
+                wacc=wacc,
+                assumptions=dcf_assumptions if dcf_assumptions else None,
+                wacc_curve_bps=wacc_curve_bps,
+            )
+            triad[scen] = {
+                "implied_price": _scen_result.get("implied_price"),
+                "rev_cagr": _scen_result.get("rev_cagr"),
+                "margin_y5": _scen_result.get("margin_y5"),
+                "ev": _scen_result.get("ev"),
+            }
+        except Exception as exc:
+            log.warning("aggregate triad scenario %s failed: %s", scen, exc)
+            triad[scen] = {"error": str(exc)}
+    return triad
+
+
+def _per_segment_cagr_from_history(segs_hist: dict) -> dict:
+    """Compute per-segment revenue CAGR from multi-period history.
+
+    `segs_hist` shape: {period_end: [{name, revenue}, ...], ...}. Returns
+    {segment_name: cagr_float}. Mirrors the inline math in _handle_segment_model
+    (auto_seed path) — lifted here so the triad + tool handler share one
+    source of truth.
+    """
+    if not segs_hist or len(segs_hist) < 2:
+        return {}
+    periods = sorted(segs_hist.keys())  # ascending: oldest → newest
+    n_years_span = max(len(periods) - 1, 1)
+
+    # Build a name → list-of-revenues-in-chronological-order map.
+    by_name: dict[str, list[float]] = {}
+    for p in periods:
+        for row in segs_hist.get(p, []) or []:
+            nm = row.get("name")
+            rev = row.get("revenue")
+            if nm and isinstance(rev, (int, float)) and rev > 0:
+                by_name.setdefault(nm, []).append(float(rev))
+
+    cagrs: dict[str, float] = {}
+    for nm, revs in by_name.items():
+        if len(revs) < 2:
+            continue
+        old_rev, new_rev = revs[0], revs[-1]
+        if old_rev > 0 and new_rev > 0:
+            try:
+                cagrs[nm] = (new_rev / old_rev) ** (1.0 / n_years_span) - 1.0
+            except Exception:
+                continue
+    return cagrs
+
+
+def _compute_segment_triad(
+    symbol: str,
+    dcf_assumptions: dict,
+    wacc: float,
+    wacc_curve_bps: list[int] | None,
+    conn,
+    consolidated_hist: dict,
+) -> dict | None:
+    """Sum-of-parts scenario triad. One _project_scenario call per segment
+    per scenario. Segment EVs summed → equity value → implied_price.
+
+    Returns None when segment data is unavailable (< 2 segments, missing
+    shares, etc.) — caller falls back to aggregate triad.
+    """
+    from .segment_engine import (
+        get_segment_historicals,
+        get_segment_history_multi_period,
+    )
+    from .forward_model import _project_scenario
+
+    try:
+        segs_now = get_segment_historicals(symbol, conn, axis="product") or []
+    except Exception as exc:
+        log.warning("segment triad: get_segment_historicals failed for %s: %s", symbol, exc)
+        return None
+    if len(segs_now) < 2:
+        return None
+
+    shares = consolidated_hist.get("shares_outstanding")
+    if not shares or shares <= 0:
+        return None
+
+    try:
+        segs_hist = get_segment_history_multi_period(symbol, conn, n_periods=5, axis="product") or {}
+    except Exception:
+        segs_hist = {}
+
+    per_segment_cagr = _per_segment_cagr_from_history(segs_hist)
+    consol_margin = consolidated_hist.get("ebitda_margin_avg") or 0.15
+    consol_capex_pct = consolidated_hist.get("capex_pct_rev_avg") or 0.04
+    consol_nwc_pct = consolidated_hist.get("nwc_delta_approx") or 0.02
+    consol_tax = consolidated_hist.get("effective_tax_rate")
+    consol_std = consolidated_hist.get("rev_std_dev") or 0.05
+    consol_base_cagr = consolidated_hist.get("rev_cagr_5y") or 0.05
+    net_debt = consolidated_hist.get("net_debt") or 0.0
+
+    triad: dict[str, dict] = {}
+    for scen in ("bear", "base", "bull"):
+        total_ev = 0.0
+        per_seg_detail: list[dict] = []
+        ok = True
+        for seg in segs_now:
+            seg_name = seg.get("name") or "segment"
+            seg_rev = seg.get("current_revenue")
+            if not isinstance(seg_rev, (int, float)) or seg_rev <= 0:
+                continue
+            seg_margin = seg.get("ebitda_margin") or consol_margin
+            seg_cagr = per_segment_cagr.get(seg_name, consol_base_cagr)
+            seg_hist = {
+                "latest_revenue":       float(seg_rev),
+                "rev_cagr_5y":          float(seg_cagr),
+                "rev_std_dev":          float(consol_std),
+                "ebitda_margin_avg":    float(seg_margin),
+                "ebitda_margin_latest": float(seg_margin),
+                "ebitda_margin_trend":  0.0,
+                "capex_pct_rev_avg":    float(consol_capex_pct),
+                "nwc_delta_approx":     float(consol_nwc_pct),
+                "effective_tax_rate":   consol_tax,
+                "share_growth_annual":  0.0,
+                "shares_outstanding":   float(shares),
+            }
+            try:
+                seg_result = _project_scenario(
+                    historical=seg_hist,
+                    scenario=scen,
+                    consensus_anchor=None,
+                    wacc=wacc,
+                    assumptions=dcf_assumptions if dcf_assumptions else None,
+                    wacc_curve_bps=wacc_curve_bps,
+                )
+            except Exception as exc:
+                log.warning(
+                    "segment triad: _project_scenario failed for %s/%s/%s: %s",
+                    symbol, seg_name, scen, exc,
+                )
+                ok = False
+                break
+            # _project_scenario returns `intrinsic_value` (total equity value)
+            # and `implied_price` (intrinsic_value / shares_outstanding after
+            # dilution). Since we pass shares_outstanding=total_shares for each
+            # segment and share_growth_annual=0, summing segment intrinsic_value
+            # gives total equity contributed by all segments. Dividing once at
+            # the end by total shares gives the final per-share implied price.
+            seg_iv = seg_result.get("intrinsic_value")
+            try:
+                seg_iv = float(seg_iv) if seg_iv is not None else 0.0
+            except (TypeError, ValueError):
+                seg_iv = 0.0
+            total_ev += seg_iv
+            per_seg_detail.append({
+                "name": seg_name,
+                "current_revenue": float(seg_rev),
+                "rev_cagr": seg_result.get("revenue_cagr") or seg_result.get("rev_cagr"),
+                "margin_y5": seg_result.get("ebitda_margin_y5") or seg_result.get("margin_y5"),
+                "intrinsic_value": round(seg_iv, 2),
+                "implied_price": seg_result.get("implied_price"),
+            })
+
+        if not ok:
+            return None
+
+        # net_debt already factored in per-segment _project_scenario's
+        # intrinsic_value computation? Actually no — _project_scenario
+        # doesn't know about net_debt; we'd need to subtract it once here.
+        # But the consolidated balance sheet carries the company's debt,
+        # not a per-segment allocation. For V1: subtract total net_debt
+        # once from the summed segment intrinsic values.
+        equity_value = max(total_ev - float(net_debt), 0.0)
+        implied_price = (equity_value / float(shares)) if shares and shares > 0 else None
+        triad[scen] = {
+            "implied_price": round(implied_price, 4) if implied_price is not None else None,
+            "total_equity_value": round(equity_value, 2),
+            "gross_intrinsic_value": round(total_ev, 2),
+            "net_debt": round(float(net_debt), 2),
+            "segments": per_seg_detail,
+        }
+
+    # Final sanity: all three scenarios produced a numeric price.
+    if not all(
+        isinstance(triad[s].get("implied_price"), (int, float)) and triad[s]["implied_price"] > 0
+        for s in ("bear", "base", "bull")
+    ):
+        return None
+    return triad
+
+
+# ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
 
@@ -945,66 +1178,81 @@ def _handle_run_custom_dcf(params: dict, **kwargs) -> dict:
         # deterministic across runs (modulo the agent's propose_assumption_override
         # which is an explicit, audited, evidence-backed path).
         if params.get("return_triad"):
-            triad: dict[str, dict] = {}
-            for scen in ("bear", "base", "bull"):
-                try:
-                    # For bear/bull, use a fresh copy of historical since the
-                    # base path mutated it with growth_overrides / margin_overrides;
-                    # for the scenarios we want clean calibrated inputs.
-                    _hist_for_scen = dict(historical)
-                    if scen != "base" and growth_overrides:
-                        # Bull/bear don't use the year-by-year caller overrides —
-                        # those are base-case tactical adjustments. Restore
-                        # original hist CAGR if we modified it above.
-                        if "rev_cagr_5y_original" in _hist_for_scen:
-                            _hist_for_scen["rev_cagr_5y"] = _hist_for_scen["rev_cagr_5y_original"]
-                    _scen_effective_anchor = None if (scen != "base" or growth_overrides) else consensus_anchor
-                    _scen_result = _project_scenario(
-                        historical=_hist_for_scen,
-                        scenario=scen,
-                        consensus_anchor=_scen_effective_anchor,
-                        wacc=wacc,
-                        assumptions=dcf_assumptions if dcf_assumptions else None,
-                        wacc_curve_bps=wacc_curve_bps,
+            # ── 1. Aggregate triad (consolidated-company DCF, Phase 7.2b) ─────
+            agg_triad = _compute_aggregate_triad(
+                historical=historical,
+                consensus_anchor=consensus_anchor,
+                wacc=wacc,
+                dcf_assumptions=dcf_assumptions,
+                wacc_curve_bps=wacc_curve_bps,
+                growth_overrides=growth_overrides,
+            )
+            result["aggregate_scenario_triad"] = agg_triad
+
+            # ── 2. Segment-weighted triad (Phase 7.2c) ────────────────────────
+            # Prefer this when the symbol has ≥2 segments in company_segments.
+            # Aggregate DCF averages Mobility's 30% margin against Delivery's 8%
+            # for names like UBER; SOTP preserves the heterogeneity.
+            seg_triad = _compute_segment_triad(
+                symbol=symbol,
+                dcf_assumptions=dcf_assumptions,
+                wacc=wacc,
+                wacc_curve_bps=wacc_curve_bps,
+                conn=conn,
+                consolidated_hist=historical,
+            )
+            if seg_triad:
+                result["segment_scenario_triad"] = seg_triad
+
+            # ── 3. Resolve canonical_targets from the preferred source ────────
+            def _pick_canonical(source_label: str, triad_dict: dict) -> dict | None:
+                if not (
+                    isinstance(triad_dict.get("bear"), dict)
+                    and isinstance(triad_dict.get("base"), dict)
+                    and isinstance(triad_dict.get("bull"), dict)
+                ):
+                    return None
+                b = triad_dict["bear"].get("implied_price")
+                m = triad_dict["base"].get("implied_price")
+                u = triad_dict["bull"].get("implied_price")
+                if not all(isinstance(p, (int, float)) and p > 0 for p in (b, m, u)):
+                    return None
+                vals = sorted([float(b), float(m), float(u)])
+                return {
+                    "target_low": round(vals[0], 2),
+                    "target_base": round(vals[1], 2),
+                    "target_high": round(vals[2], 2),
+                    "source": source_label,
+                }
+
+            canon = None
+            if seg_triad:
+                canon = _pick_canonical("segment_weighted", seg_triad)
+                if canon:
+                    canon["n_segments"] = len(seg_triad["base"].get("segments", []))
+                    canon["note"] = (
+                        "Segment-weighted sum-of-parts: bull/base/bear per segment via "
+                        "_project_scenario with per-segment revenue + margin (consolidated "
+                        "capex/NWC/tax). Deterministic across runs. Preferred over "
+                        "aggregate DCF for multi-segment businesses."
                     )
-                    triad[scen] = {
-                        "implied_price": _scen_result.get("implied_price"),
-                        "rev_cagr": _scen_result.get("rev_cagr"),
-                        "margin_y5": _scen_result.get("margin_y5"),
-                        "ev": _scen_result.get("ev"),
-                    }
-                except Exception as exc:
-                    log.warning("triad scenario %s failed: %s", scen, exc)
-                    triad[scen] = {"error": str(exc)}
-            # Canonical targets the LA should pass verbatim to finalize_report.
-            # Convention: target_low = bear, target_base = base, target_high = bull.
-            result["scenario_triad"] = triad
-            if (
-                isinstance(triad.get("bear"), dict)
-                and isinstance(triad.get("base"), dict)
-                and isinstance(triad.get("bull"), dict)
-            ):
-                bear_p = triad["bear"].get("implied_price")
-                base_p = triad["base"].get("implied_price")
-                bull_p = triad["bull"].get("implied_price")
-                if all(isinstance(p, (int, float)) and p > 0 for p in (bear_p, base_p, bull_p)):
-                    # Ensure low <= base <= high. If bull < base somehow, swap;
-                    # bear > base should never happen given growth caps but
-                    # guard anyway.
-                    vals = sorted([float(bear_p), float(base_p), float(bull_p)])
-                    result["canonical_targets"] = {
-                        "target_low": round(vals[0], 2),
-                        "target_base": round(vals[1], 2),
-                        "target_high": round(vals[2], 2),
-                        "source": "deterministic_triad",
-                        "note": (
-                            "Use these three prices verbatim as target_low/target_base/"
-                            "target_high in finalize_report. They come from bull/base/bear "
-                            "scenarios run through the same calibrated DCF inputs — "
-                            "deterministic across runs. Override only via "
-                            "propose_assumption_override with evidence."
-                        ),
-                    }
+            if canon is None:
+                canon = _pick_canonical("aggregate_dcf", agg_triad)
+                if canon:
+                    canon["note"] = (
+                        "Aggregate DCF (segment data unavailable or <2 segments for this "
+                        "symbol). Deterministic across runs. Use these three prices verbatim "
+                        "as target_low/target_base/target_high in finalize_report. Override "
+                        "only via propose_assumption_override with evidence."
+                    )
+
+            # Legacy-compat: the Phase 7.2b output had `scenario_triad` with the
+            # aggregate shape. Preserve that alias so any consumer reading the
+            # old key still resolves — new code should read segment_scenario_triad
+            # or canonical_targets directly.
+            result["scenario_triad"] = agg_triad
+            if canon:
+                result["canonical_targets"] = canon
 
         return result
 

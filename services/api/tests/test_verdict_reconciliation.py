@@ -272,3 +272,178 @@ def test_canonical_targets_ordering_from_triad():
     assert canonical["target_low"] <= canonical["target_base"] <= canonical["target_high"]
     # And for the happy-path scenario where bull > base > bear as expected:
     assert canonical == {"target_low": 45.0, "target_base": 80.0, "target_high": 120.0}
+
+
+# ---------------------------------------------------------------------------
+# Phase 7.2c — Segment-weighted triad tests
+# ---------------------------------------------------------------------------
+#
+# The segment triad uses `_compute_segment_triad` which reaches into
+# `company_segments` via `get_segment_historicals` +
+# `get_segment_history_multi_period`. We monkeypatch those to avoid needing
+# a real DB — the function is pure projection logic once data is loaded.
+
+
+def test_per_segment_cagr_from_history_handles_multiperiod():
+    """Helper: multi-period history → {segment_name: cagr}."""
+    from app.engines.analyst_tools import _per_segment_cagr_from_history
+    segs_hist = {
+        "2021-12-31": [{"name": "Mobility", "revenue": 100.0}, {"name": "Delivery", "revenue": 40.0}],
+        "2022-12-31": [{"name": "Mobility", "revenue": 120.0}, {"name": "Delivery", "revenue": 52.0}],
+        "2023-12-31": [{"name": "Mobility", "revenue": 144.0}, {"name": "Delivery", "revenue": 60.0}],
+    }
+    cagrs = _per_segment_cagr_from_history(segs_hist)
+    # Mobility: 100 → 144 over 2 yrs = 20% CAGR
+    assert cagrs["Mobility"] == pytest.approx(0.20, abs=0.01)
+    # Delivery: 40 → 60 over 2 yrs ≈ 22.5%
+    assert cagrs["Delivery"] == pytest.approx(0.2247, abs=0.01)
+
+
+def test_per_segment_cagr_empty_history_returns_empty_dict():
+    from app.engines.analyst_tools import _per_segment_cagr_from_history
+    assert _per_segment_cagr_from_history({}) == {}
+    assert _per_segment_cagr_from_history({"2024-12-31": [{"name": "X", "revenue": 10}]}) == {}
+
+
+def test_compute_segment_triad_returns_none_when_fewer_than_two_segments(monkeypatch):
+    """Fallback path: single-segment symbol → triad is None; caller falls
+    back to aggregate. Pure-play names shouldn't trigger SOTP."""
+    from app.engines import analyst_tools
+
+    def _fake_historicals(symbol, conn, axis="product"):
+        return [{"name": "Solo", "current_revenue": 1000.0, "fraction_of_revenue": 1.0}]
+
+    monkeypatch.setattr(
+        "app.engines.segment_engine.get_segment_historicals", _fake_historicals,
+    )
+    consolidated = {"shares_outstanding": 1000.0, "ebitda_margin_avg": 0.2}
+    result = analyst_tools._compute_segment_triad(
+        symbol="X", dcf_assumptions={}, wacc=0.09, wacc_curve_bps=None,
+        conn=None, consolidated_hist=consolidated,
+    )
+    assert result is None
+
+
+def test_compute_segment_triad_returns_none_when_shares_missing(monkeypatch):
+    from app.engines import analyst_tools
+
+    monkeypatch.setattr(
+        "app.engines.segment_engine.get_segment_historicals",
+        lambda s, c, axis="product": [
+            {"name": "A", "current_revenue": 100.0},
+            {"name": "B", "current_revenue": 100.0},
+        ],
+    )
+    # shares_outstanding = 0 → can't divide → None
+    result = analyst_tools._compute_segment_triad(
+        symbol="X", dcf_assumptions={}, wacc=0.09, wacc_curve_bps=None,
+        conn=None, consolidated_hist={"shares_outstanding": 0},
+    )
+    assert result is None
+
+
+def test_compute_segment_triad_builds_ordered_triad_with_two_segments(monkeypatch):
+    """Happy path: two segments → triad produces bear < base < bull by the
+    underlying scenario archetype in _project_scenario."""
+    from app.engines import analyst_tools
+
+    monkeypatch.setattr(
+        "app.engines.segment_engine.get_segment_historicals",
+        lambda s, c, axis="product": [
+            {
+                "name": "Mobility", "current_revenue": 20_000.0,
+                "fraction_of_revenue": 0.6, "ebitda_margin": 0.30,
+            },
+            {
+                "name": "Delivery", "current_revenue": 13_000.0,
+                "fraction_of_revenue": 0.4, "ebitda_margin": 0.08,
+            },
+        ],
+    )
+    monkeypatch.setattr(
+        "app.engines.segment_engine.get_segment_history_multi_period",
+        lambda s, c, n_periods=5, axis="product": {
+            "2022-12-31": [
+                {"name": "Mobility", "revenue": 14_000.0},
+                {"name": "Delivery", "revenue": 10_000.0},
+            ],
+            "2023-12-31": [
+                {"name": "Mobility", "revenue": 20_000.0},
+                {"name": "Delivery", "revenue": 13_000.0},
+            ],
+        },
+    )
+
+    consolidated = {
+        "shares_outstanding": 2_000.0,
+        "ebitda_margin_avg": 0.20,
+        "capex_pct_rev_avg": 0.04,
+        "nwc_delta_approx": 0.02,
+        "effective_tax_rate": 0.21,
+        "rev_cagr_5y": 0.10,
+        "rev_std_dev": 0.05,
+        "net_debt": 1000.0,
+    }
+    triad = analyst_tools._compute_segment_triad(
+        symbol="UBER", dcf_assumptions={}, wacc=0.09, wacc_curve_bps=None,
+        conn=None, consolidated_hist=consolidated,
+    )
+    assert triad is not None, "Expected triad to materialise with 2 segments"
+    for scen in ("bear", "base", "bull"):
+        assert isinstance(triad[scen]["implied_price"], (int, float))
+        assert triad[scen]["implied_price"] > 0
+        assert len(triad[scen]["segments"]) == 2
+    # Monotonicity: _project_scenario archetype deltas should put bear<base<bull.
+    assert triad["bear"]["implied_price"] <= triad["base"]["implied_price"] <= triad["bull"]["implied_price"]
+
+
+def test_compute_segment_triad_uses_per_segment_margin_when_available(monkeypatch):
+    """Phase 7.2c design goal: when get_segment_historicals emits
+    per-segment ebitda_margin, the triad should use those — not the
+    consolidated margin. Verify by running twice with different per-segment
+    margins and confirming the output price differs materially."""
+    from app.engines import analyst_tools
+
+    def _segs(margin_a: float, margin_b: float):
+        def _impl(s, c, axis="product"):
+            return [
+                {"name": "A", "current_revenue": 10_000.0, "ebitda_margin": margin_a},
+                {"name": "B", "current_revenue": 10_000.0, "ebitda_margin": margin_b},
+            ]
+        return _impl
+
+    monkeypatch.setattr(
+        "app.engines.segment_engine.get_segment_history_multi_period",
+        lambda s, c, n_periods=5, axis="product": {},
+    )
+    consolidated = {
+        "shares_outstanding": 1_000.0,
+        "ebitda_margin_avg": 0.15,
+        "capex_pct_rev_avg": 0.04,
+        "nwc_delta_approx": 0.02,
+        "effective_tax_rate": 0.21,
+        "rev_cagr_5y": 0.10,
+        "rev_std_dev": 0.05,
+    }
+
+    # Low-margin case: both segments at 10%
+    monkeypatch.setattr(
+        "app.engines.segment_engine.get_segment_historicals",
+        _segs(0.10, 0.10),
+    )
+    t_low = analyst_tools._compute_segment_triad(
+        "SYM", {}, 0.09, None, None, consolidated,
+    )
+
+    # High-margin case: both segments at 35%
+    monkeypatch.setattr(
+        "app.engines.segment_engine.get_segment_historicals",
+        _segs(0.35, 0.35),
+    )
+    t_high = analyst_tools._compute_segment_triad(
+        "SYM", {}, 0.09, None, None, consolidated,
+    )
+
+    assert t_low is not None and t_high is not None
+    # Higher margins → higher implied price, with sizeable difference.
+    assert t_high["base"]["implied_price"] > t_low["base"]["implied_price"] * 1.5

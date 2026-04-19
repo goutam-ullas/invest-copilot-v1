@@ -193,22 +193,22 @@ Step 1: `run_custom_dcf` with **`return_triad=true`** → Get your aggregate val
         has a clear time profile: decaying (e.g. regulatory overhang resolves by Y3 → `[75, 50, 25, 0, 0]`),
         intensifying (e.g. disruption hits in Y4-5 → `[0, 0, 25, 50, 75]`), or front-loaded
         (e.g. one-time integration cost → `[100, 50, 0, 0, 0]`). Use scalar for flat structural risks.
-Step 1b: `segment_model` → REQUIRED when ANY extracted HIGH-severity risk or opportunity has
-        `segment_affected` naming a specific segment (e.g. "Mobility take-rate", "AWS segment
-        revenue"). Aggregate DCF cannot faithfully reflect segment-specific signals — you must
-        build a sum-of-parts model.
-        **Phase 6.1a — auto-seed**: call `segment_model` with NO `segments` argument first
-        (auto_seed=True is the default). The tool pulls per-segment revenues + per-segment
-        historical CAGR from FMP-fed `company_segments` and uses consolidated company margin
-        as the per-segment baseline. Inspect `auto_seed_meta.auto_seeded` in the response — when
-        true, you have a credible sum-of-parts model in one call. Override per-segment growth or
-        margin via an explicit `segments` array ONLY when Item 7 MD&A discloses segment-specific
-        margin or growth that contradicts the consolidated baseline (e.g. "Mobility margin 30%
-        vs Delivery margin 8%"). When auto_seeded=false (no FMP segment data — common for small
-        caps and foreign filers), fall back to the legacy path: read Item 7 MD&A and provide a
-        full `segments` array inline.
-        Sum of segment EVs gives a secondary target to blend with run_custom_dcf in finalize_report.
-        If the two materially disagree (>20% spread), state which you weight more heavily and why.
+Step 1b: `segment_model` → OPTIONAL. Phase 7.2c — `run_custom_dcf(return_triad=true)` now
+        returns the segment-weighted triad automatically when `company_segments` has ≥2
+        segments for this symbol (look at `canonical_targets.source` in the response:
+        "segment_weighted" means SOTP was used; "aggregate_dcf" means it fell back). You
+        DON'T need to call `segment_model` just to get segment-level scenarios — that's
+        already wrapped in Step 1.
+
+        Call `segment_model` directly ONLY when Item 7 MD&A discloses per-segment margins
+        that contradict the consolidated baseline (e.g. "Mobility margin 30% vs Delivery
+        margin 8%") and you need to override them via an explicit `segments[]` array. The
+        segment triad in Step 1 uses per-segment revenue + CAGR from FMP and the
+        consolidated company margin as the per-segment baseline — good for V1, but if you
+        have disclosed per-segment margin data, an explicit segment_model call lets you
+        refine. After such an explicit call, re-run `run_custom_dcf(return_triad=true)` to
+        recompute the canonical triad with your segment overrides applied (via Level-2
+        `propose_assumption_override` semantics).
 Step 2: `cross_signal_analysis` → Detect multi-signal patterns (momentum + quality + insider)
 Step 3: `run_scenario_stress` OR `deep_comps` → Stress test or peer comparison (pick one).
         Phase 6.1d — when stressing a HIGH-severity risk/opportunity that has segment_affected
@@ -726,6 +726,13 @@ def persist_verdict(
     # reconciliation observability) are added to make the verdict's view
     # derivation auditable and to surface caveats in the "Risks to watch"
     # UI section.
+    # Pull tool-derived canonical_targets + triad_source out of the agent's
+    # _tool_derived block so persist captures them even when the direct
+    # persist path is used (bypassing blend_analyst_verdict).
+    _td = verdict.get("_tool_derived") or {}
+    _canonical_targets = _td.get("canonical_targets") if isinstance(_td, dict) else None
+    _triad_source = _td.get("triad_source") if isinstance(_td, dict) else None
+
     checklist = {
         "methodology_used": verdict.get("methodology_used", []),
         "bull_cases": verdict.get("bull_cases", []),
@@ -742,6 +749,9 @@ def persist_verdict(
         "reconciliation_forced": bool(verdict.get("_reconciliation_forced")),
         "reconciliation_errors": verdict.get("_reconciliation_errors") or [],
         "finalize_retries": verdict.get("_finalize_retries", 0),
+        # Phase 7.2b / 7.2c — deterministic triad + source label
+        "canonical_targets": _canonical_targets,
+        "triad_source": _triad_source,
     }
 
     # Build target range. Canonical keys `target_base / target_low / target_high`

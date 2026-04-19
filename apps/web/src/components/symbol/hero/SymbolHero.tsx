@@ -102,6 +102,11 @@ export function SymbolHero({
   const expectedPrice: number | null =
     tr?.expected ?? ck?.expected_price ?? null;
 
+  // Phase 7.2c — triad source label ("segment_weighted" = SOTP, "aggregate_dcf"
+  // = single-company DCF fallback). Legacy rows lack this — ViewPanel
+  // degrades to "DCF base" in that case.
+  const triadSource: string | null = ck?.triad_source ?? null;
+
   // DCF scenarios (bear / base / bull) — used for the strip markers.
   const targetLow: number | null =
     scenariosRaw?.bear?.price ?? tr?.target_low ?? ck?.target_low ?? null;
@@ -217,6 +222,7 @@ export function SymbolHero({
           conviction={conviction}
           baseTargetPrice={headlineTarget}
           targetIsProbWeighted={headlineIsProbWeighted}
+          triadSource={triadSource}
           upsidePct={upsidePct}
           timeToCatalystDays={timeToCatalystDays}
           nextCatalystTitle={nextCatalystTitle}

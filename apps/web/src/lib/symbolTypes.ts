@@ -355,6 +355,19 @@ export type PhaseSixChecklist = {
   reconciliation_errors?: string[];
   finalize_retries?: number;
 
+  // Phase 7.2b / 7.2c — canonical scenario triad + the source label
+  // ("segment_weighted" = sum-of-parts across ≥2 segments, "aggregate_dcf" =
+  // single-company DCF fallback). Drives the ViewPanel's headline label.
+  canonical_targets?: {
+    target_low: number;
+    target_base: number;
+    target_high: number;
+    source: "segment_weighted" | "aggregate_dcf" | string;
+    n_segments?: number;
+    note?: string;
+  } | null;
+  triad_source?: "segment_weighted" | "aggregate_dcf" | string | null;
+
   // Sell-side consensus (pre-existing, read by Conviction Compass)
   sell_side_pt?: number | null;
   sell_side_pt_high?: number | null;
