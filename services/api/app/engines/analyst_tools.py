@@ -3321,13 +3321,19 @@ def _derive_view(expected_price: float, current_price: float) -> str:
 
 
 def _reconcile_verdict(params: dict, current_price: float | None) -> dict:
-    """Validate the verdict's scenario probabilities + expected_price.
+    """Validate scenario_probabilities + target prices. Compute expected_price
+    + derived view server-side.
 
-    Returns a dict with:
+    The agent used to be required to submit its own `expected_price`. Claude
+    fumbles the arithmetic (observed: reported 82, computed 86.5 — the agent
+    then burned retries trying to reconcile). Removing the agent-side
+    computation eliminates that failure mode — the agent provides the inputs,
+    the server computes the output.
+
+    Returns:
       - ok: bool
       - errors: list[str]   (human-readable rule violations)
-      - expected_price_computed: float | None (always computed when probs+targets
-        are present; authoritative — agent's reported ep is checked against it)
+      - expected_price_computed: float | None  (the authoritative ep)
       - derived_view: str | None
     """
     errors: list[str] = []
@@ -3340,7 +3346,8 @@ def _reconcile_verdict(params: dict, current_price: float | None) -> dict:
     pbase = probs.get("base")
     pbear = probs.get("bear")
 
-    # Require the new fields — when flag is on, they must all be present.
+    # Require probabilities + the three scenario prices. `expected_price` is
+    # no longer required from the agent — we compute it.
     missing = [
         name for name, val in (
             ("scenario_probabilities.bull",  pb),
@@ -3349,15 +3356,14 @@ def _reconcile_verdict(params: dict, current_price: float | None) -> dict:
             ("target_low",                   tl),
             ("target_base",                  tb),
             ("target_high",                  th),
-            ("expected_price",               params.get("expected_price")),
         )
         if val is None
     ]
     if missing:
         errors.append(
             "Missing required fields: " + ", ".join(missing)
-            + ". When LA_RECONCILE_VERDICT is on, the agent MUST submit target_low/base/high, "
-            "scenario_probabilities{bull,base,bear}, and expected_price."
+            + ". When LA_RECONCILE_VERDICT is on, the agent MUST submit target_low/base/high "
+            "and scenario_probabilities{bull,base,bear}. expected_price is computed server-side."
         )
         return {
             "ok": False, "errors": errors,
@@ -3368,7 +3374,6 @@ def _reconcile_verdict(params: dict, current_price: float | None) -> dict:
     try:
         pb = float(pb); pbase = float(pbase); pbear = float(pbear)
         tl = float(tl); tb = float(tb); th = float(th)
-        ep_reported = float(params.get("expected_price"))
     except (TypeError, ValueError) as e:
         errors.append(f"Numeric coercion failed: {e}")
         return {
@@ -3381,26 +3386,21 @@ def _reconcile_verdict(params: dict, current_price: float | None) -> dict:
     if abs(prob_sum - 1.0) > 0.02:
         errors.append(
             f"scenario_probabilities must sum to 1.0 (got {prob_sum:.3f} = "
-            f"{pb:.2f} bull + {pbase:.2f} base + {pbear:.2f} bear)"
+            f"{pb:.2f} bull + {pbase:.2f} base + {pbear:.2f} bear). "
+            f"Adjust the weights so they sum to 1.0 and re-submit — keep the same prices."
         )
 
     # R2: target price ordering (bear <= base <= bull)
     if not (tl <= tb <= th):
         errors.append(
             f"Require target_low <= target_base <= target_high "
-            f"(got low={tl:.2f}, base={tb:.2f}, high={th:.2f})"
+            f"(got low={tl:.2f}, base={tb:.2f}, high={th:.2f}). "
+            f"Swap the mislabelled price and re-submit."
         )
 
-    # R3: expected_price matches computed (±1%) — agent can't pick an arbitrary ep
+    # Expected price is computed server-side from the agent's probs + prices.
+    # No agent arithmetic needed; no R3 mismatch rule.
     ep_computed = pb * th + pbase * tb + pbear * tl
-    if ep_computed > 0:
-        drift_pct = abs(ep_reported - ep_computed) / ep_computed
-        if drift_pct > 0.01:
-            errors.append(
-                f"expected_price mismatch: reported={ep_reported:.2f}, "
-                f"computed={ep_computed:.2f} (drift {drift_pct*100:.1f}% > 1%). "
-                f"Must equal p_bull*target_high + p_base*target_base + p_bear*target_low."
-            )
 
     derived = _derive_view(ep_computed, current_price) if current_price else None
 
@@ -3616,12 +3616,9 @@ _register(
             "expected_price": {
                 "type": "number",
                 "description": (
-                    "Probability-weighted expected price: "
-                    "p_bull*target_high + p_base*target_base + p_bear*target_low. "
-                    "MUST equal the computed value within 1%. The VIEW is DERIVED from "
-                    "this — if you want a NEGATIVE view, ep must be <90% of current; for "
-                    "POSITIVE, >110%. Move scenarios / probabilities / WACC until ep "
-                    "reflects your thesis."
+                    "DEPRECATED — ignored. The server computes expected_price from your "
+                    "scenario_probabilities and target_low/base/high. You don't need to "
+                    "submit this field. Kept in the schema for backward compatibility."
                 ),
             },
             "caveats": {

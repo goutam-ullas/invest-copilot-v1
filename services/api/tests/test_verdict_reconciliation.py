@@ -64,7 +64,7 @@ def test_derive_view_defaults_neutral_on_bad_input():
 
 
 def _valid_params(**overrides):
-    """Helper: a submission that passes all three rules."""
+    """Helper: a submission that passes all reconciler rules."""
     base = {
         "target_low": 80.0,
         "target_base": 120.0,
@@ -72,8 +72,7 @@ def _valid_params(**overrides):
         "scenario_probabilities": {
             "bull": 0.3, "base": 0.5, "bear": 0.2, "rationale": "balanced",
         },
-        # ep = 0.3*160 + 0.5*120 + 0.2*80 = 48 + 60 + 16 = 124
-        "expected_price": 124.0,
+        # Server computes ep = 0.3*160 + 0.5*120 + 0.2*80 = 124 (no agent submission)
     }
     base.update(overrides)
     return base
@@ -92,9 +91,9 @@ def test_uber_case_pre_fix_now_reconciles_to_positive():
     """UBER production: target_base=105, current=70, probs bias bull.
 
     Under the old system the agent could ship view=NEGATIVE with this
-    data. Under the new contract, expected_price works out above current
-    → view derives POSITIVE. The NEGATIVE label is impossible to produce
-    for these inputs.
+    data. Under the new contract, server-computed expected_price works
+    out above current → view derives POSITIVE. The NEGATIVE label is
+    impossible to produce for these inputs.
     """
     params = {
         "target_low": 35.0,
@@ -103,8 +102,7 @@ def test_uber_case_pre_fix_now_reconciles_to_positive():
         "scenario_probabilities": {
             "bull": 0.4, "base": 0.4, "bear": 0.2, "rationale": "thesis",
         },
-        # ep = 0.4*130 + 0.4*105 + 0.2*35 = 52 + 42 + 7 = 101
-        "expected_price": 101.0,
+        # Server computes ep = 0.4*130 + 0.4*105 + 0.2*35 = 101
     }
     result = _reconcile_verdict(params, current_price=70.0)
     assert result["ok"] is True
@@ -126,8 +124,7 @@ def test_uber_case_legitimately_bearish_with_bear_skew():
         "scenario_probabilities": {
             "bull": 0.10, "base": 0.30, "bear": 0.60, "rationale": "bear",
         },
-        # ep = 0.10*130 + 0.30*105 + 0.60*35 = 13 + 31.5 + 21 = 65.5
-        "expected_price": 65.5,
+        # ep = 0.10*130 + 0.30*105 + 0.60*35 = 65.5
     }
     result = _reconcile_verdict(params, current_price=70.0)
     assert result["ok"] is True
@@ -138,8 +135,7 @@ def test_uber_case_legitimately_bearish_with_bear_skew():
     params["scenario_probabilities"] = {
         "bull": 0.05, "base": 0.25, "bear": 0.70, "rationale": "deep bear",
     }
-    # ep = 0.05*130 + 0.25*105 + 0.70*35 = 6.5 + 26.25 + 24.5 = 57.25
-    params["expected_price"] = 57.25
+    # ep = 0.05*130 + 0.25*105 + 0.70*35 = 57.25
     result = _reconcile_verdict(params, current_price=70.0)
     assert result["ok"] is True
     assert result["derived_view"] == "NEGATIVE"  # -18% below current
@@ -162,19 +158,21 @@ def test_reconcile_price_ordering_violation():
     assert any("target_low <= target_base" in e for e in result["errors"])
 
 
-def test_reconcile_expected_price_mismatch_rejected():
-    # Correct prices + probs would give 124; agent submits 150.
-    p = _valid_params(expected_price=150.0)
+def test_reconcile_expected_price_submitted_by_agent_is_ignored():
+    """Agent may still submit expected_price for backward compat — server
+    computes the authoritative value and ignores the agent's."""
+    p = _valid_params()
+    p["expected_price"] = 999.0  # garbage agent submission
     result = _reconcile_verdict(p, current_price=100.0)
-    assert result["ok"] is False
-    assert any("expected_price mismatch" in e for e in result["errors"])
+    assert result["ok"] is True
+    # Server-computed ep from probs+prices = 124, NOT 999
+    assert result["expected_price_computed"] == pytest.approx(124.0, abs=0.01)
 
 
 def test_reconcile_missing_required_fields():
     # No scenario_probabilities at all
     params = {
         "target_low": 80.0, "target_base": 120.0, "target_high": 160.0,
-        "expected_price": 124.0,
     }
     result = _reconcile_verdict(params, current_price=100.0)
     assert result["ok"] is False
@@ -186,7 +184,7 @@ def test_reconcile_numeric_coercion_from_strings():
     # Claude sometimes stringifies numbers — must coerce, not crash.
     p = _valid_params()
     p["target_low"] = "80"   # type: ignore[assignment]
-    p["expected_price"] = "124"   # type: ignore[assignment]
+    p["target_base"] = "120"   # type: ignore[assignment]
     result = _reconcile_verdict(p, current_price=100.0)
     assert result["ok"] is True
 
@@ -214,7 +212,6 @@ def test_handle_finalize_flag_on_derives_view_and_overrides_agent(monkeypatch):
         "scenario_probabilities": {
             "bull": 0.4, "base": 0.4, "bear": 0.2, "rationale": "bullish",
         },
-        "expected_price": 101.0,  # ep/current = 101/70 → +44%
         "conviction_score": 43,
         "thesis": "…",
     }
@@ -223,6 +220,8 @@ def test_handle_finalize_flag_on_derives_view_and_overrides_agent(monkeypatch):
     assert result["verdict"]["view"] == "POSITIVE"  # derived, overrides agent
     assert result["verdict"]["_forced_view_override"] is True
     assert result["verdict"]["_agent_submitted_view"] == "NEGATIVE"
+    # expected_price is computed server-side, not from agent input
+    assert result["verdict"]["expected_price"] == pytest.approx(101.0, abs=0.01)
 
 
 def test_handle_finalize_flag_on_rejects_bad_submission(monkeypatch):
