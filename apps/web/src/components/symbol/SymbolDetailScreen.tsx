@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
 import { SymbolCard } from "./SymbolCard";
+import { SymbolPage } from "./SymbolPage";
 import { ErrorBoundary } from "@/components/shared/ErrorBoundary";
 import type { ResearchContext } from "@/components/opportunities/OpportunityCard";
 
@@ -32,6 +33,16 @@ const SCREEN_LABEL: Record<SymbolSelection["returnTo"]["screen"], string> = {
   analysis: "Analysis",
   research: "Research",
 };
+
+/** Phase 7 PR1 escape hatch: ?legacy=1 renders the pre-redesign SymbolCard. */
+function useLegacyMode(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return new URLSearchParams(window.location.search).get("legacy") === "1";
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Full-width middle-panel replacement that surfaces a single symbol's
@@ -80,15 +91,31 @@ export function SymbolDetailScreen({ selection, onBack, onRefresh, onAskDawo }: 
         <span className="symbolDetailBackTicker">{selection.symbol}</span>
       </div>
 
+      {/* Phase 7 PR1: default to the new SymbolPage (hero + tabs).
+          `?legacy=1` query param falls back to the legacy single-scroll
+          SymbolCard for one release cycle so regressions can be side-
+          stepped without redeploying. Remove the escape hatch once PR4
+          ships and SymbolCard is deleted. */}
       <ErrorBoundary label={`symbol-detail-${selection.symbol}`}>
-        <SymbolCard
-          symbol={selection.symbol}
-          holdingData={selection.holdingData ?? undefined}
-          context={selection.context ?? undefined}
-          onRefresh={onRefresh}
-          onAskDawo={onAskDawo}
-          onClose={onBack}
-        />
+        {useLegacyMode() ? (
+          <SymbolCard
+            symbol={selection.symbol}
+            holdingData={selection.holdingData ?? undefined}
+            context={selection.context ?? undefined}
+            onRefresh={onRefresh}
+            onAskDawo={onAskDawo}
+            onClose={onBack}
+          />
+        ) : (
+          <SymbolPage
+            symbol={selection.symbol}
+            holdingData={selection.holdingData ?? undefined}
+            context={selection.context ?? undefined}
+            onRefresh={onRefresh}
+            onAskDawo={onAskDawo}
+            onClose={onBack}
+          />
+        )}
       </ErrorBoundary>
     </div>
   );
