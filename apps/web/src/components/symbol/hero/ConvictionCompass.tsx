@@ -76,11 +76,13 @@ const RING_OUTER_R = 92;
 const RING_STROKE_MIN = 6;
 const RING_STROKE_MAX = 14;
 
-const STRIP_W = 300;
-const STRIP_H = 68;
-const STRIP_RAIL_Y = 46; // vertical center of the horizontal rail within STRIP_H
+const STRIP_W = 340;
+const STRIP_H = 78;
+const STRIP_RAIL_Y = 42; // vertical center of the horizontal rail within STRIP_H
 const STRIP_RAIL_H = 5;
-const STRIP_SIDE_PAD = 14;
+const STRIP_SIDE_PAD = 22;
+/** Minimum center-to-center spacing between labels on the same row (label width ≈ 40px). */
+const LABEL_COLLISION_PX = 46;
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -150,9 +152,11 @@ export function ConvictionCompass(props: ConvictionCompassProps) {
       ? `${upsidePct >= 0 ? "+" : ""}${Math.round(upsidePct)}%`
       : "—";
 
-  // Variant-perception teaser (one line, <=90 chars, fits under the big number)
-  const vp = (variantPerception || "").trim();
-  const teaser = vp.length > 90 ? vp.slice(0, 87).trimEnd() + "…" : vp;
+  // Variant-perception presence flag — controls whether the "→ Variant
+  // perception" link appears under the center number. The full text
+  // renders in the Thesis tab's VariantPerceptionBanner; showing a
+  // truncated quote inside the ring always looked clumsy at any length.
+  const hasVp = Boolean((variantPerception || "").trim());
 
   // Compute target-strip domain. Pad ±5% so markers don't sit on the edges.
   const pricePoints = [bearPrice, currentPrice, basePrice, consensusPrice, streetHighPrice]
@@ -177,14 +181,6 @@ export function ConvictionCompass(props: ConvictionCompassProps) {
           height={RING_SIZE}
           viewBox={`0 0 ${RING_SIZE} ${RING_SIZE}`}
         >
-          {/* Subtle halo so the ring has depth */}
-          <circle
-            cx={RING_CENTER}
-            cy={RING_CENTER}
-            r={RING_OUTER_R + stroke / 2 + 4}
-            fill={color}
-            opacity={0.06}
-          />
           {/* Outer ring */}
           <circle
             cx={RING_CENTER}
@@ -194,7 +190,6 @@ export function ConvictionCompass(props: ConvictionCompassProps) {
             stroke={color}
             strokeWidth={stroke}
             strokeLinecap="round"
-            opacity={0.9}
           />
         </svg>
 
@@ -214,9 +209,9 @@ export function ConvictionCompass(props: ConvictionCompassProps) {
         >
           <div
             style={{
-              fontSize: "2.25rem",
+              fontSize: "2.4rem",
               fontWeight: 700,
-              letterSpacing: "-0.02em",
+              letterSpacing: "-0.025em",
               color,
               lineHeight: 1,
             }}
@@ -225,32 +220,37 @@ export function ConvictionCompass(props: ConvictionCompassProps) {
           </div>
           <div
             style={{
-              fontSize: "0.6rem",
+              fontSize: "0.58rem",
               textTransform: "uppercase",
-              letterSpacing: "0.08em",
+              letterSpacing: "0.1em",
               color: "var(--muted)",
-              marginTop: 4,
+              marginTop: 6,
             }}
           >
             to base target
           </div>
-          {teaser && (
-            <div
-              style={{
-                marginTop: 10,
-                fontSize: "0.68rem",
-                color: "var(--text)",
-                opacity: 0.82,
-                lineHeight: 1.3,
-                maxWidth: 160,
-                pointerEvents: onReadFull ? "auto" : "none",
-                cursor: onReadFull ? "pointer" : "default",
-              }}
+          {hasVp && (
+            <button
               onClick={onReadFull}
-              title={onReadFull ? "Read full variant perception" : undefined}
+              style={{
+                marginTop: 14,
+                background: "transparent",
+                border: `1px solid ${color}`,
+                borderRadius: 999,
+                padding: "4px 10px",
+                fontSize: "0.6rem",
+                fontWeight: 600,
+                letterSpacing: "0.04em",
+                textTransform: "uppercase",
+                color,
+                cursor: onReadFull ? "pointer" : "default",
+                pointerEvents: onReadFull ? "auto" : "none",
+                opacity: 0.85,
+              }}
+              disabled={!onReadFull}
             >
-              “{teaser}”
-            </div>
+              Variant perception →
+            </button>
           )}
         </div>
       </div>
@@ -362,18 +362,25 @@ function TargetStrip(props: TargetStripProps) {
     });
   }
 
-  // For label collision: if any two markers within 28px and both above/both below,
-  // flip the later-added one to the opposite side. Simple pass — adequate at this scale.
+  // Label collision: if two markers within LABEL_COLLISION_PX share the same
+  // side (both above or both below), flip the later one to the opposite side.
+  // Label width ≈ 52px ("CONSENSUS" at 9px) so 56px threshold leaves a small
+  // inter-label gap. Multi-pass flip to handle chains of collisions.
   const positions = markers.map((m) => priceToX(m.price, minP, maxP));
-  for (let i = 1; i < markers.length; i++) {
-    const myAbove = markers[i].above ?? true;
-    for (let j = 0; j < i; j++) {
-      const theirAbove = markers[j].above ?? true;
-      if (myAbove === theirAbove && Math.abs(positions[i] - positions[j]) < 34) {
-        markers[i].above = !theirAbove;
-        break;
+  for (let pass = 0; pass < 3; pass++) {
+    let flipped = false;
+    for (let i = 1; i < markers.length; i++) {
+      const myAbove = markers[i].above ?? true;
+      for (let j = 0; j < i; j++) {
+        const theirAbove = markers[j].above ?? true;
+        if (myAbove === theirAbove && Math.abs(positions[i] - positions[j]) < LABEL_COLLISION_PX) {
+          markers[i].above = !theirAbove;
+          flipped = true;
+          break;
+        }
       }
     }
+    if (!flipped) break;
   }
 
   return (
@@ -434,81 +441,105 @@ function TargetMarker({
   above: boolean;
 }) {
   const railMid = STRIP_RAIL_Y + STRIP_RAIL_H / 2;
-  // Tick sizes / shapes
-  const tickLen = style === "current" ? 14 : style === "target" ? 12 : 8;
-  const markerY1 = railMid - tickLen;
-  const markerY2 = railMid + tickLen;
 
-  // Label placement: above=above the rail, otherwise below
-  const labelYText = above ? markerY1 - 16 : markerY2 + 10;
-  const labelYPrice = above ? markerY1 - 4 : markerY2 + 22;
+  // Shorter labels for the dense case. "CONSENSUS" → "CONS.", "STREET HI" → "STR."
+  // Trade information density for legibility — full name appears on hover.
+  const shortLabel = label
+    .toUpperCase()
+    .replace("CONSENSUS", "CONS.")
+    .replace("STREET HI", "STR.");
+
+  // Tick visuals — current = tallest, target = medium triangle, tick = small line
+  const tickUp = style === "current" ? 12 : style === "target" ? 9 : 6;
+  const tickDown = style === "current" ? 12 : 0;
 
   return (
     <g>
-      {/* Tick line */}
+      <title>{label}: ${price.toFixed(2)}</title>
+
+      {/* Tick line / marker shape */}
       {style === "current" ? (
-        // Bold current marker: tall centered line + dot at the rail
         <>
           <line
             x1={x}
-            y1={markerY1}
+            y1={railMid - tickUp}
             x2={x}
-            y2={markerY2}
+            y2={railMid + tickDown}
             stroke={color}
-            strokeWidth={2}
+            strokeWidth={2.5}
           />
-          <circle cx={x} cy={railMid} r={4} fill={color} />
+          <circle cx={x} cy={railMid} r={4.5} fill={color} stroke="var(--bg, #0a0b0d)" strokeWidth={1.5} />
         </>
       ) : style === "target" ? (
-        // Filled triangle/diamond
         <>
+          {/* Triangle pointing down to the rail */}
           <polygon
-            points={`${x},${markerY1 - 1} ${x - 5},${railMid - 1} ${x + 5},${railMid - 1}`}
+            points={`${x - 5},${railMid - tickUp - 2} ${x + 5},${railMid - tickUp - 2} ${x},${railMid - 2}`}
             fill={color}
-          />
-          <line
-            x1={x}
-            y1={railMid - 1}
-            x2={x}
-            y2={markerY2 - 4}
-            stroke={color}
-            strokeWidth={1.5}
           />
         </>
       ) : (
         // Simple tick
         <line
           x1={x}
-          y1={railMid - 4}
+          y1={railMid - tickUp}
           x2={x}
-          y2={railMid + 4}
+          y2={railMid + tickUp - 2}
           stroke={color}
           strokeWidth={2}
         />
       )}
 
-      {/* Label */}
-      <text
-        x={x}
-        y={labelYText}
-        fill="var(--muted, #9ca3af)"
-        fontSize={9}
-        textAnchor="middle"
-        style={{ textTransform: "uppercase", letterSpacing: "0.05em" }}
-      >
-        {label}
-      </text>
-      <text
-        x={x}
-        y={labelYPrice}
-        fill={style === "current" || style === "target" ? color : "var(--text, #e8eaed)"}
-        fontSize={11}
-        fontWeight={style === "current" || style === "target" ? 600 : 500}
-        textAnchor="middle"
-        style={{ fontVariantNumeric: "tabular-nums" }}
-      >
-        ${price >= 100 ? price.toFixed(0) : price.toFixed(2)}
-      </text>
+      {/* Label row 1: price (prominent) */}
+      {above ? (
+        <>
+          <text
+            x={x}
+            y={railMid - tickUp - 16}
+            fill={style === "current" ? "var(--text, #e8eaed)" : color}
+            fontSize={11}
+            fontWeight={600}
+            textAnchor="middle"
+            style={{ fontVariantNumeric: "tabular-nums" }}
+          >
+            ${price >= 100 ? price.toFixed(0) : price.toFixed(2)}
+          </text>
+          <text
+            x={x}
+            y={railMid - tickUp - 5}
+            fill="var(--muted, #9ca3af)"
+            fontSize={8}
+            textAnchor="middle"
+            style={{ textTransform: "uppercase", letterSpacing: "0.06em" }}
+          >
+            {shortLabel}
+          </text>
+        </>
+      ) : (
+        <>
+          <text
+            x={x}
+            y={railMid + tickUp + 10}
+            fill="var(--muted, #9ca3af)"
+            fontSize={8}
+            textAnchor="middle"
+            style={{ textTransform: "uppercase", letterSpacing: "0.06em" }}
+          >
+            {shortLabel}
+          </text>
+          <text
+            x={x}
+            y={railMid + tickUp + 21}
+            fill={style === "current" ? "var(--text, #e8eaed)" : color}
+            fontSize={11}
+            fontWeight={600}
+            textAnchor="middle"
+            style={{ fontVariantNumeric: "tabular-nums" }}
+          >
+            ${price >= 100 ? price.toFixed(0) : price.toFixed(2)}
+          </text>
+        </>
+      )}
     </g>
   );
 }
