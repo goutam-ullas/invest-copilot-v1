@@ -27,10 +27,10 @@ export const TABS: {
   comingSoon?: boolean;
 }[] = [
   { key: "thesis", label: "Thesis" },
-  { key: "valuation", label: "Valuation", comingSoon: true },
-  { key: "risks", label: "Risks", comingSoon: true },
-  { key: "catalysts", label: "Catalysts", comingSoon: true },
-  { key: "financials", label: "Financials", comingSoon: true },
+  { key: "valuation", label: "Valuation" },
+  { key: "risks", label: "Risks" },
+  { key: "catalysts", label: "Catalysts" },
+  { key: "financials", label: "Financials" },
 ];
 
 export type TabBarProps = {
