@@ -5226,6 +5226,47 @@ def _reconcile_scenario_pipeline_checks(
                 "Mention the specific events you proposed in Stage 2."
             )
 
+    # Phase 7.6 Commit C \u2014 when ANY scenario declared optionality.value_per_share > 0,
+    # the variant_perception MUST mention the optionality mechanism. This
+    # prevents "silent optionality" inflating the target without narrative
+    # accountability.
+    any_optionality = False
+    optionality_mechanisms: list[str] = []
+    for scen_name in ("bear", "base", "bull"):
+        bundle = run_overrides.get(f"scenario_{scen_name}") or {}
+        opt = bundle.get("optionality") or {}
+        try:
+            vps = float(opt.get("value_per_share") or 0.0)
+        except (TypeError, ValueError):
+            vps = 0.0
+        if vps > 0:
+            any_optionality = True
+            for ev in (opt.get("evidence") or []):
+                if isinstance(ev, dict):
+                    m = (ev.get("mechanism") or "").lower()
+                    if m:
+                        optionality_mechanisms.append(m)
+    if any_optionality and vp:
+        # Require at least one optionality mechanism keyword to appear in
+        # variant_perception. Extract 3-word stems from each mechanism
+        # description and require overlap with vp text.
+        vp_mentioned = False
+        for mech in optionality_mechanisms:
+            stems = [
+                w for w in mech.split()
+                if len(w) >= 6 and w.isalpha()
+            ][:3]
+            if stems and any(s in vp for s in stems):
+                vp_mentioned = True
+                break
+        if not vp_mentioned:
+            errors.append(
+                "Any scenario with optionality.value_per_share > 0 requires "
+                "variant_perception to mention the optionality mechanism. "
+                "You cannot claim $/share of optionality without articulating "
+                "what the market is missing."
+            )
+
     return errors
 
 

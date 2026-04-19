@@ -162,6 +162,10 @@ def test_build_peer_group_same_sector(db_engine, monkeypatch):
         _seed_screen_result(conn, "AAPL", "Technology", 3_000_000_000, rank=1)
         _seed_screen_result(conn, "MSFT", "Technology", 3_500_000_000, rank=2)
         _seed_screen_result(conn, "GOOG", "Technology", 2_800_000_000, rank=3)
+        # More in-band Technology peers so strict 0.4x-2.5x band reaches
+        # COMPS_MIN_PEERS=4 (otherwise Phase 7.6 retry ladder widens).
+        _seed_screen_result(conn, "META", "Technology", 2_500_000_000, rank=6)
+        _seed_screen_result(conn, "NVDA", "Technology", 3_200_000_000, rank=7)
         # Out-of-sector
         _seed_screen_result(conn, "JPM", "Financial Services", 4_000_000_000, rank=4)
         # Way too large (> 2.5x AAPL's 3B = 7.5B)
@@ -175,7 +179,35 @@ def test_build_peer_group_same_sector(db_engine, monkeypatch):
     assert "GOOG" in peers
     assert "AAPL" not in peers
     assert "JPM" not in peers
+    # AMZN is excluded because strict band now has enough peers (MSFT, GOOG,
+    # META, NVDA = 4) — retry ladder doesn't fire, outlier stays filtered.
     assert "AMZN" not in peers
+
+
+def test_build_peer_group_retry_ladder_widens_on_sparse_sector(db_engine, monkeypatch):
+    """Phase 7.6 \u2014 when strict 0.4\u00d7\u20132.5\u00d7 cap band returns < COMPS_MIN_PEERS,
+    widen to 0.2\u00d7\u20135.0\u00d7 and then sector-only. Emulates JPM's situation
+    where bulge-bracket banks are rare inside any cap band."""
+    monkeypatch.setattr("app.engines.comps_engine.get_engine", lambda: db_engine)
+
+    with db_engine.connect() as conn:
+        # JPM-like target at $500B
+        _seed_screen_result(conn, "JPM", "Financial Services", 500_000_000_000, rank=1)
+        # Smaller same-sector peers \u2014 inside 0.2\u00d7\u20135.0\u00d7 band but not 0.4\u00d7\u20132.5\u00d7
+        _seed_screen_result(conn, "WFC", "Financial Services", 200_000_000_000, rank=2)
+        _seed_screen_result(conn, "C",   "Financial Services", 100_000_000_000, rank=3)
+        _seed_screen_result(conn, "BAC", "Financial Services", 250_000_000_000, rank=4)
+        _seed_screen_result(conn, "GS",  "Financial Services", 150_000_000_000, rank=5)
+        conn.commit()
+
+    with db_engine.connect() as conn:
+        peers = build_peer_group("JPM", conn, max_peers=12)
+
+    # Strict band (0.4\u00d7 500B = 200B, 2.5\u00d7 500B = 1.25T): only WFC, BAC pass.
+    # With retry ladder widened to 0.2\u00d7 (100B), C + GS pull in. Expect \u22654.
+    assert len(peers) >= 4
+    for sym in ("WFC", "C", "BAC", "GS"):
+        assert sym in peers, f"{sym} should be in JPM peers after retry widen"
 
 
 # ---------------------------------------------------------------------------

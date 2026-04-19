@@ -538,3 +538,90 @@ def test_validate_optionality_accepts_structured_evidence():
     errors = _validate_scenario_bundle("bull", bundle, {"growth_base": 0.10}, current_price=400.0)
     # Should pass: 50+30 = 80 matches declared; 80/400 = 20% \u2264 50% cap
     assert not any("optionality" in e for e in errors)
+
+
+# ---------------------------------------------------------------------------
+# Phase 7.6 Commit C — reconciler enforces optionality mechanism mention in
+# variant_perception when any scenario declares value_per_share > 0
+# ---------------------------------------------------------------------------
+
+
+def test_reconciler_rejects_optionality_without_variant_perception_mention():
+    """When a scenario has optionality.value_per_share > 0, variant_perception
+    MUST mention at least one optionality mechanism keyword."""
+    from app.engines.analyst_tools import _reconcile_scenario_pipeline_checks
+
+    run_overrides = {
+        "modeling_frame": {"business_model": "hypergrowth_consumer"},
+        "scenario_bear": {"catalyst": "FSD approval delayed past 2030 scenario"},
+        "scenario_base": {"catalyst": "Base scenario continuation"},
+        "scenario_bull": {
+            "catalyst": "Bull catalyst scenario with FSD approval",
+            "optionality": {
+                "value_per_share": 80.0,
+                "evidence": [
+                    {"mechanism": "Robotaxi platform regulatory approval revenue stream"},
+                ],
+            },
+        },
+    }
+    params = {
+        # variant_perception does NOT mention "robotaxi", "platform", or any
+        # optionality stem
+        "variant_perception": "Consensus prices in modest growth; we think it's too optimistic.",
+    }
+    errors = _reconcile_scenario_pipeline_checks(params, run_overrides)
+    assert any("optionality mechanism" in e.lower() for e in errors)
+
+
+def test_reconciler_accepts_optionality_with_mechanism_mention():
+    from app.engines.analyst_tools import _reconcile_scenario_pipeline_checks
+
+    run_overrides = {
+        "modeling_frame": {"business_model": "hypergrowth_consumer"},
+        "scenario_bear": {"catalyst": "FSD approval delayed past 2030"},
+        "scenario_base": {"catalyst": "Base catalyst continuation Robotaxi partial"},
+        "scenario_bull": {
+            "catalyst": "Bull catalyst scenario FSD approval Robotaxi launch",
+            "optionality": {
+                "value_per_share": 80.0,
+                "evidence": [
+                    {"mechanism": "Robotaxi platform regulatory approval revenue stream"},
+                ],
+            },
+        },
+    }
+    # variant_perception mentions "robotaxi" keyword from mechanism + "approval"
+    # from catalysts so both catalyst-ref and optionality-mechanism checks pass.
+    params = {
+        "variant_perception": (
+            "Consensus underweights Robotaxi platform regulatory approval "
+            "timing; the bull catalyst FSD approval enables software-margin "
+            "revenue while the bear catalyst delayed scenario is a real tail."
+        ),
+    }
+    errors = _reconcile_scenario_pipeline_checks(params, run_overrides)
+    # Should NOT have the optionality mechanism error
+    assert not any("optionality mechanism" in e.lower() for e in errors)
+
+
+def test_reconciler_no_optionality_check_when_value_zero():
+    """If all scenarios have value_per_share == 0 (or no optionality block),
+    the mechanism-mention check is inactive."""
+    from app.engines.analyst_tools import _reconcile_scenario_pipeline_checks
+
+    run_overrides = {
+        "modeling_frame": {"business_model": "moated_cashflow_compounder"},
+        "scenario_bear": {"catalyst": "Stelara biosimilar Y2 erosion 60% scenario"},
+        "scenario_base": {"catalyst": "Pipeline Stelara replacement base scenario"},
+        "scenario_bull": {"catalyst": "Bull catalyst Stelara absorbed pipeline wins"},
+        # no optionality on any scenario
+    }
+    params = {
+        "variant_perception": (
+            "Consensus prices Stelara biosimilar impact fully; we see gradual "
+            "erosion across bull catalyst scenarios and the bear catalyst case."
+        ),
+    }
+    errors = _reconcile_scenario_pipeline_checks(params, run_overrides)
+    assert not any("optionality mechanism" in e.lower() for e in errors)
