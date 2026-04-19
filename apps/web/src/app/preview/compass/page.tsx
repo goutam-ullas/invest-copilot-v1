@@ -167,12 +167,11 @@ export default function CompassPreviewPage() {
               lineHeight: 1.6,
             }}
           >
-            <strong style={{ color: "var(--text)" }}>Encoding:</strong>{" "}
-            Ring color = view (POSITIVE green / NEUTRAL amber / NEGATIVE red) ·{" "}
-            Ring thickness = scorecard vote margin ·{" "}
-            Arrow length = |upside%| · Arrow angle = atan(upside/downside) ·{" "}
-            Dots = Dawo (solid) / Consensus (outlined) / Street (dotted) ·{" "}
-            Dashed arc = divergence &gt;15pp (variant perception magnitude).
+            <strong style={{ color: "var(--text)" }}>Encoding (v2):</strong>{" "}
+            Ring color = view · Ring thickness = scorecard vote margin ·{" "}
+            Center number = Dawo upside% to base target ·{" "}
+            Strip below = Bear / Now / Base (Dawo, view-colored) / Consensus / Street hi
+            on a red→green gradient.
           </div>
         </header>
 
@@ -200,24 +199,32 @@ export default function CompassPreviewPage() {
             lineHeight: 1.6,
           }}
         >
-          <strong style={{ color: "var(--text)" }}>Reading guide</strong>
+          <strong style={{ color: "var(--text)" }}>Reading guide (v2)</strong>
           <ul style={{ marginTop: 8, paddingLeft: 18 }}>
             <li>
-              <strong>Thick ring</strong> = scorecard is unanimous (all 6 dims
-              point the same direction). Thin ring = ambivalent evidence.
+              <strong>Ring color</strong> = Dawo's view. POS = green, NEU = amber,
+              NEG = red.
             </li>
             <li>
-              <strong>Arrow straight up</strong> = symmetric risk/reward. Tilts
-              right → upside-dominated; tilts down-left → downside-dominated.
+              <strong>Thick ring</strong> = scorecard is unanimous (all 6 dims point
+              the same direction). Thin ring = ambivalent evidence.
             </li>
             <li>
-              <strong>Dots spread &gt;15pp</strong> = dashed divergence arc
-              drawn — visible variant perception magnitude.
+              <strong>Center number</strong> = Dawo upside% to base target; "—"
+              when target is safety-gated (TSLA case).
             </li>
             <li>
-              <strong>TSLA case:</strong> <code>target_base</code> null
-              (safety-gated DCF), so Dawo dot + arrow hidden gracefully —
-              only Consensus + Street dots render.
+              <strong>Strip below</strong>: horizontal price axis with Bear /
+              Now / Base (Dawo, view-colored triangle) / Consensus (gray
+              triangle) / Street hi (gray tick). Gradient rails go red → amber →
+              green. Gaps between Now, Base, Consensus, Street make the variant
+              perception magnitude visible at a glance.
+            </li>
+            <li>
+              <strong>v1 → v2 changes</strong>: removed the inner arrow, 3 ring
+              dots, and divergence arc — those were trying to encode
+              too much on one shape. Moved target positions to the explicit
+              strip where they read cleanly.
             </li>
           </ul>
         </footer>
@@ -284,7 +291,7 @@ function CompassCard({ row }: { row: MockRow }) {
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: "260px 1fr",
+          gridTemplateColumns: "320px 1fr",
           gap: 16,
           alignItems: "center",
         }}
@@ -293,10 +300,12 @@ function CompassCard({ row }: { row: MockRow }) {
           view={row.view}
           scorecard={row.scorecard}
           upsidePct={dawoUpsidePct}
-          downsidePct={downsidePct}
-          consensusUpsidePct={consensusUpsidePct}
-          streetUpsidePct={streetUpsidePct}
           variantPerception={row.variantPerception}
+          currentPrice={row.price}
+          bearPrice={row.bearPrice}
+          basePrice={row.targetBase}
+          consensusPrice={row.sellSidePt}
+          streetHighPrice={row.sellSidePtHigh}
         />
 
         <div
