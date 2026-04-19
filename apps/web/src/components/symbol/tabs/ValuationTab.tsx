@@ -1,0 +1,118 @@
+"use client";
+
+/**
+ * ValuationTab — Phase 7 PR2 dedicated valuation surface.
+ *
+ * Composes: ScenarioBars · FootballFieldChart · ReverseDcfCard ·
+ *           SotpWaterfall · TornadoChart · KeyMetricsGrid
+ */
+
+import React from "react";
+import { ScenarioBars } from "../valuation/ScenarioBars";
+import { ReverseDcfCard } from "../valuation/ReverseDcfCard";
+import { TornadoChart } from "../valuation/TornadoChart";
+import { SotpWaterfall } from "../valuation/SotpWaterfall";
+import { FootballFieldChart, type FootballFieldMethod } from "../valuation/FootballFieldChart";
+import { KeyMetricsGrid } from "../valuation/KeyMetricsGrid";
+
+export type ValuationTabProps = {
+  data: any;
+};
+
+export function ValuationTab({ data }: ValuationTabProps) {
+  const research = data?.research || {};
+  const ck = research?.checklist_json || data?.checklist_json || {};
+  const scenarios = data?.scenarios || {};
+  const price: number | null =
+    research?.price_snapshot?.price ?? data?.price_snapshot?.price ?? null;
+
+  const bullPrice = scenarios?.bull?.price ?? null;
+  const basePrice = scenarios?.base?.price ?? null;
+  const bearPrice = scenarios?.bear?.price ?? ck?.stress_summary?.min_price ?? null;
+
+  // Expected price + probabilities from stress_summary
+  const stressSummary = ck?.stress_summary || null;
+  const expectedPrice = stressSummary?.expected_price ?? null;
+  const probs = stressSummary?.probability_weights;
+
+  // Football field methods — collect what's available
+  const methods: FootballFieldMethod[] = [];
+  if (typeof research?.target_range?.target_low === "number" && typeof research?.target_range?.target_high === "number") {
+    methods.push({
+      name: "Dawo target range",
+      low: research.target_range.target_low,
+      high: research.target_range.target_high,
+      confidence: research?.target_range?.confidence > 0.6 ? "high" : "medium",
+    });
+  }
+  if (typeof ck?.sell_side_pt_low === "number" && typeof ck?.sell_side_pt_high === "number") {
+    methods.push({
+      name: "Sell-side consensus",
+      low: ck.sell_side_pt_low,
+      high: ck.sell_side_pt_high,
+      confidence: ck?.sell_side_dispersion < 0.4 ? "high" : "medium",
+    });
+  }
+  const segModelImplied = ck?.segment_model?.implied_price;
+  if (typeof segModelImplied === "number" && typeof price === "number") {
+    // render segment SOTP as a narrow band centered on implied with ±10%
+    methods.push({
+      name: "Segment sum-of-parts",
+      low: segModelImplied * 0.9,
+      high: segModelImplied * 1.1,
+      confidence: "medium",
+    });
+  }
+  if (typeof bullPrice === "number" && typeof bearPrice === "number") {
+    methods.push({
+      name: "Bull/bear scenarios",
+      low: bearPrice,
+      high: bullPrice,
+      confidence: "high",
+    });
+  }
+
+  // Key metrics from signals / valuation blocks
+  const valuation = ck?.valuation || {};
+  const valMetrics = ck?.valuation_metrics || {};
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 22, padding: "16px 0 32px" }}>
+      <ScenarioBars
+        bullPrice={bullPrice}
+        basePrice={basePrice}
+        bearPrice={bearPrice}
+        bullProb={probs?.bull ?? scenarios?.bull?.weight ?? null}
+        baseProb={probs?.base ?? scenarios?.base?.weight ?? null}
+        bearProb={probs?.bear ?? scenarios?.bear?.weight ?? null}
+        currentPrice={price}
+        expectedPrice={expectedPrice}
+        bullTrigger={scenarios?.bull?.trigger}
+        baseTrigger={scenarios?.base?.trigger}
+        bearTrigger={scenarios?.bear?.trigger}
+      />
+
+      {methods.length >= 1 && (
+        <FootballFieldChart methods={methods} currentPrice={price} />
+      )}
+
+      <ReverseDcfCard reverseDcf={ck?.reverse_dcf} />
+
+      {ck?.segment_model && <SotpWaterfall segmentModel={ck.segment_model} />}
+
+      <TornadoChart sensitivity={ck?.sensitivity_analysis} />
+
+      <KeyMetricsGrid
+        peFwd={valuation?.pe_fwd ?? valMetrics?.pe_fwd}
+        evEbitda={valuation?.ev_ebitda ?? valMetrics?.ev_ebitda}
+        fcfYield={valuation?.fcf_yield ?? valMetrics?.fcf_yield}
+        pegRatio={valuation?.peg_ratio ?? valMetrics?.peg_ratio}
+        beta={research?.price_snapshot?.beta ?? valMetrics?.beta}
+        marketCap={research?.price_snapshot?.market_cap ?? valMetrics?.market_cap}
+        high52={research?.price_snapshot?.["52w_high"]}
+        low52={research?.price_snapshot?.["52w_low"]}
+        divYield={research?.price_snapshot?.div_yield ?? valMetrics?.div_yield}
+      />
+    </div>
+  );
+}

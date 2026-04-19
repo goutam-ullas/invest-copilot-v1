@@ -1,0 +1,188 @@
+"use client";
+
+/**
+ * TornadoChart — Phase 6.1b sensitivity analysis visualization.
+ *
+ * Horizontal bar chart: one row per assumption, bar span from
+ * `price_down` to `price_up`, centered on `baseline_price`. Red on
+ * downside half, green on upside half. Sort descending by |span|.
+ */
+
+import React from "react";
+import type { SensitivityAnalysis, SensitivityVariable } from "@/lib/symbolTypes";
+import { SectionHeader, EmptyState } from "./ScenarioBars";
+
+export type TornadoChartProps = {
+  sensitivity?: SensitivityAnalysis | null;
+};
+
+const LABEL_MAP: Record<string, string> = {
+  base_growth: "Revenue growth",
+  margin_y5: "Year-5 margin",
+  terminal_growth: "Terminal growth",
+  exit_multiple: "Exit multiple",
+  wacc: "WACC",
+  wacc_risk_premium_bps: "WACC risk premium",
+};
+
+export function TornadoChart({ sensitivity }: TornadoChartProps) {
+  if (!sensitivity?.ranked || sensitivity.ranked.length === 0) {
+    return (
+      <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+        <SectionHeader title="Tornado sensitivity" />
+        <EmptyState label="No sensitivity data available for this symbol." />
+      </div>
+    );
+  }
+
+  const baseline = sensitivity.baseline_price || 0;
+  // Sort by |span_pct| descending — most sensitive on top
+  const rows = [...sensitivity.ranked]
+    .filter((r): r is SensitivityVariable => !!r && typeof r.span_pct === "number")
+    .sort((a, b) => Math.abs(b.span_pct) - Math.abs(a.span_pct));
+
+  if (rows.length === 0) {
+    return <EmptyState label="Tornado analysis has no ranked variables." />;
+  }
+
+  const maxAbs = Math.max(
+    ...rows.map((r) => Math.max(Math.abs(r.delta_up_pct), Math.abs(r.delta_down_pct))),
+  );
+  const scale = maxAbs > 0 ? 100 / maxAbs : 1; // normalize widths to %
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+      <SectionHeader
+        title="Tornado sensitivity"
+        hint={
+          sensitivity.shock_pct
+            ? `±${(sensitivity.shock_pct * 100).toFixed(0)}% shock to each input`
+            : undefined
+        }
+      />
+      <div
+        style={{
+          padding: "14px 16px",
+          background: "var(--card, #16181c)",
+          border: "1px solid var(--border, rgba(255,255,255,0.08))",
+          borderRadius: 10,
+          display: "flex",
+          flexDirection: "column",
+          gap: 8,
+        }}
+      >
+        {rows.map((row, i) => {
+          const label = LABEL_MAP[row.assumption] || row.assumption.replace(/_/g, " ");
+          const isTop = sensitivity.top_sensitivity === row.assumption;
+          const downWidth = Math.abs(row.delta_down_pct) * scale;
+          const upWidth = Math.abs(row.delta_up_pct) * scale;
+          return (
+            <div
+              key={i}
+              style={{
+                display: "grid",
+                gridTemplateColumns: "140px 1fr 64px",
+                gap: 10,
+                alignItems: "center",
+                padding: "6px 8px",
+                borderRadius: 6,
+                background: isTop ? "rgba(26,143,212,0.08)" : "transparent",
+                border: isTop
+                  ? "1px solid rgba(26,143,212,0.3)"
+                  : "1px solid transparent",
+              }}
+            >
+              <div
+                style={{
+                  fontSize: "0.74rem",
+                  fontWeight: isTop ? 700 : 500,
+                  color: "var(--text)",
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: "nowrap",
+                  textTransform: "capitalize",
+                }}
+                title={row.assumption}
+              >
+                {label}
+              </div>
+              <div
+                style={{
+                  position: "relative",
+                  height: 20,
+                  display: "flex",
+                  justifyContent: "center",
+                }}
+              >
+                {/* Center line (baseline) */}
+                <div
+                  style={{
+                    position: "absolute",
+                    top: 0,
+                    bottom: 0,
+                    left: "50%",
+                    width: 1,
+                    background: "var(--border, rgba(255,255,255,0.2))",
+                  }}
+                />
+                {/* Down (red) bar — grows left */}
+                <div
+                  style={{
+                    position: "absolute",
+                    right: "50%",
+                    top: 3,
+                    bottom: 3,
+                    width: `${downWidth / 2}%`,
+                    background:
+                      row.delta_down_pct < 0
+                        ? "var(--tone-bad, #f87171)"
+                        : "var(--tone-good, #4ade80)",
+                    opacity: 0.75,
+                    borderRadius: 2,
+                  }}
+                />
+                {/* Up (green) bar — grows right */}
+                <div
+                  style={{
+                    position: "absolute",
+                    left: "50%",
+                    top: 3,
+                    bottom: 3,
+                    width: `${upWidth / 2}%`,
+                    background:
+                      row.delta_up_pct > 0
+                        ? "var(--tone-good, #4ade80)"
+                        : "var(--tone-bad, #f87171)",
+                    opacity: 0.75,
+                    borderRadius: 2,
+                  }}
+                />
+              </div>
+              <div
+                style={{
+                  fontSize: "0.66rem",
+                  color: "var(--muted)",
+                  textAlign: "right",
+                  fontVariantNumeric: "tabular-nums",
+                }}
+                title={`down ${row.delta_down_pct.toFixed(1)}% · up ${row.delta_up_pct.toFixed(1)}%`}
+              >
+                ±{(row.span_pct / 2).toFixed(0)}%
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      {sensitivity.interpretation && (
+        <div style={{ fontSize: "0.74rem", color: "var(--muted)", lineHeight: 1.5 }}>
+          {sensitivity.interpretation}
+        </div>
+      )}
+      {sensitivity.source === "deterministic_fallback" && (
+        <div style={{ fontSize: "0.64rem", color: "var(--muted)", opacity: 0.7, fontStyle: "italic" }}>
+          Computed post-run by shocking each input ±10% through the DCF.
+        </div>
+      )}
+    </div>
+  );
+}

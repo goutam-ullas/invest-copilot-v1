@@ -17,10 +17,11 @@ import React, { useMemo, useState } from "react";
 import { LoadingState } from "@/components/shared/LoadingState";
 import { normalizeHolding, type HoldingSnapshot } from "@/lib/signals";
 import type { ResearchContext } from "@/components/opportunities/OpportunityCard";
-import { SymbolCard } from "./SymbolCard";
 import { useSymbolData } from "./useSymbolData";
 import { SymbolHero } from "./hero/SymbolHero";
 import { TabBar, useHashTab, type SymbolTab } from "./tabs/TabBar";
+import { ThesisTab } from "./tabs/ThesisTab";
+import { ValuationTab } from "./tabs/ValuationTab";
 
 type Props = {
   symbol: string;
@@ -75,22 +76,11 @@ export function SymbolPage({
 
       {/* ───────────────── Tab content ───────────────── */}
       <div style={{ paddingTop: 12 }}>
-        {tab === "thesis" ? (
-          // PR1: legacy SymbolCard body under Thesis tab.
-          // The card's internal sticky SymbolHeader is duplicative with
-          // our new SymbolHero — PR2 will cut the legacy body entirely,
-          // so living with the redundancy in PR1 is the cheapest path.
-          <SymbolCard
-            symbol={symbol}
-            holdingData={holdingData ?? undefined}
-            context={context ?? undefined}
-            onAskDawo={onAskDawo}
-            onRefresh={onRefresh}
-            onClose={onClose}
-          />
-        ) : (
-          <ComingSoonTab tab={tab} />
-        )}
+        {tab === "thesis" && <ThesisTab data={data} held={held} />}
+        {tab === "valuation" && <ValuationTab data={data} />}
+        {tab === "risks" && <ComingSoonTab tab="risks" />}
+        {tab === "catalysts" && <ComingSoonTab tab="catalysts" />}
+        {tab === "financials" && <ComingSoonTab tab="financials" />}
       </div>
     </div>
   );
