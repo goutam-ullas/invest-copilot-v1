@@ -115,15 +115,18 @@ export function ViewPanel(props: ViewPanelProps) {
       style={{
         display: "flex",
         flexDirection: "column",
-        gap: 14,
-        padding: "14px 16px",
+        gap: 10,
+        padding: "12px 14px",
         background: "var(--card, #15171a)",
         border: "1px solid var(--border, rgba(255,255,255,0.08))",
         borderRadius: 12,
-        minHeight: 200,
+        minHeight: 140,
       }}
     >
-      {/* View badge + gauge */}
+      {/* Phase 7.7 — compact verdict row: badge on the left, linear conviction
+          bar on the right. The old ~108px semicircle took ~140px vertical and
+          an entire row to itself; this row is ~30px and lets the rest of the
+          card breathe. */}
       <div
         style={{
           display: "flex",
@@ -135,12 +138,12 @@ export function ViewPanel(props: ViewPanelProps) {
         <div
           style={{
             display: "inline-flex",
-            padding: "5px 14px",
-            borderRadius: 18,
+            padding: "4px 12px",
+            borderRadius: 16,
             background: `${tone.color}20`,
             border: `1px solid ${tone.color}50`,
             color: tone.color,
-            fontSize: "0.78rem",
+            fontSize: "0.75rem",
             fontWeight: 800,
             letterSpacing: "0.06em",
             textTransform: "uppercase",
@@ -148,7 +151,7 @@ export function ViewPanel(props: ViewPanelProps) {
         >
           {tone.label}
         </div>
-        <ViewGauge view={view} conviction={conviction} size={108} />
+        <ViewGauge view={view} conviction={conviction} variant="bar" size={160} />
       </div>
 
       <Divider />
